@@ -2273,6 +2273,17 @@ func TestDataQualityTargetDirectoryRealServerIntegration(t *testing.T) {
 	require.False(t, users.GetOrphaned(), "a listed target still resolves")
 	require.False(t, orders.GetOrphaned())
 
+	// The directory also serves the SPA's unfiltered view. Keep one read without the
+	// instance filter, but assert containment only: another scenario's targets may
+	// be present, which must not make this test order-dependent.
+	all := list(&v1pb.ListQualityTargetsRequest{Parent: "workspaces/-", PageSize: 1000})
+	listed := make(map[string]struct{}, len(all.GetQualityTargets()))
+	for _, target := range all.GetQualityTargets() {
+		listed[target.GetTarget().GetMetaGuid()] = struct{}{}
+	}
+	require.Contains(t, listed, fixture.usersGUID)
+	require.Contains(t, listed, ordersGUID)
+
 	// A worst-status value outside the enum is refused instead of silently matching
 	// the "never run" rank.
 	_, invalidErr := fixture.dataQuality.ListQualityTargets(fixture.ctx,

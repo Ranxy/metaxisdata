@@ -523,15 +523,23 @@ func (s EngineSource) dropPostgresDatabase(ctx context.Context, name string) err
 	}
 	defer db.Close()
 
-	if _, err := db.ExecContext(ctx, `
+	drop := "DROP DATABASE IF EXISTS " + quotePostgresIdentifier(name)
+	var lastErr error
+	deadline := time.Now().Add(transientSyncRetryWindow)
+	for {
+		if _, err := db.ExecContext(ctx, `
 SELECT pg_terminate_backend(pid)
 FROM pg_stat_activity
 WHERE datname = $1 AND pid <> pg_backend_pid();
 `, name); err != nil {
-		return errors.Wrapf(err, "disconnect remaining connections to database %q", name)
+			return errors.Wrapf(err, "disconnect remaining connections to database %q", name)
+		}
+		_, lastErr = db.ExecContext(ctx, drop)
+		if lastErr == nil || !strings.Contains(lastErr.Error(), "is being accessed by other users") || time.Now().After(deadline) {
+			return errors.Wrapf(lastErr, "drop database %q", name)
+		}
+		time.Sleep(250 * time.Millisecond)
 	}
-	_, err = db.ExecContext(ctx, "DROP DATABASE IF EXISTS "+quotePostgresIdentifier(name))
-	return errors.Wrapf(err, "drop database %q", name)
 }
 
 func (s EngineSource) dropMSSQLDatabase(ctx context.Context, name string) error {

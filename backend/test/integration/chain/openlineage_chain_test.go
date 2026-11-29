@@ -55,6 +55,7 @@ func TestCrossEngineOpenLineageChainRealServerIntegration(t *testing.T) {
 	mysqlSource := integrationenv.StartEngineSource(t, storepb.Engine_MYSQL)
 	postgresSource := integrationenv.StartEngineSource(t, storepb.Engine_POSTGRES)
 	mssqlSource := integrationenv.StartEngineSource(t, storepb.Engine_MSSQL)
+	logLoopbackCoverage(t, mysqlSource, postgresSource, mssqlSource)
 
 	mysqlInstanceID := chainInstanceID(t, "mysql")
 	postgresInstanceID := chainInstanceID(t, "postgres")
@@ -206,7 +207,7 @@ func prepareChainSource(
 ) {
 	t.Helper()
 
-	_ = source.DropDatabase(ctx, database)
+	require.NoError(t, source.DropDatabase(ctx, database))
 	require.NoError(t, source.CreateDatabase(ctx, database))
 	t.Cleanup(func() {
 		_ = source.DropDatabase(context.Background(), database)
@@ -261,8 +262,9 @@ func waitForRegistryEntry(ctx context.Context, t *testing.T, guid string, metaTy
 }
 
 // waitForIngestedEdges waits until an ingested run has contributed its edges to
-// the graph. Edges are stored under the run rather than under the target object,
-// so the count is read by target GUID.
+// the graph. Ingested edges carry the run's meta GUID, so the target object's
+// context read cannot see them; the read is by target GUID so a facet that was
+// silently ignored fails with the count instead of a graph-shaped mystery.
 func waitForIngestedEdges(ctx context.Context, t *testing.T, targetGUID string, want int) {
 	t.Helper()
 
@@ -352,6 +354,22 @@ func postgresNamespace(source integrationenv.EngineSource, database string) stri
 
 func mssqlNamespace(source integrationenv.EngineSource) string {
 	return fmt.Sprintf("mssql://%s:%s", namespaceHost(source.Host), source.Port)
+}
+
+// logLoopbackCoverage records whether this run exercised the resolver's loopback
+// folding. A remote Docker host or a non-loopback external service leaves the
+// namespace and the data source with the same spelling, so the chain still passes
+// without proving that normalization.
+func logLoopbackCoverage(t *testing.T, sources ...integrationenv.EngineSource) {
+	t.Helper()
+
+	for _, source := range sources {
+		switch source.Host {
+		case "127.0.0.1", "localhost", "::1":
+			return
+		}
+	}
+	t.Log("source hosts are not loopback: the resolver's host folding was not exercised")
 }
 
 // namespaceHost spells a loopback source with the other loopback name, the way

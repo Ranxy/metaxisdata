@@ -129,7 +129,7 @@ Publishing a release is manual and does not consult this suite. Check the latest
 ```bash
 make test-integration-migrator       # LATEST.sql versus the increment chain only; this is the pull-request gate
 make test-integration-compile        # compile the integration-tagged packages without starting a container
-make test-integration-smoke          # every integration test plus migrator fresh-install, upgrade and legacy-adoption paths; skips (exit 0) without Docker or external services
+make test-integration-smoke          # every integration test plus migrator paths (includes the container-heavy engine and chain suites); skips (exit 0) without Docker or external services
 make test-integration                # the runner suite's real-server scenarios (-race), plus migrator paths; the merge-to-main and nightly gate
 make test-integration-shuffle        # the runner suite in a shuffled order, to catch order dependencies
 make test-integration-mysql          # the MySQL real-server scenarios only

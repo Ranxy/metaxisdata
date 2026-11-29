@@ -81,8 +81,9 @@ docker-down:
 	docker compose down
 
 # Every integration-tagged test, including the migrator's fresh-install, upgrade
-# and legacy-adoption paths. Skips (exit 0) when Docker is unavailable and no
-# external services are configured.
+# and legacy-adoption paths. It therefore pulls every engine image and starts the
+# chain's three sources; the per-suite targets exist for narrower runs. Skips
+# (exit 0) when Docker is unavailable and no external services are configured.
 test-integration-smoke:
 	GODEBUG=x509negativeserial=1 go test -count=1 -timeout=30m -tags=integration ./backend/test/integration/... ./backend/migrator/...
 

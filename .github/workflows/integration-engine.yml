@@ -85,9 +85,12 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      # go test -list runs the package's TestMain, so this guard also builds the
+      # package and starts its metadata environment; the run step repeats that
+      # setup. A filter that names nothing would otherwise be a green run.
       - name: Verify the configured test exists
         run: |
-          if ! tests=$(go test -tags=integration -list '.*' ${{ inputs.package }}); then
+          if ! tests=$(go test -tags=integration -list '.*' "${{ inputs.package }}"); then
             exit 1
           fi
           if ! printf '%s\n' "${tests}" | grep -Eq '${{ inputs.test }}'; then
@@ -99,4 +102,4 @@ jobs:
         run: >-
           go test -v -count=1 -timeout=20m -tags=integration
           -run '${{ inputs.test }}'
-          ${{ inputs.package }}
+          "${{ inputs.package }}"

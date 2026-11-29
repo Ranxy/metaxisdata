@@ -25,10 +25,9 @@ expected to be proven here; a change inside one pure function belongs in the her
 suite. A scenario that can pass with the real dependency replaced by a fake is in the wrong
 tree.
 
-The scenarios are self-contained and credential-free by default. The only exception is the
-opt-in real-model run, which reads its key from the environment and never writes it into
-the repository or its output; it stays opt-in because a real provider makes a red run
-non-reproducible and costs money.
+Scenarios stay credential-free by default. The single opt-in real-provider scenario reads
+its key from the environment only: a real model makes a red run non-reproducible and costs
+money, so it cannot become the normal path.
 
 ## The execution model
 
@@ -56,21 +55,22 @@ The invariants that follow from this model:
 
 ### The shared environment
 
-`TestMain` starts one metadata server per package and the scenarios run in parallel
-against it. The invariants that sharing forces:
+Every suite starts its own metadata environment and does not reset it between scenarios.
+The runner package starts two source groups—MySQL and PostgreSQL—each with its own metadata
+database and server process, and runs its scenarios in parallel; the metadata-only engine
+and chain packages run their scenarios sequentially against one environment. Within one
+environment the workspace is shared, which forces these rules:
 
 - A scenario's names must be derived from its own test name (instance id, source database,
   manual SQL id) so parallel runs cannot collide; engine limits bound the length, and a
   long test name is hashed rather than truncated ambiguously.
-- The workspace is shared. A scenario must never assert on a workspace-wide listing, a
-  search hit, or a global setting another scenario changes. The nightly shuffled-order pass
-  exists to make that rule fail loudly instead of intermittently.
-- A scenario that changes workspace switches or settings owns them and restores them; the
-  quality-agent suite uses a separate environment because it flips the switches the broad
-  data-quality suite reads.
-- Destructive SQL only touches databases the harness derived itself. The configured base
-  database and anything an operator pointed the external mode at are never dropped;
-  external services are treated as disposable, not as permission to clean house.
+- A scenario must never assert on a listing that another scenario can extend, nor on a
+  setting another scenario changes: scope the read to its own instance or GUID. The nightly
+  shuffled-order pass exists to make that failure loud instead of intermittent.
+- A scenario that changes workspace settings owns them and restores them. A suite that must
+  change switches the rest of its environment reads needs its own environment.
+- Destructive SQL only touches databases the harness derived itself; an external service is
+  disposable, not permission to clean house.
 
 ### The shared source server
 
@@ -119,7 +119,7 @@ retrievable, and the view carries the expected column edges.
 The invariants:
 
 - The shared contract is the invariant; a dialect difference belongs in that engine's
-  fixture, not in a forked harness. A new engine adds a fixture and a CI matrix row.
+  fixture, not in a forked harness.
 - The view-DDL assertion checks that the retrieved DDL is a view of the expected name, not
   its exact spelling: the MySQL-wire engines normalize the statement to
   `CREATE OR REPLACE VIEW`. Tightening it would make the shared contract engine-specific.
@@ -144,12 +144,12 @@ and name resolve to the same instance and GUID the schema sync wrote, the event'
 mapping is stored, the analyzer's edge on the middle engine joins it, and the public graph
 walks from the first engine to the last.
 
-Its assertions are deliberately exact: the node set, each node's object type and distance,
-and the complete column-edge set. Containment would pass while a dataset resolved to an
-external dataset, a second node carried the same object name, or a GUID lost its database
-segment—all of which are the addressing defects this scenario exists to catch. A future
-change that makes the graph "close" through a different address must fail here and be
-decided explicitly.
+Its assertions are deliberately exact—the node set, each node's object type and distance,
+and the complete column-edge set—because containment would still pass on the addressing
+defects the scenario exists to catch: a dataset resolved to an external dataset, a second
+node carrying the same object name, a GUID missing its database segment. A change that
+makes the graph "close" through a different address must fail here and be decided
+explicitly.
 
 The namespace host is written with the other spelling of loopback on purpose: producer JDBC
 URLs and manually registered data sources routinely disagree between `localhost` and
@@ -163,32 +163,27 @@ would multiply that cost by the number of engines.
 
 ## CI tiers and reporting
 
-The split follows what a failure costs, not how long a run takes. A pull request runs only
-the migration chain: an upgrade-breaking `LATEST.sql`/incremental drift is the one failure
-worth blocking a merge, and that chain is cheap to prove against PostgreSQL. The full
-runner, quality-agent and migrator tier runs when a change lands on main, where nobody
-waits for it. The nightly tier carries what is expensive or environment-dependent:
-representative deployment database versions, a shuffled-order pass, the additional engines,
-the OceanBase boundary and the cross-engine chain. Its matrix is representative rather than
-exhaustive; a database version worth supporting in a deployment belongs there, not every
-combination of versions.
+The split follows what a failure costs. The only integration *suite* a pull request runs is
+the migration chain, and only when its path filter matches: an upgrade-breaking
+`LATEST.sql`/incremental drift is the one failure worth blocking a merge, and that chain is
+cheap to prove against PostgreSQL. Every pull request still compiles the integration-tagged
+packages, so a new scenario cannot merge unbuildable. The full runner, quality-agent and
+migrator tier runs when a change lands on main, where nobody waits for it. The nightly tier
+carries the expensive, environment-dependent work; its database matrix is representative
+rather than exhaustive, and a version worth supporting in a deployment belongs there. The
+shuffled-order pass runs the runner package because that suite runs scenarios in parallel;
+the metadata-only engine and chain packages execute theirs one at a time, so a scenario
+there cannot observe another's mid-run write.
 
-The shuffled pass covers the runner package because that is where the shared-workspace
-hazard lives; the quality-agent suite owns a separate environment and its own switches, so
-it has no equivalent shared listing to corrupt. Two guards turn a silent pass into a red
-run, because a missing result is worse than a failure:
+Two guards turn a silent pass into a red run, because a missing result is worse than a
+failure. A `-run` filter that matches nothing makes `go test` exit 0, so each scenario job
+checks that its filter names a test—a renamed scenario therefore has to update its caller
+or the leg turns red. The nightly status script fails closed when a result it needs is
+unset, so a green tracking issue cannot hide a red run; its own shell tests pin that
+decision because the failure it prevents is invisible until someone trusts it.
 
-- A `-run` filter that matches nothing makes `go test` exit 0, so each scenario job lists
-  the package's tests first and fails when its configured filter names none. Renaming a
-  top-level engine or chain scenario therefore has to update the caller; forgetting is a red
-  leg, not a leg that quietly tests nothing.
-- The nightly status script fails closed when a result it needs is unset, and its own shell
-  tests pin the decision. The failure it prevents—a green tracking issue hiding a red
-  run—is invisible until someone trusts it.
-
-None of these checks is a required status check on `main`: a path-filtered workflow leaves
-its check pending on every pull request it skips, which blocks merges. A red gate is a
-convention here, so the reviewer has to look at it.
+A red gate is a convention, not a required check: making one required turns every pull
+request that skips its path filter into a blocked merge.
 
 ## What must not break
 

@@ -34,7 +34,7 @@ permissions:
 
 jobs:
   suite:
-    name: postgres:${{ inputs.postgres }} mysql:${{ inputs.mysql }}
+    name: postgres:${{ inputs.postgres }} mysql:${{ inputs.mysql }}${{ inputs.shuffle && ' (shuffled)' || '' }}
     runs-on: ubuntu-latest
     # Headroom over the Makefile's -timeout=20m, so a hung test reports its own
     # stack instead of being killed by the job.
