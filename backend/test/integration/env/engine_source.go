@@ -13,7 +13,7 @@ import (
 
 	"github.com/docker/go-connections/nat"
 	// Register the MySQL driver for the MySQL-wire sources (MariaDB, TiDB,
-	// StarRocks, and later Doris).
+	// StarRocks, Doris).
 	"github.com/go-sql-driver/mysql"
 	// Register the SQL Server driver for the harness' direct readiness and
 	// fixture SQL.
@@ -93,7 +93,7 @@ func startMSSQLSource(ctx context.Context, t *testing.T) EngineSource {
 			Image: mssqlImage,
 			Env: map[string]string{
 				"ACCEPT_EULA":       "Y",
-				"MSSQL_SA_PASSWORD": mssqlSAPassword,
+				"MSSQL_SA_PASSWORD": source.Password,
 				"MSSQL_PID":         "Developer",
 			},
 			ExposedPorts: []string{"1433/tcp"},
@@ -300,7 +300,9 @@ func requireEngineReady(ctx context.Context, t *testing.T, source EngineSource) 
 
 	var lastErr error
 	ready := assert.Eventually(t, func() bool {
-		lastErr = source.Ping(ctx)
+		pingCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		lastErr = source.Ping(pingCtx)
 		return lastErr == nil
 	}, 90*time.Second, time.Second)
 	if !ready {

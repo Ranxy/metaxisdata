@@ -1,6 +1,6 @@
 # Integration Tests
 
-This directory contains the backend integration test harnesses and runner-level end-to-end scenarios. The runner suites carry the `integration` build tag, start the real server and run against real PostgreSQL + MySQL; the separate `engine/` suite adds the other supported engines one at a time, starting with SQL Server. The `env/` and `dockerutil/` unit tests are hermetic.
+This directory contains the backend integration test harnesses and runner-level end-to-end scenarios. The runner suites carry the `integration` build tag, start the real server and run against real PostgreSQL + MySQL; the separate `engine/` suite adds the other supported engines one at a time. The `env/` and `dockerutil/` unit tests are hermetic.
 
 ## Execution modes
 
@@ -76,7 +76,9 @@ make test-integration-engine           # every engine conformance scenario
 ```
 
 The suite skips (exit 0) without Docker or external services, like the runner suites. Its top-level test names are
-also the nightly job's `-run` filters, so a failure names the engine rather than the whole package.
+also the nightly job's `-run` filters, so a failure names the engine rather than the whole package. OceanBase is a
+no-container boundary scenario (it asserts the analyzer-skip result on a manual SQL), so it runs in its own short
+matrix leg rather than starting a source engine.
 
 ### Docker-less runs
 
@@ -90,9 +92,9 @@ The harness treats external services as disposable, but only drops databases it 
 
 CI is split into three tiers, so the slow suite never sits between a change and its merge:
 
-- **Pull request** — [integration.yml](../../../.github/workflows/integration.yml) runs `make test-integration-migrator`, and only when a change touches `backend/migrator/**`, the container probe the migrator shares with the harness, `go.mod`/`go.sum`, the Makefile or any integration workflow. That package is six scenarios — fresh install, upgrade, legacy adoption, LATEST versus the increment chain, concurrent replicas and the profile-budget data migration — and the check costs about a minute. LATEST.sql drifting from the incrementals is the failure that breaks every upgrade. All pull requests also compile the integration-tagged packages with `make test-integration-compile`, so a new engine file cannot merge without being buildable.
+- **Pull request** — [integration.yml](../../../.github/workflows/integration.yml) runs `make test-integration-migrator`, and only when a change touches `backend/migrator/**`, the container probe the migrator shares with the harness, `go.mod`/`go.sum`, the Makefile or any integration workflow. That package is six scenarios — fresh install, upgrade, legacy adoption, LATEST versus the increment chain, concurrent replicas and the profile-budget data migration — and the check costs about a minute. LATEST.sql drifting from the incrementals is the failure that breaks every upgrade. The CI unit job also compiles the integration-tagged packages with `make test-integration-compile`, so a new engine file cannot merge without being buildable.
 - **Merge to main** — the same workflow calls [integration-suite.yml](../../../.github/workflows/integration-suite.yml) for the full `make test-integration`. Nobody waits on it, and main is verified minutes after the merge instead of at the next nightly; a red run shows as a failed check on the merge commit, while the tracking issue below is the nightly's.
-- **Nightly** — [nightly.yml](../../../.github/workflows/nightly.yml) runs that same reusable suite on three legs at 02:00 Asia/Shanghai: the baseline (PostgreSQL 16 + MySQL 8.4), PostgreSQL 17, and MySQL 8.0. It also calls [integration-engine.yml](../../../.github/workflows/integration-engine.yml) once per engine in a parallel `engines` matrix (SQL Server, MariaDB, TiDB, StarRocks, Doris). A red core or engine leg opens or refreshes one tracking issue, the pull request that fixes the failure closes it, and a green run leaves it open; [nightly-issue.test.sh](../../../.github/scripts/nightly-issue.test.sh) pins those decisions in the `Scripts` workflow. `workflow_dispatch` takes a `ref`, so a risky branch can be put through the full matrix before it merges.
+- **Nightly** — [nightly.yml](../../../.github/workflows/nightly.yml) runs that same reusable suite on three legs at 02:00 Asia/Shanghai: the baseline (PostgreSQL 16 + MySQL 8.4), PostgreSQL 17, and MySQL 8.0. It also calls [integration-engine.yml](../../../.github/workflows/integration-engine.yml) once per engine in a parallel `engines` matrix (SQL Server, MariaDB, TiDB, StarRocks, Doris) plus the no-container OceanBase boundary leg. A red core or engine leg opens or refreshes one tracking issue, the pull request that fixes the failure closes it, and a green run leaves it open; [nightly-issue.test.sh](../../../.github/scripts/nightly-issue.test.sh) pins those decisions in the `Scripts` workflow. `workflow_dispatch` takes a `ref`, so a risky branch can be put through the full matrix before it merges.
 
 The merge and nightly core tiers use GitHub Actions `services` for PostgreSQL and MySQL and pass the endpoints in through the `INTEGRATION_*` variables above; the engine jobs start their own metadata PostgreSQL and source engine with `testcontainers`, and the pull-request gate starts its own containers the same way.
 
@@ -115,7 +117,7 @@ Publishing a release is manual and does not consult this suite. Check the latest
 make test-integration-migrator       # LATEST.sql versus the increment chain only; this is the pull-request gate
 make test-integration-compile        # compile the integration-tagged packages without starting a container
 make test-integration-smoke          # every integration test plus migrator fresh-install, upgrade and legacy-adoption paths; skips (exit 0) without Docker or external services
-make test-integration                # every real-server scenario (-race), plus the migrator paths; the merge-to-main and nightly gate
+make test-integration                # the runner suite's real-server scenarios (-race), plus migrator paths; the merge-to-main and nightly gate
 make test-integration-mysql          # the MySQL real-server scenarios only
 make test-integration-engine-mssql   # the SQL Server conformance scenario only
 make test-integration-engine-mariadb   # the MariaDB conformance scenario only

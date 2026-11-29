@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
@@ -68,7 +69,7 @@ func (r *engineRun) waitForQualityExecution(t *testing.T, executionName string) 
 	t.Helper()
 
 	var execution *v1pb.QualityExecution
-	require.Eventually(t, func() bool {
+	completed := assert.Eventually(t, func() bool {
 		resp, err := r.qualityClient().GetQualityExecution(r.ctx, engineAuthorizedRequest(r.env.AdminToken(), &v1pb.GetQualityExecutionRequest{
 			Name: executionName,
 		}))
@@ -77,7 +78,8 @@ func (r *engineRun) waitForQualityExecution(t *testing.T, executionName string) 
 		}
 		execution = resp.Msg
 		return execution.GetState() == v1pb.QualityExecutionState_QUALITY_EXECUTION_STATE_COMPLETED
-	}, 60*time.Second, 250*time.Millisecond, "quality execution %s never completed", executionName)
+	}, 60*time.Second, 250*time.Millisecond)
+	require.Truef(t, completed, "quality execution %s never completed; server logs:\n%s", executionName, r.env.ServerLogs())
 	return execution
 }
 

@@ -84,7 +84,7 @@ docker-down:
 # and legacy-adoption paths. Skips (exit 0) when Docker is unavailable and no
 # external services are configured.
 test-integration-smoke:
-	go test -count=1 -tags=integration ./backend/test/integration/... ./backend/migrator/...
+	GODEBUG=x509negativeserial=1 go test -count=1 -timeout=30m -tags=integration ./backend/test/integration/... ./backend/migrator/...
 
 # The MySQL real-server scenarios. The shared harness still starts both source
 # databases, so this only narrows which tests run.
@@ -95,22 +95,22 @@ test-integration-mysql:
 # PostgreSQL and the one source engine it names; the MSSQL image needs the
 # GODEBUG escape hatch for its certificate under Go 1.23 and later.
 test-integration-engine:
-	go test -v -count=1 -tags=integration ./backend/test/integration/engine
+	GODEBUG=x509negativeserial=1 go test -v -count=1 -timeout=30m -tags=integration ./backend/test/integration/engine
 
 test-integration-engine-mssql:
-	GODEBUG=x509negativeserial=1 go test -v -count=1 -tags=integration -run '^TestMSSQLConformanceRealServerIntegration$$' ./backend/test/integration/engine
+	GODEBUG=x509negativeserial=1 go test -v -count=1 -timeout=20m -tags=integration -run '^TestMSSQLConformanceRealServerIntegration$$' ./backend/test/integration/engine
 
 test-integration-engine-mariadb:
-	go test -v -count=1 -tags=integration -run '^TestMariaDBConformanceRealServerIntegration$$' ./backend/test/integration/engine
+	go test -v -count=1 -timeout=20m -tags=integration -run '^TestMariaDBConformanceRealServerIntegration$$' ./backend/test/integration/engine
 
 test-integration-engine-tidb:
-	go test -v -count=1 -tags=integration -run '^TestTiDBConformanceRealServerIntegration$$' ./backend/test/integration/engine
+	go test -v -count=1 -timeout=20m -tags=integration -run '^TestTiDBConformanceRealServerIntegration$$' ./backend/test/integration/engine
 
 test-integration-engine-starrocks:
-	go test -v -count=1 -tags=integration -run '^TestStarRocksConformanceRealServerIntegration$$' ./backend/test/integration/engine
+	go test -v -count=1 -timeout=20m -tags=integration -run '^TestStarRocksConformanceRealServerIntegration$$' ./backend/test/integration/engine
 
 test-integration-engine-doris:
-	go test -v -count=1 -tags=integration -run '^TestDorisConformanceRealServerIntegration$$' ./backend/test/integration/engine
+	go test -v -count=1 -timeout=20m -tags=integration -run '^TestDorisConformanceRealServerIntegration$$' ./backend/test/integration/engine
 
 # Compile the integration-tagged packages without running them. This is the
 # pull-request gate for code that only `go test -tags=integration` would build.

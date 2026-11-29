@@ -156,6 +156,19 @@ reset
 echo "- [baseline](https://example.invalid/1)" >"${work}/state/jobs"
 run_case "red core leg opens a tracking issue" 0 "LABEL LIST JOBS CREATE" RESULT=failure ENGINE_RESULT=success
 
+# A missing core result is a wiring mistake, not "nothing failed".
+reset
+run_case "missing suite result fails closed" 1 "" RESULT=
+
+# A missing engine result keeps the old compatibility default of success.
+reset
+run_case "missing engine result falls back to success" 0 "" ENGINE_RESULT=
+
+# A cancelled core leg with a failed engine leg is still red.
+reset
+echo "- [doris](https://example.invalid/4)" >"${work}/state/jobs"
+run_case "cancelled core with red engine is red" 0 "LABEL LIST JOBS CREATE" RESULT=cancelled ENGINE_RESULT=failure
+
 # Cancelled and skipped legs are not results.
 reset
 run_case "cancelled" 0 "" RESULT=cancelled
