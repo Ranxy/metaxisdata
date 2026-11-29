@@ -44,6 +44,10 @@ fi
 # not a result: the issue belongs to a failure somebody still has to fix, and a
 # green run must leave it open for the same reason.
 suite_result="${SUITE_RESULT:-${RESULT:-}}"
+if [[ -z "${suite_result}" ]]; then
+  echo "SUITE_RESULT or RESULT must be set" >&2
+  exit 1
+fi
 engine_result="${ENGINE_RESULT:-success}"
 if [[ "${suite_result}" != "failure" && "${engine_result}" != "failure" ]]; then
   if [[ "${suite_result}" == "success" && "${engine_result}" == "success" ]]; then

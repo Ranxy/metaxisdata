@@ -48,7 +48,6 @@ jobs:
       ref: ${{ inputs.ref || github.sha }}
 
   engines:
-    name: ${{ matrix.engine }}
     strategy:
       fail-fast: false
       matrix:
@@ -56,6 +55,21 @@ jobs:
           - engine: mssql
             test: '^TestMSSQLConformanceRealServerIntegration$'
             timeout: 30
+          - engine: mariadb
+            test: '^TestMariaDBConformanceRealServerIntegration$'
+            timeout: 30
+          - engine: tidb
+            test: '^TestTiDBConformanceRealServerIntegration$'
+            timeout: 30
+          - engine: starrocks
+            test: '^TestStarRocksConformanceRealServerIntegration$'
+            timeout: 30
+          - engine: doris
+            test: '^TestDorisConformanceRealServerIntegration$'
+            timeout: 30
+          - engine: oceanbase
+            test: '^TestOceanBaseLineageIsSkippedRealServerIntegration$'
+            timeout: 20
     uses: ./.github/workflows/integration-engine.yml
     with:
       engine: ${{ matrix.engine }}

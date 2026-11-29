@@ -16,24 +16,48 @@ import (
 )
 
 const (
-	postgresImage = "postgres:16-alpine"
-	mysqlImage    = "mysql:8.4"
-	mssqlImage    = "mcr.microsoft.com/mssql/server:2019-latest"
+	postgresImage  = "postgres:16-alpine"
+	mysqlImage     = "mysql:8.4"
+	mariadbImage   = "mariadb:11.4"
+	tidbImage      = "pingcap/tidb:v8.5.3"
+	starrocksImage = "starrocks/allin1-ubuntu:4.1-latest"
+	dorisImage     = "apache/doris:all-in-one-4.1.3"
+	mssqlImage     = "mcr.microsoft.com/mssql/server:2019-latest"
 
-	integrationPostgresHostEnv     = "INTEGRATION_POSTGRES_HOST"
-	integrationPostgresPortEnv     = "INTEGRATION_POSTGRES_PORT"
-	integrationPostgresDBEnv       = "INTEGRATION_POSTGRES_DB"
-	integrationPostgresUserEnv     = "INTEGRATION_POSTGRES_USER"
-	integrationPostgresPasswordEnv = "INTEGRATION_POSTGRES_PASSWORD"
-	integrationMySQLHostEnv        = "INTEGRATION_MYSQL_HOST"
-	integrationMySQLPortEnv        = "INTEGRATION_MYSQL_PORT"
-	integrationMySQLUserEnv        = "INTEGRATION_MYSQL_USER"
-	integrationMySQLPasswordEnv    = "INTEGRATION_MYSQL_PASSWORD"
-	integrationMSSQLHostEnv        = "INTEGRATION_MSSQL_HOST"
-	integrationMSSQLPortEnv        = "INTEGRATION_MSSQL_PORT"
-	integrationMSSQLUserEnv        = "INTEGRATION_MSSQL_USER"
-	integrationMSSQLPasswordEnv    = "INTEGRATION_MSSQL_PASSWORD"
-	integrationMSSQLDBEnv          = "INTEGRATION_MSSQL_DB"
+	integrationPostgresHostEnv      = "INTEGRATION_POSTGRES_HOST"
+	integrationPostgresPortEnv      = "INTEGRATION_POSTGRES_PORT"
+	integrationPostgresDBEnv        = "INTEGRATION_POSTGRES_DB"
+	integrationPostgresUserEnv      = "INTEGRATION_POSTGRES_USER"
+	integrationPostgresPasswordEnv  = "INTEGRATION_POSTGRES_PASSWORD"
+	integrationMySQLHostEnv         = "INTEGRATION_MYSQL_HOST"
+	integrationMySQLPortEnv         = "INTEGRATION_MYSQL_PORT"
+	integrationMySQLUserEnv         = "INTEGRATION_MYSQL_USER"
+	integrationMySQLPasswordEnv     = "INTEGRATION_MYSQL_PASSWORD"
+	integrationMSSQLHostEnv         = "INTEGRATION_MSSQL_HOST"
+	integrationMSSQLPortEnv         = "INTEGRATION_MSSQL_PORT"
+	integrationMSSQLUserEnv         = "INTEGRATION_MSSQL_USER"
+	integrationMSSQLPasswordEnv     = "INTEGRATION_MSSQL_PASSWORD"
+	integrationMSSQLDBEnv           = "INTEGRATION_MSSQL_DB"
+	integrationMariaDBHostEnv       = "INTEGRATION_MARIADB_HOST"
+	integrationMariaDBPortEnv       = "INTEGRATION_MARIADB_PORT"
+	integrationMariaDBUserEnv       = "INTEGRATION_MARIADB_USER"
+	integrationMariaDBPasswordEnv   = "INTEGRATION_MARIADB_PASSWORD"
+	integrationMariaDBDBEnv         = "INTEGRATION_MARIADB_DB"
+	integrationTiDBHostEnv          = "INTEGRATION_TIDB_HOST"
+	integrationTiDBPortEnv          = "INTEGRATION_TIDB_PORT"
+	integrationTiDBUserEnv          = "INTEGRATION_TIDB_USER"
+	integrationTiDBPasswordEnv      = "INTEGRATION_TIDB_PASSWORD"
+	integrationTiDBDBEnv            = "INTEGRATION_TIDB_DB"
+	integrationStarRocksHostEnv     = "INTEGRATION_STARROCKS_HOST"
+	integrationStarRocksPortEnv     = "INTEGRATION_STARROCKS_PORT"
+	integrationStarRocksUserEnv     = "INTEGRATION_STARROCKS_USER"
+	integrationStarRocksPasswordEnv = "INTEGRATION_STARROCKS_PASSWORD"
+	integrationStarRocksDBEnv       = "INTEGRATION_STARROCKS_DB"
+	integrationDorisHostEnv         = "INTEGRATION_DORIS_HOST"
+	integrationDorisPortEnv         = "INTEGRATION_DORIS_PORT"
+	integrationDorisUserEnv         = "INTEGRATION_DORIS_USER"
+	integrationDorisPasswordEnv     = "INTEGRATION_DORIS_PASSWORD"
+	integrationDorisDBEnv           = "INTEGRATION_DORIS_DB"
 )
 
 // integrationServiceGroup is one database an external-service deployment can
@@ -47,6 +71,10 @@ var integrationServiceGroups = []integrationServiceGroup{
 	{hostEnv: integrationPostgresHostEnv, portEnv: integrationPostgresPortEnv},
 	{hostEnv: integrationMySQLHostEnv, portEnv: integrationMySQLPortEnv},
 	{hostEnv: integrationMSSQLHostEnv, portEnv: integrationMSSQLPortEnv},
+	{hostEnv: integrationMariaDBHostEnv, portEnv: integrationMariaDBPortEnv},
+	{hostEnv: integrationTiDBHostEnv, portEnv: integrationTiDBPortEnv},
+	{hostEnv: integrationStarRocksHostEnv, portEnv: integrationStarRocksPortEnv},
+	{hostEnv: integrationDorisHostEnv, portEnv: integrationDorisPortEnv},
 }
 
 // ErrDockerUnavailable reports that no Docker-compatible container runtime could

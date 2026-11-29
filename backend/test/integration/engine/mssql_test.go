@@ -79,7 +79,7 @@ func assertMSSQLColumnMetadata(t *testing.T, run *engineRun) {
 	require.False(t, users.GetColumns()[2].GetNullable())
 
 	orders := run.env.GetMetadata(run.ctx, t, run.ordersGUID, v1pb.MetaType_TABLE).GetTableMetadata()
-	note := columnByName(orders.GetColumns(), "note")
+	note := noteColumn(orders.GetColumns())
 	require.NotNil(t, note)
 	require.True(t, note.GetNullable())
 	require.Equal(t, "nvarchar(100)", note.GetType())
@@ -235,9 +235,9 @@ func assertMSSQLDroppedDatabaseIsHidden(t *testing.T, run *engineRun) {
 	require.True(t, row.Deleted, "a database the target no longer has must not stay visible")
 }
 
-func columnByName(columns []*v1pb.ColumnMetadata, name string) *v1pb.ColumnMetadata {
+func noteColumn(columns []*v1pb.ColumnMetadata) *v1pb.ColumnMetadata {
 	for _, column := range columns {
-		if column.GetName() == name {
+		if column.GetName() == "note" {
 			return column
 		}
 	}

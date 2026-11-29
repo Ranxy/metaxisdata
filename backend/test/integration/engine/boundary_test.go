@@ -26,7 +26,7 @@ import (
 func TestOceanBaseLineageIsSkippedRealServerIntegration(t *testing.T) {
 	ctx := context.Background()
 	instanceID := boundaryInstanceID(t)
-	database := boundaryDatabaseName(t)
+	database := engineDatabaseName(t)
 
 	instance, err := metadataEnv.CreateEngineInstance(
 		ctx,
@@ -82,12 +82,4 @@ func boundaryInstanceID(t *testing.T) string {
 	hasher := fnv.New32a()
 	_, _ = hasher.Write([]byte(t.Name()))
 	return fmt.Sprintf("it-engine-oceanbase-%08x", hasher.Sum32())
-}
-
-func boundaryDatabaseName(t *testing.T) string {
-	t.Helper()
-
-	hasher := fnv.New32a()
-	_, _ = hasher.Write([]byte(t.Name()))
-	return fmt.Sprintf("it_app_%08x", hasher.Sum32())
 }

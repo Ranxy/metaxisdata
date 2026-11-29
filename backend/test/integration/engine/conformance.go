@@ -47,7 +47,6 @@ type engineRun struct {
 	ctx        context.Context
 	env        *integrationenv.ServiceEnv
 	source     integrationenv.EngineSource
-	instance   *v1pb.Instance
 	fixture    engineFixture
 	usersGUID  string
 	ordersGUID string
@@ -64,11 +63,16 @@ func (r *engineRun) fullDatabaseName() string {
 func runEngineConformance(t *testing.T, source integrationenv.EngineSource, fixture engineFixture) *engineRun {
 	t.Helper()
 	require.NotNil(t, fixture.Setup, "an engine fixture needs a setup function")
+	require.Equal(t, source.Engine, fixture.Engine, "the fixture and the source must name the same engine")
 
 	ctx := context.Background()
 	fixture.instanceID = engineInstanceID(t, source.Engine)
 	fixture.database = engineDatabaseName(t)
 
+	// External-service mode shares one long-lived engine, so a run killed before
+	// its cleanup can leave this derived database behind. Dropping it first keeps
+	// a rerun independent of the previous process.
+	_ = source.DropDatabase(ctx, fixture.database)
 	require.NoError(t, source.CreateDatabase(ctx, fixture.database))
 	t.Cleanup(func() {
 		_ = source.DropDatabase(context.Background(), fixture.database)
@@ -85,6 +89,11 @@ func runEngineConformance(t *testing.T, source integrationenv.EngineSource, fixt
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		_, _ = metadataEnv.DeleteInstance(context.Background(), instance.GetName())
+	})
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("engine integration server logs:\n%s", metadataEnv.ServerLogs())
+		}
 	})
 
 	metadataEnv.EnsureDatabaseVisible(ctx, t, instance.GetName(), fixture.database)
@@ -107,6 +116,10 @@ func runEngineConformance(t *testing.T, source integrationenv.EngineSource, fixt
 	require.Contains(t, ddl, "CREATE TABLE")
 	require.Contains(t, ddl, "users")
 
+	viewDDL := metadataEnv.GetSchemaString(ctx, t, viewGUID, v1pb.MetaType_VIEW)
+	require.Contains(t, viewDDL, "VIEW")
+	require.Contains(t, viewDDL, "user_order_view")
+
 	version := waitForLineageVersion(ctx, t, viewGUID)
 	require.Nil(t, version.ErrorMessage, "unexpected lineage analysis error: %v", version.ErrorMessage)
 
@@ -121,7 +134,6 @@ func runEngineConformance(t *testing.T, source integrationenv.EngineSource, fixt
 		ctx:        ctx,
 		env:        metadataEnv,
 		source:     source,
-		instance:   instance,
 		fixture:    fixture,
 		usersGUID:  usersGUID,
 		ordersGUID: ordersGUID,

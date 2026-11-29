@@ -1,4 +1,4 @@
-.PHONY: run build build-release build-cli build-embed build-binary frontend-dist docker-build docker-build-dev docker-up docker-down test-integration-smoke test-integration-migrator test-integration-mysql test-integration-data-quality test-integration-quality-agent test-integration-quality-agent-scale test-integration-engine test-integration-engine-mssql test-integration-compile test-integration
+.PHONY: run build build-release build-cli build-embed build-binary frontend-dist docker-build docker-build-dev docker-up docker-down test-integration-smoke test-integration-migrator test-integration-mysql test-integration-data-quality test-integration-quality-agent test-integration-quality-agent-scale test-integration-engine test-integration-engine-mssql test-integration-engine-mariadb test-integration-engine-tidb test-integration-engine-starrocks test-integration-engine-doris test-integration-compile test-integration
 
 # Build metadata baked into the binary: `metaxisdata --version` and the SPA's
 # user menu read it, so a binary built here can be matched to a commit. The
@@ -84,7 +84,7 @@ docker-down:
 # and legacy-adoption paths. Skips (exit 0) when Docker is unavailable and no
 # external services are configured.
 test-integration-smoke:
-	go test -count=1 -tags=integration ./backend/test/integration/... ./backend/migrator/...
+	GODEBUG=x509negativeserial=1 go test -count=1 -timeout=30m -tags=integration ./backend/test/integration/... ./backend/migrator/...
 
 # The MySQL real-server scenarios. The shared harness still starts both source
 # databases, so this only narrows which tests run.
@@ -95,10 +95,22 @@ test-integration-mysql:
 # PostgreSQL and the one source engine it names; the MSSQL image needs the
 # GODEBUG escape hatch for its certificate under Go 1.23 and later.
 test-integration-engine:
-	go test -v -count=1 -tags=integration ./backend/test/integration/engine
+	GODEBUG=x509negativeserial=1 go test -v -count=1 -timeout=30m -tags=integration ./backend/test/integration/engine
 
 test-integration-engine-mssql:
-	GODEBUG=x509negativeserial=1 go test -v -count=1 -tags=integration -run '^TestMSSQLConformanceRealServerIntegration$$' ./backend/test/integration/engine
+	GODEBUG=x509negativeserial=1 go test -v -count=1 -timeout=20m -tags=integration -run '^TestMSSQLConformanceRealServerIntegration$$' ./backend/test/integration/engine
+
+test-integration-engine-mariadb:
+	go test -v -count=1 -timeout=20m -tags=integration -run '^TestMariaDBConformanceRealServerIntegration$$' ./backend/test/integration/engine
+
+test-integration-engine-tidb:
+	go test -v -count=1 -timeout=20m -tags=integration -run '^TestTiDBConformanceRealServerIntegration$$' ./backend/test/integration/engine
+
+test-integration-engine-starrocks:
+	go test -v -count=1 -timeout=20m -tags=integration -run '^TestStarRocksConformanceRealServerIntegration$$' ./backend/test/integration/engine
+
+test-integration-engine-doris:
+	go test -v -count=1 -timeout=20m -tags=integration -run '^TestDorisConformanceRealServerIntegration$$' ./backend/test/integration/engine
 
 # Compile the integration-tagged packages without running them. This is the
 # pull-request gate for code that only `go test -tags=integration` would build.
@@ -111,7 +123,7 @@ test-integration-compile:
 # The regex anchor needs a doubled dollar: make would otherwise read `$'` as a
 # one-character variable and hand the shell an unterminated quote.
 test-integration-data-quality:
-	go test -v -count=1 -tags=integration -run '^(TestDataQualityEnumValidationRealServerIntegration|TestDataQualityJourneyMySQLRealServerIntegration|TestDataQualityScheduleTiersRealServerIntegration|TestDataQualityIntervalCadenceSlotsRealServerIntegration|TestDataQualityTargetWithoutScheduleRowRealServerIntegration|TestDataQualityPersonalDataRedactionRealServerIntegration|TestDataQualityRuleTemplateRealServerIntegration|TestDataQualityCodeTableRealServerIntegration)$$' ./backend/test/integration/runner
+	go test -v -count=1 -tags=integration -run '^(TestDataQualityEnumValidationRealServerIntegration|TestDataQualityJourneyMySQLRealServerIntegration|TestDataQualityScheduleTiersRealServerIntegration|TestDataQualityIntervalCadenceSlotsRealServerIntegration|TestDataQualityTargetWithoutScheduleRowRealServerIntegration|TestDataQualityPersonalDataRedactionRealServerIntegration|TestDataQualityRuleTemplateRealServerIntegration|TestDataQualityCodeTableRealServerIntegration|TestPostgresQualityRulesExecuteRealServerIntegration)$$' ./backend/test/integration/runner
 
 # The quality-agent suite owns a PostgreSQL service environment: real store contracts,
 # the engine loop, and one real-server owner path. It never needs MySQL.

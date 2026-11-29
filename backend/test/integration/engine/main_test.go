@@ -47,5 +47,6 @@ func TestMain(m *testing.M) {
 	metadataEnv = env
 	m.Run()
 	cleanup()
+	integrationenv.CleanupIntegrationServerBinaryCache()
 	cancel()
 }

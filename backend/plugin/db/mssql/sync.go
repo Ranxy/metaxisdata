@@ -63,8 +63,14 @@ func (d *Driver) SyncInstance(ctx context.Context) (*db.InstanceMetadata, error)
 func (d *Driver) SyncDBSchema(ctx context.Context) (*storepb.DatabaseSchemaMetadata, error) {
 	txn, err := d.db.BeginTx(ctx, nil)
 	if err != nil {
-		if isMissingDatabaseError(err) {
-			return nil, common.Errorf(common.NotFound, "database %q is not openable: %v", d.databaseName, err)
+		if isCannotOpenDatabaseError(err) {
+			exists, checkErr := d.databaseExists(ctx)
+			if checkErr == nil && !exists {
+				return nil, common.Errorf(common.NotFound, "database %q does not exist", d.databaseName)
+			}
+			// The database exists but this login cannot open it (offline,
+			// restoring, or missing permission). Keep it visible and fail the
+			// sync instead of mirroring an absence the target does not report.
 		}
 		return nil, err
 	}
@@ -143,12 +149,11 @@ func (d *Driver) SyncDBSchema(ctx context.Context) (*storepb.DatabaseSchemaMetad
 // requested database cannot be opened (error 4060).
 const sqlServerCannotOpenDatabase = 4060
 
-// isMissingDatabaseError recognizes the login failure SQL Server raises when the
-// requested database cannot be opened: it was dropped, is offline, or the login
-// lost access. The caller mirrors the target's inventory on NotFound, so the row
-// is hidden instead of staying visible with a failing sync; the next instance
-// enumeration restores it if the database is reachable again.
-func isMissingDatabaseError(err error) bool {
+// isCannotOpenDatabaseError recognizes the login failure SQL Server raises when
+// the requested database cannot be opened, without deciding whether it is gone
+// or merely inaccessible. Only the caller, after checking the catalog, can turn
+// that into NotFound.
+func isCannotOpenDatabaseError(err error) bool {
 	if err == nil {
 		return false
 	}
@@ -160,6 +165,21 @@ func isMissingDatabaseError(err error) bool {
 	// the message is the remaining stable marker.
 	message := err.Error()
 	return strings.Contains(message, "login error") && strings.Contains(message, "Cannot open database")
+}
+
+// databaseExists asks the master connection whether the target database is in
+// the catalog. A check that fails is not evidence of absence.
+func (d *Driver) databaseExists(ctx context.Context) (bool, error) {
+	if d.masterDB == nil {
+		return false, errors.New("master connection is not available")
+	}
+	var count int
+	if err := d.masterDB.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM sys.databases WHERE name = @p1", d.databaseName,
+	).Scan(&count); err != nil {
+		return false, err
+	}
+	return count > 0, nil
 }
 
 func getSchemas(txn *sql.Tx) ([]string, error) {

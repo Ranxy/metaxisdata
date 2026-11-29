@@ -60,7 +60,7 @@ jobs:
       # compiles them. Vet is the cheap pull-request gate that catches a broken
       # engine conformance file without starting a container.
       - name: Compile integration suites
-        run: go vet -tags=integration ./backend/test/integration/... ./backend/migrator/...
+        run: make test-integration-compile
 
   lint:
     name: Lint

@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestIsMissingDatabaseError(t *testing.T) {
+func TestIsCannotOpenDatabaseError(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -50,7 +50,7 @@ func TestIsMissingDatabaseError(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			require.Equal(t, test.want, isMissingDatabaseError(test.err))
+			require.Equal(t, test.want, isCannotOpenDatabaseError(test.err))
 		})
 	}
 }

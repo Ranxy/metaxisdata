@@ -1298,7 +1298,9 @@ func (d *Driver) getForeignKeyList(ctx context.Context, databaseName string) (ma
 			COLUMN_NAME,
 			REFERENCED_COLUMN_NAME
 		FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE
-		WHERE POSITION_IN_UNIQUE_CONSTRAINT IS NOT NULL AND LOWER(CONSTRAINT_SCHEMA) = ?
+		WHERE REFERENCED_TABLE_NAME IS NOT NULL
+		  AND POSITION_IN_UNIQUE_CONSTRAINT IS NOT NULL
+		  AND LOWER(CONSTRAINT_SCHEMA) = ?
 		ORDER BY TABLE_NAME, CONSTRAINT_NAME, ORDINAL_POSITION;
 	`
 
@@ -1334,7 +1336,10 @@ func (d *Driver) getForeignKeyList(ctx context.Context, databaseName string) (ma
 	}
 	defer kcuQueryRows.Close()
 	for kcuQueryRows.Next() {
-		var tableName, fkName, column, referencedColumn string
+		var (
+			tableName, fkName, column string
+			referencedColumn          sql.NullString
+		)
 		if err := kcuQueryRows.Scan(
 			&tableName,
 			&fkName,
@@ -1343,10 +1348,15 @@ func (d *Driver) getForeignKeyList(ctx context.Context, databaseName string) (ma
 		); err != nil {
 			return nil, err
 		}
+		if !referencedColumn.Valid {
+			// TiDB reports unique constraints in this catalog too; a row without
+			// a referenced column is not a foreign-key column.
+			continue
+		}
 		key := db.IndexKey{Schema: "", Table: tableName, Index: fkName}
 		if fk, ok := fkMap[key]; ok {
 			fk.Columns = append(fk.Columns, column)
-			fk.ReferencedColumns = append(fk.ReferencedColumns, referencedColumn)
+			fk.ReferencedColumns = append(fk.ReferencedColumns, referencedColumn.String)
 		}
 	}
 	if err := kcuQueryRows.Err(); err != nil {
