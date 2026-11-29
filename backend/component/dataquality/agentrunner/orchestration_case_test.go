@@ -30,7 +30,7 @@ func TestCaseVerbsRejectACheckReferenceBeforeRaisingARequest(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			stores, engine, session := newOrchestrationHarness(t)
-			_, err := engine.executeTool(context.Background(), session, stores.agent, tc.name, tc.args, &wakeControl{})
+			_, err := engine.executeTool(context.Background(), session, stores.agent, tc.name, tc.args, &wakeControl{}, "")
 			require.ErrorContains(t, err, "is not a work item")
 			require.Empty(t, stores.requests)
 		})
@@ -54,7 +54,7 @@ func TestUnknownCaseExplainsTheIdSpace(t *testing.T) {
 
 	stores, engine, session := newOrchestrationHarness(t)
 	_, err := engine.executeTool(context.Background(), session, stores.agent, "escalate_case",
-		`{"case":"missing","reason":"x"}`, &wakeControl{})
+		`{"case":"missing","reason":"x"}`, &wakeControl{}, "")
 	require.ErrorContains(t, err, "not found: these verbs act on a work item")
 	require.Empty(t, stores.requests)
 }

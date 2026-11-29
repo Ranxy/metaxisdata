@@ -8,6 +8,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentrunner"
+	"github.com/Ranxy/metaxisdata/backend/component/llm"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
@@ -181,29 +182,47 @@ type qualityDraftChecks struct {
 // DraftChecks drafts checks for one target from a natural-language intent. The write
 // is attributed to the agent's principal, which is also how the agent's own provider
 // and model are resolved: a triage wake drafts on the model the agent was configured
-// with, not on a workspace default.
-func (d *qualityDraftChecks) DraftChecks(ctx context.Context, targetGUID string, targetType storepb.MetaType, columns []string, intent string, createdBy int32) ([]agentrunner.DraftedCheck, []dataquality.DraftRejection, *storepb.QualitySuggestionQueueSummary, error) {
+// with, not on a workspace default. The drafting call's model usage is returned with
+// the result so the wake records it on the tool's transcript row; a call that
+// reported no usage returns nil.
+func (d *qualityDraftChecks) DraftChecks(ctx context.Context, targetGUID string, targetType storepb.MetaType, columns []string, intent string, createdBy int32) ([]agentrunner.DraftedCheck, []dataquality.DraftRejection, *storepb.QualitySuggestionQueueSummary, *llm.Usage, error) {
 	agent, err := d.store.GetQualityAgentByPrincipalID(ctx, int(createdBy))
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	if agent == nil {
-		return nil, nil, nil, common.Errorf(common.NotFound, "principal %d is not a quality agent", createdBy)
+		return nil, nil, nil, nil, common.Errorf(common.NotFound, "principal %d is not a quality agent", createdBy)
 	}
 	config, settings, err := d.suggester.ResolveAgentConfig(ctx, agent)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	createdByPointer := createdBy
 	queued, summary, rejections, diagnostic, err := d.suggester.Draft(ctx, config, dataquality.LimitsFromSettings(settings),
 		targetGUID, targetType, columns, intent, "", false, &createdByPointer)
+	usage := diagnosticUsage(diagnostic)
 	if err != nil {
 		if diagnostic != nil && diagnostic.GetErrorCode() != "" {
-			return nil, nil, nil, fmt.Errorf("%w (%s)", err, diagnostic.GetErrorCode())
+			return nil, nil, nil, usage, fmt.Errorf("%w (%s)", err, diagnostic.GetErrorCode())
 		}
-		return nil, nil, nil, err
+		return nil, nil, nil, usage, err
 	}
-	return draftedChecks(queued), rejections, summary, nil
+	return draftedChecks(queued), rejections, summary, usage, nil
+}
+
+// diagnosticUsage turns the usage a drafting call reported into the value the tool
+// records. The completion diagnostic is filled on success as well as failure, so a
+// call whose answer was rejected still counts its spend.
+func diagnosticUsage(diagnostic *storepb.QualityLLMDiagnostic) *llm.Usage {
+	if diagnostic == nil ||
+		(diagnostic.GetPromptTokens() == 0 && diagnostic.GetCompletionTokens() == 0 && diagnostic.GetTotalTokens() == 0) {
+		return nil
+	}
+	return &llm.Usage{
+		PromptTokens:     diagnostic.GetPromptTokens(),
+		CompletionTokens: diagnostic.GetCompletionTokens(),
+		TotalTokens:      diagnostic.GetTotalTokens(),
+	}
 }
 
 // draftedChecks names each draft a drafting call queued, not only its title: the model

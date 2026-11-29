@@ -618,6 +618,14 @@ func (s *Suggester) runJSONCompletion(ctx context.Context, config llm.ResolvedCo
 			// An event kind added later needs no handling here until it matters.
 		}
 	}
+	// A completed call reports its usage whether or not the answer can be used: a
+	// successful call whose JSON later fails to parse still spent these tokens, and
+	// the product layer attributes the spend to the agent that made the call.
+	if usage != nil {
+		diagnostic.PromptTokens = usage.PromptTokens
+		diagnostic.CompletionTokens = usage.CompletionTokens
+		diagnostic.TotalTokens = usage.TotalTokens
+	}
 	if builder.Len() == 0 {
 		// An empty answer is not usable JSON; classify it as a malformed response so
 		// the failure still has a code.

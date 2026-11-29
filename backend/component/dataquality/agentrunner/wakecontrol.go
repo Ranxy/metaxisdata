@@ -1,6 +1,10 @@
 package agentrunner
 
-import "time"
+import (
+	"time"
+
+	"github.com/Ranxy/metaxisdata/backend/component/llm"
+)
 
 // wakeControl is the state one wake's control tools may change. The engine owns it
 // and applies it once after the tool batch, so a tool returns a value instead of
@@ -25,4 +29,29 @@ type wakeControl struct {
 	// ownerMessageWritten reports that ask_owner or reply_owner already wrote the
 	// OWNER row, so the final assistant text must stay INTERNAL.
 	ownerMessageWritten bool
+	// toolUsage records the model usage a tool call spent inside itself (the triage
+	// drafting call), keyed by tool call id. The engine writes it on the tool's
+	// transcript row so the wake's turns and a tool's nested calls share one ledger.
+	// A drafting call never joins a parallel-safe batch, so this map needs no lock.
+	toolUsage map[string]*llm.Usage
+}
+
+// recordToolUsage keeps one tool's internal model spend for the transcript row the
+// engine writes when the call ends. A call that reported no usage records nothing.
+func (c *wakeControl) recordToolUsage(callID string, usage *llm.Usage) {
+	if usage == nil {
+		return
+	}
+	if c.toolUsage == nil {
+		c.toolUsage = map[string]*llm.Usage{}
+	}
+	c.toolUsage[callID] = usage
+}
+
+// usageForTool returns the model spend one tool call reported; nil means none.
+func (c *wakeControl) usageForTool(callID string) *llm.Usage {
+	if c == nil || c.toolUsage == nil {
+		return nil
+	}
+	return c.toolUsage[callID]
 }

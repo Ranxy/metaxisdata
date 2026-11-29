@@ -77,6 +77,7 @@ func (e *Engine) executeTool(
 	agent *store.QualityAgentMessage,
 	name, arguments string,
 	control *wakeControl,
+	callID string,
 ) (string, error) {
 	agentSession := agentSessionOf(session)
 	tools := e.agentTools()
@@ -268,7 +269,14 @@ func (e *Engine) executeTool(
 	case "get_table_context":
 		return tools.GetTableContext(ctx, agentSession)
 	case "draft_checks":
-		return tools.DraftChecks(ctx, agentSession, arguments)
+		content, usage, err := tools.DraftChecks(ctx, agentSession, arguments)
+		// The drafting call is the agent's own model spend even though it happens
+		// inside a tool; the caller writes it on the tool's transcript row.
+		control.recordToolUsage(callID, usage)
+		if err != nil {
+			return "", err
+		}
+		return content, nil
 	case "get_scope_summary", "list_scope_targets", "list_pending_proposals":
 		return e.conversationToolResult(ctx, session, name)
 	case "block_session":

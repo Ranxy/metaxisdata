@@ -144,7 +144,7 @@ func TestListIssuesLeadReadsTheNamedTarget(t *testing.T) {
 		Role: storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD,
 	}
 
-	_, err := engine.executeTool(context.Background(), lead, stores.agent, "list_issues", `{"target":"orders"}`, &wakeControl{})
+	_, err := engine.executeTool(context.Background(), lead, stores.agent, "list_issues", `{"target":"orders"}`, &wakeControl{}, "")
 	require.NoError(t, err)
 	require.NotNil(t, stores.lastIssueFind)
 	require.Equal(t, "t", *stores.lastIssueFind.TargetGUID)
@@ -164,22 +164,22 @@ func TestListIssuesLeadRejectsAnUnenrolledTarget(t *testing.T) {
 	stores.enrollment = &store.QualityAgentEnrollmentMessage{State: storepb.QualityAgentEnrollmentState_QUALITY_AGENT_ENROLLMENT_STATE_ACTIVE}
 	engine := &Engine{store: stores, now: func() time.Time { return time.Unix(10_000, 0).UTC() }}
 
-	_, err := engine.executeTool(context.Background(), shared, stores.agent, "list_issues", `{"target":"orders"}`, &wakeControl{})
+	_, err := engine.executeTool(context.Background(), shared, stores.agent, "list_issues", `{"target":"orders"}`, &wakeControl{}, "")
 	require.NoError(t, err)
 
 	// A raw target GUID is accepted when it is enrolled, and the lookup carries the
 	// lead's workspace and agent.
-	_, err = engine.executeTool(context.Background(), shared, stores.agent, "list_issues", `{"target":"t"}`, &wakeControl{})
+	_, err = engine.executeTool(context.Background(), shared, stores.agent, "list_issues", `{"target":"t"}`, &wakeControl{}, "")
 	require.NoError(t, err)
 	require.Equal(t, "ws", stores.lastEnrollmentWorkspace)
 	require.Equal(t, int64(1), stores.lastEnrollmentAgent)
 	require.Equal(t, "t", stores.lastEnrollmentTarget)
 
 	stores.enrollment = &store.QualityAgentEnrollmentMessage{State: storepb.QualityAgentEnrollmentState_QUALITY_AGENT_ENROLLMENT_STATE_OUT_OF_SCOPE}
-	_, err = engine.executeTool(context.Background(), shared, stores.agent, "list_issues", `{"target":"orders"}`, &wakeControl{})
+	_, err = engine.executeTool(context.Background(), shared, stores.agent, "list_issues", `{"target":"orders"}`, &wakeControl{}, "")
 	require.ErrorContains(t, err, "no longer in this agent's scope")
 
 	stores.enrollment = nil
-	_, err = engine.executeTool(context.Background(), shared, stores.agent, "list_issues", `{"target":"orders"}`, &wakeControl{})
+	_, err = engine.executeTool(context.Background(), shared, stores.agent, "list_issues", `{"target":"orders"}`, &wakeControl{}, "")
 	require.ErrorContains(t, err, "is not enrolled")
 }
