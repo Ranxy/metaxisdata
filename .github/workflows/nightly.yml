@@ -62,6 +62,9 @@ jobs:
           - engine: tidb
             test: '^TestTiDBConformanceRealServerIntegration$'
             timeout: 20
+          - engine: starrocks
+            test: '^TestStarRocksConformanceRealServerIntegration$'
+            timeout: 30
     uses: ./.github/workflows/integration-engine.yml
     with:
       engine: ${{ matrix.engine }}

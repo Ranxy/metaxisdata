@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/docker/go-connections/nat"
-	// Register the MySQL driver for the MySQL-wire sources (MariaDB, TiDB, and
-	// later StarRocks/Doris).
+	// Register the MySQL driver for the MySQL-wire sources (MariaDB, TiDB,
+	// StarRocks, and later Doris).
 	"github.com/go-sql-driver/mysql"
 	// Register the SQL Server driver for the harness' direct readiness and
 	// fixture SQL.
@@ -62,6 +62,8 @@ func StartEngineSource(t *testing.T, engine storepb.Engine) EngineSource {
 		return startMariaDBSource(context.Background(), t)
 	case storepb.Engine_TIDB:
 		return startTiDBSource(context.Background(), t)
+	case storepb.Engine_STARROCKS:
+		return startStarRocksSource(context.Background(), t)
 	default:
 		t.Fatalf("engine %s has no standalone source starter", engine)
 		return EngineSource{}
@@ -193,6 +195,44 @@ func startTiDBSource(ctx context.Context, t *testing.T) EngineSource {
 		_ = container.Terminate(context.Background())
 	})
 	source.Host, source.Port = containerHostPort(ctx, t, container, "4000/tcp")
+	requireEngineReady(ctx, t, source)
+	return source
+}
+
+func startStarRocksSource(ctx context.Context, t *testing.T) EngineSource {
+	t.Helper()
+
+	source := EngineSource{
+		Engine:   storepb.Engine_STARROCKS,
+		User:     getenvDefault(integrationStarRocksUserEnv, "root"),
+		Password: getenvDefault(integrationStarRocksPasswordEnv, ""),
+		Database: os.Getenv(integrationStarRocksDBEnv),
+	}
+	if host := os.Getenv(integrationStarRocksHostEnv); host != "" {
+		source.Host = host
+		source.Port = os.Getenv(integrationStarRocksPortEnv)
+		requireEngineReady(ctx, t, source)
+		return source
+	}
+
+	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+		ContainerRequest: testcontainers.ContainerRequest{
+			Image:        starrocksImage,
+			ExposedPorts: []string{"9030/tcp"},
+			// Port 9030 opens before the BE has registered, and a table create
+			// then fails with "Cluster has no available capacity". The image's
+			// health check covers the whole FE+BE startup.
+			WaitingFor: wait.ForHealthCheck().WithStartupTimeout(240 * time.Second),
+		},
+		Started: true,
+	})
+	if err != nil {
+		skipOrFailContainerStart(t, "StarRocks", err)
+	}
+	t.Cleanup(func() {
+		_ = container.Terminate(context.Background())
+	})
+	source.Host, source.Port = containerHostPort(ctx, t, container, "9030/tcp")
 	requireEngineReady(ctx, t, source)
 	return source
 }

@@ -18,6 +18,8 @@ func TestValidateIntegrationEnv(t *testing.T) {
 		integrationMariaDBPortEnv,
 		integrationTiDBHostEnv,
 		integrationTiDBPortEnv,
+		integrationStarRocksHostEnv,
+		integrationStarRocksPortEnv,
 	}
 	unset := func(t *testing.T) {
 		t.Helper()
@@ -67,6 +69,13 @@ func TestValidateIntegrationEnv(t *testing.T) {
 		unset(t)
 		t.Setenv(integrationMSSQLHostEnv, "127.0.0.1")
 		require.ErrorContains(t, ValidateIntegrationEnv(), integrationMSSQLPortEnv)
+		require.True(t, ExternalServicesConfigured())
+	})
+
+	t.Run("StarRocks partial configuration fails fast", func(t *testing.T) {
+		unset(t)
+		t.Setenv(integrationStarRocksHostEnv, "127.0.0.1")
+		require.ErrorContains(t, ValidateIntegrationEnv(), integrationStarRocksPortEnv)
 		require.True(t, ExternalServicesConfigured())
 	})
 
