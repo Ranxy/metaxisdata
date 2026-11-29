@@ -118,6 +118,9 @@ the profile does not apply to it. The token budget, compaction and context limit
 
 - The workspace is node-local state. A future multi-replica deployment cannot carry it across replicas; the
   single-process assumption in [runner.md](runner.md) is what makes it correct today.
+- The path fence uses `openat2`, so a Linux host needs kernel 5.6 or newer. An older kernel keeps the server
+  running without the workspace tools (the manager refuses to create a workspace), rather than weakening the
+  fence to a symlink check.
 - Only text is supported. A generated CSV, image or spreadsheet needs a downloadable artifact path, which this
   release does not ship.
 - The workspace holds no shell. Text processing is limited to the file tools (read, edit, search, list).

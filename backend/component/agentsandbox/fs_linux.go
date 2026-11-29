@@ -26,12 +26,23 @@ type linuxRootFS struct {
 	fd int
 }
 
-// newRootFS opens root, the directory that fences one workspace.
+// newRootFS opens root, the directory that fences one workspace, and proves the
+// kernel has openat2. Older kernels are refused rather than falling back to a
+// weaker symlink check: the fence is the containment.
 func newRootFS(root string) (rootFS, error) {
 	fd, err := unix.Open(root, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, fmt.Errorf("open workspace root: %w", err)
 	}
+	probe, err := openBeneath(fd, ".", unix.O_PATH|unix.O_DIRECTORY, 0)
+	if err != nil {
+		_ = unix.Close(fd)
+		if errors.Is(err, unix.ENOSYS) {
+			return nil, fmt.Errorf("the workspace needs Linux 5.6 or newer (openat2): %w", err)
+		}
+		return nil, fmt.Errorf("probe workspace root: %w", err)
+	}
+	_ = unix.Close(probe)
 	return &linuxRootFS{fd: fd}, nil
 }
 
