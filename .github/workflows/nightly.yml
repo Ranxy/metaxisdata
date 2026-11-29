@@ -70,10 +70,19 @@ jobs:
           - engine: oceanbase
             test: '^TestOceanBaseLineageIsSkippedRealServerIntegration$'
             timeout: 20
+          # The cross-engine OpenLineage chain is not an engine, but it needs the
+          # same self-contained job: MySQL, PostgreSQL and SQL Server in one run.
+          - engine: lineage-chain
+            test: '^TestCrossEngineOpenLineageChainRealServerIntegration$'
+            package: ./backend/test/integration/chain
+            timeout: 30
     uses: ./.github/workflows/integration-engine.yml
     with:
       engine: ${{ matrix.engine }}
       test: ${{ matrix.test }}
+      # An engine row leaves package unset; the reusable workflow's default is
+      # the engine conformance package.
+      package: ${{ matrix.package || './backend/test/integration/engine' }}
       timeout: ${{ matrix.timeout }}
       ref: ${{ inputs.ref || github.sha }}
 

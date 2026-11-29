@@ -1,4 +1,4 @@
-.PHONY: run build build-release build-cli build-embed build-binary frontend-dist docker-build docker-build-dev docker-up docker-down test-integration-smoke test-integration-migrator test-integration-mysql test-integration-data-quality test-integration-quality-agent test-integration-quality-agent-scale test-integration-engine test-integration-engine-mssql test-integration-engine-mariadb test-integration-engine-tidb test-integration-engine-starrocks test-integration-engine-doris test-integration-compile test-integration
+.PHONY: run build build-release build-cli build-embed build-binary frontend-dist docker-build docker-build-dev docker-up docker-down test-integration-smoke test-integration-migrator test-integration-mysql test-integration-data-quality test-integration-quality-agent test-integration-quality-agent-scale test-integration-engine test-integration-engine-mssql test-integration-engine-mariadb test-integration-engine-tidb test-integration-engine-starrocks test-integration-engine-doris test-integration-lineage-chain test-integration-compile test-integration
 
 # Build metadata baked into the binary: `metaxisdata --version` and the SPA's
 # user menu read it, so a binary built here can be matched to a commit. The
@@ -111,6 +111,13 @@ test-integration-engine-starrocks:
 
 test-integration-engine-doris:
 	go test -v -count=1 -timeout=20m -tags=integration -run '^TestDorisConformanceRealServerIntegration$$' ./backend/test/integration/engine
+
+# The cross-engine OpenLineage chain: a producer edge from MySQL into PostgreSQL,
+# the analyzer edge inside PostgreSQL, and a second producer edge into SQL Server,
+# asserted through the public lineage graph. It starts MySQL, PostgreSQL and SQL
+# Server, so the MSSQL certificate needs the same GODEBUG escape hatch.
+test-integration-lineage-chain:
+	GODEBUG=x509negativeserial=1 go test -v -count=1 -timeout=20m -tags=integration -run '^TestCrossEngineOpenLineageChainRealServerIntegration$$' ./backend/test/integration/chain
 
 # Compile the integration-tagged packages without running them. This is the
 # pull-request gate for code that only `go test -tags=integration` would build.

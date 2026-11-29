@@ -80,6 +80,16 @@ also the nightly job's `-run` filters, so a failure names the engine rather than
 no-container boundary scenario (it asserts the analyzer-skip result on a manual SQL), so it runs in its own short
 matrix leg rather than starting a source engine.
 
+### Cross-engine lineage chain
+
+`chain/` drives one lineage chain across engine boundaries: a producer-reported edge from MySQL into PostgreSQL, the analyzer edge from a PostgreSQL table into a view on the same engine, and a second producer-reported edge from that view into SQL Server. It posts OpenLineage `COMPLETE` events with a `columnLineage` facet to the batch API, so each dataset namespace has to resolve to the instance whose data source answers its host and port. The scenario then walks the public `GetLineageGraph` API and asserts the exact node, type, distance and column-edge sets. A dataset that resolves to an external dataset, a second node for the same object name, or a GUID missing its database segment fails those equality assertions; it also checks both runs were ingested with lineage and that the view's analyzer recorded no error.
+
+The package starts its own metadata PostgreSQL and real server, then MySQL, PostgreSQL and SQL Server with `testcontainers`. External-service mode uses `INTEGRATION_MYSQL_*`, `INTEGRATION_POSTGRES_*` and `INTEGRATION_MSSQL_*` the same way as the engine suite.
+
+```bash
+make test-integration-lineage-chain    # MySQL -> PostgreSQL -> SQL Server OpenLineage chain
+```
+
 ### Docker-less runs
 
 Without external services, the harness probes the container runtime before starting anything. When no Docker-compatible daemon is reachable the suite prints `skipping integration tests: docker is unavailable` and exits 0, so all the make targets below are safe on machines without Docker.
@@ -94,9 +104,9 @@ CI is split into three tiers, so the slow suite never sits between a change and 
 
 - **Pull request** — [integration.yml](../../../.github/workflows/integration.yml) runs `make test-integration-migrator`, and only when a change touches `backend/migrator/**`, the container probe the migrator shares with the harness, `go.mod`/`go.sum`, the Makefile or any integration workflow. That package is six scenarios — fresh install, upgrade, legacy adoption, LATEST versus the increment chain, concurrent replicas and the profile-budget data migration — and the check costs about a minute. LATEST.sql drifting from the incrementals is the failure that breaks every upgrade. The CI unit job also compiles the integration-tagged packages with `make test-integration-compile`, so a new engine file cannot merge without being buildable.
 - **Merge to main** — the same workflow calls [integration-suite.yml](../../../.github/workflows/integration-suite.yml) for the full `make test-integration`. Nobody waits on it, and main is verified minutes after the merge instead of at the next nightly; a red run shows as a failed check on the merge commit, while the tracking issue below is the nightly's.
-- **Nightly** — [nightly.yml](../../../.github/workflows/nightly.yml) runs that same reusable suite on three legs at 02:00 Asia/Shanghai: the baseline (PostgreSQL 16 + MySQL 8.4), PostgreSQL 17, and MySQL 8.0. It also calls [integration-engine.yml](../../../.github/workflows/integration-engine.yml) once per engine in a parallel `engines` matrix (SQL Server, MariaDB, TiDB, StarRocks, Doris) plus the no-container OceanBase boundary leg. A red core or engine leg opens or refreshes one tracking issue, the pull request that fixes the failure closes it, and a green run leaves it open; [nightly-issue.test.sh](../../../.github/scripts/nightly-issue.test.sh) pins those decisions in the `Scripts` workflow. `workflow_dispatch` takes a `ref`, so a risky branch can be put through the full matrix before it merges.
+- **Nightly** — [nightly.yml](../../../.github/workflows/nightly.yml) runs that same reusable suite on three legs at 02:00 Asia/Shanghai: the baseline (PostgreSQL 16 + MySQL 8.4), PostgreSQL 17, and MySQL 8.0. It also calls [integration-engine.yml](../../../.github/workflows/integration-engine.yml) once per engine in a parallel `engines` matrix (SQL Server, MariaDB, TiDB, StarRocks, Doris), for the no-container OceanBase boundary leg, and for the cross-engine OpenLineage chain, which selects the `chain` package through the call's `package` input. A red core or engine leg opens or refreshes one tracking issue, the pull request that fixes the failure closes it, and a green run leaves it open; [nightly-issue.test.sh](../../../.github/scripts/nightly-issue.test.sh) pins those decisions in the `Scripts` workflow. `workflow_dispatch` takes a `ref`, so a risky branch can be put through the full matrix before it merges.
 
-The merge and nightly core tiers use GitHub Actions `services` for PostgreSQL and MySQL and pass the endpoints in through the `INTEGRATION_*` variables above; the engine jobs start their own metadata PostgreSQL and source engine with `testcontainers`, and the pull-request gate starts its own containers the same way.
+The merge and nightly core tiers use GitHub Actions `services` for PostgreSQL and MySQL and pass the endpoints in through the `INTEGRATION_*` variables above; the scenario jobs start their own metadata PostgreSQL and whichever source databases the selected scenario needs with `testcontainers`, and the pull-request gate starts its own containers the same way.
 
 None of these is a required status check on `main`: a red gate is a convention, not a merge barrier. Making one required needs care, because a path-filtered workflow leaves its check pending on every pull request it skips, which blocks that merge.
 
@@ -105,8 +115,9 @@ Publishing a release is manual and does not consult this suite. Check the latest
 ## Important harness entry points
 
 - [env/testenv.go](env/testenv.go) and [env/service_env.go](env/service_env.go): the dual-mode database selection, environment validation, readiness, migration and fixtures.
-- [env/engine_source.go](env/engine_source.go): the per-engine source descriptor, container startup, readiness and direct SQL execution used by the conformance suite.
+- [env/engine_source.go](env/engine_source.go): the per-engine source descriptor, container startup, readiness and direct SQL execution used by the conformance suite and the lineage chain.
 - [engine/main_test.go](engine/main_test.go) and [engine/conformance.go](engine/conformance.go): the metadata-only environment and the shared sync/lineage assertions every engine runs.
+- [chain/main_test.go](chain/main_test.go) and [chain/openlineage_chain_test.go](chain/openlineage_chain_test.go): the metadata-only environment and the cross-engine ingestion/graph assertions.
 - [dockerutil/dockerutil.go](dockerutil/dockerutil.go): the shared container-runtime probe that turns "no Docker" into a skip rather than a failure.
 - [runner/schemasync_lineage_mysql_service_test.go](runner/schemasync_lineage_mysql_service_test.go): the main MySQL real-server scenarios.
 - [runner/data_quality_journey_service_test.go](runner/data_quality_journey_service_test.go): the whole data-quality module; [runner/data_quality_service_test.go](runner/data_quality_service_test.go) covers the service surface, including `TestDataQualityScheduleTiersRealServerIntegration`; [runner/data_quality_postgres_service_test.go](runner/data_quality_postgres_service_test.go) proves rule execution on PostgreSQL.
@@ -125,6 +136,7 @@ make test-integration-engine-tidb      # the TiDB conformance scenario only
 make test-integration-engine-starrocks # the StarRocks conformance scenario only
 make test-integration-engine-doris     # the Doris conformance scenario only
 make test-integration-engine           # every engine conformance scenario
+make test-integration-lineage-chain    # the cross-engine OpenLineage chain only
 make test-integration-data-quality   # the data-quality journey plus the scheduling scenarios
 ```
 
