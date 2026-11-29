@@ -163,12 +163,14 @@ would multiply that cost by the number of engines.
 
 ## CI tiers and reporting
 
-The split follows what a failure costs. The only integration *suite* a pull request runs is
-the migration chain, and only when its path filter matches: an upgrade-breaking
-`LATEST.sql`/incremental drift is the one failure worth blocking a merge, and that chain is
-cheap to prove against PostgreSQL. Every pull request still compiles the integration-tagged
-packages, so a new scenario cannot merge unbuildable. The full runner, quality-agent and
-migrator tier runs when a change lands on main, where nobody waits for it. The nightly tier
+The split follows what a failure costs. A pull request normally runs only the migration
+chain, and only when its path filter matches: an upgrade-breaking `LATEST.sql`/incremental
+drift is the one failure worth blocking a merge, and that chain is cheap to prove against
+PostgreSQL. Every pull request still compiles the integration-tagged packages, so a new
+scenario cannot merge unbuildable. A pull request that changes the integration tree itself
+runs the full suite, because a harness or scenario change is exactly the case where nobody
+should have to remember to ask for the run; the path filter is the trigger. The full tier
+otherwise runs when a change lands on main, where nobody waits for it. The nightly tier
 carries the expensive, environment-dependent work; its database matrix is representative
 rather than exhaustive, and a version worth supporting in a deployment belongs there. The
 shuffled-order pass runs the runner package because that suite runs scenarios in parallel;
