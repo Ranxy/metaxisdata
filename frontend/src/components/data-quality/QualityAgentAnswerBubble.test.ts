@@ -1,5 +1,5 @@
 import { mount } from "@vue/test-utils";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { i18n } from "@/locales";
 import QualityAgentAnswerBubble from "./QualityAgentAnswerBubble.vue";
 
@@ -9,6 +9,13 @@ function mountBubble(content: string) {
     global: { plugins: [i18n] },
   });
 }
+
+vi.mock("@/components/common/AsyncMarkdown", () => ({
+  AsyncMarkdown: {
+    props: ["content"],
+    template: `<div class="markdown">{{ content }}</div>`,
+  },
+}));
 
 describe("QualityAgentAnswerBubble", () => {
   it("renders the question and the selected answer", () => {
@@ -102,4 +109,24 @@ describe("QualityAgentAnswerBubble", () => {
     const wrapper = mountBubble("Just a note.");
     expect(wrapper.text()).toContain("Just a note.");
   });
+});
+
+// The ask question is stored as markdown; the owner's answer bubble must render it
+// (the ask card does), not print the link syntax the agent's reference produced.
+it("renders a markdown question through the markdown renderer", () => {
+  const wrapper = mountBubble(
+    JSON.stringify({
+      kind: "answer_to_ask",
+      ask: "workspaces/ws/qualityAgentAsks/a1",
+      questions: [
+        {
+          id: "q1",
+          question:
+            "Should I pause [Null rate — prod/shop/orders](/data-quality/issues/workspaces/ws/qualityIssues/abc)?",
+        },
+      ],
+      answers: [{ id: "q1", selected: ["Yes"] }],
+    })
+  );
+  expect(wrapper.findAll(".markdown")).toHaveLength(1);
 });

@@ -20,7 +20,7 @@
         </SelectTrigger>
         <SelectContent>
           <SelectItem
-            v-for="size in PAGE_SIZES"
+            v-for="size in sizes"
             :key="size"
             :value="String(size)"
           >
@@ -52,7 +52,7 @@
 </template>
 
 <script setup lang="ts">
-import { useId } from "vue";
+import { computed, useId } from "vue";
 import { useI18n } from "vue-i18n";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -71,15 +71,24 @@ import {
  */
 const PAGE_SIZES = [20, 50, 100];
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     pageSize: number;
+    /** The sizes this page offers; defaults to the common set. */
+    pageSizes?: number[];
     hasPrevious?: boolean;
     hasNext?: boolean;
     /** A request is in flight, so neither cursor steps through a page yet. */
     disabled?: boolean;
   }>(),
   { hasPrevious: false, hasNext: false, disabled: false }
+);
+
+/** The sizes the footer offers. A page with a larger deep-link window adds its own. */
+const sizes = computed(() =>
+  props.pageSizes !== undefined && props.pageSizes.length > 0
+    ? props.pageSizes
+    : PAGE_SIZES
 );
 
 const emit = defineEmits<{

@@ -4,6 +4,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
+import TablePager from "@/components/common/TablePager.vue";
 import SuggestionDetailDrawer from "@/components/data-quality/SuggestionDetailDrawer.vue";
 import { Select } from "@/components/ui/select";
 import { notify } from "@/lib/notify";
@@ -222,12 +223,13 @@ describe("QualityAgentDraftsPage", () => {
     wrapper.unmount();
   });
 
-  it("opens the draft an issue reference named", async () => {
-    const { wrapper } = await mountPage({
+  it("opens the draft a reference named and consumes the link parameter", async () => {
+    const { wrapper, router } = await mountPage({
       draft: "workspaces/ws/qualitySuggestions/draft-3",
     });
     // Focusing reads every status, so a referenced draft that was already decided is
-    // still on the page, and a wider page so an older draft is loaded.
+    // still on the page, and asks for the largest page so an older draft is loaded.
+    // The widened status is written back, so a reload keeps reading it.
     expect(mocks.listQualityAgentDrafts).toHaveBeenCalledWith(AGENT, {
       status: QualitySuggestionStatus.UNSPECIFIED,
       targetGuid: "",
@@ -240,6 +242,93 @@ describe("QualityAgentDraftsPage", () => {
     expect(drawer.props("suggestion")?.name).toBe(
       "workspaces/ws/qualitySuggestions/draft-3"
     );
+    // The pager can show the focused page size, and the deep link is one-shot.
+    expect(wrapper.findComponent(TablePager).props("pageSizes")).toContain(200);
+    expect(wrapper.findComponent(TablePager).props("pageSize")).toBe(200);
+    expect(router.currentRoute.value.query.draft).toBeUndefined();
+    expect(router.currentRoute.value.query.status).toBe("0");
+    wrapper.unmount();
+  });
+
+  it("opens a decided draft a reference named", async () => {
+    mocks.listQualityAgentDrafts.mockResolvedValue({
+      items: [
+        draft(
+          "workspaces/ws/qualitySuggestions/draft-3",
+          "Customers need rows",
+          CUSTOMERS,
+          QualitySuggestionStatus.REJECTED
+        ),
+      ],
+      nextPageToken: "",
+    });
+    const { wrapper } = await mountPage({
+      draft: "workspaces/ws/qualitySuggestions/draft-3",
+    });
+    const drawer = wrapper.findComponent(SuggestionDetailDrawer);
+    expect(drawer.props("open")).toBe(true);
+    expect(drawer.props("suggestion")?.status).toBe(
+      QualitySuggestionStatus.REJECTED
+    );
+    wrapper.unmount();
+  });
+
+  it("honours an explicit status in the same link", async () => {
+    const { wrapper, router } = await mountPage({
+      draft: "workspaces/ws/qualitySuggestions/draft-3",
+      status: String(QualitySuggestionStatus.REJECTED),
+    });
+    // The reader's filter wins over the focus widening: the queue queries the
+    // explicit status, keeps it in the URL, and opens the draft only when it is in
+    // that filtered page.
+    expect(mocks.listQualityAgentDrafts).toHaveBeenCalledWith(AGENT, {
+      status: QualitySuggestionStatus.REJECTED,
+      targetGuid: "",
+      pageSize: 200,
+      pageToken: "",
+      signal: expect.any(AbortSignal),
+    });
+    expect(router.currentRoute.value.query.status).toBe(
+      String(QualitySuggestionStatus.REJECTED)
+    );
+    expect(wrapper.findComponent(SuggestionDetailDrawer).props("open")).toBe(
+      true
+    );
+    wrapper.unmount();
+  });
+
+  it("does not open a draft the explicit status filtered out", async () => {
+    mocks.listQualityAgentDrafts.mockResolvedValue({
+      items: [
+        draft(
+          "workspaces/ws/qualitySuggestions/draft-1",
+          "Orders should have rows",
+          ORDERS,
+          QualitySuggestionStatus.REJECTED
+        ),
+      ],
+      nextPageToken: "",
+    });
+    const { wrapper } = await mountPage({
+      draft: "workspaces/ws/qualitySuggestions/draft-3",
+      status: String(QualitySuggestionStatus.REJECTED),
+    });
+    expect(wrapper.findComponent(SuggestionDetailDrawer).props("open")).toBe(
+      false
+    );
+    // The link parameter is kept, so a reload with the right queue can still find it.
+    expect(wrapper.text()).toContain("Orders should have rows");
+    wrapper.unmount();
+  });
+
+  it("renders the queue when the linked draft is not in it", async () => {
+    const { wrapper } = await mountPage({
+      draft: "workspaces/ws/qualitySuggestions/missing",
+    });
+    expect(wrapper.findComponent(SuggestionDetailDrawer).props("open")).toBe(
+      false
+    );
+    expect(wrapper.text()).toContain("Orders should have rows");
     wrapper.unmount();
   });
 

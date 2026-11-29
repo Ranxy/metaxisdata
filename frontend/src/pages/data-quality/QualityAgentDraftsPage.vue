@@ -347,6 +347,7 @@
         >
           <TablePager
             v-model:page-size="pageSize"
+            :page-sizes="DRAFT_PAGE_SIZES"
             :has-previous="hasPrevious"
             :has-next="hasNext"
             :disabled="isLoading || busy"
@@ -482,10 +483,14 @@ const busy = ref(false);
  * A draft reference travels as `?draft=<resource name>`: the agent's answer links one
  * concrete draft, and the queue opens that draft's drawer instead of asking the
  * reader to find it. Focusing reads every status, because a referenced draft may
- * already be decided, and a wider page so an older draft is on the loaded page.
+ * already be decided, and asks for the largest page the queue allows so an older
+ * draft is on the loaded page.
  */
-const focusDraftName = queryString(route.query.draft).trim();
-const pageSize = ref(focusDraftName !== "" ? 200 : 50);
+const FOCUS_PAGE_SIZE = 200;
+/** The page sizes the footer offers here; the largest is the deep-link window. */
+const DRAFT_PAGE_SIZES = [20, 50, 100, FOCUS_PAGE_SIZE];
+const focusDraftName = ref(queryString(route.query.draft).trim());
+const pageSize = ref(focusDraftName.value !== "" ? FOCUS_PAGE_SIZE : 50);
 const drawerOpen = ref(false);
 const selected = ref<QualitySuggestion>();
 
@@ -602,7 +607,11 @@ const urlFilters = useUrlFilters<DraftFilters>({
 // Read the URL before the first request: an ask's `?target=` and a shared link
 // query what they carry instead of flashing the whole queue first.
 const initialFilters = urlFilters.read();
-const initialStatus = focusDraftName !== "" ? "-" : initialFilters.status;
+// A deep link widens to every status so a decided draft can open, but an explicit
+// `status` in the same URL is the reader's choice and wins.
+const explicitStatus = queryString(route.query.status).trim() !== "";
+const initialStatus =
+  focusDraftName.value !== "" && !explicitStatus ? "-" : initialFilters.status;
 const status = ref(initialStatus);
 const appliedStatus = ref(initialStatus);
 const appliedTarget = ref(initialFilters.target);
@@ -722,20 +731,75 @@ function inspect(draft: QualitySuggestion) {
 
 /** The draft a link named, once it is on the loaded page; the drawer opens once. */
 const focusedDraft = ref(false);
+const focusSettled = ref(false);
+
+/**
+ * Settle the deep link in the URL once: the widened status is written so a reload
+ * keeps reading it, and the draft parameter is dropped once it has been acted on
+ * (a stale link keeps it, so a reload can still find the draft).
+ */
+function settleFocusQuery(consumed: boolean) {
+  const query = { ...route.query };
+  if (appliedStatus.value === "-") {
+    query.status = "0";
+  } else if (appliedStatus.value === PENDING) {
+    delete query.status;
+  } else {
+    query.status = appliedStatus.value;
+  }
+  if (appliedTarget.value === "") {
+    delete query.target;
+  } else {
+    query.target = appliedTarget.value;
+  }
+  if (consumed) {
+    delete query.draft;
+  }
+  void router.replace({ query });
+}
+
 watch(
-  drafts,
-  (list) => {
-    if (focusedDraft.value || focusDraftName === "") {
+  [drafts, initialized],
+  ([list, ready]) => {
+    // `initialized` flips after the first successful load; before that the empty
+    // list is not an answer to "is the draft here?".
+    if (!ready || focusSettled.value || focusDraftName.value === "") {
       return;
     }
-    const draft = list.find((candidate) => candidate.name === focusDraftName);
+    focusSettled.value = true;
+    const draft = list.find(
+      (candidate) => candidate.name === focusDraftName.value
+    );
     if (draft === undefined) {
+      settleFocusQuery(false);
       return;
     }
     focusedDraft.value = true;
     inspect(draft);
+    settleFocusQuery(true);
   },
   { immediate: true }
+);
+
+// A second deep link can land on the already-mounted page (history navigation or a
+// future in-page surface): adopt it instead of keeping the first draft focused.
+watch(
+  () => queryString(route.query.draft).trim(),
+  (next) => {
+    focusDraftName.value = next;
+    if (next === "") {
+      return;
+    }
+    focusedDraft.value = false;
+    focusSettled.value = false;
+    if (pageSize.value < FOCUS_PAGE_SIZE) {
+      pageSize.value = FOCUS_PAGE_SIZE;
+    } else if (appliedStatus.value !== "-") {
+      status.value = "-";
+    } else {
+      void resetPage();
+    }
+  }
 );
 
 function openTarget(draft: QualitySuggestion | undefined) {

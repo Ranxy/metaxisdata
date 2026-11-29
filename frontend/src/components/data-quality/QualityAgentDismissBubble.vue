@@ -16,9 +16,13 @@
       >
         {{ question.header }}
       </p>
-      <p class="whitespace-pre-wrap break-words">
-        {{ question.question }}
-      </p>
+      <!-- The stored question is markdown (the ask card renders it as a link); the
+           dismissal shows the same, not the link syntax. -->
+      <AsyncMarkdown
+        mode="chat"
+        :content="question.question"
+        :final="true"
+      />
     </section>
     <p
       v-if="questions.length === 0 && text"
@@ -32,6 +36,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import { AsyncMarkdown } from "@/components/common/AsyncMarkdown";
 import { Badge } from "@/components/ui/badge";
 
 interface DismissQuestion {
