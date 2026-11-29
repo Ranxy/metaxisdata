@@ -23,9 +23,14 @@ import (
 const (
 	// workspaceResultBytes bounds a listing, search or mutation result.
 	workspaceResultBytes = 8 << 10
-	// workspaceReadResultBytes bounds one file window. A report draft is read in
-	// one window, so this is larger than the other workspace results.
+	// workspaceReadResultBytes bounds one file window returned by the sandbox. The
+	// rendered envelope adds line numbers and a footer, so the tool's model-visible
+	// budget is larger: a pipeline truncation would cut the footer that tells the
+	// model how to read on.
 	workspaceReadResultBytes = 64 << 10
+	// workspaceReadEnvelopeBytes is workspaceReadResultBytes plus room for line
+	// numbers (up to MaxReadLines) and the continuation footer.
+	workspaceReadEnvelopeBytes = workspaceReadResultBytes + 16<<10
 	// workspaceToolTimeout bounds one filesystem tool call. The files involved are
 	// capped by the workspace limits, so a call that exceeds this is stuck, not big.
 	workspaceToolTimeout = 15 * time.Second
@@ -142,7 +147,7 @@ func workspaceReadSpec() toolSpec {
 			"offset": map[string]any{"type": "integer", "description": "first line to read, 1-based; defaults to 1"},
 			"limit":  map[string]any{"type": "integer", "description": "maximum lines to read; defaults to 2000 and is capped at 2000"},
 		}, "required": []string{"path"}},
-		meta: workspaceReadMeta(workspaceReadResultBytes),
+		meta: workspaceReadMeta(workspaceReadEnvelopeBytes),
 	}
 }
 
@@ -423,6 +428,10 @@ func (e *Engine) executePublishReport(ctx context.Context, session *store.Qualit
 	if err := json.Unmarshal([]byte(arguments), &input); err != nil {
 		return "", tool.NewError(tool.CodeInvalidArgument, "invalid publish_report arguments")
 	}
+	if control != nil && (control.report != nil || control.publishedReport) {
+		return "", tool.NewError(tool.CodeInvalidArgument,
+			"a report was already published in this wake; edit the file and publish it in a later wake")
+	}
 	workspace, err := e.workspaceFor(session)
 	if err != nil {
 		return "", err
@@ -431,8 +440,11 @@ func (e *Engine) executePublishReport(ctx context.Context, session *store.Qualit
 	if err != nil {
 		return "", workspaceError(err, input.Path)
 	}
-	if err := e.publishReport(ctx, session, content, control); err != nil {
-		return "", err
+	// The engine writes the owner row when this tool's result event arrives:
+	// publishing from the tool goroutine would race the engine's transcript
+	// writes and could order the report before the tool call it answers.
+	if control != nil {
+		control.report = content
 	}
 	return fmt.Sprintf("Published report %s to the owner (%s).", input.Path, humanBytes(int64(len(content)))), nil
 }

@@ -56,18 +56,22 @@ func (w *Workspace) Edit(ctx context.Context, path, oldString, newString string,
 		return WriteResult{}, NewError(ErrAmbiguous, filepath.ToSlash(rel),
 			fmt.Sprintf("old string occurs %d times", occurrences))
 	}
-	// Without replaceAll, occurrences was checked to be exactly one above, so
-	// replacing every occurrence is the same as replacing that one.
-	replaced := strings.ReplaceAll(content, oldString, newString)
-	if len(replaced) > MaxFileBytes {
+	// Bound the result before allocating it: ReplaceAll multiplies the growth by
+	// every occurrence, so a small edit over a 256 KiB file can otherwise build
+	// gigabytes before the size check rejects it.
+	predicted := int64(len(content)) + int64(occurrences)*int64(len(newString)-len(oldString))
+	if predicted > MaxFileBytes {
 		return WriteResult{}, NewError(ErrTooLarge, filepath.ToSlash(rel),
-			fmt.Sprintf("edited file is %d bytes, file limit %d", len(replaced), MaxFileBytes))
+			fmt.Sprintf("edited file would be %d bytes, file limit %d", predicted, MaxFileBytes))
 	}
 	used := w.usage()
-	if used.bytes+int64(len(replaced))-info.size > MaxWorkspaceBytes {
+	if used.bytes-info.size+predicted > MaxWorkspaceBytes {
 		return WriteResult{}, NewError(ErrQuota, filepath.ToSlash(rel),
 			fmt.Sprintf("workspace uses %d bytes, limit %d", used.bytes, MaxWorkspaceBytes))
 	}
+	// Without replaceAll, occurrences was checked to be exactly one above, so
+	// replacing every occurrence is the same as replacing that one.
+	replaced := strings.ReplaceAll(content, oldString, newString)
 	if err := ctx.Err(); err != nil {
 		return WriteResult{}, err
 	}

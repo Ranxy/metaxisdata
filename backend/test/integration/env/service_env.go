@@ -83,10 +83,11 @@ type ServiceEnv struct {
 // shutdown both observe its exit through a closed channel, so neither can race
 // the other for the single value of a buffered error channel.
 type serverProcess struct {
-	baseURL string
-	cmd     *exec.Cmd
-	logs    *lockedBuffer
-	exited  chan struct{}
+	baseURL       string
+	cmd           *exec.Cmd
+	logs          *lockedBuffer
+	exited        chan struct{}
+	workspaceRoot string
 
 	mu      sync.Mutex
 	waitErr error
@@ -116,6 +117,9 @@ func (p *serverProcess) stop() {
 	select {
 	case <-p.exited:
 	case <-time.After(10 * time.Second):
+	}
+	if p.workspaceRoot != "" {
+		_ = os.RemoveAll(p.workspaceRoot)
 	}
 }
 
@@ -948,8 +952,12 @@ func startServerProcess(ctx context.Context, pgURL string) (*serverProcess, erro
 		}
 		baseURL := fmt.Sprintf("http://127.0.0.1:%d", port)
 		logs := &lockedBuffer{}
+		workspaceRoot, err := os.MkdirTemp("", "metaxisdata-agent-workspaces-*")
+		if err != nil {
+			return nil, err
+		}
 
-		cmd := exec.CommandContext(ctx, binaryPath, "--port", strconv.Itoa(port))
+		cmd := exec.CommandContext(ctx, binaryPath, "--port", strconv.Itoa(port), "--agent-workspace-root", workspaceRoot)
 		cmd.Dir = root
 		cmd.Env = append(os.Environ(), "PG_URL="+pgURL)
 		cmd.Stdout = logs
@@ -958,7 +966,7 @@ func startServerProcess(ctx context.Context, pgURL string) (*serverProcess, erro
 			return nil, err
 		}
 
-		proc := &serverProcess{baseURL: baseURL, cmd: cmd, logs: logs, exited: make(chan struct{})}
+		proc := &serverProcess{baseURL: baseURL, cmd: cmd, logs: logs, exited: make(chan struct{}), workspaceRoot: workspaceRoot}
 		go proc.wait()
 		if err := waitForServerReady(ctx, proc); err != nil {
 			proc.stop()

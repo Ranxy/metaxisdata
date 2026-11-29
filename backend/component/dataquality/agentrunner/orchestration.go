@@ -1064,7 +1064,7 @@ func (e *Engine) publishReport(ctx context.Context, session *store.QualityAgentS
 		return common.Errorf(common.Conflict,
 			"a report was already published in this wake; edit the file and publish it in a later wake")
 	}
-	if len(content) == 0 {
+	if strings.TrimSpace(string(content)) == "" {
 		return common.Errorf(common.Invalid, "the report is empty; write the report before publishing it")
 	}
 	if len(content) > maxPublishedReportBytes {

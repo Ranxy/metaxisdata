@@ -172,6 +172,18 @@ func (r *linuxRootFS) readFile(rel string) ([]byte, error) {
 	if err != nil {
 		return nil, mapFenceError(rel, err)
 	}
+	var stat unix.Stat_t
+	if err := unix.Fstat(fd, &stat); err != nil {
+		_ = unix.Close(fd)
+		return nil, fmt.Errorf("stat %s: %w", filepath.ToSlash(rel), err)
+	}
+	// openat2 fences path resolution, not inode identity: a hard link planted in
+	// the workspace would let a read reach a file outside it. Nothing the tools do
+	// creates links, so a linked inode is refused rather than trusted.
+	if stat.Nlink > 1 {
+		_ = unix.Close(fd)
+		return nil, NewError(ErrNotFile, filepath.ToSlash(rel), "hard-linked file is not readable")
+	}
 	file := os.NewFile(uintptr(fd), rel)
 	defer func() { _ = file.Close() }()
 	return readLimited(file, rel)

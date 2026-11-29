@@ -128,11 +128,16 @@ func (r *otherRootFS) readDir(rel string) ([]dirEntry, error) {
 }
 
 func (r *otherRootFS) readFile(rel string) ([]byte, error) {
-	parent, base, err := r.resolve(rel)
+	// Resolve the whole path, not only its parent: a final symlink must also land
+	// inside the root before it is followed.
+	resolved, err := filepath.EvalSymlinks(filepath.Join(r.root, rel))
 	if err != nil {
-		return nil, err
+		return nil, notExistOr(err)
 	}
-	file, err := os.Open(filepath.Join(parent, base))
+	if !r.contains(resolved) {
+		return nil, NewError(ErrInvalidPath, filepath.ToSlash(rel), "path escapes the workspace")
+	}
+	file, err := os.Open(resolved)
 	if err != nil {
 		return nil, notExistOr(err)
 	}

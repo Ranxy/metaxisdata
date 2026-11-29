@@ -218,10 +218,14 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	// drafts; it holds no business state and is wiped at startup. A deployment
 	// that cannot create it loses the workspace tools, not the server: the tools
 	// fail closed and the rest of the agent keeps working.
-	sandboxRoot := profile.AgentWorkspaceRoot
-	if sandboxRoot == "" {
-		sandboxRoot = filepath.Join(os.TempDir(), "metaxisdata-agent-workspaces")
+	sandboxBase := profile.AgentWorkspaceRoot
+	if sandboxBase == "" {
+		sandboxBase = filepath.Join(os.TempDir(), "metaxisdata-agent-workspaces")
 	}
+	// Each process owns one subdirectory: a second server (a test harness, a
+	// rolling restart) never clears the drafts of a running one, and a crash
+	// leaves only its own unreferenced directory behind.
+	sandboxRoot := filepath.Join(sandboxBase, fmt.Sprintf("run-%d", os.Getpid()))
 	if sandboxManager, err := agentsandbox.NewManager(agentsandbox.Config{Root: sandboxRoot}); err != nil {
 		slog.Warn("the quality agent workspace is unavailable; workspace tools stay off", log.WithError(err))
 	} else {

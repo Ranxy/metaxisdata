@@ -112,7 +112,7 @@ func promptFor(spec *Spec, sessionAgent *store.QualityAgentMessage, workspaceEna
 // maxTurnsFor is a product's model-turn budget plus the bonuses its selected
 // capabilities buy. It is a pure function of the spec and the agent's
 // capabilities, so a wake's budget does not depend on runtime state.
-func maxTurnsFor(spec *Spec, sessionAgent *store.QualityAgentMessage) int {
+func maxTurnsFor(spec *Spec, sessionAgent *store.QualityAgentMessage, workspaceEnabled bool) int {
 	if spec == nil {
 		return 0
 	}
@@ -121,8 +121,13 @@ func maxTurnsFor(spec *Spec, sessionAgent *store.QualityAgentMessage) int {
 		if profile.TurnBonus == 0 {
 			continue
 		}
-		// A capability buys turns only in a product it applies to: the workspace
-		// capability buys none for a target session, which has no workspace.
+		// A capability buys turns only in a product it applies to and only while
+		// the wake actually carries it: the workspace capability buys nothing for
+		// a target session and nothing while an administrator turned the sandbox
+		// off.
+		if profile.ID == agentcapability.Workspace && !workspaceEnabled {
+			continue
+		}
 		if len(profile.Tools(spec)) == 0 && len(profile.Prompt(spec)) == 0 {
 			continue
 		}

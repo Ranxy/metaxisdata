@@ -116,7 +116,7 @@ func TestReadForPublishRejectsUnpublishableFiles(t *testing.T) {
 			tc.prepare(t, workspace)
 			_, err := workspace.ReadForPublish(context.Background(), tc.path)
 			if tc.wantErr == nil {
-				require.ErrorContains(t, err, "empty", "an empty file has no sentinel; the message says why")
+				require.ErrorIs(t, err, ErrEmpty, "an empty file is refused with the empty sentinel")
 				return
 			}
 			require.ErrorIs(t, err, tc.wantErr)

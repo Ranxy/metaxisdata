@@ -972,9 +972,11 @@ func TestApplyWorkspaceProfileUpdateKeepsTheAgentRunnerSwitch(t *testing.T) {
 	require.True(t, normalized.GetAgentRunnerEnabled())
 }
 
-// The sandbox switch survives the whole-message data_quality replace: a client
-// predating it must not clear it, and the API returns the stored value.
-func TestApplyWorkspaceProfileUpdateKeepsTheAgentSandboxSwitch(t *testing.T) {
+// A data_quality update replaces the whole nested message; it does not merge
+// field by field. A client that sends only the field it edits clears the other
+// switches, so every shipped page loads the message and writes the whole set
+// back. This pins both halves of that contract.
+func TestWorkspaceProfileUpdateReplacesTheWholeDataQualityMessage(t *testing.T) {
 	t.Parallel()
 
 	setting := &storepb.WorkspaceProfileSetting{DataQuality: &storepb.DataQualitySetting{AgentRunnerEnabled: true}}
@@ -982,7 +984,21 @@ func TestApplyWorkspaceProfileUpdateKeepsTheAgentSandboxSwitch(t *testing.T) {
 		&v1pb.WorkspaceProfileSetting{DataQuality: &v1pb.DataQualitySetting{AgentSandboxEnabled: true}},
 		[]string{"data_quality"}))
 	require.True(t, setting.GetDataQuality().GetAgentSandboxEnabled())
-	require.True(t, resolveDataQualitySetting(setting).GetAgentSandboxEnabled())
+	require.False(t, setting.GetDataQuality().GetAgentRunnerEnabled(),
+		"a message-only update replaces the whole data_quality message; clients must round-trip the other switches")
+
+	roundTripped := &storepb.WorkspaceProfileSetting{DataQuality: &storepb.DataQualitySetting{
+		AgentRunnerEnabled:  true,
+		AgentSandboxEnabled: true,
+	}}
+	require.NoError(t, applyWorkspaceProfileUpdate(roundTripped,
+		&v1pb.WorkspaceProfileSetting{DataQuality: &v1pb.DataQualitySetting{
+			AgentRunnerEnabled:  true,
+			AgentSandboxEnabled: true,
+		}}, []string{"data_quality"}))
+	require.True(t, roundTripped.GetDataQuality().GetAgentRunnerEnabled())
+	require.True(t, roundTripped.GetDataQuality().GetAgentSandboxEnabled())
+	require.True(t, resolveDataQualitySetting(roundTripped).GetAgentSandboxEnabled())
 
 	normalized, err := normalizeDataQualitySetting(&v1pb.DataQualitySetting{AgentSandboxEnabled: true})
 	require.NoError(t, err)

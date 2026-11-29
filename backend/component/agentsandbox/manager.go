@@ -46,6 +46,19 @@ func NewManager(cfg Config) (*Manager, error) {
 	if parent := filepath.Dir(root); parent == string(filepath.Separator) {
 		return nil, fmt.Errorf("agentsandbox: config root %q must be a directory inside another directory", cfg.Root)
 	}
+	// Wiping is safe only for a root this subsystem owns. An existing directory
+	// without the marker is treated as foreign (a typo in --agent-workspace-root
+	// must not delete it) and refused instead of cleared.
+	if info, err := os.Stat(root); err == nil {
+		if !info.IsDir() {
+			return nil, fmt.Errorf("agentsandbox: config root %q is not a directory", cfg.Root)
+		}
+		if _, err := os.Stat(filepath.Join(root, rootMarkerName)); err != nil {
+			return nil, fmt.Errorf("agentsandbox: config root %q already exists and is not a managed workspace root (missing %s); refusing to clear it", cfg.Root, rootMarkerName)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("agentsandbox: inspect root: %w", err)
+	}
 	// A workspace is process-local: leftovers from an earlier process carry no
 	// state this one can trust, so the root always starts empty.
 	if err := os.RemoveAll(root); err != nil {
@@ -54,8 +67,24 @@ func NewManager(cfg Config) (*Manager, error) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return nil, fmt.Errorf("agentsandbox: create root: %w", err)
 	}
+	if err := os.WriteFile(filepath.Join(root, rootMarkerName), []byte("metaxisdata agent workspace root\n"), 0o600); err != nil {
+		return nil, fmt.Errorf("agentsandbox: mark root: %w", err)
+	}
+	// Prove the fence is available now, not on the first tool call: on a kernel
+	// without openat2 the manager must fail here so the server keeps the workspace
+	// tools out of every tool set instead of advertising tools that always fail.
+	fsys, err := newRootFS(root)
+	if err != nil {
+		return nil, err
+	}
+	_ = fsys.close()
 	return &Manager{root: root, workspaces: make(map[workspaceKey]*Workspace)}, nil
 }
+
+// rootMarkerName marks a directory as owned by this subsystem. The manager
+// clears only a marked root, so a misconfigured path is refused rather than
+// emptied.
+const rootMarkerName = ".metaxisdata-agent-workspaces"
 
 // Workspace returns the workspace of one (workspace, agent, session) tuple,
 // creating it on first use. Repeated calls with the same tuple return the same

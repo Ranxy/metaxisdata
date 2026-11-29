@@ -176,10 +176,14 @@ type fakeEngine struct {
 	reviewWake  *time.Time
 	wakeStarted chan struct{}
 	wakeGate    chan struct{}
+	// options is the last wake's options, so a test can assert what the runner
+	// resolved from the workspace settings.
+	options agentrunner.Options
 }
 
-func (f *fakeEngine) Wake(context.Context, *store.QualityAgentSessionMessage, agentrunner.Options) (agentrunner.Outcome, error) {
+func (f *fakeEngine) Wake(_ context.Context, _ *store.QualityAgentSessionMessage, options agentrunner.Options) (agentrunner.Outcome, error) {
 	f.called++
+	f.options = options
 	if f.wakeStarted != nil {
 		close(f.wakeStarted)
 	}
@@ -586,4 +590,21 @@ func TestHostRecordsReviewingBeforeADeterministicReview(t *testing.T) {
 	runner.host(context.Background(), testSession(), dataquality.Settings{})
 	require.Contains(t, stores.activityStates(),
 		storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_REVIEWING)
+}
+
+// The workspace switch is resolved by the runner and reaches the wake, which
+// turns it into the workspace tool set and prompt.
+func TestHostPassesTheWorkspaceSwitchToTheWake(t *testing.T) {
+	t.Parallel()
+
+	stores := &fakeStore{}
+	engine := &fakeEngine{}
+	runner := testRunner(stores, engine)
+	lead := testSession()
+	lead.Role = storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD
+	lead.Kind = 2
+	lead.TargetGUID = ""
+	lead.DatabaseRef = ""
+	runner.host(context.Background(), lead, dataquality.Settings{AgentSandboxEnabled: true})
+	require.True(t, engine.options.SandboxEnabled, "the wake must see the workspace switch")
 }

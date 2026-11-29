@@ -322,6 +322,9 @@ func (e *Engine) Wake(ctx context.Context, session *store.QualityAgentSessionMes
 	if session == nil || session.ID == 0 {
 		return Outcome{}, common.Errorf(common.Invalid, "a session is required")
 	}
+	// One effective flag for the prompt and the tool set: the switch alone would
+	// advertise tools a wake without a manager cannot run.
+	options.SandboxEnabled = options.SandboxEnabled && e.sandbox != nil
 	agent, err := e.store.GetQualityAgentByID(ctx, session.AgentID)
 	if err != nil {
 		return Outcome{}, errors.Wrap(err, "failed to read the session agent")
@@ -591,7 +594,7 @@ func (e *Engine) modelWake(
 			History:  conversation,
 			Tools:    agent.ToolDefs(set.Schemas()),
 			Executor: executor,
-			MaxTurns: maxTurnsFor(spec, sessionAgent),
+			MaxTurns: maxTurnsFor(spec, sessionAgent, options.SandboxEnabled),
 			// The loop's byte cap can bind before the token trigger on a window wide
 			// enough that the conversation outgrows it, which is why a cap failure is
 			// compactable rather than a dead end.
@@ -678,6 +681,18 @@ func (e *Engine) modelWake(
 					Tokens:         usageTokens(control.usageForTool(event.ToolCall.ID)),
 					IdempotencyKey: fmt.Sprintf("wake:%d:tool:%s", wake, event.ToolCall.ID),
 				})
+				// The publish tool read the finished file into the wake control;
+				// the engine writes the owner row here so the transcript has one
+				// writer and the report follows the tool row that produced it.
+				if event.ToolCall.GetName() == "publish_report" && event.ToolError == "" &&
+					control.report != nil && !control.publishedReport {
+					if publishErr := e.publishReport(ctx, session, control.report, control); publishErr != nil {
+						slog.Warn("failed to publish the workspace report",
+							slog.String("session", session.ResourceID), log.WithError(publishErr))
+						e.recordEngine(ctx, session, wake, int32(event.Turn),
+							"the report could not be published: "+publishErr.Error())
+					}
+				}
 			case agent.EventError:
 				err := event.Error
 				return &agent.Event{Type: agent.EventError, Error: err}

@@ -9,7 +9,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
+	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
 // TestQualityAgentHTTPServerWorkspaceReport drives the whole workspace path through
@@ -22,7 +24,14 @@ func TestQualityAgentHTTPServerWorkspaceReport(t *testing.T) {
 		sandbox:      true,
 	})
 
-	_, err := f.dataQuality.SendQualityAgentMessage(f.ctx, withToken(f.ownerToken, &v1pb.SendQualityAgentMessageRequest{
+	// The switch is a workspace setting; read it back through the public API so the
+	// fixture's write and the runner's read share the same stored value.
+	profile, err := f.settings.GetWorkspaceProfileSetting(f.ctx, withToken(f.adminToken,
+		&v1pb.GetWorkspaceProfileSettingRequest{}))
+	require.NoError(t, err)
+	require.True(t, profile.Msg.GetDataQuality().GetAgentSandboxEnabled())
+
+	_, err = f.dataQuality.SendQualityAgentMessage(f.ctx, withToken(f.ownerToken, &v1pb.SendQualityAgentMessageRequest{
 		Name:        f.agentName,
 		MessageBody: "[workspace report] write a short report about the target",
 	}))
@@ -50,14 +59,25 @@ func TestQualityAgentHTTPServerWorkspaceReport(t *testing.T) {
 	require.Contains(t, published.GetContent(), "# Quality report")
 	require.Contains(t, published.GetContent(), "- one fact")
 
-	// The report is the answer: the model's closing sentence is internal, and the
-	// owner conversation never exposes raw tool calls.
+	// The report is the answer: the model's closing sentence is written to the
+	// work-session transcript as an internal row, and the owner conversation never
+	// exposes raw tool calls.
 	require.Empty(t, published.GetToolCalls())
-	conversation, err := f.dataQuality.ListQualityAgentConversationMessages(f.ctx, withToken(f.ownerToken,
-		&v1pb.ListQualityAgentConversationMessagesRequest{Parent: f.agentName, PageSize: 100}))
+	conversationSession, err := f.env.Store.EnsureQualityAgentConversation(f.ctx, f.workspaceID, f.agent.ID)
 	require.NoError(t, err)
-	for _, message := range conversation.Msg.GetQualityAgentConversationMessages() {
-		require.NotEqual(t, "published", strings.TrimSpace(message.GetContent()),
-			"the closing sentence must stay internal once the report was published")
+	messages, err := f.env.Store.ListQualityAgentTranscriptMessages(f.ctx, &store.FindQualityAgentTranscriptMessage{
+		SessionID: conversationSession.ID,
+		Limit:     200,
+	})
+	require.NoError(t, err)
+	var closing *store.QualityAgentTranscriptMessage
+	for _, message := range messages {
+		if message.Role == storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT &&
+			message.Content == "published" {
+			closing = message
+		}
 	}
+	require.NotNil(t, closing, "the model's closing sentence is recorded")
+	require.Equal(t, storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL, closing.Audience,
+		"the closing sentence stays internal once the report was published")
 }

@@ -6,10 +6,9 @@ because a report written in a single model turn cannot be checked, corrected or 
 editing it gives the model a loop, while the publish step makes the owner read exactly the bytes the model last
 wrote instead of a retelling.
 
-This page is the runtime behind the *Workspace* capability and the workspace-level switch in
+This page is the runtime behind the `workspace` capability and the workspace-level switch in
 [data-quality.md](data-quality.md). It covers only what ships today: the workspace has no shell and runs no
-model-supplied command. The design record for a later confined shell is a separate proposal, not part of this
-reference.
+model-supplied command.
 
 ## Identity and wiring
 
@@ -19,7 +18,9 @@ reference.
   prose.
 - The workspace is **process-local and disposable**. The root defaults to
   `<os temp dir>/metaxisdata-agent-workspaces` and can be moved with `--agent-workspace-root` /
-  `METAXISDATA_AGENT_WORKSPACE_ROOT`. The manager removes leftover content at startup; nothing under the root is
+  `METAXISDATA_AGENT_WORKSPACE_ROOT`. Each server process works in its own `run-<pid>` subdirectory under that root,
+  so a second process (a rolling restart, a test harness) never clears a running one's drafts; the manager wipes
+  only its own subdirectory, and only after proving it owns it with an ownership marker. Nothing under the root is
   backed up, survives a restart, or belongs to the metadata store. A published report is the only durable output.
 - Wiring: `server.NewServer` builds an `agentsandbox.Manager` from the profile, hands it to the session engine,
   and shuts it down with the process. If the root cannot be created, the server logs why, keeps running, and the
@@ -27,15 +28,16 @@ reference.
 - Two gates decide whether a wake carries the tools; both must be on:
   - the workspace switch `agent_sandbox_enabled` in the workspace's data-quality settings (off by default,
     Settings → Data Quality → Agent sandbox);
-  - the agent's *Workspace* capability.
-  The tool declarations are static, but `toolSet` filters the whole group when either gate is off, so the model
-  never sees a tool the wake cannot run. The system-prompt fragment is filtered by the same switch.
+  - the agent's `workspace` capability (shown as *Sandbox workspace*).
+  Capability composition grants the group; `toolSet` drops it when the switch is off or no manager is wired, and
+  the system-prompt fragment is filtered by the same switch, so the model never sees a tool the wake cannot run.
 
 ## The workspace
 
 | Property | Value |
 | --- | --- |
-| Layout | `<root>/<sha256(workspace, agent, session)[:24]>/` with mode `0700`; `.tmp/` is the command/scratch area and is hidden from the file tools |
+| Layout | `<root>/<sha256(workspace, agent, session)[:16] as 32 hex characters>/` with mode `0700`; `.tmp/` is the command/scratch area and is hidden from the file tools |
+| Path | at most 64 components and 1,024 bytes; no component may start with `.tmp` |
 | Total size | 32 MiB per workspace |
 | Files | 200 per workspace |
 | Single file | 4 MiB readable; 256 KiB per write or edit call |
@@ -45,8 +47,8 @@ reference.
 | Publish | 64 KiB of UTF-8 text per report |
 
 The file tools take **relative paths only**. An absolute path, a path that escapes the root after cleaning, a NUL
-byte, or a path under the reserved `.tmp/` area is `invalid_argument` with a hint that paths are relative to the
-workspace root. The model never sees the host path of its workspace.
+byte, an over-long or too-deep path, or any component starting with the reserved `.tmp` prefix is `invalid_argument`
+with a hint that paths are relative to the workspace root. The model never sees the host path of its workspace.
 
 Containment is a property of the Go code, not of an OS sandbox:
 
@@ -54,8 +56,11 @@ Containment is a property of the Go code, not of an OS sandbox:
   symlink that would leave the root is refused, and a missing parent is created only through an `openat2`-checked
   directory. Writes stage in the target directory with `O_CREAT|O_EXCL|O_WRONLY, 0600`, `fsync`, then `renameat`,
   so a failed write leaves no half file.
-- The fallback for non-Linux builds resolves symlinks and compares prefixes; it exists so the package compiles
-  and the server runs in development. It is not a security boundary, and a production deployment is Linux.
+- The fallback for non-Linux builds resolves the full path (including a final symlink) and compares prefixes; it
+  exists so the package compiles and the server runs in development. It is not a security boundary, and a
+  production deployment is Linux.
+- Reads refuse an inode with more than one hard link: `openat2` fences path resolution, not inode identity, and a
+  link planted in the workspace would otherwise expose a file outside it.
 - Only regular UTF-8 text files are readable. A file whose first 8 KiB contains a NUL or whose bytes are not valid
   UTF-8 is reported as binary; directories, devices and pipes are refused. The file tools never execute a
   program, never open a network socket and never read outside the workspace, so there is no OS sandbox to
@@ -109,7 +114,7 @@ the profile does not apply to it. The token budget, compaction and context limit
 | A workspace is private to one owner conversation and dies with the server process; nothing in it is backed up or read by another session | manager tests + per-session directory keyed by a hash of the session identity |
 | Every model path is workspace-relative, cleaned, and opened beneath the workspace root; a symlink cannot escape it | `agentsandbox` path/symlink tests (Linux) |
 | Writes are atomic and quota-checked before they happen; a failed write leaves no half file and an over-quota write changes nothing | write/edit/quota tests |
-| Only the owner conversation gets the workspace tools, and only when both the workspace switch and the *Workspace* capability are on; the prompt follows the same gates | spec/composition tests + the tool-set filter test |
+| Only the owner conversation gets the workspace tools, and only when both the workspace switch and the `workspace` capability (shown as *Sandbox workspace*) are on; the prompt follows the same gates | spec/composition tests + the tool-set filter test |
 | A report reaches the owner only through `publish_report`, which reads the finished file and appends one `OWNER` `REPORT` row; the closing assistant text stays internal and a wake publishes at most once | workspace wake tests |
 | File tools never execute commands, open sockets or read outside the workspace; a deployment without a usable root keeps the server running and simply omits the tools | package tests + server wiring review |
 | The workspace root never lives under the metadata store's data or backup path; its content is not part of a backup | deployment documentation review |
@@ -117,7 +122,8 @@ the profile does not apply to it. The token budget, compaction and context limit
 ## Known limits
 
 - The workspace is node-local state. A future multi-replica deployment cannot carry it across replicas; the
-  single-process assumption in [runner.md](runner.md) is what makes it correct today.
+  single-process assumption in [runner.md](runner.md) is what makes it correct today. A crashed process leaves its
+  `run-<pid>` subdirectory behind; it is unreferenced and disappears with the temporary area.
 - The path fence uses `openat2`, so a Linux host needs kernel 5.6 or newer. An older kernel keeps the server
   running without the workspace tools (the manager refuses to create a workspace), rather than weakening the
   fence to a symlink check.

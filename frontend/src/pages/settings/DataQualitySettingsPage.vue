@@ -864,6 +864,9 @@ const form = ref<DataQualitySettingsForm>(settingsToForm(undefined));
  */
 const agentRunnerEnabled = ref(false);
 const agentSandboxEnabled = ref(false);
+// Both switches live outside `form` but are part of what Save writes, so the
+// unsaved hint must follow them as well.
+const originalSwitches = ref("");
 const profileOptions = ref<Array<{ name: string; title: string }>>([]);
 // The raw profile list behind `profileOptions`: the model picker needs the models
 // `buildProviderOptions` drops from the display options.
@@ -956,7 +959,14 @@ const canDeleteCodeTable = computed(() =>
   authStore.hasPermission("metaxisdata.dataQuality.codeTables.delete")
 );
 
-const isDirty = computed(() => JSON.stringify(form.value) !== original.value);
+const isDirty = computed(
+  () =>
+    JSON.stringify(form.value) !== original.value ||
+    JSON.stringify({
+      runner: agentRunnerEnabled.value,
+      sandbox: agentSandboxEnabled.value,
+    }) !== originalSwitches.value
+);
 
 /**
  * Radix's Select cannot hold an empty string item, so "the first enabled
@@ -1049,6 +1059,10 @@ async function load() {
     agentSandboxEnabled.value =
       profile.dataQuality?.agentSandboxEnabled ?? false;
     original.value = JSON.stringify(form.value);
+    originalSwitches.value = JSON.stringify({
+      runner: agentRunnerEnabled.value,
+      sandbox: agentSandboxEnabled.value,
+    });
     issues.value = [];
     await loadProfiles();
     void loadUsage();

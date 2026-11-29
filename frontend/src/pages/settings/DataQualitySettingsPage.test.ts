@@ -860,6 +860,40 @@ describe("DataQualitySettingsPage", () => {
     ).toBe(true);
   });
 
+  it("carries the untouched sandbox switch and saves a toggled one", async () => {
+    mocks.getWorkspaceProfileSetting.mockResolvedValue(
+      create(WorkspaceProfileSettingSchema, {
+        dataQuality: create(DataQualitySettingSchema, {
+          enableLlmAnalysis: true,
+          agentRunnerEnabled: true,
+          agentSandboxEnabled: true,
+        }),
+      })
+    );
+    const wrapper = await mountPage();
+
+    // Saving an untouched page round-trips both agent switches; the whole
+    // data_quality message is replaced, so a dropped switch would be cleared.
+    await saveButton(wrapper)?.trigger("click");
+    await flushPromises();
+    const untouched = mocks.updateDataQualitySetting.mock.calls[0]?.[0];
+    expect(untouched?.agentRunnerEnabled).toBe(true);
+    expect(untouched?.agentSandboxEnabled).toBe(true);
+
+    // Toggling the sandbox is part of the unsaved state and reaches the request.
+    await wrapper.find("#dq-setting-agent-sandbox").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain(
+      i18n.global.t("dataQualitySettings.unsavedHint")
+    );
+    mocks.updateDataQualitySetting.mockClear();
+    await saveButton(wrapper)?.trigger("click");
+    await flushPromises();
+    expect(
+      mocks.updateDataQualitySetting.mock.calls[0]?.[0]?.agentSandboxEnabled
+    ).toBe(false);
+  });
+
   it("clears a stored profile that no longer enables a model", async () => {
     mocks.getWorkspaceProfileSetting.mockResolvedValue(
       create(WorkspaceProfileSettingSchema, {

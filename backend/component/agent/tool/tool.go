@@ -55,14 +55,15 @@ const (
 type SideEffect int
 
 const (
-	// SideEffectNone reads.
+	// SideEffectNone changes no product state: reads, wake bookkeeping, and writes
+	// confined to a session's sandbox workspace.
 	SideEffectNone SideEffect = iota
 	// SideEffectPropose writes a proposal or evidence without changing a verdict
 	// or publishing anything.
 	SideEffectPropose
-	// SideEffectPublish changes a verdict, publishes, or administers. The built-in
-	// quality agent's owner-requested adoption tool is the only such tool a product
-	// exposes; MCP never does.
+	// SideEffectPublish changes a verdict, publishes, or administers: the built-in
+	// quality agent's owner-requested adoption and its report publishing. MCP never
+	// exposes one.
 	SideEffectPublish
 )
 

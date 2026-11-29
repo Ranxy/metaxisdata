@@ -511,7 +511,7 @@ or off.
 
 Settings → Quality agents has one workspace-wide switch, **Pause all agents**. It starts paused; while it is on, no agent wakes, no
 report is generated and no failure event is delivered. Each agent also has its own state, so one can be paused without stopping the
-others. Under Settings → Data Quality, **Agent sandbox** (off by default) lets an agent with the *Workspace* capability draft a report
+others. Under Settings → Data Quality, **Agent sandbox** (off by default) lets an agent with the *Sandbox workspace* capability draft a report
 in a private temporary workspace and publish the finished text into its conversation; nothing in the workspace survives a restart.
 
 Agents reason only while **LLM analysis** is on under Settings → Data Quality; that switch is independent of the provider and model you
@@ -539,7 +539,7 @@ and either triaged (no checks yet) or monitored; there is no per-target enrollme
 - **Capabilities** — each selected capability shapes the prompt and tool set the agent runs with, composed from the agent's product,
 capabilities and adoption settings: *Suggest* (draft checks from what it learns), *Adopt* (accept low-risk drafts for the owner under
 the guardrails below, and adopt pending drafts when the owner asks in conversation), *Patrol* (the scheduled review of
-the scope and its reports) and *Workspace* (draft a report in a temporary private workspace and publish it; needs **Agent sandbox**).
+the scope and its reports) and *Sandbox workspace* (draft a report in a temporary private workspace and publish it; needs **Agent sandbox**).
 A capability change takes effect on the next wake; nothing restarts.
 - **Report schedule** — off, daily or weekly, with a time, a time zone and (for weekly) a weekday.
 - **Adoption guardrails** — off, paused or active; the eligible rule types, a minimum model confidence, a daily ceiling, and whether
