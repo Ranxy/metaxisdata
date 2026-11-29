@@ -59,8 +59,10 @@ pull-request gate stays on the migrator target: the agent suite is the expensive
 `engine/` drives the engines the runner suite does not start. It starts only the metadata PostgreSQL and the real
 server; each top-level scenario starts its own source container, creates a private database, syncs it through the
 public API, and asserts the shared fixture contract: the `users`/`orders`/`user_order_view` objects, their columns,
-the view DDL, and the three column-lineage edges. SQL Server is the first engine; the next engine adds a fixture and a
-matrix row, not a second harness.
+the view DDL, and the three column-lineage edges. The SQL Server scenario also covers column types and nullability,
+manual-SQL analysis, a reported PIVOT gap that keeps its edges, data-quality execution, save-time rejection of an
+unsupported rule, and the drop-view/drop-database boundaries. The next engine adds a fixture and a matrix row, not a
+second harness.
 
 ```bash
 make test-integration-engine-mssql  # SQL Server only

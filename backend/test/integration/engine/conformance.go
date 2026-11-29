@@ -40,10 +40,28 @@ func (f *engineFixture) guid(name string) string {
 	return fmt.Sprintf("%s;%s;%s;%s", f.instanceID, f.database, f.Schema, name)
 }
 
+// engineRun is what one conformance scenario leaves behind for the
+// engine-specific assertions: the instance, the source, and the registry GUIDs
+// the common fixture registered.
+type engineRun struct {
+	ctx        context.Context
+	env        *integrationenv.ServiceEnv
+	source     integrationenv.EngineSource
+	instance   *v1pb.Instance
+	fixture    engineFixture
+	usersGUID  string
+	ordersGUID string
+	viewGUID   string
+}
+
+func (r *engineRun) fullDatabaseName() string {
+	return common.FormatDatabase(r.fixture.instanceID, r.fixture.database)
+}
+
 // runEngineConformance drives the one scenario every engine must pass: the
 // fixture is created on the real source, synced through the real server, and
 // its view must carry the same three column edges regardless of dialect.
-func runEngineConformance(t *testing.T, source integrationenv.EngineSource, fixture engineFixture) {
+func runEngineConformance(t *testing.T, source integrationenv.EngineSource, fixture engineFixture) *engineRun {
 	t.Helper()
 	require.NotNil(t, fixture.Setup, "an engine fixture needs a setup function")
 
@@ -62,6 +80,7 @@ func runEngineConformance(t *testing.T, source integrationenv.EngineSource, fixt
 		fixture.instanceID,
 		v1pb.Engine(fixture.Engine),
 		integrationenv.EngineDataSource(fixture.instanceID, source, v1pb.DataSourceType_ADMIN),
+		integrationenv.EngineDataSource(fixture.instanceID, source, v1pb.DataSourceType_READ_ONLY),
 	)
 	require.NoError(t, err)
 	t.Cleanup(func() {
@@ -97,6 +116,17 @@ func runEngineConformance(t *testing.T, source integrationenv.EngineSource, fixt
 			hasAPILineageEdge(relations, ordersGUID, "amount", viewGUID, "order_amount")
 	})
 	require.NotEmpty(t, relations)
+
+	return &engineRun{
+		ctx:        ctx,
+		env:        metadataEnv,
+		source:     source,
+		instance:   instance,
+		fixture:    fixture,
+		usersGUID:  usersGUID,
+		ordersGUID: ordersGUID,
+		viewGUID:   viewGUID,
+	}
 }
 
 func engineInstanceID(t *testing.T, engine storepb.Engine) string {
