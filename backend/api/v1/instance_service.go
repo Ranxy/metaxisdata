@@ -382,7 +382,7 @@ func (s *InstanceService) SyncInstance(ctx context.Context, req *connect.Request
 	s.schemaSyncer.RecordInstanceResult(ctx, operation, err)
 	if err != nil {
 		s.schemaSyncer.FinishOperation(ctx, operation)
-		return nil, err
+		return nil, instanceSyncError(instance.ResourceID, err)
 	}
 	if fullSyncRequested(req.Msg) {
 		// Sync all databases in the instance asynchronously. The operation waits
@@ -397,6 +397,19 @@ func (s *InstanceService) SyncInstance(ctx context.Context, req *connect.Request
 		response.Databases = append(response.Databases, database.Name)
 	}
 	return connect.NewResponse(response), nil
+}
+
+// instanceSyncError maps an instance sync outcome to the RPC status the caller
+// can act on. Capacity contention means another caller holds every one of the
+// instance's connection slots, so this sync never opened a connection: it is
+// retryable (ResourceExhausted), not an internal failure. Every other outcome is
+// returned unchanged.
+func instanceSyncError(instanceID string, err error) error {
+	if errors.Is(err, state.ErrInstanceConnectionLimit) {
+		return connect.NewError(connect.CodeResourceExhausted,
+			errors.Errorf("instance %q is using all of its connections right now; retry the sync shortly: %v", instanceID, err))
+	}
+	return err
 }
 
 // fullSyncRequested reports whether a sync request asked for a full refresh.
@@ -466,7 +479,7 @@ func (s *InstanceService) batchSyncInstance(ctx context.Context, r *v1pb.SyncIns
 	s.schemaSyncer.RecordInstanceResult(ctx, operation, err)
 	if err != nil {
 		s.schemaSyncer.FinishOperation(ctx, operation)
-		result.Error = err.Error()
+		result.Error = instanceSyncError(instance.ResourceID, err).Error()
 		return result
 	}
 	for _, database := range newDatabases {

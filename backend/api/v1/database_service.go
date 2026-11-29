@@ -9,6 +9,7 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
+	"github.com/Ranxy/metaxisdata/backend/component/state"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/generated-go/v1/v1connect"
@@ -59,6 +60,10 @@ func (s *DatabaseService) SyncDatabase(ctx context.Context, req *connect.Request
 func syncDatabaseError(name string, err error) error {
 	if errors.Is(err, schemasync.ErrDatabaseHidden) {
 		return connect.NewError(connect.CodeNotFound, errors.Errorf("database %q no longer exists on the target and has been hidden", name))
+	}
+	if errors.Is(err, state.ErrInstanceConnectionLimit) {
+		return connect.NewError(connect.CodeResourceExhausted,
+			errors.Errorf("the instance is using all of its connections right now; retry the sync of database %q shortly: %v", name, err))
 	}
 	return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to sync database"))
 }

@@ -64,6 +64,8 @@ The conclusion: **capacity contention must appear as waiting or deferral, not as
 | schemasync database checker's database sync | `TryAcquire` | Background | 0 | The database stays queued and retries next tick; it is not a failure and does not advance the backoff. |
 | Scheduled data-quality batch | `Acquire` | Background | 2m (`scheduledAdmissionWait`) | Neither the batch nor any execution row is created, no result is written and no notification is sent; the target stays due, as do the instance's remaining due targets, until the next tick. |
 | Manual data-quality batch | `Acquire` | Manual | 5m (`manualAdmissionWait`) | The already-planned PENDING executions (and the internal batch) are marked `ABANDONED` and logged. |
+| API-triggered instance sync (`SyncInstance`) | `TryAcquire` | Background | 0 | `ResourceExhausted`: the sync never opened a connection, and the operation records the failure (known gap below). |
+| API-triggered single-database sync (`SyncDatabase`) | `TryAcquire` | Background | 0 | Same answer and same operation record as the instance sync. |
 | Connectivity test | `Acquire` | Interactive | 5s (`dataSourceConnectionWait`) | `ResourceExhausted`: the instance is busy, retry shortly. |
 | Rule dry-run probe (the `LIMIT 0` of `PreviewQualityRule`) | `Acquire` | Interactive | 3s (`qualityPreviewConnectionWait`) | `ResourceExhausted`: retry the dry run later. |
 | Column profile (`ProfileColumns`) | `Acquire` | Interactive | 10s (`qualityProfileConnectionWait`) | `ResourceExhausted`: retry the profile later. |
@@ -81,7 +83,7 @@ A batch's executions run serially against the same instance, so at most one sess
 
 ### Known gap: API-triggered instance and single-database sync
 
-`SyncInstance` and `SyncDatabase` execute synchronously in the request goroutine; when no slot is available they still return an error and write a persistent operation failure notification (the operation's ERROR message). Making this path queue requires making the API sync asynchronous ([schemasync.md](schemasync.md)'s known problem 1 records that a request can hang for 15 minutes); that is out of scope here. What this reference guarantees is the database checker's queued path, data-quality batches, and the read-only API queries wired through this file.
+`SyncInstance` and `SyncDatabase` execute synchronously in the request goroutine; when no slot is available they answer `ResourceExhausted` (retryable capacity contention, not an internal failure) and still write a persistent operation failure notification (the operation's ERROR message). Making this path queue requires making the API sync asynchronous ([schemasync.md](schemasync.md)'s known problem 1 records that a request can hang for 15 minutes); that is out of scope here. What this reference guarantees is the database checker's queued path, data-quality batches, and the read-only API queries wired through this file.
 
 ## Why there is no persistent queue
 
