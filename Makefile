@@ -1,4 +1,4 @@
-.PHONY: run build build-release build-cli build-embed build-binary frontend-dist docker-build docker-build-dev docker-up docker-down test-integration-smoke test-integration-migrator test-integration-mysql test-integration-data-quality test-integration-quality-agent test-integration-quality-agent-scale test-integration-engine test-integration-engine-mssql test-integration-engine-mariadb test-integration-engine-tidb test-integration-engine-starrocks test-integration-engine-doris test-integration-lineage-chain test-integration-compile test-integration
+.PHONY: run build build-release build-cli build-embed build-binary frontend-dist docker-build docker-build-dev docker-up docker-down test-integration-smoke test-integration-migrator test-integration-mysql test-integration-data-quality test-integration-quality-agent test-integration-quality-agent-scale test-integration-engine test-integration-engine-mssql test-integration-engine-mariadb test-integration-engine-tidb test-integration-engine-starrocks test-integration-engine-doris test-integration-lineage-chain test-integration-shuffle test-integration-compile test-integration
 
 # Build metadata baked into the binary: `metaxisdata --version` and the SPA's
 # user menu read it, so a binary built here can be matched to a commit. The
@@ -164,6 +164,13 @@ test-integration:
 	go test -v -count=1 -race -timeout=20m -tags=integration ./backend/test/integration/runner
 	go test -v -count=1 -race -timeout=15m -tags=integration ./backend/test/integration/qualityagent
 	go test -count=1 -tags=integration ./backend/migrator/...
+
+# The runner suite with a shuffled order. The package shares one workspace and one
+# source server, so a scenario that depends on another scenario's rows or on a
+# particular interleaving must fail here; -shuffle prints its seed, so a red run
+# can be reproduced with -shuffle=<seed>.
+test-integration-shuffle:
+	go test -v -count=1 -race -timeout=20m -tags=integration -shuffle=on ./backend/test/integration/runner
 
 # The documentation gate: links, index coverage, size budgets, the English rule,
 # the bilingual pairs, and the bans on line-number anchors and process history.

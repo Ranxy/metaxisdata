@@ -1,9 +1,10 @@
 name: Integration suite
 
 # One definition of the real-server suite, called by the merge-to-main run, the
-# nightly matrix and workflow_dispatch. The inputs move the database versions
-# and the ref under test, so neither caller keeps a second copy of these steps;
-# a change to what the suite is belongs here, once.
+# nightly matrix and workflow_dispatch. The inputs move the database versions,
+# select the shuffled runner pass and move the ref under test, so neither caller
+# keeps a second copy of these steps; a change to what the suite is belongs here,
+# once.
 on:
   workflow_call:
     inputs:
@@ -17,6 +18,11 @@ on:
         required: false
         type: string
         default: "8.4"
+      shuffle:
+        description: Run only the runner suite in a shuffled order
+        required: false
+        type: boolean
+        default: false
       ref:
         description: Commit or branch to test; empty means the triggering SHA
         required: false
@@ -86,4 +92,13 @@ jobs:
           cache: true
 
       - name: Run integration suite
+        if: ${{ !inputs.shuffle }}
         run: make test-integration
+
+      # The shuffled pass is not a second full suite: the other legs already ran
+      # the agent suite and the migrator. What only a shuffled run can find is a
+      # scenario that depends on another scenario's rows or on a particular
+      # interleaving, and those live in the runner package.
+      - name: Run shuffled runner suite
+        if: ${{ inputs.shuffle }}
+        run: make test-integration-shuffle

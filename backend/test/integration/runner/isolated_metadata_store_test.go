@@ -28,12 +28,7 @@ func newIsolatedMetadataStore(ctx context.Context, t *testing.T) *store.Store {
 	require.NoError(t, env.ExecPostgres(ctx, "postgres",
 		fmt.Sprintf("CREATE DATABASE %s;", quotePostgresIdentifier(databaseName))))
 	t.Cleanup(func() {
-		_ = env.ExecPostgres(context.Background(), "postgres", fmt.Sprintf(`
-			SELECT pg_terminate_backend(pid)
-			FROM pg_stat_activity
-			WHERE datname = '%s' AND pid <> pg_backend_pid();`, quotePostgresStringLiteral(databaseName)))
-		_ = env.ExecPostgres(context.Background(), "postgres",
-			fmt.Sprintf("DROP DATABASE IF EXISTS %s;", quotePostgresIdentifier(databaseName)))
+		_ = env.DropPostgresSourceDatabase(context.Background(), databaseName)
 	})
 
 	metadataURL, err := url.Parse(env.MetadataPGURL)

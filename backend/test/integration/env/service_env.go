@@ -32,6 +32,7 @@ import (
 
 	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/common/crypto"
+	"github.com/Ranxy/metaxisdata/backend/component/state"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/generated-go/v1/v1connect"
@@ -539,16 +540,74 @@ func (e *ServiceEnv) ExecPostgres(ctx context.Context, databaseName, statement s
 	return err
 }
 
+// DropPostgresSourceDatabase terminates the sessions holding a source database
+// and drops it. Other instances in the suite share this source server and their
+// background syncs enumerate every database on it, so a session can connect
+// between the terminate and the drop; PostgreSQL then refuses the drop with
+// SQLSTATE 55006, which this retries.
+func (e *ServiceEnv) DropPostgresSourceDatabase(ctx context.Context, databaseName string) error {
+	terminate := fmt.Sprintf(`
+SELECT pg_terminate_backend(pid)
+FROM pg_stat_activity
+WHERE datname = '%s' AND pid <> pg_backend_pid();
+`, quotePostgresStringLiteral(databaseName))
+	drop := "DROP DATABASE IF EXISTS " + quotePostgresIdentifier(databaseName)
+
+	var lastErr error
+	deadline := time.Now().Add(transientSyncRetryWindow)
+	for {
+		_ = e.ExecPostgres(ctx, "postgres", terminate)
+		lastErr = e.ExecPostgres(ctx, "postgres", drop)
+		if lastErr == nil || !strings.Contains(lastErr.Error(), "is being accessed by other users") || time.Now().After(deadline) {
+			return lastErr
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
+
 // SyncInstance explicitly refreshes the database inventory for an instance.
+//
+// The API call competes for the instance's connection budget with the background
+// pass that syncs every database the instance enumerates. On the shared source
+// servers a suite's instances see each other's databases, so that pass can hold
+// every slot for a moment; the limiter reports that as a transient condition and
+// the request is retried rather than failing the scenario.
 func (e *ServiceEnv) SyncInstance(ctx context.Context, t *testing.T, instanceName string, enableFullSync bool) *v1pb.SyncInstanceResponse {
 	t.Helper()
 
-	resp, err := e.instanceClient.SyncInstance(ctx, authorizedRequest(e.token, &v1pb.SyncInstanceRequest{
-		Name:           instanceName,
-		EnableFullSync: &enableFullSync,
-	}))
-	require.NoError(t, err)
-	return resp.Msg
+	var (
+		resp    *v1pb.SyncInstanceResponse
+		lastErr error
+	)
+	assert.Eventually(t, func() bool {
+		response, err := e.instanceClient.SyncInstance(ctx, authorizedRequest(e.token, &v1pb.SyncInstanceRequest{
+			Name:           instanceName,
+			EnableFullSync: &enableFullSync,
+		}))
+		if err == nil {
+			resp = response.Msg
+			lastErr = nil
+			return true
+		}
+		lastErr = err
+		// A non-transient failure stops the wait at once; the assertion below
+		// reports it instead of hiding it behind a timeout.
+		return !IsInstanceConnectionLimitError(err)
+	}, transientSyncRetryWindow, time.Second)
+	require.NoError(t, lastErr)
+	return resp
+}
+
+// transientSyncRetryWindow is how long a fixture setup waits for a busy shared
+// instance to free a connection slot.
+const transientSyncRetryWindow = 30 * time.Second
+
+// IsInstanceConnectionLimitError reports the per-instance limiter's refusal,
+// which is contention rather than a failed operation. A caller that asserts on
+// the error of one request can wait for a slot and try again instead of treating
+// the refusal as the answer.
+func IsInstanceConnectionLimitError(err error) bool {
+	return err != nil && strings.Contains(err.Error(), state.ErrInstanceConnectionLimit.Error())
 }
 
 // CreateManualSQL creates manual SQL through the public API so lineage is queued through the real service path.
@@ -574,7 +633,8 @@ func (e *ServiceEnv) DeleteManualSQL(ctx context.Context, t *testing.T, name str
 	require.NoError(t, err)
 }
 
-// EnsureDatabaseVisible returns the named database, falling back to SyncInstance once when needed.
+// EnsureDatabaseVisible returns the named database, discovering it with one
+// instance sync when it is not in the inventory yet.
 func (e *ServiceEnv) EnsureDatabaseVisible(ctx context.Context, t *testing.T, instanceName, databaseName string) *v1pb.Database {
 	t.Helper()
 
@@ -583,8 +643,7 @@ func (e *ServiceEnv) EnsureDatabaseVisible(ctx context.Context, t *testing.T, in
 		return database
 	}
 
-	_, err := e.instanceClient.SyncInstance(ctx, authorizedRequest(e.token, &v1pb.SyncInstanceRequest{Name: instanceName}))
-	require.NoError(t, err)
+	e.SyncInstance(ctx, t, instanceName, false)
 
 	require.Eventually(t, func() bool {
 		database = e.findDatabase(ctx, t, instanceName, databaseName)

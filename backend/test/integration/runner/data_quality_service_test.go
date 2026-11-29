@@ -2239,8 +2239,12 @@ func TestDataQualityTargetDirectoryRealServerIntegration(t *testing.T) {
 		return response.Msg
 	}
 
+	// The package shares one workspace, so every read is scoped to this
+	// fixture's instance: an unscoped count also sees the other scenarios'
+	// targets, which makes the suite order-dependent.
 	response := list(&v1pb.ListQualityTargetsRequest{
 		Parent:   "workspaces/-",
+		Instance: fixture.instanceID,
 		PageSize: 100,
 		OrderBy:  v1pb.QualityTargetOrder_QUALITY_TARGET_ORDER_NAME,
 	})
@@ -2274,6 +2278,7 @@ func TestDataQualityTargetDirectoryRealServerIntegration(t *testing.T) {
 	_, invalidErr := fixture.dataQuality.ListQualityTargets(fixture.ctx,
 		withToken(fixture.env.AdminToken(), &v1pb.ListQualityTargetsRequest{
 			Parent:      "workspaces/-",
+			Instance:    fixture.instanceID,
 			PageSize:    100,
 			WorstStatus: v1pb.QualityStatus(99),
 		}))
@@ -2283,20 +2288,22 @@ func TestDataQualityTargetDirectoryRealServerIntegration(t *testing.T) {
 	// The search and the "worst status" filter both narrow the directory.
 	require.Len(t, list(&v1pb.ListQualityTargetsRequest{
 		Parent:   "workspaces/-",
+		Instance: fixture.instanceID,
 		PageSize: 100,
 		Search:   "orders",
 	}).GetQualityTargets(), 1)
 	require.Empty(t, list(&v1pb.ListQualityTargetsRequest{
 		Parent:      "workspaces/-",
+		Instance:    fixture.instanceID,
 		PageSize:    100,
 		WorstStatus: v1pb.QualityStatus_QUALITY_STATUS_FAIL,
 	}).GetQualityTargets(), "nothing has run, so no target is failing")
 
 	// The page token pages the directory rather than the rules behind it.
-	paged := list(&v1pb.ListQualityTargetsRequest{Parent: "workspaces/-", PageSize: 1})
+	paged := list(&v1pb.ListQualityTargetsRequest{Parent: "workspaces/-", Instance: fixture.instanceID, PageSize: 1})
 	require.Len(t, paged.GetQualityTargets(), 1)
 	require.NotEmpty(t, paged.GetNextPageToken())
-	next := list(&v1pb.ListQualityTargetsRequest{Parent: "workspaces/-", PageSize: 1, PageToken: paged.GetNextPageToken()})
+	next := list(&v1pb.ListQualityTargetsRequest{Parent: "workspaces/-", Instance: fixture.instanceID, PageSize: 1, PageToken: paged.GetNextPageToken()})
 	require.Len(t, next.GetQualityTargets(), 1)
 	require.NotEqual(t, paged.GetQualityTargets()[0].GetTarget().GetMetaGuid(), next.GetQualityTargets()[0].GetTarget().GetMetaGuid())
 
@@ -2327,7 +2334,7 @@ func TestDataQualityTargetDirectoryRealServerIntegration(t *testing.T) {
 	// A target whose registry row is gone still has rules, so the directory lists it
 	// and marks it orphaned; the workspace stays readable from the path snapshot but
 	// has no resolved columns.
-	orphanGUID := "orphan-instance;missing-db;public;gone"
+	orphanGUID := fmt.Sprintf("%s;missing-db;public;gone", fixture.instanceID)
 	orphanResourceID, err := common.RandomString(12)
 	require.NoError(t, err)
 	minRows := int64(1)
@@ -2339,7 +2346,7 @@ func TestDataQualityTargetDirectoryRealServerIntegration(t *testing.T) {
 		TargetGUID: orphanGUID,
 		TargetType: storepb.MetaType_TABLE,
 		TargetPath: &storepb.QualityTargetPath{
-			Instance: "orphan-instance", Database: "missing-db", Schema: "public", Object: "gone",
+			Instance: fixture.instanceID, Database: "missing-db", Schema: "public", Object: "gone",
 		},
 		Config: &storepb.QualityRuleConfig{Config: &storepb.QualityRuleConfig_RowCount{
 			RowCount: &storepb.RowCountConfig{MinRows: &minRows},
@@ -2348,7 +2355,7 @@ func TestDataQualityTargetDirectoryRealServerIntegration(t *testing.T) {
 		State:    storepb.QualityRuleState_QUALITY_RULE_STATE_ENABLED,
 	}, schedule.Spec{Interval: time.Hour})
 	require.NoError(t, err)
-	withOrphan := list(&v1pb.ListQualityTargetsRequest{Parent: "workspaces/-", PageSize: 100})
+	withOrphan := list(&v1pb.ListQualityTargetsRequest{Parent: "workspaces/-", Instance: fixture.instanceID, PageSize: 100})
 	orphanSummary := (*v1pb.QualityTargetSummary)(nil)
 	for _, target := range withOrphan.GetQualityTargets() {
 		if target.GetTarget().GetMetaGuid() == orphanGUID {
@@ -2394,6 +2401,7 @@ func TestDataQualityTargetDirectoryRealServerIntegration(t *testing.T) {
 
 	notEvaluated := list(&v1pb.ListQualityTargetsRequest{
 		Parent:      "workspaces/-",
+		Instance:    fixture.instanceID,
 		PageSize:    100,
 		WorstStatus: v1pb.QualityStatus_QUALITY_STATUS_NOT_EVALUATED,
 	})
@@ -2403,6 +2411,7 @@ func TestDataQualityTargetDirectoryRealServerIntegration(t *testing.T) {
 		notEvaluated.GetQualityTargets()[0].GetWorstStatus())
 	require.Empty(t, list(&v1pb.ListQualityTargetsRequest{
 		Parent:      "workspaces/-",
+		Instance:    fixture.instanceID,
 		PageSize:    100,
 		WorstStatus: v1pb.QualityStatus_QUALITY_STATUS_SKIPPED,
 	}).GetQualityTargets(), "a not-evaluated target is not a skipped one")
@@ -2441,6 +2450,7 @@ func TestDataQualityTargetDirectoryRealServerIntegration(t *testing.T) {
 	require.Empty(t, afterArchive.Msg.GetOpenIssues())
 	require.Empty(t, list(&v1pb.ListQualityTargetsRequest{
 		Parent:       "workspaces/-",
+		Instance:     fixture.instanceID,
 		PageSize:     100,
 		HasOpenIssue: true,
 	}).GetQualityTargets(), "the directory counts only live rules' issues")

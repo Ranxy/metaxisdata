@@ -31,13 +31,7 @@ func TestPostgresReadOnlyQueryRealServerIntegration(t *testing.T) {
 	sourceDatabase := postgresServiceSourceDatabaseName(t)
 	require.NoError(t, preparePostgresSourceDatabase(ctx, env, sourceDatabase))
 	t.Cleanup(func() {
-		cleanupCtx := context.Background()
-		_ = env.ExecPostgres(cleanupCtx, "postgres", fmt.Sprintf(`
-SELECT pg_terminate_backend(pid)
-FROM pg_stat_activity
-WHERE datname = '%s' AND pid <> pg_backend_pid();
-`, quotePostgresStringLiteral(sourceDatabase)))
-		_ = env.ExecPostgres(cleanupCtx, "postgres", fmt.Sprintf("DROP DATABASE IF EXISTS %s;", quotePostgresIdentifier(sourceDatabase)))
+		_ = env.DropPostgresSourceDatabase(context.Background(), sourceDatabase)
 	})
 
 	factory := dbfactory.New(env.Store)

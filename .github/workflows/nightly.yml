@@ -1,10 +1,11 @@
 name: Nightly integration
 
 # The expensive tier: the full suite on the database versions a deployment may
-# run, plus one conformance leg per additional engine. Nothing here blocks a
-# pull request. A red run opens or refreshes one tracking issue and the pull
-# request that fixes the failure closes it, so an open issue is the queue of
-# work rather than a notification to remember.
+# run, one shuffled-order pass that catches scenarios depending on each other, and
+# one conformance leg per additional engine. Nothing here blocks a pull request. A
+# red run opens or refreshes one tracking issue and the pull request that fixes
+# the failure closes it, so an open issue is the queue of work rather than a
+# notification to remember.
 on:
   schedule:
     # 02:00 Asia/Shanghai. GitHub evaluates cron in UTC only.
@@ -41,10 +42,15 @@ jobs:
           - label: mysql 8.0
             postgres: 16-alpine
             mysql: "8.0"
+          - label: shuffle
+            postgres: 16-alpine
+            mysql: "8.4"
+            shuffle: true
     uses: ./.github/workflows/integration-suite.yml
     with:
       postgres: ${{ matrix.postgres }}
       mysql: ${{ matrix.mysql }}
+      shuffle: ${{ matrix.shuffle || false }}
       ref: ${{ inputs.ref || github.sha }}
 
   engines:
