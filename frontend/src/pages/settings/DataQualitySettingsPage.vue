@@ -527,6 +527,33 @@
 
         <Card>
           <CardHeader>
+            <CardTitle>{{ t("dataQualitySettings.agentSandboxSection") }}</CardTitle>
+            <CardDescription>
+              {{ t("dataQualitySettings.agentSandboxSectionDescription") }}
+            </CardDescription>
+          </CardHeader>
+          <CardContent class="space-y-5">
+            <div class="flex items-start gap-3">
+              <Checkbox
+                id="dq-setting-agent-sandbox"
+                :checked="agentSandboxEnabled"
+                :disabled="!canUpdate"
+                @update:checked="agentSandboxEnabled = $event === true"
+              />
+              <div class="grid gap-1">
+                <Label for="dq-setting-agent-sandbox">
+                  {{ t("dataQualitySettings.agentSandboxEnabled") }}
+                </Label>
+                <p class="text-sm text-muted-foreground">
+                  {{ t("dataQualitySettings.agentSandboxEnabledHint") }}
+                </p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
             <CardTitle>{{ t("dataQualitySettings.usageSection") }}</CardTitle>
             <CardDescription>
               {{ t("dataQualitySettings.usageSectionDescription") }}
@@ -830,11 +857,13 @@ const authStore = useAuthStore();
 
 const form = ref<DataQualitySettingsForm>(settingsToForm(undefined));
 /**
- * The runner switch is owned by the agents settings page, but a save here
- * replaces the whole `data_quality` message, so keep the value read at load
- * and write it back untouched.
+ * These two agent switches share the `data_quality` message this page replaces
+ * on save. The runner switch is owned by the agents settings page, so keep the
+ * value read at load and write it back untouched; the sandbox switch is edited
+ * here.
  */
 const agentRunnerEnabled = ref(false);
+const agentSandboxEnabled = ref(false);
 const profileOptions = ref<Array<{ name: string; title: string }>>([]);
 // The raw profile list behind `profileOptions`: the model picker needs the models
 // `buildProviderOptions` drops from the display options.
@@ -1017,6 +1046,8 @@ async function load() {
     const profile = await getWorkspaceProfileSetting();
     form.value = settingsToForm(profile.dataQuality);
     agentRunnerEnabled.value = profile.dataQuality?.agentRunnerEnabled ?? false;
+    agentSandboxEnabled.value =
+      profile.dataQuality?.agentSandboxEnabled ?? false;
     original.value = JSON.stringify(form.value);
     issues.value = [];
     await loadProfiles();
@@ -1279,6 +1310,7 @@ async function handleSave() {
   try {
     const setting = formToSetting(form.value);
     setting.agentRunnerEnabled = agentRunnerEnabled.value;
+    setting.agentSandboxEnabled = agentSandboxEnabled.value;
     await updateDataQualitySetting(setting);
     notify.success(t("dataQualitySettings.saved"));
     await load();

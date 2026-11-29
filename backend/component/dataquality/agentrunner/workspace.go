@@ -1,0 +1,450 @@
+package agentrunner
+
+import (
+	"context"
+	"encoding/json"
+	stderrors "errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/Ranxy/metaxisdata/backend/component/agent"
+	"github.com/Ranxy/metaxisdata/backend/component/agent/tool"
+	"github.com/Ranxy/metaxisdata/backend/component/agentsandbox"
+	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentcapability"
+	"github.com/Ranxy/metaxisdata/backend/store"
+)
+
+// The workspace tools let the owner conversation draft a report in a private
+// sandbox workspace and publish the finished file. They are product-only and
+// scoped by the session's ownership (AuthzInternal): they never read or write
+// workspace business state, and the sandbox manager confines every path to the
+// session workspace.
+const (
+	// workspaceResultBytes bounds a listing, search or mutation result.
+	workspaceResultBytes = 8 << 10
+	// workspaceReadResultBytes bounds one file window. A report draft is read in
+	// one window, so this is larger than the other workspace results.
+	workspaceReadResultBytes = 64 << 10
+	// workspaceToolTimeout bounds one filesystem tool call. The files involved are
+	// capped by the workspace limits, so a call that exceeds this is stuck, not big.
+	workspaceToolTimeout = 15 * time.Second
+	// maxPublishedReportBytes is the largest report one publish may deliver.
+	maxPublishedReportBytes = agentsandbox.MaxPublishBytes
+)
+
+// workspaceProfile is the workspace capability: file tools and report publishing
+// for the owner conversation. Target sessions get no workspace; their job is to
+// report to the lead, not to write prose.
+func workspaceProfile() capabilityProfile {
+	return capabilityProfile{
+		ID: agentcapability.Workspace,
+		Prompt: func(spec *Spec) []agent.PromptSection {
+			if spec == nil || spec.Name != conversationProduct.Name {
+				return nil
+			}
+			return []agent.PromptSection{{Name: "capability-workspace", Text: strings.Join([]string{
+				"Workspace and reports:",
+				"- You have a private workspace for this conversation. Draft long reports there instead of writing them in one message: write a first draft, then improve it with edits.",
+				"- Paths are relative to the workspace root. Use list_workspace_files, read_workspace_file, write_workspace_file, edit_workspace_file and search_workspace_files. Read a file before editing it.",
+				"- Do not put a number or a fact in the report that you did not read from a tool result. Check the draft against the tool results before publishing.",
+				"- Publish only the final report with publish_report. The owner reads the published report; do not repeat it in your reply.",
+				"- The workspace is temporary and may be reset when the server restarts. Anything the owner must keep has to be published before the wake ends.",
+			}, "\n")}}
+		},
+		Tools: func(spec *Spec) []toolSpec {
+			if spec == nil || spec.Name != conversationProduct.Name {
+				return nil
+			}
+			return workspaceToolSpecs()
+		},
+		TurnBonus: 8,
+	}
+}
+
+// isWorkspaceToolName reports whether a declaration belongs to the workspace
+// capability. The wake filters the whole group on the workspace switch.
+func isWorkspaceToolName(name string) bool {
+	switch name {
+	case "list_workspace_files", "read_workspace_file", "write_workspace_file",
+		"edit_workspace_file", "search_workspace_files", "publish_report":
+		return true
+	default:
+		return false
+	}
+}
+
+// workspaceToolSpecs is the workspace capability's tool set. The declarations are
+// static so the model-facing schema stays byte-stable while the configuration does
+// not change.
+func workspaceToolSpecs() []toolSpec {
+	return []toolSpec{
+		workspaceListSpec(),
+		workspaceReadSpec(),
+		workspaceWriteSpec(),
+		workspaceEditSpec(),
+		workspaceSearchSpec(),
+		publishReportSpec(),
+	}
+}
+
+// workspaceReadMeta is the metadata of a read-only workspace tool. The tools only
+// touch the session's private workspace, so they are parallel-safe.
+func workspaceReadMeta(maxBytes int) tool.Meta {
+	return tool.Meta{
+		Group:          "agent",
+		Scope:          tool.ScopeProductOnly,
+		Authz:          tool.AuthzInternal,
+		ReadOnly:       true,
+		ParallelSafe:   true,
+		Timeout:        workspaceToolTimeout,
+		MaxResultBytes: maxBytes,
+	}
+}
+
+// workspaceMutationMeta is the metadata of a workspace tool that changes files.
+func workspaceMutationMeta() tool.Meta {
+	return tool.Meta{
+		Group:          "agent",
+		Scope:          tool.ScopeProductOnly,
+		Authz:          tool.AuthzInternal,
+		Timeout:        workspaceToolTimeout,
+		MaxResultBytes: 1 << 10,
+	}
+}
+
+// publishReportMeta is the metadata of the one publish-class workspace tool. The
+// pipeline audits it because it is the only workspace action the owner sees.
+func publishReportMeta() tool.Meta {
+	meta := workspaceMutationMeta()
+	meta.SideEffect = tool.SideEffectPublish
+	return meta
+}
+
+func workspaceListSpec() toolSpec {
+	return toolSpec{
+		name:        "list_workspace_files",
+		description: "List files and directories in your workspace. Paths are relative to the workspace root; the default lists the root. Use recursive to walk a tree.",
+		parameters: map[string]any{"type": "object", "properties": map[string]any{
+			"path":      map[string]any{"type": "string", "description": "workspace-relative directory; defaults to the root"},
+			"recursive": map[string]any{"type": "boolean", "description": "walk subdirectories; defaults to false"},
+		}},
+		meta: workspaceReadMeta(workspaceResultBytes),
+	}
+}
+
+func workspaceReadSpec() toolSpec {
+	return toolSpec{
+		name:        "read_workspace_file",
+		description: "Read a UTF-8 text file from your workspace. Returns numbered lines; a long file returns one window and a footer telling you the offset to continue from.",
+		parameters: map[string]any{"type": "object", "properties": map[string]any{
+			"path":   map[string]any{"type": "string", "description": "workspace-relative file path"},
+			"offset": map[string]any{"type": "integer", "description": "first line to read, 1-based; defaults to 1"},
+			"limit":  map[string]any{"type": "integer", "description": "maximum lines to read; defaults to 2000 and is capped at 2000"},
+		}, "required": []string{"path"}},
+		meta: workspaceReadMeta(workspaceReadResultBytes),
+	}
+}
+
+func workspaceWriteSpec() toolSpec {
+	return toolSpec{
+		name:        "write_workspace_file",
+		description: "Create or fully replace a UTF-8 text file in your workspace. Parent directories are created. Use edit_workspace_file for a targeted change to an existing draft.",
+		parameters: map[string]any{"type": "object", "properties": map[string]any{
+			"path":    map[string]any{"type": "string", "description": "workspace-relative file path"},
+			"content": map[string]any{"type": "string", "description": "full UTF-8 text content"},
+		}, "required": []string{"path", "content"}},
+		meta: workspaceMutationMeta(),
+	}
+}
+
+func workspaceEditSpec() toolSpec {
+	return toolSpec{
+		name:        "edit_workspace_file",
+		description: "Edit an existing UTF-8 text file in your workspace by replacing literal text. When replace_all is false the old_string must occur exactly once.",
+		parameters: map[string]any{"type": "object", "properties": map[string]any{
+			"path":        map[string]any{"type": "string", "description": "workspace-relative file path"},
+			"old_string":  map[string]any{"type": "string", "description": "literal text to replace"},
+			"new_string":  map[string]any{"type": "string", "description": "replacement text; an empty string deletes the match"},
+			"replace_all": map[string]any{"type": "boolean", "description": "replace every match; defaults to false"},
+		}, "required": []string{"path", "old_string", "new_string"}},
+		meta: workspaceMutationMeta(),
+	}
+}
+
+func workspaceSearchSpec() toolSpec {
+	return toolSpec{
+		name:        "search_workspace_files",
+		description: "Search your workspace text files with a regular expression. Returns file:line matches, at most 100, and skips binary files.",
+		parameters: map[string]any{"type": "object", "properties": map[string]any{
+			"pattern": map[string]any{"type": "string", "description": "RE2 regular expression"},
+			"path":    map[string]any{"type": "string", "description": "workspace-relative directory to search; defaults to the root"},
+			"include": map[string]any{"type": "string", "description": "optional base-name glob, such as *.md"},
+		}, "required": []string{"pattern"}},
+		meta: workspaceReadMeta(workspaceResultBytes),
+	}
+}
+
+func publishReportSpec() toolSpec {
+	return toolSpec{
+		name:        "publish_report",
+		description: "Publish the finished report to the owner. Reads the workspace file and delivers its exact text as the answer; call it once, only when the report is final. The owner reads the published report, so do not repeat it in your reply.",
+		parameters: map[string]any{"type": "object", "properties": map[string]any{
+			"path": map[string]any{"type": "string", "description": "workspace-relative path of the final report"},
+		}, "required": []string{"path"}},
+		meta: publishReportMeta(),
+	}
+}
+
+// workspaceFor resolves the session's workspace. A conversation session runs on
+// its own workspace; the manager rejects an unconfigured deployment and a
+// non-lead session.
+func (e *Engine) workspaceFor(session *store.QualityAgentSessionMessage) (*agentsandbox.Workspace, error) {
+	if e.sandbox == nil {
+		return nil, tool.NewError(tool.CodeUnavailable, "the workspace is not available on this deployment")
+	}
+	if !isLeadSession(session) {
+		return nil, tool.NewError(tool.CodePermissionDenied, "the workspace is available only in the owner conversation")
+	}
+	return e.sandbox.Workspace(session.WorkspaceID, session.AgentID, session.ResourceID)
+}
+
+// workspaceError maps a sandbox failure onto the model-facing tool error
+// vocabulary. The hint says what the model can do instead, because a bare refusal
+// makes it retry the same call.
+func workspaceError(err error, path string) error {
+	if err == nil {
+		return nil
+	}
+	var toolErr *tool.Error
+	if stderrors.As(err, &toolErr) {
+		return err
+	}
+	switch {
+	case stderrors.Is(err, agentsandbox.ErrInvalidPath):
+		return tool.NewError(tool.CodeInvalidArgument, fmt.Sprintf("cannot access %q: paths are relative to the workspace root and cannot contain '..'", path))
+	case stderrors.Is(err, agentsandbox.ErrNotFound):
+		return tool.NewError(tool.CodeNotFound, fmt.Sprintf("workspace file %q was not found", path))
+	case stderrors.Is(err, agentsandbox.ErrNotDir):
+		return tool.NewError(tool.CodeInvalidArgument, fmt.Sprintf("%q is not a directory", path))
+	case stderrors.Is(err, agentsandbox.ErrNotFile):
+		return tool.NewError(tool.CodeInvalidArgument, fmt.Sprintf("%q is not a regular file", path))
+	case stderrors.Is(err, agentsandbox.ErrBinary):
+		return tool.NewError(tool.CodeInvalidArgument, fmt.Sprintf("%q is binary or not valid UTF-8; only text files are supported", path))
+	case stderrors.Is(err, agentsandbox.ErrTooLarge):
+		return tool.NewError(tool.CodeResourceExhausted, fmt.Sprintf("%q is too large for this tool", path))
+	case stderrors.Is(err, agentsandbox.ErrQuota):
+		quotaErr := tool.NewError(tool.CodeResourceExhausted, fmt.Sprintf("the workspace is full (%d MiB); delete or shrink files before writing", agentsandbox.MaxWorkspaceBytes>>20))
+		quotaErr.Hint = "the workspace holds at most 32 MiB and 200 files"
+		return quotaErr
+	case stderrors.Is(err, agentsandbox.ErrEmpty):
+		return tool.NewError(tool.CodeInvalidArgument, fmt.Sprintf("%q is empty; write the report before publishing it", path))
+	case stderrors.Is(err, agentsandbox.ErrNoMatch):
+		matchErr := tool.NewError(tool.CodeInvalidArgument, fmt.Sprintf("old_string was not found in %q", path))
+		matchErr.Hint = "read the file first and use the exact text you saw"
+		return matchErr
+	case stderrors.Is(err, agentsandbox.ErrAmbiguous):
+		ambiguousErr := tool.NewError(tool.CodeInvalidArgument, fmt.Sprintf("old_string occurs more than once in %q", path))
+		ambiguousErr.Hint = "use a longer old_string, or set replace_all=true"
+		return ambiguousErr
+	case stderrors.Is(err, context.DeadlineExceeded):
+		return tool.NewError(tool.CodeTimeout, "the workspace operation timed out")
+	case stderrors.Is(err, context.Canceled):
+		return tool.NewError(tool.CodeUnavailable, "the workspace operation was cancelled")
+	default:
+		return tool.NewError(tool.CodeInternal, "the workspace operation failed: "+err.Error())
+	}
+}
+
+// workspaceList lists one workspace directory.
+func (e *Engine) workspaceList(ctx context.Context, session *store.QualityAgentSessionMessage, arguments string) (string, error) {
+	var input struct {
+		Path      string `json:"path"`
+		Recursive bool   `json:"recursive"`
+	}
+	if err := json.Unmarshal([]byte(arguments), &input); err != nil {
+		return "", tool.NewError(tool.CodeInvalidArgument, "invalid list_workspace_files arguments")
+	}
+	workspace, err := e.workspaceFor(session)
+	if err != nil {
+		return "", err
+	}
+	result, err := workspace.List(ctx, input.Path, input.Recursive)
+	if err != nil {
+		return "", workspaceError(err, input.Path)
+	}
+	var builder strings.Builder
+	if len(result.Entries) == 0 {
+		_, _ = builder.WriteString("The workspace is empty.")
+	}
+	for _, entry := range result.Entries {
+		name := entry.Path
+		if entry.IsDir {
+			name += "/"
+			fmt.Fprintf(&builder, "%s\n", name)
+			continue
+		}
+		fmt.Fprintf(&builder, "%s (%s)\n", name, humanBytes(entry.Size))
+	}
+	if result.Truncated {
+		fmt.Fprintf(&builder, "(listing truncated at %d entries; use path to narrow it)\n", agentsandbox.MaxListEntries)
+	}
+	return strings.TrimRight(builder.String(), "\n"), nil
+}
+
+// workspaceRead returns one numbered-line window of a workspace file.
+func (e *Engine) workspaceRead(ctx context.Context, session *store.QualityAgentSessionMessage, arguments string) (string, error) {
+	var input struct {
+		Path   string `json:"path"`
+		Offset int    `json:"offset"`
+		Limit  int    `json:"limit"`
+	}
+	if err := json.Unmarshal([]byte(arguments), &input); err != nil {
+		return "", tool.NewError(tool.CodeInvalidArgument, "invalid read_workspace_file arguments")
+	}
+	workspace, err := e.workspaceFor(session)
+	if err != nil {
+		return "", err
+	}
+	result, err := workspace.Read(ctx, input.Path, input.Offset, input.Limit)
+	if err != nil {
+		return "", workspaceError(err, input.Path)
+	}
+	var builder strings.Builder
+	_, _ = builder.WriteString("<path>" + result.Path + "</path>\n<type>file</type>\n<content>\n")
+	lines := strings.Split(result.Content, "\n")
+	for index, line := range lines {
+		if result.Content == "" {
+			break
+		}
+		fmt.Fprintf(&builder, "%d: %s\n", result.StartLine+index, line)
+	}
+	_, _ = builder.WriteString("</content>")
+	if result.Truncated || result.EndLine < result.TotalLines {
+		fmt.Fprintf(&builder, "\n(Showing lines %d-%d of %d. Use offset=%d to continue.)", result.StartLine, result.EndLine, result.TotalLines, result.EndLine+1)
+	}
+	if result.LineTruncated {
+		fmt.Fprintf(&builder, "\n(Some lines were truncated at %d characters.)", agentsandbox.MaxLineChars)
+	}
+	return builder.String(), nil
+}
+
+// workspaceWrite creates or replaces one workspace file.
+func (e *Engine) workspaceWrite(ctx context.Context, session *store.QualityAgentSessionMessage, arguments string) (string, error) {
+	var input struct {
+		Path    string `json:"path"`
+		Content string `json:"content"`
+	}
+	if err := json.Unmarshal([]byte(arguments), &input); err != nil {
+		return "", tool.NewError(tool.CodeInvalidArgument, "invalid write_workspace_file arguments")
+	}
+	workspace, err := e.workspaceFor(session)
+	if err != nil {
+		return "", err
+	}
+	result, err := workspace.Write(ctx, input.Path, []byte(input.Content))
+	if err != nil {
+		return "", workspaceError(err, input.Path)
+	}
+	verb := "Updated"
+	if result.Created {
+		verb = "Created"
+	}
+	return fmt.Sprintf("%s file %s (%s)", verb, result.Path, humanBytes(int64(result.Bytes))), nil
+}
+
+// workspaceEdit applies one literal replacement to a workspace file.
+func (e *Engine) workspaceEdit(ctx context.Context, session *store.QualityAgentSessionMessage, arguments string) (string, error) {
+	var input struct {
+		Path       string `json:"path"`
+		OldString  string `json:"old_string"`
+		NewString  string `json:"new_string"`
+		ReplaceAll bool   `json:"replace_all"`
+	}
+	if err := json.Unmarshal([]byte(arguments), &input); err != nil {
+		return "", tool.NewError(tool.CodeInvalidArgument, "invalid edit_workspace_file arguments")
+	}
+	if input.OldString == "" {
+		return "", tool.NewError(tool.CodeInvalidArgument, "old_string must not be empty")
+	}
+	if input.OldString == input.NewString {
+		return "", tool.NewError(tool.CodeInvalidArgument, "old_string and new_string must differ")
+	}
+	workspace, err := e.workspaceFor(session)
+	if err != nil {
+		return "", err
+	}
+	result, err := workspace.Edit(ctx, input.Path, input.OldString, input.NewString, input.ReplaceAll)
+	if err != nil {
+		return "", workspaceError(err, input.Path)
+	}
+	return fmt.Sprintf("The file %s has been updated (%s).", result.Path, humanBytes(int64(result.Bytes))), nil
+}
+
+// workspaceSearch greps the workspace.
+func (e *Engine) workspaceSearch(ctx context.Context, session *store.QualityAgentSessionMessage, arguments string) (string, error) {
+	var input struct {
+		Pattern string `json:"pattern"`
+		Path    string `json:"path"`
+		Include string `json:"include"`
+	}
+	if err := json.Unmarshal([]byte(arguments), &input); err != nil {
+		return "", tool.NewError(tool.CodeInvalidArgument, "invalid search_workspace_files arguments")
+	}
+	if strings.TrimSpace(input.Pattern) == "" {
+		return "", tool.NewError(tool.CodeInvalidArgument, "pattern must not be empty")
+	}
+	workspace, err := e.workspaceFor(session)
+	if err != nil {
+		return "", err
+	}
+	result, err := workspace.Search(ctx, input.Pattern, input.Path, input.Include)
+	if err != nil {
+		return "", workspaceError(err, input.Path)
+	}
+	if len(result.Matches) == 0 {
+		return "No matches.", nil
+	}
+	var builder strings.Builder
+	for _, match := range result.Matches {
+		fmt.Fprintf(&builder, "%s:%d: %s\n", match.Path, match.Line, match.Text)
+	}
+	if result.Truncated {
+		fmt.Fprintf(&builder, "(stopped at %d matches; narrow the pattern or path)\n", agentsandbox.MaxSearchMatches)
+	}
+	return strings.TrimRight(builder.String(), "\n"), nil
+}
+
+// executePublishReport publishes one workspace file to the owner.
+func (e *Engine) executePublishReport(ctx context.Context, session *store.QualityAgentSessionMessage, arguments string, control *wakeControl) (string, error) {
+	var input struct {
+		Path string `json:"path"`
+	}
+	if err := json.Unmarshal([]byte(arguments), &input); err != nil {
+		return "", tool.NewError(tool.CodeInvalidArgument, "invalid publish_report arguments")
+	}
+	workspace, err := e.workspaceFor(session)
+	if err != nil {
+		return "", err
+	}
+	content, err := workspace.ReadForPublish(ctx, input.Path)
+	if err != nil {
+		return "", workspaceError(err, input.Path)
+	}
+	if err := e.publishReport(ctx, session, content, control); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("Published report %s to the owner (%s).", input.Path, humanBytes(int64(len(content)))), nil
+}
+
+// humanBytes renders a compact size for a model-facing result.
+func humanBytes(size int64) string {
+	switch {
+	case size >= 1<<20:
+		return fmt.Sprintf("%.1f MiB", float64(size)/(1<<20))
+	case size >= 1<<10:
+		return fmt.Sprintf("%.1f KiB", float64(size)/(1<<10))
+	default:
+		return fmt.Sprintf("%d B", size)
+	}
+}

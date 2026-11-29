@@ -16,7 +16,7 @@ const maxToolResultBytes = 8 << 10
 // toolSet binds the mode's declarations to this wake's execution body. The set is
 // per wake because a tool body reads the session and its wake state; the
 // declarations are shared.
-func (e *Engine) toolSet(session *store.QualityAgentSessionMessage, agent *store.QualityAgentMessage, control *wakeControl) (*tool.Set, error) {
+func (e *Engine) toolSet(session *store.QualityAgentSessionMessage, agent *store.QualityAgentMessage, control *wakeControl, options Options) (*tool.Set, error) {
 	specs := toolsFor(specForSession(session), agent)
 	registry := tool.NewRegistry()
 	names := make([]string, 0, len(specs))
@@ -28,6 +28,13 @@ func (e *Engine) toolSet(session *store.QualityAgentSessionMessage, agent *store
 		// execution branch refuses it on any wake that is not answering an owner
 		// question, and the audit records the refusal.
 		if spec.name == "adopt_pending_drafts" && !dataquality.AgentAdoptionReady(agent) {
+			continue
+		}
+		// The workspace tools follow the workspace switch and the manager wiring,
+		// not the capability alone: an agent keeps its capability while an
+		// administrator turns the sandbox off, and the schema must not claim a
+		// workspace the wake cannot open.
+		if isWorkspaceToolName(spec.name) && (!options.SandboxEnabled || e.sandbox == nil) {
 			continue
 		}
 		names = append(names, spec.name)

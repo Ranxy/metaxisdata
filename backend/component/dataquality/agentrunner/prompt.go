@@ -229,10 +229,11 @@ func languageSection(language string) string {
 
 // renderSystemPrompt joins the composed product prompt with the language
 // contract. The composition is a pure function of the product, the selected
-// capabilities and the adoption configuration; no per-wake data is rendered here,
-// so the stored system prompt is byte-stable while the configuration is unchanged.
-func renderSystemPrompt(spec *Spec, agent *store.QualityAgentMessage, language string) string {
-	base := promptFor(spec, agent).Render()
+// capabilities, the adoption configuration and the workspace switch; no per-wake
+// data is rendered here, so the stored system prompt is byte-stable while the
+// configuration is unchanged.
+func renderSystemPrompt(spec *Spec, agent *store.QualityAgentMessage, language string, workspaceEnabled bool) string {
+	base := promptFor(spec, agent, workspaceEnabled).Render()
 	if base == "" {
 		return languageSection(language)
 	}

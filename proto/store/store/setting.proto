@@ -162,6 +162,11 @@ message DataQualitySetting {
   // turning it off stops agent wakes, reports and failure events. Per-agent
   // budgets and scope live on the agent.
   bool agent_runner_enabled = 15;
+
+  // Whether quality agents may use the sandbox workspace (file tools and
+  // report publishing). Off by default: agent tool sets do not grow unless an
+  // administrator turns it on.
+  bool agent_sandbox_enabled = 31;
 }
 
 // QualityDigestSetting is the stored form of the weekly data quality digest

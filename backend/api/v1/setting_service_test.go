@@ -971,3 +971,21 @@ func TestApplyWorkspaceProfileUpdateKeepsTheAgentRunnerSwitch(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, normalized.GetAgentRunnerEnabled())
 }
+
+// The sandbox switch survives the whole-message data_quality replace: a client
+// predating it must not clear it, and the API returns the stored value.
+func TestApplyWorkspaceProfileUpdateKeepsTheAgentSandboxSwitch(t *testing.T) {
+	t.Parallel()
+
+	setting := &storepb.WorkspaceProfileSetting{DataQuality: &storepb.DataQualitySetting{AgentRunnerEnabled: true}}
+	require.NoError(t, applyWorkspaceProfileUpdate(setting,
+		&v1pb.WorkspaceProfileSetting{DataQuality: &v1pb.DataQualitySetting{AgentSandboxEnabled: true}},
+		[]string{"data_quality"}))
+	require.True(t, setting.GetDataQuality().GetAgentSandboxEnabled())
+	require.True(t, resolveDataQualitySetting(setting).GetAgentSandboxEnabled())
+
+	normalized, err := normalizeDataQualitySetting(&v1pb.DataQualitySetting{AgentSandboxEnabled: true})
+	require.NoError(t, err)
+	require.True(t, normalized.GetAgentSandboxEnabled())
+	require.True(t, convertDataQualitySetting(normalized).GetAgentSandboxEnabled())
+}

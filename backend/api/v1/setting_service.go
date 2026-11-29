@@ -237,6 +237,7 @@ func normalizeDataQualitySetting(dataQuality *v1pb.DataQualitySetting) (*storepb
 		WeeklyDigest:             digest,
 		TimeZone:                 timeZone,
 		AgentRunnerEnabled:       dataQuality.GetAgentRunnerEnabled(),
+		AgentSandboxEnabled:      dataQuality.GetAgentSandboxEnabled(),
 	}
 	if interval != nil {
 		result.DefaultScheduleInterval = durationpb.New(intervalDuration)
@@ -286,6 +287,7 @@ func convertDataQualitySetting(dataQuality *storepb.DataQualitySetting) *v1pb.Da
 		WeeklyDigest:             digest,
 		TimeZone:                 dataQuality.GetTimeZone(),
 		AgentRunnerEnabled:       dataQuality.GetAgentRunnerEnabled(),
+		AgentSandboxEnabled:      dataQuality.GetAgentSandboxEnabled(),
 	}
 }
 
@@ -317,7 +319,8 @@ func resolveDataQualitySetting(setting *storepb.WorkspaceProfileSetting) *storep
 			Time:      fmt.Sprintf("%02d:%02d", resolved.Digest.Hour, resolved.Digest.Minute),
 			Timezone:  resolved.Digest.Timezone,
 		},
-		AgentRunnerEnabled: resolved.AgentRunnerEnabled,
+		AgentRunnerEnabled:  resolved.AgentRunnerEnabled,
+		AgentSandboxEnabled: resolved.AgentSandboxEnabled,
 	}
 }
 

@@ -53,6 +53,9 @@ var (
 		trustedProxies string
 		// address the Prometheus endpoint listens on; empty disables it.
 		metricsAddr string
+		// root directory of the quality agent's process-local sandbox workspaces;
+		// empty uses a directory under the OS temp directory.
+		agentWorkspaceRoot string
 	}
 
 	rootCmd = &cobra.Command{
@@ -85,6 +88,7 @@ func init() {
 	rootCmd.PersistentFlags().StringVar(&flags.corsAllowOrigins, "cors-allow-origins", "", "comma-separated browser origins allowed to call the API with credentials; empty disables CORS")
 	rootCmd.PersistentFlags().StringVar(&flags.trustedProxies, "trusted-proxies", "", "comma-separated peer IPs or CIDRs whose X-Forwarded-For may be trusted for audit logging")
 	rootCmd.PersistentFlags().StringVar(&flags.metricsAddr, "metrics-addr", "", "address the Prometheus endpoint listens on (for example 127.0.0.1:9090); empty disables it")
+	rootCmd.PersistentFlags().StringVar(&flags.agentWorkspaceRoot, "agent-workspace-root", "", "root directory of the quality agent's sandbox workspaces; empty uses a directory under the OS temp directory")
 }
 
 // defaultDevCORSOrigins matches the Vite dev server, which proxies /v1 and
@@ -153,6 +157,7 @@ func start() {
 		profile.CORSAllowOrigins = defaultDevCORSOrigins
 	}
 	profile.TrustedProxies = parseCommaList(flags.trustedProxies)
+	profile.AgentWorkspaceRoot = flags.agentWorkspaceRoot
 
 	if profile.PgURL == "" {
 		slog.Error("must set PG_URL environment variable")

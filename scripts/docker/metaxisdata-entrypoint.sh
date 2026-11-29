@@ -21,6 +21,9 @@
 #   METAXISDATA_METRICS_ADDR            address for the Prometheus endpoint
 #                                       (for example 127.0.0.1:9090); unset
 #                                       disables it
+#   METAXISDATA_AGENT_WORKSPACE_ROOT    directory for the quality agent's
+#                                       process-local sandbox workspaces;
+#                                       unset uses a directory under /tmp
 set -eu
 
 # Arguments the caller appends (`docker run … --debug`) are passed through and
@@ -44,6 +47,9 @@ if [ -n "${METAXISDATA_TRUSTED_PROXIES:-}" ]; then
 fi
 if [ -n "${METAXISDATA_METRICS_ADDR:-}" ]; then
 	set -- --metrics-addr "${METAXISDATA_METRICS_ADDR}" "$@"
+fi
+if [ -n "${METAXISDATA_AGENT_WORKSPACE_ROOT:-}" ]; then
+	set -- --agent-workspace-root "${METAXISDATA_AGENT_WORKSPACE_ROOT}" "$@"
 fi
 
 exec metaxisdata "$@"

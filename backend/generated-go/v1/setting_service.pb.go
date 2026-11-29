@@ -406,8 +406,12 @@ type DataQualitySetting struct {
 	// turning it off stops agent wakes, reports and failure events. Per-agent
 	// budgets and scope live on the agent.
 	AgentRunnerEnabled bool `protobuf:"varint,15,opt,name=agent_runner_enabled,json=agentRunnerEnabled,proto3" json:"agent_runner_enabled,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Whether quality agents may use the sandbox workspace (file tools and
+	// report publishing). Off by default: agent tool sets do not grow unless an
+	// administrator turns it on.
+	AgentSandboxEnabled bool `protobuf:"varint,31,opt,name=agent_sandbox_enabled,json=agentSandboxEnabled,proto3" json:"agent_sandbox_enabled,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *DataQualitySetting) Reset() {
@@ -541,6 +545,13 @@ func (x *DataQualitySetting) GetTimeZone() string {
 func (x *DataQualitySetting) GetAgentRunnerEnabled() bool {
 	if x != nil {
 		return x.AgentRunnerEnabled
+	}
+	return false
+}
+
+func (x *DataQualitySetting) GetAgentSandboxEnabled() bool {
+	if x != nil {
+		return x.AgentSandboxEnabled
 	}
 	return false
 }
@@ -1517,7 +1528,7 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\x17sso_email_identity_idps\x18\n" +
 	" \x03(\tR\x14ssoEmailIdentityIdps\x12E\n" +
 	"\fdata_quality\x18\v \x01(\v2\".metaxisdata.v1.DataQualitySettingR\vdataQualityJ\x04\b\a\x10\bJ\x04\b\t\x10\n" +
-	"R\x1dallowed_llm_provider_profilesR\x18allow_sso_email_identity\"\x92\v\n" +
+	"R\x1dallowed_llm_provider_profilesR\x18allow_sso_email_identity\"\xc6\v\n" +
 	"\x12DataQualitySetting\x12.\n" +
 	"\x13enable_llm_analysis\x18\x01 \x01(\bR\x11enableLlmAnalysis\x120\n" +
 	"\x14llm_provider_profile\x18\x02 \x01(\tR\x12llmProviderProfile\x12,\n" +
@@ -1534,7 +1545,8 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\x15llm_concurrency_limit\x18\v \x01(\x05R\x13llmConcurrencyLimit\x12I\n" +
 	"\rweekly_digest\x18\f \x01(\v2$.metaxisdata.v1.QualityDigestSettingR\fweeklyDigest\x12\x1b\n" +
 	"\ttime_zone\x18\r \x01(\tR\btimeZone\x120\n" +
-	"\x14agent_runner_enabled\x18\x0f \x01(\bR\x12agentRunnerEnabledJ\x04\b\x0e\x10\x0fJ\x04\b\x10\x10\x11J\x04\b\x11\x10\x12J\x04\b\x12\x10\x13J\x04\b\x13\x10\x14J\x04\b\x14\x10\x15J\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1bJ\x04\b\x1b\x10\x1cJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\x16agent_autonomy_enabledR\x16agent_runner_databasesR\x1bagent_runner_goals_per_hourR!agent_runner_max_concurrent_goalsR\x1cagent_runner_tokens_per_hourR\x1bagent_runner_wakes_per_hourR$agent_runner_max_concurrent_sessionsR&agent_runner_compaction_trigger_tokensR\x1eagent_runner_idle_wake_secondsR&agent_runner_auto_investigate_failuresR\x18agent_runner_auto_enrollR&agent_runner_max_new_sessions_per_hourR agent_runner_max_active_sessionsR agent_runner_dormant_review_daysR!agent_runner_event_budget_percent\"\x9b\x01\n" +
+	"\x14agent_runner_enabled\x18\x0f \x01(\bR\x12agentRunnerEnabled\x122\n" +
+	"\x15agent_sandbox_enabled\x18\x1f \x01(\bR\x13agentSandboxEnabledJ\x04\b\x0e\x10\x0fJ\x04\b\x10\x10\x11J\x04\b\x11\x10\x12J\x04\b\x12\x10\x13J\x04\b\x13\x10\x14J\x04\b\x14\x10\x15J\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1bJ\x04\b\x1b\x10\x1cJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\x16agent_autonomy_enabledR\x16agent_runner_databasesR\x1bagent_runner_goals_per_hourR!agent_runner_max_concurrent_goalsR\x1cagent_runner_tokens_per_hourR\x1bagent_runner_wakes_per_hourR$agent_runner_max_concurrent_sessionsR&agent_runner_compaction_trigger_tokensR\x1eagent_runner_idle_wake_secondsR&agent_runner_auto_investigate_failuresR\x18agent_runner_auto_enrollR&agent_runner_max_new_sessions_per_hourR agent_runner_max_active_sessionsR agent_runner_dormant_review_daysR!agent_runner_event_budget_percent\"\x9b\x01\n" +
 	"\x14QualityDigestSetting\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x129\n" +
 	"\vday_of_week\x18\x02 \x01(\x0e2\x19.metaxisdata.v1.DayOfWeekR\tdayOfWeek\x12\x12\n" +

@@ -23,6 +23,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/common/resource"
 	"github.com/Ranxy/metaxisdata/backend/component/agent"
 	"github.com/Ranxy/metaxisdata/backend/component/agent/tool"
+	"github.com/Ranxy/metaxisdata/backend/component/agentsandbox"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentlang"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentpolicy"
@@ -165,6 +166,9 @@ type Engine struct {
 	// askNotifier rings the owner's inbox when the lead asks a question. It is a
 	// setter because the service that owns notifications is built after the engine.
 	askNotifier AskNotifier
+	// sandbox owns the per-session workspace the owner conversation drafts reports
+	// in. A process that does not wire it keeps every workspace tool out of reach.
+	sandbox *agentsandbox.Manager
 }
 
 // AskNotice is one owner-facing question the lead just asked. RequestCount and
@@ -249,6 +253,13 @@ func (e *Engine) SetOwnerAdoption(ownerAdoption OwnerAdoptionFunc) {
 	e.ownerAdoption = ownerAdoption
 }
 
+// SetSandbox wires the workspace manager. Without it the workspace capability
+// grants no tools: the declarations exist, but a wake cannot run them, so the
+// tool set filter drops them.
+func (e *Engine) SetSandbox(sandbox *agentsandbox.Manager) {
+	e.sandbox = sandbox
+}
+
 // NewEngine creates the deterministic engine.
 func NewEngine(store Store) *Engine {
 	return &Engine{store: store, now: func() time.Time { return time.Now().UTC() }}
@@ -274,6 +285,10 @@ type Options struct {
 	// CompactionTriggerTokens overrides the derived context size that triggers
 	// compaction; zero derives it from the model capacities.
 	CompactionTriggerTokens int
+	// SandboxEnabled reports the workspace switch of the wake. It gates both the
+	// workspace tool set and the workspace prompt fragment, so the model never
+	// sees a capability the workspace administrator turned off.
+	SandboxEnabled bool
 }
 
 // Outcome is what the runner persists after one wake.
@@ -312,7 +327,7 @@ func (e *Engine) Wake(ctx context.Context, session *store.QualityAgentSessionMes
 		return Outcome{}, errors.Wrap(err, "failed to read the session agent")
 	}
 	language := e.sessionLanguage(ctx, agent)
-	system, systemChanged, err := e.ensureSystemMessage(ctx, session, agent, language)
+	system, systemChanged, err := e.ensureSystemMessage(ctx, session, agent, language, options)
 	if err != nil {
 		return Outcome{}, err
 	}
@@ -559,7 +574,7 @@ func (e *Engine) modelWake(
 	// The control tools write this state; the wake applies it once, after the loop.
 	askedByOwner := ownerAsked(pending)
 	control := &wakeControl{wake: wake, ownerAsked: askedByOwner}
-	set, err := e.toolSet(session, sessionAgent, control)
+	set, err := e.toolSet(session, sessionAgent, control, options)
 	if err != nil {
 		return Outcome{}, err
 	}
@@ -576,7 +591,7 @@ func (e *Engine) modelWake(
 			History:  conversation,
 			Tools:    agent.ToolDefs(set.Schemas()),
 			Executor: executor,
-			MaxTurns: spec.MaxTurns,
+			MaxTurns: maxTurnsFor(spec, sessionAgent),
 			// The loop's byte cap can bind before the token trigger on a window wide
 			// enough that the conversation outgrows it, which is why a cap failure is
 			// compactable rather than a dead end.
@@ -1051,7 +1066,7 @@ func (e *Engine) reviewFailedExecution(ctx context.Context, session *store.Quali
 // reports a rewrite of an existing row: the wake uses it to append one
 // configuration-change notice instead of silently leaving the old wording in the
 // model's history.
-func (e *Engine) ensureSystemMessage(ctx context.Context, session *store.QualityAgentSessionMessage, agent *store.QualityAgentMessage, language string) (*store.QualityAgentTranscriptMessage, bool, error) {
+func (e *Engine) ensureSystemMessage(ctx context.Context, session *store.QualityAgentSessionMessage, agent *store.QualityAgentMessage, language string, options Options) (*store.QualityAgentTranscriptMessage, bool, error) {
 	systemRole := storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_SYSTEM
 	messages, err := e.store.ListQualityAgentTranscriptMessages(ctx, &store.FindQualityAgentTranscriptMessage{
 		SessionID: session.ID,
@@ -1061,7 +1076,7 @@ func (e *Engine) ensureSystemMessage(ctx context.Context, session *store.Quality
 	if err != nil {
 		return nil, false, errors.Wrap(err, "failed to read the session's system message")
 	}
-	desired := renderSystemPrompt(specForSession(session), agent, language)
+	desired := renderSystemPrompt(specForSession(session), agent, language, options.SandboxEnabled)
 	if len(messages) > 0 {
 		if messages[0].Content != desired {
 			updated, err := e.store.UpdateQualityAgentSystemMessage(ctx, session.ID, desired)

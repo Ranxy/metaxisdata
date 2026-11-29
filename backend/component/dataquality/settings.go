@@ -186,6 +186,10 @@ type Settings struct {
 	// runner. Off by default: turning it off stops agent wakes, reports and
 	// failure events. Per-agent budgets and scope live on the agent.
 	AgentRunnerEnabled bool
+	// AgentSandboxEnabled is the workspace switch for the quality agents'
+	// sandbox workspace. Off by default: agent tool sets stay minimal unless an
+	// administrator turns it on.
+	AgentSandboxEnabled bool
 }
 
 // DefaultSettings returns the settings of a workspace that never saved any.
@@ -239,6 +243,7 @@ func SettingsFromProfile(profile *storepb.WorkspaceProfileSetting) Settings {
 	settings.Digest = DigestScheduleFromStore(dataQuality.GetWeeklyDigest())
 	settings.TimeZone = timeZoneFromStore(dataQuality.GetTimeZone())
 	settings.AgentRunnerEnabled = dataQuality.GetAgentRunnerEnabled()
+	settings.AgentSandboxEnabled = dataQuality.GetAgentSandboxEnabled()
 	return settings
 }
 

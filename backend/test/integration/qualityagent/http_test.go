@@ -42,14 +42,38 @@ type httpAgentFixture struct {
 	providerName string
 }
 
+// defaultAgentCapabilities is the capability set most scenarios need: drafts and the
+// scheduled patrol. A scenario that also exercises the workspace overrides it.
+var defaultAgentCapabilities = []string{"suggest", "patrol"}
+
+// httpAgentFixtureOptions tunes one scenario's agent. The zero value keeps the
+// standard suggest+patrol agent and the workspace switch off.
+type httpAgentFixtureOptions struct {
+	capabilities []string
+	sandbox      bool
+	keepOrders   bool
+}
+
 func newHTTPAgentFixture(t *testing.T) *httpAgentFixture {
 	t.Helper()
 
-	return newHTTPAgentFixtureWithTables(t, false)
+	return newHTTPAgentFixtureWithOptions(t, httpAgentFixtureOptions{capabilities: defaultAgentCapabilities})
 }
 
 func newHTTPAgentFixtureWithTables(t *testing.T, keepOrders bool) *httpAgentFixture {
 	t.Helper()
+
+	return newHTTPAgentFixtureWithOptions(t, httpAgentFixtureOptions{
+		capabilities: defaultAgentCapabilities,
+		keepOrders:   keepOrders,
+	})
+}
+
+func newHTTPAgentFixtureWithOptions(t *testing.T, options httpAgentFixtureOptions) *httpAgentFixture {
+	t.Helper()
+	if len(options.capabilities) == 0 {
+		options.capabilities = defaultAgentCapabilities
+	}
 
 	require.NotNil(t, testEnv)
 	ctx := context.Background()
@@ -80,7 +104,7 @@ func newHTTPAgentFixtureWithTables(t *testing.T, keepOrders bool) *httpAgentFixt
 	// remove the fixture's other objects so exactly one session exists.
 	require.NoError(t, testEnv.ExecPostgres(ctx, sourceDatabase,
 		`DROP VIEW IF EXISTS public.user_order_view`))
-	if !keepOrders {
+	if !options.keepOrders {
 		require.NoError(t, testEnv.ExecPostgres(ctx, sourceDatabase,
 			`DROP TABLE IF EXISTS public.orders, public.manual_sql_summary`))
 	}
@@ -158,6 +182,7 @@ func newHTTPAgentFixtureWithTables(t *testing.T, keepOrders bool) *httpAgentFixt
 	}
 	enabled.EnableLlmAnalysis = true
 	enabled.AgentRunnerEnabled = true
+	enabled.AgentSandboxEnabled = options.sandbox
 	_, err = f.settings.UpdateWorkspaceProfileSetting(ctx, withToken(f.adminToken, &v1pb.UpdateWorkspaceProfileSettingRequest{
 		Setting:    &v1pb.WorkspaceProfileSetting{DataQuality: enabled},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"data_quality"}},
@@ -188,7 +213,7 @@ func newHTTPAgentFixtureWithTables(t *testing.T, keepOrders bool) *httpAgentFixt
 		ProviderProfile: f.providerName,
 		ProviderModel:   "integration-agent-model",
 		Databases:       []string{databaseName},
-		Capabilities:    []string{"suggest", "patrol"},
+		Capabilities:    options.capabilities,
 	}))
 	require.NoError(t, err)
 	f.agentName = created.Msg.GetAgent().GetName()

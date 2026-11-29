@@ -26,9 +26,13 @@ type wakeControl struct {
 	adoptionUsed bool
 	// ownerFacing reports that this wake wrote or may write owner-visible prose.
 	ownerFacing bool
-	// ownerMessageWritten reports that ask_owner or reply_owner already wrote the
-	// OWNER row, so the final assistant text must stay INTERNAL.
+	// ownerMessageWritten reports that ask_owner, reply_owner or publish_report
+	// already wrote the OWNER row, so the final assistant text must stay INTERNAL.
 	ownerMessageWritten bool
+	// publishedReport reports that publish_report delivered this wake's report. A
+	// second publish in the same wake is refused: the owner needs one answer, not
+	// a stream of drafts.
+	publishedReport bool
 	// toolUsage records the model usage a tool call spent inside itself (the triage
 	// drafting call), keyed by tool call id. The engine writes it on the tool's
 	// transcript row so the wake's turns and a tool's nested calls share one ledger.

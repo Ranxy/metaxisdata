@@ -165,6 +165,8 @@ function capabilityLabel(id: string): string {
       return t("qualityAgents.capabilityAdopt");
     case "patrol":
       return t("qualityAgents.capabilityPatrol");
+    case "workspace":
+      return t("qualityAgents.capabilityWorkspace");
     default:
       return id;
   }

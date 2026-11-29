@@ -250,7 +250,7 @@ func TestHostParksTheEnrollmentAfterTriage(t *testing.T) {
 	session := testSession()
 	session.Mode = storepb.QualityAgentSessionMode_QUALITY_AGENT_SESSION_MODE_TRIAGE
 
-	runner.host(context.Background(), session)
+	runner.host(context.Background(), session, dataquality.Settings{})
 
 	require.Equal(t, "enr-1", stores.parkedEnrollment)
 	require.WithinDuration(t,
@@ -301,7 +301,7 @@ func TestHostParksASessionItMayNotRun(t *testing.T) {
 			runner := testRunner(stores, engine)
 			tc.prepare(stores)
 
-			runner.host(context.Background(), testSession())
+			runner.host(context.Background(), testSession(), dataquality.Settings{})
 
 			require.Zero(t, engine.called)
 			require.Equal(t, []storepb.QualityAgentSessionState{storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_BLOCKED}, stores.states)
@@ -343,7 +343,7 @@ func TestHostSchedulesTheNextWake(t *testing.T) {
 			engine := &fakeEngine{outcome: agentrunner.Outcome{ProcessedSeq: 4, EngineState: &storepb.QualityAgentSessionEngineState{}}}
 			runner := testRunner(stores, engine)
 
-			runner.host(context.Background(), testSession())
+			runner.host(context.Background(), testSession(), dataquality.Settings{})
 
 			require.Equal(t, 1, engine.called)
 			require.Len(t, stores.progress, 1)
@@ -387,7 +387,7 @@ func TestHostSchedulesTheNextWakeFromAnOpenCase(t *testing.T) {
 			stores := &fakeStore{caseAction: tc.caseAction}
 			runner := testRunner(stores, &fakeEngine{outcome: agentrunner.Outcome{ProcessedSeq: 4, EngineState: &storepb.QualityAgentSessionEngineState{}}})
 
-			runner.host(context.Background(), testSession())
+			runner.host(context.Background(), testSession(), dataquality.Settings{})
 
 			require.Len(t, stores.releasedWakes, 1)
 			require.WithinDuration(t, tc.wantWake, *stores.releasedWakes[0], time.Second)
@@ -409,7 +409,7 @@ func TestHostParksABlockedSession(t *testing.T) {
 	}}
 	runner := testRunner(stores, engine)
 
-	runner.host(context.Background(), testSession())
+	runner.host(context.Background(), testSession(), dataquality.Settings{})
 
 	require.Equal(t, []storepb.QualityAgentSessionState{storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_BLOCKED}, stores.states)
 	require.Equal(t, []string{"model-reported"}, stores.blockedCodes)
@@ -451,7 +451,7 @@ func TestHostClearsARetryableBlockAfterASuccessfulWake(t *testing.T) {
 	session.State = storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_BLOCKED
 	session.BlockedCode = "token-budget"
 
-	runner.host(context.Background(), session)
+	runner.host(context.Background(), session, dataquality.Settings{})
 
 	require.Equal(t, 1, engine.called)
 	require.Contains(t, stores.states, storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_ENABLED)
@@ -468,7 +468,7 @@ func TestHostReviewsWithoutAModelSlot(t *testing.T) {
 	runner := testRunner(stores, engine)
 	runner.agentSlots = map[int64]int{3: 2}
 
-	runner.host(context.Background(), testSession())
+	runner.host(context.Background(), testSession(), dataquality.Settings{})
 
 	require.Equal(t, 1, engine.reviewed)
 	require.Zero(t, engine.called)
@@ -489,7 +489,7 @@ func TestHostRunsTheLeadEvenWhenTheSubagentBudgetsAreSpent(t *testing.T) {
 	lead.TargetGUID = ""
 	lead.DatabaseRef = ""
 
-	runner.host(context.Background(), lead)
+	runner.host(context.Background(), lead, dataquality.Settings{})
 
 	require.Equal(t, 1, engine.called)
 	require.Empty(t, stores.blockedCodes)
@@ -507,7 +507,7 @@ func TestHostRequeuesASessionOverTheAgentConcurrencyBudget(t *testing.T) {
 	stores.agent.MaxConcurrentSessions = 1
 	runner.agentSlots = map[int64]int{stores.agent.ID: 1}
 
-	runner.host(context.Background(), testSession())
+	runner.host(context.Background(), testSession(), dataquality.Settings{})
 
 	require.Empty(t, stores.blockedCodes)
 	require.Zero(t, engine.called)
@@ -522,7 +522,7 @@ func TestHostRunsADeterministicReviewWithoutAWake(t *testing.T) {
 	future := time.Unix(20_000, 0).UTC()
 	engine := &fakeEngine{skipModel: true, reviewWake: &future}
 	runner := testRunner(stores, engine)
-	runner.host(context.Background(), testSession())
+	runner.host(context.Background(), testSession(), dataquality.Settings{})
 	require.Zero(t, engine.called, "a no-op review must not call the model wake")
 	require.Equal(t, 1, engine.reviewed)
 }
@@ -538,7 +538,7 @@ func TestHostHeartbeatsASlowWake(t *testing.T) {
 	runner.heartbeat = time.Millisecond
 	done := make(chan struct{})
 	go func() {
-		runner.host(context.Background(), testSession())
+		runner.host(context.Background(), testSession(), dataquality.Settings{})
 		close(done)
 	}()
 	<-engine.wakeStarted
@@ -562,7 +562,7 @@ func TestHostStopsHeartbeatingWhenTheLeaseIsGone(t *testing.T) {
 	runner.heartbeat = time.Millisecond
 	done := make(chan struct{})
 	go func() {
-		runner.host(context.Background(), testSession())
+		runner.host(context.Background(), testSession(), dataquality.Settings{})
 		close(done)
 	}()
 	<-engine.wakeStarted
@@ -583,7 +583,7 @@ func TestHostRecordsReviewingBeforeADeterministicReview(t *testing.T) {
 
 	stores := &fakeStore{}
 	runner := testRunner(stores, &fakeEngine{skipModel: true})
-	runner.host(context.Background(), testSession())
+	runner.host(context.Background(), testSession(), dataquality.Settings{})
 	require.Contains(t, stores.activityStates(),
 		storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_REVIEWING)
 }

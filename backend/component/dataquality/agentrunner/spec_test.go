@@ -37,7 +37,7 @@ func TestTargetProductsShareOneBasePrompt(t *testing.T) {
 	require.Contains(t, baseText, "You may withdraw a draft you queued and no longer stand behind.")
 
 	triageAgent := capabilityTestAgent(agentcapability.Suggest, agentcapability.Adopt)
-	rendered := renderSystemPrompt(triageSpec(), triageAgent, "en-US")
+	rendered := renderSystemPrompt(triageSpec(), triageAgent, "en-US", true)
 	require.True(t, strings.HasPrefix(rendered, baseText+"\n"), "capability fragments compose after the base prompt")
 	require.True(t, strings.HasSuffix(rendered, languageSection("en-US")), "the language contract closes the prompt")
 }
@@ -131,7 +131,7 @@ func TestPromptsMentionOnlyTheirSpecTools(t *testing.T) {
 		for _, capabilities := range validCapabilitySets() {
 			agent := capabilityTestAgent(capabilities...)
 			conversation := &store.QualityAgentSessionMessage{Mode: mode, Kind: 2}
-			text := renderSystemPrompt(spec, agent, "en-US") + "\n" +
+			text := renderSystemPrompt(spec, agent, "en-US", true) + "\n" +
 				wakePrompt(session, 1, nil, agent, nil, nil, agentpolicy.ParticipationUnset) + "\n" +
 				wakePrompt(conversation, 1, nil, agent, nil, nil, agentpolicy.ParticipationUnset)
 			allowed := toolSpecNames(toolsFor(spec, agent))
@@ -155,7 +155,7 @@ func TestCapabilityMatrix(t *testing.T) {
 		agent := capabilityTestAgent(capabilities...)
 		for _, spec := range []*Spec{monitorSpec(), triageSpec(), conversationProduct} {
 			tools := toolSpecNames(toolsFor(spec, agent))
-			prompt := renderSystemPrompt(spec, agent, "en-US")
+			prompt := renderSystemPrompt(spec, agent, "en-US", true)
 
 			has := func(id string) bool { return slices.Contains(capabilities, id) }
 			exposed := func(name string) bool { return slices.Contains(tools, name) }
@@ -175,6 +175,10 @@ func TestCapabilityMatrix(t *testing.T) {
 				require.Equal(t, has(agentcapability.Patrol), strings.Contains(prompt, "Monitoring:"))
 			}
 			require.Equal(t, has(agentcapability.Adopt) && spec.Name == conversationProduct.Name, exposed("adopt_pending_drafts"))
+			require.Equal(t, has(agentcapability.Workspace) && spec.Name == conversationProduct.Name, exposed("read_workspace_file"),
+				"the workspace tools belong to the owner conversation only")
+			require.Equal(t, has(agentcapability.Workspace) && spec.Name == conversationProduct.Name, exposed("publish_report"))
+			require.Equal(t, has(agentcapability.Workspace) && spec.Name == conversationProduct.Name, strings.Contains(prompt, "Workspace and reports:"))
 			require.Equal(t, has(agentcapability.Adopt), strings.Contains(prompt, "Adoption authority:"))
 			require.Contains(t, prompt, "Adoption:")
 			require.Contains(t, prompt, "Language:")
@@ -230,8 +234,8 @@ func capabilityTestAgent(capabilities ...string) *store.QualityAgentMessage {
 // validCapabilitySets is every subset of the catalog that the API accepts: adopt
 // requires suggest, so an adopt-only set is not a legal agent.
 func validCapabilitySets() [][]string {
-	ids := []string{agentcapability.Suggest, agentcapability.Adopt, agentcapability.Patrol}
-	sets := make([][]string, 0, 8)
+	ids := []string{agentcapability.Suggest, agentcapability.Adopt, agentcapability.Patrol, agentcapability.Workspace}
+	sets := make([][]string, 0, 16)
 	for mask := 0; mask < 1<<len(ids); mask++ {
 		set := make([]string, 0, len(ids))
 		for index, id := range ids {
@@ -291,9 +295,9 @@ func TestWithdrawDraftPlacementFollowsTheProduct(t *testing.T) {
 
 	leadBare := capabilityTestAgent()
 	require.NotContains(t, toolSpecNames(toolsFor(conversationProduct, leadBare)), "withdraw_draft")
-	require.NotContains(t, renderSystemPrompt(conversationProduct, leadBare, "en-US"), "withdraw_draft")
+	require.NotContains(t, renderSystemPrompt(conversationProduct, leadBare, "en-US", false), "withdraw_draft")
 
 	leadWithSuggest := capabilityTestAgent(agentcapability.Suggest)
 	require.Contains(t, toolSpecNames(toolsFor(conversationProduct, leadWithSuggest)), "withdraw_draft")
-	require.Contains(t, renderSystemPrompt(conversationProduct, leadWithSuggest, "en-US"), "withdraw_draft")
+	require.Contains(t, renderSystemPrompt(conversationProduct, leadWithSuggest, "en-US", false), "withdraw_draft")
 }

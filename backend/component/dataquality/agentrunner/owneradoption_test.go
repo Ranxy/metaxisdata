@@ -26,17 +26,17 @@ func TestAdoptionToolSchemaIsCapabilityGated(t *testing.T) {
 	session.TargetGUID = ""
 	agent := capabilityTestAgent("suggest", "adopt")
 
-	set, err := engine.toolSet(session, agent, &wakeControl{})
+	set, err := engine.toolSet(session, agent, &wakeControl{}, Options{})
 	require.NoError(t, err)
 	require.Contains(t, set.Names(), "adopt_pending_drafts")
 
-	set, err = engine.toolSet(session, capabilityTestAgent("suggest"), &wakeControl{})
+	set, err = engine.toolSet(session, capabilityTestAgent("suggest"), &wakeControl{}, Options{})
 	require.NoError(t, err)
 	require.NotContains(t, set.Names(), "adopt_pending_drafts", "the adopt capability is required")
 
 	off := capabilityTestAgent("suggest", "adopt")
 	off.AdoptionMode = store.QualityAgentAdoptionModeOff
-	set, err = engine.toolSet(session, off, &wakeControl{})
+	set, err = engine.toolSet(session, off, &wakeControl{}, Options{})
 	require.NoError(t, err)
 	require.NotContains(t, set.Names(), "adopt_pending_drafts", "adoption off removes the tool")
 }
@@ -120,15 +120,15 @@ func TestPromptAndToolsAreStableBetweenWakes(t *testing.T) {
 
 	agent := capabilityTestAgent("suggest", "adopt", "patrol")
 	for _, spec := range []*Spec{monitorSpec(), triageSpec(), conversationProduct} {
-		firstPrompt := renderSystemPrompt(spec, agent, "en-US")
-		secondPrompt := renderSystemPrompt(spec, agent, "en-US")
+		firstPrompt := renderSystemPrompt(spec, agent, "en-US", false)
+		secondPrompt := renderSystemPrompt(spec, agent, "en-US", false)
 		require.Equal(t, firstPrompt, secondPrompt)
 		require.NotContains(t, firstPrompt, "session-1")
 		require.NotContains(t, firstPrompt, "target-1")
 		engine := NewEngine(newFakeStore())
-		first, err := engine.toolSet(testSession(), agent, &wakeControl{})
+		first, err := engine.toolSet(testSession(), agent, &wakeControl{}, Options{})
 		require.NoError(t, err)
-		second, err := engine.toolSet(testSession(), agent, &wakeControl{})
+		second, err := engine.toolSet(testSession(), agent, &wakeControl{}, Options{})
 		require.NoError(t, err)
 		require.Equal(t, first.Schemas(), second.Schemas(), "the tool schema is deterministic")
 	}
@@ -154,12 +154,12 @@ func TestAdoptionUnavailableKeepsTheAuthorityOutOfThePrompt(t *testing.T) {
 
 	agent := capabilityTestAgent("suggest", "adopt")
 	agent.AdoptionMode = store.QualityAgentAdoptionModeOff
-	prompt := renderSystemPrompt(monitorSpec(), agent, "en-US")
+	prompt := renderSystemPrompt(monitorSpec(), agent, "en-US", false)
 	require.NotContains(t, prompt, "Adoption authority:")
 	require.Contains(t, prompt, "Adoption is unavailable")
 
 	engine := NewEngine(newFakeStore())
-	set, err := engine.toolSet(testSession(), agent, &wakeControl{})
+	set, err := engine.toolSet(testSession(), agent, &wakeControl{}, Options{})
 	require.NoError(t, err)
 	require.NotContains(t, set.Names(), "adopt_pending_drafts")
 }

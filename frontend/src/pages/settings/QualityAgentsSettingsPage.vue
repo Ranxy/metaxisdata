@@ -725,6 +725,11 @@ const capabilities = [
     title: t("qualityAgents.capabilityPatrol"),
     description: t("qualityAgents.capabilityPatrolHint"),
   },
+  {
+    id: "workspace",
+    title: t("qualityAgents.capabilityWorkspace"),
+    description: t("qualityAgents.capabilityWorkspaceHint"),
+  },
 ];
 
 const weekdays = [
