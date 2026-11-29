@@ -1,0 +1,380 @@
+import { create } from "@bufbuild/protobuf";
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { flushPromises, mount } from "@vue/test-utils";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
+import { i18n } from "@/locales";
+import {
+  type QualityAgent,
+  QualityAgentSchema,
+  QualityAgentSessionRole,
+  QualityAgentSessionState,
+  QualityAgentState,
+  type QualityAgentUsage,
+  QualityAgentUsageBudgetSchema,
+  type QualityAgentUsageDay,
+  QualityAgentUsageDaySchema,
+  QualityAgentUsageLiveSchema,
+  QualityAgentUsageSchema,
+  type QualityAgentUsageSession,
+  QualityAgentUsageSessionSchema,
+  QualityAgentUsageTotalsSchema,
+  QualityTargetPathSchema,
+  QualityTargetSchema,
+} from "@/types/proto-es/v1/data_quality_service_pb";
+import { MetaType } from "@/types/proto-es/v1/database_service_pb";
+import QualityAgentUsagePage from "./QualityAgentUsagePage.vue";
+
+const mocks = vi.hoisted(() => ({
+  getQualityAgent: vi.fn(),
+  getQualityAgentUsage: vi.fn(),
+}));
+
+vi.mock("@/api/data-quality", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/data-quality")>()),
+  getQualityAgent: mocks.getQualityAgent,
+  getQualityAgentUsage: mocks.getQualityAgentUsage,
+}));
+
+const Dummy = { template: "<div />" };
+const UsageChartStub = {
+  name: "QualityAgentUsageChart",
+  props: ["days", "todayLabel", "ariaLabel"],
+  template: '<div data-testid="usage-chart" />',
+};
+
+const AGENT = "workspaces/ws/qualityAgents/agent-1";
+const TODAY = "2026-11-29";
+const YESTERDAY = "2026-11-28";
+
+function agentFixture(state = QualityAgentState.ACTIVE): QualityAgent {
+  return create(QualityAgentSchema, {
+    name: AGENT,
+    displayName: "Quality agent",
+    state,
+  });
+}
+
+function dayFixture(
+  date: string,
+  totalTokens: bigint,
+  leadTokens: bigint,
+  subagentTokens: bigint,
+  wakes: number,
+  activeSessions: number
+): QualityAgentUsageDay {
+  return create(QualityAgentUsageDaySchema, {
+    date,
+    totalTokens,
+    leadTokens,
+    subagentTokens,
+    wakes,
+    activeSessions,
+  });
+}
+
+function sessionFixture(): QualityAgentUsageSession {
+  return create(QualityAgentUsageSessionSchema, {
+    session: "workspaces/ws/qualityAgentSessions/session-1",
+    target: create(QualityTargetSchema, {
+      metaGuid: "inst-1;shop;public;orders",
+      metaType: MetaType.TABLE,
+      path: create(QualityTargetPathSchema, {
+        instance: "inst-1",
+        database: "shop",
+        schema: "public",
+        object: "orders",
+      }),
+    }),
+    role: QualityAgentSessionRole.SUBAGENT,
+    subagentName: "orders-watch",
+    state: QualityAgentSessionState.ENABLED,
+    running: true,
+    lastActivityTime: timestampFromDate(new Date("2026-11-07T10:00:00Z")),
+    todayTokens: 2000n,
+    todayWakes: 5,
+  });
+}
+
+function leadSessionFixture(): QualityAgentUsageSession {
+  return create(QualityAgentUsageSessionSchema, {
+    session: "workspaces/ws/qualityAgentSessions/lead-1",
+    role: QualityAgentSessionRole.LEAD,
+    state: QualityAgentSessionState.ENABLED,
+    todayTokens: 1000n,
+    todayWakes: 2,
+  });
+}
+
+interface UsageOptions {
+  leadTokens?: bigint;
+  subagentTokens?: bigint;
+  wakes?: number;
+  activeSessions?: number;
+  daily?: QualityAgentUsageDay[];
+  sessions?: QualityAgentUsageSession[];
+  sessionsTruncated?: boolean;
+}
+
+function usageFixture(options: UsageOptions = {}): QualityAgentUsage {
+  const leadTokens = options.leadTokens ?? 1000n;
+  const subagentTokens = options.subagentTokens ?? 2000n;
+  const totalTokens = leadTokens + subagentTokens;
+  const wakes = options.wakes ?? 7;
+  const activeSessions = options.activeSessions ?? 2;
+  return create(QualityAgentUsageSchema, {
+    timeZone: "Asia/Shanghai",
+    days: 30,
+    observedAt: timestampFromDate(new Date("2026-11-29T12:00:00Z")),
+    today: create(QualityAgentUsageTotalsSchema, {
+      totalTokens,
+      leadTokens,
+      subagentTokens,
+      wakes,
+      activeSessions,
+    }),
+    daily: options.daily ?? [
+      dayFixture(YESTERDAY, 1500n, 500n, 1000n, 3, 1),
+      dayFixture(
+        TODAY,
+        totalTokens,
+        leadTokens,
+        subagentTokens,
+        wakes,
+        activeSessions
+      ),
+    ],
+    live: create(QualityAgentUsageLiveSchema, {
+      runningSessions: 3,
+      blockedSessions: 1,
+      budget: create(QualityAgentUsageBudgetSchema, {
+        tokensPerHour: 100_000n,
+        subagentTokenLimit: 80_000n,
+        tokensLastHour: 9000n,
+        subagentTokensLastHour: 5000n,
+        wakesPerHour: 60,
+        wakesLastHour: 4,
+        resetAt: timestampFromDate(new Date("2026-11-29T13:00:00Z")),
+      }),
+    }),
+    sessions: options.sessions ?? [leadSessionFixture(), sessionFixture()],
+    sessionsTruncated: options.sessionsTruncated ?? false,
+  });
+}
+
+function emptyUsageFixture(): QualityAgentUsage {
+  return usageFixture({
+    leadTokens: 0n,
+    subagentTokens: 0n,
+    wakes: 0,
+    activeSessions: 0,
+    daily: [dayFixture(TODAY, 0n, 0n, 0n, 0, 0)],
+    sessions: [],
+  });
+}
+
+async function mountPage() {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/data-quality/agents", name: "QualityAgents", component: Dummy },
+      {
+        path: "/data-quality/agents/:workspace/:agentId",
+        name: "QualityAgent",
+        component: Dummy,
+      },
+      {
+        path: "/data-quality/agents/:workspace/:agentId/subagents",
+        name: "QualityAgentSessions",
+        component: Dummy,
+      },
+      {
+        path: "/data-quality/agents/:workspace/:agentId/subagents/:sessionId",
+        name: "QualityAgentSession",
+        component: Dummy,
+      },
+      {
+        path: "/data-quality/agents/:workspace/:agentId/usage",
+        name: "QualityAgentUsage",
+        component: Dummy,
+      },
+      {
+        path: "/data-quality/agents/:workspace/:agentId/drafts",
+        name: "QualityAgentDrafts",
+        component: Dummy,
+      },
+    ],
+  });
+  await router.push("/data-quality/agents/ws/agent-1/usage");
+  await router.isReady();
+  const wrapper = mount(QualityAgentUsagePage, {
+    global: {
+      plugins: [router, i18n],
+      stubs: { QualityAgentUsageChart: UsageChartStub },
+    },
+  });
+  await flushPromises();
+  return wrapper;
+}
+
+function findButton(
+  wrapper: Awaited<ReturnType<typeof mountPage>>,
+  text: string
+) {
+  const button = wrapper
+    .findAll("button")
+    .find((entry) => entry.text().includes(text));
+  if (button === undefined) {
+    throw new Error(`button ${text} not found`);
+  }
+  return button;
+}
+
+describe("QualityAgentUsagePage", () => {
+  beforeEach(() => {
+    i18n.global.locale.value = "en-US";
+    mocks.getQualityAgent.mockReset();
+    mocks.getQualityAgentUsage.mockReset();
+    mocks.getQualityAgent.mockResolvedValue(agentFixture());
+    mocks.getQualityAgentUsage.mockResolvedValue(usageFixture());
+  });
+
+  it("renders today's cards, the daily table, the chart and the session split", async () => {
+    const wrapper = await mountPage();
+
+    expect(mocks.getQualityAgentUsage).toHaveBeenCalledWith(
+      AGENT,
+      expect.objectContaining({ days: 30 })
+    );
+    expect(wrapper.text()).toContain("Today's tokens");
+    expect(wrapper.text()).toContain("3,000");
+    expect(wrapper.text()).toContain("Asia/Shanghai");
+    expect(wrapper.text()).toContain(
+      "Provider-reported; a lower bound, not a bill."
+    );
+    expect(wrapper.text()).toContain("Daily breakdown");
+    expect(wrapper.text()).toContain(YESTERDAY);
+    expect(wrapper.text()).toContain("Window total: 4,500 tokens");
+    expect(wrapper.find('[data-testid="usage-chart"]').exists()).toBe(true);
+
+    const tables = wrapper.findAll("table");
+    const sessionTable = tables[tables.length - 1];
+    const sessionRows =
+      sessionTable === undefined ? [] : sessionTable.findAll("tbody tr");
+    expect(sessionRows).toHaveLength(2);
+    expect(sessionRows[0]?.text()).toContain("Lead");
+    expect(sessionRows[1]?.text()).toContain("orders-watch");
+    expect(sessionRows[1]?.text()).toContain("public.orders");
+    wrapper.unmount();
+  });
+
+  it("explains an empty window without drawing empty chart axes", async () => {
+    mocks.getQualityAgentUsage.mockResolvedValue(emptyUsageFixture());
+    const wrapper = await mountPage();
+
+    expect(wrapper.text()).toContain("No token usage yet");
+    expect(wrapper.text()).toContain("workspace runtime is on");
+    expect(wrapper.find('[data-testid="usage-chart"]').exists()).toBe(false);
+    expect(wrapper.findAll("table")).toHaveLength(0);
+    wrapper.unmount();
+  });
+
+  it("shows the failure and retries the read", async () => {
+    mocks.getQualityAgentUsage
+      .mockRejectedValueOnce(new ConnectError("boom", Code.Internal))
+      .mockResolvedValue(usageFixture());
+    const wrapper = await mountPage();
+
+    expect(wrapper.text()).toContain("The server hit an internal error.");
+    await findButton(wrapper, "Retry").trigger("click");
+    await flushPromises();
+
+    expect(mocks.getQualityAgentUsage).toHaveBeenCalledTimes(2);
+    expect(wrapper.text()).toContain("Today's tokens");
+    wrapper.unmount();
+  });
+
+  it("refetches both reads from the refresh action", async () => {
+    const wrapper = await mountPage();
+    expect(mocks.getQualityAgent).toHaveBeenCalledTimes(1);
+    expect(mocks.getQualityAgentUsage).toHaveBeenCalledTimes(1);
+
+    await findButton(wrapper, "Refresh").trigger("click");
+    await flushPromises();
+
+    expect(mocks.getQualityAgent).toHaveBeenCalledTimes(2);
+    expect(mocks.getQualityAgentUsage).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
+  });
+
+  it("refetches with the narrower window when the day selector changes", async () => {
+    const wrapper = await mountPage();
+
+    await findButton(wrapper, "7 days").trigger("click");
+    await flushPromises();
+
+    expect(mocks.getQualityAgentUsage).toHaveBeenLastCalledWith(
+      AGENT,
+      expect.objectContaining({ days: 7 })
+    );
+    wrapper.unmount();
+  });
+
+  it("points a truncated session list at the Team page", async () => {
+    mocks.getQualityAgentUsage.mockResolvedValue(
+      usageFixture({ sessionsTruncated: true })
+    );
+    const wrapper = await mountPage();
+
+    expect(wrapper.text()).toContain(
+      "Showing today's most expensive sessions only."
+    );
+    const link = wrapper
+      .findAll("a")
+      .find((anchor) => anchor.text().includes("See Team for the full roster"));
+    expect(link?.attributes("href")).toBe(
+      "/data-quality/agents/ws/agent-1/subagents"
+    );
+    wrapper.unmount();
+  });
+
+  it("marks the Usage tab current and names it in the breadcrumb", async () => {
+    const wrapper = await mountPage();
+
+    const tab = wrapper
+      .findAll("a")
+      .find((anchor) => anchor.text() === "Usage");
+    expect(tab?.attributes("href")).toBe(
+      "/data-quality/agents/ws/agent-1/usage"
+    );
+    expect(tab?.attributes("aria-current")).toBe("page");
+
+    const breadcrumb = wrapper.find("nav").text();
+    expect(breadcrumb).toContain("Usage");
+    expect(breadcrumb).not.toContain("Team");
+    wrapper.unmount();
+  });
+
+  it("keeps a paused agent's usage readable with a notice", async () => {
+    mocks.getQualityAgent.mockResolvedValue(
+      agentFixture(QualityAgentState.PAUSED)
+    );
+    const wrapper = await mountPage();
+
+    expect(wrapper.text()).toContain("This agent is paused");
+    expect(wrapper.text()).toContain("3,000");
+    expect(wrapper.text()).toContain("Paused");
+    wrapper.unmount();
+  });
+
+  it("reports a permission failure with the server's own wording", async () => {
+    mocks.getQualityAgentUsage.mockRejectedValue(
+      new ConnectError("no access", Code.PermissionDenied)
+    );
+    const wrapper = await mountPage();
+
+    expect(wrapper.text()).toContain("no access");
+    wrapper.unmount();
+  });
+});

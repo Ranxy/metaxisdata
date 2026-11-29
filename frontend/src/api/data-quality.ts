@@ -34,6 +34,7 @@ import {
   GetQualityAgentAskRequestSchema,
   GetQualityAgentRequestSchema,
   GetQualityAgentSessionRequestSchema,
+  GetQualityAgentUsageRequestSchema,
   GetQualityCodeTableRequestSchema,
   GetQualityConsumptionCoverageRequestSchema,
   type GetQualityConsumptionCoverageResponse,
@@ -97,6 +98,7 @@ import {
   QualityAgentSessionMode,
   QualityAgentSessionRole,
   QualityAgentSessionState,
+  type QualityAgentUsage,
   type QualityCodeTable,
   type QualityContract,
   type QualityContractRevision,
@@ -1643,6 +1645,28 @@ export async function getQualityAgentActivity(
 ): Promise<QualityAgentActivity> {
   const request = create(GetQualityAgentActivityRequestSchema, { name });
   return await dataQualityClient.getQualityAgentActivity(request, { signal });
+}
+
+/**
+ * One agent's provider-reported token spend: the lead/subagent split, the last
+ * `days` daily buckets cut in the workspace check time zone (default 30, max 90;
+ * the last bucket is today and still partial), the live running/parked snapshot
+ * with the current hourly budget, and today's most expensive sessions. A provider
+ * that reported no usage contributes zero, so the totals are a lower bound rather
+ * than a bill. The owner and administrators may read it, like the rest of the
+ * agent's surfaces.
+ */
+export async function getQualityAgentUsage(
+  name: string,
+  options: { days?: number; signal?: AbortSignal } = {}
+): Promise<QualityAgentUsage> {
+  const request = create(GetQualityAgentUsageRequestSchema, {
+    name,
+    days: options.days ?? 0,
+  });
+  return await dataQualityClient.getQualityAgentUsage(request, {
+    signal: options.signal,
+  });
 }
 
 /** Replace the masked configuration of one agent. */

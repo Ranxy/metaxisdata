@@ -1,0 +1,127 @@
+import { create } from "@bufbuild/protobuf";
+import { mount } from "@vue/test-utils";
+import { describe, expect, it } from "vitest";
+import {
+  type QualityAgentUsageDay,
+  QualityAgentUsageDaySchema,
+} from "@/types/proto-es/v1/data_quality_service_pb";
+import { trendDateLabels } from "@/utils/dataQualityOverview";
+import { buildUsageChartGeometry } from "@/utils/qualityAgentUsage";
+import QualityAgentUsageChart from "./QualityAgentUsageChart.vue";
+
+/** One daily bucket with the split the server reports: total = lead + subagent. */
+function day(
+  date: string,
+  lead = 0,
+  subagent = 0,
+  wakes = 0
+): QualityAgentUsageDay {
+  return create(QualityAgentUsageDaySchema, {
+    date,
+    leadTokens: BigInt(lead),
+    subagentTokens: BigInt(subagent),
+    totalTokens: BigInt(lead + subagent),
+    wakes,
+  });
+}
+
+const DAYS = [
+  day("2026-11-27", 100, 200),
+  day("2026-11-28"),
+  day("2026-11-29", 500, 100),
+];
+
+/** The component draws at its fallback width until a container is measured. */
+const FALLBACK_WIDTH = 720;
+
+function mountChart(props: Record<string, unknown> = {}) {
+  return mount(QualityAgentUsageChart, {
+    props: { days: DAYS, ...props },
+  });
+}
+
+describe("QualityAgentUsageChart", () => {
+  it("draws one bar per day at the computed geometry", () => {
+    const wrapper = mountChart();
+    const geometry = buildUsageChartGeometry(DAYS, { width: FALLBACK_WIDTH });
+    const bars = wrapper.findAll("g.usage-bar");
+    expect(bars).toHaveLength(DAYS.length);
+
+    for (const [index, bar] of geometry.bars.entries()) {
+      const rects = bars[index].findAll("rect");
+      // Lead and subagent are two segments of the same day's stack.
+      expect(rects).toHaveLength(2);
+      const lead = rects[0];
+      expect(Number(lead.attributes("x"))).toBeCloseTo(bar.x);
+      expect(Number(lead.attributes("y"))).toBeCloseTo(
+        geometry.baseline - bar.leadHeight
+      );
+      expect(Number(lead.attributes("height"))).toBeCloseTo(bar.leadHeight);
+      const subagent = rects[1];
+      expect(Number(subagent.attributes("width"))).toBeCloseTo(bar.width);
+      expect(Number(subagent.attributes("y"))).toBeCloseTo(
+        geometry.baseline - bar.leadHeight - bar.subagentHeight
+      );
+    }
+  });
+
+  it("stacks the subagent segment directly on the lead segment", () => {
+    const wrapper = mountChart();
+    const rects = wrapper.findAll("g.usage-bar")[0].findAll("rect");
+    const lead = rects[0];
+    const subagent = rects[1];
+    const leadTop = Number(lead.attributes("y"));
+    const subagentBottom =
+      Number(subagent.attributes("y")) + Number(subagent.attributes("height"));
+    expect(subagentBottom).toBeCloseTo(leadTop);
+  });
+
+  it("keeps a day that spent nothing in the axis", () => {
+    const wrapper = mountChart();
+    const idle = wrapper.findAll("g.usage-bar")[1];
+    expect(idle.findAll("rect")).toHaveLength(2);
+    expect(Number(idle.find("rect").attributes("height"))).toBe(0);
+  });
+
+  it("marks the last bar as today only when a label is given", () => {
+    const plain = mountChart();
+    expect(plain.findAll("g.usage-bar.is-today")).toHaveLength(1);
+    expect(plain.find(".usage-today-label").exists()).toBe(false);
+
+    const labelled = mountChart({ todayLabel: "Today" });
+    const today = labelled.find("g.usage-bar.is-today");
+    expect(today.exists()).toBe(true);
+    expect(today.find(".usage-today-label").text()).toBe("Today");
+    // The marker also draws a rule through the today slot.
+    expect(today.find("line").exists()).toBe(true);
+  });
+
+  it("renders the caller's aria label on the drawing", () => {
+    const wrapper = mountChart({ ariaLabel: "Token usage · last 30 days" });
+    const svg = wrapper.find("svg");
+    expect(svg.attributes("role")).toBe("img");
+    expect(svg.attributes("aria-label")).toBe("Token usage · last 30 days");
+    expect(svg.find("title").text()).toBe("Token usage · last 30 days");
+  });
+
+  it("labels the axis with grid ticks and short dates", () => {
+    const wrapper = mountChart();
+    const geometry = buildUsageChartGeometry(DAYS, { width: FALLBACK_WIDTH });
+    expect(wrapper.findAll("text.usage-tick")).toHaveLength(
+      geometry.ticks.length
+    );
+    const labels = wrapper.findAll("text.usage-date-label");
+    expect(labels).toHaveLength(trendDateLabels(geometry.dates, 3).length);
+    expect(labels.map((label) => label.text())).toEqual([
+      "11/27",
+      "11/28",
+      "11/29",
+    ]);
+  });
+
+  it("shows an empty state rather than an empty axis", () => {
+    const wrapper = mountChart({ days: [] });
+    expect(wrapper.find("svg").exists()).toBe(false);
+    expect(wrapper.find("p").text()).toBe("—");
+  });
+});
