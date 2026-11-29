@@ -3,12 +3,15 @@ package mssql
 import (
 	"context"
 	"database/sql"
+	stderrors "errors"
 	"fmt"
 	"slices"
 	"strings"
 
+	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/pkg/errors"
 
+	"github.com/Ranxy/metaxisdata/backend/common"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/plugin/db"
 	"github.com/Ranxy/metaxisdata/backend/plugin/db/util"
@@ -60,6 +63,9 @@ func (d *Driver) SyncInstance(ctx context.Context) (*db.InstanceMetadata, error)
 func (d *Driver) SyncDBSchema(ctx context.Context) (*storepb.DatabaseSchemaMetadata, error) {
 	txn, err := d.db.BeginTx(ctx, nil)
 	if err != nil {
+		if isMissingDatabaseError(err) {
+			return nil, common.Errorf(common.NotFound, "database %q is not openable: %v", d.databaseName, err)
+		}
 		return nil, err
 	}
 	defer txn.Rollback()
@@ -131,6 +137,29 @@ func (d *Driver) SyncDBSchema(ctx context.Context) (*storepb.DatabaseSchemaMetad
 		})
 	}
 	return databaseMetadata, nil
+}
+
+// sqlServerCannotOpenDatabase is the login error SQL Server raises when the
+// requested database cannot be opened (error 4060).
+const sqlServerCannotOpenDatabase = 4060
+
+// isMissingDatabaseError recognizes the login failure SQL Server raises when the
+// requested database cannot be opened: it was dropped, is offline, or the login
+// lost access. The caller mirrors the target's inventory on NotFound, so the row
+// is hidden instead of staying visible with a failing sync; the next instance
+// enumeration restores it if the database is reachable again.
+func isMissingDatabaseError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var sqlErr mssql.Error
+	if stderrors.As(err, &sqlErr) && sqlErr.Number == sqlServerCannotOpenDatabase {
+		return true
+	}
+	// Some login failures reach the driver without the typed error attached;
+	// the message is the remaining stable marker.
+	message := err.Error()
+	return strings.Contains(message, "login error") && strings.Contains(message, "Cannot open database")
 }
 
 func getSchemas(txn *sql.Tx) ([]string, error) {
