@@ -89,6 +89,11 @@ func TestRenderReferenceLabelBoundsTheTitle(t *testing.T) {
 	require.True(t, ok)
 	require.LessOrEqual(t, len(label), maxReferenceLabelBytes)
 	require.True(t, strings.HasSuffix(label, "…"))
+
+	// A title with a line break stays one line: the label is link text, not a block.
+	label, ok = RenderReferenceLabel("Null\nrate", nil)
+	require.True(t, ok)
+	require.Equal(t, "Null rate", label)
 }
 
 func TestIssueReferenceBuildsTheAppRoute(t *testing.T) {
@@ -99,7 +104,6 @@ func TestIssueReferenceBuildsTheAppRoute(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, ReferenceKindIssue, ref.Kind)
 	require.Equal(t, "Rkur80IfwLi9", ref.ResourceID)
-	require.Equal(t, "qualityIssues/Rkur80IfwLi9", ref.Resource)
 	require.Equal(t, "Null rate — prod/shop/orders", ref.Label)
 	require.Equal(t, "/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9", ref.Path)
 
@@ -119,7 +123,6 @@ func TestReferenceKindsBuildTheirOwnRoutes(t *testing.T) {
 	rule, ok := RuleReference("ws", "MG95jGF8dc8U", "Null rate", path)
 	require.True(t, ok)
 	require.Equal(t, ReferenceKindRule, rule.Kind)
-	require.Equal(t, "qualityRules/MG95jGF8dc8U", rule.Resource)
 	require.Equal(t, "Null rate — prod/shop/orders", rule.Label)
 	require.Equal(t, "/data-quality/rules/workspaces/ws/qualityRules/MG95jGF8dc8U", rule.Path)
 
@@ -127,7 +130,6 @@ func TestReferenceKindsBuildTheirOwnRoutes(t *testing.T) {
 		time.Date(2026, 11, 28, 12, 11, 37, 0, time.UTC))
 	require.True(t, ok)
 	require.Equal(t, ReferenceKindExecution, execution.Kind)
-	require.Equal(t, "qualityExecutions/6451", execution.Resource)
 	require.Equal(t, "Null rate — prod/shop/orders — FAIL · 2026-11-28 12:11 UTC", execution.Label)
 	require.Equal(t, "/data-quality/executions/workspaces/ws/qualityExecutions/6451", execution.Path)
 
@@ -139,7 +141,6 @@ func TestReferenceKindsBuildTheirOwnRoutes(t *testing.T) {
 	suggestion, ok := SuggestionReference("ws", "agent-1", "Draft123456", "Null rate", path)
 	require.True(t, ok)
 	require.Equal(t, ReferenceKindSuggestion, suggestion.Kind)
-	require.Equal(t, "qualitySuggestions/Draft123456", suggestion.Resource)
 	require.Equal(t,
 		"/data-quality/agents/ws/agent-1/drafts?draft=workspaces/ws/qualitySuggestions/Draft123456",
 		suggestion.Path)

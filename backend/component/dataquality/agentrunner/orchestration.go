@@ -892,7 +892,7 @@ func (e *Engine) replyOwner(ctx context.Context, session *store.QualityAgentSess
 	if strings.TrimSpace(input.Message) == "" {
 		return "", errors.New("reply_owner needs a message")
 	}
-	if err := e.appendOwnerMessage(ctx, session, input.Message, "", storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_MESSAGE, control); err != nil {
+	if err := e.appendOwnerMessage(ctx, session, input.Message, control); err != nil {
 		return "", err
 	}
 	return marshalJSON(map[string]any{"delivered": true, "to": "owner"})
@@ -1027,7 +1027,7 @@ func normalizeRequestResourceID(value string) string {
 	return value
 }
 
-func (e *Engine) appendOwnerMessage(ctx context.Context, session *store.QualityAgentSessionMessage, content, replyTo string, intent storepb.QualityAgentMessageIntent, control *wakeControl) error {
+func (e *Engine) appendOwnerMessage(ctx context.Context, session *store.QualityAgentSessionMessage, content string, control *wakeControl) error {
 	// Normalize the stored copy, not the idempotency key: a retried wake hashes the
 	// model's raw words and must find the row it already wrote.
 	normalized, _ := e.normalizeOwnerText(ctx, session, content)
@@ -1037,9 +1037,8 @@ func (e *Engine) appendOwnerMessage(ctx context.Context, session *store.QualityA
 		Origin:         storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL,
 		Content:        normalized,
 		SenderName:     "lead",
-		Intent:         intent,
+		Intent:         storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_MESSAGE,
 		Audience:       storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
-		ReplyTo:        replyTo,
 		IdempotencyKey: fmt.Sprintf("ownermsg:%d:%x", session.WakeCount+1, contentHash(content)),
 	})
 	if err != nil {

@@ -695,3 +695,16 @@ func TestBuildQualityExecutionWhereFiltersByScopes(t *testing.T) {
 	require.Equal(t, "FALSE", where)
 	require.Empty(t, args)
 }
+
+// Reading several runs in one query is how an owner-facing message resolves the
+// runs it names; the batch filter is an exact row selection.
+func TestBuildQualityExecutionWhereSelectsARunBatch(t *testing.T) {
+	t.Parallel()
+
+	where, args := buildQualityExecutionWhere(&FindQualityExecutionMessage{IDs: []int64{6451, 6452}})
+	require.Equal(t, "id = ANY($1::bigint[])", where)
+	require.Len(t, args, 1)
+	ids, ok := args[0].(*pq.Int64Array)
+	require.True(t, ok)
+	require.Equal(t, pq.Int64Array{6451, 6452}, *ids)
+}

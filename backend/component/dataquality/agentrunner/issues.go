@@ -155,7 +155,9 @@ func agentIssueRows(issues []*store.QualityIssueMessage, rules []*store.QualityR
 		if rule := byID[issue.RuleID]; rule != nil {
 			row.Rule = "qualityRules/" + rule.ResourceID
 			title = rule.Title
-			if rule.TargetPath != nil {
+			// The scanned snapshot is never nil but can be the empty object; an empty
+			// path falls back to the identity the issue's GUID carries.
+			if rule.TargetPath != nil && dataquality.TargetDisplayPath(rule.TargetPath) != "" {
 				path = rule.TargetPath
 			}
 		}

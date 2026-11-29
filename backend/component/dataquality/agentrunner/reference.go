@@ -58,9 +58,8 @@ var (
 	fullReference = regexp.MustCompile(`^workspaces/([A-Za-z0-9_-]{1,64})/(qualityIssues|qualityRules|qualityExecutions|qualitySuggestions)/([A-Za-z0-9]{1,32})`)
 	// The app route of a quality resource, which the model may copy from a link.
 	referenceRoute = regexp.MustCompile(`^/data-quality/(issues|rules|executions)/workspaces/([A-Za-z0-9_-]{1,64})/(quality(?:Issues|Rules|Executions))/([A-Za-z0-9]{1,32})$`)
-	// A markdown link. Owner surfaces render markdown, so a model-authored link is
-	// the second shape a reference can take.
-	markdownLink = regexp.MustCompile(`\[([^\[\]]{0,300})\]\(([^()\s]{1,400})\)`)
+	// The agent's own draft-queue route, which names a draft in its query.
+	suggestionRouteReference = regexp.MustCompile(`^/data-quality/agents/[A-Za-z0-9_-]{1,64}/[A-Za-z0-9_-]{1,64}/drafts\?draft=workspaces/([A-Za-z0-9_-]{1,64})/qualitySuggestions/([A-Za-z0-9]{1,32})$`)
 )
 
 // ownerReferenceToken is one recognized quality resource name and the byte range it
@@ -196,37 +195,192 @@ func inlineCodeSpans(line string) []codeSpan {
 	return spans
 }
 
-// markdownLinkSpan is one markdown link on a line; a link whose destination names a
-// quality resource is a reference spanning the whole link.
+// markdownLinkSpan is one markdown link or image on a line: the whole span, the
+// label a plain rendering keeps, and the destination it points at. A link whose
+// destination names a quality resource is also a reference.
 type markdownLinkSpan struct {
-	Start, End int
-	Kind       dataquality.ReferenceKind
-	Workspace  string
-	Reference  bool
-	ID         string
+	Start, End  int
+	Label       string
+	Destination string
+	Kind        dataquality.ReferenceKind
+	Workspace   string
+	ID          string
+	Reference   bool
 }
 
-func markdownLinkSpans(line string, workspaces []codeSpan) []markdownLinkSpan {
-	matches := markdownLink.FindAllStringSubmatchIndex(line, -1)
-	if len(matches) == 0 {
-		return nil
-	}
-	spans := make([]markdownLinkSpan, 0, len(matches))
-	for _, match := range matches {
-		// A link inside a code span is code, not a link.
-		if overlapsAny(match[0], match[1], workspaces) {
+// parseMarkdownLinks scans one line for `[label](destination "title")` links and
+// `![alt](...)` images. It covers the common cases of CommonMark rather than the
+// full grammar — a label with balanced brackets, a destination that is `<...>` or a
+// run of non-space bytes with balanced parentheses, and an optional title — because
+// a regex cannot: a valid destination may contain spaces or parentheses, and a miss
+// would leave the rewriter corrupting the link from the inside.
+func parseMarkdownLinks(line string) []markdownLinkSpan {
+	var spans []markdownLinkSpan
+	for index := 0; index < len(line); {
+		bracket := strings.IndexByte(line[index:], '[')
+		if bracket < 0 {
+			break
+		}
+		open := index + bracket
+		start := open
+		if open > 0 && line[open-1] == '!' {
+			start = open - 1
+		}
+		labelEnd := scanLinkLabelEnd(line, open)
+		if labelEnd < 0 || labelEnd+1 >= len(line) || line[labelEnd+1] != '(' {
+			index = open + 1
 			continue
 		}
-		span := markdownLinkSpan{Start: match[0], End: match[1]}
-		if destinationStart, destinationEnd := match[4], match[5]; destinationStart >= 0 {
-			if kind, workspace, id, ok := referenceFromDestination(line[destinationStart:destinationEnd]); ok {
-				span.Kind = kind
-				span.Workspace = workspace
-				span.ID = id
-				span.Reference = true
-			}
+		destination, end, ok := scanLinkDestination(line, labelEnd+2)
+		if !ok {
+			index = open + 1
+			continue
 		}
-		spans = append(spans, span)
+		spans = append(spans, markdownLinkSpan{
+			Start: start, End: end,
+			Label: line[open+1 : labelEnd], Destination: destination,
+		})
+		index = end
+	}
+	return spans
+}
+
+// scanLinkLabelEnd returns the index of a link label's closing bracket, honouring
+// escapes and balanced inner brackets.
+func scanLinkLabelEnd(line string, open int) int {
+	depth := 1
+	for index := open + 1; index < len(line); index++ {
+		switch line[index] {
+		case '\\':
+			index++
+		case '[':
+			depth++
+		case ']':
+			depth--
+			if depth == 0 {
+				return index
+			}
+		default:
+			// Any other byte is label text.
+		}
+	}
+	return -1
+}
+
+// scanLinkDestination reads a link destination and its optional title starting
+// after `](`, returning the destination text and the byte after the closing `)`.
+func scanLinkDestination(line string, index int) (destination string, end int, ok bool) {
+	for index < len(line) && (line[index] == ' ' || line[index] == '\t') {
+		index++
+	}
+	if index >= len(line) {
+		return "", 0, false
+	}
+	if line[index] == '<' {
+		destinationStart := index + 1
+		index = destinationStart
+		for index < len(line) && line[index] != '>' {
+			index++
+		}
+		if index >= len(line) {
+			return "", 0, false
+		}
+		destination = line[destinationStart:index]
+		index++
+	} else {
+		destination, index = scanBareLinkDestination(line, index)
+	}
+	for index < len(line) && (line[index] == ' ' || line[index] == '\t') {
+		index++
+	}
+	if index < len(line) && line[index] != ')' {
+		titleEnd, titleOK := skipLinkTitle(line, index)
+		if !titleOK {
+			return "", 0, false
+		}
+		index = titleEnd
+		for index < len(line) && (line[index] == ' ' || line[index] == '\t') {
+			index++
+		}
+	}
+	if index >= len(line) || line[index] != ')' {
+		return "", 0, false
+	}
+	return destination, index + 1, true
+}
+
+// scanBareLinkDestination consumes a destination that is not angle-bracketed: a run
+// of non-space bytes in which parentheses must balance.
+func scanBareLinkDestination(line string, index int) (destination string, end int) {
+	start := index
+	depth := 0
+	for index < len(line) {
+		switch char := line[index]; {
+		case char == '\\' && index+1 < len(line):
+			index += 2
+			continue
+		case char == '(':
+			depth++
+		case char == ')':
+			if depth == 0 {
+				return line[start:index], index
+			}
+			depth--
+		case char == ' ' || char == '\t':
+			return line[start:index], index
+		default:
+			// A destination byte that needs no special handling.
+		}
+		index++
+	}
+	return line[start:index], index
+}
+
+// skipLinkTitle consumes an optional link title and returns the byte after it.
+func skipLinkTitle(line string, index int) (int, bool) {
+	closer := byte(0)
+	switch line[index] {
+	case '"', '\'':
+		closer = line[index]
+	case '(':
+		closer = ')'
+	default:
+		return index, false
+	}
+	index++
+	for index < len(line) {
+		if line[index] == '\\' {
+			index += 2
+			continue
+		}
+		if line[index] == closer {
+			return index + 1, true
+		}
+		index++
+	}
+	return index, false
+}
+
+// markdownLinkSpans filters the line's links to those outside code and classifies
+// the ones whose destination names a quality resource.
+func markdownLinkSpans(line string, workspaces []codeSpan) []markdownLinkSpan {
+	links := parseMarkdownLinks(line)
+	if len(links) == 0 {
+		return nil
+	}
+	spans := make([]markdownLinkSpan, 0, len(links))
+	for _, link := range links {
+		// A link inside a code span is code, not a link.
+		if overlapsAny(link.Start, link.End, workspaces) {
+			continue
+		}
+		if kind, workspace, id, ok := referenceFromDestination(link.Destination); ok {
+			link.Kind = kind
+			link.Workspace = workspace
+			link.ID = id
+			link.Reference = true
+		}
+		spans = append(spans, link)
 	}
 	return spans
 }
@@ -261,6 +415,10 @@ func parseOwnerReferenceLine(line string, base int, workspaceID string) []ownerR
 			continue
 		}
 		if index > 0 && isReferenceByte(line[index-1]) {
+			index++
+			continue
+		}
+		if insideURL(line, index) {
 			index++
 			continue
 		}
@@ -340,6 +498,16 @@ func exactReference(value string) (kind dataquality.ReferenceKind, workspace, id
 // short/full resource name or a known detail route.
 func referenceFromDestination(destination string) (kind dataquality.ReferenceKind, workspace, id string, ok bool) {
 	destination = strings.TrimSpace(destination)
+	// A model may copy an absolute URL of the app; the path is what names the
+	// resource, and the server's own relative route is what the owner gets.
+	destination = strings.ReplaceAll(destination, "%2F", "/")
+	destination = strings.ReplaceAll(destination, "%2f", "/")
+	if index := strings.Index(destination, "/data-quality/"); index > 0 {
+		destination = destination[index:]
+	}
+	if match := suggestionRouteReference.FindStringSubmatch(destination); match != nil {
+		return dataquality.ReferenceKindSuggestion, match[1], match[2], true
+	}
 	if match := referenceRoute.FindStringSubmatch(destination); match != nil {
 		collection := match[3]
 		if ownerReferenceRouteSegment[collection] != match[1] {
@@ -348,6 +516,23 @@ func referenceFromDestination(destination string) (kind dataquality.ReferenceKin
 		return ownerReferenceKindByName[collection], match[2], match[4], true
 	}
 	return exactReference(destination)
+}
+
+// insideURL reports whether a bare reference at index belongs to a URL's query or
+// fragment rather than to prose. Rewriting it would put a markdown link inside the
+// URL the owner might need to copy.
+func insideURL(line string, index int) bool {
+	if index > 0 {
+		switch line[index-1] {
+		case '=', '&', '#', '?', ';':
+			return true
+		}
+	}
+	start := index
+	for start > 0 && !strings.ContainsRune(" \t([<\"'", rune(line[start-1])) {
+		start--
+	}
+	return strings.Contains(line[start:index], "://")
 }
 
 // isReferenceByte reports whether a byte may continue a resource name; it is what
@@ -430,10 +615,11 @@ func (e *Engine) resolveOwnerReferences(ctx context.Context, session *store.Qual
 
 	// One kind failing to read must not cost the others their links: each helper logs
 	// and returns what it could keep, and the caller leaves the rest as written.
-	issues, _ := e.ownerReferenceIssues(ctx, session, idsByKind[dataquality.ReferenceKindIssue])
-	rules, _ := e.ownerReferenceRules(ctx, session, idsByKind[dataquality.ReferenceKindRule])
-	executions, _ := e.ownerReferenceExecutions(ctx, session, idsByKind[dataquality.ReferenceKindExecution])
-	suggestions, _ := e.ownerReferenceSuggestions(ctx, session, idsByKind[dataquality.ReferenceKindSuggestion])
+	inScope := e.ownerReferenceScope(ctx, session)
+	issues, _ := e.ownerReferenceIssues(ctx, session, inScope, idsByKind[dataquality.ReferenceKindIssue])
+	rules, _ := e.ownerReferenceRules(ctx, session, inScope, idsByKind[dataquality.ReferenceKindRule])
+	executions, _ := e.ownerReferenceExecutions(ctx, session, inScope, idsByKind[dataquality.ReferenceKindExecution])
+	suggestions, _ := e.ownerReferenceSuggestions(ctx, session, inScope, idsByKind[dataquality.ReferenceKindSuggestion])
 	if len(issues) == 0 && len(rules) == 0 && len(executions) == 0 && len(suggestions) == 0 {
 		return references
 	}
@@ -456,7 +642,9 @@ func (e *Engine) resolveOwnerReferences(ctx context.Context, session *store.Qual
 		title := ""
 		if rule := rulesByID[issue.RuleID]; rule != nil {
 			title = rule.Title
-			if rule.TargetPath != nil {
+			// A scanned snapshot is never nil, but it can be the empty object; an empty
+			// path must fall back to the identity the issue's GUID carries.
+			if rule.TargetPath != nil && dataquality.TargetDisplayPath(rule.TargetPath) != "" {
 				path = rule.TargetPath
 			}
 		}
@@ -471,7 +659,7 @@ func (e *Engine) resolveOwnerReferences(ctx context.Context, session *store.Qual
 	}
 	for _, execution := range executions {
 		path := execution.TargetPath
-		if path == nil {
+		if path == nil || dataquality.TargetDisplayPath(path) == "" {
 			path = dataquality.TargetPathFromGUID(execution.TargetGUID)
 		}
 		title := ""
@@ -507,7 +695,7 @@ func (e *Engine) resolveOwnerReferences(ctx context.Context, session *store.Qual
 
 // ownerReferenceIssues reads the issues a message names, keeping only the targets
 // the session may already read.
-func (e *Engine) ownerReferenceIssues(ctx context.Context, session *store.QualityAgentSessionMessage, ids []string) ([]*store.QualityIssueMessage, error) {
+func (e *Engine) ownerReferenceIssues(ctx context.Context, session *store.QualityAgentSessionMessage, inScope func(string) bool, ids []string) ([]*store.QualityIssueMessage, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -519,7 +707,7 @@ func (e *Engine) ownerReferenceIssues(ctx context.Context, session *store.Qualit
 	}
 	kept := make([]*store.QualityIssueMessage, 0, len(issues))
 	for _, issue := range issues {
-		if issue != nil && e.ownerReferenceInScope(ctx, session, issue.TargetGUID) {
+		if issue != nil && inScope(issue.TargetGUID) {
 			kept = append(kept, issue)
 		}
 	}
@@ -528,8 +716,10 @@ func (e *Engine) ownerReferenceIssues(ctx context.Context, session *store.Qualit
 
 // ownerReferenceRules reads the checks a message names. Archived and soft-deleted
 // heads are kept: a check that was deleted after the wake read it is still what the
-// message is about, and the route falls back to the checks directory.
-func (e *Engine) ownerReferenceRules(ctx context.Context, session *store.QualityAgentSessionMessage, ids []string) ([]*store.QualityRuleMessage, error) {
+// message is about. Its route still opens the check's target workspace; the target
+// page drops the drawer of a check it no longer lists, so the link degrades to the
+// workspace rather than to a missing page.
+func (e *Engine) ownerReferenceRules(ctx context.Context, session *store.QualityAgentSessionMessage, inScope func(string) bool, ids []string) ([]*store.QualityRuleMessage, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -547,7 +737,7 @@ func (e *Engine) ownerReferenceRules(ctx context.Context, session *store.Quality
 	}
 	kept := make([]*store.QualityRuleMessage, 0, len(rules))
 	for _, rule := range rules {
-		if rule != nil && e.ownerReferenceInScope(ctx, session, rule.TargetGUID) {
+		if rule != nil && inScope(rule.TargetGUID) {
 			kept = append(kept, rule)
 		}
 	}
@@ -555,24 +745,31 @@ func (e *Engine) ownerReferenceRules(ctx context.Context, session *store.Quality
 }
 
 // ownerReferenceExecutions reads the runs a message names. The public resource id of
-// a run is its row id, so the read is by row.
-func (e *Engine) ownerReferenceExecutions(ctx context.Context, session *store.QualityAgentSessionMessage, ids []string) ([]*store.QualityExecutionMessage, error) {
+// a run is its row id, so the batch is parsed into row ids first.
+func (e *Engine) ownerReferenceExecutions(ctx context.Context, session *store.QualityAgentSessionMessage, inScope func(string) bool, ids []string) ([]*store.QualityExecutionMessage, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	kept := make([]*store.QualityExecutionMessage, 0, len(ids))
+	executionIDs := make([]int64, 0, len(ids))
 	for _, id := range ids {
 		executionID, err := strconv.ParseInt(id, 10, 64)
 		if err != nil || executionID <= 0 {
 			continue
 		}
-		execution, err := e.store.GetQualityExecution(ctx, executionID)
-		if err != nil {
-			slog.Debug("failed to resolve an owner-facing run reference",
-				slog.String("session", session.ResourceID), slog.Any("error", err))
-			return nil, err
-		}
-		if execution != nil && e.ownerReferenceInScope(ctx, session, execution.TargetGUID) {
+		executionIDs = append(executionIDs, executionID)
+	}
+	if len(executionIDs) == 0 {
+		return nil, nil
+	}
+	executions, err := e.store.ListQualityExecutions(ctx, &store.FindQualityExecutionMessage{IDs: executionIDs})
+	if err != nil {
+		slog.Debug("failed to resolve owner-facing run references",
+			slog.String("session", session.ResourceID), slog.Any("error", err))
+		return nil, err
+	}
+	kept := make([]*store.QualityExecutionMessage, 0, len(executions))
+	for _, execution := range executions {
+		if execution != nil && inScope(execution.TargetGUID) {
 			kept = append(kept, execution)
 		}
 	}
@@ -580,33 +777,31 @@ func (e *Engine) ownerReferenceExecutions(ctx context.Context, session *store.Qu
 }
 
 // ownerReferenceSuggestions reads the agent's own drafts a message names. A draft
-// proposed by a person or another agent is not this conversation's to open.
-func (e *Engine) ownerReferenceSuggestions(ctx context.Context, session *store.QualityAgentSessionMessage, ids []string) ([]*store.QualitySuggestionMessage, error) {
+// proposed by a person or another agent is not this conversation's to open, so the
+// read is filtered by the proposing agent as well as by id.
+func (e *Engine) ownerReferenceSuggestions(ctx context.Context, session *store.QualityAgentSessionMessage, inScope func(string) bool, ids []string) ([]*store.QualitySuggestionMessage, error) {
 	if len(ids) == 0 || session.AgentID <= 0 {
 		return nil, nil
 	}
 	agentID := session.AgentID
-	one := 1
-	kept := make([]*store.QualitySuggestionMessage, 0, len(ids))
-	for _, id := range ids {
-		resourceID := id
-		rows, err := e.store.ListQualitySuggestions(ctx, &store.FindQualitySuggestionMessage{
-			ResourceID: &resourceID,
-			AgentID:    &agentID,
-			Limit:      &one,
-		})
-		if err != nil {
-			slog.Debug("failed to resolve an owner-facing draft reference",
-				slog.String("session", session.ResourceID), slog.Any("error", err))
-			return nil, err
+	limit := len(ids)
+	suggestions, err := e.store.ListQualitySuggestions(ctx, &store.FindQualitySuggestionMessage{
+		ResourceIDs: ids,
+		AgentID:     &agentID,
+		Limit:       &limit,
+	})
+	if err != nil {
+		slog.Debug("failed to resolve owner-facing draft references",
+			slog.String("session", session.ResourceID), slog.Any("error", err))
+		return nil, err
+	}
+	kept := make([]*store.QualitySuggestionMessage, 0, len(suggestions))
+	for _, suggestion := range suggestions {
+		if suggestion == nil || suggestion.AgentID == nil || *suggestion.AgentID != agentID {
+			continue
 		}
-		for _, suggestion := range rows {
-			if suggestion == nil || suggestion.AgentID == nil || *suggestion.AgentID != agentID {
-				continue
-			}
-			if e.ownerReferenceInScope(ctx, session, suggestion.TargetGUID) {
-				kept = append(kept, suggestion)
-			}
+		if inScope(suggestion.TargetGUID) {
+			kept = append(kept, suggestion)
 		}
 	}
 	return kept, nil
@@ -651,18 +846,30 @@ func shortEnum(name, prefix string) string {
 	return name
 }
 
-// ownerReferenceInScope reports whether the session may already read the target the
-// reference names. Normalization must not turn a hallucinated id into a readable
-// title for a target the agent was never delegated: the target session is bound to
-// its one target, and the lead reuses the enrollment rule its other reads use.
-func (e *Engine) ownerReferenceInScope(ctx context.Context, session *store.QualityAgentSessionMessage, targetGUID string) bool {
-	if targetGUID == "" {
-		return false
+// ownerReferenceScope returns the session's target-scope check, memoized per target:
+// one owner-facing text can name several references on the same target, and the
+// lead's guard is one enrollment read. Normalization must not turn a hallucinated id
+// into a readable title for a target the agent was never delegated: the target
+// session is bound to its one target, and the lead reuses the enrollment rule its
+// other reads use.
+func (e *Engine) ownerReferenceScope(ctx context.Context, session *store.QualityAgentSessionMessage) func(string) bool {
+	known := make(map[string]bool)
+	return func(targetGUID string) bool {
+		if targetGUID == "" {
+			return false
+		}
+		if allowed, seen := known[targetGUID]; seen {
+			return allowed
+		}
+		allowed := false
+		if !isLeadSession(session) {
+			allowed = targetGUID == session.TargetGUID
+		} else {
+			allowed = e.requireLeadTarget(ctx, session, targetGUID) == nil
+		}
+		known[targetGUID] = allowed
+		return allowed
 	}
-	if !isLeadSession(session) {
-		return targetGUID == session.TargetGUID
-	}
-	return e.requireLeadTarget(ctx, session, targetGUID) == nil
 }
 
 // escapeMarkdownLabel makes one label safe inside markdown link text. A rule title
@@ -675,6 +882,7 @@ var markdownLabelEscaper = strings.NewReplacer(
 	"`", "\\`",
 	`<`, `\<`,
 	`>`, `\>`,
+	`|`, `\|`,
 	"\n", " ",
 	"\r", " ",
 )
@@ -741,10 +949,35 @@ func renderOwnerPlain(text string, tokens []ownerReferenceToken, references map[
 // interpolate prose into a notification title or a text block, where link syntax
 // would be shown literally.
 func stripMarkdownLinks(text string) string {
-	if !strings.Contains(text, "](") {
+	if !strings.Contains(text, "](") && !strings.Contains(text, "![") {
 		return text
 	}
-	return markdownLink.ReplaceAllString(text, "$1")
+	var builder strings.Builder
+	for _, line := range strings.SplitAfter(text, "\n") {
+		_, _ = builder.WriteString(stripMarkdownLinksLine(line))
+	}
+	return builder.String()
+}
+
+// stripMarkdownLinksLine degrades one line's links to their labels. A link inside an
+// inline code span is code and stays as written.
+func stripMarkdownLinksLine(line string) string {
+	links := markdownLinkSpans(line, inlineCodeSpans(line))
+	if len(links) == 0 {
+		return line
+	}
+	var builder strings.Builder
+	previous := 0
+	for _, link := range links {
+		if link.Start < previous {
+			continue
+		}
+		_, _ = builder.WriteString(line[previous:link.Start])
+		_, _ = builder.WriteString(link.Label)
+		previous = link.End
+	}
+	_, _ = builder.WriteString(line[previous:])
+	return builder.String()
 }
 
 // normalizeOwnerText renders one owner-facing model text in both forms: markdown

@@ -3,6 +3,7 @@ package agentrunner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
+	"github.com/Ranxy/metaxisdata/backend/component/tools/quality"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
@@ -161,15 +163,17 @@ func TestRenderOwnerMarkdownEscapesTheLabel(t *testing.T) {
 	require.Len(t, tokens, 1)
 	references := map[ownerReferenceKey]dataquality.Reference{
 		{Kind: dataquality.ReferenceKindIssue, ID: "Rkur80IfwLi9"}: {
-			Label: "null ]rate[ on `orders`",
+			Label: "null ]rate[ on `orders` | id",
 			Path:  "/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9",
 		},
 	}
 	rendered := renderOwnerMarkdown(text, tokens, references)
 	require.Equal(t,
-		"issue [null \\]rate\\[ on \\`orders\\`](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9)",
+		"issue [null \\]rate\\[ on \\`orders\\` \\| id](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9)",
 		rendered)
 	require.NotContains(t, rendered, "]](")
+	// A pipe in label text would split a markdown table cell.
+	require.NotContains(t, rendered, " | ")
 }
 
 // A model that ignores the instruction may write the display and the name next to
@@ -342,8 +346,7 @@ func TestReplyOwnerStoresTheLinkAndKeepsTheRawIdempotencyKey(t *testing.T) {
 	session := testSession()
 	session.TargetGUID = "prod;shop;public;orders"
 	raw := "the check qualityIssues/Rkur80IfwLi9 is still failing"
-	err := engine.appendOwnerMessage(context.Background(), session, raw, "",
-		storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_MESSAGE, nil)
+	err := engine.appendOwnerMessage(context.Background(), session, raw, nil)
 	require.NoError(t, err)
 	require.Len(t, stores.messages, 1)
 	require.Equal(t, "the check [Null rate — prod/shop/public/orders](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9) is still failing",
@@ -551,4 +554,124 @@ func TestParseOwnerReferencesRewritesCheckAndRunRoutes(t *testing.T) {
 
 	// A route whose path segment and resource collection disagree is not a reference.
 	require.Empty(t, parseOwnerReferences("[x](/data-quality/rules/workspaces/ws/qualityIssues/Rkur80IfwLi9)", "ws"))
+}
+
+// A standard markdown link may carry a title or a space before its closing paren;
+// the scanner must recognize the whole link, or the rewriter would leave broken
+// markup and the plain form would leak it into a notification.
+func TestParseOwnerReferencesHandlesTitlesAndWhitespace(t *testing.T) {
+	t.Parallel()
+
+	for _, text := range []string{
+		`[the issue](qualityIssues/Rkur80IfwLi9 "Null rate details")`,
+		`[the issue](qualityIssues/Rkur80IfwLi9 )`,
+		`[the issue](<qualityIssues/Rkur80IfwLi9>)`,
+	} {
+		tokens := parseOwnerReferences(text, "ws")
+		require.Len(t, tokens, 1, text)
+		require.Equal(t, "Rkur80IfwLi9", tokens[0].ID)
+	}
+
+	plain := stripMarkdownLinks(`see [the docs](https://example.com "the docs") now`)
+	require.Equal(t, "see the docs now", plain)
+	require.NotContains(t, plain, "](")
+}
+
+// A link to an absolute URL of this app is the same reference as its relative
+// route; the owner is sent to the canonical in-app path.
+func TestReferenceFromDestinationAcceptsTheAppURL(t *testing.T) {
+	t.Parallel()
+
+	kind, workspace, id, ok := referenceFromDestination(
+		"https://quality.example.com/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9")
+	require.True(t, ok)
+	require.Equal(t, dataquality.ReferenceKindIssue, kind)
+	require.Equal(t, "ws", workspace)
+	require.Equal(t, "Rkur80IfwLi9", id)
+
+	// A bare reference inside a URL's query is not prose the owner reads.
+	require.Empty(t, parseOwnerReferences("see https://example.com/?ref=qualityIssues/Rkur80IfwLi9", "ws"))
+}
+
+// The server's own draft-queue route names the draft in its query, so copying that
+// link back into the prose still resolves to the draft.
+func TestReferenceFromDestinationAcceptsTheDraftsRoute(t *testing.T) {
+	t.Parallel()
+
+	destination := "/data-quality/agents/ws/agent-1/drafts?draft=workspaces/ws/qualitySuggestions/Draft123456"
+	kind, workspace, id, ok := referenceFromDestination(destination)
+	require.True(t, ok)
+	require.Equal(t, dataquality.ReferenceKindSuggestion, kind)
+	require.Equal(t, "ws", workspace)
+	require.Equal(t, "Draft123456", id)
+}
+
+// An empty-but-present target snapshot is what a scanned row actually carries; the
+// label must fall back to the identity encoded in the GUID rather than losing the
+// target.
+func TestReferenceLabelFallsBackFromAnEmptySnapshot(t *testing.T) {
+	t.Parallel()
+
+	stores := testIssueReferenceStore()
+	stores.rules[0].TargetPath = &storepb.QualityTargetPath{}
+	engine := NewEngine(stores)
+	session := testSession()
+	session.TargetGUID = "prod;shop;public;orders"
+
+	markdown, plain := engine.normalizeOwnerText(context.Background(), session, "issue qualityIssues/Rkur80IfwLi9")
+	require.Equal(t, "issue [Null rate — prod/shop/public/orders](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9)", markdown)
+	require.Equal(t, "issue Null rate — prod/shop/public/orders", plain)
+
+	result, err := engine.listIssues(context.Background(), quality.AgentSession{TargetGUID: "t"}, `{}`)
+	require.NoError(t, err)
+	require.Contains(t, result, `"display":"Null rate — prod/shop/public/orders"`)
+}
+
+// Normalizing the stored form again is a no-op: a later surface that re-renders a
+// message must not double-wrap its links.
+func TestNormalizeOwnerTextIsIdempotent(t *testing.T) {
+	t.Parallel()
+
+	stores := testIssueReferenceStore()
+	engine := NewEngine(stores)
+	session := testSession()
+	session.AgentID = 1
+	session.TargetGUID = "prod;shop;public;orders"
+
+	markdown, _ := engine.normalizeOwnerText(context.Background(), session,
+		"check qualityRules/MG95jGF8dc8U, run qualityExecutions/6451, issue `qualityIssues/Rkur80IfwLi9`")
+	again, _ := engine.normalizeOwnerText(context.Background(), session, markdown)
+	require.Equal(t, markdown, again)
+}
+
+// The idempotency keys are the contract that a retried wake cannot write twice, and
+// they hash the model's raw words, not the rewritten copy.
+func TestOwnerWriteIdempotencyKeysHashTheRawText(t *testing.T) {
+	t.Parallel()
+
+	stores := testIssueReferenceStore()
+	engine := NewEngine(stores)
+	session := testSession()
+	session.TargetGUID = "prod;shop;public;orders"
+	raw := "issue qualityIssues/Rkur80IfwLi9"
+
+	require.NoError(t, engine.appendOwnerMessage(context.Background(), session, raw, nil))
+	require.Len(t, stores.messages, 1)
+	require.Equal(t,
+		fmt.Sprintf("ownermsg:%d:%x", session.WakeCount+1, contentHash(raw)),
+		stores.messages[0].IdempotencyKey)
+
+	// A retry of the same raw text writes nothing new.
+	require.NoError(t, engine.appendOwnerMessage(context.Background(), session, raw, nil))
+	require.Len(t, stores.messages, 1)
+}
+
+func TestListIssuesDoesNotFlagATruncatedPageWhenItFits(t *testing.T) {
+	t.Parallel()
+
+	stores := testIssueReferenceStore()
+	engine := &Engine{store: stores, now: func() time.Time { return time.Unix(10_000, 0).UTC() }}
+	result, err := engine.listIssues(context.Background(), quality.AgentSession{TargetGUID: "t"}, `{}`)
+	require.NoError(t, err)
+	require.NotContains(t, result, `"truncated"`)
 }

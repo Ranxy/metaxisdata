@@ -9,8 +9,7 @@ import (
 )
 
 // ReferenceKind names the kind of quality resource an owner-facing reference
-// points at. Only issues are rendered today; the type exists so a later kind
-// reuses one reference model instead of growing a second one.
+// points at: a problem-ledger issue, a check, one run of a check, or a check draft.
 type ReferenceKind int
 
 const (
@@ -40,9 +39,6 @@ type Reference struct {
 	Kind ReferenceKind
 	// ResourceID is the bare resource id, e.g. "Rkur80IfwLi9".
 	ResourceID string
-	// Resource is the short resource name the agent writes, e.g.
-	// "qualityIssues/Rkur80IfwLi9"; it is the token normalization replaces.
-	Resource string
 	// Label is the owner-facing identity, "<title> — <target path>", unescaped.
 	Label string
 	// Path is the app route, e.g.
@@ -55,7 +51,7 @@ type Reference struct {
 // reference with neither is not rendered at all. Callers that cannot read the
 // rule head pass TargetPathFromGUID instead of a nil path.
 func IssueReference(workspaceID, resourceID, title string, path *storepb.QualityTargetPath) (Reference, bool) {
-	return targetReference(ReferenceKindIssue, "qualityIssues", IssueReferencePath(workspaceID, resourceID),
+	return targetReference(ReferenceKindIssue, IssueReferencePath(workspaceID, resourceID),
 		workspaceID, resourceID, title, path)
 }
 
@@ -63,7 +59,7 @@ func IssueReference(workspaceID, resourceID, title string, path *storepb.Quality
 // target workspace with the check's drawer open, so it names the check a reader
 // can edit rather than a standalone page.
 func RuleReference(workspaceID, resourceID, title string, path *storepb.QualityTargetPath) (Reference, bool) {
-	return targetReference(ReferenceKindRule, "qualityRules", RuleReferencePath(workspaceID, resourceID),
+	return targetReference(ReferenceKindRule, RuleReferencePath(workspaceID, resourceID),
 		workspaceID, resourceID, title, path)
 }
 
@@ -71,7 +67,7 @@ func RuleReference(workspaceID, resourceID, title string, path *storepb.QualityT
 // check by the verdict and the time it finished: a check that fails every hour
 // produces many runs with the same title and target.
 func ExecutionReference(workspaceID, resourceID, title string, path *storepb.QualityTargetPath, status, state string, at time.Time) (Reference, bool) {
-	reference, ok := targetReference(ReferenceKindExecution, "qualityExecutions", ExecutionReferencePath(workspaceID, resourceID),
+	reference, ok := targetReference(ReferenceKindExecution, ExecutionReferencePath(workspaceID, resourceID),
 		workspaceID, resourceID, title, path)
 	if !ok {
 		return Reference{}, false
@@ -90,14 +86,14 @@ func SuggestionReference(workspaceID, agentResourceID, resourceID, title string,
 	if workspaceID == "" || agentResourceID == "" {
 		return Reference{}, false
 	}
-	return targetReference(ReferenceKindSuggestion, "qualitySuggestions",
+	return targetReference(ReferenceKindSuggestion,
 		SuggestionReferencePath(workspaceID, agentResourceID, resourceID),
 		workspaceID, resourceID, title, path)
 }
 
 // targetReference is the shared constructor of every target-scoped reference: the
 // readable identity is the same, only the resource kind and its route differ.
-func targetReference(kind ReferenceKind, collection, route, workspaceID, resourceID, title string, path *storepb.QualityTargetPath) (Reference, bool) {
+func targetReference(kind ReferenceKind, route, workspaceID, resourceID, title string, path *storepb.QualityTargetPath) (Reference, bool) {
 	label, ok := RenderReferenceLabel(title, path)
 	if !ok || workspaceID == "" || resourceID == "" {
 		return Reference{}, false
@@ -105,7 +101,6 @@ func targetReference(kind ReferenceKind, collection, route, workspaceID, resourc
 	return Reference{
 		Kind:       kind,
 		ResourceID: resourceID,
-		Resource:   collection + "/" + resourceID,
 		Label:      label,
 		Path:       route,
 	}, true
@@ -146,7 +141,7 @@ func executionReferenceDetail(status, state string, at time.Time) string {
 		parts = append(parts, state)
 	}
 	if !at.IsZero() {
-		parts = append(parts, at.UTC().Format("2006-01-02 15:04 MST"))
+		parts = append(parts, at.UTC().Format("2006-01-02 15:04 UTC"))
 	}
 	return strings.Join(parts, " · ")
 }

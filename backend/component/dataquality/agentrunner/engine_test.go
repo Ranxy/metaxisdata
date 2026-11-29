@@ -107,6 +107,9 @@ func (f *fakeStore) ListQualitySuggestions(_ context.Context, find *store.FindQu
 		if find.ResourceID != nil && suggestion.ResourceID != *find.ResourceID {
 			continue
 		}
+		if len(find.ResourceIDs) > 0 && !slices.Contains(find.ResourceIDs, suggestion.ResourceID) {
+			continue
+		}
 		if find.AgentID != nil && (suggestion.AgentID == nil || *suggestion.AgentID != *find.AgentID) {
 			continue
 		}
@@ -180,8 +183,18 @@ func (f *fakeStore) ListOpenQualityAgentCasesByTarget(context.Context, int64, st
 	return f.openCases, nil
 }
 
-func (*fakeStore) ListQualityExecutions(context.Context, *store.FindQualityExecutionMessage) ([]*store.QualityExecutionMessage, error) {
-	return nil, nil
+func (f *fakeStore) ListQualityExecutions(_ context.Context, find *store.FindQualityExecutionMessage) ([]*store.QualityExecutionMessage, error) {
+	executions := make([]*store.QualityExecutionMessage, 0, len(f.executions))
+	for _, execution := range f.executions {
+		if execution == nil {
+			continue
+		}
+		if len(find.IDs) > 0 && !slices.Contains(find.IDs, execution.ID) {
+			continue
+		}
+		executions = append(executions, execution)
+	}
+	return executions, nil
 }
 
 func (f *fakeStore) ListQualityIssues(_ context.Context, find *store.FindQualityIssueMessage) ([]*store.QualityIssueMessage, error) {
