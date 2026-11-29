@@ -64,6 +64,8 @@ func StartEngineSource(t *testing.T, engine storepb.Engine) EngineSource {
 		return startTiDBSource(context.Background(), t)
 	case storepb.Engine_STARROCKS:
 		return startStarRocksSource(context.Background(), t)
+	case storepb.Engine_DORIS:
+		return startDorisSource(context.Background(), t)
 	default:
 		t.Fatalf("engine %s has no standalone source starter", engine)
 		return EngineSource{}
@@ -228,6 +230,43 @@ func startStarRocksSource(ctx context.Context, t *testing.T) EngineSource {
 	})
 	if err != nil {
 		skipOrFailContainerStart(t, "StarRocks", err)
+	}
+	t.Cleanup(func() {
+		_ = container.Terminate(context.Background())
+	})
+	source.Host, source.Port = containerHostPort(ctx, t, container, "9030/tcp")
+	requireEngineReady(ctx, t, source)
+	return source
+}
+
+func startDorisSource(ctx context.Context, t *testing.T) EngineSource {
+	t.Helper()
+
+	source := EngineSource{
+		Engine:   storepb.Engine_DORIS,
+		User:     getenvDefault(integrationDorisUserEnv, "root"),
+		Password: getenvDefault(integrationDorisPasswordEnv, ""),
+		Database: os.Getenv(integrationDorisDBEnv),
+	}
+	if host := os.Getenv(integrationDorisHostEnv); host != "" {
+		source.Host = host
+		source.Port = os.Getenv(integrationDorisPortEnv)
+		requireEngineReady(ctx, t, source)
+		return source
+	}
+
+	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+		ContainerRequest: testcontainers.ContainerRequest{
+			Image:        dorisImage,
+			ExposedPorts: []string{"9030/tcp"},
+			// The all-in-one image runs FE and BE in one container; its health
+			// check covers both, while port 9030 can open before the BE is ready.
+			WaitingFor: wait.ForHealthCheck().WithStartupTimeout(240 * time.Second),
+		},
+		Started: true,
+	})
+	if err != nil {
+		skipOrFailContainerStart(t, "Doris", err)
 	}
 	t.Cleanup(func() {
 		_ = container.Terminate(context.Background())

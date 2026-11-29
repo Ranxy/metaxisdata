@@ -70,7 +70,7 @@ func assertMySQLWireColumnMetadata(t *testing.T, run *engineRun) {
 	require.False(t, users.GetColumns()[1].GetNullable())
 
 	orders := run.env.GetMetadata(run.ctx, t, run.ordersGUID, v1pb.MetaType_TABLE).GetTableMetadata()
-	note := columnByName(orders.GetColumns(), "note")
+	note := noteColumn(orders.GetColumns())
 	require.NotNil(t, note)
 	require.True(t, note.GetNullable())
 	require.Contains(t, strings.ToLower(note.GetType()), "varchar")

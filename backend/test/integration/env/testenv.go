@@ -21,6 +21,7 @@ const (
 	mariadbImage   = "mariadb:11.4"
 	tidbImage      = "pingcap/tidb:v8.5.3"
 	starrocksImage = "starrocks/allin1-ubuntu:4.1-latest"
+	dorisImage     = "apache/doris:all-in-one-4.1.3"
 	mssqlImage     = "mcr.microsoft.com/mssql/server:2019-latest"
 
 	integrationPostgresHostEnv      = "INTEGRATION_POSTGRES_HOST"
@@ -52,6 +53,11 @@ const (
 	integrationStarRocksUserEnv     = "INTEGRATION_STARROCKS_USER"
 	integrationStarRocksPasswordEnv = "INTEGRATION_STARROCKS_PASSWORD"
 	integrationStarRocksDBEnv       = "INTEGRATION_STARROCKS_DB"
+	integrationDorisHostEnv         = "INTEGRATION_DORIS_HOST"
+	integrationDorisPortEnv         = "INTEGRATION_DORIS_PORT"
+	integrationDorisUserEnv         = "INTEGRATION_DORIS_USER"
+	integrationDorisPasswordEnv     = "INTEGRATION_DORIS_PASSWORD"
+	integrationDorisDBEnv           = "INTEGRATION_DORIS_DB"
 )
 
 // integrationServiceGroup is one database an external-service deployment can
@@ -68,6 +74,7 @@ var integrationServiceGroups = []integrationServiceGroup{
 	{hostEnv: integrationMariaDBHostEnv, portEnv: integrationMariaDBPortEnv},
 	{hostEnv: integrationTiDBHostEnv, portEnv: integrationTiDBPortEnv},
 	{hostEnv: integrationStarRocksHostEnv, portEnv: integrationStarRocksPortEnv},
+	{hostEnv: integrationDorisHostEnv, portEnv: integrationDorisPortEnv},
 }
 
 // ErrDockerUnavailable reports that no Docker-compatible container runtime could

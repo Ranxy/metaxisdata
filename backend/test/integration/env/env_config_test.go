@@ -20,6 +20,8 @@ func TestValidateIntegrationEnv(t *testing.T) {
 		integrationTiDBPortEnv,
 		integrationStarRocksHostEnv,
 		integrationStarRocksPortEnv,
+		integrationDorisHostEnv,
+		integrationDorisPortEnv,
 	}
 	unset := func(t *testing.T) {
 		t.Helper()
@@ -76,6 +78,13 @@ func TestValidateIntegrationEnv(t *testing.T) {
 		unset(t)
 		t.Setenv(integrationStarRocksHostEnv, "127.0.0.1")
 		require.ErrorContains(t, ValidateIntegrationEnv(), integrationStarRocksPortEnv)
+		require.True(t, ExternalServicesConfigured())
+	})
+
+	t.Run("Doris partial configuration fails fast", func(t *testing.T) {
+		unset(t)
+		t.Setenv(integrationDorisHostEnv, "127.0.0.1")
+		require.ErrorContains(t, ValidateIntegrationEnv(), integrationDorisPortEnv)
 		require.True(t, ExternalServicesConfigured())
 	})
 
