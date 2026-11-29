@@ -65,7 +65,7 @@ run_case() {
   shift 3
   local got_exit=0
   env -i PATH="${work}:${PATH}" STATE="${work}/state" \
-    GH_TOKEN=test GITHUB_REPOSITORY=owner/repo RESULT=success RUN_ID=42 \
+    GH_TOKEN=test GITHUB_REPOSITORY=owner/repo RESULT=success ENGINE_RESULT=success RUN_ID=42 \
     SHA=0123456789abcdef0123456789abcdef01234567 \
     EVENT_NAME=schedule INPUT_REF= REF_NAME=main DEFAULT_BRANCH=main \
     GITHUB_STEP_SUMMARY="${work}/summary" \
@@ -120,7 +120,7 @@ run_case "green with nothing open" 0 ""
 reset
 echo "- [postgres 17](https://example.invalid/2)" >"${work}/state/jobs"
 env -i PATH="${work}:${PATH}" STATE="${work}/state" \
-  GH_TOKEN=test GITHUB_REPOSITORY=owner/repo RESULT=failure RUN_ID=42 \
+  GH_TOKEN=test GITHUB_REPOSITORY=owner/repo RESULT=failure ENGINE_RESULT=success RUN_ID=42 \
   SHA=0123456789abcdef0123456789abcdef01234567 \
   EVENT_NAME=schedule INPUT_REF= REF_NAME=main DEFAULT_BRANCH=main \
   GITHUB_STEP_SUMMARY="${work}/summary" \
@@ -140,11 +140,31 @@ echo "a hand-written issue" >"${work}/state/body"
 echo "- [baseline](https://example.invalid/1)" >"${work}/state/jobs"
 run_case "an issue without the marker is not reused" 0 "LABEL LIST BODY JOBS CREATE" RESULT=failure
 
-# Cancelled and skipped runs are not results.
+# A red engine leg is a red nightly even when the core matrix is green.
+reset
+echo "- [mssql](https://example.invalid/3)" >"${work}/state/jobs"
+run_case "red engine leg opens a tracking issue" 0 "LABEL LIST JOBS CREATE" RESULT=success ENGINE_RESULT=failure
+
+# The report job passes the core result as SUITE_RESULT; the old RESULT name is
+# only a compatibility fallback for callers that predate the engine matrix.
+reset
+echo "- [baseline](https://example.invalid/1)" >"${work}/state/jobs"
+run_case "SUITE_RESULT is the core result" 0 "LABEL LIST JOBS CREATE" SUITE_RESULT=failure
+
+# A red core leg still opens one even when the engine legs are green.
+reset
+echo "- [baseline](https://example.invalid/1)" >"${work}/state/jobs"
+run_case "red core leg opens a tracking issue" 0 "LABEL LIST JOBS CREATE" RESULT=failure ENGINE_RESULT=success
+
+# Cancelled and skipped legs are not results.
 reset
 run_case "cancelled" 0 "" RESULT=cancelled
 reset
 run_case "skipped" 0 "" RESULT=skipped
+reset
+run_case "cancelled engine leg" 0 "" RESULT=success ENGINE_RESULT=cancelled
+reset
+run_case "skipped engine leg" 0 "" RESULT=success ENGINE_RESULT=skipped
 
 # An off-branch dispatch must not touch main's issue.
 reset
@@ -175,7 +195,7 @@ run_case "a failed body read aborts" 1 "LABEL LIST BODY-FAIL" RESULT=failure
 reset
 echo "- [postgres 17](https://example.invalid/2)" >"${work}/state/jobs"
 env -i PATH="${work}:${PATH}" STATE="${work}/state" \
-  GH_TOKEN=test GITHUB_REPOSITORY=owner/repo RESULT=failure RUN_ID=42 \
+  GH_TOKEN=test GITHUB_REPOSITORY=owner/repo RESULT=failure ENGINE_RESULT=success RUN_ID=42 \
   SHA=0123456789abcdef0123456789abcdef01234567 \
   EVENT_NAME=schedule INPUT_REF= REF_NAME=main DEFAULT_BRANCH=main \
   GITHUB_STEP_SUMMARY="${work}/summary" \

@@ -1,4 +1,4 @@
-.PHONY: run build build-release build-cli build-embed build-binary frontend-dist docker-build docker-build-dev docker-up docker-down test-integration-smoke test-integration-migrator test-integration-mysql test-integration-data-quality test-integration-quality-agent test-integration-quality-agent-scale test-integration
+.PHONY: run build build-release build-cli build-embed build-binary frontend-dist docker-build docker-build-dev docker-up docker-down test-integration-smoke test-integration-migrator test-integration-mysql test-integration-data-quality test-integration-quality-agent test-integration-quality-agent-scale test-integration-engine test-integration-engine-mssql test-integration-compile test-integration
 
 # Build metadata baked into the binary: `metaxisdata --version` and the SPA's
 # user menu read it, so a binary built here can be matched to a commit. The
@@ -90,6 +90,20 @@ test-integration-smoke:
 # databases, so this only narrows which tests run.
 test-integration-mysql:
 	go test -v -count=1 -tags=integration -run 'MySQL.*RealServerIntegration' ./backend/test/integration/runner
+
+# The engine conformance suites. Each top-level test starts only the metadata
+# PostgreSQL and the one source engine it names; the MSSQL image needs the
+# GODEBUG escape hatch for its certificate under Go 1.23 and later.
+test-integration-engine:
+	go test -v -count=1 -tags=integration ./backend/test/integration/engine
+
+test-integration-engine-mssql:
+	GODEBUG=x509negativeserial=1 go test -v -count=1 -tags=integration -run '^TestMSSQLConformanceRealServerIntegration$$' ./backend/test/integration/engine
+
+# Compile the integration-tagged packages without running them. This is the
+# pull-request gate for code that only `go test -tags=integration` would build.
+test-integration-compile:
+	go vet -tags=integration ./backend/test/integration/... ./backend/migrator/...
 
 # The data-quality end-to-end journey plus the scheduling scenarios: the whole
 # module against the real server. A new DQ scenario belongs here; the per-area

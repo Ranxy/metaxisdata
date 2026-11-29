@@ -6,8 +6,9 @@
 # manually dispatched nightly never opens a second issue for the same suite.
 #
 # Inputs come from the environment (see the "report" job in nightly.yml):
-#   GH_TOKEN, GITHUB_REPOSITORY, RESULT, RUN_ID, SHA, EVENT_NAME, INPUT_REF,
-#   REF_NAME, DEFAULT_BRANCH.
+#   GH_TOKEN, GITHUB_REPOSITORY, SUITE_RESULT, ENGINE_RESULT, RUN_ID, SHA,
+#   EVENT_NAME, INPUT_REF, REF_NAME, DEFAULT_BRANCH. SUITE_RESULT falls back to
+#   RESULT so a caller that only knows the core suite keeps working.
 set -euo pipefail
 
 label="ci/nightly"
@@ -39,15 +40,17 @@ if [[ "${EVENT_NAME}" != "schedule" && -n "${INPUT_REF:-}" ]]; then
   exit 0
 fi
 
-if [[ "${RESULT}" == "cancelled" || "${RESULT}" == "skipped" ]]; then
-  summary "Run ${RESULT}; tracking issue left alone."
-  exit 0
-fi
-
-# A green run has nothing to do: the issue it would have found belongs to a
-# failure whose fix is still unmerged, and closing it would hide that.
-if [[ "${RESULT}" == "success" ]]; then
-  summary "Green; nothing to reconcile."
+# A run is red only when a job reported a failure. A cancelled or skipped leg is
+# not a result: the issue belongs to a failure somebody still has to fix, and a
+# green run must leave it open for the same reason.
+suite_result="${SUITE_RESULT:-${RESULT:-}}"
+engine_result="${ENGINE_RESULT:-success}"
+if [[ "${suite_result}" != "failure" && "${engine_result}" != "failure" ]]; then
+  if [[ "${suite_result}" == "success" && "${engine_result}" == "success" ]]; then
+    summary "Green; nothing to reconcile."
+  else
+    summary "No failure reported (suite ${suite_result:-unset}, engines ${engine_result:-unset}); tracking issue left alone."
+  fi
   exit 0
 fi
 

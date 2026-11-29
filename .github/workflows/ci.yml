@@ -56,6 +56,12 @@ jobs:
       - name: Run hermetic tests
         run: go test -race -count=1 -cover ./...
 
+      # The integration suites carry a build tag, so the hermetic run never
+      # compiles them. Vet is the cheap pull-request gate that catches a broken
+      # engine conformance file without starting a container.
+      - name: Compile integration suites
+        run: go vet -tags=integration ./backend/test/integration/... ./backend/migrator/...
+
   lint:
     name: Lint
     runs-on: ubuntu-latest

@@ -1,9 +1,10 @@
 name: Nightly integration
 
 # The expensive tier: the full suite on the database versions a deployment may
-# run. Nothing here blocks a pull request. A red run opens or refreshes one
-# tracking issue and the pull request that fixes the failure closes it, so an
-# open issue is the queue of work rather than a notification to remember.
+# run, plus one conformance leg per additional engine. Nothing here blocks a
+# pull request. A red run opens or refreshes one tracking issue and the pull
+# request that fixes the failure closes it, so an open issue is the queue of
+# work rather than a notification to remember.
 on:
   schedule:
     # 02:00 Asia/Shanghai. GitHub evaluates cron in UTC only.
@@ -46,9 +47,25 @@ jobs:
       mysql: ${{ matrix.mysql }}
       ref: ${{ inputs.ref || github.sha }}
 
+  engines:
+    name: ${{ matrix.engine }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - engine: mssql
+            test: '^TestMSSQLConformanceRealServerIntegration$'
+            timeout: 30
+    uses: ./.github/workflows/integration-engine.yml
+    with:
+      engine: ${{ matrix.engine }}
+      test: ${{ matrix.test }}
+      timeout: ${{ matrix.timeout }}
+      ref: ${{ inputs.ref || github.sha }}
+
   report:
     name: Report nightly status
-    needs: [suite]
+    needs: [suite, engines]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -69,7 +86,8 @@ jobs:
       - name: Reconcile the nightly tracking issue
         env:
           GH_TOKEN: ${{ github.token }}
-          RESULT: ${{ needs.suite.result }}
+          SUITE_RESULT: ${{ needs.suite.result }}
+          ENGINE_RESULT: ${{ needs.engines.result }}
           RUN_ID: ${{ github.run_id }}
           SHA: ${{ github.sha }}
           EVENT_NAME: ${{ github.event_name }}
