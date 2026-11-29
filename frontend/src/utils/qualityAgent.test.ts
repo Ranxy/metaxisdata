@@ -21,6 +21,7 @@ import {
   qualityAgentSessionName,
   qualityAgentSessionRoute,
   qualityAgentSessionsRoute,
+  qualityAgentUsageRoute,
 } from "./qualityAgent";
 
 describe("quality agent route helpers", () => {
@@ -102,6 +103,14 @@ describe("quality agent route helpers", () => {
       query: { status: "0" },
     });
     expect(qualityAgentDraftsRoute("bad")).toEqual({ name: "QualityAgents" });
+  });
+
+  it("builds the token-usage route and falls back for a malformed name", () => {
+    expect(qualityAgentUsageRoute(name)).toEqual({
+      name: "QualityAgentUsage",
+      params: { workspace: "ws-1", agentId: "agent-1" },
+    });
+    expect(qualityAgentUsageRoute("bad")).toEqual({ name: "QualityAgents" });
   });
 
   it("rejects names with the wrong prefix or an empty segment", () => {

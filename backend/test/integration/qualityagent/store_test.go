@@ -987,3 +987,209 @@ func TestActivityIsClearedByEveryLeaseClearingPath(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, applied)
 }
+
+// appendUsageMessage appends one transcript row with a token count and returns it, so
+// a usage test can place the row on the day it wants.
+func appendUsageMessage(t *testing.T, f *draftAgent, session *store.QualityAgentSessionMessage,
+	role storepb.QualityAgentMessageRole, origin storepb.QualityAgentMessageOrigin, tokens int32,
+) *store.QualityAgentTranscriptMessage {
+	t.Helper()
+
+	message, err := f.env.store.AppendQualityAgentTranscriptMessage(f.ctx, &store.QualityAgentTranscriptMessage{
+		SessionID:   session.ID,
+		WorkspaceID: f.env.workspaceID,
+		Wake:        1,
+		Role:        role,
+		Origin:      origin,
+		Content:     "integration usage row",
+		Tokens:      tokens,
+	})
+	require.NoError(t, err)
+	return message
+}
+
+// setUsageMessageTime moves an appended row onto a chosen instant: append sets
+// created_at to now, and the day-bucket queries are the one thing under test.
+func setUsageMessageTime(t *testing.T, f *draftAgent, id int64, at time.Time) {
+	t.Helper()
+
+	_, err := f.env.store.GetDB().ExecContext(f.ctx,
+		`UPDATE quality_agent_message SET created_at = $1 WHERE id = $2`, at, id)
+	require.NoError(t, err)
+}
+
+// The day buckets are cut in the requested zone, split by session role, and count one
+// wake per WAKE row. A 23:00 UTC row belongs to the next local day in Asia/Shanghai.
+func TestQualityAgentUsageBucketsTokensByLocalDay(t *testing.T) {
+	t.Parallel()
+
+	f := newDraftAgent(t)
+	location, err := time.LoadLocation("Asia/Shanghai")
+	require.NoError(t, err)
+
+	// Lead: one wake and one 100-token turn on local 2026-11-28 (00:30 +08).
+	leadWake := appendUsageMessage(t, f, f.lead, storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
+		storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_WAKE, 0)
+	leadTurn := appendUsageMessage(t, f, f.lead, storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
+		storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL, 100)
+	for _, message := range []*store.QualityAgentTranscriptMessage{leadWake, leadTurn} {
+		setUsageMessageTime(t, f, message.ID, time.Date(2026, 11, 27, 16, 30, 0, 0, time.UTC))
+	}
+	// Subagent: one wake, one 200-token turn and a 50-token drafting tool row on local
+	// 2026-11-29 (07:00 +08). The lead also wakes and answers that day, so the day counts
+	// two active sessions.
+	subWake := appendUsageMessage(t, f, f.session, storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
+		storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_WAKE, 0)
+	subTurn := appendUsageMessage(t, f, f.session, storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
+		storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL, 200)
+	subDraft := appendUsageMessage(t, f, f.session, storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_TOOL,
+		storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL, 50)
+	leadWakeNextDay := appendUsageMessage(t, f, f.lead, storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
+		storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_WAKE, 0)
+	leadTurnNextDay := appendUsageMessage(t, f, f.lead, storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
+		storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL, 10)
+	for _, message := range []*store.QualityAgentTranscriptMessage{subWake, subTurn, subDraft, leadWakeNextDay, leadTurnNextDay} {
+		setUsageMessageTime(t, f, message.ID, time.Date(2026, 11, 28, 23, 0, 0, 0, time.UTC))
+	}
+
+	rows, err := f.env.store.SumQualityAgentTokensByDay(f.ctx, f.env.workspaceID, f.agent.ID,
+		time.Date(2026, 11, 28, 0, 0, 0, 0, location), time.Date(2026, 11, 30, 0, 0, 0, 0, location), "Asia/Shanghai")
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	byDate := map[string]*store.QualityAgentUsageDayRow{}
+	for _, row := range rows {
+		byDate[row.Date] = row
+	}
+	require.Equal(t, int64(100), byDate["2026-11-28"].TotalTokens)
+	require.Equal(t, int64(0), byDate["2026-11-28"].SubagentTokens)
+	require.Equal(t, int32(1), byDate["2026-11-28"].Wakes)
+	require.Equal(t, int32(1), byDate["2026-11-28"].ActiveSessions)
+	require.Equal(t, int64(260), byDate["2026-11-29"].TotalTokens)
+	require.Equal(t, int64(250), byDate["2026-11-29"].SubagentTokens, "the drafting tool row is subagent spend")
+	require.Equal(t, int32(2), byDate["2026-11-29"].Wakes)
+	require.Equal(t, int32(2), byDate["2026-11-29"].ActiveSessions,
+		"the pre-aggregation counts one session-day per session, like the old DISTINCT")
+}
+
+// The session list pins the lead, ranks the rest by the day's spend, and reports that
+// the limit cut a larger set. An archived session that spent today is counted rather
+// than forgotten.
+func TestQualityAgentUsageSessionsPinTheLeadAndKeepArchivedSpend(t *testing.T) {
+	t.Parallel()
+
+	f := newDraftAgent(t)
+	now := time.Now().UTC()
+	second, err := f.env.store.CreateQualityAgentSession(f.ctx, &store.CreateQualityAgentSessionInput{
+		WorkspaceID:     f.env.workspaceID,
+		AgentID:         f.agent.ID,
+		TargetGUID:      f.targetGUID + ";second",
+		TargetType:      storepb.MetaType_TABLE,
+		Mode:            storepb.QualityAgentSessionMode_QUALITY_AGENT_SESSION_MODE_MONITOR,
+		Role:            storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_SUBAGENT,
+		ParentSessionID: &f.lead.ID,
+		SubagentName:    "second",
+	})
+	require.NoError(t, err)
+	for _, testCase := range []struct {
+		session *store.QualityAgentSessionMessage
+		tokens  int32
+	}{
+		{f.lead, 10},
+		{f.session, 100},
+		{second, 50},
+	} {
+		message := appendUsageMessage(t, f, testCase.session,
+			storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
+			storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL, testCase.tokens)
+		// Pin the rows to the captured `now` so the day bounds and the rows cannot
+		// straddle UTC midnight between the appends and the query.
+		setUsageMessageTime(t, f, message.ID, now)
+	}
+	// Archiving the second session keeps its spend in the list: the day happened.
+	_, err = f.env.store.GetDB().ExecContext(f.ctx,
+		`UPDATE quality_agent_session SET archived_at = NOW() WHERE id = $1`, second.ID)
+	require.NoError(t, err)
+
+	from := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	to := from.AddDate(0, 0, 1)
+	rows, truncated, err := f.env.store.ListQualityAgentUsageSessions(f.ctx, f.env.workspaceID, f.agent.ID,
+		from, to, now, 2)
+	require.NoError(t, err)
+	require.True(t, truncated)
+	require.Len(t, rows, 2)
+	require.Equal(t, storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD, rows[0].Session.Role,
+		"the lead is pinned even when its spend is the smallest")
+	require.Equal(t, int64(100), rows[1].TodayTokens)
+
+	rows, truncated, err = f.env.store.ListQualityAgentUsageSessions(f.ctx, f.env.workspaceID, f.agent.ID,
+		from, to, now, 10)
+	require.NoError(t, err)
+	require.False(t, truncated)
+	require.Len(t, rows, 3)
+	var archived *store.QualityAgentUsageSessionRow
+	for _, row := range rows {
+		if row.Session.ID == second.ID {
+			archived = row
+		}
+	}
+	require.NotNil(t, archived)
+	require.Equal(t, int64(50), archived.TodayTokens)
+}
+
+// A live lease is running; a blocked session without a lease is parked. A blocked
+// session that is currently leased is retrying inside its window, not parked.
+func TestQualityAgentUsageCountsRunningAndParkedSessions(t *testing.T) {
+	t.Parallel()
+
+	f := newDraftAgent(t)
+	now := time.Now().UTC()
+	lease := now.Add(5 * time.Minute)
+	_, err := f.env.store.GetDB().ExecContext(f.ctx,
+		`UPDATE quality_agent_session SET lease_until = $1 WHERE id = $2`, lease, f.session.ID)
+	require.NoError(t, err)
+	_, err = f.env.store.GetDB().ExecContext(f.ctx,
+		`UPDATE quality_agent_session SET state = $1, lease_until = NULL WHERE id = $2`,
+		int16(storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_BLOCKED), f.lead.ID)
+	require.NoError(t, err)
+
+	running, err := f.env.store.CountQualityAgentRunningSessions(f.ctx, f.env.workspaceID, f.agent.ID, now)
+	require.NoError(t, err)
+	require.Equal(t, int32(1), running)
+	parked, err := f.env.store.CountQualityAgentParkedSessions(f.ctx, f.env.workspaceID, f.agent.ID, now)
+	require.NoError(t, err)
+	require.Equal(t, int32(1), parked)
+
+	// The lead is leased again, so it is retrying and no longer parked.
+	_, err = f.env.store.GetDB().ExecContext(f.ctx,
+		`UPDATE quality_agent_session SET lease_until = $1 WHERE id = $2`, lease, f.lead.ID)
+	require.NoError(t, err)
+	parked, err = f.env.store.CountQualityAgentParkedSessions(f.ctx, f.env.workspaceID, f.agent.ID, now)
+	require.NoError(t, err)
+	require.Equal(t, int32(0), parked)
+	running, err = f.env.store.CountQualityAgentRunningSessions(f.ctx, f.env.workspaceID, f.agent.ID, now)
+	require.NoError(t, err)
+	require.Equal(t, int32(2), running)
+}
+
+// A drafting call recorded on a tool row is the subagent's model spend, so the sum
+// the runner enforces the hourly ceiling against must include it. This is the
+// regression the fixed ledger exists for: before the fix, drafting escaped the budget.
+func TestQualityAgentUsageDraftingSpendCountsTowardTheTokenBudget(t *testing.T) {
+	t.Parallel()
+
+	f := newDraftAgent(t)
+	now := time.Now().UTC()
+	turn := appendUsageMessage(t, f, f.session,
+		storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
+		storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL, 100)
+	drafting := appendUsageMessage(t, f, f.session,
+		storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_TOOL,
+		storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL, 50)
+	for _, message := range []*store.QualityAgentTranscriptMessage{turn, drafting} {
+		setUsageMessageTime(t, f, message.ID, now)
+	}
+
+	spent, err := f.env.store.SumQualityAgentSubagentTokensSince(f.ctx, f.env.workspaceID, f.agent.ID, now.Add(-time.Hour))
+	require.NoError(t, err)
+	require.Equal(t, int64(150), spent, "the drafting tool row is part of the enforced subagent spend")
+}

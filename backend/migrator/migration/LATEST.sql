@@ -1659,8 +1659,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_quality_agent_message_seq
     ON quality_agent_message(session_id, seq);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_quality_agent_message_key
     ON quality_agent_message(session_id, idempotency_key) WHERE idempotency_key <> '';
-CREATE INDEX IF NOT EXISTS idx_quality_agent_message_session_activity
-    ON quality_agent_message(session_id, created_at DESC);
+-- The agent usage read pre-aggregates one session's transcript per session-day and
+-- answers from an index-only scan: tokens and origin are its only heap columns.
+CREATE INDEX IF NOT EXISTS idx_quality_agent_message_session_created
+    ON quality_agent_message(session_id, created_at) INCLUDE (tokens, origin);
 CREATE INDEX IF NOT EXISTS idx_quality_agent_message_workspace
     ON quality_agent_message(workspace_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_quality_agent_message_audience

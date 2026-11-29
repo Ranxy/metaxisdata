@@ -29,14 +29,16 @@ import {
   qualityAgentDraftsRoute,
   qualityAgentRoute,
   qualityAgentSessionsRoute,
+  qualityAgentUsageRoute,
 } from "@/utils/qualityAgent";
 
-/** The product views of one agent: the owner conversation, the fixed subagents
- * and the drafts those subagents proposed. Every agent page carries the switch,
- * so moving between them never depends on a page-level back button. */
+/** The product views of one agent: the owner conversation, the fixed subagents,
+ * their token usage and the drafts those subagents proposed. Every agent page
+ * carries the switch, so moving between them never depends on a page-level back
+ * button. */
 const props = defineProps<{
   agentName: string;
-  active: "conversation" | "sessions" | "drafts";
+  active: "conversation" | "sessions" | "usage" | "drafts";
 }>();
 
 const { t } = useI18n();
@@ -50,6 +52,11 @@ const tabs = computed(() => [
     value: "sessions",
     label: t("qualityAgent.tabSessions"),
     to: qualityAgentSessionsRoute(props.agentName),
+  },
+  {
+    value: "usage",
+    label: t("qualityAgent.tabUsage"),
+    to: qualityAgentUsageRoute(props.agentName),
   },
   {
     value: "drafts",

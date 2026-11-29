@@ -640,15 +640,20 @@ func (e *Engine) modelWake(
 					continue
 				}
 				e.recordMessage(ctx, session, &store.QualityAgentTranscriptMessage{
-					Wake:           wake,
-					Turn:           int32(event.Turn),
-					Role:           storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_TOOL,
-					Origin:         storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL,
-					Content:        event.ToolResult,
-					ToolCallID:     event.ToolCall.ID,
-					ToolName:       event.ToolCall.GetName(),
-					Error:          event.ToolError,
-					Truncated:      truncatedTools[event.ToolCall.ID],
+					Wake:       wake,
+					Turn:       int32(event.Turn),
+					Role:       storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_TOOL,
+					Origin:     storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL,
+					Content:    event.ToolResult,
+					ToolCallID: event.ToolCall.ID,
+					ToolName:   event.ToolCall.GetName(),
+					Error:      event.ToolError,
+					Truncated:  truncatedTools[event.ToolCall.ID],
+					// A tool may spend model tokens inside itself (triage drafts with
+					// the agent's own model). Its usage belongs on this row, so the
+					// transcript stays the one token ledger the budget and the usage
+					// report read; a failed call still spent what it reported.
+					Tokens:         usageTokens(control.usageForTool(event.ToolCall.ID)),
 					IdempotencyKey: fmt.Sprintf("wake:%d:tool:%s", wake, event.ToolCall.ID),
 				})
 			case agent.EventError:

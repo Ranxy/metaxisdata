@@ -1663,7 +1663,7 @@ func TestEscalateCaseDismissesTheRequestWhenTheCaseRefuses(t *testing.T) {
 	})
 
 	_, err := engine.executeTool(context.Background(), session, stores.agent, "escalate_case",
-		`{"case":"case-1","reason":"a person must decide"}`, &wakeControl{})
+		`{"case":"case-1","reason":"a person must decide"}`, &wakeControl{}, "")
 	require.Error(t, err)
 	require.Len(t, stores.requests, 1, "the request is raised before the refused case write")
 	require.Equal(t, []store.QualityAgentRequestStatus{store.QualityAgentRequestStatusDismissed},
@@ -1689,7 +1689,7 @@ func TestEscalateCaseStoresTheBareCaseID(t *testing.T) {
 				return quality.EscalationOutcome{State: "ESCALATED"}, nil
 			})
 			_, err := engine.executeTool(context.Background(), session, stores.agent, "escalate_case",
-				`{"case":"`+name+`","reason":"a person must decide"}`, &wakeControl{})
+				`{"case":"`+name+`","reason":"a person must decide"}`, &wakeControl{}, "")
 			require.NoError(t, err)
 			require.Len(t, stores.requests, 1)
 			require.Equal(t, "case-1", stores.requests[0].CaseResourceID)
@@ -1708,7 +1708,7 @@ func TestEscalateCaseKeepsTheRequestItRaised(t *testing.T) {
 	})
 
 	_, err := engine.executeTool(context.Background(), session, stores.agent, "escalate_case",
-		`{"case":"case-1","reason":"a person must decide"}`, &wakeControl{})
+		`{"case":"case-1","reason":"a person must decide"}`, &wakeControl{}, "")
 	require.NoError(t, err)
 	require.Len(t, stores.requests, 1)
 	require.Empty(t, stores.requestStatusUpdates)

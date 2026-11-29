@@ -131,6 +131,11 @@ async function mountPage() {
         name: "QualityAgentDrafts",
         component: Dummy,
       },
+      {
+        path: "/data-quality/agents/:workspace/:agentId/usage",
+        name: "QualityAgentUsage",
+        component: Dummy,
+      },
     ],
   });
   await router.push("/data-quality/agents/ws/agent-1");

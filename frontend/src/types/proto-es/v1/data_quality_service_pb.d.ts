@@ -7603,6 +7603,348 @@ export declare type QualityAgentActivity = Message<"metaxisdata.v1.QualityAgentA
 export declare const QualityAgentActivitySchema: GenMessage<QualityAgentActivity>;
 
 /**
+ * GetQualityAgentUsageRequest reads one agent's model-token consumption.
+ *
+ * @generated from message metaxisdata.v1.GetQualityAgentUsageRequest
+ */
+export declare type GetQualityAgentUsageRequest = Message<"metaxisdata.v1.GetQualityAgentUsageRequest"> & {
+  /**
+   * Format: workspaces/{workspace}/qualityAgents/{quality_agent}
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * Daily buckets to return, ending with today. 0 means 30; values above 90 are
+   * clamped to 90.
+   *
+   * @generated from field: int32 days = 2;
+   */
+  days: number;
+};
+
+/**
+ * Describes the message metaxisdata.v1.GetQualityAgentUsageRequest.
+ * Use `create(GetQualityAgentUsageRequestSchema)` to create a new message.
+ */
+export declare const GetQualityAgentUsageRequestSchema: GenMessage<GetQualityAgentUsageRequest>;
+
+/**
+ * QualityAgentUsage is one agent's token accounting. Every token count is the sum
+ * of the usage providers reported for the model calls the agent made: a wake turn,
+ * a compaction call, or the drafting call inside draft_checks. A provider that
+ * reported no usage contributes zero, and a failed or dropped call may not be
+ * attributed, so the totals are a lower bound rather than a bill.
+ *
+ * @generated from message metaxisdata.v1.QualityAgentUsage
+ */
+export declare type QualityAgentUsage = Message<"metaxisdata.v1.QualityAgentUsage"> & {
+  /**
+   * IANA zone the daily buckets are cut in: the workspace check time zone.
+   *
+   * @generated from field: string time_zone = 1;
+   */
+  timeZone: string;
+
+  /**
+   * The number of daily buckets returned after clamping.
+   *
+   * @generated from field: int32 days = 2;
+   */
+  days: number;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp observed_at = 3;
+   */
+  observedAt?: Timestamp;
+
+  /**
+   * Today's totals. They equal daily[last]; today is a partial day.
+   *
+   * @generated from field: metaxisdata.v1.QualityAgentUsageTotals today = 4;
+   */
+  today?: QualityAgentUsageTotals;
+
+  /**
+   * Oldest to newest. The last bucket is today.
+   *
+   * @generated from field: repeated metaxisdata.v1.QualityAgentUsageDay daily = 5;
+   */
+  daily: QualityAgentUsageDay[];
+
+  /**
+   * @generated from field: metaxisdata.v1.QualityAgentUsageLive live = 6;
+   */
+  live?: QualityAgentUsageLive;
+
+  /**
+   * Today's most expensive sessions; bounded, so sessions_truncated says the list
+   * is not the whole roster (the Team page is).
+   *
+   * @generated from field: repeated metaxisdata.v1.QualityAgentUsageSession sessions = 7;
+   */
+  sessions: QualityAgentUsageSession[];
+
+  /**
+   * @generated from field: bool sessions_truncated = 8;
+   */
+  sessionsTruncated: boolean;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityAgentUsage.
+ * Use `create(QualityAgentUsageSchema)` to create a new message.
+ */
+export declare const QualityAgentUsageSchema: GenMessage<QualityAgentUsage>;
+
+/**
+ * QualityAgentUsageTotals is one day's totals.
+ *
+ * @generated from message metaxisdata.v1.QualityAgentUsageTotals
+ */
+export declare type QualityAgentUsageTotals = Message<"metaxisdata.v1.QualityAgentUsageTotals"> & {
+  /**
+   * @generated from field: int64 total_tokens = 1;
+   */
+  totalTokens: bigint;
+
+  /**
+   * @generated from field: int64 lead_tokens = 2;
+   */
+  leadTokens: bigint;
+
+  /**
+   * @generated from field: int64 subagent_tokens = 3;
+   */
+  subagentTokens: bigint;
+
+  /**
+   * Wakes in the day, the lead included.
+   *
+   * @generated from field: int32 wakes = 4;
+   */
+  wakes: number;
+
+  /**
+   * @generated from field: int32 active_sessions = 5;
+   */
+  activeSessions: number;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityAgentUsageTotals.
+ * Use `create(QualityAgentUsageTotalsSchema)` to create a new message.
+ */
+export declare const QualityAgentUsageTotalsSchema: GenMessage<QualityAgentUsageTotals>;
+
+/**
+ * QualityAgentUsageDay is one calendar day cut in the response's time_zone.
+ *
+ * @generated from message metaxisdata.v1.QualityAgentUsageDay
+ */
+export declare type QualityAgentUsageDay = Message<"metaxisdata.v1.QualityAgentUsageDay"> & {
+  /**
+   * YYYY-MM-DD in time_zone.
+   *
+   * @generated from field: string date = 1;
+   */
+  date: string;
+
+  /**
+   * @generated from field: int64 total_tokens = 2;
+   */
+  totalTokens: bigint;
+
+  /**
+   * @generated from field: int64 lead_tokens = 3;
+   */
+  leadTokens: bigint;
+
+  /**
+   * @generated from field: int64 subagent_tokens = 4;
+   */
+  subagentTokens: bigint;
+
+  /**
+   * Wakes in the day, the lead included.
+   *
+   * @generated from field: int32 wakes = 5;
+   */
+  wakes: number;
+
+  /**
+   * Sessions that appended at least one transcript row that day.
+   *
+   * @generated from field: int32 active_sessions = 6;
+   */
+  activeSessions: number;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityAgentUsageDay.
+ * Use `create(QualityAgentUsageDaySchema)` to create a new message.
+ */
+export declare const QualityAgentUsageDaySchema: GenMessage<QualityAgentUsageDay>;
+
+/**
+ * QualityAgentUsageLive is the runtime snapshot beside the day's accounting.
+ *
+ * @generated from message metaxisdata.v1.QualityAgentUsageLive
+ */
+export declare type QualityAgentUsageLive = Message<"metaxisdata.v1.QualityAgentUsageLive"> & {
+  /**
+   * Sessions with a live lease right now, the lead included.
+   *
+   * @generated from field: int32 running_sessions = 1;
+   */
+  runningSessions: number;
+
+  /**
+   * Blocked sessions that are not currently leased: a session retrying inside its
+   * budget window is not parked.
+   *
+   * @generated from field: int32 blocked_sessions = 2;
+   */
+  blockedSessions: number;
+
+  /**
+   * @generated from field: metaxisdata.v1.QualityAgentUsageBudget budget = 3;
+   */
+  budget?: QualityAgentUsageBudget;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityAgentUsageLive.
+ * Use `create(QualityAgentUsageLiveSchema)` to create a new message.
+ */
+export declare const QualityAgentUsageLiveSchema: GenMessage<QualityAgentUsageLive>;
+
+/**
+ * QualityAgentUsageBudget resolves the configured budgets (zero means the server
+ * default) and reports the numbers that actually block a subagent.
+ *
+ * @generated from message metaxisdata.v1.QualityAgentUsageBudget
+ */
+export declare type QualityAgentUsageBudget = Message<"metaxisdata.v1.QualityAgentUsageBudget"> & {
+  /**
+   * @generated from field: int64 tokens_per_hour = 1;
+   */
+  tokensPerHour: bigint;
+
+  /**
+   * tokens_per_hour * 4 / 5: the enforced subagent ceiling. The lead is exempt
+   * from the reserve, so it can still answer the owner.
+   *
+   * @generated from field: int64 subagent_token_limit = 2;
+   */
+  subagentTokenLimit: bigint;
+
+  /**
+   * The subagent spend the ceiling above is enforced against.
+   *
+   * @generated from field: int64 subagent_tokens_last_hour = 4;
+   */
+  subagentTokensLastHour: bigint;
+
+  /**
+   * @generated from field: int32 wakes_per_hour = 5;
+   */
+  wakesPerHour: number;
+
+  /**
+   * Subagent wakes only: the budget counts those, not the lead's.
+   *
+   * @generated from field: int32 wakes_last_hour = 6;
+   */
+  wakesLastHour: number;
+
+  /**
+   * When a budget-blocked session retries. The window is rolling, so spend frees
+   * up continuously; this is the retry instant, not a reset of the counters.
+   *
+   * @generated from field: google.protobuf.Timestamp retry_at = 7;
+   */
+  retryAt?: Timestamp;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityAgentUsageBudget.
+ * Use `create(QualityAgentUsageBudgetSchema)` to create a new message.
+ */
+export declare const QualityAgentUsageBudgetSchema: GenMessage<QualityAgentUsageBudget>;
+
+/**
+ * QualityAgentUsageSession is one session's share of today's spend.
+ *
+ * @generated from message metaxisdata.v1.QualityAgentUsageSession
+ */
+export declare type QualityAgentUsageSession = Message<"metaxisdata.v1.QualityAgentUsageSession"> & {
+  /**
+   * Format: workspaces/{workspace}/qualityAgentSessions/{session}
+   *
+   * @generated from field: string session = 1;
+   */
+  session: string;
+
+  /**
+   * @generated from field: metaxisdata.v1.QualityTarget target = 2;
+   */
+  target?: QualityTarget;
+
+  /**
+   * @generated from field: metaxisdata.v1.QualityAgentSessionRole role = 3;
+   */
+  role: QualityAgentSessionRole;
+
+  /**
+   * The model-facing name of a subagent; empty for the lead.
+   *
+   * @generated from field: string subagent_name = 4;
+   */
+  subagentName: string;
+
+  /**
+   * @generated from field: metaxisdata.v1.QualityAgentSessionState state = 5;
+   */
+  state: QualityAgentSessionState;
+
+  /**
+   * @generated from field: bool running = 6;
+   */
+  running: boolean;
+
+  /**
+   * @generated from field: string blocked_code = 7;
+   */
+  blockedCode: string;
+
+  /**
+   * The session's last heartbeat (quality_agent_session.activity_at, preserved when
+   * the session goes idle), not the last message of today.
+   *
+   * @generated from field: google.protobuf.Timestamp last_activity_time = 8;
+   */
+  lastActivityTime?: Timestamp;
+
+  /**
+   * @generated from field: int64 today_tokens = 9;
+   */
+  todayTokens: bigint;
+
+  /**
+   * @generated from field: int32 today_wakes = 10;
+   */
+  todayWakes: number;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityAgentUsageSession.
+ * Use `create(QualityAgentUsageSessionSchema)` to create a new message.
+ */
+export declare const QualityAgentUsageSessionSchema: GenMessage<QualityAgentUsageSession>;
+
+/**
  * SendQualityAgentMessageRequest appends the owner's message and wakes the agent.
  *
  * @generated from message metaxisdata.v1.SendQualityAgentMessageRequest
@@ -10802,6 +11144,11 @@ export declare type QualityAgentSessionMessage = Message<"metaxisdata.v1.Quality
   toolName: string;
 
   /**
+   * The usage the model call behind this row reported: an assistant row carries
+   * its turn's call, a tool row carries a model call the tool made inside itself
+   * (the triage drafting call), and a compaction row carries the summary call.
+   * Zero when the provider reported none.
+   *
    * @generated from field: int32 tokens = 11;
    */
   tokens: number;
@@ -14159,6 +14506,20 @@ export declare const DataQualityService: GenService<{
     methodKind: "unary";
     input: typeof GetQualityAgentActivityRequestSchema;
     output: typeof QualityAgentActivitySchema;
+  },
+  /**
+   * Read one agent's model-token consumption: today's totals and per-session
+   * breakdown, the daily history, the live runtime snapshot, and the hourly budgets
+   * that bound it. The owner and administrators may read; it is a product read, so
+   * it is not audited. The counts are provider-reported and are a lower bound, not
+   * a bill.
+   *
+   * @generated from rpc metaxisdata.v1.DataQualityService.GetQualityAgentUsage
+   */
+  getQualityAgentUsage: {
+    methodKind: "unary";
+    input: typeof GetQualityAgentUsageRequestSchema;
+    output: typeof QualityAgentUsageSchema;
   },
   /**
    * Append the owner's message to the agent's conversation and wake it. Only the

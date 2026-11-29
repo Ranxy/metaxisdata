@@ -6075,6 +6075,51 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/qualityAgents/{qualityAgent}/usage:
+        get:
+            tags:
+                - DataQualityService
+            description: |-
+                Read one agent's model-token consumption: today's totals and per-session
+                 breakdown, the daily history, the live runtime snapshot, and the hourly budgets
+                 that bound it. The owner and administrators may read; it is a product read, so
+                 it is not audited. The counts are provider-reported and are a lower bound, not
+                 a bill.
+            operationId: DataQualityService_GetQualityAgentUsage
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgent
+                  in: path
+                  description: The qualityAgent id.
+                  required: true
+                  schema:
+                    type: string
+                - name: days
+                  in: query
+                  description: |-
+                    Daily buckets to return, ending with today. 0 means 30; values above 90 are
+                     clamped to 90.
+                  schema:
+                    type: integer
+                    format: int32
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/QualityAgentUsage'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
     /v1/workspaces/{workspace}/qualityAgents/{qualityAgent}:adoptPendingSuggestions:
         post:
             tags:
@@ -15454,6 +15499,11 @@ components:
                     type: string
                 tokens:
                     type: integer
+                    description: |-
+                        The usage the model call behind this row reported: an assistant row carries
+                         its turn's call, a tool row carries a model call the tool made inside itself
+                         (the triage drafting call), and a compaction row carries the summary call.
+                         Zero when the provider reported none.
                     format: int32
                 truncated:
                     type: boolean
@@ -15504,6 +15554,170 @@ components:
                 QualityAgentSessionMessage is one append-only transcript entry of a session. (The
                  internal store row type is QualityAgentTranscriptMessage; the v1 resource is named
                  after the session so a message always carries its parent in the name.)
+        QualityAgentUsage:
+            type: object
+            properties:
+                timeZone:
+                    type: string
+                    description: 'IANA zone the daily buckets are cut in: the workspace check time zone.'
+                days:
+                    type: integer
+                    description: The number of daily buckets returned after clamping.
+                    format: int32
+                observedAt:
+                    type: string
+                    format: date-time
+                today:
+                    allOf:
+                        - $ref: '#/components/schemas/QualityAgentUsageTotals'
+                    description: Today's totals. They equal daily[last]; today is a partial day.
+                daily:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/QualityAgentUsageDay'
+                    description: Oldest to newest. The last bucket is today.
+                live:
+                    $ref: '#/components/schemas/QualityAgentUsageLive'
+                sessions:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/QualityAgentUsageSession'
+                    description: |-
+                        Today's most expensive sessions; bounded, so sessions_truncated says the list
+                         is not the whole roster (the Team page is).
+                sessionsTruncated:
+                    type: boolean
+            description: |-
+                QualityAgentUsage is one agent's token accounting. Every token count is the sum
+                 of the usage providers reported for the model calls the agent made: a wake turn,
+                 a compaction call, or the drafting call inside draft_checks. A provider that
+                 reported no usage contributes zero, and a failed or dropped call may not be
+                 attributed, so the totals are a lower bound rather than a bill.
+        QualityAgentUsageBudget:
+            type: object
+            properties:
+                tokensPerHour:
+                    type: string
+                subagentTokenLimit:
+                    type: string
+                    description: |-
+                        tokens_per_hour * 4 / 5: the enforced subagent ceiling. The lead is exempt
+                         from the reserve, so it can still answer the owner.
+                subagentTokensLastHour:
+                    type: string
+                    description: The subagent spend the ceiling above is enforced against.
+                wakesPerHour:
+                    type: integer
+                    format: int32
+                wakesLastHour:
+                    type: integer
+                    description: 'Subagent wakes only: the budget counts those, not the lead''s.'
+                    format: int32
+                retryAt:
+                    type: string
+                    description: |-
+                        When a budget-blocked session retries. The window is rolling, so spend frees
+                         up continuously; this is the retry instant, not a reset of the counters.
+                    format: date-time
+            description: |-
+                QualityAgentUsageBudget resolves the configured budgets (zero means the server
+                 default) and reports the numbers that actually block a subagent.
+        QualityAgentUsageDay:
+            type: object
+            properties:
+                date:
+                    type: string
+                    description: YYYY-MM-DD in time_zone.
+                totalTokens:
+                    type: string
+                leadTokens:
+                    type: string
+                subagentTokens:
+                    type: string
+                wakes:
+                    type: integer
+                    description: Wakes in the day, the lead included.
+                    format: int32
+                activeSessions:
+                    type: integer
+                    description: Sessions that appended at least one transcript row that day.
+                    format: int32
+            description: QualityAgentUsageDay is one calendar day cut in the response's time_zone.
+        QualityAgentUsageLive:
+            type: object
+            properties:
+                runningSessions:
+                    type: integer
+                    description: Sessions with a live lease right now, the lead included.
+                    format: int32
+                blockedSessions:
+                    type: integer
+                    description: |-
+                        Blocked sessions that are not currently leased: a session retrying inside its
+                         budget window is not parked.
+                    format: int32
+                budget:
+                    $ref: '#/components/schemas/QualityAgentUsageBudget'
+            description: QualityAgentUsageLive is the runtime snapshot beside the day's accounting.
+        QualityAgentUsageSession:
+            type: object
+            properties:
+                session:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgentSessions/{session}'
+                target:
+                    $ref: '#/components/schemas/QualityTarget'
+                role:
+                    enum:
+                        - QUALITY_AGENT_SESSION_ROLE_UNSPECIFIED
+                        - QUALITY_AGENT_SESSION_ROLE_LEAD
+                        - QUALITY_AGENT_SESSION_ROLE_SUBAGENT
+                    type: string
+                    format: enum
+                subagentName:
+                    type: string
+                    description: The model-facing name of a subagent; empty for the lead.
+                state:
+                    enum:
+                        - QUALITY_AGENT_SESSION_STATE_UNSPECIFIED
+                        - QUALITY_AGENT_SESSION_STATE_ENABLED
+                        - QUALITY_AGENT_SESSION_STATE_BLOCKED
+                        - QUALITY_AGENT_SESSION_STATE_ARCHIVED
+                    type: string
+                    format: enum
+                running:
+                    type: boolean
+                blockedCode:
+                    type: string
+                lastActivityTime:
+                    type: string
+                    description: |-
+                        The session's last heartbeat (quality_agent_session.activity_at, preserved when
+                         the session goes idle), not the last message of today.
+                    format: date-time
+                todayTokens:
+                    type: string
+                todayWakes:
+                    type: integer
+                    format: int32
+            description: QualityAgentUsageSession is one session's share of today's spend.
+        QualityAgentUsageTotals:
+            type: object
+            properties:
+                totalTokens:
+                    type: string
+                leadTokens:
+                    type: string
+                subagentTokens:
+                    type: string
+                wakes:
+                    type: integer
+                    description: Wakes in the day, the lead included.
+                    format: int32
+                activeSessions:
+                    type: integer
+                    format: int32
+            description: QualityAgentUsageTotals is one day's totals.
         QualityCodeTable:
             type: object
             properties:

@@ -153,6 +153,11 @@ async function mountPage(
         component: Dummy,
       },
       {
+        path: "/data-quality/agents/:workspace/:agentId/usage",
+        name: "QualityAgentUsage",
+        component: Dummy,
+      },
+      {
         path: "/data-quality/targets/:targetGuid+",
         name: "DataQualityTarget",
         component: Dummy,

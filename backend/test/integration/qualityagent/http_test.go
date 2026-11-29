@@ -820,3 +820,66 @@ func TestAdoptNamedQualityAgentDraftApprovesOnlyThatDraft(t *testing.T) {
 	require.EqualValues(t, 1, outside.GetSkipped())
 	require.Equal(t, storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_PENDING, statusOf(outsideID))
 }
+
+// The usage read is the owner's and the administrators'; another member is refused
+// before any number is returned. Today's totals include the transcript rows the
+// agent actually wrote, and the lead's share is one of them.
+func TestGetQualityAgentUsageIsOwnerOrAdministrator(t *testing.T) {
+	f := newHTTPAgentFixture(t)
+	lead, err := testEnv.Store.EnsureQualityAgentConversation(f.ctx, f.workspaceID, f.agent.ID)
+	require.NoError(t, err)
+	_, err = testEnv.Store.AppendQualityAgentTranscriptMessage(f.ctx, &store.QualityAgentTranscriptMessage{
+		SessionID:   lead.ID,
+		WorkspaceID: f.workspaceID,
+		Wake:        lead.WakeCount + 1,
+		Role:        storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
+		Origin:      storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL,
+		Content:     "integration usage row",
+		Tokens:      250,
+	})
+	require.NoError(t, err)
+
+	request := &v1pb.GetQualityAgentUsageRequest{Name: f.agentName, Days: 30}
+	owner, err := f.dataQuality.GetQualityAgentUsage(f.ctx, withToken(f.ownerToken, request))
+	require.NoError(t, err)
+	require.Equal(t, int32(30), owner.Msg.GetDays())
+	require.NotEmpty(t, owner.Msg.GetTimeZone())
+	require.Len(t, owner.Msg.GetDaily(), 30)
+	require.GreaterOrEqual(t, owner.Msg.GetToday().GetTotalTokens(), int64(250))
+	require.GreaterOrEqual(t, owner.Msg.GetToday().GetLeadTokens(), int64(250))
+	require.NotEmpty(t, owner.Msg.GetSessions())
+	budget := owner.Msg.GetLive().GetBudget()
+	require.NotEmpty(t, budget.GetTokensPerHour())
+	require.Equal(t, budget.GetTokensPerHour()*4/5, budget.GetSubagentTokenLimit(),
+		"the reported ceiling is the enforced subagent share")
+	require.NotNil(t, budget.GetRetryAt())
+
+	// The window is clamped server-side and echoed, so a client cannot ask for years.
+	clamped, err := f.dataQuality.GetQualityAgentUsage(f.ctx, withToken(f.ownerToken,
+		&v1pb.GetQualityAgentUsageRequest{Name: f.agentName, Days: 1000}))
+	require.NoError(t, err)
+	require.Equal(t, int32(90), clamped.Msg.GetDays())
+	require.Len(t, clamped.Msg.GetDaily(), 90)
+
+	admin, err := f.dataQuality.GetQualityAgentUsage(f.ctx, withToken(f.adminToken, request))
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, admin.Msg.GetToday().GetTotalTokens(), int64(250))
+
+	sequence := fixtureSequence.Add(1)
+	email := fmt.Sprintf("itqa-usage-intruder-%d@example.com", sequence)
+	const password = "Integration-Password-1!"
+	_, err = f.users.CreateUser(f.ctx, withToken(f.adminToken, &v1pb.CreateUserRequest{
+		User: &v1pb.User{
+			Email:    email,
+			Title:    "Integration usage intruder",
+			Password: password,
+			UserType: v1pb.UserType_END_USER,
+		},
+	}))
+	require.NoError(t, err)
+	intruderToken, err := testEnv.LoginAs(f.ctx, email, password)
+	require.NoError(t, err)
+	_, err = f.dataQuality.GetQualityAgentUsage(f.ctx, withToken(intruderToken, request))
+	require.Error(t, err)
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+}

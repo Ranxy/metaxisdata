@@ -17,6 +17,7 @@ import (
 
 	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
+	"github.com/Ranxy/metaxisdata/backend/component/llm"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
@@ -146,13 +147,15 @@ type DraftedCheck struct {
 	Confidence float64 `json:"confidence,omitempty"`
 }
 
-// DraftChecksFunc drafts checks for one target and returns the queued drafts plus
-// the drafts the pipeline refused. It reuses the same Suggester the suggestion
-// center uses, so the drafts land in the review queue; the model cannot create
-// enabled checks. The refusals let an agent correct a draft (an accepted value that
-// is not one of an enum column's labels, say) instead of silently retrying the same
-// intent.
-type DraftChecksFunc func(ctx context.Context, targetGUID string, targetType storepb.MetaType, columns []string, intent string, createdBy int32) ([]DraftedCheck, []dataquality.DraftRejection, *storepb.QualitySuggestionQueueSummary, error)
+// DraftChecksFunc drafts checks for one target and returns the queued drafts, the
+// drafts the pipeline refused, and the model usage the drafting call spent. It
+// reuses the same Suggester the suggestion center uses, so the drafts land in the
+// review queue; the model cannot create enabled checks. The refusals let an agent
+// correct a draft (an accepted value that is not one of an enum column's labels,
+// say) instead of silently retrying the same intent. The usage is nil when the
+// provider reported none; a drafting call is the agent's own model spend even
+// though it happens inside a tool, so the wake records it on the tool's row.
+type DraftChecksFunc func(ctx context.Context, targetGUID string, targetType storepb.MetaType, columns []string, intent string, createdBy int32) ([]DraftedCheck, []dataquality.DraftRejection, *storepb.QualitySuggestionQueueSummary, *llm.Usage, error)
 
 // AgentEvidence is the slice of the quality application layer the evidence tools read
 // through. It is the same read the RPC and MCP surfaces use, which is what keeps one
@@ -739,20 +742,23 @@ func (t *AgentTools) GetTableContext(ctx context.Context, session AgentSession) 
 }
 
 // DraftChecks drafts checks for the target from the model's intent and columns.
-func (t *AgentTools) DraftChecks(ctx context.Context, session AgentSession, arguments string) (string, error) {
+// It returns the tool result and the drafting call's model usage separately: the
+// result is what the model sees, while the usage belongs on the tool's transcript
+// row so the agent's token ledger and its hourly budget both count the call.
+func (t *AgentTools) DraftChecks(ctx context.Context, session AgentSession, arguments string) (string, *llm.Usage, error) {
 	if t.deps.DraftChecks == nil {
-		return "", errors.New("check drafting is not configured in this process")
+		return "", nil, errors.New("check drafting is not configured in this process")
 	}
 	var input struct {
 		Intent  string   `json:"intent"`
 		Columns []string `json:"columns"`
 	}
 	if err := json.Unmarshal([]byte(arguments), &input); err != nil {
-		return "", errors.Wrap(err, "invalid draft_checks arguments")
+		return "", nil, errors.Wrap(err, "invalid draft_checks arguments")
 	}
 	intent := strings.TrimSpace(input.Intent)
 	if intent == "" {
-		return "", errors.New("draft_checks needs an intent")
+		return "", nil, errors.New("draft_checks needs an intent")
 	}
 	if len(intent) > 2000 {
 		intent = intent[:2000]
@@ -768,9 +774,9 @@ func (t *AgentTools) DraftChecks(ctx context.Context, session AgentSession, argu
 			break
 		}
 	}
-	drafts, rejections, summary, err := t.deps.DraftChecks(ctx, session.TargetGUID, session.TargetType, columns, intent, session.AgentPrincipalID)
+	drafts, rejections, summary, usage, err := t.deps.DraftChecks(ctx, session.TargetGUID, session.TargetType, columns, intent, session.AgentPrincipalID)
 	if err != nil {
-		return "", err
+		return "", usage, err
 	}
 	result := map[string]any{
 		"queued": len(drafts),
@@ -790,7 +796,8 @@ func (t *AgentTools) DraftChecks(ctx context.Context, session AgentSession, argu
 		}
 		result["rejected"] = rejected
 	}
-	return marshalJSON(result)
+	content, err := marshalJSON(result)
+	return content, usage, err
 }
 
 // RuleShapes is the plan derivation's view of the live rules: enabled rules only,

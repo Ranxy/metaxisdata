@@ -2,14 +2,17 @@ package agentrunner
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
+	"github.com/Ranxy/metaxisdata/backend/component/llm"
 	"github.com/Ranxy/metaxisdata/backend/component/tools/quality"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
+	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
 // A triage wake without a model is an analysis that cannot be faked: it parks for a
@@ -38,7 +41,7 @@ func TestGetTableContextToolReadsTheReader(t *testing.T) {
 
 	engine := NewEngine(newFakeStore())
 	engine.tableContext = fakeTableContextReader{}
-	result, err := engine.executeTool(context.Background(), testSession(), nil, "get_table_context", "{}", &wakeControl{})
+	result, err := engine.executeTool(context.Background(), testSession(), nil, "get_table_context", "{}", &wakeControl{}, "")
 	require.NoError(t, err)
 	require.Contains(t, result, `"object":"orders"`)
 	require.Contains(t, result, `"downstreamConsumers":3`)
@@ -54,16 +57,16 @@ func TestDraftChecksToolBoundsColumnsAndNamesItsDrafts(t *testing.T) {
 	var gotColumns []string
 	var gotIntent string
 	engine := NewEngine(newFakeStore())
-	engine.draftChecks = func(_ context.Context, _ string, _ storepb.MetaType, columns []string, intent string, _ int32) ([]DraftedCheck, []dataquality.DraftRejection, *storepb.QualitySuggestionQueueSummary, error) {
+	engine.draftChecks = func(_ context.Context, _ string, _ storepb.MetaType, columns []string, intent string, _ int32) ([]DraftedCheck, []dataquality.DraftRejection, *storepb.QualitySuggestionQueueSummary, *llm.Usage, error) {
 		gotColumns = columns
 		gotIntent = intent
 		return []DraftedCheck{
 			{ID: "qualitySuggestions/draft-1", Title: "orders amount not null", RuleType: "NULL_RATE", Confidence: 0.8},
 			{ID: "qualitySuggestions/draft-2", Title: "orders id unique", RuleType: "UNIQUE"},
-		}, nil, nil, nil
+		}, nil, nil, nil, nil
 	}
 	args := `{"intent":"watch order integrity","columns":["a","b","c","d","e","f","g","h","i","j"]}`
-	result, err := engine.executeTool(context.Background(), testSession(), nil, "draft_checks", args, &wakeControl{})
+	result, err := engine.executeTool(context.Background(), testSession(), nil, "draft_checks", args, &wakeControl{}, "")
 	require.NoError(t, err)
 	require.Len(t, gotColumns, quality.MaxTriageDraftColumns)
 	require.Equal(t, "watch order integrity", gotIntent)
@@ -89,21 +92,21 @@ func TestDraftChecksToolExplainsUnqueuedDrafts(t *testing.T) {
 	}{
 		{
 			name: "a refused draft carries its reason",
-			draft: func(context.Context, string, storepb.MetaType, []string, string, int32) ([]DraftedCheck, []dataquality.DraftRejection, *storepb.QualitySuggestionQueueSummary, error) {
+			draft: func(context.Context, string, storepb.MetaType, []string, string, int32) ([]DraftedCheck, []dataquality.DraftRejection, *storepb.QualitySuggestionQueueSummary, *llm.Usage, error) {
 				return nil, []dataquality.DraftRejection{{
 					Title:  "Status must be a declared enum label",
 					Reason: `value "discontinued" is not a declared label of column "status"; valid labels: "active", "draft"`,
-				}}, nil, nil
+				}}, nil, nil, nil
 			},
 			want: []string{`"queued":0`, `"rejected"`, "Status must be a declared enum label", "valid labels"},
 		},
 		{
 			name: "a valid draft skipped by the queue is counted",
-			draft: func(context.Context, string, storepb.MetaType, []string, string, int32) ([]DraftedCheck, []dataquality.DraftRejection, *storepb.QualitySuggestionQueueSummary, error) {
+			draft: func(context.Context, string, storepb.MetaType, []string, string, int32) ([]DraftedCheck, []dataquality.DraftRejection, *storepb.QualitySuggestionQueueSummary, *llm.Usage, error) {
 				return nil, nil, &storepb.QualitySuggestionQueueSummary{
 					SkippedExistingFact: 2,
 					SkippedDecided:      1,
-				}, nil
+				}, nil, nil
 			},
 			want: []string{`"queued":0`, `"existingFact":2`, `"decided":1`},
 		},
@@ -113,7 +116,7 @@ func TestDraftChecksToolExplainsUnqueuedDrafts(t *testing.T) {
 			t.Parallel()
 			engine := NewEngine(newFakeStore())
 			engine.draftChecks = test.draft
-			result, err := engine.executeTool(context.Background(), testSession(), nil, "draft_checks", `{"intent":"check status"}`, &wakeControl{})
+			result, err := engine.executeTool(context.Background(), testSession(), nil, "draft_checks", `{"intent":"check status"}`, &wakeControl{}, "")
 			require.NoError(t, err)
 			for _, want := range test.want {
 				require.Contains(t, result, want)
@@ -154,10 +157,109 @@ func TestWithdrawDraftToolReachesTheApplicationLayer(t *testing.T) {
 		return quality.WithdrawOutcome{Draft: "qualitySuggestions/s1", Reason: reason, State: "WITHDRAWN"}, nil
 	}
 	result, err := engine.executeTool(context.Background(), testSession(), nil, "withdraw_draft",
-		`{"draft":"qualitySuggestions/s1","reason":"the target is emptied nightly"}`, &wakeControl{})
+		`{"draft":"qualitySuggestions/s1","reason":"the target is emptied nightly"}`, &wakeControl{}, "")
 	require.NoError(t, err)
 	require.Equal(t, int32(7), gotPrincipal)
 	require.Equal(t, "qualitySuggestions/s1", gotDraft)
 	require.Equal(t, "the target is emptied nightly", gotReason)
 	require.Contains(t, result, `"state":"WITHDRAWN"`)
+}
+
+// A drafting call spends the agent's own model tokens even though it happens inside
+// a tool. The usage is recorded on the tool's transcript row, which is the one ledger
+// both the hourly token budget and the usage report read.
+func TestDraftChecksRecordsItsModelUsageOnTheToolRow(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	stores.agent.Capabilities = []string{"suggest"}
+	engine := NewModelEngine(stores, scriptedChat([]scriptedTurn{
+		{content: "drafting", toolCalls: []llm.ToolCall{toolCall("call_1", "draft_checks", `{"intent":"watch order integrity"}`)}},
+		{content: "done"},
+	}), resolveToModel, nil)
+	engine.draftChecks = func(context.Context, string, storepb.MetaType, []string, string, int32) ([]DraftedCheck, []dataquality.DraftRejection, *storepb.QualitySuggestionQueueSummary, *llm.Usage, error) {
+		return nil, nil, nil, &llm.Usage{PromptTokens: 120, CompletionTokens: 10, TotalTokens: 130}, nil
+	}
+
+	_, err := engine.Wake(context.Background(), testSession(), Options{})
+	require.NoError(t, err)
+
+	var toolRow *store.QualityAgentTranscriptMessage
+	for _, message := range stores.messages {
+		if message.Role == storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_TOOL {
+			toolRow = message
+		}
+	}
+	require.NotNil(t, toolRow, "the tool result must be in the transcript")
+	require.Equal(t, int32(130), toolRow.Tokens, "the drafting call's usage belongs on the tool row")
+
+	// The ledger is the sum of every model call the wake made: two assistant turns
+	// (110 each) and the drafting call (130).
+	var total int64
+	for _, message := range stores.messages {
+		total += int64(message.Tokens)
+	}
+	require.Equal(t, int64(350), total)
+}
+
+// A drafting call that reports no usage (the provider did not count it) leaves the
+// tool row at zero instead of inventing a number.
+func TestDraftChecksWithoutReportedUsageLeavesTheToolRowEmpty(t *testing.T) {
+	t.Parallel()
+
+	control := &wakeControl{}
+	engine := NewEngine(newFakeStore())
+	engine.draftChecks = func(context.Context, string, storepb.MetaType, []string, string, int32) ([]DraftedCheck, []dataquality.DraftRejection, *storepb.QualitySuggestionQueueSummary, *llm.Usage, error) {
+		return nil, nil, nil, nil, nil
+	}
+	_, err := engine.executeTool(context.Background(), testSession(), nil, "draft_checks",
+		`{"intent":"check status"}`, control, "call-1")
+	require.NoError(t, err)
+	require.Nil(t, control.usageForTool("call-1"))
+}
+
+// A drafting call that fails after the provider answered still spent its tokens; the
+// tool row keeps the usage so a failed draft cannot hide spend.
+func TestDraftChecksRecordsUsageWhenTheCallFails(t *testing.T) {
+	t.Parallel()
+
+	control := &wakeControl{}
+	engine := NewEngine(newFakeStore())
+	engine.draftChecks = func(context.Context, string, storepb.MetaType, []string, string, int32) ([]DraftedCheck, []dataquality.DraftRejection, *storepb.QualitySuggestionQueueSummary, *llm.Usage, error) {
+		return nil, nil, nil, &llm.Usage{PromptTokens: 40, CompletionTokens: 0, TotalTokens: 40},
+			errors.New("the drafting pipeline refused the target")
+	}
+	_, err := engine.executeTool(context.Background(), testSession(), nil, "draft_checks",
+		`{"intent":"check status"}`, control, "call-2")
+	require.Error(t, err)
+	require.Equal(t, int64(40), control.usageForTool("call-2").TotalTokens)
+}
+
+// A drafting call that fails after the provider answered still wrote its spend to the
+// tool row, so a refused draft cannot hide it and the budget still sees it.
+func TestDraftChecksFailureWritesUsageToTheToolRow(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	stores.agent.Capabilities = []string{"suggest"}
+	engine := NewModelEngine(stores, scriptedChat([]scriptedTurn{
+		{content: "drafting", toolCalls: []llm.ToolCall{toolCall("call_fail", "draft_checks", `{"intent":"watch order integrity"}`)}},
+		{content: "done"},
+	}), resolveToModel, nil)
+	engine.draftChecks = func(context.Context, string, storepb.MetaType, []string, string, int32) ([]DraftedCheck, []dataquality.DraftRejection, *storepb.QualitySuggestionQueueSummary, *llm.Usage, error) {
+		return nil, nil, nil, &llm.Usage{PromptTokens: 40, TotalTokens: 40}, errors.New("the drafting pipeline refused the target")
+	}
+
+	_, err := engine.Wake(context.Background(), testSession(), Options{})
+	require.NoError(t, err)
+
+	var toolRow *store.QualityAgentTranscriptMessage
+	for _, message := range stores.messages {
+		if message.Role == storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_TOOL {
+			toolRow = message
+		}
+	}
+	require.NotNil(t, toolRow)
+	require.Equal(t, int32(40), toolRow.Tokens)
+	require.NotEmpty(t, toolRow.Error)
 }

@@ -87,6 +87,14 @@ export function qualityAgentDraftsRoute(
   return { name: "QualityAgentDrafts", params, query };
 }
 
+/** Builds the agent's token-usage route from the agent resource name. */
+export function qualityAgentUsageRoute(name: string) {
+  const params = qualityAgentRouteParams(name);
+  return params === undefined
+    ? { name: "QualityAgents" }
+    : { name: "QualityAgentUsage", params };
+}
+
 /** The resource id inside `workspaces/{workspace}/qualityAgentSessions/{id}`. */
 export function qualityAgentSessionId(name: string): string {
   const parts = name.split("/");

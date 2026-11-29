@@ -49,6 +49,47 @@ sessions as a background digest. None of it is a decision input: activity writes
 `updated_at`, and a failed write never fails a wake. The operator-facing behavior is in
 [docs/data-quality.md](../../docs/data-quality.md).
 
+## Usage and token accounting
+
+The transcript is the token ledger. Every model call an agent makes is attributed to one `quality_agent_message`
+row's `tokens`: a wake's assistant row carries that turn's call, a COMPACTION row carries the summary call, and a
+tool row carries a model call the tool made inside itself — today only `draft_checks`, which drafts with the
+agent's own pair. A model path that does not land on a transcript row is invisible to both the hourly token budget
+and the usage read, so a new tool-internal call must report its usage through the tool result instead of only
+logging it. The counts are the provider's reported prompt+completion totals: a provider that reports none
+contributes zero, and a call that fails mid-stream or a transcript write that is dropped may not be attributed, so
+the totals are a lower bound, not a bill. Because the hourly ceiling sums the same rows, a drafting call is part
+of the subagent's token spend: a wake that drafted counts toward `token-budget` like any other model call.
+
+`GetQualityAgentUsage` (owner and administrators, unaudited) reads one agent's accounting:
+
+- today's totals with the lead/subagent split, and the day's wakes and active sessions; today is a partial
+  day, so its bucket is not comparable with a completed one;
+- the last N daily buckets (`days`, default 30, max 90) cut in the workspace check time zone — the same "day"
+  `${today}` uses, and the zone a check's cron schedule defaults to when saved — with a day that has no
+  messages filled as zero. The buckets therefore depend on `quality_agent_message` not being pruned; if a
+  transcript retention is ever added, it must cover the largest usage window;
+- the live snapshot (leased sessions; blocked sessions that hold no lease, so a session retrying inside its
+  budget window is not "parked") and the rolling-hour ceilings a subagent is actually held to: token spend
+  against four fifths of `tokens_per_hour` (the lead keeps the reserve) and subagent wakes against
+  `wakes_per_hour`;
+- today's most expensive sessions, bounded, with `sessions_truncated` saying the Team page is the full roster.
+  The lead is pinned even when its spend is the smallest.
+
+The month read pre-aggregates the transcript per session-day and scans one session's rows index-only, so it is
+proportional to the agent's own messages rather than to the workspace's transcript;
+`idx_quality_agent_message_session_created` (covering `tokens` and `origin`) is that read's dependency — without it
+the query degrades to a sequential scan of every message — and the opt-in scale smoke in
+`backend/test/integration/qualityagent` is the guard. The read counts only the agent's own model calls: the
+workspace's L1/L2/L3 analyses are separate spend and never appear here. It is also a lower bound in one more direction than a missing provider count: when two concurrent
+identical completions are coalesced into one provider call, each caller still receives a usage copy, so that call
+can be recorded on two sessions. The patrol report carries no token total in this release; if one is added, it
+must be summed over the report's own `[period_start, period_end)` in `ReportTimezone`, not borrowed from the
+usage page's calendar days. The accounting stays a product read and never a metric: an agent id is object data,
+and a per-agent label would blow the metric cardinality budget. The activity endpoint also stays a phase
+snapshot rather than an accounting read: the agent home polls it while the agent is working, while the usage
+read runs on page entry, a refresh and a window change only.
+
 ## Model
 
 An agent's model is one stored pair: `provider_profile` (the resource name) and `provider_model`. Both are required at write, and a changed pair is validated against the profiles that currently enable that model, so the choice cannot be a profile whose model the server would have to infer — one profile can enable several models at different prices and quality, and the model a wake used must be the model an administrator named. Validation runs only when the pair changes: an edit that leaves a stale pair alone (a rename or another agent field) is accepted, because the runtime already tolerates a stale pair and refusing the edit would make the agent unmanageable. Resolution is per wake, and the resolved configuration — credentials included — is never snapshotted into the session: `Suggester.ResolveAgentConfig` reads the registry, applies the workspace `enable_llm_analysis` gate, and returns the exact pair. The workspace allowlist (`allowed_llm_provider_models`, exact profile+model pairs) restricts Explain SQL only; the analyses and agents choose their pair in their own settings. There is no fallback to the workspace analysis pair and none to another model: an empty pair or a model the profile no longer enables leaves the agent without a model. That shows up as the deterministic conversation, an *unavailable* marker in the settings dialog, and `needs-human` for a triage session that was already admitted; a target that needs triage for the first time is not admitted at all and its enrollment row records `no-model`, which no product read exposes and which raises no owner notification. Because the registry is a process-local cache with a short TTL, a profile changed on another replica is visible to write-time validation and to wakes only after that window. The same resolution serves the wake and its compaction summary, `draft_checks` (which finds the agent by the principal the write is attributed to) and enrollment's triage admission; no agent path may pick a provider of its own.
@@ -247,6 +288,7 @@ Memory holds only confirmed asset facts: agents write them, a fact for the same 
 | Activity is observability, never a decision input: the stored phase is written only by the wake, cleared by every lease-clearing path and ignored when the lease is dead; activity writes never bump `revision`/`updated_at`, a failed write never fails a wake, and the agent's status is the lead's snapshot with a target count beside it, never a fleet aggregate | engine/runner/store tests + API activity tests |
 | An agent's draft list is the agent's own proposals: owner-or-administrator, filtered by the proposing agent, readable without the suggest permission, and never listing a human suggestion, a label proposal or another agent's draft | agent draft API tests + the agent predicate guard |
 | Compaction trims old tool results first, then summarizes balanced tool pairs, never compacts the system prompt and never deletes the transcript; its threshold is derived from the pinned model's context window and output budget and its pressure from a per-script text estimate, and a model too small to compact cannot be pinned to an agent at selection time; memory holds only confirmed asset facts with automatic supersede and `get_memory` is read-only | compaction/engine tests + integration |
+| The transcript is the token ledger: every agent model call — wake turn, compaction, tool-internal drafting — is attributed to a transcript row, and the hourly token budget and `GetQualityAgentUsage` both sum it; a call that reports no usage contributes zero, so the totals are a lower bound | drafting-usage engine test + usage store tests + `SumQualityAgentSubagentTokensSince` regression |
 
 ## Failure modes
 

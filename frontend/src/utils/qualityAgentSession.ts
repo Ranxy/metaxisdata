@@ -2,12 +2,12 @@ import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import {
   QualityAgentMessageOrigin,
   QualityAgentMessageRole,
-  type QualityAgentSession,
   type QualityAgentSessionContextUsage,
   type QualityAgentSessionMessage,
   QualityAgentSessionMode,
   QualityAgentSessionRole,
   QualityAgentSessionState,
+  type QualityTarget,
   type QualityToolCall,
 } from "@/types/proto-es/v1/data_quality_service_pb";
 import { formatTargetPath, type QualityBadgeVariant } from "./dataQuality";
@@ -22,6 +22,19 @@ import { formatTargetPath, type QualityBadgeVariant } from "./dataQuality";
  * and the home card rendering the same values the same way, and keep the proto
  * enums off the screen.
  */
+
+/**
+ * The display and heartbeat fields these helpers need. A work-session row and the
+ * usage report's per-session row both carry them, so the same vocabulary serves
+ * both without either message being cast into the other.
+ */
+export interface AgentSessionView {
+  role: QualityAgentSessionRole;
+  subagentName: string;
+  running: boolean;
+  lastActivityTime?: Timestamp;
+  target?: QualityTarget;
+}
 
 /** A running session whose lease is live but whose transcript stopped growing. */
 export const AGENT_SESSION_STALE_AFTER_MS = 10 * 60 * 1000;
@@ -48,7 +61,7 @@ export function agentSessionRoleKey(role: QualityAgentSessionRole): string {
  * back to the target for an older row, and the localized role label for a lead.
  */
 export function agentSessionDisplayName(
-  session: QualityAgentSession,
+  session: AgentSessionView,
   leadLabel = ""
 ): string {
   if (session.role === QualityAgentSessionRole.LEAD) {
@@ -128,7 +141,7 @@ export interface AgentSessionHeartbeat {
 
 /** Whether a session is running, and whether that claim looks stale. */
 export function agentSessionHeartbeat(
-  session: QualityAgentSession,
+  session: AgentSessionView,
   now = Date.now()
 ): AgentSessionHeartbeat {
   const running = session.running;
@@ -505,12 +518,12 @@ function workspaceIDFromSessionName(name: string): string {
 // ---- target display ----
 
 /** A session's target name: the object's own name, or its GUID as a fallback. */
-export function agentSessionTargetName(session: QualityAgentSession): string {
+export function agentSessionTargetName(session: AgentSessionView): string {
   return session.target?.path?.object || session.target?.metaGuid || "-";
 }
 
 /** A session's object path for a subtitle, e.g. `schema.orders`; the database is separate. */
-export function agentSessionTargetPath(session: QualityAgentSession): string {
+export function agentSessionTargetPath(session: AgentSessionView): string {
   return formatTargetPath(session.target?.path);
 }
 

@@ -59,7 +59,7 @@ func TestAdoptionToolExecutesTheOwnerRequest(t *testing.T) {
 	}
 
 	control := &wakeControl{ownerAsked: true, wake: 4}
-	result, err := engine.executeTool(context.Background(), session, agent, "adopt_pending_drafts", `{"draft_ids":["draft-1"]}`, control)
+	result, err := engine.executeTool(context.Background(), session, agent, "adopt_pending_drafts", `{"draft_ids":["draft-1"]}`, control, "")
 	require.NoError(t, err)
 	require.Equal(t, session, got.Session)
 	require.Equal(t, []string{"draft-1"}, got.DraftIDs)
@@ -80,7 +80,7 @@ func TestAdoptionToolRefusesWithoutAnOwnerQuestion(t *testing.T) {
 	}
 
 	_, err := engine.executeTool(context.Background(), testSession(), agent,
-		"adopt_pending_drafts", `{"draft_ids":["draft-1"]}`, &wakeControl{})
+		"adopt_pending_drafts", `{"draft_ids":["draft-1"]}`, &wakeControl{}, "")
 	require.Error(t, err)
 	require.False(t, called, "the tool must not reach the adoption pass without an owner question")
 }

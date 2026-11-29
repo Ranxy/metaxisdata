@@ -629,6 +629,16 @@ service DataQualityService {
     option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
   }
 
+  // Read one agent's model-token consumption: today's totals and per-session
+  // breakdown, the daily history, the live runtime snapshot, and the hourly budgets
+  // that bound it. The owner and administrators may read; it is a product read, so
+  // it is not audited. The counts are provider-reported and are a lower bound, not
+  // a bill.
+  rpc GetQualityAgentUsage(GetQualityAgentUsageRequest) returns (QualityAgentUsage) {
+    option (google.api.http) = {get: "/v1/{name=workspaces/*/qualityAgents/*}/usage"};
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+  }
+
   // Append the owner's message to the agent's conversation and wake it. Only the
   // agent's owner may send; administrators may read but not talk.
   rpc SendQualityAgentMessage(SendQualityAgentMessageRequest) returns (QualityAgentSessionMessage) {
@@ -4049,6 +4059,111 @@ message QualityAgentActivity {
   google.protobuf.Timestamp observed_at = 9;
 }
 
+// GetQualityAgentUsageRequest reads one agent's model-token consumption.
+message GetQualityAgentUsageRequest {
+  // Format: workspaces/{workspace}/qualityAgents/{quality_agent}
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = {type: "metaxisdata/QualityAgent"}
+  ];
+  // Daily buckets to return, ending with today. 0 means 30; values above 90 are
+  // clamped to 90.
+  int32 days = 2;
+}
+
+// QualityAgentUsage is one agent's token accounting. Every token count is the sum
+// of the usage providers reported for the model calls the agent made: a wake turn,
+// a compaction call, or the drafting call inside draft_checks. A provider that
+// reported no usage contributes zero, and a failed or dropped call may not be
+// attributed, so the totals are a lower bound rather than a bill.
+message QualityAgentUsage {
+  // IANA zone the daily buckets are cut in: the workspace check time zone.
+  string time_zone = 1;
+  // The number of daily buckets returned after clamping.
+  int32 days = 2;
+  google.protobuf.Timestamp observed_at = 3;
+  // Today's totals. They equal daily[last]; today is a partial day.
+  QualityAgentUsageTotals today = 4;
+  // Oldest to newest. The last bucket is today.
+  repeated QualityAgentUsageDay daily = 5;
+  QualityAgentUsageLive live = 6;
+  // Today's most expensive sessions; bounded, so sessions_truncated says the list
+  // is not the whole roster (the Team page is).
+  repeated QualityAgentUsageSession sessions = 7;
+  bool sessions_truncated = 8;
+}
+
+// QualityAgentUsageTotals is one day's totals.
+message QualityAgentUsageTotals {
+  int64 total_tokens = 1;
+  int64 lead_tokens = 2;
+  int64 subagent_tokens = 3;
+  // Wakes in the day, the lead included.
+  int32 wakes = 4;
+  int32 active_sessions = 5;
+}
+
+// QualityAgentUsageDay is one calendar day cut in the response's time_zone.
+message QualityAgentUsageDay {
+  // YYYY-MM-DD in time_zone.
+  string date = 1;
+  int64 total_tokens = 2;
+  int64 lead_tokens = 3;
+  int64 subagent_tokens = 4;
+  // Wakes in the day, the lead included.
+  int32 wakes = 5;
+  // Sessions that appended at least one transcript row that day.
+  int32 active_sessions = 6;
+}
+
+// QualityAgentUsageLive is the runtime snapshot beside the day's accounting.
+message QualityAgentUsageLive {
+  // Sessions with a live lease right now, the lead included.
+  int32 running_sessions = 1;
+  // Blocked sessions that are not currently leased: a session retrying inside its
+  // budget window is not parked.
+  int32 blocked_sessions = 2;
+  QualityAgentUsageBudget budget = 3;
+}
+
+// QualityAgentUsageBudget resolves the configured budgets (zero means the server
+// default) and reports the numbers that actually block a subagent.
+message QualityAgentUsageBudget {
+  reserved 3;
+  reserved "tokens_last_hour";
+
+  int64 tokens_per_hour = 1;
+  // tokens_per_hour * 4 / 5: the enforced subagent ceiling. The lead is exempt
+  // from the reserve, so it can still answer the owner.
+  int64 subagent_token_limit = 2;
+  // The subagent spend the ceiling above is enforced against.
+  int64 subagent_tokens_last_hour = 4;
+  int32 wakes_per_hour = 5;
+  // Subagent wakes only: the budget counts those, not the lead's.
+  int32 wakes_last_hour = 6;
+  // When a budget-blocked session retries. The window is rolling, so spend frees
+  // up continuously; this is the retry instant, not a reset of the counters.
+  google.protobuf.Timestamp retry_at = 7;
+}
+
+// QualityAgentUsageSession is one session's share of today's spend.
+message QualityAgentUsageSession {
+  // Format: workspaces/{workspace}/qualityAgentSessions/{session}
+  string session = 1 [(google.api.resource_reference) = {type: "metaxisdata/QualityAgentSession"}];
+  QualityTarget target = 2;
+  QualityAgentSessionRole role = 3;
+  // The model-facing name of a subagent; empty for the lead.
+  string subagent_name = 4;
+  QualityAgentSessionState state = 5;
+  bool running = 6;
+  string blocked_code = 7;
+  // The session's last heartbeat (quality_agent_session.activity_at, preserved when
+  // the session goes idle), not the last message of today.
+  google.protobuf.Timestamp last_activity_time = 8;
+  int64 today_tokens = 9;
+  int32 today_wakes = 10;
+}
+
 // SendQualityAgentMessageRequest appends the owner's message and wakes the agent.
 message SendQualityAgentMessageRequest {
   // Format: workspaces/{workspace}/qualityAgents/{quality_agent}
@@ -5300,6 +5415,10 @@ message QualityAgentSessionMessage {
   // Present on tool messages: which call the result answers.
   string tool_call_id = 9;
   string tool_name = 10;
+  // The usage the model call behind this row reported: an assistant row carries
+  // its turn's call, a tool row carries a model call the tool made inside itself
+  // (the triage drafting call), and a compaction row carries the summary call.
+  // Zero when the provider reported none.
   int32 tokens = 11;
   bool truncated = 12;
   string error = 13;

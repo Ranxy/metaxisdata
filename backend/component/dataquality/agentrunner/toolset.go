@@ -37,7 +37,7 @@ func (e *Engine) toolSet(session *store.QualityAgentSessionMessage, agent *store
 			Parameters:  spec.parameters,
 			Meta:        spec.meta,
 			Execute: func(ctx context.Context, call tool.Call, _ *tool.Invocation) (tool.Result, error) {
-				content, err := e.executeTool(ctx, session, agent, spec.name, string(call.Arguments), control)
+				content, err := e.executeTool(ctx, session, agent, spec.name, string(call.Arguments), control, call.ID)
 				if err != nil {
 					return tool.Result{}, err
 				}

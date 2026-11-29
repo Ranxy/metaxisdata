@@ -39,6 +39,12 @@
         {{ t("qualityAgent.tabDrafts") }}
       </span>
       <span
+        v-else-if="variant === 'usage'"
+        class="text-foreground"
+      >
+        {{ t("qualityAgent.tabUsage") }}
+      </span>
+      <span
         v-else
         class="text-foreground"
       >
@@ -70,7 +76,7 @@ import {
 const props = defineProps<{
   agentName: string;
   agentLabel: string;
-  variant: "home" | "sessions" | "session" | "drafts";
+  variant: "home" | "sessions" | "session" | "usage" | "drafts";
   sessionLabel?: string;
 }>();
 

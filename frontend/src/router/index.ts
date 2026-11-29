@@ -352,6 +352,20 @@ const routes: RouteRecordRaw[] = [
         },
       },
       {
+        // The agent's model-token accounting: today's totals, the lead/subagent
+        // split and the daily history, plus the hourly budgets a subagent is held
+        // to. The owner and administrators may read it.
+        path: "agents/:workspace/:agentId/usage",
+        name: "QualityAgentUsage",
+        component: () =>
+          import("@/pages/data-quality/QualityAgentUsagePage.vue"),
+        meta: {
+          requiresAuth: true,
+          layout: "default",
+          permission: "metaxisdata.dataQuality.agents.get",
+        },
+      },
+      {
         // Old work-session URLs stay valid for bookmarks and notifications.
         path: "agents/:workspace/:agentId/sessions",
         redirect: (to) => ({ name: "QualityAgentSessions", params: to.params }),
