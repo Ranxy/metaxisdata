@@ -722,7 +722,9 @@ service DataQualityService {
   // enabled. Neither the adoption allowlist, the confidence threshold, the critical
   // switch nor the agent's daily autonomous adoption ceiling applies; the agent's
   // database scope is the agent's guardrail, not the person's. A target GUID narrows
-  // the approval to one target; empty approves every pending draft.
+  // the approval to one target; empty approves every pending draft. Named drafts
+  // approve exactly those, and a target GUID additionally restricts them to that
+  // target.
   rpc AdoptQualityAgentPendingSuggestions(AdoptQualityAgentPendingSuggestionsRequest) returns (AdoptQualityAgentPendingSuggestionsResponse) {
     option (google.api.http) = {
       post: "/v1/{name=workspaces/*/qualityAgents/*}:adoptPendingSuggestions"
@@ -4564,6 +4566,11 @@ message AdoptQualityAgentPendingSuggestionsRequest {
   ];
   // Restrict the approval to one target. Empty approves every pending draft.
   string target_guid = 2;
+  // The drafts to approve, by resource name. Empty approves every pending draft in
+  // scope (the whole agent, or target_guid). A named draft must belong to this agent
+  // and still be pending: a name that does not is refused before anything is written,
+  // while one another reviewer decided meanwhile is skipped.
+  repeated string drafts = 3 [(google.api.resource_reference) = {type: "metaxisdata/QualitySuggestion"}];
 }
 
 // AdoptQualityAgentPendingSuggestionsResponse reports one approval pass.

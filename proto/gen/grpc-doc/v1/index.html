@@ -15028,6 +15028,16 @@ for NULL (a NULL in the set would make NOT IN unknown for every row). </p></td>
                   <td><p>Restrict the approval to one target. Empty approves every pending draft. </p></td>
                 </tr>
               
+                <tr>
+                  <td>drafts</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The drafts to approve, by resource name. Empty approves every pending draft in
+scope (the whole agent, or target_guid). A named draft must belong to this agent
+and still be pending: a name that does not is refused before anything is written,
+while one another reviewer decided meanwhile is skipped. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -31081,7 +31091,9 @@ the draft is accepted and the check attributed to the caller, and the check star
 enabled. Neither the adoption allowlist, the confidence threshold, the critical
 switch nor the agent&#39;s daily autonomous adoption ceiling applies; the agent&#39;s
 database scope is the agent&#39;s guardrail, not the person&#39;s. A target GUID narrows
-the approval to one target; empty approves every pending draft.</p></td>
+the approval to one target; empty approves every pending draft. Named drafts
+approve exactly those, and a target GUID additionally restricts them to that
+target.</p></td>
               </tr>
             
               <tr>

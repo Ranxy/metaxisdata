@@ -629,31 +629,7 @@ func waitForMetaGUIDByName(ctx context.Context, t *testing.T, env *integrationen
 func TestListQualityAgentDraftsIsOwnerOrAdministrator(t *testing.T) {
 	f := newHTTPAgentFixture(t)
 	resourceID := fmt.Sprintf("itlist%d", fixtureSequence.Add(1))
-	_, _, err := testEnv.Store.QueueQualitySuggestion(f.ctx, &store.QualitySuggestionMessage{
-		ResourceID: resourceID,
-		Kind:       storepb.QualitySuggestionKind_QUALITY_SUGGESTION_KIND_RULE_DRAFT,
-		Source:     storepb.QualitySuggestionSource_QUALITY_SUGGESTION_SOURCE_NATURAL_LANGUAGE,
-		AgentID:    &f.agent.ID,
-		TargetGUID: f.targetGUID,
-		TargetType: storepb.MetaType_TABLE,
-		Signature:  "itlist-http-signature",
-		Payload: &storepb.QualitySuggestionPayload{Payload: &storepb.QualitySuggestionPayload_Rule{
-			Rule: &storepb.QualityRuleDraftConfig{
-				Title:      "unique id",
-				Confidence: 0.8,
-				Severity:   storepb.QualitySeverity_QUALITY_SEVERITY_WARNING,
-				Config: &storepb.QualityRuleConfig{Config: &storepb.QualityRuleConfig_Unique{
-					Unique: &storepb.UniqueConfig{Column: "id"},
-				}},
-			},
-		}},
-		Status: storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_PENDING,
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		_, _ = testEnv.Store.GetDB().ExecContext(context.Background(),
-			`DELETE FROM quality_suggestion WHERE resource_id = $1`, resourceID)
-	})
+	queueAgentDraft(t, f.agent.ID, f.targetGUID, resourceID, "itlist-http-signature", "unique id", "id")
 	draftName := common.FormatWorkspace(f.workspaceID) + "/qualitySuggestions/" + resourceID
 	request := &v1pb.ListQualityAgentDraftsRequest{Parent: f.agentName, PageSize: 50}
 
@@ -690,4 +666,118 @@ func draftNames(drafts []*v1pb.QualitySuggestion) []string {
 		names = append(names, draft.GetName())
 	}
 	return names
+}
+
+// queueAgentDraft seeds one pending check draft for an agent, the shape the drafting
+// path writes, and removes it afterwards (drafts do not cascade from the agent).
+func queueAgentDraft(t *testing.T, agentID int64, targetGUID, resourceID, signature, title, column string) {
+	t.Helper()
+
+	_, _, err := testEnv.Store.QueueQualitySuggestion(context.Background(), &store.QualitySuggestionMessage{
+		ResourceID: resourceID,
+		Kind:       storepb.QualitySuggestionKind_QUALITY_SUGGESTION_KIND_RULE_DRAFT,
+		Source:     storepb.QualitySuggestionSource_QUALITY_SUGGESTION_SOURCE_NATURAL_LANGUAGE,
+		AgentID:    &agentID,
+		TargetGUID: targetGUID,
+		TargetType: storepb.MetaType_TABLE,
+		Signature:  signature,
+		Payload: &storepb.QualitySuggestionPayload{Payload: &storepb.QualitySuggestionPayload_Rule{
+			Rule: &storepb.QualityRuleDraftConfig{
+				Title:      title,
+				Confidence: 0.8,
+				Severity:   storepb.QualitySeverity_QUALITY_SEVERITY_WARNING,
+				Config: &storepb.QualityRuleConfig{Config: &storepb.QualityRuleConfig_Unique{
+					Unique: &storepb.UniqueConfig{Column: column},
+				}},
+			},
+		}},
+		Status: storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_PENDING,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = testEnv.Store.GetDB().ExecContext(context.Background(),
+			`DELETE FROM quality_suggestion WHERE resource_id = $1`, resourceID)
+	})
+}
+
+// A named approval is the person's decision about those drafts only: its siblings
+// stay pending, a retry of a decided draft is skipped instead of failing, and a draft
+// whose target left the agent's scope is skipped without writing a check.
+func TestAdoptNamedQualityAgentDraftApprovesOnlyThatDraft(t *testing.T) {
+	f := newHTTPAgentFixture(t)
+	sequence := fixtureSequence.Add(1)
+	firstID := fmt.Sprintf("itnamed%d-a", sequence)
+	secondID := fmt.Sprintf("itnamed%d-b", sequence)
+	outsideID := fmt.Sprintf("itnamed%d-c", sequence)
+	queueAgentDraft(t, f.agent.ID, f.targetGUID, firstID, "itnamed-a", "unique id", "id")
+	queueAgentDraft(t, f.agent.ID, f.targetGUID, secondID, "itnamed-b", "unique name", "name")
+	queueAgentDraft(t, f.agent.ID, "another-instance;another_db;;users", outsideID, "itnamed-c", "outside", "id")
+	draftName := func(id string) string {
+		return common.FormatWorkspace(f.workspaceID) + "/qualitySuggestions/" + id
+	}
+	adopt := func(names ...string) *v1pb.AdoptQualityAgentPendingSuggestionsResponse {
+		t.Helper()
+		response, err := f.dataQuality.AdoptQualityAgentPendingSuggestions(f.ctx,
+			withToken(f.ownerToken, &v1pb.AdoptQualityAgentPendingSuggestionsRequest{
+				Name:   f.agentName,
+				Drafts: names,
+			}))
+		require.NoError(t, err)
+		return response.Msg
+	}
+	statusOf := func(id string) storepb.QualitySuggestionStatus {
+		t.Helper()
+		stored, err := testEnv.Store.GetQualitySuggestion(f.ctx,
+			&store.FindQualitySuggestionMessage{ResourceID: &id})
+		require.NoError(t, err)
+		return stored.Status
+	}
+
+	first := adopt(draftName(firstID))
+	require.EqualValues(t, 1, first.GetAdopted())
+	require.Zero(t, first.GetFailed())
+	require.Equal(t, storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_ACCEPTED, statusOf(firstID))
+	require.Equal(t, storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_PENDING, statusOf(secondID),
+		"the sibling draft is not part of the decision")
+	require.Equal(t, storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_PENDING, statusOf(outsideID))
+
+	// Exactly one check was written, and it is the named draft's.
+	rules, err := f.dataQuality.ListQualityRules(f.ctx, withToken(f.adminToken,
+		&v1pb.ListQualityRulesRequest{Parent: "workspaces/-", TargetGuid: f.targetGUID, PageSize: 100}))
+	require.NoError(t, err)
+	var titles []string
+	adoptedRules := 0
+	for _, rule := range rules.Msg.GetQualityRules() {
+		titles = append(titles, rule.GetTitle())
+		if rule.GetTitle() == "unique id" {
+			adoptedRules++
+		}
+	}
+	require.Equal(t, 1, adoptedRules, "a named approval writes one check")
+	require.NotContains(t, titles, "unique name")
+
+	// A retry names a decided draft: the request is stale, not invalid.
+	again := adopt(draftName(firstID))
+	require.Zero(t, again.GetAdopted())
+	require.EqualValues(t, 1, again.GetSkipped())
+
+	// When a caller names a target too, a named draft outside it is another target's
+	// decision and stays pending.
+	mismatched, err := f.dataQuality.AdoptQualityAgentPendingSuggestions(f.ctx,
+		withToken(f.ownerToken, &v1pb.AdoptQualityAgentPendingSuggestionsRequest{
+			Name:       f.agentName,
+			TargetGuid: "another-instance;another_db;;users",
+			Drafts:     []string{draftName(secondID)},
+		}))
+	require.NoError(t, err)
+	require.Zero(t, mismatched.Msg.GetAdopted())
+	require.EqualValues(t, 1, mismatched.Msg.GetSkipped())
+	require.Equal(t, storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_PENDING, statusOf(secondID))
+
+	// The target left the agent's scope, so its draft waits for a person who can widen
+	// the scope; nothing is written for it.
+	outside := adopt(draftName(outsideID))
+	require.Zero(t, outside.GetAdopted())
+	require.EqualValues(t, 1, outside.GetSkipped())
+	require.Equal(t, storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_PENDING, statusOf(outsideID))
 }

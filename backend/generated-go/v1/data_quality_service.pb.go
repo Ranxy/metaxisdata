@@ -19285,7 +19285,12 @@ type AdoptQualityAgentPendingSuggestionsRequest struct {
 	// Format: workspaces/{workspace}/qualityAgents/{quality_agent}
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// Restrict the approval to one target. Empty approves every pending draft.
-	TargetGuid    string `protobuf:"bytes,2,opt,name=target_guid,json=targetGuid,proto3" json:"target_guid,omitempty"`
+	TargetGuid string `protobuf:"bytes,2,opt,name=target_guid,json=targetGuid,proto3" json:"target_guid,omitempty"`
+	// The drafts to approve, by resource name. Empty approves every pending draft in
+	// scope (the whole agent, or target_guid). A named draft must belong to this agent
+	// and still be pending: a name that does not is refused before anything is written,
+	// while one another reviewer decided meanwhile is skipped.
+	Drafts        []string `protobuf:"bytes,3,rep,name=drafts,proto3" json:"drafts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -19332,6 +19337,13 @@ func (x *AdoptQualityAgentPendingSuggestionsRequest) GetTargetGuid() string {
 		return x.TargetGuid
 	}
 	return ""
+}
+
+func (x *AdoptQualityAgentPendingSuggestionsRequest) GetDrafts() []string {
+	if x != nil {
+		return x.Drafts
+	}
+	return nil
 }
 
 // AdoptQualityAgentPendingSuggestionsResponse reports one approval pass.
@@ -24894,12 +24906,14 @@ const file_v1_data_quality_service_proto_rawDesc = "" +
 	"\x1eSetQualityAgentAdoptionRequest\x124\n" +
 	"\x04name\x18\x01 \x01(\tB \xe0A\x02\xfaA\x1a\n" +
 	"\x18metaxisdata/QualityAgentR\x04name\x12L\n" +
-	"\badoption\x18\x02 \x01(\v2+.metaxisdata.v1.QualityAgentAdoptionSettingB\x03\xe0A\x02R\badoption\"\x83\x01\n" +
+	"\badoption\x18\x02 \x01(\v2+.metaxisdata.v1.QualityAgentAdoptionSettingB\x03\xe0A\x02R\badoption\"\xbf\x01\n" +
 	"*AdoptQualityAgentPendingSuggestionsRequest\x124\n" +
 	"\x04name\x18\x01 \x01(\tB \xe0A\x02\xfaA\x1a\n" +
 	"\x18metaxisdata/QualityAgentR\x04name\x12\x1f\n" +
 	"\vtarget_guid\x18\x02 \x01(\tR\n" +
-	"targetGuid\"\xa6\x01\n" +
+	"targetGuid\x12:\n" +
+	"\x06drafts\x18\x03 \x03(\tB\"\xfaA\x1f\n" +
+	"\x1dmetaxisdata/QualitySuggestionR\x06drafts\"\xa6\x01\n" +
 	"+AdoptQualityAgentPendingSuggestionsResponse\x12\x18\n" +
 	"\aadopted\x18\x01 \x01(\x05R\aadopted\x12\x18\n" +
 	"\askipped\x18\x02 \x01(\x05R\askipped\x12\x16\n" +

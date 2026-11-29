@@ -498,7 +498,7 @@ ask list, its auto-adoption setting, and its scope and state. A breadcrumb and t
 and its views visible. Its header shows the main agent's phase — **Thinking**, **Running tools**, **Reviewing**, **Starting**,
 **Idle** or **Unresponsive** — and a count of background targets; **Runtime off** and **Blocked** say why it cannot work.
 - **Drafts** (`/data-quality/agents/{workspace}/{id}/drafts`) lists the check drafts the subagents proposed, grouped by target and
-pending first, with the decided history and the same audited approval as the agent home.
+pending first, with the decided history; a pending draft approves alone, a target approves as one block, and the whole queue approves at once.
 - **Team** (`/data-quality/agents/{workspace}/{id}/subagents`) lists the agent's fixed subagents, one per target it watches.
 Opening one shows the full transcript: what woke the agent, its answer, its reasoning when the model returns it, every tool call with
 its arguments and result, and the runner's notes. The transcript opens on the newest message, follows a running session while you stay at

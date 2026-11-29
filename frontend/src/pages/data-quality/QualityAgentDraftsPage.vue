@@ -140,7 +140,7 @@
                 <TableHead class="hidden whitespace-nowrap xl:table-cell">
                   {{ t("qualityAgent.draftsColumnAge") }}
                 </TableHead>
-                <TableHead class="w-24 text-right">
+                <TableHead class="w-40 text-right">
                   <span class="sr-only">{{ t("common.actions") }}</span>
                 </TableHead>
               </TableRow>
@@ -300,16 +300,29 @@
                     </span>
                   </TableCell>
                   <TableCell class="text-right align-top">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      class="h-8 w-8"
-                      :title="t('qualityAgent.draftDetailTitle')"
-                      :aria-label="t('qualityAgent.draftDetailTitle')"
-                      @click="inspect(draft)"
-                    >
-                      <Eye class="h-4 w-4 text-muted-foreground" />
-                    </Button>
+                    <div class="flex items-center justify-end gap-1">
+                      <Button
+                        v-if="canApprove && isPendingDraft(draft)"
+                        variant="outline"
+                        size="sm"
+                        class="h-8"
+                        :disabled="busy"
+                        :title="t('qualityAgent.draftApproveOneHint')"
+                        @click="approveDraft(draft)"
+                      >
+                        {{ t("qualityAgent.draftApproveOne") }}
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        class="h-8 w-8"
+                        :title="t('qualityAgent.draftDetailTitle')"
+                        :aria-label="t('qualityAgent.draftDetailTitle')"
+                        @click="inspect(draft)"
+                      >
+                        <Eye class="h-4 w-4 text-muted-foreground" />
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               </template>
@@ -719,20 +732,27 @@ async function refresh() {
 }
 
 /**
- * Approve the agent's pending drafts as the viewer's decision. One call serves
- * both the agent-wide action and a target group: the server narrows by the target
- * GUID and applies the same internal create path, validation and audit.
+ * Approve pending drafts as the viewer's decision. One call serves the agent-wide
+ * action, a target group and a single row: the server narrows by the target GUID,
+ * by the named drafts, or by both.
  */
-async function approve(targetGuid = appliedTarget.value) {
+async function runApproval(targetGuid: string, drafts: string[] = []) {
   if (!agent.value || busy.value) {
     return;
   }
   busy.value = true;
   try {
-    const result = await adoptQualityAgentPendingSuggestions(
-      agentName.value,
-      targetGuid
-    );
+    const result =
+      drafts.length > 0
+        ? await adoptQualityAgentPendingSuggestions(
+            agentName.value,
+            targetGuid,
+            drafts
+          )
+        : await adoptQualityAgentPendingSuggestions(
+            agentName.value,
+            targetGuid
+          );
     await Promise.all([loadAgent(), refreshPage()]);
     const message = t("qualityAgent.adoptPendingSuccess", {
       adopted: result.adopted,
@@ -750,6 +770,15 @@ async function approve(targetGuid = appliedTarget.value) {
   } finally {
     busy.value = false;
   }
+}
+
+function approve(targetGuid = appliedTarget.value) {
+  return runApproval(targetGuid);
+}
+
+/** Approve exactly the row's draft; its siblings on the target stay pending. */
+function approveDraft(draft: QualitySuggestion) {
+  return runApproval("", [draft.name]);
 }
 
 onMounted(async () => {

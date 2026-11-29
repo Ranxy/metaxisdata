@@ -1692,16 +1692,19 @@ export async function setQualityAgentAdoption(
 /**
  * Approve the agent's pending drafts as the caller's decision. The approval is
  * attributed to the caller and the autonomous adoption guardrails do not apply. A
- * target GUID narrows it to one target, empty approves every pending draft.
+ * target GUID narrows it to one target, empty approves every pending draft; named
+ * drafts approve exactly those, and a target GUID additionally restricts them.
  */
 export async function adoptQualityAgentPendingSuggestions(
   name: string,
   targetGuid = "",
+  drafts: string[] = [],
   signal?: AbortSignal
 ): Promise<AdoptQualityAgentPendingSuggestionsResponse> {
   const request = create(AdoptQualityAgentPendingSuggestionsRequestSchema, {
     name,
     targetGuid,
+    drafts,
   });
   return await dataQualityClient.adoptQualityAgentPendingSuggestions(request, {
     signal,

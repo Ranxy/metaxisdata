@@ -573,7 +573,9 @@ type DataQualityServiceClient interface {
 	// enabled. Neither the adoption allowlist, the confidence threshold, the critical
 	// switch nor the agent's daily autonomous adoption ceiling applies; the agent's
 	// database scope is the agent's guardrail, not the person's. A target GUID narrows
-	// the approval to one target; empty approves every pending draft.
+	// the approval to one target; empty approves every pending draft. Named drafts
+	// approve exactly those, and a target GUID additionally restricts them to that
+	// target.
 	AdoptQualityAgentPendingSuggestions(context.Context, *connect.Request[v1.AdoptQualityAgentPendingSuggestionsRequest]) (*connect.Response[v1.AdoptQualityAgentPendingSuggestionsResponse], error)
 	// Replace the masked configuration of one agent. Administrator only.
 	UpdateQualityAgent(context.Context, *connect.Request[v1.UpdateQualityAgentRequest]) (*connect.Response[v1.QualityAgent], error)
@@ -1923,7 +1925,9 @@ type DataQualityServiceHandler interface {
 	// enabled. Neither the adoption allowlist, the confidence threshold, the critical
 	// switch nor the agent's daily autonomous adoption ceiling applies; the agent's
 	// database scope is the agent's guardrail, not the person's. A target GUID narrows
-	// the approval to one target; empty approves every pending draft.
+	// the approval to one target; empty approves every pending draft. Named drafts
+	// approve exactly those, and a target GUID additionally restricts them to that
+	// target.
 	AdoptQualityAgentPendingSuggestions(context.Context, *connect.Request[v1.AdoptQualityAgentPendingSuggestionsRequest]) (*connect.Response[v1.AdoptQualityAgentPendingSuggestionsResponse], error)
 	// Replace the masked configuration of one agent. Administrator only.
 	UpdateQualityAgent(context.Context, *connect.Request[v1.UpdateQualityAgentRequest]) (*connect.Response[v1.QualityAgent], error)

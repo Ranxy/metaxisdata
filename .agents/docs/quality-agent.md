@@ -220,7 +220,9 @@ owner-or-administrator, filtered by the proposing `agent_id`, and deliberately d
 permission, because approving a draft does not require it either and an approval the approver cannot read is not a
 decision. It is a read of the same queue, not a second one — a draft is created or edited in its target workspace, a
 person's rejection stays in the review queue, and the page's only write is the existing audited approval. The agent
-predicate is the read's guard: it must never list a human suggestion, a label proposal or another agent's draft.
+predicate is the read's guard: it must never list a human suggestion, a label proposal or another agent's draft. The same page approves
+at three scopes — the whole queue, one target, or the drafts a person named — all through one audited path: the named request is validated
+before anything is written (another agent's draft is a bad request, not a skip), and a draft another reviewer decided meanwhile is skipped.
 
 ## Language
 

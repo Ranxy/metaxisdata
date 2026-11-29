@@ -3458,6 +3458,8 @@
     "conversationTitle": "Conversation",
     "draftApproveGroup": "Approve target",
     "draftApproveGroupHint": "Creates every pending check this target's drafts propose; other targets are untouched.",
+    "draftApproveOne": "Approve",
+    "draftApproveOneHint": "Creates this draft as a check; the target's other drafts stay pending.",
     "draftApproveTarget": "Approve this target's drafts",
     "draftDetailTitle": "Draft detail",
     "draftReviewBeforeApprove": "Review drafts",

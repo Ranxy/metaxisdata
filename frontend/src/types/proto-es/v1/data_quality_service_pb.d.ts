@@ -8939,6 +8939,16 @@ export declare type AdoptQualityAgentPendingSuggestionsRequest = Message<"metaxi
    * @generated from field: string target_guid = 2;
    */
   targetGuid: string;
+
+  /**
+   * The drafts to approve, by resource name. Empty approves every pending draft in
+   * scope (the whole agent, or target_guid). A named draft must belong to this agent
+   * and still be pending: a name that does not is refused before anything is written,
+   * while one another reviewer decided meanwhile is skipped.
+   *
+   * @generated from field: repeated string drafts = 3;
+   */
+  drafts: string[];
 };
 
 /**
@@ -14270,7 +14280,9 @@ export declare const DataQualityService: GenService<{
    * enabled. Neither the adoption allowlist, the confidence threshold, the critical
    * switch nor the agent's daily autonomous adoption ceiling applies; the agent's
    * database scope is the agent's guardrail, not the person's. A target GUID narrows
-   * the approval to one target; empty approves every pending draft.
+   * the approval to one target; empty approves every pending draft. Named drafts
+   * approve exactly those, and a target GUID additionally restricts them to that
+   * target.
    *
    * @generated from rpc metaxisdata.v1.DataQualityService.AdoptQualityAgentPendingSuggestions
    */

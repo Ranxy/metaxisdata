@@ -247,3 +247,30 @@ func TestListQualityAgentDraftsIsScopedToTheAgent(t *testing.T) {
 	require.Error(t, err)
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 }
+
+// A named approval is scoped to the agent the request names: naming another agent's
+// draft is a bad request refused before anything is written, not a quiet skip.
+func TestNamedAgentDraftApprovalRefusesAnotherAgentsDraft(t *testing.T) {
+	t.Parallel()
+
+	owner := newDraftAgent(t)
+	other := newDraftAgent(t)
+	foreign := queueDraft(t, other, fmt.Sprintf("itnamed%d", fixtureSequence.Add(1)), "id")
+	service := apiv1.NewDataQualityService(testEnv.Store, nil, nil, nil, nil, nil, nil, nil, nil)
+	agentName := common.FormatWorkspace(owner.env.workspaceID) + "/qualityAgents/" + owner.agent.ResourceID
+	_, err := service.AdoptQualityAgentPendingSuggestions(owner.ctx,
+		connect.NewRequest(&v1pb.AdoptQualityAgentPendingSuggestionsRequest{
+			Name: agentName,
+			Drafts: []string{
+				common.FormatWorkspace(other.env.workspaceID) + "/qualitySuggestions/" + foreign.ResourceID,
+			},
+		}))
+	require.Error(t, err)
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+
+	stored, err := testEnv.Store.GetQualitySuggestion(owner.ctx,
+		&store.FindQualitySuggestionMessage{ResourceID: &foreign.ResourceID})
+	require.NoError(t, err)
+	require.Equal(t, storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_PENDING, stored.Status,
+		"the refused request writes nothing")
+}

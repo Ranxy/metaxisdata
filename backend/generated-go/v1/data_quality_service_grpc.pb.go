@@ -406,7 +406,9 @@ type DataQualityServiceClient interface {
 	// enabled. Neither the adoption allowlist, the confidence threshold, the critical
 	// switch nor the agent's daily autonomous adoption ceiling applies; the agent's
 	// database scope is the agent's guardrail, not the person's. A target GUID narrows
-	// the approval to one target; empty approves every pending draft.
+	// the approval to one target; empty approves every pending draft. Named drafts
+	// approve exactly those, and a target GUID additionally restricts them to that
+	// target.
 	AdoptQualityAgentPendingSuggestions(ctx context.Context, in *AdoptQualityAgentPendingSuggestionsRequest, opts ...grpc.CallOption) (*AdoptQualityAgentPendingSuggestionsResponse, error)
 	// Replace the masked configuration of one agent. Administrator only.
 	UpdateQualityAgent(ctx context.Context, in *UpdateQualityAgentRequest, opts ...grpc.CallOption) (*QualityAgent, error)
@@ -1621,7 +1623,9 @@ type DataQualityServiceServer interface {
 	// enabled. Neither the adoption allowlist, the confidence threshold, the critical
 	// switch nor the agent's daily autonomous adoption ceiling applies; the agent's
 	// database scope is the agent's guardrail, not the person's. A target GUID narrows
-	// the approval to one target; empty approves every pending draft.
+	// the approval to one target; empty approves every pending draft. Named drafts
+	// approve exactly those, and a target GUID additionally restricts them to that
+	// target.
 	AdoptQualityAgentPendingSuggestions(context.Context, *AdoptQualityAgentPendingSuggestionsRequest) (*AdoptQualityAgentPendingSuggestionsResponse, error)
 	// Replace the masked configuration of one agent. Administrator only.
 	UpdateQualityAgent(context.Context, *UpdateQualityAgentRequest) (*QualityAgent, error)

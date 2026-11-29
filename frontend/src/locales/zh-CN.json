@@ -3458,6 +3458,8 @@
     "conversationTitle": "对话",
     "draftApproveGroup": "批准该目标",
     "draftApproveGroupHint": "把该目标所有待审草案创建为检查，其它目标不受影响。",
+    "draftApproveOne": "批准",
+    "draftApproveOneHint": "只把这条草案创建为检查，该目标的其它草案仍待审。",
     "draftApproveTarget": "批准该目标的草案",
     "draftDetailTitle": "草案详情",
     "draftReviewBeforeApprove": "先查看草案",

@@ -275,6 +275,22 @@ describe("QualityAgentDraftsPage", () => {
     wrapper.unmount();
   });
 
+  it("approves exactly the draft of one row", async () => {
+    const { wrapper } = await mountPage();
+    const rowApprovals = wrapper
+      .findAll("button")
+      .filter((button) => button.text() === "Approve");
+    expect(rowApprovals).toHaveLength(2);
+    await rowApprovals[0]?.trigger("click");
+    await flushPromises();
+    expect(mocks.adoptQualityAgentPendingSuggestions).toHaveBeenCalledWith(
+      AGENT,
+      "",
+      ["workspaces/ws/qualitySuggestions/draft-1"]
+    );
+    wrapper.unmount();
+  });
+
   it("names the next step when no draft waits", async () => {
     mocks.listQualityAgentDrafts.mockResolvedValue({
       items: [],
@@ -297,6 +313,9 @@ describe("QualityAgentDraftsPage", () => {
       wrapper
         .findAll("button")
         .filter((button) => button.text().includes("Approve target"))
+    ).toHaveLength(0);
+    expect(
+      wrapper.findAll("button").filter((button) => button.text() === "Approve")
     ).toHaveLength(0);
     wrapper.unmount();
   });
