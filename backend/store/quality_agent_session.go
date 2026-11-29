@@ -66,6 +66,13 @@ type QualityAgentSessionMessage struct {
 	// LastActivityAt is the newest message's created_at; set by the read queries that
 	// join the transcript.
 	LastActivityAt *time.Time
+	// ActivityState is the runtime phase of the current wake; ActivityDetail carries
+	// its tool names, ActivityTurn the model turn and ActivityAt the last heartbeat.
+	// Observability only: no decision, budget or compare-and-set reads them.
+	ActivityState  storepb.QualityAgentActivityState
+	ActivityDetail string
+	ActivityTurn   int32
+	ActivityAt     *time.Time
 }
 
 // QualityAgentTranscriptMessage is one append-only conversation entry of a session.
@@ -102,7 +109,8 @@ const qualityAgentSessionColumns = `id, resource_id, workspace_id, target_guid, 
 	state, blocked_code, blocked_reason, revision, wake_count, summary,
 	summary_through_seq, processed_seq, engine_state, next_wake_at, lease_until,
 	restart_count, created_at, updated_at, archived_at, mode, role, parent_session_id,
-	subagent_name, last_reviewed_at, context_usage, manual_resume_at`
+	subagent_name, last_reviewed_at, context_usage, manual_resume_at,
+	activity_state, activity_detail, activity_turn, activity_at`
 
 // qualityAgentSessionReadColumns adds the newest message timestamp the list and detail
 // readers show as "last activity".
@@ -518,7 +526,8 @@ func QualityAgentSessionBlockedCodeRetryable(code string) bool {
 // predicate in one constant lets the store test pin it.
 const claimDueQualityAgentSessionsQuery = `
 		UPDATE quality_agent_session s
-		SET lease_until = $2, updated_at = NOW()
+		SET lease_until = $2, activity_state = $7, activity_detail = '',
+			activity_turn = 0, activity_at = $1, updated_at = NOW()
 		WHERE s.id IN (
 			SELECT id FROM quality_agent_session
 			WHERE archived_at IS NULL
@@ -543,7 +552,8 @@ func (s *Store) ClaimDueQualityAgentSessions(ctx context.Context, now time.Time,
 		now, now.Add(lease),
 		int16(storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_ENABLED), limit,
 		int16(storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_BLOCKED),
-		pq.Array(retryableSessionBlockedCodes()))
+		pq.Array(retryableSessionBlockedCodes()),
+		int16(storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_STARTING))
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to claim the quality agent sessions")
 	}
@@ -572,11 +582,13 @@ func (s *Store) UpdateQualityAgentSessionState(ctx context.Context, resourceID s
 		UPDATE quality_agent_session
 		SET state = $2, blocked_code = $3, blocked_reason = $4, next_wake_at = $5,
 			restart_count = CASE WHEN $2::int2 = $7::int2 THEN 0 ELSE restart_count END,
+			activity_state = $8, activity_detail = '', activity_turn = 0,
 			lease_until = NULL, revision = revision + 1, updated_at = NOW()
 		WHERE resource_id = $1 AND revision = $6 AND archived_at IS NULL
 		RETURNING `+qualityAgentSessionColumns,
 		resourceID, int16(state), blockedCode, blockedReason, nextWakeAt, expectedRevision,
-		int16(storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_ENABLED)))
+		int16(storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_ENABLED),
+		int16(storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_IDLE)))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, false, nil
@@ -610,12 +622,23 @@ func (s *Store) ClearQualityAgentSessionManualResume(ctx context.Context, resour
 // RecordQualityAgentReview records one deterministic daily review that found nothing
 // actionable. It writes no transcript row and spends no token or wake budget.
 func (s *Store) RecordQualityAgentReview(ctx context.Context, resourceID string, reviewedAt, nextWakeAt time.Time) (bool, error) {
+	// A review that ran is a successful wake: a transient budget or infrastructure
+	// block is cleared here, in the same statement that schedules the next review, so
+	// the session can accept events again. A person-action block is left alone.
 	result, err := s.GetDB().ExecContext(ctx, `
 		UPDATE quality_agent_session
 		SET last_reviewed_at = $2, next_wake_at = $3, lease_until = NULL,
+			activity_state = $4, activity_detail = '', activity_turn = 0,
+			state = CASE WHEN state = $5 AND blocked_code = ANY($6) THEN $7 ELSE state END,
+			blocked_code = CASE WHEN state = $5 AND blocked_code = ANY($6) THEN '' ELSE blocked_code END,
+			blocked_reason = CASE WHEN state = $5 AND blocked_code = ANY($6) THEN '' ELSE blocked_reason END,
 			revision = revision + 1, updated_at = NOW()
 		WHERE resource_id = $1 AND archived_at IS NULL`,
-		resourceID, reviewedAt.UTC(), nextWakeAt.UTC())
+		resourceID, reviewedAt.UTC(), nextWakeAt.UTC(),
+		int16(storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_IDLE),
+		int16(storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_BLOCKED),
+		pq.Array(retryableSessionBlockedCodes()),
+		int16(storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_ENABLED))
 	if err != nil {
 		return false, errors.Wrap(err, "failed to record the quality agent review")
 	}
@@ -696,6 +719,105 @@ func (s *Store) UpdateQualityAgentSessionContextUsage(ctx context.Context, resou
 	return affected > 0, nil
 }
 
+// setQualityAgentSessionActivityQuery records one wake's phase. It pins the
+// observability contract: no revision and no updated_at, and only while the session
+// still holds the exact lease that wake claimed. The lease value is the ownership
+// token: a re-claim after expiry moves it, so an orphaned wake cannot repaint the new
+// owner's activity. An unchanged phase is a no-op so repeated turn events do not
+// create row versions the heartbeat has to follow.
+const setQualityAgentSessionActivityQuery = `
+	UPDATE quality_agent_session
+	SET activity_state = $2, activity_detail = $3, activity_turn = $4, activity_at = $5
+	WHERE resource_id = $1 AND archived_at IS NULL AND lease_until = $6
+		AND (activity_state <> $2 OR activity_detail IS DISTINCT FROM $3 OR activity_turn <> $4)`
+
+// SetQualityAgentSessionActivity records the phase a wake reached, its tool detail and
+// its model turn. leaseUntil is the lease the wake claimed; a different stored lease
+// means the wake no longer owns the session. It is observability only: it never bumps
+// revision or updated_at, and a false result means the session is archived, released,
+// re-claimed or already in that phase.
+func (s *Store) SetQualityAgentSessionActivity(ctx context.Context, resourceID string, state storepb.QualityAgentActivityState, detail string, turn int32, at, leaseUntil time.Time) (bool, error) {
+	switch state {
+	case storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_IDLE,
+		storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_STARTING,
+		storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_THINKING,
+		storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_ACTING,
+		storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_REVIEWING:
+	case storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_UNSPECIFIED:
+		return false, common.Errorf(common.Invalid, "activity state is required")
+	default:
+		return false, common.Errorf(common.Invalid, "activity state %v is not a stored phase", state)
+	}
+	if resourceID == "" {
+		return false, common.Errorf(common.Invalid, "a session resource id is required")
+	}
+	if leaseUntil.IsZero() {
+		return false, common.Errorf(common.Invalid, "the claimed lease is required")
+	}
+	result, err := s.GetDB().ExecContext(ctx, setQualityAgentSessionActivityQuery,
+		resourceID, int16(state), detail, turn, at.UTC(), leaseUntil.UTC())
+	if err != nil {
+		return false, errors.Wrap(err, "failed to update the session activity")
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, errors.Wrap(err, "failed to count the updated session")
+	}
+	return affected > 0, nil
+}
+
+// heartbeatQualityAgentSessionActivityQuery advances only the heartbeat of the lease
+// this wake claimed; it never bumps revision or updated_at, and the monotonic
+// predicate turns a tick that raced the release into a no-op.
+const heartbeatQualityAgentSessionActivityQuery = `
+	UPDATE quality_agent_session
+	SET activity_at = $2
+	WHERE resource_id = $1 AND archived_at IS NULL AND lease_until = $3
+		AND (activity_at IS NULL OR activity_at < $2)`
+
+// HeartbeatQualityAgentSessionActivity keeps a running session's activity fresh
+// independently of what the wake is waiting on. leaseUntil is the lease the wake
+// claimed; a false result also means the lease is gone or belongs to another wake.
+func (s *Store) HeartbeatQualityAgentSessionActivity(ctx context.Context, resourceID string, at, leaseUntil time.Time) (bool, error) {
+	if resourceID == "" {
+		return false, common.Errorf(common.Invalid, "a session resource id is required")
+	}
+	if leaseUntil.IsZero() {
+		return false, common.Errorf(common.Invalid, "the claimed lease is required")
+	}
+	result, err := s.GetDB().ExecContext(ctx, heartbeatQualityAgentSessionActivityQuery, resourceID, at.UTC(), leaseUntil.UTC())
+	if err != nil {
+		return false, errors.Wrap(err, "failed to heartbeat the session activity")
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, errors.Wrap(err, "failed to count the heartbeated session")
+	}
+	return affected > 0, nil
+}
+
+// countRunningQualityAgentSubagentsQuery is the background digest on the agent home: a
+// target session with a live lease is doing work, and the lead is not.
+// The role is a literal so the partial index on the leased target set can be used;
+// the count is proportional to running wakes, not to the agent's discovered targets.
+const countRunningQualityAgentSubagentsQuery = `
+	SELECT COUNT(*) FROM quality_agent_session
+	WHERE agent_id = $1 AND archived_at IS NULL AND role = 2 AND lease_until > $2`
+
+// CountRunningQualityAgentSubagents counts the agent's target sessions with a live
+// lease. It reads the session table only and is not the agent's status.
+func (s *Store) CountRunningQualityAgentSubagents(ctx context.Context, agentID int64, now time.Time) (int32, error) {
+	if agentID <= 0 {
+		return 0, common.Errorf(common.Invalid, "an agent id is required")
+	}
+	var total int64
+	if err := s.GetDB().QueryRowContext(ctx, countRunningQualityAgentSubagentsQuery,
+		agentID, now.UTC()).Scan(&total); err != nil {
+		return 0, errors.Wrap(err, "failed to count the running subagent sessions")
+	}
+	return int32(total), nil
+}
+
 // UpdateQualityAgentSessionCompaction stores the rolling checkpoint summary that
 // replaces messages up to throughSeq in the next model context.
 func (s *Store) UpdateQualityAgentSessionCompaction(ctx context.Context, resourceID, summary string, throughSeq int64) (bool, error) {
@@ -719,9 +841,12 @@ func (s *Store) UpdateQualityAgentSessionCompaction(ctx context.Context, resourc
 func (s *Store) ReleaseQualityAgentSessionLease(ctx context.Context, resourceID string, nextWakeAt *time.Time) (bool, error) {
 	result, err := s.GetDB().ExecContext(ctx, `
 		UPDATE quality_agent_session
-		SET lease_until = NULL, next_wake_at = $2, updated_at = NOW()
+		SET lease_until = NULL, next_wake_at = $2,
+			activity_state = $3, activity_detail = '', activity_turn = 0,
+			updated_at = NOW()
 		WHERE resource_id = $1 AND lease_until IS NOT NULL`,
-		resourceID, nextWakeAt)
+		resourceID, nextWakeAt,
+		int16(storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_IDLE))
 	if err != nil {
 		return false, errors.Wrap(err, "failed to release the session lease")
 	}
@@ -738,6 +863,7 @@ func (s *Store) ResetStaleQualityAgentSessionLeases(ctx context.Context, now tim
 	result, err := s.GetDB().ExecContext(ctx, `
 		UPDATE quality_agent_session
 		SET lease_until = NULL,
+			activity_state = $4, activity_detail = '', activity_turn = 0,
 			restart_count = restart_count + 1,
 			state = CASE WHEN restart_count + 1 > $2 THEN $3 ELSE state END,
 			blocked_code = CASE WHEN restart_count + 1 > $2 THEN 'restart-limit' ELSE blocked_code END,
@@ -749,7 +875,8 @@ func (s *Store) ResetStaleQualityAgentSessionLeases(ctx context.Context, now tim
 			updated_at = NOW()
 		WHERE archived_at IS NULL AND lease_until IS NOT NULL AND lease_until <= $1`,
 		now, restartLimit,
-		int16(storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_BLOCKED))
+		int16(storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_BLOCKED),
+		int16(storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_IDLE))
 	if err != nil {
 		return 0, errors.Wrap(err, "failed to reset the stale session leases")
 	}
@@ -1075,6 +1202,7 @@ func scanQualityAgentSessionFields(scanner interface{ Scan(dest ...any) error },
 		role         int16
 		parentID     sql.NullInt64
 		lastReviewed sql.NullTime
+		activity     int16
 	)
 	dest := []any{
 		&message.ID, &message.ResourceID, &message.WorkspaceID, &message.TargetGUID,
@@ -1086,6 +1214,7 @@ func scanQualityAgentSessionFields(scanner interface{ Scan(dest ...any) error },
 		&message.CreatedAt, &message.UpdatedAt, &message.ArchivedAt,
 		&mode, &role, &parentID, &message.SubagentName, &lastReviewed,
 		&contextUsage, &message.ManualResumeAt,
+		&activity, &message.ActivityDetail, &message.ActivityTurn, &message.ActivityAt,
 	}
 	if withLastActivity {
 		dest = append(dest, &message.LastActivityAt)
@@ -1095,6 +1224,7 @@ func scanQualityAgentSessionFields(scanner interface{ Scan(dest ...any) error },
 	}
 	message.TargetType = storepb.MetaType(targetType)
 	message.State = storepb.QualityAgentSessionState(state)
+	message.ActivityState = storepb.QualityAgentActivityState(activity)
 	message.AgentID = agentID
 	message.AgentPrincipalID = agentPrinID
 	message.Role = storepb.QualityAgentSessionRole(role)

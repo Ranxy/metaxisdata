@@ -58,6 +58,27 @@ type fakeStore struct {
 	asks                    []*store.QualityAgentAskMessage
 	requestsByAsk           map[int64][]*store.QualityAgentRequestMessage
 	activeRequests          map[string]*store.QualityAgentRequestMessage
+	activities              []recordedActivity
+	activityErr             error
+}
+
+// recordedActivity is one phase write the engine made, for the activity tests.
+type recordedActivity struct {
+	resourceID string
+	state      storepb.QualityAgentActivityState
+	detail     string
+	turn       int32
+	at         time.Time
+}
+
+func (f *fakeStore) SetQualityAgentSessionActivity(_ context.Context, resourceID string, state storepb.QualityAgentActivityState, detail string, turn int32, at, _ time.Time) (bool, error) {
+	if f.activityErr != nil {
+		return false, f.activityErr
+	}
+	f.activities = append(f.activities, recordedActivity{
+		resourceID: resourceID, state: state, detail: detail, turn: turn, at: at,
+	})
+	return true, nil
 }
 
 func newFakeStore() *fakeStore {
@@ -499,6 +520,9 @@ func scriptedChat(turns []scriptedTurn) Chat {
 					Usage: &llm.Usage{PromptTokens: 100, CompletionTokens: 10, TotalTokens: 110}}
 				assistant := agent.Message{Role: "assistant", Content: turn.content, Reasoning: turn.reasoning, ToolCalls: turn.toolCalls}
 				events <- agent.Event{Type: agent.EventAssistant, Assistant: &assistant, Turn: number}
+				for index := range turn.toolCalls {
+					events <- agent.Event{Type: agent.EventToolStart, ToolCall: &turn.toolCalls[index], Turn: number}
+				}
 				for _, call := range turn.toolCalls {
 					results, err := cfg.Executor(call)
 					content := ""
@@ -528,6 +552,8 @@ func resolveToModel(context.Context, *store.QualityAgentMessage) (llm.ResolvedCo
 }
 
 func testSession() *store.QualityAgentSessionMessage {
+	// The claim returns the lease that becomes the activity write's ownership token.
+	lease := time.Unix(20_000, 0).UTC()
 	return &store.QualityAgentSessionMessage{
 		ID:               1,
 		ResourceID:       "session-1",
@@ -537,6 +563,7 @@ func testSession() *store.QualityAgentSessionMessage {
 		AgentPrincipalID: 7,
 		State:            storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_ENABLED,
 		EngineState:      &storepb.QualityAgentSessionEngineState{},
+		LeaseUntil:       &lease,
 	}
 }
 
@@ -1866,4 +1893,55 @@ func TestWakePassesAMissingAgentToTheResolver(t *testing.T) {
 	require.True(t, called)
 	require.False(t, outcome.Blocked)
 	require.Contains(t, outcome.Summary, "surveyed")
+}
+
+// A model wake reports what it is doing while it does it: thinking before each
+// provider call and acting once the model's tool batch starts. A later diff that
+// drops an event branch turns this red.
+func TestModelWakeRecordsThinkingThenActing(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	engine := NewModelEngine(stores, scriptedChat([]scriptedTurn{
+		{toolCalls: []llm.ToolCall{toolCall("call-1", "get_table_context", "{}")}},
+		{content: "done"},
+	}), resolveToModel, nil)
+	_, err := engine.Wake(context.Background(), testSession(), Options{})
+	require.NoError(t, err)
+	require.Len(t, stores.activities, 3)
+	require.Equal(t, storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_THINKING, stores.activities[0].state)
+	require.Equal(t, int32(1), stores.activities[0].turn)
+	require.Equal(t, storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_ACTING, stores.activities[1].state)
+	require.Equal(t, "get_table_context", stores.activities[1].detail)
+	require.Equal(t, int32(1), stores.activities[1].turn)
+	require.Equal(t, storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_THINKING, stores.activities[2].state)
+	require.Equal(t, int32(2), stores.activities[2].turn)
+}
+
+// A wake with no model is deterministic work, and the status says so instead of
+// leaving the session on its claim's STARTING phase.
+func TestDeterministicWakeRecordsReviewing(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	engine := NewEngine(stores)
+	_, err := engine.Wake(context.Background(), testSession(), Options{})
+	require.NoError(t, err)
+	require.NotEmpty(t, stores.activities)
+	require.Equal(t, storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_REVIEWING,
+		stores.activities[len(stores.activities)-1].state)
+}
+
+// The status is observability: a failed phase write must not fail the wake or change
+// its outcome.
+func TestAFailedActivityWriteDoesNotFailTheWake(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	stores.activityErr = errors.New("activity write failed")
+	engine := NewModelEngine(stores, scriptedChat([]scriptedTurn{{content: "done"}}), resolveToModel, nil)
+	outcome, err := engine.Wake(context.Background(), testSession(), Options{})
+	require.NoError(t, err)
+	require.Equal(t, "wake finished", outcome.Summary)
+	require.Empty(t, stores.activities)
 }

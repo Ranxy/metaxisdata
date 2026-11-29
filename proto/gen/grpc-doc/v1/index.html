@@ -1367,6 +1367,10 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.v1.GetQualityAgentActivityRequest"><span class="badge">M</span>GetQualityAgentActivityRequest</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.GetQualityAgentAskRequest"><span class="badge">M</span>GetQualityAgentAskRequest</a>
                 </li>
               
@@ -1683,6 +1687,10 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.v1.QualityAgentActivity"><span class="badge">M</span>QualityAgentActivity</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.QualityAgentAdoptionSetting"><span class="badge">M</span>QualityAgentAdoptionSetting</a>
                 </li>
               
@@ -1736,6 +1744,10 @@
               
                 <li>
                   <a href="#metaxisdata.v1.QualityAgentSession"><span class="badge">M</span>QualityAgentSession</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.QualityAgentSessionActivity"><span class="badge">M</span>QualityAgentSessionActivity</a>
                 </li>
               
                 <li>
@@ -2113,6 +2125,10 @@
               
                 <li>
                   <a href="#metaxisdata.v1.ColumnLabelAction"><span class="badge">E</span>ColumnLabelAction</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.QualityAgentActivityState"><span class="badge">E</span>QualityAgentActivityState</a>
                 </li>
               
                 <li>
@@ -16905,6 +16921,30 @@ combined with worst_status. </p></td>
 
         
       
+        <h3 id="metaxisdata.v1.GetQualityAgentActivityRequest">GetQualityAgentActivityRequest</h3>
+        <p>GetQualityAgentActivityRequest reads the live activity of one agent's lead</p><p>conversation.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgents/{quality_agent} </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="metaxisdata.v1.GetQualityAgentAskRequest">GetQualityAgentAskRequest</h3>
         <p></p>
 
@@ -20510,6 +20550,89 @@ different prices, so the model is never inferred. </p></td>
 
         
       
+        <h3 id="metaxisdata.v1.QualityAgentActivity">QualityAgentActivity</h3>
+        <p>QualityAgentActivity is the live runtime projection of one agent: what its lead</p><p>conversation is doing, why it is idle, and one count of background work. It is</p><p>not the lifecycle state and it is never stored.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>conversation</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgentSessions/{session}. The lead
+conversation; empty before it exists. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>activity</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentSessionActivity">QualityAgentSessionActivity</a></td>
+                  <td></td>
+                  <td><p>What the lead conversation is doing; IDLE when it is not running. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>runner_enabled</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>The workspace switch that gates every wake; false means no session can start. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>pending</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>The lead is due but no wake has claimed it yet. A due wake is claimed within a
+tick; a saturated or blocked runtime can delay it. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>running_subagents</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>Target sessions with a live lease. A background digest, not the status. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>next_wake_time</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p>The lead&#39;s scheduled wake. A message or a subagent request moves it to now, so
+this is a floor, not a promise. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>blocked_code</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>A runtime block that stops the lead from waking; empty when it can run. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>blocked_reason</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>observed_at</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p>The server time the projection was taken at. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="metaxisdata.v1.QualityAgentAdoptionSetting">QualityAgentAdoptionSetting</h3>
         <p>QualityAgentAdoptionSetting is the guardrail configuration of the adopt capability.</p>
 
@@ -21809,6 +21932,51 @@ duration, so a client must treat last_activity_time as the heartbeat. </p></td>
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p>The model-facing name of a subagent (&#34;orders&#34;); empty for the lead. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.QualityAgentSessionActivity">QualityAgentSessionActivity</h3>
+        <p>QualityAgentSessionActivity is what one session is doing at this instant. It is a</p><p>runtime projection of the session row, not its durable state.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>state</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentActivityState">QualityAgentActivityState</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>detail</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The tools the wake is executing, comma-separated; empty otherwise. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>turn</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>The model turn of the wake; 0 before the first call. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>heartbeat_time</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p>The last heartbeat the runner recorded while the wake was in flight. </p></td>
                 </tr>
               
             </tbody>
@@ -27736,6 +27904,59 @@ resolved zone is what the target stores and what reads return. </p></td>
           </tbody>
         </table>
       
+        <h3 id="metaxisdata.v1.QualityAgentActivityState">QualityAgentActivityState</h3>
+        <p>QualityAgentActivityState is what an agent's lead conversation is doing at this</p><p>instant. IDLE through REVIEWING are the stored phases; STALE is derived by the</p><p>server from the heartbeat and is never stored.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTIVITY_STATE_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTIVITY_STATE_IDLE</td>
+                <td>1</td>
+                <td><p>No wake is in flight.</p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTIVITY_STATE_STARTING</td>
+                <td>2</td>
+                <td><p>A wake is claimed and has not reached its first boundary.</p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTIVITY_STATE_THINKING</td>
+                <td>3</td>
+                <td><p>Waiting on the model.</p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTIVITY_STATE_ACTING</td>
+                <td>4</td>
+                <td><p>Executing the model&#39;s tool calls.</p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTIVITY_STATE_REVIEWING</td>
+                <td>5</td>
+                <td><p>A deterministic pass: the daily review or the no-model survey.</p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTIVITY_STATE_STALE</td>
+                <td>6</td>
+                <td><p>Leased but without a heartbeat for over two minutes. Derived, never stored.</p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
         <h3 id="metaxisdata.v1.QualityAgentAdoptionMode">QualityAgentAdoptionMode</h3>
         <p>QualityAgentAdoptionMode says what happens to a low-risk suggestion an agent</p><p>auto-adopts. PAUSED creates the check disabled for the owner to enable; ACTIVE</p><p>creates it enabled. Both require the adopt capability.</p>
         <table class="enum-table">
@@ -30659,6 +30880,15 @@ runner; there is no external bearer-token surface. Administrator only.</p></td>
               </tr>
             
               <tr>
+                <td>GetQualityAgentActivity</td>
+                <td><a href="#metaxisdata.v1.GetQualityAgentActivityRequest">GetQualityAgentActivityRequest</a></td>
+                <td><a href="#metaxisdata.v1.QualityAgentActivity">QualityAgentActivity</a></td>
+                <td><p>Read what an agent&#39;s lead conversation is doing right now: whether a wake is in
+flight, which phase it is in, why it is idle, and how many targets are working in
+the background. The owner and administrators may read; it is not audited.</p></td>
+              </tr>
+            
+              <tr>
                 <td>SendQualityAgentMessage</td>
                 <td><a href="#metaxisdata.v1.SendQualityAgentMessageRequest">SendQualityAgentMessageRequest</a></td>
                 <td><a href="#metaxisdata.v1.QualityAgentSessionMessage">QualityAgentSessionMessage</a></td>
@@ -31390,6 +31620,16 @@ action.</p></td>
                 <td>POST</td>
                 <td>/v1/{parent=workspaces/*}/qualityAgents</td>
                 <td>*</td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>GetQualityAgentActivity</td>
+                <td>GET</td>
+                <td>/v1/{name=workspaces/*/qualityAgents/*}/activity</td>
+                <td></td>
               </tr>
               
             

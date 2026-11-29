@@ -1554,6 +1554,12 @@ CREATE TABLE IF NOT EXISTS quality_agent_session (
     restart_count INT4 NOT NULL DEFAULT 0,
     -- The last deterministic daily review that found nothing actionable.
     last_reviewed_at TIMESTAMPTZ,
+    -- Runtime activity snapshot: observability only, never a decision input.
+    -- 1 IDLE, 2 STARTING, 3 THINKING, 4 ACTING, 5 REVIEWING (QualityAgentActivityState).
+    activity_state INT2 NOT NULL DEFAULT 1,
+    activity_detail TEXT NOT NULL DEFAULT '',
+    activity_turn INT4 NOT NULL DEFAULT 0,
+    activity_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     archived_at TIMESTAMPTZ,
@@ -1585,6 +1591,9 @@ CREATE INDEX IF NOT EXISTS idx_quality_agent_session_workspace
     ON quality_agent_session(workspace_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_quality_agent_session_database
     ON quality_agent_session(database_ref) WHERE archived_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_quality_agent_session_active
+    ON quality_agent_session(agent_id)
+    WHERE archived_at IS NULL AND role = 2 AND lease_until IS NOT NULL;
 COMMENT ON TABLE quality_agent_session IS 'One durable agent conversation per lead or target; the A architecture materializes a SUBAGENT for every discovered target';
 COMMENT ON COLUMN quality_agent_session.role IS '1 LEAD coordinator, 2 SUBAGENT one target (QualityAgentSessionRole)';
 COMMENT ON COLUMN quality_agent_session.parent_session_id IS 'The lead session a SUBAGENT reports to';
@@ -1594,6 +1603,10 @@ COMMENT ON COLUMN quality_agent_session.mode IS 'Stored as QualityAgentSessionMo
 COMMENT ON COLUMN quality_agent_session.engine_state IS 'Stored as QualityAgentSessionEngineState (proto/store/store/data_quality.proto); deterministic wake bookkeeping';
 COMMENT ON COLUMN quality_agent_session.summary IS 'Rolling checkpoint summary that replaces messages up to summary_through_seq in model context';
 COMMENT ON COLUMN quality_agent_session.last_reviewed_at IS 'Last deterministic daily review that found nothing actionable';
+COMMENT ON COLUMN quality_agent_session.activity_state IS 'Stored as QualityAgentActivityState (proto/store/store/data_quality.proto); 1 IDLE, 2 STARTING, 3 THINKING, 4 ACTING, 5 REVIEWING';
+COMMENT ON COLUMN quality_agent_session.activity_detail IS 'The tool names of the current wake''s batch; empty otherwise';
+COMMENT ON COLUMN quality_agent_session.activity_turn IS 'The model turn the activity belongs to; 0 outside a model call';
+COMMENT ON COLUMN quality_agent_session.activity_at IS 'The last activity heartbeat; preserved when the session goes idle so it doubles as the last active time';
 COMMENT ON COLUMN quality_agent_session.context_usage IS 'Stored as QualityAgentSessionContextUsage (proto/store/store/data_quality.proto); last measured model-input size and the pinned model capacities at that moment';
 ALTER SEQUENCE quality_agent_session_id_seq RESTART WITH 101;
 

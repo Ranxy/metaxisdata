@@ -27,6 +27,10 @@ const (
 	// claimLease protects one claimed session from another claim before a crash can be
 	// assumed. A wake is bounded well inside it.
 	claimLease = 15 * time.Minute
+	// heartbeatInterval keeps a running session's activity fresh independently of what
+	// the wake is waiting on. The API marks a leased session stale after two minutes,
+	// which is eight missed beats.
+	heartbeatInterval = 15 * time.Second
 	// wakeDeadline bounds one wake.
 	wakeDeadline = 10 * time.Minute
 	// retryWake is how soon a transient failure is retried.
@@ -70,6 +74,8 @@ type SessionStore interface {
 	GetQualityAgentByID(ctx context.Context, id int64) (*store.QualityAgentMessage, error)
 	ListQualityAgentDatabases(ctx context.Context, agentID int64) ([]string, error)
 	UpdateQualityAgentSessionProgress(ctx context.Context, resourceID string, result *store.QualityAgentSessionWakeResult) (*store.QualityAgentSessionMessage, error)
+	SetQualityAgentSessionActivity(ctx context.Context, resourceID string, state storepb.QualityAgentActivityState, detail string, turn int32, at, leaseUntil time.Time) (bool, error)
+	HeartbeatQualityAgentSessionActivity(ctx context.Context, resourceID string, at, leaseUntil time.Time) (bool, error)
 	RecordQualityAgentReview(ctx context.Context, resourceID string, reviewedAt, nextWakeAt time.Time) (bool, error)
 	UpdateQualityAgentSessionState(ctx context.Context, resourceID string, expectedRevision int32, state storepb.QualityAgentSessionState, blockedCode, blockedReason string, nextWakeAt *time.Time) (*store.QualityAgentSessionMessage, bool, error)
 	ReleaseQualityAgentSessionLease(ctx context.Context, resourceID string, nextWakeAt *time.Time) (bool, error)
@@ -96,7 +102,9 @@ type Runner struct {
 	// now is time.Now.UTC in production; a test fixes it.
 	now func() time.Time
 	// tick carries the production constant; a test overrides it.
-	tick                   time.Duration
+	tick time.Duration
+	// heartbeat carries the production interval; a test overrides it.
+	heartbeat              time.Duration
 	swept                  bool
 	escalatedRestartLimits bool
 	inFlight               atomic.Int32
@@ -131,6 +139,7 @@ func NewRunner(stores *store.Store, engine Waker) *Runner {
 		},
 		now:        func() time.Time { return time.Now().UTC() },
 		tick:       tickInterval,
+		heartbeat:  heartbeatInterval,
 		agentSlots: map[int64]int{},
 	}
 }
@@ -231,6 +240,10 @@ func (r *Runner) runOnce(ctx context.Context) {
 
 // host runs one wake of one claimed session and persists its outcome.
 func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMessage) {
+	// The claim already stamped the session STARTING; the ticker covers the whole
+	// claimed window, including the scope and budget checks.
+	stopHeartbeat := r.startActivityHeartbeat(ctx, session)
+	defer stopHeartbeat()
 	agent, code, reason, next := r.scopeBlocker(ctx, session)
 	if code != "" {
 		r.block(ctx, session, code, reason, next)
@@ -253,6 +266,7 @@ func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMes
 			return
 		}
 		defer r.reviewInFlight.Add(-1)
+		r.recordActivity(ctx, session, storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_REVIEWING)
 		outcome := r.engine.Review(ctx, session)
 		next := r.idleWake()
 		if outcome.NextWakeAt != nil {
@@ -443,6 +457,55 @@ func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMes
 		slog.Error("failed to release a quality agent session lease",
 			slog.String("session", session.ResourceID), log.WithError(err))
 	}
+}
+
+// recordActivity stores the phase of a wake this runner owns. It is observability: a
+// failure is logged and the wake continues.
+func (r *Runner) recordActivity(ctx context.Context, session *store.QualityAgentSessionMessage, state storepb.QualityAgentActivityState) {
+	if session.LeaseUntil == nil {
+		return
+	}
+	if _, err := r.store.SetQualityAgentSessionActivity(ctx, session.ResourceID, state, "", 0, r.now(), *session.LeaseUntil); err != nil {
+		slog.Debug("failed to record the session activity",
+			slog.String("session", session.ResourceID), log.WithError(err))
+	}
+}
+
+// startActivityHeartbeat keeps a claimed session's activity fresh until the returned
+// stop runs. A tick already in flight is a no-op once the lease is gone.
+func (r *Runner) startActivityHeartbeat(ctx context.Context, session *store.QualityAgentSessionMessage) func() {
+	if session.LeaseUntil == nil {
+		return func() {}
+	}
+	lease := *session.LeaseUntil
+	interval := r.heartbeat
+	if interval <= 0 {
+		interval = heartbeatInterval
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				applied, err := r.store.HeartbeatQualityAgentSessionActivity(ctx, session.ResourceID, r.now(), lease)
+				if err != nil {
+					slog.Debug("failed to heartbeat the session activity",
+						slog.String("session", session.ResourceID), log.WithError(err))
+					continue
+				}
+				if !applied {
+					// The lease was released or re-claimed: this wake no longer owns the
+					// row, so stop beating instead of refreshing another wake's activity.
+					return
+				}
+			}
+		}
+	}()
+	return cancel
 }
 
 // escalateRestartLimits tells the lead about every session the lease sweep just

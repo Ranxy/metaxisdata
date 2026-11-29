@@ -3,6 +3,7 @@
 package qualityagent
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"sync"
@@ -792,4 +793,197 @@ func TestQualitySuggestionWithdrawalIsAnAuthorRetraction(t *testing.T) {
 	require.NotEqual(t, first.ID, requeued.ID, "a withdrawal frees the identity for a corrected draft")
 	require.Equal(t, first.Signature, requeued.Signature)
 	require.Equal(t, storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_PENDING, requeued.Status)
+}
+
+// The activity snapshot is observability against a real row: it never moves the
+// revision or updated_at a human CAS and the list order read, it writes only while
+// the session holds its lease, and the heartbeat is monotonic. The lease here is set
+// directly because the claim is the runner's path, not this contract.
+func TestQualityAgentActivitySnapshotIsObservability(t *testing.T) {
+	t.Parallel()
+
+	f := newDraftAgent(t)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	lease := now.Add(15 * time.Minute)
+	_, err := f.env.store.GetDB().ExecContext(f.ctx,
+		`UPDATE quality_agent_session SET lease_until = $2 WHERE resource_id = $1`,
+		f.session.ResourceID, lease)
+	require.NoError(t, err)
+
+	before, err := f.env.store.GetQualityAgentSession(f.ctx, f.session.ResourceID)
+	require.NoError(t, err)
+	applied, err := f.env.store.SetQualityAgentSessionActivity(f.ctx, f.session.ResourceID,
+		storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_THINKING, "", 1, now, lease)
+	require.NoError(t, err)
+	require.True(t, applied)
+
+	row, err := f.env.store.GetQualityAgentSession(f.ctx, f.session.ResourceID)
+	require.NoError(t, err)
+	require.Equal(t, storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_THINKING, row.ActivityState)
+	require.Equal(t, int32(1), row.ActivityTurn)
+	require.Equal(t, before.Revision, row.Revision, "activity must not move the human CAS revision")
+	require.True(t, before.UpdatedAt.Equal(row.UpdatedAt), "activity must not reorder the session list")
+	require.NotNil(t, row.ActivityAt)
+
+	// The same phase is a no-op, not a row version the heartbeat would have to follow.
+	applied, err = f.env.store.SetQualityAgentSessionActivity(f.ctx, f.session.ResourceID,
+		storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_THINKING, "", 1, now, lease)
+	require.NoError(t, err)
+	require.False(t, applied)
+
+	heartbeat := now.Add(30 * time.Second)
+	applied, err = f.env.store.HeartbeatQualityAgentSessionActivity(f.ctx, f.session.ResourceID, heartbeat, lease)
+	require.NoError(t, err)
+	require.True(t, applied)
+	row, err = f.env.store.GetQualityAgentSession(f.ctx, f.session.ResourceID)
+	require.NoError(t, err)
+	require.Equal(t, heartbeat, row.ActivityAt.UTC())
+
+	// A late tick cannot move the clock backwards.
+	applied, err = f.env.store.HeartbeatQualityAgentSessionActivity(f.ctx, f.session.ResourceID, now, lease)
+	require.NoError(t, err)
+	require.False(t, applied)
+
+	running, err := f.env.store.CountRunningQualityAgentSubagents(f.ctx, f.agent.ID, now)
+	require.NoError(t, err)
+	require.Equal(t, int32(1), running)
+
+	released, err := f.env.store.ReleaseQualityAgentSessionLease(f.ctx, f.session.ResourceID, nil)
+	require.NoError(t, err)
+	require.True(t, released)
+	row, err = f.env.store.GetQualityAgentSession(f.ctx, f.session.ResourceID)
+	require.NoError(t, err)
+	require.Equal(t, storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_IDLE, row.ActivityState)
+	require.Empty(t, row.ActivityDetail)
+	require.Equal(t, int32(0), row.ActivityTurn)
+	require.NotNil(t, row.ActivityAt, "the last heartbeat stays as the last active time")
+
+	// Without the lease the phase write is refused: a paused process cannot repaint a
+	// session it no longer owns.
+	applied, err = f.env.store.SetQualityAgentSessionActivity(f.ctx, f.session.ResourceID,
+		storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_THINKING, "", 2, heartbeat, lease)
+	require.NoError(t, err)
+	require.False(t, applied)
+
+	// A re-claim moves the lease. The old wake still holds the row's resource id, but
+	// its lease is no longer the stored one, so it cannot repaint the new owner.
+	newLease := lease.Add(15 * time.Minute)
+	_, err = f.env.store.GetDB().ExecContext(f.ctx,
+		`UPDATE quality_agent_session SET lease_until = $2 WHERE resource_id = $1`,
+		f.session.ResourceID, newLease)
+	require.NoError(t, err)
+	applied, err = f.env.store.SetQualityAgentSessionActivity(f.ctx, f.session.ResourceID,
+		storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_ACTING, "", 1, heartbeat, lease)
+	require.NoError(t, err)
+	require.False(t, applied, "an orphaned wake must not repaint a re-claimed session's activity")
+	applied, err = f.env.store.SetQualityAgentSessionActivity(f.ctx, f.session.ResourceID,
+		storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_ACTING, "", 1, heartbeat, newLease)
+	require.NoError(t, err)
+	require.True(t, applied)
+	running, err = f.env.store.CountRunningQualityAgentSubagents(f.ctx, f.agent.ID, now)
+	require.NoError(t, err)
+	require.Equal(t, int32(1), running, "the re-claimed session is the new owner's running work")
+
+	released, err = f.env.store.ReleaseQualityAgentSessionLease(f.ctx, f.session.ResourceID, nil)
+	require.NoError(t, err)
+	require.True(t, released)
+	running, err = f.env.store.CountRunningQualityAgentSubagents(f.ctx, f.agent.ID, now)
+	require.NoError(t, err)
+	require.Equal(t, int32(0), running)
+}
+
+// The claim is the first activity write: a due session becomes STARTING with a fresh
+// heartbeat in the same statement that takes the lease. Not parallel: the claim takes
+// every due session in the shared disposable database, so it must not run beside
+// another test's fixture.
+func TestClaimDueQualityAgentSessionsStartsItsActivity(t *testing.T) {
+	f := newDraftAgent(t)
+	now := time.Now().UTC()
+	claimed, err := f.env.store.ClaimDueQualityAgentSessions(f.ctx, now, 15*time.Minute, 100)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		// The claim takes every due session in the shared disposable database; release
+		// them all so a leaked lease cannot outlive this test.
+		cleanup := context.Background()
+		for _, session := range claimed {
+			if _, releaseErr := f.env.store.ReleaseQualityAgentSessionLease(cleanup, session.ResourceID, nil); releaseErr != nil {
+				t.Logf("cleanup: failed to release claimed session %s: %v", session.ResourceID, releaseErr)
+			}
+		}
+	})
+
+	var ours *store.QualityAgentSessionMessage
+	for _, session := range claimed {
+		if session.ResourceID == f.session.ResourceID {
+			ours = session
+		}
+	}
+	require.NotNil(t, ours, "the due fixture session must be claimed")
+	require.Equal(t, storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_STARTING, ours.ActivityState)
+	require.Empty(t, ours.ActivityDetail)
+	require.Equal(t, int32(0), ours.ActivityTurn)
+	require.NotNil(t, ours.ActivityAt)
+}
+
+// Every path that drops the lease also drops the phase: a parked, reviewed, swept or
+// archived session must not keep showing the last wake's activity.
+func TestActivityIsClearedByEveryLeaseClearingPath(t *testing.T) {
+	t.Parallel()
+
+	f := newDraftAgent(t)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	thinking := storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_THINKING
+	claim := func(expiry time.Time) {
+		_, err := f.env.store.GetDB().ExecContext(f.ctx,
+			`UPDATE quality_agent_session SET lease_until = $2 WHERE resource_id = $1`,
+			f.session.ResourceID, expiry)
+		require.NoError(t, err)
+		applied, err := f.env.store.SetQualityAgentSessionActivity(f.ctx, f.session.ResourceID,
+			thinking, "", 1, now, expiry)
+		require.NoError(t, err)
+		require.True(t, applied)
+	}
+	reload := func() *store.QualityAgentSessionMessage {
+		row, err := f.env.store.GetQualityAgentSession(f.ctx, f.session.ResourceID)
+		require.NoError(t, err)
+		return row
+	}
+
+	// A runtime block parks the session.
+	claim(now.Add(15 * time.Minute))
+	row := reload()
+	_, applied, err := f.env.store.UpdateQualityAgentSessionState(f.ctx, f.session.ResourceID,
+		row.Revision, storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_BLOCKED,
+		"token-budget", "the hourly token budget is spent", nil)
+	require.NoError(t, err)
+	require.True(t, applied)
+	require.Equal(t, storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_IDLE, reload().ActivityState)
+
+	// A deterministic review records its outcome, goes idle, and clears the transient
+	// block it just ran through before scheduling the next review.
+	_, err = f.env.store.RecordQualityAgentReview(f.ctx, f.session.ResourceID, now, now.Add(24*time.Hour))
+	require.NoError(t, err)
+	row = reload()
+	require.Equal(t, storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_IDLE, row.ActivityState)
+	require.Equal(t, storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_ENABLED, row.State)
+	require.Empty(t, row.BlockedCode)
+	require.Empty(t, row.BlockedReason)
+	require.NotNil(t, row.NextWakeAt)
+	require.Equal(t, now.Add(24*time.Hour), row.NextWakeAt.UTC())
+
+	// The restart sweep recovers an expired lease and clears the phase with it.
+	claim(now.Add(-time.Minute))
+	_, err = f.env.store.ResetStaleQualityAgentSessionLeases(f.ctx, now, 3)
+	require.NoError(t, err)
+	require.Equal(t, storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_IDLE, reload().ActivityState)
+
+	// An archived session refuses a phase write even if a lease value is supplied.
+	claim(now.Add(15 * time.Minute))
+	_, err = f.env.store.GetDB().ExecContext(f.ctx,
+		`UPDATE quality_agent_session SET archived_at = NOW() WHERE resource_id = $1`, f.session.ResourceID)
+	require.NoError(t, err)
+	applied, err = f.env.store.SetQualityAgentSessionActivity(f.ctx, f.session.ResourceID,
+		thinking, "", 1, now, now.Add(15*time.Minute))
+	require.NoError(t, err)
+	require.False(t, applied)
 }

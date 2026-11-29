@@ -93,6 +93,7 @@ func TestQualityAgentSessionReadsAreNotAuditedAndResumeIs(t *testing.T) {
 		"GetQualityAgentSession",
 		"ListQualityAgentSessions",
 		"ListQualityAgentSessionMessages",
+		"GetQualityAgentActivity",
 	} {
 		method := service.Methods().ByName(protoreflect.Name(name))
 		require.NotNilf(t, method, "the %s method is missing", name)

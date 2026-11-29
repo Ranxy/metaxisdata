@@ -46,6 +46,10 @@ const (
 	// maxConversationMessages bounds one wake's transcript read; compaction keeps the
 	// real context well below this.
 	maxConversationMessages = 2000
+	// maxActivityToolNames and maxActivityDetailRunes bound what one phase write
+	// records for a tool batch: a status line, not a trace.
+	maxActivityToolNames   = 3
+	maxActivityDetailRunes = 200
 	// maxReasoningRunes bounds one assistant row's display-only reasoning. It is
 	// never sent back, so this only protects the transcript table and the read API
 	// from a provider that returns an unbounded reasoning block.
@@ -66,6 +70,7 @@ type Store interface {
 	ListQualityAgentTranscriptMessages(ctx context.Context, find *store.FindQualityAgentTranscriptMessage) ([]*store.QualityAgentTranscriptMessage, error)
 	UpdateQualityAgentSessionCompaction(ctx context.Context, resourceID, summary string, throughSeq int64) (bool, error)
 	UpdateQualityAgentSessionContextUsage(ctx context.Context, resourceID string, usage *storepb.QualityAgentSessionContextUsage) (bool, error)
+	SetQualityAgentSessionActivity(ctx context.Context, resourceID string, state storepb.QualityAgentActivityState, detail string, turn int32, at, leaseUntil time.Time) (bool, error)
 	UpdateQualityAgentSystemMessage(ctx context.Context, sessionID int64, content string) (bool, error)
 	GetUserByID(ctx context.Context, id int) (*store.UserMessage, error)
 	GetQualityAgentByID(ctx context.Context, id int64) (*store.QualityAgentMessage, error)
@@ -473,6 +478,10 @@ func (e *Engine) runWake(ctx context.Context, session *store.QualityAgentSession
 			return outcome, wakeErr
 		}
 	}
+	// Everything below this point is deterministic work: the daily survey, the
+	// no-model conversation answer or a triage skip. Record it once rather than in
+	// each branch.
+	e.recordActivity(ctx, session, storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_REVIEWING, "", 0)
 	// The front office must stay usable without a model: answer with a deterministic
 	// scope summary instead of parking the conversation.
 	if isLeadSession(session) {
@@ -543,6 +552,7 @@ func (e *Engine) modelWake(
 	state := cloneEngineState(session.EngineState)
 	var (
 		turn           int32
+		toolNames      []string
 		truncatedTools = map[string]bool{}
 		turnUsage      = map[int32]*llm.Usage{}
 	)
@@ -580,9 +590,20 @@ func (e *Engine) modelWake(
 			switch event.Type {
 			case agent.EventTurnStart:
 				turn = int32(event.Turn)
+				toolNames = nil
 				e.recordEngineKeyed(ctx, session, wake, turn,
 					fmt.Sprintf("model turn %d started", turn),
 					fmt.Sprintf("wake:%d:turn:%d:start", wake, turn))
+				e.recordActivity(ctx, session, storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_THINKING, "", turn)
+			case agent.EventToolStart:
+				if event.ToolCall == nil {
+					continue
+				}
+				if len(toolNames) < maxActivityToolNames {
+					toolNames = append(toolNames, event.ToolCall.GetName())
+				}
+				e.recordActivity(ctx, session, storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_ACTING,
+					truncateRunes(strings.Join(toolNames, ", "), maxActivityDetailRunes), turn)
 			case agent.EventUsage:
 				if event.Usage != nil {
 					turnUsage[int32(event.Turn)] = event.Usage
@@ -1208,6 +1229,20 @@ func (e *Engine) recordEngineKeyed(ctx context.Context, session *store.QualityAg
 		Content:        truncateRunes(content, 2000),
 		IdempotencyKey: key,
 	})
+}
+
+// recordActivity stores the wake's current phase. It is observability: a failure is
+// logged and the wake continues, because a status write must never decide the work.
+func (e *Engine) recordActivity(ctx context.Context, session *store.QualityAgentSessionMessage, state storepb.QualityAgentActivityState, detail string, turn int32) {
+	// The lease the claim returned is the ownership token; a wake that has no lease
+	// (a focused test, or an embedded caller) writes no activity at all.
+	if session.LeaseUntil == nil {
+		return
+	}
+	if _, err := e.store.SetQualityAgentSessionActivity(ctx, session.ResourceID, state, detail, turn, e.now(), *session.LeaseUntil); err != nil {
+		slog.Debug("failed to record the session activity",
+			slog.String("session", session.ResourceID), log.WithError(err))
+	}
 }
 
 // recordContextUsage persists the engine's latest model-input sample for the session

@@ -5629,6 +5629,41 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/qualityAgents/{qualityAgent}/activity:
+        get:
+            tags:
+                - DataQualityService
+            description: |-
+                Read what an agent's lead conversation is doing right now: whether a wake is in
+                 flight, which phase it is in, why it is idle, and how many targets are working in
+                 the background. The owner and administrators may read; it is not audited.
+            operationId: DataQualityService_GetQualityAgentActivity
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgent
+                  in: path
+                  description: The qualityAgent id.
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/QualityAgentActivity'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
     /v1/workspaces/{workspace}/qualityAgents/{qualityAgent}/asks:
         get:
             tags:
@@ -14385,6 +14420,49 @@ components:
                 QualityAgent is one built-in quality agent: a service-account identity that exists
                  only as the in-process runner's IAM and audit actor, plus the runtime configuration
                  an administrator edits. There is no token or external API surface.
+        QualityAgentActivity:
+            type: object
+            properties:
+                conversation:
+                    type: string
+                    description: |-
+                        Format: workspaces/{workspace}/qualityAgentSessions/{session}. The lead
+                         conversation; empty before it exists.
+                activity:
+                    allOf:
+                        - $ref: '#/components/schemas/QualityAgentSessionActivity'
+                    description: What the lead conversation is doing; IDLE when it is not running.
+                runnerEnabled:
+                    type: boolean
+                    description: The workspace switch that gates every wake; false means no session can start.
+                pending:
+                    type: boolean
+                    description: |-
+                        The lead is due but no wake has claimed it yet. A due wake is claimed within a
+                         tick; a saturated or blocked runtime can delay it.
+                runningSubagents:
+                    type: integer
+                    description: Target sessions with a live lease. A background digest, not the status.
+                    format: int32
+                nextWakeTime:
+                    type: string
+                    description: |-
+                        The lead's scheduled wake. A message or a subagent request moves it to now, so
+                         this is a floor, not a promise.
+                    format: date-time
+                blockedCode:
+                    type: string
+                    description: A runtime block that stops the lead from waking; empty when it can run.
+                blockedReason:
+                    type: string
+                observedAt:
+                    type: string
+                    description: The server time the projection was taken at.
+                    format: date-time
+            description: |-
+                QualityAgentActivity is the live runtime projection of one agent: what its lead
+                 conversation is doing, why it is idle, and one count of background work. It is
+                 not the lifecycle state and it is never stored.
         QualityAgentAdoptionSetting:
             type: object
             properties:
@@ -15120,9 +15198,58 @@ components:
                     type: string
                     description: The last deterministic review that found nothing actionable.
                     format: date-time
+                activityState:
+                    enum:
+                        - QUALITY_AGENT_ACTIVITY_STATE_UNSPECIFIED
+                        - QUALITY_AGENT_ACTIVITY_STATE_IDLE
+                        - QUALITY_AGENT_ACTIVITY_STATE_STARTING
+                        - QUALITY_AGENT_ACTIVITY_STATE_THINKING
+                        - QUALITY_AGENT_ACTIVITY_STATE_ACTING
+                        - QUALITY_AGENT_ACTIVITY_STATE_REVIEWING
+                    type: string
+                    description: |-
+                        The runtime phase of the current wake and its tool detail, model turn and last
+                         heartbeat. Observability only: no decision reads these.
+                    format: enum
+                activityDetail:
+                    type: string
+                activityTurn:
+                    type: integer
+                    format: int32
+                activityAt:
+                    type: string
+                    format: date-time
             description: |-
                 QualityAgentSession is one target's durable agent conversation and wake schedule.
                  "Running" is expressed by lease_until, never by state.
+        QualityAgentSessionActivity:
+            type: object
+            properties:
+                state:
+                    enum:
+                        - QUALITY_AGENT_ACTIVITY_STATE_UNSPECIFIED
+                        - QUALITY_AGENT_ACTIVITY_STATE_IDLE
+                        - QUALITY_AGENT_ACTIVITY_STATE_STARTING
+                        - QUALITY_AGENT_ACTIVITY_STATE_THINKING
+                        - QUALITY_AGENT_ACTIVITY_STATE_ACTING
+                        - QUALITY_AGENT_ACTIVITY_STATE_REVIEWING
+                        - QUALITY_AGENT_ACTIVITY_STATE_STALE
+                    type: string
+                    format: enum
+                detail:
+                    type: string
+                    description: The tools the wake is executing, comma-separated; empty otherwise.
+                turn:
+                    type: integer
+                    description: The model turn of the wake; 0 before the first call.
+                    format: int32
+                heartbeatTime:
+                    type: string
+                    description: The last heartbeat the runner recorded while the wake was in flight.
+                    format: date-time
+            description: |-
+                QualityAgentSessionActivity is what one session is doing at this instant. It is a
+                 runtime projection of the session row, not its durable state.
         QualityAgentSessionContextUsage:
             type: object
             properties:

@@ -78,6 +78,7 @@ const (
 	DataQualityService_PublishQualityContract_FullMethodName               = "/metaxisdata.v1.DataQualityService/PublishQualityContract"
 	DataQualityService_CreateQualityAgent_FullMethodName                   = "/metaxisdata.v1.DataQualityService/CreateQualityAgent"
 	DataQualityService_GetQualityAgent_FullMethodName                      = "/metaxisdata.v1.DataQualityService/GetQualityAgent"
+	DataQualityService_GetQualityAgentActivity_FullMethodName              = "/metaxisdata.v1.DataQualityService/GetQualityAgentActivity"
 	DataQualityService_SendQualityAgentMessage_FullMethodName              = "/metaxisdata.v1.DataQualityService/SendQualityAgentMessage"
 	DataQualityService_ListQualityAgentConversationMessages_FullMethodName = "/metaxisdata.v1.DataQualityService/ListQualityAgentConversationMessages"
 	DataQualityService_ListQualityAgentReports_FullMethodName              = "/metaxisdata.v1.DataQualityService/ListQualityAgentReports"
@@ -359,6 +360,10 @@ type DataQualityServiceClient interface {
 	CreateQualityAgent(ctx context.Context, in *CreateQualityAgentRequest, opts ...grpc.CallOption) (*CreateQualityAgentResponse, error)
 	// Read one agent with its runtime configuration.
 	GetQualityAgent(ctx context.Context, in *GetQualityAgentRequest, opts ...grpc.CallOption) (*QualityAgent, error)
+	// Read what an agent's lead conversation is doing right now: whether a wake is in
+	// flight, which phase it is in, why it is idle, and how many targets are working in
+	// the background. The owner and administrators may read; it is not audited.
+	GetQualityAgentActivity(ctx context.Context, in *GetQualityAgentActivityRequest, opts ...grpc.CallOption) (*QualityAgentActivity, error)
 	// Append the owner's message to the agent's conversation and wake it. Only the
 	// agent's owner may send; administrators may read but not talk.
 	SendQualityAgentMessage(ctx context.Context, in *SendQualityAgentMessageRequest, opts ...grpc.CallOption) (*QualityAgentSessionMessage, error)
@@ -1057,6 +1062,16 @@ func (c *dataQualityServiceClient) GetQualityAgent(ctx context.Context, in *GetQ
 	return out, nil
 }
 
+func (c *dataQualityServiceClient) GetQualityAgentActivity(ctx context.Context, in *GetQualityAgentActivityRequest, opts ...grpc.CallOption) (*QualityAgentActivity, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QualityAgentActivity)
+	err := c.cc.Invoke(ctx, DataQualityService_GetQualityAgentActivity_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *dataQualityServiceClient) SendQualityAgentMessage(ctx context.Context, in *SendQualityAgentMessageRequest, opts ...grpc.CallOption) (*QualityAgentSessionMessage, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(QualityAgentSessionMessage)
@@ -1543,6 +1558,10 @@ type DataQualityServiceServer interface {
 	CreateQualityAgent(context.Context, *CreateQualityAgentRequest) (*CreateQualityAgentResponse, error)
 	// Read one agent with its runtime configuration.
 	GetQualityAgent(context.Context, *GetQualityAgentRequest) (*QualityAgent, error)
+	// Read what an agent's lead conversation is doing right now: whether a wake is in
+	// flight, which phase it is in, why it is idle, and how many targets are working in
+	// the background. The owner and administrators may read; it is not audited.
+	GetQualityAgentActivity(context.Context, *GetQualityAgentActivityRequest) (*QualityAgentActivity, error)
 	// Append the owner's message to the agent's conversation and wake it. Only the
 	// agent's owner may send; administrators may read but not talk.
 	SendQualityAgentMessage(context.Context, *SendQualityAgentMessageRequest) (*QualityAgentSessionMessage, error)
@@ -1798,6 +1817,9 @@ func (UnimplementedDataQualityServiceServer) CreateQualityAgent(context.Context,
 }
 func (UnimplementedDataQualityServiceServer) GetQualityAgent(context.Context, *GetQualityAgentRequest) (*QualityAgent, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetQualityAgent not implemented")
+}
+func (UnimplementedDataQualityServiceServer) GetQualityAgentActivity(context.Context, *GetQualityAgentActivityRequest) (*QualityAgentActivity, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetQualityAgentActivity not implemented")
 }
 func (UnimplementedDataQualityServiceServer) SendQualityAgentMessage(context.Context, *SendQualityAgentMessageRequest) (*QualityAgentSessionMessage, error) {
 	return nil, status.Error(codes.Unimplemented, "method SendQualityAgentMessage not implemented")
@@ -2905,6 +2927,24 @@ func _DataQualityService_GetQualityAgent_Handler(srv interface{}, ctx context.Co
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DataQualityService_GetQualityAgentActivity_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetQualityAgentActivityRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DataQualityServiceServer).GetQualityAgentActivity(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DataQualityService_GetQualityAgentActivity_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DataQualityServiceServer).GetQualityAgentActivity(ctx, req.(*GetQualityAgentActivityRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _DataQualityService_SendQualityAgentMessage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(SendQualityAgentMessageRequest)
 	if err := dec(in); err != nil {
@@ -3541,6 +3581,10 @@ var DataQualityService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetQualityAgent",
 			Handler:    _DataQualityService_GetQualityAgent_Handler,
+		},
+		{
+			MethodName: "GetQualityAgentActivity",
+			Handler:    _DataQualityService_GetQualityAgentActivity_Handler,
 		},
 		{
 			MethodName: "SendQualityAgentMessage",

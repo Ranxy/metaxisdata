@@ -533,6 +533,10 @@
               
               
                 <li>
+                  <a href="#metaxisdata.store.QualityAgentActivityState"><span class="badge">E</span>QualityAgentActivityState</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.store.QualityAgentEnrollmentState"><span class="badge">E</span>QualityAgentEnrollmentState</a>
                 </li>
               
@@ -3500,6 +3504,35 @@ returned none; never sent back to the provider. </p></td>
                   <td><p>The last deterministic review that found nothing actionable. </p></td>
                 </tr>
               
+                <tr>
+                  <td>activity_state</td>
+                  <td><a href="#metaxisdata.store.QualityAgentActivityState">QualityAgentActivityState</a></td>
+                  <td></td>
+                  <td><p>The runtime phase of the current wake and its tool detail, model turn and last
+heartbeat. Observability only: no decision reads these. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>activity_detail</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>activity_turn</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>activity_at</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -5873,6 +5906,53 @@ duplicate. The default is false, matching SQL uniqueness. </p></td>
         
       
 
+      
+        <h3 id="metaxisdata.store.QualityAgentActivityState">QualityAgentActivityState</h3>
+        <p>QualityAgentActivityState is the stored runtime phase of one session. IDLE is 1</p><p>so a row that has never woken reads idle. STALE is derived by the API from the</p><p>heartbeat and has no stored value.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTIVITY_STATE_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTIVITY_STATE_IDLE</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTIVITY_STATE_STARTING</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTIVITY_STATE_THINKING</td>
+                <td>3</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTIVITY_STATE_ACTING</td>
+                <td>4</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTIVITY_STATE_REVIEWING</td>
+                <td>5</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
       
         <h3 id="metaxisdata.store.QualityAgentEnrollmentState">QualityAgentEnrollmentState</h3>
         <p>QualityAgentEnrollmentState is the queue state of one target in the runner's</p><p>scope. The enrollment row is the desired state; a session is created lazily</p><p>when the row is admitted.</p>

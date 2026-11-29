@@ -60,6 +60,13 @@ export const DYNAMIC_PREFIXES = [
   // actionKindKey() in src/components/data-quality/QualityAgentCaseActivity.vue maps a
   // ledger action kind to its label key; the checker cannot follow the returned key.
   "qualityAgent.activity.kind",
+  // qualityAgentStatus() in src/utils/qualityAgentActivity.ts returns the pill's label
+  // key (and activityKey() maps a phase to one); the checker cannot follow either.
+  "qualityAgent.activity",
+  // The same helper falls back to the lifecycle labels, which the settings and list
+  // pages still reference statically. Keeping the family exempt means a future
+  // removal of those pages does not turn the dynamic fallback into an unused key.
+  "qualityAgents.state",
   // qualityAgentAskKindKey()/qualityAgentAskStatusKey() in src/utils/qualityAgent.ts
   // map an ask enum to its label key; agentSessionRoleKey() does the same for a
   // session role. The checker cannot follow a key a helper returns.

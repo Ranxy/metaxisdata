@@ -114,7 +114,7 @@ func TestReconcileScopeQueryPinsSafetyPredicates(t *testing.T) {
 		require.Contains(t, blockOutOfScopeSessionsQuery, fragment)
 	}
 	requirePlaceholdersMatchArgs(t, blockOutOfScopeSessionsQuery, []any{
-		"ws", int16(5), int16(3), int64(3),
+		"ws", int16(5), int16(3), int64(3), int16(1),
 	})
 	requirePlaceholdersMatchArgs(t, reconcileOutOfScopeEnrollmentsQuery, []any{
 		"ws", int64(3), []string{"instances/i/databases/d"}, int16(5),

@@ -621,6 +621,14 @@ service DataQualityService {
     option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
   }
 
+  // Read what an agent's lead conversation is doing right now: whether a wake is in
+  // flight, which phase it is in, why it is idle, and how many targets are working in
+  // the background. The owner and administrators may read; it is not audited.
+  rpc GetQualityAgentActivity(GetQualityAgentActivityRequest) returns (QualityAgentActivity) {
+    option (google.api.http) = {get: "/v1/{name=workspaces/*/qualityAgents/*}/activity"};
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+  }
+
   // Append the owner's message to the agent's conversation and wake it. Only the
   // agent's owner may send; administrators may read but not talk.
   rpc SendQualityAgentMessage(SendQualityAgentMessageRequest) returns (QualityAgentSessionMessage) {
@@ -3809,6 +3817,25 @@ enum QualityAgentState {
   QUALITY_AGENT_STATE_DISABLED = 4;
 }
 
+// QualityAgentActivityState is what an agent's lead conversation is doing at this
+// instant. IDLE through REVIEWING are the stored phases; STALE is derived by the
+// server from the heartbeat and is never stored.
+enum QualityAgentActivityState {
+  QUALITY_AGENT_ACTIVITY_STATE_UNSPECIFIED = 0;
+  // No wake is in flight.
+  QUALITY_AGENT_ACTIVITY_STATE_IDLE = 1;
+  // A wake is claimed and has not reached its first boundary.
+  QUALITY_AGENT_ACTIVITY_STATE_STARTING = 2;
+  // Waiting on the model.
+  QUALITY_AGENT_ACTIVITY_STATE_THINKING = 3;
+  // Executing the model's tool calls.
+  QUALITY_AGENT_ACTIVITY_STATE_ACTING = 4;
+  // A deterministic pass: the daily review or the no-model survey.
+  QUALITY_AGENT_ACTIVITY_STATE_REVIEWING = 5;
+  // Leased but without a heartbeat for over two minutes. Derived, never stored.
+  QUALITY_AGENT_ACTIVITY_STATE_STALE = 6;
+}
+
 // QualityAgentReportFrequency is how often an agent's patrol report is generated.
 enum QualityAgentReportFrequency {
   QUALITY_AGENT_REPORT_FREQUENCY_UNSPECIFIED = 0;
@@ -3971,6 +3998,42 @@ message GetQualityAgentRequest {
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference) = {type: "metaxisdata/QualityAgent"}
   ];
+}
+
+// GetQualityAgentActivityRequest reads the live activity of one agent's lead
+// conversation.
+message GetQualityAgentActivityRequest {
+  // Format: workspaces/{workspace}/qualityAgents/{quality_agent}
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = {type: "metaxisdata/QualityAgent"}
+  ];
+}
+
+// QualityAgentActivity is the live runtime projection of one agent: what its lead
+// conversation is doing, why it is idle, and one count of background work. It is
+// not the lifecycle state and it is never stored.
+message QualityAgentActivity {
+  // Format: workspaces/{workspace}/qualityAgentSessions/{session}. The lead
+  // conversation; empty before it exists.
+  string conversation = 1 [(google.api.resource_reference) = {type: "metaxisdata/QualityAgentSession"}];
+  // What the lead conversation is doing; IDLE when it is not running.
+  QualityAgentSessionActivity activity = 2;
+  // The workspace switch that gates every wake; false means no session can start.
+  bool runner_enabled = 3;
+  // The lead is due but no wake has claimed it yet. A due wake is claimed within a
+  // tick; a saturated or blocked runtime can delay it.
+  bool pending = 4;
+  // Target sessions with a live lease. A background digest, not the status.
+  int32 running_subagents = 5;
+  // The lead's scheduled wake. A message or a subagent request moves it to now, so
+  // this is a floor, not a promise.
+  google.protobuf.Timestamp next_wake_time = 6;
+  // A runtime block that stops the lead from waking; empty when it can run.
+  string blocked_code = 7;
+  string blocked_reason = 8;
+  // The server time the projection was taken at.
+  google.protobuf.Timestamp observed_at = 9;
 }
 
 // SendQualityAgentMessageRequest appends the owner's message and wakes the agent.
@@ -5158,6 +5221,18 @@ message QualityAgentSession {
   string parent = 25 [(google.api.resource_reference) = {type: "metaxisdata/QualityAgentSession"}];
   // The model-facing name of a subagent ("orders"); empty for the lead.
   string subagent_name = 26;
+}
+
+// QualityAgentSessionActivity is what one session is doing at this instant. It is a
+// runtime projection of the session row, not its durable state.
+message QualityAgentSessionActivity {
+  QualityAgentActivityState state = 1;
+  // The tools the wake is executing, comma-separated; empty otherwise.
+  string detail = 2;
+  // The model turn of the wake; 0 before the first call.
+  int32 turn = 3;
+  // The last heartbeat the runner recorded while the wake was in flight.
+  google.protobuf.Timestamp heartbeat_time = 4;
 }
 
 // QualityAgentSessionMessage is one append-only transcript entry of a session. (The
