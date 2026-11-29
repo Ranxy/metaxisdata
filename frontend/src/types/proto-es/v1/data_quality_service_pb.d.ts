@@ -7503,6 +7503,106 @@ export declare type GetQualityAgentRequest = Message<"metaxisdata.v1.GetQualityA
 export declare const GetQualityAgentRequestSchema: GenMessage<GetQualityAgentRequest>;
 
 /**
+ * GetQualityAgentActivityRequest reads the live activity of one agent's lead
+ * conversation.
+ *
+ * @generated from message metaxisdata.v1.GetQualityAgentActivityRequest
+ */
+export declare type GetQualityAgentActivityRequest = Message<"metaxisdata.v1.GetQualityAgentActivityRequest"> & {
+  /**
+   * Format: workspaces/{workspace}/qualityAgents/{quality_agent}
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.GetQualityAgentActivityRequest.
+ * Use `create(GetQualityAgentActivityRequestSchema)` to create a new message.
+ */
+export declare const GetQualityAgentActivityRequestSchema: GenMessage<GetQualityAgentActivityRequest>;
+
+/**
+ * QualityAgentActivity is the live runtime projection of one agent: what its lead
+ * conversation is doing, why it is idle, and one count of background work. It is
+ * not the lifecycle state and it is never stored.
+ *
+ * @generated from message metaxisdata.v1.QualityAgentActivity
+ */
+export declare type QualityAgentActivity = Message<"metaxisdata.v1.QualityAgentActivity"> & {
+  /**
+   * Format: workspaces/{workspace}/qualityAgentSessions/{session}. The lead
+   * conversation; empty before it exists.
+   *
+   * @generated from field: string conversation = 1;
+   */
+  conversation: string;
+
+  /**
+   * What the lead conversation is doing; IDLE when it is not running.
+   *
+   * @generated from field: metaxisdata.v1.QualityAgentSessionActivity activity = 2;
+   */
+  activity?: QualityAgentSessionActivity;
+
+  /**
+   * The workspace switch that gates every wake; false means no session can start.
+   *
+   * @generated from field: bool runner_enabled = 3;
+   */
+  runnerEnabled: boolean;
+
+  /**
+   * The lead is due but no wake has claimed it yet. A due wake is claimed within a
+   * tick; a saturated or blocked runtime can delay it.
+   *
+   * @generated from field: bool pending = 4;
+   */
+  pending: boolean;
+
+  /**
+   * Target sessions with a live lease. A background digest, not the status.
+   *
+   * @generated from field: int32 running_subagents = 5;
+   */
+  runningSubagents: number;
+
+  /**
+   * The lead's scheduled wake. A message or a subagent request moves it to now, so
+   * this is a floor, not a promise.
+   *
+   * @generated from field: google.protobuf.Timestamp next_wake_time = 6;
+   */
+  nextWakeTime?: Timestamp;
+
+  /**
+   * A runtime block that stops the lead from waking; empty when it can run.
+   *
+   * @generated from field: string blocked_code = 7;
+   */
+  blockedCode: string;
+
+  /**
+   * @generated from field: string blocked_reason = 8;
+   */
+  blockedReason: string;
+
+  /**
+   * The server time the projection was taken at.
+   *
+   * @generated from field: google.protobuf.Timestamp observed_at = 9;
+   */
+  observedAt?: Timestamp;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityAgentActivity.
+ * Use `create(QualityAgentActivitySchema)` to create a new message.
+ */
+export declare const QualityAgentActivitySchema: GenMessage<QualityAgentActivity>;
+
+/**
  * SendQualityAgentMessageRequest appends the owner's message and wakes the agent.
  *
  * @generated from message metaxisdata.v1.SendQualityAgentMessageRequest
@@ -10509,6 +10609,46 @@ export declare type QualityAgentSession = Message<"metaxisdata.v1.QualityAgentSe
 export declare const QualityAgentSessionSchema: GenMessage<QualityAgentSession>;
 
 /**
+ * QualityAgentSessionActivity is what one session is doing at this instant. It is a
+ * runtime projection of the session row, not its durable state.
+ *
+ * @generated from message metaxisdata.v1.QualityAgentSessionActivity
+ */
+export declare type QualityAgentSessionActivity = Message<"metaxisdata.v1.QualityAgentSessionActivity"> & {
+  /**
+   * @generated from field: metaxisdata.v1.QualityAgentActivityState state = 1;
+   */
+  state: QualityAgentActivityState;
+
+  /**
+   * The tools the wake is executing, comma-separated; empty otherwise.
+   *
+   * @generated from field: string detail = 2;
+   */
+  detail: string;
+
+  /**
+   * The model turn of the wake; 0 before the first call.
+   *
+   * @generated from field: int32 turn = 3;
+   */
+  turn: number;
+
+  /**
+   * The last heartbeat the runner recorded while the wake was in flight.
+   *
+   * @generated from field: google.protobuf.Timestamp heartbeat_time = 4;
+   */
+  heartbeatTime?: Timestamp;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityAgentSessionActivity.
+ * Use `create(QualityAgentSessionActivitySchema)` to create a new message.
+ */
+export declare const QualityAgentSessionActivitySchema: GenMessage<QualityAgentSessionActivity>;
+
+/**
  * QualityAgentSessionMessage is one append-only transcript entry of a session. (The
  * internal store row type is QualityAgentTranscriptMessage; the v1 resource is named
  * after the session so a message always carries its parent in the name.)
@@ -12484,6 +12624,67 @@ export enum QualityAgentState {
 export declare const QualityAgentStateSchema: GenEnum<QualityAgentState>;
 
 /**
+ * QualityAgentActivityState is what an agent's lead conversation is doing at this
+ * instant. IDLE through REVIEWING are the stored phases; STALE is derived by the
+ * server from the heartbeat and is never stored.
+ *
+ * @generated from enum metaxisdata.v1.QualityAgentActivityState
+ */
+export enum QualityAgentActivityState {
+  /**
+   * @generated from enum value: QUALITY_AGENT_ACTIVITY_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * No wake is in flight.
+   *
+   * @generated from enum value: QUALITY_AGENT_ACTIVITY_STATE_IDLE = 1;
+   */
+  IDLE = 1,
+
+  /**
+   * A wake is claimed and has not reached its first boundary.
+   *
+   * @generated from enum value: QUALITY_AGENT_ACTIVITY_STATE_STARTING = 2;
+   */
+  STARTING = 2,
+
+  /**
+   * Waiting on the model.
+   *
+   * @generated from enum value: QUALITY_AGENT_ACTIVITY_STATE_THINKING = 3;
+   */
+  THINKING = 3,
+
+  /**
+   * Executing the model's tool calls.
+   *
+   * @generated from enum value: QUALITY_AGENT_ACTIVITY_STATE_ACTING = 4;
+   */
+  ACTING = 4,
+
+  /**
+   * A deterministic pass: the daily review or the no-model survey.
+   *
+   * @generated from enum value: QUALITY_AGENT_ACTIVITY_STATE_REVIEWING = 5;
+   */
+  REVIEWING = 5,
+
+  /**
+   * Leased but without a heartbeat for over two minutes. Derived, never stored.
+   *
+   * @generated from enum value: QUALITY_AGENT_ACTIVITY_STATE_STALE = 6;
+   */
+  STALE = 6,
+}
+
+/**
+ * Describes the enum metaxisdata.v1.QualityAgentActivityState.
+ */
+export declare const QualityAgentActivityStateSchema: GenEnum<QualityAgentActivityState>;
+
+/**
  * QualityAgentReportFrequency is how often an agent's patrol report is generated.
  *
  * @generated from enum metaxisdata.v1.QualityAgentReportFrequency
@@ -13859,6 +14060,18 @@ export declare const DataQualityService: GenService<{
     methodKind: "unary";
     input: typeof GetQualityAgentRequestSchema;
     output: typeof QualityAgentSchema;
+  },
+  /**
+   * Read what an agent's lead conversation is doing right now: whether a wake is in
+   * flight, which phase it is in, why it is idle, and how many targets are working in
+   * the background. The owner and administrators may read; it is not audited.
+   *
+   * @generated from rpc metaxisdata.v1.DataQualityService.GetQualityAgentActivity
+   */
+  getQualityAgentActivity: {
+    methodKind: "unary";
+    input: typeof GetQualityAgentActivityRequestSchema;
+    output: typeof QualityAgentActivitySchema;
   },
   /**
    * Append the owner's message to the agent's conversation and wake it. Only the

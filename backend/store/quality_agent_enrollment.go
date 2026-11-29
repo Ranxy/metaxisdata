@@ -159,6 +159,7 @@ func (s *Store) MarkQualityAgentEnrollmentsGone(ctx context.Context, workspaceID
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE quality_agent_session s
 		SET state = $4, archived_at = NOW(), next_wake_at = NULL, lease_until = NULL,
+			activity_state = $6, activity_detail = '', activity_turn = 0,
 			revision = revision + 1, updated_at = NOW()
 		WHERE s.workspace_id = $1 AND s.archived_at IS NULL
 			AND s.id IN (
@@ -168,7 +169,8 @@ func (s *Store) MarkQualityAgentEnrollmentsGone(ctx context.Context, workspaceID
 			)`,
 		workspaceID, agentID, databaseRef,
 		int16(storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_ARCHIVED),
-		int16(storepb.QualityAgentEnrollmentState_QUALITY_AGENT_ENROLLMENT_STATE_GONE)); err != nil {
+		int16(storepb.QualityAgentEnrollmentState_QUALITY_AGENT_ENROLLMENT_STATE_GONE),
+		int16(storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_IDLE)); err != nil {
 		return 0, errors.Wrap(err, "failed to archive the sessions of gone targets")
 	}
 	// A gone target's coordination records must not outlive it: the lead would keep
@@ -237,6 +239,7 @@ const blockOutOfScopeSessionsQuery = `
 		SET state = $3, blocked_code = 'out-of-scope',
 			blocked_reason = 'the session''s database is no longer in the runner''s allowlist',
 			next_wake_at = NULL, lease_until = NULL,
+			activity_state = $5, activity_detail = '', activity_turn = 0,
 			revision = revision + 1, updated_at = NOW()
 		WHERE s.workspace_id = $1 AND s.archived_at IS NULL
 			AND (s.state <> $3 OR s.blocked_code IN ('', 'out-of-scope', 'agent-disabled'))
@@ -319,7 +322,8 @@ func (s *Store) ReconcileQualityAgentEnrollmentScope(ctx context.Context, worksp
 		workspaceID,
 		int16(storepb.QualityAgentEnrollmentState_QUALITY_AGENT_ENROLLMENT_STATE_OUT_OF_SCOPE),
 		int16(storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_BLOCKED),
-		agentID); err != nil {
+		agentID,
+		int16(storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_IDLE)); err != nil {
 		return 0, 0, errors.Wrap(err, "failed to block the out-of-scope sessions")
 	}
 	restoreResult, err := tx.ExecContext(ctx, restoreInScopeEnrollmentsQuery,

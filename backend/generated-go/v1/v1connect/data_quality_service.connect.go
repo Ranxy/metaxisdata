@@ -208,6 +208,9 @@ const (
 	// DataQualityServiceGetQualityAgentProcedure is the fully-qualified name of the
 	// DataQualityService's GetQualityAgent RPC.
 	DataQualityServiceGetQualityAgentProcedure = "/metaxisdata.v1.DataQualityService/GetQualityAgent"
+	// DataQualityServiceGetQualityAgentActivityProcedure is the fully-qualified name of the
+	// DataQualityService's GetQualityAgentActivity RPC.
+	DataQualityServiceGetQualityAgentActivityProcedure = "/metaxisdata.v1.DataQualityService/GetQualityAgentActivity"
 	// DataQualityServiceSendQualityAgentMessageProcedure is the fully-qualified name of the
 	// DataQualityService's SendQualityAgentMessage RPC.
 	DataQualityServiceSendQualityAgentMessageProcedure = "/metaxisdata.v1.DataQualityService/SendQualityAgentMessage"
@@ -522,6 +525,10 @@ type DataQualityServiceClient interface {
 	CreateQualityAgent(context.Context, *connect.Request[v1.CreateQualityAgentRequest]) (*connect.Response[v1.CreateQualityAgentResponse], error)
 	// Read one agent with its runtime configuration.
 	GetQualityAgent(context.Context, *connect.Request[v1.GetQualityAgentRequest]) (*connect.Response[v1.QualityAgent], error)
+	// Read what an agent's lead conversation is doing right now: whether a wake is in
+	// flight, which phase it is in, why it is idle, and how many targets are working in
+	// the background. The owner and administrators may read; it is not audited.
+	GetQualityAgentActivity(context.Context, *connect.Request[v1.GetQualityAgentActivityRequest]) (*connect.Response[v1.QualityAgentActivity], error)
 	// Append the owner's message to the agent's conversation and wake it. Only the
 	// agent's owner may send; administrators may read but not talk.
 	SendQualityAgentMessage(context.Context, *connect.Request[v1.SendQualityAgentMessageRequest]) (*connect.Response[v1.QualityAgentSessionMessage], error)
@@ -955,6 +962,12 @@ func NewDataQualityServiceClient(httpClient connect.HTTPClient, baseURL string, 
 			connect.WithSchema(dataQualityServiceMethods.ByName("GetQualityAgent")),
 			connect.WithClientOptions(opts...),
 		),
+		getQualityAgentActivity: connect.NewClient[v1.GetQualityAgentActivityRequest, v1.QualityAgentActivity](
+			httpClient,
+			baseURL+DataQualityServiceGetQualityAgentActivityProcedure,
+			connect.WithSchema(dataQualityServiceMethods.ByName("GetQualityAgentActivity")),
+			connect.WithClientOptions(opts...),
+		),
 		sendQualityAgentMessage: connect.NewClient[v1.SendQualityAgentMessageRequest, v1.QualityAgentSessionMessage](
 			httpClient,
 			baseURL+DataQualityServiceSendQualityAgentMessageProcedure,
@@ -1156,6 +1169,7 @@ type dataQualityServiceClient struct {
 	publishQualityContract               *connect.Client[v1.PublishQualityContractRequest, v1.PublishQualityContractResponse]
 	createQualityAgent                   *connect.Client[v1.CreateQualityAgentRequest, v1.CreateQualityAgentResponse]
 	getQualityAgent                      *connect.Client[v1.GetQualityAgentRequest, v1.QualityAgent]
+	getQualityAgentActivity              *connect.Client[v1.GetQualityAgentActivityRequest, v1.QualityAgentActivity]
 	sendQualityAgentMessage              *connect.Client[v1.SendQualityAgentMessageRequest, v1.QualityAgentSessionMessage]
 	listQualityAgentConversationMessages *connect.Client[v1.ListQualityAgentConversationMessagesRequest, v1.ListQualityAgentConversationMessagesResponse]
 	listQualityAgentReports              *connect.Client[v1.ListQualityAgentReportsRequest, v1.ListQualityAgentReportsResponse]
@@ -1472,6 +1486,11 @@ func (c *dataQualityServiceClient) CreateQualityAgent(ctx context.Context, req *
 // GetQualityAgent calls metaxisdata.v1.DataQualityService.GetQualityAgent.
 func (c *dataQualityServiceClient) GetQualityAgent(ctx context.Context, req *connect.Request[v1.GetQualityAgentRequest]) (*connect.Response[v1.QualityAgent], error) {
 	return c.getQualityAgent.CallUnary(ctx, req)
+}
+
+// GetQualityAgentActivity calls metaxisdata.v1.DataQualityService.GetQualityAgentActivity.
+func (c *dataQualityServiceClient) GetQualityAgentActivity(ctx context.Context, req *connect.Request[v1.GetQualityAgentActivityRequest]) (*connect.Response[v1.QualityAgentActivity], error) {
+	return c.getQualityAgentActivity.CallUnary(ctx, req)
 }
 
 // SendQualityAgentMessage calls metaxisdata.v1.DataQualityService.SendQualityAgentMessage.
@@ -1837,6 +1856,10 @@ type DataQualityServiceHandler interface {
 	CreateQualityAgent(context.Context, *connect.Request[v1.CreateQualityAgentRequest]) (*connect.Response[v1.CreateQualityAgentResponse], error)
 	// Read one agent with its runtime configuration.
 	GetQualityAgent(context.Context, *connect.Request[v1.GetQualityAgentRequest]) (*connect.Response[v1.QualityAgent], error)
+	// Read what an agent's lead conversation is doing right now: whether a wake is in
+	// flight, which phase it is in, why it is idle, and how many targets are working in
+	// the background. The owner and administrators may read; it is not audited.
+	GetQualityAgentActivity(context.Context, *connect.Request[v1.GetQualityAgentActivityRequest]) (*connect.Response[v1.QualityAgentActivity], error)
 	// Append the owner's message to the agent's conversation and wake it. Only the
 	// agent's owner may send; administrators may read but not talk.
 	SendQualityAgentMessage(context.Context, *connect.Request[v1.SendQualityAgentMessageRequest]) (*connect.Response[v1.QualityAgentSessionMessage], error)
@@ -2266,6 +2289,12 @@ func NewDataQualityServiceHandler(svc DataQualityServiceHandler, opts ...connect
 		connect.WithSchema(dataQualityServiceMethods.ByName("GetQualityAgent")),
 		connect.WithHandlerOptions(opts...),
 	)
+	dataQualityServiceGetQualityAgentActivityHandler := connect.NewUnaryHandler(
+		DataQualityServiceGetQualityAgentActivityProcedure,
+		svc.GetQualityAgentActivity,
+		connect.WithSchema(dataQualityServiceMethods.ByName("GetQualityAgentActivity")),
+		connect.WithHandlerOptions(opts...),
+	)
 	dataQualityServiceSendQualityAgentMessageHandler := connect.NewUnaryHandler(
 		DataQualityServiceSendQualityAgentMessageProcedure,
 		svc.SendQualityAgentMessage,
@@ -2522,6 +2551,8 @@ func NewDataQualityServiceHandler(svc DataQualityServiceHandler, opts ...connect
 			dataQualityServiceCreateQualityAgentHandler.ServeHTTP(w, r)
 		case DataQualityServiceGetQualityAgentProcedure:
 			dataQualityServiceGetQualityAgentHandler.ServeHTTP(w, r)
+		case DataQualityServiceGetQualityAgentActivityProcedure:
+			dataQualityServiceGetQualityAgentActivityHandler.ServeHTTP(w, r)
 		case DataQualityServiceSendQualityAgentMessageProcedure:
 			dataQualityServiceSendQualityAgentMessageHandler.ServeHTTP(w, r)
 		case DataQualityServiceListQualityAgentConversationMessagesProcedure:
@@ -2807,6 +2838,10 @@ func (UnimplementedDataQualityServiceHandler) CreateQualityAgent(context.Context
 
 func (UnimplementedDataQualityServiceHandler) GetQualityAgent(context.Context, *connect.Request[v1.GetQualityAgentRequest]) (*connect.Response[v1.QualityAgent], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.DataQualityService.GetQualityAgent is not implemented"))
+}
+
+func (UnimplementedDataQualityServiceHandler) GetQualityAgentActivity(context.Context, *connect.Request[v1.GetQualityAgentActivityRequest]) (*connect.Response[v1.QualityAgentActivity], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.DataQualityService.GetQualityAgentActivity is not implemented"))
 }
 
 func (UnimplementedDataQualityServiceHandler) SendQualityAgentMessage(context.Context, *connect.Request[v1.SendQualityAgentMessageRequest]) (*connect.Response[v1.QualityAgentSessionMessage], error) {

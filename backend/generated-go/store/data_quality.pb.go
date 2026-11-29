@@ -1939,6 +1939,67 @@ func (QualityAgentSessionRole) EnumDescriptor() ([]byte, []int) {
 	return file_store_data_quality_proto_rawDescGZIP(), []int{30}
 }
 
+// QualityAgentActivityState is the stored runtime phase of one session. IDLE is 1
+// so a row that has never woken reads idle. STALE is derived by the API from the
+// heartbeat and has no stored value.
+type QualityAgentActivityState int32
+
+const (
+	QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_UNSPECIFIED QualityAgentActivityState = 0
+	QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_IDLE        QualityAgentActivityState = 1
+	QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_STARTING    QualityAgentActivityState = 2
+	QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_THINKING    QualityAgentActivityState = 3
+	QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_ACTING      QualityAgentActivityState = 4
+	QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_REVIEWING   QualityAgentActivityState = 5
+)
+
+// Enum value maps for QualityAgentActivityState.
+var (
+	QualityAgentActivityState_name = map[int32]string{
+		0: "QUALITY_AGENT_ACTIVITY_STATE_UNSPECIFIED",
+		1: "QUALITY_AGENT_ACTIVITY_STATE_IDLE",
+		2: "QUALITY_AGENT_ACTIVITY_STATE_STARTING",
+		3: "QUALITY_AGENT_ACTIVITY_STATE_THINKING",
+		4: "QUALITY_AGENT_ACTIVITY_STATE_ACTING",
+		5: "QUALITY_AGENT_ACTIVITY_STATE_REVIEWING",
+	}
+	QualityAgentActivityState_value = map[string]int32{
+		"QUALITY_AGENT_ACTIVITY_STATE_UNSPECIFIED": 0,
+		"QUALITY_AGENT_ACTIVITY_STATE_IDLE":        1,
+		"QUALITY_AGENT_ACTIVITY_STATE_STARTING":    2,
+		"QUALITY_AGENT_ACTIVITY_STATE_THINKING":    3,
+		"QUALITY_AGENT_ACTIVITY_STATE_ACTING":      4,
+		"QUALITY_AGENT_ACTIVITY_STATE_REVIEWING":   5,
+	}
+)
+
+func (x QualityAgentActivityState) Enum() *QualityAgentActivityState {
+	p := new(QualityAgentActivityState)
+	*p = x
+	return p
+}
+
+func (x QualityAgentActivityState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QualityAgentActivityState) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_data_quality_proto_enumTypes[31].Descriptor()
+}
+
+func (QualityAgentActivityState) Type() protoreflect.EnumType {
+	return &file_store_data_quality_proto_enumTypes[31]
+}
+
+func (x QualityAgentActivityState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QualityAgentActivityState.Descriptor instead.
+func (QualityAgentActivityState) EnumDescriptor() ([]byte, []int) {
+	return file_store_data_quality_proto_rawDescGZIP(), []int{31}
+}
+
 // QualityAgentEnrollmentState is the queue state of one target in the runner's
 // scope. The enrollment row is the desired state; a session is created lazily
 // when the row is admitted.
@@ -1989,11 +2050,11 @@ func (x QualityAgentEnrollmentState) String() string {
 }
 
 func (QualityAgentEnrollmentState) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[31].Descriptor()
+	return file_store_data_quality_proto_enumTypes[32].Descriptor()
 }
 
 func (QualityAgentEnrollmentState) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[31]
+	return &file_store_data_quality_proto_enumTypes[32]
 }
 
 func (x QualityAgentEnrollmentState) Number() protoreflect.EnumNumber {
@@ -2002,7 +2063,7 @@ func (x QualityAgentEnrollmentState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentEnrollmentState.Descriptor instead.
 func (QualityAgentEnrollmentState) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{31}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{32}
 }
 
 // QualityAgentMessageRole is one entry in a session's conversation.
@@ -2053,11 +2114,11 @@ func (x QualityAgentMessageRole) String() string {
 }
 
 func (QualityAgentMessageRole) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[32].Descriptor()
+	return file_store_data_quality_proto_enumTypes[33].Descriptor()
 }
 
 func (QualityAgentMessageRole) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[32]
+	return &file_store_data_quality_proto_enumTypes[33]
 }
 
 func (x QualityAgentMessageRole) Number() protoreflect.EnumNumber {
@@ -2066,7 +2127,7 @@ func (x QualityAgentMessageRole) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentMessageRole.Descriptor instead.
 func (QualityAgentMessageRole) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{32}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{33}
 }
 
 // QualityAgentMessageAudience says who may read a message. OWNER rows are the
@@ -2104,11 +2165,11 @@ func (x QualityAgentMessageAudience) String() string {
 }
 
 func (QualityAgentMessageAudience) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[33].Descriptor()
+	return file_store_data_quality_proto_enumTypes[34].Descriptor()
 }
 
 func (QualityAgentMessageAudience) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[33]
+	return &file_store_data_quality_proto_enumTypes[34]
 }
 
 func (x QualityAgentMessageAudience) Number() protoreflect.EnumNumber {
@@ -2117,7 +2178,7 @@ func (x QualityAgentMessageAudience) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentMessageAudience.Descriptor instead.
 func (QualityAgentMessageAudience) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{33}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{34}
 }
 
 // QualityAgentMessageIntent classifies an agent-to-agent message.
@@ -2170,11 +2231,11 @@ func (x QualityAgentMessageIntent) String() string {
 }
 
 func (QualityAgentMessageIntent) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[34].Descriptor()
+	return file_store_data_quality_proto_enumTypes[35].Descriptor()
 }
 
 func (QualityAgentMessageIntent) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[34]
+	return &file_store_data_quality_proto_enumTypes[35]
 }
 
 func (x QualityAgentMessageIntent) Number() protoreflect.EnumNumber {
@@ -2183,7 +2244,7 @@ func (x QualityAgentMessageIntent) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentMessageIntent.Descriptor instead.
 func (QualityAgentMessageIntent) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{34}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{35}
 }
 
 // QualityAgentMessageOrigin says what produced a user or engine message.
@@ -2240,11 +2301,11 @@ func (x QualityAgentMessageOrigin) String() string {
 }
 
 func (QualityAgentMessageOrigin) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[35].Descriptor()
+	return file_store_data_quality_proto_enumTypes[36].Descriptor()
 }
 
 func (QualityAgentMessageOrigin) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[35]
+	return &file_store_data_quality_proto_enumTypes[36]
 }
 
 func (x QualityAgentMessageOrigin) Number() protoreflect.EnumNumber {
@@ -2253,7 +2314,7 @@ func (x QualityAgentMessageOrigin) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentMessageOrigin.Descriptor instead.
 func (QualityAgentMessageOrigin) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{35}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{36}
 }
 
 // QualityMemoryKind is what a memory records. Only deterministic asset facts are
@@ -2288,11 +2349,11 @@ func (x QualityMemoryKind) String() string {
 }
 
 func (QualityMemoryKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[36].Descriptor()
+	return file_store_data_quality_proto_enumTypes[37].Descriptor()
 }
 
 func (QualityMemoryKind) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[36]
+	return &file_store_data_quality_proto_enumTypes[37]
 }
 
 func (x QualityMemoryKind) Number() protoreflect.EnumNumber {
@@ -2301,7 +2362,7 @@ func (x QualityMemoryKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityMemoryKind.Descriptor instead.
 func (QualityMemoryKind) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{36}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{37}
 }
 
 // QualityMemoryStatus is where one memory stands. A superseded or expired memory is
@@ -2342,11 +2403,11 @@ func (x QualityMemoryStatus) String() string {
 }
 
 func (QualityMemoryStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[37].Descriptor()
+	return file_store_data_quality_proto_enumTypes[38].Descriptor()
 }
 
 func (QualityMemoryStatus) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[37]
+	return &file_store_data_quality_proto_enumTypes[38]
 }
 
 func (x QualityMemoryStatus) Number() protoreflect.EnumNumber {
@@ -2355,7 +2416,7 @@ func (x QualityMemoryStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityMemoryStatus.Descriptor instead.
 func (QualityMemoryStatus) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{37}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{38}
 }
 
 // QualityMemorySource records who wrote the memory. Asset facts are written by the
@@ -2390,11 +2451,11 @@ func (x QualityMemorySource) String() string {
 }
 
 func (QualityMemorySource) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[38].Descriptor()
+	return file_store_data_quality_proto_enumTypes[39].Descriptor()
 }
 
 func (QualityMemorySource) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[38]
+	return &file_store_data_quality_proto_enumTypes[39]
 }
 
 func (x QualityMemorySource) Number() protoreflect.EnumNumber {
@@ -2403,7 +2464,7 @@ func (x QualityMemorySource) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityMemorySource.Descriptor instead.
 func (QualityMemorySource) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{38}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{39}
 }
 
 // QualityContractChangeKind says which sections of a version changed against its
@@ -2448,11 +2509,11 @@ func (x QualityContractChangeKind) String() string {
 }
 
 func (QualityContractChangeKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[39].Descriptor()
+	return file_store_data_quality_proto_enumTypes[40].Descriptor()
 }
 
 func (QualityContractChangeKind) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[39]
+	return &file_store_data_quality_proto_enumTypes[40]
 }
 
 func (x QualityContractChangeKind) Number() protoreflect.EnumNumber {
@@ -2461,7 +2522,7 @@ func (x QualityContractChangeKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityContractChangeKind.Descriptor instead.
 func (QualityContractChangeKind) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{39}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{40}
 }
 
 // QualityTargetPath is the display snapshot of where a rule's target lived when
@@ -7400,6 +7461,12 @@ type QualityAgentSession struct {
 	SubagentName string `protobuf:"bytes,32,opt,name=subagent_name,json=subagentName,proto3" json:"subagent_name,omitempty"`
 	// The last deterministic review that found nothing actionable.
 	LastReviewedAt *timestamppb.Timestamp `protobuf:"bytes,33,opt,name=last_reviewed_at,json=lastReviewedAt,proto3" json:"last_reviewed_at,omitempty"`
+	// The runtime phase of the current wake and its tool detail, model turn and last
+	// heartbeat. Observability only: no decision reads these.
+	ActivityState  QualityAgentActivityState `protobuf:"varint,34,opt,name=activity_state,json=activityState,proto3,enum=metaxisdata.store.QualityAgentActivityState" json:"activity_state,omitempty"`
+	ActivityDetail string                    `protobuf:"bytes,35,opt,name=activity_detail,json=activityDetail,proto3" json:"activity_detail,omitempty"`
+	ActivityTurn   int32                     `protobuf:"varint,36,opt,name=activity_turn,json=activityTurn,proto3" json:"activity_turn,omitempty"`
+	ActivityAt     *timestamppb.Timestamp    `protobuf:"bytes,37,opt,name=activity_at,json=activityAt,proto3" json:"activity_at,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -7626,6 +7693,34 @@ func (x *QualityAgentSession) GetSubagentName() string {
 func (x *QualityAgentSession) GetLastReviewedAt() *timestamppb.Timestamp {
 	if x != nil {
 		return x.LastReviewedAt
+	}
+	return nil
+}
+
+func (x *QualityAgentSession) GetActivityState() QualityAgentActivityState {
+	if x != nil {
+		return x.ActivityState
+	}
+	return QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_UNSPECIFIED
+}
+
+func (x *QualityAgentSession) GetActivityDetail() string {
+	if x != nil {
+		return x.ActivityDetail
+	}
+	return ""
+}
+
+func (x *QualityAgentSession) GetActivityTurn() int32 {
+	if x != nil {
+		return x.ActivityTurn
+	}
+	return 0
+}
+
+func (x *QualityAgentSession) GetActivityAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ActivityAt
 	}
 	return nil
 }
@@ -9447,7 +9542,7 @@ const file_store_data_quality_proto_rawDesc = "" +
 	"\x04turn\x18\a \x01(\x05R\x04turn\x12;\n" +
 	"\vmeasured_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"measuredAt\x12\x1c\n" +
-	"\testimated\x18\t \x01(\bR\testimated\"\x93\v\n" +
+	"\testimated\x18\t \x01(\bR\testimated\"\xf3\f\n" +
 	"\x13QualityAgentSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1f\n" +
 	"\vresource_id\x18\x02 \x01(\tR\n" +
@@ -9486,7 +9581,12 @@ const file_store_data_quality_proto_rawDesc = "" +
 	"\x04role\x18\x1e \x01(\x0e2*.metaxisdata.store.QualityAgentSessionRoleR\x04role\x12*\n" +
 	"\x11parent_session_id\x18\x1f \x01(\x03R\x0fparentSessionId\x12#\n" +
 	"\rsubagent_name\x18  \x01(\tR\fsubagentName\x12D\n" +
-	"\x10last_reviewed_at\x18! \x01(\v2\x1a.google.protobuf.TimestampR\x0elastReviewedAtJ\x04\b\b\x10\tJ\x04\b\x0e\x10\x0fJ\x04\b\x0f\x10\x10J\x04\b\x17\x10\x18J\x04\b\x1b\x10\x1cR\tobjectiveR\vtokens_usedR\x0econtext_tokensR\n" +
+	"\x10last_reviewed_at\x18! \x01(\v2\x1a.google.protobuf.TimestampR\x0elastReviewedAt\x12S\n" +
+	"\x0eactivity_state\x18\" \x01(\x0e2,.metaxisdata.store.QualityAgentActivityStateR\ractivityState\x12'\n" +
+	"\x0factivity_detail\x18# \x01(\tR\x0eactivityDetail\x12#\n" +
+	"\ractivity_turn\x18$ \x01(\x05R\factivityTurn\x12;\n" +
+	"\vactivity_at\x18% \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"activityAtJ\x04\b\b\x10\tJ\x04\b\x0e\x10\x0fJ\x04\b\x0f\x10\x10J\x04\b\x17\x10\x18J\x04\b\x1b\x10\x1cR\tobjectiveR\vtokens_usedR\x0econtext_tokensR\n" +
 	"created_byR\x06source\"\xa1\a\n" +
 	"\x16QualityAgentEnrollment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12!\n" +
@@ -9825,7 +9925,14 @@ const file_store_data_quality_proto_rawDesc = "" +
 	"\x17QualityAgentSessionRole\x12*\n" +
 	"&QUALITY_AGENT_SESSION_ROLE_UNSPECIFIED\x10\x00\x12#\n" +
 	"\x1fQUALITY_AGENT_SESSION_ROLE_LEAD\x10\x01\x12'\n" +
-	"#QUALITY_AGENT_SESSION_ROLE_SUBAGENT\x10\x02*\xd9\x02\n" +
+	"#QUALITY_AGENT_SESSION_ROLE_SUBAGENT\x10\x02*\x9b\x02\n" +
+	"\x19QualityAgentActivityState\x12,\n" +
+	"(QUALITY_AGENT_ACTIVITY_STATE_UNSPECIFIED\x10\x00\x12%\n" +
+	"!QUALITY_AGENT_ACTIVITY_STATE_IDLE\x10\x01\x12)\n" +
+	"%QUALITY_AGENT_ACTIVITY_STATE_STARTING\x10\x02\x12)\n" +
+	"%QUALITY_AGENT_ACTIVITY_STATE_THINKING\x10\x03\x12'\n" +
+	"#QUALITY_AGENT_ACTIVITY_STATE_ACTING\x10\x04\x12*\n" +
+	"&QUALITY_AGENT_ACTIVITY_STATE_REVIEWING\x10\x05*\xd9\x02\n" +
 	"\x1bQualityAgentEnrollmentState\x12.\n" +
 	"*QUALITY_AGENT_ENROLLMENT_STATE_UNSPECIFIED\x10\x00\x12*\n" +
 	"&QUALITY_AGENT_ENROLLMENT_STATE_PENDING\x10\x01\x12)\n" +
@@ -9894,7 +10001,7 @@ func file_store_data_quality_proto_rawDescGZIP() []byte {
 	return file_store_data_quality_proto_rawDescData
 }
 
-var file_store_data_quality_proto_enumTypes = make([]protoimpl.EnumInfo, 40)
+var file_store_data_quality_proto_enumTypes = make([]protoimpl.EnumInfo, 41)
 var file_store_data_quality_proto_msgTypes = make([]protoimpl.MessageInfo, 73)
 var file_store_data_quality_proto_goTypes = []any{
 	(QualityRuleType)(0),                    // 0: metaxisdata.store.QualityRuleType
@@ -9928,206 +10035,209 @@ var file_store_data_quality_proto_goTypes = []any{
 	(QualityAgentSessionState)(0),           // 28: metaxisdata.store.QualityAgentSessionState
 	(QualityAgentSessionMode)(0),            // 29: metaxisdata.store.QualityAgentSessionMode
 	(QualityAgentSessionRole)(0),            // 30: metaxisdata.store.QualityAgentSessionRole
-	(QualityAgentEnrollmentState)(0),        // 31: metaxisdata.store.QualityAgentEnrollmentState
-	(QualityAgentMessageRole)(0),            // 32: metaxisdata.store.QualityAgentMessageRole
-	(QualityAgentMessageAudience)(0),        // 33: metaxisdata.store.QualityAgentMessageAudience
-	(QualityAgentMessageIntent)(0),          // 34: metaxisdata.store.QualityAgentMessageIntent
-	(QualityAgentMessageOrigin)(0),          // 35: metaxisdata.store.QualityAgentMessageOrigin
-	(QualityMemoryKind)(0),                  // 36: metaxisdata.store.QualityMemoryKind
-	(QualityMemoryStatus)(0),                // 37: metaxisdata.store.QualityMemoryStatus
-	(QualityMemorySource)(0),                // 38: metaxisdata.store.QualityMemorySource
-	(QualityContractChangeKind)(0),          // 39: metaxisdata.store.QualityContractChangeKind
-	(*QualityTargetPath)(nil),               // 40: metaxisdata.store.QualityTargetPath
-	(*QualityFilter)(nil),                   // 41: metaxisdata.store.QualityFilter
-	(*QualityFilterClause)(nil),             // 42: metaxisdata.store.QualityFilterClause
-	(*QualityThresholds)(nil),               // 43: metaxisdata.store.QualityThresholds
-	(*QualityStatusCounts)(nil),             // 44: metaxisdata.store.QualityStatusCounts
-	(*QualityExecutionEvidence)(nil),        // 45: metaxisdata.store.QualityExecutionEvidence
-	(*SegmentObservation)(nil),              // 46: metaxisdata.store.SegmentObservation
-	(*SegmentRecord)(nil),                   // 47: metaxisdata.store.SegmentRecord
-	(*FailureSample)(nil),                   // 48: metaxisdata.store.FailureSample
-	(*ColumnValue)(nil),                     // 49: metaxisdata.store.ColumnValue
-	(*ColumnProfile)(nil),                   // 50: metaxisdata.store.ColumnProfile
-	(*ProfileValue)(nil),                    // 51: metaxisdata.store.ProfileValue
-	(*SemanticLabelEvidence)(nil),           // 52: metaxisdata.store.SemanticLabelEvidence
-	(*QualitySuggestionPayload)(nil),        // 53: metaxisdata.store.QualitySuggestionPayload
-	(*QualitySuggestionQueueSummary)(nil),   // 54: metaxisdata.store.QualitySuggestionQueueSummary
-	(*QualityRuleDraftConfig)(nil),          // 55: metaxisdata.store.QualityRuleDraftConfig
-	(*SemanticLabelSuggestion)(nil),         // 56: metaxisdata.store.SemanticLabelSuggestion
-	(*DataQualityLLMResult)(nil),            // 57: metaxisdata.store.DataQualityLLMResult
-	(*RuleDraftResult)(nil),                 // 58: metaxisdata.store.RuleDraftResult
-	(*ExplanationResult)(nil),               // 59: metaxisdata.store.ExplanationResult
-	(*ExplanationHypothesis)(nil),           // 60: metaxisdata.store.ExplanationHypothesis
-	(*QualityRuleConfig)(nil),               // 61: metaxisdata.store.QualityRuleConfig
-	(*QualityRuleSampling)(nil),             // 62: metaxisdata.store.QualityRuleSampling
-	(*RowCountConfig)(nil),                  // 63: metaxisdata.store.RowCountConfig
-	(*RowCountChangeConfig)(nil),            // 64: metaxisdata.store.RowCountChangeConfig
-	(*NullPercentConfig)(nil),               // 65: metaxisdata.store.NullPercentConfig
-	(*UniqueConfig)(nil),                    // 66: metaxisdata.store.UniqueConfig
-	(*UniqueCombinationConfig)(nil),         // 67: metaxisdata.store.UniqueCombinationConfig
-	(*AcceptedValuesConfig)(nil),            // 68: metaxisdata.store.AcceptedValuesConfig
-	(*AcceptedValuesQuery)(nil),             // 69: metaxisdata.store.AcceptedValuesQuery
-	(*SegmentCheckConfig)(nil),              // 70: metaxisdata.store.SegmentCheckConfig
-	(*RangeConfig)(nil),                     // 71: metaxisdata.store.RangeConfig
-	(*RegexConfig)(nil),                     // 72: metaxisdata.store.RegexConfig
-	(*StringLengthConfig)(nil),              // 73: metaxisdata.store.StringLengthConfig
-	(*ReferentialIntegrityConfig)(nil),      // 74: metaxisdata.store.ReferentialIntegrityConfig
-	(*CrossColumnConfig)(nil),               // 75: metaxisdata.store.CrossColumnConfig
-	(*FreshnessConfig)(nil),                 // 76: metaxisdata.store.FreshnessConfig
-	(*CustomSQLConfig)(nil),                 // 77: metaxisdata.store.CustomSQLConfig
-	(*CelExpressionConfig)(nil),             // 78: metaxisdata.store.CelExpressionConfig
-	(*StandardCodeConfig)(nil),              // 79: metaxisdata.store.StandardCodeConfig
-	(*QualityCodeTableValues)(nil),          // 80: metaxisdata.store.QualityCodeTableValues
-	(*SchemaDriftColumn)(nil),               // 81: metaxisdata.store.SchemaDriftColumn
-	(*SchemaDriftConfig)(nil),               // 82: metaxisdata.store.SchemaDriftConfig
-	(*GroupCheckConfig)(nil),                // 83: metaxisdata.store.GroupCheckConfig
-	(*AggregateConfig)(nil),                 // 84: metaxisdata.store.AggregateConfig
-	(*CrossTableReference)(nil),             // 85: metaxisdata.store.CrossTableReference
-	(*CrossTableConfig)(nil),                // 86: metaxisdata.store.CrossTableConfig
-	(*QualityLLMDiagnostic)(nil),            // 87: metaxisdata.store.QualityLLMDiagnostic
-	(*QualityContractIntentStatement)(nil),  // 88: metaxisdata.store.QualityContractIntentStatement
-	(*QualityContractIntentExemption)(nil),  // 89: metaxisdata.store.QualityContractIntentExemption
-	(*QualityContractIntent)(nil),           // 90: metaxisdata.store.QualityContractIntent
-	(*QualityContractSettings)(nil),         // 91: metaxisdata.store.QualityContractSettings
-	(*QualityContractPlanCoverage)(nil),     // 92: metaxisdata.store.QualityContractPlanCoverage
-	(*QualityContractPlanCadence)(nil),      // 93: metaxisdata.store.QualityContractPlanCadence
-	(*QualityAgentSessionEngineState)(nil),  // 94: metaxisdata.store.QualityAgentSessionEngineState
-	(*QualityAgentSessionContextUsage)(nil), // 95: metaxisdata.store.QualityAgentSessionContextUsage
-	(*QualityAgentSession)(nil),             // 96: metaxisdata.store.QualityAgentSession
-	(*QualityAgentEnrollment)(nil),          // 97: metaxisdata.store.QualityAgentEnrollment
-	(*QualityToolCall)(nil),                 // 98: metaxisdata.store.QualityToolCall
-	(*QualityToolCallList)(nil),             // 99: metaxisdata.store.QualityToolCallList
-	(*QualityAgentMessage)(nil),             // 100: metaxisdata.store.QualityAgentMessage
-	(*QualityMemoryEvidence)(nil),           // 101: metaxisdata.store.QualityMemoryEvidence
-	(*QualityMemoryEvidenceList)(nil),       // 102: metaxisdata.store.QualityMemoryEvidenceList
-	(*QualityContractPlan)(nil),             // 103: metaxisdata.store.QualityContractPlan
-	(*QualityContractSnapshot)(nil),         // 104: metaxisdata.store.QualityContractSnapshot
-	(*QualityContractCheck)(nil),            // 105: metaxisdata.store.QualityContractCheck
-	(*QualityAgentFieldPatch)(nil),          // 106: metaxisdata.store.QualityAgentFieldPatch
-	(*QualityAgentAskQuestionOption)(nil),   // 107: metaxisdata.store.QualityAgentAskQuestionOption
-	(*QualityAgentAskQuestion)(nil),         // 108: metaxisdata.store.QualityAgentAskQuestion
-	(*QualityAgentAskQuestionList)(nil),     // 109: metaxisdata.store.QualityAgentAskQuestionList
-	(*QualityAgentAskAnswer)(nil),           // 110: metaxisdata.store.QualityAgentAskAnswer
-	(*QualityAgentAskAnswerList)(nil),       // 111: metaxisdata.store.QualityAgentAskAnswerList
-	(*QualityAgentRequestChoice)(nil),       // 112: metaxisdata.store.QualityAgentRequestChoice
-	(*timestamppb.Timestamp)(nil),           // 113: google.protobuf.Timestamp
-	(MetaType)(0),                           // 114: metaxisdata.store.MetaType
+	(QualityAgentActivityState)(0),          // 31: metaxisdata.store.QualityAgentActivityState
+	(QualityAgentEnrollmentState)(0),        // 32: metaxisdata.store.QualityAgentEnrollmentState
+	(QualityAgentMessageRole)(0),            // 33: metaxisdata.store.QualityAgentMessageRole
+	(QualityAgentMessageAudience)(0),        // 34: metaxisdata.store.QualityAgentMessageAudience
+	(QualityAgentMessageIntent)(0),          // 35: metaxisdata.store.QualityAgentMessageIntent
+	(QualityAgentMessageOrigin)(0),          // 36: metaxisdata.store.QualityAgentMessageOrigin
+	(QualityMemoryKind)(0),                  // 37: metaxisdata.store.QualityMemoryKind
+	(QualityMemoryStatus)(0),                // 38: metaxisdata.store.QualityMemoryStatus
+	(QualityMemorySource)(0),                // 39: metaxisdata.store.QualityMemorySource
+	(QualityContractChangeKind)(0),          // 40: metaxisdata.store.QualityContractChangeKind
+	(*QualityTargetPath)(nil),               // 41: metaxisdata.store.QualityTargetPath
+	(*QualityFilter)(nil),                   // 42: metaxisdata.store.QualityFilter
+	(*QualityFilterClause)(nil),             // 43: metaxisdata.store.QualityFilterClause
+	(*QualityThresholds)(nil),               // 44: metaxisdata.store.QualityThresholds
+	(*QualityStatusCounts)(nil),             // 45: metaxisdata.store.QualityStatusCounts
+	(*QualityExecutionEvidence)(nil),        // 46: metaxisdata.store.QualityExecutionEvidence
+	(*SegmentObservation)(nil),              // 47: metaxisdata.store.SegmentObservation
+	(*SegmentRecord)(nil),                   // 48: metaxisdata.store.SegmentRecord
+	(*FailureSample)(nil),                   // 49: metaxisdata.store.FailureSample
+	(*ColumnValue)(nil),                     // 50: metaxisdata.store.ColumnValue
+	(*ColumnProfile)(nil),                   // 51: metaxisdata.store.ColumnProfile
+	(*ProfileValue)(nil),                    // 52: metaxisdata.store.ProfileValue
+	(*SemanticLabelEvidence)(nil),           // 53: metaxisdata.store.SemanticLabelEvidence
+	(*QualitySuggestionPayload)(nil),        // 54: metaxisdata.store.QualitySuggestionPayload
+	(*QualitySuggestionQueueSummary)(nil),   // 55: metaxisdata.store.QualitySuggestionQueueSummary
+	(*QualityRuleDraftConfig)(nil),          // 56: metaxisdata.store.QualityRuleDraftConfig
+	(*SemanticLabelSuggestion)(nil),         // 57: metaxisdata.store.SemanticLabelSuggestion
+	(*DataQualityLLMResult)(nil),            // 58: metaxisdata.store.DataQualityLLMResult
+	(*RuleDraftResult)(nil),                 // 59: metaxisdata.store.RuleDraftResult
+	(*ExplanationResult)(nil),               // 60: metaxisdata.store.ExplanationResult
+	(*ExplanationHypothesis)(nil),           // 61: metaxisdata.store.ExplanationHypothesis
+	(*QualityRuleConfig)(nil),               // 62: metaxisdata.store.QualityRuleConfig
+	(*QualityRuleSampling)(nil),             // 63: metaxisdata.store.QualityRuleSampling
+	(*RowCountConfig)(nil),                  // 64: metaxisdata.store.RowCountConfig
+	(*RowCountChangeConfig)(nil),            // 65: metaxisdata.store.RowCountChangeConfig
+	(*NullPercentConfig)(nil),               // 66: metaxisdata.store.NullPercentConfig
+	(*UniqueConfig)(nil),                    // 67: metaxisdata.store.UniqueConfig
+	(*UniqueCombinationConfig)(nil),         // 68: metaxisdata.store.UniqueCombinationConfig
+	(*AcceptedValuesConfig)(nil),            // 69: metaxisdata.store.AcceptedValuesConfig
+	(*AcceptedValuesQuery)(nil),             // 70: metaxisdata.store.AcceptedValuesQuery
+	(*SegmentCheckConfig)(nil),              // 71: metaxisdata.store.SegmentCheckConfig
+	(*RangeConfig)(nil),                     // 72: metaxisdata.store.RangeConfig
+	(*RegexConfig)(nil),                     // 73: metaxisdata.store.RegexConfig
+	(*StringLengthConfig)(nil),              // 74: metaxisdata.store.StringLengthConfig
+	(*ReferentialIntegrityConfig)(nil),      // 75: metaxisdata.store.ReferentialIntegrityConfig
+	(*CrossColumnConfig)(nil),               // 76: metaxisdata.store.CrossColumnConfig
+	(*FreshnessConfig)(nil),                 // 77: metaxisdata.store.FreshnessConfig
+	(*CustomSQLConfig)(nil),                 // 78: metaxisdata.store.CustomSQLConfig
+	(*CelExpressionConfig)(nil),             // 79: metaxisdata.store.CelExpressionConfig
+	(*StandardCodeConfig)(nil),              // 80: metaxisdata.store.StandardCodeConfig
+	(*QualityCodeTableValues)(nil),          // 81: metaxisdata.store.QualityCodeTableValues
+	(*SchemaDriftColumn)(nil),               // 82: metaxisdata.store.SchemaDriftColumn
+	(*SchemaDriftConfig)(nil),               // 83: metaxisdata.store.SchemaDriftConfig
+	(*GroupCheckConfig)(nil),                // 84: metaxisdata.store.GroupCheckConfig
+	(*AggregateConfig)(nil),                 // 85: metaxisdata.store.AggregateConfig
+	(*CrossTableReference)(nil),             // 86: metaxisdata.store.CrossTableReference
+	(*CrossTableConfig)(nil),                // 87: metaxisdata.store.CrossTableConfig
+	(*QualityLLMDiagnostic)(nil),            // 88: metaxisdata.store.QualityLLMDiagnostic
+	(*QualityContractIntentStatement)(nil),  // 89: metaxisdata.store.QualityContractIntentStatement
+	(*QualityContractIntentExemption)(nil),  // 90: metaxisdata.store.QualityContractIntentExemption
+	(*QualityContractIntent)(nil),           // 91: metaxisdata.store.QualityContractIntent
+	(*QualityContractSettings)(nil),         // 92: metaxisdata.store.QualityContractSettings
+	(*QualityContractPlanCoverage)(nil),     // 93: metaxisdata.store.QualityContractPlanCoverage
+	(*QualityContractPlanCadence)(nil),      // 94: metaxisdata.store.QualityContractPlanCadence
+	(*QualityAgentSessionEngineState)(nil),  // 95: metaxisdata.store.QualityAgentSessionEngineState
+	(*QualityAgentSessionContextUsage)(nil), // 96: metaxisdata.store.QualityAgentSessionContextUsage
+	(*QualityAgentSession)(nil),             // 97: metaxisdata.store.QualityAgentSession
+	(*QualityAgentEnrollment)(nil),          // 98: metaxisdata.store.QualityAgentEnrollment
+	(*QualityToolCall)(nil),                 // 99: metaxisdata.store.QualityToolCall
+	(*QualityToolCallList)(nil),             // 100: metaxisdata.store.QualityToolCallList
+	(*QualityAgentMessage)(nil),             // 101: metaxisdata.store.QualityAgentMessage
+	(*QualityMemoryEvidence)(nil),           // 102: metaxisdata.store.QualityMemoryEvidence
+	(*QualityMemoryEvidenceList)(nil),       // 103: metaxisdata.store.QualityMemoryEvidenceList
+	(*QualityContractPlan)(nil),             // 104: metaxisdata.store.QualityContractPlan
+	(*QualityContractSnapshot)(nil),         // 105: metaxisdata.store.QualityContractSnapshot
+	(*QualityContractCheck)(nil),            // 106: metaxisdata.store.QualityContractCheck
+	(*QualityAgentFieldPatch)(nil),          // 107: metaxisdata.store.QualityAgentFieldPatch
+	(*QualityAgentAskQuestionOption)(nil),   // 108: metaxisdata.store.QualityAgentAskQuestionOption
+	(*QualityAgentAskQuestion)(nil),         // 109: metaxisdata.store.QualityAgentAskQuestion
+	(*QualityAgentAskQuestionList)(nil),     // 110: metaxisdata.store.QualityAgentAskQuestionList
+	(*QualityAgentAskAnswer)(nil),           // 111: metaxisdata.store.QualityAgentAskAnswer
+	(*QualityAgentAskAnswerList)(nil),       // 112: metaxisdata.store.QualityAgentAskAnswerList
+	(*QualityAgentRequestChoice)(nil),       // 113: metaxisdata.store.QualityAgentRequestChoice
+	(*timestamppb.Timestamp)(nil),           // 114: google.protobuf.Timestamp
+	(MetaType)(0),                           // 115: metaxisdata.store.MetaType
 }
 var file_store_data_quality_proto_depIdxs = []int32{
-	42,  // 0: metaxisdata.store.QualityFilter.clauses:type_name -> metaxisdata.store.QualityFilterClause
+	43,  // 0: metaxisdata.store.QualityFilter.clauses:type_name -> metaxisdata.store.QualityFilterClause
 	15,  // 1: metaxisdata.store.QualityFilterClause.op:type_name -> metaxisdata.store.QualityFilterOperator
 	14,  // 2: metaxisdata.store.QualityThresholds.comparison:type_name -> metaxisdata.store.QualityComparison
 	13,  // 3: metaxisdata.store.QualityThresholds.on_empty:type_name -> metaxisdata.store.QualityEmptyBehavior
-	48,  // 4: metaxisdata.store.QualityExecutionEvidence.samples:type_name -> metaxisdata.store.FailureSample
-	48,  // 5: metaxisdata.store.QualityExecutionEvidence.passing_samples:type_name -> metaxisdata.store.FailureSample
-	46,  // 6: metaxisdata.store.QualityExecutionEvidence.segments:type_name -> metaxisdata.store.SegmentObservation
-	47,  // 7: metaxisdata.store.SegmentObservation.observed:type_name -> metaxisdata.store.SegmentRecord
-	47,  // 8: metaxisdata.store.SegmentObservation.new_segments:type_name -> metaxisdata.store.SegmentRecord
-	47,  // 9: metaxisdata.store.SegmentObservation.disappeared:type_name -> metaxisdata.store.SegmentRecord
-	113, // 10: metaxisdata.store.SegmentRecord.last_seen:type_name -> google.protobuf.Timestamp
-	49,  // 11: metaxisdata.store.FailureSample.columns:type_name -> metaxisdata.store.ColumnValue
-	51,  // 12: metaxisdata.store.ColumnProfile.top_values:type_name -> metaxisdata.store.ProfileValue
-	55,  // 13: metaxisdata.store.QualitySuggestionPayload.rule:type_name -> metaxisdata.store.QualityRuleDraftConfig
-	56,  // 14: metaxisdata.store.QualitySuggestionPayload.label:type_name -> metaxisdata.store.SemanticLabelSuggestion
-	61,  // 15: metaxisdata.store.QualityRuleDraftConfig.config:type_name -> metaxisdata.store.QualityRuleConfig
+	49,  // 4: metaxisdata.store.QualityExecutionEvidence.samples:type_name -> metaxisdata.store.FailureSample
+	49,  // 5: metaxisdata.store.QualityExecutionEvidence.passing_samples:type_name -> metaxisdata.store.FailureSample
+	47,  // 6: metaxisdata.store.QualityExecutionEvidence.segments:type_name -> metaxisdata.store.SegmentObservation
+	48,  // 7: metaxisdata.store.SegmentObservation.observed:type_name -> metaxisdata.store.SegmentRecord
+	48,  // 8: metaxisdata.store.SegmentObservation.new_segments:type_name -> metaxisdata.store.SegmentRecord
+	48,  // 9: metaxisdata.store.SegmentObservation.disappeared:type_name -> metaxisdata.store.SegmentRecord
+	114, // 10: metaxisdata.store.SegmentRecord.last_seen:type_name -> google.protobuf.Timestamp
+	50,  // 11: metaxisdata.store.FailureSample.columns:type_name -> metaxisdata.store.ColumnValue
+	52,  // 12: metaxisdata.store.ColumnProfile.top_values:type_name -> metaxisdata.store.ProfileValue
+	56,  // 13: metaxisdata.store.QualitySuggestionPayload.rule:type_name -> metaxisdata.store.QualityRuleDraftConfig
+	57,  // 14: metaxisdata.store.QualitySuggestionPayload.label:type_name -> metaxisdata.store.SemanticLabelSuggestion
+	62,  // 15: metaxisdata.store.QualityRuleDraftConfig.config:type_name -> metaxisdata.store.QualityRuleConfig
 	3,   // 16: metaxisdata.store.QualityRuleDraftConfig.severity:type_name -> metaxisdata.store.QualitySeverity
 	17,  // 17: metaxisdata.store.SemanticLabelSuggestion.label:type_name -> metaxisdata.store.QualitySemanticType
-	52,  // 18: metaxisdata.store.SemanticLabelSuggestion.evidence:type_name -> metaxisdata.store.SemanticLabelEvidence
+	53,  // 18: metaxisdata.store.SemanticLabelSuggestion.evidence:type_name -> metaxisdata.store.SemanticLabelEvidence
 	0,   // 19: metaxisdata.store.SemanticLabelSuggestion.suggested_rule_types:type_name -> metaxisdata.store.QualityRuleType
-	58,  // 20: metaxisdata.store.DataQualityLLMResult.rule_draft:type_name -> metaxisdata.store.RuleDraftResult
-	59,  // 21: metaxisdata.store.DataQualityLLMResult.explanation:type_name -> metaxisdata.store.ExplanationResult
-	55,  // 22: metaxisdata.store.RuleDraftResult.suggestions:type_name -> metaxisdata.store.QualityRuleDraftConfig
-	60,  // 23: metaxisdata.store.ExplanationResult.hypotheses:type_name -> metaxisdata.store.ExplanationHypothesis
-	63,  // 24: metaxisdata.store.QualityRuleConfig.row_count:type_name -> metaxisdata.store.RowCountConfig
-	64,  // 25: metaxisdata.store.QualityRuleConfig.row_count_change:type_name -> metaxisdata.store.RowCountChangeConfig
-	65,  // 26: metaxisdata.store.QualityRuleConfig.null_percent:type_name -> metaxisdata.store.NullPercentConfig
-	66,  // 27: metaxisdata.store.QualityRuleConfig.unique:type_name -> metaxisdata.store.UniqueConfig
-	67,  // 28: metaxisdata.store.QualityRuleConfig.unique_combination:type_name -> metaxisdata.store.UniqueCombinationConfig
-	68,  // 29: metaxisdata.store.QualityRuleConfig.accepted_values:type_name -> metaxisdata.store.AcceptedValuesConfig
-	71,  // 30: metaxisdata.store.QualityRuleConfig.range:type_name -> metaxisdata.store.RangeConfig
-	72,  // 31: metaxisdata.store.QualityRuleConfig.regex:type_name -> metaxisdata.store.RegexConfig
-	73,  // 32: metaxisdata.store.QualityRuleConfig.string_length:type_name -> metaxisdata.store.StringLengthConfig
-	74,  // 33: metaxisdata.store.QualityRuleConfig.referential_integrity:type_name -> metaxisdata.store.ReferentialIntegrityConfig
-	75,  // 34: metaxisdata.store.QualityRuleConfig.cross_column:type_name -> metaxisdata.store.CrossColumnConfig
-	76,  // 35: metaxisdata.store.QualityRuleConfig.freshness:type_name -> metaxisdata.store.FreshnessConfig
-	77,  // 36: metaxisdata.store.QualityRuleConfig.custom_sql:type_name -> metaxisdata.store.CustomSQLConfig
-	78,  // 37: metaxisdata.store.QualityRuleConfig.cel_expression:type_name -> metaxisdata.store.CelExpressionConfig
-	82,  // 38: metaxisdata.store.QualityRuleConfig.schema_drift:type_name -> metaxisdata.store.SchemaDriftConfig
-	83,  // 39: metaxisdata.store.QualityRuleConfig.group_check:type_name -> metaxisdata.store.GroupCheckConfig
-	84,  // 40: metaxisdata.store.QualityRuleConfig.aggregate:type_name -> metaxisdata.store.AggregateConfig
-	86,  // 41: metaxisdata.store.QualityRuleConfig.cross_table:type_name -> metaxisdata.store.CrossTableConfig
-	79,  // 42: metaxisdata.store.QualityRuleConfig.standard_code:type_name -> metaxisdata.store.StandardCodeConfig
-	70,  // 43: metaxisdata.store.QualityRuleConfig.segment_check:type_name -> metaxisdata.store.SegmentCheckConfig
+	59,  // 20: metaxisdata.store.DataQualityLLMResult.rule_draft:type_name -> metaxisdata.store.RuleDraftResult
+	60,  // 21: metaxisdata.store.DataQualityLLMResult.explanation:type_name -> metaxisdata.store.ExplanationResult
+	56,  // 22: metaxisdata.store.RuleDraftResult.suggestions:type_name -> metaxisdata.store.QualityRuleDraftConfig
+	61,  // 23: metaxisdata.store.ExplanationResult.hypotheses:type_name -> metaxisdata.store.ExplanationHypothesis
+	64,  // 24: metaxisdata.store.QualityRuleConfig.row_count:type_name -> metaxisdata.store.RowCountConfig
+	65,  // 25: metaxisdata.store.QualityRuleConfig.row_count_change:type_name -> metaxisdata.store.RowCountChangeConfig
+	66,  // 26: metaxisdata.store.QualityRuleConfig.null_percent:type_name -> metaxisdata.store.NullPercentConfig
+	67,  // 27: metaxisdata.store.QualityRuleConfig.unique:type_name -> metaxisdata.store.UniqueConfig
+	68,  // 28: metaxisdata.store.QualityRuleConfig.unique_combination:type_name -> metaxisdata.store.UniqueCombinationConfig
+	69,  // 29: metaxisdata.store.QualityRuleConfig.accepted_values:type_name -> metaxisdata.store.AcceptedValuesConfig
+	72,  // 30: metaxisdata.store.QualityRuleConfig.range:type_name -> metaxisdata.store.RangeConfig
+	73,  // 31: metaxisdata.store.QualityRuleConfig.regex:type_name -> metaxisdata.store.RegexConfig
+	74,  // 32: metaxisdata.store.QualityRuleConfig.string_length:type_name -> metaxisdata.store.StringLengthConfig
+	75,  // 33: metaxisdata.store.QualityRuleConfig.referential_integrity:type_name -> metaxisdata.store.ReferentialIntegrityConfig
+	76,  // 34: metaxisdata.store.QualityRuleConfig.cross_column:type_name -> metaxisdata.store.CrossColumnConfig
+	77,  // 35: metaxisdata.store.QualityRuleConfig.freshness:type_name -> metaxisdata.store.FreshnessConfig
+	78,  // 36: metaxisdata.store.QualityRuleConfig.custom_sql:type_name -> metaxisdata.store.CustomSQLConfig
+	79,  // 37: metaxisdata.store.QualityRuleConfig.cel_expression:type_name -> metaxisdata.store.CelExpressionConfig
+	83,  // 38: metaxisdata.store.QualityRuleConfig.schema_drift:type_name -> metaxisdata.store.SchemaDriftConfig
+	84,  // 39: metaxisdata.store.QualityRuleConfig.group_check:type_name -> metaxisdata.store.GroupCheckConfig
+	85,  // 40: metaxisdata.store.QualityRuleConfig.aggregate:type_name -> metaxisdata.store.AggregateConfig
+	87,  // 41: metaxisdata.store.QualityRuleConfig.cross_table:type_name -> metaxisdata.store.CrossTableConfig
+	80,  // 42: metaxisdata.store.QualityRuleConfig.standard_code:type_name -> metaxisdata.store.StandardCodeConfig
+	71,  // 43: metaxisdata.store.QualityRuleConfig.segment_check:type_name -> metaxisdata.store.SegmentCheckConfig
 	12,  // 44: metaxisdata.store.QualityRuleConfig.threshold_metric:type_name -> metaxisdata.store.QualityThresholdMetric
-	41,  // 45: metaxisdata.store.QualityRuleConfig.filter:type_name -> metaxisdata.store.QualityFilter
+	42,  // 45: metaxisdata.store.QualityRuleConfig.filter:type_name -> metaxisdata.store.QualityFilter
 	13,  // 46: metaxisdata.store.QualityRuleConfig.on_empty:type_name -> metaxisdata.store.QualityEmptyBehavior
-	62,  // 47: metaxisdata.store.QualityRuleConfig.sampling:type_name -> metaxisdata.store.QualityRuleSampling
-	69,  // 48: metaxisdata.store.AcceptedValuesConfig.query:type_name -> metaxisdata.store.AcceptedValuesQuery
+	63,  // 47: metaxisdata.store.QualityRuleConfig.sampling:type_name -> metaxisdata.store.QualityRuleSampling
+	70,  // 48: metaxisdata.store.AcceptedValuesConfig.query:type_name -> metaxisdata.store.AcceptedValuesQuery
 	16,  // 49: metaxisdata.store.CrossColumnConfig.op:type_name -> metaxisdata.store.QualityComparisonOperator
 	1,   // 50: metaxisdata.store.StandardCodeConfig.standard:type_name -> metaxisdata.store.QualityStandardCode
-	81,  // 51: metaxisdata.store.SchemaDriftConfig.expected_columns:type_name -> metaxisdata.store.SchemaDriftColumn
+	82,  // 51: metaxisdata.store.SchemaDriftConfig.expected_columns:type_name -> metaxisdata.store.SchemaDriftColumn
 	23,  // 52: metaxisdata.store.AggregateConfig.function:type_name -> metaxisdata.store.QualityAggregateFunction
-	114, // 53: metaxisdata.store.CrossTableReference.meta_type:type_name -> metaxisdata.store.MetaType
-	40,  // 54: metaxisdata.store.CrossTableReference.path:type_name -> metaxisdata.store.QualityTargetPath
+	115, // 53: metaxisdata.store.CrossTableReference.meta_type:type_name -> metaxisdata.store.MetaType
+	41,  // 54: metaxisdata.store.CrossTableReference.path:type_name -> metaxisdata.store.QualityTargetPath
 	23,  // 55: metaxisdata.store.CrossTableConfig.left_function:type_name -> metaxisdata.store.QualityAggregateFunction
 	23,  // 56: metaxisdata.store.CrossTableConfig.right_function:type_name -> metaxisdata.store.QualityAggregateFunction
-	85,  // 57: metaxisdata.store.CrossTableConfig.reference:type_name -> metaxisdata.store.CrossTableReference
-	41,  // 58: metaxisdata.store.CrossTableConfig.right_filter:type_name -> metaxisdata.store.QualityFilter
+	86,  // 57: metaxisdata.store.CrossTableConfig.reference:type_name -> metaxisdata.store.CrossTableReference
+	42,  // 58: metaxisdata.store.CrossTableConfig.right_filter:type_name -> metaxisdata.store.QualityFilter
 	25,  // 59: metaxisdata.store.QualityContractIntentStatement.property:type_name -> metaxisdata.store.QualityCoverageProperty
 	25,  // 60: metaxisdata.store.QualityContractIntentExemption.property:type_name -> metaxisdata.store.QualityCoverageProperty
 	24,  // 61: metaxisdata.store.QualityContractIntent.criticality:type_name -> metaxisdata.store.QualityContractCriticality
-	88,  // 62: metaxisdata.store.QualityContractIntent.statements:type_name -> metaxisdata.store.QualityContractIntentStatement
-	89,  // 63: metaxisdata.store.QualityContractIntent.exemptions:type_name -> metaxisdata.store.QualityContractIntentExemption
+	89,  // 62: metaxisdata.store.QualityContractIntent.statements:type_name -> metaxisdata.store.QualityContractIntentStatement
+	90,  // 63: metaxisdata.store.QualityContractIntent.exemptions:type_name -> metaxisdata.store.QualityContractIntentExemption
 	26,  // 64: metaxisdata.store.QualityContractIntent.source:type_name -> metaxisdata.store.QualityContractIntentSource
-	41,  // 65: metaxisdata.store.QualityContractSettings.filter:type_name -> metaxisdata.store.QualityFilter
+	42,  // 65: metaxisdata.store.QualityContractSettings.filter:type_name -> metaxisdata.store.QualityFilter
 	3,   // 66: metaxisdata.store.QualityContractSettings.default_severity:type_name -> metaxisdata.store.QualitySeverity
-	90,  // 67: metaxisdata.store.QualityContractSettings.intent:type_name -> metaxisdata.store.QualityContractIntent
+	91,  // 67: metaxisdata.store.QualityContractSettings.intent:type_name -> metaxisdata.store.QualityContractIntent
 	25,  // 68: metaxisdata.store.QualityContractPlanCoverage.property:type_name -> metaxisdata.store.QualityCoverageProperty
 	27,  // 69: metaxisdata.store.QualityContractPlanCoverage.source:type_name -> metaxisdata.store.QualityCoverageSource
-	113, // 70: metaxisdata.store.QualityAgentSessionContextUsage.measured_at:type_name -> google.protobuf.Timestamp
+	114, // 70: metaxisdata.store.QualityAgentSessionContextUsage.measured_at:type_name -> google.protobuf.Timestamp
 	28,  // 71: metaxisdata.store.QualityAgentSession.state:type_name -> metaxisdata.store.QualityAgentSessionState
-	94,  // 72: metaxisdata.store.QualityAgentSession.engine_state:type_name -> metaxisdata.store.QualityAgentSessionEngineState
-	113, // 73: metaxisdata.store.QualityAgentSession.next_wake_at:type_name -> google.protobuf.Timestamp
-	113, // 74: metaxisdata.store.QualityAgentSession.lease_until:type_name -> google.protobuf.Timestamp
-	113, // 75: metaxisdata.store.QualityAgentSession.created_at:type_name -> google.protobuf.Timestamp
-	113, // 76: metaxisdata.store.QualityAgentSession.updated_at:type_name -> google.protobuf.Timestamp
-	113, // 77: metaxisdata.store.QualityAgentSession.archived_at:type_name -> google.protobuf.Timestamp
+	95,  // 72: metaxisdata.store.QualityAgentSession.engine_state:type_name -> metaxisdata.store.QualityAgentSessionEngineState
+	114, // 73: metaxisdata.store.QualityAgentSession.next_wake_at:type_name -> google.protobuf.Timestamp
+	114, // 74: metaxisdata.store.QualityAgentSession.lease_until:type_name -> google.protobuf.Timestamp
+	114, // 75: metaxisdata.store.QualityAgentSession.created_at:type_name -> google.protobuf.Timestamp
+	114, // 76: metaxisdata.store.QualityAgentSession.updated_at:type_name -> google.protobuf.Timestamp
+	114, // 77: metaxisdata.store.QualityAgentSession.archived_at:type_name -> google.protobuf.Timestamp
 	29,  // 78: metaxisdata.store.QualityAgentSession.mode:type_name -> metaxisdata.store.QualityAgentSessionMode
-	95,  // 79: metaxisdata.store.QualityAgentSession.context_usage:type_name -> metaxisdata.store.QualityAgentSessionContextUsage
+	96,  // 79: metaxisdata.store.QualityAgentSession.context_usage:type_name -> metaxisdata.store.QualityAgentSessionContextUsage
 	30,  // 80: metaxisdata.store.QualityAgentSession.role:type_name -> metaxisdata.store.QualityAgentSessionRole
-	113, // 81: metaxisdata.store.QualityAgentSession.last_reviewed_at:type_name -> google.protobuf.Timestamp
-	31,  // 82: metaxisdata.store.QualityAgentEnrollment.state:type_name -> metaxisdata.store.QualityAgentEnrollmentState
-	29,  // 83: metaxisdata.store.QualityAgentEnrollment.mode:type_name -> metaxisdata.store.QualityAgentSessionMode
-	113, // 84: metaxisdata.store.QualityAgentEnrollment.last_triaged_at:type_name -> google.protobuf.Timestamp
-	113, // 85: metaxisdata.store.QualityAgentEnrollment.next_review_at:type_name -> google.protobuf.Timestamp
-	113, // 86: metaxisdata.store.QualityAgentEnrollment.discovered_at:type_name -> google.protobuf.Timestamp
-	113, // 87: metaxisdata.store.QualityAgentEnrollment.last_seen_at:type_name -> google.protobuf.Timestamp
-	113, // 88: metaxisdata.store.QualityAgentEnrollment.created_at:type_name -> google.protobuf.Timestamp
-	113, // 89: metaxisdata.store.QualityAgentEnrollment.updated_at:type_name -> google.protobuf.Timestamp
-	98,  // 90: metaxisdata.store.QualityToolCallList.tool_calls:type_name -> metaxisdata.store.QualityToolCall
-	32,  // 91: metaxisdata.store.QualityAgentMessage.role:type_name -> metaxisdata.store.QualityAgentMessageRole
-	35,  // 92: metaxisdata.store.QualityAgentMessage.origin:type_name -> metaxisdata.store.QualityAgentMessageOrigin
-	99,  // 93: metaxisdata.store.QualityAgentMessage.tool_calls:type_name -> metaxisdata.store.QualityToolCallList
-	113, // 94: metaxisdata.store.QualityAgentMessage.created_at:type_name -> google.protobuf.Timestamp
-	34,  // 95: metaxisdata.store.QualityAgentMessage.intent:type_name -> metaxisdata.store.QualityAgentMessageIntent
-	33,  // 96: metaxisdata.store.QualityAgentMessage.audience:type_name -> metaxisdata.store.QualityAgentMessageAudience
-	101, // 97: metaxisdata.store.QualityMemoryEvidenceList.evidence:type_name -> metaxisdata.store.QualityMemoryEvidence
-	92,  // 98: metaxisdata.store.QualityContractPlan.coverage:type_name -> metaxisdata.store.QualityContractPlanCoverage
-	93,  // 99: metaxisdata.store.QualityContractPlan.cadence:type_name -> metaxisdata.store.QualityContractPlanCadence
-	91,  // 100: metaxisdata.store.QualityContractSnapshot.settings:type_name -> metaxisdata.store.QualityContractSettings
-	105, // 101: metaxisdata.store.QualityContractSnapshot.checks:type_name -> metaxisdata.store.QualityContractCheck
-	103, // 102: metaxisdata.store.QualityContractSnapshot.plan:type_name -> metaxisdata.store.QualityContractPlan
-	0,   // 103: metaxisdata.store.QualityContractCheck.rule_type:type_name -> metaxisdata.store.QualityRuleType
-	3,   // 104: metaxisdata.store.QualityContractCheck.severity:type_name -> metaxisdata.store.QualitySeverity
-	107, // 105: metaxisdata.store.QualityAgentAskQuestion.options:type_name -> metaxisdata.store.QualityAgentAskQuestionOption
-	108, // 106: metaxisdata.store.QualityAgentAskQuestionList.questions:type_name -> metaxisdata.store.QualityAgentAskQuestion
-	110, // 107: metaxisdata.store.QualityAgentAskAnswerList.answers:type_name -> metaxisdata.store.QualityAgentAskAnswer
-	107, // 108: metaxisdata.store.QualityAgentRequestChoice.options:type_name -> metaxisdata.store.QualityAgentAskQuestionOption
-	109, // [109:109] is the sub-list for method output_type
-	109, // [109:109] is the sub-list for method input_type
-	109, // [109:109] is the sub-list for extension type_name
-	109, // [109:109] is the sub-list for extension extendee
-	0,   // [0:109] is the sub-list for field type_name
+	114, // 81: metaxisdata.store.QualityAgentSession.last_reviewed_at:type_name -> google.protobuf.Timestamp
+	31,  // 82: metaxisdata.store.QualityAgentSession.activity_state:type_name -> metaxisdata.store.QualityAgentActivityState
+	114, // 83: metaxisdata.store.QualityAgentSession.activity_at:type_name -> google.protobuf.Timestamp
+	32,  // 84: metaxisdata.store.QualityAgentEnrollment.state:type_name -> metaxisdata.store.QualityAgentEnrollmentState
+	29,  // 85: metaxisdata.store.QualityAgentEnrollment.mode:type_name -> metaxisdata.store.QualityAgentSessionMode
+	114, // 86: metaxisdata.store.QualityAgentEnrollment.last_triaged_at:type_name -> google.protobuf.Timestamp
+	114, // 87: metaxisdata.store.QualityAgentEnrollment.next_review_at:type_name -> google.protobuf.Timestamp
+	114, // 88: metaxisdata.store.QualityAgentEnrollment.discovered_at:type_name -> google.protobuf.Timestamp
+	114, // 89: metaxisdata.store.QualityAgentEnrollment.last_seen_at:type_name -> google.protobuf.Timestamp
+	114, // 90: metaxisdata.store.QualityAgentEnrollment.created_at:type_name -> google.protobuf.Timestamp
+	114, // 91: metaxisdata.store.QualityAgentEnrollment.updated_at:type_name -> google.protobuf.Timestamp
+	99,  // 92: metaxisdata.store.QualityToolCallList.tool_calls:type_name -> metaxisdata.store.QualityToolCall
+	33,  // 93: metaxisdata.store.QualityAgentMessage.role:type_name -> metaxisdata.store.QualityAgentMessageRole
+	36,  // 94: metaxisdata.store.QualityAgentMessage.origin:type_name -> metaxisdata.store.QualityAgentMessageOrigin
+	100, // 95: metaxisdata.store.QualityAgentMessage.tool_calls:type_name -> metaxisdata.store.QualityToolCallList
+	114, // 96: metaxisdata.store.QualityAgentMessage.created_at:type_name -> google.protobuf.Timestamp
+	35,  // 97: metaxisdata.store.QualityAgentMessage.intent:type_name -> metaxisdata.store.QualityAgentMessageIntent
+	34,  // 98: metaxisdata.store.QualityAgentMessage.audience:type_name -> metaxisdata.store.QualityAgentMessageAudience
+	102, // 99: metaxisdata.store.QualityMemoryEvidenceList.evidence:type_name -> metaxisdata.store.QualityMemoryEvidence
+	93,  // 100: metaxisdata.store.QualityContractPlan.coverage:type_name -> metaxisdata.store.QualityContractPlanCoverage
+	94,  // 101: metaxisdata.store.QualityContractPlan.cadence:type_name -> metaxisdata.store.QualityContractPlanCadence
+	92,  // 102: metaxisdata.store.QualityContractSnapshot.settings:type_name -> metaxisdata.store.QualityContractSettings
+	106, // 103: metaxisdata.store.QualityContractSnapshot.checks:type_name -> metaxisdata.store.QualityContractCheck
+	104, // 104: metaxisdata.store.QualityContractSnapshot.plan:type_name -> metaxisdata.store.QualityContractPlan
+	0,   // 105: metaxisdata.store.QualityContractCheck.rule_type:type_name -> metaxisdata.store.QualityRuleType
+	3,   // 106: metaxisdata.store.QualityContractCheck.severity:type_name -> metaxisdata.store.QualitySeverity
+	108, // 107: metaxisdata.store.QualityAgentAskQuestion.options:type_name -> metaxisdata.store.QualityAgentAskQuestionOption
+	109, // 108: metaxisdata.store.QualityAgentAskQuestionList.questions:type_name -> metaxisdata.store.QualityAgentAskQuestion
+	111, // 109: metaxisdata.store.QualityAgentAskAnswerList.answers:type_name -> metaxisdata.store.QualityAgentAskAnswer
+	108, // 110: metaxisdata.store.QualityAgentRequestChoice.options:type_name -> metaxisdata.store.QualityAgentAskQuestionOption
+	111, // [111:111] is the sub-list for method output_type
+	111, // [111:111] is the sub-list for method input_type
+	111, // [111:111] is the sub-list for extension type_name
+	111, // [111:111] is the sub-list for extension extendee
+	0,   // [0:111] is the sub-list for field type_name
 }
 
 func init() { file_store_data_quality_proto_init() }
@@ -10199,7 +10309,7 @@ func file_store_data_quality_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_store_data_quality_proto_rawDesc), len(file_store_data_quality_proto_rawDesc)),
-			NumEnums:      40,
+			NumEnums:      41,
 			NumMessages:   73,
 			NumExtensions: 0,
 			NumServices:   0,

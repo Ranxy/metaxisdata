@@ -2,6 +2,7 @@ package qualitysessionrunner
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -32,6 +33,53 @@ type fakeStore struct {
 	parkedEnrollment     string
 	enrollmentNextReview time.Time
 	blockedSessions      []*store.QualityAgentSessionMessage
+	mu                   sync.Mutex
+	activities           []storepb.QualityAgentActivityState
+	heartbeats           int
+	heartbeatCh          chan struct{}
+	heartbeatFalse       bool
+	heartbeatStop        chan struct{}
+}
+
+func (f *fakeStore) SetQualityAgentSessionActivity(_ context.Context, _ string, state storepb.QualityAgentActivityState, _ string, _ int32, _, _ time.Time) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.activities = append(f.activities, state)
+	return true, nil
+}
+
+func (f *fakeStore) HeartbeatQualityAgentSessionActivity(context.Context, string, time.Time, time.Time) (bool, error) {
+	f.mu.Lock()
+	f.heartbeats++
+	notify := f.heartbeatCh
+	stop := f.heartbeatStop
+	f.mu.Unlock()
+	if notify != nil {
+		select {
+		case notify <- struct{}{}:
+		default:
+		}
+	}
+	if f.heartbeatFalse && stop != nil {
+		select {
+		case stop <- struct{}{}:
+		default:
+		}
+		return false, nil
+	}
+	return true, nil
+}
+
+func (f *fakeStore) heartbeatCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.heartbeats
+}
+
+func (f *fakeStore) activityStates() []storepb.QualityAgentActivityState {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]storepb.QualityAgentActivityState{}, f.activities...)
 }
 
 func (f *fakeStore) ListQualityAgentSessionsByBlockedCode(context.Context, string, int) ([]*store.QualityAgentSessionMessage, error) {
@@ -120,16 +168,24 @@ func (f *fakeStore) UpdateQualityAgentEnrollmentAfterTriage(_ context.Context, r
 
 // fakeEngine reports one fixed outcome.
 type fakeEngine struct {
-	outcome    agentrunner.Outcome
-	err        error
-	called     int
-	skipModel  bool
-	reviewed   int
-	reviewWake *time.Time
+	outcome     agentrunner.Outcome
+	err         error
+	called      int
+	skipModel   bool
+	reviewed    int
+	reviewWake  *time.Time
+	wakeStarted chan struct{}
+	wakeGate    chan struct{}
 }
 
 func (f *fakeEngine) Wake(context.Context, *store.QualityAgentSessionMessage, agentrunner.Options) (agentrunner.Outcome, error) {
 	f.called++
+	if f.wakeStarted != nil {
+		close(f.wakeStarted)
+	}
+	if f.wakeGate != nil {
+		<-f.wakeGate
+	}
 	return f.outcome, f.err
 }
 
@@ -143,6 +199,9 @@ func (f *fakeEngine) Review(context.Context, *store.QualityAgentSessionMessage) 
 }
 
 func testSession() *store.QualityAgentSessionMessage {
+	// A claimed session always carries the lease the claim returned; the runner's
+	// activity writes and heartbeat use it as their ownership token.
+	lease := time.Unix(20_000, 0).UTC()
 	return &store.QualityAgentSessionMessage{
 		ID:          1,
 		ResourceID:  "session-1",
@@ -153,6 +212,7 @@ func testSession() *store.QualityAgentSessionMessage {
 		Kind:        1,
 		Revision:    4,
 		State:       storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_ENABLED,
+		LeaseUntil:  &lease,
 	}
 }
 
@@ -465,4 +525,65 @@ func TestHostRunsADeterministicReviewWithoutAWake(t *testing.T) {
 	runner.host(context.Background(), testSession())
 	require.Zero(t, engine.called, "a no-op review must not call the model wake")
 	require.Equal(t, 1, engine.reviewed)
+}
+
+// A model wake can run for minutes; the heartbeat keeps its activity fresh while the
+// wake is in flight, so the home cannot mistake a slow call for a dead process.
+func TestHostHeartbeatsASlowWake(t *testing.T) {
+	t.Parallel()
+
+	stores := &fakeStore{heartbeatCh: make(chan struct{}, 1)}
+	engine := &fakeEngine{wakeStarted: make(chan struct{}), wakeGate: make(chan struct{})}
+	runner := testRunner(stores, engine)
+	runner.heartbeat = time.Millisecond
+	done := make(chan struct{})
+	go func() {
+		runner.host(context.Background(), testSession())
+		close(done)
+	}()
+	<-engine.wakeStarted
+	select {
+	case <-stores.heartbeatCh:
+	case <-time.After(time.Second):
+		t.Fatal("the wake was slow but no heartbeat was recorded")
+	}
+	close(engine.wakeGate)
+	<-done
+}
+
+// A beat that reports the lease is gone ends the ticker: one wake must never keep
+// refreshing a row another wake now owns.
+func TestHostStopsHeartbeatingWhenTheLeaseIsGone(t *testing.T) {
+	t.Parallel()
+
+	stores := &fakeStore{heartbeatFalse: true, heartbeatStop: make(chan struct{}, 1)}
+	engine := &fakeEngine{wakeStarted: make(chan struct{}), wakeGate: make(chan struct{})}
+	runner := testRunner(stores, engine)
+	runner.heartbeat = time.Millisecond
+	done := make(chan struct{})
+	go func() {
+		runner.host(context.Background(), testSession())
+		close(done)
+	}()
+	<-engine.wakeStarted
+	select {
+	case <-stores.heartbeatStop:
+	case <-time.After(time.Second):
+		t.Fatal("the heartbeat did not observe a lost lease")
+	}
+	close(engine.wakeGate)
+	<-done
+	require.Equal(t, 1, stores.heartbeatCount(), "the ticker must stop after the lease is lost")
+}
+
+// The deterministic review is not a model wake; the rail must say reviewing rather
+// than leaving the session on its claim's STARTING phase.
+func TestHostRecordsReviewingBeforeADeterministicReview(t *testing.T) {
+	t.Parallel()
+
+	stores := &fakeStore{}
+	runner := testRunner(stores, &fakeEngine{skipModel: true})
+	runner.host(context.Background(), testSession())
+	require.Contains(t, stores.activityStates(),
+		storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_REVIEWING)
 }

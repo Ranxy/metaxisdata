@@ -31,7 +31,7 @@ func TestClaimDueQualityAgentSessionsQueryPinsTheWakePredicate(t *testing.T) {
 		require.Contains(t, claimDueQualityAgentSessionsQuery, fragment)
 	}
 	requirePlaceholdersMatchArgs(t, claimDueQualityAgentSessionsQuery, []any{
-		time.Now(), time.Now(), int16(1), 2, int16(3), []string{"token-budget"},
+		time.Now(), time.Now(), int16(1), 2, int16(3), []string{"token-budget"}, int16(2),
 	})
 }
 
@@ -46,6 +46,67 @@ func TestUpdateQualityAgentSessionContextUsageKeepsStateUntouched(t *testing.T) 
 	require.NotContains(t, updateQualityAgentSessionContextUsageQuery, "revision")
 	require.NotContains(t, updateQualityAgentSessionContextUsageQuery, "updated_at")
 	requirePlaceholdersMatchArgs(t, updateQualityAgentSessionContextUsageQuery, []any{"res", []byte(`{}`)})
+}
+
+// The activity snapshot is observability: it must not bump the revision a human CAS
+// compares or reorder the list through updated_at, and it must carry the exact lease
+// the wake claimed so an orphaned wake cannot repaint a re-claimed session.
+func TestSetQualityAgentSessionActivityKeepsStateUntouched(t *testing.T) {
+	t.Parallel()
+
+	require.Contains(t, setQualityAgentSessionActivityQuery, "activity_state = $2")
+	require.Contains(t, setQualityAgentSessionActivityQuery, "archived_at IS NULL")
+	require.Contains(t, setQualityAgentSessionActivityQuery, "lease_until = $6")
+	require.NotContains(t, setQualityAgentSessionActivityQuery, "revision")
+	require.NotContains(t, setQualityAgentSessionActivityQuery, "updated_at")
+	requirePlaceholdersMatchArgs(t, setQualityAgentSessionActivityQuery,
+		[]any{"res", int16(3), "get_table_context", int32(2), time.Unix(1000, 0).UTC(), time.Unix(2000, 0).UTC()})
+}
+
+// The heartbeat is monotonic so a tick that raced the release cannot move the clock
+// backwards, and it is scoped to the owned lease like the phase write.
+func TestHeartbeatQualityAgentSessionActivityIsMonotonic(t *testing.T) {
+	t.Parallel()
+
+	require.Contains(t, heartbeatQualityAgentSessionActivityQuery, "activity_at = $2")
+	require.Contains(t, heartbeatQualityAgentSessionActivityQuery, "lease_until = $3")
+	require.Contains(t, heartbeatQualityAgentSessionActivityQuery, "activity_at IS NULL OR activity_at < $2")
+	require.NotContains(t, heartbeatQualityAgentSessionActivityQuery, "revision")
+	require.NotContains(t, heartbeatQualityAgentSessionActivityQuery, "updated_at")
+	requirePlaceholdersMatchArgs(t, heartbeatQualityAgentSessionActivityQuery,
+		[]any{"res", time.Unix(1000, 0).UTC(), time.Unix(2000, 0).UTC()})
+}
+
+// The background digest counts target sessions only and uses the literal role so the
+// partial index on the leased target set applies.
+func TestCountRunningQualityAgentSubagentsQueryIsScopedToTargets(t *testing.T) {
+	t.Parallel()
+
+	require.Contains(t, countRunningQualityAgentSubagentsQuery, "agent_id = $1")
+	require.Contains(t, countRunningQualityAgentSubagentsQuery, "role = 2")
+	require.Contains(t, countRunningQualityAgentSubagentsQuery, "lease_until > $2")
+	require.Contains(t, countRunningQualityAgentSubagentsQuery, "archived_at IS NULL")
+	requirePlaceholdersMatchArgs(t, countRunningQualityAgentSubagentsQuery,
+		[]any{int64(1), time.Unix(1000, 0).UTC()})
+}
+
+// STALE is a derived display state, never a stored one; and an activity write must
+// name the lease it owns, because a zero lease cannot guard the row.
+func TestSetQualityAgentSessionActivityRejectsAnUnstoredPhaseOrMissingLease(t *testing.T) {
+	t.Parallel()
+
+	stores := &Store{}
+	_, err := stores.SetQualityAgentSessionActivity(context.Background(), "res",
+		storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_UNSPECIFIED, "", 0,
+		time.Now(), time.Now())
+	require.Error(t, err)
+	require.Equal(t, common.Invalid, common.ErrorCode(err))
+
+	_, err = stores.SetQualityAgentSessionActivity(context.Background(), "res",
+		storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_THINKING, "", 1,
+		time.Now(), time.Time{})
+	require.Error(t, err)
+	require.Equal(t, common.Invalid, common.ErrorCode(err))
 }
 
 // Only transient budgets may wake a blocked session on their own; a person-action
@@ -138,6 +199,7 @@ func sessionScanValues(engineState, contextUsage []byte) []any {
 		int64(12), engineState, (*time.Time)(nil), (*time.Time)(nil), int32(0),
 		time.Unix(1000, 0).UTC(), time.Unix(2000, 0).UTC(), (*time.Time)(nil),
 		int16(1), int16(2), sql.NullInt64{}, "", sql.NullTime{}, contextUsage, (*time.Time)(nil),
+		int16(storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_IDLE), "", int32(0), (*time.Time)(nil),
 	}
 }
 

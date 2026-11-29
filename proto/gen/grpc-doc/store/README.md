@@ -93,6 +93,7 @@
     - [UniqueCombinationConfig](#metaxisdata-store-UniqueCombinationConfig)
     - [UniqueConfig](#metaxisdata-store-UniqueConfig)
   
+    - [QualityAgentActivityState](#metaxisdata-store-QualityAgentActivityState)
     - [QualityAgentEnrollmentState](#metaxisdata-store-QualityAgentEnrollmentState)
     - [QualityAgentMessageAudience](#metaxisdata-store-QualityAgentMessageAudience)
     - [QualityAgentMessageIntent](#metaxisdata-store-QualityAgentMessageIntent)
@@ -1079,6 +1080,10 @@ QualityAgentSession is one target&#39;s durable agent conversation and wake sche
 | parent_session_id | [int64](#int64) |  | The lead&#39;s session id for a SUBAGENT; zero for LEAD. |
 | subagent_name | [string](#string) |  | Model-facing unique name of a SUBAGENT; empty for LEAD. |
 | last_reviewed_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | The last deterministic review that found nothing actionable. |
+| activity_state | [QualityAgentActivityState](#metaxisdata-store-QualityAgentActivityState) |  | The runtime phase of the current wake and its tool detail, model turn and last heartbeat. Observability only: no decision reads these. |
+| activity_detail | [string](#string) |  |  |
+| activity_turn | [int32](#int32) |  |  |
+| activity_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 
 
 
@@ -2003,6 +2008,24 @@ measured per threshold_metric; the default fail threshold is zero.
 
 
  
+
+
+<a name="metaxisdata-store-QualityAgentActivityState"></a>
+
+### QualityAgentActivityState
+QualityAgentActivityState is the stored runtime phase of one session. IDLE is 1
+so a row that has never woken reads idle. STALE is derived by the API from the
+heartbeat and has no stored value.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_ACTIVITY_STATE_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_ACTIVITY_STATE_IDLE | 1 |  |
+| QUALITY_AGENT_ACTIVITY_STATE_STARTING | 2 |  |
+| QUALITY_AGENT_ACTIVITY_STATE_THINKING | 3 |  |
+| QUALITY_AGENT_ACTIVITY_STATE_ACTING | 4 |  |
+| QUALITY_AGENT_ACTIVITY_STATE_REVIEWING | 5 |  |
+
 
 
 <a name="metaxisdata-store-QualityAgentEnrollmentState"></a>

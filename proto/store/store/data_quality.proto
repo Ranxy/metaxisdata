@@ -1177,6 +1177,18 @@ enum QualityAgentSessionRole {
   QUALITY_AGENT_SESSION_ROLE_SUBAGENT = 2;
 }
 
+// QualityAgentActivityState is the stored runtime phase of one session. IDLE is 1
+// so a row that has never woken reads idle. STALE is derived by the API from the
+// heartbeat and has no stored value.
+enum QualityAgentActivityState {
+  QUALITY_AGENT_ACTIVITY_STATE_UNSPECIFIED = 0;
+  QUALITY_AGENT_ACTIVITY_STATE_IDLE = 1;
+  QUALITY_AGENT_ACTIVITY_STATE_STARTING = 2;
+  QUALITY_AGENT_ACTIVITY_STATE_THINKING = 3;
+  QUALITY_AGENT_ACTIVITY_STATE_ACTING = 4;
+  QUALITY_AGENT_ACTIVITY_STATE_REVIEWING = 5;
+}
+
 // QualityAgentEnrollmentState is the queue state of one target in the runner's
 // scope. The enrollment row is the desired state; a session is created lazily
 // when the row is admitted.
@@ -1329,6 +1341,12 @@ message QualityAgentSession {
   string subagent_name = 32;
   // The last deterministic review that found nothing actionable.
   google.protobuf.Timestamp last_reviewed_at = 33;
+  // The runtime phase of the current wake and its tool detail, model turn and last
+  // heartbeat. Observability only: no decision reads these.
+  QualityAgentActivityState activity_state = 34;
+  string activity_detail = 35;
+  int32 activity_turn = 36;
+  google.protobuf.Timestamp activity_at = 37;
 }
 
 // QualityAgentEnrollment is one target's place in the runner's queue: the desired

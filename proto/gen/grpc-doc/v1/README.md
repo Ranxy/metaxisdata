@@ -311,6 +311,7 @@
     - [ExportQualityTargetsRequest](#metaxisdata-v1-ExportQualityTargetsRequest)
     - [FailureSample](#metaxisdata-v1-FailureSample)
     - [FreshnessConfig](#metaxisdata-v1-FreshnessConfig)
+    - [GetQualityAgentActivityRequest](#metaxisdata-v1-GetQualityAgentActivityRequest)
     - [GetQualityAgentAskRequest](#metaxisdata-v1-GetQualityAgentAskRequest)
     - [GetQualityAgentDecisionRequestRequest](#metaxisdata-v1-GetQualityAgentDecisionRequestRequest)
     - [GetQualityAgentRequest](#metaxisdata-v1-GetQualityAgentRequest)
@@ -390,6 +391,7 @@
     - [PublishQualityContractRequest](#metaxisdata-v1-PublishQualityContractRequest)
     - [PublishQualityContractResponse](#metaxisdata-v1-PublishQualityContractResponse)
     - [QualityAgent](#metaxisdata-v1-QualityAgent)
+    - [QualityAgentActivity](#metaxisdata-v1-QualityAgentActivity)
     - [QualityAgentAdoptionSetting](#metaxisdata-v1-QualityAgentAdoptionSetting)
     - [QualityAgentAdoptionStatus](#metaxisdata-v1-QualityAgentAdoptionStatus)
     - [QualityAgentAnswer](#metaxisdata-v1-QualityAgentAnswer)
@@ -404,6 +406,7 @@
     - [QualityAgentReportSchedule](#metaxisdata-v1-QualityAgentReportSchedule)
     - [QualityAgentRequest](#metaxisdata-v1-QualityAgentRequest)
     - [QualityAgentSession](#metaxisdata-v1-QualityAgentSession)
+    - [QualityAgentSessionActivity](#metaxisdata-v1-QualityAgentSessionActivity)
     - [QualityAgentSessionContextUsage](#metaxisdata-v1-QualityAgentSessionContextUsage)
     - [QualityAgentSessionMessage](#metaxisdata-v1-QualityAgentSessionMessage)
     - [QualityCodeTable](#metaxisdata-v1-QualityCodeTable)
@@ -499,6 +502,7 @@
     - [UpdateQualityTargetScheduleRequest](#metaxisdata-v1-UpdateQualityTargetScheduleRequest)
   
     - [ColumnLabelAction](#metaxisdata-v1-ColumnLabelAction)
+    - [QualityAgentActivityState](#metaxisdata-v1-QualityAgentActivityState)
     - [QualityAgentAdoptionMode](#metaxisdata-v1-QualityAgentAdoptionMode)
     - [QualityAgentAskKind](#metaxisdata-v1-QualityAgentAskKind)
     - [QualityAgentAskStatus](#metaxisdata-v1-QualityAgentAskStatus)
@@ -5755,6 +5759,22 @@ timestamp follows on_empty.
 
 
 
+<a name="metaxisdata-v1-GetQualityAgentActivityRequest"></a>
+
+### GetQualityAgentActivityRequest
+GetQualityAgentActivityRequest reads the live activity of one agent&#39;s lead
+conversation.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{quality_agent} |
+
+
+
+
+
+
 <a name="metaxisdata-v1-GetQualityAgentAskRequest"></a>
 
 ### GetQualityAgentAskRequest
@@ -7178,6 +7198,31 @@ an administrator edits. There is no token or external API surface.
 
 
 
+<a name="metaxisdata-v1-QualityAgentActivity"></a>
+
+### QualityAgentActivity
+QualityAgentActivity is the live runtime projection of one agent: what its lead
+conversation is doing, why it is idle, and one count of background work. It is
+not the lifecycle state and it is never stored.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| conversation | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentSessions/{session}. The lead conversation; empty before it exists. |
+| activity | [QualityAgentSessionActivity](#metaxisdata-v1-QualityAgentSessionActivity) |  | What the lead conversation is doing; IDLE when it is not running. |
+| runner_enabled | [bool](#bool) |  | The workspace switch that gates every wake; false means no session can start. |
+| pending | [bool](#bool) |  | The lead is due but no wake has claimed it yet. A due wake is claimed within a tick; a saturated or blocked runtime can delay it. |
+| running_subagents | [int32](#int32) |  | Target sessions with a live lease. A background digest, not the status. |
+| next_wake_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | The lead&#39;s scheduled wake. A message or a subagent request moves it to now, so this is a floor, not a promise. |
+| blocked_code | [string](#string) |  | A runtime block that stops the lead from waking; empty when it can run. |
+| blocked_reason | [string](#string) |  |  |
+| observed_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | The server time the projection was taken at. |
+
+
+
+
+
+
 <a name="metaxisdata-v1-QualityAgentAdoptionSetting"></a>
 
 ### QualityAgentAdoptionSetting
@@ -7535,6 +7580,25 @@ schedule. &#34;Running&#34; is derived from lease_expire_time, never from state.
 | role | [QualityAgentSessionRole](#metaxisdata-v1-QualityAgentSessionRole) |  | The session&#39;s place in the agent tree. |
 | parent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentSessions/{session}; empty for the lead. |
 | subagent_name | [string](#string) |  | The model-facing name of a subagent (&#34;orders&#34;); empty for the lead. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-QualityAgentSessionActivity"></a>
+
+### QualityAgentSessionActivity
+QualityAgentSessionActivity is what one session is doing at this instant. It is a
+runtime projection of the session row, not its durable state.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| state | [QualityAgentActivityState](#metaxisdata-v1-QualityAgentActivityState) |  |  |
+| detail | [string](#string) |  | The tools the wake is executing, comma-separated; empty otherwise. |
+| turn | [int32](#int32) |  | The model turn of the wake; 0 before the first call. |
+| heartbeat_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | The last heartbeat the runner recorded while the wake was in flight. |
 
 
 
@@ -9533,6 +9597,25 @@ ColumnLabelAction is what UpdateColumnLabel does with one column&#39;s label.
 
 
 
+<a name="metaxisdata-v1-QualityAgentActivityState"></a>
+
+### QualityAgentActivityState
+QualityAgentActivityState is what an agent&#39;s lead conversation is doing at this
+instant. IDLE through REVIEWING are the stored phases; STALE is derived by the
+server from the heartbeat and is never stored.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_ACTIVITY_STATE_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_ACTIVITY_STATE_IDLE | 1 | No wake is in flight. |
+| QUALITY_AGENT_ACTIVITY_STATE_STARTING | 2 | A wake is claimed and has not reached its first boundary. |
+| QUALITY_AGENT_ACTIVITY_STATE_THINKING | 3 | Waiting on the model. |
+| QUALITY_AGENT_ACTIVITY_STATE_ACTING | 4 | Executing the model&#39;s tool calls. |
+| QUALITY_AGENT_ACTIVITY_STATE_REVIEWING | 5 | A deterministic pass: the daily review or the no-model survey. |
+| QUALITY_AGENT_ACTIVITY_STATE_STALE | 6 | Leased but without a heartbeat for over two minutes. Derived, never stored. |
+
+
+
 <a name="metaxisdata-v1-QualityAgentAdoptionMode"></a>
 
 ### QualityAgentAdoptionMode
@@ -10498,6 +10581,7 @@ The report includes real sample values from failed checks (capped), so it is a w
 | PublishQualityContract | [PublishQualityContractRequest](#metaxisdata-v1-PublishQualityContractRequest) | [PublishQualityContractResponse](#metaxisdata-v1-PublishQualityContractResponse) | Publish the live rules and settings as the target&#39;s next contract version. Republishing an unchanged contract is a no-op that returns the existing version (no_changes=true). |
 | CreateQualityAgent | [CreateQualityAgentRequest](#metaxisdata-v1-CreateQualityAgentRequest) | [CreateQualityAgentResponse](#metaxisdata-v1-CreateQualityAgentResponse) | Create an internal quality agent with its runtime configuration. The agent&#39;s service-account principal exists only as the IAM/audit actor for the in-process runner; there is no external bearer-token surface. Administrator only. |
 | GetQualityAgent | [GetQualityAgentRequest](#metaxisdata-v1-GetQualityAgentRequest) | [QualityAgent](#metaxisdata-v1-QualityAgent) | Read one agent with its runtime configuration. |
+| GetQualityAgentActivity | [GetQualityAgentActivityRequest](#metaxisdata-v1-GetQualityAgentActivityRequest) | [QualityAgentActivity](#metaxisdata-v1-QualityAgentActivity) | Read what an agent&#39;s lead conversation is doing right now: whether a wake is in flight, which phase it is in, why it is idle, and how many targets are working in the background. The owner and administrators may read; it is not audited. |
 | SendQualityAgentMessage | [SendQualityAgentMessageRequest](#metaxisdata-v1-SendQualityAgentMessageRequest) | [QualityAgentSessionMessage](#metaxisdata-v1-QualityAgentSessionMessage) | Append the owner&#39;s message to the agent&#39;s conversation and wake it. Only the agent&#39;s owner may send; administrators may read but not talk. |
 | ListQualityAgentConversationMessages | [ListQualityAgentConversationMessagesRequest](#metaxisdata-v1-ListQualityAgentConversationMessagesRequest) | [ListQualityAgentConversationMessagesResponse](#metaxisdata-v1-ListQualityAgentConversationMessagesResponse) | Read the agent&#39;s front-office conversation. The owner and administrators may read; only the owner may send. |
 | ListQualityAgentReports | [ListQualityAgentReportsRequest](#metaxisdata-v1-ListQualityAgentReportsRequest) | [ListQualityAgentReportsResponse](#metaxisdata-v1-ListQualityAgentReportsResponse) | List one agent&#39;s patrol reports, newest period first. |
