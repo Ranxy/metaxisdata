@@ -4,6 +4,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
+import SuggestionDetailDrawer from "@/components/data-quality/SuggestionDetailDrawer.vue";
 import { Select } from "@/components/ui/select";
 import { notify } from "@/lib/notify";
 import { i18n } from "@/locales";
@@ -218,6 +219,27 @@ describe("QualityAgentDraftsPage", () => {
     // A target is the subagent: its drafts sit under its own header.
     expect(wrapper.text()).toContain("inst1 · db1 · public · orders");
     expect(wrapper.text()).toContain("inst1 · db1 · public · customers");
+    wrapper.unmount();
+  });
+
+  it("opens the draft an issue reference named", async () => {
+    const { wrapper } = await mountPage({
+      draft: "workspaces/ws/qualitySuggestions/draft-3",
+    });
+    // Focusing reads every status, so a referenced draft that was already decided is
+    // still on the page, and a wider page so an older draft is loaded.
+    expect(mocks.listQualityAgentDrafts).toHaveBeenCalledWith(AGENT, {
+      status: QualitySuggestionStatus.UNSPECIFIED,
+      targetGuid: "",
+      pageSize: 200,
+      pageToken: "",
+      signal: expect.any(AbortSignal),
+    });
+    const drawer = wrapper.findComponent(SuggestionDetailDrawer);
+    expect(drawer.props("open")).toBe(true);
+    expect(drawer.props("suggestion")?.name).toBe(
+      "workspaces/ws/qualitySuggestions/draft-3"
+    );
     wrapper.unmount();
   });
 

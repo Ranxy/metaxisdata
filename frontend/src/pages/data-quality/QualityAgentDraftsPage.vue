@@ -478,7 +478,14 @@ const agentError = ref("");
 const error = ref("");
 const initialized = ref(false);
 const busy = ref(false);
-const pageSize = ref(50);
+/**
+ * A draft reference travels as `?draft=<resource name>`: the agent's answer links one
+ * concrete draft, and the queue opens that draft's drawer instead of asking the
+ * reader to find it. Focusing reads every status, because a referenced draft may
+ * already be decided, and a wider page so an older draft is on the loaded page.
+ */
+const focusDraftName = queryString(route.query.draft).trim();
+const pageSize = ref(focusDraftName !== "" ? 200 : 50);
 const drawerOpen = ref(false);
 const selected = ref<QualitySuggestion>();
 
@@ -595,8 +602,9 @@ const urlFilters = useUrlFilters<DraftFilters>({
 // Read the URL before the first request: an ask's `?target=` and a shared link
 // query what they carry instead of flashing the whole queue first.
 const initialFilters = urlFilters.read();
-const status = ref(initialFilters.status);
-const appliedStatus = ref(initialFilters.status);
+const initialStatus = focusDraftName !== "" ? "-" : initialFilters.status;
+const status = ref(initialStatus);
+const appliedStatus = ref(initialStatus);
 const appliedTarget = ref(initialFilters.target);
 
 const {
@@ -711,6 +719,24 @@ function inspect(draft: QualitySuggestion) {
   selected.value = draft;
   drawerOpen.value = true;
 }
+
+/** The draft a link named, once it is on the loaded page; the drawer opens once. */
+const focusedDraft = ref(false);
+watch(
+  drafts,
+  (list) => {
+    if (focusedDraft.value || focusDraftName === "") {
+      return;
+    }
+    const draft = list.find((candidate) => candidate.name === focusDraftName);
+    if (draft === undefined) {
+      return;
+    }
+    focusedDraft.value = true;
+    inspect(draft);
+  },
+  { immediate: true }
+);
 
 function openTarget(draft: QualitySuggestion | undefined) {
   const target = draft?.target;

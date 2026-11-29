@@ -61,6 +61,10 @@ func TestBasePromptSaysAFailingCheckIsNotAWorkItem(t *testing.T) {
 	// model, renders the link.
 	require.Contains(t, base, "qualityIssues/<id>")
 	require.Contains(t, base, "the app expands that name into the check")
+	// A check, a run and a draft have the same readable identity as an issue.
+	require.Contains(t, base, "qualityRules/<id>")
+	require.Contains(t, base, "qualityExecutions/<id>")
+	require.Contains(t, base, "qualitySuggestions/<id>")
 	require.Contains(t, base, "A WARN keeps an existing FAIL issue alive but opens none")
 	require.Contains(t, base, "An empty target is a fact, not a case")
 }
@@ -75,6 +79,9 @@ func TestLeadPromptStatesTheWorkItemBoundary(t *testing.T) {
 	require.Contains(t, base, "list_issues")
 	require.Contains(t, base, "qualityIssues/<id>")
 	require.Contains(t, base, "the app expands it into the check title, target and a")
+	require.Contains(t, base, "qualityRules/<id>")
+	require.Contains(t, base, "qualityExecutions/<id>")
+	require.Contains(t, base, "qualitySuggestions/<id>")
 	require.Contains(t, base, "you cannot create one and neither can")
 	require.Contains(t, base, "A WARN alone opens no")
 	require.Contains(t, base, "opened automatically")

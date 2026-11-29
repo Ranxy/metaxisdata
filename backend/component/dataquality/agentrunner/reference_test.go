@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -15,10 +16,12 @@ import (
 
 func testIssueReferenceStore() *fakeStore {
 	stores := newFakeStore()
+	stores.agent.ResourceID = "agent-1"
 	stores.rules = []*store.QualityRuleMessage{{
 		ID:         7,
 		ResourceID: "MG95jGF8dc8U",
 		Title:      "Null rate",
+		TargetGUID: "prod;shop;public;orders",
 		TargetPath: &storepb.QualityTargetPath{Instance: "prod", Database: "shop", Schema: "public", Object: "orders"},
 	}}
 	stores.issues = []*store.QualityIssueMessage{{
@@ -27,6 +30,27 @@ func testIssueReferenceStore() *fakeStore {
 		RuleID:     7,
 		Status:     storepb.QualityIssueStatus_QUALITY_ISSUE_STATUS_OPEN,
 		Severity:   storepb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+	}}
+	stores.executions = map[int64]*store.QualityExecutionMessage{
+		6451: {
+			ID: 6451, RuleID: 7, TargetGUID: "prod;shop;public;orders",
+			TargetPath: &storepb.QualityTargetPath{Instance: "prod", Database: "shop", Schema: "public", Object: "orders"},
+			State:      storepb.QualityExecutionState_QUALITY_EXECUTION_STATE_COMPLETED,
+			Status:     storepb.QualityStatus_QUALITY_STATUS_FAIL,
+			FinishedAt: time.Date(2026, 11, 28, 12, 11, 37, 0, time.UTC),
+		},
+	}
+	agentID := int64(1)
+	stores.suggestions = []*store.QualitySuggestionMessage{{
+		ResourceID: "Draft123456",
+		Kind:       storepb.QualitySuggestionKind_QUALITY_SUGGESTION_KIND_RULE_DRAFT,
+		AgentID:    &agentID,
+		TargetGUID: "prod;shop;public;orders",
+		Payload: &storepb.QualitySuggestionPayload{
+			Payload: &storepb.QualitySuggestionPayload_Rule{
+				Rule: &storepb.QualityRuleDraftConfig{Title: "Null rate"},
+			},
+		},
 	}}
 	return stores
 }
@@ -59,7 +83,6 @@ func TestParseOwnerReferencesRequiresWordBoundaries(t *testing.T) {
 		"xqualityIssues/Rkur80IfwLi9",
 		"qualityIssues/Rkur80IfwLi9/extra",
 		"qualityIssues/",
-		"qualityIssues/a",
 		"qualityIssues/" + strings.Repeat("a", 33),
 	} {
 		t.Run(text, func(t *testing.T) {
@@ -136,8 +159,8 @@ func TestRenderOwnerMarkdownEscapesTheLabel(t *testing.T) {
 	text := "issue qualityIssues/Rkur80IfwLi9"
 	tokens := parseOwnerReferences(text, "ws")
 	require.Len(t, tokens, 1)
-	references := map[string]dataquality.Reference{
-		"Rkur80IfwLi9": {
+	references := map[ownerReferenceKey]dataquality.Reference{
+		{Kind: dataquality.ReferenceKindIssue, ID: "Rkur80IfwLi9"}: {
 			Label: "null ]rate[ on `orders`",
 			Path:  "/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9",
 		},
@@ -157,8 +180,8 @@ func TestRenderOwnerMarkdownToleratesTheDisplayBesideTheName(t *testing.T) {
 
 	text := "Null rate — prod/shop/public/orders (qualityIssues/Rkur80IfwLi9)"
 	tokens := parseOwnerReferences(text, "ws")
-	references := map[string]dataquality.Reference{
-		"Rkur80IfwLi9": {Label: "Null rate — prod/shop/public/orders", Path: "/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9"},
+	references := map[ownerReferenceKey]dataquality.Reference{
+		{Kind: dataquality.ReferenceKindIssue, ID: "Rkur80IfwLi9"}: {Label: "Null rate — prod/shop/public/orders", Path: "/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9"},
 	}
 	rendered := renderOwnerMarkdown(text, tokens, references)
 	require.Equal(t, "Null rate — prod/shop/public/orders ([Null rate — prod/shop/public/orders](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9))", rendered)
@@ -181,7 +204,9 @@ func TestRenderOwnerPlainDegradesMarkdownLinks(t *testing.T) {
 
 	text := "see [the docs](https://example.com) and qualityIssues/Rkur80IfwLi9"
 	tokens := parseOwnerReferences(text, "ws")
-	references := map[string]dataquality.Reference{"Rkur80IfwLi9": {Label: "Null rate — prod/shop/orders"}}
+	references := map[ownerReferenceKey]dataquality.Reference{
+		{Kind: dataquality.ReferenceKindIssue, ID: "Rkur80IfwLi9"}: {Label: "Null rate — prod/shop/orders"},
+	}
 	require.Equal(t, "see the docs and Null rate — prod/shop/orders", renderOwnerPlain(text, tokens, references))
 
 	// No reference at all still loses the link syntax, because the plain form is
@@ -464,4 +489,66 @@ func TestTargetWakeKeepsInternalProseUnchanged(t *testing.T) {
 	require.NotNil(t, assistant)
 	require.Equal(t, "still failing: qualityIssues/Rkur80IfwLi9", assistant.Content)
 	require.Equal(t, storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL, assistant.Audience)
+}
+
+// A check, a run and a draft are resolved like an issue: the same readable identity,
+// the route of their own surface, and the facts that tell a run from its check.
+func TestNormalizeOwnerTextResolvesChecksRunsAndDrafts(t *testing.T) {
+	t.Parallel()
+
+	stores := testIssueReferenceStore()
+	engine := NewEngine(stores)
+	session := testSession()
+	session.AgentID = 1
+	session.TargetGUID = "prod;shop;public;orders"
+
+	markdown, plain := engine.normalizeOwnerText(context.Background(), session,
+		"check qualityRules/MG95jGF8dc8U, run qualityExecutions/6451, draft qualitySuggestions/Draft123456")
+	require.Equal(t,
+		"check [Null rate — prod/shop/public/orders](/data-quality/rules/workspaces/ws/qualityRules/MG95jGF8dc8U), "+
+			"run [Null rate — prod/shop/public/orders — FAIL · 2026-11-28 12:11 UTC](/data-quality/executions/workspaces/ws/qualityExecutions/6451), "+
+			"draft [Null rate — prod/shop/public/orders](/data-quality/agents/ws/agent-1/drafts?draft=workspaces/ws/qualitySuggestions/Draft123456)",
+		markdown)
+	require.Equal(t,
+		"check Null rate — prod/shop/public/orders, run Null rate — prod/shop/public/orders — FAIL · 2026-11-28 12:11 UTC, draft Null rate — prod/shop/public/orders",
+		plain)
+}
+
+// A reference to a resource another agent owns or to a target outside the delegation
+// is not this conversation's to open, so it stays as written.
+func TestNormalizeOwnerTextKeepsForeignChecksRunsAndDraftsRaw(t *testing.T) {
+	t.Parallel()
+
+	stores := testIssueReferenceStore()
+	otherAgent := int64(9)
+	stores.suggestions[0].AgentID = &otherAgent
+	stores.rules[0].TargetGUID = "other;db;public;table"
+	stores.executions[6451].TargetGUID = "other;db;public;table"
+	engine := NewEngine(stores)
+	session := testSession()
+	session.AgentID = 1
+	session.TargetGUID = "prod;shop;public;orders"
+
+	markdown, plain := engine.normalizeOwnerText(context.Background(), session,
+		"qualityRules/MG95jGF8dc8U qualityExecutions/6451 qualitySuggestions/Draft123456")
+	require.Equal(t, "qualityRules/MG95jGF8dc8U qualityExecutions/6451 qualitySuggestions/Draft123456", markdown)
+	require.Equal(t, markdown, plain)
+}
+
+// A model-authored link to a check or run route is treated as one reference, so the
+// label and the destination are the canonical ones.
+func TestParseOwnerReferencesRewritesCheckAndRunRoutes(t *testing.T) {
+	t.Parallel()
+
+	text := "[the check](/data-quality/rules/workspaces/ws/qualityRules/MG95jGF8dc8U) and " +
+		"[the run](/data-quality/executions/workspaces/ws/qualityExecutions/6451)"
+	tokens := parseOwnerReferences(text, "ws")
+	require.Len(t, tokens, 2)
+	require.Equal(t, dataquality.ReferenceKindRule, tokens[0].Kind)
+	require.Equal(t, "MG95jGF8dc8U", tokens[0].ID)
+	require.Equal(t, dataquality.ReferenceKindExecution, tokens[1].Kind)
+	require.Equal(t, "6451", tokens[1].ID)
+
+	// A route whose path segment and resource collection disagree is not a reference.
+	require.Empty(t, parseOwnerReferences("[x](/data-quality/rules/workspaces/ws/qualityIssues/Rkur80IfwLi9)", "ws"))
 }

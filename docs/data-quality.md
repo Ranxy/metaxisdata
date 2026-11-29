@@ -602,9 +602,9 @@ tool; a person's approval is recorded under its own origin but never spends it.
   recording a fact and escalating still work, and the budgets reset the next day. Every write is recorded, so "what changed" is answerable.
 - **Tells you about a check once.** A check that runs without concluding is a **work item** the agent keeps across wakes — except
   an empty target, which is a fact and cannot be paused; the daily "no verdict" event only arrives when no work item already carries
-  that check. A `FAIL` is a finding in the problem ledger, not a work item: the agent reads it with `list_issues` and reports it by
-  its check title and target, linked to the issue, so the problem opens in one click; a `WARN` alone opens no issue but keeps an
-  existing FAIL issue alive. A case is opened only by the server when a check cannot conclude, so no one can create one by hand.
+  that check. A `FAIL` is a finding in the problem ledger, not a work item: the agent reports it, its checks, runs and drafts by
+  check title and target with a link that opens the issue, the check, the run or the agent's draft in one click; a `WARN` alone
+  opens no issue but keeps an existing FAIL issue alive. A case is opened only by the server when a check cannot conclude.
 - **Escalates one question, not a whole target.** When the agent cannot settle a work item it hands that item to you — the case
   becomes escalated and you get an ask — and keeps working on everything else. A session stops only on the runtime or a scope condition
   (a spent budget, a transient error, an out-of-scope target or a disabled agent), not on a target's work.

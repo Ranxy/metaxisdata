@@ -38,6 +38,7 @@ type fakeStore struct {
 	openCases               []*store.QualityAgentCaseMessage
 	rules                   []*store.QualityRuleMessage
 	issues                  []*store.QualityIssueMessage
+	suggestions             []*store.QualitySuggestionMessage
 	issuesErr               error
 	lastIssueFind           *store.FindQualityIssueMessage
 	lastEnrollmentWorkspace string
@@ -97,8 +98,21 @@ func (*fakeStore) ListQualityAgentEnrollments(context.Context, *store.FindQualit
 	return nil, nil
 }
 
-func (*fakeStore) ListQualitySuggestions(context.Context, *store.FindQualitySuggestionMessage) ([]*store.QualitySuggestionMessage, error) {
-	return nil, nil
+func (f *fakeStore) ListQualitySuggestions(_ context.Context, find *store.FindQualitySuggestionMessage) ([]*store.QualitySuggestionMessage, error) {
+	var suggestions []*store.QualitySuggestionMessage
+	for _, suggestion := range f.suggestions {
+		if suggestion == nil {
+			continue
+		}
+		if find.ResourceID != nil && suggestion.ResourceID != *find.ResourceID {
+			continue
+		}
+		if find.AgentID != nil && (suggestion.AgentID == nil || *suggestion.AgentID != *find.AgentID) {
+			continue
+		}
+		suggestions = append(suggestions, suggestion)
+	}
+	return suggestions, nil
 }
 
 func (*fakeStore) GetQualityAgentAdoptionStatus(context.Context, int64, time.Time) (*store.QualityAgentAdoptionStatusMessage, error) {
@@ -115,10 +129,19 @@ func (*fakeStore) GetUserByID(context.Context, int) (*store.UserMessage, error) 
 	return &store.UserMessage{ID: 7, Type: storepb.PrincipalType_SERVICE_ACCOUNT}, nil
 }
 
-func (f *fakeStore) ListQualityRules(context.Context, *store.FindQualityRuleMessage) ([]*store.QualityRuleMessage, error) {
+func (f *fakeStore) ListQualityRules(_ context.Context, find *store.FindQualityRuleMessage) ([]*store.QualityRuleMessage, error) {
 	var rules []*store.QualityRuleMessage
 	for _, rule := range f.rules {
-		if rule == nil || rule.State == storepb.QualityRuleState_QUALITY_RULE_STATE_ARCHIVED {
+		if rule == nil {
+			continue
+		}
+		if !find.IncludeArchived && rule.State == storepb.QualityRuleState_QUALITY_RULE_STATE_ARCHIVED {
+			continue
+		}
+		if find.ResourceID != nil && rule.ResourceID != *find.ResourceID {
+			continue
+		}
+		if len(find.ResourceIDs) > 0 && !slices.Contains(find.ResourceIDs, rule.ResourceID) {
 			continue
 		}
 		rules = append(rules, rule)

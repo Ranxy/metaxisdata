@@ -2,6 +2,7 @@ package dataquality
 
 import (
 	"strings"
+	"time"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
@@ -15,7 +16,13 @@ type ReferenceKind int
 const (
 	ReferenceKindUnspecified ReferenceKind = iota
 	// ReferenceIssue is one problem-ledger row.
-	ReferenceIssue
+	ReferenceKindIssue
+	// ReferenceRule is one check (the mutable rule head).
+	ReferenceKindRule
+	// ReferenceExecution is one run of a check.
+	ReferenceKindExecution
+	// ReferenceSuggestion is one check draft waiting in the review queue.
+	ReferenceKindSuggestion
 )
 
 // Bounds of one reference label. A rule title is free user text and the target
@@ -48,17 +55,100 @@ type Reference struct {
 // reference with neither is not rendered at all. Callers that cannot read the
 // rule head pass TargetPathFromGUID instead of a nil path.
 func IssueReference(workspaceID, resourceID, title string, path *storepb.QualityTargetPath) (Reference, bool) {
+	return targetReference(ReferenceKindIssue, "qualityIssues", IssueReferencePath(workspaceID, resourceID),
+		workspaceID, resourceID, title, path)
+}
+
+// RuleReference builds one check's reference. The rule route redirects to the
+// target workspace with the check's drawer open, so it names the check a reader
+// can edit rather than a standalone page.
+func RuleReference(workspaceID, resourceID, title string, path *storepb.QualityTargetPath) (Reference, bool) {
+	return targetReference(ReferenceKindRule, "qualityRules", RuleReferencePath(workspaceID, resourceID),
+		workspaceID, resourceID, title, path)
+}
+
+// ExecutionReference builds one run's reference. The run is told apart from its
+// check by the verdict and the time it finished: a check that fails every hour
+// produces many runs with the same title and target.
+func ExecutionReference(workspaceID, resourceID, title string, path *storepb.QualityTargetPath, status, state string, at time.Time) (Reference, bool) {
+	reference, ok := targetReference(ReferenceKindExecution, "qualityExecutions", ExecutionReferencePath(workspaceID, resourceID),
+		workspaceID, resourceID, title, path)
+	if !ok {
+		return Reference{}, false
+	}
+	if detail := executionReferenceDetail(status, state, at); detail != "" {
+		reference.Label = BoundReferenceLabel(reference.Label + " — " + detail)
+	}
+	return reference, true
+}
+
+// SuggestionReference builds one draft's reference. It opens the agent's own draft
+// queue with that draft selected: a draft lives in a review queue, not at a page of
+// its own, and the owner may not hold the workspace suggest permission the global
+// queue asks for.
+func SuggestionReference(workspaceID, agentResourceID, resourceID, title string, path *storepb.QualityTargetPath) (Reference, bool) {
+	if workspaceID == "" || agentResourceID == "" {
+		return Reference{}, false
+	}
+	return targetReference(ReferenceKindSuggestion, "qualitySuggestions",
+		SuggestionReferencePath(workspaceID, agentResourceID, resourceID),
+		workspaceID, resourceID, title, path)
+}
+
+// targetReference is the shared constructor of every target-scoped reference: the
+// readable identity is the same, only the resource kind and its route differ.
+func targetReference(kind ReferenceKind, collection, route, workspaceID, resourceID, title string, path *storepb.QualityTargetPath) (Reference, bool) {
 	label, ok := RenderReferenceLabel(title, path)
 	if !ok || workspaceID == "" || resourceID == "" {
 		return Reference{}, false
 	}
 	return Reference{
-		Kind:       ReferenceIssue,
+		Kind:       kind,
 		ResourceID: resourceID,
-		Resource:   "qualityIssues/" + resourceID,
+		Resource:   collection + "/" + resourceID,
 		Label:      label,
-		Path:       "/data-quality/issues/" + common.FormatWorkspace(workspaceID) + "/qualityIssues/" + resourceID,
+		Path:       route,
 	}, true
+}
+
+// IssueReferencePath is the app route of one issue.
+func IssueReferencePath(workspaceID, resourceID string) string {
+	return "/data-quality/issues/" + common.FormatWorkspace(workspaceID) + "/qualityIssues/" + resourceID
+}
+
+// RuleReferencePath is the app route of one check. The old per-rule page redirects
+// to the target workspace and opens the check's drawer there.
+func RuleReferencePath(workspaceID, resourceID string) string {
+	return "/data-quality/rules/" + common.FormatWorkspace(workspaceID) + "/qualityRules/" + resourceID
+}
+
+// ExecutionReferencePath is the app route of one run.
+func ExecutionReferencePath(workspaceID, resourceID string) string {
+	return "/data-quality/executions/" + common.FormatWorkspace(workspaceID) + "/qualityExecutions/" + resourceID
+}
+
+// SuggestionReferencePath opens the agent's draft queue with the draft selected.
+// The queue is the draft's own page; the query is what makes the link land on the
+// draft instead of the list.
+func SuggestionReferencePath(workspaceID, agentResourceID, resourceID string) string {
+	return "/data-quality/agents/" + workspaceID + "/" + agentResourceID +
+		"/drafts?draft=" + common.FormatWorkspace(workspaceID) + "/qualitySuggestions/" + resourceID
+}
+
+// executionReferenceDetail renders the facts that tell one run from the next.
+func executionReferenceDetail(status, state string, at time.Time) string {
+	parts := make([]string, 0, 2)
+	status = strings.TrimSpace(status)
+	state = strings.TrimSpace(state)
+	if status != "" {
+		parts = append(parts, status)
+	} else if state != "" {
+		parts = append(parts, state)
+	}
+	if !at.IsZero() {
+		parts = append(parts, at.UTC().Format("2006-01-02 15:04 MST"))
+	}
+	return strings.Join(parts, " · ")
 }
 
 // RenderReferenceLabel renders the readable identity of one reference. The
@@ -81,10 +171,16 @@ func RenderReferenceLabel(title string, path *storepb.QualityTargetPath) (string
 	default:
 		label = title + " — " + target
 	}
-	if len(label) > maxReferenceLabelBytes {
-		label = common.TruncateUTF8Bytes(label, maxReferenceLabelBytes-3) + "…"
+	return BoundReferenceLabel(label), true
+}
+
+// BoundReferenceLabel keeps one label inside its byte budget without splitting a
+// rune, adding the ellipsis that says it was cut.
+func BoundReferenceLabel(label string) string {
+	if len(label) <= maxReferenceLabelBytes {
+		return label
 	}
-	return label, true
+	return common.TruncateUTF8Bytes(label, maxReferenceLabelBytes-3) + "…"
 }
 
 // TargetDisplayPath renders a target path snapshot as

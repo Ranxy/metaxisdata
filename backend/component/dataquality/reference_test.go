@@ -3,6 +3,7 @@ package dataquality
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -96,7 +97,7 @@ func TestIssueReferenceBuildsTheAppRoute(t *testing.T) {
 	ref, ok := IssueReference("ws", "Rkur80IfwLi9", "Null rate",
 		&storepb.QualityTargetPath{Instance: "prod", Database: "shop", Object: "orders"})
 	require.True(t, ok)
-	require.Equal(t, ReferenceIssue, ref.Kind)
+	require.Equal(t, ReferenceKindIssue, ref.Kind)
 	require.Equal(t, "Rkur80IfwLi9", ref.ResourceID)
 	require.Equal(t, "qualityIssues/Rkur80IfwLi9", ref.Resource)
 	require.Equal(t, "Null rate — prod/shop/orders", ref.Label)
@@ -106,4 +107,44 @@ func TestIssueReferenceBuildsTheAppRoute(t *testing.T) {
 	require.False(t, ok, "a reference needs a workspace to build a route")
 	_, ok = IssueReference("ws", "", "Null rate", nil)
 	require.False(t, ok, "a reference needs a resource id")
+}
+
+// A check, a run and a draft are the same readable identity as an issue; only the
+// route and, for a run, the facts that tell one run from the next differ.
+func TestReferenceKindsBuildTheirOwnRoutes(t *testing.T) {
+	t.Parallel()
+
+	path := &storepb.QualityTargetPath{Instance: "prod", Database: "shop", Object: "orders"}
+
+	rule, ok := RuleReference("ws", "MG95jGF8dc8U", "Null rate", path)
+	require.True(t, ok)
+	require.Equal(t, ReferenceKindRule, rule.Kind)
+	require.Equal(t, "qualityRules/MG95jGF8dc8U", rule.Resource)
+	require.Equal(t, "Null rate — prod/shop/orders", rule.Label)
+	require.Equal(t, "/data-quality/rules/workspaces/ws/qualityRules/MG95jGF8dc8U", rule.Path)
+
+	execution, ok := ExecutionReference("ws", "6451", "Null rate", path, "FAIL", "COMPLETED",
+		time.Date(2026, 11, 28, 12, 11, 37, 0, time.UTC))
+	require.True(t, ok)
+	require.Equal(t, ReferenceKindExecution, execution.Kind)
+	require.Equal(t, "qualityExecutions/6451", execution.Resource)
+	require.Equal(t, "Null rate — prod/shop/orders — FAIL · 2026-11-28 12:11 UTC", execution.Label)
+	require.Equal(t, "/data-quality/executions/workspaces/ws/qualityExecutions/6451", execution.Path)
+
+	// A run that never finished has no verdict; the lifecycle state stands in.
+	execution, ok = ExecutionReference("ws", "6452", "Null rate", path, "", "RUNNING", time.Time{})
+	require.True(t, ok)
+	require.Equal(t, "Null rate — prod/shop/orders — RUNNING", execution.Label)
+
+	suggestion, ok := SuggestionReference("ws", "agent-1", "Draft123456", "Null rate", path)
+	require.True(t, ok)
+	require.Equal(t, ReferenceKindSuggestion, suggestion.Kind)
+	require.Equal(t, "qualitySuggestions/Draft123456", suggestion.Resource)
+	require.Equal(t,
+		"/data-quality/agents/ws/agent-1/drafts?draft=workspaces/ws/qualitySuggestions/Draft123456",
+		suggestion.Path)
+	require.Contains(t, suggestion.Path, "?draft=", "the queue link names the draft so the page can open it")
+
+	_, ok = SuggestionReference("ws", "", "Draft123456", "Null rate", path)
+	require.False(t, ok, "a draft route needs the agent that owns the queue")
 }
