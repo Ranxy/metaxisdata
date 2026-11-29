@@ -12,9 +12,12 @@ import (
 	"time"
 
 	"github.com/docker/go-connections/nat"
-	// Register the MySQL driver for the MySQL-wire sources (MariaDB, TiDB,
-	// StarRocks, Doris).
+	// Register the MySQL driver for the MySQL-wire sources (MySQL, MariaDB,
+	// TiDB, StarRocks, Doris).
 	"github.com/go-sql-driver/mysql"
+	// Register the PostgreSQL driver for the PostgreSQL source and its direct
+	// readiness, create and drop SQL.
+	_ "github.com/jackc/pgx/v5/stdlib"
 	// Register the SQL Server driver for the harness' direct readiness and
 	// fixture SQL.
 	_ "github.com/microsoft/go-mssqldb"
@@ -58,6 +61,10 @@ func StartEngineSource(t *testing.T, engine storepb.Engine) EngineSource {
 	switch engine {
 	case storepb.Engine_MSSQL:
 		return startMSSQLSource(context.Background(), t)
+	case storepb.Engine_MYSQL:
+		return startMySQLSource(context.Background(), t)
+	case storepb.Engine_POSTGRES:
+		return startPostgresSource(context.Background(), t)
 	case storepb.Engine_MARIADB:
 		return startMariaDBSource(context.Background(), t)
 	case storepb.Engine_TIDB:
@@ -119,6 +126,84 @@ func startMSSQLSource(ctx context.Context, t *testing.T) EngineSource {
 
 	source.Host = host
 	source.Port = port.Port()
+	requireEngineReady(ctx, t, source)
+	return source
+}
+
+func startMySQLSource(ctx context.Context, t *testing.T) EngineSource {
+	t.Helper()
+
+	source := EngineSource{
+		Engine:   storepb.Engine_MYSQL,
+		User:     getenvDefault(integrationMySQLUserEnv, "root"),
+		Password: getenvDefault(integrationMySQLPasswordEnv, "root"),
+	}
+	if host := os.Getenv(integrationMySQLHostEnv); host != "" {
+		source.Host = host
+		source.Port = os.Getenv(integrationMySQLPortEnv)
+		requireEngineReady(ctx, t, source)
+		return source
+	}
+
+	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+		ContainerRequest: testcontainers.ContainerRequest{
+			Image: mysqlImage,
+			Env: map[string]string{
+				"MYSQL_ROOT_PASSWORD": source.Password,
+			},
+			ExposedPorts: []string{"3306/tcp"},
+			WaitingFor: wait.ForListeningPort("3306/tcp").
+				WithStartupTimeout(120 * time.Second),
+		},
+		Started: true,
+	})
+	if err != nil {
+		skipOrFailContainerStart(t, "MySQL", err)
+	}
+	t.Cleanup(func() {
+		_ = container.Terminate(context.Background())
+	})
+	source.Host, source.Port = containerHostPort(ctx, t, container, "3306/tcp")
+	requireEngineReady(ctx, t, source)
+	return source
+}
+
+func startPostgresSource(ctx context.Context, t *testing.T) EngineSource {
+	t.Helper()
+
+	source := EngineSource{
+		Engine:   storepb.Engine_POSTGRES,
+		User:     getenvDefault(integrationPostgresUserEnv, "postgres"),
+		Password: getenvDefault(integrationPostgresPasswordEnv, "postgres"),
+		Database: "postgres",
+	}
+	if host := os.Getenv(integrationPostgresHostEnv); host != "" {
+		source.Host = host
+		source.Port = os.Getenv(integrationPostgresPortEnv)
+		requireEngineReady(ctx, t, source)
+		return source
+	}
+
+	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+		ContainerRequest: testcontainers.ContainerRequest{
+			Image: postgresImage,
+			Env: map[string]string{
+				"POSTGRES_USER":     source.User,
+				"POSTGRES_PASSWORD": source.Password,
+			},
+			ExposedPorts: []string{"5432/tcp"},
+			WaitingFor: wait.ForLog("database system is ready to accept connections").
+				WithStartupTimeout(120 * time.Second),
+		},
+		Started: true,
+	})
+	if err != nil {
+		skipOrFailContainerStart(t, "PostgreSQL", err)
+	}
+	t.Cleanup(func() {
+		_ = container.Terminate(context.Background())
+	})
+	source.Host, source.Port = containerHostPort(ctx, t, container, "5432/tcp")
 	requireEngineReady(ctx, t, source)
 	return source
 }
@@ -366,11 +451,33 @@ func (s EngineSource) CreateDatabase(ctx context.Context, name string) error {
 	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_TIDB,
 		storepb.Engine_STARROCKS, storepb.Engine_DORIS:
 		return s.Exec(ctx, "", "CREATE DATABASE IF NOT EXISTS "+quoteMySQLIdentifier(name))
+	case storepb.Engine_POSTGRES:
+		return s.createPostgresDatabase(ctx, name)
 	case storepb.Engine_MSSQL:
 		return s.createMSSQLDatabase(ctx, name)
 	default:
 		return errors.Errorf("engine %s has no standalone database creation", s.Engine)
 	}
+}
+
+func (s EngineSource) createPostgresDatabase(ctx context.Context, name string) error {
+	db, err := s.open("")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	var exists bool
+	if err := db.QueryRowContext(ctx,
+		"SELECT EXISTS(SELECT 1 FROM pg_database WHERE datname = $1)", name,
+	).Scan(&exists); err != nil {
+		return errors.Wrap(err, "read database inventory")
+	}
+	if exists {
+		return nil
+	}
+	_, err = db.ExecContext(ctx, "CREATE DATABASE "+quotePostgresIdentifier(name))
+	return errors.Wrapf(err, "create database %q", name)
 }
 
 func (s EngineSource) createMSSQLDatabase(ctx context.Context, name string) error {
@@ -400,10 +507,38 @@ func (s EngineSource) DropDatabase(ctx context.Context, name string) error {
 	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_TIDB,
 		storepb.Engine_STARROCKS, storepb.Engine_DORIS:
 		return s.Exec(ctx, "", "DROP DATABASE IF EXISTS "+quoteMySQLIdentifier(name))
+	case storepb.Engine_POSTGRES:
+		return s.dropPostgresDatabase(ctx, name)
 	case storepb.Engine_MSSQL:
 		return s.dropMSSQLDatabase(ctx, name)
 	default:
 		return errors.Errorf("engine %s has no standalone database drop", s.Engine)
+	}
+}
+
+func (s EngineSource) dropPostgresDatabase(ctx context.Context, name string) error {
+	db, err := s.open("")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	drop := "DROP DATABASE IF EXISTS " + quotePostgresIdentifier(name)
+	var lastErr error
+	deadline := time.Now().Add(transientSyncRetryWindow)
+	for {
+		if _, err := db.ExecContext(ctx, `
+SELECT pg_terminate_backend(pid)
+FROM pg_stat_activity
+WHERE datname = $1 AND pid <> pg_backend_pid();
+`, name); err != nil {
+			return errors.Wrapf(err, "disconnect remaining connections to database %q", name)
+		}
+		_, lastErr = db.ExecContext(ctx, drop)
+		if lastErr == nil || !strings.Contains(lastErr.Error(), "is being accessed by other users") || time.Now().After(deadline) {
+			return errors.Wrapf(lastErr, "drop database %q", name)
+		}
+		time.Sleep(250 * time.Millisecond)
 	}
 }
 
@@ -446,9 +581,30 @@ func (s EngineSource) open(database string) (*sql.DB, error) {
 		config.MultiStatements = true
 		config.ParseTime = true
 		return sql.Open("mysql", config.FormatDSN())
+	case storepb.Engine_POSTGRES:
+		return sql.Open("pgx", s.postgresSourceDSN(database))
 	default:
 		return nil, errors.Errorf("engine %s has no standalone source connection", s.Engine)
 	}
+}
+
+// postgresSourceDSN builds a DSN from this source's own credentials. The
+// package-level postgresDSN reads the harness environment instead, which is the
+// metadata PostgreSQL rather than a source started for one scenario.
+func (s EngineSource) postgresSourceDSN(database string) string {
+	if database == "" {
+		database = "postgres"
+	}
+	query := url.Values{}
+	query.Set("sslmode", "disable")
+	u := url.URL{
+		Scheme:   "postgres",
+		User:     url.UserPassword(s.User, s.Password),
+		Host:     net.JoinHostPort(s.Host, s.Port),
+		Path:     "/" + database,
+		RawQuery: query.Encode(),
+	}
+	return u.String()
 }
 
 // EngineDataSource builds one data source for an engine instance. The suffix is

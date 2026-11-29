@@ -85,11 +85,7 @@ func newHTTPAgentFixtureWithTables(t *testing.T, keepOrders bool) *httpAgentFixt
 			`DROP TABLE IF EXISTS public.orders, public.manual_sql_summary`))
 	}
 	t.Cleanup(func() {
-		background := context.Background()
-		_ = testEnv.ExecPostgres(background, "postgres", fmt.Sprintf(
-			`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '%s' AND pid <> pg_backend_pid()`,
-			sourceDatabase))
-		_ = testEnv.ExecPostgres(background, "postgres", fmt.Sprintf(`DROP DATABASE IF EXISTS %s`, sourceDatabase))
+		_ = testEnv.DropPostgresSourceDatabase(context.Background(), sourceDatabase)
 		_ = instance
 	})
 	_ = testEnv.EnsureDatabaseVisible(ctx, t, instance.GetName(), sourceDatabase)

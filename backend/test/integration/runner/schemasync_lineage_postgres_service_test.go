@@ -309,24 +309,14 @@ func TestPostgresSyncInstanceMarksDroppedDatabaseDeletedRealServerIntegration(t 
 	instance, err := env.CreatePostgresInstance(ctx, instanceID)
 	require.NoError(t, err)
 
-	require.NoError(t, env.ExecPostgres(ctx, "postgres", fmt.Sprintf(`
-SELECT pg_terminate_backend(pid)
-FROM pg_stat_activity
-WHERE datname = '%s' AND pid <> pg_backend_pid();
-`, quotePostgresStringLiteral(droppedDatabaseName))))
-	require.NoError(t, env.ExecPostgres(ctx, "postgres", fmt.Sprintf("DROP DATABASE IF EXISTS %s;", quotePostgresIdentifier(droppedDatabaseName))))
+	require.NoError(t, env.DropPostgresSourceDatabase(ctx, droppedDatabaseName))
 	require.NoError(t, env.ExecPostgres(ctx, "postgres", fmt.Sprintf("CREATE DATABASE %s;", quotePostgresIdentifier(droppedDatabaseName))))
 	require.NoError(t, env.ExecPostgres(ctx, droppedDatabaseName, `CREATE TABLE IF NOT EXISTS public.t1 (id INT PRIMARY KEY);`))
 
 	resp := env.SyncInstance(ctx, t, instance.GetName(), false)
 	require.Contains(t, resp.GetDatabases(), droppedDatabaseName)
 
-	require.NoError(t, env.ExecPostgres(ctx, "postgres", fmt.Sprintf(`
-SELECT pg_terminate_backend(pid)
-FROM pg_stat_activity
-WHERE datname = '%s' AND pid <> pg_backend_pid();
-`, quotePostgresStringLiteral(droppedDatabaseName))))
-	require.NoError(t, env.ExecPostgres(ctx, "postgres", fmt.Sprintf("DROP DATABASE IF EXISTS %s;", quotePostgresIdentifier(droppedDatabaseName))))
+	require.NoError(t, env.DropPostgresSourceDatabase(ctx, droppedDatabaseName))
 	env.SyncInstance(ctx, t, instance.GetName(), false)
 
 	require.Eventually(t, func() bool {
@@ -348,12 +338,7 @@ func TestPostgresPerDatabaseSyncHidesDroppedDatabaseRealServerIntegration(t *tes
 	env, ctx, instanceID, sourceDatabase, databaseName := setupPostgresServiceDatabase(t)
 	env.SyncDatabase(ctx, t, databaseName)
 
-	require.NoError(t, env.ExecPostgres(ctx, "postgres", fmt.Sprintf(`
-SELECT pg_terminate_backend(pid)
-FROM pg_stat_activity
-WHERE datname = '%s' AND pid <> pg_backend_pid();
-`, quotePostgresStringLiteral(sourceDatabase))))
-	require.NoError(t, env.ExecPostgres(ctx, "postgres", fmt.Sprintf("DROP DATABASE IF EXISTS %s;", quotePostgresIdentifier(sourceDatabase))))
+	require.NoError(t, env.DropPostgresSourceDatabase(ctx, sourceDatabase))
 
 	requireDroppedDatabaseHidden(ctx, t, env, instanceID, sourceDatabase, databaseName)
 }
@@ -371,9 +356,17 @@ WHERE datname = '%s' AND pid <> pg_backend_pid();
 func requireDroppedDatabaseHidden(ctx context.Context, t *testing.T, env *integrationenv.ServiceEnv, instanceID, sourceDatabase, databaseName string) {
 	t.Helper()
 
-	if err := env.SyncDatabaseRaw(ctx, databaseName); err != nil {
-		require.Equal(t, connect.CodeNotFound, connect.CodeOf(err),
-			"only a database that is already hidden explains a refused sync: %v", err)
+	// The shared instance's background sync can hold the connection slot this
+	// request needs. That refusal says nothing about the database's visibility, so
+	// wait for a slot before reading the answer.
+	var syncErr error
+	require.Eventually(t, func() bool {
+		syncErr = env.SyncDatabaseRaw(ctx, databaseName)
+		return syncErr == nil || !integrationenv.IsInstanceConnectionLimitError(syncErr)
+	}, 30*time.Second, 500*time.Millisecond)
+	if syncErr != nil {
+		require.Equal(t, connect.CodeNotFound, connect.CodeOf(syncErr),
+			"only a database that is already hidden explains a refused sync: %v", syncErr)
 	}
 
 	row, err := env.Store.GetDatabase(ctx, &store.FindDatabaseMessage{InstanceID: &instanceID, DatabaseName: &sourceDatabase, ShowDeleted: true})
@@ -478,12 +471,7 @@ func setupPostgresServiceDatabase(t *testing.T) (*integrationenv.ServiceEnv, con
 	require.NoError(t, err)
 	require.NoError(t, preparePostgresSourceDatabase(ctx, env, sourceDatabase))
 	t.Cleanup(func() {
-		_ = env.ExecPostgres(context.Background(), "postgres", fmt.Sprintf(`
-SELECT pg_terminate_backend(pid)
-FROM pg_stat_activity
-WHERE datname = '%s' AND pid <> pg_backend_pid();
-`, quotePostgresStringLiteral(sourceDatabase)))
-		_ = env.ExecPostgres(context.Background(), "postgres", fmt.Sprintf("DROP DATABASE IF EXISTS %s;", quotePostgresIdentifier(sourceDatabase)))
+		_ = env.DropPostgresSourceDatabase(context.Background(), sourceDatabase)
 	})
 
 	databaseName := common.FormatDatabase(instanceID, sourceDatabase)
@@ -498,14 +486,7 @@ WHERE datname = '%s' AND pid <> pg_backend_pid();
 }
 
 func preparePostgresSourceDatabase(ctx context.Context, env *integrationenv.ServiceEnv, sourceDatabase string) error {
-	if err := env.ExecPostgres(ctx, "postgres", fmt.Sprintf(`
-SELECT pg_terminate_backend(pid)
-FROM pg_stat_activity
-WHERE datname = '%s' AND pid <> pg_backend_pid();
-`, quotePostgresStringLiteral(sourceDatabase))); err != nil {
-		return err
-	}
-	if err := env.ExecPostgres(ctx, "postgres", fmt.Sprintf("DROP DATABASE IF EXISTS %s;", quotePostgresIdentifier(sourceDatabase))); err != nil {
+	if err := env.DropPostgresSourceDatabase(ctx, sourceDatabase); err != nil {
 		return err
 	}
 	if err := env.ExecPostgres(ctx, "postgres", fmt.Sprintf("CREATE DATABASE %s;", quotePostgresIdentifier(sourceDatabase))); err != nil {
@@ -555,10 +536,6 @@ func postgresServiceDropDatabaseName(t *testing.T) string {
 
 func quotePostgresIdentifier(name string) string {
 	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
-}
-
-func quotePostgresStringLiteral(name string) string {
-	return strings.ReplaceAll(name, "'", "''")
 }
 
 func waitForMetaGUIDByName(ctx context.Context, t *testing.T, env *integrationenv.ServiceEnv, guidPrefix string, metaType storepb.MetaType, name string) string {

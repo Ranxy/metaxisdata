@@ -1,4 +1,4 @@
-.PHONY: run build build-release build-cli build-embed build-binary frontend-dist docker-build docker-build-dev docker-up docker-down test-integration-smoke test-integration-migrator test-integration-mysql test-integration-data-quality test-integration-quality-agent test-integration-quality-agent-scale test-integration-engine test-integration-engine-mssql test-integration-engine-mariadb test-integration-engine-tidb test-integration-engine-starrocks test-integration-engine-doris test-integration-compile test-integration
+.PHONY: run build build-release build-cli build-embed build-binary frontend-dist docker-build docker-build-dev docker-up docker-down test-integration-smoke test-integration-migrator test-integration-mysql test-integration-data-quality test-integration-quality-agent test-integration-quality-agent-scale test-integration-engine test-integration-engine-mssql test-integration-engine-mariadb test-integration-engine-tidb test-integration-engine-starrocks test-integration-engine-doris test-integration-lineage-chain test-integration-shuffle test-integration-compile test-integration
 
 # Build metadata baked into the binary: `metaxisdata --version` and the SPA's
 # user menu read it, so a binary built here can be matched to a commit. The
@@ -81,8 +81,9 @@ docker-down:
 	docker compose down
 
 # Every integration-tagged test, including the migrator's fresh-install, upgrade
-# and legacy-adoption paths. Skips (exit 0) when Docker is unavailable and no
-# external services are configured.
+# and legacy-adoption paths. It therefore pulls every engine image and starts the
+# chain's three sources; the per-suite targets exist for narrower runs. Skips
+# (exit 0) when Docker is unavailable and no external services are configured.
 test-integration-smoke:
 	GODEBUG=x509negativeserial=1 go test -count=1 -timeout=30m -tags=integration ./backend/test/integration/... ./backend/migrator/...
 
@@ -111,6 +112,13 @@ test-integration-engine-starrocks:
 
 test-integration-engine-doris:
 	go test -v -count=1 -timeout=20m -tags=integration -run '^TestDorisConformanceRealServerIntegration$$' ./backend/test/integration/engine
+
+# The cross-engine OpenLineage chain: a producer edge from MySQL into PostgreSQL,
+# the analyzer edge inside PostgreSQL, and a second producer edge into SQL Server,
+# asserted through the public lineage graph. It starts MySQL, PostgreSQL and SQL
+# Server, so the MSSQL certificate needs the same GODEBUG escape hatch.
+test-integration-lineage-chain:
+	GODEBUG=x509negativeserial=1 go test -v -count=1 -timeout=20m -tags=integration -run '^TestCrossEngineOpenLineageChainRealServerIntegration$$' ./backend/test/integration/chain
 
 # Compile the integration-tagged packages without running them. This is the
 # pull-request gate for code that only `go test -tags=integration` would build.
@@ -157,6 +165,13 @@ test-integration:
 	go test -v -count=1 -race -timeout=20m -tags=integration ./backend/test/integration/runner
 	go test -v -count=1 -race -timeout=15m -tags=integration ./backend/test/integration/qualityagent
 	go test -count=1 -tags=integration ./backend/migrator/...
+
+# The runner suite with a shuffled order. The package shares one workspace and one
+# source server, so a scenario that depends on another scenario's rows or on a
+# particular interleaving must fail here; -shuffle prints its seed, so a red run
+# can be reproduced with -shuffle=<seed>.
+test-integration-shuffle:
+	go test -v -count=1 -race -timeout=20m -tags=integration -shuffle=on ./backend/test/integration/runner
 
 # The documentation gate: links, index coverage, size budgets, the English rule,
 # the bilingual pairs, and the bans on line-number anchors and process history.

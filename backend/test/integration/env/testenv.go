@@ -263,6 +263,10 @@ func mysqlDSN(host, port string) string {
 	)
 }
 
+func quotePostgresStringLiteral(value string) string {
+	return strings.ReplaceAll(value, "'", "''")
+}
+
 func quotePostgresIdentifier(identifier string) string {
 	return `"` + strings.ReplaceAll(identifier, `"`, `""`) + `"`
 }

@@ -61,3 +61,25 @@ func (e *ServiceEnv) GetSchemaString(ctx context.Context, t *testing.T, guid str
 	require.NoError(t, err)
 	return resp.Msg.GetSchema()
 }
+
+// GetLineageGraph returns the multi-hop lineage around one object through the
+// public API. A depth of 0 uses the server's default.
+func (e *ServiceEnv) GetLineageGraph(
+	ctx context.Context,
+	t *testing.T,
+	guid string,
+	metaType v1pb.MetaType,
+	lineageType v1pb.LineageType,
+	depth int32,
+) *v1pb.GetLineageGraphResponse {
+	t.Helper()
+
+	resp, err := e.lineageClient.GetLineageGraph(ctx, authorizedRequest(e.token, &v1pb.GetLineageGraphRequest{
+		Guid:        guid,
+		MetaType:    metaType,
+		LineageType: lineageType,
+		Depth:       depth,
+	}))
+	require.NoError(t, err)
+	return resp.Msg
+}
