@@ -1,0 +1,26 @@
+name: Integration (pull request)
+
+# The merge-to-main and nightly tiers are otherwise the only place the real-server
+# suite runs, so a pull request that changes the integration tree could merge
+# without the tests it edits ever running. The path filter is the trigger:
+# touching a scenario, the harness or the suite definition runs the whole suite
+# on that pull request. The full tier otherwise runs when a change lands on main.
+on:
+  pull_request:
+    paths:
+      - backend/test/integration/**
+      - .github/workflows/integration-suite.yml
+      - .github/workflows/integration-pr.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  # A newer push supersedes the previous run for the same pull request.
+  group: integration-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  full:
+    name: Full suite
+    uses: ./.github/workflows/integration-suite.yml
