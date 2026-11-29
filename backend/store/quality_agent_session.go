@@ -100,7 +100,10 @@ type QualityAgentTranscriptMessage struct {
 	Intent          storepb.QualityAgentMessageIntent
 	Audience        storepb.QualityAgentMessageAudience
 	ReplyTo         string
-	CreatedAt       time.Time
+	// Attachments are the files this row delivers, in render order. Only an
+	// ASSISTANT/OWNER row may carry them; the append validates it.
+	Attachments []*QualityAgentFile
+	CreatedAt   time.Time
 }
 
 const qualityAgentSessionColumns = `id, resource_id, workspace_id, target_guid, target_type,
@@ -979,6 +982,13 @@ func (*Store) appendQualityAgentTranscriptTx(ctx context.Context, tx *sql.Tx, in
 			return nil, errors.Wrap(findErr, "failed to read the existing session message")
 		}
 	}
+	// Files are delivery, not conversation: only an owner-visible assistant row may
+	// carry them, and the gate is here rather than only in the tool layer so a new
+	// writer cannot bypass it. A retried key returned above before this point.
+	attachments, err := validateQualityAgentAttachments(input.Role, input.Audience, input.Attachments)
+	if err != nil {
+		return nil, err
+	}
 	message, err := scanQualityAgentTranscript(tx.QueryRowContext(ctx, `
 		INSERT INTO quality_agent_message
 			(session_id, workspace_id, seq, wake, turn, role, origin, content, reasoning,
@@ -995,6 +1005,14 @@ func (*Store) appendQualityAgentTranscriptTx(ctx context.Context, tx *sql.Tx, in
 		int16(input.Intent), int16(input.Audience), input.ReplyTo))
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to append the session message")
+	}
+	if len(attachments) > 0 {
+		// Same transaction as the message: a message that shows files and the join
+		// rows that point at them can never commit apart.
+		if err := appendQualityAgentMessageAttachmentsTx(ctx, tx, message.ID, input.SessionID, attachments); err != nil {
+			return nil, err
+		}
+		message.Attachments = attachments
 	}
 	return message, nil
 }

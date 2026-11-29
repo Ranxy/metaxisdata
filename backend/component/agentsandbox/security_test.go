@@ -75,6 +75,8 @@ func TestHardLinkedFileIsNotReadable(t *testing.T) {
 	require.ErrorIs(t, err, ErrNotFile)
 	_, err = workspace.ReadForPublish(context.Background(), "linked.md")
 	require.ErrorIs(t, err, ErrNotFile)
+	_, err = workspace.ReadForUpload(context.Background(), "linked.md")
+	require.ErrorIs(t, err, ErrNotFile)
 }
 
 // Writing over a symlink replaces the link entry, never the target it points at.
