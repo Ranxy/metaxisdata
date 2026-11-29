@@ -17,12 +17,23 @@
       :description="agent?.description || ''"
     >
       <template #title-extra>
-        <Badge
+        <QualityAgentActivityBadge
           v-if="agent"
-          :variant="stateVariant(agent.state)"
+          :label="t(status.labelKey)"
+          :variant="status.variant"
+          :pulsing="statusPulses"
+          :show-dot="status.kind !== 'lifecycle'"
+          :hint="statusHint"
+        />
+      </template>
+      <template #meta>
+        <p
+          v-if="statusDetail || backgroundLabel"
+          class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
         >
-          {{ stateLabel(agent.state) }}
-        </Badge>
+          <span v-if="statusDetail">{{ statusDetail }}</span>
+          <span v-if="backgroundLabel">{{ backgroundLabel }}</span>
+        </p>
       </template>
       <template #actions>
         <Button
@@ -169,6 +180,27 @@
                       : t("qualityAgent.jumpToLatest")
                   }}
                 </Button>
+              </div>
+
+              <!-- A live region announces a change; a region created with its text is
+                   often not announced at all, so this node stays mounted. -->
+              <p
+                class="sr-only"
+                role="status"
+                aria-live="polite"
+              >
+                {{ replying ? t("qualityAgent.activityReplying") : "" }}
+              </p>
+              <div
+                v-if="replying"
+                aria-hidden="true"
+                class="flex items-center gap-2 px-4 py-2 text-xs text-muted-foreground"
+              >
+                <span
+                  aria-hidden="true"
+                  class="h-1.5 w-1.5 shrink-0 rounded-full bg-info motion-safe:animate-pulse"
+                />
+                {{ t("qualityAgent.activityReplying") }}
               </div>
 
               <div
@@ -645,6 +677,7 @@
 
 <script setup lang="ts">
 import { create } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 import {
   AlertTriangle,
   ArrowDown,
@@ -665,6 +698,7 @@ import { useRoute } from "vue-router";
 import {
   adoptQualityAgentPendingSuggestions,
   getQualityAgent,
+  getQualityAgentActivity,
   listQualityAgentAsksPage,
   listQualityAgentCases,
   listQualityAgentConversationMessages,
@@ -677,6 +711,7 @@ import {
 } from "@/api/data-quality";
 import { AsyncMarkdown } from "@/components/common/AsyncMarkdown";
 import PageState from "@/components/common/PageState.vue";
+import QualityAgentActivityBadge from "@/components/data-quality/QualityAgentActivityBadge.vue";
 import QualityAgentAnswerBubble from "@/components/data-quality/QualityAgentAnswerBubble.vue";
 import QualityAgentAskCard from "@/components/data-quality/QualityAgentAskCard.vue";
 import QualityAgentBreadcrumb from "@/components/data-quality/QualityAgentBreadcrumb.vue";
@@ -715,10 +750,13 @@ import {
 } from "@/components/ui/select";
 import { useChatScroll } from "@/composables/useChatScroll";
 import { useErrorMessage } from "@/composables/useErrorHandler";
+import { usePolling } from "@/composables/usePolling";
 import { notify } from "@/lib/notify";
 import { useAuthStore } from "@/store/modules/auth";
 import {
   type QualityAgent,
+  type QualityAgentActivity,
+  QualityAgentActivityState,
   QualityAgentAdoptionMode,
   type QualityAgentAnswer,
   QualityAgentAnswerSchema,
@@ -734,7 +772,7 @@ import {
   QualityAgentSessionRole,
   QualityAgentState,
 } from "@/types/proto-es/v1/data_quality_service_pb";
-import { formatDateTime } from "@/utils/datetime";
+import { formatDateTime, formatRelativeTime } from "@/utils/datetime";
 import {
   qualityAgentAskTargetGuid,
   qualityAgentName,
@@ -742,8 +780,15 @@ import {
   qualityAgentSessionsRoute,
 } from "@/utils/qualityAgent";
 import {
+  qualityAgentIsReplying,
+  qualityAgentStatus,
+  qualityAgentStatusIsWorking,
+  qualityAgentStatusPulses,
+} from "@/utils/qualityAgentActivity";
+import {
   countMessagesAfterSeq,
   lastTranscriptSeq,
+  truncateText,
 } from "@/utils/qualityAgentSession";
 
 const { t, locale } = useI18n();
@@ -772,6 +817,93 @@ const historyAsks = computed(() =>
   )
 );
 const needsYouCount = computed(() => openAsks.value.length);
+
+// The agent's runtime status: the lead conversation's phase, not the fleet. The
+// lifecycle badge stays for a paused/draft/disabled agent; an active one shows the
+// phase, the runtime switch or its block.
+const ACTIVITY_POLL_FAST_MS = 3000;
+const ACTIVITY_POLL_IDLE_MS = 15000;
+
+const activity = ref<QualityAgentActivity>();
+const agentIsActive = computed(
+  () => agent.value?.state === QualityAgentState.ACTIVE
+);
+const status = computed(() =>
+  qualityAgentStatus({ state: agent.value?.state, activity: activity.value })
+);
+const statusPulses = computed(() => qualityAgentStatusPulses(status.value));
+const statusIsWorking = computed(() =>
+  qualityAgentStatusIsWorking(status.value)
+);
+const replying = computed(
+  () => agentIsActive.value && qualityAgentIsReplying(status.value)
+);
+const backgroundLabel = computed(() => {
+  // A paused or disabled agent does not poll; a count captured before the pause would
+  // sit on the page forever, so the digest only renders while the runtime is on.
+  if (!agentIsActive.value) {
+    return "";
+  }
+  const count = activity.value?.runningSubagents ?? 0;
+  return count > 0 ? t("qualityAgent.activityBackground", { count }) : "";
+});
+const statusDetail = computed(() => composeStatusDetail());
+const statusHint = computed(() => composeStatusHint());
+
+function composeStatusDetail(): string {
+  const current = status.value;
+  switch (current.kind) {
+    case "blocked":
+      return truncateText(activity.value?.blockedReason ?? "", 160);
+    case "runtime-off":
+      return t("qualityAgent.activityRuntimeOffHint");
+    case "activity":
+      switch (current.state) {
+        case QualityAgentActivityState.THINKING:
+          return current.turn > 0
+            ? t("qualityAgent.activityTurn", { turn: current.turn })
+            : "";
+        case QualityAgentActivityState.ACTING:
+          return current.detail;
+        case QualityAgentActivityState.STALE:
+          return t("qualityAgent.activityStaleHint");
+        case QualityAgentActivityState.IDLE:
+        case QualityAgentActivityState.UNSPECIFIED:
+          return idleStatusDetail();
+        default:
+          return "";
+      }
+    default:
+      return "";
+  }
+}
+
+function composeStatusHint(): string {
+  switch (status.value.kind) {
+    case "blocked":
+      return activity.value?.blockedReason ?? "";
+    case "runtime-off":
+      return t("qualityAgent.activityRuntimeOffHint");
+    case "activity":
+      return status.value.state === QualityAgentActivityState.STALE
+        ? t("qualityAgent.activityStaleHint")
+        : "";
+    default:
+      return "";
+  }
+}
+
+/** The lead wakes on a new message; the review is a floor, not a promise. */
+function idleStatusDetail(): string {
+  const wakeOn = t("qualityAgent.activityWakeOnMessage");
+  const wake = activity.value?.nextWakeTime;
+  if (!wake) {
+    return wakeOn;
+  }
+  return `${wakeOn} · ${t("qualityAgent.activityNextReview", {
+    time: formatRelativeTime(wake, locale.value),
+  })}`;
+}
 
 // The ask's message_seq is the transcript row that carried the question. Pairing on
 // it marks the exact assistant message without guessing from message order.
@@ -952,34 +1084,6 @@ function agentLanguageLabel(language: string | undefined): string {
       return t("qualityAgents.languageEnglish");
     default:
       return t("qualityAgents.languageFollowOwner");
-  }
-}
-
-function stateLabel(state: QualityAgentState | undefined): string {
-  switch (state) {
-    case QualityAgentState.ACTIVE:
-      return t("qualityAgents.stateActive");
-    case QualityAgentState.PAUSED:
-      return t("qualityAgents.statePaused");
-    case QualityAgentState.DISABLED:
-      return t("qualityAgents.stateDisabled");
-    case QualityAgentState.DRAFT:
-      return t("qualityAgents.stateDraft");
-    default:
-      return t("qualityAgents.stateUnspecified");
-  }
-}
-
-function stateVariant(state: QualityAgentState | undefined) {
-  switch (state) {
-    case QualityAgentState.ACTIVE:
-      return "success" as const;
-    case QualityAgentState.PAUSED:
-      return "warning" as const;
-    case QualityAgentState.DISABLED:
-      return "neutral" as const;
-    default:
-      return "outline" as const;
   }
 }
 
@@ -1168,6 +1272,7 @@ async function replyToAsk(
       answers,
       requestId: `ask-${ask.name.split("/").pop()}-${Date.now().toString(36)}`,
     });
+    void loadActivity();
     await Promise.all([loadAsks(), loadConversation()]);
     notify.success(t("qualityAgent.askSent"));
     return true;
@@ -1197,6 +1302,7 @@ async function dismissAsk(ask: QualityAgentAsk) {
         requestId: `dismiss-${ask.name.split("/").pop()}-${Date.now().toString(36)}`,
       }
     );
+    void loadActivity();
     await Promise.all([loadAsks(), loadConversation()]);
     notify.success(t("qualityAgent.askDismissed"));
   } catch (err) {
@@ -1278,12 +1384,80 @@ async function send() {
     await nextTick();
     await scrollToLatest();
     schedulePoll();
+    void loadActivity();
   } catch (err) {
     chatError.value = formatError(err);
   } finally {
     sending.value = false;
   }
 }
+
+const ACTIVITY_FAILURES_BEFORE_FALLBACK = 3;
+let activityRequest = 0;
+const activityFailures = ref(0);
+
+async function loadActivity(signal?: AbortSignal) {
+  // A manual refresh and a polling round can overlap; the newest request wins, so a
+  // slow older response cannot flip a fresh "thinking" back to idle.
+  const request = ++activityRequest;
+  try {
+    const next = await getQualityAgentActivity(agentName.value, signal);
+    if (request !== activityRequest) {
+      return;
+    }
+    activityFailures.value = 0;
+    activity.value = next;
+  } catch (error) {
+    if (signal?.aborted || request !== activityRequest) {
+      return;
+    }
+    if (ConnectError.from(error).code === Code.Unimplemented) {
+      // A backend that predates the RPC: fall back to the lifecycle badge and stop
+      // polling a method that will never exist.
+      fastActivityPolling.stop();
+      idleActivityPolling.stop();
+      activity.value = undefined;
+      return;
+    }
+    activityFailures.value += 1;
+    if (activityFailures.value >= ACTIVITY_FAILURES_BEFORE_FALLBACK) {
+      // A stale "thinking" is worse than no reading: fall back to the lifecycle badge
+      // rather than leaving a busy pill on screen through an outage.
+      activity.value = undefined;
+    }
+  }
+}
+
+// Working states poll fast; idle polls slow. The two pollers are swapped by the
+// watcher below because usePolling fixes its interval when it is created.
+const fastActivityPolling = usePolling((signal) => loadActivity(signal), {
+  intervalMs: ACTIVITY_POLL_FAST_MS,
+  shouldContinue: () => agentIsActive.value && statusIsWorking.value,
+  continueOnError: true,
+});
+const idleActivityPolling = usePolling((signal) => loadActivity(signal), {
+  intervalMs: ACTIVITY_POLL_IDLE_MS,
+  shouldContinue: () => agentIsActive.value && !statusIsWorking.value,
+  continueOnError: true,
+});
+watch(
+  [agentIsActive, statusIsWorking],
+  ([active, working]) => {
+    if (!active) {
+      fastActivityPolling.stop();
+      idleActivityPolling.stop();
+      return;
+    }
+    if (working) {
+      idleActivityPolling.stop();
+      fastActivityPolling.start();
+    } else {
+      fastActivityPolling.stop();
+      idleActivityPolling.start();
+    }
+  },
+  { immediate: true }
+);
 
 /** Poll for the agent's reply after a message. One request at a time, deduped by name. */
 function schedulePoll() {
@@ -1420,6 +1594,7 @@ async function pause() {
   busy.value = true;
   try {
     agent.value = await pauseQualityAgent(agentName.value);
+    void loadActivity();
     notify.success(t("qualityAgents.paused"));
   } catch (err) {
     notify.error(formatError(err));
@@ -1432,6 +1607,7 @@ async function start() {
   busy.value = true;
   try {
     agent.value = await startQualityAgent(agentName.value);
+    void loadActivity();
     notify.success(t("qualityAgents.started"));
   } catch (err) {
     notify.error(formatError(err));
@@ -1443,13 +1619,17 @@ async function start() {
 onMounted(async () => {
   await loadAgent();
   if (agent.value) {
-    await Promise.all([
+    const initialLoads = [
       loadConversation(),
       loadReports(),
       loadAsks(),
       loadCases(),
       loadSessions(),
-    ]);
+    ];
+    if (agentIsActive.value) {
+      initialLoads.push(loadActivity());
+    }
+    await Promise.all(initialLoads);
     startAsksPoll();
   }
 });
@@ -1457,5 +1637,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   clearPoll();
   clearAsksPoll();
+  fastActivityPolling.stop();
+  idleActivityPolling.stop();
 });
 </script>

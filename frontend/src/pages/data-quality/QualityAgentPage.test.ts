@@ -8,6 +8,8 @@ import { i18n } from "@/locales";
 import { useAuthStore } from "@/store/modules/auth";
 import {
   type QualityAgent,
+  QualityAgentActivitySchema,
+  QualityAgentActivityState,
   QualityAgentAskKind,
   QualityAgentAskSchema,
   QualityAgentAskStatus,
@@ -16,6 +18,7 @@ import {
   QualityAgentQuestionOptionSchema,
   QualityAgentQuestionSchema,
   QualityAgentSchema,
+  QualityAgentSessionActivitySchema,
   QualityAgentSessionMessageSchema,
   QualityAgentSessionMode,
   QualityAgentSessionRole,
@@ -28,6 +31,7 @@ import QualityAgentPage from "./QualityAgentPage.vue";
 
 const mocks = vi.hoisted(() => ({
   getQualityAgent: vi.fn(),
+  getQualityAgentActivity: vi.fn(),
   listQualityAgentConversationMessages: vi.fn(),
   listQualityAgentReports: vi.fn(),
   listQualityAgentAsksPage: vi.fn(),
@@ -47,6 +51,7 @@ vi.mock("@/components/common/AsyncMarkdown", () => ({
 vi.mock("@/api/data-quality", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/data-quality")>()),
   getQualityAgent: mocks.getQualityAgent,
+  getQualityAgentActivity: mocks.getQualityAgentActivity,
   listQualityAgentConversationMessages:
     mocks.listQualityAgentConversationMessages,
   listQualityAgentReports: mocks.listQualityAgentReports,
@@ -138,6 +143,9 @@ describe("QualityAgentPage", () => {
       mock.mockReset();
     }
     mocks.getQualityAgent.mockResolvedValue(agentFixture());
+    mocks.getQualityAgentActivity.mockResolvedValue(
+      create(QualityAgentActivitySchema, { runnerEnabled: true })
+    );
     mocks.listQualityAgentConversationMessages.mockResolvedValue({
       qualityAgentConversationMessages: [],
     });
@@ -156,6 +164,45 @@ describe("QualityAgentPage", () => {
       actions: [],
       nextPageToken: "",
     });
+  });
+
+  it("shows the lead's phase, its turn and the reply line while it thinks", async () => {
+    mocks.getQualityAgentActivity.mockResolvedValue(
+      create(QualityAgentActivitySchema, {
+        runnerEnabled: true,
+        runningSubagents: 2,
+        activity: create(QualityAgentSessionActivitySchema, {
+          state: QualityAgentActivityState.THINKING,
+          turn: 2,
+        }),
+      })
+    );
+
+    const wrapper = await mountPage();
+    expect(wrapper.text()).toContain("Thinking");
+    expect(wrapper.text()).toContain("turn 2");
+    expect(wrapper.text()).toContain("2 targets working in the background");
+    expect(wrapper.text()).toContain("Replying…");
+    wrapper.unmount();
+  });
+
+  it("shows an idle lead with the wake-on-message copy, not a reply line", async () => {
+    const wrapper = await mountPage();
+    expect(mocks.getQualityAgentActivity).toHaveBeenCalled();
+    expect(wrapper.text()).toContain("Idle");
+    expect(wrapper.text()).toContain("Wakes on a new message");
+    expect(wrapper.text()).not.toContain("Replying…");
+    wrapper.unmount();
+  });
+
+  it("names the workspace switch when the runtime is off", async () => {
+    mocks.getQualityAgentActivity.mockResolvedValue(
+      create(QualityAgentActivitySchema, { runnerEnabled: false })
+    );
+    const wrapper = await mountPage();
+    expect(wrapper.text()).toContain("Runtime off");
+    expect(wrapper.text()).toContain("no wake can start");
+    wrapper.unmount();
   });
 
   it("keeps open questions out of the answered history until it is opened", async () => {

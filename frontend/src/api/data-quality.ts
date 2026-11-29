@@ -30,6 +30,7 @@ import {
   ExportQualityReportRequestSchema,
   type ExportQualityReportResponse,
   ExportQualityTargetsRequestSchema,
+  GetQualityAgentActivityRequestSchema,
   GetQualityAgentAskRequestSchema,
   GetQualityAgentRequestSchema,
   GetQualityAgentSessionRequestSchema,
@@ -79,6 +80,7 @@ import {
   PublishQualityContractRequestSchema,
   type PublishQualityContractResponse,
   type QualityAgent,
+  type QualityAgentActivity,
   QualityAgentAdoptionMode,
   type QualityAgentAnswer,
   type QualityAgentAsk,
@@ -1631,6 +1633,15 @@ export async function getQualityAgent(
 ): Promise<QualityAgent> {
   const request = create(GetQualityAgentRequestSchema, { name });
   return await dataQualityClient.getQualityAgent(request, { signal });
+}
+
+/** Read what the agent's lead conversation is doing right now. */
+export async function getQualityAgentActivity(
+  name: string,
+  signal?: AbortSignal
+): Promise<QualityAgentActivity> {
+  const request = create(GetQualityAgentActivityRequestSchema, { name });
+  return await dataQualityClient.getQualityAgentActivity(request, { signal });
 }
 
 /** Replace the masked configuration of one agent. */
