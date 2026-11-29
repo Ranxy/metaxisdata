@@ -7,6 +7,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Ranxy/metaxisdata/backend/component/state"
 	"github.com/Ranxy/metaxisdata/backend/runner/schemasync"
 )
 
@@ -27,6 +28,12 @@ func TestSyncDatabaseErrorMapsTheSyncOutcome(t *testing.T) {
 			err:         errors.Wrapf(schemasync.ErrDatabaseHidden, "database %q", "gone"),
 			wantCode:    connect.CodeNotFound,
 			wantMessage: "no longer exists on the target",
+		},
+		{
+			name:        "connection-limit saturation is retryable ResourceExhausted",
+			err:         errors.Wrapf(state.ErrInstanceConnectionLimit, "instance %q", "inst-1"),
+			wantCode:    connect.CodeResourceExhausted,
+			wantMessage: "retry the sync of database",
 		},
 		{
 			name:        "any other failure stays Internal with the sync's explanation",

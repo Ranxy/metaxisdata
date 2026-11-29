@@ -32,7 +32,6 @@ import (
 
 	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/common/crypto"
-	"github.com/Ranxy/metaxisdata/backend/component/state"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/generated-go/v1/v1connect"
@@ -603,11 +602,12 @@ func (e *ServiceEnv) SyncInstance(ctx context.Context, t *testing.T, instanceNam
 const transientSyncRetryWindow = 30 * time.Second
 
 // IsInstanceConnectionLimitError reports the per-instance limiter's refusal,
-// which is contention rather than a failed operation. A caller that asserts on
-// the error of one request can wait for a slot and try again instead of treating
-// the refusal as the answer.
+// which the API answers with CodeResourceExhausted because it is contention
+// rather than a failed operation. A caller that asserts on the error of one
+// request can wait for a slot and try again instead of treating the refusal as
+// the answer.
 func IsInstanceConnectionLimitError(err error) bool {
-	return err != nil && strings.Contains(err.Error(), state.ErrInstanceConnectionLimit.Error())
+	return err != nil && connect.CodeOf(err) == connect.CodeResourceExhausted
 }
 
 // CreateManualSQL creates manual SQL through the public API so lineage is queued through the real service path.
