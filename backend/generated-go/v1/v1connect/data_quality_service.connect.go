@@ -286,6 +286,9 @@ const (
 	// DataQualityServiceListQualityAgentSessionMessagesProcedure is the fully-qualified name of the
 	// DataQualityService's ListQualityAgentSessionMessages RPC.
 	DataQualityServiceListQualityAgentSessionMessagesProcedure = "/metaxisdata.v1.DataQualityService/ListQualityAgentSessionMessages"
+	// DataQualityServiceDownloadQualityAgentFileProcedure is the fully-qualified name of the
+	// DataQualityService's DownloadQualityAgentFile RPC.
+	DataQualityServiceDownloadQualityAgentFileProcedure = "/metaxisdata.v1.DataQualityService/DownloadQualityAgentFile"
 )
 
 // DataQualityServiceClient is a client for the metaxisdata.v1.DataQualityService service.
@@ -622,6 +625,16 @@ type DataQualityServiceClient interface {
 	// audited, while waking a stuck session above remains an audited administrator
 	// action.
 	ListQualityAgentSessionMessages(context.Context, *connect.Request[v1.ListQualityAgentSessionMessagesRequest]) (*connect.Response[v1.ListQualityAgentSessionMessagesResponse], error)
+	// Download one delivered file's bytes, streamed in slices. Only the agent's
+	// owner and the workspace administrators may call it, and only for a file an
+	// owner-visible message attaches; an uploaded-but-undelivered file is NotFound.
+	// The document is the concatenation of every response; a stream error means the
+	// download is incomplete and must be discarded.
+	//
+	// No (google.api.http) annotation: the REST gateway cannot carry a
+	// server-streaming method (the same reason the CSV exports have none). The
+	// browser calls the Connect endpoint directly.
+	DownloadQualityAgentFile(context.Context, *connect.Request[v1.DownloadQualityAgentFileRequest]) (*connect.ServerStreamForClient[v1.DownloadQualityAgentFileResponse], error)
 }
 
 // NewDataQualityServiceClient constructs a client for the metaxisdata.v1.DataQualityService
@@ -1139,6 +1152,12 @@ func NewDataQualityServiceClient(httpClient connect.HTTPClient, baseURL string, 
 			connect.WithSchema(dataQualityServiceMethods.ByName("ListQualityAgentSessionMessages")),
 			connect.WithClientOptions(opts...),
 		),
+		downloadQualityAgentFile: connect.NewClient[v1.DownloadQualityAgentFileRequest, v1.DownloadQualityAgentFileResponse](
+			httpClient,
+			baseURL+DataQualityServiceDownloadQualityAgentFileProcedure,
+			connect.WithSchema(dataQualityServiceMethods.ByName("DownloadQualityAgentFile")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -1228,6 +1247,7 @@ type dataQualityServiceClient struct {
 	listQualityAgentSessions             *connect.Client[v1.ListQualityAgentSessionsRequest, v1.ListQualityAgentSessionsResponse]
 	resumeQualityAgentSession            *connect.Client[v1.ResumeQualityAgentSessionRequest, v1.QualityAgentSession]
 	listQualityAgentSessionMessages      *connect.Client[v1.ListQualityAgentSessionMessagesRequest, v1.ListQualityAgentSessionMessagesResponse]
+	downloadQualityAgentFile             *connect.Client[v1.DownloadQualityAgentFileRequest, v1.DownloadQualityAgentFileResponse]
 }
 
 // ListQualityRules calls metaxisdata.v1.DataQualityService.ListQualityRules.
@@ -1658,6 +1678,11 @@ func (c *dataQualityServiceClient) ListQualityAgentSessionMessages(ctx context.C
 	return c.listQualityAgentSessionMessages.CallUnary(ctx, req)
 }
 
+// DownloadQualityAgentFile calls metaxisdata.v1.DataQualityService.DownloadQualityAgentFile.
+func (c *dataQualityServiceClient) DownloadQualityAgentFile(ctx context.Context, req *connect.Request[v1.DownloadQualityAgentFileRequest]) (*connect.ServerStreamForClient[v1.DownloadQualityAgentFileResponse], error) {
+	return c.downloadQualityAgentFile.CallServerStream(ctx, req)
+}
+
 // DataQualityServiceHandler is an implementation of the metaxisdata.v1.DataQualityService service.
 type DataQualityServiceHandler interface {
 	// List rules, newest first.
@@ -1992,6 +2017,16 @@ type DataQualityServiceHandler interface {
 	// audited, while waking a stuck session above remains an audited administrator
 	// action.
 	ListQualityAgentSessionMessages(context.Context, *connect.Request[v1.ListQualityAgentSessionMessagesRequest]) (*connect.Response[v1.ListQualityAgentSessionMessagesResponse], error)
+	// Download one delivered file's bytes, streamed in slices. Only the agent's
+	// owner and the workspace administrators may call it, and only for a file an
+	// owner-visible message attaches; an uploaded-but-undelivered file is NotFound.
+	// The document is the concatenation of every response; a stream error means the
+	// download is incomplete and must be discarded.
+	//
+	// No (google.api.http) annotation: the REST gateway cannot carry a
+	// server-streaming method (the same reason the CSV exports have none). The
+	// browser calls the Connect endpoint directly.
+	DownloadQualityAgentFile(context.Context, *connect.Request[v1.DownloadQualityAgentFileRequest], *connect.ServerStream[v1.DownloadQualityAgentFileResponse]) error
 }
 
 // NewDataQualityServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -2505,6 +2540,12 @@ func NewDataQualityServiceHandler(svc DataQualityServiceHandler, opts ...connect
 		connect.WithSchema(dataQualityServiceMethods.ByName("ListQualityAgentSessionMessages")),
 		connect.WithHandlerOptions(opts...),
 	)
+	dataQualityServiceDownloadQualityAgentFileHandler := connect.NewServerStreamHandler(
+		DataQualityServiceDownloadQualityAgentFileProcedure,
+		svc.DownloadQualityAgentFile,
+		connect.WithSchema(dataQualityServiceMethods.ByName("DownloadQualityAgentFile")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/metaxisdata.v1.DataQualityService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case DataQualityServiceListQualityRulesProcedure:
@@ -2675,6 +2716,8 @@ func NewDataQualityServiceHandler(svc DataQualityServiceHandler, opts ...connect
 			dataQualityServiceResumeQualityAgentSessionHandler.ServeHTTP(w, r)
 		case DataQualityServiceListQualityAgentSessionMessagesProcedure:
 			dataQualityServiceListQualityAgentSessionMessagesHandler.ServeHTTP(w, r)
+		case DataQualityServiceDownloadQualityAgentFileProcedure:
+			dataQualityServiceDownloadQualityAgentFileHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -3018,4 +3061,8 @@ func (UnimplementedDataQualityServiceHandler) ResumeQualityAgentSession(context.
 
 func (UnimplementedDataQualityServiceHandler) ListQualityAgentSessionMessages(context.Context, *connect.Request[v1.ListQualityAgentSessionMessagesRequest]) (*connect.Response[v1.ListQualityAgentSessionMessagesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.DataQualityService.ListQualityAgentSessionMessages is not implemented"))
+}
+
+func (UnimplementedDataQualityServiceHandler) DownloadQualityAgentFile(context.Context, *connect.Request[v1.DownloadQualityAgentFileRequest], *connect.ServerStream[v1.DownloadQualityAgentFileResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.DataQualityService.DownloadQualityAgentFile is not implemented"))
 }

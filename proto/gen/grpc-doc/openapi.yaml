@@ -10770,6 +10770,23 @@ components:
                         Whether quality agents may use the sandbox workspace (file tools and
                          report publishing). Off by default: agent tool sets do not grow unless an
                          administrator turns it on.
+                agentFileMaxBytes:
+                    type: string
+                    description: |-
+                        The stored file delivery quotas; zero means the server default. Kept field
+                         for field in step with the v1 DataQualitySetting, because the setting
+                         service converts between the two shapes field by field.
+                agentFileMaxAttachmentsPerMessage:
+                    type: integer
+                    format: int32
+                agentFileMaxUploadsPerWake:
+                    type: integer
+                    format: int32
+                agentFileDailyFileLimit:
+                    type: integer
+                    format: int32
+                agentFileDailyByteLimit:
+                    type: string
             description: |-
                 DataQualitySetting is the stored form of the data quality settings; it mirrors
                  metaxisdata.v1.DataQualitySetting.
@@ -15020,6 +15037,26 @@ components:
                 QualityAgentFieldPatch is one change an agent proposes to a check: the config field, the
                  value it would take, and why. The agent may not apply it, so the patch is what a person
                  reads before editing: the value already passed the same validation a save runs.
+        QualityAgentFile:
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgentFiles/{quality_agent_file}'
+                displayName:
+                    type: string
+                    description: The name a person sees and the download's file name.
+                contentType:
+                    type: string
+                sizeBytes:
+                    type: string
+                createTime:
+                    type: string
+                    format: date-time
+            description: |-
+                QualityAgentFile is one file the quality agent copied out of its sandbox
+                 workspace and delivered to a person. It is the metadata projection of the
+                 stored file; the bytes are fetched with DownloadQualityAgentFile.
         QualityAgentQuestion:
             type: object
             properties:
@@ -15556,6 +15593,15 @@ components:
                 replyTo:
                     type: string
                     description: The ask or request this message answers; empty otherwise.
+                attachments:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/QualityAgentFile'
+                    description: |-
+                        The files this message delivers, in render order. Only an owner-visible
+                         assistant row carries attachments; the field is a read projection of the
+                         stored file rows, and a file that was uploaded but never attached is not
+                         readable through the API.
             description: |-
                 QualityAgentSessionMessage is one append-only transcript entry of a session. (The
                  internal store row type is QualityAgentTranscriptMessage; the v1 resource is named

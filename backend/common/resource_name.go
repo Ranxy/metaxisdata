@@ -38,6 +38,9 @@ const (
 	NotificationChannelPrefix  = "notificationChannels/"
 	NotificationDeliveryPrefix = "notificationDeliveries/"
 	NotificationRoutePrefix    = "notificationRoutes/"
+	// QualityAgentFilePrefix is the collection segment of a delivered file's
+	// resource name: workspaces/{workspace}/qualityAgentFiles/{file}.
+	QualityAgentFilePrefix = "qualityAgentFiles/"
 )
 
 // GetOpenLineageToken returns the last segment of an OpenLineage resource name.
@@ -253,6 +256,12 @@ func GetNameParentTokens(name string, tokenPrefixes ...string) ([]string, error)
 
 func FormatWorkspace(id string) string {
 	return fmt.Sprintf("%s%s", WorkspacePrefix, id)
+}
+
+// FormatQualityAgentFile returns the resource name of one delivered file:
+// workspaces/{workspace}/qualityAgentFiles/{file}.
+func FormatQualityAgentFile(workspaceID, fileID string) string {
+	return FormatWorkspace(workspaceID) + "/" + QualityAgentFilePrefix + fileID
 }
 
 // GetNotificationID returns the notification ID from its resource name.

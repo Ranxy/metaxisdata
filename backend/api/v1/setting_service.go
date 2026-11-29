@@ -195,6 +195,21 @@ func normalizeDataQualitySetting(dataQuality *v1pb.DataQualitySetting) (*storepb
 	if value := dataQuality.GetMaxColumnsPerAnalysis(); value < 0 || value > dataquality.MaxColumnsPerAnalysisLimit {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("max_columns_per_analysis must be between 0 and %d", dataquality.MaxColumnsPerAnalysisLimit))
 	}
+	if value := dataQuality.GetAgentFileMaxBytes(); value != 0 && (value < dataquality.MinAgentFileMaxBytes || value > dataquality.MaxAgentFileMaxBytes) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("agent_file_max_bytes must be 0 or between %d and %d", dataquality.MinAgentFileMaxBytes, dataquality.MaxAgentFileMaxBytes))
+	}
+	if value := dataQuality.GetAgentFileMaxAttachmentsPerMessage(); value < 0 || value > dataquality.MaxAgentFileMaxAttachments {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("agent_file_max_attachments_per_message must be between 0 and %d", dataquality.MaxAgentFileMaxAttachments))
+	}
+	if value := dataQuality.GetAgentFileMaxUploadsPerWake(); value < 0 || value > dataquality.MaxAgentFileMaxUploadsPerWake {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("agent_file_max_uploads_per_wake must be between 0 and %d", dataquality.MaxAgentFileMaxUploadsPerWake))
+	}
+	if value := dataQuality.GetAgentFileDailyFileLimit(); value < 0 || value > dataquality.MaxAgentFileDailyFiles {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("agent_file_daily_file_limit must be between 0 and %d", dataquality.MaxAgentFileDailyFiles))
+	}
+	if value := dataQuality.GetAgentFileDailyByteLimit(); value != 0 && (value < dataquality.MinAgentFileDailyBytes || value > dataquality.MaxAgentFileDailyBytes) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("agent_file_daily_byte_limit must be 0 or between %d and %d", dataquality.MinAgentFileDailyBytes, dataquality.MaxAgentFileDailyBytes))
+	}
 	timeZone := strings.TrimSpace(dataQuality.GetTimeZone())
 	if err := dataquality.ValidateTimeZone(timeZone); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
@@ -223,21 +238,26 @@ func normalizeDataQualitySetting(dataQuality *v1pb.DataQualitySetting) (*storepb
 	}
 
 	result := &storepb.DataQualitySetting{
-		EnableLlmAnalysis:        dataQuality.GetEnableLlmAnalysis(),
-		LlmProviderProfile:       provider,
-		LlmProviderModel:         model,
-		StoreFailureSamples:      dataQuality.GetStoreFailureSamples(),
-		FailureSampleLimit:       dataQuality.GetFailureSampleLimit(),
-		DailyExecutionLimit:      dataQuality.GetDailyExecutionLimit(),
-		DailyColumnAnalysisLimit: dataQuality.GetDailyColumnAnalysisLimit(),
-		DailyLlmAnalysisLimit:    dataQuality.GetDailyLlmAnalysisLimit(),
-		LlmConcurrencyLimit:      dataQuality.GetLlmConcurrencyLimit(),
-		MaxColumnsPerAnalysis:    dataQuality.GetMaxColumnsPerAnalysis(),
-		SendSampleValuesToLlm:    dataQuality.GetSendSampleValuesToLlm(),
-		WeeklyDigest:             digest,
-		TimeZone:                 timeZone,
-		AgentRunnerEnabled:       dataQuality.GetAgentRunnerEnabled(),
-		AgentSandboxEnabled:      dataQuality.GetAgentSandboxEnabled(),
+		EnableLlmAnalysis:                 dataQuality.GetEnableLlmAnalysis(),
+		LlmProviderProfile:                provider,
+		LlmProviderModel:                  model,
+		StoreFailureSamples:               dataQuality.GetStoreFailureSamples(),
+		FailureSampleLimit:                dataQuality.GetFailureSampleLimit(),
+		DailyExecutionLimit:               dataQuality.GetDailyExecutionLimit(),
+		DailyColumnAnalysisLimit:          dataQuality.GetDailyColumnAnalysisLimit(),
+		DailyLlmAnalysisLimit:             dataQuality.GetDailyLlmAnalysisLimit(),
+		LlmConcurrencyLimit:               dataQuality.GetLlmConcurrencyLimit(),
+		MaxColumnsPerAnalysis:             dataQuality.GetMaxColumnsPerAnalysis(),
+		SendSampleValuesToLlm:             dataQuality.GetSendSampleValuesToLlm(),
+		WeeklyDigest:                      digest,
+		TimeZone:                          timeZone,
+		AgentRunnerEnabled:                dataQuality.GetAgentRunnerEnabled(),
+		AgentSandboxEnabled:               dataQuality.GetAgentSandboxEnabled(),
+		AgentFileMaxBytes:                 dataQuality.GetAgentFileMaxBytes(),
+		AgentFileMaxAttachmentsPerMessage: dataQuality.GetAgentFileMaxAttachmentsPerMessage(),
+		AgentFileMaxUploadsPerWake:        dataQuality.GetAgentFileMaxUploadsPerWake(),
+		AgentFileDailyFileLimit:           dataQuality.GetAgentFileDailyFileLimit(),
+		AgentFileDailyByteLimit:           dataQuality.GetAgentFileDailyByteLimit(),
 	}
 	if interval != nil {
 		result.DefaultScheduleInterval = durationpb.New(intervalDuration)
@@ -272,22 +292,27 @@ func convertDataQualitySetting(dataQuality *storepb.DataQualitySetting) *v1pb.Da
 		}
 	}
 	return &v1pb.DataQualitySetting{
-		EnableLlmAnalysis:        dataQuality.GetEnableLlmAnalysis(),
-		LlmProviderProfile:       dataQuality.GetLlmProviderProfile(),
-		LlmProviderModel:         dataQuality.GetLlmProviderModel(),
-		StoreFailureSamples:      dataQuality.GetStoreFailureSamples(),
-		FailureSampleLimit:       dataQuality.GetFailureSampleLimit(),
-		DefaultScheduleInterval:  dataQuality.GetDefaultScheduleInterval(),
-		DailyExecutionLimit:      dataQuality.GetDailyExecutionLimit(),
-		DailyColumnAnalysisLimit: dataQuality.GetDailyColumnAnalysisLimit(),
-		DailyLlmAnalysisLimit:    dataQuality.GetDailyLlmAnalysisLimit(),
-		LlmConcurrencyLimit:      dataQuality.GetLlmConcurrencyLimit(),
-		MaxColumnsPerAnalysis:    dataQuality.GetMaxColumnsPerAnalysis(),
-		SendSampleValuesToLlm:    dataQuality.GetSendSampleValuesToLlm(),
-		WeeklyDigest:             digest,
-		TimeZone:                 dataQuality.GetTimeZone(),
-		AgentRunnerEnabled:       dataQuality.GetAgentRunnerEnabled(),
-		AgentSandboxEnabled:      dataQuality.GetAgentSandboxEnabled(),
+		EnableLlmAnalysis:                 dataQuality.GetEnableLlmAnalysis(),
+		LlmProviderProfile:                dataQuality.GetLlmProviderProfile(),
+		LlmProviderModel:                  dataQuality.GetLlmProviderModel(),
+		StoreFailureSamples:               dataQuality.GetStoreFailureSamples(),
+		FailureSampleLimit:                dataQuality.GetFailureSampleLimit(),
+		DefaultScheduleInterval:           dataQuality.GetDefaultScheduleInterval(),
+		DailyExecutionLimit:               dataQuality.GetDailyExecutionLimit(),
+		DailyColumnAnalysisLimit:          dataQuality.GetDailyColumnAnalysisLimit(),
+		DailyLlmAnalysisLimit:             dataQuality.GetDailyLlmAnalysisLimit(),
+		LlmConcurrencyLimit:               dataQuality.GetLlmConcurrencyLimit(),
+		MaxColumnsPerAnalysis:             dataQuality.GetMaxColumnsPerAnalysis(),
+		SendSampleValuesToLlm:             dataQuality.GetSendSampleValuesToLlm(),
+		WeeklyDigest:                      digest,
+		TimeZone:                          dataQuality.GetTimeZone(),
+		AgentRunnerEnabled:                dataQuality.GetAgentRunnerEnabled(),
+		AgentSandboxEnabled:               dataQuality.GetAgentSandboxEnabled(),
+		AgentFileMaxBytes:                 dataQuality.GetAgentFileMaxBytes(),
+		AgentFileMaxAttachmentsPerMessage: dataQuality.GetAgentFileMaxAttachmentsPerMessage(),
+		AgentFileMaxUploadsPerWake:        dataQuality.GetAgentFileMaxUploadsPerWake(),
+		AgentFileDailyFileLimit:           dataQuality.GetAgentFileDailyFileLimit(),
+		AgentFileDailyByteLimit:           dataQuality.GetAgentFileDailyByteLimit(),
 	}
 }
 
@@ -319,8 +344,13 @@ func resolveDataQualitySetting(setting *storepb.WorkspaceProfileSetting) *storep
 			Time:      fmt.Sprintf("%02d:%02d", resolved.Digest.Hour, resolved.Digest.Minute),
 			Timezone:  resolved.Digest.Timezone,
 		},
-		AgentRunnerEnabled:  resolved.AgentRunnerEnabled,
-		AgentSandboxEnabled: resolved.AgentSandboxEnabled,
+		AgentRunnerEnabled:                resolved.AgentRunnerEnabled,
+		AgentSandboxEnabled:               resolved.AgentSandboxEnabled,
+		AgentFileMaxBytes:                 resolved.FileLimits.MaxBytes,
+		AgentFileMaxAttachmentsPerMessage: int32(resolved.FileLimits.MaxAttachmentsPerMessage),
+		AgentFileMaxUploadsPerWake:        int32(resolved.FileLimits.MaxUploadsPerWake),
+		AgentFileDailyFileLimit:           int32(resolved.FileLimits.DailyFiles),
+		AgentFileDailyByteLimit:           resolved.FileLimits.DailyBytes,
 	}
 }
 

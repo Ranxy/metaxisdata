@@ -167,6 +167,15 @@ message DataQualitySetting {
   // report publishing). Off by default: agent tool sets do not grow unless an
   // administrator turns it on.
   bool agent_sandbox_enabled = 31;
+
+  // The stored file delivery quotas; zero means the server default. Kept field
+  // for field in step with the v1 DataQualitySetting, because the setting
+  // service converts between the two shapes field by field.
+  int64 agent_file_max_bytes = 32;
+  int32 agent_file_max_attachments_per_message = 33;
+  int32 agent_file_max_uploads_per_wake = 34;
+  int32 agent_file_daily_file_limit = 35;
+  int64 agent_file_daily_byte_limit = 36;
 }
 
 // QualityDigestSetting is the stored form of the weekly data quality digest

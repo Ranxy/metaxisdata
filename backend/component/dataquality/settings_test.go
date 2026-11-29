@@ -83,7 +83,8 @@ func TestSettingsFromProfileResolvesExplicitValues(t *testing.T) {
 			Minute:   45,
 			Timezone: "Asia/Shanghai",
 		},
-		TimeZone: "Asia/Shanghai",
+		TimeZone:   "Asia/Shanghai",
+		FileLimits: DefaultAgentFileLimits(),
 	}, SettingsFromProfile(profile))
 }
 
@@ -371,4 +372,65 @@ func TestSettingsFromProfileResolvesTheAgentSandboxSwitch(t *testing.T) {
 	require.True(t, SettingsFromProfile(&storepb.WorkspaceProfileSetting{
 		DataQuality: &storepb.DataQualitySetting{AgentSandboxEnabled: true},
 	}).AgentSandboxEnabled)
+}
+
+// The file delivery quotas are workspace settings with defaults; an explicit
+// value is kept as stored.
+func TestSettingsFromProfileResolvesAgentFileLimits(t *testing.T) {
+	t.Parallel()
+
+	require.Equal(t, DefaultAgentFileLimits(), DefaultSettings().FileLimits)
+	require.Equal(t, DefaultAgentFileLimits(), SettingsFromProfile(nil).FileLimits)
+	require.Equal(t, DefaultAgentFileLimits(), SettingsFromProfile(&storepb.WorkspaceProfileSetting{
+		DataQuality: &storepb.DataQualitySetting{},
+	}).FileLimits)
+
+	resolved := SettingsFromProfile(&storepb.WorkspaceProfileSetting{DataQuality: &storepb.DataQualitySetting{
+		AgentFileMaxBytes:                 1 << 20,
+		AgentFileMaxAttachmentsPerMessage: 3,
+		AgentFileMaxUploadsPerWake:        2,
+		AgentFileDailyFileLimit:           7,
+		AgentFileDailyByteLimit:           256 << 20,
+	}}).FileLimits
+	require.Equal(t, AgentFileLimits{
+		MaxBytes: 1 << 20, MaxAttachmentsPerMessage: 3, MaxUploadsPerWake: 2,
+		DailyFiles: 7, DailyBytes: 256 << 20,
+	}, resolved)
+}
+
+// A stored quota outside its range resolves to a bound, never to the raw value:
+// the settings row must not be able to smuggle an unbounded upload through.
+func TestSettingsFromProfileClampsAgentFileLimits(t *testing.T) {
+	t.Parallel()
+
+	above := SettingsFromProfile(&storepb.WorkspaceProfileSetting{DataQuality: &storepb.DataQualitySetting{
+		AgentFileMaxBytes:                 MaxAgentFileMaxBytes * 4,
+		AgentFileMaxAttachmentsPerMessage: MaxAgentFileMaxAttachments + 1,
+		AgentFileMaxUploadsPerWake:        MaxAgentFileMaxUploadsPerWake + 1,
+		AgentFileDailyFileLimit:           MaxAgentFileDailyFiles + 1,
+		AgentFileDailyByteLimit:           MaxAgentFileDailyBytes * 4,
+	}}).FileLimits
+	require.Equal(t, AgentFileLimits{
+		MaxBytes: MaxAgentFileMaxBytes, MaxAttachmentsPerMessage: MaxAgentFileMaxAttachments,
+		MaxUploadsPerWake: MaxAgentFileMaxUploadsPerWake, DailyFiles: MaxAgentFileDailyFiles,
+		DailyBytes: MaxAgentFileDailyBytes,
+	}, above)
+
+	below := SettingsFromProfile(&storepb.WorkspaceProfileSetting{DataQuality: &storepb.DataQualitySetting{
+		AgentFileMaxBytes:       1,
+		AgentFileDailyByteLimit: 1,
+	}}).FileLimits
+	require.Equal(t, MinAgentFileMaxBytes, below.MaxBytes)
+	require.Equal(t, MinAgentFileDailyBytes, below.DailyBytes)
+
+	// A non-positive value is the proto "use the default" contract, not a clamp.
+	require.Equal(t, DefaultAgentFileLimits(), SettingsFromProfile(&storepb.WorkspaceProfileSetting{
+		DataQuality: &storepb.DataQualitySetting{
+			AgentFileMaxBytes:                 -1,
+			AgentFileMaxAttachmentsPerMessage: -1,
+			AgentFileMaxUploadsPerWake:        -1,
+			AgentFileDailyFileLimit:           -1,
+			AgentFileDailyByteLimit:           -1,
+		},
+	}).FileLimits)
 }

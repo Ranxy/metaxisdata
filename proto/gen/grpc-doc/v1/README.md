@@ -301,6 +301,8 @@
     - [DeleteQualityRuleRequest](#metaxisdata-v1-DeleteQualityRuleRequest)
     - [DeleteQualityRuleTemplateRequest](#metaxisdata-v1-DeleteQualityRuleTemplateRequest)
     - [DisableQualityAgentRequest](#metaxisdata-v1-DisableQualityAgentRequest)
+    - [DownloadQualityAgentFileRequest](#metaxisdata-v1-DownloadQualityAgentFileRequest)
+    - [DownloadQualityAgentFileResponse](#metaxisdata-v1-DownloadQualityAgentFileResponse)
     - [ExplainQualityExecutionRequest](#metaxisdata-v1-ExplainQualityExecutionRequest)
     - [ExplainQualityExecutionResponse](#metaxisdata-v1-ExplainQualityExecutionResponse)
     - [ExportQualityDataChunk](#metaxisdata-v1-ExportQualityDataChunk)
@@ -403,6 +405,7 @@
     - [QualityAgentCase](#metaxisdata-v1-QualityAgentCase)
     - [QualityAgentCaseAction](#metaxisdata-v1-QualityAgentCaseAction)
     - [QualityAgentFieldPatch](#metaxisdata-v1-QualityAgentFieldPatch)
+    - [QualityAgentFile](#metaxisdata-v1-QualityAgentFile)
     - [QualityAgentQuestion](#metaxisdata-v1-QualityAgentQuestion)
     - [QualityAgentQuestionOption](#metaxisdata-v1-QualityAgentQuestionOption)
     - [QualityAgentReport](#metaxisdata-v1-QualityAgentReport)
@@ -4563,6 +4566,11 @@ DataQualitySetting configures the data quality subsystem for the workspace.
 | time_zone | [string](#string) |  | The IANA time zone (for example &#34;Asia/Shanghai&#34;) the time variables of check filters and custom SQL are resolved in: ${today}, ${yesterday} and the ${now} family. Empty means UTC. It does not affect a check&#39;s schedule, which belongs to the target. |
 | agent_runner_enabled | [bool](#bool) |  | Whether the built-in quality agent runner may run sessions. Off by default: turning it off stops agent wakes, reports and failure events. Per-agent budgets and scope live on the agent. |
 | agent_sandbox_enabled | [bool](#bool) |  | Whether quality agents may use the sandbox workspace (file tools and report publishing). Off by default: agent tool sets do not grow unless an administrator turns it on. |
+| agent_file_max_bytes | [int64](#int64) |  | The largest file one upload may store, in bytes. Zero means the default (4 MiB). The ceiling is the sandbox workspace&#39;s own single-file read limit (4 MiB), so this setting can only tighten, never raise, the limit. |
+| agent_file_max_attachments_per_message | [int32](#int32) |  | How many files one owner-visible message may attach. Zero means the default (5); accepted range 0-20. |
+| agent_file_max_uploads_per_wake | [int32](#int32) |  | How many files one wake may upload. Zero means the default (5); accepted range 0-20. |
+| agent_file_daily_file_limit | [int32](#int32) |  | How many files one agent may upload in a rolling day. Zero means the default (20); accepted range 0-500. |
+| agent_file_daily_byte_limit | [int64](#int64) |  | How many bytes one agent may upload in a rolling day. Zero means the default (128 MiB); accepted range 0 or 1 MiB-10 GiB. |
 
 
 
@@ -5562,6 +5570,37 @@ statement is single SELECT/WITH, at most 8 KiB, and is never rewritten.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{quality_agent} |
+
+
+
+
+
+
+<a name="metaxisdata-v1-DownloadQualityAgentFileRequest"></a>
+
+### DownloadQualityAgentFileRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentFiles/{quality_agent_file} |
+
+
+
+
+
+
+<a name="metaxisdata-v1-DownloadQualityAgentFileResponse"></a>
+
+### DownloadQualityAgentFileResponse
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| data | [bytes](#bytes) |  | A slice of the file; the document is the concatenation of every slice. A slice may split a multi-byte sequence. |
+| received_bytes | [int64](#int64) |  | Cumulative bytes sent so far; the last value equals QualityAgentFile.size_bytes. |
 
 
 
@@ -7485,6 +7524,27 @@ reads before editing: the value already passed the same validation a save runs.
 
 
 
+<a name="metaxisdata-v1-QualityAgentFile"></a>
+
+### QualityAgentFile
+QualityAgentFile is one file the quality agent copied out of its sandbox
+workspace and delivered to a person. It is the metadata projection of the
+stored file; the bytes are fetched with DownloadQualityAgentFile.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentFiles/{quality_agent_file} |
+| display_name | [string](#string) |  | The name a person sees and the download&#39;s file name. |
+| content_type | [string](#string) |  |  |
+| size_bytes | [int64](#int64) |  |  |
+| create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+
+
+
+
+
+
 <a name="metaxisdata-v1-QualityAgentQuestion"></a>
 
 ### QualityAgentQuestion
@@ -7725,6 +7785,7 @@ after the session so a message always carries its parent in the name.)
 | intent | [QualityAgentMessageIntent](#metaxisdata-v1-QualityAgentMessageIntent) |  |  |
 | audience | [QualityAgentMessageAudience](#metaxisdata-v1-QualityAgentMessageAudience) |  |  |
 | reply_to | [string](#string) |  | The ask or request this message answers; empty otherwise. |
+| attachments | [QualityAgentFile](#metaxisdata-v1-QualityAgentFile) | repeated | The files this message delivers, in render order. Only an owner-visible assistant row carries attachments; the field is a read projection of the stored file rows, and a file that was uploaded but never attached is not readable through the API. |
 
 
 
@@ -10797,6 +10858,9 @@ The report includes real sample values from failed checks (capped), so it is a w
 | ListQualityAgentSessions | [ListQualityAgentSessionsRequest](#metaxisdata-v1-ListQualityAgentSessionsRequest) | [ListQualityAgentSessionsResponse](#metaxisdata-v1-ListQualityAgentSessionsResponse) | List the workspace&#39;s sessions by newest activity first. An administrator sees every session; the owner must filter by an agent they own. |
 | ResumeQualityAgentSession | [ResumeQualityAgentSessionRequest](#metaxisdata-v1-ResumeQualityAgentSessionRequest) | [QualityAgentSession](#metaxisdata-v1-QualityAgentSession) | Resume a stuck session. Administrator-only recovery, used from the work-session detail after a restart-limit/internal-error block; it is not a product action. |
 | ListQualityAgentSessionMessages | [ListQualityAgentSessionMessagesRequest](#metaxisdata-v1-ListQualityAgentSessionMessagesRequest) | [ListQualityAgentSessionMessagesResponse](#metaxisdata-v1-ListQualityAgentSessionMessagesResponse) | Read one session&#39;s transcript. after_seq polls for new messages. The owner and administrators may read; the transcript is product data, so reads are not audited, while waking a stuck session above remains an audited administrator action. |
+| DownloadQualityAgentFile | [DownloadQualityAgentFileRequest](#metaxisdata-v1-DownloadQualityAgentFileRequest) | [DownloadQualityAgentFileResponse](#metaxisdata-v1-DownloadQualityAgentFileResponse) stream | Download one delivered file&#39;s bytes, streamed in slices. Only the agent&#39;s owner and the workspace administrators may call it, and only for a file an owner-visible message attaches; an uploaded-but-undelivered file is NotFound. The document is the concatenation of every response; a stream error means the download is incomplete and must be discarded.
+
+No (google.api.http) annotation: the REST gateway cannot carry a server-streaming method (the same reason the CSV exports have none). The browser calls the Connect endpoint directly. |
 
  
 

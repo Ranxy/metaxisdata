@@ -323,12 +323,22 @@ func TestNormalizeDataQualitySettingAcceptsValidValues(t *testing.T) {
 			Time:      " 18:30 ",
 			Timezone:  " Asia/Shanghai ",
 		},
+		AgentFileMaxBytes:                 1 << 20,
+		AgentFileMaxAttachmentsPerMessage: dataquality.MaxAgentFileMaxAttachments,
+		AgentFileMaxUploadsPerWake:        dataquality.MaxAgentFileMaxUploadsPerWake,
+		AgentFileDailyFileLimit:           dataquality.MaxAgentFileDailyFiles,
+		AgentFileDailyByteLimit:           dataquality.MaxAgentFileDailyBytes,
 	})
 	require.NoError(t, err)
 	require.Equal(t, int32(dataquality.MaxFailureSampleLimit), normalized.GetFailureSampleLimit())
 	require.Equal(t, int32(0), normalized.GetDailyExecutionLimit(), "zero is stored as zero and resolved by the reader")
 	require.Equal(t, int32(dataquality.MaxDailyLLMAnalysisLimit), normalized.GetDailyLlmAnalysisLimit())
 	require.Equal(t, int32(dataquality.MaxLLMConcurrencyLimit), normalized.GetLlmConcurrencyLimit())
+	require.Equal(t, int64(1<<20), normalized.GetAgentFileMaxBytes())
+	require.Equal(t, int32(dataquality.MaxAgentFileMaxAttachments), normalized.GetAgentFileMaxAttachmentsPerMessage())
+	require.Equal(t, int32(dataquality.MaxAgentFileMaxUploadsPerWake), normalized.GetAgentFileMaxUploadsPerWake())
+	require.Equal(t, int32(dataquality.MaxAgentFileDailyFiles), normalized.GetAgentFileDailyFileLimit())
+	require.Equal(t, dataquality.MaxAgentFileDailyBytes, normalized.GetAgentFileDailyByteLimit())
 	require.Equal(t, dataquality.MinScheduleInterval, normalized.GetDefaultScheduleInterval().AsDuration())
 	require.True(t, normalized.GetEnableLlmAnalysis())
 	require.True(t, normalized.GetSendSampleValuesToLlm())
@@ -487,6 +497,51 @@ func TestNormalizeDataQualitySettingRejectsInvalidValues(t *testing.T) {
 				DayOfWeek: v1pb.DayOfWeek_DAY_OF_WEEK_MONDAY, Time: "09:00", Timezone: "Mars/Olympus",
 			}},
 			want: "weekly_digest.timezone",
+		},
+		{
+			name:    "file max bytes below the minimum",
+			setting: &v1pb.DataQualitySetting{AgentFileMaxBytes: dataquality.MinAgentFileMaxBytes - 1},
+			want:    "agent_file_max_bytes",
+		},
+		{
+			name:    "file max bytes above the workspace read limit",
+			setting: &v1pb.DataQualitySetting{AgentFileMaxBytes: dataquality.MaxAgentFileMaxBytes + 1},
+			want:    "agent_file_max_bytes",
+		},
+		{
+			name:    "negative file attachments per message",
+			setting: &v1pb.DataQualitySetting{AgentFileMaxAttachmentsPerMessage: -1},
+			want:    "agent_file_max_attachments_per_message",
+		},
+		{
+			name:    "file attachments per message above the cap",
+			setting: &v1pb.DataQualitySetting{AgentFileMaxAttachmentsPerMessage: dataquality.MaxAgentFileMaxAttachments + 1},
+			want:    "agent_file_max_attachments_per_message",
+		},
+		{
+			name:    "file uploads per wake above the cap",
+			setting: &v1pb.DataQualitySetting{AgentFileMaxUploadsPerWake: dataquality.MaxAgentFileMaxUploadsPerWake + 1},
+			want:    "agent_file_max_uploads_per_wake",
+		},
+		{
+			name:    "negative daily file limit",
+			setting: &v1pb.DataQualitySetting{AgentFileDailyFileLimit: -1},
+			want:    "agent_file_daily_file_limit",
+		},
+		{
+			name:    "daily file limit above the cap",
+			setting: &v1pb.DataQualitySetting{AgentFileDailyFileLimit: dataquality.MaxAgentFileDailyFiles + 1},
+			want:    "agent_file_daily_file_limit",
+		},
+		{
+			name:    "daily byte limit below the minimum",
+			setting: &v1pb.DataQualitySetting{AgentFileDailyByteLimit: dataquality.MinAgentFileDailyBytes - 1},
+			want:    "agent_file_daily_byte_limit",
+		},
+		{
+			name:    "daily byte limit above the cap",
+			setting: &v1pb.DataQualitySetting{AgentFileDailyByteLimit: dataquality.MaxAgentFileDailyBytes + 1},
+			want:    "agent_file_daily_byte_limit",
 		},
 	}
 	for _, test := range tests {

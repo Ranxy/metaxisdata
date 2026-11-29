@@ -10,6 +10,7 @@ import (
 
 	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/common/schedule"
+	"github.com/Ranxy/metaxisdata/backend/component/agentsandbox"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
@@ -148,6 +149,46 @@ const (
 	// MaxCheckTimeout is the ceiling a per-check override may name. A batch still
 	// ends with its own deadline, so this bounds one query, not one target's run.
 	MaxCheckTimeout = 300 * time.Second
+
+	// The quality agent's file delivery quotas. A zero in the stored setting means
+	// the default; a nonzero but out-of-range value is clamped when read and
+	// refused when written. The ceilings are hard because a settings field is not
+	// a security boundary: an administrator typing a terabyte must not be able to
+	// fill the metadata database.
+	//
+	// DefaultAgentFileMaxBytes and MaxAgentFileMaxBytes are the same number on
+	// purpose: an upload can never exceed what the sandbox workspace can read
+	// (agentsandbox.MaxFileBytes), so the setting can only tighten the limit.
+	DefaultAgentFileMaxBytes int64 = agentsandbox.MaxFileBytes
+	// MinAgentFileMaxBytes is the smallest useful single-file ceiling.
+	MinAgentFileMaxBytes int64 = 64 << 10
+	// MaxAgentFileMaxBytes is the workspace's own single-file read limit.
+	MaxAgentFileMaxBytes int64 = agentsandbox.MaxFileBytes
+
+	// DefaultAgentFileMaxAttachments bounds the files one owner-visible message
+	// carries when the workspace does not say.
+	DefaultAgentFileMaxAttachments = 5
+	// MaxAgentFileMaxAttachments is the hard ceiling of that bound.
+	MaxAgentFileMaxAttachments = 20
+
+	// DefaultAgentFileMaxUploadsPerWake bounds the files one wake uploads when the
+	// workspace does not say.
+	DefaultAgentFileMaxUploadsPerWake = 5
+	// MaxAgentFileMaxUploadsPerWake is the hard ceiling of that bound.
+	MaxAgentFileMaxUploadsPerWake = 20
+
+	// DefaultAgentFileDailyFiles is the rolling-day file budget of one agent.
+	DefaultAgentFileDailyFiles = 20
+	// MaxAgentFileDailyFiles is the hard ceiling of that budget.
+	MaxAgentFileDailyFiles = 500
+
+	// DefaultAgentFileDailyBytes is the rolling-day byte budget of one agent. It
+	// is what the PostgreSQL store's backup size can grow by per agent per day.
+	DefaultAgentFileDailyBytes int64 = 128 << 20
+	// MinAgentFileDailyBytes is the smallest useful daily byte budget.
+	MinAgentFileDailyBytes int64 = 1 << 20
+	// MaxAgentFileDailyBytes is the hard ceiling of that budget.
+	MaxAgentFileDailyBytes int64 = 10 << 30
 )
 
 // DigestSchedule is the resolved weekly digest schedule. Disabled means the
@@ -159,6 +200,34 @@ type DigestSchedule struct {
 	Hour     int
 	Minute   int
 	Timezone string
+}
+
+// AgentFileLimits is the resolved file delivery quota of the quality agents in
+// one workspace. Every field is always populated: a workspace that never saved
+// the settings gets the defaults, and stored values are clamped to the hard
+// ceilings (see the quota constants).
+type AgentFileLimits struct {
+	// MaxBytes is the largest file one upload may store. It never exceeds the
+	// sandbox workspace's own single-file read limit.
+	MaxBytes int64
+	// MaxAttachmentsPerMessage bounds the files one owner-visible message carries.
+	MaxAttachmentsPerMessage int
+	// MaxUploadsPerWake bounds the files one wake uploads.
+	MaxUploadsPerWake int
+	// DailyFiles and DailyBytes bound one agent's rolling-day uploads.
+	DailyFiles int
+	DailyBytes int64
+}
+
+// DefaultAgentFileLimits returns the quotas of a workspace that never saved them.
+func DefaultAgentFileLimits() AgentFileLimits {
+	return AgentFileLimits{
+		MaxBytes:                 DefaultAgentFileMaxBytes,
+		MaxAttachmentsPerMessage: DefaultAgentFileMaxAttachments,
+		MaxUploadsPerWake:        DefaultAgentFileMaxUploadsPerWake,
+		DailyFiles:               DefaultAgentFileDailyFiles,
+		DailyBytes:               DefaultAgentFileDailyBytes,
+	}
 }
 
 // Settings is the resolved data quality configuration of the workspace: the
@@ -190,6 +259,8 @@ type Settings struct {
 	// sandbox workspace. Off by default: agent tool sets stay minimal unless an
 	// administrator turns it on.
 	AgentSandboxEnabled bool
+	// FileLimits is the agent file delivery quota. Always populated.
+	FileLimits AgentFileLimits
 }
 
 // DefaultSettings returns the settings of a workspace that never saved any.
@@ -209,6 +280,7 @@ func DefaultSettings() Settings {
 		SendSampleValuesToLLM:    false,
 		Digest:                   defaultDigestSchedule(),
 		TimeZone:                 DefaultTimeZone,
+		FileLimits:               DefaultAgentFileLimits(),
 	}
 }
 
@@ -244,7 +316,26 @@ func SettingsFromProfile(profile *storepb.WorkspaceProfileSetting) Settings {
 	settings.TimeZone = timeZoneFromStore(dataQuality.GetTimeZone())
 	settings.AgentRunnerEnabled = dataQuality.GetAgentRunnerEnabled()
 	settings.AgentSandboxEnabled = dataQuality.GetAgentSandboxEnabled()
+	settings.FileLimits = agentFileLimitsFromStore(dataQuality)
 	return settings
+}
+
+// agentFileLimitsFromStore resolves the stored file delivery quotas, filling the
+// defaults and clamping out-of-range values exactly the way every other numeric
+// data quality setting resolves.
+func agentFileLimitsFromStore(dataQuality *storepb.DataQualitySetting) AgentFileLimits {
+	return AgentFileLimits{
+		MaxBytes: boundedBytes(dataQuality.GetAgentFileMaxBytes(),
+			DefaultAgentFileMaxBytes, MinAgentFileMaxBytes, MaxAgentFileMaxBytes),
+		MaxAttachmentsPerMessage: boundedLimit(int(dataQuality.GetAgentFileMaxAttachmentsPerMessage()),
+			DefaultAgentFileMaxAttachments, MaxAgentFileMaxAttachments),
+		MaxUploadsPerWake: boundedLimit(int(dataQuality.GetAgentFileMaxUploadsPerWake()),
+			DefaultAgentFileMaxUploadsPerWake, MaxAgentFileMaxUploadsPerWake),
+		DailyFiles: boundedLimit(int(dataQuality.GetAgentFileDailyFileLimit()),
+			DefaultAgentFileDailyFiles, MaxAgentFileDailyFiles),
+		DailyBytes: boundedBytes(dataQuality.GetAgentFileDailyByteLimit(),
+			DefaultAgentFileDailyBytes, MinAgentFileDailyBytes, MaxAgentFileDailyBytes),
+	}
 }
 
 // LoadSettings reads the workspace profile setting and resolves it into Settings.
@@ -319,6 +410,22 @@ func boundedLimit(value, fallback, maximum int) int {
 	switch {
 	case value <= 0:
 		return fallback
+	case value > maximum:
+		return maximum
+	default:
+		return value
+	}
+}
+
+// boundedBytes is boundedLimit for byte budgets that also have a minimum: zero
+// and negative values fall back to the default, and a positive value outside the
+// range is clamped to the nearer bound.
+func boundedBytes(value, fallback, minimum, maximum int64) int64 {
+	switch {
+	case value <= 0:
+		return fallback
+	case value < minimum:
+		return minimum
 	case value > maximum:
 		return maximum
 	default:

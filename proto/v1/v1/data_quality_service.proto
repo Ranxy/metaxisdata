@@ -850,6 +850,19 @@ service DataQualityService {
     option (google.api.http) = {get: "/v1/{parent=workspaces/*/qualityAgentSessions/*}/messages"};
     option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
   }
+
+  // Download one delivered file's bytes, streamed in slices. Only the agent's
+  // owner and the workspace administrators may call it, and only for a file an
+  // owner-visible message attaches; an uploaded-but-undelivered file is NotFound.
+  // The document is the concatenation of every response; a stream error means the
+  // download is incomplete and must be discarded.
+  //
+  // No (google.api.http) annotation: the REST gateway cannot carry a
+  // server-streaming method (the same reason the CSV exports have none). The
+  // browser calls the Connect endpoint directly.
+  rpc DownloadQualityAgentFile(DownloadQualityAgentFileRequest) returns (stream DownloadQualityAgentFileResponse) {
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+  }
 }
 
 // QualityRuleType is the observation a rule makes. The value is immutable for a
@@ -5437,6 +5450,29 @@ message QualityAgentSessionMessage {
   QualityAgentMessageAudience audience = 20;
   // The ask or request this message answers; empty otherwise.
   string reply_to = 21;
+  // The files this message delivers, in render order. Only an owner-visible
+  // assistant row carries attachments; the field is a read projection of the
+  // stored file rows, and a file that was uploaded but never attached is not
+  // readable through the API.
+  repeated QualityAgentFile attachments = 22;
+}
+
+// QualityAgentFile is one file the quality agent copied out of its sandbox
+// workspace and delivered to a person. It is the metadata projection of the
+// stored file; the bytes are fetched with DownloadQualityAgentFile.
+message QualityAgentFile {
+  option (google.api.resource) = {
+    type: "metaxisdata/QualityAgentFile"
+    pattern: "workspaces/{workspace}/qualityAgentFiles/{quality_agent_file}"
+  };
+
+  // Format: workspaces/{workspace}/qualityAgentFiles/{quality_agent_file}
+  string name = 1;
+  // The name a person sees and the download's file name.
+  string display_name = 2;
+  string content_type = 3;
+  int64 size_bytes = 4;
+  google.protobuf.Timestamp create_time = 5;
 }
 
 message GetQualityAgentSessionRequest {
@@ -5501,4 +5537,20 @@ message ListQualityAgentSessionMessagesRequest {
 message ListQualityAgentSessionMessagesResponse {
   repeated QualityAgentSessionMessage quality_agent_session_messages = 1;
   string next_page_token = 2;
+}
+
+message DownloadQualityAgentFileRequest {
+  // Format: workspaces/{workspace}/qualityAgentFiles/{quality_agent_file}
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = {type: "metaxisdata/QualityAgentFile"}
+  ];
+}
+
+message DownloadQualityAgentFileResponse {
+  // A slice of the file; the document is the concatenation of every slice. A
+  // slice may split a multi-byte sequence.
+  bytes data = 1;
+  // Cumulative bytes sent so far; the last value equals QualityAgentFile.size_bytes.
+  int64 received_bytes = 2;
 }
