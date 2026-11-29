@@ -92,7 +92,9 @@ describe("SuggestionDetailDrawer superseded proposals", () => {
     });
 
     expect(wrapper.text()).toContain("Withdrawn by the agent");
-    expect(wrapper.text()).toContain("the target is emptied by the ETL every night");
+    expect(wrapper.text()).toContain(
+      "the target is emptied by the ETL every night"
+    );
     expect(wrapper.text()).not.toContain("Decided by");
     expect(wrapper.text()).not.toContain("Closed by the server");
     const actions = wrapper.findAll("button").map((button) => button.text());
