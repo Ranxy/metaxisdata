@@ -493,10 +493,7 @@ schedule, reacts to failed checks, drafts checks into the review queue and escal
 
 - **Data Quality → Agents** (`/data-quality/agents`) lists the agents you may see: administrators see every agent, other members see the
 ones they own.
-- **An agent's home** is its working page: the conversation with its owner, its **Team**, its **Patrol reports**, its **Needs you**
-ask list, its auto-adoption setting, and its scope and state. A breadcrumb and the **Conversation / Team / Drafts** tabs keep the agent
-and its views visible. Its header shows the main agent's phase — **Thinking**, **Running tools**, **Reviewing**, **Starting**,
-**Idle** or **Unresponsive** — and a count of background targets; **Runtime off** and **Blocked** say why it cannot work.
+- **An agent's home** is its working page: the conversation with its owner, its **Team**, its **Patrol reports**, its **Needs you** ask list, its auto-adoption setting, and its scope and state. A breadcrumb and the **Conversation / Team / Usage / Drafts** tabs keep the agent and its views visible. Its header shows the main agent's phase — **Thinking**, **Running tools**, **Reviewing**, **Starting**, **Idle** or **Unresponsive** — and a count of background targets; **Runtime off** and **Blocked** say why it cannot work.
 - **Drafts** (`/data-quality/agents/{workspace}/{id}/drafts`) lists the check drafts the subagents proposed, grouped by target and
 opening on pending, with the decided history; a pending draft approves alone, a target as one block, and the whole queue in one request (up to 200 at a time).
 - **Team** (`/data-quality/agents/{workspace}/{id}/subagents`) lists the agent's fixed subagents, one per target it watches.
@@ -505,8 +502,8 @@ its arguments and result, and the runner's notes. The transcript opens on the ne
 the bottom, and loads the previous page when you scroll to the top; **Jump to latest** returns you with the number of messages that
 arrived meanwhile. The run-state rail shows the context the last model call used against its window, where the engine starts
 compacting, and which model produced the reading; the used figure is provider-reported when available and marked **estimated**
-otherwise. A session without a model has no reading, and a new session has not measured its input yet.
-The owner and administrators can read it; only an administrator can resume a stuck session.
+otherwise. A session without a model has no reading, and a new session has not measured its input yet. The owner and administrators can read it; only an administrator can resume a stuck session.
+- **Usage** (`/data-quality/agents/{workspace}/{id}/usage`) shows the agent's model-token spend: today's total split by the lead and its subagents, the last 7/30/90 days by day, the sessions running or parked now, and the hourly token/wake ceilings a subagent is held to. The numbers are provider-reported — a lower bound, not a bill — and the owner and administrators can read them.
 - **Settings → Quality agents** (`/settings/quality-agents`) is where an administrator creates and edits agents and turns the runtime on
 or off.
 
@@ -626,7 +623,7 @@ the agent's owner (or by the approver when there is none), and MCP stays read-on
 ### Budgets, blocks and work sessions
 
 An agent that spends its hourly token or wake budget is **blocked** with `token-budget` or `wake-budget` and recovers at the hour
-boundary. A target whose database left the agent's scope is blocked with `out-of-scope`, and a target of a disabled agent with
+boundary; the **Usage** view shows the same rolling-hour numbers, today's spend and the split. A target whose database left the agent's scope is blocked with `out-of-scope`, and a target of a disabled agent with
 `agent-disabled`; both recover on their own once the cause is cleared. Other blocks need the owner. Blocked states appear in the
 agent's **Needs you** and **Team** surfaces. Its transcript is read-only for the owner; an administrator can resume a stuck
 session there, and the resume action is recorded in the audit log.
