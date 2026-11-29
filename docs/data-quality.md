@@ -495,8 +495,8 @@ schedule, reacts to failed checks, drafts checks into the review queue and escal
 ones they own.
 - **An agent's home** is its working page: the conversation with its owner, its **Team**, its **Patrol reports**, its **Needs you**
 ask list, its auto-adoption setting, and its scope and state. A breadcrumb and the **Conversation / Team** tabs keep the agent and its
-two views visible. An ask may put several related questions, each with its own choices; a choice is a button, the answered card and
-conversation show each question with what you chose, and answered/closed questions move to **History**; only an ask card answers one.
+two views visible. Its header shows the main agent's phase — **Thinking**, **Running tools**, **Reviewing**, **Starting**,
+**Idle** or **Unresponsive** — and a count of background targets; **Runtime off** and **Blocked** say why it cannot work.
 - **Team** (`/data-quality/agents/{workspace}/{id}/subagents`) lists the agent's fixed subagents, one per target it watches.
 Opening one shows the full transcript: what woke the agent, its answer, its reasoning when the model returns it, every tool call with
 its arguments and result, and the runner's notes. The transcript opens on the newest message and keeps up with a running session while you

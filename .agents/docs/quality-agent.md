@@ -31,6 +31,24 @@ window. `qualityagentrunner` generates each agent's scheduled report — scope h
 verdicts, new/open issues, pending proposals and a markdown body — aggregated over that agent's enrollment target set, idempotent
 by `(agent_id, period_key)`, and appends a "report ready" message to the conversation.
 
+## Activity
+
+Each session carries a runtime snapshot — the phase of the current wake (`STARTING`, `THINKING`, `ACTING`,
+`REVIEWING`), the tool names of the batch, the model turn and the last heartbeat — written only by the component that
+knows the phase. The claim writes `STARTING`, the engine writes `THINKING` on each turn start and `ACTING` on each
+tool batch, a deterministic wake writes `REVIEWING`, and every lease-clearing path writes `IDLE`. The session runner
+heartbeats every fifteen seconds while a session is claimed, independent of what the wake waits on, so a slow model
+or tool call stays fresh; a leased session without a heartbeat for two minutes is reported as stale. The API trusts
+the lease over the stored phase, so a missed clear can never make an idle session look busy.
+
+The agent's status is the **lead** session's snapshot, not an aggregate over target subagents: the lead is the one
+conversation the owner talks to, and at the documented target scale some subagent is always working, which would make
+a fleet state permanently "thinking". `GetQualityAgentActivity` returns the lead's phase, the workspace runtime
+switch, whether a due wake has not been claimed yet, the lead's runtime block, and the count of leased target
+sessions as a background digest. None of it is a decision input: activity writes never bump `revision` or
+`updated_at`, and a failed write never fails a wake. The operator-facing behavior is in
+[docs/data-quality.md](../../docs/data-quality.md).
+
 ## Model
 
 An agent's model is one stored pair: `provider_profile` (the resource name) and `provider_model`. Both are required at write, and a changed pair is validated against the profiles that currently enable that model, so the choice cannot be a profile whose model the server would have to infer — one profile can enable several models at different prices and quality, and the model a wake used must be the model an administrator named. Validation runs only when the pair changes: an edit that leaves a stale pair alone (a rename or another agent field) is accepted, because the runtime already tolerates a stale pair and refusing the edit would make the agent unmanageable. Resolution is per wake, and the resolved configuration — credentials included — is never snapshotted into the session: `Suggester.ResolveAgentConfig` reads the registry, applies the workspace `enable_llm_analysis` gate, and returns the exact pair. The workspace allowlist (`allowed_llm_provider_models`, exact profile+model pairs) restricts Explain SQL only; the analyses and agents choose their pair in their own settings. There is no fallback to the workspace analysis pair and none to another model: an empty pair or a model the profile no longer enables leaves the agent without a model. That shows up as the deterministic conversation, an *unavailable* marker in the settings dialog, and `needs-human` for a triage session that was already admitted; a target that needs triage for the first time is not admitted at all and its enrollment row records `no-model`, which no product read exposes and which raises no owner notification. Because the registry is a process-local cache with a short TTL, a profile changed on another replica is visible to write-time validation and to wakes only after that window. The same resolution serves the wake and its compaction summary, `draft_checks` (which finds the agent by the principal the write is attributed to) and enrollment's triage admission; no agent path may pick a provider of its own.
@@ -216,6 +234,7 @@ Memory holds only confirmed asset facts: agents write them, a fact for the same 
 | The agent language is one config value used by the system prompt, the wake reminder and server prose; a language change updates the stored SYSTEM row in place on the next wake, and the prompt instructs the model not to translate identifiers | prompt/language tests + agentlang tests + engine test |
 | An ask answer is linked by `reply_to` and question ids, validated against the offered option labels, written atomically with the ask/request/subagent states, and delivered directly to the requests behind the ask; a batch question names a non-empty disjoint request subset and its answer reaches only those requests, while a message without `reply_to` answers no ask, a closed ask refuses a second answer, and an answer payload that cannot be paired is rendered as text rather than guessed | `dataquality/ask.go` tests + store integration + API/HTTP tests + UI card/bubble tests |
 | A wake's writes are reads, proposals (`propose_revision`, `flag_proposal`, `withdraw_draft`), asset facts, lead messages/asks, wake-control and exactly four publish-class verbs: adopt a draft, run a check, pause a check whose own definition cannot run, apply a deterministic repair. The publish-class verbs are server-gated and audited; the three case verbs are case-scoped. `withdraw_draft` is a retraction of the agent's own undecided draft, not a rejection: it records no decider and does not suppress the identity. No publish, edit, archive, resume, settings or reject tool exists; failure events are idempotent and capped | engine/control/owner-adoption tests |
+| Activity is observability, never a decision input: the stored phase is written only by the wake, cleared by every lease-clearing path and ignored when the lease is dead; activity writes never bump `revision`/`updated_at`, a failed write never fails a wake, and the agent's status is the lead's snapshot with a target count beside it, never a fleet aggregate | engine/runner/store tests + API activity tests |
 | Compaction trims old tool results first, then summarizes balanced tool pairs, never compacts the system prompt and never deletes the transcript; its threshold is derived from the pinned model's context window and output budget and its pressure from a per-script text estimate, and a model too small to compact cannot be pinned to an agent at selection time; memory holds only confirmed asset facts with automatic supersede and `get_memory` is read-only | compaction/engine tests + integration |
 
 ## Failure modes
