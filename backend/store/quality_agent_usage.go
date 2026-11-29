@@ -47,8 +47,16 @@ const qualityAgentUsageSessionColumns = `s.id, s.resource_id, s.workspace_id, s.
 // timeZone. Days without a message are absent from the result; the caller fills them
 // from the window it asked for, which keeps the series contiguous at the API edge.
 //
-// A session may be archived and still have spent tokens: the query joins the session
-// by agent id only, so archived work is counted rather than forgotten.
+// A session may be archived and still have spent tokens: the query reads the agent's
+// sessions without an archived filter, so archived work is counted rather than
+// forgotten.
+//
+// The shape matters: aggregating the transcript straight into days sorts every message
+// row (hundreds of thousands on a busy agent). The lateral per-session pre-aggregation
+// keeps only one row per session-day, and with
+// idx_quality_agent_message_session_created it runs as an index-only scan over just
+// this agent's sessions. Dropping that index degrades the read to a sequential scan of
+// the whole table; it is the usage read's dependency, not a discretionary index.
 func (s *Store) SumQualityAgentTokensByDay(ctx context.Context, workspaceID string, agentID int64, from, to time.Time, timeZone string) ([]*QualityAgentUsageDayRow, error) {
 	if workspaceID == "" || agentID <= 0 {
 		return nil, common.Errorf(common.Invalid, "a workspace and an agent are required")
@@ -57,15 +65,29 @@ func (s *Store) SumQualityAgentTokensByDay(ctx context.Context, workspaceID stri
 		timeZone = "UTC"
 	}
 	rows, err := s.GetDB().QueryContext(ctx, `
-		SELECT to_char((m.created_at AT TIME ZONE $4)::date, 'YYYY-MM-DD') AS day,
-			COALESCE(SUM(m.tokens), 0)                                  AS total_tokens,
-			COALESCE(SUM(m.tokens) FILTER (WHERE s.role = $5), 0)       AS subagent_tokens,
-			COALESCE(COUNT(*) FILTER (WHERE m.origin = $6), 0)          AS wakes,
-			COUNT(DISTINCT m.session_id)                                AS active_sessions
-		FROM quality_agent_message m
-		JOIN quality_agent_session s ON s.id = m.session_id
-		WHERE m.workspace_id = $1 AND s.agent_id = $2
-			AND m.created_at >= $3 AND m.created_at < $7
+		WITH agent_sessions AS MATERIALIZED (
+			SELECT id, role FROM quality_agent_session
+			WHERE workspace_id = $1 AND agent_id = $2
+		)
+		SELECT day,
+			COALESCE(SUM(total_tokens), 0)    AS total_tokens,
+			COALESCE(SUM(subagent_tokens), 0) AS subagent_tokens,
+			COALESCE(SUM(wakes), 0)           AS wakes,
+			COUNT(*)                          AS active_sessions
+		FROM (
+			SELECT to_char((m.created_at AT TIME ZONE $4)::date, 'YYYY-MM-DD') AS day,
+				SUM(m.tokens) AS total_tokens,
+				CASE WHEN s.role = $5 THEN SUM(m.tokens) ELSE 0 END AS subagent_tokens,
+				COUNT(*) FILTER (WHERE m.origin = $6) AS wakes
+			FROM agent_sessions s
+			CROSS JOIN LATERAL (
+				SELECT m.created_at, m.tokens, m.origin
+				FROM quality_agent_message m
+				WHERE m.session_id = s.id
+					AND m.created_at >= $3 AND m.created_at < $7
+			) m
+			GROUP BY s.id, s.role, 1
+		) per_session_day
 		GROUP BY 1
 		ORDER BY 1`,
 		workspaceID, agentID, from, timeZone,

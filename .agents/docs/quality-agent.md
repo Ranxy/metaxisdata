@@ -76,8 +76,12 @@ of the subagent's token spend: a wake that drafted counts toward `token-budget` 
 - today's most expensive sessions, bounded, with `sessions_truncated` saying the Team page is the full roster.
   The lead is pinned even when its spend is the smallest.
 
-The read counts only the agent's own model calls: the workspace's L1/L2/L3 analyses are separate spend and never
-appear here. It is also a lower bound in one more direction than a missing provider count: when two concurrent
+The month read pre-aggregates the transcript per session-day and scans one session's rows index-only, so it is
+proportional to the agent's own messages rather than to the workspace's transcript;
+`idx_quality_agent_message_session_created` (covering `tokens` and `origin`) is that read's dependency — without it
+the query degrades to a sequential scan of every message — and the opt-in scale smoke in
+`backend/test/integration/qualityagent` is the guard. The read counts only the agent's own model calls: the
+workspace's L1/L2/L3 analyses are separate spend and never appear here. It is also a lower bound in one more direction than a missing provider count: when two concurrent
 identical completions are coalesced into one provider call, each caller still receives a usage copy, so that call
 can be recorded on two sessions. The patrol report carries no token total in this release; if one is added, it
 must be summed over the report's own `[period_start, period_end)` in `ReportTimezone`, not borrowed from the

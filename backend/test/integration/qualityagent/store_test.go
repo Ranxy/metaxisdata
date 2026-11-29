@@ -1036,14 +1036,19 @@ func TestQualityAgentUsageBucketsTokensByLocalDay(t *testing.T) {
 		setUsageMessageTime(t, f, message.ID, time.Date(2026, 11, 27, 16, 30, 0, 0, time.UTC))
 	}
 	// Subagent: one wake, one 200-token turn and a 50-token drafting tool row on local
-	// 2026-11-29 (07:00 +08).
+	// 2026-11-29 (07:00 +08). The lead also wakes and answers that day, so the day counts
+	// two active sessions.
 	subWake := appendUsageMessage(t, f, f.session, storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
 		storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_WAKE, 0)
 	subTurn := appendUsageMessage(t, f, f.session, storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
 		storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL, 200)
 	subDraft := appendUsageMessage(t, f, f.session, storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_TOOL,
 		storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL, 50)
-	for _, message := range []*store.QualityAgentTranscriptMessage{subWake, subTurn, subDraft} {
+	leadWakeNextDay := appendUsageMessage(t, f, f.lead, storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
+		storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_WAKE, 0)
+	leadTurnNextDay := appendUsageMessage(t, f, f.lead, storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
+		storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL, 10)
+	for _, message := range []*store.QualityAgentTranscriptMessage{subWake, subTurn, subDraft, leadWakeNextDay, leadTurnNextDay} {
 		setUsageMessageTime(t, f, message.ID, time.Date(2026, 11, 28, 23, 0, 0, 0, time.UTC))
 	}
 
@@ -1059,10 +1064,11 @@ func TestQualityAgentUsageBucketsTokensByLocalDay(t *testing.T) {
 	require.Equal(t, int64(0), byDate["2026-11-28"].SubagentTokens)
 	require.Equal(t, int32(1), byDate["2026-11-28"].Wakes)
 	require.Equal(t, int32(1), byDate["2026-11-28"].ActiveSessions)
-	require.Equal(t, int64(250), byDate["2026-11-29"].TotalTokens)
+	require.Equal(t, int64(260), byDate["2026-11-29"].TotalTokens)
 	require.Equal(t, int64(250), byDate["2026-11-29"].SubagentTokens, "the drafting tool row is subagent spend")
-	require.Equal(t, int32(1), byDate["2026-11-29"].Wakes)
-	require.Equal(t, int32(1), byDate["2026-11-29"].ActiveSessions)
+	require.Equal(t, int32(2), byDate["2026-11-29"].Wakes)
+	require.Equal(t, int32(2), byDate["2026-11-29"].ActiveSessions,
+		"the pre-aggregation counts one session-day per session, like the old DISTINCT")
 }
 
 // The session list pins the lead, ranks the rest by the day's spend, and reports that
