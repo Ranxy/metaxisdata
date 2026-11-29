@@ -352,7 +352,10 @@ func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMes
 
 	wakeCtx, cancel := context.WithTimeout(ctx, wakeDeadline)
 	defer cancel()
-	outcome, err := r.engine.Wake(wakeCtx, session, agentrunner.Options{SandboxEnabled: settings.AgentSandboxEnabled})
+	outcome, err := r.engine.Wake(wakeCtx, session, agentrunner.Options{
+		SandboxEnabled: settings.AgentSandboxEnabled,
+		FileLimits:     settings.FileLimits,
+	})
 	if err != nil {
 		slog.Error("quality agent session wake failed",
 			slog.String("session", session.ResourceID), log.WithError(err))

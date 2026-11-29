@@ -63,7 +63,7 @@ func handlesTool(name string) bool {
 		"list_issues",
 		"adopt_pending_drafts",
 		"list_workspace_files", "read_workspace_file", "write_workspace_file",
-		"edit_workspace_file", "search_workspace_files", "publish_report":
+		"edit_workspace_file", "search_workspace_files", "upload_workspace_file", "publish_report":
 		return true
 	default:
 		return false
@@ -335,6 +335,8 @@ func (e *Engine) executeTool(
 		return e.workspaceEdit(ctx, session, arguments)
 	case "search_workspace_files":
 		return e.workspaceSearch(ctx, session, arguments)
+	case "upload_workspace_file":
+		return e.uploadWorkspaceFile(ctx, session, arguments, control)
 	case "publish_report":
 		return e.executePublishReport(ctx, session, arguments, control)
 	default:

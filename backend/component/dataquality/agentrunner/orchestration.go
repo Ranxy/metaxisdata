@@ -13,6 +13,7 @@ import (
 
 	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/common/log"
+	"github.com/Ranxy/metaxisdata/backend/component/agent/tool"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/store"
@@ -884,18 +885,84 @@ func cloneAskOptions(options []*storepb.QualityAgentAskQuestionOption) []*storep
 
 func (e *Engine) replyOwner(ctx context.Context, session *store.QualityAgentSessionMessage, arguments string, control *wakeControl) (string, error) {
 	var input struct {
-		Message string `json:"message"`
+		Message string   `json:"message"`
+		Files   []string `json:"files"`
 	}
 	if err := json.Unmarshal([]byte(arguments), &input); err != nil {
 		return "", errors.Wrap(err, "invalid reply_owner arguments")
 	}
-	if strings.TrimSpace(input.Message) == "" {
-		return "", errors.New("reply_owner needs a message")
-	}
-	if err := e.appendOwnerMessage(ctx, session, input.Message, control); err != nil {
+	files, err := e.resolveDeliverableFiles(ctx, session, control, input.Files)
+	if err != nil {
 		return "", err
 	}
-	return marshalJSON(map[string]any{"delivered": true, "to": "owner"})
+	// A message may carry only files: the owner sees the cards and no prose.
+	if strings.TrimSpace(input.Message) == "" && len(files) == 0 {
+		return "", tool.NewError(tool.CodeInvalidArgument, "reply_owner needs a message or at least one attached file")
+	}
+	if err := e.appendOwnerMessage(ctx, session, input.Message, files, control); err != nil {
+		return "", err
+	}
+	return marshalJSON(map[string]any{"delivered": true, "to": "owner", "files": len(files)})
+}
+
+// resolveDeliverableFiles turns the addresses one delivery tool call named into the
+// file rows it may attach. It accepts the full resource name the upload tool returned
+// or the bare id, deduplicates preserving the model's order, and refuses a file that
+// this session did not upload or has not finished storing. The quota is the wake's
+// resolved one, so the delivery tools enforce the same setting as the upload tool.
+func (e *Engine) resolveDeliverableFiles(ctx context.Context, session *store.QualityAgentSessionMessage, control *wakeControl, addresses []string) ([]*store.QualityAgentFile, error) {
+	if len(addresses) == 0 {
+		return nil, nil
+	}
+	ids := make([]string, 0, len(addresses))
+	seen := make(map[string]bool, len(addresses))
+	for _, address := range addresses {
+		id, err := qualityAgentFileResourceID(address)
+		if err != nil {
+			return nil, tool.NewError(tool.CodeInvalidArgument,
+				err.Error()+"; pass a file id returned by upload_workspace_file")
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	limits := control.agentFileLimits()
+	if len(ids) > limits.MaxAttachmentsPerMessage {
+		attachErr := tool.NewError(tool.CodeInvalidArgument,
+			fmt.Sprintf("attach at most %d files per message", limits.MaxAttachmentsPerMessage))
+		attachErr.Hint = "deliver the rest in another message or in the report"
+		return nil, attachErr
+	}
+	rows, err := e.store.ListQualityAgentFilesByResourceIDs(ctx, session.ID, ids)
+	if err != nil {
+		return nil, tool.NewError(tool.CodeInternal, "the attached files could not be read; try again")
+	}
+	byID := make(map[string]*store.QualityAgentFile, len(rows))
+	for _, row := range rows {
+		if row != nil {
+			byID[row.ResourceID] = row
+		}
+	}
+	files := make([]*store.QualityAgentFile, 0, len(ids))
+	for _, id := range ids {
+		row := byID[id]
+		if row == nil {
+			missingErr := tool.NewError(tool.CodeInvalidArgument,
+				fmt.Sprintf("file %q is not available in this conversation; upload the file first with upload_workspace_file", id))
+			missingErr.Hint = "a file uploaded in another conversation cannot be delivered here"
+			return nil, missingErr
+		}
+		if row.ReadyAt == nil {
+			pendingErr := tool.NewError(tool.CodeInvalidArgument,
+				fmt.Sprintf("file %q is still being stored; upload it again with upload_workspace_file", id))
+			pendingErr.Hint = "an interrupted upload must be retried before the file can be delivered"
+			return nil, pendingErr
+		}
+		files = append(files, row)
+	}
+	return files, nil
 }
 
 func (e *Engine) createOwnerAsk(ctx context.Context, session *store.QualityAgentSessionMessage, questions []*storepb.QualityAgentAskQuestion, requests []*store.QualityAgentRequestMessage, control *wakeControl) (*store.QualityAgentAskMessage, error) {
@@ -1027,7 +1094,7 @@ func normalizeRequestResourceID(value string) string {
 	return value
 }
 
-func (e *Engine) appendOwnerMessage(ctx context.Context, session *store.QualityAgentSessionMessage, content string, control *wakeControl) error {
+func (e *Engine) appendOwnerMessage(ctx context.Context, session *store.QualityAgentSessionMessage, content string, files []*store.QualityAgentFile, control *wakeControl) error {
 	// Normalize the stored copy, not the idempotency key: a retried wake hashes the
 	// model's raw words and must find the row it already wrote.
 	normalized, _ := e.normalizeOwnerText(ctx, session, content)
@@ -1039,7 +1106,8 @@ func (e *Engine) appendOwnerMessage(ctx context.Context, session *store.QualityA
 		SenderName:     "lead",
 		Intent:         storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_MESSAGE,
 		Audience:       storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
-		IdempotencyKey: fmt.Sprintf("ownermsg:%d:%x", session.WakeCount+1, contentHash(content)),
+		Attachments:    files,
+		IdempotencyKey: fmt.Sprintf("ownermsg:%d:%x", session.WakeCount+1, ownerMessageHash(content, files)),
 	})
 	if err != nil {
 		return err
@@ -1051,12 +1119,29 @@ func (e *Engine) appendOwnerMessage(ctx context.Context, session *store.QualityA
 	return nil
 }
 
+// ownerMessageHash folds the attached file ids into a delivery's idempotency hash.
+// A retried wake that lists the same files in another order must still find the row
+// it wrote, so the ids are sorted first.
+func ownerMessageHash(content string, files []*store.QualityAgentFile) []byte {
+	if len(files) == 0 {
+		return contentHash(content)
+	}
+	ids := make([]string, 0, len(files))
+	for _, file := range files {
+		if file != nil {
+			ids = append(ids, file.ResourceID)
+		}
+	}
+	slices.Sort(ids)
+	return contentHash(content + "\x00" + strings.Join(ids, ","))
+}
+
 // publishReport delivers one workspace file to the owner as the wake's answer.
 // The file is the source: the model wrote it with file tools, so the delivered
 // text is exactly what it last edited, not a retelling. It writes an OWNER
 // assistant row with the report intent, which is the same row the owner
 // conversation already renders.
-func (e *Engine) publishReport(ctx context.Context, session *store.QualityAgentSessionMessage, content []byte, control *wakeControl) error {
+func (e *Engine) publishReport(ctx context.Context, session *store.QualityAgentSessionMessage, content []byte, files []*store.QualityAgentFile, control *wakeControl) error {
 	if !isLeadSession(session) {
 		return common.Errorf(common.NotAuthorized, "a report can be published only in the owner conversation")
 	}
@@ -1082,7 +1167,8 @@ func (e *Engine) publishReport(ctx context.Context, session *store.QualityAgentS
 		SenderName:     "lead",
 		Intent:         storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_REPORT,
 		Audience:       storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
-		IdempotencyKey: fmt.Sprintf("report:%d:%x", session.WakeCount+1, contentHash(string(content))),
+		Attachments:    files,
+		IdempotencyKey: fmt.Sprintf("report:%d:%x", session.WakeCount+1, ownerMessageHash(string(content), files)),
 	})
 	if err != nil {
 		return err

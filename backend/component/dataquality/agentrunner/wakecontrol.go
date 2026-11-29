@@ -3,7 +3,9 @@ package agentrunner
 import (
 	"time"
 
+	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	"github.com/Ranxy/metaxisdata/backend/component/llm"
+	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
 // wakeControl is the state one wake's control tools may change. The engine owns it
@@ -37,11 +39,31 @@ type wakeControl struct {
 	// second publish in the same wake is refused: the owner needs one answer, not
 	// a stream of drafts.
 	publishedReport bool
+	// reportFiles are the attachments publish_report resolved. The engine writes
+	// them with the OWNER row, exactly like report, when the tool result arrives.
+	reportFiles []*store.QualityAgentFile
+	// uploads counts the files this wake uploaded, for the per-wake cap.
+	uploads int
+	// fileLimits is the workspace's effective file delivery quota for this wake,
+	// resolved by the runner from the data quality settings and copied in at wake
+	// start. The upload tool and the attachment check both read it, so one wake
+	// never enforces two different settings.
+	fileLimits dataquality.AgentFileLimits
 	// toolUsage records the model usage a tool call spent inside itself (the triage
 	// drafting call), keyed by tool call id. The engine writes it on the tool's
 	// transcript row so the wake's turns and a tool's nested calls share one ledger.
 	// A drafting call never joins a parallel-safe batch, so this map needs no lock.
 	toolUsage map[string]*llm.Usage
+}
+
+// agentFileLimits returns the wake's resolved quota. A control a test or an embedded
+// caller built without one falls back to the server defaults: a quota is never
+// silently unbounded.
+func (c *wakeControl) agentFileLimits() dataquality.AgentFileLimits {
+	if c == nil || c.fileLimits == (dataquality.AgentFileLimits{}) {
+		return dataquality.DefaultAgentFileLimits()
+	}
+	return c.fileLimits
 }
 
 // recordToolUsage keeps one tool's internal model spend for the transcript row the

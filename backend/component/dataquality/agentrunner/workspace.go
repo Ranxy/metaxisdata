@@ -2,9 +2,12 @@ package agentrunner
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	stderrors "errors"
 	"fmt"
+	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -53,8 +56,14 @@ func workspaceProfile() capabilityProfile {
 				"- You have a private workspace for this conversation. Draft long reports there instead of writing them in one message: write a first draft, then improve it with edits.",
 				"- Paths are relative to the workspace root. Use list_workspace_files, read_workspace_file, write_workspace_file, edit_workspace_file and search_workspace_files. Read a file before editing it.",
 				"- Do not put a number or a fact in the report that you did not read from a tool result. Check the draft against the tool results before publishing.",
-				"- Publish only the final report with publish_report. The owner reads the published report; do not repeat it in your reply.",
+				"- Publish only the final report with publish_report, and attach the data files that belong with it via its files parameter. The owner reads the published report; do not repeat it in your reply.",
 				"- The workspace is temporary and may be reset when the server restarts. Anything the owner must keep has to be published before the wake ends.",
+				"",
+				"Files to the owner:",
+				"- upload_workspace_file copies one workspace file into durable storage and returns a file id. Uploading alone shows the owner nothing.",
+				"- Attach the ids to the message that should deliver them: reply_owner for a message, publish_report for the report itself. At most 5 files per message.",
+				"- Upload each file once, in the same wake you deliver it. A file you never attach is discarded after about a day, and its id cannot be recovered.",
+				"- A message may carry only files. Give every file a clear display name, and put the explanation in the message when there is one.",
 			}, "\n")}}
 		},
 		Tools: func(spec *Spec) []toolSpec {
@@ -72,7 +81,8 @@ func workspaceProfile() capabilityProfile {
 func isWorkspaceToolName(name string) bool {
 	switch name {
 	case "list_workspace_files", "read_workspace_file", "write_workspace_file",
-		"edit_workspace_file", "search_workspace_files", "publish_report":
+		"edit_workspace_file", "search_workspace_files", "upload_workspace_file",
+		"publish_report":
 		return true
 	default:
 		return false
@@ -89,6 +99,7 @@ func workspaceToolSpecs() []toolSpec {
 		workspaceWriteSpec(),
 		workspaceEditSpec(),
 		workspaceSearchSpec(),
+		uploadWorkspaceFileSpec(),
 		publishReportSpec(),
 	}
 }
@@ -190,12 +201,30 @@ func workspaceSearchSpec() toolSpec {
 	}
 }
 
+// uploadWorkspaceFileSpec declares the durable-copy tool. It proposes a file row
+// rather than changing product state: the bytes are delivered only when a later
+// delivery tool attaches the returned id.
+func uploadWorkspaceFileSpec() toolSpec {
+	meta := workspaceMutationMeta()
+	meta.SideEffect = tool.SideEffectPropose
+	return toolSpec{
+		name:        "upload_workspace_file",
+		description: "Copy one workspace file into durable storage and get its file id. Uploading does not show the file to the owner: pass the returned file id in reply_owner or publish_report to deliver it. Upload a file at most once; an id that is never attached is discarded after a day.",
+		parameters: map[string]any{"type": "object", "properties": map[string]any{
+			"path": map[string]any{"type": "string", "description": "workspace-relative file path"},
+			"name": map[string]any{"type": "string", "description": "display name the owner sees; defaults to the file's base name"},
+		}, "required": []string{"path"}},
+		meta: meta,
+	}
+}
+
 func publishReportSpec() toolSpec {
 	return toolSpec{
 		name:        "publish_report",
 		description: "Publish the finished report to the owner. Reads the workspace file and delivers its exact text as the answer; call it once, only when the report is final. The owner reads the published report, so do not repeat it in your reply.",
 		parameters: map[string]any{"type": "object", "properties": map[string]any{
-			"path": map[string]any{"type": "string", "description": "workspace-relative path of the final report"},
+			"path":  map[string]any{"type": "string", "description": "workspace-relative path of the final report"},
+			"files": deliverableFilesParameters("File ids returned by upload_workspace_file to deliver together with the report, in display order. At most 5."),
 		}, "required": []string{"path"}},
 		meta: publishReportMeta(),
 	}
@@ -420,10 +449,125 @@ func (e *Engine) workspaceSearch(ctx context.Context, session *store.QualityAgen
 	return strings.TrimRight(builder.String(), "\n"), nil
 }
 
-// executePublishReport publishes one workspace file to the owner.
-func (e *Engine) executePublishReport(ctx context.Context, session *store.QualityAgentSessionMessage, arguments string, control *wakeControl) (string, error) {
+// uploadWorkspaceFile copies one workspace file into durable storage. The metadata
+// row is written first, so a crash leaves a PENDING row the reclaimer can find, never
+// an unreferenced blob nothing points at. It returns the file's resource id, which
+// the delivery tools attach; uploading alone never shows the owner anything.
+func (e *Engine) uploadWorkspaceFile(ctx context.Context, session *store.QualityAgentSessionMessage, arguments string, control *wakeControl) (string, error) {
 	var input struct {
 		Path string `json:"path"`
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal([]byte(arguments), &input); err != nil {
+		return "", tool.NewError(tool.CodeInvalidArgument, "invalid upload_workspace_file arguments")
+	}
+	if strings.TrimSpace(input.Path) == "" {
+		return "", tool.NewError(tool.CodeInvalidArgument, "upload_workspace_file needs a workspace path")
+	}
+	if e.fileStore == nil {
+		return "", tool.NewError(tool.CodeUnavailable, "file uploads are not available on this deployment")
+	}
+	workspace, err := e.workspaceFor(session)
+	if err != nil {
+		return "", err
+	}
+	data, err := workspace.ReadForUpload(ctx, input.Path)
+	if err != nil {
+		return "", uploadReadError(err, input.Path)
+	}
+	limits := control.agentFileLimits()
+	maxBytes := min(limits.MaxBytes, int64(agentsandbox.MaxUploadBytes))
+	if int64(len(data)) > maxBytes {
+		tooLargeErr := tool.NewError(tool.CodeResourceExhausted,
+			fmt.Sprintf("the file is %s; this workspace allows at most %s per upload", humanBytes(int64(len(data))), humanBytes(maxBytes)))
+		tooLargeErr.Hint = "split the data into smaller files and upload each one"
+		return "", tooLargeErr
+	}
+	uploads := 0
+	wake := session.WakeCount + 1
+	if control != nil {
+		uploads = control.uploads
+		wake = control.wake
+	}
+	if uploads >= limits.MaxUploadsPerWake {
+		limitErr := tool.NewError(tool.CodeInvalidArgument,
+			fmt.Sprintf("upload at most %d files per wake", limits.MaxUploadsPerWake))
+		limitErr.Hint = "deliver the files you already uploaded and upload the rest in a later wake"
+		return "", limitErr
+	}
+	count, bytes, err := e.store.CountQualityAgentFilesSince(ctx, session.AgentID, e.now().Add(-24*time.Hour))
+	if err != nil {
+		return "", tool.NewError(tool.CodeInternal, "the daily upload budget could not be checked; try the upload again")
+	}
+	if count >= int64(limits.DailyFiles) || bytes+int64(len(data)) > limits.DailyBytes {
+		quotaErr := tool.NewError(tool.CodeResourceExhausted,
+			"the daily upload budget is spent; it resets tomorrow and you can still deliver files uploaded earlier")
+		quotaErr.Hint = fmt.Sprintf("this agent uploaded %d of %d files (%s of %s) in the last day",
+			count, limits.DailyFiles, humanBytes(bytes), humanBytes(limits.DailyBytes))
+		return "", quotaErr
+	}
+	displayName := strings.TrimSpace(input.Name)
+	if displayName == "" {
+		displayName = path.Base(filepath.ToSlash(input.Path))
+	}
+	displayName = sanitizeDisplayName(displayName)
+	sum := sha256.Sum256(data)
+	row, err := e.store.CreateQualityAgentFile(ctx, &store.CreateQualityAgentFileInput{
+		WorkspaceID:    session.WorkspaceID,
+		AgentID:        session.AgentID,
+		SessionID:      session.ID,
+		DisplayName:    displayName,
+		ContentType:    deriveContentType(displayName, input.Path, data),
+		SizeBytes:      int64(len(data)),
+		SHA256:         sum[:],
+		BlobStore:      agentFileBlobStore,
+		IdempotencyKey: fmt.Sprintf("upload:%d:%s:%x", wake, input.Path, sum),
+	})
+	if err != nil {
+		return "", tool.NewError(tool.CodeInternal, "the upload could not be recorded; try the upload again")
+	}
+	// A retried call with the same wake, path and bytes returns the row the first
+	// call wrote: no second row, no second byte copy.
+	if row.ReadyAt == nil {
+		backend, backendErr := e.fileStore.For(row.BlobStore)
+		if backendErr != nil {
+			return "", tool.NewError(tool.CodeInternal, "the file storage backend is not configured")
+		}
+		if putErr := backend.Put(ctx, row.BlobKey, data); putErr != nil {
+			return "", tool.NewError(tool.CodeUnavailable, "the file could not be stored; try the upload again")
+		}
+		if readyErr := e.store.MarkQualityAgentFileReady(ctx, row.ID, e.now()); readyErr != nil {
+			return "", tool.NewError(tool.CodeInternal, "the upload could not be finalized; try the upload again")
+		}
+		if control != nil {
+			control.uploads++
+		}
+	}
+	return marshalJSON(uploadedFileResultOf(session, row))
+}
+
+// uploadReadError maps a workspace read for upload onto a model-facing error whose
+// wording names what to do. Publishing has its own sentences, so the shared
+// workspaceError would tell the model to write the report instead of the file.
+func uploadReadError(err error, workspacePath string) error {
+	switch {
+	case stderrors.Is(err, agentsandbox.ErrEmpty):
+		return tool.NewError(tool.CodeInvalidArgument,
+			fmt.Sprintf("%q is empty; write content to it before uploading", workspacePath))
+	case stderrors.Is(err, agentsandbox.ErrTooLarge):
+		return tool.NewError(tool.CodeResourceExhausted,
+			fmt.Sprintf("%q is larger than the %s upload limit; split it into smaller files", workspacePath, humanBytes(int64(agentsandbox.MaxUploadBytes))))
+	default:
+		return workspaceError(err, workspacePath)
+	}
+}
+
+// executePublishReport publishes one workspace file to the owner, optionally with
+// data files the model uploaded in the same wake.
+func (e *Engine) executePublishReport(ctx context.Context, session *store.QualityAgentSessionMessage, arguments string, control *wakeControl) (string, error) {
+	var input struct {
+		Path  string   `json:"path"`
+		Files []string `json:"files"`
 	}
 	if err := json.Unmarshal([]byte(arguments), &input); err != nil {
 		return "", tool.NewError(tool.CodeInvalidArgument, "invalid publish_report arguments")
@@ -440,11 +584,20 @@ func (e *Engine) executePublishReport(ctx context.Context, session *store.Qualit
 	if err != nil {
 		return "", workspaceError(err, input.Path)
 	}
+	files, err := e.resolveDeliverableFiles(ctx, session, control, input.Files)
+	if err != nil {
+		return "", err
+	}
 	// The engine writes the owner row when this tool's result event arrives:
 	// publishing from the tool goroutine would race the engine's transcript
 	// writes and could order the report before the tool call it answers.
 	if control != nil {
 		control.report = content
+		control.reportFiles = files
+	}
+	if len(files) > 0 {
+		return fmt.Sprintf("Published report %s to the owner (%s) with %d attached file(s).",
+			input.Path, humanBytes(int64(len(content))), len(files)), nil
 	}
 	return fmt.Sprintf("Published report %s to the owner (%s).", input.Path, humanBytes(int64(len(content)))), nil
 }

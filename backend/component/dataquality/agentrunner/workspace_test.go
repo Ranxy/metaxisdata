@@ -3,6 +3,8 @@ package agentrunner
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,8 +12,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Ranxy/metaxisdata/backend/common"
+	"github.com/Ranxy/metaxisdata/backend/component/agent/tool"
 	"github.com/Ranxy/metaxisdata/backend/component/agentsandbox"
+	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentcapability"
+	"github.com/Ranxy/metaxisdata/backend/component/filestore"
 	"github.com/Ranxy/metaxisdata/backend/component/llm"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/store"
@@ -36,14 +42,54 @@ func leadTestSession() *store.QualityAgentSessionMessage {
 // manager rooted in the test's temp dir.
 func newWorkspaceEngine(t *testing.T, turns []scriptedTurn) (*Engine, *fakeStore) {
 	t.Helper()
+	engine, stores, _ := newWorkspaceFileEngine(t, turns)
+	return engine, stores
+}
+
+// newWorkspaceFileEngine also wires the in-memory file backend the upload tool
+// needs; it returns the blob store so a test can see what was stored.
+func newWorkspaceFileEngine(t *testing.T, turns []scriptedTurn) (*Engine, *fakeStore, *fakeBlobStore) {
+	t.Helper()
 	stores := newFakeStore()
 	stores.agent = capabilityTestAgent(agentcapability.Workspace)
+	engine, blobs := newFileEngineOverStore(t, stores, turns)
+	return engine, stores, blobs
+}
+
+// newFileEngineOverStore wires a model engine over an existing fake store, so two
+// wakes of one conversation share the transcript and the file rows.
+func newFileEngineOverStore(t *testing.T, stores *fakeStore, turns []scriptedTurn) (*Engine, *fakeBlobStore) {
+	t.Helper()
+	manager := newTestSandbox(t)
+	fileStore, blobs := newTestFileStore()
+	return newFileEngineOverStoreWith(t, stores, turns, manager, fileStore), blobs
+}
+
+// newFileEngineOverStoreWith binds a wake's model turns to the workspace and file
+// backend a conversation already owns.
+func newFileEngineOverStoreWith(t *testing.T, stores *fakeStore, turns []scriptedTurn, sandbox *agentsandbox.Manager, fileStore *filestore.Registry) *Engine {
+	t.Helper()
+	engine := NewModelEngine(stores, scriptedChat(turns), resolveToModel, nil)
+	engine.SetSandbox(sandbox)
+	engine.SetFileStore(fileStore)
+	return engine
+}
+
+// newTestSandbox returns a real sandbox manager rooted in the test's temp dir.
+func newTestSandbox(t *testing.T) *agentsandbox.Manager {
+	t.Helper()
 	manager, err := agentsandbox.NewManager(agentsandbox.Config{Root: filepath.Join(t.TempDir(), "root")})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = manager.Shutdown(context.Background()) })
-	engine := NewModelEngine(stores, scriptedChat(turns), resolveToModel, nil)
-	engine.SetSandbox(manager)
-	return engine, stores
+	return manager
+}
+
+// fileTestSession is the owner conversation an upload needs: a lead session with a
+// real agent, because a file row names its agent.
+func fileTestSession() *store.QualityAgentSessionMessage {
+	session := leadTestSession()
+	session.AgentID = 1
+	return session
 }
 
 // The workspace fragment and its tools are composed only for the owner
@@ -55,17 +101,21 @@ func TestWorkspaceCompositionFollowsCapabilityProductAndSwitch(t *testing.T) {
 	agent := capabilityTestAgent(agentcapability.Workspace)
 
 	require.Contains(t, renderSystemPrompt(conversationProduct, agent, "en-US", true), "Workspace and reports:")
+	require.Contains(t, renderSystemPrompt(conversationProduct, agent, "en-US", true), "Files to the owner:")
 	require.NotContains(t, renderSystemPrompt(conversationProduct, agent, "en-US", false), "Workspace and reports:")
+	require.NotContains(t, renderSystemPrompt(conversationProduct, agent, "en-US", false), "Files to the owner:")
 
 	conversationTools := toolSpecNames(toolsFor(conversationProduct, agent))
 	for _, name := range []string{
 		"list_workspace_files", "read_workspace_file", "write_workspace_file",
-		"edit_workspace_file", "search_workspace_files", "publish_report",
+		"edit_workspace_file", "search_workspace_files", "upload_workspace_file", "publish_report",
 	} {
 		require.Contains(t, conversationTools, name)
 	}
 	require.NotContains(t, toolSpecNames(toolsFor(monitorSpec(), agent)), "publish_report")
+	require.NotContains(t, toolSpecNames(toolsFor(monitorSpec(), agent)), "upload_workspace_file")
 	require.NotContains(t, toolSpecNames(toolsFor(triageSpec(), agent)), "publish_report")
+	require.NotContains(t, toolSpecNames(toolsFor(triageSpec(), agent)), "upload_workspace_file")
 	require.NotContains(t, renderSystemPrompt(monitorSpec(), agent, "en-US", true), "Workspace and reports:")
 
 	require.Equal(t, conversationProduct.MaxTurns+8, maxTurnsFor(conversationProduct, agent, true))
@@ -252,7 +302,7 @@ func TestPublishReportRejectsEmptyContent(t *testing.T) {
 
 	engine, _ := newWorkspaceEngine(t, nil)
 	control := &wakeControl{}
-	require.ErrorContains(t, engine.publishReport(context.Background(), leadTestSession(), nil, control), "empty")
+	require.ErrorContains(t, engine.publishReport(context.Background(), leadTestSession(), nil, nil, control), "empty")
 	require.False(t, control.publishedReport)
 }
 
@@ -301,7 +351,7 @@ func TestPublishReportBoundaries(t *testing.T) {
 
 	_, err = workspace.Write(context.Background(), "blank.md", []byte(" \n\t"))
 	require.NoError(t, err)
-	require.ErrorContains(t, engine.publishReport(context.Background(), session, []byte(" \n\t"), &wakeControl{}), "empty")
+	require.ErrorContains(t, engine.publishReport(context.Background(), session, []byte(" \n\t"), nil, &wakeControl{}), "empty")
 }
 
 // Workspace tools are not available to a target session even if a declaration
@@ -325,4 +375,377 @@ func TestWorkspaceErrorsAreModelFacing(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "was not found")
 	require.False(t, strings.Contains(err.Error(), "agentsandbox"), "the raw sandbox package must not leak into the model message")
+}
+
+// writeWorkspaceTestFile is the file setup the upload tests need.
+func writeWorkspaceTestFile(t *testing.T, engine *Engine, session *store.QualityAgentSessionMessage, path, content string) {
+	t.Helper()
+	workspace, err := engine.workspaceFor(session)
+	require.NoError(t, err)
+	_, err = workspace.Write(context.Background(), path, []byte(content))
+	require.NoError(t, err)
+}
+
+// uploadWorkspaceTestFile uploads one workspace file and returns the parsed tool
+// result.
+func uploadWorkspaceTestFile(t *testing.T, engine *Engine, session *store.QualityAgentSessionMessage, control *wakeControl, workspacePath string) uploadedFileResult {
+	t.Helper()
+	result, err := engine.uploadWorkspaceFile(context.Background(), session,
+		fmt.Sprintf(`{"path":%q}`, workspacePath), control)
+	require.NoError(t, err)
+	var payload uploadedFileResult
+	require.NoError(t, json.Unmarshal([]byte(result), &payload))
+	return payload
+}
+
+// fileTestControl is a wake control with the server default file quota.
+func fileTestControl() *wakeControl {
+	return &wakeControl{wake: 2, fileLimits: dataquality.DefaultAgentFileLimits()}
+}
+
+// ownerMessages lists the owner-visible assistant rows of a transcript.
+func ownerMessages(messages []*store.QualityAgentTranscriptMessage) []*store.QualityAgentTranscriptMessage {
+	owner := make([]*store.QualityAgentTranscriptMessage, 0)
+	for _, message := range messages {
+		if message.Role == storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT &&
+			message.Audience == storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER {
+			owner = append(owner, message)
+		}
+	}
+	return owner
+}
+
+// The upload result carries the id the model must attach and the metadata the owner
+// will see; the bytes are durably stored and the row is READY.
+func TestUploadReturnsFileIDAndSize(t *testing.T) {
+	t.Parallel()
+
+	engine, stores, blobs := newWorkspaceFileEngine(t, nil)
+	session := fileTestSession()
+	content := "a,b\n1,2\n"
+	writeWorkspaceTestFile(t, engine, session, "results.csv", content)
+
+	control := fileTestControl()
+	payload := uploadWorkspaceTestFile(t, engine, session, control, "results.csv")
+
+	require.Len(t, stores.files, 1)
+	row := stores.files[0]
+	require.Equal(t, common.FormatQualityAgentFile("ws", row.ResourceID), payload.File)
+	require.Equal(t, "results.csv", payload.DisplayName)
+	require.Equal(t, "text/csv", payload.ContentType)
+	require.Equal(t, int64(len(content)), payload.SizeBytes)
+	require.NotNil(t, row.ReadyAt)
+	stored, err := blobs.Get(context.Background(), row.BlobKey)
+	require.NoError(t, err)
+	require.Equal(t, []byte(content), stored)
+	require.Equal(t, 1, control.uploads)
+}
+
+// A repeat call in the same wake, for the same path and unchanged bytes, returns the
+// same file instead of writing a second row or a second copy.
+func TestUploadIsIdempotentWithinAWake(t *testing.T) {
+	t.Parallel()
+
+	engine, stores, _ := newWorkspaceFileEngine(t, nil)
+	session := fileTestSession()
+	writeWorkspaceTestFile(t, engine, session, "results.csv", "a,b\n1,2\n")
+
+	control := fileTestControl()
+	first := uploadWorkspaceTestFile(t, engine, session, control, "results.csv")
+	second := uploadWorkspaceTestFile(t, engine, session, control, "results.csv")
+
+	require.Equal(t, first, second)
+	require.Len(t, stores.files, 1)
+	require.Equal(t, 1, control.uploads, "a retried upload is not a second file")
+}
+
+func TestUploadPerWakeCap(t *testing.T) {
+	t.Parallel()
+
+	engine, stores, _ := newWorkspaceFileEngine(t, nil)
+	session := fileTestSession()
+	writeWorkspaceTestFile(t, engine, session, "a.md", "a")
+	writeWorkspaceTestFile(t, engine, session, "b.md", "b")
+
+	limits := dataquality.DefaultAgentFileLimits()
+	limits.MaxUploadsPerWake = 1
+	control := &wakeControl{wake: 2, fileLimits: limits}
+	uploadWorkspaceTestFile(t, engine, session, control, "a.md")
+
+	_, err := engine.uploadWorkspaceFile(context.Background(), session, `{"path":"b.md"}`, control)
+	var toolErr *tool.Error
+	require.ErrorAs(t, err, &toolErr)
+	require.Equal(t, tool.CodeInvalidArgument, toolErr.Code)
+	require.Contains(t, err.Error(), "upload at most 1 files per wake")
+	require.Len(t, stores.files, 1)
+}
+
+// The rolling-day budget refuses the upload with an actionable message instead of
+// letting the model retry a call that cannot succeed.
+func TestUploadDailyQuotaRefusesWithResourceExhausted(t *testing.T) {
+	t.Parallel()
+
+	countLimits := dataquality.DefaultAgentFileLimits()
+	countLimits.DailyFiles = 1
+	byteLimits := dataquality.DefaultAgentFileLimits()
+	byteLimits.DailyBytes = 10
+
+	for _, testCase := range []struct {
+		label      string
+		limits     dataquality.AgentFileLimits
+		priorBytes int64
+	}{
+		{label: "daily file count", limits: countLimits, priorBytes: 0},
+		{label: "daily byte budget", limits: byteLimits, priorBytes: 6},
+	} {
+		t.Run(testCase.label, func(t *testing.T) {
+			t.Parallel()
+			engine, stores, _ := newWorkspaceFileEngine(t, nil)
+			session := fileTestSession()
+			writeWorkspaceTestFile(t, engine, session, "data.csv", "0123456789")
+
+			stores.files = append(stores.files, &store.QualityAgentFile{
+				ID: 1, ResourceID: "prior", AgentID: session.AgentID, SessionID: session.ID,
+				SizeBytes: testCase.priorBytes, CreatedAt: time.Now().UTC(),
+			})
+			stores.nextFileID = 1
+
+			control := &wakeControl{wake: 2, fileLimits: testCase.limits}
+			_, err := engine.uploadWorkspaceFile(context.Background(), session, `{"path":"data.csv"}`, control)
+			var toolErr *tool.Error
+			require.ErrorAs(t, err, &toolErr)
+			require.Equal(t, tool.CodeResourceExhausted, toolErr.Code)
+			require.Contains(t, err.Error(), "daily upload budget is spent")
+			require.Contains(t, err.Error(), "deliver files uploaded earlier")
+			require.Len(t, stores.files, 1, "a refused upload writes no file row")
+		})
+	}
+}
+
+// Uploading stores the bytes but shows the owner nothing; only attaching the id to
+// an owner-visible message delivers the file.
+func TestWorkspaceUploadIsNotOwnerVisibleUntilAttached(t *testing.T) {
+	t.Parallel()
+
+	engine, stores, _ := newWorkspaceFileEngine(t, nil)
+	session := fileTestSession()
+	writeWorkspaceTestFile(t, engine, session, "results.csv", "a,b\n1,2\n")
+
+	control := fileTestControl()
+	payload := uploadWorkspaceTestFile(t, engine, session, control, "results.csv")
+	require.Empty(t, ownerMessages(stores.messages), "an upload alone shows the owner nothing")
+
+	_, err := engine.replyOwner(context.Background(), session,
+		fmt.Sprintf(`{"files":[%q]}`, payload.File), control)
+	require.NoError(t, err)
+
+	owner := ownerMessages(stores.messages)
+	require.Len(t, owner, 1)
+	require.Empty(t, owner[0].Content, "a files-only message carries no prose")
+	require.Len(t, owner[0].Attachments, 1)
+	require.Equal(t, stores.files[0].ID, owner[0].Attachments[0].ID)
+}
+
+// reply_owner accepts a files-only delivery; a call with neither prose nor files is
+// still refused.
+func TestReplyOwnerAcceptsFilesOnly(t *testing.T) {
+	t.Parallel()
+
+	engine, stores, _ := newWorkspaceFileEngine(t, nil)
+	session := fileTestSession()
+	control := fileTestControl()
+
+	_, err := engine.replyOwner(context.Background(), session, `{}`, control)
+	require.ErrorContains(t, err, "message or at least one attached file")
+
+	writeWorkspaceTestFile(t, engine, session, "results.csv", "a,b\n1,2\n")
+	payload := uploadWorkspaceTestFile(t, engine, session, control, "results.csv")
+	result, err := engine.replyOwner(context.Background(), session,
+		fmt.Sprintf(`{"message":"","files":[%q]}`, payload.File), control)
+	require.NoError(t, err)
+	var delivered map[string]any
+	require.NoError(t, json.Unmarshal([]byte(result), &delivered))
+	require.Equal(t, true, delivered["delivered"])
+	require.Equal(t, float64(1), delivered["files"])
+	require.Len(t, ownerMessages(stores.messages), 1)
+}
+
+// The idempotency key folds the attached file ids in: a retry with the same files
+// finds the row it wrote, while the same prose with another file is a new message.
+func TestReplyOwnerIdempotencyIncludesFiles(t *testing.T) {
+	t.Parallel()
+
+	engine, stores, _ := newWorkspaceFileEngine(t, nil)
+	session := fileTestSession()
+	control := fileTestControl()
+	writeWorkspaceTestFile(t, engine, session, "a.csv", "a")
+	writeWorkspaceTestFile(t, engine, session, "b.csv", "b")
+	first := uploadWorkspaceTestFile(t, engine, session, control, "a.csv")
+	second := uploadWorkspaceTestFile(t, engine, session, control, "b.csv")
+
+	deliver := func(file string) {
+		_, err := engine.replyOwner(context.Background(), session,
+			fmt.Sprintf(`{"message":"here","files":[%q]}`, file), control)
+		require.NoError(t, err)
+	}
+	deliver(first.File)
+	deliver(first.File)
+	require.Len(t, ownerMessages(stores.messages), 1, "a retried delivery is not a second message")
+
+	deliver(second.File)
+	owner := ownerMessages(stores.messages)
+	require.Len(t, owner, 2, "another file is a different delivery")
+	require.NotEqual(t, owner[0].IdempotencyKey, owner[1].IdempotencyKey)
+	require.Equal(t, first.File, common.FormatQualityAgentFile("ws", owner[0].Attachments[0].ResourceID))
+	require.Equal(t, second.File, common.FormatQualityAgentFile("ws", owner[1].Attachments[0].ResourceID))
+}
+
+// One owner message carries at most the workspace's attachment bound; the refusal
+// names the limit instead of silently dropping files.
+func TestReplyOwnerAttachmentCap(t *testing.T) {
+	t.Parallel()
+
+	engine, stores, _ := newWorkspaceFileEngine(t, nil)
+	session := fileTestSession()
+	limits := dataquality.DefaultAgentFileLimits()
+	limits.MaxUploadsPerWake = limits.MaxAttachmentsPerMessage + 1
+	control := &wakeControl{wake: 2, fileLimits: limits}
+	addresses := make([]string, 0, limits.MaxAttachmentsPerMessage+1)
+	for index := 0; index <= limits.MaxAttachmentsPerMessage; index++ {
+		name := fmt.Sprintf("file%d.csv", index)
+		writeWorkspaceTestFile(t, engine, session, name, name)
+		addresses = append(addresses, fmt.Sprintf("%q", uploadWorkspaceTestFile(t, engine, session, control, name).File))
+	}
+
+	_, err := engine.replyOwner(context.Background(), session,
+		fmt.Sprintf(`{"message":"all of them","files":[%s]}`, strings.Join(addresses, ",")), control)
+	var toolErr *tool.Error
+	require.ErrorAs(t, err, &toolErr)
+	require.Equal(t, tool.CodeInvalidArgument, toolErr.Code)
+	require.Contains(t, err.Error(), fmt.Sprintf("attach at most %d files per message", limits.MaxAttachmentsPerMessage))
+	require.Empty(t, ownerMessages(stores.messages))
+}
+
+// publish_report carries the uploaded data files on the OWNER report row the engine
+// writes when the tool result arrives.
+func TestPublishReportCarriesAttachments(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	stores.agent = capabilityTestAgent(agentcapability.Workspace)
+	session := fileTestSession()
+	manager := newTestSandbox(t)
+	fileStore, _ := newTestFileStore()
+
+	engine := newFileEngineOverStoreWith(t, stores, []scriptedTurn{
+		{content: "drafting", toolCalls: []llm.ToolCall{
+			toolCall("call_1", "write_workspace_file", `{"path":"report.md","content":"# Report\n- one fact"}`),
+			toolCall("call_2", "write_workspace_file", `{"path":"results.csv","content":"a,b\n1,2\n"}`),
+		}},
+		{content: "uploading", toolCalls: []llm.ToolCall{
+			toolCall("call_3", "upload_workspace_file", `{"path":"results.csv","name":"monthly results.csv"}`),
+		}},
+		{content: "done"},
+	}, manager, fileStore)
+	_, err := engine.Wake(context.Background(), session, Options{SandboxEnabled: true})
+	require.NoError(t, err)
+	require.Len(t, stores.files, 1)
+	file := stores.files[0]
+	require.Empty(t, ownerMessages(stores.messages), "the uploaded file alone is not delivered")
+
+	address := common.FormatQualityAgentFile("ws", file.ResourceID)
+	engine = newFileEngineOverStoreWith(t, stores, []scriptedTurn{
+		{content: "publishing", toolCalls: []llm.ToolCall{
+			toolCall("call_4", "publish_report", fmt.Sprintf(`{"path":"report.md","files":[%q]}`, address)),
+		}},
+		{content: "done"},
+	}, manager, fileStore)
+	_, err = engine.Wake(context.Background(), session, Options{SandboxEnabled: true})
+	require.NoError(t, err)
+
+	owner := ownerMessages(stores.messages)
+	require.Len(t, owner, 1)
+	require.Equal(t, storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_REPORT, owner[0].Intent)
+	require.Equal(t, "# Report\n- one fact", owner[0].Content)
+	require.Len(t, owner[0].Attachments, 1)
+	require.Equal(t, file.ID, owner[0].Attachments[0].ID)
+
+	var publishResult string
+	for _, message := range stores.messages {
+		if message.Role == storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_TOOL && message.ToolName == "publish_report" {
+			publishResult = message.Content
+		}
+	}
+	require.Contains(t, publishResult, "with 1 attached file")
+}
+
+// A delivery refuses a file uploaded in another conversation and a file whose bytes
+// are not durably stored yet, with a message that says what to do.
+func TestPublishReportRefusesForeignFile(t *testing.T) {
+	t.Parallel()
+
+	readyAt := time.Now().UTC()
+	for _, testCase := range []struct {
+		label   string
+		session int64
+		readyAt *time.Time
+		want    string
+	}{
+		{label: "foreign session", session: 2, readyAt: &readyAt,
+			want: "upload the file first with upload_workspace_file"},
+		{label: "not ready", session: 1, readyAt: nil,
+			want: "still being stored"},
+	} {
+		t.Run(testCase.label, func(t *testing.T) {
+			t.Parallel()
+			engine, stores, _ := newWorkspaceFileEngine(t, nil)
+			session := fileTestSession()
+			writeWorkspaceTestFile(t, engine, session, "report.md", "# Report")
+			stores.files = append(stores.files, &store.QualityAgentFile{
+				ID: 9, ResourceID: "file9", SessionID: testCase.session, ReadyAt: testCase.readyAt,
+			})
+
+			control := fileTestControl()
+			_, err := engine.executePublishReport(context.Background(), session,
+				fmt.Sprintf(`{"path":"report.md","files":[%q]}`, common.FormatQualityAgentFile("ws", "file9")), control)
+			require.ErrorContains(t, err, testCase.want)
+			require.Nil(t, control.report, "a refused delivery stores no report")
+		})
+	}
+}
+
+// The upload tool follows the sandbox switch and the file-store wiring: the schema
+// must never claim an upload the wake cannot run.
+func TestUploadToolSetFollowsTheSandboxSwitch(t *testing.T) {
+	t.Parallel()
+
+	agent := capabilityTestAgent(agentcapability.Workspace)
+	stores := newFakeStore()
+	stores.agent = agent
+	manager, err := agentsandbox.NewManager(agentsandbox.Config{Root: filepath.Join(t.TempDir(), "root")})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = manager.Shutdown(context.Background()) })
+	engine := NewModelEngine(stores, scriptedChat(nil), resolveToModel, nil)
+	session := leadTestSession()
+
+	withoutSandbox, err := engine.toolSet(session, agent, &wakeControl{}, Options{SandboxEnabled: true})
+	require.NoError(t, err)
+	require.NotContains(t, withoutSandbox.Names(), "upload_workspace_file")
+
+	engine.SetSandbox(manager)
+	withoutFileStore, err := engine.toolSet(session, agent, &wakeControl{}, Options{SandboxEnabled: true})
+	require.NoError(t, err)
+	require.NotContains(t, withoutFileStore.Names(), "upload_workspace_file",
+		"the upload tool needs the byte backend")
+
+	fileStore, _ := newTestFileStore()
+	engine.SetFileStore(fileStore)
+	on, err := engine.toolSet(session, agent, &wakeControl{}, Options{SandboxEnabled: true})
+	require.NoError(t, err)
+	require.Contains(t, on.Names(), "upload_workspace_file")
+	require.Contains(t, on.Names(), "publish_report")
+
+	off, err := engine.toolSet(session, agent, &wakeControl{}, Options{})
+	require.NoError(t, err)
+	require.NotContains(t, off.Names(), "upload_workspace_file", "the switch still gates the upload")
 }

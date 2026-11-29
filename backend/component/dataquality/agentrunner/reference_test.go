@@ -346,7 +346,7 @@ func TestReplyOwnerStoresTheLinkAndKeepsTheRawIdempotencyKey(t *testing.T) {
 	session := testSession()
 	session.TargetGUID = "prod;shop;public;orders"
 	raw := "the check qualityIssues/Rkur80IfwLi9 is still failing"
-	err := engine.appendOwnerMessage(context.Background(), session, raw, nil)
+	err := engine.appendOwnerMessage(context.Background(), session, raw, nil, nil)
 	require.NoError(t, err)
 	require.Len(t, stores.messages, 1)
 	require.Equal(t, "the check [Null rate — prod/shop/public/orders](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9) is still failing",
@@ -655,14 +655,14 @@ func TestOwnerWriteIdempotencyKeysHashTheRawText(t *testing.T) {
 	session.TargetGUID = "prod;shop;public;orders"
 	raw := "issue qualityIssues/Rkur80IfwLi9"
 
-	require.NoError(t, engine.appendOwnerMessage(context.Background(), session, raw, nil))
+	require.NoError(t, engine.appendOwnerMessage(context.Background(), session, raw, nil, nil))
 	require.Len(t, stores.messages, 1)
 	require.Equal(t,
 		fmt.Sprintf("ownermsg:%d:%x", session.WakeCount+1, contentHash(raw)),
 		stores.messages[0].IdempotencyKey)
 
 	// A retry of the same raw text writes nothing new.
-	require.NoError(t, engine.appendOwnerMessage(context.Background(), session, raw, nil))
+	require.NoError(t, engine.appendOwnerMessage(context.Background(), session, raw, nil, nil))
 	require.Len(t, stores.messages, 1)
 }
 
