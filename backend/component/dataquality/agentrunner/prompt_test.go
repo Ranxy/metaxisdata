@@ -57,6 +57,10 @@ func TestBasePromptSaysAFailingCheckIsNotAWorkItem(t *testing.T) {
 	require.Contains(t, base, "A failing check is a finding, not a work item")
 	require.Contains(t, base, "issue ledger")
 	require.Contains(t, base, "list_issues")
+	// The resource name is the anchor the write boundary resolves; the app, not the
+	// model, renders the link.
+	require.Contains(t, base, "qualityIssues/<id>")
+	require.Contains(t, base, "the app expands that name into the check")
 	require.Contains(t, base, "A WARN keeps an existing FAIL issue alive but opens none")
 	require.Contains(t, base, "An empty target is a fact, not a case")
 }
@@ -69,6 +73,8 @@ func TestLeadPromptStatesTheWorkItemBoundary(t *testing.T) {
 	base := conversationProduct.Prompt.Render()
 	require.Contains(t, base, "A failing check is a finding, not a work item")
 	require.Contains(t, base, "list_issues")
+	require.Contains(t, base, "qualityIssues/<id>")
+	require.Contains(t, base, "the app expands it into the check title, target and a")
 	require.Contains(t, base, "you cannot create one and neither can")
 	require.Contains(t, base, "A WARN alone opens no")
 	require.Contains(t, base, "opened automatically")

@@ -38,6 +38,7 @@ type fakeStore struct {
 	openCases               []*store.QualityAgentCaseMessage
 	rules                   []*store.QualityRuleMessage
 	issues                  []*store.QualityIssueMessage
+	issuesErr               error
 	lastIssueFind           *store.FindQualityIssueMessage
 	lastEnrollmentWorkspace string
 	lastEnrollmentAgent     int64
@@ -162,6 +163,9 @@ func (*fakeStore) ListQualityExecutions(context.Context, *store.FindQualityExecu
 
 func (f *fakeStore) ListQualityIssues(_ context.Context, find *store.FindQualityIssueMessage) ([]*store.QualityIssueMessage, error) {
 	f.lastIssueFind = find
+	if f.issuesErr != nil {
+		return nil, f.issuesErr
+	}
 	return f.issues, nil
 }
 

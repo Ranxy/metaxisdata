@@ -188,6 +188,27 @@ func TestBuildQualityIssueWhereAppliesEveryFilter(t *testing.T) {
 	require.Equal(t, []any{"abc123", int64(42), startAt, endAt}, args)
 }
 
+// Reading several issues in one query is how an owner-facing message resolves the
+// references it names; the batch filter is an exact selection, never a prefix or a
+// widening of the single-resource predicate.
+func TestBuildQualityIssueWhereReadsABatchOfResourceIDs(t *testing.T) {
+	t.Parallel()
+
+	where, args := buildQualityIssueWhere(&FindQualityIssueMessage{
+		ResourceIDs: []string{"aaa111", "bbb222"},
+	})
+	require.Equal(t, []string{"TRUE", "resource_id = ANY($1::text[])"}, where)
+	require.Len(t, args, 1)
+	ids, ok := args[0].(*pq.StringArray)
+	require.True(t, ok)
+	require.Equal(t, pq.StringArray{"aaa111", "bbb222"}, *ids)
+
+	// An empty batch adds no predicate: it is "nothing selected", not "select all".
+	where, args = buildQualityIssueWhere(&FindQualityIssueMessage{ResourceIDs: []string{}})
+	require.Equal(t, []string{"TRUE"}, where)
+	require.Empty(t, args)
+}
+
 // OpenOnly and Statuses are both predicates on status, and they are ANDed: the
 // "open" view must not silently widen to resolved rows when a caller also passes a
 // status set, and the store must not build an OR that would.

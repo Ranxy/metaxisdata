@@ -70,7 +70,11 @@ type QualityIssueMessage struct {
 // issue list and the uniqueness guarantee agree on what "open" means.
 type FindQualityIssueMessage struct {
 	ResourceID *string
-	RuleID     *int64
+	// ResourceIDs reads several issues in one query, by their public resource ids.
+	// It is how an owner-facing message resolves the references it names without a
+	// query per reference. An empty slice adds no predicate.
+	ResourceIDs []string
+	RuleID      *int64
 	// RuleIDs keeps only issues of the listed rules. It is how the API resolves an
 	// owner filter: ownership lives on the rule, not on the issue, so the handler
 	// reads the owner's rules first and passes their ids here. An empty slice adds
@@ -187,6 +191,10 @@ func buildQualityIssueWhere(find *FindQualityIssueMessage) ([]string, []any) {
 	if v := find.ResourceID; v != nil {
 		where = append(where, fmt.Sprintf("resource_id = $%d", len(args)+1))
 		args = append(args, strings.TrimSpace(*v))
+	}
+	if len(find.ResourceIDs) > 0 {
+		where = append(where, fmt.Sprintf("resource_id = ANY($%d::text[])", len(args)+1))
+		args = append(args, pq.Array(find.ResourceIDs))
 	}
 	if v := find.RuleID; v != nil {
 		where = append(where, fmt.Sprintf("rule_id = $%d", len(args)+1))

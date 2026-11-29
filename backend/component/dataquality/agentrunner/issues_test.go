@@ -3,6 +3,7 @@ package agentrunner
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -53,7 +54,12 @@ func TestListIssuesProjectsTheProblemLedger(t *testing.T) {
 	require.Len(t, payload.Issues, 1)
 	require.Equal(t, "t;db;public;orders", payload.Issues[0].Target, "a non-leaf read needs the row-level target")
 	require.Contains(t, result, `"rule":"qualityRules/MG95jGF8dc8U"`, "an archived rule keeps its issue reference")
-	require.Contains(t, result, `"ruleTitle":"mail must look like a valid email address when present"`)
+	// The row carries the readable identity the owner should see, built from the rule
+	// title and the target path the issue's GUID implies (the fixture rule has no
+	// saved snapshot).
+	require.Contains(t, result,
+		`"display":"mail must look like a valid email address when present — t/db/public/orders"`)
+	require.NotContains(t, result, `"ruleTitle"`, "the display replaces the raw title")
 	require.Contains(t, result, `"status":"OPEN"`)
 	require.Contains(t, result, `"severity":"WARNING"`)
 	require.Contains(t, result, `"occurrenceCount":6`)
@@ -182,4 +188,38 @@ func TestListIssuesLeadRejectsAnUnenrolledTarget(t *testing.T) {
 	stores.enrollment = nil
 	_, err = engine.executeTool(context.Background(), shared, stores.agent, "list_issues", `{"target":"orders"}`, &wakeControl{})
 	require.ErrorContains(t, err, "is not enrolled")
+}
+
+// The pipeline truncates a tool result that outgrows its byte budget, which leaves the
+// model an invalid JSON document. A page of long titles must therefore be reduced to
+// whole rows here, and say so.
+func TestListIssuesBoundsItsOwnResult(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	for index := 0; index < maxAgentIssues; index++ {
+		stores.issues = append(stores.issues, &store.QualityIssueMessage{
+			ResourceID:      "issue" + strings.Repeat("a", 6) + string(rune('a'+index)),
+			TargetGUID:      "prod;shop;public;orders",
+			RuleID:          7,
+			Status:          storepb.QualityIssueStatus_QUALITY_ISSUE_STATUS_OPEN,
+			Severity:        storepb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+			OccurrenceCount: 1,
+			FirstSeenAt:     time.Date(2026, 11, 28, 4, 34, 32, 0, time.UTC),
+			LastSeenAt:      time.Date(2026, 11, 28, 4, 34, 32, 0, time.UTC),
+		})
+	}
+	stores.rules = []*store.QualityRuleMessage{{
+		ID:         7,
+		ResourceID: "MG95jGF8dc8U",
+		Title:      strings.Repeat("a very long check title ", 10),
+		TargetPath: &storepb.QualityTargetPath{Instance: "prod", Database: "shop", Schema: "public", Object: "orders"},
+	}}
+	engine := &Engine{store: stores, now: func() time.Time { return time.Unix(10_000, 0).UTC() }}
+
+	result, err := engine.listIssues(context.Background(), quality.AgentSession{TargetGUID: "t"}, `{"limit":20}`)
+	require.NoError(t, err)
+	require.True(t, json.Valid([]byte(result)), "a bounded result is still a JSON document")
+	require.LessOrEqual(t, len(result), maxIssuesResultBytes)
+	require.Contains(t, result, `"truncated":true`)
 }
