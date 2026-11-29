@@ -349,6 +349,8 @@
     - [ListQualityAgentCasesResponse](#metaxisdata-v1-ListQualityAgentCasesResponse)
     - [ListQualityAgentConversationMessagesRequest](#metaxisdata-v1-ListQualityAgentConversationMessagesRequest)
     - [ListQualityAgentConversationMessagesResponse](#metaxisdata-v1-ListQualityAgentConversationMessagesResponse)
+    - [ListQualityAgentDraftsRequest](#metaxisdata-v1-ListQualityAgentDraftsRequest)
+    - [ListQualityAgentDraftsResponse](#metaxisdata-v1-ListQualityAgentDraftsResponse)
     - [ListQualityAgentReportsRequest](#metaxisdata-v1-ListQualityAgentReportsRequest)
     - [ListQualityAgentReportsResponse](#metaxisdata-v1-ListQualityAgentReportsResponse)
     - [ListQualityAgentRequestsRequest](#metaxisdata-v1-ListQualityAgentRequestsRequest)
@@ -5017,6 +5019,7 @@ the agent&#39;s pending rule drafts as the caller&#39;s decision.
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{quality_agent} |
 | target_guid | [string](#string) |  | Restrict the approval to one target. Empty approves every pending draft. |
+| drafts | [string](#string) | repeated | The drafts to approve, by resource name; at most 200 are accepted. Empty approves every pending draft in scope (the whole agent, or target_guid). A named draft must belong to this agent: a name that does not is refused before anything is written, while a draft no longer pending (decided, withdrawn or superseded) is skipped. |
 
 
 
@@ -5034,7 +5037,7 @@ AdoptQualityAgentPendingSuggestionsResponse reports one approval pass.
 | adopted | [int32](#int32) |  |  |
 | skipped | [int32](#int32) |  |  |
 | failed | [int32](#int32) |  |  |
-| remaining_pending | [int32](#int32) |  |  |
+| remaining_pending | [int32](#int32) |  | What the approval left pending: the agent&#39;s queue, the target&#39;s queue when target_guid was named, or the agent&#39;s queue for named drafts. |
 
 
 
@@ -6391,6 +6394,42 @@ ListQualityAgentConversationMessagesResponse is one chronological page.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | quality_agent_conversation_messages | [QualityAgentSessionMessage](#metaxisdata-v1-QualityAgentSessionMessage) | repeated |  |
+| next_page_token | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListQualityAgentDraftsRequest"></a>
+
+### ListQualityAgentDraftsRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| parent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{quality_agent} |
+| page_size | [int32](#int32) |  | The maximum number of drafts to return. If unspecified, at most 50 are returned. The maximum value is 200; values above 200 are coerced to 200. |
+| page_token | [string](#string) |  | A page token, received from a previous ListQualityAgentDrafts call. Provide this to retrieve the subsequent page. |
+| status | [QualitySuggestionStatus](#metaxisdata-v1-QualitySuggestionStatus) |  | UNSPECIFIED lists every status; the drafts page opens on PENDING. |
+| target_guid | [string](#string) |  | Restrict the list to one target&#39;s drafts, matched exactly or as a GUID prefix like the review queue&#39;s target filter. Empty lists every target the agent proposed for, including targets that have since left its database scope. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListQualityAgentDraftsResponse"></a>
+
+### ListQualityAgentDraftsResponse
+ListQualityAgentDraftsResponse returns the review queue&#39;s suggestion resources, not children of
+the request&#39;s parent, so each name is a qualitySuggestions name.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| quality_suggestions | [QualitySuggestion](#metaxisdata-v1-QualitySuggestion) | repeated |  |
 | next_page_token | [string](#string) |  |  |
 
 
@@ -10587,12 +10626,13 @@ The report includes real sample values from failed checks (capped), so it is a w
 | ListQualityAgentReports | [ListQualityAgentReportsRequest](#metaxisdata-v1-ListQualityAgentReportsRequest) | [ListQualityAgentReportsResponse](#metaxisdata-v1-ListQualityAgentReportsResponse) | List one agent&#39;s patrol reports, newest period first. |
 | ListQualityAgentCases | [ListQualityAgentCasesRequest](#metaxisdata-v1-ListQualityAgentCasesRequest) | [ListQualityAgentCasesResponse](#metaxisdata-v1-ListQualityAgentCasesResponse) | List one agent&#39;s work items, the ones still open first. A case is the agent&#39;s durable record of a check it could not settle by itself; the owner and administrators may read it to see what the agent is working on and what it has given up on. |
 | ListQualityAgentCaseActions | [ListQualityAgentCaseActionsRequest](#metaxisdata-v1-ListQualityAgentCaseActionsRequest) | [ListQualityAgentCaseActionsResponse](#metaxisdata-v1-ListQualityAgentCaseActionsResponse) | List the writes one agent made to checks, newest first: the ledger behind the write budget and the answer to &#34;what has it changed&#34;. A case narrows it to one work item&#39;s history. |
+| ListQualityAgentDrafts | [ListQualityAgentDraftsRequest](#metaxisdata-v1-ListQualityAgentDraftsRequest) | [ListQualityAgentDraftsResponse](#metaxisdata-v1-ListQualityAgentDraftsResponse) | List one agent&#39;s check drafts, newest first: what its target subagents proposed, pending and already decided. It is the review queue&#39;s rows filtered by proposing agent, not a second queue, so a draft listed here is the same proposal a reviewer decides there. The owner and administrators may read. The read deliberately does not require the suggest permission the review queue asks for: approving a draft does not require it either, and an owner who could approve without being able to see what they were approving was the reason this read exists. |
 | ListQualityAgentRequests | [ListQualityAgentRequestsRequest](#metaxisdata-v1-ListQualityAgentRequestsRequest) | [ListQualityAgentRequestsResponse](#metaxisdata-v1-ListQualityAgentRequestsResponse) | List one agent&#39;s decision requests. The owner and administrators may read; the requests are written by the agent&#39;s own tools. |
 | GetQualityAgentDecisionRequest | [GetQualityAgentDecisionRequestRequest](#metaxisdata-v1-GetQualityAgentDecisionRequestRequest) | [QualityAgentRequest](#metaxisdata-v1-QualityAgentRequest) | Read one decision request. |
 | ListQualityAgentAsks | [ListQualityAgentAsksRequest](#metaxisdata-v1-ListQualityAgentAsksRequest) | [ListQualityAgentAsksResponse](#metaxisdata-v1-ListQualityAgentAsksResponse) | List one agent&#39;s owner-facing questions. The owner and administrators may read. |
 | GetQualityAgentAsk | [GetQualityAgentAskRequest](#metaxisdata-v1-GetQualityAgentAskRequest) | [QualityAgentAsk](#metaxisdata-v1-QualityAgentAsk) | Read one owner-facing question. |
 | SetQualityAgentAdoption | [SetQualityAgentAdoptionRequest](#metaxisdata-v1-SetQualityAgentAdoptionRequest) | [QualityAgent](#metaxisdata-v1-QualityAgent) | Let the owner turn automatic adoption off or back to paused; administrators may also set ACTIVE. The rest of the configuration stays administrator-managed. |
-| AdoptQualityAgentPendingSuggestions | [AdoptQualityAgentPendingSuggestionsRequest](#metaxisdata-v1-AdoptQualityAgentPendingSuggestionsRequest) | [AdoptQualityAgentPendingSuggestionsResponse](#metaxisdata-v1-AdoptQualityAgentPendingSuggestionsResponse) | Approve the agent&#39;s pending rule drafts as the caller&#39;s decision. The owner or an administrator may use it, and it does not require the caller&#39;s rule-write permission because it can only turn the agent&#39;s already-queued drafts into checks: the draft is accepted and the check attributed to the caller, and the check starts enabled. Neither the adoption allowlist, the confidence threshold, the critical switch nor the agent&#39;s daily autonomous adoption ceiling applies; the agent&#39;s database scope is the agent&#39;s guardrail, not the person&#39;s. A target GUID narrows the approval to one target; empty approves every pending draft. |
+| AdoptQualityAgentPendingSuggestions | [AdoptQualityAgentPendingSuggestionsRequest](#metaxisdata-v1-AdoptQualityAgentPendingSuggestionsRequest) | [AdoptQualityAgentPendingSuggestionsResponse](#metaxisdata-v1-AdoptQualityAgentPendingSuggestionsResponse) | Approve the agent&#39;s pending rule drafts as the caller&#39;s decision. The owner or an administrator may use it, and it does not require the caller&#39;s rule-write permission because it can only turn the agent&#39;s already-queued drafts into checks: the draft is accepted and the check attributed to the caller, and the check starts enabled. Neither the adoption allowlist, the confidence threshold, the critical switch nor the agent&#39;s daily autonomous adoption ceiling applies; the agent&#39;s database scope is the agent&#39;s guardrail, not the person&#39;s. A target GUID narrows the approval to one target; empty approves every pending draft. Named drafts approve exactly those, and a target GUID additionally restricts them to that target. |
 | UpdateQualityAgent | [UpdateQualityAgentRequest](#metaxisdata-v1-UpdateQualityAgentRequest) | [QualityAgent](#metaxisdata-v1-QualityAgent) | Replace the masked configuration of one agent. Administrator only. |
 | StartQualityAgent | [StartQualityAgentRequest](#metaxisdata-v1-StartQualityAgentRequest) | [QualityAgent](#metaxisdata-v1-QualityAgent) | Activate a DRAFT or PAUSED agent. The owner or an administrator may start it. |
 | PauseQualityAgent | [PauseQualityAgentRequest](#metaxisdata-v1-PauseQualityAgentRequest) | [QualityAgent](#metaxisdata-v1-QualityAgent) | Pause an ACTIVE agent. The owner and administrators may pause; only an administrator may edit the configuration. |

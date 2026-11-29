@@ -236,6 +236,14 @@ func nowUTC() time.Time { return time.Now().UTC() }
 func queueDraft(t *testing.T, f *draftAgent, resourceID, column string) *store.QualitySuggestionMessage {
 	t.Helper()
 
+	return queueDraftOn(t, f, resourceID, column, f.targetGUID)
+}
+
+// queueDraftOn seeds a draft on an explicit target, for the cases that prove a draft
+// outside the agent's current database scope is still listed and can be skipped.
+func queueDraftOn(t *testing.T, f *draftAgent, resourceID, column, targetGUID string) *store.QualitySuggestionMessage {
+	t.Helper()
+
 	payload := &storepb.QualitySuggestionPayload{Payload: &storepb.QualitySuggestionPayload_Rule{
 		Rule: &storepb.QualityRuleDraftConfig{
 			Title:      "unique " + column,
@@ -251,7 +259,7 @@ func queueDraft(t *testing.T, f *draftAgent, resourceID, column string) *store.Q
 		Kind:       storepb.QualitySuggestionKind_QUALITY_SUGGESTION_KIND_RULE_DRAFT,
 		Source:     storepb.QualitySuggestionSource_QUALITY_SUGGESTION_SOURCE_NATURAL_LANGUAGE,
 		AgentID:    &f.agent.ID,
-		TargetGUID: f.targetGUID,
+		TargetGUID: targetGUID,
 		TargetType: storepb.MetaType_TABLE,
 		Signature: dataquality.RuleSignature(
 			storepb.QualityRuleType_QUALITY_RULE_TYPE_UNIQUE, payload.GetRule().GetConfig()),

@@ -33,6 +33,12 @@
         {{ t("qualityAgent.tabSessions") }}
       </RouterLink>
       <span
+        v-else-if="variant === 'drafts'"
+        class="text-foreground"
+      >
+        {{ t("qualityAgent.tabDrafts") }}
+      </span>
+      <span
         v-else
         class="text-foreground"
       >
@@ -64,7 +70,7 @@ import {
 const props = defineProps<{
   agentName: string;
   agentLabel: string;
-  variant: "home" | "sessions" | "session";
+  variant: "home" | "sessions" | "session" | "drafts";
   sessionLabel?: string;
 }>();
 

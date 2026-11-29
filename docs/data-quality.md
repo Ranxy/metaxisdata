@@ -494,18 +494,18 @@ schedule, reacts to failed checks, drafts checks into the review queue and escal
 - **Data Quality → Agents** (`/data-quality/agents`) lists the agents you may see: administrators see every agent, other members see the
 ones they own.
 - **An agent's home** is its working page: the conversation with its owner, its **Team**, its **Patrol reports**, its **Needs you**
-ask list, its auto-adoption setting, and its scope and state. A breadcrumb and the **Conversation / Team** tabs keep the agent and its
-two views visible. Its header shows the main agent's phase — **Thinking**, **Running tools**, **Reviewing**, **Starting**,
+ask list, its auto-adoption setting, and its scope and state. A breadcrumb and the **Conversation / Team / Drafts** tabs keep the agent
+and its views visible. Its header shows the main agent's phase — **Thinking**, **Running tools**, **Reviewing**, **Starting**,
 **Idle** or **Unresponsive** — and a count of background targets; **Runtime off** and **Blocked** say why it cannot work.
+- **Drafts** (`/data-quality/agents/{workspace}/{id}/drafts`) lists the check drafts the subagents proposed, grouped by target and
+opening on pending, with the decided history; a pending draft approves alone, a target as one block, and the whole queue in one request (up to 200 at a time).
 - **Team** (`/data-quality/agents/{workspace}/{id}/subagents`) lists the agent's fixed subagents, one per target it watches.
 Opening one shows the full transcript: what woke the agent, its answer, its reasoning when the model returns it, every tool call with
-its arguments and result, and the runner's notes. The transcript opens on the newest message and keeps up with a running session while you
-stay at the bottom; scroll back to read history and the previous page loads when you reach the top. A **Jump to latest** control appears
-when you have scrolled away, with the number of messages that arrived meanwhile, and **Show more** opens a blocked session's full reason.
-The run-state rail also shows how full the model's context is: the tokens the last model call used against the model's context window, where
-the engine starts compacting, and which model produced the reading. The used figure is provider-reported when the provider returns usage and
-marked **estimated** otherwise; the compaction point is a threshold on the engine's own text estimate, so it is approximate. A session without
-a model has no reading, and a new session shows that the input has not been measured yet until its first model wake.
+its arguments and result, and the runner's notes. The transcript opens on the newest message, follows a running session while you stay at
+the bottom, and loads the previous page when you scroll to the top; **Jump to latest** returns you with the number of messages that
+arrived meanwhile. The run-state rail shows the context the last model call used against its window, where the engine starts
+compacting, and which model produced the reading; the used figure is provider-reported when available and marked **estimated**
+otherwise. A session without a model has no reading, and a new session has not measured its input yet.
 The owner and administrators can read it; only an administrator can resume a stuck session.
 - **Settings → Quality agents** (`/settings/quality-agents`) is where an administrator creates and edits agents and turns the runtime on
 or off.
@@ -524,7 +524,7 @@ give an agent. With it off, an agent still surveys deterministic evidence and ke
 An administrator creates an agent with:
 
 - **Owner** — the person the agent works for. The owner is the only person who can talk to it; the owner and administrators can read its
-home, team, reports and asks, but administrators cannot hold a conversation with it.
+home, team, reports, drafts and asks, but administrators cannot hold a conversation with it.
 - **Language** — English or Simplified Chinese, or *follow the owner*. The agent writes owner-visible answers, reports and escalations in
 this language; table names, column names and other identifiers stay unchanged. Raw work-session internals remain English.
 - **Model** — the LLM provider profile and the model the agent calls. Both are required, and the model is chosen explicitly: one profile
@@ -586,11 +586,11 @@ the last one, or a person created or rejected it, and the owner also gets an in-
 approved, drafts that failed to write, and drafts still pending — plus the most recent write failure. **Approve pending drafts**
 creates the agent's pending drafts as your decision: the approval writes through the internal create path, so it needs no rule-write
 permission of your own, the check is attributed to you and owned by the agent's owner (or by you when the agent has none), and the
-check starts enabled. Neither the rule-type allowlist, the confidence threshold, the critical-asset switch, the agent's current
-database scope nor the agent's daily autonomous ceiling applies. Each draft is still validated; a draft whose rule cannot be written
+check starts enabled. Neither the rule-type allowlist, the confidence threshold, the critical-asset switch nor the agent's daily
+autonomous ceiling applies, but the agent's current database scope still does: an out-of-scope draft is skipped and waits for an
+administrator to widen the agent. Each draft is still validated; a draft whose rule cannot be written
 is reported, recorded as a failure in the last 24 hours, and stays pending.
-The action is available to the agent's owner and to administrators whether or not adoption is enabled, and it narrows to one
-target when opened from a proposal item. The owner can also ask the agent in conversation to adopt pending drafts: with no drafts
+The owner and administrators may use it whether or not adoption is enabled, and it narrows to one target from a proposal item. The owner can also ask the agent in conversation to adopt pending drafts: with no drafts
 named the agent applies its guardrails to the target the conversation names, while drafts the owner names count as the owner's
 explicit decision — bypassing the allow-list, confidence and critical-asset switch, but never the database scope, the daily
 ceiling or rule validation. The daily ceiling therefore bounds what the agent adopts on its own or through that conversation

@@ -345,6 +345,7 @@
                     @reply="replyToAsk"
                     @dismiss="dismissAsk"
                     @approve="approveAsk"
+                    @review="reviewAsk"
                   />
                   <Collapsible
                     v-if="historyAsks.length > 0"
@@ -608,6 +609,14 @@
                     </span>
                   </p>
                 </div>
+                <RouterLink
+                  v-if="agent?.adoptionStatus"
+                  :to="draftsRoute"
+                  class="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  {{ draftsLinkLabel }}
+                  <ChevronRight class="h-3.5 w-3.5" />
+                </RouterLink>
                 <div
                   v-if="canChat && agent?.capabilities.includes('adopt')"
                   class="flex items-center justify-between gap-2 border-t pt-2"
@@ -682,6 +691,7 @@ import {
   AlertTriangle,
   ArrowDown,
   ChevronDown,
+  ChevronRight,
   Loader2,
 } from "lucide-vue-next";
 import {
@@ -694,7 +704,7 @@ import {
   watch,
 } from "vue";
 import { useI18n } from "vue-i18n";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import {
   adoptQualityAgentPendingSuggestions,
   getQualityAgent,
@@ -775,6 +785,7 @@ import {
 import { formatDateTime, formatRelativeTime } from "@/utils/datetime";
 import {
   qualityAgentAskTargetGuid,
+  qualityAgentDraftsRoute,
   qualityAgentName,
   qualityAgentSessionRoute,
   qualityAgentSessionsRoute,
@@ -793,6 +804,7 @@ import {
 
 const { t, locale } = useI18n();
 const route = useRoute();
+const router = useRouter();
 const { formatError } = useErrorMessage();
 const authStore = useAuthStore();
 const agent = ref<QualityAgent>();
@@ -1065,6 +1077,22 @@ const agentName = computed(() =>
 const sessionsRoute = computed(() =>
   qualityAgentSessionsRoute(agentName.value)
 );
+const pendingDraftCount = computed(
+  () => agent.value?.adoptionStatus?.pendingDraftCount ?? 0
+);
+// The status card carries the queue depth; the link says what the owner can do
+// about it, and when nothing waits it opens the page on every status so the
+// decided history is actually there.
+const draftsRoute = computed(() =>
+  pendingDraftCount.value > 0
+    ? qualityAgentDraftsRoute(agentName.value)
+    : qualityAgentDraftsRoute(agentName.value, "", "0")
+);
+const draftsLinkLabel = computed(() =>
+  pendingDraftCount.value > 0
+    ? t("qualityAgent.draftsReviewLink", { count: pendingDraftCount.value })
+    : t("qualityAgent.draftsHistoryLink")
+);
 
 function sessionRoute(session: QualityAgentSession) {
   return qualityAgentSessionRoute(agentName.value, session.name);
@@ -1321,6 +1349,15 @@ async function approveAsk(ask: QualityAgentAsk) {
     return;
   }
   await adoptPending(target);
+}
+
+/** Read the drafts behind an approval ask before approving them. */
+function reviewAsk(ask: QualityAgentAsk) {
+  const target = qualityAgentAskTargetGuid(ask);
+  if (target === "") {
+    return;
+  }
+  void router.push(qualityAgentDraftsRoute(agentName.value, target));
 }
 
 async function loadReports() {

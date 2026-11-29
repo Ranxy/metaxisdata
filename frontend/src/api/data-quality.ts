@@ -61,6 +61,7 @@ import {
   ListQualityAgentCasesRequestSchema,
   ListQualityAgentConversationMessagesRequestSchema,
   type ListQualityAgentConversationMessagesResponse,
+  ListQualityAgentDraftsRequestSchema,
   ListQualityAgentReportsRequestSchema,
   ListQualityAgentSessionMessagesRequestSchema,
   ListQualityAgentSessionsRequestSchema,
@@ -1691,16 +1692,19 @@ export async function setQualityAgentAdoption(
 /**
  * Approve the agent's pending drafts as the caller's decision. The approval is
  * attributed to the caller and the autonomous adoption guardrails do not apply. A
- * target GUID narrows it to one target, empty approves every pending draft.
+ * target GUID narrows it to one target, empty approves every pending draft; named
+ * drafts approve exactly those, and a target GUID additionally restricts them.
  */
 export async function adoptQualityAgentPendingSuggestions(
   name: string,
   targetGuid = "",
+  drafts: string[] = [],
   signal?: AbortSignal
 ): Promise<AdoptQualityAgentPendingSuggestionsResponse> {
   const request = create(AdoptQualityAgentPendingSuggestionsRequestSchema, {
     name,
     targetGuid,
+    drafts,
   });
   return await dataQualityClient.adoptQualityAgentPendingSuggestions(request, {
     signal,
@@ -1784,6 +1788,37 @@ export async function listQualityAgentCases(
     signal,
   });
   return response.qualityAgentCases;
+}
+
+/**
+ * One page of an agent's check drafts, newest first: what its target subagents
+ * proposed, pending and already decided. It is the review queue narrowed to the
+ * agent, readable by the owner and administrators without the suggest permission.
+ */
+export async function listQualityAgentDrafts(
+  agentName: string,
+  options: {
+    status?: QualitySuggestionStatus;
+    targetGuid?: string;
+    pageToken?: string;
+    pageSize?: number;
+    signal?: AbortSignal;
+  } = {}
+): Promise<ListPage<QualitySuggestion>> {
+  const request = create(ListQualityAgentDraftsRequestSchema, {
+    parent: agentName,
+    status: options.status ?? QualitySuggestionStatus.UNSPECIFIED,
+    targetGuid: options.targetGuid ?? "",
+    pageSize: options.pageSize ?? 50,
+    pageToken: options.pageToken ?? "",
+  });
+  const response = await dataQualityClient.listQualityAgentDrafts(request, {
+    signal: options.signal,
+  });
+  return {
+    items: response.qualitySuggestions,
+    nextPageToken: response.nextPageToken,
+  };
 }
 
 /**

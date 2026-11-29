@@ -26,16 +26,17 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 import {
+  qualityAgentDraftsRoute,
   qualityAgentRoute,
   qualityAgentSessionsRoute,
 } from "@/utils/qualityAgent";
 
-/** The two product views of one agent: the owner conversation and the fixed
- * subagents. Both pages and the transcript detail carry the switch, so moving
- * between them never depends on a page-level back button. */
+/** The product views of one agent: the owner conversation, the fixed subagents
+ * and the drafts those subagents proposed. Every agent page carries the switch,
+ * so moving between them never depends on a page-level back button. */
 const props = defineProps<{
   agentName: string;
-  active: "conversation" | "sessions";
+  active: "conversation" | "sessions" | "drafts";
 }>();
 
 const { t } = useI18n();
@@ -49,6 +50,11 @@ const tabs = computed(() => [
     value: "sessions",
     label: t("qualityAgent.tabSessions"),
     to: qualityAgentSessionsRoute(props.agentName),
+  },
+  {
+    value: "drafts",
+    label: t("qualityAgent.tabDrafts"),
+    to: qualityAgentDraftsRoute(props.agentName),
   },
 ]);
 </script>

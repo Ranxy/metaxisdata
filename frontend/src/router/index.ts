@@ -338,6 +338,20 @@ const routes: RouteRecordRaw[] = [
         },
       },
       {
+        // The agent's check drafts: the review queue narrowed to what its target
+        // subagents proposed. It is a read surface with the agent's own approval
+        // action, not the workspace review queue.
+        path: "agents/:workspace/:agentId/drafts",
+        name: "QualityAgentDrafts",
+        component: () =>
+          import("@/pages/data-quality/QualityAgentDraftsPage.vue"),
+        meta: {
+          requiresAuth: true,
+          layout: "default",
+          permission: "metaxisdata.dataQuality.agents.get",
+        },
+      },
+      {
         // Old work-session URLs stay valid for bookmarks and notifications.
         path: "agents/:workspace/:agentId/sessions",
         redirect: (to) => ({ name: "QualityAgentSessions", params: to.params }),

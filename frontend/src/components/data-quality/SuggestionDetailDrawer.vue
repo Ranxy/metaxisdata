@@ -23,7 +23,7 @@
             </Badge>
           </div>
           <DialogTitle class="truncate text-xl">
-            {{ t("dataQuality.suggestions.detailTitle") }}
+            {{ title || t("dataQuality.suggestions.detailTitle") }}
           </DialogTitle>
           <DialogDescription class="truncate">
             {{ displayTarget }}
@@ -159,6 +159,15 @@
                   {{ draft.rationale }}
                 </p>
               </div>
+              <!-- The agent's own objection is why this draft waited for a person;
+                   the queue's rows already show it, and the drawer is where the full
+                   text is read. -->
+              <p
+                v-if="suggestion.concern"
+                class="rounded-md border border-warning/30 bg-warning-subtle/20 px-3 py-2 text-sm break-words"
+              >
+                {{ t("dataQuality.suggestions.agentConcern", { concern: suggestion.concern }) }}
+              </p>
               <div v-if="configEntries.length > 0">
                 <div class="text-xs font-medium text-muted-foreground">
                   {{ t("dataQuality.suggestions.parameters") }}
@@ -374,6 +383,8 @@ const props = defineProps<{
   error: string;
   /** The page's display label for the target, with the instance title. */
   targetLabel?: string;
+  /** Overrides the default "Suggestion detail" heading for a scoped page. */
+  title?: string;
 }>();
 
 const emit = defineEmits<{

@@ -617,3 +617,206 @@ func waitForMetaGUIDByName(ctx context.Context, t *testing.T, env *integrationen
 	}, 30*time.Second, 200*time.Millisecond, "the fixture table was not synced under prefix %s", prefix)
 	return guid
 }
+
+// The agent's draft list is the owner's and the administrators' read. A member who is
+// neither must not learn that the drafts exist, and the owner reads it without the
+// suggest permission the review queue asks for: approving a draft does not need it,
+// so a blind approval must not be the only path.
+func TestListQualityAgentDraftsIsOwnerOrAdministrator(t *testing.T) {
+	f := newHTTPAgentFixture(t)
+	resourceID := fmt.Sprintf("itlist%d", fixtureSequence.Add(1))
+	queueAgentDraft(t, f.agent.ID, f.targetGUID, resourceID, "itlist-http-signature", "unique id", "id")
+	draftName := common.FormatWorkspace(f.workspaceID) + "/qualitySuggestions/" + resourceID
+	// A target outside the agent's database scope is still the agent's draft: the owner
+	// must see it here even though the review queue's suggest scope cannot.
+	outsideID := fmt.Sprintf("itlist%d-outside", fixtureSequence.Add(1))
+	queueAgentDraft(t, f.agent.ID, "another-instance;another_db;;users", outsideID,
+		"itlist-http-outside", "outside target", "id")
+	outsideName := common.FormatWorkspace(f.workspaceID) + "/qualitySuggestions/" + outsideID
+	request := &v1pb.ListQualityAgentDraftsRequest{Parent: f.agentName, PageSize: 50}
+
+	admin, err := f.dataQuality.ListQualityAgentDrafts(f.ctx, withToken(f.adminToken, request))
+	require.NoError(t, err)
+	require.Contains(t, draftNames(admin.Msg.GetQualitySuggestions()), draftName)
+	require.Contains(t, draftNames(admin.Msg.GetQualitySuggestions()), outsideName)
+
+	owner, err := f.dataQuality.ListQualityAgentDrafts(f.ctx, withToken(f.ownerToken, request))
+	require.NoError(t, err)
+	require.Contains(t, draftNames(owner.Msg.GetQualitySuggestions()), draftName)
+	require.Contains(t, draftNames(owner.Msg.GetQualitySuggestions()), outsideName)
+	// The read reports the caller's target permissions like the review queue does; the
+	// in-scope target grants suggest through the agent's derived owner role, the
+	// out-of-scope one grants nothing.
+	for _, draft := range owner.Msg.GetQualitySuggestions() {
+		switch draft.GetName() {
+		case draftName:
+			require.Contains(t, draft.GetViewerPermissions(), "metaxisdata.dataQuality.suggest")
+		case outsideName:
+			require.Empty(t, draft.GetViewerPermissions())
+		default:
+			// The listing test seeds exactly these two drafts.
+		}
+	}
+	// This is the gap the read exists for: the owner's review queue cannot see what the
+	// agent proposed outside the databases the owner's grant covers.
+	queue, err := f.dataQuality.ListQualitySuggestions(f.ctx, withToken(f.ownerToken,
+		&v1pb.ListQualitySuggestionsRequest{Parent: "workspaces/-", PageSize: 100}))
+	if err != nil {
+		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+	} else {
+		require.NotContains(t, draftNames(queue.Msg.GetQualitySuggestions()), outsideName)
+	}
+
+	sequence := fixtureSequence.Add(1)
+	email := fmt.Sprintf("itqa-intruder-%d@example.com", sequence)
+	const password = "Integration-Password-1!"
+	_, err = f.users.CreateUser(f.ctx, withToken(f.adminToken, &v1pb.CreateUserRequest{
+		User: &v1pb.User{
+			Email:    email,
+			Title:    "Integration intruder",
+			Password: password,
+			UserType: v1pb.UserType_END_USER,
+		},
+	}))
+	require.NoError(t, err)
+	intruderToken, err := testEnv.LoginAs(f.ctx, email, password)
+	require.NoError(t, err)
+	_, err = f.dataQuality.ListQualityAgentDrafts(f.ctx, withToken(intruderToken, request))
+	require.Error(t, err)
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+}
+
+func draftNames(drafts []*v1pb.QualitySuggestion) []string {
+	names := make([]string, 0, len(drafts))
+	for _, draft := range drafts {
+		names = append(names, draft.GetName())
+	}
+	return names
+}
+
+// queueAgentDraft seeds one pending check draft for an agent, the shape the drafting
+// path writes, and removes it afterwards (drafts do not cascade from the agent).
+func queueAgentDraft(t *testing.T, agentID int64, targetGUID, resourceID, signature, title, column string) {
+	t.Helper()
+
+	_, _, err := testEnv.Store.QueueQualitySuggestion(context.Background(), &store.QualitySuggestionMessage{
+		ResourceID: resourceID,
+		Kind:       storepb.QualitySuggestionKind_QUALITY_SUGGESTION_KIND_RULE_DRAFT,
+		Source:     storepb.QualitySuggestionSource_QUALITY_SUGGESTION_SOURCE_NATURAL_LANGUAGE,
+		AgentID:    &agentID,
+		TargetGUID: targetGUID,
+		TargetType: storepb.MetaType_TABLE,
+		Signature:  signature,
+		Payload: &storepb.QualitySuggestionPayload{Payload: &storepb.QualitySuggestionPayload_Rule{
+			Rule: &storepb.QualityRuleDraftConfig{
+				Title:      title,
+				Confidence: 0.8,
+				Severity:   storepb.QualitySeverity_QUALITY_SEVERITY_WARNING,
+				Config: &storepb.QualityRuleConfig{Config: &storepb.QualityRuleConfig_Unique{
+					Unique: &storepb.UniqueConfig{Column: column},
+				}},
+			},
+		}},
+		Status: storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_PENDING,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = testEnv.Store.GetDB().ExecContext(context.Background(),
+			`DELETE FROM quality_suggestion WHERE resource_id = $1`, resourceID)
+	})
+}
+
+// A named approval is the person's decision about those drafts only: its siblings
+// stay pending, a retry of a decided draft is skipped instead of failing, and a draft
+// whose target left the agent's scope is skipped without writing a check.
+func TestAdoptNamedQualityAgentDraftApprovesOnlyThatDraft(t *testing.T) {
+	f := newHTTPAgentFixture(t)
+	sequence := fixtureSequence.Add(1)
+	firstID := fmt.Sprintf("itnamed%d-a", sequence)
+	secondID := fmt.Sprintf("itnamed%d-b", sequence)
+	outsideID := fmt.Sprintf("itnamed%d-c", sequence)
+	queueAgentDraft(t, f.agent.ID, f.targetGUID, firstID, "itnamed-a", "unique id", "id")
+	queueAgentDraft(t, f.agent.ID, f.targetGUID, secondID, "itnamed-b", "unique name", "name")
+	queueAgentDraft(t, f.agent.ID, "another-instance;another_db;;users", outsideID, "itnamed-c", "outside", "id")
+	draftName := func(id string) string {
+		return common.FormatWorkspace(f.workspaceID) + "/qualitySuggestions/" + id
+	}
+	adopt := func(names ...string) *v1pb.AdoptQualityAgentPendingSuggestionsResponse {
+		t.Helper()
+		response, err := f.dataQuality.AdoptQualityAgentPendingSuggestions(f.ctx,
+			withToken(f.ownerToken, &v1pb.AdoptQualityAgentPendingSuggestionsRequest{
+				Name:   f.agentName,
+				Drafts: names,
+			}))
+		require.NoError(t, err)
+		return response.Msg
+	}
+	statusOf := func(id string) storepb.QualitySuggestionStatus {
+		t.Helper()
+		stored, err := testEnv.Store.GetQualitySuggestion(f.ctx,
+			&store.FindQualitySuggestionMessage{ResourceID: &id})
+		require.NoError(t, err)
+		return stored.Status
+	}
+
+	first := adopt(draftName(firstID))
+	require.EqualValues(t, 1, first.GetAdopted())
+	require.Zero(t, first.GetFailed())
+	require.Equal(t, storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_ACCEPTED, statusOf(firstID))
+	require.Equal(t, storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_PENDING, statusOf(secondID),
+		"the sibling draft is not part of the decision")
+	require.Equal(t, storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_PENDING, statusOf(outsideID))
+
+	// Exactly one check was written, and it is the named draft's.
+	rules, err := f.dataQuality.ListQualityRules(f.ctx, withToken(f.adminToken,
+		&v1pb.ListQualityRulesRequest{Parent: "workspaces/-", TargetGuid: f.targetGUID, PageSize: 100}))
+	require.NoError(t, err)
+	var titles []string
+	adoptedRules := 0
+	for _, rule := range rules.Msg.GetQualityRules() {
+		titles = append(titles, rule.GetTitle())
+		if rule.GetTitle() == "unique id" {
+			adoptedRules++
+		}
+	}
+	require.Equal(t, 1, adoptedRules, "a named approval writes one check")
+	require.NotContains(t, titles, "unique name")
+
+	// A retry names a decided draft: the request is stale, not invalid.
+	again := adopt(draftName(firstID))
+	require.Zero(t, again.GetAdopted())
+	require.EqualValues(t, 1, again.GetSkipped())
+
+	// When a caller names a target too, a named draft outside it is another target's
+	// decision and stays pending.
+	mismatched, err := f.dataQuality.AdoptQualityAgentPendingSuggestions(f.ctx,
+		withToken(f.ownerToken, &v1pb.AdoptQualityAgentPendingSuggestionsRequest{
+			Name:       f.agentName,
+			TargetGuid: "another-instance;another_db;;users",
+			Drafts:     []string{draftName(secondID)},
+		}))
+	require.NoError(t, err)
+	require.Zero(t, mismatched.Msg.GetAdopted())
+	require.EqualValues(t, 1, mismatched.Msg.GetSkipped())
+	require.Equal(t, storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_PENDING, statusOf(secondID))
+
+	// A whole-queue approval still matches the target filter's GUID subtree, as it did
+	// before named drafts existed: a database reference approves its tables' drafts.
+	parts := common.SplitMetaGUID(f.targetGUID)
+	require.GreaterOrEqual(t, len(parts), 2)
+	subtree, err := f.dataQuality.AdoptQualityAgentPendingSuggestions(f.ctx,
+		withToken(f.ownerToken, &v1pb.AdoptQualityAgentPendingSuggestionsRequest{
+			Name:       f.agentName,
+			TargetGuid: parts[0] + ";" + parts[1],
+		}))
+	require.NoError(t, err)
+	require.EqualValues(t, 1, subtree.Msg.GetAdopted(), "the database prefix still approves its table's draft")
+	require.Equal(t, storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_ACCEPTED, statusOf(secondID))
+
+	// The target left the agent's scope, so its draft waits for an administrator to
+	// widen the agent's databases; nothing is written for it.
+	outside := adopt(draftName(outsideID))
+	require.Zero(t, outside.GetAdopted())
+	require.EqualValues(t, 1, outside.GetSkipped())
+	require.Equal(t, storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_PENDING, statusOf(outsideID))
+}

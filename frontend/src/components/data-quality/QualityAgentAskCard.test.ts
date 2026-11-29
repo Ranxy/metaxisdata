@@ -110,6 +110,41 @@ describe("QualityAgentAskCard", () => {
     ).toBe(false);
   });
 
+  it("offers to review the draft approval only when one target is named", async () => {
+    const target = (guid: string) =>
+      create(QualityTargetSchema, { metaGuid: guid });
+    const ask = create(QualityAgentAskSchema, {
+      name: "workspaces/ws/qualityAgentAsks/a-approval",
+      kind: QualityAgentAskKind.APPROVAL,
+      status: QualityAgentAskStatus.OPEN,
+      title: "Drafts need a decision",
+      question: "Approve the pending drafts?",
+      targets: [target("inst;db;;orders")],
+    });
+    const card = await mountCard(ask, true, true);
+    const review = card
+      .findAll("button")
+      .find((candidate) => candidate.text() === "Review drafts");
+    expect(review).toBeDefined();
+    await review?.trigger("click");
+    expect(card.emitted("review")).toEqual([[ask]]);
+
+    const batch = create(QualityAgentAskSchema, {
+      name: "workspaces/ws/qualityAgentAsks/a-batch-approval",
+      kind: QualityAgentAskKind.APPROVAL,
+      status: QualityAgentAskStatus.OPEN,
+      title: "Drafts need a decision",
+      question: "Approve the pending drafts?",
+      targets: [target("inst;db;;orders"), target("inst;db;;customers")],
+    });
+    const batchCard = await mountCard(batch, true, true);
+    expect(
+      batchCard
+        .findAll("button")
+        .some((candidate) => candidate.text() === "Review drafts")
+    ).toBe(false);
+  });
+
   it("marks an answered ask as waiting for the lead, without a composer", async () => {
     const ask = askFixture(
       QualityAgentAskKind.QUESTION,

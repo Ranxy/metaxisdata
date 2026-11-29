@@ -668,6 +668,17 @@ service DataQualityService {
     option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
   }
 
+  // List one agent's check drafts, newest first: what its target subagents proposed, pending and
+  // already decided. It is the review queue's rows filtered by proposing agent, not a second queue,
+  // so a draft listed here is the same proposal a reviewer decides there. The owner and
+  // administrators may read. The read deliberately does not require the suggest permission the
+  // review queue asks for: approving a draft does not require it either, and an owner who could
+  // approve without being able to see what they were approving was the reason this read exists.
+  rpc ListQualityAgentDrafts(ListQualityAgentDraftsRequest) returns (ListQualityAgentDraftsResponse) {
+    option (google.api.http) = {get: "/v1/{parent=workspaces/*/qualityAgents/*}/drafts"};
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+  }
+
   // List one agent's decision requests. The owner and administrators may read; the
   // requests are written by the agent's own tools.
   rpc ListQualityAgentRequests(ListQualityAgentRequestsRequest) returns (ListQualityAgentRequestsResponse) {
@@ -711,7 +722,9 @@ service DataQualityService {
   // enabled. Neither the adoption allowlist, the confidence threshold, the critical
   // switch nor the agent's daily autonomous adoption ceiling applies; the agent's
   // database scope is the agent's guardrail, not the person's. A target GUID narrows
-  // the approval to one target; empty approves every pending draft.
+  // the approval to one target; empty approves every pending draft. Named drafts
+  // approve exactly those, and a target GUID additionally restricts them to that
+  // target.
   rpc AdoptQualityAgentPendingSuggestions(AdoptQualityAgentPendingSuggestionsRequest) returns (AdoptQualityAgentPendingSuggestionsResponse) {
     option (google.api.http) = {
       post: "/v1/{name=workspaces/*/qualityAgents/*}:adoptPendingSuggestions"
@@ -4512,6 +4525,33 @@ message ListQualityAgentCaseActionsResponse {
   string next_page_token = 2;
 }
 
+message ListQualityAgentDraftsRequest {
+  // Format: workspaces/{workspace}/qualityAgents/{quality_agent}
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = {type: "metaxisdata/QualityAgent"}
+  ];
+  // The maximum number of drafts to return. If unspecified, at most 50 are returned. The maximum
+  // value is 200; values above 200 are coerced to 200.
+  int32 page_size = 2;
+  // A page token, received from a previous ListQualityAgentDrafts call. Provide this to retrieve
+  // the subsequent page.
+  string page_token = 3;
+  // UNSPECIFIED lists every status; the drafts page opens on PENDING.
+  QualitySuggestionStatus status = 4;
+  // Restrict the list to one target's drafts, matched exactly or as a GUID prefix like the review
+  // queue's target filter. Empty lists every target the agent proposed for, including targets that
+  // have since left its database scope.
+  string target_guid = 5;
+}
+
+// ListQualityAgentDraftsResponse returns the review queue's suggestion resources, not children of
+// the request's parent, so each name is a qualitySuggestions name.
+message ListQualityAgentDraftsResponse {
+  repeated QualitySuggestion quality_suggestions = 1;
+  string next_page_token = 2;
+}
+
 message SetQualityAgentAdoptionRequest {
   // Format: workspaces/{workspace}/qualityAgents/{quality_agent}
   string name = 1 [
@@ -4531,6 +4571,11 @@ message AdoptQualityAgentPendingSuggestionsRequest {
   ];
   // Restrict the approval to one target. Empty approves every pending draft.
   string target_guid = 2;
+  // The drafts to approve, by resource name; at most 200 are accepted. Empty approves
+  // every pending draft in scope (the whole agent, or target_guid). A named draft must
+  // belong to this agent: a name that does not is refused before anything is written,
+  // while a draft no longer pending (decided, withdrawn or superseded) is skipped.
+  repeated string drafts = 3 [(google.api.resource_reference) = {type: "metaxisdata/QualitySuggestion"}];
 }
 
 // AdoptQualityAgentPendingSuggestionsResponse reports one approval pass.
@@ -4538,6 +4583,8 @@ message AdoptQualityAgentPendingSuggestionsResponse {
   int32 adopted = 1;
   int32 skipped = 2;
   int32 failed = 3;
+  // What the approval left pending: the agent's queue, the target's queue when
+  // target_guid was named, or the agent's queue for named drafts.
   int32 remaining_pending = 4;
 }
 

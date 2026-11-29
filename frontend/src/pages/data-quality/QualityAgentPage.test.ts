@@ -10,6 +10,7 @@ import {
   type QualityAgent,
   QualityAgentActivitySchema,
   QualityAgentActivityState,
+  QualityAgentAdoptionStatusSchema,
   QualityAgentAskKind,
   QualityAgentAskSchema,
   QualityAgentAskStatus,
@@ -67,7 +68,7 @@ let pinia = createPinia();
 const Dummy = { template: "<div />" };
 const AGENT = "workspaces/ws/qualityAgents/agent-1";
 
-function agentFixture(): QualityAgent {
+function agentFixture(pendingDrafts = 0): QualityAgent {
   return create(QualityAgentSchema, {
     name: AGENT,
     displayName: "Quality agent",
@@ -75,6 +76,9 @@ function agentFixture(): QualityAgent {
     state: 2,
     databases: ["instances/inst/databases/db"],
     capabilities: ["suggest", "patrol"],
+    adoptionStatus: create(QualityAgentAdoptionStatusSchema, {
+      pendingDraftCount: pendingDrafts,
+    }),
   });
 }
 
@@ -120,6 +124,11 @@ async function mountPage() {
       {
         path: "/data-quality/agents/:workspace/:agentId/subagents/:sessionId",
         name: "QualityAgentSession",
+        component: Dummy,
+      },
+      {
+        path: "/data-quality/agents/:workspace/:agentId/drafts",
+        name: "QualityAgentDrafts",
         component: Dummy,
       },
     ],
@@ -430,6 +439,54 @@ describe("QualityAgentPage", () => {
     expect(wrapper.text()).toContain("Ask dismissed");
     expect(wrapper.text()).toContain("Which mail rule should apply?");
     expect(wrapper.text()).not.toContain(envelope);
+    wrapper.unmount();
+  });
+
+  it("links the pending draft count to the agent's drafts page", async () => {
+    mocks.getQualityAgent.mockResolvedValue(agentFixture(2));
+    const wrapper = await mountPage();
+    const link = wrapper
+      .findAll("a")
+      .find((candidate) =>
+        candidate.text().includes("Review 2 pending drafts")
+      );
+    expect(link).toBeDefined();
+    expect(link?.attributes("href")).toBe(
+      "/data-quality/agents/ws/agent-1/drafts"
+    );
+    wrapper.unmount();
+  });
+
+  it("opens the all-status history when no draft is pending", async () => {
+    const wrapper = await mountPage();
+    const link = wrapper
+      .findAll("a")
+      .find((candidate) => candidate.text().includes("View draft history"));
+    expect(link).toBeDefined();
+    expect(link?.attributes("href")).toBe(
+      "/data-quality/agents/ws/agent-1/drafts?status=0"
+    );
+    wrapper.unmount();
+  });
+
+  it("offers to review the drafts an approval ask is about", async () => {
+    const ask = create(QualityAgentAskSchema, {
+      name: "workspaces/ws/qualityAgentAsks/a-approval",
+      kind: QualityAgentAskKind.APPROVAL,
+      status: QualityAgentAskStatus.OPEN,
+      title: "Drafts need a decision",
+      question: "Approve the pending drafts?",
+      targets: [create(QualityTargetSchema, { metaGuid: "inst;db;;orders" })],
+    });
+    mocks.listQualityAgentAsksPage.mockResolvedValue({
+      asks: [ask],
+      nextPageToken: "",
+    });
+    const wrapper = await mountPage();
+    const review = wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Review drafts");
+    expect(review).toBeDefined();
     wrapper.unmount();
   });
 

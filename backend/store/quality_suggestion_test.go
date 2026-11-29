@@ -492,3 +492,28 @@ func TestWithdrawQualitySuggestionQueryGuardsAuthorAndPendingState(t *testing.T)
 	requirePlaceholdersMatchArgs(t, withdrawQualitySuggestionQuery,
 		[]any{"suggestions/abc", int32(5), time.Now(), "note", int64(7), int32(1)})
 }
+
+// The agent's draft list is the review queue narrowed to one proposing agent, so
+// the agent_id predicate is the read's guard: without it, an agent-scoped read would
+// enumerate every proposal in the workspace, including a person's.
+func TestQualitySuggestionWhereFiltersByProposingAgent(t *testing.T) {
+	t.Parallel()
+
+	agentID := int64(7)
+	limit := 2
+	where, args, err := qualitySuggestionWhere(&FindQualitySuggestionMessage{
+		AgentID:  &agentID,
+		Statuses: []storepb.QualitySuggestionStatus{storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_PENDING},
+		Limit:    &limit,
+	})
+	require.NoError(t, err)
+	require.Contains(t, where, "agent_id = $2")
+	require.Contains(t, where, "status = ANY($1::int[])")
+	require.Len(t, args, 2)
+	require.Equal(t, agentID, args[1], "the agent id is bound after the status array")
+
+	where, args, err = qualitySuggestionWhere(&FindQualitySuggestionMessage{})
+	require.NoError(t, err)
+	require.NotContains(t, where, "agent_id")
+	require.Empty(t, args)
+}

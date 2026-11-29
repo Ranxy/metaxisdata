@@ -519,7 +519,7 @@ func (s *DataQualityService) ownerAdoptionDraft(ctx context.Context, workspaceID
 	}
 	if suggestion.Status != storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_PENDING {
 		return nil, connect.NewError(connect.CodeAborted,
-			fmt.Errorf("quality suggestion %q is already decided", resourceID))
+			fmt.Errorf("quality suggestion %q is no longer pending", resourceID))
 	}
 	if suggestion.AgentID == nil || *suggestion.AgentID != agentID {
 		return nil, connectErrorInvalid("quality suggestion %q belongs to another agent", resourceID)
@@ -788,28 +788,22 @@ func (s *DataQualityService) AdoptQualityAgentPendingSuggestions(ctx context.Con
 		return nil, err
 	}
 	targetGUID := strings.TrimSpace(req.Msg.GetTargetGuid())
-	agentID := agent.ID
-	find := &store.FindQualitySuggestionMessage{
-		AgentID:  &agentID,
-		Statuses: []storepb.QualitySuggestionStatus{storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_PENDING},
-		Kinds:    []storepb.QualitySuggestionKind{storepb.QualitySuggestionKind_QUALITY_SUGGESTION_KIND_RULE_DRAFT},
-		Limit:    intPointer(qualityListMaximum),
-	}
-	if targetGUID != "" {
-		find.TargetGUID = &targetGUID
-	}
-	drafts, err := s.store.ListQualitySuggestions(ctx, find)
+	response := &v1pb.AdoptQualityAgentPendingSuggestionsResponse{}
+	// The named drafts are validated before the lock: a request that names another
+	// agent's draft must write none of them, not the ones it read first.
+	named, namedSkipped, err := s.namedAgentDrafts(ctx, workspaceID, agent, req.Msg.GetDrafts())
 	if err != nil {
 		return nil, err
 	}
-	// Oldest first per target, so a queue larger than one request makes progress
-	// instead of approving the newest rows on every retry.
-	slices.SortFunc(drafts, func(a, b *store.QualitySuggestionMessage) int {
-		if c := strings.Compare(a.TargetGUID, b.TargetGUID); c != 0 {
-			return c
+	response.Skipped = int32(namedSkipped)
+	wholeQueue := len(req.Msg.GetDrafts()) == 0
+	var queued []*store.QualitySuggestionMessage
+	if wholeQueue {
+		queued, err = s.listApprovableDrafts(ctx, agent, targetGUID)
+		if err != nil {
+			return nil, err
 		}
-		return a.CreatedAt.Compare(b.CreatedAt)
-	})
+	}
 	callerID := int32(currentUserID(ctx))
 	// The check stays owned by the agent's owner, who is accountable for the target;
 	// an ownerless or deleted owner falls back to the person approving.
@@ -823,54 +817,39 @@ func (s *DataQualityService) AdoptQualityAgentPendingSuggestions(ctx context.Con
 			ownerID = *agent.OwnerPrincipalID
 		}
 	}
-	response := &v1pb.AdoptQualityAgentPendingSuggestionsResponse{}
 	drained := make(map[agentTargetKey]struct{})
 	lockErr := s.store.WithQualityAgentAdvisoryLock(ctx, fmt.Sprintf("dqadopt:%d", agent.ID), func() error {
+		drafts := named
+		if wholeQueue {
+			drafts = queued
+		}
 		for index, draft := range drafts {
-			if index >= qualityBatchRequestLimit {
+			if wholeQueue && index >= qualityBatchRequestLimit {
 				break
 			}
-			inScope, scopeErr := s.adoptionTargetInScope(ctx, agent, draft.TargetGUID)
-			if scopeErr != nil {
-				return scopeErr
-			}
-			if !inScope {
+			// A named approval may arrive with a target filter; a draft outside it is
+			// another target's decision, not this one. The whole-queue query already
+			// filtered with subtree semantics, so re-testing it here would refuse a
+			// database-prefix target it used to approve.
+			if !wholeQueue && targetGUID != "" && draft.TargetGUID != targetGUID {
 				response.Skipped++
 				continue
 			}
-			session := &store.QualityAgentSessionMessage{
-				WorkspaceID: workspaceID,
-				AgentID:     agent.ID,
-				TargetGUID:  draft.TargetGUID,
-				TargetType:  draft.TargetType,
-				Kind:        1,
+			outcome, approveErr := s.approveAgentDraft(ctx, workspaceID, agent, draft, ownerID, callerID, drained)
+			if approveErr != nil {
+				return approveErr
 			}
-			created, state, createErr := s.createRuleFromDraft(ctx, workspaceID, draft, ownerID, v1pb.QualityRuleState_QUALITY_RULE_STATE_ENABLED)
-			if createErr != nil {
-				// Another reviewer decided the draft first; that is not a failure.
-				if connect.CodeOf(createErr) == connect.CodeAborted {
-					response.Skipped++
-					continue
-				}
-				reason := adoptionFailureReason(createErr)
-				// The durable failure trail is shared with the autonomous pass: the
-				// home's failed count and last failure must cover an approval that could
-				// not be written too, and the row never spends the daily ceiling.
-				s.recordAdoption(ctx, session, draft, store.QualityAgentAdoptionOriginApproval,
-					store.QualityAgentAdoptionOutcomeFailed, "", reason)
-				slog.Warn("failed to approve a quality draft",
-					slog.String("suggestion", draft.ResourceID),
-					slog.String("agent", agent.ResourceID),
-					slog.String("target", draft.TargetGUID),
-					log.WithError(createErr))
+			switch outcome {
+			case agentDraftApproved:
+				response.Adopted++
+			case agentDraftSkipped:
+				response.Skipped++
+			case agentDraftFailed:
 				response.Failed++
-				continue
+			default:
+				// approveAgentDraft returns one of the three outcomes above; the
+				// default keeps the switch explicit for the linter.
 			}
-			s.recordAdoption(ctx, session, draft, store.QualityAgentAdoptionOriginApproval,
-				store.QualityAgentAdoptionOutcomeAdopted, created.GetName(), "")
-			s.recordAdoptionAudit(ctx, session, agent, draft, created, state, true, 0, callerID, callerID)
-			response.Adopted++
-			drained[agentTargetKey{agentID: agent.ID, targetGUID: draft.TargetGUID}] = struct{}{}
 		}
 		return nil
 	})
@@ -895,6 +874,119 @@ func (s *DataQualityService) AdoptQualityAgentPendingSuggestions(ctx context.Con
 		}
 	}
 	return connect.NewResponse(response), nil
+}
+
+// agentDraftApproval is what one approved draft did. The two approval entry points
+// share it so a named draft and a whole-queue draft report the same way.
+type agentDraftApproval int
+
+const (
+	agentDraftApproved agentDraftApproval = iota + 1
+	agentDraftSkipped
+	agentDraftFailed
+)
+
+// namedAgentDrafts resolves the drafts a person named and proves each belongs to this
+// agent before anything is written. A draft another reviewer decided between the read
+// and the click is skipped, not refused: the rest of the request still stands.
+func (s *DataQualityService) namedAgentDrafts(ctx context.Context, workspaceID string, agent *store.QualityAgentMessage, names []string) ([]*store.QualitySuggestionMessage, int, error) {
+	if len(names) == 0 {
+		return nil, 0, nil
+	}
+	if len(names) > qualityBatchRequestLimit {
+		return nil, 0, connectErrorInvalid("at most %d drafts may be approved at once", qualityBatchRequestLimit)
+	}
+	drafts := make([]*store.QualitySuggestionMessage, 0, len(names))
+	seen := make(map[string]struct{}, len(names))
+	skipped := 0
+	for _, name := range names {
+		draft, err := s.ownerAdoptionDraft(ctx, workspaceID, agent.ID, name)
+		if err != nil {
+			if connect.CodeOf(err) == connect.CodeAborted {
+				skipped++
+				continue
+			}
+			return nil, 0, err
+		}
+		if _, ok := seen[draft.ResourceID]; ok {
+			continue
+		}
+		seen[draft.ResourceID] = struct{}{}
+		drafts = append(drafts, draft)
+	}
+	return drafts, skipped, nil
+}
+
+// listApprovableDrafts reads the pending rule drafts an approval would consider,
+// oldest first per target so a queue larger than one request makes progress instead
+// of approving the newest rows on every retry.
+func (s *DataQualityService) listApprovableDrafts(ctx context.Context, agent *store.QualityAgentMessage, targetGUID string) ([]*store.QualitySuggestionMessage, error) {
+	agentID := agent.ID
+	find := &store.FindQualitySuggestionMessage{
+		AgentID:  &agentID,
+		Statuses: []storepb.QualitySuggestionStatus{storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_PENDING},
+		Kinds:    []storepb.QualitySuggestionKind{storepb.QualitySuggestionKind_QUALITY_SUGGESTION_KIND_RULE_DRAFT},
+		Limit:    intPointer(qualityListMaximum),
+	}
+	if targetGUID != "" {
+		find.TargetGUID = &targetGUID
+	}
+	drafts, err := s.store.ListQualitySuggestions(ctx, find)
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(drafts, func(a, b *store.QualitySuggestionMessage) int {
+		if c := strings.Compare(a.TargetGUID, b.TargetGUID); c != 0 {
+			return c
+		}
+		return a.CreatedAt.Compare(b.CreatedAt)
+	})
+	return drafts, nil
+}
+
+// approveAgentDraft creates one check from a pending draft and records the outcome.
+// It is shared by the whole-queue and the named-draft paths: both are one person's
+// approval, credited to the same ledger and audit and never to the autonomous daily
+// ceiling.
+func (s *DataQualityService) approveAgentDraft(ctx context.Context, workspaceID string, agent *store.QualityAgentMessage, draft *store.QualitySuggestionMessage, ownerID, callerID int32, drained map[agentTargetKey]struct{}) (agentDraftApproval, error) {
+	inScope, err := s.adoptionTargetInScope(ctx, agent, draft.TargetGUID)
+	if err != nil {
+		return agentDraftFailed, err
+	}
+	if !inScope {
+		return agentDraftSkipped, nil
+	}
+	session := &store.QualityAgentSessionMessage{
+		WorkspaceID: workspaceID,
+		AgentID:     agent.ID,
+		TargetGUID:  draft.TargetGUID,
+		TargetType:  draft.TargetType,
+		Kind:        1,
+	}
+	created, state, createErr := s.createRuleFromDraft(ctx, workspaceID, draft, ownerID, v1pb.QualityRuleState_QUALITY_RULE_STATE_ENABLED)
+	if createErr != nil {
+		// Another reviewer decided the draft first; that is not a failure.
+		if connect.CodeOf(createErr) == connect.CodeAborted {
+			return agentDraftSkipped, nil
+		}
+		reason := adoptionFailureReason(createErr)
+		// The durable failure trail is shared with the autonomous pass: the home's
+		// failed count and last failure must cover an approval that could not be
+		// written too, and the row never spends the daily ceiling.
+		s.recordAdoption(ctx, session, draft, store.QualityAgentAdoptionOriginApproval,
+			store.QualityAgentAdoptionOutcomeFailed, "", reason)
+		slog.Warn("failed to approve a quality draft",
+			slog.String("suggestion", draft.ResourceID),
+			slog.String("agent", agent.ResourceID),
+			slog.String("target", draft.TargetGUID),
+			log.WithError(createErr))
+		return agentDraftFailed, nil
+	}
+	s.recordAdoption(ctx, session, draft, store.QualityAgentAdoptionOriginApproval,
+		store.QualityAgentAdoptionOutcomeAdopted, created.GetName(), "")
+	s.recordAdoptionAudit(ctx, session, agent, draft, created, state, true, 0, callerID, callerID)
+	drained[agentTargetKey{agentID: agent.ID, targetGUID: draft.TargetGUID}] = struct{}{}
+	return agentDraftApproved, nil
 }
 
 // ownerAdoptionSession builds the target-scoped session one guarded pass needs.
