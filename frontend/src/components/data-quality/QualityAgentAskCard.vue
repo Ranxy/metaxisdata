@@ -212,8 +212,19 @@
 
     <div
       v-if="canApprove && qualityAgentAskIsApproval(ask)"
-      class="mt-2 flex justify-end"
+      class="mt-2 flex flex-wrap justify-end gap-2"
     >
+      <!-- Approving from the ask writes checks from drafts the owner has not
+           seen; the link opens them for one target before that decision. -->
+      <Button
+        v-if="qualityAgentAskTargetGuid(ask)"
+        variant="ghost"
+        size="sm"
+        :disabled="busy"
+        @click="emit('review', ask)"
+      >
+        {{ t("qualityAgent.draftReviewBeforeApprove") }}
+      </Button>
       <Button
         size="sm"
         variant="secondary"
@@ -275,6 +286,7 @@ import {
   qualityAgentAskIsApproval,
   qualityAgentAskKindKey,
   qualityAgentAskStatusKey,
+  qualityAgentAskTargetGuid,
 } from "@/utils/qualityAgent";
 
 const props = defineProps<{
@@ -288,6 +300,7 @@ const emit = defineEmits<{
   reply: [ask: QualityAgentAsk, answers: QualityAgentAnswer[]];
   dismiss: [ask: QualityAgentAsk];
   approve: [ask: QualityAgentAsk];
+  review: [ask: QualityAgentAsk];
 }>();
 
 const { t, locale } = useI18n();

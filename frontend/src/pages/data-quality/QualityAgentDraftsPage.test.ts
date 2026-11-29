@@ -1,0 +1,303 @@
+import { create } from "@bufbuild/protobuf";
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
+import { Select } from "@/components/ui/select";
+import { i18n } from "@/locales";
+import { useAuthStore } from "@/store/modules/auth";
+import {
+  type QualityAgent,
+  QualityAgentAdoptionStatusSchema,
+  QualityAgentSchema,
+  QualityRuleConfigSchema,
+  QualitySeverity,
+  QualitySuggestionKind,
+  QualitySuggestionSchema,
+  QualitySuggestionSource,
+  QualitySuggestionStatus,
+  QualityTargetSchema,
+  RowCountConfigSchema,
+} from "@/types/proto-es/v1/data_quality_service_pb";
+import { MetaType } from "@/types/proto-es/v1/database_service_pb";
+import { UserSchema } from "@/types/proto-es/v1/user_service_pb";
+import QualityAgentDraftsPage from "./QualityAgentDraftsPage.vue";
+
+const mocks = vi.hoisted(() => ({
+  getQualityAgent: vi.fn(),
+  listQualityAgentDrafts: vi.fn(),
+  adoptQualityAgentPendingSuggestions: vi.fn(),
+}));
+
+vi.mock("@/api/data-quality", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/data-quality")>()),
+  getQualityAgent: mocks.getQualityAgent,
+  listQualityAgentDrafts: mocks.listQualityAgentDrafts,
+  adoptQualityAgentPendingSuggestions:
+    mocks.adoptQualityAgentPendingSuggestions,
+}));
+
+vi.mock("@/api/instance", () => ({
+  listAllInstances: vi.fn().mockResolvedValue([]),
+}));
+
+const AGENT = "workspaces/ws/qualityAgents/agent-1";
+const ORDERS = "inst1;db1;public;orders";
+const CUSTOMERS = "inst1;db1;public;customers";
+const Dummy = { template: "<div />" };
+
+function agentFixture(pendingDraftCount = 3): QualityAgent {
+  return create(QualityAgentSchema, {
+    name: AGENT,
+    displayName: "Quality agent",
+    owner: "users/owner",
+    state: 2,
+    capabilities: ["suggest"],
+    adoptionStatus: create(QualityAgentAdoptionStatusSchema, {
+      pendingDraftCount,
+    }),
+  });
+}
+
+function draft(
+  name: string,
+  title: string,
+  target: string,
+  status = QualitySuggestionStatus.PENDING,
+  concern = ""
+) {
+  return create(QualitySuggestionSchema, {
+    name,
+    kind: QualitySuggestionKind.RULE_DRAFT,
+    source: QualitySuggestionSource.NATURAL_LANGUAGE,
+    status,
+    target: create(QualityTargetSchema, {
+      metaGuid: target,
+      metaType: MetaType.TABLE,
+    }),
+    concern,
+    createTime: timestampFromDate(new Date("2026-11-01T00:00:00Z")),
+    payload: {
+      payload: {
+        case: "rule",
+        value: {
+          title,
+          rationale: "The table has rows to check.",
+          severity: QualitySeverity.WARNING,
+          confidence: 0.8,
+          config: create(QualityRuleConfigSchema, {
+            config: {
+              case: "rowCount",
+              value: create(RowCountConfigSchema, { minRows: 1n }),
+            },
+          }),
+        },
+      },
+    },
+  });
+}
+
+function drafts() {
+  return {
+    items: [
+      draft(
+        "workspaces/ws/qualitySuggestions/draft-1",
+        "Orders should have rows",
+        ORDERS,
+        QualitySuggestionStatus.PENDING,
+        "The ETL may be between runs."
+      ),
+      draft(
+        "workspaces/ws/qualitySuggestions/draft-2",
+        "Orders must stay fresh",
+        ORDERS,
+        QualitySuggestionStatus.REJECTED
+      ),
+      draft(
+        "workspaces/ws/qualitySuggestions/draft-3",
+        "Customers need rows",
+        CUSTOMERS
+      ),
+    ],
+    nextPageToken: "",
+  };
+}
+
+async function mountPage(
+  target:
+    | Record<string, string>
+    | string = "/data-quality/agents/ws/agent-1/drafts"
+) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/data-quality/agents", name: "QualityAgents", component: Dummy },
+      {
+        path: "/data-quality/agents/:workspace/:agentId",
+        name: "QualityAgent",
+        component: Dummy,
+      },
+      {
+        path: "/data-quality/agents/:workspace/:agentId/subagents",
+        name: "QualityAgentSessions",
+        component: Dummy,
+      },
+      {
+        path: "/data-quality/agents/:workspace/:agentId/drafts",
+        name: "QualityAgentDrafts",
+        component: Dummy,
+      },
+      {
+        path: "/data-quality/targets/:targetGuid+",
+        name: "DataQualityTarget",
+        component: Dummy,
+      },
+    ],
+  });
+  await router.push(
+    typeof target === "string"
+      ? target
+      : { path: "/data-quality/agents/ws/agent-1/drafts", query: target }
+  );
+  await router.isReady();
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  useAuthStore().user = create(UserSchema, {
+    name: "users/owner",
+    permissions: ["metaxisdata.dataQuality.agents.get"],
+  });
+  const wrapper = mount(QualityAgentDraftsPage, {
+    global: { plugins: [router, i18n, pinia] },
+  });
+  await flushPromises();
+  return { wrapper, router };
+}
+
+function buttonByText(wrapper: VueWrapper, text: string) {
+  return wrapper
+    .findAll("button")
+    .find((button) => button.text().includes(text));
+}
+
+describe("QualityAgentDraftsPage", () => {
+  beforeEach(() => {
+    i18n.global.locale.value = "en-US";
+    for (const mock of Object.values(mocks)) {
+      mock.mockReset();
+    }
+    mocks.getQualityAgent.mockResolvedValue(agentFixture());
+    mocks.listQualityAgentDrafts.mockResolvedValue(drafts());
+    mocks.adoptQualityAgentPendingSuggestions.mockResolvedValue({
+      adopted: 2,
+      skipped: 0,
+      failed: 0,
+      remainingPending: 1,
+    });
+  });
+
+  it("lists the agent's drafts grouped by the target that proposed them", async () => {
+    const { wrapper } = await mountPage();
+    expect(mocks.listQualityAgentDrafts).toHaveBeenCalledWith(AGENT, {
+      status: QualitySuggestionStatus.PENDING,
+      targetGuid: "",
+      pageSize: 50,
+      pageToken: "",
+      signal: expect.any(AbortSignal),
+    });
+    expect(wrapper.text()).toContain("Orders should have rows");
+    expect(wrapper.text()).toContain("Orders must stay fresh");
+    expect(wrapper.text()).toContain("Customers need rows");
+    // The agent's own objection is shown beside the draft it is about.
+    expect(wrapper.text()).toContain(
+      "Flagged by the agent: The ETL may be between runs."
+    );
+    // A target is the subagent: its drafts sit under its own header.
+    expect(wrapper.text()).toContain("inst1 · db1 · public · orders");
+    expect(wrapper.text()).toContain("inst1 · db1 · public · customers");
+    wrapper.unmount();
+  });
+
+  it("re-reads the queue when the status filter changes", async () => {
+    const { wrapper } = await mountPage();
+    await wrapper
+      .findComponent(Select)
+      .vm.$emit("update:modelValue", String(QualitySuggestionStatus.REJECTED));
+    await flushPromises();
+    expect(mocks.listQualityAgentDrafts).toHaveBeenLastCalledWith(
+      AGENT,
+      expect.objectContaining({ status: QualitySuggestionStatus.REJECTED })
+    );
+    wrapper.unmount();
+  });
+
+  it("narrows to one target from a link and widens when the chip is removed", async () => {
+    const { wrapper, router } = await mountPage({ target: ORDERS });
+    expect(mocks.listQualityAgentDrafts).toHaveBeenCalledWith(
+      AGENT,
+      expect.objectContaining({ targetGuid: ORDERS })
+    );
+    expect(wrapper.text()).toContain("Target: inst1 · db1 · public · orders");
+
+    const chip = wrapper
+      .findAll("button")
+      .find((button) => button.text().includes("Target:"));
+    await chip?.trigger("click");
+    await flushPromises();
+    expect(mocks.listQualityAgentDrafts).toHaveBeenLastCalledWith(
+      AGENT,
+      expect.objectContaining({ targetGuid: "" })
+    );
+    expect(router.currentRoute.value.query.target).toBeUndefined();
+    wrapper.unmount();
+  });
+
+  it("approves all pending drafts, or one target's drafts", async () => {
+    const { wrapper } = await mountPage();
+
+    await buttonByText(wrapper, "Approve all pending drafts")?.trigger("click");
+    await flushPromises();
+    expect(mocks.adoptQualityAgentPendingSuggestions).toHaveBeenCalledWith(
+      AGENT,
+      ""
+    );
+
+    const targetButtons = wrapper
+      .findAll("button")
+      .filter((button) => button.text().includes("Approve target"));
+    expect(targetButtons.length).toBe(2);
+    await targetButtons[0]?.trigger("click");
+    await flushPromises();
+    expect(mocks.adoptQualityAgentPendingSuggestions).toHaveBeenLastCalledWith(
+      AGENT,
+      ORDERS
+    );
+    wrapper.unmount();
+  });
+
+  it("names the next step when no draft waits", async () => {
+    mocks.listQualityAgentDrafts.mockResolvedValue({
+      items: [],
+      nextPageToken: "",
+    });
+    const { wrapper } = await mountPage();
+    expect(wrapper.text()).toContain("No draft waiting");
+    wrapper.unmount();
+  });
+
+  it("does not offer approval to a member who is neither owner nor administrator", async () => {
+    const { wrapper } = await mountPage();
+    useAuthStore().user = create(UserSchema, {
+      name: "users/someone-else",
+      permissions: ["metaxisdata.dataQuality.agents.get"],
+    });
+    await flushPromises();
+    expect(buttonByText(wrapper, "Approve all pending drafts")).toBeUndefined();
+    expect(
+      wrapper
+        .findAll("button")
+        .filter((button) => button.text().includes("Approve target"))
+    ).toHaveLength(0);
+    wrapper.unmount();
+  });
+});

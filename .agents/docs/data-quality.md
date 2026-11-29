@@ -106,6 +106,8 @@ The weekly digest is an outbound event, not an inbox message: nothing reaches th
 
 Checks are created and edited only in the target workspace; the cross-target directory exists for auditing, search and bulk governance, so it offers no create and no single edit. A check's detail is a drawer inside the workspace, not a page, and saving goes through the dry run.
 
+The agent's draft page is a filtered read of the same suggestion queue, not a second review queue: it groups the agent's own proposals by target, shows the decided history, and its only write is the agent's existing audited approval. Creating or editing the check behind a draft stays in the target workspace.
+
 The product calls a rule a "check" while the entity, API and tables stay `QualityRule`/`quality_rule` — a naming layer, not a schema change. `ERROR` and `FAIL` must stay visually and verbally distinct, and a new route must be registered in the layout audit script.
 
 ## Invariants — what must not break

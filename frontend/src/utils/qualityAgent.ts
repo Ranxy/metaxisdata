@@ -62,6 +62,22 @@ export function qualityAgentSessionsRoute(name: string) {
     : { name: "QualityAgentSessions", params };
 }
 
+/**
+ * Builds the agent's draft-list route. A target GUID narrows the list to one
+ * subagent's drafts; the approval ask uses it to open the drafts it is about.
+ */
+export function qualityAgentDraftsRoute(name: string, targetGuid = "") {
+  const params = qualityAgentRouteParams(name);
+  if (params === undefined) {
+    return { name: "QualityAgents" };
+  }
+  return {
+    name: "QualityAgentDrafts",
+    params,
+    query: targetGuid === "" ? {} : { target: targetGuid },
+  };
+}
+
 /** The resource id inside `workspaces/{workspace}/qualityAgentSessions/{id}`. */
 export function qualityAgentSessionId(name: string): string {
   const parts = name.split("/");

@@ -61,6 +61,7 @@ import {
   ListQualityAgentCasesRequestSchema,
   ListQualityAgentConversationMessagesRequestSchema,
   type ListQualityAgentConversationMessagesResponse,
+  ListQualityAgentDraftsRequestSchema,
   ListQualityAgentReportsRequestSchema,
   ListQualityAgentSessionMessagesRequestSchema,
   ListQualityAgentSessionsRequestSchema,
@@ -1784,6 +1785,37 @@ export async function listQualityAgentCases(
     signal,
   });
   return response.qualityAgentCases;
+}
+
+/**
+ * One page of an agent's check drafts, newest first: what its target subagents
+ * proposed, pending and already decided. It is the review queue narrowed to the
+ * agent, readable by the owner and administrators without the suggest permission.
+ */
+export async function listQualityAgentDrafts(
+  agentName: string,
+  options: {
+    status?: QualitySuggestionStatus;
+    targetGuid?: string;
+    pageToken?: string;
+    pageSize?: number;
+    signal?: AbortSignal;
+  } = {}
+): Promise<ListPage<QualitySuggestion>> {
+  const request = create(ListQualityAgentDraftsRequestSchema, {
+    parent: agentName,
+    status: options.status ?? QualitySuggestionStatus.UNSPECIFIED,
+    targetGuid: options.targetGuid ?? "",
+    pageSize: options.pageSize ?? 50,
+    pageToken: options.pageToken ?? "",
+  });
+  const response = await dataQualityClient.listQualityAgentDrafts(request, {
+    signal: options.signal,
+  });
+  return {
+    items: response.qualitySuggestions,
+    nextPageToken: response.nextPageToken,
+  };
 }
 
 /**

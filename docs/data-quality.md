@@ -494,18 +494,18 @@ schedule, reacts to failed checks, drafts checks into the review queue and escal
 - **Data Quality → Agents** (`/data-quality/agents`) lists the agents you may see: administrators see every agent, other members see the
 ones they own.
 - **An agent's home** is its working page: the conversation with its owner, its **Team**, its **Patrol reports**, its **Needs you**
-ask list, its auto-adoption setting, and its scope and state. A breadcrumb and the **Conversation / Team** tabs keep the agent and its
-two views visible. Its header shows the main agent's phase — **Thinking**, **Running tools**, **Reviewing**, **Starting**,
+ask list, its auto-adoption setting, and its scope and state. A breadcrumb and the **Conversation / Team / Drafts** tabs keep the agent
+and its views visible. Its header shows the main agent's phase — **Thinking**, **Running tools**, **Reviewing**, **Starting**,
 **Idle** or **Unresponsive** — and a count of background targets; **Runtime off** and **Blocked** say why it cannot work.
+- **Drafts** (`/data-quality/agents/{workspace}/{id}/drafts`) lists the check drafts the subagents proposed, grouped by target and
+pending first, with the decided history and the same audited approval as the agent home.
 - **Team** (`/data-quality/agents/{workspace}/{id}/subagents`) lists the agent's fixed subagents, one per target it watches.
 Opening one shows the full transcript: what woke the agent, its answer, its reasoning when the model returns it, every tool call with
-its arguments and result, and the runner's notes. The transcript opens on the newest message and keeps up with a running session while you
-stay at the bottom; scroll back to read history and the previous page loads when you reach the top. A **Jump to latest** control appears
-when you have scrolled away, with the number of messages that arrived meanwhile, and **Show more** opens a blocked session's full reason.
-The run-state rail also shows how full the model's context is: the tokens the last model call used against the model's context window, where
-the engine starts compacting, and which model produced the reading. The used figure is provider-reported when the provider returns usage and
-marked **estimated** otherwise; the compaction point is a threshold on the engine's own text estimate, so it is approximate. A session without
-a model has no reading, and a new session shows that the input has not been measured yet until its first model wake.
+its arguments and result, and the runner's notes. The transcript opens on the newest message, follows a running session while you stay at
+the bottom, and loads the previous page when you scroll to the top; **Jump to latest** returns you with the number of messages that
+arrived meanwhile. The run-state rail shows the context the last model call used against its window, where the engine starts
+compacting, and which model produced the reading; the used figure is provider-reported when available and marked **estimated**
+otherwise. A session without a model has no reading, and a new session has not measured its input yet.
 The owner and administrators can read it; only an administrator can resume a stuck session.
 - **Settings → Quality agents** (`/settings/quality-agents`) is where an administrator creates and edits agents and turns the runtime on
 or off.
