@@ -1765,6 +1765,10 @@
   },
   "dataQualitySettings": {
     "addCodeTable": "Add code table",
+    "agentSandboxEnabled": "Allow the agent sandbox",
+    "agentSandboxEnabledHint": "Off by default. Turning it on adds the workspace file tools and report publishing; the workspace is temporary and never leaves the server.",
+    "agentSandboxSection": "Agent sandbox",
+    "agentSandboxSectionDescription": "Whether quality agents may keep a private workspace for drafting and publishing reports.",
     "checkTimeZone": "Check time zone",
     "checkTimeZoneHint": "IANA time zone, for example Asia/Shanghai; blank means UTC. The time variables in check filters and custom SQL resolve in this zone; a check's schedule is not affected.",
     "codeTableColumnDescription": "Description",
@@ -3671,6 +3675,8 @@
     "capabilityPatrolHint": "Monitor covered targets, investigate failures and produce scheduled reports.",
     "capabilitySuggest": "Suggest",
     "capabilitySuggestHint": "Triage uncovered targets and draft checks and plans for a person to decide.",
+    "capabilityWorkspace": "Sandbox workspace",
+    "capabilityWorkspaceHint": "Draft long reports in a private sandbox workspace with file tools and publish the finished report to the owner. Needs the Agent sandbox switch; the workspace is temporary and never leaves the server.",
     "columnCapabilities": "Capabilities",
     "columnDatabases": "Databases",
     "columnName": "Name",
@@ -3743,6 +3749,7 @@
     "stateUnspecified": "Unknown",
     "title": "Quality agents",
     "updated": "Agent updated",
+    "workspaceSandboxOff": "Agent sandbox is off in Settings → Data Quality. This capability stays inert until an administrator turns it on.",
     "workspaceSection": "Workspace switch",
     "workspaceSectionHint": "This switch affects every agent; an individual agent's start/pause is its own state."
   },

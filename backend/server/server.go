@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -19,6 +21,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/common/log"
 	"github.com/Ranxy/metaxisdata/backend/common/version"
 	"github.com/Ranxy/metaxisdata/backend/component/agent"
+	"github.com/Ranxy/metaxisdata/backend/component/agentsandbox"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentrunner"
 	"github.com/Ranxy/metaxisdata/backend/component/dbfactory"
@@ -169,6 +172,10 @@ type Server struct {
 	stateCfg *state.State
 	// notifier is the one writer of the notification table.
 	notifier *notification.Service
+	// sandbox owns the quality agent's process-local workspaces. It is nil when
+	// the deployment cannot create the workspace root; the workspace tools then
+	// stay out of every tool set.
+	sandbox *agentsandbox.Manager
 }
 
 // NewServer creates a server.
@@ -205,6 +212,25 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	// subsystem reads from it.
 	if err := migrator.MigrateSchema(ctx, stores.GetDB()); err != nil {
 		return nil, errors.Wrap(err, "failed to migrate database schema")
+	}
+
+	// The quality agent workspace is process-local scratch space for report
+	// drafts; it holds no business state and is wiped at startup. A deployment
+	// that cannot create it loses the workspace tools, not the server: the tools
+	// fail closed and the rest of the agent keeps working.
+	sandboxBase := profile.AgentWorkspaceRoot
+	if sandboxBase == "" {
+		sandboxBase = filepath.Join(os.TempDir(), "metaxisdata-agent-workspaces")
+	}
+	// Each process owns one subdirectory: a second server (a test harness, a
+	// rolling restart) never clears the drafts of a running one, and a crash
+	// leaves only its own unreferenced directory behind.
+	sandboxRoot := filepath.Join(sandboxBase, fmt.Sprintf("run-%d", os.Getpid()))
+	if sandboxManager, err := agentsandbox.NewManager(agentsandbox.Config{Root: sandboxRoot}); err != nil {
+		slog.Warn("the quality agent workspace is unavailable; workspace tools stay off", log.WithError(err))
+	} else {
+		s.sandbox = sandboxManager
+		slog.Info("quality agent workspace ready", slog.String("root", sandboxRoot))
 	}
 
 	// Metrics are process-local and pull-only. The registry is private so a test
@@ -313,6 +339,9 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 		agentrunner.WithPermissionChecker(agentIAM),
 		agentrunner.WithMaxParallelReads(agentMaxParallelReads),
 		agentrunner.WithToolAudit(agentToolAuditSink{stores: stores}))
+	if s.sandbox != nil {
+		sessionEngine.SetSandbox(s.sandbox)
+	}
 	sessionEngine.SetAskNotifier(func(ctx context.Context, notice agentrunner.AskNotice) {
 		agent, err := stores.GetQualityAgentByID(ctx, notice.AgentID)
 		if err != nil || agent == nil || notice.Ask == nil || s.notifier == nil {
@@ -522,6 +551,17 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	case <-time.After(runnerShutdownTimeout):
 		slog.Warn("background runners did not stop within the timeout; exiting anyway",
 			slog.Duration("timeout", runnerShutdownTimeout))
+	}
+
+	// The workspace owns no durable state, but it must stop before the process
+	// exits: a future confined shell keeps child processes under it. It gets its
+	// own short budget because the graceful context may already be spent.
+	if s.sandbox != nil {
+		sandboxCtx, cancelSandbox := context.WithTimeout(context.Background(), metricsShutdownTimeout)
+		if err := s.sandbox.Shutdown(sandboxCtx); err != nil {
+			slog.Warn("failed to shut down the quality agent workspace", log.WithError(err))
+		}
+		cancelSandbox()
 	}
 
 	// The metrics endpoint is a second listener. It holds no durable state and

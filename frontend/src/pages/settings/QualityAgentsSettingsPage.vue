@@ -326,6 +326,16 @@
 
           <div class="space-y-2">
             <Label>{{ t("qualityAgents.capabilities") }}</Label>
+            <p
+              v-if="
+                dataQualityLoaded &&
+                dataQuality.agentSandboxEnabled === false &&
+                form.capabilities.includes('workspace')
+              "
+              class="text-xs text-muted-foreground"
+            >
+              {{ t("qualityAgents.workspaceSandboxOff") }}
+            </p>
             <div class="flex flex-wrap gap-4">
               <label
                 v-for="capability in capabilities"
@@ -724,6 +734,11 @@ const capabilities = [
     id: "patrol",
     title: t("qualityAgents.capabilityPatrol"),
     description: t("qualityAgents.capabilityPatrolHint"),
+  },
+  {
+    id: "workspace",
+    title: t("qualityAgents.capabilityWorkspace"),
+    description: t("qualityAgents.capabilityWorkspaceHint"),
   },
 ];
 

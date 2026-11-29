@@ -36,4 +36,10 @@ type Profile struct {
 	// believed when recording an audit source address. Empty means the
 	// connection address is used, so a client cannot forge its audit IP.
 	TrustedProxies []string
+
+	// AgentWorkspaceRoot is the directory that holds the quality agent's
+	// process-local sandbox workspaces. Empty uses a directory under the OS temp
+	// directory. The workspace holds report drafts, never business state; it is
+	// wiped at startup and does not survive a restart.
+	AgentWorkspaceRoot string
 }

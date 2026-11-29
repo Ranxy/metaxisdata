@@ -61,7 +61,9 @@ func handlesTool(name string) bool {
 		"list_subagents", "get_subagent", "send_subagent_message", "list_requests",
 		"answer_request", "forward_request", "reply_owner", "ask_owner", "cancel_ask", "list_asks", "list_open_cases",
 		"list_issues",
-		"adopt_pending_drafts":
+		"adopt_pending_drafts",
+		"list_workspace_files", "read_workspace_file", "write_workspace_file",
+		"edit_workspace_file", "search_workspace_files", "publish_report":
 		return true
 	default:
 		return false
@@ -323,6 +325,18 @@ func (e *Engine) executeTool(
 		return marshalJSON(map[string]any{"scheduled": true, "after_minutes": minutes})
 	case "adopt_pending_drafts":
 		return e.executeAdoptPendingDrafts(ctx, session, agent, arguments, control)
+	case "list_workspace_files":
+		return e.workspaceList(ctx, session, arguments)
+	case "read_workspace_file":
+		return e.workspaceRead(ctx, session, arguments)
+	case "write_workspace_file":
+		return e.workspaceWrite(ctx, session, arguments)
+	case "edit_workspace_file":
+		return e.workspaceEdit(ctx, session, arguments)
+	case "search_workspace_files":
+		return e.workspaceSearch(ctx, session, arguments)
+	case "publish_report":
+		return e.executePublishReport(ctx, session, arguments, control)
 	default:
 		return "", fmt.Errorf("unknown tool %q", name)
 	}

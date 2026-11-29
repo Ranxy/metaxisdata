@@ -26,6 +26,11 @@ type capabilityProfile struct {
 	// Tools returns the tool declarations this capability grants to one product.
 	// It may be nil: patrol, for example, has no exclusive tool today.
 	Tools func(spec *Spec) []toolSpec
+	// TurnBonus raises the product's model-turn budget while this capability is
+	// selected. Drafting and publishing a report costs turns that a pure question
+	// wake does not, so the workspace capability buys room without raising the
+	// budget of every conversation.
+	TurnBonus int
 }
 
 // capabilityProfiles is the canonical order capabilities contribute in. Keeping
@@ -37,6 +42,7 @@ func capabilityProfiles() []capabilityProfile {
 		suggestProfile(),
 		adoptProfile(),
 		patrolProfile(),
+		workspaceProfile(),
 	}
 }
 
@@ -78,8 +84,11 @@ func toolsFor(spec *Spec, sessionAgent *store.QualityAgentMessage) []toolSpec {
 }
 
 // promptFor composes a product's base prompt with the sections its selected
-// capabilities contribute and the current adoption policy.
-func promptFor(spec *Spec, sessionAgent *store.QualityAgentMessage) *agent.Prompt {
+// capabilities contribute and the current adoption policy. workspaceEnabled
+// gates the workspace fragment on the workspace-level switch: the tool set is
+// filtered the same way, so the prompt never claims tools the wake does not
+// carry.
+func promptFor(spec *Spec, sessionAgent *store.QualityAgentMessage, workspaceEnabled bool) *agent.Prompt {
 	if spec == nil {
 		return agent.NewPrompt()
 	}
@@ -91,10 +100,40 @@ func promptFor(spec *Spec, sessionAgent *store.QualityAgentMessage) *agent.Promp
 		if profile.ID == agentcapability.Adopt && !dataquality.AgentAdoptionReady(sessionAgent) {
 			continue
 		}
+		if profile.ID == agentcapability.Workspace && !workspaceEnabled {
+			continue
+		}
 		sections = append(sections, profile.Prompt(spec)...)
 	}
 	sections = append(sections, agent.PromptSection{Name: "adoption-policy", Text: adoptionPolicySection(sessionAgent, spec)})
 	return agent.NewPrompt(sections...)
+}
+
+// maxTurnsFor is a product's model-turn budget plus the bonuses its selected
+// capabilities buy. It is a pure function of the spec and the agent's
+// capabilities, so a wake's budget does not depend on runtime state.
+func maxTurnsFor(spec *Spec, sessionAgent *store.QualityAgentMessage, workspaceEnabled bool) int {
+	if spec == nil {
+		return 0
+	}
+	turns := spec.MaxTurns
+	for _, profile := range selectedCapabilities(sessionAgent) {
+		if profile.TurnBonus == 0 {
+			continue
+		}
+		// A capability buys turns only in a product it applies to and only while
+		// the wake actually carries it: the workspace capability buys nothing for
+		// a target session and nothing while an administrator turned the sandbox
+		// off.
+		if profile.ID == agentcapability.Workspace && !workspaceEnabled {
+			continue
+		}
+		if len(profile.Tools(spec)) == 0 && len(profile.Prompt(spec)) == 0 {
+			continue
+		}
+		turns += profile.TurnBonus
+	}
+	return turns
 }
 
 // validateCapabilityProfiles checks that every catalog capability has a profile

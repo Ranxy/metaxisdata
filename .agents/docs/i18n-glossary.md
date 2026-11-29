@@ -169,6 +169,7 @@ agent than reading the JSON.
 | sync | 同步 | Platform | Pulling a source's schema into the registry. | all keys | — |
 | LLM provider | LLM 提供商 | Platform | A configured model endpoint that the model-backed features can call: Explain SQL explanations, the data quality analyses and the quality agents. | all keys | — |
 | Explain SQL | 解释 SQL | Platform | The LLM-assisted SQL explanation feature. | all keys | — |
+| sandbox | 沙箱 | Platform | The temporary private workspace a quality agent drafts a report in before publishing it. It is not a data source, holds no durable state and is never backed up. | all keys | — |
 | canceled | 已取消 | Conventions | American English spelling, one l: canceled. | error., common., environment. | en-US: `cancelled` |
 | email | 邮箱 | Conventions | One word, no hyphen. | all keys | en-US: `e-mail` |
 | filter | 筛选 | Conventions | Narrowing a list. The noun and the verb are 筛选. | manualSqlManagement., metadataBrowser., auditLogs., applicationSql., home. | zh-CN: `过滤` |

@@ -27,6 +27,10 @@ const (
 	// Patrol lets an agent monitor covered targets, investigate failures and
 	// produce the scheduled patrol report.
 	Patrol = "patrol"
+	// Workspace lets the owner conversation draft long reports in a private,
+	// disposable sandbox workspace and publish the finished file to the owner.
+	// The workspace is a runtime resource, not durable agent state.
+	Workspace = "workspace"
 )
 
 // Capability is one catalog entry.
@@ -62,6 +66,12 @@ var catalog = []Capability{
 		ID:          Patrol,
 		Title:       "Patrol",
 		Description: "Monitor covered targets, investigate failures, escalate to the owner and produce the scheduled patrol report.",
+	},
+	{
+		ID:            Workspace,
+		Title:         "Workspace",
+		Description:   "Draft long reports in a private sandbox workspace with file tools and publish the finished report to the owner. The workspace is temporary and never leaves the server.",
+		RequiresModel: true,
 	},
 }
 

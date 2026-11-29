@@ -357,3 +357,18 @@ func TestSettingsFromProfileResolvesTheRunnerSwitch(t *testing.T) {
 		DataQuality: &storepb.DataQualitySetting{},
 	}).AgentRunnerEnabled)
 }
+
+// The sandbox switch is a workspace switch: off until an administrator saves it,
+// and read back as stored otherwise.
+func TestSettingsFromProfileResolvesTheAgentSandboxSwitch(t *testing.T) {
+	t.Parallel()
+
+	require.False(t, DefaultSettings().AgentSandboxEnabled)
+	require.False(t, SettingsFromProfile(nil).AgentSandboxEnabled)
+	require.False(t, SettingsFromProfile(&storepb.WorkspaceProfileSetting{
+		DataQuality: &storepb.DataQualitySetting{},
+	}).AgentSandboxEnabled)
+	require.True(t, SettingsFromProfile(&storepb.WorkspaceProfileSetting{
+		DataQuality: &storepb.DataQualitySetting{AgentSandboxEnabled: true},
+	}).AgentSandboxEnabled)
+}

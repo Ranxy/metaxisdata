@@ -10764,6 +10764,12 @@ components:
                         Whether the built-in quality agent runner may run sessions. Off by default:
                          turning it off stops agent wakes, reports and failure events. Per-agent
                          budgets and scope live on the agent.
+                agentSandboxEnabled:
+                    type: boolean
+                    description: |-
+                        Whether quality agents may use the sandbox workspace (file tools and
+                         report publishing). Off by default: agent tool sets do not grow unless an
+                         administrator turns it on.
             description: |-
                 DataQualitySetting is the stored form of the data quality settings; it mirrors
                  metaxisdata.v1.DataQualitySetting.

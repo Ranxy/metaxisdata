@@ -1051,6 +1051,50 @@ func (e *Engine) appendOwnerMessage(ctx context.Context, session *store.QualityA
 	return nil
 }
 
+// publishReport delivers one workspace file to the owner as the wake's answer.
+// The file is the source: the model wrote it with file tools, so the delivered
+// text is exactly what it last edited, not a retelling. It writes an OWNER
+// assistant row with the report intent, which is the same row the owner
+// conversation already renders.
+func (e *Engine) publishReport(ctx context.Context, session *store.QualityAgentSessionMessage, content []byte, control *wakeControl) error {
+	if !isLeadSession(session) {
+		return common.Errorf(common.NotAuthorized, "a report can be published only in the owner conversation")
+	}
+	if control != nil && control.publishedReport {
+		return common.Errorf(common.Conflict,
+			"a report was already published in this wake; edit the file and publish it in a later wake")
+	}
+	if strings.TrimSpace(string(content)) == "" {
+		return common.Errorf(common.Invalid, "the report is empty; write the report before publishing it")
+	}
+	if len(content) > maxPublishedReportBytes {
+		return common.Errorf(common.SizeExceeded,
+			"the report is too large (max %d bytes); shorten it or split it", maxPublishedReportBytes)
+	}
+	// Normalize the stored copy, not the idempotency key: a retried wake hashes the
+	// model's file bytes and must find the row it already wrote.
+	normalized, _ := e.normalizeOwnerText(ctx, session, string(content))
+	_, err := e.appendMessage(ctx, session, &store.QualityAgentTranscriptMessage{
+		Wake:           session.WakeCount + 1,
+		Role:           storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
+		Origin:         storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL,
+		Content:        normalized,
+		SenderName:     "lead",
+		Intent:         storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_REPORT,
+		Audience:       storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
+		IdempotencyKey: fmt.Sprintf("report:%d:%x", session.WakeCount+1, contentHash(string(content))),
+	})
+	if err != nil {
+		return err
+	}
+	if control != nil {
+		control.ownerFacing = true
+		control.ownerMessageWritten = true
+		control.publishedReport = true
+	}
+	return nil
+}
+
 // answerableRequest resolves a request the lead may answer. A request the lead already
 // forwarded to the owner is FORWARDED, not OPEN: the owner's reply is exactly the answer
 // it is waiting for, so both states are valid here.

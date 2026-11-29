@@ -233,13 +233,13 @@ func (r *Runner) runOnce(ctx context.Context) {
 		go func(session *store.QualityAgentSessionMessage) {
 			defer r.wg.Done()
 			defer r.inFlight.Add(-1)
-			r.host(ctx, session)
+			r.host(ctx, session, settings)
 		}(session)
 	}
 }
 
 // host runs one wake of one claimed session and persists its outcome.
-func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMessage) {
+func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMessage, settings dataquality.Settings) {
 	// The claim already stamped the session STARTING; the ticker covers the whole
 	// claimed window, including the scope and budget checks.
 	stopHeartbeat := r.startActivityHeartbeat(ctx, session)
@@ -352,7 +352,7 @@ func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMes
 
 	wakeCtx, cancel := context.WithTimeout(ctx, wakeDeadline)
 	defer cancel()
-	outcome, err := r.engine.Wake(wakeCtx, session, agentrunner.Options{})
+	outcome, err := r.engine.Wake(wakeCtx, session, agentrunner.Options{SandboxEnabled: settings.AgentSandboxEnabled})
 	if err != nil {
 		slog.Error("quality agent session wake failed",
 			slog.String("session", session.ResourceID), log.WithError(err))

@@ -4777,6 +4777,7 @@ metaxisdata.v1.DataQualitySetting.
 | weekly_digest | [QualityDigestSetting](#metaxisdata-store-QualityDigestSetting) |  |  |
 | time_zone | [string](#string) |  | IANA time zone the time variables of check filters and custom SQL are resolved in, for example &#34;Asia/Shanghai&#34;. Empty means UTC. |
 | agent_runner_enabled | [bool](#bool) |  | Whether the built-in quality agent runner may run sessions. Off by default: turning it off stops agent wakes, reports and failure events. Per-agent budgets and scope live on the agent. |
+| agent_sandbox_enabled | [bool](#bool) |  | Whether quality agents may use the sandbox workspace (file tools and report publishing). Off by default: agent tool sets do not grow unless an administrator turns it on. |
 
 
 

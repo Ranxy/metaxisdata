@@ -789,6 +789,15 @@
       }
     },
     {
+      "id": "sandbox",
+      "category": "Platform",
+      "definition": "The temporary private workspace a quality agent drafts a report in before publishing it. It is not a data source, holds no durable state and is never backed up.",
+      "translations": {
+        "en-US": "sandbox",
+        "zh-CN": "沙箱"
+      }
+    },
+    {
       "id": "canceled",
       "category": "Conventions",
       "definition": "American English spelling, one l: canceled.",

@@ -193,6 +193,23 @@ func (*fakeAgentProvider) targetResponse(request providerRequest) providerRespon
 }
 
 func (*fakeAgentProvider) leadResponse(request providerRequest) providerResponse {
+	// The workspace scenario marks its owner message and plays a complete
+	// draft -> edit -> publish loop, so the real runner, tool set and transcript
+	// writer are exercised end to end.
+	if strings.Contains(lastUserContent(request), "[workspace report]") {
+		switch {
+		case !hasToolResult(request, "Created file report.md"):
+			return toolCallResponse("call_ws_write", "write_workspace_file",
+				`{"path":"report.md","content":"# Draft\n- one fact"}`)
+		case !hasToolResult(request, "has been updated"):
+			return toolCallResponse("call_ws_edit", "edit_workspace_file",
+				`{"path":"report.md","old_string":"# Draft","new_string":"# Quality report"}`)
+		case !hasToolResult(request, "Published report report.md"):
+			return toolCallResponse("call_ws_publish", "publish_report", `{"path":"report.md"}`)
+		default:
+			return providerResponse{Content: "published"}
+		}
+	}
 	requestName := requestNameFromHistory(request)
 	if strings.Contains(lastUserContent(request), "A person asked something above") {
 		if requestName == "" {

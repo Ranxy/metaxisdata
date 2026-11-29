@@ -104,7 +104,7 @@ PG_URL='postgres://<user>:<password>@<db-host>:5432/<database>?sslmode=disable' 
 
 **绝不能让新旧二进制并行运行。** 早于 connected-app 刷新凭据的二进制在刷新时会删除并重新插入授权行，把已吊销的连接静默恢复成未吊销。请先停掉所有旧副本，再启动新二进制。回滚到旧二进制也是同样的效果：如果必须回滚，请恢复升级前的数据库备份，并轮换部署的签名密钥（`AUTH_SECRET` setting）——所有未过期的令牌都会停止验签，而备份之后做出的吊销也随备份一起丢失，需要重新吊销受影响的已连接应用。
 
-`PG_URL` 与加密密钥两个变量由服务端自身读取，对二进制同样有效。其余 `METAXISDATA_*` 变量属于镜像入口脚本的映射——在裸宿主机上请改用与之对应的 flag：`--port`、`--debug`、`--enable-json-logging`、`--cors-allow-origins`、`--trusted-proxies`、`--metrics-addr`。
+`PG_URL` 与加密密钥两个变量由服务端自身读取，对二进制同样有效。其余 `METAXISDATA_*` 变量属于镜像入口脚本的映射——在裸宿主机上请改用与之对应的 flag：`--port`、`--debug`、`--enable-json-logging`、`--cors-allow-origins`、`--trusted-proxies`、`--metrics-addr`、`--agent-workspace-root`。
 
 ```bash
 PG_URL='postgres://<user>:<password>@<db-host>:5432/<database>?sslmode=disable' \
@@ -135,6 +135,7 @@ PG_URL='postgres://<user>:<password>@<db-host>:5432/<database>?sslmode=disable' 
 | `METAXISDATA_CORS_ALLOW_ORIGINS` | 允许携带凭据调用 API 的浏览器源，逗号分隔。仅当 SPA 由另一个源提供时需要；留空则不安装任何 CORS 中间件。 |
 | `METAXISDATA_TRUSTED_PROXIES` | 记录审计来源地址时可以采信其 `X-Forwarded-For` 的 peer IP/CIDR，逗号分隔（第 4 步）。 |
 | `METAXISDATA_METRICS_ADDR` | 可选。Prometheus 指标端点的监听地址，例如 `127.0.0.1:9090`；不设置则关闭。该端点匿名且**从不在 API 端口**提供服务，请只绑到抓取方能访问的接口。见 [Prometheus 指标](#prometheus-指标)。 |
+| `METAXISDATA_AGENT_WORKSPACE_ROOT` | 可选。质量 agent 私有工作区的根目录，owner 对话在其中起草报告后再发布。不设置则使用 `<tmpdir>/metaxisdata-agent-workspaces`。该目录是进程本地的：每个服务端进程使用自己的 `run-<pid>` 子目录并只清空它（已存在但没有工作区标记的目录会被拒绝而不是清空），且**不会**被备份，因此重启后只有已发布的报告（最多 64 KiB）会保留。单个工作区有 32 MiB 上限；在 `--read-only` 部署中，请给 `/tmp` 一个限容的可写文件系统，例如 `--tmpfs /tmp:size=512m`。见 [data-quality.md](data-quality.md)（英文）。 |
 
 另有两个变量属于宿主机设置而非部署配置，服务端会从环境中读取：`SSH_AUTH_SOCK`，当数据源没有内联 SSH 私钥时 SSH 隧道使用的 ssh-agent socket；以及 `TZ`，日志时间戳所遵循的进程时区（不设置即为 UTC）。
 

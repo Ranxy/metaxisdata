@@ -247,6 +247,15 @@ export declare type DataQualitySetting = Message<"metaxisdata.v1.DataQualitySett
    * @generated from field: bool agent_runner_enabled = 15;
    */
   agentRunnerEnabled: boolean;
+
+  /**
+   * Whether quality agents may use the sandbox workspace (file tools and
+   * report publishing). Off by default: agent tool sets do not grow unless an
+   * administrator turns it on.
+   *
+   * @generated from field: bool agent_sandbox_enabled = 31;
+   */
+  agentSandboxEnabled: boolean;
 };
 
 /**
