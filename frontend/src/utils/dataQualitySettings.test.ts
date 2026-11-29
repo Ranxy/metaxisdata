@@ -7,6 +7,13 @@ import {
   QualityDigestSettingSchema,
 } from "@/types/proto-es/v1/setting_service_pb";
 import {
+  AGENT_FILE_DAILY_FILE_LIMIT_MAX,
+  AGENT_FILE_DAILY_MIB_MAX,
+  AGENT_FILE_MAX_ATTACHMENTS_MAX,
+  AGENT_FILE_MAX_MIB,
+  AGENT_FILE_MAX_UPLOADS_PER_WAKE_MAX,
+  AGENT_FILE_MIN_MIB,
+  bytesToMiBInput,
   DAILY_LLM_ANALYSIS_LIMIT_MAX,
   type DataQualitySettingsForm,
   DIGEST_TIME_PATTERN,
@@ -17,6 +24,7 @@ import {
   llmDisabled,
   MAX_COLUMNS_PER_ANALYSIS_MAX,
   MAX_DAILY_COLUMN_ANALYSIS_LIMIT,
+  mibInputToBytes,
   SETTINGS_VALIDATION_PREFIX,
   settingsToForm,
   validateSettingsForm,
@@ -37,6 +45,11 @@ function baseForm(
     dailyLlmAnalysisLimit: "",
     llmConcurrencyLimit: "",
     maxColumnsPerAnalysis: "",
+    agentFileMaxMiB: "",
+    agentFileMaxAttachmentsPerMessage: "",
+    agentFileMaxUploadsPerWake: "",
+    agentFileDailyFileLimit: "",
+    agentFileDailyMiB: "",
     sendSampleValuesToLlm: false,
     checkTimeZone: "",
     weeklyDigest: {
@@ -71,6 +84,11 @@ describe("settingsToForm", () => {
         dailyLlmAnalysisLimit: 5000,
         llmConcurrencyLimit: 12,
         maxColumnsPerAnalysis: 50,
+        agentFileMaxBytes: 2n * 1024n * 1024n,
+        agentFileMaxAttachmentsPerMessage: 3,
+        agentFileMaxUploadsPerWake: 4,
+        agentFileDailyFileLimit: 25,
+        agentFileDailyByteLimit: 128n * 1024n * 1024n,
         sendSampleValuesToLlm: true,
         timeZone: "Asia/Shanghai",
       })
@@ -87,6 +105,11 @@ describe("settingsToForm", () => {
       dailyLlmAnalysisLimit: "5000",
       llmConcurrencyLimit: "12",
       maxColumnsPerAnalysis: "50",
+      agentFileMaxMiB: "2",
+      agentFileMaxAttachmentsPerMessage: "3",
+      agentFileMaxUploadsPerWake: "4",
+      agentFileDailyFileLimit: "25",
+      agentFileDailyMiB: "128",
       sendSampleValuesToLlm: true,
       checkTimeZone: "Asia/Shanghai",
       // No digest stored yet: show the schedule the server resolves instead.
@@ -150,6 +173,11 @@ describe("formToSetting", () => {
       dailyLlmAnalysisLimit: 5000,
       llmConcurrencyLimit: 12,
       maxColumnsPerAnalysis: 50,
+      agentFileMaxBytes: 4n * 1024n * 1024n,
+      agentFileMaxAttachmentsPerMessage: 5,
+      agentFileMaxUploadsPerWake: 5,
+      agentFileDailyFileLimit: 20,
+      agentFileDailyByteLimit: 128n * 1024n * 1024n,
       sendSampleValuesToLlm: true,
       timeZone: "Europe/Berlin",
       weeklyDigest: create(QualityDigestSettingSchema, {
@@ -211,6 +239,11 @@ describe("formToSetting", () => {
         dailyLlmAnalysisLimit: "",
         llmConcurrencyLimit: "",
         maxColumnsPerAnalysis: "",
+        agentFileMaxMiB: "",
+        agentFileMaxAttachmentsPerMessage: "",
+        agentFileMaxUploadsPerWake: "",
+        agentFileDailyFileLimit: "",
+        agentFileDailyMiB: "",
       })
     );
     expect(setting.llmProviderProfile).toBe("llmProfiles/p2");
@@ -221,6 +254,11 @@ describe("formToSetting", () => {
     expect(setting.dailyLlmAnalysisLimit).toBe(0);
     expect(setting.llmConcurrencyLimit).toBe(0);
     expect(setting.maxColumnsPerAnalysis).toBe(0);
+    expect(setting.agentFileMaxBytes).toBe(0n);
+    expect(setting.agentFileMaxAttachmentsPerMessage).toBe(0);
+    expect(setting.agentFileMaxUploadsPerWake).toBe(0);
+    expect(setting.agentFileDailyFileLimit).toBe(0);
+    expect(setting.agentFileDailyByteLimit).toBe(0n);
     expect(setting.defaultScheduleInterval?.seconds).toBe(3_600n);
   });
 
@@ -508,5 +546,102 @@ describe("digest vocabulary", () => {
     for (const zone of ["", "Mars/Olympus", "GMT+8"]) {
       expect(isValidTimeZone(zone)).toBe(false);
     }
+  });
+});
+
+describe("agent file quotas", () => {
+  it("shows a byte limit as MiB and keeps the 64 KiB minimum exact", () => {
+    expect(bytesToMiBInput(4n * 1024n * 1024n)).toBe("4");
+    expect(bytesToMiBInput(128n * 1024n * 1024n)).toBe("128");
+    expect(bytesToMiBInput(64n * 1024n)).toBe("0.0625");
+    expect(bytesToMiBInput(undefined)).toBe("");
+    expect(bytesToMiBInput(0n)).toBe("");
+  });
+
+  it("converts the MiB fields back to bytes and treats blank as the default", () => {
+    expect(mibInputToBytes("2")).toBe(2n * 1024n * 1024n);
+    expect(mibInputToBytes("0.0625")).toBe(64n * 1024n);
+    expect(mibInputToBytes(" 128 ")).toBe(128n * 1024n * 1024n);
+    expect(mibInputToBytes("")).toBe(0n);
+    expect(mibInputToBytes("0")).toBe(0n);
+    expect(mibInputToBytes("not a size")).toBe(0n);
+  });
+
+  it("writes the MiB fields as bytes and the counts as integers", () => {
+    const setting = formToSetting(
+      baseForm({
+        agentFileMaxMiB: "1.5",
+        agentFileMaxAttachmentsPerMessage: "3",
+        agentFileMaxUploadsPerWake: "4",
+        agentFileDailyFileLimit: "25",
+        agentFileDailyMiB: "64",
+      })
+    );
+
+    expect(setting.agentFileMaxBytes).toBe(1_572_864n);
+    expect(setting.agentFileMaxAttachmentsPerMessage).toBe(3);
+    expect(setting.agentFileMaxUploadsPerWake).toBe(4);
+    expect(setting.agentFileDailyFileLimit).toBe(25);
+    expect(setting.agentFileDailyByteLimit).toBe(64n * 1024n * 1024n);
+  });
+
+  it("accepts zero and the documented ceilings", () => {
+    expect(
+      validateSettingsForm(
+        baseForm({
+          agentFileMaxMiB: String(AGENT_FILE_MAX_MIB),
+          agentFileMaxAttachmentsPerMessage: String(
+            AGENT_FILE_MAX_ATTACHMENTS_MAX
+          ),
+          agentFileMaxUploadsPerWake: String(
+            AGENT_FILE_MAX_UPLOADS_PER_WAKE_MAX
+          ),
+          agentFileDailyFileLimit: String(AGENT_FILE_DAILY_FILE_LIMIT_MAX),
+          agentFileDailyMiB: String(AGENT_FILE_DAILY_MIB_MAX),
+        })
+      )
+    ).toEqual([]);
+    expect(
+      validateSettingsForm(
+        baseForm({
+          agentFileMaxMiB: "0",
+          agentFileMaxAttachmentsPerMessage: "0",
+          agentFileMaxUploadsPerWake: "0",
+          agentFileDailyFileLimit: "0",
+          agentFileDailyMiB: "0",
+        })
+      )
+    ).toEqual([]);
+    expect(
+      validateSettingsForm(
+        baseForm({ agentFileMaxMiB: String(AGENT_FILE_MIN_MIB) })
+      )
+    ).toEqual([]);
+  });
+
+  it("refuses a size outside the range and a count past its ceiling", () => {
+    const issues = validateSettingsForm(
+      baseForm({
+        agentFileMaxMiB: "5",
+        agentFileMaxAttachmentsPerMessage: "21",
+        agentFileMaxUploadsPerWake: "21",
+        agentFileDailyFileLimit: "501",
+        agentFileDailyMiB: "0.5",
+      })
+    ).map((issue) => issue.key);
+
+    expect(issues).toEqual([
+      `${SETTINGS_VALIDATION_PREFIX}agentFileMaxBytesInvalid`,
+      `${SETTINGS_VALIDATION_PREFIX}agentFileMaxAttachmentsPerMessageInvalid`,
+      `${SETTINGS_VALIDATION_PREFIX}agentFileMaxUploadsPerWakeInvalid`,
+      `${SETTINGS_VALIDATION_PREFIX}agentFileDailyFileLimitInvalid`,
+      `${SETTINGS_VALIDATION_PREFIX}agentFileDailyByteLimitInvalid`,
+    ]);
+    // The single-file limit may tighten below the sandbox ceiling but not vanish.
+    expect(
+      validateSettingsForm(baseForm({ agentFileMaxMiB: "0.01" })).map(
+        (issue) => issue.key
+      )
+    ).toContain(`${SETTINGS_VALIDATION_PREFIX}agentFileMaxBytesInvalid`);
   });
 });

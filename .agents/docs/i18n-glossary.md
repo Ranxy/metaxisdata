@@ -248,4 +248,7 @@ agent than reading the JSON.
 | coverage gap | 覆盖缺口 | Data Quality | A declared requirement that no enabled check satisfies and that no valid exemption waives. It is not the same number as the coverage rate. | dataQuality. | — |
 | context window | 上下文窗口 | Platform | The largest combined request and response context one model accepts, in tokens. The quality agent uses it to decide when to compact a conversation. | llmProvider. | — |
 | max output tokens | 最大输出 token 数 | Platform | The output-token ceiling one model call requests from a model. | llmProvider. | — |
+| file | 文件 | Data Quality | One stored artifact a quality agent hands to a person; it is fetched by name and saved under its display name. | qualityAgent., dataQualitySettings. | zh-CN: `档案`, `文檔` |
+| attachment | 附件 | Data Quality | A delivered file carried by one owner-visible agent message. | qualityAgent., dataQualitySettings. | zh-CN: `附带文件`, `附档` |
+| download | 下载 | Data Quality | The act of streaming a delivered file's bytes into the browser. | qualityAgent., dataQualitySettings. | zh-CN: `下載` |
 <!-- END GENERATED GLOSSARY -->

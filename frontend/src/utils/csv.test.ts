@@ -3,9 +3,7 @@ import {
   collectCsvStream,
   csvCell,
   csvEscape,
-  downloadBlob,
   downloadCsv,
-  fileTimestamp,
   toCsv,
 } from "./csv";
 
@@ -54,12 +52,6 @@ describe("csv", () => {
         ]
       )
     ).toBe('"a","b"\n"1","x"\n"2","y""z"');
-  });
-
-  it("stamps a filename-safe local time", () => {
-    expect(fileTimestamp(new Date(2026, 8, 26, 12, 8, 30))).toBe(
-      "20260926-120830"
-    );
   });
 
   it("downloads through a temporary anchor and revokes the object URL", () => {
@@ -140,25 +132,5 @@ describe("csv", () => {
 
     expect(file.rowCount).toBe(100_000n);
     expect(file.truncated).toBe(true);
-  });
-
-  it("downloads an assembled blob under its name", () => {
-    const createObjectURL = vi.fn(() => "blob:report");
-    const revokeObjectURL = vi.fn();
-    vi.stubGlobal("URL", { createObjectURL, revokeObjectURL });
-    const clicked: HTMLAnchorElement[] = [];
-    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
-      this: HTMLAnchorElement
-    ) {
-      clicked.push(this);
-    });
-    const blob = new Blob(["<html></html>"], { type: "text/html" });
-
-    downloadBlob(blob, "quality-report.html");
-
-    expect(createObjectURL).toHaveBeenCalledWith(blob);
-    expect(clicked[0]?.download).toBe("quality-report.html");
-    expect(revokeObjectURL).toHaveBeenCalledWith("blob:report");
-    expect(document.body.querySelector("a")).toBeNull();
   });
 });

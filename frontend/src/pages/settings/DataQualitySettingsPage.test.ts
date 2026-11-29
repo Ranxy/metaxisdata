@@ -1051,4 +1051,70 @@ describe("DataQualitySettingsPage", () => {
       i18n.global.t("dataQualitySettings.llmProfileHint")
     );
   });
+
+  it("loads the resolved agent quotas and saves the MiB fields as bytes", async () => {
+    mocks.getWorkspaceProfileSetting.mockResolvedValue(
+      create(WorkspaceProfileSettingSchema, {
+        dataQuality: create(DataQualitySettingSchema, {
+          agentSandboxEnabled: true,
+          agentFileMaxBytes: 4n * 1024n * 1024n,
+          agentFileMaxAttachmentsPerMessage: 5,
+          agentFileMaxUploadsPerWake: 5,
+          agentFileDailyFileLimit: 20,
+          agentFileDailyByteLimit: 128n * 1024n * 1024n,
+        }),
+      })
+    );
+    const wrapper = await mountPage();
+
+    // The API returns the resolved values, so an untouched workspace shows the
+    // effective limits instead of an empty field.
+    expect(
+      (
+        wrapper.find("#dq-setting-agent-file-max-mib")
+          .element as HTMLInputElement
+      ).value
+    ).toBe("4");
+    expect(
+      (
+        wrapper.find("#dq-setting-agent-file-max-attachments")
+          .element as HTMLInputElement
+      ).value
+    ).toBe("5");
+    expect(
+      (
+        wrapper.find("#dq-setting-agent-file-daily-mib")
+          .element as HTMLInputElement
+      ).value
+    ).toBe("128");
+
+    await wrapper.find("#dq-setting-agent-file-max-mib").setValue("2");
+    await wrapper.find("#dq-setting-agent-file-daily-mib").setValue("64");
+    await saveButton(wrapper)?.trigger("click");
+    await flushPromises();
+
+    expect(mocks.updateDataQualitySetting).toHaveBeenCalledTimes(1);
+    const setting = mocks.updateDataQualitySetting.mock.calls[0]?.[0];
+    expect(setting.agentFileMaxBytes).toBe(2n * 1024n * 1024n);
+    expect(setting.agentFileMaxAttachmentsPerMessage).toBe(5);
+    expect(setting.agentFileMaxUploadsPerWake).toBe(5);
+    expect(setting.agentFileDailyFileLimit).toBe(20);
+    expect(setting.agentFileDailyByteLimit).toBe(64n * 1024n * 1024n);
+  });
+
+  it("refuses a single-file limit above the sandbox read limit", async () => {
+    const wrapper = await mountPage();
+
+    await wrapper.find("#dq-setting-agent-file-max-mib").setValue("8");
+    await saveButton(wrapper)?.trigger("click");
+    await flushPromises();
+
+    expect(mocks.updateDataQualitySetting).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain(
+      i18n.global.t("dataQualitySettings.validation.agentFileMaxBytesInvalid", {
+        min: 0.0625,
+        max: 4,
+      })
+    );
+  });
 });

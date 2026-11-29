@@ -163,6 +163,10 @@
                         :content="message.content"
                         :final="true"
                       />
+                      <QualityAgentFileList
+                        v-if="message.attachments.length > 0"
+                        :files="message.attachments"
+                      />
                     </div>
                   </div>
                 </div>
@@ -727,6 +731,7 @@ import QualityAgentAskCard from "@/components/data-quality/QualityAgentAskCard.v
 import QualityAgentBreadcrumb from "@/components/data-quality/QualityAgentBreadcrumb.vue";
 import QualityAgentCaseActivity from "@/components/data-quality/QualityAgentCaseActivity.vue";
 import QualityAgentDismissBubble from "@/components/data-quality/QualityAgentDismissBubble.vue";
+import QualityAgentFileList from "@/components/data-quality/QualityAgentFileList.vue";
 import QualityAgentSubagentList from "@/components/data-quality/QualityAgentSubagentList.vue";
 import QualityAgentTabs from "@/components/data-quality/QualityAgentTabs.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
@@ -1067,7 +1072,9 @@ const visibleMessages = computed(() =>
     (message) =>
       (message.role === QualityAgentMessageRole.USER ||
         message.role === QualityAgentMessageRole.ASSISTANT) &&
-      message.content.trim() !== ""
+      // An assistant turn may deliver files with an empty body: the attachments
+      // are the message, so it must stay visible.
+      (message.content.trim() !== "" || message.attachments.length > 0)
   )
 );
 const agentId = computed(() => String(route.params.agentId));

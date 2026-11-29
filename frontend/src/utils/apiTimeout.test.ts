@@ -60,14 +60,16 @@ describe("requestTimeoutMs", () => {
     ).toBeUndefined();
   });
 
-  it("leaves the streamed CSV and report exports alone", () => {
-    // A large export walks or renders the same rows the list RPCs serve; the
-    // default 60s ceiling would cancel it mid-file.
+  it("leaves the streamed CSV, report and file downloads alone", () => {
+    // A large export walks or renders the same rows the list RPCs serve, and a
+    // delivered file streams its bytes; the default 60s ceiling would cancel
+    // either mid-transfer.
     for (const method of [
       "ExportQualityExecutions",
       "ExportQualityIssues",
       "ExportQualityTargets",
       "ExportQualityReport",
+      "DownloadQualityAgentFile",
     ]) {
       expect(
         requestTimeoutMs(`/metaxisdata.v1.DataQualityService/${method}`)
