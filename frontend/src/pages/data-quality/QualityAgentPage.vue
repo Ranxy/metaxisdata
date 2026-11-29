@@ -1077,15 +1077,22 @@ const agentName = computed(() =>
 const sessionsRoute = computed(() =>
   qualityAgentSessionsRoute(agentName.value)
 );
-const draftsRoute = computed(() => qualityAgentDraftsRoute(agentName.value));
+const pendingDraftCount = computed(
+  () => agent.value?.adoptionStatus?.pendingDraftCount ?? 0
+);
 // The status card carries the queue depth; the link says what the owner can do
-// about it, and when nothing waits it still opens the decided history.
-const draftsLinkLabel = computed(() => {
-  const pending = agent.value?.adoptionStatus?.pendingDraftCount ?? 0;
-  return pending > 0
-    ? t("qualityAgent.draftsReviewLink", { count: pending })
-    : t("qualityAgent.draftsHistoryLink");
-});
+// about it, and when nothing waits it opens the page on every status so the
+// decided history is actually there.
+const draftsRoute = computed(() =>
+  pendingDraftCount.value > 0
+    ? qualityAgentDraftsRoute(agentName.value)
+    : qualityAgentDraftsRoute(agentName.value, "", "0")
+);
+const draftsLinkLabel = computed(() =>
+  pendingDraftCount.value > 0
+    ? t("qualityAgent.draftsReviewLink", { count: pendingDraftCount.value })
+    : t("qualityAgent.draftsHistoryLink")
+);
 
 function sessionRoute(session: QualityAgentSession) {
   return qualityAgentSessionRoute(agentName.value, session.name);

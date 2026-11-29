@@ -615,7 +615,7 @@ func (s *DataQualityService) qualityAgentConversationAccess(ctx context.Context,
 	}
 	if !admin {
 		return nil, connect.NewError(connect.CodePermissionDenied,
-			errors.New("only the owner or an administrator may read this conversation"))
+			errors.New("only the owner or an administrator may read this agent"))
 	}
 	return agent, nil
 }

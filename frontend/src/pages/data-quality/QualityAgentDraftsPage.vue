@@ -115,11 +115,19 @@
         <EmptyState
           v-if="drafts.length === 0"
           :icon="Sparkles"
-          :title="t('qualityAgent.draftsEmptyTitle')"
+          :title="emptyTitle"
           :description="emptyDescription"
         >
           <Button
-            v-if="appliedStatus !== String(QualitySuggestionStatus.PENDING) || appliedTarget"
+            v-if="appliedStatus === PENDING && !appliedTarget"
+            variant="outline"
+            size="sm"
+            @click="showAllStatuses"
+          >
+            {{ t("dataQuality.suggestions.viewAllStatuses") }}
+          </Button>
+          <Button
+            v-else
             variant="outline"
             size="sm"
             @click="clearFilters"
@@ -128,8 +136,10 @@
           </Button>
         </EmptyState>
 
-        <div v-else>
-          <Table class="[&_th]:whitespace-nowrap">
+        <Table
+          v-else
+          class="[&_th]:whitespace-nowrap"
+        >
             <TableHeader>
               <TableRow>
                 <TableHead>{{ t("qualityAgent.draftsColumnDraft") }}</TableHead>
@@ -327,18 +337,22 @@
                 </TableRow>
               </template>
             </TableBody>
-          </Table>
+        </Table>
 
-          <div class="px-6 pb-6">
-            <TablePager
-              v-model:page-size="pageSize"
-              :has-previous="hasPrevious"
-              :has-next="hasNext"
-              :disabled="isLoading || busy"
-              @previous="goPrevious"
-              @next="goNext"
-            />
-          </div>
+        <!-- The pager stays mounted when an approval drains the page, so page two
+             can walk back instead of dead-ending on the empty state. -->
+        <div
+          v-if="drafts.length > 0 || hasPrevious"
+          class="px-6 pb-6"
+        >
+          <TablePager
+            v-model:page-size="pageSize"
+            :has-previous="hasPrevious"
+            :has-next="hasNext"
+            :disabled="isLoading || busy"
+            @previous="goPrevious"
+            @next="goNext"
+          />
         </div>
       </PageState>
     </Card>
@@ -626,12 +640,21 @@ const groupedDrafts = computed(() =>
   groupSuggestionsByTarget(drafts.value, instanceTitles.value)
 );
 
-const emptyDescription = computed(() => {
-  if (appliedStatus.value !== PENDING || appliedTarget.value !== "") {
-    return t("qualityAgent.draftsEmptyFiltered");
-  }
-  return t("qualityAgent.draftsEmptyDescription");
-});
+const hasFilters = computed(
+  () => appliedStatus.value !== PENDING || appliedTarget.value !== ""
+);
+
+const emptyTitle = computed(() =>
+  hasFilters.value
+    ? t("qualityAgent.draftsEmptyFilteredTitle")
+    : t("qualityAgent.draftsEmptyTitle")
+);
+
+const emptyDescription = computed(() =>
+  hasFilters.value
+    ? t("qualityAgent.draftsEmptyFiltered")
+    : t("qualityAgent.draftsEmptyDescription")
+);
 
 const targetFilterLabel = computed(() =>
   suggestionTargetLabel(appliedTarget.value, instanceTitle(appliedTarget.value))
@@ -715,6 +738,15 @@ function clearFilters() {
   void resetPage();
 }
 
+/** The pending-empty action: show the decided history on the same page. */
+function showAllStatuses() {
+  status.value = "-";
+  appliedStatus.value = "-";
+  appliedTarget.value = "";
+  urlFilters.write({ status: "-", target: "" });
+  void resetPage();
+}
+
 async function loadAgent() {
   agentError.value = "";
   try {
@@ -760,7 +792,11 @@ async function runApproval(targetGuid: string, drafts: string[] = []) {
       failed: result.failed,
       remaining: result.remainingPending,
     });
-    if (result.failed > 0) {
+    if (result.adopted === 0 && result.skipped === 0 && result.failed === 0) {
+      // A target filter can outlive the drafts it named; a success toast reporting
+      // "approved 0" would read as if something happened.
+      notify.info(t("qualityAgent.draftApproveNothing"));
+    } else if (result.failed > 0) {
       notify.warning(message);
     } else {
       notify.success(message);

@@ -64,18 +64,27 @@ export function qualityAgentSessionsRoute(name: string) {
 
 /**
  * Builds the agent's draft-list route. A target GUID narrows the list to one
- * subagent's drafts; the approval ask uses it to open the drafts it is about.
+ * subagent's drafts (the approval ask uses it to open the drafts it is about); a
+ * status uses the page's own encoding, where `0` is every status and an absent
+ * value opens on pending.
  */
-export function qualityAgentDraftsRoute(name: string, targetGuid = "") {
+export function qualityAgentDraftsRoute(
+  name: string,
+  targetGuid = "",
+  status = ""
+) {
   const params = qualityAgentRouteParams(name);
   if (params === undefined) {
     return { name: "QualityAgents" };
   }
-  return {
-    name: "QualityAgentDrafts",
-    params,
-    query: targetGuid === "" ? {} : { target: targetGuid },
-  };
+  const query: Record<string, string> = {};
+  if (targetGuid !== "") {
+    query.target = targetGuid;
+  }
+  if (status !== "") {
+    query.status = status;
+  }
+  return { name: "QualityAgentDrafts", params, query };
 }
 
 /** The resource id inside `workspaces/{workspace}/qualityAgentSessions/{id}`. */

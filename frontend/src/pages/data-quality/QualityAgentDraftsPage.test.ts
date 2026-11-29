@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { Select } from "@/components/ui/select";
+import { notify } from "@/lib/notify";
 import { i18n } from "@/locales";
 import { useAuthStore } from "@/store/modules/auth";
 import {
@@ -40,6 +41,15 @@ vi.mock("@/api/data-quality", async (importOriginal) => ({
 
 vi.mock("@/api/instance", () => ({
   listAllInstances: vi.fn().mockResolvedValue([]),
+}));
+
+vi.mock("@/lib/notify", () => ({
+  notify: {
+    success: vi.fn(),
+    warning: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+  },
 }));
 
 const AGENT = "workspaces/ws/qualityAgents/agent-1";
@@ -107,12 +117,6 @@ function drafts() {
         ORDERS,
         QualitySuggestionStatus.PENDING,
         "The ETL may be between runs."
-      ),
-      draft(
-        "workspaces/ws/qualitySuggestions/draft-2",
-        "Orders must stay fresh",
-        ORDERS,
-        QualitySuggestionStatus.REJECTED
       ),
       draft(
         "workspaces/ws/qualitySuggestions/draft-3",
@@ -206,7 +210,6 @@ describe("QualityAgentDraftsPage", () => {
       signal: expect.any(AbortSignal),
     });
     expect(wrapper.text()).toContain("Orders should have rows");
-    expect(wrapper.text()).toContain("Orders must stay fresh");
     expect(wrapper.text()).toContain("Customers need rows");
     // The agent's own objection is shown beside the draft it is about.
     expect(wrapper.text()).toContain(
@@ -215,6 +218,45 @@ describe("QualityAgentDraftsPage", () => {
     // A target is the subagent: its drafts sit under its own header.
     expect(wrapper.text()).toContain("inst1 · db1 · public · orders");
     expect(wrapper.text()).toContain("inst1 · db1 · public · customers");
+    wrapper.unmount();
+  });
+
+  it("renders decided history without offering approval on it", async () => {
+    mocks.listQualityAgentDrafts.mockResolvedValue({
+      items: [
+        draft(
+          "workspaces/ws/qualitySuggestions/draft-2",
+          "Orders must stay fresh",
+          ORDERS,
+          QualitySuggestionStatus.REJECTED
+        ),
+      ],
+      nextPageToken: "",
+    });
+    const { wrapper } = await mountPage({
+      status: String(QualitySuggestionStatus.REJECTED),
+    });
+    expect(wrapper.text()).toContain("Orders must stay fresh");
+    expect(
+      wrapper.findAll("button").filter((button) => button.text() === "Approve")
+    ).toHaveLength(0);
+    wrapper.unmount();
+  });
+
+  it("reports an approval that had nothing to approve as information", async () => {
+    mocks.adoptQualityAgentPendingSuggestions.mockResolvedValue({
+      adopted: 0,
+      skipped: 0,
+      failed: 0,
+      remainingPending: 0,
+    });
+    const { wrapper } = await mountPage();
+    await buttonByText(wrapper, "Approve all pending drafts")?.trigger("click");
+    await flushPromises();
+    expect(notify.info).toHaveBeenCalledWith(
+      "Nothing left to approve; the queue is already empty."
+    );
+    expect(notify.success).not.toHaveBeenCalled();
     wrapper.unmount();
   });
 
@@ -298,6 +340,57 @@ describe("QualityAgentDraftsPage", () => {
     });
     const { wrapper } = await mountPage();
     expect(wrapper.text()).toContain("No draft waiting");
+    const showAll = buttonByText(wrapper, "Show all statuses");
+    expect(showAll).toBeDefined();
+    await showAll?.trigger("click");
+    await flushPromises();
+    expect(mocks.listQualityAgentDrafts).toHaveBeenLastCalledWith(
+      AGENT,
+      expect.objectContaining({
+        status: QualitySuggestionStatus.UNSPECIFIED,
+        targetGuid: "",
+      })
+    );
+    wrapper.unmount();
+  });
+
+  it("carries the target and status filters together", async () => {
+    await mountPage({
+      target: ORDERS,
+      status: String(QualitySuggestionStatus.REJECTED),
+    });
+    expect(mocks.listQualityAgentDrafts).toHaveBeenCalledWith(
+      AGENT,
+      expect.objectContaining({
+        status: QualitySuggestionStatus.REJECTED,
+        targetGuid: ORDERS,
+      })
+    );
+  });
+
+  it("offers the target action only where a pending draft remains", async () => {
+    mocks.listQualityAgentDrafts.mockResolvedValue({
+      items: [
+        draft(
+          "workspaces/ws/qualitySuggestions/draft-1",
+          "Orders should have rows",
+          ORDERS
+        ),
+        draft(
+          "workspaces/ws/qualitySuggestions/draft-2",
+          "Customers were rejected",
+          CUSTOMERS,
+          QualitySuggestionStatus.REJECTED
+        ),
+      ],
+      nextPageToken: "",
+    });
+    const { wrapper } = await mountPage();
+    expect(
+      wrapper
+        .findAll("button")
+        .filter((button) => button.text().includes("Approve target"))
+    ).toHaveLength(1);
     wrapper.unmount();
   });
 

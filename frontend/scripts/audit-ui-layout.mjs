@@ -102,8 +102,9 @@ const ROUTES = [
   // and the list cards only.
   { path: "/data-quality/agents", name: "data quality agents" },
   // The target workspace route needs a real target GUID, like the rule detail,
-  // so it is not registered here; its layout invariants are exercised by its
-  // page test instead.
+  // and the agent detail routes (home, subagents, drafts) need a real agent id,
+  // so they are not registered here; their layout invariants are exercised by
+  // their page tests instead.
   // The cross-target directory replaced the old rule list; the target workspace
   // is where checks are authored, so no "new rule" route is audited.
   { path: "/data-quality/checks", name: "data quality checks", tableTopMaxY: 260 },

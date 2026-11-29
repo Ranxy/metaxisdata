@@ -631,15 +631,45 @@ func TestListQualityAgentDraftsIsOwnerOrAdministrator(t *testing.T) {
 	resourceID := fmt.Sprintf("itlist%d", fixtureSequence.Add(1))
 	queueAgentDraft(t, f.agent.ID, f.targetGUID, resourceID, "itlist-http-signature", "unique id", "id")
 	draftName := common.FormatWorkspace(f.workspaceID) + "/qualitySuggestions/" + resourceID
+	// A target outside the agent's database scope is still the agent's draft: the owner
+	// must see it here even though the review queue's suggest scope cannot.
+	outsideID := fmt.Sprintf("itlist%d-outside", fixtureSequence.Add(1))
+	queueAgentDraft(t, f.agent.ID, "another-instance;another_db;;users", outsideID,
+		"itlist-http-outside", "outside target", "id")
+	outsideName := common.FormatWorkspace(f.workspaceID) + "/qualitySuggestions/" + outsideID
 	request := &v1pb.ListQualityAgentDraftsRequest{Parent: f.agentName, PageSize: 50}
 
 	admin, err := f.dataQuality.ListQualityAgentDrafts(f.ctx, withToken(f.adminToken, request))
 	require.NoError(t, err)
 	require.Contains(t, draftNames(admin.Msg.GetQualitySuggestions()), draftName)
+	require.Contains(t, draftNames(admin.Msg.GetQualitySuggestions()), outsideName)
 
 	owner, err := f.dataQuality.ListQualityAgentDrafts(f.ctx, withToken(f.ownerToken, request))
 	require.NoError(t, err)
 	require.Contains(t, draftNames(owner.Msg.GetQualitySuggestions()), draftName)
+	require.Contains(t, draftNames(owner.Msg.GetQualitySuggestions()), outsideName)
+	// The read reports the caller's target permissions like the review queue does; the
+	// in-scope target grants suggest through the agent's derived owner role, the
+	// out-of-scope one grants nothing.
+	for _, draft := range owner.Msg.GetQualitySuggestions() {
+		switch draft.GetName() {
+		case draftName:
+			require.Contains(t, draft.GetViewerPermissions(), "metaxisdata.dataQuality.suggest")
+		case outsideName:
+			require.Empty(t, draft.GetViewerPermissions())
+		default:
+			// The listing test seeds exactly these two drafts.
+		}
+	}
+	// This is the gap the read exists for: the owner's review queue cannot see what the
+	// agent proposed outside the databases the owner's grant covers.
+	queue, err := f.dataQuality.ListQualitySuggestions(f.ctx, withToken(f.ownerToken,
+		&v1pb.ListQualitySuggestionsRequest{Parent: "workspaces/-", PageSize: 100}))
+	if err != nil {
+		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+	} else {
+		require.NotContains(t, draftNames(queue.Msg.GetQualitySuggestions()), outsideName)
+	}
 
 	sequence := fixtureSequence.Add(1)
 	email := fmt.Sprintf("itqa-intruder-%d@example.com", sequence)
@@ -774,8 +804,21 @@ func TestAdoptNamedQualityAgentDraftApprovesOnlyThatDraft(t *testing.T) {
 	require.EqualValues(t, 1, mismatched.Msg.GetSkipped())
 	require.Equal(t, storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_PENDING, statusOf(secondID))
 
-	// The target left the agent's scope, so its draft waits for a person who can widen
-	// the scope; nothing is written for it.
+	// A whole-queue approval still matches the target filter's GUID subtree, as it did
+	// before named drafts existed: a database reference approves its tables' drafts.
+	parts := common.SplitMetaGUID(f.targetGUID)
+	require.GreaterOrEqual(t, len(parts), 2)
+	subtree, err := f.dataQuality.AdoptQualityAgentPendingSuggestions(f.ctx,
+		withToken(f.ownerToken, &v1pb.AdoptQualityAgentPendingSuggestionsRequest{
+			Name:       f.agentName,
+			TargetGuid: parts[0] + ";" + parts[1],
+		}))
+	require.NoError(t, err)
+	require.EqualValues(t, 1, subtree.Msg.GetAdopted(), "the database prefix still approves its table's draft")
+	require.Equal(t, storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_ACCEPTED, statusOf(secondID))
+
+	// The target left the agent's scope, so its draft waits for an administrator to
+	// widen the agent's databases; nothing is written for it.
 	outside := adopt(draftName(outsideID))
 	require.Zero(t, outside.GetAdopted())
 	require.EqualValues(t, 1, outside.GetSkipped())

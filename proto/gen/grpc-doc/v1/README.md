@@ -5019,7 +5019,7 @@ the agent&#39;s pending rule drafts as the caller&#39;s decision.
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{quality_agent} |
 | target_guid | [string](#string) |  | Restrict the approval to one target. Empty approves every pending draft. |
-| drafts | [string](#string) | repeated | The drafts to approve, by resource name. Empty approves every pending draft in scope (the whole agent, or target_guid). A named draft must belong to this agent and still be pending: a name that does not is refused before anything is written, while one another reviewer decided meanwhile is skipped. |
+| drafts | [string](#string) | repeated | The drafts to approve, by resource name; at most 200 are accepted. Empty approves every pending draft in scope (the whole agent, or target_guid). A named draft must belong to this agent: a name that does not is refused before anything is written, while a draft no longer pending (decided, withdrawn or superseded) is skipped. |
 
 
 
@@ -5037,7 +5037,7 @@ AdoptQualityAgentPendingSuggestionsResponse reports one approval pass.
 | adopted | [int32](#int32) |  |  |
 | skipped | [int32](#int32) |  |  |
 | failed | [int32](#int32) |  |  |
-| remaining_pending | [int32](#int32) |  |  |
+| remaining_pending | [int32](#int32) |  | What the approval left pending: the agent&#39;s queue, the target&#39;s queue when target_guid was named, or the agent&#39;s queue for named drafts. |
 
 
 
@@ -6410,10 +6410,10 @@ ListQualityAgentConversationMessagesResponse is one chronological page.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | parent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{quality_agent} |
-| status | [QualitySuggestionStatus](#metaxisdata-v1-QualitySuggestionStatus) |  | UNSPECIFIED keeps every status; the draft queue&#39;s default is PENDING. |
-| target_guid | [string](#string) |  | Restrict the list to one target&#39;s drafts. Empty lists every target the agent proposed for, including targets that have since left its database scope. |
 | page_size | [int32](#int32) |  | The maximum number of drafts to return. If unspecified, at most 50 are returned. The maximum value is 200; values above 200 are coerced to 200. |
-| page_token | [string](#string) |  |  |
+| page_token | [string](#string) |  | A page token, received from a previous ListQualityAgentDrafts call. Provide this to retrieve the subsequent page. |
+| status | [QualitySuggestionStatus](#metaxisdata-v1-QualitySuggestionStatus) |  | UNSPECIFIED lists every status; the drafts page opens on PENDING. |
+| target_guid | [string](#string) |  | Restrict the list to one target&#39;s drafts, matched exactly or as a GUID prefix like the review queue&#39;s target filter. Empty lists every target the agent proposed for, including targets that have since left its database scope. |
 
 
 
@@ -6423,7 +6423,8 @@ ListQualityAgentConversationMessagesResponse is one chronological page.
 <a name="metaxisdata-v1-ListQualityAgentDraftsResponse"></a>
 
 ### ListQualityAgentDraftsResponse
-
+ListQualityAgentDraftsResponse returns the review queue&#39;s suggestion resources, not children of
+the request&#39;s parent, so each name is a qualitySuggestions name.
 
 
 | Field | Type | Label | Description |

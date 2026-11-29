@@ -19095,15 +19095,18 @@ type ListQualityAgentDraftsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Format: workspaces/{workspace}/qualityAgents/{quality_agent}
 	Parent string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
-	// UNSPECIFIED keeps every status; the draft queue's default is PENDING.
-	Status QualitySuggestionStatus `protobuf:"varint,2,opt,name=status,proto3,enum=metaxisdata.v1.QualitySuggestionStatus" json:"status,omitempty"`
-	// Restrict the list to one target's drafts. Empty lists every target the agent proposed for,
-	// including targets that have since left its database scope.
-	TargetGuid string `protobuf:"bytes,3,opt,name=target_guid,json=targetGuid,proto3" json:"target_guid,omitempty"`
 	// The maximum number of drafts to return. If unspecified, at most 50 are returned. The maximum
 	// value is 200; values above 200 are coerced to 200.
-	PageSize      int32  `protobuf:"varint,4,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
-	PageToken     string `protobuf:"bytes,5,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	PageSize int32 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// A page token, received from a previous ListQualityAgentDrafts call. Provide this to retrieve
+	// the subsequent page.
+	PageToken string `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	// UNSPECIFIED lists every status; the drafts page opens on PENDING.
+	Status QualitySuggestionStatus `protobuf:"varint,4,opt,name=status,proto3,enum=metaxisdata.v1.QualitySuggestionStatus" json:"status,omitempty"`
+	// Restrict the list to one target's drafts, matched exactly or as a GUID prefix like the review
+	// queue's target filter. Empty lists every target the agent proposed for, including targets that
+	// have since left its database scope.
+	TargetGuid    string `protobuf:"bytes,5,opt,name=target_guid,json=targetGuid,proto3" json:"target_guid,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -19145,20 +19148,6 @@ func (x *ListQualityAgentDraftsRequest) GetParent() string {
 	return ""
 }
 
-func (x *ListQualityAgentDraftsRequest) GetStatus() QualitySuggestionStatus {
-	if x != nil {
-		return x.Status
-	}
-	return QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_UNSPECIFIED
-}
-
-func (x *ListQualityAgentDraftsRequest) GetTargetGuid() string {
-	if x != nil {
-		return x.TargetGuid
-	}
-	return ""
-}
-
 func (x *ListQualityAgentDraftsRequest) GetPageSize() int32 {
 	if x != nil {
 		return x.PageSize
@@ -19173,6 +19162,22 @@ func (x *ListQualityAgentDraftsRequest) GetPageToken() string {
 	return ""
 }
 
+func (x *ListQualityAgentDraftsRequest) GetStatus() QualitySuggestionStatus {
+	if x != nil {
+		return x.Status
+	}
+	return QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_UNSPECIFIED
+}
+
+func (x *ListQualityAgentDraftsRequest) GetTargetGuid() string {
+	if x != nil {
+		return x.TargetGuid
+	}
+	return ""
+}
+
+// ListQualityAgentDraftsResponse returns the review queue's suggestion resources, not children of
+// the request's parent, so each name is a qualitySuggestions name.
 type ListQualityAgentDraftsResponse struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	QualitySuggestions []*QualitySuggestion   `protobuf:"bytes,1,rep,name=quality_suggestions,json=qualitySuggestions,proto3" json:"quality_suggestions,omitempty"`
@@ -19286,10 +19291,10 @@ type AdoptQualityAgentPendingSuggestionsRequest struct {
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// Restrict the approval to one target. Empty approves every pending draft.
 	TargetGuid string `protobuf:"bytes,2,opt,name=target_guid,json=targetGuid,proto3" json:"target_guid,omitempty"`
-	// The drafts to approve, by resource name. Empty approves every pending draft in
-	// scope (the whole agent, or target_guid). A named draft must belong to this agent
-	// and still be pending: a name that does not is refused before anything is written,
-	// while one another reviewer decided meanwhile is skipped.
+	// The drafts to approve, by resource name; at most 200 are accepted. Empty approves
+	// every pending draft in scope (the whole agent, or target_guid). A named draft must
+	// belong to this agent: a name that does not is refused before anything is written,
+	// while a draft no longer pending (decided, withdrawn or superseded) is skipped.
 	Drafts        []string `protobuf:"bytes,3,rep,name=drafts,proto3" json:"drafts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -19348,11 +19353,13 @@ func (x *AdoptQualityAgentPendingSuggestionsRequest) GetDrafts() []string {
 
 // AdoptQualityAgentPendingSuggestionsResponse reports one approval pass.
 type AdoptQualityAgentPendingSuggestionsResponse struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	Adopted          int32                  `protobuf:"varint,1,opt,name=adopted,proto3" json:"adopted,omitempty"`
-	Skipped          int32                  `protobuf:"varint,2,opt,name=skipped,proto3" json:"skipped,omitempty"`
-	Failed           int32                  `protobuf:"varint,3,opt,name=failed,proto3" json:"failed,omitempty"`
-	RemainingPending int32                  `protobuf:"varint,4,opt,name=remaining_pending,json=remainingPending,proto3" json:"remaining_pending,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Adopted int32                  `protobuf:"varint,1,opt,name=adopted,proto3" json:"adopted,omitempty"`
+	Skipped int32                  `protobuf:"varint,2,opt,name=skipped,proto3" json:"skipped,omitempty"`
+	Failed  int32                  `protobuf:"varint,3,opt,name=failed,proto3" json:"failed,omitempty"`
+	// What the approval left pending: the agent's queue, the target's queue when
+	// target_guid was named, or the agent's queue for named drafts.
+	RemainingPending int32 `protobuf:"varint,4,opt,name=remaining_pending,json=remainingPending,proto3" json:"remaining_pending,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -24893,13 +24900,13 @@ const file_v1_data_quality_service_proto_rawDesc = "" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xf7\x01\n" +
 	"\x1dListQualityAgentDraftsRequest\x128\n" +
 	"\x06parent\x18\x01 \x01(\tB \xe0A\x02\xfaA\x1a\n" +
-	"\x18metaxisdata/QualityAgentR\x06parent\x12?\n" +
-	"\x06status\x18\x02 \x01(\x0e2'.metaxisdata.v1.QualitySuggestionStatusR\x06status\x12\x1f\n" +
-	"\vtarget_guid\x18\x03 \x01(\tR\n" +
-	"targetGuid\x12\x1b\n" +
-	"\tpage_size\x18\x04 \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\x18metaxisdata/QualityAgentR\x06parent\x12\x1b\n" +
+	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\x05 \x01(\tR\tpageToken\"\x9c\x01\n" +
+	"page_token\x18\x03 \x01(\tR\tpageToken\x12?\n" +
+	"\x06status\x18\x04 \x01(\x0e2'.metaxisdata.v1.QualitySuggestionStatusR\x06status\x12\x1f\n" +
+	"\vtarget_guid\x18\x05 \x01(\tR\n" +
+	"targetGuid\"\x9c\x01\n" +
 	"\x1eListQualityAgentDraftsResponse\x12R\n" +
 	"\x13quality_suggestions\x18\x01 \x03(\v2!.metaxisdata.v1.QualitySuggestionR\x12qualitySuggestions\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xa4\x01\n" +

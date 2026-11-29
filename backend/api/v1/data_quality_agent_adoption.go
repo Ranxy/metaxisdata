@@ -519,7 +519,7 @@ func (s *DataQualityService) ownerAdoptionDraft(ctx context.Context, workspaceID
 	}
 	if suggestion.Status != storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_PENDING {
 		return nil, connect.NewError(connect.CodeAborted,
-			fmt.Errorf("quality suggestion %q is already decided", resourceID))
+			fmt.Errorf("quality suggestion %q is no longer pending", resourceID))
 	}
 	if suggestion.AgentID == nil || *suggestion.AgentID != agentID {
 		return nil, connectErrorInvalid("quality suggestion %q belongs to another agent", resourceID)
@@ -828,8 +828,10 @@ func (s *DataQualityService) AdoptQualityAgentPendingSuggestions(ctx context.Con
 				break
 			}
 			// A named approval may arrive with a target filter; a draft outside it is
-			// another target's decision, not this one.
-			if targetGUID != "" && draft.TargetGUID != targetGUID {
+			// another target's decision, not this one. The whole-queue query already
+			// filtered with subtree semantics, so re-testing it here would refuse a
+			// database-prefix target it used to approve.
+			if !wholeQueue && targetGUID != "" && draft.TargetGUID != targetGUID {
 				response.Skipped++
 				continue
 			}

@@ -144,6 +144,8 @@ func TestListQualityAgentDraftsIsScopedToTheAgent(t *testing.T) {
 
 	first := queueDraft(t, owner, fmt.Sprintf("itlist%d-a", fixtureSequence.Add(1)), "id")
 	second := queueDraft(t, owner, fmt.Sprintf("itlist%d-b", fixtureSequence.Add(1)), "email")
+	outside := queueDraftOn(t, owner, fmt.Sprintf("itlist%d-outside", fixtureSequence.Add(1)),
+		"created_at", "another-instance;another_db;;users")
 	foreign := queueDraft(t, other, fmt.Sprintf("itlist%d-c", fixtureSequence.Add(1)), "created_at")
 
 	// A person's proposal and a label proposal are not the agent's check drafts: the
@@ -185,10 +187,12 @@ func TestListQualityAgentDraftsIsScopedToTheAgent(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	require.ElementsMatch(t,
-		[]string{draftName(first), draftName(second)},
+	// Newest first, and the target that left the agent's database scope is still the
+	// agent's draft: the page lists it so the owner can see why an approval skips it.
+	require.Equal(t,
+		[]string{draftName(outside), draftName(second), draftName(first)},
 		list(&v1pb.ListQualityAgentDraftsRequest{Parent: ownerName}),
-		"only the agent's own check drafts are listed")
+		"the agent's own check drafts, newest first")
 	require.NotContains(t, list(&v1pb.ListQualityAgentDraftsRequest{Parent: ownerName}),
 		draftName(foreign), "another agent's draft is not this agent's")
 
@@ -198,7 +202,7 @@ func TestListQualityAgentDraftsIsScopedToTheAgent(t *testing.T) {
 		storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_REJECTED, 1, "noise", time.Now().UTC())
 	require.NoError(t, err)
 	require.ElementsMatch(t,
-		[]string{draftName(first)},
+		[]string{draftName(first), draftName(outside)},
 		list(&v1pb.ListQualityAgentDraftsRequest{
 			Parent: ownerName,
 			Status: v1pb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_PENDING,
@@ -219,19 +223,25 @@ func TestListQualityAgentDraftsIsScopedToTheAgent(t *testing.T) {
 
 	// The probe row behind next_page_token must page the list without losing a row.
 	firstPage, err := service.ListQualityAgentDrafts(owner.ctx, connect.NewRequest(&v1pb.ListQualityAgentDraftsRequest{
-		Parent: ownerName, PageSize: 1,
+		Parent: ownerName, PageSize: 2,
 	}))
 	require.NoError(t, err)
-	require.Len(t, firstPage.Msg.GetQualitySuggestions(), 1)
+	require.Len(t, firstPage.Msg.GetQualitySuggestions(), 2)
 	require.NotEmpty(t, firstPage.Msg.GetNextPageToken())
 	secondPage, err := service.ListQualityAgentDrafts(owner.ctx, connect.NewRequest(&v1pb.ListQualityAgentDraftsRequest{
-		Parent: ownerName, PageSize: 1, PageToken: firstPage.Msg.GetNextPageToken(),
+		Parent: ownerName, PageSize: 2, PageToken: firstPage.Msg.GetNextPageToken(),
 	}))
 	require.NoError(t, err)
 	require.Len(t, secondPage.Msg.GetQualitySuggestions(), 1)
 	require.Empty(t, secondPage.Msg.GetNextPageToken())
-	require.NotEqual(t, firstPage.Msg.GetQualitySuggestions()[0].GetName(),
-		secondPage.Msg.GetQualitySuggestions()[0].GetName())
+	var paged []string
+	for _, draft := range firstPage.Msg.GetQualitySuggestions() {
+		paged = append(paged, draft.GetName())
+	}
+	for _, draft := range secondPage.Msg.GetQualitySuggestions() {
+		paged = append(paged, draft.GetName())
+	}
+	require.ElementsMatch(t, []string{draftName(outside), draftName(second), draftName(first)}, paged)
 
 	// A person's proposal and a label proposal stay out of every page.
 	all := list(&v1pb.ListQualityAgentDraftsRequest{
@@ -255,22 +265,28 @@ func TestNamedAgentDraftApprovalRefusesAnotherAgentsDraft(t *testing.T) {
 
 	owner := newDraftAgent(t)
 	other := newDraftAgent(t)
+	own := queueDraft(t, owner, fmt.Sprintf("itnamed%d-own", fixtureSequence.Add(1)), "id")
 	foreign := queueDraft(t, other, fmt.Sprintf("itnamed%d", fixtureSequence.Add(1)), "id")
 	service := apiv1.NewDataQualityService(testEnv.Store, nil, nil, nil, nil, nil, nil, nil, nil)
 	agentName := common.FormatWorkspace(owner.env.workspaceID) + "/qualityAgents/" + owner.agent.ResourceID
+	// The request mixes an own pending draft with another agent's: validation must
+	// happen before any write, or the own draft would be adopted before the refusal.
 	_, err := service.AdoptQualityAgentPendingSuggestions(owner.ctx,
 		connect.NewRequest(&v1pb.AdoptQualityAgentPendingSuggestionsRequest{
 			Name: agentName,
 			Drafts: []string{
+				common.FormatWorkspace(owner.env.workspaceID) + "/qualitySuggestions/" + own.ResourceID,
 				common.FormatWorkspace(other.env.workspaceID) + "/qualitySuggestions/" + foreign.ResourceID,
 			},
 		}))
 	require.Error(t, err)
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 
-	stored, err := testEnv.Store.GetQualitySuggestion(owner.ctx,
-		&store.FindQualitySuggestionMessage{ResourceID: &foreign.ResourceID})
-	require.NoError(t, err)
-	require.Equal(t, storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_PENDING, stored.Status,
-		"the refused request writes nothing")
+	for _, id := range []string{own.ResourceID, foreign.ResourceID} {
+		stored, err := testEnv.Store.GetQualitySuggestion(owner.ctx,
+			&store.FindQualitySuggestionMessage{ResourceID: &id})
+		require.NoError(t, err)
+		require.Equal(t, storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_PENDING, stored.Status,
+			"the refused request writes nothing")
+	}
 }

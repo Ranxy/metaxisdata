@@ -71,10 +71,18 @@ func (s *DataQualityService) ListQualityAgentDrafts(ctx context.Context, req *co
 	if err != nil {
 		return nil, err
 	}
+	// The caller's per-target permissions are filled like the review queue's, so a
+	// generic client can gate "create rule" on the draft it reads; this page itself
+	// approves through the agent instead.
+	viewer, err := s.qualitySuggestionViewerPermissions(ctx, page)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to check the draft permissions")
+	}
 	response := &v1pb.ListQualityAgentDraftsResponse{NextPageToken: nextPageToken}
 	for _, draft := range page {
-		response.QualitySuggestions = append(response.QualitySuggestions,
-			convertQualitySuggestion(workspaceID, draft))
+		converted := convertQualitySuggestion(workspaceID, draft)
+		converted.ViewerPermissions = viewer[draft.ID]
+		response.QualitySuggestions = append(response.QualitySuggestions, converted)
 	}
 	return connect.NewResponse(response), nil
 }

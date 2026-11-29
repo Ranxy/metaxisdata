@@ -498,7 +498,7 @@ ask list, its auto-adoption setting, and its scope and state. A breadcrumb and t
 and its views visible. Its header shows the main agent's phase — **Thinking**, **Running tools**, **Reviewing**, **Starting**,
 **Idle** or **Unresponsive** — and a count of background targets; **Runtime off** and **Blocked** say why it cannot work.
 - **Drafts** (`/data-quality/agents/{workspace}/{id}/drafts`) lists the check drafts the subagents proposed, grouped by target and
-pending first, with the decided history; a pending draft approves alone, a target approves as one block, and the whole queue approves at once.
+opening on pending, with the decided history; a pending draft approves alone, a target as one block, and the whole queue in one request (up to 200 at a time).
 - **Team** (`/data-quality/agents/{workspace}/{id}/subagents`) lists the agent's fixed subagents, one per target it watches.
 Opening one shows the full transcript: what woke the agent, its answer, its reasoning when the model returns it, every tool call with
 its arguments and result, and the runner's notes. The transcript opens on the newest message, follows a running session while you stay at
@@ -524,7 +524,7 @@ give an agent. With it off, an agent still surveys deterministic evidence and ke
 An administrator creates an agent with:
 
 - **Owner** — the person the agent works for. The owner is the only person who can talk to it; the owner and administrators can read its
-home, team, reports and asks, but administrators cannot hold a conversation with it.
+home, team, reports, drafts and asks, but administrators cannot hold a conversation with it.
 - **Language** — English or Simplified Chinese, or *follow the owner*. The agent writes owner-visible answers, reports and escalations in
 this language; table names, column names and other identifiers stay unchanged. Raw work-session internals remain English.
 - **Model** — the LLM provider profile and the model the agent calls. Both are required, and the model is chosen explicitly: one profile
@@ -586,11 +586,11 @@ the last one, or a person created or rejected it, and the owner also gets an in-
 approved, drafts that failed to write, and drafts still pending — plus the most recent write failure. **Approve pending drafts**
 creates the agent's pending drafts as your decision: the approval writes through the internal create path, so it needs no rule-write
 permission of your own, the check is attributed to you and owned by the agent's owner (or by you when the agent has none), and the
-check starts enabled. Neither the rule-type allowlist, the confidence threshold, the critical-asset switch, the agent's current
-database scope nor the agent's daily autonomous ceiling applies. Each draft is still validated; a draft whose rule cannot be written
+check starts enabled. Neither the rule-type allowlist, the confidence threshold, the critical-asset switch nor the agent's daily
+autonomous ceiling applies, but the agent's current database scope still does: an out-of-scope draft is skipped and waits for an
+administrator to widen the agent. Each draft is still validated; a draft whose rule cannot be written
 is reported, recorded as a failure in the last 24 hours, and stays pending.
-The action is available to the agent's owner and to administrators whether or not adoption is enabled, and it narrows to one
-target when opened from a proposal item. The owner can also ask the agent in conversation to adopt pending drafts: with no drafts
+The owner and administrators may use it whether or not adoption is enabled, and it narrows to one target from a proposal item. The owner can also ask the agent in conversation to adopt pending drafts: with no drafts
 named the agent applies its guardrails to the target the conversation names, while drafts the owner names count as the owner's
 explicit decision — bypassing the allow-list, confidence and critical-asset switch, but never the database scope, the daily
 ceiling or rule validation. The daily ceiling therefore bounds what the agent adopts on its own or through that conversation

@@ -12,6 +12,7 @@ import {
   qualityAgentAskKindKey,
   qualityAgentAskStatusKey,
   qualityAgentAskTargetGuid,
+  qualityAgentDraftsRoute,
   qualityAgentName,
   qualityAgentPath,
   qualityAgentRoute,
@@ -82,6 +83,25 @@ describe("quality agent route helpers", () => {
       name: "QualityAgents",
     });
     expect(qualityAgentSessionsRoute("bad")).toEqual({ name: "QualityAgents" });
+  });
+
+  it("builds the draft-list route with its target and status scopes", () => {
+    expect(qualityAgentDraftsRoute(name)).toEqual({
+      name: "QualityAgentDrafts",
+      params: { workspace: "ws-1", agentId: "agent-1" },
+      query: {},
+    });
+    expect(qualityAgentDraftsRoute(name, "inst;db;;orders")).toEqual({
+      name: "QualityAgentDrafts",
+      params: { workspace: "ws-1", agentId: "agent-1" },
+      query: { target: "inst;db;;orders" },
+    });
+    expect(qualityAgentDraftsRoute(name, "", "0")).toEqual({
+      name: "QualityAgentDrafts",
+      params: { workspace: "ws-1", agentId: "agent-1" },
+      query: { status: "0" },
+    });
+    expect(qualityAgentDraftsRoute("bad")).toEqual({ name: "QualityAgents" });
   });
 
   it("rejects names with the wrong prefix or an empty segment", () => {

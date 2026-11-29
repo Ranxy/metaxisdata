@@ -445,7 +445,27 @@ describe("QualityAgentPage", () => {
   it("links the pending draft count to the agent's drafts page", async () => {
     mocks.getQualityAgent.mockResolvedValue(agentFixture(2));
     const wrapper = await mountPage();
-    expect(wrapper.text()).toContain("Review 2 pending drafts");
+    const link = wrapper
+      .findAll("a")
+      .find((candidate) =>
+        candidate.text().includes("Review 2 pending drafts")
+      );
+    expect(link).toBeDefined();
+    expect(link?.attributes("href")).toBe(
+      "/data-quality/agents/ws/agent-1/drafts"
+    );
+    wrapper.unmount();
+  });
+
+  it("opens the all-status history when no draft is pending", async () => {
+    const wrapper = await mountPage();
+    const link = wrapper
+      .findAll("a")
+      .find((candidate) => candidate.text().includes("View draft history"));
+    expect(link).toBeDefined();
+    expect(link?.attributes("href")).toBe(
+      "/data-quality/agents/ws/agent-1/drafts?status=0"
+    );
     wrapper.unmount();
   });
 

@@ -72,6 +72,55 @@ function mountDrawer(
 
 // SUPERSEDED is the server closing a proposal, not a reviewer decision: it must
 // not render "Decided by -" over an empty decider.
+// A scoped page says "Draft detail"; the shared drawer keeps its own default
+// heading but must show the proposing agent's objection beside the draft.
+describe("SuggestionDetailDrawer scoped draft", () => {
+  it("renders the page's heading and the agent's objection", () => {
+    const suggestion = create(QualitySuggestionSchema, {
+      name: "workspaces/ws/qualitySuggestions/s-2",
+      kind: QualitySuggestionKind.RULE_DRAFT,
+      status: QualitySuggestionStatus.PENDING,
+      target: create(QualityTargetSchema, {
+        metaGuid: "inst1;db1;public;orders",
+        metaType: MetaType.TABLE,
+      }),
+      concern: "The ETL may be between runs.",
+      payload: {
+        payload: {
+          case: "rule",
+          value: {
+            title: "Orders should have rows",
+            config: create(QualityRuleConfigSchema, {
+              config: {
+                case: "rowCount",
+                value: create(RowCountConfigSchema, { minRows: 1n }),
+              },
+            }),
+          },
+        },
+      },
+    });
+    const wrapper = mount(SuggestionDetailDrawer, {
+      props: {
+        open: true,
+        suggestion,
+        title: "Draft detail",
+        canDecide: false,
+        canCreateRule: false,
+        deciding: false,
+        error: "",
+        targetLabel: "orders",
+      },
+      global: { plugins: [i18n], stubs: dialogStubs },
+    });
+    expect(wrapper.text()).toContain("Draft detail");
+    expect(wrapper.text()).toContain("Orders should have rows");
+    expect(wrapper.text()).toContain(
+      "Flagged by the agent: The ETL may be between runs."
+    );
+  });
+});
+
 describe("SuggestionDetailDrawer superseded proposals", () => {
   it("shows a server closure with its reason instead of a decision", () => {
     const wrapper = mountDrawer(QualitySuggestionStatus.SUPERSEDED);
