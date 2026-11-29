@@ -297,12 +297,23 @@ func StartMySQLServiceEnv(ctx context.Context) (*ServiceEnv, func(), error) {
 // StartPostgresServiceEnv starts metadata PostgreSQL, a seeded PostgreSQL source database, and the real server process.
 // The returned cleanup function is idempotent and should be called once the shared environment is no longer needed.
 func StartPostgresServiceEnv(ctx context.Context) (*ServiceEnv, func(), error) {
+	return startPostgresEnv(ctx, "postgres", true)
+}
+
+// StartMetadataServiceEnv starts only the metadata PostgreSQL and the real
+// server process. It is for suites that bring their own source engines and
+// must not seed a source database the whole package would share.
+func StartMetadataServiceEnv(ctx context.Context, scope string) (*ServiceEnv, func(), error) {
+	return startPostgresEnv(ctx, scope, false)
+}
+
+func startPostgresEnv(ctx context.Context, metadataScope string, seedSource bool) (*ServiceEnv, func(), error) {
 	if err := ValidateIntegrationEnv(); err != nil {
 		return nil, nil, err
 	}
 
 	bootstrap := &TestEnv{}
-	pgHost, pgPort, pgDBName, err := startPostgresForEnv(ctx, bootstrap, "postgres")
+	pgHost, pgPort, pgDBName, err := startPostgresForEnv(ctx, bootstrap, metadataScope)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -321,9 +332,11 @@ func StartPostgresServiceEnv(ctx context.Context) (*ServiceEnv, func(), error) {
 		cleanupServiceResources(stores, bootstrap.containers, nil)
 		return nil, nil, err
 	}
-	if err := seedPostgresSchema(ctx, pgHost, pgPort); err != nil {
-		cleanupServiceResources(nil, bootstrap.containers, nil)
-		return nil, nil, err
+	if seedSource {
+		if err := seedPostgresSchema(ctx, pgHost, pgPort); err != nil {
+			cleanupServiceResources(nil, bootstrap.containers, nil)
+			return nil, nil, err
+		}
 	}
 	server, err := startServerProcess(ctx, pgURL)
 	if err != nil {

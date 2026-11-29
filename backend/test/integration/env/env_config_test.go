@@ -12,12 +12,18 @@ func TestValidateIntegrationEnv(t *testing.T) {
 		integrationPostgresPortEnv,
 		integrationMySQLHostEnv,
 		integrationMySQLPortEnv,
+		integrationMSSQLHostEnv,
+		integrationMSSQLPortEnv,
 	}
-
-	t.Run("all unset starts containers", func(t *testing.T) {
+	unset := func(t *testing.T) {
+		t.Helper()
 		for _, name := range vars {
 			t.Setenv(name, "")
 		}
+	}
+
+	t.Run("all unset starts containers", func(t *testing.T) {
+		unset(t)
 		require.NoError(t, ValidateIntegrationEnv())
 		require.False(t, ExternalServicesConfigured())
 	})
@@ -31,20 +37,40 @@ func TestValidateIntegrationEnv(t *testing.T) {
 	})
 
 	t.Run("database name alone is not enough", func(t *testing.T) {
-		for _, name := range vars {
-			t.Setenv(name, "")
-		}
+		unset(t)
 		t.Setenv(integrationPostgresDBEnv, "metaxisdata")
+		t.Setenv(integrationMSSQLDBEnv, "master")
 		require.NoError(t, ValidateIntegrationEnv())
 		require.False(t, ExternalServicesConfigured())
 	})
 
 	t.Run("partial configuration fails fast", func(t *testing.T) {
-		for _, name := range vars {
-			t.Setenv(name, "")
-		}
+		unset(t)
 		t.Setenv(integrationMySQLHostEnv, "127.0.0.1")
 		require.ErrorContains(t, ValidateIntegrationEnv(), integrationMySQLPortEnv)
+		require.True(t, ExternalServicesConfigured())
+	})
+
+	t.Run("one engine can be external on its own", func(t *testing.T) {
+		unset(t)
+		t.Setenv(integrationMSSQLHostEnv, "127.0.0.1")
+		t.Setenv(integrationMSSQLPortEnv, "1433")
+		require.NoError(t, ValidateIntegrationEnv())
+		require.True(t, ExternalServicesConfigured())
+	})
+
+	t.Run("SQL Server partial configuration fails fast", func(t *testing.T) {
+		unset(t)
+		t.Setenv(integrationMSSQLHostEnv, "127.0.0.1")
+		require.ErrorContains(t, ValidateIntegrationEnv(), integrationMSSQLPortEnv)
+		require.True(t, ExternalServicesConfigured())
+	})
+
+	t.Run("PostgreSQL metadata alone is valid", func(t *testing.T) {
+		unset(t)
+		t.Setenv(integrationPostgresHostEnv, "127.0.0.1")
+		t.Setenv(integrationPostgresPortEnv, "5432")
+		require.NoError(t, ValidateIntegrationEnv())
 		require.True(t, ExternalServicesConfigured())
 	})
 }

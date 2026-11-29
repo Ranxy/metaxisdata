@@ -18,6 +18,7 @@ import (
 const (
 	postgresImage = "postgres:16-alpine"
 	mysqlImage    = "mysql:8.4"
+	mssqlImage    = "mcr.microsoft.com/mssql/server:2019-latest"
 
 	integrationPostgresHostEnv     = "INTEGRATION_POSTGRES_HOST"
 	integrationPostgresPortEnv     = "INTEGRATION_POSTGRES_PORT"
@@ -28,40 +29,63 @@ const (
 	integrationMySQLPortEnv        = "INTEGRATION_MYSQL_PORT"
 	integrationMySQLUserEnv        = "INTEGRATION_MYSQL_USER"
 	integrationMySQLPasswordEnv    = "INTEGRATION_MYSQL_PASSWORD"
+	integrationMSSQLHostEnv        = "INTEGRATION_MSSQL_HOST"
+	integrationMSSQLPortEnv        = "INTEGRATION_MSSQL_PORT"
+	integrationMSSQLUserEnv        = "INTEGRATION_MSSQL_USER"
+	integrationMSSQLPasswordEnv    = "INTEGRATION_MSSQL_PASSWORD"
+	integrationMSSQLDBEnv          = "INTEGRATION_MSSQL_DB"
 )
+
+// integrationServiceGroup is one database an external-service deployment can
+// supply. A group is configured only when both its host and port are set.
+type integrationServiceGroup struct {
+	hostEnv string
+	portEnv string
+}
+
+var integrationServiceGroups = []integrationServiceGroup{
+	{hostEnv: integrationPostgresHostEnv, portEnv: integrationPostgresPortEnv},
+	{hostEnv: integrationMySQLHostEnv, portEnv: integrationMySQLPortEnv},
+	{hostEnv: integrationMSSQLHostEnv, portEnv: integrationMSSQLPortEnv},
+}
 
 // ErrDockerUnavailable reports that no Docker-compatible container runtime could
 // be reached. Callers turn it into a skip so that the suite behaves as
 // documented on machines without Docker.
 var ErrDockerUnavailable = dockerutil.ErrUnavailable
 
-// ExternalServicesConfigured reports whether the harness was pointed at
-// already-running services through the INTEGRATION_* variables.
+// ExternalServicesConfigured reports whether the harness was pointed at any
+// already-running service through the INTEGRATION_* variables.
 func ExternalServicesConfigured() bool {
-	return os.Getenv(integrationPostgresHostEnv) != "" || os.Getenv(integrationMySQLHostEnv) != ""
-}
-
-// ValidateIntegrationEnv rejects a partial external-service configuration: the
-// harness either starts both databases with testcontainers or connects to both
-// external services, never a mix.
-func ValidateIntegrationEnv() error {
-	required := []string{
-		integrationPostgresHostEnv,
-		integrationPostgresPortEnv,
-		integrationMySQLHostEnv,
-		integrationMySQLPortEnv,
-	}
-	var missing, present []string
-	for _, name := range required {
-		if os.Getenv(name) == "" {
-			missing = append(missing, name)
-		} else {
-			present = append(present, name)
+	for _, group := range integrationServiceGroups {
+		if os.Getenv(group.hostEnv) != "" {
+			return true
 		}
 	}
-	if len(present) > 0 && len(missing) > 0 {
-		return errors.Errorf("partial integration service configuration: %s set but %s missing; set all of them or none",
-			strings.Join(present, ", "), strings.Join(missing, ", "))
+	return false
+}
+
+// ValidateIntegrationEnv rejects a partial external-service configuration. Each
+// group is validated on its own: a suite that needs only the metadata
+// PostgreSQL may leave the source engines unset and start them with
+// testcontainers, but half of one group is always a wiring mistake.
+func ValidateIntegrationEnv() error {
+	var problems []string
+	for _, group := range integrationServiceGroups {
+		host := os.Getenv(group.hostEnv)
+		port := os.Getenv(group.portEnv)
+		switch {
+		case host != "" && port == "":
+			problems = append(problems, fmt.Sprintf("%s is set but %s is missing", group.hostEnv, group.portEnv))
+		case host == "" && port != "":
+			problems = append(problems, fmt.Sprintf("%s is set but %s is missing", group.portEnv, group.hostEnv))
+		default:
+			// Both set is a configured service; both empty is testcontainers.
+		}
+	}
+	if len(problems) > 0 {
+		return errors.Errorf("partial integration service configuration: %s; set both variables of a service or neither",
+			strings.Join(problems, "; "))
 	}
 	return nil
 }
