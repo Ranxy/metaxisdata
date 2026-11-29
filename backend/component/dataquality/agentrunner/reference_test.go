@@ -149,6 +149,33 @@ func TestRenderOwnerMarkdownEscapesTheLabel(t *testing.T) {
 	require.NotContains(t, rendered, "]](")
 }
 
+// A model that ignores the instruction may write the display and the name next to
+// each other; only the name is replaced, and the result stays valid markdown without
+// a nested link.
+func TestRenderOwnerMarkdownToleratesTheDisplayBesideTheName(t *testing.T) {
+	t.Parallel()
+
+	text := "Null rate — prod/shop/public/orders (qualityIssues/Rkur80IfwLi9)"
+	tokens := parseOwnerReferences(text, "ws")
+	references := map[string]dataquality.Reference{
+		"Rkur80IfwLi9": {Label: "Null rate — prod/shop/public/orders", Path: "/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9"},
+	}
+	rendered := renderOwnerMarkdown(text, tokens, references)
+	require.Equal(t, "Null rate — prod/shop/public/orders ([Null rate — prod/shop/public/orders](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9))", rendered)
+	require.Equal(t, strings.Count(rendered, "](/data-quality"), 1)
+}
+
+// A link the model wrote to an issue that no longer resolves is downgraded to its
+// label: the owner never gets a dead link.
+func TestRenderOwnerMarkdownDowngradesAnUnresolvedQualityLink(t *testing.T) {
+	t.Parallel()
+
+	text := "open [the issue](/data-quality/issues/workspaces/ws/qualityIssues/Gone123456) for details"
+	tokens := parseOwnerReferences(text, "ws")
+	require.Len(t, tokens, 1)
+	require.Equal(t, "open the issue for details", renderOwnerMarkdown(text, tokens, nil))
+}
+
 func TestRenderOwnerPlainDegradesMarkdownLinks(t *testing.T) {
 	t.Parallel()
 
@@ -412,4 +439,29 @@ func TestCancelAskNormalizesTheNotice(t *testing.T) {
 	require.Len(t, stores.messages, 1)
 	require.Equal(t, "withdrawn: [Null rate — prod/shop/public/orders](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9) is resolved",
 		stores.messages[0].Content)
+}
+
+// Only owner-facing prose is rewritten. A target session's working notes are the
+// model's own record and the next wake's context, so an id there stays as written.
+func TestTargetWakeKeepsInternalProseUnchanged(t *testing.T) {
+	t.Parallel()
+
+	stores := testIssueReferenceStore()
+	session := testSession()
+	session.TargetGUID = "prod;shop;public;orders"
+	engine := NewModelEngine(stores, scriptedChat([]scriptedTurn{{content: "still failing: qualityIssues/Rkur80IfwLi9"}}), resolveToModel, nil)
+	_, err := engine.Wake(context.Background(), session, Options{})
+	require.NoError(t, err)
+
+	var assistant *store.QualityAgentTranscriptMessage
+	for _, message := range stores.messages {
+		if message.Role == storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT &&
+			message.Origin == storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL {
+			assistant = message
+			break
+		}
+	}
+	require.NotNil(t, assistant)
+	require.Equal(t, "still failing: qualityIssues/Rkur80IfwLi9", assistant.Content)
+	require.Equal(t, storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL, assistant.Audience)
 }

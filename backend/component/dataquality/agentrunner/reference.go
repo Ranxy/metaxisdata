@@ -475,7 +475,9 @@ func renderOwnerMarkdown(text string, tokens []ownerReferenceToken, references m
 			_, _ = builder.WriteString(reference.Path)
 			_, _ = builder.WriteString(")")
 		} else {
-			_, _ = builder.WriteString(text[token.Start:token.End])
+			// A model-authored link to an issue that does not resolve keeps its label
+			// instead of a dead link; a bare token is written through unchanged.
+			_, _ = builder.WriteString(stripMarkdownLinks(text[token.Start:token.End]))
 		}
 		previous = token.End
 	}
