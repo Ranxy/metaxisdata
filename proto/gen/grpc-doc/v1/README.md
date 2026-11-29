@@ -349,6 +349,8 @@
     - [ListQualityAgentCasesResponse](#metaxisdata-v1-ListQualityAgentCasesResponse)
     - [ListQualityAgentConversationMessagesRequest](#metaxisdata-v1-ListQualityAgentConversationMessagesRequest)
     - [ListQualityAgentConversationMessagesResponse](#metaxisdata-v1-ListQualityAgentConversationMessagesResponse)
+    - [ListQualityAgentDraftsRequest](#metaxisdata-v1-ListQualityAgentDraftsRequest)
+    - [ListQualityAgentDraftsResponse](#metaxisdata-v1-ListQualityAgentDraftsResponse)
     - [ListQualityAgentReportsRequest](#metaxisdata-v1-ListQualityAgentReportsRequest)
     - [ListQualityAgentReportsResponse](#metaxisdata-v1-ListQualityAgentReportsResponse)
     - [ListQualityAgentRequestsRequest](#metaxisdata-v1-ListQualityAgentRequestsRequest)
@@ -6398,6 +6400,41 @@ ListQualityAgentConversationMessagesResponse is one chronological page.
 
 
 
+<a name="metaxisdata-v1-ListQualityAgentDraftsRequest"></a>
+
+### ListQualityAgentDraftsRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| parent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{quality_agent} |
+| status | [QualitySuggestionStatus](#metaxisdata-v1-QualitySuggestionStatus) |  | UNSPECIFIED keeps every status; the draft queue&#39;s default is PENDING. |
+| target_guid | [string](#string) |  | Restrict the list to one target&#39;s drafts. Empty lists every target the agent proposed for, including targets that have since left its database scope. |
+| page_size | [int32](#int32) |  | The maximum number of drafts to return. If unspecified, at most 50 are returned. The maximum value is 200; values above 200 are coerced to 200. |
+| page_token | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListQualityAgentDraftsResponse"></a>
+
+### ListQualityAgentDraftsResponse
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| quality_suggestions | [QualitySuggestion](#metaxisdata-v1-QualitySuggestion) | repeated |  |
+| next_page_token | [string](#string) |  |  |
+
+
+
+
+
+
 <a name="metaxisdata-v1-ListQualityAgentReportsRequest"></a>
 
 ### ListQualityAgentReportsRequest
@@ -10587,6 +10624,7 @@ The report includes real sample values from failed checks (capped), so it is a w
 | ListQualityAgentReports | [ListQualityAgentReportsRequest](#metaxisdata-v1-ListQualityAgentReportsRequest) | [ListQualityAgentReportsResponse](#metaxisdata-v1-ListQualityAgentReportsResponse) | List one agent&#39;s patrol reports, newest period first. |
 | ListQualityAgentCases | [ListQualityAgentCasesRequest](#metaxisdata-v1-ListQualityAgentCasesRequest) | [ListQualityAgentCasesResponse](#metaxisdata-v1-ListQualityAgentCasesResponse) | List one agent&#39;s work items, the ones still open first. A case is the agent&#39;s durable record of a check it could not settle by itself; the owner and administrators may read it to see what the agent is working on and what it has given up on. |
 | ListQualityAgentCaseActions | [ListQualityAgentCaseActionsRequest](#metaxisdata-v1-ListQualityAgentCaseActionsRequest) | [ListQualityAgentCaseActionsResponse](#metaxisdata-v1-ListQualityAgentCaseActionsResponse) | List the writes one agent made to checks, newest first: the ledger behind the write budget and the answer to &#34;what has it changed&#34;. A case narrows it to one work item&#39;s history. |
+| ListQualityAgentDrafts | [ListQualityAgentDraftsRequest](#metaxisdata-v1-ListQualityAgentDraftsRequest) | [ListQualityAgentDraftsResponse](#metaxisdata-v1-ListQualityAgentDraftsResponse) | List one agent&#39;s check drafts, newest first: what its target subagents proposed, pending and already decided. It is the review queue&#39;s rows filtered by proposing agent, not a second queue, so a draft listed here is the same proposal a reviewer decides there. The owner and administrators may read. The read deliberately does not require the suggest permission the review queue asks for: approving a draft does not require it either, and an owner who could approve without being able to see what they were approving was the reason this read exists. |
 | ListQualityAgentRequests | [ListQualityAgentRequestsRequest](#metaxisdata-v1-ListQualityAgentRequestsRequest) | [ListQualityAgentRequestsResponse](#metaxisdata-v1-ListQualityAgentRequestsResponse) | List one agent&#39;s decision requests. The owner and administrators may read; the requests are written by the agent&#39;s own tools. |
 | GetQualityAgentDecisionRequest | [GetQualityAgentDecisionRequestRequest](#metaxisdata-v1-GetQualityAgentDecisionRequestRequest) | [QualityAgentRequest](#metaxisdata-v1-QualityAgentRequest) | Read one decision request. |
 | ListQualityAgentAsks | [ListQualityAgentAsksRequest](#metaxisdata-v1-ListQualityAgentAsksRequest) | [ListQualityAgentAsksResponse](#metaxisdata-v1-ListQualityAgentAsksResponse) | List one agent&#39;s owner-facing questions. The owner and administrators may read. |

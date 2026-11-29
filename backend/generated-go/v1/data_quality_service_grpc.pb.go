@@ -84,6 +84,7 @@ const (
 	DataQualityService_ListQualityAgentReports_FullMethodName              = "/metaxisdata.v1.DataQualityService/ListQualityAgentReports"
 	DataQualityService_ListQualityAgentCases_FullMethodName                = "/metaxisdata.v1.DataQualityService/ListQualityAgentCases"
 	DataQualityService_ListQualityAgentCaseActions_FullMethodName          = "/metaxisdata.v1.DataQualityService/ListQualityAgentCaseActions"
+	DataQualityService_ListQualityAgentDrafts_FullMethodName               = "/metaxisdata.v1.DataQualityService/ListQualityAgentDrafts"
 	DataQualityService_ListQualityAgentRequests_FullMethodName             = "/metaxisdata.v1.DataQualityService/ListQualityAgentRequests"
 	DataQualityService_GetQualityAgentDecisionRequest_FullMethodName       = "/metaxisdata.v1.DataQualityService/GetQualityAgentDecisionRequest"
 	DataQualityService_ListQualityAgentAsks_FullMethodName                 = "/metaxisdata.v1.DataQualityService/ListQualityAgentAsks"
@@ -379,6 +380,13 @@ type DataQualityServiceClient interface {
 	// List the writes one agent made to checks, newest first: the ledger behind the write budget
 	// and the answer to "what has it changed". A case narrows it to one work item's history.
 	ListQualityAgentCaseActions(ctx context.Context, in *ListQualityAgentCaseActionsRequest, opts ...grpc.CallOption) (*ListQualityAgentCaseActionsResponse, error)
+	// List one agent's check drafts, newest first: what its target subagents proposed, pending and
+	// already decided. It is the review queue's rows filtered by proposing agent, not a second queue,
+	// so a draft listed here is the same proposal a reviewer decides there. The owner and
+	// administrators may read. The read deliberately does not require the suggest permission the
+	// review queue asks for: approving a draft does not require it either, and an owner who could
+	// approve without being able to see what they were approving was the reason this read exists.
+	ListQualityAgentDrafts(ctx context.Context, in *ListQualityAgentDraftsRequest, opts ...grpc.CallOption) (*ListQualityAgentDraftsResponse, error)
 	// List one agent's decision requests. The owner and administrators may read; the
 	// requests are written by the agent's own tools.
 	ListQualityAgentRequests(ctx context.Context, in *ListQualityAgentRequestsRequest, opts ...grpc.CallOption) (*ListQualityAgentRequestsResponse, error)
@@ -1122,6 +1130,16 @@ func (c *dataQualityServiceClient) ListQualityAgentCaseActions(ctx context.Conte
 	return out, nil
 }
 
+func (c *dataQualityServiceClient) ListQualityAgentDrafts(ctx context.Context, in *ListQualityAgentDraftsRequest, opts ...grpc.CallOption) (*ListQualityAgentDraftsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListQualityAgentDraftsResponse)
+	err := c.cc.Invoke(ctx, DataQualityService_ListQualityAgentDrafts_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *dataQualityServiceClient) ListQualityAgentRequests(ctx context.Context, in *ListQualityAgentRequestsRequest, opts ...grpc.CallOption) (*ListQualityAgentRequestsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListQualityAgentRequestsResponse)
@@ -1577,6 +1595,13 @@ type DataQualityServiceServer interface {
 	// List the writes one agent made to checks, newest first: the ledger behind the write budget
 	// and the answer to "what has it changed". A case narrows it to one work item's history.
 	ListQualityAgentCaseActions(context.Context, *ListQualityAgentCaseActionsRequest) (*ListQualityAgentCaseActionsResponse, error)
+	// List one agent's check drafts, newest first: what its target subagents proposed, pending and
+	// already decided. It is the review queue's rows filtered by proposing agent, not a second queue,
+	// so a draft listed here is the same proposal a reviewer decides there. The owner and
+	// administrators may read. The read deliberately does not require the suggest permission the
+	// review queue asks for: approving a draft does not require it either, and an owner who could
+	// approve without being able to see what they were approving was the reason this read exists.
+	ListQualityAgentDrafts(context.Context, *ListQualityAgentDraftsRequest) (*ListQualityAgentDraftsResponse, error)
 	// List one agent's decision requests. The owner and administrators may read; the
 	// requests are written by the agent's own tools.
 	ListQualityAgentRequests(context.Context, *ListQualityAgentRequestsRequest) (*ListQualityAgentRequestsResponse, error)
@@ -1835,6 +1860,9 @@ func (UnimplementedDataQualityServiceServer) ListQualityAgentCases(context.Conte
 }
 func (UnimplementedDataQualityServiceServer) ListQualityAgentCaseActions(context.Context, *ListQualityAgentCaseActionsRequest) (*ListQualityAgentCaseActionsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListQualityAgentCaseActions not implemented")
+}
+func (UnimplementedDataQualityServiceServer) ListQualityAgentDrafts(context.Context, *ListQualityAgentDraftsRequest) (*ListQualityAgentDraftsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListQualityAgentDrafts not implemented")
 }
 func (UnimplementedDataQualityServiceServer) ListQualityAgentRequests(context.Context, *ListQualityAgentRequestsRequest) (*ListQualityAgentRequestsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListQualityAgentRequests not implemented")
@@ -3035,6 +3063,24 @@ func _DataQualityService_ListQualityAgentCaseActions_Handler(srv interface{}, ct
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DataQualityService_ListQualityAgentDrafts_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListQualityAgentDraftsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DataQualityServiceServer).ListQualityAgentDrafts(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DataQualityService_ListQualityAgentDrafts_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DataQualityServiceServer).ListQualityAgentDrafts(ctx, req.(*ListQualityAgentDraftsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _DataQualityService_ListQualityAgentRequests_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListQualityAgentRequestsRequest)
 	if err := dec(in); err != nil {
@@ -3605,6 +3651,10 @@ var DataQualityService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListQualityAgentCaseActions",
 			Handler:    _DataQualityService_ListQualityAgentCaseActions_Handler,
+		},
+		{
+			MethodName: "ListQualityAgentDrafts",
+			Handler:    _DataQualityService_ListQualityAgentDrafts_Handler,
 		},
 		{
 			MethodName: "ListQualityAgentRequests",

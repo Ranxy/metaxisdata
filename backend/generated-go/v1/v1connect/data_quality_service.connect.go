@@ -226,6 +226,9 @@ const (
 	// DataQualityServiceListQualityAgentCaseActionsProcedure is the fully-qualified name of the
 	// DataQualityService's ListQualityAgentCaseActions RPC.
 	DataQualityServiceListQualityAgentCaseActionsProcedure = "/metaxisdata.v1.DataQualityService/ListQualityAgentCaseActions"
+	// DataQualityServiceListQualityAgentDraftsProcedure is the fully-qualified name of the
+	// DataQualityService's ListQualityAgentDrafts RPC.
+	DataQualityServiceListQualityAgentDraftsProcedure = "/metaxisdata.v1.DataQualityService/ListQualityAgentDrafts"
 	// DataQualityServiceListQualityAgentRequestsProcedure is the fully-qualified name of the
 	// DataQualityService's ListQualityAgentRequests RPC.
 	DataQualityServiceListQualityAgentRequestsProcedure = "/metaxisdata.v1.DataQualityService/ListQualityAgentRequests"
@@ -544,6 +547,13 @@ type DataQualityServiceClient interface {
 	// List the writes one agent made to checks, newest first: the ledger behind the write budget
 	// and the answer to "what has it changed". A case narrows it to one work item's history.
 	ListQualityAgentCaseActions(context.Context, *connect.Request[v1.ListQualityAgentCaseActionsRequest]) (*connect.Response[v1.ListQualityAgentCaseActionsResponse], error)
+	// List one agent's check drafts, newest first: what its target subagents proposed, pending and
+	// already decided. It is the review queue's rows filtered by proposing agent, not a second queue,
+	// so a draft listed here is the same proposal a reviewer decides there. The owner and
+	// administrators may read. The read deliberately does not require the suggest permission the
+	// review queue asks for: approving a draft does not require it either, and an owner who could
+	// approve without being able to see what they were approving was the reason this read exists.
+	ListQualityAgentDrafts(context.Context, *connect.Request[v1.ListQualityAgentDraftsRequest]) (*connect.Response[v1.ListQualityAgentDraftsResponse], error)
 	// List one agent's decision requests. The owner and administrators may read; the
 	// requests are written by the agent's own tools.
 	ListQualityAgentRequests(context.Context, *connect.Request[v1.ListQualityAgentRequestsRequest]) (*connect.Response[v1.ListQualityAgentRequestsResponse], error)
@@ -998,6 +1008,12 @@ func NewDataQualityServiceClient(httpClient connect.HTTPClient, baseURL string, 
 			connect.WithSchema(dataQualityServiceMethods.ByName("ListQualityAgentCaseActions")),
 			connect.WithClientOptions(opts...),
 		),
+		listQualityAgentDrafts: connect.NewClient[v1.ListQualityAgentDraftsRequest, v1.ListQualityAgentDraftsResponse](
+			httpClient,
+			baseURL+DataQualityServiceListQualityAgentDraftsProcedure,
+			connect.WithSchema(dataQualityServiceMethods.ByName("ListQualityAgentDrafts")),
+			connect.WithClientOptions(opts...),
+		),
 		listQualityAgentRequests: connect.NewClient[v1.ListQualityAgentRequestsRequest, v1.ListQualityAgentRequestsResponse](
 			httpClient,
 			baseURL+DataQualityServiceListQualityAgentRequestsProcedure,
@@ -1175,6 +1191,7 @@ type dataQualityServiceClient struct {
 	listQualityAgentReports              *connect.Client[v1.ListQualityAgentReportsRequest, v1.ListQualityAgentReportsResponse]
 	listQualityAgentCases                *connect.Client[v1.ListQualityAgentCasesRequest, v1.ListQualityAgentCasesResponse]
 	listQualityAgentCaseActions          *connect.Client[v1.ListQualityAgentCaseActionsRequest, v1.ListQualityAgentCaseActionsResponse]
+	listQualityAgentDrafts               *connect.Client[v1.ListQualityAgentDraftsRequest, v1.ListQualityAgentDraftsResponse]
 	listQualityAgentRequests             *connect.Client[v1.ListQualityAgentRequestsRequest, v1.ListQualityAgentRequestsResponse]
 	getQualityAgentDecisionRequest       *connect.Client[v1.GetQualityAgentDecisionRequestRequest, v1.QualityAgentRequest]
 	listQualityAgentAsks                 *connect.Client[v1.ListQualityAgentAsksRequest, v1.ListQualityAgentAsksResponse]
@@ -1517,6 +1534,11 @@ func (c *dataQualityServiceClient) ListQualityAgentCases(ctx context.Context, re
 // ListQualityAgentCaseActions calls metaxisdata.v1.DataQualityService.ListQualityAgentCaseActions.
 func (c *dataQualityServiceClient) ListQualityAgentCaseActions(ctx context.Context, req *connect.Request[v1.ListQualityAgentCaseActionsRequest]) (*connect.Response[v1.ListQualityAgentCaseActionsResponse], error) {
 	return c.listQualityAgentCaseActions.CallUnary(ctx, req)
+}
+
+// ListQualityAgentDrafts calls metaxisdata.v1.DataQualityService.ListQualityAgentDrafts.
+func (c *dataQualityServiceClient) ListQualityAgentDrafts(ctx context.Context, req *connect.Request[v1.ListQualityAgentDraftsRequest]) (*connect.Response[v1.ListQualityAgentDraftsResponse], error) {
+	return c.listQualityAgentDrafts.CallUnary(ctx, req)
 }
 
 // ListQualityAgentRequests calls metaxisdata.v1.DataQualityService.ListQualityAgentRequests.
@@ -1875,6 +1897,13 @@ type DataQualityServiceHandler interface {
 	// List the writes one agent made to checks, newest first: the ledger behind the write budget
 	// and the answer to "what has it changed". A case narrows it to one work item's history.
 	ListQualityAgentCaseActions(context.Context, *connect.Request[v1.ListQualityAgentCaseActionsRequest]) (*connect.Response[v1.ListQualityAgentCaseActionsResponse], error)
+	// List one agent's check drafts, newest first: what its target subagents proposed, pending and
+	// already decided. It is the review queue's rows filtered by proposing agent, not a second queue,
+	// so a draft listed here is the same proposal a reviewer decides there. The owner and
+	// administrators may read. The read deliberately does not require the suggest permission the
+	// review queue asks for: approving a draft does not require it either, and an owner who could
+	// approve without being able to see what they were approving was the reason this read exists.
+	ListQualityAgentDrafts(context.Context, *connect.Request[v1.ListQualityAgentDraftsRequest]) (*connect.Response[v1.ListQualityAgentDraftsResponse], error)
 	// List one agent's decision requests. The owner and administrators may read; the
 	// requests are written by the agent's own tools.
 	ListQualityAgentRequests(context.Context, *connect.Request[v1.ListQualityAgentRequestsRequest]) (*connect.Response[v1.ListQualityAgentRequestsResponse], error)
@@ -2325,6 +2354,12 @@ func NewDataQualityServiceHandler(svc DataQualityServiceHandler, opts ...connect
 		connect.WithSchema(dataQualityServiceMethods.ByName("ListQualityAgentCaseActions")),
 		connect.WithHandlerOptions(opts...),
 	)
+	dataQualityServiceListQualityAgentDraftsHandler := connect.NewUnaryHandler(
+		DataQualityServiceListQualityAgentDraftsProcedure,
+		svc.ListQualityAgentDrafts,
+		connect.WithSchema(dataQualityServiceMethods.ByName("ListQualityAgentDrafts")),
+		connect.WithHandlerOptions(opts...),
+	)
 	dataQualityServiceListQualityAgentRequestsHandler := connect.NewUnaryHandler(
 		DataQualityServiceListQualityAgentRequestsProcedure,
 		svc.ListQualityAgentRequests,
@@ -2563,6 +2598,8 @@ func NewDataQualityServiceHandler(svc DataQualityServiceHandler, opts ...connect
 			dataQualityServiceListQualityAgentCasesHandler.ServeHTTP(w, r)
 		case DataQualityServiceListQualityAgentCaseActionsProcedure:
 			dataQualityServiceListQualityAgentCaseActionsHandler.ServeHTTP(w, r)
+		case DataQualityServiceListQualityAgentDraftsProcedure:
+			dataQualityServiceListQualityAgentDraftsHandler.ServeHTTP(w, r)
 		case DataQualityServiceListQualityAgentRequestsProcedure:
 			dataQualityServiceListQualityAgentRequestsHandler.ServeHTTP(w, r)
 		case DataQualityServiceGetQualityAgentDecisionRequestProcedure:
@@ -2862,6 +2899,10 @@ func (UnimplementedDataQualityServiceHandler) ListQualityAgentCases(context.Cont
 
 func (UnimplementedDataQualityServiceHandler) ListQualityAgentCaseActions(context.Context, *connect.Request[v1.ListQualityAgentCaseActionsRequest]) (*connect.Response[v1.ListQualityAgentCaseActionsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.DataQualityService.ListQualityAgentCaseActions is not implemented"))
+}
+
+func (UnimplementedDataQualityServiceHandler) ListQualityAgentDrafts(context.Context, *connect.Request[v1.ListQualityAgentDraftsRequest]) (*connect.Response[v1.ListQualityAgentDraftsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.DataQualityService.ListQualityAgentDrafts is not implemented"))
 }
 
 func (UnimplementedDataQualityServiceHandler) ListQualityAgentRequests(context.Context, *connect.Request[v1.ListQualityAgentRequestsRequest]) (*connect.Response[v1.ListQualityAgentRequestsResponse], error) {

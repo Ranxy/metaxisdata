@@ -621,3 +621,73 @@ func waitForMetaGUIDByName(ctx context.Context, t *testing.T, env *integrationen
 	}, 30*time.Second, 200*time.Millisecond, "the fixture table was not synced under prefix %s", prefix)
 	return guid
 }
+
+// The agent's draft list is the owner's and the administrators' read. A member who is
+// neither must not learn that the drafts exist, and the owner reads it without the
+// suggest permission the review queue asks for: approving a draft does not need it,
+// so a blind approval must not be the only path.
+func TestListQualityAgentDraftsIsOwnerOrAdministrator(t *testing.T) {
+	f := newHTTPAgentFixture(t)
+	resourceID := fmt.Sprintf("itlist%d", fixtureSequence.Add(1))
+	_, _, err := testEnv.Store.QueueQualitySuggestion(f.ctx, &store.QualitySuggestionMessage{
+		ResourceID: resourceID,
+		Kind:       storepb.QualitySuggestionKind_QUALITY_SUGGESTION_KIND_RULE_DRAFT,
+		Source:     storepb.QualitySuggestionSource_QUALITY_SUGGESTION_SOURCE_NATURAL_LANGUAGE,
+		AgentID:    &f.agent.ID,
+		TargetGUID: f.targetGUID,
+		TargetType: storepb.MetaType_TABLE,
+		Signature:  "itlist-http-signature",
+		Payload: &storepb.QualitySuggestionPayload{Payload: &storepb.QualitySuggestionPayload_Rule{
+			Rule: &storepb.QualityRuleDraftConfig{
+				Title:      "unique id",
+				Confidence: 0.8,
+				Severity:   storepb.QualitySeverity_QUALITY_SEVERITY_WARNING,
+				Config: &storepb.QualityRuleConfig{Config: &storepb.QualityRuleConfig_Unique{
+					Unique: &storepb.UniqueConfig{Column: "id"},
+				}},
+			},
+		}},
+		Status: storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_PENDING,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = testEnv.Store.GetDB().ExecContext(context.Background(),
+			`DELETE FROM quality_suggestion WHERE resource_id = $1`, resourceID)
+	})
+	draftName := common.FormatWorkspace(f.workspaceID) + "/qualitySuggestions/" + resourceID
+	request := &v1pb.ListQualityAgentDraftsRequest{Parent: f.agentName, PageSize: 50}
+
+	admin, err := f.dataQuality.ListQualityAgentDrafts(f.ctx, withToken(f.adminToken, request))
+	require.NoError(t, err)
+	require.Contains(t, draftNames(admin.Msg.GetQualitySuggestions()), draftName)
+
+	owner, err := f.dataQuality.ListQualityAgentDrafts(f.ctx, withToken(f.ownerToken, request))
+	require.NoError(t, err)
+	require.Contains(t, draftNames(owner.Msg.GetQualitySuggestions()), draftName)
+
+	sequence := fixtureSequence.Add(1)
+	email := fmt.Sprintf("itqa-intruder-%d@example.com", sequence)
+	const password = "Integration-Password-1!"
+	_, err = f.users.CreateUser(f.ctx, withToken(f.adminToken, &v1pb.CreateUserRequest{
+		User: &v1pb.User{
+			Email:    email,
+			Title:    "Integration intruder",
+			Password: password,
+			UserType: v1pb.UserType_END_USER,
+		},
+	}))
+	require.NoError(t, err)
+	intruderToken, err := testEnv.LoginAs(f.ctx, email, password)
+	require.NoError(t, err)
+	_, err = f.dataQuality.ListQualityAgentDrafts(f.ctx, withToken(intruderToken, request))
+	require.Error(t, err)
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+}
+
+func draftNames(drafts []*v1pb.QualitySuggestion) []string {
+	names := make([]string, 0, len(drafts))
+	for _, draft := range drafts {
+		names = append(names, draft.GetName())
+	}
+	return names
+}

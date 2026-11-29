@@ -5900,6 +5900,76 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/qualityAgents/{qualityAgent}/drafts:
+        get:
+            tags:
+                - DataQualityService
+            description: |-
+                List one agent's check drafts, newest first: what its target subagents proposed, pending and
+                 already decided. It is the review queue's rows filtered by proposing agent, not a second queue,
+                 so a draft listed here is the same proposal a reviewer decides there. The owner and
+                 administrators may read. The read deliberately does not require the suggest permission the
+                 review queue asks for: approving a draft does not require it either, and an owner who could
+                 approve without being able to see what they were approving was the reason this read exists.
+            operationId: DataQualityService_ListQualityAgentDrafts
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgent
+                  in: path
+                  description: The qualityAgent id.
+                  required: true
+                  schema:
+                    type: string
+                - name: status
+                  in: query
+                  description: UNSPECIFIED keeps every status; the draft queue's default is PENDING.
+                  schema:
+                    enum:
+                        - QUALITY_SUGGESTION_STATUS_UNSPECIFIED
+                        - QUALITY_SUGGESTION_STATUS_PENDING
+                        - QUALITY_SUGGESTION_STATUS_ACCEPTED
+                        - QUALITY_SUGGESTION_STATUS_REJECTED
+                        - QUALITY_SUGGESTION_STATUS_SUPERSEDED
+                        - QUALITY_SUGGESTION_STATUS_WITHDRAWN
+                    type: string
+                    format: enum
+                - name: targetGuid
+                  in: query
+                  description: |-
+                    Restrict the list to one target's drafts. Empty lists every target the agent proposed for,
+                     including targets that have since left its database scope.
+                  schema:
+                    type: string
+                - name: pageSize
+                  in: query
+                  description: |-
+                    The maximum number of drafts to return. If unspecified, at most 50 are returned. The maximum
+                     value is 200; values above 200 are coerced to 200.
+                  schema:
+                    type: integer
+                    format: int32
+                - name: pageToken
+                  in: query
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ListQualityAgentDraftsResponse'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
     /v1/workspaces/{workspace}/qualityAgents/{qualityAgent}/reports:
         get:
             tags:
@@ -12687,6 +12757,15 @@ components:
                 nextPageToken:
                     type: string
             description: ListQualityAgentConversationMessagesResponse is one chronological page.
+        ListQualityAgentDraftsResponse:
+            type: object
+            properties:
+                qualitySuggestions:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/QualitySuggestion'
+                nextPageToken:
+                    type: string
         ListQualityAgentReportsResponse:
             type: object
             properties:

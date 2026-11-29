@@ -8830,6 +8830,73 @@ export declare type ListQualityAgentCaseActionsResponse = Message<"metaxisdata.v
 export declare const ListQualityAgentCaseActionsResponseSchema: GenMessage<ListQualityAgentCaseActionsResponse>;
 
 /**
+ * @generated from message metaxisdata.v1.ListQualityAgentDraftsRequest
+ */
+export declare type ListQualityAgentDraftsRequest = Message<"metaxisdata.v1.ListQualityAgentDraftsRequest"> & {
+  /**
+   * Format: workspaces/{workspace}/qualityAgents/{quality_agent}
+   *
+   * @generated from field: string parent = 1;
+   */
+  parent: string;
+
+  /**
+   * UNSPECIFIED keeps every status; the draft queue's default is PENDING.
+   *
+   * @generated from field: metaxisdata.v1.QualitySuggestionStatus status = 2;
+   */
+  status: QualitySuggestionStatus;
+
+  /**
+   * Restrict the list to one target's drafts. Empty lists every target the agent proposed for,
+   * including targets that have since left its database scope.
+   *
+   * @generated from field: string target_guid = 3;
+   */
+  targetGuid: string;
+
+  /**
+   * The maximum number of drafts to return. If unspecified, at most 50 are returned. The maximum
+   * value is 200; values above 200 are coerced to 200.
+   *
+   * @generated from field: int32 page_size = 4;
+   */
+  pageSize: number;
+
+  /**
+   * @generated from field: string page_token = 5;
+   */
+  pageToken: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.ListQualityAgentDraftsRequest.
+ * Use `create(ListQualityAgentDraftsRequestSchema)` to create a new message.
+ */
+export declare const ListQualityAgentDraftsRequestSchema: GenMessage<ListQualityAgentDraftsRequest>;
+
+/**
+ * @generated from message metaxisdata.v1.ListQualityAgentDraftsResponse
+ */
+export declare type ListQualityAgentDraftsResponse = Message<"metaxisdata.v1.ListQualityAgentDraftsResponse"> & {
+  /**
+   * @generated from field: repeated metaxisdata.v1.QualitySuggestion quality_suggestions = 1;
+   */
+  qualitySuggestions: QualitySuggestion[];
+
+  /**
+   * @generated from field: string next_page_token = 2;
+   */
+  nextPageToken: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.ListQualityAgentDraftsResponse.
+ * Use `create(ListQualityAgentDraftsResponseSchema)` to create a new message.
+ */
+export declare const ListQualityAgentDraftsResponseSchema: GenMessage<ListQualityAgentDraftsResponse>;
+
+/**
  * @generated from message metaxisdata.v1.SetQualityAgentAdoptionRequest
  */
 export declare type SetQualityAgentAdoptionRequest = Message<"metaxisdata.v1.SetQualityAgentAdoptionRequest"> & {
@@ -14127,6 +14194,21 @@ export declare const DataQualityService: GenService<{
     methodKind: "unary";
     input: typeof ListQualityAgentCaseActionsRequestSchema;
     output: typeof ListQualityAgentCaseActionsResponseSchema;
+  },
+  /**
+   * List one agent's check drafts, newest first: what its target subagents proposed, pending and
+   * already decided. It is the review queue's rows filtered by proposing agent, not a second queue,
+   * so a draft listed here is the same proposal a reviewer decides there. The owner and
+   * administrators may read. The read deliberately does not require the suggest permission the
+   * review queue asks for: approving a draft does not require it either, and an owner who could
+   * approve without being able to see what they were approving was the reason this read exists.
+   *
+   * @generated from rpc metaxisdata.v1.DataQualityService.ListQualityAgentDrafts
+   */
+  listQualityAgentDrafts: {
+    methodKind: "unary";
+    input: typeof ListQualityAgentDraftsRequestSchema;
+    output: typeof ListQualityAgentDraftsResponseSchema;
   },
   /**
    * List one agent's decision requests. The owner and administrators may read; the

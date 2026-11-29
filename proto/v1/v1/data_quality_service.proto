@@ -668,6 +668,17 @@ service DataQualityService {
     option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
   }
 
+  // List one agent's check drafts, newest first: what its target subagents proposed, pending and
+  // already decided. It is the review queue's rows filtered by proposing agent, not a second queue,
+  // so a draft listed here is the same proposal a reviewer decides there. The owner and
+  // administrators may read. The read deliberately does not require the suggest permission the
+  // review queue asks for: approving a draft does not require it either, and an owner who could
+  // approve without being able to see what they were approving was the reason this read exists.
+  rpc ListQualityAgentDrafts(ListQualityAgentDraftsRequest) returns (ListQualityAgentDraftsResponse) {
+    option (google.api.http) = {get: "/v1/{parent=workspaces/*/qualityAgents/*}/drafts"};
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+  }
+
   // List one agent's decision requests. The owner and administrators may read; the
   // requests are written by the agent's own tools.
   rpc ListQualityAgentRequests(ListQualityAgentRequestsRequest) returns (ListQualityAgentRequestsResponse) {
@@ -4509,6 +4520,28 @@ message ListQualityAgentCaseActionsRequest {
 
 message ListQualityAgentCaseActionsResponse {
   repeated QualityAgentCaseAction quality_agent_case_actions = 1;
+  string next_page_token = 2;
+}
+
+message ListQualityAgentDraftsRequest {
+  // Format: workspaces/{workspace}/qualityAgents/{quality_agent}
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = {type: "metaxisdata/QualityAgent"}
+  ];
+  // UNSPECIFIED keeps every status; the draft queue's default is PENDING.
+  QualitySuggestionStatus status = 2;
+  // Restrict the list to one target's drafts. Empty lists every target the agent proposed for,
+  // including targets that have since left its database scope.
+  string target_guid = 3;
+  // The maximum number of drafts to return. If unspecified, at most 50 are returned. The maximum
+  // value is 200; values above 200 are coerced to 200.
+  int32 page_size = 4;
+  string page_token = 5;
+}
+
+message ListQualityAgentDraftsResponse {
+  repeated QualitySuggestion quality_suggestions = 1;
   string next_page_token = 2;
 }
 

@@ -1519,6 +1519,14 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.v1.ListQualityAgentDraftsRequest"><span class="badge">M</span>ListQualityAgentDraftsRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ListQualityAgentDraftsResponse"><span class="badge">M</span>ListQualityAgentDraftsResponse</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.ListQualityAgentReportsRequest"><span class="badge">M</span>ListQualityAgentReportsRequest</a>
                 </li>
               
@@ -18331,6 +18339,91 @@ value is 200; values above 200 are coerced to 200. </p></td>
 
         
       
+        <h3 id="metaxisdata.v1.ListQualityAgentDraftsRequest">ListQualityAgentDraftsRequest</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>parent</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgents/{quality_agent} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>status</td>
+                  <td><a href="#metaxisdata.v1.QualitySuggestionStatus">QualitySuggestionStatus</a></td>
+                  <td></td>
+                  <td><p>UNSPECIFIED keeps every status; the draft queue&#39;s default is PENDING. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>target_guid</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Restrict the list to one target&#39;s drafts. Empty lists every target the agent proposed for,
+including targets that have since left its database scope. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>page_size</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>The maximum number of drafts to return. If unspecified, at most 50 are returned. The maximum
+value is 200; values above 200 are coerced to 200. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>page_token</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ListQualityAgentDraftsResponse">ListQualityAgentDraftsResponse</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>quality_suggestions</td>
+                  <td><a href="#metaxisdata.v1.QualitySuggestion">QualitySuggestion</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>next_page_token</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="metaxisdata.v1.ListQualityAgentReportsRequest">ListQualityAgentReportsRequest</h3>
         <p></p>
 
@@ -30929,6 +31022,18 @@ and the answer to &#34;what has it changed&#34;. A case narrows it to one work i
               </tr>
             
               <tr>
+                <td>ListQualityAgentDrafts</td>
+                <td><a href="#metaxisdata.v1.ListQualityAgentDraftsRequest">ListQualityAgentDraftsRequest</a></td>
+                <td><a href="#metaxisdata.v1.ListQualityAgentDraftsResponse">ListQualityAgentDraftsResponse</a></td>
+                <td><p>List one agent&#39;s check drafts, newest first: what its target subagents proposed, pending and
+already decided. It is the review queue&#39;s rows filtered by proposing agent, not a second queue,
+so a draft listed here is the same proposal a reviewer decides there. The owner and
+administrators may read. The read deliberately does not require the suggest permission the
+review queue asks for: approving a draft does not require it either, and an owner who could
+approve without being able to see what they were approving was the reason this read exists.</p></td>
+              </tr>
+            
+              <tr>
                 <td>ListQualityAgentRequests</td>
                 <td><a href="#metaxisdata.v1.ListQualityAgentRequestsRequest">ListQualityAgentRequestsRequest</a></td>
                 <td><a href="#metaxisdata.v1.ListQualityAgentRequestsResponse">ListQualityAgentRequestsResponse</a></td>
@@ -31679,6 +31784,16 @@ action.</p></td>
                 <td>ListQualityAgentCaseActions</td>
                 <td>GET</td>
                 <td>/v1/{parent=workspaces/*/qualityAgents/*}/caseActions</td>
+                <td></td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>ListQualityAgentDrafts</td>
+                <td>GET</td>
+                <td>/v1/{parent=workspaces/*/qualityAgents/*}/drafts</td>
                 <td></td>
               </tr>
               
