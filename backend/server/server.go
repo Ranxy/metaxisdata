@@ -25,6 +25,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentrunner"
 	"github.com/Ranxy/metaxisdata/backend/component/dbfactory"
+	"github.com/Ranxy/metaxisdata/backend/component/filestore"
 	"github.com/Ranxy/metaxisdata/backend/component/iam"
 	llmcomp "github.com/Ranxy/metaxisdata/backend/component/llm"
 	"github.com/Ranxy/metaxisdata/backend/component/notification"
@@ -207,6 +208,12 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 		return nil, errors.Wrapf(err, "failed to new store")
 	}
 	s.store = stores
+	// One registry for the three consumers of quality agent file bytes: the
+	// agent's upload tool, the download RPC and the orphan reclaimer. The "pg"
+	// name is what quality_agent_file.blob_store carries for a row stored here.
+	fileStore := filestore.NewRegistry(map[string]filestore.Store{
+		"pg": filestore.NewPostgres(stores),
+	})
 
 	// Migrate the metadata schema to the latest embedded version before any
 	// subsystem reads from it.
@@ -282,6 +289,7 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	ingestedLineage := openlineage.NewProcessor(stores, lineageEngines, nil, s.metrics)
 	s.lineageValidate = lineagevalidation.NewRunner(ingestedLineage, s.metrics)
 	s.maintenance = maintenance.NewRunner(stores, ingestedLineage, s.metrics)
+	s.maintenance.SetFileStore(fileStore)
 	s.dispatcher = notificationdispatcher.NewRunner(stores, s.metrics)
 
 	// The notification service is what a background runner reports through: a
@@ -342,6 +350,9 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	if s.sandbox != nil {
 		sessionEngine.SetSandbox(s.sandbox)
 	}
+	// A process without a usable blob backend still runs; it simply never sees
+	// the upload tool (the tool set drops it when the registry is nil).
+	sessionEngine.SetFileStore(fileStore)
 	sessionEngine.SetAskNotifier(func(ctx context.Context, notice agentrunner.AskNotice) {
 		agent, err := stores.GetQualityAgentByID(ctx, notice.AgentID)
 		if err != nil || agent == nil || notice.Ask == nil || s.notifier == nil {
@@ -420,7 +431,7 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	// Configure echo server.
 	s.echoServer = newEchoServer()
 
-	if err := configureGrpcRouters(ctx, s.echoServer, s.store, s.profile, s.stateCfg, s.profile.Secret, dbFactory, s.schemaSync, s.qualityRunner, s.llmRegistry, suggester, llmQuota, lineageEngines, s.notifier, sessionEngine, s.metrics); err != nil {
+	if err := configureGrpcRouters(ctx, s.echoServer, s.store, s.profile, s.stateCfg, s.profile.Secret, dbFactory, s.schemaSync, s.qualityRunner, s.llmRegistry, suggester, llmQuota, lineageEngines, s.notifier, sessionEngine, s.metrics, fileStore); err != nil {
 		return nil, errors.Wrapf(err, "failed to configure gRPC routers")
 	}
 

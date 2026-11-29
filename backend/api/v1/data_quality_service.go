@@ -21,6 +21,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/common/schedule"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	"github.com/Ranxy/metaxisdata/backend/component/dbfactory"
+	"github.com/Ranxy/metaxisdata/backend/component/filestore"
 	"github.com/Ranxy/metaxisdata/backend/component/iam"
 	"github.com/Ranxy/metaxisdata/backend/component/notification"
 	"github.com/Ranxy/metaxisdata/backend/component/state"
@@ -124,6 +125,11 @@ type DataQualityService struct {
 	// the API; a slot refuses with ResourceExhausted instead of queueing. Nil
 	// disables the bound (tests that build the service directly).
 	exportSlots chan struct{}
+	// fileStore resolves the storage backend a quality agent file row names. The
+	// download handler reads through it; nil answers Unavailable, which is the
+	// state before the server wires it (and of tests that build the service
+	// directly).
+	fileStore *filestore.Registry
 }
 
 // NewDataQualityService creates the service. executionScheduler may be nil.
@@ -150,6 +156,13 @@ func NewDataQualityService(s *store.Store, dbFactory *dbfactory.DBFactory, execu
 // missing, so a nil value only affects internal callers and focused tests.
 func (s *DataQualityService) SetAuthorizer(authorizer iam.Authorizer) {
 	s.authorizer = authorizer
+}
+
+// SetFileStore wires the storage registry the file download reads through. The
+// server calls it after construction; nil keeps DownloadQualityAgentFile answering
+// Unavailable.
+func (s *DataQualityService) SetFileStore(registry *filestore.Registry) {
+	s.fileStore = registry
 }
 
 // qualityExportConcurrency is how many exports may stream at once per process.

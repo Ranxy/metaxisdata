@@ -11,6 +11,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Ranxy/metaxisdata/backend/component/filestore"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/metrics"
 	"github.com/Ranxy/metaxisdata/backend/store"
@@ -34,6 +35,19 @@ type fakeStore struct {
 
 	setting    *storepb.WorkspaceProfileSetting
 	settingErr error
+
+	// Quality agent files: the prune read returns files, and every metadata delete
+	// records the ids it was handed so the ordering against blob deletion is
+	// observable.
+	files          []*store.QualityAgentFile
+	filesErr       error
+	pendingBefore  time.Time
+	orphanBefore   time.Time
+	pruneLimit     int
+	deletedFileIDs [][]int64
+	fileDeleteErr  error
+	// order, when set, records the blob and row deletions of one pass in sequence.
+	order *[]string
 
 	// touched is closed by the first delete call, so a test can observe Run
 	// without sleeping.
@@ -135,6 +149,48 @@ func (f *fakeStore) GetWorkspaceGeneralSetting(ctx context.Context) (*storepb.Wo
 		return nil, ctxErr
 	}
 	return setting, err
+}
+
+func (f *fakeStore) ListQualityAgentFilesForPrune(ctx context.Context, pendingBefore, orphanBefore time.Time, limit int) ([]*store.QualityAgentFile, error) {
+	f.mu.Lock()
+	f.calls["quality_agent_files"]++
+	f.pendingBefore, f.orphanBefore, f.pruneLimit = pendingBefore, orphanBefore, limit
+	files, err := f.files, f.filesErr
+	f.mu.Unlock()
+
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return nil, ctxErr
+	}
+	return files, err
+}
+
+func (f *fakeStore) DeleteQualityAgentFiles(ctx context.Context, ids []int64) (int64, error) {
+	f.mu.Lock()
+	f.calls["quality_agent_files"]++
+	f.deletedFileIDs = append(f.deletedFileIDs, append([]int64(nil), ids...))
+	f.recordOrderLocked("rows")
+	err := f.fileDeleteErr
+	f.mu.Unlock()
+
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return 0, ctxErr
+	}
+	if err != nil {
+		return 0, err
+	}
+	return int64(len(ids)), nil
+}
+
+func (f *fakeStore) DeleteOrphanFileBlobs(ctx context.Context, olderThan time.Time) (int64, error) {
+	return f.delete(ctx, "file_blobs", olderThan)
+}
+
+// recordOrderLocked appends one deletion to the shared ordering log; the caller holds
+// f.mu.
+func (f *fakeStore) recordOrderLocked(entry string) {
+	if f.order != nil {
+		*f.order = append(*f.order, entry)
+	}
 }
 
 func (f *fakeStore) callCount(name string) int {
@@ -521,4 +577,127 @@ func gatheredCounter(t *testing.T, registry *prometheus.Registry, name string, l
 		}
 	}
 	return 0
+}
+
+// recordingFileStore is the filestore.Store the reclamation tests register. It records
+// the keys it deleted in the pass' shared ordering log, so the bytes-before-row rule is
+// observable, and it fails the keys a test configures.
+type recordingFileStore struct {
+	mu      sync.Mutex
+	deleted []string
+	failing map[string]error
+	order   *[]string
+}
+
+func (*recordingFileStore) Put(context.Context, string, []byte) error { return nil }
+
+func (*recordingFileStore) Get(context.Context, string) ([]byte, error) { return nil, nil }
+
+func (s *recordingFileStore) Delete(_ context.Context, key string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.order != nil {
+		*s.order = append(*s.order, "blob:"+key)
+	}
+	if err := s.failing[key]; err != nil {
+		return err
+	}
+	s.deleted = append(s.deleted, key)
+	return nil
+}
+
+func (s *recordingFileStore) deletedKeys() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.deleted...)
+}
+
+// The bytes are deleted before the metadata row: a crash between the two leaves a row
+// the next pass reclaims, never bytes no row can name. The reclaimed rows are deleted
+// in one call for the whole batch.
+func TestQualityAgentFileReclaimDeletesBytesBeforeTheRow(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	order := []string{}
+	stores.order = &order
+	stores.files = []*store.QualityAgentFile{
+		{ID: 1, BlobStore: "pg", BlobKey: "file-one"},
+		{ID: 2, BlobStore: "pg", BlobKey: "file-two"},
+	}
+	blobs := &recordingFileStore{order: &order}
+	runner := newTestRunner(stores, nil)
+	runner.fileStore = filestore.NewRegistry(map[string]filestore.Store{"pg": blobs})
+
+	summary := runner.runOnce(context.Background())
+
+	require.Empty(t, summary.failed)
+	require.Equal(t, int64(2), summary.counts["quality_agent_files"])
+	require.Equal(t, []string{"blob:file-one", "blob:file-two", "rows"}, order)
+	require.Equal(t, []string{"file-one", "file-two"}, blobs.deletedKeys())
+	require.Equal(t, [][]int64{{1, 2}}, stores.deletedFileIDs)
+
+	require.Equal(t, passTime.Add(-qualityAgentPendingGrace), stores.pendingBefore)
+	require.Equal(t, passTime.Add(-qualityAgentOrphanGrace), stores.orphanBefore)
+	require.Equal(t, qualityAgentFilePruneBatch, stores.pruneLimit)
+	require.Equal(t, 1, stores.callCount("file_blobs"), "the orphan sweep runs whether or not the row item found rows")
+	require.Equal(t, passTime.Add(-fileBlobSweepGrace), stores.cutoff("file_blobs"))
+}
+
+// A row whose bytes cannot be deleted keeps its metadata: the failed item is reported
+// and the next pass retries it, instead of deleting the pointer to a blob that would
+// then be unreachable garbage.
+func TestQualityAgentFileReclaimKeepsARowWhoseBlobDeleteFailed(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	stores.files = []*store.QualityAgentFile{
+		{ID: 1, BlobStore: "pg", BlobKey: "stuck"},
+		{ID: 2, BlobStore: "pg", BlobKey: "stripped"},
+		// A row naming a backend this deployment no longer registers can never have
+		// its bytes removed, so it must not be deleted either.
+		{ID: 3, BlobStore: "s3", BlobKey: "unregistered-backend"},
+	}
+	blobs := &recordingFileStore{failing: map[string]error{"stuck": errors.New("backend unavailable")}}
+	runner := newTestRunner(stores, nil)
+	runner.fileStore = filestore.NewRegistry(map[string]filestore.Store{"pg": blobs})
+
+	summary := runner.runOnce(context.Background())
+
+	require.Contains(t, summary.failed, "quality_agent_files")
+	require.NotContains(t, summary.counts, "quality_agent_files")
+	require.Equal(t, []string{"stripped"}, blobs.deletedKeys())
+	require.Equal(t, [][]int64{{2}}, stores.deletedFileIDs,
+		"the row whose bytes could not be deleted must survive for the next pass")
+}
+
+// A failing prune read marks the file item failed and the items after it still run.
+func TestQualityAgentFileReclaimReportsAPruneReadFailure(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	stores.filesErr = errors.New("table is locked")
+	runner := newTestRunner(stores, nil)
+	runner.fileStore = filestore.NewRegistry(map[string]filestore.Store{"pg": &recordingFileStore{}})
+
+	summary := runner.runOnce(context.Background())
+
+	require.Contains(t, summary.failed, "quality_agent_files")
+	require.Empty(t, stores.deletedFileIDs)
+	require.Equal(t, 1, stores.callCount("file_blobs"), "the item after the failed one still runs")
+}
+
+// Without a registry the server cannot delete bytes, so both file items no-op instead
+// of deleting metadata whose blobs nothing could remove.
+func TestQualityAgentFileItemsAreSkippedWithoutARegistry(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+
+	summary := newTestRunner(stores, nil).runOnce(context.Background())
+
+	require.NotContains(t, summary.failed, "quality_agent_files")
+	require.NotContains(t, summary.failed, "file_blobs")
+	require.Equal(t, 0, stores.callCount("quality_agent_files"))
+	require.Equal(t, 0, stores.callCount("file_blobs"))
 }
