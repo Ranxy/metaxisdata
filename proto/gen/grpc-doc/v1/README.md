@@ -316,6 +316,7 @@
     - [GetQualityAgentDecisionRequestRequest](#metaxisdata-v1-GetQualityAgentDecisionRequestRequest)
     - [GetQualityAgentRequest](#metaxisdata-v1-GetQualityAgentRequest)
     - [GetQualityAgentSessionRequest](#metaxisdata-v1-GetQualityAgentSessionRequest)
+    - [GetQualityAgentUsageRequest](#metaxisdata-v1-GetQualityAgentUsageRequest)
     - [GetQualityCodeTableRequest](#metaxisdata-v1-GetQualityCodeTableRequest)
     - [GetQualityConsumptionCoverageRequest](#metaxisdata-v1-GetQualityConsumptionCoverageRequest)
     - [GetQualityConsumptionCoverageResponse](#metaxisdata-v1-GetQualityConsumptionCoverageResponse)
@@ -411,6 +412,12 @@
     - [QualityAgentSessionActivity](#metaxisdata-v1-QualityAgentSessionActivity)
     - [QualityAgentSessionContextUsage](#metaxisdata-v1-QualityAgentSessionContextUsage)
     - [QualityAgentSessionMessage](#metaxisdata-v1-QualityAgentSessionMessage)
+    - [QualityAgentUsage](#metaxisdata-v1-QualityAgentUsage)
+    - [QualityAgentUsageBudget](#metaxisdata-v1-QualityAgentUsageBudget)
+    - [QualityAgentUsageDay](#metaxisdata-v1-QualityAgentUsageDay)
+    - [QualityAgentUsageLive](#metaxisdata-v1-QualityAgentUsageLive)
+    - [QualityAgentUsageSession](#metaxisdata-v1-QualityAgentUsageSession)
+    - [QualityAgentUsageTotals](#metaxisdata-v1-QualityAgentUsageTotals)
     - [QualityCodeTable](#metaxisdata-v1-QualityCodeTable)
     - [QualityConsumptionGap](#metaxisdata-v1-QualityConsumptionGap)
     - [QualityContract](#metaxisdata-v1-QualityContract)
@@ -5838,6 +5845,22 @@ GetQualityAgentRequest reads one agent with its configuration.
 
 
 
+<a name="metaxisdata-v1-GetQualityAgentUsageRequest"></a>
+
+### GetQualityAgentUsageRequest
+GetQualityAgentUsageRequest reads one agent&#39;s model-token consumption.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{quality_agent} |
+| days | [int32](#int32) |  | Daily buckets to return, ending with today. 0 means 30; values above 90 are clamped to 90. |
+
+
+
+
+
+
 <a name="metaxisdata-v1-GetQualityCodeTableRequest"></a>
 
 ### GetQualityCodeTableRequest
@@ -7690,7 +7713,7 @@ after the session so a message always carries its parent in the name.)
 | tool_calls | [QualityToolCall](#metaxisdata-v1-QualityToolCall) | repeated | Present on assistant messages: the tool calls the model made. |
 | tool_call_id | [string](#string) |  | Present on tool messages: which call the result answers. |
 | tool_name | [string](#string) |  |  |
-| tokens | [int32](#int32) |  |  |
+| tokens | [int32](#int32) |  | The usage the model call behind this row reported: an assistant row carries its turn&#39;s call, a tool row carries a model call the tool made inside itself (the triage drafting call), and a compaction row carries the summary call. Zero when the provider reported none. |
 | truncated | [bool](#bool) |  |  |
 | error | [string](#string) |  |  |
 | create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
@@ -7701,6 +7724,134 @@ after the session so a message always carries its parent in the name.)
 | intent | [QualityAgentMessageIntent](#metaxisdata-v1-QualityAgentMessageIntent) |  |  |
 | audience | [QualityAgentMessageAudience](#metaxisdata-v1-QualityAgentMessageAudience) |  |  |
 | reply_to | [string](#string) |  | The ask or request this message answers; empty otherwise. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-QualityAgentUsage"></a>
+
+### QualityAgentUsage
+QualityAgentUsage is one agent&#39;s token accounting. Every token count is the sum
+of the usage providers reported for the model calls the agent made: a wake turn,
+a compaction call, or the drafting call inside draft_checks. A provider that
+reported no usage contributes zero, and a failed or dropped call may not be
+attributed, so the totals are a lower bound rather than a bill.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| time_zone | [string](#string) |  | IANA zone the daily buckets are cut in: the workspace check time zone. |
+| days | [int32](#int32) |  | The number of daily buckets returned after clamping. |
+| observed_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| today | [QualityAgentUsageTotals](#metaxisdata-v1-QualityAgentUsageTotals) |  | Today&#39;s totals. They equal daily[last]; today is a partial day. |
+| daily | [QualityAgentUsageDay](#metaxisdata-v1-QualityAgentUsageDay) | repeated | Oldest to newest. The last bucket is today. |
+| live | [QualityAgentUsageLive](#metaxisdata-v1-QualityAgentUsageLive) |  |  |
+| sessions | [QualityAgentUsageSession](#metaxisdata-v1-QualityAgentUsageSession) | repeated | Today&#39;s most expensive sessions; bounded, so sessions_truncated says the list is not the whole roster (the Team page is). |
+| sessions_truncated | [bool](#bool) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-QualityAgentUsageBudget"></a>
+
+### QualityAgentUsageBudget
+QualityAgentUsageBudget resolves the configured budgets (zero means the server
+default) and reports the numbers that actually block a subagent.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| tokens_per_hour | [int64](#int64) |  |  |
+| subagent_token_limit | [int64](#int64) |  | tokens_per_hour * 4 / 5: the enforced subagent ceiling. The lead is exempt from the reserve, so it can still answer the owner. |
+| tokens_last_hour | [int64](#int64) |  | All sessions&#39; spend in the rolling hour, for reference. |
+| subagent_tokens_last_hour | [int64](#int64) |  | The subagent spend the ceiling above is enforced against. |
+| wakes_per_hour | [int32](#int32) |  |  |
+| wakes_last_hour | [int32](#int32) |  | Subagent wakes only: the budget counts those, not the lead&#39;s. |
+| reset_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | The next hour boundary, when the rolling budgets are recomputed. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-QualityAgentUsageDay"></a>
+
+### QualityAgentUsageDay
+QualityAgentUsageDay is one calendar day cut in the response&#39;s time_zone.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| date | [string](#string) |  | YYYY-MM-DD in time_zone. |
+| total_tokens | [int64](#int64) |  |  |
+| lead_tokens | [int64](#int64) |  |  |
+| subagent_tokens | [int64](#int64) |  |  |
+| wakes | [int32](#int32) |  | Wakes in the day, the lead included. |
+| active_sessions | [int32](#int32) |  | Sessions that appended at least one transcript row that day. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-QualityAgentUsageLive"></a>
+
+### QualityAgentUsageLive
+QualityAgentUsageLive is the runtime snapshot beside the day&#39;s accounting.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| running_sessions | [int32](#int32) |  | Sessions with a live lease right now, the lead included. |
+| blocked_sessions | [int32](#int32) |  | Blocked sessions that are not currently leased: a session retrying inside its budget window is not parked. |
+| budget | [QualityAgentUsageBudget](#metaxisdata-v1-QualityAgentUsageBudget) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-QualityAgentUsageSession"></a>
+
+### QualityAgentUsageSession
+QualityAgentUsageSession is one session&#39;s share of today&#39;s spend.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| session | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentSessions/{session} |
+| target | [QualityTarget](#metaxisdata-v1-QualityTarget) |  |  |
+| role | [QualityAgentSessionRole](#metaxisdata-v1-QualityAgentSessionRole) |  |  |
+| subagent_name | [string](#string) |  | The model-facing name of a subagent; empty for the lead. |
+| state | [QualityAgentSessionState](#metaxisdata-v1-QualityAgentSessionState) |  |  |
+| running | [bool](#bool) |  |  |
+| blocked_code | [string](#string) |  |  |
+| last_activity_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | The session&#39;s last heartbeat (quality_agent_session.activity_at, preserved when the session goes idle), not the last message of today. |
+| today_tokens | [int64](#int64) |  |  |
+| today_wakes | [int32](#int32) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-QualityAgentUsageTotals"></a>
+
+### QualityAgentUsageTotals
+QualityAgentUsageTotals is one day&#39;s totals.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| total_tokens | [int64](#int64) |  |  |
+| lead_tokens | [int64](#int64) |  |  |
+| subagent_tokens | [int64](#int64) |  |  |
+| wakes | [int32](#int32) |  | Wakes in the day, the lead included. |
+| active_sessions | [int32](#int32) |  |  |
 
 
 
@@ -10621,6 +10772,7 @@ The report includes real sample values from failed checks (capped), so it is a w
 | CreateQualityAgent | [CreateQualityAgentRequest](#metaxisdata-v1-CreateQualityAgentRequest) | [CreateQualityAgentResponse](#metaxisdata-v1-CreateQualityAgentResponse) | Create an internal quality agent with its runtime configuration. The agent&#39;s service-account principal exists only as the IAM/audit actor for the in-process runner; there is no external bearer-token surface. Administrator only. |
 | GetQualityAgent | [GetQualityAgentRequest](#metaxisdata-v1-GetQualityAgentRequest) | [QualityAgent](#metaxisdata-v1-QualityAgent) | Read one agent with its runtime configuration. |
 | GetQualityAgentActivity | [GetQualityAgentActivityRequest](#metaxisdata-v1-GetQualityAgentActivityRequest) | [QualityAgentActivity](#metaxisdata-v1-QualityAgentActivity) | Read what an agent&#39;s lead conversation is doing right now: whether a wake is in flight, which phase it is in, why it is idle, and how many targets are working in the background. The owner and administrators may read; it is not audited. |
+| GetQualityAgentUsage | [GetQualityAgentUsageRequest](#metaxisdata-v1-GetQualityAgentUsageRequest) | [QualityAgentUsage](#metaxisdata-v1-QualityAgentUsage) | Read one agent&#39;s model-token consumption: today&#39;s totals and per-session breakdown, the daily history, the live runtime snapshot, and the hourly budgets that bound it. The owner and administrators may read; it is a product read, so it is not audited. The counts are provider-reported and are a lower bound, not a bill. |
 | SendQualityAgentMessage | [SendQualityAgentMessageRequest](#metaxisdata-v1-SendQualityAgentMessageRequest) | [QualityAgentSessionMessage](#metaxisdata-v1-QualityAgentSessionMessage) | Append the owner&#39;s message to the agent&#39;s conversation and wake it. Only the agent&#39;s owner may send; administrators may read but not talk. |
 | ListQualityAgentConversationMessages | [ListQualityAgentConversationMessagesRequest](#metaxisdata-v1-ListQualityAgentConversationMessagesRequest) | [ListQualityAgentConversationMessagesResponse](#metaxisdata-v1-ListQualityAgentConversationMessagesResponse) | Read the agent&#39;s front-office conversation. The owner and administrators may read; only the owner may send. |
 | ListQualityAgentReports | [ListQualityAgentReportsRequest](#metaxisdata-v1-ListQualityAgentReportsRequest) | [ListQualityAgentReportsResponse](#metaxisdata-v1-ListQualityAgentReportsResponse) | List one agent&#39;s patrol reports, newest period first. |

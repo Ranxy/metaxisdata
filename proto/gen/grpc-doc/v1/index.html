@@ -1387,6 +1387,10 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.v1.GetQualityAgentUsageRequest"><span class="badge">M</span>GetQualityAgentUsageRequest</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.GetQualityCodeTableRequest"><span class="badge">M</span>GetQualityCodeTableRequest</a>
                 </li>
               
@@ -1764,6 +1768,30 @@
               
                 <li>
                   <a href="#metaxisdata.v1.QualityAgentSessionMessage"><span class="badge">M</span>QualityAgentSessionMessage</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.QualityAgentUsage"><span class="badge">M</span>QualityAgentUsage</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.QualityAgentUsageBudget"><span class="badge">M</span>QualityAgentUsageBudget</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.QualityAgentUsageDay"><span class="badge">M</span>QualityAgentUsageDay</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.QualityAgentUsageLive"><span class="badge">M</span>QualityAgentUsageLive</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.QualityAgentUsageSession"><span class="badge">M</span>QualityAgentUsageSession</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.QualityAgentUsageTotals"><span class="badge">M</span>QualityAgentUsageTotals</a>
                 </li>
               
                 <li>
@@ -17060,6 +17088,38 @@ combined with worst_status. </p></td>
 
         
       
+        <h3 id="metaxisdata.v1.GetQualityAgentUsageRequest">GetQualityAgentUsageRequest</h3>
+        <p>GetQualityAgentUsageRequest reads one agent's model-token consumption.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgents/{quality_agent} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>days</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>Daily buckets to return, ending with today. 0 means 30; values above 90 are
+clamped to 90. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="metaxisdata.v1.GetQualityCodeTableRequest">GetQualityCodeTableRequest</h3>
         <p></p>
 
@@ -22258,7 +22318,10 @@ input, so the two are close but not identical. </p></td>
                   <td>tokens</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>The usage the model call behind this row reported: an assistant row carries
+its turn&#39;s call, a tool row carries a model call the tool made inside itself
+(the triage drafting call), and a compaction row carries the summary call.
+Zero when the provider reported none. </p></td>
                 </tr>
               
                 <tr>
@@ -22331,6 +22394,385 @@ returned none; never sent back to the provider. </p></td>
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p>The ask or request this message answers; empty otherwise. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.QualityAgentUsage">QualityAgentUsage</h3>
+        <p>QualityAgentUsage is one agent's token accounting. Every token count is the sum</p><p>of the usage providers reported for the model calls the agent made: a wake turn,</p><p>a compaction call, or the drafting call inside draft_checks. A provider that</p><p>reported no usage contributes zero, and a failed or dropped call may not be</p><p>attributed, so the totals are a lower bound rather than a bill.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>time_zone</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>IANA zone the daily buckets are cut in: the workspace check time zone. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>days</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>The number of daily buckets returned after clamping. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>observed_at</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>today</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentUsageTotals">QualityAgentUsageTotals</a></td>
+                  <td></td>
+                  <td><p>Today&#39;s totals. They equal daily[last]; today is a partial day. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>daily</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentUsageDay">QualityAgentUsageDay</a></td>
+                  <td>repeated</td>
+                  <td><p>Oldest to newest. The last bucket is today. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>live</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentUsageLive">QualityAgentUsageLive</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>sessions</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentUsageSession">QualityAgentUsageSession</a></td>
+                  <td>repeated</td>
+                  <td><p>Today&#39;s most expensive sessions; bounded, so sessions_truncated says the list
+is not the whole roster (the Team page is). </p></td>
+                </tr>
+              
+                <tr>
+                  <td>sessions_truncated</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.QualityAgentUsageBudget">QualityAgentUsageBudget</h3>
+        <p>QualityAgentUsageBudget resolves the configured budgets (zero means the server</p><p>default) and reports the numbers that actually block a subagent.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>tokens_per_hour</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>subagent_token_limit</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p>tokens_per_hour * 4 / 5: the enforced subagent ceiling. The lead is exempt
+from the reserve, so it can still answer the owner. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>tokens_last_hour</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p>All sessions&#39; spend in the rolling hour, for reference. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>subagent_tokens_last_hour</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p>The subagent spend the ceiling above is enforced against. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>wakes_per_hour</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>wakes_last_hour</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>Subagent wakes only: the budget counts those, not the lead&#39;s. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>reset_at</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p>The next hour boundary, when the rolling budgets are recomputed. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.QualityAgentUsageDay">QualityAgentUsageDay</h3>
+        <p>QualityAgentUsageDay is one calendar day cut in the response's time_zone.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>date</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>YYYY-MM-DD in time_zone. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>total_tokens</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>lead_tokens</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>subagent_tokens</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>wakes</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>Wakes in the day, the lead included. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>active_sessions</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>Sessions that appended at least one transcript row that day. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.QualityAgentUsageLive">QualityAgentUsageLive</h3>
+        <p>QualityAgentUsageLive is the runtime snapshot beside the day's accounting.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>running_sessions</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>Sessions with a live lease right now, the lead included. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>blocked_sessions</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>Blocked sessions that are not currently leased: a session retrying inside its
+budget window is not parked. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>budget</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentUsageBudget">QualityAgentUsageBudget</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.QualityAgentUsageSession">QualityAgentUsageSession</h3>
+        <p>QualityAgentUsageSession is one session's share of today's spend.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>session</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgentSessions/{session} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>target</td>
+                  <td><a href="#metaxisdata.v1.QualityTarget">QualityTarget</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>role</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentSessionRole">QualityAgentSessionRole</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>subagent_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The model-facing name of a subagent; empty for the lead. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>state</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentSessionState">QualityAgentSessionState</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>running</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>blocked_code</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>last_activity_time</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p>The session&#39;s last heartbeat (quality_agent_session.activity_at, preserved when
+the session goes idle), not the last message of today. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>today_tokens</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>today_wakes</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.QualityAgentUsageTotals">QualityAgentUsageTotals</h3>
+        <p>QualityAgentUsageTotals is one day's totals.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>total_tokens</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>lead_tokens</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>subagent_tokens</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>wakes</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>Wakes in the day, the lead included. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>active_sessions</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p> </p></td>
                 </tr>
               
             </tbody>
@@ -30995,6 +31437,17 @@ the background. The owner and administrators may read; it is not audited.</p></t
               </tr>
             
               <tr>
+                <td>GetQualityAgentUsage</td>
+                <td><a href="#metaxisdata.v1.GetQualityAgentUsageRequest">GetQualityAgentUsageRequest</a></td>
+                <td><a href="#metaxisdata.v1.QualityAgentUsage">QualityAgentUsage</a></td>
+                <td><p>Read one agent&#39;s model-token consumption: today&#39;s totals and per-session
+breakdown, the daily history, the live runtime snapshot, and the hourly budgets
+that bound it. The owner and administrators may read; it is a product read, so
+it is not audited. The counts are provider-reported and are a lower bound, not
+a bill.</p></td>
+              </tr>
+            
+              <tr>
                 <td>SendQualityAgentMessage</td>
                 <td><a href="#metaxisdata.v1.SendQualityAgentMessageRequest">SendQualityAgentMessageRequest</a></td>
                 <td><a href="#metaxisdata.v1.QualityAgentSessionMessage">QualityAgentSessionMessage</a></td>
@@ -31749,6 +32202,16 @@ action.</p></td>
                 <td>GetQualityAgentActivity</td>
                 <td>GET</td>
                 <td>/v1/{name=workspaces/*/qualityAgents/*}/activity</td>
+                <td></td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>GetQualityAgentUsage</td>
+                <td>GET</td>
+                <td>/v1/{name=workspaces/*/qualityAgents/*}/usage</td>
                 <td></td>
               </tr>
               

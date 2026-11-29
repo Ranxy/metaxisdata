@@ -1009,7 +1009,7 @@ QualityAgentMessage is one append-only transcript entry of a session.
 | tool_call_id | [string](#string) |  |  |
 | tool_name | [string](#string) |  |  |
 | reference | [string](#string) |  | The object an event or wake is about (for example a quality execution resource name); empty for model and runner messages. |
-| tokens | [int32](#int32) |  |  |
+| tokens | [int32](#int32) |  | The usage the model call behind this row reported: an assistant row carries its turn&#39;s call, a tool row carries a model call the tool made inside itself (the triage drafting call), and a compaction row carries the summary call. Zero when the provider reported none. |
 | error | [string](#string) |  |  |
 | truncated | [bool](#bool) |  |  |
 | idempotency_key | [string](#string) |  | The store returns the existing row for a retried key. |
@@ -1387,11 +1387,13 @@ QualityFilterClause is one comparison in a QualityFilter.
 <a name="metaxisdata-store-QualityLLMDiagnostic"></a>
 
 ### QualityLLMDiagnostic
-QualityLLMDiagnostic is the structured context of one failed LLM analysis: the
+QualityLLMDiagnostic is the structured context of one LLM analysis call: the
 classifier code, provider facts, the provider&#39;s stop reason, token usage when
-the provider reported it, and the correlation id that ties the failure to the
-server log and (when runtime debug was on) the llm_debug_log row. It never
-contains prompt or response bodies.
+the provider reported it, and the correlation id that ties the call to the server
+log and (when runtime debug was on) the llm_debug_log row. It never contains
+prompt or response bodies. Usage is filled for a successful call as well as a
+failed one, because a completed call that spent tokens must be attributable even
+when its answer was rejected.
 
 
 | Field | Type | Label | Description |

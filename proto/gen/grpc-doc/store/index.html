@@ -3186,7 +3186,10 @@ name); empty for model and runner messages. </p></td>
                   <td>tokens</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>The usage the model call behind this row reported: an assistant row carries its
+turn&#39;s call, a tool row carries a model call the tool made inside itself (the
+triage drafting call), and a compaction row carries the summary call. Zero when
+the provider reported none. </p></td>
                 </tr>
               
                 <tr>
@@ -4219,7 +4222,7 @@ comparison uses the fingerprint schema that version was written with. </p></td>
         
       
         <h3 id="metaxisdata.store.QualityLLMDiagnostic">QualityLLMDiagnostic</h3>
-        <p>QualityLLMDiagnostic is the structured context of one failed LLM analysis: the</p><p>classifier code, provider facts, the provider's stop reason, token usage when</p><p>the provider reported it, and the correlation id that ties the failure to the</p><p>server log and (when runtime debug was on) the llm_debug_log row. It never</p><p>contains prompt or response bodies.</p>
+        <p>QualityLLMDiagnostic is the structured context of one LLM analysis call: the</p><p>classifier code, provider facts, the provider's stop reason, token usage when</p><p>the provider reported it, and the correlation id that ties the call to the server</p><p>log and (when runtime debug was on) the llm_debug_log row. It never contains</p><p>prompt or response bodies. Usage is filled for a successful call as well as a</p><p>failed one, because a completed call that spent tokens must be attributable even</p><p>when its answer was rejected.</p>
 
         
           <table class="field-table">

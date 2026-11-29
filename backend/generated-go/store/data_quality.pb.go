@@ -6642,11 +6642,13 @@ func (x *CrossTableConfig) GetRightFilter() *QualityFilter {
 	return nil
 }
 
-// QualityLLMDiagnostic is the structured context of one failed LLM analysis: the
+// QualityLLMDiagnostic is the structured context of one LLM analysis call: the
 // classifier code, provider facts, the provider's stop reason, token usage when
-// the provider reported it, and the correlation id that ties the failure to the
-// server log and (when runtime debug was on) the llm_debug_log row. It never
-// contains prompt or response bodies.
+// the provider reported it, and the correlation id that ties the call to the server
+// log and (when runtime debug was on) the llm_debug_log row. It never contains
+// prompt or response bodies. Usage is filled for a successful call as well as a
+// failed one, because a completed call that spent tokens must be attributable even
+// when its answer was rejected.
 type QualityLLMDiagnostic struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// A stable machine-readable classifier, e.g. TRUNCATED, STREAM_INCOMPLETE,
@@ -8046,6 +8048,10 @@ type QualityAgentMessage struct {
 	// The object an event or wake is about (for example a quality execution resource
 	// name); empty for model and runner messages.
 	Reference string `protobuf:"bytes,20,opt,name=reference,proto3" json:"reference,omitempty"`
+	// The usage the model call behind this row reported: an assistant row carries its
+	// turn's call, a tool row carries a model call the tool made inside itself (the
+	// triage drafting call), and a compaction row carries the summary call. Zero when
+	// the provider reported none.
 	Tokens    int32  `protobuf:"varint,13,opt,name=tokens,proto3" json:"tokens,omitempty"`
 	Error     string `protobuf:"bytes,16,opt,name=error,proto3" json:"error,omitempty"`
 	Truncated bool   `protobuf:"varint,17,opt,name=truncated,proto3" json:"truncated,omitempty"`
