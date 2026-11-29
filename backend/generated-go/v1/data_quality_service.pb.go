@@ -17317,15 +17317,14 @@ type QualityAgentUsageBudget struct {
 	// tokens_per_hour * 4 / 5: the enforced subagent ceiling. The lead is exempt
 	// from the reserve, so it can still answer the owner.
 	SubagentTokenLimit int64 `protobuf:"varint,2,opt,name=subagent_token_limit,json=subagentTokenLimit,proto3" json:"subagent_token_limit,omitempty"`
-	// All sessions' spend in the rolling hour, for reference.
-	TokensLastHour int64 `protobuf:"varint,3,opt,name=tokens_last_hour,json=tokensLastHour,proto3" json:"tokens_last_hour,omitempty"`
 	// The subagent spend the ceiling above is enforced against.
 	SubagentTokensLastHour int64 `protobuf:"varint,4,opt,name=subagent_tokens_last_hour,json=subagentTokensLastHour,proto3" json:"subagent_tokens_last_hour,omitempty"`
 	WakesPerHour           int32 `protobuf:"varint,5,opt,name=wakes_per_hour,json=wakesPerHour,proto3" json:"wakes_per_hour,omitempty"`
 	// Subagent wakes only: the budget counts those, not the lead's.
 	WakesLastHour int32 `protobuf:"varint,6,opt,name=wakes_last_hour,json=wakesLastHour,proto3" json:"wakes_last_hour,omitempty"`
-	// The next hour boundary, when the rolling budgets are recomputed.
-	ResetAt       *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=reset_at,json=resetAt,proto3" json:"reset_at,omitempty"`
+	// When a budget-blocked session retries. The window is rolling, so spend frees
+	// up continuously; this is the retry instant, not a reset of the counters.
+	RetryAt       *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=retry_at,json=retryAt,proto3" json:"retry_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -17374,13 +17373,6 @@ func (x *QualityAgentUsageBudget) GetSubagentTokenLimit() int64 {
 	return 0
 }
 
-func (x *QualityAgentUsageBudget) GetTokensLastHour() int64 {
-	if x != nil {
-		return x.TokensLastHour
-	}
-	return 0
-}
-
 func (x *QualityAgentUsageBudget) GetSubagentTokensLastHour() int64 {
 	if x != nil {
 		return x.SubagentTokensLastHour
@@ -17402,9 +17394,9 @@ func (x *QualityAgentUsageBudget) GetWakesLastHour() int32 {
 	return 0
 }
 
-func (x *QualityAgentUsageBudget) GetResetAt() *timestamppb.Timestamp {
+func (x *QualityAgentUsageBudget) GetRetryAt() *timestamppb.Timestamp {
 	if x != nil {
-		return x.ResetAt
+		return x.RetryAt
 	}
 	return nil
 }
@@ -25332,15 +25324,14 @@ const file_v1_data_quality_service_proto_rawDesc = "" +
 	"\x15QualityAgentUsageLive\x12)\n" +
 	"\x10running_sessions\x18\x01 \x01(\x05R\x0frunningSessions\x12)\n" +
 	"\x10blocked_sessions\x18\x02 \x01(\x05R\x0fblockedSessions\x12?\n" +
-	"\x06budget\x18\x03 \x01(\v2'.metaxisdata.v1.QualityAgentUsageBudgetR\x06budget\"\xdd\x02\n" +
+	"\x06budget\x18\x03 \x01(\v2'.metaxisdata.v1.QualityAgentUsageBudgetR\x06budget\"\xcb\x02\n" +
 	"\x17QualityAgentUsageBudget\x12&\n" +
 	"\x0ftokens_per_hour\x18\x01 \x01(\x03R\rtokensPerHour\x120\n" +
-	"\x14subagent_token_limit\x18\x02 \x01(\x03R\x12subagentTokenLimit\x12(\n" +
-	"\x10tokens_last_hour\x18\x03 \x01(\x03R\x0etokensLastHour\x129\n" +
+	"\x14subagent_token_limit\x18\x02 \x01(\x03R\x12subagentTokenLimit\x129\n" +
 	"\x19subagent_tokens_last_hour\x18\x04 \x01(\x03R\x16subagentTokensLastHour\x12$\n" +
 	"\x0ewakes_per_hour\x18\x05 \x01(\x05R\fwakesPerHour\x12&\n" +
 	"\x0fwakes_last_hour\x18\x06 \x01(\x05R\rwakesLastHour\x125\n" +
-	"\breset_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\aresetAt\"\xfe\x03\n" +
+	"\bretry_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\aretryAtJ\x04\b\x03\x10\x04R\x10tokens_last_hour\"\xfe\x03\n" +
 	"\x18QualityAgentUsageSession\x12>\n" +
 	"\asession\x18\x01 \x01(\tB$\xfaA!\n" +
 	"\x1fmetaxisdata/QualityAgentSessionR\asession\x125\n" +
@@ -27024,7 +27015,7 @@ var file_v1_data_quality_service_proto_depIdxs = []int32{
 	213, // 288: metaxisdata.v1.QualityAgentUsage.live:type_name -> metaxisdata.v1.QualityAgentUsageLive
 	215, // 289: metaxisdata.v1.QualityAgentUsage.sessions:type_name -> metaxisdata.v1.QualityAgentUsageSession
 	214, // 290: metaxisdata.v1.QualityAgentUsageLive.budget:type_name -> metaxisdata.v1.QualityAgentUsageBudget
-	296, // 291: metaxisdata.v1.QualityAgentUsageBudget.reset_at:type_name -> google.protobuf.Timestamp
+	296, // 291: metaxisdata.v1.QualityAgentUsageBudget.retry_at:type_name -> google.protobuf.Timestamp
 	55,  // 292: metaxisdata.v1.QualityAgentUsageSession.target:type_name -> metaxisdata.v1.QualityTarget
 	48,  // 293: metaxisdata.v1.QualityAgentUsageSession.role:type_name -> metaxisdata.v1.QualityAgentSessionRole
 	46,  // 294: metaxisdata.v1.QualityAgentUsageSession.state:type_name -> metaxisdata.v1.QualityAgentSessionState

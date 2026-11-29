@@ -7841,13 +7841,6 @@ export declare type QualityAgentUsageBudget = Message<"metaxisdata.v1.QualityAge
   subagentTokenLimit: bigint;
 
   /**
-   * All sessions' spend in the rolling hour, for reference.
-   *
-   * @generated from field: int64 tokens_last_hour = 3;
-   */
-  tokensLastHour: bigint;
-
-  /**
    * The subagent spend the ceiling above is enforced against.
    *
    * @generated from field: int64 subagent_tokens_last_hour = 4;
@@ -7867,11 +7860,12 @@ export declare type QualityAgentUsageBudget = Message<"metaxisdata.v1.QualityAge
   wakesLastHour: number;
 
   /**
-   * The next hour boundary, when the rolling budgets are recomputed.
+   * When a budget-blocked session retries. The window is rolling, so spend frees
+   * up continuously; this is the retry instant, not a reset of the counters.
    *
-   * @generated from field: google.protobuf.Timestamp reset_at = 7;
+   * @generated from field: google.protobuf.Timestamp retry_at = 7;
    */
-  resetAt?: Timestamp;
+  retryAt?: Timestamp;
 };
 
 /**

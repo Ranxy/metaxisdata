@@ -67,6 +67,10 @@ describe("token formatting", () => {
     expect(formatTokenCount(1_234_567, "en-US")).toBe("1,234,567");
     expect(formatTokenCount(0n, "en-US")).toBe("0");
     expect(formatTokenCount(12_345n, "zh-CN")).toBe("12,345");
+    // An int64 above 2^53 must not lose its last digits on the way to the page.
+    expect(formatTokenCount(9_007_199_254_740_993n, "en-US")).toBe(
+      "9,007,199,254,740,993"
+    );
   });
 });
 
@@ -77,6 +81,9 @@ describe("window summary", () => {
     expect(hasUsageData(usage([day("2026-11-27", 0, 0)]))).toBe(false);
     expect(hasUsageData(usage([day("2026-11-27", 0, 0, 2)]))).toBe(true);
     expect(hasUsageData(usage([day("2026-11-27", 1, 0)]))).toBe(true);
+    // The server repeats today in the totals; a spend there is data even when the
+    // daily array came back empty or partial.
+    expect(hasUsageData(usage([], { today: totals(10, 0) }))).toBe(true);
   });
 
   it("sums the daily buckets as bigint", () => {

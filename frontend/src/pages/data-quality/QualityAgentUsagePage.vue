@@ -51,7 +51,7 @@
                 : 'text-muted-foreground hover:text-foreground'
             "
             :aria-pressed="dayWindow === option"
-            :disabled="isLoading"
+            :aria-busy="isLoading"
             @click="selectWindow(option)"
           >
             {{ t("qualityAgent.usageWindowDays", { days: option }) }}
@@ -115,18 +115,7 @@
       </template>
 
       <template v-if="usage">
-        <Card v-if="!hasUsageData(usage)">
-          <EmptyState
-            :icon="ChartNoAxesColumn"
-            :title="t('qualityAgent.usageEmptyTitle')"
-            :description="t('qualityAgent.usageEmptyDescription')"
-          />
-        </Card>
-
-        <div
-          v-else
-          class="space-y-4"
-        >
+        <div class="space-y-4">
           <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
             <StatCard
               :label="t('qualityAgent.usageTodayTotal')"
@@ -236,8 +225,8 @@
                 </div>
                 <p class="text-xs text-muted-foreground">
                   {{
-                    t("qualityAgent.usageResetsAt", {
-                      time: budget.resetAt ? formatTime(budget.resetAt, locale) : "-",
+                    t("qualityAgent.usageRetryAt", {
+                      time: budget.retryAt ? formatTime(budget.retryAt, locale) : "-",
                     })
                   }}
                 </p>
@@ -252,16 +241,35 @@
                   {{ t("qualityAgent.usageTrendTitle") }}
                 </CardTitle>
                 <CardDescription>
-                  {{ t("qualityAgent.usageTrendDescription", { days: dayWindow }) }}
+                  {{ t("qualityAgent.usageTrendDescription", { days: activeDays }) }}
                 </CardDescription>
               </div>
             </CardHeader>
             <CardContent class="pt-4">
-              <QualityAgentUsageChart
-                :days="usage.daily"
-                :today-label="t('qualityAgent.usageToday')"
-                :aria-label="t('qualityAgent.usageChartAria', { days: dayWindow })"
-              />
+              <template v-if="hasTokenData">
+                <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
+                  <span class="inline-flex items-center gap-1.5">
+                    <span
+                      class="h-2 w-2 shrink-0 rounded-full bg-primary"
+                      aria-hidden="true"
+                    />
+                    {{ t("qualityAgent.usageLeadTokens") }}
+                  </span>
+                  <span class="inline-flex items-center gap-1.5">
+                    <span
+                      class="h-2 w-2 shrink-0 rounded-full bg-info"
+                      aria-hidden="true"
+                    />
+                    {{ t("qualityAgent.usageSubagentTokens") }}
+                  </span>
+                </div>
+                <QualityAgentUsageChart
+                  :days="usage.daily"
+                  :today-label="t('qualityAgent.usageToday')"
+                  :aria-label="t('qualityAgent.usageChartAria', { days: activeDays })"
+                  :described-by="dailyTableID"
+                  :locale="locale"
+                />
               <div
                 v-if="windowSummary"
                 class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 border-t pt-3 text-xs text-muted-foreground"
@@ -289,10 +297,17 @@
                   }}
                 </span>
               </div>
+              </template>
+              <EmptyState
+                v-else
+                :icon="ChartNoAxesColumn"
+                :title="t('qualityAgent.usageEmptyTitle')"
+                :description="t('qualityAgent.usageEmptyDescription')"
+              />
             </CardContent>
           </Card>
 
-          <Card>
+          <Card v-if="hasTokenData">
             <CardHeader class="border-b">
               <div class="space-y-1">
                 <CardTitle class="text-base">
@@ -303,7 +318,7 @@
                 </CardDescription>
               </div>
             </CardHeader>
-            <Table>
+            <Table :id="dailyTableID">
               <TableHeader>
                 <TableRow>
                   <TableHead>{{ t("qualityAgent.usageDate") }}</TableHead>
@@ -403,7 +418,7 @@
                         :to="sessionRoute(row)"
                         class="font-medium hover:underline"
                       >
-                        {{ agentSessionDisplayName(asSessionView(row), t("qualityAgent.roleLead")) }}
+                        {{ agentSessionDisplayName(row, t("qualityAgent.roleLead")) }}
                       </RouterLink>
                       <Badge variant="outline">
                         {{ t(agentSessionRoleKey(row.role)) }}
@@ -413,7 +428,7 @@
                       v-if="row.role !== QualityAgentSessionRole.LEAD"
                       class="truncate text-xs text-muted-foreground"
                     >
-                      {{ agentSessionTargetPath(asSessionView(row)) }}
+                      {{ agentSessionTargetPath(row) }}
                     </p>
                   </TableCell>
                   <TableCell class="hidden md:table-cell">
@@ -423,6 +438,12 @@
                     >
                       {{ t(agentSessionStateKey(row.state)) }}
                     </Badge>
+                    <p
+                      v-if="row.blockedCode"
+                      class="mt-1 font-mono text-[11px] text-warning"
+                    >
+                      {{ row.blockedCode }}
+                    </p>
                   </TableCell>
                   <TableCell class="hidden md:table-cell">
                     <div class="flex flex-wrap items-center gap-1">
@@ -534,7 +555,6 @@ import { useAsync } from "@/composables/useAsync";
 import { useErrorMessage } from "@/composables/useErrorHandler";
 import {
   type QualityAgent,
-  type QualityAgentSession,
   QualityAgentSessionRole,
   QualityAgentState,
   type QualityAgentUsage,
@@ -564,7 +584,6 @@ import {
 } from "@/utils/qualityAgentSession";
 import {
   formatTokenCount,
-  hasUsageData,
   usageTimeZoneLabel,
   usageTodayDate,
   usageTodaySplit,
@@ -635,6 +654,16 @@ const usageError = computed(() =>
 );
 const isLoading = computed(() => usageLoading.value || agentLoading.value);
 
+/** The echoed window length: labels follow the server's answer, not the click. */
+const activeDays = computed(() => usage.value?.days || dayWindow.value);
+/** The id the chart names for a screen reader; the daily table carries the numbers. */
+const dailyTableID = "quality-agent-usage-daily";
+/** A wake-only window (provider reported no tokens) has nothing to stack. */
+const hasTokenData = computed(() => {
+  const current = usage.value;
+  return current !== undefined && usageWindowTotal(current) > 0n;
+});
+
 const today = computed(() => usage.value?.today);
 const todayDate = computed(() =>
   usage.value === undefined ? "" : usageTodayDate(usage.value)
@@ -652,7 +681,11 @@ const split = computed(() => {
     : usageTodaySplit(current);
 });
 const leadShare = computed(() => Math.round(split.value.lead * 100));
-const subagentShare = computed(() => Math.round(split.value.subagent * 100));
+// Round the lead once and give the complement to the subagent: rounding both
+// independently can print "1% + 100% of today".
+const subagentShare = computed(() =>
+  split.value.lead > 0 || split.value.subagent > 0 ? 100 - leadShare.value : 0
+);
 
 const agentStatus = computed(() =>
   qualityAgentStatus({ state: agent.value?.state, activity: undefined })
@@ -678,7 +711,7 @@ const windowSummary = computed<UsageWindowSummary | undefined>(() => {
   }
   return {
     total,
-    average: Math.round(Number(total) / current.daily.length),
+    average: Math.round(Number(total) / activeDays.value),
     peak,
   };
 });
@@ -702,17 +735,8 @@ const usageSessions = computed<QualityAgentUsageSession[]>(() => {
   return [...lead, ...rest];
 });
 
-/**
- * The usage row and the session row carry the display fields the shared session
- * helpers read, but proto messages have distinct `$typeName` literals; the cast
- * reuses that vocabulary instead of copying the labels here.
- */
-function asSessionView(row: QualityAgentUsageSession): QualityAgentSession {
-  return row as unknown as QualityAgentSession;
-}
-
 function heartbeat(row: QualityAgentUsageSession) {
-  return agentSessionHeartbeat(asSessionView(row));
+  return agentSessionHeartbeat(row);
 }
 
 function sessionRoute(row: QualityAgentUsageSession) {
@@ -724,7 +748,9 @@ async function refresh() {
 }
 
 function selectWindow(days: UsageWindow) {
-  if (dayWindow.value === days) {
+  // A second click while the previous read is in flight would race it; ignore it and
+  // keep the button focusable, unlike a disabled control that drops focus to the body.
+  if (dayWindow.value === days || isLoading.value) {
     return;
   }
   dayWindow.value = days;

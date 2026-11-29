@@ -31,8 +31,12 @@ const DEFAULT_CHART: Required<TrendChartOptions> = {
   tickCount: 5,
 };
 
-/** True when the window has something to draw: a token spend or a wake. */
+/** True when the window has something to report: a token spend or a wake. */
 export function hasUsageData(usage: QualityAgentUsage): boolean {
+  const today = usage.today;
+  if (today && (today.totalTokens > 0n || today.wakes > 0)) {
+    return true;
+  }
   return usage.daily.some((day) => day.totalTokens > 0n || day.wakes > 0);
 }
 

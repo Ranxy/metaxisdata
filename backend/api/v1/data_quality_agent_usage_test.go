@@ -57,9 +57,10 @@ func TestConvertQualityAgentUsageSessionToV1(t *testing.T) {
 	heartbeat := now.Add(-30 * time.Second)
 	lead := convertQualityAgentUsageSessionToV1("ws", &store.QualityAgentUsageSessionRow{
 		Session: &store.QualityAgentSessionMessage{
-			ResourceID:       "lead-1",
-			TargetGUID:       "inst;db;;table",
-			TargetType:       storepb.MetaType_TABLE,
+			ResourceID: "lead-1",
+			// The lead conversation has no target; the session constraint forbids one.
+			TargetGUID:       "",
+			TargetType:       storepb.MetaType(0),
 			Role:             storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD,
 			State:            storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_ENABLED,
 			LeaseUntil:       &live,

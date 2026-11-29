@@ -121,10 +121,6 @@ func (s *DataQualityService) qualityAgentUsageLive(ctx context.Context, workspac
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the agent's subagent token spend"))
 	}
-	tokens, err := s.store.SumQualityAgentSessionTokensSince(ctx, workspaceID, agent.ID, since)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the agent's token spend"))
-	}
 	wakes, err := s.store.CountQualityAgentSessionWakesSince(ctx, workspaceID, agent.ID, since)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the agent's wake count"))
@@ -143,11 +139,10 @@ func (s *DataQualityService) qualityAgentUsageLive(ctx context.Context, workspac
 		Budget: &v1pb.QualityAgentUsageBudget{
 			TokensPerHour:          tokensPerHour,
 			SubagentTokenLimit:     tokensPerHour * 4 / 5,
-			TokensLastHour:         tokens,
 			SubagentTokensLastHour: subagentTokens,
 			WakesPerHour:           wakesPerHour,
 			WakesLastHour:          int32(wakes),
-			ResetAt:                timestamppb.New(now.Truncate(time.Hour).Add(time.Hour)),
+			RetryAt:                timestamppb.New(now.Truncate(time.Hour).Add(time.Hour)),
 		},
 	}, nil
 }

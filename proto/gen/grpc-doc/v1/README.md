@@ -7767,11 +7767,10 @@ default) and reports the numbers that actually block a subagent.
 | ----- | ---- | ----- | ----------- |
 | tokens_per_hour | [int64](#int64) |  |  |
 | subagent_token_limit | [int64](#int64) |  | tokens_per_hour * 4 / 5: the enforced subagent ceiling. The lead is exempt from the reserve, so it can still answer the owner. |
-| tokens_last_hour | [int64](#int64) |  | All sessions&#39; spend in the rolling hour, for reference. |
 | subagent_tokens_last_hour | [int64](#int64) |  | The subagent spend the ceiling above is enforced against. |
 | wakes_per_hour | [int32](#int32) |  |  |
 | wakes_last_hour | [int32](#int32) |  | Subagent wakes only: the budget counts those, not the lead&#39;s. |
-| reset_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | The next hour boundary, when the rolling budgets are recomputed. |
+| retry_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When a budget-blocked session retries. The window is rolling, so spend frees up continuously; this is the retry instant, not a reset of the counters. |
 
 
 

@@ -15603,9 +15603,6 @@ components:
                     description: |-
                         tokens_per_hour * 4 / 5: the enforced subagent ceiling. The lead is exempt
                          from the reserve, so it can still answer the owner.
-                tokensLastHour:
-                    type: string
-                    description: All sessions' spend in the rolling hour, for reference.
                 subagentTokensLastHour:
                     type: string
                     description: The subagent spend the ceiling above is enforced against.
@@ -15616,9 +15613,11 @@ components:
                     type: integer
                     description: 'Subagent wakes only: the budget counts those, not the lead''s.'
                     format: int32
-                resetAt:
+                retryAt:
                     type: string
-                    description: The next hour boundary, when the rolling budgets are recomputed.
+                    description: |-
+                        When a budget-blocked session retries. The window is rolling, so spend frees
+                         up continuously; this is the retry instant, not a reset of the counters.
                     format: date-time
             description: |-
                 QualityAgentUsageBudget resolves the configured budgets (zero means the server

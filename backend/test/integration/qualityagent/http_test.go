@@ -848,7 +848,18 @@ func TestGetQualityAgentUsageIsOwnerOrAdministrator(t *testing.T) {
 	require.GreaterOrEqual(t, owner.Msg.GetToday().GetTotalTokens(), int64(250))
 	require.GreaterOrEqual(t, owner.Msg.GetToday().GetLeadTokens(), int64(250))
 	require.NotEmpty(t, owner.Msg.GetSessions())
-	require.NotEmpty(t, owner.Msg.GetLive().GetBudget().GetTokensPerHour())
+	budget := owner.Msg.GetLive().GetBudget()
+	require.NotEmpty(t, budget.GetTokensPerHour())
+	require.Equal(t, budget.GetTokensPerHour()*4/5, budget.GetSubagentTokenLimit(),
+		"the reported ceiling is the enforced subagent share")
+	require.NotNil(t, budget.GetRetryAt())
+
+	// The window is clamped server-side and echoed, so a client cannot ask for years.
+	clamped, err := f.dataQuality.GetQualityAgentUsage(f.ctx, withToken(f.ownerToken,
+		&v1pb.GetQualityAgentUsageRequest{Name: f.agentName, Days: 1000}))
+	require.NoError(t, err)
+	require.Equal(t, int32(90), clamped.Msg.GetDays())
+	require.Len(t, clamped.Msg.GetDaily(), 90)
 
 	admin, err := f.dataQuality.GetQualityAgentUsage(f.ctx, withToken(f.adminToken, request))
 	require.NoError(t, err)

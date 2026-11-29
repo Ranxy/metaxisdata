@@ -124,4 +124,21 @@ describe("QualityAgentUsageChart", () => {
     expect(wrapper.find("svg").exists()).toBe(false);
     expect(wrapper.find("p").text()).toBe("—");
   });
+
+  it("keeps the axis labels compact so a large daily spend cannot clip the gutter", () => {
+    const wrapper = mountChart({
+      days: [day("2026-11-29", 120_000_000, 80_000_000)],
+    });
+    const ticks = wrapper.findAll("text.usage-tick").map((tick) => tick.text());
+    expect(ticks).toContain("200M");
+    // A full grouped integer would overflow the 44px gutter at 11px.
+    expect(ticks.every((label) => !label.includes(","))).toBe(true);
+  });
+
+  it("points a screen reader at the table that carries the same numbers", () => {
+    const wrapper = mountChart({ describedBy: "usage-daily-table" });
+    expect(wrapper.find("svg").attributes("aria-describedby")).toBe(
+      "usage-daily-table"
+    );
+  });
 });

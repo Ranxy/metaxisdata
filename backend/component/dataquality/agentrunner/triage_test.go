@@ -234,3 +234,32 @@ func TestDraftChecksRecordsUsageWhenTheCallFails(t *testing.T) {
 	require.Error(t, err)
 	require.Equal(t, int64(40), control.usageForTool("call-2").TotalTokens)
 }
+
+// A drafting call that fails after the provider answered still wrote its spend to the
+// tool row, so a refused draft cannot hide it and the budget still sees it.
+func TestDraftChecksFailureWritesUsageToTheToolRow(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	stores.agent.Capabilities = []string{"suggest"}
+	engine := NewModelEngine(stores, scriptedChat([]scriptedTurn{
+		{content: "drafting", toolCalls: []llm.ToolCall{toolCall("call_fail", "draft_checks", `{"intent":"watch order integrity"}`)}},
+		{content: "done"},
+	}), resolveToModel, nil)
+	engine.draftChecks = func(context.Context, string, storepb.MetaType, []string, string, int32) ([]DraftedCheck, []dataquality.DraftRejection, *storepb.QualitySuggestionQueueSummary, *llm.Usage, error) {
+		return nil, nil, nil, &llm.Usage{PromptTokens: 40, TotalTokens: 40}, errors.New("the drafting pipeline refused the target")
+	}
+
+	_, err := engine.Wake(context.Background(), testSession(), Options{})
+	require.NoError(t, err)
+
+	var toolRow *store.QualityAgentTranscriptMessage
+	for _, message := range stores.messages {
+		if message.Role == storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_TOOL {
+			toolRow = message
+		}
+	}
+	require.NotNil(t, toolRow)
+	require.Equal(t, int32(40), toolRow.Tokens)
+	require.NotEmpty(t, toolRow.Error)
+}

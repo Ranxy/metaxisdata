@@ -58,13 +58,17 @@ agent's own pair. A model path that does not land on a transcript row is invisib
 and the usage read, so a new tool-internal call must report its usage through the tool result instead of only
 logging it. The counts are the provider's reported prompt+completion totals: a provider that reports none
 contributes zero, and a call that fails mid-stream or a transcript write that is dropped may not be attributed, so
-the totals are a lower bound, not a bill.
+the totals are a lower bound, not a bill. Because the hourly ceiling sums the same rows, a drafting call is part
+of the subagent's token spend: a wake that drafted counts toward `token-budget` like any other model call.
 
 `GetQualityAgentUsage` (owner and administrators, unaudited) reads one agent's accounting:
 
-- today's totals with the lead/subagent split, and the day's wakes and active sessions;
+- today's totals with the lead/subagent split, and the day's wakes and active sessions; today is a partial
+  day, so its bucket is not comparable with a completed one;
 - the last N daily buckets (`days`, default 30, max 90) cut in the workspace check time zone — the same "day"
-  `${today}` and the cron schedules use — with a day that has no messages filled as zero;
+  `${today}` uses, and the zone a check's cron schedule defaults to when saved — with a day that has no
+  messages filled as zero. The buckets therefore depend on `quality_agent_message` not being pruned; if a
+  transcript retention is ever added, it must cover the largest usage window;
 - the live snapshot (leased sessions; blocked sessions that hold no lease, so a session retrying inside its
   budget window is not "parked") and the rolling-hour ceilings a subagent is actually held to: token spend
   against four fifths of `tokens_per_hour` (the lead keeps the reserve) and subagent wakes against
@@ -72,11 +76,15 @@ the totals are a lower bound, not a bill.
 - today's most expensive sessions, bounded, with `sessions_truncated` saying the Team page is the full roster.
   The lead is pinned even when its spend is the smallest.
 
-The patrol report's period is cut in the agent's own `ReportTimezone`, so its token total is the sum over that
-period, not over the usage page's calendar days; do not reconcile the two at a day boundary. The accounting stays
-a product read and never a metric: an agent id is object data, and a per-agent label would blow the metric
-cardinality budget. The activity endpoint also stays a phase snapshot rather than an accounting read: the agent
-home polls it every three seconds, while the usage read runs on page entry, a refresh and a window change only.
+The read counts only the agent's own model calls: the workspace's L1/L2/L3 analyses are separate spend and never
+appear here. It is also a lower bound in one more direction than a missing provider count: when two concurrent
+identical completions are coalesced into one provider call, each caller still receives a usage copy, so that call
+can be recorded on two sessions. The patrol report carries no token total in this release; if one is added, it
+must be summed over the report's own `[period_start, period_end)` in `ReportTimezone`, not borrowed from the
+usage page's calendar days. The accounting stays a product read and never a metric: an agent id is object data,
+and a per-agent label would blow the metric cardinality budget. The activity endpoint also stays a phase
+snapshot rather than an accounting read: the agent home polls it while the agent is working, while the usage
+read runs on page entry, a refresh and a window change only.
 
 ## Model
 

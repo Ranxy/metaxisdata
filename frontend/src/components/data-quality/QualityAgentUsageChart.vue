@@ -17,6 +17,7 @@
       class="block w-full"
       role="img"
       :aria-label="chartLabel"
+      :aria-describedby="describedBy"
     >
       <title>{{ chartLabel }}</title>
 
@@ -42,7 +43,7 @@
           style="fill: hsl(var(--muted-foreground)); font-variant-numeric: tabular-nums"
           text-anchor="end"
         >
-          {{ formatTokenCount(tick.value) }}
+          {{ formatAxisCount(tick.value, activeLocale) }}
         </text>
       </g>
 
@@ -118,7 +119,7 @@
         style="fill: hsl(var(--muted-foreground))"
         text-anchor="middle"
       >
-        {{ axisDate(label.date) }}
+        {{ formatTrendAxisDate(label.date, activeLocale) }}
       </text>
     </svg>
   </div>
@@ -127,7 +128,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import type { QualityAgentUsageDay } from "@/types/proto-es/v1/data_quality_service_pb";
-import { trendDateLabels } from "@/utils/dataQualityOverview";
+import {
+  formatAxisCount,
+  formatTrendAxisDate,
+  trendDateLabels,
+} from "@/utils/dataQualityOverview";
 import {
   buildUsageChartGeometry,
   formatTokenCount,
@@ -154,7 +159,14 @@ const props = defineProps<{
   /** Marker/label for the last bar, which is today; omit for none. */
   todayLabel?: string;
   ariaLabel?: string;
+  /** Id of the visible table that carries the same numbers for a screen reader. */
+  describedBy?: string;
+  /** Application locale for the axis and tooltip numbers; defaults to en-US. */
+  locale?: string;
 }>();
+
+/** Keep the drawing's numbers in the application language, like the sibling chart. */
+const activeLocale = computed(() => props.locale ?? "en-US");
 
 /** Fallback width before the container has been measured. */
 const FALLBACK_WIDTH = 720;
@@ -183,21 +195,16 @@ const dateLabels = computed(() => {
   });
 });
 
-/** `MM/DD`, so the axis stays locale-free like the rest of the drawing. */
-function axisDate(date: string): string {
-  const match = /^\d{4}-(\d{2})-(\d{2})$/.exec(date);
-  if (!match) {
-    return date;
-  }
-  return `${Number(match[1])}/${Number(match[2])}`;
-}
-
 /** The day's numbers only: the tooltip has no translated words to carry. */
 function barTitle(bar: UsageChartBar, index: number): string {
   const day = props.days[index];
-  return `${bar.date} · ${formatTokenCount(bar.total)} (${formatTokenCount(
-    day.leadTokens
-  )} / ${formatTokenCount(day.subagentTokens)})`;
+  return `${bar.date} · ${formatTokenCount(
+    bar.total,
+    activeLocale.value
+  )} (${formatTokenCount(day.leadTokens, activeLocale.value)} / ${formatTokenCount(
+    day.subagentTokens,
+    activeLocale.value
+  )})`;
 }
 
 function measure() {

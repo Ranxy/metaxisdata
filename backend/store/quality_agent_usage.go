@@ -211,6 +211,11 @@ func scanQualityAgentUsageSession(scanner interface{ Scan(dest ...any) error }) 
 	message.AgentID = agentID
 	message.AgentPrincipalID = agentPrinID
 	message.Role = storepb.QualityAgentSessionRole(role)
+	if message.Role == storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD {
+		message.Kind = 2
+	} else {
+		message.Kind = 1
+	}
 	if parentID.Valid {
 		value := parentID.Int64
 		message.ParentSessionID = &value

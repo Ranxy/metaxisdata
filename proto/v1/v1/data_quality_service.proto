@@ -4129,19 +4129,21 @@ message QualityAgentUsageLive {
 // QualityAgentUsageBudget resolves the configured budgets (zero means the server
 // default) and reports the numbers that actually block a subagent.
 message QualityAgentUsageBudget {
+  reserved 3;
+  reserved "tokens_last_hour";
+
   int64 tokens_per_hour = 1;
   // tokens_per_hour * 4 / 5: the enforced subagent ceiling. The lead is exempt
   // from the reserve, so it can still answer the owner.
   int64 subagent_token_limit = 2;
-  // All sessions' spend in the rolling hour, for reference.
-  int64 tokens_last_hour = 3;
   // The subagent spend the ceiling above is enforced against.
   int64 subagent_tokens_last_hour = 4;
   int32 wakes_per_hour = 5;
   // Subagent wakes only: the budget counts those, not the lead's.
   int32 wakes_last_hour = 6;
-  // The next hour boundary, when the rolling budgets are recomputed.
-  google.protobuf.Timestamp reset_at = 7;
+  // When a budget-blocked session retries. The window is rolling, so spend frees
+  // up continuously; this is the retry instant, not a reset of the counters.
+  google.protobuf.Timestamp retry_at = 7;
 }
 
 // QualityAgentUsageSession is one session's share of today's spend.

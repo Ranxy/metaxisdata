@@ -1072,6 +1072,7 @@ func TestQualityAgentUsageSessionsPinTheLeadAndKeepArchivedSpend(t *testing.T) {
 	t.Parallel()
 
 	f := newDraftAgent(t)
+	now := time.Now().UTC()
 	second, err := f.env.store.CreateQualityAgentSession(f.ctx, &store.CreateQualityAgentSessionInput{
 		WorkspaceID:     f.env.workspaceID,
 		AgentID:         f.agent.ID,
@@ -1091,16 +1092,18 @@ func TestQualityAgentUsageSessionsPinTheLeadAndKeepArchivedSpend(t *testing.T) {
 		{f.session, 100},
 		{second, 50},
 	} {
-		appendUsageMessage(t, f, testCase.session,
+		message := appendUsageMessage(t, f, testCase.session,
 			storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
 			storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL, testCase.tokens)
+		// Pin the rows to the captured `now` so the day bounds and the rows cannot
+		// straddle UTC midnight between the appends and the query.
+		setUsageMessageTime(t, f, message.ID, now)
 	}
 	// Archiving the second session keeps its spend in the list: the day happened.
 	_, err = f.env.store.GetDB().ExecContext(f.ctx,
 		`UPDATE quality_agent_session SET archived_at = NOW() WHERE id = $1`, second.ID)
 	require.NoError(t, err)
 
-	now := time.Now().UTC()
 	from := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	to := from.AddDate(0, 0, 1)
 	rows, truncated, err := f.env.store.ListQualityAgentUsageSessions(f.ctx, f.env.workspaceID, f.agent.ID,
@@ -1160,4 +1163,27 @@ func TestQualityAgentUsageCountsRunningAndParkedSessions(t *testing.T) {
 	running, err = f.env.store.CountQualityAgentRunningSessions(f.ctx, f.env.workspaceID, f.agent.ID, now)
 	require.NoError(t, err)
 	require.Equal(t, int32(2), running)
+}
+
+// A drafting call recorded on a tool row is the subagent's model spend, so the sum
+// the runner enforces the hourly ceiling against must include it. This is the
+// regression the fixed ledger exists for: before the fix, drafting escaped the budget.
+func TestQualityAgentUsageDraftingSpendCountsTowardTheTokenBudget(t *testing.T) {
+	t.Parallel()
+
+	f := newDraftAgent(t)
+	now := time.Now().UTC()
+	turn := appendUsageMessage(t, f, f.session,
+		storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
+		storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL, 100)
+	drafting := appendUsageMessage(t, f, f.session,
+		storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_TOOL,
+		storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL, 50)
+	for _, message := range []*store.QualityAgentTranscriptMessage{turn, drafting} {
+		setUsageMessageTime(t, f, message.ID, now)
+	}
+
+	spent, err := f.env.store.SumQualityAgentSubagentTokensSince(f.ctx, f.env.workspaceID, f.agent.ID, now.Add(-time.Hour))
+	require.NoError(t, err)
+	require.Equal(t, int64(150), spent, "the drafting tool row is part of the enforced subagent spend")
 }

@@ -22503,13 +22503,6 @@ from the reserve, so it can still answer the owner. </p></td>
                 </tr>
               
                 <tr>
-                  <td>tokens_last_hour</td>
-                  <td><a href="#int64">int64</a></td>
-                  <td></td>
-                  <td><p>All sessions&#39; spend in the rolling hour, for reference. </p></td>
-                </tr>
-              
-                <tr>
                   <td>subagent_tokens_last_hour</td>
                   <td><a href="#int64">int64</a></td>
                   <td></td>
@@ -22531,10 +22524,11 @@ from the reserve, so it can still answer the owner. </p></td>
                 </tr>
               
                 <tr>
-                  <td>reset_at</td>
+                  <td>retry_at</td>
                   <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
                   <td></td>
-                  <td><p>The next hour boundary, when the rolling budgets are recomputed. </p></td>
+                  <td><p>When a budget-blocked session retries. The window is rolling, so spend frees
+up continuously; this is the retry instant, not a reset of the counters. </p></td>
                 </tr>
               
             </tbody>

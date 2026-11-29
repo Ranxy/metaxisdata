@@ -40,7 +40,7 @@ vi.mock("@/api/data-quality", async (importOriginal) => ({
 const Dummy = { template: "<div />" };
 const UsageChartStub = {
   name: "QualityAgentUsageChart",
-  props: ["days", "todayLabel", "ariaLabel"],
+  props: ["days", "todayLabel", "ariaLabel", "describedBy", "locale"],
   template: '<div data-testid="usage-chart" />',
 };
 
@@ -151,11 +151,10 @@ function usageFixture(options: UsageOptions = {}): QualityAgentUsage {
       budget: create(QualityAgentUsageBudgetSchema, {
         tokensPerHour: 100_000n,
         subagentTokenLimit: 80_000n,
-        tokensLastHour: 9000n,
         subagentTokensLastHour: 5000n,
         wakesPerHour: 60,
         wakesLastHour: 4,
-        resetAt: timestampFromDate(new Date("2026-11-29T13:00:00Z")),
+        retryAt: timestampFromDate(new Date("2026-11-29T13:00:00Z")),
       }),
     }),
     sessions: options.sessions ?? [leadSessionFixture(), sessionFixture()],
@@ -256,7 +255,11 @@ describe("QualityAgentUsagePage", () => {
     expect(wrapper.text()).toContain("Daily breakdown");
     expect(wrapper.text()).toContain(YESTERDAY);
     expect(wrapper.text()).toContain("Window total: 4,500 tokens");
-    expect(wrapper.find('[data-testid="usage-chart"]').exists()).toBe(true);
+    const chart = wrapper.findComponent(UsageChartStub);
+    expect(chart.exists()).toBe(true);
+    expect(chart.props("describedBy")).toBe("quality-agent-usage-daily");
+    expect(chart.props("ariaLabel")).toContain("30");
+    expect(chart.props("locale")).toBe("en-US");
 
     const tables = wrapper.findAll("table");
     const sessionTable = tables[tables.length - 1];
@@ -273,8 +276,12 @@ describe("QualityAgentUsagePage", () => {
     mocks.getQualityAgentUsage.mockResolvedValue(emptyUsageFixture());
     const wrapper = await mountPage();
 
+    // The empty state is scoped to the chart and the tables; the zero cards, the
+    // live snapshot and the budget stay readable.
     expect(wrapper.text()).toContain("No token usage yet");
     expect(wrapper.text()).toContain("workspace runtime is on");
+    expect(wrapper.text()).toContain("Today's tokens");
+    expect(wrapper.text()).toContain("This hour");
     expect(wrapper.find('[data-testid="usage-chart"]').exists()).toBe(false);
     expect(wrapper.findAll("table")).toHaveLength(0);
     wrapper.unmount();
@@ -328,7 +335,7 @@ describe("QualityAgentUsagePage", () => {
     const wrapper = await mountPage();
 
     expect(wrapper.text()).toContain(
-      "Showing today's most expensive sessions only."
+      "Only today's 200 most expensive sessions are shown."
     );
     const link = wrapper
       .findAll("a")
@@ -368,6 +375,17 @@ describe("QualityAgentUsagePage", () => {
     wrapper.unmount();
   });
 
+  it("keeps a disabled agent's usage readable with a notice", async () => {
+    mocks.getQualityAgent.mockResolvedValue(
+      agentFixture(QualityAgentState.DISABLED)
+    );
+    const wrapper = await mountPage();
+
+    expect(wrapper.text()).toContain("This agent is disabled");
+    expect(wrapper.text()).toContain("3,000");
+    wrapper.unmount();
+  });
+
   it("reports a permission failure with the server's own wording", async () => {
     mocks.getQualityAgentUsage.mockRejectedValue(
       new ConnectError("no access", Code.PermissionDenied)
@@ -375,6 +393,38 @@ describe("QualityAgentUsagePage", () => {
     const wrapper = await mountPage();
 
     expect(wrapper.text()).toContain("no access");
+    wrapper.unmount();
+  });
+
+  it("shows the enforced subagent ceiling, not the total hourly budget", async () => {
+    const wrapper = await mountPage();
+
+    expect(wrapper.text()).toContain("5,000 / 80,000");
+    expect(wrapper.text()).not.toContain("100,000");
+    wrapper.unmount();
+  });
+
+  it("marks the server's last bucket as today, not the browser's date", async () => {
+    // The page must trust the echoed sequence; an old last bucket still marks today.
+    const stale = usageFixture({
+      daily: [dayFixture("2026-11-01", 3000n, 1000n, 2000n, 7, 2)],
+    });
+    mocks.getQualityAgentUsage.mockResolvedValue(stale);
+    const wrapper = await mountPage();
+
+    expect(wrapper.text()).toContain("2026-11-01");
+    expect(wrapper.text()).toContain("Today");
+    wrapper.unmount();
+  });
+
+  it("renders int64 token counts without losing precision", async () => {
+    const large = 9_007_199_254_740_993n;
+    mocks.getQualityAgentUsage.mockResolvedValue(
+      usageFixture({ leadTokens: large, subagentTokens: 0n })
+    );
+    const wrapper = await mountPage();
+
+    expect(wrapper.text()).toContain("9,007,199,254,740,993");
     wrapper.unmount();
   });
 });

@@ -1123,8 +1123,10 @@ func (s *Store) ListQualityAgentTranscriptMessages(ctx context.Context, find *Fi
 	return messages, nil
 }
 
-// SumQualityAgentSessionTokensSince is the workspace's agent token spend since one
-// instant, the hourly budget the runner enforces.
+// SumQualityAgentSessionTokensSince is one agent's total token spend since an
+// instant. It is not the ceiling the runner enforces: subagents are held to the
+// subagent share (SumQualityAgentSubagentTokensSince), because the lead keeps a
+// reserve so it can still answer the owner.
 func (s *Store) SumQualityAgentSessionTokensSince(ctx context.Context, workspaceID string, agentID int64, since time.Time) (int64, error) {
 	var total int64
 	if err := s.GetDB().QueryRowContext(ctx, `

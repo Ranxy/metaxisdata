@@ -401,7 +401,9 @@ func (s *Suggester) Draft(ctx context.Context, config llm.ResolvedConfig, limits
 	}
 	states, err := s.store.QualitySuggestionSignatureStates(ctx, targetGUID, metaType, signatures, agentID)
 	if err != nil {
-		return nil, summary, nil, nil, connect.NewError(connect.CodeInternal,
+		// The model call already spent these tokens; keep the diagnostic so the
+		// caller can still attribute them.
+		return nil, summary, nil, diagnostic, connect.NewError(connect.CodeInternal,
 			errors.Wrap(err, "failed to read the target's suggestion history"))
 	}
 	ruleSignatures := RuleSignatures(rules)
@@ -417,7 +419,7 @@ func (s *Suggester) Draft(ctx context.Context, config llm.ResolvedConfig, limits
 				affected, err := s.store.SupersedePendingQualitySuggestions(ctx, targetGUID, metaType,
 					[]string{candidate.signature}, "a saved rule with the same identity exists", agentID, now)
 				if err != nil {
-					return nil, summary, nil, nil, connect.NewError(connect.CodeInternal,
+					return nil, summary, nil, diagnostic, connect.NewError(connect.CodeInternal,
 						errors.Wrap(err, "failed to close a stale rule draft suggestion"))
 				}
 				summary.Superseded += int32(len(affected))
@@ -447,7 +449,7 @@ func (s *Suggester) Draft(ctx context.Context, config llm.ResolvedConfig, limits
 		}
 		resourceID, err := common.RandomString(12)
 		if err != nil {
-			return nil, summary, nil, nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to generate the suggestion id"))
+			return nil, summary, nil, diagnostic, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to generate the suggestion id"))
 		}
 		suggestion, created, err := s.store.QueueQualitySuggestion(ctx, &store.QualitySuggestionMessage{
 			ResourceID: resourceID,
@@ -469,7 +471,7 @@ func (s *Suggester) Draft(ctx context.Context, config llm.ResolvedConfig, limits
 			Confidence:    candidate.confidence,
 		})
 		if err != nil {
-			return nil, summary, nil, nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to queue a rule suggestion"))
+			return nil, summary, nil, diagnostic, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to queue a rule suggestion"))
 		}
 		if suggestion == nil {
 			// The live proposal for this identity belongs to another generation pass and

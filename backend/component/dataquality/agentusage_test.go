@@ -78,3 +78,62 @@ func TestAgentUsageWindowDefaultsToUTC(t *testing.T) {
 	window := AgentUsageWindowFor(time.Date(2026, 11, 29, 23, 30, 0, 0, time.UTC), 1, nil)
 	require.Equal(t, []string{"2026-11-29"}, window.Dates)
 }
+
+// Some zones skip local midnight on a DST transition. The buckets must still be one
+// distinct civil date each, and the day must start at the transition instant rather
+// than collapsing into the previous date.
+func TestAgentUsageWindowHandlesZonesThatSkipMidnight(t *testing.T) {
+	t.Parallel()
+
+	for _, testCase := range []struct {
+		zone string
+		now  time.Time
+		// skipDate is the civil date whose 00:00 does not exist.
+		skipDate string
+	}{
+		{
+			zone:     "America/Santiago",
+			now:      time.Date(2026, 9, 7, 12, 0, 0, 0, time.UTC),
+			skipDate: "2026-09-06",
+		},
+		{
+			zone:     "America/Havana",
+			now:      time.Date(2026, 3, 9, 12, 0, 0, 0, time.UTC),
+			skipDate: "2026-03-08",
+		},
+		{
+			zone:     "Asia/Beirut",
+			now:      time.Date(2026, 3, 29, 12, 0, 0, 0, time.UTC),
+			skipDate: "2026-03-29",
+		},
+	} {
+		location := mustUsageLocation(t, testCase.zone)
+		window := AgentUsageWindowFor(testCase.now, 7, location)
+		require.Len(t, window.Dates, 7)
+		localToday := testCase.now.In(location).Format("2006-01-02")
+		require.Equal(t, localToday, window.Dates[6], "%s: the last bucket is the local day", testCase.zone)
+		seen := make(map[string]bool, len(window.Dates))
+		for index, date := range window.Dates {
+			require.False(t, seen[date], "%s: duplicate bucket %s", testCase.zone, date)
+			seen[date] = true
+			if index > 0 {
+				previous, err := time.Parse("2006-01-02", window.Dates[index-1])
+				require.NoError(t, err)
+				require.Equal(t, previous.AddDate(0, 0, 1).Format("2006-01-02"), date,
+					"%s: buckets are contiguous", testCase.zone)
+			}
+		}
+		from, to := window.DayWindow()
+		require.Equal(t, localToday, from.In(location).Format("2006-01-02"))
+		require.True(t, to.After(from))
+		// The skipped date still gets a real start: the transition instant, which is
+		// the first minute of that civil date rather than the previous day's 23:00.
+		skipped, err := time.Parse("2006-01-02", testCase.skipDate)
+		require.NoError(t, err)
+		start := localDayStart(skipped, location)
+		require.Equal(t, testCase.skipDate, start.In(location).Format("2006-01-02"),
+			"%s: the skipped day starts at the transition", testCase.zone)
+		require.NotZero(t, start.In(location).Hour(),
+			"%s: local midnight does not exist on the skipped day", testCase.zone)
+	}
+}

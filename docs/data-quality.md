@@ -700,7 +700,8 @@ and accepted labels are not pruned. Agent conversation transcripts (`quality_age
 | A time-variable filter is rejected or looks a day off | Use one whole variable with a valid name, unit and size (at most 366 days), unquoted; it resolves in the workspace's check time zone. |
 | A long timeout still ended abandoned | The 15-minute batch deadline bounds the whole scan; a per-check timeout bounds only its query. |
 | An agent never wakes | The workspace runtime is paused, the agent is not Active, or its database scope is empty. |
-| An agent is blocked with `token-budget` or `wake-budget` | It spent its hourly budget and recovers at the hour boundary; an administrator can raise the budget. |
+| An agent is blocked with `token-budget` or `wake-budget` | It spent its hourly budget and recovers at the hour boundary; an administrator can raise the budget. The agent's **Usage** view shows the rolling-hour spend and the subagent ceiling. |
+| An agent's token usage is zero or below the provider's bill | The count covers this agent's provider-reported model calls only: a provider that reports no usage contributes nothing, a call that fails mid-stream may not be attributed, and the workspace's AI analyses are separate spend. A paused runtime or unavailable model also means no calls. |
 | An agent is blocked with `out-of-scope`, `agent-disabled` or `needs-human` | The scope changed, the agent was disabled, or the model reported the same blocker three times; fix the cause, then answer the pending ask. |
 | The owner cannot talk to the agent | Only the owner may; administrators can read but not send. |
 | An agent's answer is a fixed scope summary | Model analysis is off under Settings → Data Quality, or the agent's provider profile or model is unavailable (deleted, or all its models disabled); turn the switch on, or restore it under Settings → LLM providers, then edit the agent. |
