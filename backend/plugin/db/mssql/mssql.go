@@ -29,6 +29,7 @@ func init() {
 // Driver is the MSSQL driver.
 type Driver struct {
 	db           *sql.DB
+	masterDB     *sql.DB
 	databaseName string
 
 	// certFilePath is the temporary file holding the server CA. It is removed
@@ -88,7 +89,23 @@ func (d *Driver) Open(_ context.Context, _ storepb.Engine, config db.ConnectionC
 	if err != nil {
 		return nil, err
 	}
+	// A missing target database is indistinguishable from a permission or
+	// offline failure at login time. Keep a master connection so SyncDBSchema
+	// can tell the two apart before it mirrors a dropped database.
+	masterQuery := make(url.Values, len(query))
+	for key, values := range query {
+		masterQuery[key] = values
+	}
+	masterQuery.Del("database")
+	masterURL := *u
+	masterURL.RawQuery = masterQuery.Encode()
+	masterDB, err := sql.Open("sqlserver", masterURL.String())
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	d.db = db
+	d.masterDB = masterDB
 	d.databaseName = config.ConnectionContext.DatabaseName
 	return d, nil
 }
@@ -121,6 +138,9 @@ func (d *Driver) Close(_ context.Context) error {
 		if err := os.Remove(d.certFilePath); err != nil {
 			slog.Warn("failed to delete temporary file", slog.String("path", d.certFilePath), log.WithError(err))
 		}
+	}
+	if d.masterDB != nil {
+		_ = d.masterDB.Close()
 	}
 	if d.db != nil {
 		return d.db.Close()
