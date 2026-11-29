@@ -99,6 +99,9 @@ type QualityExecutionMessage struct {
 // selects ascending started_at for callers that read history forwards.
 type FindQualityExecutionMessage struct {
 	RunID *int64
+	// IDs reads several runs in one query, by their public row ids. An empty slice
+	// adds no predicate.
+	IDs []int64
 	// RuleID and TargetGUID select one rule or one target.
 	RuleID     *int64
 	TargetGUID *string
@@ -182,6 +185,9 @@ func buildQualityExecutionWhere(find *FindQualityExecutionMessage) (string, []an
 	}
 	if find.EndAt != nil {
 		conditions = append(conditions, "started_at < "+placeholder(*find.EndAt))
+	}
+	if len(find.IDs) > 0 {
+		conditions = append(conditions, "id = ANY("+placeholder(pq.Array(find.IDs))+"::bigint[])")
 	}
 
 	where := strings.Join(conditions, " AND ")

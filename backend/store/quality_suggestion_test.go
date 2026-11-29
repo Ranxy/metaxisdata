@@ -517,3 +517,19 @@ func TestQualitySuggestionWhereFiltersByProposingAgent(t *testing.T) {
 	require.NotContains(t, where, "agent_id")
 	require.Empty(t, args)
 }
+
+// Reading several drafts in one query is how an owner-facing message resolves the
+// drafts it names; the batch filter is an exact selection, not a prefix.
+func TestQualitySuggestionWhereSelectsADraftBatch(t *testing.T) {
+	t.Parallel()
+
+	where, args, err := qualitySuggestionWhere(&FindQualitySuggestionMessage{
+		ResourceIDs: []string{"Draft123456", "Draft654321"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "TRUE AND resource_id = ANY($1::text[])", where)
+	require.Len(t, args, 1)
+	ids, ok := args[0].(*pq.StringArray)
+	require.True(t, ok)
+	require.Equal(t, pq.StringArray{"Draft123456", "Draft654321"}, *ids)
+}

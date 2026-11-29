@@ -2,7 +2,6 @@ package qualityrunner
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
@@ -29,26 +28,6 @@ func qualityObservedUnit(kind storepb.QualityObservedKind) string {
 	default:
 		return ""
 	}
-}
-
-// qualityTargetDisplayPath renders the target path snapshot as
-// instance/database/schema/table[.column], skipping the containers an engine does
-// not have. It is display text, not an identity.
-func qualityTargetDisplayPath(path *storepb.QualityTargetPath) string {
-	if path == nil {
-		return ""
-	}
-	segments := make([]string, 0, 4)
-	for _, segment := range []string{path.GetInstance(), path.GetDatabase(), path.GetSchema(), path.GetObject()} {
-		if segment != "" {
-			segments = append(segments, segment)
-		}
-	}
-	display := strings.Join(segments, "/")
-	if path.GetColumn() != "" {
-		display += "." + path.GetColumn()
-	}
-	return display
 }
 
 // statusOrUnspecified turns the nullable "previous status" into the detail's

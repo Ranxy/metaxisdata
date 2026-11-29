@@ -732,6 +732,9 @@ func (e *Engine) cancelAsk(ctx context.Context, session *store.QualityAgentSessi
 		control.ownerFacing = true
 		control.ownerMessageWritten = true
 	}
+	// The withdrawal notice is owner-facing prose like a reply: a bare issue id in it
+	// is normalized before it is stored, while the length bound above is the model's.
+	notice, _ = e.normalizeOwnerText(ctx, session, notice)
 	_, _, released, err := e.store.CancelQualityAgentAskAtomic(ctx, ask.ResourceID, &store.QualityAgentTranscriptMessage{
 		Wake:           session.WakeCount + 1,
 		Role:           storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
@@ -889,7 +892,7 @@ func (e *Engine) replyOwner(ctx context.Context, session *store.QualityAgentSess
 	if strings.TrimSpace(input.Message) == "" {
 		return "", errors.New("reply_owner needs a message")
 	}
-	if _, err := e.appendOwnerMessage(ctx, session, input.Message, "", storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_MESSAGE, control); err != nil {
+	if err := e.appendOwnerMessage(ctx, session, input.Message, control); err != nil {
 		return "", err
 	}
 	return marshalJSON(map[string]any{"delivered": true, "to": "owner"})
@@ -910,22 +913,27 @@ func (e *Engine) createOwnerAsk(ctx context.Context, session *store.QualityAgent
 	if err := dataquality.ValidateAskQuestionCoverage(resolved, requestNames); err != nil {
 		return nil, err
 	}
+	// The hash and the dedupe key are computed from the raw ask: two questions that
+	// differ only by an id resolving to the same label are still different
+	// questions, and a retried wake must find the row it wrote. Normalization
+	// produces the stored copies afterwards.
 	summary := askSummary(resolved)
 	dedupeKey := "lead:" + askDedupeKey(resolved, requests)
+	normalized, summaryMarkdown, summaryPlain, _ := e.normalizeAskQuestions(ctx, session, resolved)
 	now := e.now()
 	ask, err := e.store.CreateQualityAgentAskAtomic(ctx, &store.QualityAgentAskMessage{
 		WorkspaceID: session.WorkspaceID,
 		AgentID:     session.AgentID,
 		Kind:        store.QualityAgentAskKindQuestion,
 		Title:       "The quality agent needs a decision",
-		Question:    summary,
-		Questions:   resolved,
+		Question:    summaryPlain,
+		Questions:   normalized,
 		DedupeKey:   dedupeKey,
 	}, session, &store.QualityAgentTranscriptMessage{
 		Wake:           session.WakeCount + 1,
 		Role:           storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
 		Origin:         storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL,
-		Content:        summary,
+		Content:        summaryMarkdown,
 		SenderName:     "lead",
 		Intent:         storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_QUESTION,
 		Audience:       storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
@@ -1019,26 +1027,28 @@ func normalizeRequestResourceID(value string) string {
 	return value
 }
 
-func (e *Engine) appendOwnerMessage(ctx context.Context, session *store.QualityAgentSessionMessage, content, replyTo string, intent storepb.QualityAgentMessageIntent, control *wakeControl) (*store.QualityAgentTranscriptMessage, error) {
-	message, err := e.appendMessage(ctx, session, &store.QualityAgentTranscriptMessage{
+func (e *Engine) appendOwnerMessage(ctx context.Context, session *store.QualityAgentSessionMessage, content string, control *wakeControl) error {
+	// Normalize the stored copy, not the idempotency key: a retried wake hashes the
+	// model's raw words and must find the row it already wrote.
+	normalized, _ := e.normalizeOwnerText(ctx, session, content)
+	_, err := e.appendMessage(ctx, session, &store.QualityAgentTranscriptMessage{
 		Wake:           session.WakeCount + 1,
 		Role:           storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
 		Origin:         storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL,
-		Content:        content,
+		Content:        normalized,
 		SenderName:     "lead",
-		Intent:         intent,
+		Intent:         storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_MESSAGE,
 		Audience:       storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
-		ReplyTo:        replyTo,
 		IdempotencyKey: fmt.Sprintf("ownermsg:%d:%x", session.WakeCount+1, contentHash(content)),
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if control != nil {
 		control.ownerFacing = true
 		control.ownerMessageWritten = true
 	}
-	return message, nil
+	return nil
 }
 
 // answerableRequest resolves a request the lead may answer. A request the lead already

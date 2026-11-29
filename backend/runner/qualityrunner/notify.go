@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	"github.com/Ranxy/metaxisdata/backend/component/notification"
 	"github.com/Ranxy/metaxisdata/backend/store"
 
@@ -80,7 +81,7 @@ func (r *Runner) reportQualityStorm(ctx context.Context, batchID int64, instance
 	if execution != nil {
 		targetGUID = execution.targetGUID()
 		if execution.snapshot != nil {
-			targetPath = qualityTargetDisplayPath(execution.snapshot.Target.Path)
+			targetPath = dataquality.TargetDisplayPath(execution.snapshot.Target.Path)
 		}
 	}
 	detail := buildStormDetail(formatInstanceResourceName(instanceResourceID), targetGUID, targetPath, failed, total)
@@ -119,7 +120,7 @@ func buildDataQualityDetail(in dataQualityDetailInput) *storepb.DataQualityDetai
 		TotalRows:  result.TotalRows,
 	}
 	if execution.snapshot != nil {
-		detail.TargetPath = qualityTargetDisplayPath(execution.snapshot.Target.Path)
+		detail.TargetPath = dataquality.TargetDisplayPath(execution.snapshot.Target.Path)
 	}
 	if result.ObservedValue != nil {
 		detail.ObservedValue = *result.ObservedValue

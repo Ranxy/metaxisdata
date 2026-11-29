@@ -239,7 +239,7 @@ func targetToolSpecs() []toolSpec {
 		},
 		{
 			name:        "list_issues",
-			description: "Read this target's issue ledger — the durable problems a FAIL opened (a WARN keeps an existing issue alive but opens none). Use it before telling the lead or owner that a defect is untracked: the issue id is the record. A failing check is a finding, not a work item.",
+			description: "Read this target's issue ledger — the durable problems a FAIL opened (a WARN keeps an existing issue alive but opens none). Use it before telling the lead or owner that a defect is untracked. Each row carries `display` (the check title and target path, for telling rows apart) and `issue` (its resource name): name the issue by its resource name when you report it, and the app resolves that name to the display and a link. A failing check is a finding, not a work item.",
 			parameters: map[string]any{"type": "object", "properties": map[string]any{
 				"status": map[string]any{
 					"type":        "string",
@@ -370,7 +370,7 @@ func targetToolSpecs() []toolSpec {
 			description: "Hand one work item to its owner and stop working on it: a change you may not make, a failure no field change " +
 				"fixes, a decision that is not yours. The case becomes escalated and the owner is told, with your reason as the question. " +
 				"Use this instead of reporting a blocker: a blocked session stops every target it covers. It acts on a work item only: a " +
-				"check that produced a FAIL has none, because a failing check is a finding the issue ledger already reports to your owner — read list_issues and report that issue id instead.",
+				"check that produced a FAIL has none, because a failing check is a finding the issue ledger already reports to your owner — read list_issues and report that issue instead.",
 			parameters: map[string]any{"type": "object", "properties": map[string]any{
 				"case": map[string]any{
 					"type":        "string",

@@ -148,10 +148,13 @@ type QualitySuggestionMessage struct {
 // list; a get must name the resource.
 type FindQualitySuggestionMessage struct {
 	ResourceID *string
-	Statuses   []storepb.QualitySuggestionStatus
-	Kinds      []storepb.QualitySuggestionKind
-	Sources    []storepb.QualitySuggestionSource
-	TargetGUID *string
+	// ResourceIDs reads several drafts in one query, by their public resource ids.
+	// An empty slice adds no predicate.
+	ResourceIDs []string
+	Statuses    []storepb.QualitySuggestionStatus
+	Kinds       []storepb.QualitySuggestionKind
+	Sources     []storepb.QualitySuggestionSource
+	TargetGUID  *string
 	// AgentID filters by proposing agent; nil keeps every source.
 	AgentID *int64
 	// Instance, Database, Schema and TablePrefix are GUID path prefixes, the same
@@ -186,6 +189,10 @@ func qualitySuggestionWhere(find *FindQualitySuggestionMessage) (string, []any, 
 	if find.ResourceID != nil {
 		args = append(args, *find.ResourceID)
 		where = append(where, fmt.Sprintf("resource_id = $%d", len(args)))
+	}
+	if len(find.ResourceIDs) > 0 {
+		args = append(args, pq.Array(find.ResourceIDs))
+		where = append(where, fmt.Sprintf("resource_id = ANY($%d::text[])", len(args)))
 	}
 	if len(find.Statuses) > 0 {
 		statuses := make([]int32, 0, len(find.Statuses))

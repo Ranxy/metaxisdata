@@ -9,6 +9,7 @@ import (
 
 	"github.com/pkg/errors"
 
+	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	"github.com/Ranxy/metaxisdata/backend/component/tools/quality"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/store"
@@ -19,14 +20,19 @@ import (
 // bounded page.
 const maxAgentIssues = 20
 
+// maxIssuesResultBytes bounds the encoded tool result below the pipeline's 8 KiB
+// budget. The pipeline truncates silently, which would leave the model an invalid
+// JSON document; dropping whole trailing rows keeps the result parseable instead.
+const maxIssuesResultBytes = 7 << 10
+
 // agentIssueRow is one problem-ledger row as a wake reads it. It carries the issue id
-// the model must report and the rule it belongs to; the detail stays behind
-// inspect_check.
+// the model must report, the readable display the owner should read, and the rule it
+// belongs to; the detail stays behind inspect_check.
 type agentIssueRow struct {
 	Issue             string `json:"issue"`
+	Display           string `json:"display,omitempty"`
 	Target            string `json:"target,omitempty"`
 	Rule              string `json:"rule,omitempty"`
-	RuleTitle         string `json:"ruleTitle,omitempty"`
 	Status            string `json:"status"`
 	Severity          string `json:"severity"`
 	OccurrenceCount   int32  `json:"occurrenceCount"`
@@ -83,10 +89,20 @@ func (e *Engine) listIssues(ctx context.Context, target quality.AgentSession, ar
 			return "", errors.Wrap(err, "failed to read the issues' rules")
 		}
 	}
-	return marshalJSON(map[string]any{
-		"target": target.TargetGUID,
-		"issues": agentIssueRows(issues, rules),
-	})
+	rows := agentIssueRows(issues, rules)
+	payload := map[string]any{"target": target.TargetGUID}
+	for {
+		payload["issues"] = rows
+		encoded, err := marshalJSON(payload)
+		if err != nil {
+			return "", err
+		}
+		if len(encoded) <= maxIssuesResultBytes || len(rows) == 0 {
+			return encoded, nil
+		}
+		rows = rows[:len(rows)-1]
+		payload["truncated"] = true
+	}
 }
 
 // applyIssueStatus maps the model's status word onto the ledger's own definition of
@@ -131,10 +147,21 @@ func agentIssueRows(issues []*store.QualityIssueMessage, rules []*store.QualityR
 			FirstSeenTime:   issue.FirstSeenAt.UTC().Format(time.RFC3339),
 			LastSeenTime:    issue.LastSeenAt.UTC().Format(time.RFC3339),
 		}
+		// The readable identity is the check title on its target. The rule head may be
+		// archived (the issue is still a problem) or gone entirely, so the path falls
+		// back to the one the target GUID itself encodes.
+		path := dataquality.TargetPathFromGUID(issue.TargetGUID)
+		title := ""
 		if rule := byID[issue.RuleID]; rule != nil {
 			row.Rule = "qualityRules/" + rule.ResourceID
-			row.RuleTitle = rule.Title
+			title = rule.Title
+			// The scanned snapshot is never nil but can be the empty object; an empty
+			// path falls back to the identity the issue's GUID carries.
+			if rule.TargetPath != nil && dataquality.TargetDisplayPath(rule.TargetPath) != "" {
+				path = rule.TargetPath
+			}
 		}
+		row.Display, _ = dataquality.RenderReferenceLabel(title, path)
 		if issue.LastSeenExecutionID != nil {
 			row.LastSeenExecution = "qualityExecutions/" + strconv.FormatInt(*issue.LastSeenExecutionID, 10)
 		}

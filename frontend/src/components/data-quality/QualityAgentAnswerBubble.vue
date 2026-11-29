@@ -8,15 +8,28 @@
       :key="question.id"
       class="space-y-1"
     >
-      <p class="text-xs text-muted-foreground">
-        {{ question.header || question.question }}
-      </p>
       <p
         v-if="question.header"
-        class="text-sm"
+        class="text-xs text-muted-foreground"
       >
-        {{ question.question }}
+        {{ question.header }}
       </p>
+      <!-- The stored question is markdown: the ask card renders it as a link, so the
+           answer bubble shows the same, not the link syntax. -->
+      <AsyncMarkdown
+        v-if="question.header"
+        mode="chat"
+        :content="question.question"
+        :final="true"
+        class="text-sm"
+      />
+      <AsyncMarkdown
+        v-else
+        mode="chat"
+        :content="question.question"
+        :final="true"
+        class="text-xs text-muted-foreground"
+      />
       <p
         v-if="valuesFor(question.id).length === 0"
         class="text-xs text-muted-foreground"
@@ -48,6 +61,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import { AsyncMarkdown } from "@/components/common/AsyncMarkdown";
 import { Badge } from "@/components/ui/badge";
 
 interface AnswerOption {

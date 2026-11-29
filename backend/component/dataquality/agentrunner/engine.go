@@ -623,12 +623,19 @@ func (e *Engine) modelWake(
 				if len(event.Assistant.ToolCalls) == 0 && !control.ownerMessageWritten && (control.ownerFacing || askedByOwner) {
 					audience = storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER
 				}
+				content := event.Assistant.Content
+				if audience == storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER {
+					// The answer the owner reads is the one place a model-written issue
+					// reference becomes its check title, target and link. The raw content
+					// still owns the idempotency key below.
+					content, _ = e.normalizeOwnerText(ctx, session, content)
+				}
 				e.recordMessage(ctx, session, &store.QualityAgentTranscriptMessage{
 					Wake:           wake,
 					Turn:           int32(event.Turn),
 					Role:           storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
 					Origin:         storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL,
-					Content:        event.Assistant.Content,
+					Content:        content,
 					Reasoning:      truncateRunes(event.Assistant.Reasoning, maxReasoningRunes),
 					ToolCalls:      toolCallsToStore(event.Assistant.ToolCalls),
 					Tokens:         usageTokens(usage),
