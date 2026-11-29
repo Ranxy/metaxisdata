@@ -56,6 +56,12 @@ jobs:
           - engine: mssql
             test: '^TestMSSQLConformanceRealServerIntegration$'
             timeout: 30
+          - engine: mariadb
+            test: '^TestMariaDBConformanceRealServerIntegration$'
+            timeout: 20
+          - engine: tidb
+            test: '^TestTiDBConformanceRealServerIntegration$'
+            timeout: 20
     uses: ./.github/workflows/integration-engine.yml
     with:
       engine: ${{ matrix.engine }}

@@ -14,6 +14,10 @@ func TestValidateIntegrationEnv(t *testing.T) {
 		integrationMySQLPortEnv,
 		integrationMSSQLHostEnv,
 		integrationMSSQLPortEnv,
+		integrationMariaDBHostEnv,
+		integrationMariaDBPortEnv,
+		integrationTiDBHostEnv,
+		integrationTiDBPortEnv,
 	}
 	unset := func(t *testing.T) {
 		t.Helper()
@@ -64,6 +68,15 @@ func TestValidateIntegrationEnv(t *testing.T) {
 		t.Setenv(integrationMSSQLHostEnv, "127.0.0.1")
 		require.ErrorContains(t, ValidateIntegrationEnv(), integrationMSSQLPortEnv)
 		require.True(t, ExternalServicesConfigured())
+	})
+
+	t.Run("MariaDB and TiDB partial configuration fails fast", func(t *testing.T) {
+		unset(t)
+		t.Setenv(integrationMariaDBHostEnv, "127.0.0.1")
+		t.Setenv(integrationTiDBPortEnv, "4000")
+		err := ValidateIntegrationEnv()
+		require.ErrorContains(t, err, integrationMariaDBPortEnv)
+		require.ErrorContains(t, err, integrationTiDBHostEnv)
 	})
 
 	t.Run("PostgreSQL metadata alone is valid", func(t *testing.T) {

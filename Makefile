@@ -1,4 +1,4 @@
-.PHONY: run build build-release build-cli build-embed build-binary frontend-dist docker-build docker-build-dev docker-up docker-down test-integration-smoke test-integration-migrator test-integration-mysql test-integration-data-quality test-integration-quality-agent test-integration-quality-agent-scale test-integration-engine test-integration-engine-mssql test-integration-compile test-integration
+.PHONY: run build build-release build-cli build-embed build-binary frontend-dist docker-build docker-build-dev docker-up docker-down test-integration-smoke test-integration-migrator test-integration-mysql test-integration-data-quality test-integration-quality-agent test-integration-quality-agent-scale test-integration-engine test-integration-engine-mssql test-integration-engine-mariadb test-integration-engine-tidb test-integration-compile test-integration
 
 # Build metadata baked into the binary: `metaxisdata --version` and the SPA's
 # user menu read it, so a binary built here can be matched to a commit. The
@@ -100,6 +100,12 @@ test-integration-engine:
 test-integration-engine-mssql:
 	GODEBUG=x509negativeserial=1 go test -v -count=1 -tags=integration -run '^TestMSSQLConformanceRealServerIntegration$$' ./backend/test/integration/engine
 
+test-integration-engine-mariadb:
+	go test -v -count=1 -tags=integration -run '^TestMariaDBConformanceRealServerIntegration$$' ./backend/test/integration/engine
+
+test-integration-engine-tidb:
+	go test -v -count=1 -tags=integration -run '^TestTiDBConformanceRealServerIntegration$$' ./backend/test/integration/engine
+
 # Compile the integration-tagged packages without running them. This is the
 # pull-request gate for code that only `go test -tags=integration` would build.
 test-integration-compile:
@@ -111,7 +117,7 @@ test-integration-compile:
 # The regex anchor needs a doubled dollar: make would otherwise read `$'` as a
 # one-character variable and hand the shell an unterminated quote.
 test-integration-data-quality:
-	go test -v -count=1 -tags=integration -run '^(TestDataQualityEnumValidationRealServerIntegration|TestDataQualityJourneyMySQLRealServerIntegration|TestDataQualityScheduleTiersRealServerIntegration|TestDataQualityIntervalCadenceSlotsRealServerIntegration|TestDataQualityTargetWithoutScheduleRowRealServerIntegration|TestDataQualityPersonalDataRedactionRealServerIntegration|TestDataQualityRuleTemplateRealServerIntegration|TestDataQualityCodeTableRealServerIntegration)$$' ./backend/test/integration/runner
+	go test -v -count=1 -tags=integration -run '^(TestDataQualityEnumValidationRealServerIntegration|TestDataQualityJourneyMySQLRealServerIntegration|TestDataQualityScheduleTiersRealServerIntegration|TestDataQualityIntervalCadenceSlotsRealServerIntegration|TestDataQualityTargetWithoutScheduleRowRealServerIntegration|TestDataQualityPersonalDataRedactionRealServerIntegration|TestDataQualityRuleTemplateRealServerIntegration|TestDataQualityCodeTableRealServerIntegration|TestPostgresQualityRulesExecuteRealServerIntegration)$$' ./backend/test/integration/runner
 
 # The quality-agent suite owns a PostgreSQL service environment: real store contracts,
 # the engine loop, and one real-server owner path. It never needs MySQL.

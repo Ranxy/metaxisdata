@@ -18,6 +18,8 @@ import (
 const (
 	postgresImage = "postgres:16-alpine"
 	mysqlImage    = "mysql:8.4"
+	mariadbImage  = "mariadb:11.4"
+	tidbImage     = "pingcap/tidb:v8.5.3"
 	mssqlImage    = "mcr.microsoft.com/mssql/server:2019-latest"
 
 	integrationPostgresHostEnv     = "INTEGRATION_POSTGRES_HOST"
@@ -34,6 +36,16 @@ const (
 	integrationMSSQLUserEnv        = "INTEGRATION_MSSQL_USER"
 	integrationMSSQLPasswordEnv    = "INTEGRATION_MSSQL_PASSWORD"
 	integrationMSSQLDBEnv          = "INTEGRATION_MSSQL_DB"
+	integrationMariaDBHostEnv      = "INTEGRATION_MARIADB_HOST"
+	integrationMariaDBPortEnv      = "INTEGRATION_MARIADB_PORT"
+	integrationMariaDBUserEnv      = "INTEGRATION_MARIADB_USER"
+	integrationMariaDBPasswordEnv  = "INTEGRATION_MARIADB_PASSWORD"
+	integrationMariaDBDBEnv        = "INTEGRATION_MARIADB_DB"
+	integrationTiDBHostEnv         = "INTEGRATION_TIDB_HOST"
+	integrationTiDBPortEnv         = "INTEGRATION_TIDB_PORT"
+	integrationTiDBUserEnv         = "INTEGRATION_TIDB_USER"
+	integrationTiDBPasswordEnv     = "INTEGRATION_TIDB_PASSWORD"
+	integrationTiDBDBEnv           = "INTEGRATION_TIDB_DB"
 )
 
 // integrationServiceGroup is one database an external-service deployment can
@@ -47,6 +59,8 @@ var integrationServiceGroups = []integrationServiceGroup{
 	{hostEnv: integrationPostgresHostEnv, portEnv: integrationPostgresPortEnv},
 	{hostEnv: integrationMySQLHostEnv, portEnv: integrationMySQLPortEnv},
 	{hostEnv: integrationMSSQLHostEnv, portEnv: integrationMSSQLPortEnv},
+	{hostEnv: integrationMariaDBHostEnv, portEnv: integrationMariaDBPortEnv},
+	{hostEnv: integrationTiDBHostEnv, portEnv: integrationTiDBPortEnv},
 }
 
 // ErrDockerUnavailable reports that no Docker-compatible container runtime could

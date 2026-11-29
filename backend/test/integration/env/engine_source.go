@@ -11,6 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/docker/go-connections/nat"
+	// Register the MySQL driver for the MySQL-wire sources (MariaDB, TiDB, and
+	// later StarRocks/Doris).
+	"github.com/go-sql-driver/mysql"
 	// Register the SQL Server driver for the harness' direct readiness and
 	// fixture SQL.
 	_ "github.com/microsoft/go-mssqldb"
@@ -54,6 +58,10 @@ func StartEngineSource(t *testing.T, engine storepb.Engine) EngineSource {
 	switch engine {
 	case storepb.Engine_MSSQL:
 		return startMSSQLSource(context.Background(), t)
+	case storepb.Engine_MARIADB:
+		return startMariaDBSource(context.Background(), t)
+	case storepb.Engine_TIDB:
+		return startTiDBSource(context.Background(), t)
 	default:
 		t.Fatalf("engine %s has no standalone source starter", engine)
 		return EngineSource{}
@@ -72,7 +80,7 @@ func startMSSQLSource(ctx context.Context, t *testing.T) EngineSource {
 	if host := os.Getenv(integrationMSSQLHostEnv); host != "" {
 		source.Host = host
 		source.Port = os.Getenv(integrationMSSQLPortEnv)
-		requireMSSQLReady(ctx, t, source)
+		requireEngineReady(ctx, t, source)
 		return source
 	}
 
@@ -107,11 +115,108 @@ func startMSSQLSource(ctx context.Context, t *testing.T) EngineSource {
 
 	source.Host = host
 	source.Port = port.Port()
-	requireMSSQLReady(ctx, t, source)
+	requireEngineReady(ctx, t, source)
 	return source
 }
 
-func requireMSSQLReady(ctx context.Context, t *testing.T, source EngineSource) {
+func startMariaDBSource(ctx context.Context, t *testing.T) EngineSource {
+	t.Helper()
+
+	source := EngineSource{
+		Engine:   storepb.Engine_MARIADB,
+		User:     getenvDefault(integrationMariaDBUserEnv, "root"),
+		Password: getenvDefault(integrationMariaDBPasswordEnv, "root"),
+		Database: os.Getenv(integrationMariaDBDBEnv),
+	}
+	if host := os.Getenv(integrationMariaDBHostEnv); host != "" {
+		source.Host = host
+		source.Port = os.Getenv(integrationMariaDBPortEnv)
+		requireEngineReady(ctx, t, source)
+		return source
+	}
+
+	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+		ContainerRequest: testcontainers.ContainerRequest{
+			Image: mariadbImage,
+			Env: map[string]string{
+				"MARIADB_ROOT_PASSWORD": source.Password,
+			},
+			ExposedPorts: []string{"3306/tcp"},
+			WaitingFor: wait.ForListeningPort("3306/tcp").
+				WithStartupTimeout(120 * time.Second),
+		},
+		Started: true,
+	})
+	if err != nil {
+		skipOrFailContainerStart(t, "MariaDB", err)
+	}
+	t.Cleanup(func() {
+		_ = container.Terminate(context.Background())
+	})
+	source.Host, source.Port = containerHostPort(ctx, t, container, "3306/tcp")
+	requireEngineReady(ctx, t, source)
+	return source
+}
+
+func startTiDBSource(ctx context.Context, t *testing.T) EngineSource {
+	t.Helper()
+
+	source := EngineSource{
+		Engine:   storepb.Engine_TIDB,
+		User:     getenvDefault(integrationTiDBUserEnv, "root"),
+		Password: getenvDefault(integrationTiDBPasswordEnv, ""),
+		Database: os.Getenv(integrationTiDBDBEnv),
+	}
+	if host := os.Getenv(integrationTiDBHostEnv); host != "" {
+		source.Host = host
+		source.Port = os.Getenv(integrationTiDBPortEnv)
+		requireEngineReady(ctx, t, source)
+		return source
+	}
+
+	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+		ContainerRequest: testcontainers.ContainerRequest{
+			Image:        tidbImage,
+			ExposedPorts: []string{"4000/tcp"},
+			// A single TiDB server over unistore is enough for a schema and SQL
+			// conformance run; no PD or TiKV container is involved.
+			Cmd: []string{"--store=unistore"},
+			WaitingFor: wait.ForListeningPort("4000/tcp").
+				WithStartupTimeout(180 * time.Second),
+		},
+		Started: true,
+	})
+	if err != nil {
+		skipOrFailContainerStart(t, "TiDB", err)
+	}
+	t.Cleanup(func() {
+		_ = container.Terminate(context.Background())
+	})
+	source.Host, source.Port = containerHostPort(ctx, t, container, "4000/tcp")
+	requireEngineReady(ctx, t, source)
+	return source
+}
+
+func containerHostPort(ctx context.Context, t *testing.T, container testcontainers.Container, port string) (string, string) {
+	t.Helper()
+
+	host, err := container.Host(ctx)
+	require.NoError(t, err)
+	mappedPort, err := container.MappedPort(ctx, nat.Port(port))
+	require.NoError(t, err)
+	return host, mappedPort.Port()
+}
+
+func skipOrFailContainerStart(t *testing.T, name string, err error) {
+	t.Helper()
+
+	if dockerutil.IsUnavailable(err) {
+		t.Skipf("skipping %s integration test: docker is unavailable: %v", name, err)
+	}
+	require.NoError(t, err)
+}
+
+func requireEngineReady(ctx context.Context, t *testing.T, source EngineSource) {
 	t.Helper()
 
 	var lastErr error
@@ -120,7 +225,7 @@ func requireMSSQLReady(ctx context.Context, t *testing.T, source EngineSource) {
 		return lastErr == nil
 	}, 90*time.Second, time.Second)
 	if !ready {
-		require.NoErrorf(t, lastErr, "SQL Server at %s:%s did not become ready", source.Host, source.Port)
+		require.NoErrorf(t, lastErr, "%s at %s:%s did not become ready", source.Engine, source.Host, source.Port)
 	}
 }
 
@@ -176,6 +281,18 @@ func (s EngineSource) ExecStatements(ctx context.Context, database string, state
 // CreateDatabase creates the named database so the conformance fixture has its
 // own container. It is a no-op when the database already exists.
 func (s EngineSource) CreateDatabase(ctx context.Context, name string) error {
+	switch s.Engine {
+	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_TIDB,
+		storepb.Engine_STARROCKS, storepb.Engine_DORIS:
+		return s.Exec(ctx, "", "CREATE DATABASE IF NOT EXISTS "+quoteMySQLIdentifier(name))
+	case storepb.Engine_MSSQL:
+		return s.createMSSQLDatabase(ctx, name)
+	default:
+		return errors.Errorf("engine %s has no standalone database creation", s.Engine)
+	}
+}
+
+func (s EngineSource) createMSSQLDatabase(ctx context.Context, name string) error {
 	db, err := s.open("master")
 	if err != nil {
 		return err
@@ -198,6 +315,18 @@ func (s EngineSource) CreateDatabase(ctx context.Context, name string) error {
 // DropDatabase removes the fixture database, disconnecting any connection the
 // server still holds.
 func (s EngineSource) DropDatabase(ctx context.Context, name string) error {
+	switch s.Engine {
+	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_TIDB,
+		storepb.Engine_STARROCKS, storepb.Engine_DORIS:
+		return s.Exec(ctx, "", "DROP DATABASE IF EXISTS "+quoteMySQLIdentifier(name))
+	case storepb.Engine_MSSQL:
+		return s.dropMSSQLDatabase(ctx, name)
+	default:
+		return errors.Errorf("engine %s has no standalone database drop", s.Engine)
+	}
+}
+
+func (s EngineSource) dropMSSQLDatabase(ctx context.Context, name string) error {
 	quoted := quoteMSSQLIdentifier(name)
 	statement := fmt.Sprintf(`
 IF DB_ID(N'%s') IS NOT NULL
@@ -209,24 +338,36 @@ END`, quoteMSSQLStringLiteral(name), quoted, quoted)
 }
 
 func (s EngineSource) open(database string) (*sql.DB, error) {
-	if s.Engine != storepb.Engine_MSSQL {
+	switch s.Engine {
+	case storepb.Engine_MSSQL:
+		query := url.Values{}
+		// The throwaway container's certificate is not trusted by the test host, and
+		// the scenario tests the product's metadata behavior, not TLS.
+		query.Set("encrypt", "disable")
+		if database != "" {
+			query.Set("database", database)
+		}
+		u := url.URL{
+			Scheme:   "sqlserver",
+			User:     url.UserPassword(s.User, s.Password),
+			Host:     net.JoinHostPort(s.Host, s.Port),
+			RawQuery: query.Encode(),
+		}
+		return sql.Open("sqlserver", u.String())
+	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_TIDB,
+		storepb.Engine_STARROCKS, storepb.Engine_DORIS:
+		config := mysql.NewConfig()
+		config.User = s.User
+		config.Passwd = s.Password
+		config.Net = "tcp"
+		config.Addr = net.JoinHostPort(s.Host, s.Port)
+		config.DBName = database
+		config.MultiStatements = true
+		config.ParseTime = true
+		return sql.Open("mysql", config.FormatDSN())
+	default:
 		return nil, errors.Errorf("engine %s has no standalone source connection", s.Engine)
 	}
-
-	query := url.Values{}
-	// The throwaway container's certificate is not trusted by the test host, and
-	// the scenario tests the product's metadata behavior, not TLS.
-	query.Set("encrypt", "disable")
-	if database != "" {
-		query.Set("database", database)
-	}
-	u := url.URL{
-		Scheme:   "sqlserver",
-		User:     url.UserPassword(s.User, s.Password),
-		Host:     net.JoinHostPort(s.Host, s.Port),
-		RawQuery: query.Encode(),
-	}
-	return sql.Open("sqlserver", u.String())
 }
 
 // EngineDataSource builds one data source for an engine instance. The suffix is
@@ -253,4 +394,8 @@ func quoteMSSQLIdentifier(name string) string {
 
 func quoteMSSQLStringLiteral(value string) string {
 	return strings.ReplaceAll(value, "'", "''")
+}
+
+func quoteMySQLIdentifier(name string) string {
+	return "`" + strings.ReplaceAll(name, "`", "``") + "`"
 }
