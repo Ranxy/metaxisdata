@@ -499,4 +499,111 @@ describe("useChatScroll", () => {
     await expect(chat.settleAtLatest()).resolves.toBeUndefined();
     wrapper.unmount();
   });
+
+  describe("settleAtElement", () => {
+    /** A row whose viewport position follows the pane's scroll, as a real one does. */
+    function trackElement(metrics: PaneMetrics, initialTop = 900) {
+      let contentTop = initialTop;
+      const element = document.createElement("div");
+      // jsdom has no layout and the mounted tree is detached; a row the landing
+      // loop may position is by definition attached.
+      Object.defineProperty(element, "isConnected", {
+        configurable: true,
+        get: () => true,
+      });
+      element.getBoundingClientRect = () =>
+        ({ top: contentTop - metrics.scrollTop }) as DOMRect;
+      return {
+        element,
+        moveTo: (top: number) => {
+          contentTop = top;
+        },
+      };
+    }
+
+    it("puts an element at the offset and settles there", async () => {
+      vi.useFakeTimers();
+      const { wrapper, chat } = mountChat({
+        settleAttempts: 10,
+        settleIntervalMs: 10,
+      });
+      const metrics = track(pane(wrapper));
+      metrics.scrollHeight = 2000;
+      metrics.clientHeight = 400;
+      const row = trackElement(metrics);
+
+      const settling = chat.settleAtElement(row.element, 16);
+      for (let step = 0; step < 6; step += 1) {
+        await vi.advanceTimersByTimeAsync(10);
+      }
+      await settling;
+
+      expect(metrics.scrollTop).toBe(884);
+      expect(chat.pinned.value).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+      wrapper.unmount();
+    });
+
+    it("keeps the element in place while the rows above it grow", async () => {
+      vi.useFakeTimers();
+      const { wrapper, chat } = mountChat({
+        settleAttempts: 10,
+        settleIntervalMs: 10,
+      });
+      const metrics = track(pane(wrapper));
+      metrics.scrollHeight = 2000;
+      metrics.clientHeight = 400;
+      const row = trackElement(metrics);
+
+      const settling = chat.settleAtElement(row.element, 16);
+      await vi.advanceTimersByTimeAsync(10);
+      row.moveTo(1200);
+      for (let step = 0; step < 6; step += 1) {
+        await vi.advanceTimersByTimeAsync(10);
+      }
+      await settling;
+
+      expect(metrics.scrollTop).toBe(1184);
+      wrapper.unmount();
+    });
+
+    it("stops once the reader scrolls the pane themselves", async () => {
+      vi.useFakeTimers();
+      const { wrapper, chat } = mountChat({
+        settleAttempts: 10,
+        settleIntervalMs: 10,
+      });
+      const metrics = track(pane(wrapper));
+      metrics.scrollHeight = 2000;
+      metrics.clientHeight = 400;
+      const row = trackElement(metrics);
+
+      const settling = chat.settleAtElement(row.element, 16);
+      await vi.advanceTimersByTimeAsync(10);
+      metrics.scrollTop = 0;
+      await vi.advanceTimersByTimeAsync(10);
+      await settling;
+
+      expect(metrics.scrollTop).toBe(0);
+      expect(chat.pinned.value).toBe(false);
+      wrapper.unmount();
+    });
+
+    it("does nothing for an element that is no longer in the pane", async () => {
+      vi.useFakeTimers();
+      const { wrapper, chat } = mountChat({
+        settleAttempts: 10,
+        settleIntervalMs: 10,
+      });
+      const metrics = track(pane(wrapper));
+      metrics.scrollHeight = 2000;
+      const element = document.createElement("div");
+
+      await expect(chat.settleAtElement(element, 16)).resolves.toBeUndefined();
+
+      expect(metrics.scrollTop).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+      wrapper.unmount();
+    });
+  });
 });

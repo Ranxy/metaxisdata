@@ -202,8 +202,10 @@
 
                 <div class="relative flex min-h-0 flex-1 flex-col">
                   <!-- The transcript pane: the only scroll container besides the
-                       shell. It opens on the newest message and follows new ones
-                       until the reader scrolls back. -->
+                       shell. It opens on the first message the reader had not
+                       read (the top of this page when that message is older
+                       than it, the newest one when they had read them all) and
+                       follows new ones while they stay at the bottom. -->
                   <div
                     ref="scrollerRef"
                     class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pt-4 pb-6 [scrollbar-gutter:stable]"
@@ -260,8 +262,13 @@
                       </div>
                       <QualityAgentTranscript
                         v-else
-                        :groups="groups"
+                        :rows="rows"
+                        :windowed="windowed"
+                        :root="scrollerRef"
+                        :opened-at-seq="openedAtSeq"
+                        :tracking="landed"
                         :session-name="session.name"
+                        @visible="onVisible"
                       />
                     </div>
                   </div>
@@ -338,6 +345,8 @@ import {
 import { useChatScroll } from "@/composables/useChatScroll";
 import { useErrorMessage } from "@/composables/useErrorHandler";
 import { usePolling } from "@/composables/usePolling";
+import { useTranscriptReadPosition } from "@/composables/useTranscriptReadPosition";
+import { useWindowedRows } from "@/composables/useWindowedRows";
 import { notify } from "@/lib/notify";
 import { useAuthStore } from "@/store/modules/auth";
 import {
@@ -363,18 +372,29 @@ import {
   agentSessionStateVariant,
   agentSessionTargetName,
   agentSessionTargetPath,
-  countMessagesAfterSeq,
-  groupMessagesByWake,
   lastTranscriptSeq,
   mergeTranscriptMessages,
 } from "@/utils/qualityAgentSession";
+import {
+  buildAgentTranscriptRows,
+  transcriptUnread,
+} from "@/utils/qualityAgentTranscript";
 
 const RUNNING_POLL_INTERVAL_MS = 2000;
 const IDLE_POLL_INTERVAL_MS = 10_000;
-const MESSAGE_PAGE_SIZE = 50;
+/** The newest page: enough to fill the pane several times over at first paint. */
+const LATEST_PAGE_SIZE = 50;
+/**
+ * Older history arrives in bigger pages than the first paint: a long-lived
+ * session holds thousands of rows, so fifty-per-click would take dozens of
+ * gestures to walk back through one wake log.
+ */
+const EARLIER_PAGE_SIZE = 100;
 const POLL_PAGE_SIZE = 200;
 /** How close to the top of the pane the older-history request fires. */
 const EARLIER_ROOT_MARGIN_PX = 200;
+/** The gap the resumed message keeps from the pane's top edge. */
+const RESUME_OFFSET_PX = 16;
 
 const { t, locale } = useI18n();
 const route = useRoute();
@@ -386,6 +406,7 @@ const {
   onScroll,
   scrollToLatest,
   settleAtLatest,
+  settleAtElement,
   preserveAnchor,
 } = useChatScroll();
 
@@ -403,8 +424,8 @@ const loadEarlierError = ref("");
 const error = ref("");
 const resuming = ref(false);
 const topSentinelRef = ref<HTMLElement | null>(null);
-/** The newest transcript seq the reader has seen while following the bottom. */
-const seenSeq = ref(0n);
+/** Whether the first landing has happened; read tracking starts after it. */
+const landed = ref(false);
 
 let disposed = false;
 let earlierObserver: IntersectionObserver | undefined;
@@ -419,13 +440,40 @@ const sessionName = computed(() =>
   qualityAgentSessionName(workspace.value, sessionId.value)
 );
 
-const groups = computed(() => groupMessagesByWake(messages.value));
+const rows = computed(() => buildAgentTranscriptRows(messages.value));
 const lastSeq = computed(() => lastTranscriptSeq(messages.value));
 const heartbeat = computed(() =>
   session.value
     ? agentSessionHeartbeat(session.value)
     : { running: false, stale: false }
 );
+
+/**
+ * The reader's place in this session, remembered in this browser: `readSeq` is
+ * the live high-water mark, `openedAtSeq` the mark captured when the page
+ * opened, which is what the "new messages" line and the tint of the block that
+ * arrived since the previous visit use.
+ */
+const { readSeq, openedAtSeq, markVisible, markCaughtUp } =
+  useTranscriptReadPosition({
+    sessionName: () => session.value?.name ?? "",
+    lastSeq: () => lastSeq.value,
+  });
+
+const windowed = useWindowedRows({
+  scrollerRef,
+  rowIds: () => rows.value.map((row) => row.id),
+  // The first landing needs every row mounted: it may put an unread message at
+  // the top of the pane, and a placeholder cannot be measured or scrolled to.
+  // Rendering the first page whole also seeds the renderer's height memory, so
+  // the window that takes over afterwards keeps the pane's height unchanged.
+  forceFullRender: () => !landed.value,
+});
+
+const unread = computed(() => transcriptUnread(rows.value, readSeq.value));
+
+/** Messages that arrived after the reader scrolled away from the newest one. */
+const unreadCount = computed(() => (pinned.value ? 0 : unread.value.count));
 
 const agentLabel = computed(() => agent.value?.displayName || agentId.value);
 
@@ -502,21 +550,17 @@ const transcriptLoading = computed(
   () => messagesLoading.value && messages.value.length === 0
 );
 
-/** Messages that arrived after the reader scrolled away from the newest one. */
-const unreadCount = computed(() =>
-  pinned.value ? 0 : countMessagesAfterSeq(messages.value, seenSeq.value)
-);
-
-// Following the newest message means the reader has seen everything loaded.
-watch(
-  [pinned, lastSeq],
-  ([following, newest]) => {
-    if (following) {
-      seenSeq.value = newest;
-    }
-  },
-  { immediate: true }
-);
+/**
+ * Reaching the newest message is what marks the loaded transcript read: the
+ * pane cannot scroll further, so the reader has seen everything above it. The
+ * reader's own scrolling is not a read gesture — a reader pausing halfway
+ * through the new block must find the line still there next time.
+ */
+watch([pinned, lastSeq], () => {
+  if (landed.value && pinned.value) {
+    markCaughtUp();
+  }
+});
 
 async function loadAgent() {
   try {
@@ -540,7 +584,7 @@ async function loadMessages(signal?: AbortSignal) {
   messagesError.value = "";
   try {
     const page = await listQualityAgentSessionMessages(sessionName.value, {
-      pageSize: MESSAGE_PAGE_SIZE,
+      pageSize: LATEST_PAGE_SIZE,
       signal,
     });
     if (signal?.aborted) {
@@ -557,18 +601,44 @@ async function loadMessages(signal?: AbortSignal) {
   }
 }
 
+/** The element of the message with this seq, once it is rendered. */
+function messageElement(seq: bigint): HTMLElement | null {
+  return (
+    scrollerRef.value?.querySelector<HTMLElement>(
+      `[data-seq="${seq.toString()}"]`
+    ) ?? null
+  );
+}
+
 /**
- * Put the newest message in view and keep it there while lazily rendered content
- * (the Markdown chunk) settles. Runs after every first-page load and session
- * switch; a reader who scrolls away ends it early.
+ * Put the first message the reader had not read at the top of the pane, or the
+ * newest message when they had read them all. Kept in place while the lazy
+ * Markdown chunk lays the rows out, the same way landing at the bottom does.
  */
-async function landAtLatest() {
+async function land() {
   await nextTick();
   if (disposed) {
     return;
   }
-  seenSeq.value = lastSeq.value;
-  await settleAtLatest();
+  // A session this browser has never opened has no previous place to resume at;
+  // it opens on the newest message like any chat.
+  const anchor =
+    openedAtSeq.value > 0n
+      ? transcriptUnread(rows.value, openedAtSeq.value).anchorSeq
+      : undefined;
+  const element = anchor === undefined ? null : messageElement(anchor);
+  if (element) {
+    await settleAtElement(element, RESUME_OFFSET_PX);
+  } else {
+    await settleAtLatest();
+  }
+  landed.value = true;
+  // The landing itself can be the read gesture (the reader had read everything,
+  // so the pane opened at the newest message). Doing it here rather than only in
+  // the watcher keeps a scroll that lands in the same tick from being missed.
+  if (pinned.value) {
+    markCaughtUp();
+  }
 }
 
 async function load() {
@@ -591,13 +661,13 @@ async function load() {
   } finally {
     isLoading.value = false;
   }
-  await landAtLatest();
+  await land();
 }
 
-/** Retry the transcript page, then land on the newest message it renders. */
+/** Retry the transcript page, then land on the reader's place in it. */
 async function reloadMessages() {
   await loadMessages();
-  await landAtLatest();
+  await land();
 }
 
 /**
@@ -623,18 +693,20 @@ async function loadEarlier() {
   loadEarlierError.value = "";
   try {
     const older = await listQualityAgentSessionMessages(sessionName.value, {
-      pageSize: MESSAGE_PAGE_SIZE,
+      pageSize: EARLIER_PAGE_SIZE,
       beforeSeq: oldest,
     });
     if (older.messages.length === 0) {
       hasEarlier.value = false;
       return;
     }
-    hasEarlier.value = older.messages.length >= MESSAGE_PAGE_SIZE;
+    hasEarlier.value = older.messages.length >= EARLIER_PAGE_SIZE;
     // Inserting above the viewport must not move what the reader is reading.
     await preserveAnchor(() => {
       messages.value = mergeTranscriptMessages(older.messages, messages.value);
     });
+    await nextTick();
+    windowed.measure();
   } catch (err) {
     loadEarlierError.value = formatError(err);
   } finally {
@@ -749,6 +821,11 @@ watch(
   () => syncPolling()
 );
 
+/** A row the pane scrolled into the visible band counts as read. */
+function onVisible(seqs: bigint[]) {
+  markVisible(seqs);
+}
+
 async function resume() {
   if (!session.value || resuming.value) {
     return;
@@ -794,7 +871,6 @@ async function confirmResumeHeld() {
 }
 
 async function jumpToLatest() {
-  seenSeq.value = lastSeq.value;
   await scrollToLatest({ smooth: true });
 }
 
@@ -808,7 +884,7 @@ watch(sessionName, async () => {
   loadError.value = "";
   messagesError.value = "";
   loadEarlierError.value = "";
-  seenSeq.value = 0n;
+  landed.value = false;
   pinned.value = true;
   await load();
   syncPolling();
