@@ -37,6 +37,9 @@ const citationNumber = computed(() => {
 });
 
 const internal = computed(() => props.node.href.startsWith("/"));
+// Only a web link opens in a new tab; a relative destination, a mail link or a
+// fragment stays in the same tab, like the renderer's own link node.
+const webLink = computed(() => /^https?:\/\//.test(props.node.href));
 
 const linkClass =
   "text-primary underline-offset-4 hover:underline decoration-primary/50";
@@ -59,8 +62,8 @@ const linkClass =
     :href="node.href"
     :title="node.title ?? undefined"
     :class="linkClass"
-    target="_blank"
-    rel="noopener noreferrer"
+    :target="webLink ? '_blank' : undefined"
+    :rel="webLink ? 'noopener noreferrer' : undefined"
   >
     {{ node.text }}
   </a>
