@@ -3564,7 +3564,7 @@
     "roleUnspecified": "角色",
     "roleUser": "用户",
     "runPanelTitle": "运行状态",
-    "runnerNotes": "运行记录 {count} 条",
+    "runnerNotes": "运行器记录 {count} 条",
     "send": "发送",
     "sending": "发送中…",
     "sessionBlockedCode": "阻塞代码",
