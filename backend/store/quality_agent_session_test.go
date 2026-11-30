@@ -284,3 +284,62 @@ func TestScanQualityAgentTranscriptAcceptsEmptyJSONB(t *testing.T) {
 		require.Empty(t, message.ToolCalls.GetToolCalls())
 	}
 }
+
+// A message to the lead coalesces by a minute so parallel subagent reports land in
+// one wake; a message to a target session wakes it at once. The lead is the only
+// conversation where a per-message wake would become a per-message owner update.
+func TestQualityAgentDeliveryCoalescesLeadWakes(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(20_000, 0).UTC()
+	require.Equal(t, now.Add(leadWakeCoalesceDelay), qualityAgentDeliveryWakeAt(
+		storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD, now))
+	require.Equal(t, now, qualityAgentDeliveryWakeAt(
+		storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_SUBAGENT, now))
+}
+
+// The release path asks whether a real input arrived during the wake. The runtime's
+// own deferred-publication notice is not new work: counting it would wake the lead
+// immediately, consume the notice before the window opens, and drop the withheld
+// conclusion.
+func TestMaxQualityAgentInputSeqExcludesTheDeferredOwnerUpdateNotice(t *testing.T) {
+	t.Parallel()
+
+	require.Contains(t, maxQualityAgentInputSeqAfterQuery, "idempotency_key NOT LIKE $8")
+	requirePlaceholdersMatchArgs(t, maxQualityAgentInputSeqAfterQuery,
+		[]any{int64(1), int64(2), int16(2), int16(2), int16(3), int16(7), int16(8),
+			QualityAgentDeferredOwnerUpdateKeyPrefix + "%"})
+}
+
+// The coalesced instant is what the delivery writes; the query must keep an earlier
+// due time so a wake the runner already scheduled is not delayed.
+func TestDeliverQualityAgentMessageQueryPinsTheCoalescedWake(t *testing.T) {
+	t.Parallel()
+
+	for _, fragment := range []string{
+		"next_wake_at = LEAST(COALESCE(next_wake_at, $2), $2)",
+		"archived_at IS NULL",
+	} {
+		require.Contains(t, deliverQualityAgentMessageQuery, fragment)
+	}
+	requirePlaceholdersMatchArgs(t, deliverQualityAgentMessageQuery, []any{int64(1), time.Now()})
+}
+
+// The quiet window reads the newest model-authored owner chat row: the owner's own
+// message, a withdrawal notice, a published report and a runner note must not reset it,
+// and the audience index (session_id, audience, seq) is the read's dependency.
+func TestLatestQualityAgentOwnerChatMessageQueryPinsTheChatRows(t *testing.T) {
+	t.Parallel()
+
+	for _, fragment := range []string{
+		"role = $2",
+		"audience = $3",
+		"origin = $4",
+		"intent IN ($5, $6, $7)",
+		"ORDER BY seq DESC LIMIT 1",
+	} {
+		require.Contains(t, latestQualityAgentOwnerChatMessageQuery, fragment)
+	}
+	requirePlaceholdersMatchArgs(t, latestQualityAgentOwnerChatMessageQuery,
+		[]any{int64(1), int16(2), int16(1), int16(5), int16(1), int16(3), int16(4)})
+}

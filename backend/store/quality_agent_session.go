@@ -1017,21 +1017,36 @@ func (*Store) appendQualityAgentTranscriptTx(ctx context.Context, tx *sql.Tx, in
 	return message, nil
 }
 
+// QualityAgentDeferredOwnerUpdateKeyPrefix marks the runtime's own deferred owner
+// update notice in a transcript. The notice is pending input for the wake that opens
+// the quiet window, but it is not newly arrived work: the wake's release must not use
+// it to schedule an immediate follow-up, or that wake consumes the notice before the
+// window opens and the withheld conclusion has no wake left to publish it.
+const QualityAgentDeferredOwnerUpdateKeyPrefix = "deferred-owner-update:"
+
+// maxQualityAgentInputSeqAfterQuery reads the newest external input after a wake's
+// consumed watermark, excluding the runtime's own deferred-publication notice: that
+// notice is pending input for the wake that opens the window, not new work.
+const maxQualityAgentInputSeqAfterQuery = `
+		SELECT COALESCE(MAX(seq), 0) FROM quality_agent_message
+		WHERE session_id = $1 AND seq > $2 AND role = $3 AND origin IN ($4, $5, $6, $7)
+			AND idempotency_key NOT LIKE $8`
+
 // MaxQualityAgentInputSeqAfter is the highest seq of an external input (event or
 // person's question) after the given watermark. The runner compares it with the wake's
 // consumed watermark to decide whether another wake is immediately due; transcript rows
-// the engine writes (assistant, tool, engine) must never count.
+// the engine writes (assistant, tool, engine) must never count, and neither must the
+// runtime's own deferred-publication notice.
 func (s *Store) MaxQualityAgentInputSeqAfter(ctx context.Context, sessionID int64, afterSeq int64) (int64, error) {
 	var seq int64
-	if err := s.GetDB().QueryRowContext(ctx, `
-		SELECT COALESCE(MAX(seq), 0) FROM quality_agent_message
-		WHERE session_id = $1 AND seq > $2 AND role = $3 AND origin IN ($4, $5, $6, $7)`,
+	if err := s.GetDB().QueryRowContext(ctx, maxQualityAgentInputSeqAfterQuery,
 		sessionID, afterSeq,
 		int16(storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER),
 		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_EVENT),
 		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK),
 		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_AGENT),
-		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE)).Scan(&seq); err != nil {
+		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE),
+		QualityAgentDeferredOwnerUpdateKeyPrefix+"%").Scan(&seq); err != nil {
 		return 0, errors.Wrap(err, "failed to read the pending session inputs")
 	}
 	return seq, nil
@@ -1513,8 +1528,33 @@ func (s *Store) GetQualityAgentSubagentByAddress(ctx context.Context, agentID in
 	return message, nil
 }
 
+// leadWakeCoalesceDelay is the debounce an agent-to-agent message adds before it
+// makes the lead due. Parallel subagent reports otherwise wake the lead once per
+// report, and every wake is a publication opportunity; a short delay lets the batch
+// land in one wake and be read together. An owner's message takes the API path and
+// wakes the lead immediately.
+const leadWakeCoalesceDelay = time.Minute
+
+// deliverQualityAgentMessageQuery makes the recipient due at the delivered instant,
+// preserving an earlier due time. The coalesced instant is computed in Go so the
+// policy is testable without a database.
+const deliverQualityAgentMessageQuery = `
+		UPDATE quality_agent_session
+		SET next_wake_at = LEAST(COALESCE(next_wake_at, $2), $2), updated_at = NOW()
+		WHERE id = $1 AND archived_at IS NULL`
+
+// qualityAgentDeliveryWakeAt returns the instant a delivered message makes its
+// recipient due. The lead is the one conversation that must batch parallel reports;
+// a target session is woken at once.
+func qualityAgentDeliveryWakeAt(role storepb.QualityAgentSessionRole, now time.Time) time.Time {
+	if role == storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD {
+		return now.Add(leadWakeCoalesceDelay)
+	}
+	return now
+}
+
 // DeliverQualityAgentMessage appends one agent-to-agent message and makes the
-// recipient due now. It is the only cross-session delivery path.
+// recipient due. It is the only cross-session delivery path.
 func (s *Store) DeliverQualityAgentMessage(ctx context.Context, session *QualityAgentSessionMessage, input *QualityAgentTranscriptMessage) (*QualityAgentTranscriptMessage, error) {
 	if session == nil || input == nil || input.SessionID == 0 {
 		return nil, common.Errorf(common.Invalid, "a message needs a session")
@@ -1528,10 +1568,8 @@ func (s *Store) DeliverQualityAgentMessage(ctx context.Context, session *Quality
 	if err != nil {
 		return nil, err
 	}
-	result, err := tx.ExecContext(ctx, `
-		UPDATE quality_agent_session
-		SET next_wake_at = LEAST(COALESCE(next_wake_at, $2), $2), updated_at = NOW()
-		WHERE id = $1 AND archived_at IS NULL`, session.ID, time.Now().UTC())
+	due := qualityAgentDeliveryWakeAt(session.Role, time.Now().UTC())
+	result, err := tx.ExecContext(ctx, deliverQualityAgentMessageQuery, session.ID, due)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to wake the message recipient")
 	}
@@ -1546,6 +1584,44 @@ func (s *Store) DeliverQualityAgentMessage(ctx context.Context, session *Quality
 		return nil, errors.Wrap(err, "failed to commit the delivery")
 	}
 	return message, nil
+}
+
+// latestQualityAgentOwnerChatMessageQuery reads the newest model-authored owner chat
+// row of one session: a reply, an answer or an ask. A withdrawal notice and a
+// published report are card state, and a runner note is not the model's chat, so none
+// of them start the owner update window. The intent list names the chat intents a
+// future writer may use rather than excluding NOTICE and REPORT, so a new
+// card-state intent cannot silently start the window. The audience index
+// (session_id, audience, seq) bounds the scan; the origin and intent filters are
+// applied per row.
+const latestQualityAgentOwnerChatMessageQuery = `
+		SELECT created_at, idempotency_key FROM quality_agent_message
+		WHERE session_id = $1 AND role = $2 AND audience = $3
+			AND origin = $4 AND intent IN ($5, $6, $7)
+		ORDER BY seq DESC LIMIT 1`
+
+// LatestQualityAgentOwnerChatMessage reports when the session last published an owner
+// chat message, and that row's idempotency key. ok is false when the conversation has
+// never published one. The key lets a retried wake recognize the message it already
+// landed instead of refusing its own row as a second publication.
+func (s *Store) LatestQualityAgentOwnerChatMessage(ctx context.Context, sessionID int64) (time.Time, string, bool, error) {
+	var at time.Time
+	var key string
+	err := s.GetDB().QueryRowContext(ctx, latestQualityAgentOwnerChatMessageQuery,
+		sessionID,
+		int16(storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT),
+		int16(storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER),
+		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL),
+		int16(storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_MESSAGE),
+		int16(storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_QUESTION),
+		int16(storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_ANSWER)).Scan(&at, &key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, "", false, nil
+	}
+	if err != nil {
+		return time.Time{}, "", false, errors.Wrap(err, "failed to read the last owner chat message")
+	}
+	return at, key, true, nil
 }
 
 // HasActionableQualityExecutionsSince reports whether a target produced a failure,

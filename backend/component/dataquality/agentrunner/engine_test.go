@@ -40,6 +40,7 @@ type fakeStore struct {
 	issues                  []*store.QualityIssueMessage
 	suggestions             []*store.QualitySuggestionMessage
 	issuesErr               error
+	latestOwnerErr          error
 	lastIssueFind           *store.FindQualityIssueMessage
 	lastEnrollmentWorkspace string
 	lastEnrollmentAgent     int64
@@ -259,6 +260,38 @@ func (f *fakeStore) UpdateQualityAgentSystemMessage(_ context.Context, sessionID
 func (f *fakeStore) UpdateQualityAgentSessionContextUsage(_ context.Context, _ string, usage *storepb.QualityAgentSessionContextUsage) (bool, error) {
 	f.contextUsage = append(f.contextUsage, usage)
 	return true, nil
+}
+
+// LatestQualityAgentOwnerChatMessage returns the newest model-authored owner chat row
+// in the in-memory transcript. A test row with a zero CreatedAt reads as long ago, which
+// is what a quiet-window test that only cares about the bound wants. latestOwnerErr
+// exercises the fail-open policy.
+func (f *fakeStore) LatestQualityAgentOwnerChatMessage(_ context.Context, sessionID int64) (time.Time, string, bool, error) {
+	if f.latestOwnerErr != nil {
+		return time.Time{}, "", false, f.latestOwnerErr
+	}
+	var latest time.Time
+	key := ""
+	found := false
+	for _, message := range f.messages {
+		if message.SessionID != sessionID ||
+			message.Role != storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT ||
+			message.Audience != storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER ||
+			message.Origin != storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL {
+			continue
+		}
+		if message.Intent != storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_MESSAGE &&
+			message.Intent != storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_QUESTION &&
+			message.Intent != storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_ANSWER {
+			continue
+		}
+		if !found || message.CreatedAt.After(latest) {
+			latest = message.CreatedAt
+			key = message.IdempotencyKey
+			found = true
+		}
+	}
+	return latest, key, found, nil
 }
 
 func (f *fakeStore) ListQualityAgentTranscriptMessages(_ context.Context, find *store.FindQualityAgentTranscriptMessage) ([]*store.QualityAgentTranscriptMessage, error) {
@@ -526,10 +559,24 @@ func (f *fakeStore) AnswerQualityAgentRequestAtomic(_ context.Context, _ string,
 	return &store.QualityAgentRequestMessage{}, &store.QualityAgentTranscriptMessage{}, true, nil
 }
 
-func (f *fakeStore) CreateQualityAgentAskAtomic(_ context.Context, ask *store.QualityAgentAskMessage, lead *store.QualityAgentSessionMessage, message *store.QualityAgentTranscriptMessage, requests []*store.QualityAgentRequestMessage, _ time.Time) (*store.QualityAgentAskMessage, error) {
+// CreateQualityAgentAskDeduped mirrors the store's dedupe: an open ask holding the
+// same key is returned and no second owner message is written.
+func (f *fakeStore) CreateQualityAgentAskDeduped(_ context.Context, ask *store.QualityAgentAskMessage, lead *store.QualityAgentSessionMessage, message *store.QualityAgentTranscriptMessage, requests []*store.QualityAgentRequestMessage, _ time.Time) (*store.QualityAgentAskMessage, bool, error) {
+	if ask.Status == 0 {
+		ask.Status = store.QualityAgentAskStatusOpen
+	}
+	if ask.Kind == 0 {
+		ask.Kind = store.QualityAgentAskKindQuestion
+	}
+	for _, existing := range f.asks {
+		if existing.AgentID == ask.AgentID && existing.DedupeKey != "" && existing.DedupeKey == ask.DedupeKey &&
+			existing.Status == store.QualityAgentAskStatusOpen {
+			return existing, false, nil
+		}
+	}
 	message.SessionID = lead.ID
 	if _, err := f.AppendQualityAgentTranscriptMessage(context.Background(), message); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if ask.ID == 0 {
 		ask.ID = int64(len(f.asks) + 1)
@@ -543,7 +590,7 @@ func (f *fakeStore) CreateQualityAgentAskAtomic(_ context.Context, ask *store.Qu
 		request.Status = store.QualityAgentRequestStatusForwarded
 	}
 	f.asks = append(f.asks, ask)
-	return ask, nil
+	return ask, true, nil
 }
 
 func (*fakeStore) ResolveQualityAgentAskIfDrained(context.Context, int64, time.Time) (bool, error) {
@@ -775,6 +822,24 @@ func TestWakeSchedulesAnEarlierWake(t *testing.T) {
 	require.NotNil(t, outcome.NextWakeAt)
 	require.WithinDuration(t, before.Add(5*time.Minute), *outcome.NextWakeAt, time.Minute)
 	require.Contains(t, outcome.Summary, "scheduled an earlier wake")
+}
+
+// A scheduled wake is the earliest one: a model asking for a later wake must not
+// postpone a withheld owner update the engine already scheduled.
+func TestScheduleWakeDoesNotPostponeAnEarlierWake(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	engine := NewEngine(stores)
+	earlier := time.Unix(10_000, 0).UTC()
+	control := &wakeControl{wake: 2, nextWake: &earlier, scheduleReason: "the owner update window opens"}
+
+	result, err := engine.executeTool(context.Background(), leadTestSession(), nil, "schedule_wake",
+		`{"after_minutes":30,"reason":"later"}`, control, "call")
+	require.NoError(t, err)
+	require.Contains(t, result, `"scheduled":false`)
+	require.Equal(t, earlier, *control.nextWake)
+	require.Equal(t, "the owner update window opens", control.scheduleReason)
 }
 
 // The same infrastructure blocker has to persist for three wakes before the session parks.

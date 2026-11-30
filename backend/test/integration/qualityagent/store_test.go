@@ -1193,3 +1193,47 @@ func TestQualityAgentUsageDraftingSpendCountsTowardTheTokenBudget(t *testing.T) 
 	require.NoError(t, err)
 	require.Equal(t, int64(150), spent, "the drafting tool row is part of the enforced subagent spend")
 }
+
+// A relayed agent message makes the lead due after the coalescing delay while a
+// message to a target wakes it at once. The debounce lives in the delivery call site,
+// not only in the SQL text the unit test pins, and an owner's own message takes a
+// different path that must stay immediate.
+func TestQualityAgentDeliveryCoalescesOnlyTheLeadWake(t *testing.T) {
+	t.Parallel()
+
+	f := newDraftAgent(t)
+	future := time.Now().UTC().Add(time.Hour)
+	for _, session := range []*store.QualityAgentSessionMessage{f.lead, f.session} {
+		_, err := f.env.store.GetDB().ExecContext(f.ctx,
+			`UPDATE quality_agent_session SET next_wake_at = $2 WHERE id = $1`, session.ID, future)
+		require.NoError(t, err)
+	}
+	deliver := func(session *store.QualityAgentSessionMessage, key string) {
+		_, err := f.env.store.DeliverQualityAgentMessage(f.ctx, session, &store.QualityAgentTranscriptMessage{
+			SessionID:      session.ID,
+			WorkspaceID:    session.WorkspaceID,
+			Wake:           session.WakeCount + 1,
+			Role:           storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
+			Origin:         storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_AGENT,
+			Content:        "Agent peer sent a message:\nrelayed",
+			Intent:         storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_REPORT,
+			Audience:       storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL,
+			IdempotencyKey: key,
+		})
+		require.NoError(t, err)
+	}
+
+	deliver(f.lead, "it-coalesce-lead")
+	lead, err := f.env.store.GetQualityAgentConversation(f.ctx, f.agent.ID)
+	require.NoError(t, err)
+	require.NotNil(t, lead.NextWakeAt)
+	require.WithinDuration(t, time.Now().UTC().Add(time.Minute), *lead.NextWakeAt, 5*time.Second,
+		"a relayed message debounces the lead instead of waking it at once")
+
+	deliver(f.session, "it-coalesce-target")
+	target, err := f.env.store.GetQualityAgentSession(f.ctx, f.session.ResourceID)
+	require.NoError(t, err)
+	require.NotNil(t, target.NextWakeAt)
+	require.WithinDuration(t, time.Now().UTC(), *target.NextWakeAt, 5*time.Second,
+		"a target wakes at once")
+}

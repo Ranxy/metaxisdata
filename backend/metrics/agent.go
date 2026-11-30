@@ -16,6 +16,9 @@ type agentMetrics struct {
 	// cases instruments the agent's work items: opened, where they end up, and the writes the
 	// delegation refused.
 	cases caseMetrics
+	// owner instruments the owner-visible publication channel: what the agent said and what the
+	// publication policy refused.
+	owner ownerMetrics
 }
 
 func newAgentMetrics() agentMetrics {
@@ -41,11 +44,14 @@ func newAgentMetrics() agentMetrics {
 			Buckets:   []float64{64, 256, 1024, 4096, 8192, 16384, 65536},
 		}, []string{"product", "tool"}),
 		cases: newCaseMetrics(),
+		owner: newOwnerMetrics(),
 	}
 }
 
 func (m agentMetrics) collectors() []prometheus.Collector {
-	return append([]prometheus.Collector{m.calls, m.duration, m.resultLen}, m.cases.collectors()...)
+	collectors := []prometheus.Collector{m.calls, m.duration, m.resultLen}
+	collectors = append(collectors, m.cases.collectors()...)
+	return append(collectors, m.owner.collectors()...)
 }
 
 // ObserveAgentToolCall records one tool execution. A nil Metrics records nothing.

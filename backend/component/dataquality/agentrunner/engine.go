@@ -70,6 +70,7 @@ type Store interface {
 	CreateQualityMemory(ctx context.Context, input *store.CreateQualityMemoryInput) (*store.QualityMemoryMessage, error)
 	AppendQualityAgentTranscriptMessage(ctx context.Context, input *store.QualityAgentTranscriptMessage) (*store.QualityAgentTranscriptMessage, error)
 	ListQualityAgentTranscriptMessages(ctx context.Context, find *store.FindQualityAgentTranscriptMessage) ([]*store.QualityAgentTranscriptMessage, error)
+	LatestQualityAgentOwnerChatMessage(ctx context.Context, sessionID int64) (time.Time, string, bool, error)
 	CreateQualityAgentFile(ctx context.Context, input *store.CreateQualityAgentFileInput) (*store.QualityAgentFile, error)
 	GetQualityAgentFileBySessionKey(ctx context.Context, sessionID int64, idempotencyKey string) (*store.QualityAgentFile, error)
 	ListQualityAgentFilesByResourceIDs(ctx context.Context, sessionID int64, resourceIDs []string) ([]*store.QualityAgentFile, error)
@@ -109,7 +110,7 @@ type Store interface {
 	ResolveQualityAgentRequestsForCase(ctx context.Context, agentID int64, caseResourceID string, at time.Time) (int64, error)
 
 	CreateQualityAgentAsk(ctx context.Context, message *store.QualityAgentAskMessage) (*store.QualityAgentAskMessage, error)
-	CreateQualityAgentAskAtomic(ctx context.Context, ask *store.QualityAgentAskMessage, lead *store.QualityAgentSessionMessage, message *store.QualityAgentTranscriptMessage, requests []*store.QualityAgentRequestMessage, at time.Time) (*store.QualityAgentAskMessage, error)
+	CreateQualityAgentAskDeduped(ctx context.Context, ask *store.QualityAgentAskMessage, lead *store.QualityAgentSessionMessage, message *store.QualityAgentTranscriptMessage, requests []*store.QualityAgentRequestMessage, at time.Time) (*store.QualityAgentAskMessage, bool, error)
 	ResolveQualityAgentAskIfDrained(ctx context.Context, askID int64, at time.Time) (bool, error)
 	GetQualityAgentAskByResourceID(ctx context.Context, resourceID string) (*store.QualityAgentAskMessage, error)
 	ListQualityAgentAsks(ctx context.Context, agentID int64, statuses []store.QualityAgentAskStatus, limit int) ([]*store.QualityAgentAskMessage, error)
@@ -373,7 +374,7 @@ func (e *Engine) Wake(ctx context.Context, session *store.QualityAgentSessionMes
 	wakeStartedAt := e.now()
 	cases := e.openCases(ctx, session)
 	requests := e.openRequests(ctx, session)
-	instruction := wakePrompt(session, wake, pending, agent, cases, requests, e.participation(ctx, session))
+	instruction := wakePrompt(session, wake, pending, agent, cases, requests, e.participation(ctx, session), e.now())
 	if systemChanged {
 		// The stored system prompt was rewritten on this wake. The notice is part of
 		// the wake message, so the transcript stays append-only and the model is told
@@ -568,6 +569,10 @@ func (e *Engine) modelWake(
 			consumed = message.Seq
 		}
 	}
+	// A deferred owner update this wake may consume is re-armed if the wake ends
+	// without publishing it. An owner question or subagent request can wake the lead
+	// before the window opens; that wake must not end the deferral.
+	deferredDue, hadDeferred := deferredOwnerUpdateDue(pending)
 	var (
 		messages []*store.QualityAgentTranscriptMessage
 		err      error
@@ -672,6 +677,9 @@ func (e *Engine) modelWake(
 					// reference becomes its check title, target and link. The raw content
 					// still owns the idempotency key below.
 					content, _ = e.normalizeOwnerText(ctx, session, content)
+					// A wake that answers the owner publishes its final text; the
+					// proactive paths count their own writes.
+					e.metrics.ObserveAgentOwnerMessage("answer")
 				}
 				e.recordMessage(ctx, session, &store.QualityAgentTranscriptMessage{
 					Wake:           wake,
@@ -779,6 +787,7 @@ func (e *Engine) modelWake(
 		}, nil
 	}
 
+	e.rearmDeferredOwnerUpdate(ctx, session, control, deferredDue, hadDeferred)
 	summary := "wake finished"
 	if control.blocked {
 		if state.BlockedCode == control.blockedCode {

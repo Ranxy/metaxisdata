@@ -31,6 +31,20 @@ type wakeControl struct {
 	// ownerMessageWritten reports that ask_owner, reply_owner or publish_report
 	// already wrote the OWNER row, so the final assistant text must stay INTERNAL.
 	ownerMessageWritten bool
+	// ownerChatWritten reports that this wake already used its one owner chat
+	// message (reply_owner or ask_owner). A second write is refused: the owner
+	// needs one answer, not a stream of drafts. A cancellation notice and a
+	// published report are card state, not chat, and do not spend the slot.
+	ownerChatWritten bool
+	// ownerChatKey is the idempotency key of the chat message this wake wrote, so
+	// a retried delivery of the same message is allowed through while a different
+	// one is refused.
+	ownerChatKey string
+	// deferredOwnerUpdateDue is the instant a quiet-window refusal deferred the wake's
+	// publication to. The wake that consumes the deferral without publishing re-arms it
+	// for that instant, so an intervening owner question or subagent request does not
+	// end the deferral before the window opens.
+	deferredOwnerUpdateDue *time.Time
 	// report is the file publish_report read in this wake. The engine writes the
 	// OWNER row when the tool result event arrives, so the transcript keeps one
 	// writer and the report lands after the tool row it answers.

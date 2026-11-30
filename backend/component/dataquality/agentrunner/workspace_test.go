@@ -609,7 +609,9 @@ func TestReplyOwnerAcceptsFilesOnly(t *testing.T) {
 }
 
 // The idempotency key folds the attached file ids in: a retry with the same files
-// finds the row it wrote, while the same prose with another file is a new message.
+// finds the row it wrote, while the same prose with another file is a new delivery.
+// A different delivery in the same wake is refused, because one wake is one owner
+// message; the next wake may deliver it.
 func TestReplyOwnerIdempotencyIncludesFiles(t *testing.T) {
 	t.Parallel()
 
@@ -621,16 +623,19 @@ func TestReplyOwnerIdempotencyIncludesFiles(t *testing.T) {
 	first := uploadWorkspaceTestFile(t, engine, session, control, "a.csv")
 	second := uploadWorkspaceTestFile(t, engine, session, control, "b.csv")
 
-	deliver := func(file string) {
+	deliver := func(file string, wakeControl *wakeControl) error {
 		_, err := engine.replyOwner(context.Background(), session,
-			fmt.Sprintf(`{"message":"here","files":[%q]}`, file), control)
-		require.NoError(t, err)
+			fmt.Sprintf(`{"message":"here","files":[%q]}`, file), wakeControl)
+		return err
 	}
-	deliver(first.File)
-	deliver(first.File)
+	require.NoError(t, deliver(first.File, control))
+	require.NoError(t, deliver(first.File, control))
 	require.Len(t, ownerMessages(stores.messages), 1, "a retried delivery is not a second message")
 
-	deliver(second.File)
+	require.ErrorContains(t, deliver(second.File, control), "one owner message")
+
+	nextWake := fileTestControl()
+	require.NoError(t, deliver(second.File, nextWake))
 	owner := ownerMessages(stores.messages)
 	require.Len(t, owner, 2, "another file is a different delivery")
 	require.NotEqual(t, owner[0].IdempotencyKey, owner[1].IdempotencyKey)

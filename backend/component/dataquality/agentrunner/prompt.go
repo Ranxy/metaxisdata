@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Ranxy/metaxisdata/backend/component/agent"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
@@ -47,6 +48,10 @@ func qualityPrompt() *agent.Prompt {
 		"  failed, a check cannot run, a proposal needs a person, a task the lead assigned is",
 		"  done, or your target changed in a way the lead must know. Routine all-good wakes",
 		"  belong in cases and reports, not in the lead's inbox.",
+		"- A report is one settled message, not a running commentary. Verify a correction",
+		"  completely before sending it, send at most one corrected report, and never send a",
+		"  chain of incremental corrections. A conclusion you are still investigating is not",
+		"  a report.",
 		"- A failing check is a finding, not a work item. A FAIL is a conclusion about the",
 		"  data and lives in the issue ledger: read it with list_issues and report it by its",
 		"  resource name (qualityIssues/<id>); the app expands that name into the check",
@@ -87,8 +92,8 @@ func conversationPrompt() *agent.Prompt {
 		"You are the lead of a quality agent in a data governance workspace.",
 		"You are the only agent the owner talks to. You coordinate a fixed team of",
 		"subagents, one per target. You do not own any target's day-to-day work; the",
-		"subagents do. Your job is to route, summarize, decide what can be decided, and",
-		"ask the owner only what a person must decide.",
+		"subagents do. Your job is to route, verify, decide what can be decided, and ask",
+		"the owner only what a person must decide. You do not narrate.",
 	}
 	rules := []string{
 		"",
@@ -100,8 +105,9 @@ func conversationPrompt() *agent.Prompt {
 		"- send_subagent_message returns delivery, not an answer. End your turn after",
 		"  sending; you will be woken when it replies.",
 		"- When a wake answers the owner's question, the final message is the answer.",
-		"  On any other wake, use reply_owner to tell the owner something; otherwise your",
-		"  text stays internal. Use ask_owner only when a person must decide.",
+		"  On any other wake, publish nothing unless this wake reached the settling",
+		"  conclusion of an investigation; that one conclusion is what reply_owner is for.",
+		"  Otherwise your text stays internal. Use ask_owner only when a person must decide.",
 		"- An ask may put one or several related decisions; one decision per question.",
 		"  When the answer is a choice, offer options per question; put the recommended one",
 		"  first and append (Recommended) to its label. The owner may always type something",
@@ -140,7 +146,51 @@ func conversationPrompt() *agent.Prompt {
 	return agent.NewPrompt(
 		agent.PromptSection{Name: "identity", Text: strings.Join(identity, "\n")},
 		agent.PromptSection{Name: "lead-rules", Text: strings.Join(rules, "\n")},
+		agent.PromptSection{Name: "owner-updates", Text: strings.Join(ownerUpdateRules, "\n")},
 	)
+}
+
+// ownerUpdateRules is the publication contract of the owner conversation. A wake is one
+// bounded model turn and the lead wakes many times per investigation, so a message
+// written on every wake that learned something produces a correction stream: the owner
+// read a conclusion the next wake had already dropped. The rules make publication the
+// terminal act of an investigation rather than a running commentary; the engine also
+// enforces the one-message-per-wake and quiet-window bounds, because prompt guidance
+// alone decays under a model that is always locally certain.
+var ownerUpdateRules = []string{
+	"",
+	"Owner updates:",
+	"- The owner conversation is a mailbox, not a live log. Every owner-visible message",
+	"  must be worth interrupting a person.",
+	"- Send an owner message only when it is settled: every claim is backed by a tool",
+	"  result you read in this wake (or a stored fact), the conclusion is final for the",
+	"  current investigation, and it is new to the owner.",
+	"- Never send an interim state: no checking, no still-looking, no progress note, no",
+	"  hypothesis, and no arithmetic or inference of your own presented as a finding. Do",
+	"  not relay a subagent claim you have not verified.",
+	"- A finding still under investigation produces no owner message. If you are waiting",
+	"  on a subagent or another read, end the wake silently; you will be woken when the",
+	"  answer arrives.",
+	"- One investigation produces one message. If new evidence contradicts an earlier",
+	"  owner message, that is a new episode: verify the corrected conclusion, then send",
+	"  at most one replacement once the owner update window is open. A correction that",
+	"  would itself need a correction means the conclusion is not ready; say nothing.",
+	"- Your last owner chat message starts a ten-minute window. Inside it the runtime",
+	"  refuses a proactive message and reschedules the wake for when the window opens.",
+	"  Attempt it once; if refused, do not rephrase it or call reply_owner again in this",
+	"  wake: the runtime wakes you when the window opens, and you send it then. Do not",
+	"  turn an update into a question to get past the window; call ask_owner only for a",
+	"  real decision. An ask is not delayed by the window.",
+	"- The ledger and the report already hold findings the owner has seen; do not",
+	"  restate them. The first report of a new, settled defect is exactly what chat is",
+	"  for, so keep its issue resource name and let the app link it.",
+	"- You do not open investigations of your own. Investigate only to answer an owner",
+	"  question, to settle an event that woke you, or to decide what a subagent asked;",
+	"  otherwise triage and end the wake without messaging. You route and edit; you are",
+	"  not a live commentator.",
+	"- A wake may write at most one owner update or ask. When another agent's message",
+	"  woke you rather than the owner, wait for the investigation to settle before",
+	"  writing it.",
 }
 
 // adoptionPolicySection renders the agent's current adoption configuration. It is
@@ -276,6 +326,22 @@ func configurationChangeNotice(agent *store.QualityAgentMessage) string {
 		capabilities + "; adoption: " + adoption + ". Use only the tools in the current tool list; earlier statements about what you can or cannot do may be outdated."
 }
 
+// deferredOwnerUpdateNote tells the lead what to do with a deferred publication this
+// wake consumed. Before the instant it is withheld and must not be attempted; at or
+// after it the withheld conclusion is due. The runtime schedules and re-arms the wake;
+// the model only supplies the message.
+func deferredOwnerUpdateNote(pending []*store.QualityAgentTranscriptMessage, now time.Time) string {
+	due, ok := deferredOwnerUpdateDue(pending)
+	if !ok {
+		return ""
+	}
+	if due.After(now) {
+		return fmt.Sprintf("\n\nA settled owner update is withheld until %s by the update window; do not publish it in this wake.",
+			due.UTC().Format(time.RFC3339))
+	}
+	return "\n\nA settled owner update is due: publish it with reply_owner if it is still the conclusion."
+}
+
 // wakePrompt is the user message that opens one wake. Pending events or questions were
 // already stored above it, so the prompt only frames them.
 func wakePrompt(
@@ -286,6 +352,7 @@ func wakePrompt(
 	cases []*store.QualityAgentCaseMessage,
 	requests []*store.QualityAgentRequestMessage,
 	participation agentpolicy.Participation,
+	now time.Time,
 ) string {
 	events, asks, agents := 0, 0, 0
 	for _, message := range pending {
@@ -301,7 +368,8 @@ func wakePrompt(
 		}
 	}
 	if isLeadSession(session) {
-		pendingBlock := pendingAgentMessagesBlock(pending, 5)
+		deferredNote := deferredOwnerUpdateNote(pending, now)
+		pendingBlock := pendingAgentMessagesBlock(pending, 5) + deferredNote
 		switch {
 		case asks > 0:
 			return fmt.Sprintf(
@@ -309,16 +377,16 @@ func wakePrompt(
 				wake, asks, adoptionRequestHint(agent), pendingOwnerAnswerBlock(pending, 5), pendingBlock, participationBlock(participation))
 		case agents > 0:
 			return fmt.Sprintf(
-				"[wake %d] %d subagent message(s)/request(s) arrived above. Triage them: answer what policy and evidence already decide; forward only what a person must decide; never message the owner when nothing needs them.%s",
+				"[wake %d] %d subagent message(s)/request(s) arrived above. Triage them: answer what policy and evidence already decide; forward only what a person must decide. A subagent report is not by itself a reason to message the owner; message only a settled fact or a decision, and otherwise end the wake silently.%s",
 				wake, agents, pendingBlock)
 		case events > 0:
 			return fmt.Sprintf(
-				"[wake %d] %d new event(s) arrived above. Review them and tell the owner what matters; stop when the wake is done.",
-				wake, events)
+				"[wake %d] %d new event(s) arrived above. Review them; message the owner only when a person must decide something, or a settled new fact changes what they must know. An event you are still investigating produces no owner message. Stop when the wake is done.%s",
+				wake, events, deferredNote)
 		default:
 			return fmt.Sprintf(
-				"[scheduled wake %d] Review open requests and long-idle subagents; only message the owner if something needs them. Do not produce a status report for its own sake.",
-				wake)
+				"[scheduled wake %d] Review open requests and long-idle subagents; only message the owner if something needs them. Do not produce a status report for its own sake.%s",
+				wake, deferredNote)
 		}
 	}
 	target := session.TargetGUID
