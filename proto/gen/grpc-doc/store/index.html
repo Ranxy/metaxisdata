@@ -13679,35 +13679,37 @@ administrator turns it on. </p></td>
                   <td></td>
                   <td><p>The stored file delivery quotas; zero means the server default. Kept field
 for field in step with the v1 DataQualitySetting, because the setting
-service converts between the two shapes field by field. </p></td>
+service converts between the two shapes field by field.
+
+Largest file one upload may store, bytes (default 4 MiB, range 64 KiB-4 MiB). </p></td>
                 </tr>
               
                 <tr>
                   <td>agent_file_max_attachments_per_message</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Files one owner-visible message may attach (default 5, range 1-20). </p></td>
                 </tr>
               
                 <tr>
                   <td>agent_file_max_uploads_per_wake</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Files one wake may upload (default 5, range 1-20). </p></td>
                 </tr>
               
                 <tr>
                   <td>agent_file_daily_file_limit</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Files one agent may upload per rolling day (default 20, range 1-500). </p></td>
                 </tr>
               
                 <tr>
                   <td>agent_file_daily_byte_limit</td>
                   <td><a href="#int64">int64</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>Bytes one agent may upload per rolling day (default 128 MiB, range 1 MiB-10 GiB). </p></td>
                 </tr>
               
             </tbody>

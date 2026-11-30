@@ -255,8 +255,9 @@ message DataQualitySetting {
   // downloadable for as long as the transcript is kept.
 
   // The largest file one upload may store, in bytes. Zero means the default
-  // (4 MiB). The ceiling is the sandbox workspace's own single-file read limit
-  // (4 MiB), so this setting can only tighten, never raise, the limit.
+  // (4 MiB); accepted range 0 or 64 KiB-4 MiB. The ceiling is the sandbox
+  // workspace's own single-file read limit (4 MiB), so this setting can only
+  // lower the limit, never raise it.
   int64 agent_file_max_bytes = 32;
 
   // How many files one owner-visible message may attach. Zero means the default

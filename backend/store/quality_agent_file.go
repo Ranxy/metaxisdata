@@ -129,10 +129,13 @@ func newQualityAgentFileRow(input *CreateQualityAgentFileInput) (*QualityAgentFi
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to generate the file resource id")
 	}
-	blobStore := input.BlobStore
-	if blobStore == "" {
-		blobStore = fileBlobStorePostgres
+	if input.BlobStore == "" {
+		// The backend name has exactly one source (filestore.BackendPostgres for the
+		// PostgreSQL row): defaulting it here would let the row and the registry key
+		// drift, leaving PENDING rows no backend can serve.
+		return nil, common.Errorf(common.Invalid, "a file needs a storage backend")
 	}
+	blobStore := input.BlobStore
 	blobKey := input.BlobKey
 	if blobKey == "" {
 		blobKey = resourceID
@@ -176,6 +179,16 @@ const qualityAgentFileByResourceIDsQuery = `SELECT ` + qualityAgentFileColumns +
 
 const qualityAgentFileBySessionKeyQuery = `SELECT ` + qualityAgentFileColumns + `
 	FROM quality_agent_file WHERE session_id = $1 AND idempotency_key = $2`
+
+// The reclaim locks the candidate row before it re-checks the delivery reference:
+// the lock is what serializes it against a concurrent attachment append.
+const qualityAgentFileReclaimLockQuery = `SELECT ` + qualityAgentFileColumns + `
+	FROM quality_agent_file WHERE id = $1 FOR UPDATE`
+
+const qualityAgentFileReclaimReferenceQuery = `SELECT EXISTS (
+	SELECT 1 FROM quality_agent_message_attachment WHERE file_id = $1)`
+
+const qualityAgentFileReclaimDeleteQuery = `DELETE FROM quality_agent_file WHERE id = $1`
 
 // CreateQualityAgentFile records one uploaded file in the PENDING state. The caller
 // stores the bytes and marks it ready; a retried call with the same session and
@@ -221,6 +234,25 @@ func (s *Store) GetQualityAgentFileByResourceID(ctx context.Context, resourceID 
 			return nil, common.Errorf(common.NotFound, "the quality agent file does not exist")
 		}
 		return nil, errors.Wrap(err, "failed to read the quality agent file")
+	}
+	return file, nil
+}
+
+// GetQualityAgentFileBySessionKey returns the row an upload's retry key already
+// wrote, or nil when the key is unused. The upload tool asks before it enforces the
+// quotas: a retry of an upload that already exists must complete or return the row,
+// not be refused because the retry would have written nothing.
+func (s *Store) GetQualityAgentFileBySessionKey(ctx context.Context, sessionID int64, idempotencyKey string) (*QualityAgentFile, error) {
+	if sessionID <= 0 || idempotencyKey == "" {
+		return nil, nil
+	}
+	file, err := scanQualityAgentFile(s.GetDB().QueryRowContext(ctx,
+		qualityAgentFileBySessionKeyQuery, sessionID, idempotencyKey))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, errors.Wrap(err, "failed to read the quality agent file by its key")
 	}
 	return file, nil
 }
@@ -338,7 +370,7 @@ const qualityAgentFilePruneQuery = `SELECT ` + qualityAgentFileColumns + `
 	WHERE NOT EXISTS (
 		SELECT 1 FROM quality_agent_message_attachment a WHERE a.file_id = f.id)
 		AND ((f.ready_at IS NULL AND f.created_at < $1)
-			OR (f.ready_at IS NOT NULL AND f.created_at < $2))
+			OR (f.ready_at IS NOT NULL AND f.ready_at < $2))
 	ORDER BY f.created_at, f.id
 	LIMIT $3`
 
@@ -369,22 +401,48 @@ func (s *Store) ListQualityAgentFilesForPrune(ctx context.Context, pendingBefore
 	return files, nil
 }
 
-// DeleteQualityAgentFiles removes the metadata rows the reclaimer already stripped of
-// their bytes. It does not touch file_blob: the sweep of unreferenced blobs is its
-// own pass, so a crash between the two converges instead of leaking.
-func (s *Store) DeleteQualityAgentFiles(ctx context.Context, ids []int64) (int64, error) {
-	if len(ids) == 0 {
-		return 0, nil
+// ReclaimUnreferencedQualityAgentFile deletes one candidate metadata row only if no
+// message references it, returning the deleted row so the caller can remove its
+// bytes afterwards. nil means the row was already gone or became delivered while the
+// reclaimer ran.
+//
+// The transaction locks the row before it re-checks the reference: a concurrent
+// delivery takes a shared lock on the same row, so the two serialize. The delivery
+// either commits first (this call sees the attachment and keeps the file) or fails
+// its attachment lookup after the delete. Deleting the row before its bytes leaves a
+// window a crash can strand bytes in; the orphan-blob sweep exists for exactly that,
+// while deleting bytes first would lose a file a message just delivered.
+func (s *Store) ReclaimUnreferencedQualityAgentFile(ctx context.Context, id int64) (*QualityAgentFile, error) {
+	if id <= 0 {
+		return nil, common.Errorf(common.Invalid, "a file id is required")
 	}
-	result, err := s.GetDB().ExecContext(ctx, `DELETE FROM quality_agent_file WHERE id = ANY($1)`, pq.Array(ids))
+	tx, err := s.GetDB().BeginTx(ctx, nil)
 	if err != nil {
-		return 0, errors.Wrap(err, "failed to delete the quality agent files")
+		return nil, errors.Wrap(err, "failed to begin the file reclaim transaction")
 	}
-	deleted, err := result.RowsAffected()
+	defer func() { _ = tx.Rollback() }()
+	file, err := scanQualityAgentFile(tx.QueryRowContext(ctx, qualityAgentFileReclaimLockQuery, id))
 	if err != nil {
-		return 0, errors.Wrap(err, "failed to count the deleted quality agent files")
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, errors.Wrap(err, "failed to lock the quality agent file to reclaim")
 	}
-	return deleted, nil
+	var referenced bool
+	if err := tx.QueryRowContext(ctx, qualityAgentFileReclaimReferenceQuery, id).
+		Scan(&referenced); err != nil {
+		return nil, errors.Wrap(err, "failed to re-check whether a message delivers the quality agent file")
+	}
+	if referenced {
+		return nil, nil
+	}
+	if _, err := tx.ExecContext(ctx, qualityAgentFileReclaimDeleteQuery, id); err != nil {
+		return nil, errors.Wrap(err, "failed to delete the quality agent file")
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, errors.Wrap(err, "failed to commit the file reclaim")
+	}
+	return file, nil
 }
 
 // qualityAgentMessageAttachmentsQuery reads the delivered files of one page of

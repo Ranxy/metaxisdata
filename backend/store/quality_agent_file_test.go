@@ -74,12 +74,13 @@ func TestScanQualityAgentMessageAttachmentKeepsTheMessageID(t *testing.T) {
 
 // The store owns the file identity: the caller never passes a resource id, and the
 // blob key defaults to it so the metadata row and the bytes share one name.
-func TestCreateQualityAgentFileDefaultsTheBlobStoreAndKey(t *testing.T) {
+func TestCreateQualityAgentFileDefaultsTheBlobKey(t *testing.T) {
 	t.Parallel()
 
 	row, err := newQualityAgentFileRow(&CreateQualityAgentFileInput{
 		WorkspaceID: "ws", AgentID: 4, SessionID: 9, DisplayName: "details.csv",
-		ContentType: "text/csv", SizeBytes: 2048, IdempotencyKey: "upload:2:details.csv:abcd",
+		ContentType: "text/csv", SizeBytes: 2048, BlobStore: "pg",
+		IdempotencyKey: "upload:2:details.csv:abcd",
 	})
 	require.NoError(t, err)
 	require.Len(t, row.ResourceID, 12)
@@ -89,6 +90,17 @@ func TestCreateQualityAgentFileDefaultsTheBlobStoreAndKey(t *testing.T) {
 	require.Empty(t, row.SHA256)
 	require.Nil(t, row.ReadyAt, "a created file starts PENDING")
 	require.Equal(t, "upload:2:details.csv:abcd", row.IdempotencyKey)
+}
+
+// A row without a backend could never be served: the store refuses it instead of
+// guessing a name that may not be registered.
+func TestCreateQualityAgentFileRejectsAMissingBlobBackend(t *testing.T) {
+	t.Parallel()
+
+	_, err := newQualityAgentFileRow(&CreateQualityAgentFileInput{
+		WorkspaceID: "ws", AgentID: 4, SessionID: 9, DisplayName: "details.csv",
+	})
+	require.Equal(t, common.Invalid, common.ErrorCode(err))
 }
 
 // A non-PostgreSQL backend names its own blob key; the resource id still comes from
@@ -112,6 +124,7 @@ func TestCreateQualityAgentFileRejectsIncompleteInput(t *testing.T) {
 	valid := func() *CreateQualityAgentFileInput {
 		return &CreateQualityAgentFileInput{
 			WorkspaceID: "ws", AgentID: 4, SessionID: 9, DisplayName: "details.csv",
+			BlobStore: "pg",
 		}
 	}
 	tests := []struct {
@@ -316,13 +329,24 @@ func TestPruneListExcludesReferencedFiles(t *testing.T) {
 		"SELECT 1 FROM quality_agent_message_attachment a WHERE a.file_id = f.id")
 }
 
+// The reclaimer locks the candidate before it re-checks the delivery reference: the
+// lock is what serializes it against an append, and the delete runs only after the
+// check in the same transaction.
+func TestReclaimLocksTheRowBeforeReCheckingTheReference(t *testing.T) {
+	t.Parallel()
+
+	require.Contains(t, qualityAgentFileReclaimLockQuery, "WHERE id = $1 FOR UPDATE")
+	require.Contains(t, qualityAgentFileReclaimReferenceQuery, "SELECT 1 FROM quality_agent_message_attachment WHERE file_id = $1")
+	require.Contains(t, qualityAgentFileReclaimDeleteQuery, "DELETE FROM quality_agent_file WHERE id = $1")
+}
+
 // The two reclamation windows read different lifecycle ages: an aborted upload dies
 // after pendingBefore, an undelivered file after orphanBefore.
 func TestPruneListUsesThePendingAndOrphanWindows(t *testing.T) {
 	t.Parallel()
 
 	require.Contains(t, qualityAgentFilePruneQuery, "f.ready_at IS NULL AND f.created_at < $1")
-	require.Contains(t, qualityAgentFilePruneQuery, "f.ready_at IS NOT NULL AND f.created_at < $2")
+	require.Contains(t, qualityAgentFilePruneQuery, "f.ready_at IS NOT NULL AND f.ready_at < $2")
 	require.Contains(t, qualityAgentFilePruneQuery, "LIMIT $3")
 }
 

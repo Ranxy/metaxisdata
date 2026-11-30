@@ -10,11 +10,6 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/common"
 )
 
-// fileBlobStorePostgres is the filestore backend name whose bytes live in
-// file_blob. It is also the name quality_agent_file.blob_store carries for such a
-// row, which is what ties the two together for the orphan sweep.
-const fileBlobStorePostgres = "pg"
-
 const fileBlobPutQuery = `INSERT INTO file_blob (key, data) VALUES ($1, $2)
 	ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data`
 
@@ -75,22 +70,31 @@ func (s *Store) DeleteFileBlob(ctx context.Context, key string) error {
 // the PostgreSQL backend's own safety net: deleting an agent or session cascades the
 // metadata row but not file_blob, which deliberately knows nothing about domain
 // tables. A blob a live quality_agent_file row still names is never selected.
+//
+// The anti-join is bounded by the rows created before the grace window and by the
+// number of live files (it runs once per maintenance pass); it is not paginated.
 const deleteOrphanFileBlobsQuery = `DELETE FROM file_blob b
 	WHERE b.created_at < $1
 		AND NOT EXISTS (
 			SELECT 1 FROM quality_agent_file f
 			WHERE f.blob_store = $2 AND f.blob_key = b.key)`
 
-func deleteOrphanFileBlobsArgs(olderThan time.Time) []any {
-	return []any{olderThan.UTC(), fileBlobStorePostgres}
+func deleteOrphanFileBlobsArgs(olderThan time.Time, backend string) []any {
+	return []any{olderThan.UTC(), backend}
 }
 
-// DeleteOrphanFileBlobs removes the unreferenced blobs older than the cutoff: bytes
-// left behind after their quality_agent_file row was deleted by a cascade or a
-// direct DELETE. The normal upload path cannot produce one, because the metadata row
-// is written first.
-func (s *Store) DeleteOrphanFileBlobs(ctx context.Context, olderThan time.Time) (int64, error) {
-	result, err := s.GetDB().ExecContext(ctx, deleteOrphanFileBlobsQuery, deleteOrphanFileBlobsArgs(olderThan)...)
+// DeleteOrphanFileBlobs removes the unreferenced blobs of one filestore backend
+// older than the cutoff: bytes left behind after their quality_agent_file row was
+// deleted. The normal upload path cannot produce one, because the metadata row is
+// written first, and the reclaimer deletes the row before the bytes; this sweep is
+// what converges a crash between those two steps (and a cascade that removes a row).
+// backend is the registry name the rows of that backend carry (filestore.BackendPostgres
+// today); the caller passes it so the row value has one source of truth.
+func (s *Store) DeleteOrphanFileBlobs(ctx context.Context, olderThan time.Time, backend string) (int64, error) {
+	if backend == "" {
+		return 0, common.Errorf(common.Invalid, "a blob backend name is required")
+	}
+	result, err := s.GetDB().ExecContext(ctx, deleteOrphanFileBlobsQuery, deleteOrphanFileBlobsArgs(olderThan, backend)...)
 	if err != nil {
 		return 0, errors.Wrap(err, "failed to delete the orphan file blobs")
 	}

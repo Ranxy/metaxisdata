@@ -15,6 +15,12 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/common"
 )
 
+// BackendPostgres is the registered name of the PostgreSQL backend. A
+// quality_agent_file row stores it in blob_store; the uploader, the download
+// handler and the reclaimer all spell the name through this constant, so the row
+// value and the registry key cannot drift apart.
+const BackendPostgres = "pg"
+
 // Store moves bytes; it knows nothing about files, agents or messages.
 type Store interface {
 	// Put stores data under key, replacing any existing value.

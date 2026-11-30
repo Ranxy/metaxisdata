@@ -607,13 +607,19 @@ type DataQualitySetting struct {
 	// The stored file delivery quotas; zero means the server default. Kept field
 	// for field in step with the v1 DataQualitySetting, because the setting
 	// service converts between the two shapes field by field.
-	AgentFileMaxBytes                 int64 `protobuf:"varint,32,opt,name=agent_file_max_bytes,json=agentFileMaxBytes,proto3" json:"agent_file_max_bytes,omitempty"`
+	//
+	// Largest file one upload may store, bytes (default 4 MiB, range 64 KiB-4 MiB).
+	AgentFileMaxBytes int64 `protobuf:"varint,32,opt,name=agent_file_max_bytes,json=agentFileMaxBytes,proto3" json:"agent_file_max_bytes,omitempty"`
+	// Files one owner-visible message may attach (default 5, range 1-20).
 	AgentFileMaxAttachmentsPerMessage int32 `protobuf:"varint,33,opt,name=agent_file_max_attachments_per_message,json=agentFileMaxAttachmentsPerMessage,proto3" json:"agent_file_max_attachments_per_message,omitempty"`
-	AgentFileMaxUploadsPerWake        int32 `protobuf:"varint,34,opt,name=agent_file_max_uploads_per_wake,json=agentFileMaxUploadsPerWake,proto3" json:"agent_file_max_uploads_per_wake,omitempty"`
-	AgentFileDailyFileLimit           int32 `protobuf:"varint,35,opt,name=agent_file_daily_file_limit,json=agentFileDailyFileLimit,proto3" json:"agent_file_daily_file_limit,omitempty"`
-	AgentFileDailyByteLimit           int64 `protobuf:"varint,36,opt,name=agent_file_daily_byte_limit,json=agentFileDailyByteLimit,proto3" json:"agent_file_daily_byte_limit,omitempty"`
-	unknownFields                     protoimpl.UnknownFields
-	sizeCache                         protoimpl.SizeCache
+	// Files one wake may upload (default 5, range 1-20).
+	AgentFileMaxUploadsPerWake int32 `protobuf:"varint,34,opt,name=agent_file_max_uploads_per_wake,json=agentFileMaxUploadsPerWake,proto3" json:"agent_file_max_uploads_per_wake,omitempty"`
+	// Files one agent may upload per rolling day (default 20, range 1-500).
+	AgentFileDailyFileLimit int32 `protobuf:"varint,35,opt,name=agent_file_daily_file_limit,json=agentFileDailyFileLimit,proto3" json:"agent_file_daily_file_limit,omitempty"`
+	// Bytes one agent may upload per rolling day (default 128 MiB, range 1 MiB-10 GiB).
+	AgentFileDailyByteLimit int64 `protobuf:"varint,36,opt,name=agent_file_daily_byte_limit,json=agentFileDailyByteLimit,proto3" json:"agent_file_daily_byte_limit,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *DataQualitySetting) Reset() {

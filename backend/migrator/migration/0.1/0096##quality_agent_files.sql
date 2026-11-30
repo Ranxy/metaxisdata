@@ -38,6 +38,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_quality_agent_file_idempotent
     ON quality_agent_file(session_id, idempotency_key) WHERE idempotency_key <> '';
 CREATE INDEX IF NOT EXISTS idx_quality_agent_file_agent_created
     ON quality_agent_file(agent_id, created_at);
+-- The FK cascade on agent/session delete probes this column; without the index a
+-- session deletion scans every file row.
+CREATE INDEX IF NOT EXISTS idx_quality_agent_file_session
+    ON quality_agent_file(session_id);
 -- The reclaimer reads both windows by age: PENDING rows and unreferenced READY rows.
 CREATE INDEX IF NOT EXISTS idx_quality_agent_file_created
     ON quality_agent_file(created_at);

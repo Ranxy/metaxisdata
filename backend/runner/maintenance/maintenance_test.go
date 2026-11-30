@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -36,16 +37,18 @@ type fakeStore struct {
 	setting    *storepb.WorkspaceProfileSetting
 	settingErr error
 
-	// Quality agent files: the prune read returns files, and every metadata delete
-	// records the ids it was handed so the ordering against blob deletion is
-	// observable.
-	files          []*store.QualityAgentFile
-	filesErr       error
-	pendingBefore  time.Time
-	orphanBefore   time.Time
-	pruneLimit     int
-	deletedFileIDs [][]int64
-	fileDeleteErr  error
+	// Quality agent files: the prune read returns candidates, every reclaim records
+	// the row it deleted, and delivered marks the candidates a message attached so
+	// the re-check can be exercised.
+	files         []*store.QualityAgentFile
+	filesErr      error
+	pendingBefore time.Time
+	orphanBefore  time.Time
+	pruneLimit    int
+	delivered     map[int64]bool
+	reclaimedIDs  []int64
+	reclaimErr    error
+	blobBackend   string
 	// order, when set, records the blob and row deletions of one pass in sequence.
 	order *[]string
 
@@ -164,24 +167,42 @@ func (f *fakeStore) ListQualityAgentFilesForPrune(ctx context.Context, pendingBe
 	return files, err
 }
 
-func (f *fakeStore) DeleteQualityAgentFiles(ctx context.Context, ids []int64) (int64, error) {
+func (f *fakeStore) ReclaimUnreferencedQualityAgentFile(ctx context.Context, id int64) (*store.QualityAgentFile, error) {
 	f.mu.Lock()
 	f.calls["quality_agent_files"]++
-	f.deletedFileIDs = append(f.deletedFileIDs, append([]int64(nil), ids...))
-	f.recordOrderLocked("rows")
-	err := f.fileDeleteErr
-	f.mu.Unlock()
-
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		return 0, ctxErr
+		f.mu.Unlock()
+		return nil, ctxErr
 	}
-	if err != nil {
-		return 0, err
+	if err := f.reclaimErr; err != nil {
+		f.mu.Unlock()
+		return nil, err
 	}
-	return int64(len(ids)), nil
+	if f.delivered[id] {
+		f.mu.Unlock()
+		return nil, nil
+	}
+	var candidate *store.QualityAgentFile
+	for _, file := range f.files {
+		if file.ID == id {
+			candidate = file
+			break
+		}
+	}
+	if candidate == nil {
+		f.mu.Unlock()
+		return nil, nil
+	}
+	f.reclaimedIDs = append(f.reclaimedIDs, id)
+	f.recordOrderLocked("row:" + strconv.FormatInt(id, 10))
+	f.mu.Unlock()
+	return candidate, nil
 }
 
-func (f *fakeStore) DeleteOrphanFileBlobs(ctx context.Context, olderThan time.Time) (int64, error) {
+func (f *fakeStore) DeleteOrphanFileBlobs(ctx context.Context, olderThan time.Time, backend string) (int64, error) {
+	f.mu.Lock()
+	f.blobBackend = backend
+	f.mu.Unlock()
 	return f.delete(ctx, "file_blobs", olderThan)
 }
 
@@ -612,10 +633,10 @@ func (s *recordingFileStore) deletedKeys() []string {
 	return append([]string(nil), s.deleted...)
 }
 
-// The bytes are deleted before the metadata row: a crash between the two leaves a row
-// the next pass reclaims, never bytes no row can name. The reclaimed rows are deleted
-// in one call for the whole batch.
-func TestQualityAgentFileReclaimDeletesBytesBeforeTheRow(t *testing.T) {
+// The row is deleted before its bytes and each candidate is re-checked under the
+// reclaimer: a message that delivered a file while the pass ran keeps both the row
+// and the bytes.
+func TestQualityAgentFileReclaimDeletesTheRowBeforeItsBytes(t *testing.T) {
 	t.Parallel()
 
 	stores := newFakeStore()
@@ -633,30 +654,50 @@ func TestQualityAgentFileReclaimDeletesBytesBeforeTheRow(t *testing.T) {
 
 	require.Empty(t, summary.failed)
 	require.Equal(t, int64(2), summary.counts["quality_agent_files"])
-	require.Equal(t, []string{"blob:file-one", "blob:file-two", "rows"}, order)
+	require.Equal(t, []string{"row:1", "blob:file-one", "row:2", "blob:file-two"}, order)
 	require.Equal(t, []string{"file-one", "file-two"}, blobs.deletedKeys())
-	require.Equal(t, [][]int64{{1, 2}}, stores.deletedFileIDs)
 
 	require.Equal(t, passTime.Add(-qualityAgentPendingGrace), stores.pendingBefore)
 	require.Equal(t, passTime.Add(-qualityAgentOrphanGrace), stores.orphanBefore)
 	require.Equal(t, qualityAgentFilePruneBatch, stores.pruneLimit)
 	require.Equal(t, 1, stores.callCount("file_blobs"), "the orphan sweep runs whether or not the row item found rows")
 	require.Equal(t, passTime.Add(-fileBlobSweepGrace), stores.cutoff("file_blobs"))
+	require.Equal(t, filestore.BackendPostgres, stores.blobBackend, "the sweep names the backend its rows carry")
 }
 
-// A row whose bytes cannot be deleted keeps its metadata: the failed item is reported
-// and the next pass retries it, instead of deleting the pointer to a blob that would
-// then be unreachable garbage.
-func TestQualityAgentFileReclaimKeepsARowWhoseBlobDeleteFailed(t *testing.T) {
+// A candidate a message delivered after the prune read is kept: the reclaim re-check
+// is the guard the schema comment promises, not just the list's anti-join.
+func TestQualityAgentFileReclaimKeepsARowDeliveredDuringThePass(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	stores.files = []*store.QualityAgentFile{
+		{ID: 1, BlobStore: "pg", BlobKey: "file-one"},
+		{ID: 2, BlobStore: "pg", BlobKey: "file-two"},
+	}
+	stores.delivered = map[int64]bool{2: true}
+	blobs := &recordingFileStore{}
+	runner := newTestRunner(stores, nil)
+	runner.fileStore = filestore.NewRegistry(map[string]filestore.Store{"pg": blobs})
+
+	summary := runner.runOnce(context.Background())
+
+	require.Empty(t, summary.failed)
+	require.Equal(t, int64(1), summary.counts["quality_agent_files"])
+	require.Equal(t, []int64{1}, stores.reclaimedIDs)
+	require.Equal(t, []string{"file-one"}, blobs.deletedKeys())
+}
+
+// A blob delete failure does not resurrect the row: the metadata row is already gone,
+// the orphan-blob sweep reclaims the bytes on a later pass, and the item is reported
+// failed so an operator sees the pass was incomplete.
+func TestQualityAgentFileReclaimReportsABlobDeleteFailure(t *testing.T) {
 	t.Parallel()
 
 	stores := newFakeStore()
 	stores.files = []*store.QualityAgentFile{
 		{ID: 1, BlobStore: "pg", BlobKey: "stuck"},
 		{ID: 2, BlobStore: "pg", BlobKey: "stripped"},
-		// A row naming a backend this deployment no longer registers can never have
-		// its bytes removed, so it must not be deleted either.
-		{ID: 3, BlobStore: "s3", BlobKey: "unregistered-backend"},
 	}
 	blobs := &recordingFileStore{failing: map[string]error{"stuck": errors.New("backend unavailable")}}
 	runner := newTestRunner(stores, nil)
@@ -666,9 +707,27 @@ func TestQualityAgentFileReclaimKeepsARowWhoseBlobDeleteFailed(t *testing.T) {
 
 	require.Contains(t, summary.failed, "quality_agent_files")
 	require.NotContains(t, summary.counts, "quality_agent_files")
+	require.Equal(t, []int64{1, 2}, stores.reclaimedIDs, "both rows were reclaimed before the failed blob delete")
 	require.Equal(t, []string{"stripped"}, blobs.deletedKeys())
-	require.Equal(t, [][]int64{{2}}, stores.deletedFileIDs,
-		"the row whose bytes could not be deleted must survive for the next pass")
+}
+
+// A row delete failure does not stop the rest of the batch; the failed item is
+// retried next pass.
+func TestQualityAgentFileReclaimReportsARowDeleteFailure(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	stores.files = []*store.QualityAgentFile{{ID: 1, BlobStore: "pg", BlobKey: "file-one"}}
+	stores.reclaimErr = errors.New("row is locked")
+	blobs := &recordingFileStore{}
+	runner := newTestRunner(stores, nil)
+	runner.fileStore = filestore.NewRegistry(map[string]filestore.Store{"pg": blobs})
+
+	summary := runner.runOnce(context.Background())
+
+	require.Contains(t, summary.failed, "quality_agent_files")
+	require.Empty(t, blobs.deletedKeys())
+	require.Equal(t, 1, stores.callCount("file_blobs"), "the item after the failed one still runs")
 }
 
 // A failing prune read marks the file item failed and the items after it still run.
@@ -683,7 +742,7 @@ func TestQualityAgentFileReclaimReportsAPruneReadFailure(t *testing.T) {
 	summary := runner.runOnce(context.Background())
 
 	require.Contains(t, summary.failed, "quality_agent_files")
-	require.Empty(t, stores.deletedFileIDs)
+	require.Empty(t, stores.reclaimedIDs)
 	require.Equal(t, 1, stores.callCount("file_blobs"), "the item after the failed one still runs")
 }
 

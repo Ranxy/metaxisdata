@@ -411,8 +411,9 @@ type DataQualitySetting struct {
 	// administrator turns it on.
 	AgentSandboxEnabled bool `protobuf:"varint,31,opt,name=agent_sandbox_enabled,json=agentSandboxEnabled,proto3" json:"agent_sandbox_enabled,omitempty"`
 	// The largest file one upload may store, in bytes. Zero means the default
-	// (4 MiB). The ceiling is the sandbox workspace's own single-file read limit
-	// (4 MiB), so this setting can only tighten, never raise, the limit.
+	// (4 MiB); accepted range 0 or 64 KiB-4 MiB. The ceiling is the sandbox
+	// workspace's own single-file read limit (4 MiB), so this setting can only
+	// lower the limit, never raise it.
 	AgentFileMaxBytes int64 `protobuf:"varint,32,opt,name=agent_file_max_bytes,json=agentFileMaxBytes,proto3" json:"agent_file_max_bytes,omitempty"`
 	// How many files one owner-visible message may attach. Zero means the default
 	// (5); accepted range 0-20.

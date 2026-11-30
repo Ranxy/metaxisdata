@@ -6,15 +6,18 @@ import (
 	"encoding/json"
 	stderrors "errors"
 	"fmt"
+	"log/slog"
 	"path"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/Ranxy/metaxisdata/backend/common/log"
 	"github.com/Ranxy/metaxisdata/backend/component/agent"
 	"github.com/Ranxy/metaxisdata/backend/component/agent/tool"
 	"github.com/Ranxy/metaxisdata/backend/component/agentsandbox"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentcapability"
+	"github.com/Ranxy/metaxisdata/backend/component/filestore"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -61,7 +64,7 @@ func workspaceProfile() capabilityProfile {
 				"",
 				"Files to the owner:",
 				"- upload_workspace_file copies one workspace file into durable storage and returns a file id. Uploading alone shows the owner nothing.",
-				"- Attach the ids to the message that should deliver them: reply_owner for a message, publish_report for the report itself. At most 5 files per message.",
+				"- Attach the ids to the message that should deliver them: reply_owner for a message, publish_report for the report itself. A message carries at most the workspace's per-message file limit (5 unless an administrator changed it).",
 				"- Upload each file once, in the same wake you deliver it. A file you never attach is discarded after about a day, and its id cannot be recovered.",
 				"- A message may carry only files. Give every file a clear display name, and put the explanation in the message when there is one.",
 			}, "\n")}}
@@ -224,7 +227,7 @@ func publishReportSpec() toolSpec {
 		description: "Publish the finished report to the owner. Reads the workspace file and delivers its exact text as the answer; call it once, only when the report is final. The owner reads the published report, so do not repeat it in your reply.",
 		parameters: map[string]any{"type": "object", "properties": map[string]any{
 			"path":  map[string]any{"type": "string", "description": "workspace-relative path of the final report"},
-			"files": deliverableFilesParameters("File ids returned by upload_workspace_file to deliver together with the report, in display order. At most 5."),
+			"files": deliverableFilesParameters("File ids returned by upload_workspace_file to deliver together with the report, in display order. The workspace's per-message limit applies (5 by default)."),
 		}, "required": []string{"path"}},
 		meta: publishReportMeta(),
 	}
@@ -467,6 +470,14 @@ func (e *Engine) uploadWorkspaceFile(ctx context.Context, session *store.Quality
 	if e.fileStore == nil {
 		return "", tool.NewError(tool.CodeUnavailable, "file uploads are not available on this deployment")
 	}
+	// Resolve the one configured backend before anything is written: a deployment
+	// whose registry does not name the backend every row uses must fail before a
+	// PENDING row exists, not after.
+	backend, backendErr := e.fileStore.For(filestore.BackendPostgres)
+	if backendErr != nil {
+		slog.Error("Failed to resolve the file storage backend for an upload", log.WithError(backendErr))
+		return "", tool.NewError(tool.CodeUnavailable, "file uploads are not available on this deployment")
+	}
 	workspace, err := e.workspaceFor(session)
 	if err != nil {
 		return "", err
@@ -483,15 +494,31 @@ func (e *Engine) uploadWorkspaceFile(ctx context.Context, session *store.Quality
 		tooLargeErr.Hint = "split the data into smaller files and upload each one"
 		return "", tooLargeErr
 	}
-	uploads := 0
 	wake := session.WakeCount + 1
+	uploads := 0
 	if control != nil {
 		uploads = control.uploads
 		wake = control.wake
 	}
+	// The retry key is computed before the quota checks: a retried call must finish
+	// or return the row it already wrote, never be refused because the retry itself
+	// would add nothing to the budget.
+	sum := sha256.Sum256(data)
+	key := fmt.Sprintf("upload:%d:%s:%x", wake, uploadIdempotencyPath(input.Path), sum)
+	existing, findErr := e.store.GetQualityAgentFileBySessionKey(ctx, session.ID, key)
+	if findErr != nil {
+		slog.Error("Failed to read the quality agent file upload key",
+			slog.Int64("sessionID", session.ID), log.WithError(findErr))
+		return "", tool.NewError(tool.CodeInternal, "the upload could not be recorded; try the upload again")
+	}
+	if existing != nil {
+		return e.finishQualityAgentFileUpload(ctx, session, existing, backend, data, control)
+	}
 	if uploads >= limits.MaxUploadsPerWake {
+		slog.Warn("Refused a quality agent file upload: per-wake cap reached",
+			slog.Int64("sessionID", session.ID), slog.Int("limit", limits.MaxUploadsPerWake))
 		limitErr := tool.NewError(tool.CodeInvalidArgument,
-			fmt.Sprintf("upload at most %d files per wake", limits.MaxUploadsPerWake))
+			fmt.Sprintf("this wake already uploaded its maximum number of files (%d)", limits.MaxUploadsPerWake))
 		limitErr.Hint = "deliver the files you already uploaded and upload the rest in a later wake"
 		return "", limitErr
 	}
@@ -500,6 +527,9 @@ func (e *Engine) uploadWorkspaceFile(ctx context.Context, session *store.Quality
 		return "", tool.NewError(tool.CodeInternal, "the daily upload budget could not be checked; try the upload again")
 	}
 	if count >= int64(limits.DailyFiles) || bytes+int64(len(data)) > limits.DailyBytes {
+		slog.Warn("Refused a quality agent file upload: daily budget spent",
+			slog.Int64("agentID", session.AgentID), slog.Int64("filesToday", count),
+			slog.Int64("bytesToday", bytes), slog.Int("fileLimit", limits.DailyFiles), slog.Int64("byteLimit", limits.DailyBytes))
 		quotaErr := tool.NewError(tool.CodeResourceExhausted,
 			"the daily upload budget is spent; it resets tomorrow and you can still deliver files uploaded earlier")
 		quotaErr.Hint = fmt.Sprintf("this agent uploaded %d of %d files (%s of %s) in the last day",
@@ -511,7 +541,6 @@ func (e *Engine) uploadWorkspaceFile(ctx context.Context, session *store.Quality
 		displayName = path.Base(filepath.ToSlash(input.Path))
 	}
 	displayName = sanitizeDisplayName(displayName)
-	sum := sha256.Sum256(data)
 	row, err := e.store.CreateQualityAgentFile(ctx, &store.CreateQualityAgentFileInput{
 		WorkspaceID:    session.WorkspaceID,
 		AgentID:        session.AgentID,
@@ -520,23 +549,30 @@ func (e *Engine) uploadWorkspaceFile(ctx context.Context, session *store.Quality
 		ContentType:    deriveContentType(displayName, input.Path, data),
 		SizeBytes:      int64(len(data)),
 		SHA256:         sum[:],
-		BlobStore:      agentFileBlobStore,
-		IdempotencyKey: fmt.Sprintf("upload:%d:%s:%x", wake, input.Path, sum),
+		BlobStore:      filestore.BackendPostgres,
+		IdempotencyKey: key,
 	})
 	if err != nil {
+		slog.Error("Failed to record a quality agent file upload",
+			slog.Int64("sessionID", session.ID), log.WithError(err))
 		return "", tool.NewError(tool.CodeInternal, "the upload could not be recorded; try the upload again")
 	}
-	// A retried call with the same wake, path and bytes returns the row the first
-	// call wrote: no second row, no second byte copy.
+	return e.finishQualityAgentFileUpload(ctx, session, row, backend, data, control)
+}
+
+// finishQualityAgentFileUpload stores the bytes of a row that is not READY yet and
+// returns the model-facing result. A row that is already READY is returned as is: a
+// retried upload must not copy the bytes twice or charge the budget twice.
+func (e *Engine) finishQualityAgentFileUpload(ctx context.Context, session *store.QualityAgentSessionMessage, row *store.QualityAgentFile, backend filestore.Store, data []byte, control *wakeControl) (string, error) {
 	if row.ReadyAt == nil {
-		backend, backendErr := e.fileStore.For(row.BlobStore)
-		if backendErr != nil {
-			return "", tool.NewError(tool.CodeInternal, "the file storage backend is not configured")
-		}
 		if putErr := backend.Put(ctx, row.BlobKey, data); putErr != nil {
+			slog.Error("Failed to store a quality agent file's bytes",
+				slog.Int64("fileID", row.ID), log.WithError(putErr))
 			return "", tool.NewError(tool.CodeUnavailable, "the file could not be stored; try the upload again")
 		}
 		if readyErr := e.store.MarkQualityAgentFileReady(ctx, row.ID, e.now()); readyErr != nil {
+			slog.Error("Failed to mark a quality agent file ready",
+				slog.Int64("fileID", row.ID), log.WithError(readyErr))
 			return "", tool.NewError(tool.CodeInternal, "the upload could not be finalized; try the upload again")
 		}
 		if control != nil {
@@ -544,6 +580,14 @@ func (e *Engine) uploadWorkspaceFile(ctx context.Context, session *store.Quality
 		}
 	}
 	return marshalJSON(uploadedFileResultOf(session, row))
+}
+
+// uploadIdempotencyPath normalizes a workspace path for the upload retry key, so
+// "./a.csv" and "a.csv" are the same upload. The workspace read has already accepted
+// the path, so cleaning cannot change which file was read.
+func uploadIdempotencyPath(workspacePath string) string {
+	cleaned := path.Clean("/" + strings.ReplaceAll(strings.TrimSpace(workspacePath), "\\", "/"))
+	return strings.TrimPrefix(cleaned, "/")
 }
 
 // uploadReadError maps a workspace read for upload onto a model-facing error whose

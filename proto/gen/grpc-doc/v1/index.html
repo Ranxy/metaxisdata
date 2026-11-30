@@ -13951,8 +13951,9 @@ administrator turns it on. </p></td>
                   <td><a href="#int64">int64</a></td>
                   <td></td>
                   <td><p>The largest file one upload may store, in bytes. Zero means the default
-(4 MiB). The ceiling is the sandbox workspace&#39;s own single-file read limit
-(4 MiB), so this setting can only tighten, never raise, the limit. </p></td>
+(4 MiB); accepted range 0 or 64 KiB-4 MiB. The ceiling is the sandbox
+workspace&#39;s own single-file read limit (4 MiB), so this setting can only
+lower the limit, never raise it. </p></td>
                 </tr>
               
                 <tr>

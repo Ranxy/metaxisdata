@@ -171,10 +171,16 @@ message DataQualitySetting {
   // The stored file delivery quotas; zero means the server default. Kept field
   // for field in step with the v1 DataQualitySetting, because the setting
   // service converts between the two shapes field by field.
+  //
+  // Largest file one upload may store, bytes (default 4 MiB, range 64 KiB-4 MiB).
   int64 agent_file_max_bytes = 32;
+  // Files one owner-visible message may attach (default 5, range 1-20).
   int32 agent_file_max_attachments_per_message = 33;
+  // Files one wake may upload (default 5, range 1-20).
   int32 agent_file_max_uploads_per_wake = 34;
+  // Files one agent may upload per rolling day (default 20, range 1-500).
   int32 agent_file_daily_file_limit = 35;
+  // Bytes one agent may upload per rolling day (default 128 MiB, range 1 MiB-10 GiB).
   int64 agent_file_daily_byte_limit = 36;
 }
 

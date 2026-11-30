@@ -209,10 +209,10 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	}
 	s.store = stores
 	// One registry for the three consumers of quality agent file bytes: the
-	// agent's upload tool, the download RPC and the orphan reclaimer. The "pg"
-	// name is what quality_agent_file.blob_store carries for a row stored here.
+	// agent's upload tool, the download RPC and the orphan reclaimer. The key is
+	// the value quality_agent_file.blob_store carries for a row stored here.
 	fileStore := filestore.NewRegistry(map[string]filestore.Store{
-		"pg": filestore.NewPostgres(stores),
+		filestore.BackendPostgres: filestore.NewPostgres(stores),
 	})
 
 	// Migrate the metadata schema to the latest embedded version before any

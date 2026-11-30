@@ -597,6 +597,11 @@ func TestConvertDataQualitySettingRoundTrip(t *testing.T) {
 			Time:      "08:15",
 			Timezone:  "Europe/Paris",
 		},
+		AgentFileMaxBytes:                 2 << 20,
+		AgentFileMaxAttachmentsPerMessage: 7,
+		AgentFileMaxUploadsPerWake:        6,
+		AgentFileDailyFileLimit:           40,
+		AgentFileDailyByteLimit:           256 << 20,
 	}
 
 	apiValue := convertDataQualitySetting(stored)
@@ -614,6 +619,11 @@ func TestConvertDataQualitySettingRoundTrip(t *testing.T) {
 	require.Equal(t, stored.GetMaxColumnsPerAnalysis(), apiValue.GetMaxColumnsPerAnalysis())
 	require.Equal(t, stored.GetSendSampleValuesToLlm(), apiValue.GetSendSampleValuesToLlm())
 	require.Equal(t, v1pb.DayOfWeek_DAY_OF_WEEK_WEDNESDAY, apiValue.GetWeeklyDigest().GetDayOfWeek())
+	require.Equal(t, int64(2<<20), apiValue.GetAgentFileMaxBytes())
+	require.Equal(t, int32(7), apiValue.GetAgentFileMaxAttachmentsPerMessage())
+	require.Equal(t, int32(6), apiValue.GetAgentFileMaxUploadsPerWake())
+	require.Equal(t, int32(40), apiValue.GetAgentFileDailyFileLimit())
+	require.Equal(t, int64(256<<20), apiValue.GetAgentFileDailyByteLimit())
 	require.Equal(t, "08:15", apiValue.GetWeeklyDigest().GetTime())
 	require.Equal(t, "Europe/Paris", apiValue.GetWeeklyDigest().GetTimezone())
 
@@ -695,6 +705,11 @@ func TestConvertToWorkspaceProfileSettingResolvesDataQualityDefaults(t *testing.
 		require.Equal(t, "09:00", dataQuality.GetWeeklyDigest().GetTime())
 		require.Equal(t, "UTC", dataQuality.GetWeeklyDigest().GetTimezone())
 		require.False(t, dataQuality.GetWeeklyDigest().GetEnabled())
+		require.Equal(t, dataquality.DefaultAgentFileMaxBytes, dataQuality.GetAgentFileMaxBytes())
+		require.Equal(t, int32(dataquality.DefaultAgentFileMaxAttachments), dataQuality.GetAgentFileMaxAttachmentsPerMessage())
+		require.Equal(t, int32(dataquality.DefaultAgentFileMaxUploadsPerWake), dataQuality.GetAgentFileMaxUploadsPerWake())
+		require.Equal(t, int32(dataquality.DefaultAgentFileDailyFiles), dataQuality.GetAgentFileDailyFileLimit())
+		require.Equal(t, dataquality.DefaultAgentFileDailyBytes, dataQuality.GetAgentFileDailyByteLimit())
 	}
 
 	// A present message counts as explicitly written booleans (the settings page
@@ -703,6 +718,17 @@ func TestConvertToWorkspaceProfileSettingResolvesDataQualityDefaults(t *testing.
 	explicit := convertToWorkspaceProfileSetting(&storepb.WorkspaceProfileSetting{DataQuality: &storepb.DataQualitySetting{}})
 	require.False(t, explicit.GetDataQuality().GetStoreFailureSamples())
 	require.Equal(t, int32(dataquality.DefaultFailureSampleLimit), explicit.GetDataQuality().GetFailureSampleLimit())
+
+	// A stored out-of-range value is clamped for display, never returned raw: the
+	// settings page would otherwise save an unbounded quota back.
+	clamped := convertToWorkspaceProfileSetting(&storepb.WorkspaceProfileSetting{DataQuality: &storepb.DataQualitySetting{
+		AgentFileMaxBytes:                 dataquality.MaxAgentFileMaxBytes * 4,
+		AgentFileMaxAttachmentsPerMessage: dataquality.MaxAgentFileMaxAttachments + 1,
+		AgentFileDailyByteLimit:           dataquality.MaxAgentFileDailyBytes * 4,
+	}})
+	require.Equal(t, dataquality.MaxAgentFileMaxBytes, clamped.GetDataQuality().GetAgentFileMaxBytes())
+	require.Equal(t, int32(dataquality.MaxAgentFileMaxAttachments), clamped.GetDataQuality().GetAgentFileMaxAttachmentsPerMessage())
+	require.Equal(t, dataquality.MaxAgentFileDailyBytes, clamped.GetDataQuality().GetAgentFileDailyByteLimit())
 }
 
 func TestConvertToWorkspaceProfileSettingKeepsExplicitDisabledSamples(t *testing.T) {

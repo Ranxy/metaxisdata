@@ -357,13 +357,13 @@ func (f *fakeStore) CreateQualityAgentFile(_ context.Context, input *store.Creat
 	return file, nil
 }
 
-func (f *fakeStore) GetQualityAgentFileByResourceID(_ context.Context, resourceID string) (*store.QualityAgentFile, error) {
+func (f *fakeStore) GetQualityAgentFileBySessionKey(_ context.Context, sessionID int64, idempotencyKey string) (*store.QualityAgentFile, error) {
 	for _, file := range f.files {
-		if file.ResourceID == resourceID {
+		if file.SessionID == sessionID && file.IdempotencyKey == idempotencyKey {
 			return file, nil
 		}
 	}
-	return nil, errors.New("the quality agent file does not exist")
+	return nil, nil
 }
 
 func (f *fakeStore) ListQualityAgentFilesByResourceIDs(_ context.Context, sessionID int64, resourceIDs []string) ([]*store.QualityAgentFile, error) {

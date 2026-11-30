@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Ranxy/metaxisdata/backend/common/log"
+	"github.com/Ranxy/metaxisdata/backend/component/filestore"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -29,12 +30,10 @@ const (
 )
 
 // pruneQualityAgentFiles reclaims one bounded batch of files no owner-visible message
-// delivers: aborted uploads and never-delivered files past their grace window. The
-// bytes go first and then the row, so a failure between the two leaves an
-// unreferenced row the next pass deletes, never bytes no row can ever name again.
-//
-// A row whose bytes cannot be deleted keeps its row and fails the item: the next pass
-// retries it, which converges, while deleting the row first would strand the bytes.
+// delivers: aborted uploads and never-delivered files past their grace window. Each
+// candidate is deleted under a row lock that re-checks whether a message delivered it,
+// so a delivery racing the pass either keeps its file or fails its own append; the
+// bytes go after the row, and bytes a crash strands are reclaimed by the orphan sweep.
 func (r *Runner) pruneQualityAgentFiles(ctx context.Context, now time.Time) (int64, error) {
 	if r.fileStore == nil {
 		return 0, nil
@@ -44,29 +43,40 @@ func (r *Runner) pruneQualityAgentFiles(ctx context.Context, now time.Time) (int
 	if err != nil {
 		return 0, err
 	}
-	ids := make([]int64, 0, len(files))
+	reclaimed := int64(0)
 	failed := 0
-	for _, file := range files {
+	for _, candidate := range files {
+		file, err := r.store.ReclaimUnreferencedQualityAgentFile(ctx, candidate.ID)
+		if err != nil {
+			failed++
+			slog.Error("Failed to reclaim a quality agent file row",
+				slog.Int64("fileID", candidate.ID), log.WithError(err))
+			continue
+		}
+		if file == nil {
+			// The row was already gone or a message delivered it while the pass ran.
+			continue
+		}
 		if err := r.deleteQualityAgentFileBytes(ctx, file); err != nil {
 			failed++
 			continue
 		}
-		ids = append(ids, file.ID)
-	}
-	deleted, err := r.store.DeleteQualityAgentFiles(ctx, ids)
-	if err != nil {
-		return 0, err
+		reclaimed++
 	}
 	if failed > 0 {
-		return deleted, fmt.Errorf("failed to delete the bytes of %d of %d quality agent files; reclaimed %d rows",
-			failed, len(files), deleted)
+		// The item's count is dropped when it returns an error, so log what did
+		// succeed: an operator needs to tell a backlog from a stuck backend.
+		slog.Warn("Reclaimed part of the quality agent file batch",
+			slog.Int64("reclaimed", reclaimed), slog.Int("candidates", len(files)), slog.Int("failed", failed))
+		return reclaimed, fmt.Errorf("reclaimed %d of %d candidate quality agent files; %d failed and will retry",
+			reclaimed, len(files), failed)
 	}
-	return deleted, nil
+	return reclaimed, nil
 }
 
-// deleteQualityAgentFileBytes removes one row's bytes through the backend the row
-// names. A failure is logged here; the caller keeps the metadata row so the bytes
-// stay addressable for the next pass.
+// deleteQualityAgentFileBytes removes one reclaimed row's bytes through the backend
+// the row named. A failure is logged and counted; the row is already gone, so the
+// orphan-blob sweep retries the bytes on a later pass.
 func (r *Runner) deleteQualityAgentFileBytes(ctx context.Context, file *store.QualityAgentFile) error {
 	backend, err := r.fileStore.For(file.BlobStore)
 	if err != nil {
@@ -89,5 +99,5 @@ func (r *Runner) sweepOrphanFileBlobs(ctx context.Context, now time.Time) (int64
 	if r.fileStore == nil {
 		return 0, nil
 	}
-	return r.store.DeleteOrphanFileBlobs(ctx, now.Add(-fileBlobSweepGrace))
+	return r.store.DeleteOrphanFileBlobs(ctx, now.Add(-fileBlobSweepGrace), filestore.BackendPostgres)
 }

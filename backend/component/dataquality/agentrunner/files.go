@@ -22,9 +22,6 @@ const (
 	// fallbackDisplayName is the name an upload gets when sanitization leaves
 	// nothing readable behind.
 	fallbackDisplayName = "file"
-	// agentFileBlobStore is the filestore backend v1 registers. The row carries it
-	// so a later backend can be added without migrating existing files.
-	agentFileBlobStore = "pg"
 )
 
 // contentTypesByExtension is the small explicit whitelist of the formats a quality

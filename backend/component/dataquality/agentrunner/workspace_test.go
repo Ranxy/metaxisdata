@@ -270,7 +270,7 @@ func TestWorkspaceNeedsTheManagerForPromptAndTools(t *testing.T) {
 
 // Only the publish-class tool is audited; the file tools change only the sandbox
 // and stay in the transcript.
-func TestWorkspaceWakeAuditsOnlyThePublish(t *testing.T) {
+func TestWorkspaceWakeAuditsTheUploadAndThePublish(t *testing.T) {
 	t.Parallel()
 
 	stores := newFakeStore()
@@ -278,22 +278,28 @@ func TestWorkspaceWakeAuditsOnlyThePublish(t *testing.T) {
 	manager, err := agentsandbox.NewManager(agentsandbox.Config{Root: filepath.Join(t.TempDir(), "root")})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = manager.Shutdown(context.Background()) })
+	fileStore, _ := newTestFileStore()
 	sink := &fakeToolAudit{}
 	engine := NewModelEngine(stores, scriptedChat([]scriptedTurn{
 		{content: "drafting", toolCalls: []llm.ToolCall{
 			toolCall("call_1", "write_workspace_file", `{"path":"draft.md","content":"# Report"}`),
 		}},
+		{content: "uploading", toolCalls: []llm.ToolCall{
+			toolCall("call_2", "upload_workspace_file", `{"path":"draft.md"}`),
+		}},
 		{content: "publishing", toolCalls: []llm.ToolCall{
-			toolCall("call_2", "publish_report", `{"path":"draft.md"}`),
+			toolCall("call_3", "publish_report", `{"path":"draft.md"}`),
 		}},
 		{content: "done"},
 	}), resolveToModel, nil, WithToolAudit(sink))
 	engine.SetSandbox(manager)
+	engine.SetFileStore(fileStore)
 
 	_, err = engine.Wake(context.Background(), leadTestSession(), Options{SandboxEnabled: true})
 	require.NoError(t, err)
-	require.Len(t, sink.entries, 1)
-	require.Equal(t, "publish_report", sink.entries[0].Tool)
+	require.Len(t, sink.entries, 2, "the upload (a propose-class write) and the publish are audited; the file tools are not")
+	require.Equal(t, "upload_workspace_file", sink.entries[0].Tool)
+	require.Equal(t, "publish_report", sink.entries[1].Tool)
 }
 
 // The publish tool requires a non-empty text file and a lead session.
@@ -476,8 +482,40 @@ func TestUploadPerWakeCap(t *testing.T) {
 	var toolErr *tool.Error
 	require.ErrorAs(t, err, &toolErr)
 	require.Equal(t, tool.CodeInvalidArgument, toolErr.Code)
-	require.Contains(t, err.Error(), "upload at most 1 files per wake")
+	require.Contains(t, err.Error(), "this wake already uploaded its maximum number of files (1)")
 	require.Len(t, stores.files, 1)
+}
+
+// A retried upload is resolved before the quotas: after the first call spent the last
+// file of the day, the retry must return the row it already wrote, not be refused
+// because the retry itself would add nothing to the budget.
+func TestUploadRetryIsNotRefusedByASpentQuota(t *testing.T) {
+	t.Parallel()
+
+	engine, stores, _ := newWorkspaceFileEngine(t, nil)
+	session := fileTestSession()
+	writeWorkspaceTestFile(t, engine, session, "results.csv", "a,b\n1,2\n")
+
+	limits := dataquality.DefaultAgentFileLimits()
+	limits.MaxUploadsPerWake = 1
+	limits.DailyFiles = 1
+	control := &wakeControl{wake: 2, fileLimits: limits}
+	first := uploadWorkspaceTestFile(t, engine, session, control, "results.csv")
+	require.Equal(t, 1, control.uploads)
+	require.Equal(t, int64(1), countFileRows(stores))
+
+	// The retry runs in a fresh control for the same wake, exactly like a wake the
+	// engine restarted after a crash: its counters are zero, the budget is spent.
+	retryControl := &wakeControl{wake: 2, fileLimits: limits}
+	retried := uploadWorkspaceTestFile(t, engine, session, retryControl, "results.csv")
+
+	require.Equal(t, first.File, retried.File)
+	require.Equal(t, int64(1), countFileRows(stores), "the retry wrote no second row")
+	require.Equal(t, 0, retryControl.uploads, "returning an existing file charges no upload")
+}
+
+func countFileRows(stores *fakeStore) int64 {
+	return int64(len(stores.files))
 }
 
 // The rolling-day budget refuses the upload with an actionable message instead of

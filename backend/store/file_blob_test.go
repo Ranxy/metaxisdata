@@ -41,7 +41,7 @@ func TestDeleteOrphanFileBlobsExcludesReferencedKeys(t *testing.T) {
 	require.Contains(t, deleteOrphanFileBlobsQuery, "f.blob_store = $2 AND f.blob_key = b.key")
 
 	cutoff := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
-	args := deleteOrphanFileBlobsArgs(cutoff)
+	args := deleteOrphanFileBlobsArgs(cutoff, "pg")
 	require.Len(t, args, 2)
 	require.Equal(t, cutoff, args[0])
 	require.Equal(t, "pg", args[1], "the sweep only reclaims the PostgreSQL backend's own keys")

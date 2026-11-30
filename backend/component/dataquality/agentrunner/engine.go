@@ -71,7 +71,7 @@ type Store interface {
 	AppendQualityAgentTranscriptMessage(ctx context.Context, input *store.QualityAgentTranscriptMessage) (*store.QualityAgentTranscriptMessage, error)
 	ListQualityAgentTranscriptMessages(ctx context.Context, find *store.FindQualityAgentTranscriptMessage) ([]*store.QualityAgentTranscriptMessage, error)
 	CreateQualityAgentFile(ctx context.Context, input *store.CreateQualityAgentFileInput) (*store.QualityAgentFile, error)
-	GetQualityAgentFileByResourceID(ctx context.Context, resourceID string) (*store.QualityAgentFile, error)
+	GetQualityAgentFileBySessionKey(ctx context.Context, sessionID int64, idempotencyKey string) (*store.QualityAgentFile, error)
 	ListQualityAgentFilesByResourceIDs(ctx context.Context, sessionID int64, resourceIDs []string) ([]*store.QualityAgentFile, error)
 	MarkQualityAgentFileReady(ctx context.Context, id int64, readyAt time.Time) error
 	CountQualityAgentFilesSince(ctx context.Context, agentID int64, since time.Time) (int64, int64, error)

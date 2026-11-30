@@ -57,13 +57,31 @@ type wakeControl struct {
 }
 
 // agentFileLimits returns the wake's resolved quota. A control a test or an embedded
-// caller built without one falls back to the server defaults: a quota is never
-// silently unbounded.
+// caller built without one falls back to the server defaults field by field, because
+// a zero is "unset" here and a half-filled struct must not turn a cap into zero
+// (which would refuse every upload or attachment). A quota is never silently
+// unbounded.
 func (c *wakeControl) agentFileLimits() dataquality.AgentFileLimits {
-	if c == nil || c.fileLimits == (dataquality.AgentFileLimits{}) {
-		return dataquality.DefaultAgentFileLimits()
+	limits := dataquality.DefaultAgentFileLimits()
+	if c == nil {
+		return limits
 	}
-	return c.fileLimits
+	if c.fileLimits.MaxBytes > 0 {
+		limits.MaxBytes = c.fileLimits.MaxBytes
+	}
+	if c.fileLimits.MaxAttachmentsPerMessage > 0 {
+		limits.MaxAttachmentsPerMessage = c.fileLimits.MaxAttachmentsPerMessage
+	}
+	if c.fileLimits.MaxUploadsPerWake > 0 {
+		limits.MaxUploadsPerWake = c.fileLimits.MaxUploadsPerWake
+	}
+	if c.fileLimits.DailyFiles > 0 {
+		limits.DailyFiles = c.fileLimits.DailyFiles
+	}
+	if c.fileLimits.DailyBytes > 0 {
+		limits.DailyBytes = c.fileLimits.DailyBytes
+	}
+	return limits
 }
 
 // recordToolUsage keeps one tool's internal model spend for the transcript row the

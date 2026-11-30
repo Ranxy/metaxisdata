@@ -51,6 +51,12 @@ func (s *DataQualityService) DownloadQualityAgentFile(
 		}
 		return qualityAgentFileNotFound(resourceID)
 	}
+	// The name's workspace and the row's workspace must agree. They do on a
+	// single-workspace server, but resolving by a globally unique id must not become
+	// a cross-workspace read if the row and the address ever disagree.
+	if file.WorkspaceID != workspaceID {
+		return qualityAgentFileNotFound(resourceID)
+	}
 	// Ownership is checked before the file's state so a non-owner never learns
 	// whether the row exists, is still being stored or was ever delivered.
 	allowed, err := s.callerCanReadQualityAgent(ctx, file.AgentID)

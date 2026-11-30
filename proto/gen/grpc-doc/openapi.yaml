@@ -10776,17 +10776,23 @@ components:
                         The stored file delivery quotas; zero means the server default. Kept field
                          for field in step with the v1 DataQualitySetting, because the setting
                          service converts between the two shapes field by field.
+
+                         Largest file one upload may store, bytes (default 4 MiB, range 64 KiB-4 MiB).
                 agentFileMaxAttachmentsPerMessage:
                     type: integer
+                    description: Files one owner-visible message may attach (default 5, range 1-20).
                     format: int32
                 agentFileMaxUploadsPerWake:
                     type: integer
+                    description: Files one wake may upload (default 5, range 1-20).
                     format: int32
                 agentFileDailyFileLimit:
                     type: integer
+                    description: Files one agent may upload per rolling day (default 20, range 1-500).
                     format: int32
                 agentFileDailyByteLimit:
                     type: string
+                    description: Bytes one agent may upload per rolling day (default 128 MiB, range 1 MiB-10 GiB).
             description: |-
                 DataQualitySetting is the stored form of the data quality settings; it mirrors
                  metaxisdata.v1.DataQualitySetting.

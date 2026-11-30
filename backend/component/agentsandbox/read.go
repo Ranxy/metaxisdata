@@ -192,14 +192,10 @@ func (w *Workspace) ReadForUpload(ctx context.Context, path string) ([]byte, err
 	if err != nil {
 		return nil, err
 	}
-	// The stat above and the open are separate steps: a file replaced between
-	// them must still land inside the same bounds.
+	// readFile already enforces MaxFileBytes, so only the truncation race is left:
+	// the file may have been emptied between the stat and the open.
 	if len(data) == 0 {
 		return nil, NewError(ErrEmpty, filepath.ToSlash(rel), "file is empty")
-	}
-	if len(data) > MaxFileBytes {
-		return nil, NewError(ErrTooLarge, filepath.ToSlash(rel),
-			fmt.Sprintf("file is %d bytes, upload limit %d", len(data), MaxFileBytes))
 	}
 	return data, nil
 }

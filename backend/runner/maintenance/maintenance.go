@@ -98,8 +98,8 @@ type maintenanceStore interface {
 	GetWorkspaceGeneralSetting(ctx context.Context) (*storepb.WorkspaceProfileSetting, error)
 	// Quality agent files reclaim their metadata rows and the bytes those rows own.
 	ListQualityAgentFilesForPrune(ctx context.Context, pendingBefore, orphanBefore time.Time, limit int) ([]*store.QualityAgentFile, error)
-	DeleteQualityAgentFiles(ctx context.Context, ids []int64) (int64, error)
-	DeleteOrphanFileBlobs(ctx context.Context, olderThan time.Time) (int64, error)
+	ReclaimUnreferencedQualityAgentFile(ctx context.Context, id int64) (*store.QualityAgentFile, error)
+	DeleteOrphanFileBlobs(ctx context.Context, olderThan time.Time, backend string) (int64, error)
 }
 
 // Runner prunes data with a retention window.
@@ -293,9 +293,10 @@ func (r *Runner) runOnce(ctx context.Context) *passSummary {
 			},
 		},
 		{
-			// The metadata row and the bytes it owns are reclaimed together, bytes
-			// first: a crash or a backend failure between the two leaves an
-			// unreferenced row the next pass deletes, never bytes no row names.
+			// The row is deleted first, under a lock that re-checks whether a
+			// message delivered it, and its bytes after; a crash between the two
+			// leaves bytes the orphan-blob sweep reclaims, while the reverse order
+			// could delete bytes of a file a concurrent wake just delivered.
 			name:    "quality_agent_files",
 			failure: "Failed to reclaim the quality agent files",
 			success: "Reclaimed the quality agent files",
