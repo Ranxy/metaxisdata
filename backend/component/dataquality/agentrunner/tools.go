@@ -320,9 +320,15 @@ func (e *Engine) executeTool(
 		if minutes > 10080 {
 			minutes = 10080
 		}
-		control.nextWake = ptrTime(e.now().Add(time.Duration(minutes) * time.Minute))
-		control.scheduleReason = truncateRunes(input.Reason, 200)
-		return marshalJSON(map[string]any{"scheduled": true, "after_minutes": minutes})
+		scheduled := e.now().Add(time.Duration(minutes) * time.Minute)
+		// Earliest wins: a wake the engine already scheduled (a withheld owner update,
+		// for example) must not be postponed by a model that asks for a later one.
+		applied := control.nextWake == nil || scheduled.Before(*control.nextWake)
+		if applied {
+			control.nextWake = ptrTime(scheduled)
+			control.scheduleReason = truncateRunes(input.Reason, 200)
+		}
+		return marshalJSON(map[string]any{"scheduled": true, "applied": applied, "after_minutes": minutes})
 	case "adopt_pending_drafts":
 		return e.executeAdoptPendingDrafts(ctx, session, agent, arguments, control)
 	case "list_workspace_files":

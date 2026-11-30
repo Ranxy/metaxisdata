@@ -1574,12 +1574,15 @@ func (s *Store) DeliverQualityAgentMessage(ctx context.Context, session *Quality
 // latestQualityAgentOwnerChatMessageQuery reads the newest model-authored owner chat
 // row of one session: a reply, an answer or an ask. A withdrawal notice and a
 // published report are card state, and a runner note is not the model's chat, so none
-// of them start the owner update window. The audience index (session_id, audience,
-// seq) bounds the scan; the origin and intent filters are applied per row.
+// of them start the owner update window. The intent list names the chat intents a
+// future writer may use rather than excluding NOTICE and REPORT, so a new
+// card-state intent cannot silently start the window. The audience index
+// (session_id, audience, seq) bounds the scan; the origin and intent filters are
+// applied per row.
 const latestQualityAgentOwnerChatMessageQuery = `
 		SELECT created_at, idempotency_key FROM quality_agent_message
 		WHERE session_id = $1 AND role = $2 AND audience = $3
-			AND origin = $4 AND intent IN ($5, $6)
+			AND origin = $4 AND intent IN ($5, $6, $7)
 		ORDER BY seq DESC LIMIT 1`
 
 // LatestQualityAgentOwnerChatMessage reports when the session last published an owner
@@ -1595,7 +1598,8 @@ func (s *Store) LatestQualityAgentOwnerChatMessage(ctx context.Context, sessionI
 		int16(storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER),
 		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL),
 		int16(storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_MESSAGE),
-		int16(storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_QUESTION)).Scan(&at, &key)
+		int16(storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_QUESTION),
+		int16(storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_ANSWER)).Scan(&at, &key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return time.Time{}, "", false, nil
 	}

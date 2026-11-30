@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -488,6 +489,42 @@ func TestOwnerReplyRetryOfTheMessageThatLandedIsAllowed(t *testing.T) {
 	_, err := engine.replyOwner(context.Background(), lead, fmt.Sprintf(`{"message":%q}`, message), &wakeControl{wake: 2})
 	require.NoError(t, err)
 	require.Len(t, ownerMessages(stores.messages), 1, "the retry finds the row it wrote")
+}
+
+// A refused update must leave pending input for the wake it scheduled: the runner's
+// NeedsModel reads that input to run the model instead of the deterministic review,
+// which would silently re-sleep the lead for a day and drop the withheld conclusion.
+func TestQuietWindowRefusalLeavesAPendingInputForTheScheduledWake(t *testing.T) {
+	t.Parallel()
+
+	stores, lead, _ := orchestrationStore()
+	now := time.Unix(10_000, 0).UTC()
+	stores.messages = append(stores.messages, ownerChatRow(lead.ID, now.Add(-time.Minute), "ownermsg:1:aa"))
+	engine := &Engine{store: stores, now: func() time.Time { return now }}
+
+	needsBefore, err := engine.NeedsModel(context.Background(), lead)
+	require.NoError(t, err)
+	require.False(t, needsBefore, "a quiet lead has nothing for the model to do")
+
+	control := &wakeControl{wake: 2}
+	_, err = engine.replyOwner(context.Background(), lead, `{"message":"the settled update"}`, control)
+	require.ErrorContains(t, err, "owner update window")
+
+	var notice *store.QualityAgentTranscriptMessage
+	for _, message := range stores.messages {
+		if strings.HasPrefix(message.IdempotencyKey, deferredOwnerUpdateKeyPrefix) {
+			notice = message
+		}
+	}
+	require.NotNil(t, notice, "the refusal leaves the wake's instruction in the transcript")
+	require.Equal(t, storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE, notice.Origin)
+	require.Equal(t, storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER, notice.Role)
+	require.Equal(t, notice.Seq, control.deferredInputSeq,
+		"the release path must not treat the wake's own notice as newly arrived work")
+
+	needs, err := engine.NeedsModel(context.Background(), lead)
+	require.NoError(t, err)
+	require.True(t, needs, "the scheduled wake runs the model and can publish")
 }
 
 // A failed read must not silence the owner channel; the next wake can still refuse.

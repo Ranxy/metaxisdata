@@ -40,6 +40,11 @@ type wakeControl struct {
 	// a retried delivery of the same message is allowed through while a different
 	// one is refused.
 	ownerChatKey string
+	// deferredInputSeq is the seq of the publication notice a quiet-window refusal
+	// left pending for the scheduled wake. The release path must not treat it as a
+	// newly arrived trigger, or the lead wakes immediately, consumes the notice before
+	// the window opens, and the scheduled wake runs the deterministic review instead.
+	deferredInputSeq int64
 	// report is the file publish_report read in this wake. The engine writes the
 	// OWNER row when the tool result event arrives, so the transcript keeps one
 	// writer and the report lands after the tool row it answers.

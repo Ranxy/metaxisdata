@@ -109,7 +109,7 @@ conversation for that target, and the agent can record verified asset facts to r
 answers with a deterministic scope summary. An update the agent starts on its own is a settled message, not a progress feed: it writes at
 most one chat message per wake and no chat message within ten minutes of its previous one unless you asked it something, so a conclusion that
 a later wake would correct waits for the investigation to finish instead of arriving as a correction. A settled update that lands inside that
-window is published by the next wake, which the agent schedules for when the window opens, instead of being dropped. Anything that needs your
+window is carried to the wake the agent schedules for when the window opens, instead of being dropped. Anything that needs your
 decision arrives as an ask card, and an answer to your own question is never delayed.
 - **Reports.** On its schedule the agent produces a deterministic patrol report for its scope — scope health, targets and coverage,
 enabled checks, executions by verdict, new and open problems, pending proposals — and appends a note to the conversation. Its two

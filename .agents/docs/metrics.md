@@ -196,7 +196,7 @@ instruments, four of them scrape-time gauges, plus the standard Go and process c
 | `instance_connection` | in use, waiters by priority, try-acquire rejections | Whether the per-instance connection budget is saturated |
 | `db_pool` | connections by state, max open, waits, wait duration | Metadata-database pool saturation |
 | `notification` | delivery attempts by outcome, delivery duration | Outbound delivery success, including quiet-hours deferrals |
-| `agent` | tool calls, duration, result bytes; case opened, case transitions, write refusals; engine-written owner messages and owner write refusals | Model-facing tool executions on the built-in products and MCP, the quality agent's work items (whether it settles its own work and where the delegation refuses it), and the owner-visible publication channel of the model loop (what it said and what the publication policy stopped; runner-generated notes and asks are not counted) |
+| `agent` | tool calls, duration, result bytes; case opened, case transitions, write refusals; engine-written owner messages and owner write refusals | Model-facing tool executions on the built-in products and MCP, the quality agent's work items (whether it settles its own work and where the delegation refuses it), and the owner-visible publication channel of the model loop (what it said and what the publication policy stopped; runner-created notes and asks are not counted) |
 | build | `metaxisdata_build_info` | Which release and commit the process runs |
 | standard | `go_*`, `process_*` | Runtime and process health |
 

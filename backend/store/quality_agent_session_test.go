@@ -322,11 +322,11 @@ func TestLatestQualityAgentOwnerChatMessageQueryPinsTheChatRows(t *testing.T) {
 		"role = $2",
 		"audience = $3",
 		"origin = $4",
-		"intent IN ($5, $6)",
+		"intent IN ($5, $6, $7)",
 		"ORDER BY seq DESC LIMIT 1",
 	} {
 		require.Contains(t, latestQualityAgentOwnerChatMessageQuery, fragment)
 	}
 	requirePlaceholdersMatchArgs(t, latestQualityAgentOwnerChatMessageQuery,
-		[]any{int64(1), int16(2), int16(1), int16(5), int16(1), int16(3)})
+		[]any{int64(1), int16(2), int16(1), int16(5), int16(1), int16(3), int16(4)})
 }

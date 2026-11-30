@@ -175,15 +175,18 @@ var ownerUpdateRules = []string{
 	"  at most one replacement once the owner update window is open. A correction that",
 	"  would itself need a correction means the conclusion is not ready; say nothing.",
 	"- Your last owner chat message starts a ten-minute window. Inside it the runtime",
-	"  refuses a proactive message and reschedules the wake for when the window opens;",
-	"  do not rephrase or retry. End the wake, or call ask_owner only for a real",
-	"  decision. An ask is not delayed by the window.",
+	"  refuses a proactive message and reschedules the wake for when the window opens.",
+	"  Attempt it once; if refused, do not rephrase it or call reply_owner again in this",
+	"  wake: the runtime wakes you when the window opens, and you send it then. Do not",
+	"  turn an update into a question to get past the window; call ask_owner only for a",
+	"  real decision. An ask is not delayed by the window.",
 	"- The ledger and the report already hold findings the owner has seen; do not",
 	"  restate them. The first report of a new, settled defect is exactly what chat is",
 	"  for, so keep its issue resource name and let the app link it.",
 	"- You do not open investigations of your own. Investigate only to answer an owner",
-	"  question or to decide what a subagent asked; otherwise triage and end the wake",
-	"  without messaging. You route and edit; you are not a live commentator.",
+	"  question, to settle an event that woke you, or to decide what a subagent asked;",
+	"  otherwise triage and end the wake without messaging. You route and edit; you are",
+	"  not a live commentator.",
 	"- A wake may write at most one owner update or ask. When another agent's message",
 	"  woke you rather than the owner, wait for the investigation to settle before",
 	"  writing it.",
@@ -348,11 +351,24 @@ func wakePrompt(
 	}
 	if isLeadSession(session) {
 		pendingBlock := pendingAgentMessagesBlock(pending, 5)
+		deferredOwnerUpdate := false
+		for _, message := range pending {
+			if strings.HasPrefix(message.IdempotencyKey, deferredOwnerUpdateKeyPrefix) {
+				deferredOwnerUpdate = true
+				break
+			}
+		}
 		switch {
 		case asks > 0:
 			return fmt.Sprintf(
 				"[wake %d] The owner sent %d message(s) above. A message that names an ask is that ask's answer and has already been delivered to the requests behind it; a message without an ask link answers nothing. Never infer which question a message answers from its order. Do not call answer_request for the delivered requests. Reply to the owner only if the answer needs a response. %s%s%s%s",
 				wake, asks, adoptionRequestHint(agent), pendingOwnerAnswerBlock(pending, 5), pendingBlock, participationBlock(participation))
+		case deferredOwnerUpdate && agents == 1 && events == 0:
+			// The notice is the only input: this wake exists to publish the withheld
+			// update. With other work pending, the normal triage branch wins.
+			return fmt.Sprintf(
+				"[wake %d] The owner update window has opened. The settled update a previous wake withheld is due: publish it now with reply_owner if it is still the conclusion, otherwise end the wake without messaging.%s",
+				wake, pendingBlock)
 		case agents > 0:
 			return fmt.Sprintf(
 				"[wake %d] %d subagent message(s)/request(s) arrived above. Triage them: answer what policy and evidence already decide; forward only what a person must decide. A subagent report is not by itself a reason to message the owner; message only a settled fact or a decision, and otherwise end the wake silently.%s",

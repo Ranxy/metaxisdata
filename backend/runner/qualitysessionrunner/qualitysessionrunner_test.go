@@ -326,10 +326,13 @@ func TestHostSchedulesTheNextWake(t *testing.T) {
 	t.Parallel()
 
 	now := time.Unix(10_000, 0).UTC()
+	windowOpen := now.Add(10 * time.Minute)
 	for _, tc := range []struct {
-		name       string
-		pendingSeq int64
-		wantWake   time.Time
+		name             string
+		pendingSeq       int64
+		deferredInputSeq int64
+		nextWake         *time.Time
+		wantWake         time.Time
 	}{
 		{
 			name:     "nothing new wakes on the idle cadence",
@@ -340,11 +343,30 @@ func TestHostSchedulesTheNextWake(t *testing.T) {
 			pendingSeq: 9,
 			wantWake:   now,
 		},
+		{
+			name:             "the notice a quiet-window refusal left keeps the scheduled wake",
+			pendingSeq:       9,
+			deferredInputSeq: 9,
+			nextWake:         &windowOpen,
+			wantWake:         windowOpen,
+		},
+		{
+			name:             "a real input after the notice makes it due now",
+			pendingSeq:       10,
+			deferredInputSeq: 9,
+			nextWake:         &windowOpen,
+			wantWake:         now,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			stores := &fakeStore{pendingInputSeq: tc.pendingSeq}
-			engine := &fakeEngine{outcome: agentrunner.Outcome{ProcessedSeq: 4, EngineState: &storepb.QualityAgentSessionEngineState{}}}
+			engine := &fakeEngine{outcome: agentrunner.Outcome{
+				ProcessedSeq:     4,
+				DeferredInputSeq: tc.deferredInputSeq,
+				NextWakeAt:       tc.nextWake,
+				EngineState:      &storepb.QualityAgentSessionEngineState{},
+			}}
 			runner := testRunner(stores, engine)
 
 			runner.host(context.Background(), testSession(), dataquality.Settings{})

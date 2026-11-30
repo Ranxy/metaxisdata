@@ -328,6 +328,13 @@ type Outcome struct {
 	// ProcessedSeq is the largest message seq this wake consumed. A newer message
 	// (an event that arrived mid-wake) triggers an immediate follow-up wake.
 	ProcessedSeq int64
+	// DeferredInputSeq is the seq of an input this wake wrote itself and already
+	// handled: the publication notice a quiet-window refusal leaves for the wake that
+	// opens the window. The runner ignores pending inputs at or below it; treating the
+	// notice as a newly arrived trigger would wake the lead immediately, consume the
+	// notice before the window opens, and leave the scheduled wake with nothing for
+	// the model to do.
+	DeferredInputSeq int64
 	// adoptionUsed reports that the model called the owner-requested adoption tool,
 	// so the wake must not also run the automatic adoption pass.
 	adoptionUsed bool
@@ -776,10 +783,11 @@ func (e *Engine) modelWake(
 		// event was never actually read by a model, and marking it consumed would leave
 		// it waiting until some unrelated message wakes the session again.
 		return Outcome{
-			NextWakeAt:   ptrTime(e.now().Add(retryWake)),
-			ProcessedSeq: session.ProcessedSeq,
-			EngineState:  state,
-			Summary:      summary,
+			NextWakeAt:       ptrTime(e.now().Add(retryWake)),
+			ProcessedSeq:     session.ProcessedSeq,
+			DeferredInputSeq: control.deferredInputSeq,
+			EngineState:      state,
+			Summary:          summary,
 		}, nil
 	}
 
@@ -803,11 +811,12 @@ func (e *Engine) modelWake(
 			}, nil
 		}
 		return Outcome{
-			NextWakeAt:   ptrTime(e.now().Add(retryWake)),
-			ProcessedSeq: consumed,
-			EngineState:  state,
-			adoptionUsed: control.adoptionUsed,
-			Summary:      fmt.Sprintf("reported the blocker %q once; waiting for it to persist", control.blockedCode),
+			NextWakeAt:       ptrTime(e.now().Add(retryWake)),
+			ProcessedSeq:     consumed,
+			DeferredInputSeq: control.deferredInputSeq,
+			EngineState:      state,
+			adoptionUsed:     control.adoptionUsed,
+			Summary:          fmt.Sprintf("reported the blocker %q once; waiting for it to persist", control.blockedCode),
 		}, nil
 	}
 	state.BlockedCode = ""
@@ -816,12 +825,13 @@ func (e *Engine) modelWake(
 		summary = "wake finished; scheduled an earlier wake: " + control.scheduleReason
 	}
 	return Outcome{
-		NextWakeAt:     control.nextWake,
-		TriageComplete: session.Mode == storepb.QualityAgentSessionMode_QUALITY_AGENT_SESSION_MODE_TRIAGE,
-		ProcessedSeq:   consumed,
-		EngineState:    state,
-		adoptionUsed:   control.adoptionUsed,
-		Summary:        summary,
+		NextWakeAt:       control.nextWake,
+		TriageComplete:   session.Mode == storepb.QualityAgentSessionMode_QUALITY_AGENT_SESSION_MODE_TRIAGE,
+		ProcessedSeq:     consumed,
+		DeferredInputSeq: control.deferredInputSeq,
+		EngineState:      state,
+		adoptionUsed:     control.adoptionUsed,
+		Summary:          summary,
 	}, nil
 }
 

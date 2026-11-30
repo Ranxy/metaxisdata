@@ -281,7 +281,8 @@ func (f *fakeStore) LatestQualityAgentOwnerChatMessage(_ context.Context, sessio
 			continue
 		}
 		if message.Intent != storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_MESSAGE &&
-			message.Intent != storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_QUESTION {
+			message.Intent != storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_QUESTION &&
+			message.Intent != storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_ANSWER {
 			continue
 		}
 		if !found || message.CreatedAt.After(latest) {
@@ -821,6 +822,24 @@ func TestWakeSchedulesAnEarlierWake(t *testing.T) {
 	require.NotNil(t, outcome.NextWakeAt)
 	require.WithinDuration(t, before.Add(5*time.Minute), *outcome.NextWakeAt, time.Minute)
 	require.Contains(t, outcome.Summary, "scheduled an earlier wake")
+}
+
+// A scheduled wake is the earliest one: a model asking for a later wake must not
+// postpone a withheld owner update the engine already scheduled.
+func TestScheduleWakeDoesNotPostponeAnEarlierWake(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	engine := NewEngine(stores)
+	earlier := time.Unix(10_000, 0).UTC()
+	control := &wakeControl{wake: 2, nextWake: &earlier, scheduleReason: "the owner update window opens"}
+
+	result, err := engine.executeTool(context.Background(), leadTestSession(), nil, "schedule_wake",
+		`{"after_minutes":30,"reason":"later"}`, control, "call")
+	require.NoError(t, err)
+	require.Contains(t, result, `"applied":false`)
+	require.Equal(t, earlier, *control.nextWake)
+	require.Equal(t, "the owner update window opens", control.scheduleReason)
 }
 
 // The same infrastructure blocker has to persist for three wakes before the session parks.

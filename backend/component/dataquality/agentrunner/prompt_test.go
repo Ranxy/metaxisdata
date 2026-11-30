@@ -329,6 +329,22 @@ func TestEventWakeDoesNotAskTheLeadToReportEveryEvent(t *testing.T) {
 	require.NotContains(t, text, "tell the owner what matters")
 }
 
+// The wake the quiet window scheduled has no other input, so the prompt must say what
+// it is due to publish; otherwise the withheld conclusion is never sent.
+func TestDeferredOwnerUpdateWakeTellsTheModelToPublish(t *testing.T) {
+	t.Parallel()
+
+	pending := []*store.QualityAgentTranscriptMessage{{
+		Role:           storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
+		Origin:         storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE,
+		IdempotencyKey: deferredOwnerUpdateKeyPrefix + "2026-11-30T06:15:45Z",
+		Content:        "[deferred owner update] the window opens",
+	}}
+	text := wakePrompt(leadTestSession(), 9, pending, nil, nil, nil, agentpolicy.ParticipationRepair)
+	require.Contains(t, text, "The owner update window has opened")
+	require.Contains(t, text, "publish it now with reply_owner")
+}
+
 // A subagent's report is evidence for the lead, not a reason to publish one.
 func TestSubagentWakeDoesNotTreatAReportAsAPublication(t *testing.T) {
 	t.Parallel()
