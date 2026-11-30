@@ -62,7 +62,7 @@ func TestBasePromptSaysAFailingCheckIsNotAWorkItem(t *testing.T) {
 	// The citation number is the anchor: the model writes #<number>, and the app,
 	// not the model, builds the link. A check, a run and a draft work the same way.
 	require.Contains(t, base, "#<number>")
-	require.Contains(t, base, "tool result carries the entity's number")
+	require.Contains(t, base, "tool result that names one carries its number")
 	require.Contains(t, base, "do not write a link or a resource name")
 	require.Contains(t, base, "app turns that into a link")
 	require.Contains(t, base, "A WARN keeps an existing FAIL issue alive but opens none")
@@ -78,7 +78,7 @@ func TestLeadPromptStatesTheWorkItemBoundary(t *testing.T) {
 	require.Contains(t, base, "A failing check is a finding, not a work item")
 	require.Contains(t, base, "list_issues")
 	require.Contains(t, base, "#<number>")
-	require.Contains(t, base, "every tool result carries the")
+	require.Contains(t, base, "tool results that name")
 	require.Contains(t, base, "app turns it into a link with a preview")
 	require.Contains(t, base, "Do not write a link or a")
 	require.Contains(t, base, "resource name yourself")
