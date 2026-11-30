@@ -196,9 +196,11 @@ type AgentDeps struct {
 
 // RunOutcome is what one diagnostic run did.
 type RunOutcome struct {
-	Check     string
-	Execution string
-	State     string
+	Check string
+	// ExecutionNumber is the planned run's public citation number; the row-id name is
+	// not shown to the model because it is not what a report cites.
+	ExecutionNumber int64
+	State           string
 }
 
 // RunFunc asks the runner to execute one check now.
@@ -224,23 +226,25 @@ func (t *AgentTools) RunCheck(ctx context.Context, session AgentSession, argumen
 		return "", err
 	}
 	return marshalJSON(map[string]any{
-		"case":      sessionCaseName(input.Case),
-		"check":     outcome.Check,
-		"execution": outcome.Execution,
-		"state":     outcome.State,
-		"note":      "the runner picks the execution up within its tick; the verdict closes or advances the case",
+		"case":   sessionCaseName(input.Case),
+		"check":  outcome.Check,
+		"number": outcome.ExecutionNumber,
+		"state":  outcome.State,
+		"note":   "the runner picks the execution up within its tick; the verdict closes or advances the case",
 	})
 }
 
 // RevisionOutcome is what one repair wrote.
 type RevisionOutcome struct {
-	Check     string
-	Field     string
-	From      string
-	To        string
-	Revision  int32
-	Execution string
-	State     string
+	Check    string
+	Field    string
+	From     string
+	To       string
+	Revision int32
+	// ExecutionNumber is the verifying run's public citation number, when one was
+	// planned; the row-id name is not shown to the model.
+	ExecutionNumber int64
+	State           string
 }
 
 // ReviseFunc applies one case's deterministic repair through the application layer. The field and
@@ -286,8 +290,8 @@ func (t *AgentTools) RepairCheck(ctx context.Context, session AgentSession, argu
 	if outcome.From != "" {
 		result["from"] = outcome.From
 	}
-	if outcome.Execution != "" {
-		result["execution"] = outcome.Execution
+	if outcome.ExecutionNumber > 0 {
+		result["number"] = outcome.ExecutionNumber
 	}
 	return marshalJSON(result)
 }
@@ -612,6 +616,7 @@ func (t *AgentTools) targetPendingDrafts(ctx context.Context, session AgentSessi
 		}
 		view := map[string]any{
 			"id":         common.FormatWorkspace(session.WorkspaceID) + "/qualitySuggestions/" + row.ResourceID,
+			"number":     row.Number,
 			"title":      row.Payload.GetRule().GetTitle(),
 			"confidence": row.Confidence,
 		}

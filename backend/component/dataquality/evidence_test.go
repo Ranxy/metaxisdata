@@ -22,10 +22,12 @@ func TestBuildExecutionEvidence(t *testing.T) {
 	rules := []*store.QualityRuleMessage{{
 		ID:         460,
 		ResourceID: "r460",
+		Number:     460,
 		Title:      "performed_at must be recent and not in the future",
 	}}
 	executions := []*store.QualityExecutionMessage{{
 		ID:           4339,
+		Number:       4339,
 		RuleID:       460,
 		RuleRevision: 3,
 		Status:       storepb.QualityStatus_QUALITY_STATUS_ERROR,
@@ -47,7 +49,8 @@ func TestBuildExecutionEvidence(t *testing.T) {
 	require.Len(t, evidence, 2)
 
 	first := evidence[0]
-	require.Equal(t, "qualityExecutions/4339", first.Execution)
+	require.Equal(t, int64(4339), first.Number)
+	require.Equal(t, int64(460), first.RuleNumber)
 	require.Equal(t, "qualityRules/r460", first.Rule)
 	require.Equal(t, "performed_at must be recent and not in the future", first.Title)
 	require.Equal(t, "ERROR", first.Status)
@@ -61,6 +64,8 @@ func TestBuildExecutionEvidence(t *testing.T) {
 
 	// An execution whose rule row is gone still renders: the execution is the fact.
 	second := evidence[1]
+	require.Zero(t, second.Number)
+	require.Zero(t, second.RuleNumber)
 	require.Empty(t, second.Rule)
 	require.True(t, second.FinishedAt.IsZero())
 	require.Equal(t, "SKIPPED", second.Status)

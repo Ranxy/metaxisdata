@@ -216,14 +216,14 @@ func targetToolSpecs() []toolSpec {
 		},
 		{
 			name:        "list_recent_executions",
-			description: "List the target's recent executions with the check they belong to, their outcome, failure code and message, and row counts.",
+			description: "List the target's recent executions with the check they belong to, their outcome, failure code and message, and row counts. Each execution carries `number`, the citation to write as #<number>; each check carries `ruleNumber`.",
 			parameters:  emptyParameters(),
 			meta:        evidenceMeta(),
 		},
 		{
 			name: "inspect_check",
 			description: "Read one check's definition — type, revision, severity and the rest of its config — together with that check's own recent executions and failure evidence. " +
-				"Naming no check inspects the newest failing one.",
+				"Each execution carries `number`, the citation to write as #<number>. Naming no check inspects the newest failing one.",
 			parameters: map[string]any{"type": "object", "properties": map[string]any{
 				"rule": map[string]any{
 					"type":        "string",
@@ -240,7 +240,7 @@ func targetToolSpecs() []toolSpec {
 		},
 		{
 			name:        "list_issues",
-			description: "Read this target's issue ledger — the durable problems a FAIL opened (a WARN keeps an existing issue alive but opens none). Use it before telling the lead or owner that a defect is untracked. Each row carries `display` (the check title and target path, for telling rows apart) and `issue` (its resource name): name the issue by its resource name when you report it, and the app resolves that name to the display and a link. A failing check is a finding, not a work item.",
+			description: "Read this target's issue ledger — the durable problems a FAIL opened (a WARN keeps an existing issue alive but opens none). Use it before telling the lead or owner that a defect is untracked. Each row carries `number` (cite it as #<number>; the app links it), `display` (the check title and target path, for telling rows apart), `ruleNumber` and `lastSeenExecutionNumber`. A failing check is a finding, not a work item.",
 			parameters: map[string]any{"type": "object", "properties": map[string]any{
 				"status": map[string]any{
 					"type":        "string",
@@ -459,7 +459,7 @@ func conversationToolSpecs() []toolSpec {
 		},
 		{
 			name:        "list_recent_executions",
-			description: "List one target's recent executions with their check, outcome, failure code and row counts.",
+			description: "List one target's recent executions with their check, outcome, failure code and row counts. Each execution carries `number`, the citation to write as #<number>.",
 			parameters: map[string]any{"type": "object", "properties": map[string]any{
 				"target": map[string]any{"type": "string", "description": "subagent name, target GUID or session resource name"},
 			}, "required": []string{"target"}},
@@ -467,7 +467,7 @@ func conversationToolSpecs() []toolSpec {
 		},
 		{
 			name:        "inspect_check",
-			description: "Read one check's definition and its own recent executions for a target. Naming no check inspects the newest failing one.",
+			description: "Read one check's definition and its own recent executions for a target. Each execution carries `number`, the citation to write as #<number>. Naming no check inspects the newest failing one.",
 			parameters: map[string]any{"type": "object", "properties": map[string]any{
 				"target":     map[string]any{"type": "string", "description": "subagent name, target GUID or session resource name"},
 				"rule":       map[string]any{"type": "string", "description": "optional check resource name"},

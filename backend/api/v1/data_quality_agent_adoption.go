@@ -123,6 +123,7 @@ func (r *adoptionPassResult) recordItem(suggestion *store.QualitySuggestionMessa
 	}
 	r.Items = append(r.Items, dataquality.AgentAdoptionItem{
 		ResourceID: suggestion.ResourceID,
+		Number:     suggestion.Number,
 		Title:      common.TruncateUTF8Bytes(suggestion.Payload.GetRule().GetTitle(), 120),
 		Outcome:    outcome,
 		Reason:     common.TruncateUTF8Bytes(reason, 200),

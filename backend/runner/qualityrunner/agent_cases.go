@@ -256,7 +256,7 @@ func caseSummary(rule *store.QualityRuleMessage, diagnosis *dataquality.Diagnosi
 	if title == "" {
 		title = "a check"
 	}
-	return fmt.Sprintf("check %q (qualityRules/%s): %s", title, rule.ResourceID, diagnosis.Summary)
+	return fmt.Sprintf("check %q (#%d): %s", title, rule.Number, diagnosis.Summary)
 }
 
 // closeCaseRequests closes the requests (and any drained asks) of a terminal case.

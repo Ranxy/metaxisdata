@@ -172,10 +172,11 @@ func TestEvidenceToolsReadThroughTheApplicationLayer(t *testing.T) {
 
 	evidence := &fakeAgentEvidence{
 		executions: []dataquality.ExecutionEvidence{{
-			Execution: "qualityExecutions/4339",
-			Rule:      "qualityRules/r460",
-			Status:    "ERROR",
-			ErrorCode: "BAD_VALUE",
+			Number:     4339,
+			Rule:       "qualityRules/r460",
+			RuleNumber: 460,
+			Status:     "ERROR",
+			ErrorCode:  "BAD_VALUE",
 		}},
 		check: &dataquality.CheckEvidence{
 			Target: "target-1",
@@ -205,7 +206,8 @@ func TestEvidenceToolsReadThroughTheApplicationLayer(t *testing.T) {
 
 	executions, err := tools.ListRecentExecutions(context.Background(), session)
 	require.NoError(t, err)
-	require.Contains(t, executions, `"execution":"qualityExecutions/4339"`)
+	require.Contains(t, executions, `"number":4339`)
+	require.NotContains(t, executions, `"execution":`, "the row-id name is not the citation")
 	require.Contains(t, executions, `"errorCode":"BAD_VALUE"`)
 	require.Equal(t, int32(110), evidence.principal)
 	require.Equal(t, "target-1", evidence.target)
@@ -251,7 +253,7 @@ func TestRepairCheckPassesTheCaseAndReportsTheWrite(t *testing.T) {
 			gotPrincipal, gotCase, gotField, gotValue = principalID, caseResourceID, field, value
 			return RevisionOutcome{
 				Check: "qualityRules/r460", Field: "", To: "the target's current columns",
-				Revision: 4, Execution: "qualityExecutions/4451", State: "ACTED",
+				Revision: 4, ExecutionNumber: 4451, State: "ACTED",
 			}, nil
 		},
 	})
@@ -264,7 +266,7 @@ func TestRepairCheckPassesTheCaseAndReportsTheWrite(t *testing.T) {
 	require.Empty(t, gotValue)
 	require.Contains(t, result, `"case":"c9"`)
 	require.Contains(t, result, `"revision":4`)
-	require.Contains(t, result, `"execution":"qualityExecutions/4451"`)
+	require.Contains(t, result, `"number":4451`)
 }
 
 // A criterion change travels through the same verb, with the field and value the model named; the
@@ -399,14 +401,14 @@ func TestRunCheckPassesTheRequestThrough(t *testing.T) {
 		Store: &fakeAgentStore{},
 		Run: func(_ context.Context, principalID int32, caseResourceID string) (RunOutcome, error) {
 			gotPrincipal, gotCase = principalID, caseResourceID
-			return RunOutcome{Check: "qualityRules/r460", Execution: "qualityExecutions/4451", State: "ACTED"}, nil
+			return RunOutcome{Check: "qualityRules/r460", ExecutionNumber: 4451, State: "ACTED"}, nil
 		},
 	})
 	result, err := tools.RunCheck(context.Background(), AgentSession{AgentPrincipalID: 110}, `{"case":"c9"}`)
 	require.NoError(t, err)
 	require.Equal(t, int32(110), gotPrincipal)
 	require.Equal(t, "c9", gotCase)
-	require.Contains(t, result, `"execution":"qualityExecutions/4451"`)
+	require.Contains(t, result, `"number":4451`)
 	require.Contains(t, result, `"state":"ACTED"`)
 
 	_, err = NewAgentTools(AgentDeps{Store: &fakeAgentStore{}}).RunCheck(context.Background(), AgentSession{}, `{"case":"c9"}`)

@@ -259,13 +259,13 @@ func optionalParticipation(level *store.QualityAgentParticipation) *agentpolicy.
 // planAgentRun plans one immediate execution of one check through the ordinary manual-run path,
 // authorizing with the agent's own principal exactly as the adoption path does: the agent is the
 // actor, and rules.run is checked on the target. It returns the execution the runner will pick up.
-func (s *DataQualityService) planAgentRun(ctx context.Context, agent *store.QualityAgentMessage, rule *store.QualityRuleMessage) (string, error) {
+func (s *DataQualityService) planAgentRun(ctx context.Context, agent *store.QualityAgentMessage, rule *store.QualityRuleMessage) (*v1pb.QualityExecution, error) {
 	actor, err := s.store.GetUserByID(ctx, agent.PrincipalID)
 	if err != nil {
-		return "", errors.Wrap(err, "failed to read the agent principal")
+		return nil, errors.Wrap(err, "failed to read the agent principal")
 	}
 	if actor == nil {
-		return "", connect.NewError(connect.CodePermissionDenied, errors.New("the agent principal no longer exists"))
+		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("the agent principal no longer exists"))
 	}
 	agentCtx := context.WithValue(ctx, common.UserContextKey, actor)
 	response, err := s.RunQualityRules(agentCtx, connect.NewRequest(&v1pb.RunQualityRulesRequest{
@@ -273,12 +273,12 @@ func (s *DataQualityService) planAgentRun(ctx context.Context, agent *store.Qual
 		Rules:  []string{"qualityRules/" + rule.ResourceID},
 	}))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if len(response.Msg.GetExecutions()) == 0 {
-		return "", connect.NewError(connect.CodeFailedPrecondition, errors.New("no execution was planned for the check"))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("no execution was planned for the check"))
 	}
-	return response.Msg.GetExecutions()[0].GetName(), nil
+	return response.Msg.GetExecutions()[0], nil
 }
 
 // agentBudgetWindow is the rolling day the agent's write budgets count over.
@@ -391,10 +391,13 @@ func caseActionLedger(openCase *store.QualityAgentCaseMessage, agent *store.Qual
 // AgentRunResult is what one diagnostic run did: the execution the runner will pick up and the
 // case's new state.
 type AgentRunResult struct {
-	Case      string `json:"case"`
-	Check     string `json:"check"`
-	Execution string `json:"execution"`
-	State     string `json:"state"`
+	Case  string `json:"case"`
+	Check string `json:"check"`
+	// Execution is the planned run's resource name and ExecutionNumber its public
+	// citation number, which is what a report cites as "#4339".
+	Execution       string `json:"execution"`
+	ExecutionNumber int64  `json:"executionNumber"`
+	State           string `json:"state"`
 }
 
 // RunAgentCheck asks the runner to execute one check now, so a diagnosis can be reproduced or a
@@ -436,7 +439,7 @@ func (s *DataQualityService) RunAgentCheck(ctx context.Context, agentPrincipalID
 	}
 	entry := caseActionLedger(openCase, agent, rule)
 	entry.Action = store.QualityAgentCaseActionRun
-	entry.ExecutionID = plannedExecutionID(execution)
+	entry.ExecutionID = plannedExecutionID(execution.GetName())
 	s.recordAgentCaseAction(ctx, entry)
 	// Look again soon: the runner picks the execution up within its tick, and the next wake reads
 	// the verdict.
@@ -451,10 +454,11 @@ func (s *DataQualityService) RunAgentCheck(ctx context.Context, agentPrincipalID
 		s.metrics.ObserveAgentCaseTransition(store.QualityAgentCaseStateActed.Name())
 	}
 	return &AgentRunResult{
-		Case:      openCase.ResourceID,
-		Check:     "qualityRules/" + rule.ResourceID,
-		Execution: execution,
-		State:     store.QualityAgentCaseStateActed.Name(),
+		Case:            openCase.ResourceID,
+		Check:           "qualityRules/" + rule.ResourceID,
+		Execution:       execution.GetName(),
+		ExecutionNumber: execution.GetNumber(),
+		State:           store.QualityAgentCaseStateActed.Name(),
 	}, nil
 }
 
@@ -501,14 +505,17 @@ func (s *DataQualityService) recentRuleExecutions(ctx context.Context, ruleID in
 // AgentRevisionResult is what one revision wrote: the field and its new value, the revision the
 // CAS produced and the execution that will verify the repair.
 type AgentRevisionResult struct {
-	Case      string `json:"case"`
-	Check     string `json:"check"`
-	Field     string `json:"field"`
-	From      string `json:"from,omitempty"`
-	To        string `json:"to,omitempty"`
-	Revision  int32  `json:"revision"`
-	Execution string `json:"execution,omitempty"`
-	State     string `json:"state"`
+	Case     string `json:"case"`
+	Check    string `json:"check"`
+	Field    string `json:"field"`
+	From     string `json:"from,omitempty"`
+	To       string `json:"to,omitempty"`
+	Revision int32  `json:"revision"`
+	// Execution is the verifying run's resource name and ExecutionNumber its public
+	// citation number, which is what a report cites as "#4339".
+	Execution       string `json:"execution,omitempty"`
+	ExecutionNumber int64  `json:"executionNumber,omitempty"`
+	State           string `json:"state"`
 }
 
 // ReviseAgentField applies the one deterministic repair a case's diagnosis names.
@@ -634,9 +641,9 @@ func (s *DataQualityService) ReviseAgentField(ctx context.Context, agentPrincipa
 	if runErr != nil {
 		slog.Warn("failed to plan the verification run of a repair",
 			slog.String("case", openCase.ResourceID), log.WithError(runErr))
-		execution = ""
+		execution = nil
 	}
-	entry.ExecutionID = plannedExecutionID(execution)
+	entry.ExecutionID = plannedExecutionID(execution.GetName())
 	s.recordAgentCaseAction(ctx, entry)
 	next := time.Now().UTC().Add(time.Minute)
 	if _, applied, caseErr := s.store.UpdateQualityAgentCaseState(ctx, openCase.ResourceID,
@@ -649,11 +656,12 @@ func (s *DataQualityService) ReviseAgentField(ctx context.Context, agentPrincipa
 		s.metrics.ObserveAgentCaseTransition(store.QualityAgentCaseStateActed.Name())
 	}
 	result := &AgentRevisionResult{
-		Case:      openCase.ResourceID,
-		Check:     "qualityRules/" + updated.ResourceID,
-		Revision:  updated.Revision,
-		Execution: execution,
-		State:     store.QualityAgentCaseStateActed.Name(),
+		Case:            openCase.ResourceID,
+		Check:           "qualityRules/" + updated.ResourceID,
+		Revision:        updated.Revision,
+		Execution:       execution.GetName(),
+		ExecutionNumber: execution.GetNumber(),
+		State:           store.QualityAgentCaseStateActed.Name(),
 	}
 	if diagnosis != nil {
 		result.Field, result.From = diagnosis.Field, diagnosis.FieldValue

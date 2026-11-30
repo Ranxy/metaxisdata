@@ -24,11 +24,14 @@ func TestListIssuesProjectsTheProblemLedger(t *testing.T) {
 	stores.rules = []*store.QualityRuleMessage{{
 		ID:         7,
 		ResourceID: "MG95jGF8dc8U",
+		Number:     42,
 		Title:      "mail must look like a valid email address when present",
 		State:      storepb.QualityRuleState_QUALITY_RULE_STATE_ARCHIVED,
 	}}
+	stores.executions[6451] = &store.QualityExecutionMessage{ID: 6451, Number: 4339}
 	stores.issues = []*store.QualityIssueMessage{{
 		ResourceID:          "Rkur80IfwLi9",
+		Number:              125,
 		TargetGUID:          "t;db;public;orders",
 		RuleID:              7,
 		Status:              storepb.QualityIssueStatus_QUALITY_ISSUE_STATUS_OPEN,
@@ -43,6 +46,7 @@ func TestListIssuesProjectsTheProblemLedger(t *testing.T) {
 	result, err := engine.listIssues(context.Background(), quality.AgentSession{TargetGUID: "t"}, `{}`)
 	require.NoError(t, err)
 	require.Contains(t, result, `"issue":"qualityIssues/Rkur80IfwLi9"`)
+	require.Contains(t, result, `"number":125`, "the issue carries the number the owner cites")
 	var payload struct {
 		Target string `json:"target"`
 		Issues []struct {
@@ -54,6 +58,7 @@ func TestListIssuesProjectsTheProblemLedger(t *testing.T) {
 	require.Len(t, payload.Issues, 1)
 	require.Equal(t, "t;db;public;orders", payload.Issues[0].Target, "a non-leaf read needs the row-level target")
 	require.Contains(t, result, `"rule":"qualityRules/MG95jGF8dc8U"`, "an archived rule keeps its issue reference")
+	require.Contains(t, result, `"ruleNumber":42`)
 	// The row carries the readable identity the owner should see, built from the rule
 	// title and the target path the issue's GUID implies (the fixture rule has no
 	// saved snapshot).
@@ -63,7 +68,8 @@ func TestListIssuesProjectsTheProblemLedger(t *testing.T) {
 	require.Contains(t, result, `"status":"OPEN"`)
 	require.Contains(t, result, `"severity":"WARNING"`)
 	require.Contains(t, result, `"occurrenceCount":6`)
-	require.Contains(t, result, `"lastSeenExecution":"qualityExecutions/6451"`)
+	require.Contains(t, result, `"lastSeenExecutionNumber":4339`, "the run is cited by number, not by row id")
+	require.NotContains(t, result, `"lastSeenExecution":`, "the row-id name is not the citation")
 	require.NotNil(t, stores.lastIssueFind)
 	require.True(t, stores.lastIssueFind.OpenOnly, "OPEN means the unresolved problems, acknowledged included")
 	require.Equal(t, 10, *stores.lastIssueFind.Limit)
