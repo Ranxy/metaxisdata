@@ -251,4 +251,5 @@ agent than reading the JSON.
 | file | 文件 | Data Quality | One stored artifact a quality agent hands to a person; it is fetched by name and saved under its display name. | qualityAgent., dataQualitySettings. | zh-CN: `档案`, `文檔` |
 | attachment | 附件 | Data Quality | A delivered file carried by one owner-visible agent message. | qualityAgent., dataQualitySettings. | zh-CN: `附带文件`, `附档` |
 | download | 下载 | Data Quality | The act of streaming a delivered file's bytes into the browser. | qualityAgent., dataQualitySettings. | zh-CN: `下載` |
+| citation number | 编号 | Data Quality | The public number an owner cites as #125 for a quality issue, execution, check or draft; it is not the resource id or a run's row id, and the app resolves it into a link. | dataQuality. | — |
 <!-- END GENERATED GLOSSARY -->

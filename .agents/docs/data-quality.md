@@ -135,6 +135,9 @@ The number a reader sees is the one an agent cites. Markdown renders a citation 
 | Personal data is redacted or masked before storage, never at read: labeled columns keep no raw profile values or failure samples, and clearing the label restores nothing | `pii_test.go`; personal-data integration test |
 | SQL text and sample values are never logged; the provider's own `BAD_VALUE` message is the one exception, because only it names the literal to fix | execution error tests |
 | Soft delete archives: revisions, executions and issues are retained, and rules are never hard-deleted | archive path; store filters |
+| Every numbered table appears in `quality_numbered_entity`, and its branch's kind value matches `QualityReferenceKind`; one number never maps to two entities. The number is a citation, never the resource id or a run's row id | view definition comment; migrator backfill/kinds test; API conversion test |
+| `#<digits>` is reserved for a citation number: no other surface prints a hash plus an internal id, and a link the read model cannot resolve stays plain text | `data_quality_report_test.go` fallback; reference parser tests |
+| A resolved citation is a pointer, not evidence: the read applies the reader's permission and the writer's target scope, and the model is told to cite only numbers a tool returned | `ResolveQualityReference` integration permission matrix; prompt tests |
 
 ## Failure modes
 
