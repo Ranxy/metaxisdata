@@ -259,8 +259,9 @@ export declare type DataQualitySetting = Message<"metaxisdata.v1.DataQualitySett
 
   /**
    * The largest file one upload may store, in bytes. Zero means the default
-   * (4 MiB). The ceiling is the sandbox workspace's own single-file read limit
-   * (4 MiB), so this setting can only tighten, never raise, the limit.
+   * (4 MiB); accepted range 0 or 64 KiB-4 MiB. The ceiling is the sandbox
+   * workspace's own single-file read limit (4 MiB), so this setting can only
+   * lower the limit, never raise it.
    *
    * @generated from field: int64 agent_file_max_bytes = 32;
    */

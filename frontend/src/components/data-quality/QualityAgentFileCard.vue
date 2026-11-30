@@ -83,22 +83,32 @@ let controller: AbortController | undefined;
 
 /**
  * `report-q3-…-final.csv`: keep the extension and both ends of the stem. A
- * suffix only counts as an extension when it is short and non-empty.
+ * suffix only counts as an extension when it is short and non-empty. Counting
+ * by code point rather than UTF-16 unit keeps a name from being cut inside a
+ * surrogate pair, which would render a lone half of an emoji.
  */
 function middleEllipsis(name: string, max = NAME_BUDGET): string {
-  if (name.length <= max) {
+  const characters = Array.from(name);
+  if (characters.length <= max) {
     return name;
   }
   const dot = name.lastIndexOf(".");
-  const extension = dot > 0 && name.length - dot <= 12 ? name.slice(dot) : "";
-  const stem = extension === "" ? name : name.slice(0, dot);
+  const suffix = dot > 0 ? Array.from(name.slice(dot)) : [];
+  const extension = suffix.length > 0 && suffix.length <= 12 ? suffix : [];
+  const stemLength = characters.length - extension.length;
   const budget = max - extension.length - 1;
   if (budget < 2) {
     return name;
   }
   const head = Math.ceil(budget / 2);
   const tail = budget - head;
-  return `${stem.slice(0, head)}…${stem.slice(-tail)}${extension}`;
+  return [
+    characters.slice(0, head).join(""),
+    "…",
+    // The tail comes from the stem, so the extension stays whole.
+    characters.slice(stemLength - tail, stemLength).join(""),
+    extension.join(""),
+  ].join("");
 }
 
 const shortName = computed(() => middleEllipsis(props.file.displayName));

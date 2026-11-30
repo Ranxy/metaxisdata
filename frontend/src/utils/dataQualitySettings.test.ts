@@ -585,6 +585,30 @@ describe("agent file quotas", () => {
     expect(setting.agentFileDailyByteLimit).toBe(64n * 1024n * 1024n);
   });
 
+  it("keeps every quota byte-identical when a saved setting is saved untouched", () => {
+    // Non-default values, including the 64 KiB minimum, so a MiB field rounded
+    // coarser than four decimals or a lost byte shows up as drift.
+    const saved = create(DataQualitySettingSchema, {
+      agentFileMaxBytes: 64n * 1024n,
+      agentFileMaxAttachmentsPerMessage: 3,
+      agentFileMaxUploadsPerWake: 4,
+      agentFileDailyFileLimit: 25,
+      agentFileDailyByteLimit: 192n * 1024n * 1024n,
+    });
+
+    const written = formToSetting(settingsToForm(saved));
+
+    expect(written.agentFileMaxBytes).toBe(saved.agentFileMaxBytes);
+    expect(written.agentFileMaxAttachmentsPerMessage).toBe(
+      saved.agentFileMaxAttachmentsPerMessage
+    );
+    expect(written.agentFileMaxUploadsPerWake).toBe(
+      saved.agentFileMaxUploadsPerWake
+    );
+    expect(written.agentFileDailyFileLimit).toBe(saved.agentFileDailyFileLimit);
+    expect(written.agentFileDailyByteLimit).toBe(saved.agentFileDailyByteLimit);
+  });
+
   it("accepts zero and the documented ceilings", () => {
     expect(
       validateSettingsForm(

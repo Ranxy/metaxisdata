@@ -32,11 +32,11 @@ vi.mock("@/api/data-quality", async (importOriginal) => ({
 
 // jsdom has no object-URL download path; the download itself is covered by the
 // CSV helper's own test, so this test only asserts what it was handed.
-const csvMocks = vi.hoisted(() => ({ downloadBlob: vi.fn() }));
+const downloadMocks = vi.hoisted(() => ({ downloadBlob: vi.fn() }));
 
-vi.mock("@/utils/csv", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/utils/csv")>()),
-  downloadBlob: csvMocks.downloadBlob,
+vi.mock("@/utils/download", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/download")>()),
+  downloadBlob: downloadMocks.downloadBlob,
 }));
 
 const TARGET_ORDERS = "instance-1;shop;public;orders";
@@ -239,8 +239,8 @@ describe("DataQualityTargetsPage export", () => {
       orderBy: QualityTargetOrder.ATTENTION,
       signal: expect.any(AbortSignal),
     });
-    expect(csvMocks.downloadBlob).toHaveBeenCalledTimes(1);
-    expect(csvMocks.downloadBlob.mock.calls[0]?.[1]).toMatch(
+    expect(downloadMocks.downloadBlob).toHaveBeenCalledTimes(1);
+    expect(downloadMocks.downloadBlob.mock.calls[0]?.[1]).toMatch(
       /^quality-targets-\d{8}-\d{6}\.csv$/
     );
   });

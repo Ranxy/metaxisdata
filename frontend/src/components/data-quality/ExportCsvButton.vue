@@ -25,8 +25,8 @@ import { Button } from "@/components/ui/button";
 import { useErrorHandler } from "@/composables/useErrorHandler";
 import { notify } from "@/lib/notify";
 import type { CsvDownload } from "@/utils/csv";
-import { downloadBlob, fileTimestamp } from "@/utils/csv";
 import { formatRowCount } from "@/utils/dataQuality";
+import { downloadBlob, fileTimestamp } from "@/utils/download";
 import { isAborted } from "@/utils/error";
 
 /**

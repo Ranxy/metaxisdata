@@ -114,6 +114,53 @@ describe("QualityAgentFileList", () => {
     expect(wrapper.find("button").attributes("disabled")).toBeUndefined();
   });
 
+  it("discards a partial document when the download fails mid-stream", async () => {
+    let fail!: (error: unknown) => void;
+    mocks.downloadQualityAgentFile.mockReturnValue(
+      new Promise<Blob>((_resolve, reject) => {
+        fail = reject;
+      })
+    );
+    const wrapper = mountList([file()]);
+
+    await wrapper.find("button").trigger("click");
+    // The transfer has started; bytes may already have arrived.
+    expect(wrapper.find("button").attributes("aria-busy")).toBe("true");
+
+    fail(new Error("The stream ended before the file was complete."));
+    await flushPromises();
+
+    expect(mocks.notifyError).toHaveBeenCalledWith(
+      i18n.global.t("qualityAgent.fileDownloadFailed")
+    );
+    expect(mocks.downloadBlob).not.toHaveBeenCalled();
+  });
+
+  it("aborts an in-flight download when the card unmounts", async () => {
+    let signal: AbortSignal | undefined;
+    mocks.downloadQualityAgentFile.mockImplementation(
+      (_name: string, aborted?: AbortSignal) => {
+        signal = aborted;
+        return new Promise<Blob>((_resolve, reject) => {
+          aborted?.addEventListener("abort", () =>
+            reject(new DOMException("The download was aborted.", "AbortError"))
+          );
+        });
+      }
+    );
+    const wrapper = mountList([file()]);
+
+    await wrapper.find("button").trigger("click");
+    expect(signal?.aborted).toBe(false);
+
+    wrapper.unmount();
+    await flushPromises();
+
+    expect(signal?.aborted).toBe(true);
+    expect(mocks.notifyError).not.toHaveBeenCalled();
+    expect(mocks.downloadBlob).not.toHaveBeenCalled();
+  });
+
   it("shows a spinner and disables the button while downloading", async () => {
     let resolve!: (blob: Blob) => void;
     mocks.downloadQualityAgentFile.mockReturnValue(
@@ -150,5 +197,21 @@ describe("QualityAgentFileList", () => {
     expect(name.length).toBeLessThan(displayName.length);
     // The full value stays reachable for a reader who hovers the row.
     expect(wrapper.find("p").attributes("title")).toBe(displayName);
+  });
+
+  it("cuts an emoji-bearing name by code point, never between surrogates", () => {
+    // The emoji sits exactly where the head cut falls in UTF-16 units, so a
+    // slice-based cut would keep only its high surrogate.
+    const displayName = `report-${"x".repeat(12)}😀${"y".repeat(30)}.csv`;
+    const wrapper = mountList([file({ displayName })]);
+
+    const name = wrapper.find("p").text();
+    expect(name).toContain("…");
+    expect(name).toContain("😀");
+    expect(name.endsWith(".csv")).toBe(true);
+    // A lone surrogate renders as a replacement glyph.
+    expect(name).not.toMatch(
+      /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
+    );
   });
 });

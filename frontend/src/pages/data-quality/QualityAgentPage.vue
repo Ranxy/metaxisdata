@@ -159,6 +159,7 @@
                         </Button>
                       </div>
                       <AsyncMarkdown
+                        v-if="message.content"
                         mode="chat"
                         :content="message.content"
                         :final="true"

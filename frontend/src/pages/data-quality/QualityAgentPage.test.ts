@@ -545,6 +545,36 @@ describe("QualityAgentPage", () => {
 
     expect(wrapper.text()).toContain("results.csv");
     expect(wrapper.text()).toContain("12.5 KB · text/csv");
+    // An attachment-only body must not mount the lazily loaded markdown view.
+    const conversation = wrapper.find(
+      `[aria-label="${i18n.global.t("qualityAgent.conversationTitle")}"]`
+    );
+    expect(conversation.findAll(".markdown")).toHaveLength(0);
+    wrapper.unmount();
+  });
+
+  it("stays empty for an assistant message with no body and no files", async () => {
+    mocks.listQualityAgentConversationMessages.mockResolvedValue({
+      qualityAgentConversationMessages: [
+        create(QualityAgentSessionMessageSchema, {
+          name: "workspaces/ws/qualityAgentSessions/s1/messages/4",
+          seq: 4n,
+          role: QualityAgentMessageRole.ASSISTANT,
+          content: "",
+        }),
+      ],
+    });
+
+    const wrapper = await mountPage();
+
+    const conversation = wrapper.find(
+      `[aria-label="${i18n.global.t("qualityAgent.conversationTitle")}"]`
+    );
+    expect(conversation.findAll(".markdown")).toHaveLength(0);
+    // The empty turn is not a message, so the conversation is empty.
+    expect(wrapper.text()).toContain(
+      i18n.global.t("qualityAgent.conversationEmpty")
+    );
     wrapper.unmount();
   });
 

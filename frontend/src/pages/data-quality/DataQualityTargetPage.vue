@@ -796,7 +796,6 @@ import {
   QualityTargetSummarySchema,
 } from "@/types/proto-es/v1/data_quality_service_pb";
 import { MetaType } from "@/types/proto-es/v1/database_service_pb";
-import { downloadBlob, fileTimestamp } from "@/utils/csv";
 import {
   formatScheduleInterval,
   isExecutionInProgress,
@@ -818,6 +817,7 @@ import {
   unresolvedIssuesByRule,
 } from "@/utils/dataQualityTarget";
 import { formatDateTime, formatRelativeTime } from "@/utils/datetime";
+import { downloadBlob, fileTimestamp } from "@/utils/download";
 import { routeParamToGuid } from "@/utils/guid";
 import { parseMetaType } from "@/utils/metaType";
 
