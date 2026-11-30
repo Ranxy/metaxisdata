@@ -12,6 +12,7 @@ The tables are `quality_*` (`dataQuality` names the protos, service and handlers
 
 - A target is `(registry GUID, MetaType)`. The path snapshot stored on a rule is display-only and is never resolved back.
 - `quality_execution` has no `resource_id`, so its resource name ends in the row id. Other entities use random, non-recyclable ids; the internal batch has no resource name.
+- Every issue, run, draft and check carries a public citation number from one sequence (`quality_number_seq`). It is unique across the four, never reused, and is neither the resource id nor the row id; an owner cites it as `#125`. The read-only `quality_numbered_entity` view is the one lookup from a number to its kind and row, derived from the entity rows rather than a registry to keep in sync.
 - `parent` accepts `workspaces/-`; the workspace segment must match the deployment or the call is `NotFound`.
 
 ## Judgment
@@ -109,6 +110,8 @@ Checks are created and edited only in the target workspace; the cross-target dir
 The agent's draft page is a filtered read of the same suggestion queue, not a second review queue; its permission, grouping and approval invariants live in [quality-agent.md](quality-agent.md). Creating or editing the check behind a draft stays in the target workspace.
 
 The product calls a rule a "check" while the entity, API and tables stay `QualityRule`/`quality_rule` — a naming layer, not a schema change. `ERROR` and `FAIL` must stay visually and verbally distinct, and a new ID-free route must be registered in the layout audit script; a route that needs a real resource id is audited by its page test instead.
+
+The number a reader sees is the one an agent cites. Markdown renders a citation as a link that opens the entity and previews it on hover; a bare `/data-quality/ref/{number}` resolves to the canonical route, while the detail routes keep the resource name. The number is a citation, not a source of truth: a stale or fabricated claim still has to be checked against the entity it opens.
 
 ## Invariants — what must not break
 

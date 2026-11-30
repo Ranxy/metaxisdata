@@ -173,6 +173,12 @@ fail":
   `failedRows`, a false `sampled` and every other zero scalar are omitted the
   same way.
 
+Every issue, run and check row carries `number`: the workspace-unique public
+citation number a person writes as `#125`. It is not the resource id and, for a
+run, not the row id in its name. Cite it when you refer to a quality entity in
+prose written for a person; the app turns `#125` into a link with a preview. A
+number the tools did not return is not something to invent.
+
 The `object` filter of `list_quality_issues` and `list_quality_executions` must
 name a quality check target — a table, external table, view or materialized view.
 Those tools refuse a schema or column reference, because no check can watch one;
