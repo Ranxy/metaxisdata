@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -299,6 +300,7 @@ func startStarRocksSource(ctx context.Context, t *testing.T) EngineSource {
 		source.Host = host
 		source.Port = os.Getenv(integrationStarRocksPortEnv)
 		requireEngineReady(ctx, t, source)
+		requireBackendStorageReady(ctx, t, source)
 		return source
 	}
 
@@ -308,7 +310,9 @@ func startStarRocksSource(ctx context.Context, t *testing.T) EngineSource {
 			ExposedPorts: []string{"9030/tcp"},
 			// Port 9030 opens before the BE has registered, and a table create
 			// then fails with "Cluster has no available capacity". The image's
-			// health check covers the whole FE+BE startup.
+			// health check waits for FE and BE to start; the backend's disk
+			// report is a later message, so requireBackendStorageReady waits
+			// for that too.
 			WaitingFor: wait.ForHealthCheck().WithStartupTimeout(240 * time.Second),
 		},
 		Started: true,
@@ -321,6 +325,7 @@ func startStarRocksSource(ctx context.Context, t *testing.T) EngineSource {
 	})
 	source.Host, source.Port = containerHostPort(ctx, t, container, "9030/tcp")
 	requireEngineReady(ctx, t, source)
+	requireBackendStorageReady(ctx, t, source)
 	return source
 }
 
@@ -337,6 +342,7 @@ func startDorisSource(ctx context.Context, t *testing.T) EngineSource {
 		source.Host = host
 		source.Port = os.Getenv(integrationDorisPortEnv)
 		requireEngineReady(ctx, t, source)
+		requireBackendStorageReady(ctx, t, source)
 		return source
 	}
 
@@ -345,7 +351,8 @@ func startDorisSource(ctx context.Context, t *testing.T) EngineSource {
 			Image:        dorisImage,
 			ExposedPorts: []string{"9030/tcp"},
 			// The all-in-one image runs FE and BE in one container; its health
-			// check covers both, while port 9030 can open before the BE is ready.
+			// check only proves the FE sees the BE online, and port 9030 opens
+			// even earlier. requireBackendStorageReady waits for the disk report.
 			WaitingFor: wait.ForHealthCheck().WithStartupTimeout(240 * time.Second),
 		},
 		Started: true,
@@ -358,6 +365,7 @@ func startDorisSource(ctx context.Context, t *testing.T) EngineSource {
 	})
 	source.Host, source.Port = containerHostPort(ctx, t, container, "9030/tcp")
 	requireEngineReady(ctx, t, source)
+	requireBackendStorageReady(ctx, t, source)
 	return source
 }
 
@@ -393,6 +401,112 @@ func requireEngineReady(ctx context.Context, t *testing.T, source EngineSource) 
 	if !ready {
 		require.NoErrorf(t, lastErr, "%s at %s:%s did not become ready", source.Engine, source.Host, source.Port)
 	}
+}
+
+// requireBackendStorageReady waits until the analytical cluster can place a
+// replica. The all-in-one images' health check does not wait for a backend that
+// can accept one: the backend reports its disks in a later, periodic message,
+// and a table created in between fails with "Failed to find enough backend ...
+// hdd disks count={}".
+func requireBackendStorageReady(ctx context.Context, t *testing.T, source EngineSource) {
+	t.Helper()
+
+	// lastState carries the last observed backend row set or query error, so a
+	// timeout reports what the cluster looked like instead of just the deadline.
+	var lastState string
+	ready := assert.Eventually(t, func() bool {
+		queryCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		storageReady, state, err := source.reportedBackendStorage(queryCtx)
+		if err != nil {
+			lastState = err.Error()
+			return false
+		}
+		lastState = state
+		return storageReady
+	}, 90*time.Second, time.Second)
+	if !ready {
+		if lastState == "" {
+			lastState = "no backend rows"
+		}
+		require.Failf(t, "no reported backend storage",
+			"%s at %s:%s did not list an alive backend with reported storage within %s: %s",
+			source.Engine, source.Host, source.Port, 90*time.Second, lastState)
+	}
+}
+
+// reportedBackendStorage reports whether SHOW BACKENDS lists an alive backend
+// whose disks the FE has accepted, and describes what it saw. A backend that has
+// registered but not yet reported its disks has a zero total capacity, which is
+// the state that makes replica allocation fail.
+func (s EngineSource) reportedBackendStorage(ctx context.Context) (bool, string, error) {
+	db, err := s.open("")
+	if err != nil {
+		return false, "", err
+	}
+	defer db.Close()
+
+	rows, err := db.QueryContext(ctx, "SHOW BACKENDS")
+	if err != nil {
+		return false, "", err
+	}
+	defer rows.Close()
+
+	columns, err := rows.Columns()
+	if err != nil {
+		return false, "", err
+	}
+	values := make([]sql.NullString, len(columns))
+	targets := make([]any, len(values))
+	for i := range values {
+		targets[i] = &values[i]
+	}
+	var observed []string
+	for rows.Next() {
+		if err := rows.Scan(targets...); err != nil {
+			return false, "", err
+		}
+		observed = append(observed, fmt.Sprintf("alive=%t totalCapacity=%q",
+			strings.EqualFold(columnValue(columns, values, "Alive"), "true"),
+			columnValue(columns, values, "TotalCapacity")))
+		if backendRowReady(columns, values) {
+			return true, strings.Join(observed, "; "), nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return false, "", err
+	}
+	return false, strings.Join(observed, "; "), nil
+}
+
+// backendRowReady reports whether one SHOW BACKENDS row is a backend the FE can
+// place a replica on: alive, with its disks reported.
+func backendRowReady(columns []string, row []sql.NullString) bool {
+	return strings.EqualFold(columnValue(columns, row, "Alive"), "true") &&
+		backendCapacityIsReported(columnValue(columns, row, "TotalCapacity"))
+}
+
+// columnValue reads one column of a SHOW BACKENDS row by header name: the
+// engines order and spell the columns differently across versions.
+func columnValue(columns []string, row []sql.NullString, name string) string {
+	for i, column := range columns {
+		if strings.EqualFold(column, name) {
+			return row[i].String
+		}
+	}
+	return ""
+}
+
+// backendCapacityIsReported distinguishes a reported capacity ("1006.854 GB",
+// "1.000 B") from the placeholder a backend shows before its disk report
+// ("0.000 "); only the number matters, not the unit.
+func backendCapacityIsReported(value string) bool {
+	fields := strings.Fields(value)
+	if len(fields) == 0 {
+		return false
+	}
+	amount, err := strconv.ParseFloat(fields[0], 64)
+	return err == nil && amount > 0
 }
 
 // Ping verifies the source accepts a connection and a login.
