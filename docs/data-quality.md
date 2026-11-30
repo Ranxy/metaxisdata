@@ -1,12 +1,12 @@
 # Data quality
 
-Data quality watches the **data** in your databases, not just its schema. A check is a typed assertion over a table or column; this
-build has 20 check types — row count, row count change, null rate, single-column and combination uniqueness, accepted values, ranges,
-regex, string length, referential integrity, cross-column relations, freshness, aggregates, grouped row counts, segment checks, schema
-drift, cross-table reconciliation, custom SQL, CEL expressions and standard codes. A scheduler runs the checks, and each execution
-records a status, the observed value, the thresholds it was judged against, and (optionally) failed and passing rows.
+Data quality watches the **data** in your databases, not just its schema. A check is a typed assertion over a table or column — row
+count, nulls, uniqueness, accepted values, ranges, regex, length, referential integrity, cross-column relations, freshness, aggregates,
+schema drift, custom SQL, CEL expressions and standard codes. A scheduler runs the checks, and each execution records a status, the
+observed value, the thresholds it was judged against, and (optionally) failed and passing rows.
 
-Everything is in **Data Quality** in the sidebar. The check engine is fully offline; model assistance and quality agents are opt-in.
+Everything is in **Data Quality** in the sidebar. The check engine is fully offline; model assistance and
+[quality agents](quality-agents.md) are opt-in.
 
 ## Before the first check
 
@@ -19,10 +19,9 @@ running, acknowledging and resolving need `metaxisdata.dataQuality.rules.*` / `.
 3. *(Optional)* **Turn on model assistance.** Under Settings → Data Quality, enable *LLM analysis* and pick the provider profile and model the analyses use. The
 switches for storing failure samples and for sending raw sample values are independent; the second is reserved and no model path
 sends raw sample rows today. Everything else works with model assistance off.
-4. *(Optional)* **Turn on quality agents.** An administrator creates an agent under Settings → Quality agents and turns off **Pause all
-agents**; see [Quality agents](#quality-agents). Agents are independent of the check engine: with the runtime off, checks keep
-running. An agent also needs a provider profile and a model it can call — the dialog cannot create one without them —
-and **LLM analysis** must be on for the agent to reason.
+4. *(Optional)* **Turn on quality agents.** Create one under Settings → Quality agents with a provider profile and model, and turn off
+**Pause all agents**; see [quality-agents.md](quality-agents.md). Agents are independent of the check engine: with the runtime off,
+checks keep running.
 
 ## Adding a check
 
@@ -49,24 +48,23 @@ check's percentage is over the rows its sample read.
 intent; row count, custom SQL and schema drift always produce a value, so the setting does not apply to them. An empty standard-code
 sample follows the same setting.
 - **Row count change**: compares the current row count with the most recent completed execution that measured a non-zero count within
-seven days and two target intervals (for cron, twice the nominal interval). The first run only records the baseline and is not judged;
-a new check defaults *empty data* to pass.
+seven days and two target intervals (for cron, twice the nominal interval). The first run only records the baseline, so it reports
+`NOT_EVALUATED` and the comparison starts with the second run; a new check defaults *empty data* to pass.
 - **Filters** narrow the rows the check reads (structured AND conditions only); write custom SQL for more. A contract filter is ANDed on
 top.
 - **Accepted values** takes its set from a fixed list (at most 200 values), another column of the same table, or a single-column query
 read over the target's read-only source. The query is one `SELECT`/`WITH` statement (at most 8 KiB, time variables allowed) with the
 reach of that connection; on SQL Server it must be a plain `SELECT`, because the server embeds it as a derived table. The server drops
 NULLs from a dynamic set, *Allow NULL* controls the checked column only, and a query returning **no rows** fails every non-NULL value.
-A fixed list on an **enum column** may only use the labels the type declares; the editor lists them as one-click values (PostgreSQL
-reads them from the synced schema metadata, the MySQL family from the column's type), and save or preview refuses any other value with
-the label list. Labels are matched the way the database compares them: exactly on PostgreSQL, through the column collation (usually
-case-insensitive) on MySQL. If the enum gained a label since the instance was last synced, re-sync the instance. **Preview** before saving proves it
-fits the column.
+A fixed list on an **enum column** may only use the labels the type declares; the editor offers them as one-click values (PostgreSQL
+from the synced schema metadata, the MySQL family from the column's type), and save or preview refuses any other value. Labels are
+matched the way the database compares them: exactly on PostgreSQL, through the collation (usually case-insensitive) on MySQL; a label
+added since the last sync needs an instance re-sync. **Preview** before saving proves it fits the column.
 - **Segment check** groups rows by one to five columns and fails when a segment its recent runs saw is gone — the "a whole region
 quietly disappeared" case. The baseline is the last three **usable** completed runs against the current table (1–10; truncated
 observations do not count), and a segment is expected when at least two of them saw it. A missing segment is one failure; new segments
-never fail the check. The first run only records the set, and an edit that changes the check's definition restarts the baseline.
-Sampling and views do not apply.
+never fail the check, the first run only records the set, and an edit that changes the definition restarts the baseline. Sampling and
+views do not apply.
 - **Schema drift** compares each column's type and nullability — plus, if you ask for it, order and extra columns — with the snapshot
 saved when the check was created. Columns from an older snapshot without nullability stay unjudged until the check is saved again;
 *Fill from target* records the current definition.
@@ -102,11 +100,9 @@ cadence**:
 The target's schedule is the **floor**: a check never runs more often than its target, and a denser cadence does nothing. A cadence is
 measured on the target's own cycles: a check runs in a cycle only when the cycle its previous completed scheduled run belonged to is at
 least the cadence period earlier. The comparison uses the cycle a run belonged to, so a late run or a skipped cycle cannot shift it, and
-a skipped cycle is not made up later.
-
-**Run now** ignores the cadence and does not count toward it. Changing the cadence does not change the check's definition or history; it
-is not a schedule of its own, and there is no per-check cron expression. If a check needs an independent rhythm, move it to its own
-target.
+a skipped cycle is not made up later. **Run now** ignores the cadence and does not count toward it. Changing the cadence does not change
+the check's definition or history; it is not a schedule of its own, and there is no per-check cron expression. If a check needs an
+independent rhythm, move it to its own target.
 
 ### Scoping and limiting a check
 
@@ -143,9 +139,8 @@ percentage threshold divides by the rows the sample read; the check's sample is 
 setting.
 - **Engines and objects**: it runs on MySQL/TiDB/MariaDB/OceanBase, PostgreSQL, SQL Server, StarRocks and Doris. It is a column-level
 check, so a view or materialized view cannot carry it.
-- **Labels**: the five standards are also semantic labels (`UNIFIED_SOCIAL_CREDIT_CODE`, `ORGANIZATION_CODE`, `RESIDENT_ID_CARD`,
-`ADMINISTRATIVE_DIVISION`, `INDUSTRY_CLASSIFICATION`). Once a column carries one, *Recommend checks* proposes a pending standard-code
-check for that standard; nothing is created or enabled until a person accepts it.
+- **Labels**: the five standards are also semantic labels. Once a column carries one, *Recommend checks* proposes a pending
+standard-code check for that standard; nothing is created or enabled until a person accepts it.
 - **Workspace code tables**: a code table is a named list of accepted codes you maintain in Settings → Data Quality (one code per line,
 or a CSV whose first column is the code). The server trims, de-duplicates, sorts and caps the list (5,000 codes, each at most 256
 bytes). A built-in standard with a code table keeps its own rules and additionally requires membership — useful when your
@@ -159,7 +154,7 @@ digit is not verified, and the resident ID card check compares the province-leve
 violation. Personal data is redacted before storage: on a column labeled **resident ID card** every check's failed-row evidence keeps
 only the division prefix and the last four characters and marks the cell as masked; a standard-code resident-ID check does the same
 without the label. A cached profile of such a column masks its extremes and drops its frequent values, and accepting the label redacts
-an already-cached profile. Clearing the label does not restore redacted values; profile again. Other labels are not treated as
+an already-cached profile; clearing the label does not restore redacted values — profile again. Other labels are not treated as
 personal data yet.
 
 ## Browsing targets and checks
@@ -208,13 +203,10 @@ setting later does not move an existing target.
 
 A change reschedules the target from now and never runs the checks immediately. While every check on the target is paused there is no
 next run; resuming a check schedules the target from its saved schedule instead of firing at once. A check moved to another target joins
-that target's schedule.
-
-A cron expression is local wall-clock time: a time that does not exist on a daylight-saving transition day is skipped, and the repeated
-hour on the fall-back day fires once. A run missed while the server was down is not caught up.
-
-Editing a check cannot change the target's schedule — deliberate, so one table cannot have checks pulling in different directions. A
-check's **Run cadence** can only make it run *less* often (see [Check run cadence](#check-run-cadence)).
+that target's schedule, and a cron expression is local wall-clock time: a time that does not exist on a daylight-saving transition day
+is skipped, the repeated hour on the fall-back day fires once, and a run missed while the server was down is not caught up. Editing a
+check cannot change the target's schedule — deliberate, so one table cannot have checks pulling in different directions. A check's
+**Run cadence** can only make it run *less* often (see [Check run cadence](#check-run-cadence)).
 
 A target's **contract** is the target-level layer above its checks: defaults for authoring and a record of what has been published. It
 lives on the same workspace, under the health summary.
@@ -266,7 +258,7 @@ holding the matching permission.
 The drawer also plots the check's **observed value trend**: the value each recent judged execution measured, oldest to newest, colored
 by verdict, with the warning and failure bounds as reference lines. Only judged runs are points, so an errored or unevaluated execution
 shows in the history strip rather than as a fake zero. Bounds come from the execution that judged the current definition, so a check
-edited since its last run says the band is not drawn. A row count change is plotted without a band; sampled points are marked. The
+edited since its last run says the band is not drawn; a row count change is plotted without a band, sampled points are marked, and the
 series stops at a check-type change.
 
 ## Lineage impact and possible causes
@@ -291,22 +283,23 @@ implying a cause.
 
 Two read-only numbers answer different questions: coverage says how much of the metadata is watched, and the quality score says how
 healthy the watched checks are. Neither is stored or computed by a background job — each is assembled when the overview, a target row or
-a report is read. Viewing them changes nothing and is not audit-logged.
+a report is read, so they always match the executions you can open, and viewing them is not audit-logged. A freshly configured workspace
+shows 0% coverage and a dash for the score; the score appears after the first execution completes, and pausing a check drops it from both
+numbers immediately.
 
 ### Coverage
 
 Coverage compares the objects this deployment can monitor with the objects that have at least one enabled check.
 
 - **The denominator** is every table, external table, view and materialized view in the metadata registry under a live instance (a
-deleted instance contributes nothing). Column totals come from the registry's own column lists.
+deleted instance contributes nothing); column totals come from the registry's own column lists.
 - **The numerator** is the distinct target with at least one enabled check, and the distinct columns those checks inspect, each counted
 only while it still exists in the target's current registry column list — the column named in the configuration, not the display
 snapshot stored on the check. Table-level and multi-column checks cover their target but no single column. A column dropped or renamed
 by schema sync stops counting immediately, so coverage cannot exceed 100%.
-- The overview breaks coverage down by instance and environment.
-- An enabled check whose target has no registry row any more or whose instance was deleted is left out of workspace coverage and the
-score: there is no denominator row for it. Such checks still appear with a *Target unavailable* badge and still count in the
-enabled-check total, so coverage never exceeds 100%.
+- The overview breaks coverage down by instance and environment. An enabled check whose target has no registry row any more or whose
+instance was deleted is left out of workspace coverage and the score — there is no denominator row for it — but still appears with a
+*Target unavailable* badge and still counts in the enabled-check total.
 
 A target whose checks have never produced a verdict is **monitored but not judged**. Coverage is not a health measure: a table with no
 check counts in the denominator and not the numerator, so a workspace without checks is at 0% coverage, never 100%.
@@ -321,15 +314,11 @@ lowers only the first. The read is a separate request, writes nothing and is not
 ### Quality score
 
 The quality score is 0–100, built from the **latest completed execution of each enabled check**; paused and archived checks do not enter
-it.
-
-Each judged check contributes a 0–1 score — the share of rows that passed (or, when a check measures no row total, `PASS` 1, `WARN` 0.5,
-`FAIL` 0) — weighted by severity, and the score is the weighted average times 100. `ERROR`, `SKIPPED` and `NOT_EVALUATED` are not
-judged. The same formula gives a target's score, the workspace score and the per-dimension and per-owner breakdowns; the workspace score
-is weighted over checks, so a table with many checks carries more weight than a table with one.
-
-A check is only scored from an execution against the target it currently watches. After a check is moved, it is not judged until it
-completes a run there.
+it. Each judged check contributes a 0–1 score — the share of rows that passed (or, when a check measures no row total, `PASS` 1, `WARN`
+0.5, `FAIL` 0) — weighted by severity, and the score is the weighted average times 100; `ERROR`, `SKIPPED` and `NOT_EVALUATED` are not
+judged. The same formula gives a target's score, the workspace score and the per-dimension and per-owner breakdowns, and the workspace
+score is weighted over checks, so a table with many checks carries more weight than a table with one. A check is only scored from an
+execution against the target it currently watches; after a move it is not judged until it completes a run there.
 
 A dash (`-`) means **nothing was judged** — never "0" and never "100". It appears when no enabled check has a judged result: there is no
 enabled check, none has run yet, or all ended in `ERROR`, `SKIPPED` or `NOT_EVALUATED`. The overview also shows how many enabled checks
@@ -338,16 +327,10 @@ are judged and how many are not.
 ### Recent pass rate
 
 A target's row shows a second number: the pass share of its **most recent 20 completed executions** across its enabled checks: `PASS /
-(PASS + WARN + FAIL)`. Paused and archived checks never occupy one of the 20 slots. The window follows a check to its current target:
-executions recorded against the old table leave the old target's window. `ERROR`, `SKIPPED` and `NOT_EVALUATED` are excluded, and a
-warning is not a pass. The score weights each check once by severity and looks at the latest execution, while the pass rate counts
+(PASS + WARN + FAIL)`. Paused and archived checks never occupy one of the 20 slots, and the window follows a check to its current
+target: executions recorded against the old table leave the old target's window. `ERROR`, `SKIPPED` and `NOT_EVALUATED` are excluded,
+and a warning is not a pass. The score weights each check once by severity and looks at the latest execution, while the pass rate counts
 executions, so do not compare them as one number. A dash means none of the recent executions was judged.
-
-### Reading and trusting the numbers
-
-Both numbers are derived, not stored: they are recomputed on every read, so they always match the executions you can open, and viewing
-them changes nothing. A freshly configured workspace shows 0% coverage and a dash for the score; the score appears after the first
-execution completes, and pausing a check drops it from both numbers immediately.
 
 ### Trust signals in the metadata browser
 
@@ -355,8 +338,8 @@ The metadata browser carries the same answer where a consumer looks — Data →
 external-table and materialized-view page:
 
 - **One column per object** shows a status point and a word (pass, warning, failing, error, not run), with a second line naming column
-coverage and the last run: *covered 4/9 columns · 2 hours ago*. The asset page repeats the signal in its header and on its Data
-Quality tab.
+coverage and the last run: *covered 4/9 columns · 2 hours ago*. The asset page repeats the signal in its header and on its Data Quality
+tab.
 - **A table with no check is marked "not monitored"**. It is never green and never reads as 100%: nothing is known about it. The list
 column is text only (a link would swallow the row click); the asset header badge and the Data Quality tab offer "Start monitoring".
 - **Column coverage is per object**: how many of the object's current columns at least one enabled check reads, out of the columns the
@@ -394,10 +377,10 @@ Three things leave the screen; all are read-only snapshots of what the checks al
 select**, not just the visible page: state, outcome, trigger, rule, target, instance, owner and time window all apply. The file is UTF-8
 with a header row.
 
-- The export stops at **100,000 rows**. When it does, the file ends with the rows it could fit and the app tells you it was capped —
-narrow the filters to get the rest. Exporting is a **bulk read**, so it is recorded in the audit log (who exported, with which
-filters, how many rows) and counts against the caller's request budget. At most four exports or reports stream at once per server; a
-fifth request is refused with "too many concurrent exports" rather than queued. An export stops after 15 minutes.
+- The export stops at **100,000 rows**; the file ends with the rows it could fit and the app tells you it was capped, so narrow the
+filters to get the rest. Exporting is a **bulk read**, recorded in the audit log (who exported, with which filters, how many rows) and
+counted against the caller's request budget. At most four exports or reports stream at once per server; a fifth request is refused with
+"too many concurrent exports" rather than queued. An export stops after 15 minutes.
 - Text cells that begin with `=`, `+`, `-`, `@`, a tab or a carriage return get a leading single quote, so a check title cannot become a
 spreadsheet formula; numeric, enum and timestamp columns are left as they are.
 - Exported files contain metadata and verdicts only — never the sampled failure rows.
@@ -419,13 +402,13 @@ opened/recovered/still open, and the owners and targets with the most to look at
 the bell icon.
 
 - Configure the destination first under **Settings → Notifications**: create a channel and tick **Data quality digest** in its event
-types. Delivery is **opt-in**: a channel with no event types selected receives the event notifications but *not* the digest.
-- Email channels need at least one fixed address; the digest has nobody in particular to address, so "include the audience" cannot
-resolve recipients.
+types. Delivery is **opt-in**: a channel with no event types selected receives the event notifications but *not* the digest. Email
+channels need at least one fixed address; the digest has nobody in particular to address, so "include the audience" cannot resolve
+recipients.
 - If the server is down at the scheduled minute, the digest is still sent when it comes back within **24 hours**. A longer outage skips
-that week (one warning is logged); the next week's digest runs normally.
-- Routing rules (owner/team) do not apply to the digest — it is one workspace summary, with owners used as grouping inside the text.
-- A digest is queued once per ISO week; retries reuse the same delivery record, so a restart cannot send the same week twice.
+that week (one warning is logged); the next week's digest runs normally. Routing rules (owner/team) do not apply to the digest — it is
+one workspace summary, with owners used as grouping inside the text. A digest is queued once per ISO week; retries reuse the same
+delivery record, so a restart cannot send the same week twice.
 
 ## Profiles, labels and suggestions
 
@@ -440,14 +423,15 @@ The card needs `.suggest`.
 The **Suggestions** page is the review center. Suggestions arrive from three places:
 
 - **Quality agents.** An active agent's triage pass drafts checks for uncovered targets in its database scope, and an agent with *Adopt*
-can accept low-risk drafts on its owner's behalf under its guardrails (see [Quality agents](#quality-agents)). Agent drafts are
+can accept low-risk drafts on its owner's behalf under its guardrails (see [quality-agents.md](quality-agents.md)). Agent drafts are
 ordinary proposals; an automatic adoption is recorded on the agent. The agent may retract its own pending draft as *Withdrawn*:
 not a decision (no decider is recorded, and the same proposal may be offered again).
-- **Recommend checks** on a table's Data Quality tab: profile the
-columns first, then derive checks and starting thresholds. It uses no model, so it works with model analysis off, and it is the only
-pass that proposes an observed threshold. Re-running it refreshes its pending drafts.
+- **Recommend checks** on a table's Data Quality tab: profile the columns first, then derive checks and starting thresholds. It uses no
+model, so it works with model analysis off, and it is the only pass that proposes an observed threshold. Re-running it refreshes its
+pending drafts.
 - **AI label fields** on a table's Data Quality tab (and in each field's section on the target workspace): the model names each column's
-semantic type and proposes the deterministic check types those labels imply. It needs model analysis on.
+semantic type and proposes the deterministic check types those labels imply. It needs model analysis on and a profile of each column
+fresher than seven days.
 
 The queue groups suggestions by target table and filters by status, kind, source and target scope. Select rows on the current page to
 work in bulk (up to 200 per submit). *Create checks* opens one dialog where you set severity, dimension and owner for the whole
@@ -470,200 +454,45 @@ the sample could not enumerate — and reports those columns as skipped rather t
 
 ### The queue does not accumulate duplicates
 
-The queue keeps **one pending proposal per proposal identity**: one per column for a label, one per check type plus the columns it
-covers for a check draft. Running *Suggest labels* or *Recommend checks* again therefore never adds a second copy: a pending check draft
-is **refreshed** in place, and a column with a pending label proposal is skipped before the model is called. A generation pass also
-reconciles proposals with reality: a column that already has a label is left out and its pending proposal closes as *Superseded*; a
-draft already covered by a saved check is not queued and its pending copy closes as *Superseded*; decided proposals are not proposed
-again unless you *Regenerate*. A pending proposal belongs to its pass: a label pass will not put defaults back over a recommendation's
-observed ones. Accepting or rejecting acts on that proposal: accepting a label writes it and it is not suggested again while it exists;
-rejecting keeps it out until you regenerate. *Superseded* is not a decision. Creating a check from a draft is idempotent: two
-simultaneous submissions create one check and the other is told the draft was claimed; if the check write fails, the draft returns to
-*Pending*. Decided suggestions stay visible under *All statuses* with their decider and note; a withdrawn one with the agent's reason
-and no decider. Nothing is enabled or executed without a person creating the check; the model never sees raw sample rows.
-
-## Quality agents
-
-A **quality agent** is the built-in autonomous runtime for this workspace. It is not an API client and it has no token: an agent is one identity with one configuration — an owner, databases, capabilities, a report schedule, adoption guardrails and budgets — and the server runs it in-process. Everything it does is scoped to the databases you give it; it discovers their tables and views, watches them on a schedule, reacts to failed checks, drafts checks into the review queue and escalates to its owner when it needs a person.
-
-### Where agents live
-
-- **Data Quality → Agents** (`/data-quality/agents`) lists the agents you may see: administrators see every agent, other members see the
-ones they own.
-- **An agent's home** is its working page: the conversation with its owner, its **Team**, its **Patrol reports**, its **Needs you** ask list, its auto-adoption setting, and its scope and state. A breadcrumb and the **Conversation / Team / Usage / Drafts** tabs keep the agent and its views visible. Its header shows the main agent's phase — **Thinking**, **Running tools**, **Reviewing**, **Starting**, **Idle** or **Unresponsive** — and a count of background targets; **Runtime off** and **Blocked** say why it cannot work.
-- **Drafts** (`/data-quality/agents/{workspace}/{id}/drafts`) lists the check drafts the subagents proposed, grouped by target and
-opening on pending, with the decided history; a pending draft approves alone, a target as one block, and the whole queue in one request (up to 200 at a time).
-- **Team** (`/data-quality/agents/{workspace}/{id}/subagents`) lists the agent's fixed subagents, one per target it watches.
-Opening one shows the full transcript: what woke the agent, its answer, its reasoning when the model returns it, every tool call with
-its arguments and result, and the runner's notes. The transcript opens on the newest message, follows a running session while you stay at
-the bottom, and loads the previous page when you scroll to the top; **Jump to latest** returns you with the number of messages that
-arrived meanwhile. The run-state rail shows the context the last model call used against its window, where the engine starts
-compacting, and which model produced the reading; the used figure is provider-reported when available and marked **estimated**
-otherwise. A session without a model has no reading, and a new session has not measured its input yet. The owner and administrators can read it; only an administrator can resume a stuck session.
-- **Usage** (`/data-quality/agents/{workspace}/{id}/usage`) shows the agent's model-token spend: today's total split by the lead and its subagents, the last 7/30/90 days by day, the sessions running or parked now, and the hourly token/wake ceilings a subagent is held to. The numbers are provider-reported — a lower bound, not a bill — and the owner and administrators can read them.
-- **Settings → Quality agents** (`/settings/quality-agents`) is where an administrator creates and edits agents and turns the runtime on
-or off.
-
-### Turning the runtime on
-
-Settings → Quality agents has one workspace-wide switch, **Pause all agents**. It starts paused; while it is on, no agent wakes, no report is generated and no failure event is delivered. Each agent also has its own state, so one can be paused without stopping the others. Under Settings → Data Quality, **Agent sandbox** (off by default) lets an agent with the *Sandbox workspace* capability draft a report in a private temporary workspace, publish the finished text into its conversation, and deliver files the workspace wrote; nothing in the workspace survives a restart, but an uploaded file does. Delivered files render as cards under the message and download the exact bytes on click; only the agent's owner and workspace administrators can fetch a delivered file, an undelivered upload is invisible and reclaimed after a day, and delivered bytes live in the metadata database (so backups include them) for as long as the transcript, which is not pruned. The five quotas sit with the same sandbox card: largest file, files per message, uploads per wake, files and bytes per day (defaults 4 MiB, 5, 5, 20 and 128 MiB).
-
-Agents reason only while **LLM analysis** is on under Settings → Data Quality; that switch is independent of the provider and model you give an agent. With it off, an agent still surveys deterministic evidence and keeps its conversation open, but triage waits for a person.
-
-### Creating an agent
-
-An administrator creates an agent with:
-
-- **Owner** — the person the agent works for. The owner is the only person who can talk to it; the owner and administrators can read its home, team, reports, drafts and asks, but administrators cannot hold a conversation with it.
-- **Language** — English or Simplified Chinese, or *follow the owner*. The agent writes owner-visible answers, reports and escalations in this language; table names, column names and other identifiers stay unchanged. Raw work-session internals remain English.
-- **Model** — the LLM provider profile and the model the agent calls. Both are required, and the model is chosen explicitly: one profile
-can enable several models at different prices and quality, so the agent never inherits "whichever model comes first". The list offers
-every profile that enables at least one model; a profile that enables several asks you to pick one. Every model call the agent makes —
-wakes, compaction, triage and the drafts it writes — uses this pair. If the profile or model is later deleted, or all its models are
-disabled, the agent stops reasoning instead of silently switching: its conversation answers with the deterministic scope summary, a
-target that still needs triage is not admitted until a model is back (its enrollment row records `no-model`), and Settings → Quality
-agents marks the pair as unavailable until you choose another. Editing the agent's other fields still works while the pair is stale;
-only a changed pair is validated. Agents do not follow the workspace pair in Settings → Data Quality; that setting is the
-analyses' provider and model.
-- **Database scope** — the databases the agent may watch. Every table, external table, view and materialized view in them is discovered and either triaged (no checks yet) or monitored; there is no per-target enrollment screen.
-- **Capabilities** — each selected capability shapes the prompt and tool set the agent runs with, composed from the agent's product,
-capabilities and adoption settings: *Suggest* (draft checks from what it learns), *Adopt* (accept low-risk drafts for the owner under
-the guardrails below, and adopt pending drafts when the owner asks in conversation), *Patrol* (the scheduled review of
-the scope and its reports) and *Sandbox workspace* (draft a report in a temporary private workspace, publish it, and deliver files from
-the workspace; needs **Agent sandbox**).
-A capability change takes effect on the next wake; nothing restarts.
-- **Report schedule** — off, daily or weekly, with a time, a time zone and (for weekly) a weekday.
-- **Adoption guardrails** — off, paused or active; the eligible rule types, a minimum model confidence, a daily ceiling, and whether
-critical assets may be adopted. *Paused* creates an adopted check disabled for the owner to enable; *Active* creates it enabled. The
-owner can turn adoption off or back to paused; the rest is administrator-managed. A draft carries no dimension of its own: the adopted
-check takes the dimension its rule type measures, the same default the check editor offers.
-- **Budgets** — tokens and wakes per hour, concurrent sessions, new sessions per hour, active sessions and conversation messages per
-hour. Zero means the server default; the server's hard cap still applies.
-
-Saving keeps the agent in **Draft** until an administrator starts it. An **Active** agent runs; a **Paused** agent keeps its
-configuration and identity but wakes nothing; a **Disabled** agent is permanent — create a new one instead.
-
-### What an agent does
-
-- **Discovers and triages.** New targets in scope are queued by priority, targets with checks or a recent failure first. A target
-without checks gets one *triage*: the agent reads its schema, profiles, labels and lineage consumers, drafts checks into the
-suggestions queue and records what it concluded. That target then sleeps for its review interval (about 30 days) and wakes again when
-checks are created on it, a check fails or its owner asks.
-- **Monitors.** Covered targets are reviewed on the agent's schedule and when a check fails or errors; each wake continues the same
-conversation for that target, and the agent can record verified asset facts to remember across wakes.
-- **Converses with its owner.** The owner's questions join the same long-lived conversation. An agent without a configured model still
-answers with a deterministic scope summary.
-- **Reports.** On its schedule the agent produces a deterministic patrol report for its scope — scope health, targets and coverage,
-enabled checks, executions by verdict, new and open problems, pending proposals — and appends a note to the conversation. Its two
-closing sections answer what the owner asks: what the agent fixed by itself this period (work items it closed, broken down by
-failure class) and what is waiting for a person (work items it escalated or froze, work still in progress, pending proposals, open
-issues). Reports are generated from records, do not call a model, and have no on-demand variant.
-- **Escalates.** A subagent that cannot settle a work item asks its lead; the lead either answers it or forwards it to you as an **ask**
-in **Needs you**. An ask can cover several targets and names the requests behind it. It may put several questions, each naming its own
-requests; a question may offer choices, including ones the target's agent proposed. The validated answer goes straight to the requests
-that question decides, so the target's agent acts on it without guessing, and an answered question refuses a second answer. In a batch
-you may skip an individual question; the target's agent is told it was skipped rather than answered. A pending proposal still names the
-check, the config field, the value, the kind of change and the agent's reason, and the value already passed the validation a save runs,
-so nothing has changed until you edit the check yourself. A report that finds new failures is an agent-level ask; a target holding no
-rows is a fact the report names rather than a question. Work items dedupe **per target**, and a case's terminal state closes the
-requests it raised. The owner answers or dismisses from the agent's home, or answers a single question from the composer after selecting it; the agent can also withdraw a question that a later answer made obsolete, returning its requests to the agent to answer or re-ask; answering resumes the target's session, a reply can ask the agent to adopt pending drafts, and the proposal item offers **Approve pending drafts** to the
-agent's owner or an administrator. The item closes once no pending draft is left, whether the agent adopted them, the agent withdrew
-the last one, or a person created or rejected it, and the owner also gets an in-app notification.
-- **Shows what it is carrying.** The agent's home lists its **work items**: the checks it could not settle by itself, each with the
-  failure class, the repair attempts spent and where it stands; the ones that need a person also appear above as a proposal to apply
-  or a decision to make, and the rest answer "what is the agent stuck on" without reading a transcript.
-- **Shows whether adoption is working.** The agent's home reports the last 24 hours — checks the agent adopted, checks a person
-approved, drafts that failed to write, and drafts still pending — plus the most recent write failure. **Approve pending drafts**
-creates the agent's pending drafts as your decision: the approval writes through the internal create path, so it needs no rule-write
-permission of your own, the check is attributed to you and owned by the agent's owner (or by you when the agent has none), and the
-check starts enabled. Neither the rule-type allowlist, the confidence threshold, the critical-asset switch nor the agent's daily
-autonomous ceiling applies, but the agent's current database scope still does: an out-of-scope draft is skipped and waits for an
-administrator to widen the agent. Each draft is still validated; a draft whose rule cannot be written
-is reported, recorded as a failure in the last 24 hours, and stays pending.
-The owner and administrators may use it whether or not adoption is enabled, and it narrows to one target from a proposal item. The owner can also ask the agent in conversation to adopt pending drafts: with no drafts
-named the agent applies its guardrails to the target the conversation names, while drafts the owner names count as the owner's
-explicit decision — bypassing the allow-list, confidence and critical-asset switch, but never the database scope, the daily
-ceiling or rule validation. The daily ceiling therefore bounds what the agent adopts on its own or through that conversation
-tool; a person's approval is recorded under its own origin but never spends it.
-- **Can object to or retract its own drafts.** A draft it distrusts is flagged and waits. A draft it judges wrong — a check the target
-  cannot run, a misread intent — is withdrawn with its reason: no decider, no rejection, and a corrected draft may be proposed again.
-- **Runs on a write budget.** Each agent has two daily ceilings: writes to checks per day across its scope, and runs of one check
-  per day; zero means the server default (ten writes, three runs per check). At a ceiling the agent does not stall: proposing,
-  recording a fact and escalating still work, and the budgets reset the next day. Every write is recorded, so "what changed" is answerable.
-- **Tells you about a check once.** A check that runs without concluding is a **work item** the agent keeps across wakes — except
-  an empty target, which is a fact and cannot be paused; the daily "no verdict" event only arrives when no work item already carries
-  that check. A `FAIL` is a finding in the problem ledger, not a work item: the agent reports it, and the checks, runs and drafts it
-  names, by title and target with a link; a `WARN` alone opens no issue but keeps an existing FAIL issue alive. A case is opened
-  only by the server when a check cannot conclude, so no one can create one by hand.
-- **Escalates one question, not a whole target.** When the agent cannot settle a work item it hands that item to you — the case
-  becomes escalated and you get an ask — and keeps working on everything else. A session stops only on the runtime or a scope condition
-  (a spent budget, a transient error, an out-of-scope target or a disabled agent), not on a target's work.
-- **Keeps a readable record.** The agent's home has an **Activity** list of every write it made — which check, which field, from
-  which revision to which, the failure class and when — newest first, and each work item has a **History** dialog with just its own
-  writes. An execution the write planned is one click away. This is the record the daily write budget counts, so "what did it change"
-  and "how much is left" never disagree.
-- **Can be held back, check by check.** Each row in the checks list has a lock: locking a check tells the agent it may read the
-  check and propose changes but never write it, and unlocking hands it back. Pinning a single field (for example only
-  `range.min`) is the same metadata, set through the API. A lock is recorded in the audit log, changes no definition, and is the
-  only way to take a check away from the agent — editing a check yourself never does.
-- **Does not write freely.** An agent never approves on its own. It may adopt drafts the owner explicitly asks for — applying the
-configured guardrails, or accepting the drafts the owner names — bounded by its database scope and the daily ceiling, always
-through the normal check path with rule validation and the audit ledger. The agent page's **Approve pending drafts** is the
-person's own decision: it turns the agent's queued drafts into checks without the guardrails or the ceiling, but with rule
-validation, the audit ledger and the person's attribution. Publishing a contract, editing a check's definition, archiving or resuming a check, rejecting a draft a person is reviewing and changing settings remain human-only — the proposing agent may still withdraw its own undecided draft, which is a retraction rather than a decision; the agent's route to a definition it may not change is `propose_revision`, which asks the owner for one value and escalates the work item. The one exception is an agent delegated at **tune** level on that target: it may change a threshold or a bound itself, but only when re-judging the check's recent runs under the new value leaves every failing run failing — a change that would turn a red run green is refused and has to be proposed. Two things it may do without a person: a check whose own definition cannot run (an unsupported column, a refused bound, a moved structure) may be paused — the case is escalated, and a person still decides whether to resume, archive or replace it — and one kind of failure it may repair outright: a check that reports its target's structure changed gets its saved column snapshot aligned with what the registry says now, its fingerprint updated with it and the run that proves the repair planned immediately, so the work item closes on a real verdict instead of waiting for the next scheduled slot. That repair writes a value the registry owns, never a threshold or a bound. Its other writes are proposals and asset facts inside its own runtime, an adopted check is owned by
-the agent's owner (or by the approver when there is none), and MCP stays read-only.
-
-### Budgets, blocks and work sessions
-
-An agent that spends its hourly token or wake budget is **blocked** with `token-budget` or `wake-budget` and recovers at the hour
-boundary; the **Usage** view shows the same rolling-hour numbers, today's spend and the split. A target whose database left the agent's scope is blocked with `out-of-scope`, and a target of a disabled agent with
-`agent-disabled`; both recover on their own once the cause is cleared. Other blocks need the owner. Blocked states appear in the
-agent's **Needs you** and **Team** surfaces. Its transcript is read-only for the owner; an administrator can resume a stuck
-session there, and the resume action is recorded in the audit log.
-
-### External consumers
-
-There is no agent token and no external API through which an agent can be called or can write. Integrations that need quality data use
-the **MCP** server instead: its eight read-only quality tools expose the target directory, one target's checks and problems, the problem
-ledger, executions and their evidence, one object's trust signal, the lineage impact and consumption coverage. Those tools cannot
-create, change or run anything. See [mcp.md](mcp.md).
+The queue keeps **one pending proposal per proposal identity** — one per column for a label, one per check type plus the columns it
+covers for a check draft — so a second *Suggest labels* or *Recommend checks* refreshes the draft in place instead of adding a copy, and
+a column with a pending label proposal is skipped before the model is called. A pending proposal belongs to its pass: a label pass will
+not put defaults back over a recommendation's observed ones. A generation pass reconciles proposals with reality: a column that already
+has a label is left out and its pending proposal closes as *Superseded*; a draft already covered by a saved check is not queued and its
+pending copy closes as *Superseded*; decided proposals are not proposed again unless you *Regenerate*. Accepting a label writes it and
+it is not suggested again while it exists; rejecting keeps it out until you regenerate; *Superseded* is not a decision. Creating a check
+from a draft is idempotent: two simultaneous submissions create one check and the other is told the draft was claimed; a failed write
+returns the draft to *Pending*. Decided suggestions stay visible under *All statuses* with their decider and note; a withdrawn one with
+the agent's reason and no decider. Nothing is enabled or executed without a person creating the check, and the model never sees raw
+sample rows.
 
 ## Settings
 
 Settings → Data Quality controls the model-analysis switch and the provider profile and model the analyses use (both empty means the
 first enabled model of the first enabled profile; one without the other is not accepted), failure-sample storage and count (20 by
-default, at most 100),
-the **check time zone** (IANA name, empty = UTC) used to resolve time variables in filters and custom SQL and a cron schedule saved
-without a zone, the default schedule a target starts with, the daily execution ceiling (only scheduled scans pause at it — **Run now**
-still works), the daily AI analysis ceiling (L1+L2, default 10,000), the concurrent LLM calls (default 8, range 1–64), whether raw
-sample values may be sent to the model, and the **weekly digest** schedule. A read-only **Today's AI usage** card shows used/limit for
-both analysis buckets and concurrency; the counters restart at zero with the process.
-
-The numbers are the same five agent file delivery quotas described under [Quality agents](#quality-agents); zero means the server default, an out-of-range value is refused when saved, the per-file field cannot exceed the sandbox's 4 MiB read limit, and lowering a quota never hides a delivered file.
+default, at most 100), the **check time zone** (IANA name, empty = UTC) used to resolve time variables in filters and custom SQL and a
+cron schedule saved without a zone, the default schedule a target starts with, the daily execution ceiling (only scheduled scans pause
+at it — **Run now** still works), the daily AI analysis ceiling (L1+L2, default 10,000), the concurrent LLM calls (default 8, range
+1–64), whether raw sample values may be sent to the model, and the **weekly digest** schedule. A read-only **Today's AI usage** card
+shows used/limit for both analysis buckets and concurrency; the counters restart at zero with the process.
 
 The **Code tables** card lists the workspace code tables used by standard-code checks and lets you create, edit (title, description,
 values) and delete them; the editor accepts a pasted list or a CSV upload parsed in the browser (a header row is imported as a value, so
 remove it). Deleting a table that a check or rule template still references is refused.
 
-Settings → LLM providers configures each provider profile and each model it enables. **Context window** (0 = server default
-262,144; a positive integer up to 10,000,000) is the model's combined request and response capacity; a quality agent uses it to decide when to compact
-a long conversation. **Max output tokens** (0 = server default 32,768; 256–131,072) is the ceiling sent to the model for every call
-using that model, and it must stay below the context window. Unused tokens are not charged. If the provider caps output lower, the
+Settings → LLM providers configures each provider profile and each model it enables. **Context window** (0 = server default 262,144; a
+positive integer up to 10,000,000) is the model's combined request and response capacity; a quality agent uses it to decide when to
+compact a long conversation. **Max output tokens** (0 = server default 32,768; 256–131,072) is the ceiling sent to the model for every
+call using that model, and it must stay below the context window. Unused tokens are not charged. If the provider caps output lower, the
 request is rejected and the failed analysis reports a provider-status diagnostic.
-
-Settings → Quality agents (`/settings/quality-agents`) is the agent control panel: the **Pause all agents** switch, the agent list, and
-the create/edit dialog for each agent, including the provider profile and model each agent runs on. A model can be pinned only when its
-output budget is at least 2,048 tokens and its capacities leave at least 32,768 tokens of compaction budget; a model too small for an
-agent is reported as unavailable rather than silently swapped. The agent's home is where its owner
-talks to it, reads its reports and answers its asks.
 
 ## Retention
 
 Executions are kept 90 days, resolved issues 90 days, column profiles and the model result cache 7 days, decided, superseded or
-withdrawn suggestions 90 days, and raw LLM debug entries 7 days; the maintenance runner prunes them. Checks, open issues
-and accepted labels are not pruned. Agent conversation transcripts (`quality_agent_message`), the files those messages deliver, per-agent
-reports and ask rows are **not pruned** in this release, so a workspace with many monitored targets accumulates rows; files an agent
-uploaded but never delivered are reclaimed after a day.
+withdrawn suggestions 90 days, and raw LLM debug entries 7 days; the maintenance runner prunes them. Checks, open issues and accepted
+labels are not pruned. Agent conversation transcripts (`quality_agent_message`), the files those messages deliver, per-agent reports and
+ask rows are **not pruned** in this release, so a workspace with many monitored targets accumulates rows; files an agent uploaded but
+never delivered are reclaimed after a day.
 
 ## Troubleshooting
 
@@ -681,33 +510,20 @@ uploaded but never delivered are reclaimed after a day.
 | A model action is unavailable | Model analysis is off, or the caller lacks `.suggest` / `.explain`. With the switch on but no enabled model, the action is still offered and the call fails with `FailedPrecondition`. |
 | An AI analysis is rejected as over quota | Today's AI usage shows the limit; raise the daily AI ceiling or concurrent LLM calls. The change applies without a restart. |
 | A model rejects the output budget | The model's **Max output tokens** exceeds the provider cap; after one retry at 4,096, lower the budget or use another model. |
-| A label suggestion cannot be accepted | Profile the columns first; suggestions need profiles fresher than seven days. |
 | *Recommend checks* proposes nothing | No fresh profile, every supported check is already saved, or proposals were already decided; unsupported columns are reported as skipped. |
 | A recommended threshold looks wrong | The bound is the observation plus a fixed tolerance, a starting point to edit before saving; a range check legitimately fails past today's extremes. |
-| A row count change check reports `NOT_EVALUATED` on its first run | No baseline yet: the first run records it and the comparison starts with the second. |
 | A segment check reports `NOT_EVALUATED` | No usable baseline, or the segment set was truncated; if the set exceeds 500, narrow the filter or group by coarser columns. |
-| Suggested thresholds are unavailable | Fewer than five judged runs, an excluded check type, an exact row count, or a changed type or unit. |
-| The trend chart is empty or has no band | Only judged runs are plotted; a check edited after its last judged run has no band, and a row count change is plotted without one. |
 | A CSV export stops early | The selection is capped at 100,000 rows; narrow the filters and export again. |
 | "Too many concurrent exports" | Four exports already stream; wait for one to finish. |
 | The weekly digest did not arrive | Check the digest schedule, an **enabled** channel with **Data quality digest** ticked, and that the server was up within 24 hours. |
-| A file card's download fails | The card shows a generic failure toast; the API deliberately does not say whether the file exists. The usual causes are a file that was uploaded but never delivered (reclaimed after a day) and a file whose message is gone. Delivered files stay downloadable while their conversation is. |
-| An agent could not upload a file | The workspace sandbox or the *Sandbox workspace* capability is off, the file exceeds the per-file limit, or the per-wake or daily quota is spent; the agent's tool result names which. |
-| The digest email has no recipients | Email channels need fixed addresses; "include the audience" cannot resolve anyone. |
-| A sampled check returned no failure sample | The counts decided the verdict; the sample held no failing row. |
 | A time-variable filter is rejected or looks a day off | Use one whole variable with a valid name, unit and size (at most 366 days), unquoted; it resolves in the workspace's check time zone. |
 | A long timeout still ended abandoned | The 15-minute batch deadline bounds the whole scan; a per-check timeout bounds only its query. |
-| An agent never wakes | The workspace runtime is paused, the agent is not Active, or its database scope is empty. |
-| An agent is blocked with `token-budget` or `wake-budget` | It spent its hourly budget and recovers at the hour boundary; an administrator can raise the budget. The agent's **Usage** view shows the rolling-hour spend and the subagent ceiling. |
-| An agent's token usage is zero or below the provider's bill | The count covers this agent's provider-reported model calls only: a provider that reports no usage contributes nothing, a call that fails mid-stream may not be attributed, and the workspace's AI analyses are separate spend. A paused runtime or unavailable model also means no calls. |
-| An agent is blocked with `out-of-scope`, `agent-disabled` or `needs-human` | The scope changed, the agent was disabled, or the model reported the same blocker three times; fix the cause, then answer the pending ask. |
-| The owner cannot talk to the agent | Only the owner may; administrators can read but not send. |
-| An agent's answer is a fixed scope summary | Model analysis is off under Settings → Data Quality, or the agent's provider profile or model is unavailable (deleted, or all its models disabled); turn the switch on, or restore it under Settings → LLM providers, then edit the agent. |
-| A target the agent never checked stays unchecked | Triage admission needs a model; with the analysis switch off or the agent's pair unavailable it is not admitted. Fix the provider and the target is admitted on the next scan. |
-| The agent dialog offers no provider | No provider profile enables a model; create one or enable a model under Settings → LLM providers. |
+| A sampled check returned no failure sample | The counts decided the verdict; the sample held no failing row. |
 
 ## See also
 
+- [quality-agents.md](quality-agents.md) — the built-in agent runtime: enabling it, creating an agent, what it does, its budgets and
+troubleshooting.
 - [.agents/docs/data-quality.md](../.agents/docs/data-quality.md) — maintenance reference for contributors: contracts, decisions,
 failure modes, and where the code and tests live.
 - [notifications.md](notifications.md) — the inbox, outbound channels and the delivery body.

@@ -4,7 +4,7 @@ Data quality answers one question deterministically: is this data acceptable? A 
 
 The unit of judgment is `QualityExecution`: one rule checked once. `quality_run` is an internal dispatch batch belonging to one target, exposed read-only. Scheduling is per target (`quality_target_schedule`); rules carry no timer. Everything stateful — in-flight dedupe, admission queues, LLM counters, schedule settlement — is process-local, so one replica.
 
-Operator docs: [docs/data-quality.md](../../docs/data-quality.md). Accepted decisions that look like bugs: [docs/security-posture.md](../../docs/security-posture.md). Sibling references: [notifications.md](notifications.md), [quality-agent.md](quality-agent.md), [schema-fingerprint.md](schema-fingerprint.md), [instance-connections.md](instance-connections.md), [iam-and-permissions.md](iam-and-permissions.md), [runner.md](runner.md).
+Operator docs: [docs/data-quality.md](../../docs/data-quality.md), [docs/quality-agents.md](../../docs/quality-agents.md). Accepted decisions that look like bugs: [docs/security-posture.md](../../docs/security-posture.md). Sibling references: [notifications.md](notifications.md), [quality-agent.md](quality-agent.md), [schema-fingerprint.md](schema-fingerprint.md), [instance-connections.md](instance-connections.md), [iam-and-permissions.md](iam-and-permissions.md), [runner.md](runner.md).
 
 ## Data model
 
