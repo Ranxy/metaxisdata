@@ -20,10 +20,13 @@ Usage / Drafts** tabs keep the agent and its views visible. Its header shows the
 - **Drafts** (`/data-quality/agents/{workspace}/{id}/drafts`) lists the check drafts the subagents proposed, grouped by target and
 opening on pending, with the decided history; a pending draft approves alone, a target as one block, and the whole queue in one request (up to 200 at a time).
 - **Team** (`/data-quality/agents/{workspace}/{id}/subagents`) lists the agent's fixed subagents, one per target it watches.
-Opening one shows the full transcript: what woke the agent, its answer, its reasoning when the model returns it, every tool call with
-its arguments and result, and the runner's notes. The transcript opens on the newest message, follows a running session while you stay at
-the bottom, and loads the previous page when you scroll to the top; **Jump to latest** returns you with the number of messages that
-arrived meanwhile. The run-state rail shows the context the last model call used against its window, where the engine starts
+Opening one shows its transcript: what woke the agent, its answer, its reasoning when the model returns it, every tool call with its
+arguments and result, and the runner's turn-by-turn notes folded into one disclosure per wake. The transcript opens on the first message
+you had not read, with a **New messages** line marking where your previous visit stopped and the messages after it tinted; when more has
+happened than the page holds it opens at the top of the newest page, and a session you have read to the end opens on the newest message.
+It follows a running session while you stay at the bottom, loads the previous page when
+you scroll to the top, and **Jump to latest** returns you with the number of messages that arrived meanwhile. Reaching the newest message
+marks the transcript read; where you stopped is remembered in this browser, so the same browser reopens the session at your place. The run-state rail shows the context the last model call used against its window, where the engine starts
 compacting, and which model produced the reading; the used figure is provider-reported when available and marked **estimated**
 otherwise. A session without a model has no reading, and a new session has not measured its input yet. The owner and
 administrators can read it; only an administrator can resume a stuck session.
