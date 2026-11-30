@@ -376,7 +376,6 @@
       "issue": "质量问题",
       "kind": "类型",
       "observations": "{count} 次执行观察到此问题",
-      "open": "打开",
       "resolving": "正在打开该编号…",
       "severity": "严重级别",
       "state": "状态",

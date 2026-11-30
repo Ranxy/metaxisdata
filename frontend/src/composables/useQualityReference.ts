@@ -1,5 +1,5 @@
 import { Code, ConnectError } from "@connectrpc/connect";
-import { type Ref, ref, toRef, watch } from "vue";
+import { type Ref, ref, watch } from "vue";
 import { resolveQualityReference } from "@/api/data-quality";
 import type { QualityReference } from "@/types/proto-es/v1/data_quality_service_pb";
 
@@ -20,7 +20,31 @@ interface CacheEntry {
 }
 
 const CACHE_TTL_MS = 60_000;
+// A preview is cheap to read but the map outlives any one card; bound it so a long
+// session cannot accumulate every number a reader ever hovered.
+const MAX_CACHED_REFERENCES = 100;
 const cache = new Map<number, CacheEntry>();
+const inFlight = new Map<number, Promise<QualityReference>>();
+
+function remember(number: number, value: QualityReference | null) {
+  cache.set(number, { value, expiresAt: Date.now() + CACHE_TTL_MS });
+  if (cache.size <= MAX_CACHED_REFERENCES) {
+    return;
+  }
+  const now = Date.now();
+  for (const [key, entry] of cache) {
+    if (entry.expiresAt <= now) {
+      cache.delete(key);
+    }
+  }
+  while (cache.size > MAX_CACHED_REFERENCES) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    cache.delete(oldest);
+  }
+}
 
 /** Test hook: drop every cached preview. */
 export function clearQualityReferenceCache(): void {
@@ -57,22 +81,30 @@ export function useQualityReference(number: Ref<number>) {
       return;
     }
     state.value = "loading";
+    // Two cards opening one number share one read; the promise is dropped from the
+    // map whichever way it settles.
+    let request = inFlight.get(value);
+    if (request === undefined) {
+      request = resolveQualityReference(value);
+      inFlight.set(value, request);
+    }
     try {
-      const resolved = await resolveQualityReference(value);
-      cache.set(value, {
-        value: resolved,
-        expiresAt: Date.now() + CACHE_TTL_MS,
-      });
+      const resolved = await request;
+      remember(value, resolved);
       apply(value, resolved);
     } catch (error) {
       if (error instanceof ConnectError && error.code === Code.NotFound) {
-        cache.set(value, { value: null, expiresAt: Date.now() + CACHE_TTL_MS });
+        remember(value, null);
         apply(value, null);
         return;
       }
       if (number.value === value) {
         reference.value = null;
         state.value = "failed";
+      }
+    } finally {
+      if (inFlight.get(value) === request) {
+        inFlight.delete(value);
       }
     }
   };
@@ -90,9 +122,4 @@ export function useQualityReference(number: Ref<number>) {
   );
 
   return { reference, state };
-}
-
-/** Convenience for a component whose number is a prop. */
-export function useQualityReferenceProp(props: { number: number }) {
-  return useQualityReference(toRef(props, "number"));
 }

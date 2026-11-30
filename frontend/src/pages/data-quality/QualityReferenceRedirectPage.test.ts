@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("vue-router", () => ({
   useRoute: () => ({ params: mocks.params }),
   useRouter: () => ({ replace: mocks.replace }),
+  isNavigationFailure: (failure: unknown) => failure !== undefined,
 }));
 
 vi.mock("@/api/data-quality", () => ({
@@ -65,6 +66,22 @@ describe("QualityReferenceRedirectPage", () => {
 
     expect(wrapper.text()).toContain("No item uses this citation number.");
     expect(mocks.replace).not.toHaveBeenCalled();
+  });
+
+  it("reports a navigation the target route refused", async () => {
+    mocks.resolveQualityReference.mockResolvedValue(
+      create(QualityReferenceSchema, {
+        number: 87n,
+        kind: QualityReferenceKind.SUGGESTION,
+        name: "workspaces/ws/qualitySuggestions/s1",
+        route: "/data-quality/agents/ws/agent-1/drafts",
+        display: "row count draft",
+      })
+    );
+    mocks.replace.mockResolvedValue({ type: 4 });
+    const wrapper = await mountPage();
+
+    expect(wrapper.text()).toContain("This citation could not be opened.");
   });
 
   it("refuses a malformed number without asking the service", async () => {

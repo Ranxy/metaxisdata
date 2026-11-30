@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, toRef } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink } from "vue-router";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useQualityReferenceProp } from "@/composables/useQualityReference";
+import { useQualityReference } from "@/composables/useQualityReference";
 import { QualityReferenceKind } from "@/types/proto-es/v1/data_quality_service_pb";
 import {
   qualityExecutionStateKey,
@@ -26,7 +25,7 @@ import { formatDateTime } from "@/utils/datetime";
  */
 const props = defineProps<{ number: number }>();
 const { t, locale } = useI18n();
-const { reference, state } = useQualityReferenceProp(props);
+const { reference, state } = useQualityReference(toRef(props, "number"));
 
 const kindLabel = computed(() => {
   switch (reference.value?.kind) {
@@ -155,7 +154,10 @@ const rows = computed<DetailRow[]>(() => {
 </script>
 
 <template>
-  <div class="space-y-2 text-xs">
+  <div
+    class="pointer-events-auto space-y-2 text-xs"
+    @pointerdown.stop
+  >
     <template v-if="state === 'loading'">
       <Skeleton class="h-3 w-24" />
       <Skeleton class="h-3 w-full" />
@@ -185,12 +187,6 @@ const rows = computed<DetailRow[]>(() => {
           <dd class="text-right text-foreground">{{ row.value }}</dd>
         </div>
       </dl>
-      <RouterLink
-        :to="reference.route"
-        class="inline-block pt-1 text-primary underline-offset-4 hover:underline"
-      >
-        {{ t("dataQuality.citation.open") }}
-      </RouterLink>
     </template>
   </div>
 </template>

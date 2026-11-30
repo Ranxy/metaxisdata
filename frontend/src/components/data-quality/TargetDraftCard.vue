@@ -14,6 +14,7 @@
           <Badge variant="info">
             {{ t("dataQuality.workspace.draftBadge") }}
           </Badge>
+          <QualityReferenceNumber :number="suggestion.number" />
           <span class="min-w-0 truncate text-sm font-medium">
             {{ title }}
           </span>
@@ -95,6 +96,7 @@ import { Sparkles } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { createQualityRule, updateQualitySuggestion } from "@/api/data-quality";
+import QualityReferenceNumber from "@/components/data-quality/QualityReferenceNumber.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useErrorMessage } from "@/composables/useErrorHandler";

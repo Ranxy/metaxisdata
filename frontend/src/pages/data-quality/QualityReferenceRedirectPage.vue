@@ -2,7 +2,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { useRoute, useRouter } from "vue-router";
+import { isNavigationFailure, useRoute, useRouter } from "vue-router";
 import { resolveQualityReference } from "@/api/data-quality";
 
 /**
@@ -28,7 +28,12 @@ onMounted(async () => {
   }
   try {
     const reference = await resolveQualityReference(number);
-    await router.replace(reference.route);
+    const failure = await router.replace(reference.route);
+    if (isNavigationFailure(failure)) {
+      // The target route refused the navigation (for example an entry guard for a
+      // page this reader may not open); say so instead of leaving a blank page.
+      state.value = "failed";
+    }
   } catch (error) {
     state.value =
       error instanceof ConnectError && error.code === Code.NotFound

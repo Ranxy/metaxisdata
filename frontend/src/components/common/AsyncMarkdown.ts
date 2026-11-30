@@ -43,10 +43,18 @@ interface MarkdownLinkNode {
 
 interface MarkdownModule {
   default: Component;
+  LinkNode: Component;
   setCustomComponents: (id: string, mapping: { link: Component }) => void;
 }
 
-async function loadMarkdownRenderer(): Promise<Component> {
+/**
+ * One load per tab: the session page warms the chunk and the first transcript
+ * render resolves the same promise, so the override is registered once instead of
+ * being rebuilt on every mount.
+ */
+let rendererPromise: Promise<Component> | null = null;
+
+async function buildMarkdownRenderer(): Promise<Component> {
   await import("markstream-vue/index.css");
   const [markdownModule, qualityLink] = await Promise.all([
     import("markstream-vue"),
@@ -65,7 +73,12 @@ async function loadMarkdownRenderer(): Promise<Component> {
       node: { type: Object as () => MarkdownLinkNode, required: true },
     },
     setup(props, { attrs }) {
-      return () => h(qualityLink.default, { ...attrs, node: props.node });
+      return () =>
+        h(qualityLink.default, {
+          ...attrs,
+          node: props.node,
+          fallback: markdown.LinkNode,
+        });
     },
   });
   markdown.setCustomComponents("quality-reference", { link: QualityLink });
@@ -91,6 +104,13 @@ async function loadMarkdownRenderer(): Promise<Component> {
         });
     },
   });
+}
+
+function loadMarkdownRenderer(): Promise<Component> {
+  if (rendererPromise === null) {
+    rendererPromise = buildMarkdownRenderer();
+  }
+  return rendererPromise;
 }
 
 /**

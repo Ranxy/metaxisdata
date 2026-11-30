@@ -189,10 +189,6 @@ export function qualityExecutionName(id: string): string {
 }
 
 /** The id part of a quality execution's resource name; the name itself if it has none. */
-export function qualityExecutionID(name: string): string {
-  return name.slice(name.lastIndexOf("/") + 1);
-}
-
 /** The resource-name segment a quality run's id occupies. */
 const RUN_SEGMENT = "qualityRuns";
 

@@ -125,10 +125,16 @@ describe("QualityExplainDrawer", () => {
       })
     );
     // The mock's second content frame lands after the first render; the
-    // streaming panel must show content before the final frame arrives.
-    await vi.waitFor(() => {
-      expect(document.body.textContent).toContain("The null rate");
-    });
+    // streaming panel must show content before the final frame arrives. The
+    // markdown chunk is a lazy import, and coverage instrumentation makes that
+    // chunk noticeably slower than a normal run, so give it room without
+    // weakening the assertion.
+    await vi.waitFor(
+      () => {
+        expect(document.body.textContent).toContain("The null rate");
+      },
+      { timeout: 5000 }
+    );
     expect(document.body.textContent).toContain("openai / gpt-test");
     expect(
       document.body.querySelector('[aria-label="Explain with AI"]')

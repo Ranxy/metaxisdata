@@ -98,6 +98,42 @@ describe("useQualityReference", () => {
     harness.dispose();
   });
 
+  it("shares one read between two cards showing the same number", async () => {
+    let resolveRequest!: (value: QualityReference) => void;
+    mocks.resolveQualityReference.mockImplementationOnce(
+      () =>
+        new Promise<QualityReference>((resolve) => (resolveRequest = resolve))
+    );
+    const first = mount(125);
+    const second = mount(125);
+    await nextTick();
+    expect(mocks.resolveQualityReference).toHaveBeenCalledTimes(1);
+
+    resolveRequest(reference(125));
+    await flushPromises();
+    expect(first.reference.value?.number).toBe(125n);
+    expect(second.reference.value?.number).toBe(125n);
+    first.dispose();
+    second.dispose();
+  });
+
+  it("bounds the cache instead of growing with every hover", async () => {
+    for (let number = 1; number <= 101; number += 1) {
+      mocks.resolveQualityReference.mockResolvedValueOnce(reference(number));
+      const harness = mount(number);
+      await flushPromises();
+      harness.dispose();
+    }
+    expect(mocks.resolveQualityReference).toHaveBeenCalledTimes(101);
+
+    // The oldest entry was evicted, so the first number is read again.
+    mocks.resolveQualityReference.mockResolvedValueOnce(reference(1));
+    const again = mount(1);
+    await flushPromises();
+    expect(mocks.resolveQualityReference).toHaveBeenCalledTimes(102);
+    again.dispose();
+  });
+
   it("stays idle without a number", async () => {
     const harness = mount(0);
     await flushPromises();

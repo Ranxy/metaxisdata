@@ -92,10 +92,7 @@ describe("QualityReferenceCard", () => {
     expect(text).toContain("Null rate — prod/shop/public/orders");
     expect(text).toContain("Open");
     expect(text).toContain("Error");
-    expect(text).toContain("3 runs observed it");
-    expect(wrapper.find("a").attributes("href")).toBe(
-      "/data-quality/issues/workspaces/ws/qualityIssues/r125"
-    );
+    expect(text).toContain("3 executions observed it");
   });
 
   it("reports a run by its verdict and lifecycle", async () => {
@@ -117,6 +114,5 @@ describe("QualityReferenceCard", () => {
     );
     const wrapper = await mountCard();
     expect(wrapper.text()).toContain("No item uses this citation number.");
-    expect(wrapper.find("a").exists()).toBe(false);
   });
 });

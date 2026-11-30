@@ -23,6 +23,7 @@ function execution(
 ): QualityExecution {
   return create(QualityExecutionSchema, {
     name: "workspaces/ws/qualityExecutions/exec-1",
+    number: 4339n,
     rule: "workspaces/ws/qualityRules/rule-1",
     state: QualityExecutionState.COMPLETED,
     outcome: overrides.outcome ?? QualityStatus.FAIL,
@@ -73,6 +74,7 @@ describe("ExecutionRunRow", () => {
 
     expect(wrapper.text()).toContain("rule-1");
     expect(wrapper.text()).toContain("orders");
+    expect(wrapper.text()).toContain("#4339");
     expect(wrapper.text()).toContain("2 / 10");
     expect(wrapper.text()).toContain("4%");
     expect(wrapper.text()).toContain("2 s");

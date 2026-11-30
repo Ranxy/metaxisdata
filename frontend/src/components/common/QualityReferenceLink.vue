@@ -1,24 +1,28 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { RouterLink } from "vue-router";
+import { type Component, computed, defineOptions } from "vue";
+import { RouterLink, useRouter } from "vue-router";
 import QualityReferenceCard from "@/components/data-quality/QualityReferenceCard.vue";
 import {
   HoverCard,
   HoverCardContent,
   HoverCardTrigger,
 } from "@/components/ui/hover-card";
+import { isKnownSpaRouteName } from "@/lib/signInRedirect";
 import {
   qualityCitationNumber,
   qualityReferenceSurface,
 } from "@/utils/dataQualityReference";
 
+defineOptions({ inheritAttrs: false });
+
 /**
  * The link renderer the markdown panel uses for every link.
  *
- * An internal route opens through the router, so a citation or a detail link no
- * longer reloads the SPA. A citation number ("#125") additionally opens a preview
- * on hover and focus: the text is the only identity a reader sees, so the card is
- * what tells them what it names.
+ * A citation number ("#125") becomes a router link with a preview on hover and
+ * focus: the number is the only identity a reader sees, so the card is what tells
+ * them what it names. Every other link keeps the renderer's own node — rich inline
+ * children, external-link target handling and its tooltip — and only its click is
+ * intercepted so an internal route stays inside the SPA.
  */
 interface MarkdownLinkNode {
   href: string;
@@ -26,7 +30,14 @@ interface MarkdownLinkNode {
   title?: string | null;
 }
 
-const props = defineProps<{ node: MarkdownLinkNode }>();
+const props = defineProps<{
+  node: MarkdownLinkNode;
+  // The renderer's link node, passed by the lazy markdown loader: this file may
+  // not import the renderer (see the bundle-shape test).
+  fallback?: Component;
+}>();
+
+const router = useRouter();
 
 const citationNumber = computed(() => {
   const number = qualityCitationNumber(props.node.text);
@@ -36,13 +47,37 @@ const citationNumber = computed(() => {
   return number;
 });
 
-const internal = computed(() => props.node.href.startsWith("/"));
-// Only a web link opens in a new tab; a relative destination, a mail link or a
-// fragment stays in the same tab, like the renderer's own link node.
-const webLink = computed(() => /^https?:\/\//.test(props.node.href));
+const internal = computed(() => {
+  if (!props.node.href.startsWith("/")) {
+    return false;
+  }
+  try {
+    return isKnownSpaRouteName(router.resolve(props.node.href).name);
+  } catch {
+    return false;
+  }
+});
+
+// A modified click or a non-primary button belongs to the browser (new tab,
+// download), not to the router.
+function onClick(event: MouseEvent) {
+  if (
+    !internal.value ||
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  ) {
+    return;
+  }
+  event.preventDefault();
+  void router.push(props.node.href);
+}
 
 const linkClass =
-  "text-primary underline-offset-4 hover:underline decoration-primary/50";
+  "text-primary underline-offset-4 decoration-primary/50 hover:underline";
 </script>
 
 <template>
@@ -54,16 +89,19 @@ const linkClass =
       <QualityReferenceCard :number="citationNumber" />
     </HoverCardContent>
   </HoverCard>
-  <RouterLink v-else-if="internal" :to="node.href" :class="linkClass">
-    {{ node.text }}
-  </RouterLink>
+  <component
+    :is="fallback"
+    v-else-if="fallback"
+    v-bind="$attrs"
+    :node="node"
+    @click="onClick"
+  />
   <a
     v-else
     :href="node.href"
     :title="node.title ?? undefined"
     :class="linkClass"
-    :target="webLink ? '_blank' : undefined"
-    :rel="webLink ? 'noopener noreferrer' : undefined"
+    @click="onClick"
   >
     {{ node.text }}
   </a>

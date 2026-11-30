@@ -3,7 +3,7 @@ import {
   HoverCardContent,
   type HoverCardContentProps,
   HoverCardPortal,
-  useForwardProps,
+  useForwardPropsEmits,
 } from "radix-vue";
 import { cn } from "@/lib/utils";
 
@@ -16,7 +16,17 @@ const props = withDefaults(
   }
 );
 
-const forwarded = useForwardProps(props);
+// The content emits dismiss events (escape, outside interaction). We do not act on
+// them, but declaring them forwards any listener instead of letting Radix emit an
+// undeclared event.
+const emits = defineEmits<{
+  escapeKeyDown: [event: KeyboardEvent];
+  pointerDownOutside: [event: Event];
+  focusOutside: [event: Event];
+  interactOutside: [event: Event];
+}>();
+
+const forwarded = useForwardPropsEmits(props, emits);
 </script>
 
 <template>

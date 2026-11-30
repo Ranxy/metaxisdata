@@ -217,6 +217,8 @@ describe("DataQualityIssuesPage URL filters", () => {
     ]);
     const wrapper = await mountPage();
 
+    expect(wrapper.text()).toContain("#125");
+
     const rule = wrapper
       .findAll("a")
       .find((link) => link.text().trim() === "Null rate on orders");
@@ -306,6 +308,7 @@ const TARGET_GUID = "inst1;shop;public;orders";
 function issueFixture(options: { withTarget?: boolean } = {}) {
   return create(QualityIssueSchema, {
     name: "workspaces/ws/qualityIssues/issue-1",
+    number: 125n,
     rule: RULE,
     status: QualityIssueStatus.OPEN,
     severity: QualitySeverity.ERROR,
