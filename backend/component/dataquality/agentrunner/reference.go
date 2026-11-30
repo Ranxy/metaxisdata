@@ -16,7 +16,10 @@ import (
 // ownerReferenceLimit bounds how many distinct quality references one owner-facing
 // message may resolve. A message that names more than this has stopped being a
 // message; the rest stay verbatim rather than turning the wake into a bulk read.
-const ownerReferenceLimit = 8
+// A citation number resolves in one batch query per kind, so the cap is a guard
+// against a pathological model output, not a cost bound: a real report cites tens
+// of entities, and the message's own byte budget is the effective limit.
+const ownerReferenceLimit = 50
 
 // ownerReferenceCollection is one resource collection an owner-facing message can
 // name, and the reference kind its route belongs to.
@@ -70,15 +73,23 @@ type ownerReferenceToken struct {
 	Kind       dataquality.ReferenceKind
 	Workspace  string
 	ID         string
+	// Number is the public citation number a "#125" token names. It is zero for a
+	// resource-name token; the kind of a number is resolved, not written.
+	Number int64
 }
 
-// ownerReferenceKey is the resolved identity of one token.
+// ownerReferenceKey is the resolved identity of one token: a number token keys by
+// its number, a resource-name token by its kind and id.
 type ownerReferenceKey struct {
-	Kind dataquality.ReferenceKind
-	ID   string
+	Kind   dataquality.ReferenceKind
+	ID     string
+	Number int64
 }
 
 func (token ownerReferenceToken) key() ownerReferenceKey {
+	if token.Number > 0 {
+		return ownerReferenceKey{Number: token.Number}
+	}
 	return ownerReferenceKey{Kind: token.Kind, ID: token.ID}
 }
 
@@ -88,7 +99,7 @@ func (token ownerReferenceToken) key() ownerReferenceKey {
 // markdown link whose destination is a resource name or a known detail route as one
 // reference.
 func parseOwnerReferences(text, workspaceID string) []ownerReferenceToken {
-	if !strings.Contains(text, "quality") {
+	if !strings.Contains(text, "quality") && !strings.Contains(text, "#") {
 		return nil
 	}
 	var tokens []ownerReferenceToken
@@ -395,10 +406,18 @@ func parseOwnerReferenceLine(line string, base int, workspaceID string) []ownerR
 	for index := 0; index < len(line); {
 		if link, ok := linkAt(links, index); ok {
 			if link.Reference && (link.Workspace == "" || link.Workspace == workspaceID) {
-				tokens = append(tokens, ownerReferenceToken{
-					Start: base + link.Start, End: base + link.End,
-					Kind: link.Kind, Workspace: link.Workspace, ID: link.ID,
-				})
+				if number, isCitation := citationTokenText(link.Label); isCitation {
+					// This is the link the normalizer itself wrote ("[#125](...)"): keep
+					// the number, so a second pass re-renders the same text.
+					tokens = append(tokens, ownerReferenceToken{
+						Start: base + link.Start, End: base + link.End, Number: number,
+					})
+				} else {
+					tokens = append(tokens, ownerReferenceToken{
+						Start: base + link.Start, End: base + link.End,
+						Kind: link.Kind, Workspace: link.Workspace, ID: link.ID,
+					})
+				}
 			}
 			index = link.End
 			continue
@@ -420,6 +439,11 @@ func parseOwnerReferenceLine(line string, base int, workspaceID string) []ownerR
 		}
 		if insideURL(line, index) {
 			index++
+			continue
+		}
+		if end, number, ok := citationAt(line, index); ok {
+			tokens = append(tokens, ownerReferenceToken{Start: base + index, End: base + end, Number: number})
+			index = end
 			continue
 		}
 		start := index
@@ -477,6 +501,58 @@ func referenceAt(line string, index int) (end int, kind dataquality.ReferenceKin
 		}
 	}
 	return 0, 0, "", "", false
+}
+
+// citationAt matches one public citation token (#125) starting at index. It
+// requires a word boundary before the marker, a positive number without leading
+// zeros, and a boundary after the digits, so C#125, ##125, #012, #125abc and a
+// hexadecimal colour are not citations. The caller has already stepped over code
+// spans, links and URLs.
+func citationAt(line string, index int) (end int, number int64, ok bool) {
+	if index < 0 || index >= len(line) || line[index] != '#' {
+		return 0, 0, false
+	}
+	if index > 0 {
+		previous := line[index-1]
+		if previous == '#' || isReferenceByte(previous) {
+			return 0, 0, false
+		}
+	}
+	scan := index + 1
+	if scan >= len(line) || line[scan] < '0' || line[scan] > '9' {
+		return 0, 0, false
+	}
+	if line[scan] == '0' {
+		return 0, 0, false
+	}
+	var value int64
+	digits := 0
+	for scan < len(line) && line[scan] >= '0' && line[scan] <= '9' {
+		if digits >= 18 {
+			return 0, 0, false
+		}
+		value = value*10 + int64(line[scan]-'0')
+		digits++
+		scan++
+	}
+	if scan < len(line) && (line[scan] == '#' || isReferenceByte(line[scan])) {
+		return 0, 0, false
+	}
+	return scan, value, true
+}
+
+// citationTokenText parses a value that is exactly one citation token ("#125"),
+// which is how the normalizer writes the link text; a label with anything around
+// the number is not a citation.
+func citationTokenText(value string) (int64, bool) {
+	if !strings.HasPrefix(value, "#") {
+		return 0, false
+	}
+	end, number, ok := citationAt(value, 0)
+	if !ok || end != len(value) {
+		return 0, false
+	}
+	return number, true
 }
 
 // exactReference matches a reference that is the whole string, which is how a code
@@ -587,6 +663,11 @@ func capOwnerReferences(tokens []ownerReferenceToken) []ownerReferenceToken {
 // resolveOwnerReferences resolves the quality resources a message names into their
 // owner-facing references. It never fails the caller: an unreadable, out-of-scope
 // or unknown reference is simply left out, and the raw text survives.
+//
+// A resource-name token is resolved by kind and id; a citation number is resolved
+// through the quality_numbered_entity view first, because a number does not carry
+// its kind. Both feed the same per-kind reads, so one message pays at most one
+// query per kind, and a number the session may not read stays verbatim.
 func (e *Engine) resolveOwnerReferences(ctx context.Context, session *store.QualityAgentSessionMessage, tokens []ownerReferenceToken) map[ownerReferenceKey]dataquality.Reference {
 	references := map[ownerReferenceKey]dataquality.Reference{}
 	keys := make([]ownerReferenceKey, 0, ownerReferenceLimit)
@@ -609,17 +690,27 @@ func (e *Engine) resolveOwnerReferences(ctx context.Context, session *store.Qual
 	}
 
 	idsByKind := map[dataquality.ReferenceKind][]string{}
+	numbers := make([]int64, 0, len(keys))
 	for _, key := range keys {
+		if key.Number > 0 {
+			numbers = append(numbers, key.Number)
+			continue
+		}
 		idsByKind[key.Kind] = append(idsByKind[key.Kind], key.ID)
 	}
+	numbersByKind := e.ownerReferenceNumbersByKind(ctx, numbers)
 
 	// One kind failing to read must not cost the others their links: each helper logs
 	// and returns what it could keep, and the caller leaves the rest as written.
 	inScope := e.ownerReferenceScope(ctx, session)
-	issues, _ := e.ownerReferenceIssues(ctx, session, inScope, idsByKind[dataquality.ReferenceKindIssue])
-	rules, _ := e.ownerReferenceRules(ctx, session, inScope, idsByKind[dataquality.ReferenceKindRule])
-	executions, _ := e.ownerReferenceExecutions(ctx, session, inScope, idsByKind[dataquality.ReferenceKindExecution])
-	suggestions, _ := e.ownerReferenceSuggestions(ctx, session, inScope, idsByKind[dataquality.ReferenceKindSuggestion])
+	issues, _ := e.ownerReferenceIssues(ctx, session, inScope,
+		idsByKind[dataquality.ReferenceKindIssue], numbersByKind[dataquality.ReferenceKindIssue])
+	rules, _ := e.ownerReferenceRules(ctx, session, inScope,
+		idsByKind[dataquality.ReferenceKindRule], numbersByKind[dataquality.ReferenceKindRule])
+	executions, _ := e.ownerReferenceExecutions(ctx, session, inScope,
+		idsByKind[dataquality.ReferenceKindExecution], numbersByKind[dataquality.ReferenceKindExecution])
+	suggestions, _ := e.ownerReferenceSuggestions(ctx, session, inScope,
+		idsByKind[dataquality.ReferenceKindSuggestion], numbersByKind[dataquality.ReferenceKindSuggestion])
 	if len(issues) == 0 && len(rules) == 0 && len(executions) == 0 && len(suggestions) == 0 {
 		return references
 	}
@@ -637,6 +728,15 @@ func (e *Engine) resolveOwnerReferences(ctx context.Context, session *store.Qual
 		rulesByID = map[int64]*store.QualityRuleMessage{}
 	}
 
+	// A fetched row may have been named by a resource name, by a citation number or
+	// by both; the same reference answers all of them, so both keys point at it.
+	remember := func(nameKey ownerReferenceKey, reference dataquality.Reference) {
+		references[nameKey] = reference
+		if reference.Number > 0 {
+			references[ownerReferenceKey{Number: reference.Number}] = reference
+		}
+	}
+
 	for _, issue := range issues {
 		path := dataquality.TargetPathFromGUID(issue.TargetGUID)
 		title := ""
@@ -649,12 +749,14 @@ func (e *Engine) resolveOwnerReferences(ctx context.Context, session *store.Qual
 			}
 		}
 		if reference, ok := dataquality.IssueReference(session.WorkspaceID, issue.ResourceID, title, path); ok {
-			references[ownerReferenceKey{Kind: dataquality.ReferenceKindIssue, ID: issue.ResourceID}] = reference
+			reference.Number = issue.Number
+			remember(ownerReferenceKey{Kind: dataquality.ReferenceKindIssue, ID: issue.ResourceID}, reference)
 		}
 	}
 	for _, rule := range rules {
 		if reference, ok := dataquality.RuleReference(session.WorkspaceID, rule.ResourceID, rule.Title, rule.TargetPath); ok {
-			references[ownerReferenceKey{Kind: dataquality.ReferenceKindRule, ID: rule.ResourceID}] = reference
+			reference.Number = rule.Number
+			remember(ownerReferenceKey{Kind: dataquality.ReferenceKindRule, ID: rule.ResourceID}, reference)
 		}
 	}
 	for _, execution := range executions {
@@ -674,7 +776,8 @@ func (e *Engine) resolveOwnerReferences(ctx context.Context, session *store.Qual
 		if reference, ok := dataquality.ExecutionReference(session.WorkspaceID, resourceID, title, path,
 			shortEnum(execution.Status.String(), "QUALITY_STATUS_"),
 			shortEnum(execution.State.String(), "QUALITY_EXECUTION_STATE_"), at); ok {
-			references[ownerReferenceKey{Kind: dataquality.ReferenceKindExecution, ID: resourceID}] = reference
+			reference.Number = execution.Number
+			remember(ownerReferenceKey{Kind: dataquality.ReferenceKindExecution, ID: resourceID}, reference)
 		}
 	}
 	if len(suggestions) > 0 && session.AgentID > 0 {
@@ -685,7 +788,8 @@ func (e *Engine) resolveOwnerReferences(ctx context.Context, session *store.Qual
 				title := suggestion.Payload.GetRule().GetTitle()
 				if reference, ok := dataquality.SuggestionReference(session.WorkspaceID, agent.ResourceID,
 					suggestion.ResourceID, title, path); ok {
-					references[ownerReferenceKey{Kind: dataquality.ReferenceKindSuggestion, ID: suggestion.ResourceID}] = reference
+					reference.Number = suggestion.Number
+					remember(ownerReferenceKey{Kind: dataquality.ReferenceKindSuggestion, ID: suggestion.ResourceID}, reference)
 				}
 			}
 		}
@@ -693,13 +797,54 @@ func (e *Engine) resolveOwnerReferences(ctx context.Context, session *store.Qual
 	return references
 }
 
+// ownerReferenceNumbersByKind maps citation numbers to the reference kind of the
+// entity each names. The quality_numbered_entity view is the one place that knows
+// a number's kind; an unknown number is simply absent, which leaves its token
+// verbatim.
+func (e *Engine) ownerReferenceNumbersByKind(ctx context.Context, numbers []int64) map[dataquality.ReferenceKind][]int64 {
+	byKind := map[dataquality.ReferenceKind][]int64{}
+	if len(numbers) == 0 {
+		return byKind
+	}
+	entities, err := e.store.FindQualityNumberedEntities(ctx, numbers)
+	if err != nil {
+		slog.Debug("failed to resolve owner-facing citation numbers", slog.Any("error", err))
+		return byKind
+	}
+	for _, entity := range entities {
+		kind := ownerReferenceKindOfEntity(entity.Kind)
+		if kind == dataquality.ReferenceKindUnspecified {
+			continue
+		}
+		byKind[kind] = append(byKind[kind], entity.Number)
+	}
+	return byKind
+}
+
+// ownerReferenceKindOfEntity maps the view's kind column to a reference kind. An
+// unknown kind is not rendered rather than guessed.
+func ownerReferenceKindOfEntity(kind store.QualityEntityKind) dataquality.ReferenceKind {
+	switch kind {
+	case store.QualityEntityKindIssue:
+		return dataquality.ReferenceKindIssue
+	case store.QualityEntityKindExecution:
+		return dataquality.ReferenceKindExecution
+	case store.QualityEntityKindSuggestion:
+		return dataquality.ReferenceKindSuggestion
+	case store.QualityEntityKindRule:
+		return dataquality.ReferenceKindRule
+	default:
+		return dataquality.ReferenceKindUnspecified
+	}
+}
+
 // ownerReferenceIssues reads the issues a message names, keeping only the targets
 // the session may already read.
-func (e *Engine) ownerReferenceIssues(ctx context.Context, session *store.QualityAgentSessionMessage, inScope func(string) bool, ids []string) ([]*store.QualityIssueMessage, error) {
-	if len(ids) == 0 {
+func (e *Engine) ownerReferenceIssues(ctx context.Context, session *store.QualityAgentSessionMessage, inScope func(string) bool, ids []string, numbers []int64) ([]*store.QualityIssueMessage, error) {
+	if len(ids) == 0 && len(numbers) == 0 {
 		return nil, nil
 	}
-	issues, err := e.store.ListQualityIssues(ctx, &store.FindQualityIssueMessage{ResourceIDs: ids})
+	issues, err := e.store.ListQualityIssues(ctx, &store.FindQualityIssueMessage{ResourceIDs: ids, Numbers: numbers})
 	if err != nil {
 		slog.Debug("failed to resolve owner-facing issue references",
 			slog.String("session", session.ResourceID), slog.Any("error", err))
@@ -719,13 +864,14 @@ func (e *Engine) ownerReferenceIssues(ctx context.Context, session *store.Qualit
 // message is about. Its route still opens the check's target workspace; the target
 // page drops the drawer of a check it no longer lists, so the link degrades to the
 // workspace rather than to a missing page.
-func (e *Engine) ownerReferenceRules(ctx context.Context, session *store.QualityAgentSessionMessage, inScope func(string) bool, ids []string) ([]*store.QualityRuleMessage, error) {
-	if len(ids) == 0 {
+func (e *Engine) ownerReferenceRules(ctx context.Context, session *store.QualityAgentSessionMessage, inScope func(string) bool, ids []string, numbers []int64) ([]*store.QualityRuleMessage, error) {
+	if len(ids) == 0 && len(numbers) == 0 {
 		return nil, nil
 	}
-	limit := len(ids)
+	limit := len(ids) + len(numbers)
 	rules, err := e.store.ListQualityRules(ctx, &store.FindQualityRuleMessage{
 		ResourceIDs:     ids,
+		Numbers:         numbers,
 		IncludeDeleted:  true,
 		IncludeArchived: true,
 		Limit:           &limit,
@@ -746,8 +892,8 @@ func (e *Engine) ownerReferenceRules(ctx context.Context, session *store.Quality
 
 // ownerReferenceExecutions reads the runs a message names. The public resource id of
 // a run is its row id, so the batch is parsed into row ids first.
-func (e *Engine) ownerReferenceExecutions(ctx context.Context, session *store.QualityAgentSessionMessage, inScope func(string) bool, ids []string) ([]*store.QualityExecutionMessage, error) {
-	if len(ids) == 0 {
+func (e *Engine) ownerReferenceExecutions(ctx context.Context, session *store.QualityAgentSessionMessage, inScope func(string) bool, ids []string, numbers []int64) ([]*store.QualityExecutionMessage, error) {
+	if len(ids) == 0 && len(numbers) == 0 {
 		return nil, nil
 	}
 	executionIDs := make([]int64, 0, len(ids))
@@ -758,10 +904,10 @@ func (e *Engine) ownerReferenceExecutions(ctx context.Context, session *store.Qu
 		}
 		executionIDs = append(executionIDs, executionID)
 	}
-	if len(executionIDs) == 0 {
+	if len(executionIDs) == 0 && len(numbers) == 0 {
 		return nil, nil
 	}
-	executions, err := e.store.ListQualityExecutions(ctx, &store.FindQualityExecutionMessage{IDs: executionIDs})
+	executions, err := e.store.ListQualityExecutions(ctx, &store.FindQualityExecutionMessage{IDs: executionIDs, Numbers: numbers})
 	if err != nil {
 		slog.Debug("failed to resolve owner-facing run references",
 			slog.String("session", session.ResourceID), slog.Any("error", err))
@@ -779,14 +925,15 @@ func (e *Engine) ownerReferenceExecutions(ctx context.Context, session *store.Qu
 // ownerReferenceSuggestions reads the agent's own drafts a message names. A draft
 // proposed by a person or another agent is not this conversation's to open, so the
 // read is filtered by the proposing agent as well as by id.
-func (e *Engine) ownerReferenceSuggestions(ctx context.Context, session *store.QualityAgentSessionMessage, inScope func(string) bool, ids []string) ([]*store.QualitySuggestionMessage, error) {
-	if len(ids) == 0 || session.AgentID <= 0 {
+func (e *Engine) ownerReferenceSuggestions(ctx context.Context, session *store.QualityAgentSessionMessage, inScope func(string) bool, ids []string, numbers []int64) ([]*store.QualitySuggestionMessage, error) {
+	if (len(ids) == 0 && len(numbers) == 0) || session.AgentID <= 0 {
 		return nil, nil
 	}
 	agentID := session.AgentID
-	limit := len(ids)
+	limit := len(ids) + len(numbers)
 	suggestions, err := e.store.ListQualitySuggestions(ctx, &store.FindQualitySuggestionMessage{
 		ResourceIDs: ids,
+		Numbers:     numbers,
 		AgentID:     &agentID,
 		Limit:       &limit,
 	})
@@ -907,10 +1054,21 @@ func renderOwnerMarkdown(text string, tokens []ownerReferenceToken, references m
 		_, _ = builder.WriteString(text[previous:token.Start])
 		if reference, ok := references[token.key()]; ok {
 			_, _ = builder.WriteString("[")
-			_, _ = builder.WriteString(escapeMarkdownLabel(reference.Label))
+			if token.Number > 0 {
+				// A citation keeps the number the model wrote as the link text: it is
+				// the public identity, and the sentence reads as the model wrote it.
+				_, _ = builder.WriteString("#")
+				_, _ = builder.WriteString(strconv.FormatInt(token.Number, 10))
+			} else {
+				_, _ = builder.WriteString(escapeMarkdownLabel(reference.Label))
+			}
 			_, _ = builder.WriteString("](")
 			_, _ = builder.WriteString(reference.Path)
 			_, _ = builder.WriteString(")")
+		} else if token.Number > 0 {
+			// An unresolved citation keeps the text as written; when the text is a link
+			// a previous normalization wrote, stripping it would break idempotency.
+			_, _ = builder.WriteString(text[token.Start:token.End])
 		} else {
 			// A model-authored link to a resource that does not resolve keeps its label
 			// instead of a dead link; a bare token is written through unchanged.
@@ -934,9 +1092,11 @@ func renderOwnerPlain(text string, tokens []ownerReferenceToken, references map[
 			continue
 		}
 		_, _ = builder.WriteString(stripMarkdownLinks(text[previous:token.Start]))
-		if reference, ok := references[token.key()]; ok {
+		if reference, ok := references[token.key()]; ok && token.Number == 0 {
 			_, _ = builder.WriteString(reference.Label)
 		} else {
+			// A citation is not link markup: a plain surface keeps "#125" (and strips the
+			// link syntax of a citation link a previous pass stored).
 			_, _ = builder.WriteString(stripMarkdownLinks(text[token.Start:token.End]))
 		}
 		previous = token.End

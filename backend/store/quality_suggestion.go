@@ -406,7 +406,15 @@ func validateSuggestionDecision(resourceID string, status storepb.QualitySuggest
 // target or status multiple rows are expected, so only a resource-scoped get is
 // allowed and the queue is read with ListQualitySuggestions.
 func validateFindQualitySuggestion(find *FindQualitySuggestionMessage) error {
-	if find == nil || find.ResourceID == nil || strings.TrimSpace(*find.ResourceID) == "" {
+	if find == nil {
+		return common.Errorf(common.Invalid, "a quality suggestion filter is required")
+	}
+	// A get may name the row by resource id or by its public citation number; a
+	// number is what a "#125" reference resolves through.
+	if len(find.Numbers) > 0 {
+		return nil
+	}
+	if find.ResourceID == nil || strings.TrimSpace(*find.ResourceID) == "" {
 		return common.Errorf(common.Invalid, "quality suggestion resource id is required")
 	}
 	return nil

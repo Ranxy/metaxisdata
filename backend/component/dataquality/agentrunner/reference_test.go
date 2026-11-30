@@ -22,12 +22,15 @@ func testIssueReferenceStore() *fakeStore {
 	stores.rules = []*store.QualityRuleMessage{{
 		ID:         7,
 		ResourceID: "MG95jGF8dc8U",
+		Number:     42,
 		Title:      "Null rate",
 		TargetGUID: "prod;shop;public;orders",
 		TargetPath: &storepb.QualityTargetPath{Instance: "prod", Database: "shop", Schema: "public", Object: "orders"},
 	}}
 	stores.issues = []*store.QualityIssueMessage{{
+		ID:         11,
 		ResourceID: "Rkur80IfwLi9",
+		Number:     125,
 		TargetGUID: "prod;shop;public;orders",
 		RuleID:     7,
 		Status:     storepb.QualityIssueStatus_QUALITY_ISSUE_STATUS_OPEN,
@@ -35,7 +38,7 @@ func testIssueReferenceStore() *fakeStore {
 	}}
 	stores.executions = map[int64]*store.QualityExecutionMessage{
 		6451: {
-			ID: 6451, RuleID: 7, TargetGUID: "prod;shop;public;orders",
+			ID: 6451, Number: 4339, RuleID: 7, TargetGUID: "prod;shop;public;orders",
 			TargetPath: &storepb.QualityTargetPath{Instance: "prod", Database: "shop", Schema: "public", Object: "orders"},
 			State:      storepb.QualityExecutionState_QUALITY_EXECUTION_STATE_COMPLETED,
 			Status:     storepb.QualityStatus_QUALITY_STATUS_FAIL,
@@ -44,7 +47,9 @@ func testIssueReferenceStore() *fakeStore {
 	}
 	agentID := int64(1)
 	stores.suggestions = []*store.QualitySuggestionMessage{{
+		ID:         21,
 		ResourceID: "Draft123456",
+		Number:     87,
 		Kind:       storepb.QualitySuggestionKind_QUALITY_SUGGESTION_KIND_RULE_DRAFT,
 		AgentID:    &agentID,
 		TargetGUID: "prod;shop;public;orders",
@@ -54,6 +59,13 @@ func testIssueReferenceStore() *fakeStore {
 			},
 		},
 	}}
+	// The quality_numbered_entity view: number -> kind and row id.
+	stores.numbered = []*store.QualityNumberedEntity{
+		{Kind: store.QualityEntityKindIssue, Number: 125, EntityID: 11, ResourceID: "Rkur80IfwLi9", TargetGUID: "prod;shop;public;orders"},
+		{Kind: store.QualityEntityKindExecution, Number: 4339, EntityID: 6451, TargetGUID: "prod;shop;public;orders"},
+		{Kind: store.QualityEntityKindSuggestion, Number: 87, EntityID: 21, ResourceID: "Draft123456", TargetGUID: "prod;shop;public;orders"},
+		{Kind: store.QualityEntityKindRule, Number: 42, EntityID: 7, ResourceID: "MG95jGF8dc8U", TargetGUID: "prod;shop;public;orders"},
+	}
 	return stores
 }
 
@@ -76,6 +88,37 @@ func TestParseOwnerReferencesDropsAForeignWorkspace(t *testing.T) {
 
 	tokens := parseOwnerReferences("see workspaces/other/qualityIssues/Rkur80IfwLi9", "ws")
 	require.Empty(t, tokens)
+}
+
+// A citation number is a bare token: it carries no kind, which is why the resolver
+// looks the kind up instead of the model writing it.
+func TestParseOwnerReferencesReadsCitationNumbers(t *testing.T) {
+	t.Parallel()
+
+	text := "see #125 and #7 for details"
+	tokens := parseOwnerReferences(text, "ws")
+	require.Len(t, tokens, 2)
+	require.Equal(t, int64(125), tokens[0].Number)
+	require.Equal(t, int64(7), tokens[1].Number)
+	require.Equal(t, "#125", text[tokens[0].Start:tokens[0].End])
+	require.Equal(t, "#7", text[tokens[1].Start:tokens[1].End])
+
+	// Not citations: zero, a leading zero, a glued suffix, the other # markers, a
+	// hexadecimal colour and a heading with a space.
+	for _, text := range []string{"#0", "#012", "#125abc", "C#125", "##125", "# 125", "#1a2b3c"} {
+		require.Emptyf(t, parseOwnerReferences(text, "ws"), "%q must not parse as a citation", text)
+	}
+
+	// Code, links and URL fragments are not prose.
+	require.Empty(t, parseOwnerReferences("`#125`", "ws"))
+	require.Empty(t, parseOwnerReferences("```\n#125\n```", "ws"))
+	require.Empty(t, parseOwnerReferences("https://example.com/x#125", "ws"))
+	require.Empty(t, parseOwnerReferences("[docs](https://example.com/x#125)", "ws"))
+
+	// A CJK character is a boundary, as it is for a resource name.
+	tokens = parseOwnerReferences("订单#125 复现", "ws")
+	require.Len(t, tokens, 1)
+	require.Equal(t, int64(125), tokens[0].Number)
 }
 
 func TestParseOwnerReferencesRequiresWordBoundaries(t *testing.T) {
@@ -143,9 +186,7 @@ func TestParseOwnerReferencesCapsTheDistinctReferences(t *testing.T) {
 
 	var builder strings.Builder
 	for index := 0; index < ownerReferenceLimit+2; index++ {
-		_, _ = builder.WriteString("qualityIssues/id")
-		_ = builder.WriteByte(byte('a' + index))
-		_, _ = builder.WriteString(" ")
+		_, _ = fmt.Fprintf(&builder, "qualityIssues/id%02d ", index)
 	}
 	tokens := parseOwnerReferences(builder.String(), "ws")
 	unique := map[string]bool{}
@@ -264,6 +305,45 @@ func TestNormalizeOwnerTextKeepsOutOfScopeReferencesRaw(t *testing.T) {
 	}
 	markdown, _ = leadEngine.normalizeOwnerText(context.Background(), lead, "issue qualityIssues/Rkur80IfwLi9")
 	require.Equal(t, "issue qualityIssues/Rkur80IfwLi9", markdown)
+}
+
+// A citation number is rewritten into a link whose text stays the number, so the
+// sentence reads as the model wrote it and the route is the server's.
+func TestNormalizeOwnerTextLinksACitationToItsRoute(t *testing.T) {
+	t.Parallel()
+
+	stores := testIssueReferenceStore()
+	engine := NewEngine(stores)
+	session := testSession()
+	session.AgentID = 1
+	session.TargetGUID = "prod;shop;public;orders"
+
+	markdown, plain := engine.normalizeOwnerText(context.Background(), session, "issue #125 needs a look")
+	require.Equal(t,
+		"issue [#125](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9) needs a look",
+		markdown)
+	require.Equal(t, "issue #125 needs a look", plain)
+
+	// The other three kinds resolve to their own routes and their own kind in the
+	// view, with no kind written in the text.
+	markdown, _ = engine.normalizeOwnerText(context.Background(), session, "run #4339, draft #87, check #42")
+	require.Equal(t,
+		"run [#4339](/data-quality/executions/workspaces/ws/qualityExecutions/6451), "+
+			"draft [#87](/data-quality/agents/ws/agent-1/drafts?draft=workspaces/ws/qualitySuggestions/Draft123456), "+
+			"check [#42](/data-quality/rules/workspaces/ws/qualityRules/MG95jGF8dc8U)",
+		markdown)
+
+	// An unknown number stays as written: a number that resolves to nothing must
+	// not become a dead link.
+	markdown, plain = engine.normalizeOwnerText(context.Background(), session, "issue #999 needs a look")
+	require.Equal(t, "issue #999 needs a look", markdown)
+	require.Equal(t, "issue #999 needs a look", plain)
+
+	// A number whose entity is on a target the session may not read stays verbatim
+	// as well, exactly like an out-of-scope resource name.
+	stores.issues[0].TargetGUID = "other;db;;t"
+	markdown, _ = engine.normalizeOwnerText(context.Background(), session, "issue #125 needs a look")
+	require.Equal(t, "issue #125 needs a look", markdown)
 }
 
 // Enrichment is best effort: a store failure must leave the model's words alone,
@@ -642,6 +722,14 @@ func TestNormalizeOwnerTextIsIdempotent(t *testing.T) {
 		"check qualityRules/MG95jGF8dc8U, run qualityExecutions/6451, issue `qualityIssues/Rkur80IfwLi9`")
 	again, _ := engine.normalizeOwnerText(context.Background(), session, markdown)
 	require.Equal(t, markdown, again)
+
+	// A citation link the normalizer wrote re-parses as its number, so a second pass
+	// does not expand its link text into the long label.
+	citation, _ := engine.normalizeOwnerText(context.Background(), session, "issue #125")
+	require.Contains(t, citation, "[#125](")
+	againCitation, plainCitation := engine.normalizeOwnerText(context.Background(), session, citation)
+	require.Equal(t, citation, againCitation)
+	require.Equal(t, "issue #125", plainCitation)
 }
 
 // The idempotency keys are the contract that a retried wake cannot write twice, and

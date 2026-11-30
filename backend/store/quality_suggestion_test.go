@@ -393,6 +393,9 @@ func TestValidateFindQualitySuggestionRequiresTheResource(t *testing.T) {
 	require.Equal(t, common.Invalid, common.ErrorCode(validateFindQualitySuggestion(&FindQualitySuggestionMessage{TargetGUID: &target})))
 	resourceID := "suggestions/abc"
 	require.NoError(t, validateFindQualitySuggestion(&FindQualitySuggestionMessage{ResourceID: &resourceID}))
+	// A citation number identifies one row too: that is what a "#125" reference is
+	// resolved by.
+	require.NoError(t, validateFindQualitySuggestion(&FindQualitySuggestionMessage{Numbers: []int64{125}}))
 }
 
 // The decision is one conditional UPDATE: the `status = 1` predicate is what
