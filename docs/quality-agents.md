@@ -14,9 +14,12 @@ The check engine itself — rules, schedules, statuses, issues and reports — i
 ones they own.
 - **An agent's home** is its working page: the conversation with its owner, its **Team**, its **Patrol reports**, its
 **Needs you** ask list, its auto-adoption setting, and its scope and state. A breadcrumb and the **Conversation / Team /
-Usage / Drafts** tabs keep the agent and its views visible. Its header shows the main agent's phase — **Thinking**,
-**Running tools**, **Reviewing**, **Starting**, **Idle** or **Unresponsive** — and a count of background targets;
-**Runtime off** and **Blocked** say why it cannot work.
+Usage / Drafts** tabs keep the agent and its views visible. The conversation opens where you stopped reading, with a
+**New messages** line there (or at the top of the newest page when more arrived than it holds), marks the replies after
+that line until you catch up, loads older history when you scroll to the top, and **Jump to latest** returns you with the
+number of replies that arrived meanwhile. Its header shows the main
+agent's phase — **Thinking**, **Running tools**, **Reviewing**, **Starting**, **Idle** or **Unresponsive** — and a count
+of background targets; **Runtime off** and **Blocked** say why it cannot work.
 - **Drafts** (`/data-quality/agents/{workspace}/{id}/drafts`) lists the check drafts the subagents proposed, grouped by target and
 opening on pending, with the decided history; a pending draft approves alone, a target as one block, and the whole queue in one request (up to 200 at a time).
 - **Team** (`/data-quality/agents/{workspace}/{id}/subagents`) lists the agent's fixed subagents, one per target it watches.
