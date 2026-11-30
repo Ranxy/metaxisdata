@@ -116,12 +116,16 @@ Uploading a file and delivering it are two acts, and the transcript schema keeps
   (`workspaces/{workspace}/qualityAgentFiles/{id}`). It writes no message.
 - `reply_owner` and `publish_report` take an optional `files` list of those ids; the message becomes the delivery.
   A message may be files only. The store validates every id in the append transaction: same session, READY,
-  `ASSISTANT` + `OWNER` row, at most the workspace's per-message cap, deduped, ordered as supplied. The id list is
+  `ASSISTANT` + `OWNER` row, at most the store's hard ceiling of 20, deduped, ordered as supplied. The workspace's
+  per-message quota (5 by default) is enforced by the delivery tool before the append; the id list is
   folded into the message's idempotency key.
 - A file that is uploaded but never attached is **not readable by anyone**: the download RPC requires an
   owner-visible message to attach it, and the maintenance pass reclaims interrupted uploads after an hour and
-  never-delivered uploads after a day. A delivered file is kept for as long as its transcript row (there is no
-  transcript retention yet), so the workspace's daily quota is the growth bound.
+  never-delivered uploads after a day. The reclaimer deletes a candidate row only after locking it and re-checking
+  the delivery reference, then removes the bytes; a crash between the two leaves bytes the orphan-blob sweep
+  reclaims, while the reverse order could strip a file a concurrent wake just delivered. A delivered file is kept
+  for as long as its transcript row (there is no transcript retention yet), so the workspace's daily quota is the
+  growth bound.
 - The five quotas (per file, per message, per wake, per day count, per day bytes; defaults 4 MiB, 5, 5, 20 and
   128 MiB) are workspace settings under Settings → Data Quality → Agent sandbox. The sandbox-side read limit is
   the hard ceiling of the per-file setting: a workspace can tighten it, never raise it. The download path never
@@ -134,7 +138,7 @@ Uploading a file and delivering it are two acts, and the transcript schema keeps
 The capability contributes one static system-prompt section when the switch is on: draft first and edit, keep
 paths relative, never state a fact that no tool result supports, publish once the report is final, and treat the
 workspace as temporary. It also states the two-step file contract: upload first, attach the returned id to the
-message that should deliver it, and never attach an id the wake did not receive. The section is part of the
+message that should deliver it, and upload each file once. The section is part of the
 composed system prompt, so a configuration change rewrites the system row in place on the next wake, exactly like
 any other capability change.
 
@@ -150,8 +154,9 @@ the profile does not apply to it. The token budget, compaction and context limit
 | Writes are atomic and quota-checked before they happen; a failed write leaves no half file and an over-quota write changes nothing | write/edit/quota tests |
 | Only the owner conversation gets the workspace tools, and only when both the workspace switch and the `workspace` capability (shown as *Sandbox workspace*) are on; the prompt follows the same gates | spec/composition tests + the tool-set filter test |
 | A report reaches the owner only through `publish_report`, which reads the finished file and appends one `OWNER` `REPORT` row; the closing assistant text stays internal and a wake publishes at most once | workspace wake tests |
-| A file reaches a person only when an `OWNER` assistant row attaches it; the append transaction re-checks same-session, READY and the audience, and the download RPC re-checks that the file is delivered; an uploaded-but-undelivered file answers NotFound to everyone and is reclaimed by the maintenance pass | store append tests + download handler tests + maintenance tests |
+| A file reaches a person only when an `OWNER` assistant row attaches it; the append transaction re-checks same-session, READY and the audience, and the download RPC re-checks that the file is delivered; an uploaded-but-undelivered file answers NotFound to everyone and is reclaimed by the maintenance pass | store append tests + download integration tests + maintenance tests |
 | The upload copies bytes only from the session's workspace, through the same path/inode fence as every other read; the display name is sanitized and the content type is derived server-side, never trusted from the model | `agentsandbox` ReadForUpload tests + `agentrunner` file helper tests |
+| The reclaimer deletes a metadata row only after locking it and re-checking that no message delivers it, and removes the bytes afterwards; the orphan-blob sweep converges a crash between the two, and a delivery racing the pass either keeps its file or fails its own append | store reclaim tests + maintenance tests + the integration authorization scenario |
 | The five file quotas are workspace settings with hard ceilings; raising the per-file setting above the workspace read limit is refused, and a stored out-of-range value is clamped when read | settings tests + upload tool tests |
 | File tools never execute commands, open sockets or read outside the workspace; a deployment without a usable root or blob backend keeps the server running and simply omits the tools | package tests + server wiring review |
 | The workspace root never lives under the metadata store's data or backup path; its content is not part of a backup | deployment documentation review |

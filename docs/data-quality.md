@@ -691,7 +691,7 @@ uploaded but never delivered are reclaimed after a day.
 | A CSV export stops early | The selection is capped at 100,000 rows; narrow the filters and export again. |
 | "Too many concurrent exports" | Four exports already stream; wait for one to finish. |
 | The weekly digest did not arrive | Check the digest schedule, an **enabled** channel with **Data quality digest** ticked, and that the server was up within 24 hours. |
-| A file card's download says the file was not found | The file was never delivered (uploaded only), or the message that carries it is gone. Delivered files are downloadable while their conversation is. |
+| A file card's download fails | The card shows a generic failure toast; the API deliberately does not say whether the file exists. The usual causes are a file that was uploaded but never delivered (reclaimed after a day) and a file whose message is gone. Delivered files stay downloadable while their conversation is. |
 | An agent could not upload a file | The workspace sandbox or the *Sandbox workspace* capability is off, the file exceeds the per-file limit, or the per-wake or daily quota is spent; the agent's tool result names which. |
 | The digest email has no recipients | Email channels need fixed addresses; "include the audience" cannot resolve anyone. |
 | A sampled check returned no failure sample | The counts decided the verdict; the sample held no failing row. |
