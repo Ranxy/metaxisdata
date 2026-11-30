@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Ranxy/metaxisdata/backend/component/agent"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
@@ -325,6 +326,22 @@ func configurationChangeNotice(agent *store.QualityAgentMessage) string {
 		capabilities + "; adoption: " + adoption + ". Use only the tools in the current tool list; earlier statements about what you can or cannot do may be outdated."
 }
 
+// deferredOwnerUpdateNote tells the lead what to do with a deferred publication this
+// wake consumed. Before the instant it is withheld and must not be attempted; at or
+// after it the withheld conclusion is due. The runtime schedules and re-arms the wake;
+// the model only supplies the message.
+func deferredOwnerUpdateNote(pending []*store.QualityAgentTranscriptMessage, now time.Time) string {
+	due, ok := deferredOwnerUpdateDue(pending)
+	if !ok {
+		return ""
+	}
+	if due.After(now) {
+		return fmt.Sprintf("\n\nA settled owner update is withheld until %s by the update window; do not publish it in this wake.",
+			due.UTC().Format(time.RFC3339))
+	}
+	return "\n\nA settled owner update is due: publish it with reply_owner if it is still the conclusion."
+}
+
 // wakePrompt is the user message that opens one wake. Pending events or questions were
 // already stored above it, so the prompt only frames them.
 func wakePrompt(
@@ -335,6 +352,7 @@ func wakePrompt(
 	cases []*store.QualityAgentCaseMessage,
 	requests []*store.QualityAgentRequestMessage,
 	participation agentpolicy.Participation,
+	now time.Time,
 ) string {
 	events, asks, agents := 0, 0, 0
 	for _, message := range pending {
@@ -350,37 +368,25 @@ func wakePrompt(
 		}
 	}
 	if isLeadSession(session) {
-		pendingBlock := pendingAgentMessagesBlock(pending, 5)
-		deferredOwnerUpdate := false
-		for _, message := range pending {
-			if strings.HasPrefix(message.IdempotencyKey, deferredOwnerUpdateKeyPrefix) {
-				deferredOwnerUpdate = true
-				break
-			}
-		}
+		deferredNote := deferredOwnerUpdateNote(pending, now)
+		pendingBlock := pendingAgentMessagesBlock(pending, 5) + deferredNote
 		switch {
 		case asks > 0:
 			return fmt.Sprintf(
 				"[wake %d] The owner sent %d message(s) above. A message that names an ask is that ask's answer and has already been delivered to the requests behind it; a message without an ask link answers nothing. Never infer which question a message answers from its order. Do not call answer_request for the delivered requests. Reply to the owner only if the answer needs a response. %s%s%s%s",
 				wake, asks, adoptionRequestHint(agent), pendingOwnerAnswerBlock(pending, 5), pendingBlock, participationBlock(participation))
-		case deferredOwnerUpdate && agents == 1 && events == 0:
-			// The notice is the only input: this wake exists to publish the withheld
-			// update. With other work pending, the normal triage branch wins.
-			return fmt.Sprintf(
-				"[wake %d] The owner update window has opened. The settled update a previous wake withheld is due: publish it now with reply_owner if it is still the conclusion, otherwise end the wake without messaging.%s",
-				wake, pendingBlock)
 		case agents > 0:
 			return fmt.Sprintf(
 				"[wake %d] %d subagent message(s)/request(s) arrived above. Triage them: answer what policy and evidence already decide; forward only what a person must decide. A subagent report is not by itself a reason to message the owner; message only a settled fact or a decision, and otherwise end the wake silently.%s",
 				wake, agents, pendingBlock)
 		case events > 0:
 			return fmt.Sprintf(
-				"[wake %d] %d new event(s) arrived above. Review them; message the owner only when a person must decide something, or a settled new fact changes what they must know. An event you are still investigating produces no owner message. Stop when the wake is done.",
-				wake, events)
+				"[wake %d] %d new event(s) arrived above. Review them; message the owner only when a person must decide something, or a settled new fact changes what they must know. An event you are still investigating produces no owner message. Stop when the wake is done.%s",
+				wake, events, deferredNote)
 		default:
 			return fmt.Sprintf(
-				"[scheduled wake %d] Review open requests and long-idle subagents; only message the owner if something needs them. Do not produce a status report for its own sake.",
-				wake)
+				"[scheduled wake %d] Review open requests and long-idle subagents; only message the owner if something needs them. Do not produce a status report for its own sake.%s",
+				wake, deferredNote)
 		}
 	}
 	target := session.TargetGUID

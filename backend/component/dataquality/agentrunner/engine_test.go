@@ -837,7 +837,7 @@ func TestScheduleWakeDoesNotPostponeAnEarlierWake(t *testing.T) {
 	result, err := engine.executeTool(context.Background(), leadTestSession(), nil, "schedule_wake",
 		`{"after_minutes":30,"reason":"later"}`, control, "call")
 	require.NoError(t, err)
-	require.Contains(t, result, `"applied":false`)
+	require.Contains(t, result, `"scheduled":false`)
 	require.Equal(t, earlier, *control.nextWake)
 	require.Equal(t, "the owner update window opens", control.scheduleReason)
 }

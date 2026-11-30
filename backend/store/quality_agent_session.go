@@ -1017,21 +1017,36 @@ func (*Store) appendQualityAgentTranscriptTx(ctx context.Context, tx *sql.Tx, in
 	return message, nil
 }
 
+// QualityAgentDeferredOwnerUpdateKeyPrefix marks the runtime's own deferred owner
+// update notice in a transcript. The notice is pending input for the wake that opens
+// the quiet window, but it is not newly arrived work: the wake's release must not use
+// it to schedule an immediate follow-up, or that wake consumes the notice before the
+// window opens and the withheld conclusion has no wake left to publish it.
+const QualityAgentDeferredOwnerUpdateKeyPrefix = "deferred-owner-update:"
+
+// maxQualityAgentInputSeqAfterQuery reads the newest external input after a wake's
+// consumed watermark, excluding the runtime's own deferred-publication notice: that
+// notice is pending input for the wake that opens the window, not new work.
+const maxQualityAgentInputSeqAfterQuery = `
+		SELECT COALESCE(MAX(seq), 0) FROM quality_agent_message
+		WHERE session_id = $1 AND seq > $2 AND role = $3 AND origin IN ($4, $5, $6, $7)
+			AND idempotency_key NOT LIKE $8`
+
 // MaxQualityAgentInputSeqAfter is the highest seq of an external input (event or
 // person's question) after the given watermark. The runner compares it with the wake's
 // consumed watermark to decide whether another wake is immediately due; transcript rows
-// the engine writes (assistant, tool, engine) must never count.
+// the engine writes (assistant, tool, engine) must never count, and neither must the
+// runtime's own deferred-publication notice.
 func (s *Store) MaxQualityAgentInputSeqAfter(ctx context.Context, sessionID int64, afterSeq int64) (int64, error) {
 	var seq int64
-	if err := s.GetDB().QueryRowContext(ctx, `
-		SELECT COALESCE(MAX(seq), 0) FROM quality_agent_message
-		WHERE session_id = $1 AND seq > $2 AND role = $3 AND origin IN ($4, $5, $6, $7)`,
+	if err := s.GetDB().QueryRowContext(ctx, maxQualityAgentInputSeqAfterQuery,
 		sessionID, afterSeq,
 		int16(storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER),
 		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_EVENT),
 		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK),
 		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_AGENT),
-		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE)).Scan(&seq); err != nil {
+		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE),
+		QualityAgentDeferredOwnerUpdateKeyPrefix+"%").Scan(&seq); err != nil {
 		return 0, errors.Wrap(err, "failed to read the pending session inputs")
 	}
 	return seq, nil

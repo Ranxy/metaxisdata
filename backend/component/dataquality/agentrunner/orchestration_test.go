@@ -512,19 +512,121 @@ func TestQuietWindowRefusalLeavesAPendingInputForTheScheduledWake(t *testing.T) 
 
 	var notice *store.QualityAgentTranscriptMessage
 	for _, message := range stores.messages {
-		if strings.HasPrefix(message.IdempotencyKey, deferredOwnerUpdateKeyPrefix) {
+		if strings.HasPrefix(message.IdempotencyKey, store.QualityAgentDeferredOwnerUpdateKeyPrefix) {
 			notice = message
 		}
 	}
 	require.NotNil(t, notice, "the refusal leaves the wake's instruction in the transcript")
 	require.Equal(t, storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE, notice.Origin)
 	require.Equal(t, storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER, notice.Role)
-	require.Equal(t, notice.Seq, control.deferredInputSeq,
-		"the release path must not treat the wake's own notice as newly arrived work")
+	require.NotNil(t, control.deferredOwnerUpdateDue)
+	require.True(t, control.deferredOwnerUpdateDue.After(now), "the notice is due when the window opens")
 
 	needs, err := engine.NeedsModel(context.Background(), lead)
 	require.NoError(t, err)
 	require.True(t, needs, "the scheduled wake runs the model and can publish")
+}
+
+// An owner question or a subagent request can wake the lead before the window opens.
+// That wake consumes the notice, so it must re-arm the deferral for its original
+// instant instead of ending it; otherwise the withheld conclusion is lost.
+func TestAnInterveningWakeRearmsTheDeferredOwnerUpdate(t *testing.T) {
+	t.Parallel()
+
+	stores, lead, _ := orchestrationStore()
+	now := time.Unix(10_000, 0).UTC()
+	due := now.Add(5 * time.Minute)
+	engine := &Engine{store: stores, now: func() time.Time { return now }}
+	control := &wakeControl{wake: 3}
+
+	engine.rearmDeferredOwnerUpdate(context.Background(), lead, control, due, true)
+
+	var notices int
+	for _, message := range stores.messages {
+		if strings.HasPrefix(message.IdempotencyKey, store.QualityAgentDeferredOwnerUpdateKeyPrefix) {
+			notices++
+		}
+	}
+	require.Equal(t, 1, notices, "the deferral is renewed as pending input for the scheduled wake")
+	require.NotNil(t, control.nextWake)
+	require.Equal(t, due, *control.nextWake)
+}
+
+// End to end: a refusal is followed by an intervening wake that consumes the notice
+// without publishing; the re-armed notice must still make the next claim a model wake,
+// otherwise the withheld conclusion is lost.
+func TestAnInterveningWakeKeepsTheDeferredOwnerUpdatePending(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	stores.agent = capabilityTestAgent()
+	now := time.Unix(10_000, 0).UTC()
+	lead := &store.QualityAgentSessionMessage{
+		ID: 5, ResourceID: "lead", WorkspaceID: "ws", AgentID: 1,
+		Role:        storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD,
+		Kind:        2,
+		State:       storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_ENABLED,
+		EngineState: &storepb.QualityAgentSessionEngineState{},
+	}
+	stores.lead = lead
+	stores.messages = append(stores.messages, ownerChatRow(lead.ID, now.Add(-time.Minute), "ownermsg:1:aa"))
+	engine := NewModelEngine(stores, scriptedChat([]scriptedTurn{{content: "nothing to publish"}}), resolveToModel, nil)
+	engine.now = func() time.Time { return now }
+
+	control := &wakeControl{wake: 2}
+	_, err := engine.replyOwner(context.Background(), lead, `{"message":"the settled update"}`, control)
+	require.ErrorContains(t, err, "owner update window")
+	require.NotNil(t, control.deferredOwnerUpdateDue)
+	due := *control.deferredOwnerUpdateDue
+
+	// The next wake is a different wake (the runner reloads wake_count) and consumes
+	// the notice without publishing.
+	lead.WakeCount = 1
+	lead.ProcessedSeq = 0
+	outcome, err := engine.Wake(context.Background(), lead, Options{})
+	require.NoError(t, err)
+	require.NotNil(t, outcome.NextWakeAt)
+	require.Equal(t, due, *outcome.NextWakeAt)
+
+	next := *lead
+	next.ProcessedSeq = outcome.ProcessedSeq
+	needs, err := engine.NeedsModel(context.Background(), &next)
+	require.NoError(t, err)
+	require.True(t, needs, "the re-armed notice keeps the scheduled wake a model wake")
+}
+
+// The due wake had its chance: when it consumed the notice and did not publish, the
+// deferral ends instead of waking forever. A published update also ends it.
+func TestTheDeferredOwnerUpdateIsNotRearmedAfterItsDueWake(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(10_000, 0).UTC()
+	for _, tc := range []struct {
+		name           string
+		due            time.Time
+		ownerChatWrote bool
+	}{
+		{name: "the due wake did not publish", due: now},
+		{name: "the wake published", due: now.Add(5 * time.Minute), ownerChatWrote: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			stores, lead, _ := orchestrationStore()
+			engine := &Engine{store: stores, now: func() time.Time { return now }}
+			control := &wakeControl{wake: 3, ownerChatWritten: tc.ownerChatWrote}
+
+			engine.rearmDeferredOwnerUpdate(context.Background(), lead, control, tc.due, true)
+
+			var notices int
+			for _, message := range stores.messages {
+				if strings.HasPrefix(message.IdempotencyKey, store.QualityAgentDeferredOwnerUpdateKeyPrefix) {
+					notices++
+				}
+			}
+			require.Zero(t, notices)
+			require.Nil(t, control.nextWake)
+		})
+	}
 }
 
 // A failed read must not silence the owner channel; the next wake can still refuse.

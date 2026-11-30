@@ -453,11 +453,9 @@ func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMes
 	}
 	// Only an event or question that arrived after the consumed watermark makes another
 	// wake immediately due; rows the wake itself wrote must not keep the session hot.
-	// outcome.DeferredInputSeq excludes the publication notice a quiet-window refusal
-	// left for the scheduled wake: it is the engine's own instruction, not new work,
-	// and waking now would consume it before the window opens.
-	if pendingSeq, err := r.store.MaxQualityAgentInputSeqAfter(ctx, session.ID, outcome.ProcessedSeq); err == nil &&
-		pendingSeq > outcome.DeferredInputSeq {
+	// The store read also skips the deferred-publication notice, which is an instruction
+	// for the scheduled wake rather than newly arrived work.
+	if pendingSeq, err := r.store.MaxQualityAgentInputSeqAfter(ctx, session.ID, outcome.ProcessedSeq); err == nil && pendingSeq > 0 {
 		next = ptrTime(r.now())
 	}
 	if _, err := r.store.ReleaseQualityAgentSessionLease(ctx, session.ResourceID, next); err != nil {

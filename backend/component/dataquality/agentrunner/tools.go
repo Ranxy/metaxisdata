@@ -328,7 +328,7 @@ func (e *Engine) executeTool(
 			control.nextWake = ptrTime(scheduled)
 			control.scheduleReason = truncateRunes(input.Reason, 200)
 		}
-		return marshalJSON(map[string]any{"scheduled": true, "applied": applied, "after_minutes": minutes})
+		return marshalJSON(map[string]any{"scheduled": applied, "after_minutes": minutes})
 	case "adopt_pending_drafts":
 		return e.executeAdoptPendingDrafts(ctx, session, agent, arguments, control)
 	case "list_workspace_files":

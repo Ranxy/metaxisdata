@@ -1,8 +1,10 @@
 package agentrunner
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -324,25 +326,35 @@ func TestEventWakeDoesNotAskTheLeadToReportEveryEvent(t *testing.T) {
 		Origin:  storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_EVENT,
 		Content: "qualityExecutions/1 failed",
 	}}
-	text := wakePrompt(leadTestSession(), 7, pending, nil, nil, nil, agentpolicy.ParticipationRepair)
+	text := wakePrompt(leadTestSession(), 7, pending, nil, nil, nil, agentpolicy.ParticipationRepair, time.Unix(10_000, 0))
 	require.Contains(t, text, "An event you are still investigating produces no owner message")
 	require.NotContains(t, text, "tell the owner what matters")
 }
 
-// The wake the quiet window scheduled has no other input, so the prompt must say what
-// it is due to publish; otherwise the withheld conclusion is never sent.
-func TestDeferredOwnerUpdateWakeTellsTheModelToPublish(t *testing.T) {
+// A wake that consumed a deferred publication must be told whether it may publish:
+// before the due instant it is withheld, at it the update is due. Otherwise an
+// intervening wake either publishes too early or the scheduled wake never sends it.
+func TestDeferredOwnerUpdateWakeTellsTheModelWhenToPublish(t *testing.T) {
 	t.Parallel()
 
+	now := time.Unix(10_000, 0).UTC()
+	due := now.Add(5 * time.Minute)
 	pending := []*store.QualityAgentTranscriptMessage{{
-		Role:           storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
-		Origin:         storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE,
-		IdempotencyKey: deferredOwnerUpdateKeyPrefix + "2026-11-30T06:15:45Z",
-		Content:        "[deferred owner update] the window opens",
+		Role:   storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
+		Origin: storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE,
+		IdempotencyKey: fmt.Sprintf("%s%d:%s", store.QualityAgentDeferredOwnerUpdateKeyPrefix,
+			2, due.UTC().Format(time.RFC3339)),
+		Content: "[deferred owner update] the window opens",
 	}}
-	text := wakePrompt(leadTestSession(), 9, pending, nil, nil, nil, agentpolicy.ParticipationRepair)
-	require.Contains(t, text, "The owner update window has opened")
-	require.Contains(t, text, "publish it now with reply_owner")
+
+	early := wakePrompt(leadTestSession(), 9, pending, nil, nil, nil, agentpolicy.ParticipationRepair, now)
+	require.Contains(t, early, "withheld until "+due.UTC().Format(time.RFC3339))
+	require.Contains(t, early, "do not publish it in this wake")
+	require.NotContains(t, early, "A settled owner update is due")
+
+	atDue := wakePrompt(leadTestSession(), 10, pending, nil, nil, nil, agentpolicy.ParticipationRepair, due)
+	require.Contains(t, atDue, "A settled owner update is due")
+	require.Contains(t, atDue, "publish it with reply_owner")
 }
 
 // A subagent's report is evidence for the lead, not a reason to publish one.
@@ -354,6 +366,6 @@ func TestSubagentWakeDoesNotTreatAReportAsAPublication(t *testing.T) {
 		Origin:  storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_AGENT,
 		Content: "Agent orders sent a message: done",
 	}}
-	text := wakePrompt(leadTestSession(), 8, pending, nil, nil, nil, agentpolicy.ParticipationRepair)
+	text := wakePrompt(leadTestSession(), 8, pending, nil, nil, nil, agentpolicy.ParticipationRepair, time.Unix(10_000, 0))
 	require.Contains(t, text, "A subagent report is not by itself a reason to message the owner")
 }

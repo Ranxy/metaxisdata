@@ -34,11 +34,6 @@ const (
 	// exists to stop. An answer to the owner and an ask are exempt: the owner is
 	// already waiting on those.
 	ownerUpdateQuietWindow = 10 * time.Minute
-	// deferredOwnerUpdateKeyPrefix marks the internal notice a quiet-window refusal
-	// leaves for the wake that opens the window. The notice is pending input, so that
-	// wake runs the model instead of the deterministic review: without it the wake
-	// fires and silently re-sleeps for a day, and the withheld conclusion is lost.
-	deferredOwnerUpdateKeyPrefix = "deferred-owner-update:"
 )
 
 // resolveSubagent resolves a model-facing address to one live subagent of the
@@ -975,9 +970,9 @@ func (e *Engine) ownerQuietWindow(ctx context.Context, session *store.QualityAge
 		control.nextWake = ptrTime(open)
 		control.scheduleReason = "the owner update window opens"
 	}
-	noticeSeq := e.deferOwnerUpdate(ctx, session, open)
+	e.deferOwnerUpdate(ctx, session, open)
 	if control != nil {
-		control.deferredInputSeq = noticeSeq
+		control.deferredOwnerUpdateDue = ptrTime(open)
 	}
 	refused := tool.NewError(tool.CodeResourceExhausted,
 		fmt.Sprintf("the owner received a message from you %s ago; the owner update window is %d minutes",
@@ -986,28 +981,67 @@ func (e *Engine) ownerQuietWindow(ctx context.Context, session *store.QualityAge
 	return refused
 }
 
-// deferOwnerUpdate leaves the pending input that makes the scheduled wake a model
-// wake. The wake number is the refused wake's, so a retried wake appends the same
-// keyed row instead of a second notice. It returns the row's seq, which the release
-// path must not read as newly arrived work.
-func (e *Engine) deferOwnerUpdate(ctx context.Context, session *store.QualityAgentSessionMessage, due time.Time) int64 {
-	notice := &store.QualityAgentTranscriptMessage{
-		Wake:           session.WakeCount + 1,
-		Role:           storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
-		Origin:         storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE,
-		Content:        fmt.Sprintf("[deferred owner update] The owner update window opens at %s. Publish the settled update the previous wake withheld, or end the wake without messaging.", due.UTC().Format(time.RFC3339)),
-		SenderName:     "runtime",
-		Intent:         storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_MESSAGE,
-		Audience:       storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL,
-		IdempotencyKey: deferredOwnerUpdateKeyPrefix + due.UTC().Format(time.RFC3339),
+// deferredOwnerUpdateDue returns the instant a pending deferred-publication notice is
+// due. The key carries the instant so an intervening wake can compare it with its own
+// clock instead of trusting the wake prompt.
+func deferredOwnerUpdateDue(pending []*store.QualityAgentTranscriptMessage) (time.Time, bool) {
+	for _, message := range pending {
+		rest, ok := strings.CutPrefix(message.IdempotencyKey, store.QualityAgentDeferredOwnerUpdateKeyPrefix)
+		if !ok {
+			continue
+		}
+		// The key is prefix + wake + ":" + RFC3339; the timestamp itself carries colons.
+		parts := strings.SplitN(rest, ":", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		due, err := time.Parse(time.RFC3339, parts[1])
+		if err != nil {
+			continue
+		}
+		return due, true
 	}
-	created, err := e.appendMessage(ctx, session, notice)
-	if err != nil {
+	return time.Time{}, false
+}
+
+// rearmDeferredOwnerUpdate renews a deferral this wake consumed without publishing.
+// An owner question or a subagent request can wake the lead before the window opens;
+// without the re-arm that wake ends the deferral and the withheld conclusion is lost.
+// When the due wake itself consumed the notice and did not publish, the model had its
+// chance and the deferral ends instead of waking forever.
+func (e *Engine) rearmDeferredOwnerUpdate(ctx context.Context, session *store.QualityAgentSessionMessage, control *wakeControl, due time.Time, had bool) {
+	if !had || control == nil || control.ownerChatWritten || control.deferredOwnerUpdateDue != nil {
+		return
+	}
+	if !due.After(e.now()) {
+		return
+	}
+	e.deferOwnerUpdate(ctx, session, due)
+	if control.nextWake == nil || control.nextWake.After(due) {
+		control.nextWake = ptrTime(due)
+		control.scheduleReason = "the owner update window opens"
+	}
+}
+
+// deferOwnerUpdate leaves the pending input that makes the scheduled wake a model
+// wake. The key is wake-scoped so a retry of the same wake dedupes while a later
+// wake's re-arm appends a fresh row above the consumed watermark.
+func (e *Engine) deferOwnerUpdate(ctx context.Context, session *store.QualityAgentSessionMessage, due time.Time) {
+	notice := &store.QualityAgentTranscriptMessage{
+		Wake:       session.WakeCount + 1,
+		Role:       storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
+		Origin:     storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE,
+		Content:    fmt.Sprintf("[deferred owner update] The owner update window opens at %s. Publish the settled update the previous wake withheld, or end the wake without messaging.", due.UTC().Format(time.RFC3339)),
+		SenderName: "runtime",
+		Intent:     storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_MESSAGE,
+		Audience:   storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL,
+		IdempotencyKey: fmt.Sprintf("%s%d:%s", store.QualityAgentDeferredOwnerUpdateKeyPrefix,
+			session.WakeCount+1, due.UTC().Format(time.RFC3339)),
+	}
+	if _, err := e.appendMessage(ctx, session, notice); err != nil {
 		slog.Warn("failed to leave the deferred owner update notice",
 			slog.String("session", session.ResourceID), log.WithError(err))
-		return 0
 	}
-	return created.Seq
 }
 
 // ownerMessageOncePerWakeError refuses a second owner chat message in one wake. The

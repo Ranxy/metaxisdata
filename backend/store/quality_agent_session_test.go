@@ -298,6 +298,19 @@ func TestQualityAgentDeliveryCoalescesLeadWakes(t *testing.T) {
 		storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_SUBAGENT, now))
 }
 
+// The release path asks whether a real input arrived during the wake. The runtime's
+// own deferred-publication notice is not new work: counting it would wake the lead
+// immediately, consume the notice before the window opens, and drop the withheld
+// conclusion.
+func TestMaxQualityAgentInputSeqExcludesTheDeferredOwnerUpdateNotice(t *testing.T) {
+	t.Parallel()
+
+	require.Contains(t, maxQualityAgentInputSeqAfterQuery, "idempotency_key NOT LIKE $8")
+	requirePlaceholdersMatchArgs(t, maxQualityAgentInputSeqAfterQuery,
+		[]any{int64(1), int64(2), int16(2), int16(2), int16(3), int16(7), int16(8),
+			QualityAgentDeferredOwnerUpdateKeyPrefix + "%"})
+}
+
 // The coalesced instant is what the delivery writes; the query must keep an earlier
 // due time so a wake the runner already scheduled is not delayed.
 func TestDeliverQualityAgentMessageQueryPinsTheCoalescedWake(t *testing.T) {
