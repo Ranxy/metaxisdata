@@ -585,7 +585,7 @@ func conversationToolSpecs() []toolSpec {
 		},
 		{
 			name:        "ask_owner",
-			description: "Ask the owner one or more questions, optionally with clickable options and covering several requests. Use questions for the batch form; the legacy question form is still accepted for a single decision. Put every related decision of this wake in one ask: a wake delivers at most one owner message. This writes an owner-visible message and rings the doorbell; end the wake after it.",
+			description: "Ask the owner one or more questions, optionally with clickable options and covering several requests. Use questions for the batch form; the legacy question form is still accepted for a single decision. Put every related decision of this wake in one ask: a wake delivers at most one owner message. An ask is a decision lane and is not delayed by the owner update window. This writes an owner-visible message and rings the doorbell; end the wake after it.",
 			parameters:  map[string]any{"type": "object", "properties": askOwnerParameters(), "required": []string{"questions"}},
 			meta:        internalMeta(),
 		},

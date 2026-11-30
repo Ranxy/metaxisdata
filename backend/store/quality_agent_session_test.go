@@ -312,19 +312,21 @@ func TestDeliverQualityAgentMessageQueryPinsTheCoalescedWake(t *testing.T) {
 	requirePlaceholdersMatchArgs(t, deliverQualityAgentMessageQuery, []any{int64(1), time.Now()})
 }
 
-// The quiet window reads the newest owner-visible assistant row, not any row: the
-// owner's own message and an internal note must not reset it, and the audience index
-// (session_id, audience, seq) is the read's dependency.
-func TestLatestQualityAgentOwnerMessageQueryPinsTheOwnerAudience(t *testing.T) {
+// The quiet window reads the newest model-authored owner chat row: the owner's own
+// message, a withdrawal notice, a published report and a runner note must not reset it,
+// and the audience index (session_id, audience, seq) is the read's dependency.
+func TestLatestQualityAgentOwnerChatMessageQueryPinsTheChatRows(t *testing.T) {
 	t.Parallel()
 
 	for _, fragment := range []string{
 		"role = $2",
 		"audience = $3",
+		"origin = $4",
+		"intent IN ($5, $6)",
 		"ORDER BY seq DESC LIMIT 1",
 	} {
-		require.Contains(t, latestQualityAgentOwnerMessageAtQuery, fragment)
+		require.Contains(t, latestQualityAgentOwnerChatMessageQuery, fragment)
 	}
-	requirePlaceholdersMatchArgs(t, latestQualityAgentOwnerMessageAtQuery,
-		[]any{int64(1), int16(2), int16(1)})
+	requirePlaceholdersMatchArgs(t, latestQualityAgentOwnerChatMessageQuery,
+		[]any{int64(1), int16(2), int16(1), int16(5), int16(1), int16(3)})
 }

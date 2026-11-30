@@ -922,7 +922,7 @@ func (e *Engine) replyOwner(ctx context.Context, session *store.QualityAgentSess
 				return "", ownerMessageOncePerWakeError()
 			}
 		} else if !control.ownerAsked {
-			if refused := e.ownerQuietWindow(ctx, session); refused != nil {
+			if refused := e.ownerQuietWindow(ctx, session, control, key); refused != nil {
 				e.metrics.ObserveAgentOwnerMessageRefused("quiet-window")
 				return "", refused
 			}
@@ -935,23 +935,41 @@ func (e *Engine) replyOwner(ctx context.Context, session *store.QualityAgentSess
 }
 
 // ownerQuietWindow refuses an owner update that lands inside the quiet window of the
-// previous one. A wake the owner asked for is exempt: it is an answer, and silence is
-// not an option while the owner is waiting. A failed read does not silence the
-// channel; the next wake can still refuse a second message.
-func (e *Engine) ownerQuietWindow(ctx context.Context, session *store.QualityAgentSessionMessage) error {
-	lastAt, ok, err := e.store.LatestQualityAgentOwnerMessageAt(ctx, session.ID)
+// previous chat message. The refusal schedules the wake for the instant the window
+// opens, because nothing else would: without it the settled conclusion the update was
+// carrying waits for the idle cadence (a day). A wake the owner asked for is exempt
+// (it is an answer, and silence is not an option while the owner is waiting), and a
+// failed read does not silence the channel.
+func (e *Engine) ownerQuietWindow(ctx context.Context, session *store.QualityAgentSessionMessage, control *wakeControl, key string) error {
+	lastAt, lastKey, ok, err := e.store.LatestQualityAgentOwnerChatMessage(ctx, session.ID)
 	if err != nil {
-		slog.Warn("failed to read the last owner message; the update is allowed",
+		slog.Warn("failed to read the last owner chat message; the update is allowed",
 			slog.String("session", session.ResourceID), log.WithError(err))
 		return nil
 	}
-	if !ok || e.now().Sub(lastAt) >= ownerUpdateQuietWindow {
+	if !ok {
 		return nil
 	}
+	// The newest row is the message a retried wake is writing again. Its append is
+	// idempotent by key, so it must not be refused as a second publication.
+	if lastKey == key {
+		return nil
+	}
+	elapsed := e.now().Sub(lastAt)
+	if elapsed >= ownerUpdateQuietWindow {
+		return nil
+	}
+	if control != nil {
+		open := lastAt.Add(ownerUpdateQuietWindow + time.Second)
+		if control.nextWake == nil || control.nextWake.After(open) {
+			control.nextWake = ptrTime(open)
+			control.scheduleReason = "the owner update window opens"
+		}
+	}
 	refused := tool.NewError(tool.CodeResourceExhausted,
-		fmt.Sprintf("the owner received a message from you inside the %d-minute owner update window",
-			int(ownerUpdateQuietWindow/time.Minute)))
-	refused.Hint = "End the wake. Finish the investigation and send one consolidated message in a later wake, or call ask_owner now if the owner must decide something."
+		fmt.Sprintf("the owner received a message from you %s ago; the owner update window is %d minutes",
+			elapsed.Round(time.Second), int(ownerUpdateQuietWindow/time.Minute)))
+	refused.Hint = "End the wake. This wake is rescheduled for when the window opens; send the one consolidated message then, or call ask_owner now if the owner must decide something."
 	return refused
 }
 
@@ -1055,7 +1073,7 @@ func (e *Engine) createOwnerAsk(ctx context.Context, session *store.QualityAgent
 	key := fmt.Sprintf("ownerask:%d:%x", session.WakeCount+1, contentHash(summary+"|"+dedupeKey))
 	normalized, summaryMarkdown, summaryPlain, _ := e.normalizeAskQuestions(ctx, session, resolved)
 	now := e.now()
-	ask, err := e.store.CreateQualityAgentAskAtomic(ctx, &store.QualityAgentAskMessage{
+	ask, created, err := e.store.CreateQualityAgentAskDeduped(ctx, &store.QualityAgentAskMessage{
 		WorkspaceID: session.WorkspaceID,
 		AgentID:     session.AgentID,
 		Kind:        store.QualityAgentAskKindQuestion,
@@ -1076,19 +1094,25 @@ func (e *Engine) createOwnerAsk(ctx context.Context, session *store.QualityAgent
 	if err != nil {
 		return nil, err
 	}
-	e.metrics.ObserveAgentOwnerMessage("question")
-	if control != nil {
-		control.ownerFacing = true
-		control.ownerMessageWritten = true
-		control.ownerChatWritten = true
-		control.ownerChatKey = key
-	}
-	if e.askNotifier != nil {
-		targets := make([]string, 0, len(requests))
-		for _, request := range requests {
-			targets = append(targets, request.TargetGUID)
+	// A duplicate ask finds the open card and writes no owner row: it must not count
+	// as a publication, spend the wake's one chat message, or ring the doorbell a
+	// second time. The slot stays free for the settled update the wake actually woke
+	// to deliver.
+	if created {
+		e.metrics.ObserveAgentOwnerMessage("question")
+		if control != nil {
+			control.ownerFacing = true
+			control.ownerMessageWritten = true
+			control.ownerChatWritten = true
+			control.ownerChatKey = key
 		}
-		e.askNotifier(ctx, AskNotice{AgentID: session.AgentID, Ask: ask, RequestCount: len(requests), Targets: targets})
+		if e.askNotifier != nil {
+			targets := make([]string, 0, len(requests))
+			for _, request := range requests {
+				targets = append(targets, request.TargetGUID)
+			}
+			e.askNotifier(ctx, AskNotice{AgentID: session.AgentID, Ask: ask, RequestCount: len(requests), Targets: targets})
+		}
 	}
 	return ask, nil
 }

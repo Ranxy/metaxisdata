@@ -70,7 +70,7 @@ type Store interface {
 	CreateQualityMemory(ctx context.Context, input *store.CreateQualityMemoryInput) (*store.QualityMemoryMessage, error)
 	AppendQualityAgentTranscriptMessage(ctx context.Context, input *store.QualityAgentTranscriptMessage) (*store.QualityAgentTranscriptMessage, error)
 	ListQualityAgentTranscriptMessages(ctx context.Context, find *store.FindQualityAgentTranscriptMessage) ([]*store.QualityAgentTranscriptMessage, error)
-	LatestQualityAgentOwnerMessageAt(ctx context.Context, sessionID int64) (time.Time, bool, error)
+	LatestQualityAgentOwnerChatMessage(ctx context.Context, sessionID int64) (time.Time, string, bool, error)
 	CreateQualityAgentFile(ctx context.Context, input *store.CreateQualityAgentFileInput) (*store.QualityAgentFile, error)
 	GetQualityAgentFileBySessionKey(ctx context.Context, sessionID int64, idempotencyKey string) (*store.QualityAgentFile, error)
 	ListQualityAgentFilesByResourceIDs(ctx context.Context, sessionID int64, resourceIDs []string) ([]*store.QualityAgentFile, error)
@@ -110,7 +110,7 @@ type Store interface {
 	ResolveQualityAgentRequestsForCase(ctx context.Context, agentID int64, caseResourceID string, at time.Time) (int64, error)
 
 	CreateQualityAgentAsk(ctx context.Context, message *store.QualityAgentAskMessage) (*store.QualityAgentAskMessage, error)
-	CreateQualityAgentAskAtomic(ctx context.Context, ask *store.QualityAgentAskMessage, lead *store.QualityAgentSessionMessage, message *store.QualityAgentTranscriptMessage, requests []*store.QualityAgentRequestMessage, at time.Time) (*store.QualityAgentAskMessage, error)
+	CreateQualityAgentAskDeduped(ctx context.Context, ask *store.QualityAgentAskMessage, lead *store.QualityAgentSessionMessage, message *store.QualityAgentTranscriptMessage, requests []*store.QualityAgentRequestMessage, at time.Time) (*store.QualityAgentAskMessage, bool, error)
 	ResolveQualityAgentAskIfDrained(ctx context.Context, askID int64, at time.Time) (bool, error)
 	GetQualityAgentAskByResourceID(ctx context.Context, resourceID string) (*store.QualityAgentAskMessage, error)
 	ListQualityAgentAsks(ctx context.Context, agentID int64, statuses []store.QualityAgentAskStatus, limit int) ([]*store.QualityAgentAskMessage, error)

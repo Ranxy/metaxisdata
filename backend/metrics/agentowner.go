@@ -24,7 +24,7 @@ func newOwnerMetrics() ownerMetrics {
 			Namespace: namespace,
 			Subsystem: "agent",
 			Name:      "owner_messages_total",
-			Help:      "Owner-visible messages an agent wrote, by intent.",
+			Help:      "Owner-visible messages the agent engine wrote, by intent; runner-generated notes are not counted.",
 		}, []string{"intent"}),
 		refused: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: namespace,

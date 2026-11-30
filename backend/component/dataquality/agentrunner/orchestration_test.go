@@ -2,6 +2,8 @@ package agentrunner
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -359,6 +361,21 @@ func TestAnAskSpendsTheWakesOneOwnerMessage(t *testing.T) {
 	require.Len(t, stores.asks, 1)
 }
 
+// ownerChatRow seeds one model-written owner chat message, the row the quiet window
+// measures from.
+func ownerChatRow(sessionID int64, at time.Time, key string) *store.QualityAgentTranscriptMessage {
+	return &store.QualityAgentTranscriptMessage{
+		SessionID:      sessionID,
+		Role:           storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
+		Origin:         storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL,
+		Intent:         storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_MESSAGE,
+		Audience:       storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
+		Content:        "the earlier conclusion",
+		IdempotencyKey: key,
+		CreatedAt:      at,
+	}
+}
+
 // The quiet window is a publication rate, not a silence rule: an answer to the owner
 // and a decision the owner must make are exempt, because the owner is already waiting
 // on those.
@@ -367,33 +384,32 @@ func TestOwnerReplyInsideTheQuietWindowIsRefused(t *testing.T) {
 
 	stores, lead, _ := orchestrationStore()
 	now := time.Unix(10_000, 0).UTC()
-	stores.messages = append(stores.messages, &store.QualityAgentTranscriptMessage{
-		SessionID: lead.ID, Role: storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
-		Audience:  storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
-		Content:   "the earlier conclusion",
-		CreatedAt: now.Add(-2 * time.Minute),
-	})
+	earlier := now.Add(-2 * time.Minute)
+	stores.messages = append(stores.messages, ownerChatRow(lead.ID, earlier, "ownermsg:1:aa"))
 	engine := &Engine{store: stores, now: func() time.Time { return now }}
+	control := &wakeControl{wake: 2}
 
-	_, err := engine.replyOwner(context.Background(), lead, `{"message":"a correction"}`, &wakeControl{wake: 2})
+	_, err := engine.replyOwner(context.Background(), lead, `{"message":"a correction"}`, control)
 	var toolErr *tool.Error
 	require.ErrorAs(t, err, &toolErr)
 	require.Equal(t, tool.CodeResourceExhausted, toolErr.Code)
 	require.Contains(t, err.Error(), "owner update window")
 	require.Len(t, ownerMessages(stores.messages), 1, "the refused update writes nothing")
+
+	// The refusal is not the end of the conclusion: the wake is due when the window
+	// opens, because nothing else would wake the lead before the idle cadence.
+	require.NotNil(t, control.nextWake, "the refusal must schedule the wake that publishes")
+	require.Equal(t, earlier.Add(ownerUpdateQuietWindow+time.Second), *control.nextWake)
+	require.Equal(t, "the owner update window opens", control.scheduleReason)
 }
 
-func TestOwnerReplyAfterTheQuietWindowIsDelivered(t *testing.T) {
+// The boundary is inclusive: a message published exactly one window ago is outside it.
+func TestOwnerReplyAtTheQuietWindowBoundaryIsDelivered(t *testing.T) {
 	t.Parallel()
 
 	stores, lead, _ := orchestrationStore()
 	now := time.Unix(10_000, 0).UTC()
-	stores.messages = append(stores.messages, &store.QualityAgentTranscriptMessage{
-		SessionID: lead.ID, Role: storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
-		Audience:  storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
-		Content:   "the earlier conclusion",
-		CreatedAt: now.Add(-ownerUpdateQuietWindow - time.Minute),
-	})
+	stores.messages = append(stores.messages, ownerChatRow(lead.ID, now.Add(-ownerUpdateQuietWindow), "ownermsg:1:aa"))
 	engine := &Engine{store: stores, now: func() time.Time { return now }}
 
 	_, err := engine.replyOwner(context.Background(), lead, `{"message":"a settled update"}`, &wakeControl{wake: 2})
@@ -402,21 +418,148 @@ func TestOwnerReplyAfterTheQuietWindowIsDelivered(t *testing.T) {
 }
 
 // A wake the owner asked for is an answer, and waiting for the quiet window would
-// leave the owner's question unanswered.
+// leave the owner's question unanswered. It also schedules nothing: the wake is not
+// being withheld.
 func TestOwnerQuestionWakeIsNotSubjectToTheQuietWindow(t *testing.T) {
 	t.Parallel()
 
 	stores, lead, _ := orchestrationStore()
 	now := time.Unix(10_000, 0).UTC()
-	stores.messages = append(stores.messages, &store.QualityAgentTranscriptMessage{
-		SessionID: lead.ID, Role: storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
-		Audience:  storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
-		Content:   "the earlier conclusion",
-		CreatedAt: now.Add(-time.Minute),
-	})
+	stores.messages = append(stores.messages, ownerChatRow(lead.ID, now.Add(-time.Minute), "ownermsg:1:aa"))
 	engine := &Engine{store: stores, now: func() time.Time { return now }}
+	control := &wakeControl{wake: 2, ownerAsked: true}
 
-	_, err := engine.replyOwner(context.Background(), lead, `{"message":"here is the answer"}`, &wakeControl{wake: 2, ownerAsked: true})
+	_, err := engine.replyOwner(context.Background(), lead, `{"message":"here is the answer"}`, control)
 	require.NoError(t, err)
 	require.Len(t, ownerMessages(stores.messages), 2)
+	require.Nil(t, control.nextWake)
+}
+
+// Only model-authored chat starts the window. A withdrawal notice, a published report
+// and a runner note are card state, so a wake that wrote one may still publish the
+// update it woke to deliver.
+func TestOwnerChatWindowIgnoresCardStateAndRunnerRows(t *testing.T) {
+	t.Parallel()
+
+	stores, lead, _ := orchestrationStore()
+	now := time.Unix(10_000, 0).UTC()
+	stores.messages = append(stores.messages,
+		&store.QualityAgentTranscriptMessage{
+			SessionID: lead.ID, Role: storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
+			Origin:    storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL,
+			Intent:    storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_NOTICE,
+			Audience:  storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
+			CreatedAt: now.Add(-time.Minute),
+		},
+		&store.QualityAgentTranscriptMessage{
+			SessionID: lead.ID, Role: storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
+			Origin:    storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL,
+			Intent:    storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_REPORT,
+			Audience:  storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
+			CreatedAt: now.Add(-time.Minute),
+		},
+		&store.QualityAgentTranscriptMessage{
+			SessionID: lead.ID, Role: storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
+			Origin:    storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_RUNNER,
+			Intent:    storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_MESSAGE,
+			Audience:  storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
+			CreatedAt: now.Add(-time.Minute),
+		})
+	engine := &Engine{store: stores, now: func() time.Time { return now }}
+
+	_, err := engine.replyOwner(context.Background(), lead, `{"message":"the settled update"}`, &wakeControl{wake: 2})
+	require.NoError(t, err)
+	require.Len(t, ownerMessages(stores.messages), 4)
+}
+
+// A wake that crashed after landing its owner message is retried with a new wake
+// control and the same message. The newest chat row is that message, so the retry is
+// allowed instead of being refused as a second publication.
+func TestOwnerReplyRetryOfTheMessageThatLandedIsAllowed(t *testing.T) {
+	t.Parallel()
+
+	stores, lead, _ := orchestrationStore()
+	now := time.Unix(10_000, 0).UTC()
+	message := "the settled conclusion"
+	key := ownerMessageIdempotencyKey(lead, message, nil)
+	stores.messages = append(stores.messages, ownerChatRow(lead.ID, now.Add(-time.Minute), key))
+	engine := &Engine{store: stores, now: func() time.Time { return now }}
+
+	_, err := engine.replyOwner(context.Background(), lead, fmt.Sprintf(`{"message":%q}`, message), &wakeControl{wake: 2})
+	require.NoError(t, err)
+	require.Len(t, ownerMessages(stores.messages), 1, "the retry finds the row it wrote")
+}
+
+// A failed read must not silence the owner channel; the next wake can still refuse.
+func TestOwnerQuietWindowFailsOpen(t *testing.T) {
+	t.Parallel()
+
+	stores, lead, _ := orchestrationStore()
+	stores.latestOwnerErr = errors.New("metadata database unavailable")
+	engine := NewEngine(stores)
+
+	_, err := engine.replyOwner(context.Background(), lead, `{"message":"the settled update"}`, &wakeControl{wake: 2})
+	require.NoError(t, err)
+	require.Len(t, ownerMessages(stores.messages), 1)
+}
+
+// An ask is a decision lane and is not delayed by the chat window, but it still spends
+// the wake's one message slot.
+func TestAnAskIsNotDelayedByTheOwnerUpdateWindow(t *testing.T) {
+	t.Parallel()
+
+	stores, lead, _ := orchestrationStore()
+	now := time.Unix(10_000, 0).UTC()
+	stores.messages = append(stores.messages, ownerChatRow(lead.ID, now.Add(-time.Minute), "ownermsg:1:aa"))
+	engine := &Engine{store: stores, now: func() time.Time { return now }}
+	control := &wakeControl{wake: 2}
+
+	_, err := engine.askOwner(context.Background(), lead, `{"question":"Pause the check?"}`, control)
+	require.NoError(t, err)
+	_, err = engine.replyOwner(context.Background(), lead, `{"message":"and the context"}`, control)
+	require.ErrorContains(t, err, "one owner message")
+}
+
+// A duplicate ask returns the open card without writing an owner row, so it must not
+// count as a publication or spend the slot the wake needs for its settled update.
+func TestDedupedAskDoesNotSpendTheWakesOwnerSlot(t *testing.T) {
+	t.Parallel()
+
+	stores, lead, _ := orchestrationStore()
+	engine := NewEngine(stores)
+	first := &wakeControl{wake: 2}
+	_, err := engine.askOwner(context.Background(), lead, `{"question":"Keep the check?"}`, first)
+	require.NoError(t, err)
+	require.Len(t, stores.asks, 1)
+
+	second := &wakeControl{wake: 3}
+	_, err = engine.askOwner(context.Background(), lead, `{"question":"Keep the check?"}`, second)
+	require.NoError(t, err)
+	require.Len(t, stores.asks, 1, "the duplicate ask finds the open card")
+	require.False(t, second.ownerChatWritten, "a deduped ask writes no owner row")
+
+	_, err = engine.replyOwner(context.Background(), lead, `{"message":"the settled update"}`, second)
+	require.NoError(t, err, "the slot is still free for the wake's own update")
+	require.Len(t, ownerMessages(stores.messages), 2)
+}
+
+// A withdrawal notice is card state, not chat: cancelling a stale ask must not consume
+// the wake's one chat message.
+func TestCancelAskDoesNotSpendTheWakesChatMessage(t *testing.T) {
+	t.Parallel()
+
+	stores, lead, _ := orchestrationStore()
+	ask := &store.QualityAgentAskMessage{
+		ID: 21, ResourceID: "a1", WorkspaceID: "ws", AgentID: 7,
+		Kind: store.QualityAgentAskKindQuestion, Status: store.QualityAgentAskStatusOpen,
+		ConversationSessionID: &lead.ID,
+	}
+	stores.asks = []*store.QualityAgentAskMessage{ask}
+	engine := NewEngine(stores)
+	control := &wakeControl{wake: 2}
+
+	_, err := engine.cancelAsk(context.Background(), lead, `{"ask":"a1","message":"withdrawn"}`, control)
+	require.NoError(t, err)
+	_, err = engine.replyOwner(context.Background(), lead, `{"message":"the settled update"}`, control)
+	require.NoError(t, err, "the notice does not spend the chat slot or start the window")
 }

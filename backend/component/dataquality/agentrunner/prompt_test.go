@@ -303,7 +303,9 @@ func TestLeadPromptMakesOwnerUpdatesSettledPublications(t *testing.T) {
 		"Never send an interim state",
 		"A finding still under investigation produces no owner message",
 		"One investigation produces one message",
-		"correction that would itself need a correction",
+		"would itself need a correction",
+		"Your last owner chat message starts a ten-minute window",
+		"An ask is not delayed by the window",
 		"You do not open investigations",
 		"A wake may write at most one owner update",
 	} {

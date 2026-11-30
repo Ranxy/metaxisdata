@@ -260,6 +260,8 @@ func TestNilMetricsIsNoop(t *testing.T) {
 	m.CountLineageValidationTrigger(ValidationTriggerQueued)
 	m.ObserveLineageValidationPass(ValidationPassOK, time.Second, 1, 2)
 	m.CountInstanceConnectionTryAcquireRejected()
+	m.ObserveAgentOwnerMessage("message")
+	m.ObserveAgentOwnerMessageRefused("quiet-window")
 }
 
 // TestLabelMappings pins the enum-to-label mapping. The values are part of the

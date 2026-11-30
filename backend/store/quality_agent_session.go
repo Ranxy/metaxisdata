@@ -1571,30 +1571,38 @@ func (s *Store) DeliverQualityAgentMessage(ctx context.Context, session *Quality
 	return message, nil
 }
 
-// latestQualityAgentOwnerMessageAtQuery reads the newest owner-visible assistant row
-// of one session. The engine's owner update quiet window reads it; the audience index
-// (session_id, audience, seq) covers the read.
-const latestQualityAgentOwnerMessageAtQuery = `
-		SELECT created_at FROM quality_agent_message
+// latestQualityAgentOwnerChatMessageQuery reads the newest model-authored owner chat
+// row of one session: a reply, an answer or an ask. A withdrawal notice and a
+// published report are card state, and a runner note is not the model's chat, so none
+// of them start the owner update window. The audience index (session_id, audience,
+// seq) bounds the scan; the origin and intent filters are applied per row.
+const latestQualityAgentOwnerChatMessageQuery = `
+		SELECT created_at, idempotency_key FROM quality_agent_message
 		WHERE session_id = $1 AND role = $2 AND audience = $3
+			AND origin = $4 AND intent IN ($5, $6)
 		ORDER BY seq DESC LIMIT 1`
 
-// LatestQualityAgentOwnerMessageAt reports when the session last published an
-// owner-visible message. ok is false when the conversation has never published one,
-// which is not an error and not a zero time the quiet window can compare against.
-func (s *Store) LatestQualityAgentOwnerMessageAt(ctx context.Context, sessionID int64) (time.Time, bool, error) {
+// LatestQualityAgentOwnerChatMessage reports when the session last published an owner
+// chat message, and that row's idempotency key. ok is false when the conversation has
+// never published one. The key lets a retried wake recognize the message it already
+// landed instead of refusing its own row as a second publication.
+func (s *Store) LatestQualityAgentOwnerChatMessage(ctx context.Context, sessionID int64) (time.Time, string, bool, error) {
 	var at time.Time
-	err := s.GetDB().QueryRowContext(ctx, latestQualityAgentOwnerMessageAtQuery,
+	var key string
+	err := s.GetDB().QueryRowContext(ctx, latestQualityAgentOwnerChatMessageQuery,
 		sessionID,
 		int16(storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT),
-		int16(storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER)).Scan(&at)
+		int16(storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER),
+		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL),
+		int16(storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_MESSAGE),
+		int16(storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_QUESTION)).Scan(&at, &key)
 	if errors.Is(err, sql.ErrNoRows) {
-		return time.Time{}, false, nil
+		return time.Time{}, "", false, nil
 	}
 	if err != nil {
-		return time.Time{}, false, errors.Wrap(err, "failed to read the last owner message")
+		return time.Time{}, "", false, errors.Wrap(err, "failed to read the last owner chat message")
 	}
-	return at, true, nil
+	return at, key, true, nil
 }
 
 // HasActionableQualityExecutionsSince reports whether a target produced a failure,
