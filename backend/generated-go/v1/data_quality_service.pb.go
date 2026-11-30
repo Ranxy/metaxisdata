@@ -17625,11 +17625,19 @@ func (x *SendQualityAgentMessageRequest) GetAnswers() []*QualityAgentAnswer {
 type ListQualityAgentConversationMessagesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Format: workspaces/{workspace}/qualityAgents/{quality_agent}
-	Parent    string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
-	PageSize  int32  `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	Parent   string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
+	PageSize int32  `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// A page token from a previous response; walks towards older messages. Mutually
+	// exclusive with after_seq and before_seq.
 	PageToken string `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
-	// Return messages with seq greater than this; the polling watermark.
-	AfterSeq      int64 `protobuf:"varint,4,opt,name=after_seq,json=afterSeq,proto3" json:"after_seq,omitempty"`
+	// Return messages with seq greater than this, ascending; the polling watermark.
+	// Mutually exclusive with page_token and before_seq.
+	AfterSeq int64 `protobuf:"varint,4,opt,name=after_seq,json=afterSeq,proto3" json:"after_seq,omitempty"`
+	// Return the page of messages with seq less than this, newest first (the caller
+	// reverses it). It is how the UI walks older history while a live reply appends
+	// rows; the offset page_token cannot stay anchored under appends.
+	// Mutually exclusive with page_token and after_seq.
+	BeforeSeq     int64 `protobuf:"varint,5,opt,name=before_seq,json=beforeSeq,proto3" json:"before_seq,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -17688,6 +17696,13 @@ func (x *ListQualityAgentConversationMessagesRequest) GetPageToken() string {
 func (x *ListQualityAgentConversationMessagesRequest) GetAfterSeq() int64 {
 	if x != nil {
 		return x.AfterSeq
+	}
+	return 0
+}
+
+func (x *ListQualityAgentConversationMessagesRequest) GetBeforeSeq() int64 {
+	if x != nil {
+		return x.BeforeSeq
 	}
 	return 0
 }
@@ -25548,14 +25563,16 @@ const file_v1_data_quality_service_proto_rawDesc = "" +
 	"\breply_to\x18\x04 \x01(\tB \xfaA\x1d\n" +
 	"\x1bmetaxisdata/QualityAgentAskR\areplyTo\x12A\n" +
 	"\x06intent\x18\x05 \x01(\x0e2).metaxisdata.v1.QualityAgentMessageIntentR\x06intent\x12<\n" +
-	"\aanswers\x18\x06 \x03(\v2\".metaxisdata.v1.QualityAgentAnswerR\aanswers\"\xc0\x01\n" +
+	"\aanswers\x18\x06 \x03(\v2\".metaxisdata.v1.QualityAgentAnswerR\aanswers\"\xdf\x01\n" +
 	"+ListQualityAgentConversationMessagesRequest\x128\n" +
 	"\x06parent\x18\x01 \x01(\tB \xe0A\x02\xfaA\x1a\n" +
 	"\x18metaxisdata/QualityAgentR\x06parent\x12\x1b\n" +
 	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
 	"page_token\x18\x03 \x01(\tR\tpageToken\x12\x1b\n" +
-	"\tafter_seq\x18\x04 \x01(\x03R\bafterSeq\"\xd1\x01\n" +
+	"\tafter_seq\x18\x04 \x01(\x03R\bafterSeq\x12\x1d\n" +
+	"\n" +
+	"before_seq\x18\x05 \x01(\x03R\tbeforeSeq\"\xd1\x01\n" +
 	",ListQualityAgentConversationMessagesResponse\x12y\n" +
 	"#quality_agent_conversation_messages\x18\x01 \x03(\v2*.metaxisdata.v1.QualityAgentSessionMessageR qualityAgentConversationMessages\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xbb\t\n" +

@@ -493,7 +493,13 @@ func (s *DataQualityService) qualityAgentAskForReply(ctx context.Context, worksp
 }
 
 // ListQualityAgentConversationMessages reads the front-office conversation. The
-// owner and administrators may read; the UI polls with after_seq.
+// owner and administrators may read. The read model is the same as the work-session
+// transcript: an offset page token walks the newest page, after_seq polls what was
+// appended since a loaded row, and before_seq scrolls back into older history. The
+// older history is anchored on a seq rather than the offset page token because a
+// live append must not shift the window a caller is walking; a before_seq page
+// therefore carries no next_page_token, and the client keeps asking with the oldest
+// loaded seq for as long as the page comes back full.
 func (s *DataQualityService) ListQualityAgentConversationMessages(ctx context.Context, req *connect.Request[v1pb.ListQualityAgentConversationMessagesRequest]) (*connect.Response[v1pb.ListQualityAgentConversationMessagesResponse], error) {
 	workspaceID, resourceID, err := s.qualityAgentResourceID(ctx, req.Msg.GetParent())
 	if err != nil {
@@ -508,11 +514,18 @@ func (s *DataQualityService) ListQualityAgentConversationMessages(ctx context.Co
 		return nil, err
 	}
 	afterSeq := req.Msg.GetAfterSeq()
+	beforeSeq := req.Msg.GetBeforeSeq()
 	if afterSeq < 0 {
 		return nil, connectErrorInvalid("after_seq cannot be negative")
 	}
-	if afterSeq > 0 && req.Msg.GetPageToken() != "" {
-		return nil, connectErrorInvalid("after_seq and page_token are mutually exclusive")
+	if beforeSeq < 0 {
+		return nil, connectErrorInvalid("before_seq cannot be negative")
+	}
+	if afterSeq > 0 && beforeSeq > 0 {
+		return nil, connectErrorInvalid("after_seq and before_seq are mutually exclusive")
+	}
+	if (afterSeq > 0 || beforeSeq > 0) && req.Msg.GetPageToken() != "" {
+		return nil, connectErrorInvalid("page_token cannot be combined with after_seq or before_seq")
 	}
 	offset, err := parseLimitAndOffset(&pageSize{
 		token:        req.Msg.GetPageToken(),
@@ -529,9 +542,16 @@ func (s *DataQualityService) ListQualityAgentConversationMessages(ctx context.Co
 		Limit:           limit,
 		FrontOfficeOnly: true,
 	}
-	if afterSeq > 0 {
+	switch {
+	case beforeSeq > 0:
+		// Older history anchored to the oldest loaded seq, so a live append cannot
+		// shift the page the caller is walking.
+		find.BeforeSeq = beforeSeq
+		find.NewestFirst = true
+	case afterSeq > 0:
 		find.AfterSeq = afterSeq
-	} else {
+	default:
+		// The newest page: read backwards, then hand the client chronological order.
 		find.NewestFirst = true
 		find.Offset = offset.offset
 	}
@@ -547,7 +567,7 @@ func (s *DataQualityService) ListQualityAgentConversationMessages(ctx context.Co
 		slicesReverse(messages)
 	}
 	response := &v1pb.ListQualityAgentConversationMessagesResponse{}
-	if find.AfterSeq == 0 && more {
+	if find.AfterSeq == 0 && find.BeforeSeq == 0 && more {
 		nextPageToken, tokenErr := offset.getNextPageToken()
 		if tokenErr != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(tokenErr, "failed to marshal next page token"))

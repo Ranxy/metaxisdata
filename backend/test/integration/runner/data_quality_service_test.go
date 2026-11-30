@@ -4036,6 +4036,113 @@ func TestDataQualityAgentWritesRealServerIntegration(t *testing.T) {
 	require.NoError(t, err, "an administrator may read the agent conversation")
 	require.NotEmpty(t, adminConversation.Msg.GetQualityAgentConversationMessages())
 
+	// Older history is anchored on a seq, not on the offset token: the newest page
+	// carries the token while more remains, the client polls with after_seq, and it
+	// scrolls back with before_seq=<oldest loaded seq> so an append cannot shift the
+	// page it is walking. Both follow-up questions make the conversation several
+	// rows deep.
+	for _, body := range []string{"Which tables are stale?", "Which tables are healthy?"} {
+		_, err = fixture.dataQuality.SendQualityAgentMessage(fixture.ctx,
+			withToken(ownerToken, &v1pb.SendQualityAgentMessageRequest{
+				Name:        agent.GetName(),
+				MessageBody: body,
+			}))
+		require.NoError(t, err)
+	}
+	var loadedConversation []*v1pb.QualityAgentSessionMessage
+	require.Eventually(t, func() bool {
+		loaded, err := fixture.dataQuality.ListQualityAgentConversationMessages(fixture.ctx,
+			withToken(ownerToken, &v1pb.ListQualityAgentConversationMessagesRequest{
+				Parent:   agent.GetName(),
+				PageSize: 100,
+			}))
+		if err != nil || len(loaded.Msg.GetQualityAgentConversationMessages()) < 4 {
+			return false
+		}
+		loadedConversation = loaded.Msg.GetQualityAgentConversationMessages()
+		return loadedConversation[len(loadedConversation)-1].GetRole() ==
+			v1pb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT
+	}, 30*time.Second, 250*time.Millisecond,
+		"the conversation never recorded the follow-up questions: %s", fixture.env.ServerLogs())
+	for index := 1; index < len(loadedConversation); index++ {
+		require.Less(t, loadedConversation[index-1].GetSeq(), loadedConversation[index].GetSeq(),
+			"the newest page is chronological")
+	}
+
+	newestPage, err := fixture.dataQuality.ListQualityAgentConversationMessages(fixture.ctx,
+		withToken(ownerToken, &v1pb.ListQualityAgentConversationMessagesRequest{
+			Parent:   agent.GetName(),
+			PageSize: 2,
+		}))
+	require.NoError(t, err)
+	require.Len(t, newestPage.Msg.GetQualityAgentConversationMessages(), 2)
+	require.NotEmpty(t, newestPage.Msg.GetNextPageToken(), "the newest page advertises more history")
+	anchor := newestPage.Msg.GetQualityAgentConversationMessages()[0].GetSeq()
+	olderConversation, err := fixture.dataQuality.ListQualityAgentConversationMessages(fixture.ctx,
+		withToken(ownerToken, &v1pb.ListQualityAgentConversationMessagesRequest{
+			Parent:    agent.GetName(),
+			BeforeSeq: anchor,
+			PageSize:  100,
+		}))
+	require.NoError(t, err)
+	require.Empty(t, olderConversation.Msg.GetNextPageToken(),
+		"an older-history page is anchored and carries no offset token")
+	olderMessages := olderConversation.Msg.GetQualityAgentConversationMessages()
+	require.NotEmpty(t, olderMessages, "older history exists below the newest page")
+	for index, message := range olderMessages {
+		require.Less(t, message.GetSeq(), anchor)
+		if index > 0 {
+			require.Less(t, olderMessages[index-1].GetSeq(), message.GetSeq(),
+				"older history is chronological")
+		}
+	}
+
+	// after_seq returns only what is newer than the caller's watermark, and never a
+	// page token: the poll is its own loop.
+	pollAnchor := loadedConversation[1].GetSeq()
+	polled, err := fixture.dataQuality.ListQualityAgentConversationMessages(fixture.ctx,
+		withToken(ownerToken, &v1pb.ListQualityAgentConversationMessagesRequest{
+			Parent:   agent.GetName(),
+			AfterSeq: pollAnchor,
+			PageSize: 100,
+		}))
+	require.NoError(t, err)
+	require.Empty(t, polled.Msg.GetNextPageToken())
+	polledMessages := polled.Msg.GetQualityAgentConversationMessages()
+	require.NotEmpty(t, polledMessages, "after_seq returns the rows newer than the watermark")
+	for index, message := range polledMessages {
+		require.Greater(t, message.GetSeq(), pollAnchor)
+		if index > 0 {
+			require.Less(t, polledMessages[index-1].GetSeq(), message.GetSeq())
+		}
+	}
+
+	// A page is walked by exactly one cursor: the offset token, after_seq or
+	// before_seq.
+	_, err = fixture.dataQuality.ListQualityAgentConversationMessages(fixture.ctx,
+		withToken(ownerToken, &v1pb.ListQualityAgentConversationMessagesRequest{
+			Parent:    agent.GetName(),
+			BeforeSeq: anchor,
+			PageToken: newestPage.Msg.GetNextPageToken(),
+		}))
+	require.Error(t, err, "before_seq and page_token cannot be combined")
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	_, err = fixture.dataQuality.ListQualityAgentConversationMessages(fixture.ctx,
+		withToken(ownerToken, &v1pb.ListQualityAgentConversationMessagesRequest{
+			Parent:    agent.GetName(),
+			AfterSeq:  anchor,
+			BeforeSeq: anchor,
+		}))
+	require.Error(t, err, "after_seq and before_seq cannot be combined")
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	_, err = fixture.dataQuality.ListQualityAgentConversationMessages(fixture.ctx,
+		withToken(ownerToken, &v1pb.ListQualityAgentConversationMessagesRequest{
+			Parent:    agent.GetName(),
+			BeforeSeq: -1,
+		}))
+	require.Error(t, err, "before_seq cannot be negative")
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+
 	// Adoption is the owner's guardrail: they may turn it off or back to PAUSED, while
 	// ACTIVE stays an administrator decision.
 	adoptionPaused, err := fixture.dataQuality.SetQualityAgentAdoption(fixture.ctx,
