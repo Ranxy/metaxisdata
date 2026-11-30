@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -4096,6 +4097,66 @@ func TestDataQualityAgentWritesRealServerIntegration(t *testing.T) {
 				"older history is chronological")
 		}
 	}
+
+	// Walking the same history two rows at a time must find exactly the rows the
+	// single large page returned: the anchor is the oldest loaded seq, so no row is
+	// skipped or repeated at a page boundary.
+	var walkedHistory []*v1pb.QualityAgentSessionMessage
+	walkAnchor := anchor
+	for page := 0; page < 20; page++ {
+		olderPage, err := fixture.dataQuality.ListQualityAgentConversationMessages(fixture.ctx,
+			withToken(ownerToken, &v1pb.ListQualityAgentConversationMessagesRequest{
+				Parent:    agent.GetName(),
+				BeforeSeq: walkAnchor,
+				PageSize:  2,
+			}))
+		require.NoError(t, err)
+		require.Empty(t, olderPage.Msg.GetNextPageToken(),
+			"an anchored page never carries an offset token")
+		pageMessages := olderPage.Msg.GetQualityAgentConversationMessages()
+		if len(pageMessages) == 0 {
+			break
+		}
+		// Each page is chronological and pages walk towards the start, so prepending
+		// reconstructs the transcript.
+		walkedHistory = slices.Concat(pageMessages, walkedHistory)
+		walkAnchor = pageMessages[0].GetSeq()
+		if len(pageMessages) < 2 {
+			break
+		}
+	}
+	require.Len(t, walkedHistory, len(olderMessages),
+		"paging by small steps finds the same history as one large page")
+	for index := range walkedHistory {
+		require.Equal(t, olderMessages[index].GetSeq(), walkedHistory[index].GetSeq(),
+			"the walked page boundary neither skips nor repeats a row")
+	}
+
+	// A live append above the anchor must not move the page a client is walking: the
+	// same anchor returns the same rows before and after a new owner message lands.
+	readAnchoredRows := func() []int64 {
+		page, err := fixture.dataQuality.ListQualityAgentConversationMessages(fixture.ctx,
+			withToken(ownerToken, &v1pb.ListQualityAgentConversationMessagesRequest{
+				Parent:    agent.GetName(),
+				BeforeSeq: anchor,
+				PageSize:  2,
+			}))
+		require.NoError(t, err)
+		seqs := []int64{}
+		for _, message := range page.Msg.GetQualityAgentConversationMessages() {
+			seqs = append(seqs, message.GetSeq())
+		}
+		return seqs
+	}
+	rowsBeforeAppend := readAnchoredRows()
+	_, err = fixture.dataQuality.SendQualityAgentMessage(fixture.ctx,
+		withToken(ownerToken, &v1pb.SendQualityAgentMessageRequest{
+			Name:        agent.GetName(),
+			MessageBody: "Does the anchored page move when I send this?",
+		}))
+	require.NoError(t, err)
+	require.Equal(t, rowsBeforeAppend, readAnchoredRows(),
+		"an append above the anchor does not shift the older page")
 
 	// after_seq returns only what is newer than the caller's watermark, and never a
 	// page token: the poll is its own loop.

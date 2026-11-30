@@ -6440,9 +6440,9 @@ ListQualityAgentConversationMessagesRequest reads the agent&#39;s conversation.
 | ----- | ---- | ----- | ----------- |
 | parent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{quality_agent} |
 | page_size | [int32](#int32) |  |  |
-| page_token | [string](#string) |  | A page token from a previous response; walks towards older messages. Mutually exclusive with after_seq and before_seq. |
+| page_token | [string](#string) |  | A page token from a previous response; walks the newest page towards older ones. It is an offset, so a live append can repeat or skip a boundary row; walk history with before_seq while replies are still arriving. Mutually exclusive with after_seq and before_seq. |
 | after_seq | [int64](#int64) |  | Return messages with seq greater than this, ascending; the polling watermark. Mutually exclusive with page_token and before_seq. |
-| before_seq | [int64](#int64) |  | Return the page of messages with seq less than this, newest first (the caller reverses it). It is how the UI walks older history while a live reply appends rows; the offset page_token cannot stay anchored under appends. Mutually exclusive with page_token and after_seq. |
+| before_seq | [int64](#int64) |  | Return the page of messages with seq less than this, in chronological order (oldest first). It is how the UI walks older history while a live reply appends rows; the offset page_token cannot stay anchored under appends. The page carries no next_page_token: keep asking with the oldest loaded seq for as long as the page comes back full. Mutually exclusive with page_token and after_seq. |
 
 
 
@@ -6579,9 +6579,9 @@ the request&#39;s parent, so each name is a qualitySuggestions name.
 | ----- | ---- | ----- | ----------- |
 | parent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentSessions/{quality_agent_session} |
 | page_size | [int32](#int32) |  |  |
-| page_token | [string](#string) |  | A page token from a previous response; walks towards older messages. Mutually exclusive with after_seq. |
+| page_token | [string](#string) |  | A page token from a previous response; walks the newest page towards older ones. It is an offset, so a live append can repeat or skip a boundary row; walk history with before_seq while rows are still arriving. Mutually exclusive with after_seq and before_seq. |
 | after_seq | [int64](#int64) |  | Return messages with seq greater than this, ascending; the polling watermark. Mutually exclusive with page_token and before_seq. |
-| before_seq | [int64](#int64) |  | Return the page of messages with seq less than this, newest first (the caller reverses it). It is how the UI walks older history while a live wake appends rows; the offset page_token cannot stay anchored under appends. Mutually exclusive with page_token and after_seq. |
+| before_seq | [int64](#int64) |  | Return the page of messages with seq less than this, in chronological order (oldest first). It is how the UI walks older history while a live wake appends rows; the offset page_token cannot stay anchored under appends. The page carries no next_page_token: keep asking with the oldest loaded seq for as long as the page comes back full. Mutually exclusive with page_token and after_seq. |
 
 
 

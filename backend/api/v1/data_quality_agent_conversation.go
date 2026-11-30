@@ -574,21 +574,14 @@ func (s *DataQualityService) ListQualityAgentConversationMessages(ctx context.Co
 		}
 		response.NextPageToken = nextPageToken
 	}
-	visible := make([]*store.QualityAgentTranscriptMessage, 0, len(messages))
+	// Visibility is owned by the store's FrontOfficeOnly filter: it keeps an owner
+	// question and an owner-audience assistant answer, in SQL, before LIMIT/OFFSET,
+	// so a page size counts only rows the owner can see. Scrubbing the call payloads
+	// stays here: the model's raw tool arguments are not part of the conversation.
 	for _, message := range messages {
-		// The front office is product content only: SYSTEM prompts, ENGINE notes,
-		// wake/event inputs, tool results and compaction rows stay on the work-session
-		// transcript. Only an owner's question and the assistant's answer belong here.
-		// Strip tool calls as well; the model's raw tool arguments are not part of the
-		// owner's conversation.
-		isOwnerQuestion := message.Role == storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER &&
-			message.Origin == storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK
-		if !isOwnerQuestion && message.Role != storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT {
-			continue
-		}
 		message.ToolCalls = &storepb.QualityToolCallList{}
-		visible = append(visible, message)
 	}
+	visible := messages
 	attachments, err := s.qualityAgentMessageAttachments(ctx, visible)
 	if err != nil {
 		return nil, err

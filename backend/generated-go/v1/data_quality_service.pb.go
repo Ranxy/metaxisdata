@@ -17627,16 +17627,20 @@ type ListQualityAgentConversationMessagesRequest struct {
 	// Format: workspaces/{workspace}/qualityAgents/{quality_agent}
 	Parent   string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
 	PageSize int32  `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
-	// A page token from a previous response; walks towards older messages. Mutually
+	// A page token from a previous response; walks the newest page towards older
+	// ones. It is an offset, so a live append can repeat or skip a boundary row;
+	// walk history with before_seq while replies are still arriving. Mutually
 	// exclusive with after_seq and before_seq.
 	PageToken string `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	// Return messages with seq greater than this, ascending; the polling watermark.
 	// Mutually exclusive with page_token and before_seq.
 	AfterSeq int64 `protobuf:"varint,4,opt,name=after_seq,json=afterSeq,proto3" json:"after_seq,omitempty"`
-	// Return the page of messages with seq less than this, newest first (the caller
-	// reverses it). It is how the UI walks older history while a live reply appends
-	// rows; the offset page_token cannot stay anchored under appends.
-	// Mutually exclusive with page_token and after_seq.
+	// Return the page of messages with seq less than this, in chronological order
+	// (oldest first). It is how the UI walks older history while a live reply
+	// appends rows; the offset page_token cannot stay anchored under appends.
+	// The page carries no next_page_token: keep asking with the oldest loaded seq
+	// for as long as the page comes back full. Mutually exclusive with page_token
+	// and after_seq.
 	BeforeSeq     int64 `protobuf:"varint,5,opt,name=before_seq,json=beforeSeq,proto3" json:"before_seq,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -23956,16 +23960,20 @@ type ListQualityAgentSessionMessagesRequest struct {
 	// Format: workspaces/{workspace}/qualityAgentSessions/{quality_agent_session}
 	Parent   string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
 	PageSize int32  `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
-	// A page token from a previous response; walks towards older messages. Mutually
-	// exclusive with after_seq.
+	// A page token from a previous response; walks the newest page towards older
+	// ones. It is an offset, so a live append can repeat or skip a boundary row;
+	// walk history with before_seq while rows are still arriving. Mutually exclusive
+	// with after_seq and before_seq.
 	PageToken string `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	// Return messages with seq greater than this, ascending; the polling watermark.
 	// Mutually exclusive with page_token and before_seq.
 	AfterSeq int64 `protobuf:"varint,4,opt,name=after_seq,json=afterSeq,proto3" json:"after_seq,omitempty"`
-	// Return the page of messages with seq less than this, newest first (the caller
-	// reverses it). It is how the UI walks older history while a live wake appends
-	// rows; the offset page_token cannot stay anchored under appends.
-	// Mutually exclusive with page_token and after_seq.
+	// Return the page of messages with seq less than this, in chronological order
+	// (oldest first). It is how the UI walks older history while a live wake
+	// appends rows; the offset page_token cannot stay anchored under appends.
+	// The page carries no next_page_token: keep asking with the oldest loaded seq
+	// for as long as the page comes back full. Mutually exclusive with page_token
+	// and after_seq.
 	BeforeSeq     int64 `protobuf:"varint,5,opt,name=before_seq,json=beforeSeq,proto3" json:"before_seq,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

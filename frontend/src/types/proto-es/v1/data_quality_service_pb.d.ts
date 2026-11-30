@@ -8026,7 +8026,9 @@ export declare type ListQualityAgentConversationMessagesRequest = Message<"metax
   pageSize: number;
 
   /**
-   * A page token from a previous response; walks towards older messages. Mutually
+   * A page token from a previous response; walks the newest page towards older
+   * ones. It is an offset, so a live append can repeat or skip a boundary row;
+   * walk history with before_seq while replies are still arriving. Mutually
    * exclusive with after_seq and before_seq.
    *
    * @generated from field: string page_token = 3;
@@ -8042,10 +8044,12 @@ export declare type ListQualityAgentConversationMessagesRequest = Message<"metax
   afterSeq: bigint;
 
   /**
-   * Return the page of messages with seq less than this, newest first (the caller
-   * reverses it). It is how the UI walks older history while a live reply appends
-   * rows; the offset page_token cannot stay anchored under appends.
-   * Mutually exclusive with page_token and after_seq.
+   * Return the page of messages with seq less than this, in chronological order
+   * (oldest first). It is how the UI walks older history while a live reply
+   * appends rows; the offset page_token cannot stay anchored under appends.
+   * The page carries no next_page_token: keep asking with the oldest loaded seq
+   * for as long as the page comes back full. Mutually exclusive with page_token
+   * and after_seq.
    *
    * @generated from field: int64 before_seq = 5;
    */
@@ -11456,8 +11460,10 @@ export declare type ListQualityAgentSessionMessagesRequest = Message<"metaxisdat
   pageSize: number;
 
   /**
-   * A page token from a previous response; walks towards older messages. Mutually
-   * exclusive with after_seq.
+   * A page token from a previous response; walks the newest page towards older
+   * ones. It is an offset, so a live append can repeat or skip a boundary row;
+   * walk history with before_seq while rows are still arriving. Mutually exclusive
+   * with after_seq and before_seq.
    *
    * @generated from field: string page_token = 3;
    */
@@ -11472,10 +11478,12 @@ export declare type ListQualityAgentSessionMessagesRequest = Message<"metaxisdat
   afterSeq: bigint;
 
   /**
-   * Return the page of messages with seq less than this, newest first (the caller
-   * reverses it). It is how the UI walks older history while a live wake appends
-   * rows; the offset page_token cannot stay anchored under appends.
-   * Mutually exclusive with page_token and after_seq.
+   * Return the page of messages with seq less than this, in chronological order
+   * (oldest first). It is how the UI walks older history while a live wake
+   * appends rows; the offset page_token cannot stay anchored under appends.
+   * The page carries no next_page_token: keep asking with the oldest loaded seq
+   * for as long as the page comes back full. Mutually exclusive with page_token
+   * and after_seq.
    *
    * @generated from field: int64 before_seq = 5;
    */
