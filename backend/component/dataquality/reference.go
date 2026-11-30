@@ -38,8 +38,8 @@ const (
 type Reference struct {
 	Kind ReferenceKind
 	// Number is the public citation number an owner writes as "#125"; zero for a
-	// reference built for a resource name. A resolver that came from a number fills
-	// it so the renderer knows to keep the number as the link text.
+	// reference built for a resource name. A resolver fills it for a citation token,
+	// which is how the renderer's reference map is keyed for that token.
 	Number int64
 	// ResourceID is the bare resource id, e.g. "Rkur80IfwLi9".
 	ResourceID string

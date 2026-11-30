@@ -50,7 +50,6 @@ func (s *DataQualityService) ResolveQualityReference(ctx context.Context, req *c
 		return nil, connect.NewError(connect.CodeInternal, errors.New("the quality citation number resolves to more than one entity"))
 	}
 	entity := numbered[0]
-	kind := convertQualityEntityKind(entity.Kind)
 
 	var reference *v1pb.QualityReference
 	switch entity.Kind {
@@ -68,9 +67,7 @@ func (s *DataQualityService) ResolveQualityReference(ctx context.Context, req *c
 	if err != nil {
 		return nil, err
 	}
-	if reference.Kind == v1pb.QualityReferenceKind_QUALITY_REFERENCE_KIND_UNSPECIFIED {
-		reference.Kind = kind
-	}
+	reference.Kind = convertQualityEntityKind(entity.Kind)
 	return connect.NewResponse(reference), nil
 }
 
@@ -212,20 +209,11 @@ func (s *DataQualityService) resolveQualitySuggestionReference(ctx context.Conte
 
 	title := suggestion.Payload.GetRule().GetTitle()
 	path := dataquality.TargetPathFromGUID(suggestion.TargetGUID)
-	var reference dataquality.Reference
-	found := false
-	if suggestion.AgentID != nil {
-		agent, agentErr := s.store.GetQualityAgentByID(ctx, *suggestion.AgentID)
-		if agentErr != nil {
-			slog.Debug("failed to read the proposing agent of a quality reference", slog.Any("error", agentErr))
-		} else if agent != nil && agent.ResourceID != "" {
-			reference, found = dataquality.SuggestionReference(workspaceID, agent.ResourceID,
-				suggestion.ResourceID, title, path)
-		}
-	}
-	if !found {
-		reference, found = dataquality.SuggestionQueueReference(workspaceID, suggestion.ResourceID, title, path)
-	}
+	// The card is reader-facing: resolve to the review queue, not to the agent's
+	// own draft page, because a database-scoped reviewer may hold the suggest
+	// permission on the target without being allowed to read that agent page. The
+	// queue is readable by exactly the callers this read has already admitted.
+	reference, found := dataquality.SuggestionQueueReference(workspaceID, suggestion.ResourceID, title, path)
 	if !found {
 		reference = degradedQualityReference(dataquality.ReferenceKindSuggestion, suggestion.Number,
 			dataquality.SuggestionQueueReferencePath())

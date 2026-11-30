@@ -16534,9 +16534,9 @@ components:
                     readOnly: true
                     type: string
                     description: |-
-                        The public citation number an owner writes as "#4339". It is allocated from
-                         one workspace-wide sequence, is never reused, and is deliberately not the
-                         row id that name carries.
+                        The public citation number an owner writes as "#4339". It is allocated from the
+                         one shared sequence, is never reused, and is deliberately not the row id that
+                         name carries.
             description: |-
                 QualityExecution is one rule checked once: the durable unit of the data
                  quality engine. A scheduled tick or a manual request plans one execution per
@@ -16756,9 +16756,9 @@ components:
                     readOnly: true
                     type: string
                     description: |-
-                        The public citation number an owner writes as "#125". It is allocated from
-                         one workspace-wide sequence, is never reused, and is deliberately not the
-                         resource id or the row id.
+                        The public citation number an owner writes as "#125". It is allocated from the
+                         one shared sequence, is never reused, and is deliberately not the resource id
+                         or the row id.
             description: |-
                 QualityIssue is the durable problem behind a rule's failures. A rule has at
                  most one unresolved issue; a later failing run touches it instead of opening
@@ -17303,9 +17303,9 @@ components:
                     readOnly: true
                     type: string
                     description: |-
-                        The public citation number an owner writes as "#42". It is allocated from one
-                         workspace-wide sequence, is never reused, and is deliberately not the
-                         resource id or the row id.
+                        The public citation number an owner writes as "#42". It is allocated from the
+                         one shared sequence, is never reused, and is deliberately not the resource id
+                         or the row id.
             description: QualityRule is one data quality check.
         QualityRuleConfig:
             type: object
@@ -17855,9 +17855,9 @@ components:
                     readOnly: true
                     type: string
                     description: |-
-                        The public citation number an owner writes as "#87". It is allocated from one
-                         workspace-wide sequence, is never reused, and is deliberately not the
-                         resource id or the row id.
+                        The public citation number an owner writes as "#87". It is allocated from the
+                         one shared sequence, is never reused, and is deliberately not the resource id
+                         or the row id.
             description: |-
                 QualitySuggestion is one model-proposed rule draft or semantic label waiting
                  for a reviewer. Nothing here is a rule: accepting a suggestion goes through the

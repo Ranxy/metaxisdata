@@ -8279,7 +8279,7 @@ the same row.
 | reference_executed_sql | [string](#string) |  | The statement that read a reconciliation&#39;s reference side, when the reference needed its own connection. Empty for every other execution and for a reconciliation whose two sides share the target&#39;s connection. |
 | passing_samples | [FailureSample](#metaxisdata-v1-FailureSample) | repeated | Rows that passed the same check, kept beside the failed rows so a reviewer can compare the two populations. Only the row-level check types whose passing rows are a row predicate keep them, and only when the verdict was WARN or FAIL (a passing verdict has no failed rows to compare against). |
 | segment_evidence | [SegmentObservation](#metaxisdata-v1-SegmentObservation) |  | The segment set a segment check observed, compared with its baseline. Unset for every other check type. |
-| number | [int64](#int64) |  | The public citation number an owner writes as &#34;#4339&#34;. It is allocated from one workspace-wide sequence, is never reused, and is deliberately not the row id that name carries. |
+| number | [int64](#int64) |  | The public citation number an owner writes as &#34;#4339&#34;. It is allocated from the one shared sequence, is never reused, and is deliberately not the row id that name carries. |
 
 
 
@@ -8405,7 +8405,7 @@ another, and a resolved issue is never reopened.
 | acknowledged_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | muted_until | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | Issue-level mute: notifications are suppressed until it passes, while the rule keeps running and results keep being recorded. |
 | occurrence_count | [int32](#int32) |  | How many runs observed the problem while the issue was unresolved. |
-| number | [int64](#int64) |  | The public citation number an owner writes as &#34;#125&#34;. It is allocated from one workspace-wide sequence, is never reused, and is deliberately not the resource id or the row id. |
+| number | [int64](#int64) |  | The public citation number an owner writes as &#34;#125&#34;. It is allocated from the one shared sequence, is never reused, and is deliberately not the resource id or the row id. |
 
 
 
@@ -8669,7 +8669,7 @@ QualityRule is one data quality check.
 | frequency_tier | [QualityFrequencyTier](#metaxisdata-v1-QualityFrequencyTier) |  | How often this check needs to run inside the target&#39;s schedule. The target tick is the floor, so a tier denser than the target is a no-op; a manual run is not affected. It is scheduling metadata, not part of the rule definition: editing it does not append a revision. |
 | manual_lock | [bool](#bool) |  | A person manages this check. The agent may still read it and propose changes, but it never rewrites it: the lock is the explicit, revocable way to take a check out of the agent&#39;s reach, and the only one — editing a check never creates a lock. |
 | pinned_fields | [string](#string) | repeated | Config paths a person pinned, in dotted form (&#34;range.min&#34;). A pin on a parent path covers everything below it. Both this and manual_lock are head-only metadata: they are not part of the definition and write no revision. |
-| number | [int64](#int64) |  | The public citation number an owner writes as &#34;#42&#34;. It is allocated from one workspace-wide sequence, is never reused, and is deliberately not the resource id or the row id. |
+| number | [int64](#int64) |  | The public citation number an owner writes as &#34;#42&#34;. It is allocated from the one shared sequence, is never reused, and is deliberately not the resource id or the row id. |
 
 
 
@@ -8941,7 +8941,7 @@ normal rule or label path.
 | refresh_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When a later generation pass refreshed this pending proposal&#39;s payload. Unset when the proposal has not been refreshed. |
 | viewer_permissions | [string](#string) | repeated | The permissions the caller holds on this suggestion&#39;s target, e.g. &#34;metaxisdata.dataQuality.rules.create&#34;. Output only; a page uses it to gate the row&#39;s create-rule and decision actions without a second request. |
 | concern | [string](#string) |  | The proposing agent&#39;s own objection to this draft. A draft carrying one is never adopted automatically: the model that drafted it can see false positives the adoption gate cannot, and the review queue shows the doubt beside the draft it is about. |
-| number | [int64](#int64) |  | The public citation number an owner writes as &#34;#87&#34;. It is allocated from one workspace-wide sequence, is never reused, and is deliberately not the resource id or the row id. |
+| number | [int64](#int64) |  | The public citation number an owner writes as &#34;#87&#34;. It is allocated from the one shared sequence, is never reused, and is deliberately not the resource id or the row id. |
 
 
 

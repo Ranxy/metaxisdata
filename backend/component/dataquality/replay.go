@@ -48,7 +48,9 @@ func ReplayRule(ruleType storepb.QualityRuleType, config *storepb.QualityRuleCon
 		if !loosensVerdict(execution.Status, Evaluate(rule, observation, time.Time{}).Status) {
 			continue
 		}
-		replay.Loosened = append(replay.Loosened, fmt.Sprintf("qualityExecutions/%d", execution.ID))
+		// The refusal is prose a model reads and may repeat: cite the run by its
+		// public number, not by the row-id resource name.
+		replay.Loosened = append(replay.Loosened, fmt.Sprintf("#%d", execution.Number))
 	}
 	replay.Available = replay.Considered > 0
 	return replay

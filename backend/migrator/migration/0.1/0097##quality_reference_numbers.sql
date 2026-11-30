@@ -14,10 +14,11 @@ ALTER TABLE quality_issue ADD COLUMN IF NOT EXISTS number BIGINT;
 ALTER TABLE quality_execution ADD COLUMN IF NOT EXISTS number BIGINT;
 ALTER TABLE quality_suggestion ADD COLUMN IF NOT EXISTS number BIGINT;
 
--- Number the existing rows in the order they came into being. The retained window
--- is bounded by the run/issue/suggestion retention (90 days); rules are never
--- hard-deleted. One temp table holds the shared order, so each table is updated
--- with the same rank.
+-- Number the existing rows in the order they came into being. Runs and closed
+-- issues/drafts are bounded by their 90-day retention, but an open issue or a
+-- pending draft is not, so the backfill may touch older rows too; rules are never
+-- hard-deleted. One temp table holds the shared order, so each table is updated with
+-- the same rank.
 CREATE TEMP TABLE quality_number_backfill ON COMMIT DROP AS
 WITH merged AS (
     SELECT 'rule' AS kind, id, created_at FROM quality_rule WHERE number IS NULL

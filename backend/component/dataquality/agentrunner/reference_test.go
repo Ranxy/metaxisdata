@@ -35,6 +35,14 @@ func testIssueReferenceStore() *fakeStore {
 		RuleID:     7,
 		Status:     storepb.QualityIssueStatus_QUALITY_ISSUE_STATUS_OPEN,
 		Severity:   storepb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+	}, {
+		ID:         12,
+		ResourceID: "ZsecondIssue",
+		Number:     126,
+		TargetGUID: "prod;shop;public;orders",
+		RuleID:     7,
+		Status:     storepb.QualityIssueStatus_QUALITY_ISSUE_STATUS_OPEN,
+		Severity:   storepb.QualitySeverity_QUALITY_SEVERITY_WARNING,
 	}}
 	stores.executions = map[int64]*store.QualityExecutionMessage{
 		6451: {
@@ -62,6 +70,7 @@ func testIssueReferenceStore() *fakeStore {
 	// The quality_numbered_entity view: number -> kind and row id.
 	stores.numbered = []*store.QualityNumberedEntity{
 		{Kind: store.QualityEntityKindIssue, Number: 125, EntityID: 11, ResourceID: "Rkur80IfwLi9", TargetGUID: "prod;shop;public;orders"},
+		{Kind: store.QualityEntityKindIssue, Number: 126, EntityID: 12, ResourceID: "ZsecondIssue", TargetGUID: "prod;shop;public;orders"},
 		{Kind: store.QualityEntityKindExecution, Number: 4339, EntityID: 6451, TargetGUID: "prod;shop;public;orders"},
 		{Kind: store.QualityEntityKindSuggestion, Number: 87, EntityID: 21, ResourceID: "Draft123456", TargetGUID: "prod;shop;public;orders"},
 		{Kind: store.QualityEntityKindRule, Number: 42, EntityID: 7, ResourceID: "MG95jGF8dc8U", TargetGUID: "prod;shop;public;orders"},
@@ -194,6 +203,20 @@ func TestParseOwnerReferencesCapsTheDistinctReferences(t *testing.T) {
 		unique[token.ID] = true
 	}
 	require.Len(t, unique, ownerReferenceLimit)
+}
+
+// The same cap applies to citations; over it the remaining tokens stay as written.
+func TestParseOwnerReferencesCapsCitationNumbers(t *testing.T) {
+	t.Parallel()
+
+	var builder strings.Builder
+	for index := 1; index <= ownerReferenceLimit+2; index++ {
+		_, _ = fmt.Fprintf(&builder, "#%d ", index)
+	}
+	tokens := parseOwnerReferences(builder.String(), "ws")
+	require.Len(t, tokens, ownerReferenceLimit)
+	require.Equal(t, int64(1), tokens[0].Number)
+	require.Equal(t, int64(ownerReferenceLimit), tokens[len(tokens)-1].Number)
 }
 
 func TestRenderOwnerMarkdownEscapesTheLabel(t *testing.T) {

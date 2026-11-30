@@ -173,8 +173,8 @@ fail":
   `failedRows`, a false `sampled` and every other zero scalar are omitted the
   same way.
 
-Every issue, run and check row carries `number`: the workspace-unique public
-citation number a person writes as `#125`. It is not the resource id and, for a
+Every issue, run and check row carries `number`: the public citation number a
+person writes as `#125`. It is not the resource id and, for a
 run, not the row id in its name. Cite it when you refer to a quality entity in
 prose written for a person; the app turns `#125` into a link with a preview. A
 number the tools did not return is not something to invent.

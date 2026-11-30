@@ -27,12 +27,12 @@ const qualityAgentCasePrefix = "qualityAgentCases/"
 // AgentControlResult is what one state change did, in the shape the model reports and the
 // transcript keeps.
 type AgentControlResult struct {
-	Case     string `json:"case"`
-	Check    string `json:"check"`
-	Action   string `json:"action"`
-	State    string `json:"state"`
-	Revision int32  `json:"revision"`
-	Reason   string `json:"reason"`
+	Case        string `json:"case"`
+	CheckNumber int64  `json:"checkNumber"`
+	Action      string `json:"action"`
+	State       string `json:"state"`
+	Revision    int32  `json:"revision"`
+	Reason      string `json:"reason"`
 }
 
 // ControlAgentCheck pauses a check whose own definition cannot run (a refused bound, an
@@ -116,12 +116,12 @@ func (s *DataQualityService) ControlAgentCheck(ctx context.Context, agentPrincip
 	}
 	s.metrics.ObserveAgentCaseTransition(store.QualityAgentCaseStateEscalated.Name())
 	return &AgentControlResult{
-		Case:     openCase.ResourceID,
-		Check:    "qualityRules/" + updated.ResourceID,
-		Action:   string(requested),
-		State:    strings.TrimPrefix(updated.State.String(), "QUALITY_RULE_STATE_"),
-		Revision: updated.Revision,
-		Reason:   reason,
+		Case:        openCase.ResourceID,
+		CheckNumber: updated.Number,
+		Action:      string(requested),
+		State:       strings.TrimPrefix(updated.State.String(), "QUALITY_RULE_STATE_"),
+		Revision:    updated.Revision,
+		Reason:      reason,
 	}, nil
 }
 
@@ -391,11 +391,10 @@ func caseActionLedger(openCase *store.QualityAgentCaseMessage, agent *store.Qual
 // AgentRunResult is what one diagnostic run did: the execution the runner will pick up and the
 // case's new state.
 type AgentRunResult struct {
-	Case  string `json:"case"`
-	Check string `json:"check"`
-	// Execution is the planned run's resource name and ExecutionNumber its public
-	// citation number, which is what a report cites as "#4339".
-	Execution       string `json:"execution"`
+	Case string `json:"case"`
+	// CheckNumber and ExecutionNumber are the public citation numbers; the resource
+	// names stay the internal locators.
+	CheckNumber     int64  `json:"checkNumber"`
 	ExecutionNumber int64  `json:"executionNumber"`
 	State           string `json:"state"`
 }
@@ -455,8 +454,7 @@ func (s *DataQualityService) RunAgentCheck(ctx context.Context, agentPrincipalID
 	}
 	return &AgentRunResult{
 		Case:            openCase.ResourceID,
-		Check:           "qualityRules/" + rule.ResourceID,
-		Execution:       execution.GetName(),
+		CheckNumber:     rule.Number,
 		ExecutionNumber: execution.GetNumber(),
 		State:           store.QualityAgentCaseStateActed.Name(),
 	}, nil
@@ -505,15 +503,14 @@ func (s *DataQualityService) recentRuleExecutions(ctx context.Context, ruleID in
 // AgentRevisionResult is what one revision wrote: the field and its new value, the revision the
 // CAS produced and the execution that will verify the repair.
 type AgentRevisionResult struct {
-	Case     string `json:"case"`
-	Check    string `json:"check"`
-	Field    string `json:"field"`
-	From     string `json:"from,omitempty"`
-	To       string `json:"to,omitempty"`
-	Revision int32  `json:"revision"`
-	// Execution is the verifying run's resource name and ExecutionNumber its public
-	// citation number, which is what a report cites as "#4339".
-	Execution       string `json:"execution,omitempty"`
+	Case string `json:"case"`
+	// CheckNumber and ExecutionNumber are the public citation numbers; the resource
+	// names stay the internal locators.
+	CheckNumber     int64  `json:"checkNumber"`
+	Field           string `json:"field"`
+	From            string `json:"from,omitempty"`
+	To              string `json:"to,omitempty"`
+	Revision        int32  `json:"revision"`
 	ExecutionNumber int64  `json:"executionNumber,omitempty"`
 	State           string `json:"state"`
 }
@@ -657,9 +654,8 @@ func (s *DataQualityService) ReviseAgentField(ctx context.Context, agentPrincipa
 	}
 	result := &AgentRevisionResult{
 		Case:            openCase.ResourceID,
-		Check:           "qualityRules/" + updated.ResourceID,
+		CheckNumber:     updated.Number,
 		Revision:        updated.Revision,
-		Execution:       execution.GetName(),
 		ExecutionNumber: execution.GetNumber(),
 		State:           store.QualityAgentCaseStateActed.Name(),
 	}
@@ -677,10 +673,10 @@ func (s *DataQualityService) ReviseAgentField(ctx context.Context, agentPrincipa
 
 // AgentEscalationResult is the work item one escalation handed to a person.
 type AgentEscalationResult struct {
-	Case   string `json:"case"`
-	Check  string `json:"check"`
-	State  string `json:"state"`
-	Reason string `json:"reason"`
+	Case        string `json:"case"`
+	CheckNumber int64  `json:"checkNumber"`
+	State       string `json:"state"`
+	Reason      string `json:"reason"`
 }
 
 // EscalateAgentCase hands one work item to a person. It is the model's exit for everything it cannot
@@ -724,11 +720,15 @@ func (s *DataQualityService) EscalateAgentCase(ctx context.Context, agentPrincip
 			errors.New("the case changed before it could be escalated"))
 	}
 	s.metrics.ObserveAgentCaseTransition(store.QualityAgentCaseStateEscalated.Name())
+	checkNumber := int64(0)
+	if rule != nil {
+		checkNumber = rule.Number
+	}
 	return &AgentEscalationResult{
-		Case:   openCase.ResourceID,
-		Check:  checkResourceName(rule),
-		State:  store.QualityAgentCaseStateEscalated.Name(),
-		Reason: reason,
+		Case:        openCase.ResourceID,
+		CheckNumber: checkNumber,
+		State:       store.QualityAgentCaseStateEscalated.Name(),
+		Reason:      reason,
 	}, nil
 }
 
@@ -745,23 +745,15 @@ func factCaseEscalationRefusal(openCase *store.QualityAgentCaseMessage) error {
 		errors.Errorf("the case is %s, which is a fact about the target and not a decision: the server closes it, so escalating it would ask a person to answer what already has an answer. Record the fact with record_asset_fact and leave the case alone", class))
 }
 
-// checkResourceName names a check for a result, empty when the case is about no check.
-func checkResourceName(rule *store.QualityRuleMessage) string {
-	if rule == nil {
-		return ""
-	}
-	return "qualityRules/" + rule.ResourceID
-}
-
 // AgentProposalResult is what one proposal asked for: the change, the case it escalated and the
 // check it is about.
 type AgentProposalResult struct {
-	Case   string `json:"case"`
-	Check  string `json:"check"`
-	Field  string `json:"field"`
-	Value  string `json:"value"`
-	Effect string `json:"effect"`
-	State  string `json:"state"`
+	Case        string `json:"case"`
+	CheckNumber int64  `json:"checkNumber"`
+	Field       string `json:"field"`
+	Value       string `json:"value"`
+	Effect      string `json:"effect"`
+	State       string `json:"state"`
 }
 
 // ProposeAgentRevision asks the owner to apply one change the delegation withholds: a criterion,
@@ -844,11 +836,11 @@ func (s *DataQualityService) ProposeAgentRevision(ctx context.Context, agentPrin
 	}
 	s.metrics.ObserveAgentCaseTransition(store.QualityAgentCaseStateEscalated.Name())
 	return &AgentProposalResult{
-		Case:   openCase.ResourceID,
-		Check:  "qualityRules/" + rule.ResourceID,
-		Field:  field,
-		Value:  value,
-		Effect: patch.GetEffect(),
-		State:  store.QualityAgentCaseStateEscalated.Name(),
+		Case:        openCase.ResourceID,
+		CheckNumber: rule.Number,
+		Field:       field,
+		Value:       value,
+		Effect:      patch.GetEffect(),
+		State:       store.QualityAgentCaseStateEscalated.Name(),
 	}, nil
 }

@@ -6,6 +6,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"io/fs"
+	"strings"
 	"testing"
 	"time"
 
@@ -95,10 +97,9 @@ func TestQualityReferenceNumbersBackfillTheRetainedRows(t *testing.T) {
 	ruleNumber := numberOf("quality_rule", "id", ruleID)
 
 	// Cross-kind creation order: issue (Jan 1) < execution (Jan 2) < suggestion
-	// (Jan 3) < rule (Jan 4).
-	require.Less(t, issueNumber, executionNumber)
-	require.Less(t, executionNumber, suggestionNumber)
-	require.Less(t, suggestionNumber, ruleNumber)
+	// (Jan 3) < rule (Jan 4). A fresh sequence starts at 1, so the exact numbers are
+	// the order.
+	require.Equal(t, []int64{1, 2, 3, 4}, []int64{issueNumber, executionNumber, suggestionNumber, ruleNumber})
 
 	// The view must resolve each number to the right kind and entity.
 	for _, want := range []struct {
@@ -136,4 +137,42 @@ func TestQualityReferenceNumbersBackfillTheRetainedRows(t *testing.T) {
 			SELECT number FROM quality_numbered_entity GROUP BY number HAVING COUNT(*) > 1
 		) duplicated`).Scan(&duplicates))
 	require.Zero(t, duplicates)
+
+	// Every numbered column is final: NOT NULL with the sequence as its default, so a
+	// row created without an explicit number is numbered by the database.
+	for _, table := range []string{"quality_rule", "quality_issue", "quality_execution", "quality_suggestion"} {
+		var nullable string
+		var columnDefault sql.NullString
+		require.NoError(t, db.QueryRowContext(ctx, `
+			SELECT is_nullable, column_default
+			FROM information_schema.columns
+			WHERE table_schema = current_schema() AND table_name = $1 AND column_name = 'number'`,
+			table).Scan(&nullable, &columnDefault))
+		require.Equal(t, "NO", nullable, "%s.number must be NOT NULL", table)
+		require.True(t, columnDefault.Valid && strings.Contains(columnDefault.String, "quality_number_seq"),
+			"%s.number must default to the shared sequence", table)
+	}
+
+	// The incremental is replay-safe on an already numbered database: running it a
+	// second time must not renumber a row or hand out a number below the existing
+	// maximum.
+	files, err := getSortedVersionedFiles(migrationFS)
+	require.NoError(t, err)
+	var replaySQL []byte
+	for _, file := range files {
+		if strings.Contains(file.path, "0097") {
+			replaySQL, err = fs.ReadFile(migrationFS, file.path)
+			require.NoError(t, err)
+			break
+		}
+	}
+	require.NotEmpty(t, replaySQL)
+	require.NoError(t, func() error {
+		_, execErr := db.ExecContext(ctx, string(replaySQL))
+		return execErr
+	}(), "the incremental must apply twice")
+	require.Equal(t, issueNumber, numberOf("quality_issue", "id", issueID))
+	require.Equal(t, executionNumber, numberOf("quality_execution", "id", executionID))
+	require.Equal(t, suggestionNumber, numberOf("quality_suggestion", "id", suggestionID))
+	require.Equal(t, ruleNumber, numberOf("quality_rule", "id", ruleID))
 }

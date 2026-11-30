@@ -65,6 +65,8 @@ func TestBasePromptSaysAFailingCheckIsNotAWorkItem(t *testing.T) {
 	require.Contains(t, base, "tool result that names one carries its number")
 	require.Contains(t, base, "do not write a link or a resource name")
 	require.Contains(t, base, "app turns that into a link")
+	require.Contains(t, base, "never invent one")
+	require.Contains(t, base, "not the digits in its resource name")
 	require.Contains(t, base, "A WARN keeps an existing FAIL issue alive but opens none")
 	require.Contains(t, base, "An empty target is a fact, not a case")
 }
@@ -80,6 +82,8 @@ func TestLeadPromptStatesTheWorkItemBoundary(t *testing.T) {
 	require.Contains(t, base, "#<number>")
 	require.Contains(t, base, "tool results that name")
 	require.Contains(t, base, "app turns it into a link with a preview")
+	require.Contains(t, base, "never invent one")
+	require.Contains(t, base, "not the digits in its resource name")
 	require.Contains(t, base, "Do not write a link or a")
 	require.Contains(t, base, "resource name yourself")
 	require.Contains(t, base, "you cannot create one and neither can")

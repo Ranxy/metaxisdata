@@ -239,7 +239,7 @@ var unannotatedMethods = map[string]bool{
 	// number, then applies the kind's own gate (the read baseline for an issue, a
 	// run or a check; the draft's suggest permission and scoped grant, answered
 	// NotFound on denial). The permission matrix of the call is pinned by
-	// data_quality_reference_test.go.
+	// TestResolveQualityReferenceRealServerIntegration.
 	"metaxisdata.v1.DataQualityService.ResolveQualityReference": true,
 }
 

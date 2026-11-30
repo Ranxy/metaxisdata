@@ -811,7 +811,18 @@ func (e *Engine) ownerReferenceNumbersByKind(ctx context.Context, numbers []int6
 		slog.Debug("failed to resolve owner-facing citation numbers", slog.Any("error", err))
 		return byKind
 	}
+	// One sequence allocates every number, so two view rows for one number is a data
+	// inconsistency. The token stays verbatim rather than resolving to a guess.
+	counts := make(map[int64]int, len(entities))
 	for _, entity := range entities {
+		counts[entity.Number]++
+	}
+	for _, entity := range entities {
+		if counts[entity.Number] > 1 {
+			slog.Error("a quality citation number resolved to more than one entity",
+				slog.Int64("number", entity.Number))
+			continue
+		}
 		kind := ownerReferenceKindOfEntity(entity.Kind)
 		if kind == dataquality.ReferenceKindUnspecified {
 			continue
@@ -844,15 +855,34 @@ func (e *Engine) ownerReferenceIssues(ctx context.Context, session *store.Qualit
 	if len(ids) == 0 && len(numbers) == 0 {
 		return nil, nil
 	}
-	issues, err := e.store.ListQualityIssues(ctx, &store.FindQualityIssueMessage{ResourceIDs: ids, Numbers: numbers})
-	if err != nil {
-		slog.Debug("failed to resolve owner-facing issue references",
-			slog.String("session", session.ResourceID), slog.Any("error", err))
-		return nil, err
+	// A store filter ANDs its predicates, so one read could not match both a
+	// resource id and a number; the two reference forms are alternatives. Reading
+	// each form separately also keeps a mixed message working when only one of its
+	// forms resolves.
+	found := make(map[int64]*store.QualityIssueMessage, len(ids)+len(numbers))
+	reads := []*store.FindQualityIssueMessage{}
+	if len(ids) > 0 {
+		reads = append(reads, &store.FindQualityIssueMessage{ResourceIDs: ids})
 	}
-	kept := make([]*store.QualityIssueMessage, 0, len(issues))
-	for _, issue := range issues {
-		if issue != nil && inScope(issue.TargetGUID) {
+	if len(numbers) > 0 {
+		reads = append(reads, &store.FindQualityIssueMessage{Numbers: numbers})
+	}
+	for _, find := range reads {
+		issues, err := e.store.ListQualityIssues(ctx, find)
+		if err != nil {
+			slog.Debug("failed to resolve owner-facing issue references",
+				slog.String("session", session.ResourceID), slog.Any("error", err))
+			return nil, err
+		}
+		for _, issue := range issues {
+			if issue != nil {
+				found[issue.ID] = issue
+			}
+		}
+	}
+	kept := make([]*store.QualityIssueMessage, 0, len(found))
+	for _, issue := range found {
+		if inScope(issue.TargetGUID) {
 			kept = append(kept, issue)
 		}
 	}
@@ -868,22 +898,43 @@ func (e *Engine) ownerReferenceRules(ctx context.Context, session *store.Quality
 	if len(ids) == 0 && len(numbers) == 0 {
 		return nil, nil
 	}
+	// The two reference forms are alternatives, not one ANDed filter (a store
+	// filter ANDs its predicates).
 	limit := len(ids) + len(numbers)
-	rules, err := e.store.ListQualityRules(ctx, &store.FindQualityRuleMessage{
-		ResourceIDs:     ids,
-		Numbers:         numbers,
-		IncludeDeleted:  true,
-		IncludeArchived: true,
-		Limit:           &limit,
-	})
-	if err != nil {
-		slog.Debug("failed to resolve owner-facing check references",
-			slog.String("session", session.ResourceID), slog.Any("error", err))
-		return nil, err
+	found := make(map[int64]*store.QualityRuleMessage, limit)
+	reads := []*store.FindQualityRuleMessage{}
+	if len(ids) > 0 {
+		reads = append(reads, &store.FindQualityRuleMessage{
+			ResourceIDs:     ids,
+			IncludeDeleted:  true,
+			IncludeArchived: true,
+			Limit:           &limit,
+		})
 	}
-	kept := make([]*store.QualityRuleMessage, 0, len(rules))
-	for _, rule := range rules {
-		if rule != nil && inScope(rule.TargetGUID) {
+	if len(numbers) > 0 {
+		reads = append(reads, &store.FindQualityRuleMessage{
+			Numbers:         numbers,
+			IncludeDeleted:  true,
+			IncludeArchived: true,
+			Limit:           &limit,
+		})
+	}
+	for _, find := range reads {
+		rules, err := e.store.ListQualityRules(ctx, find)
+		if err != nil {
+			slog.Debug("failed to resolve owner-facing check references",
+				slog.String("session", session.ResourceID), slog.Any("error", err))
+			return nil, err
+		}
+		for _, rule := range rules {
+			if rule != nil {
+				found[rule.ID] = rule
+			}
+		}
+	}
+	kept := make([]*store.QualityRuleMessage, 0, len(found))
+	for _, rule := range found {
+		if inScope(rule.TargetGUID) {
 			kept = append(kept, rule)
 		}
 	}
@@ -907,15 +958,32 @@ func (e *Engine) ownerReferenceExecutions(ctx context.Context, session *store.Qu
 	if len(executionIDs) == 0 && len(numbers) == 0 {
 		return nil, nil
 	}
-	executions, err := e.store.ListQualityExecutions(ctx, &store.FindQualityExecutionMessage{IDs: executionIDs, Numbers: numbers})
-	if err != nil {
-		slog.Debug("failed to resolve owner-facing run references",
-			slog.String("session", session.ResourceID), slog.Any("error", err))
-		return nil, err
+	// The two reference forms are alternatives, not one ANDed filter (a store
+	// filter ANDs its predicates).
+	found := make(map[int64]*store.QualityExecutionMessage, len(executionIDs)+len(numbers))
+	reads := []*store.FindQualityExecutionMessage{}
+	if len(executionIDs) > 0 {
+		reads = append(reads, &store.FindQualityExecutionMessage{IDs: executionIDs})
 	}
-	kept := make([]*store.QualityExecutionMessage, 0, len(executions))
-	for _, execution := range executions {
-		if execution != nil && inScope(execution.TargetGUID) {
+	if len(numbers) > 0 {
+		reads = append(reads, &store.FindQualityExecutionMessage{Numbers: numbers})
+	}
+	for _, find := range reads {
+		executions, err := e.store.ListQualityExecutions(ctx, find)
+		if err != nil {
+			slog.Debug("failed to resolve owner-facing run references",
+				slog.String("session", session.ResourceID), slog.Any("error", err))
+			return nil, err
+		}
+		for _, execution := range executions {
+			if execution != nil {
+				found[execution.ID] = execution
+			}
+		}
+	}
+	kept := make([]*store.QualityExecutionMessage, 0, len(found))
+	for _, execution := range found {
+		if inScope(execution.TargetGUID) {
 			kept = append(kept, execution)
 		}
 	}
@@ -931,22 +999,40 @@ func (e *Engine) ownerReferenceSuggestions(ctx context.Context, session *store.Q
 	}
 	agentID := session.AgentID
 	limit := len(ids) + len(numbers)
-	suggestions, err := e.store.ListQualitySuggestions(ctx, &store.FindQualitySuggestionMessage{
-		ResourceIDs: ids,
-		Numbers:     numbers,
-		AgentID:     &agentID,
-		Limit:       &limit,
-	})
-	if err != nil {
-		slog.Debug("failed to resolve owner-facing draft references",
-			slog.String("session", session.ResourceID), slog.Any("error", err))
-		return nil, err
+	// The two reference forms are alternatives, not one ANDed filter (a store
+	// filter ANDs its predicates).
+	found := make(map[int64]*store.QualitySuggestionMessage, limit)
+	reads := []*store.FindQualitySuggestionMessage{}
+	if len(ids) > 0 {
+		reads = append(reads, &store.FindQualitySuggestionMessage{
+			ResourceIDs: ids,
+			AgentID:     &agentID,
+			Limit:       &limit,
+		})
 	}
-	kept := make([]*store.QualitySuggestionMessage, 0, len(suggestions))
-	for _, suggestion := range suggestions {
-		if suggestion == nil || suggestion.AgentID == nil || *suggestion.AgentID != agentID {
-			continue
+	if len(numbers) > 0 {
+		reads = append(reads, &store.FindQualitySuggestionMessage{
+			Numbers: numbers,
+			AgentID: &agentID,
+			Limit:   &limit,
+		})
+	}
+	for _, find := range reads {
+		suggestions, err := e.store.ListQualitySuggestions(ctx, find)
+		if err != nil {
+			slog.Debug("failed to resolve owner-facing draft references",
+				slog.String("session", session.ResourceID), slog.Any("error", err))
+			return nil, err
 		}
+		for _, suggestion := range suggestions {
+			if suggestion == nil || suggestion.AgentID == nil || *suggestion.AgentID != agentID {
+				continue
+			}
+			found[suggestion.ID] = suggestion
+		}
+	}
+	kept := make([]*store.QualitySuggestionMessage, 0, len(found))
+	for _, suggestion := range found {
 		if inScope(suggestion.TargetGUID) {
 			kept = append(kept, suggestion)
 		}

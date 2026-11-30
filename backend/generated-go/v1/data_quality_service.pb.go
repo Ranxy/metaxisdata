@@ -3397,9 +3397,9 @@ type QualityRule struct {
 	// everything below it. Both this and manual_lock are head-only metadata: they are not part of
 	// the definition and write no revision.
 	PinnedFields []string `protobuf:"bytes,23,rep,name=pinned_fields,json=pinnedFields,proto3" json:"pinned_fields,omitempty"`
-	// The public citation number an owner writes as "#42". It is allocated from one
-	// workspace-wide sequence, is never reused, and is deliberately not the
-	// resource id or the row id.
+	// The public citation number an owner writes as "#42". It is allocated from the
+	// one shared sequence, is never reused, and is deliberately not the resource id
+	// or the row id.
 	Number        int64 `protobuf:"varint,24,opt,name=number,proto3" json:"number,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6529,9 +6529,9 @@ type QualityExecution struct {
 	// The segment set a segment check observed, compared with its baseline.
 	// Unset for every other check type.
 	SegmentEvidence *SegmentObservation `protobuf:"bytes,32,opt,name=segment_evidence,json=segmentEvidence,proto3" json:"segment_evidence,omitempty"`
-	// The public citation number an owner writes as "#4339". It is allocated from
-	// one workspace-wide sequence, is never reused, and is deliberately not the
-	// row id that name carries.
+	// The public citation number an owner writes as "#4339". It is allocated from the
+	// one shared sequence, is never reused, and is deliberately not the row id that
+	// name carries.
 	Number        int64 `protobuf:"varint,33,opt,name=number,proto3" json:"number,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -7750,9 +7750,9 @@ type QualityIssue struct {
 	MutedUntil *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=muted_until,json=mutedUntil,proto3" json:"muted_until,omitempty"`
 	// How many runs observed the problem while the issue was unresolved.
 	OccurrenceCount int32 `protobuf:"varint,16,opt,name=occurrence_count,json=occurrenceCount,proto3" json:"occurrence_count,omitempty"`
-	// The public citation number an owner writes as "#125". It is allocated from
-	// one workspace-wide sequence, is never reused, and is deliberately not the
-	// resource id or the row id.
+	// The public citation number an owner writes as "#125". It is allocated from the
+	// one shared sequence, is never reused, and is deliberately not the resource id
+	// or the row id.
 	Number        int64 `protobuf:"varint,17,opt,name=number,proto3" json:"number,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -8436,9 +8436,9 @@ type QualitySuggestion struct {
 	// automatically: the model that drafted it can see false positives the adoption gate cannot, and
 	// the review queue shows the doubt beside the draft it is about.
 	Concern string `protobuf:"bytes,16,opt,name=concern,proto3" json:"concern,omitempty"`
-	// The public citation number an owner writes as "#87". It is allocated from one
-	// workspace-wide sequence, is never reused, and is deliberately not the
-	// resource id or the row id.
+	// The public citation number an owner writes as "#87". It is allocated from the
+	// one shared sequence, is never reused, and is deliberately not the resource id
+	// or the row id.
 	Number        int64 `protobuf:"varint,17,opt,name=number,proto3" json:"number,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

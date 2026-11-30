@@ -1276,9 +1276,9 @@ message QualityRule {
   // the definition and write no revision.
   repeated string pinned_fields = 23;
 
-  // The public citation number an owner writes as "#42". It is allocated from one
-  // workspace-wide sequence, is never reused, and is deliberately not the
-  // resource id or the row id.
+  // The public citation number an owner writes as "#42". It is allocated from the
+  // one shared sequence, is never reused, and is deliberately not the resource id
+  // or the row id.
   int64 number = 24 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // Scheduling is a property of the target, not of one rule: see
@@ -1866,9 +1866,9 @@ message QualityExecution {
   // Unset for every other check type.
   SegmentObservation segment_evidence = 32;
 
-  // The public citation number an owner writes as "#4339". It is allocated from
-  // one workspace-wide sequence, is never reused, and is deliberately not the
-  // row id that name carries.
+  // The public citation number an owner writes as "#4339". It is allocated from the
+  // one shared sequence, is never reused, and is deliberately not the row id that
+  // name carries.
   int64 number = 33 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
@@ -2105,9 +2105,9 @@ message QualityIssue {
   // How many runs observed the problem while the issue was unresolved.
   int32 occurrence_count = 16;
 
-  // The public citation number an owner writes as "#125". It is allocated from
-  // one workspace-wide sequence, is never reused, and is deliberately not the
-  // resource id or the row id.
+  // The public citation number an owner writes as "#125". It is allocated from the
+  // one shared sequence, is never reused, and is deliberately not the resource id
+  // or the row id.
   int64 number = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
@@ -2235,9 +2235,9 @@ message QualitySuggestion {
   // the review queue shows the doubt beside the draft it is about.
   string concern = 16;
 
-  // The public citation number an owner writes as "#87". It is allocated from one
-  // workspace-wide sequence, is never reused, and is deliberately not the
-  // resource id or the row id.
+  // The public citation number an owner writes as "#87". It is allocated from the
+  // one shared sequence, is never reused, and is deliberately not the resource id
+  // or the row id.
   int64 number = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 

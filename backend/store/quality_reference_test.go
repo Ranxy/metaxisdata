@@ -61,8 +61,8 @@ func TestScanQualityNumberedEntityReadsEveryColumn(t *testing.T) {
 	require.Equal(t, createdAt, entity.CreatedAt)
 }
 
-// The view's kind column must agree with the API enum, because the conversion is
-// a cast; a renumbered enum would silently resolve a number to the wrong table.
+// The view's kind column values are the contract the API enum casts to; pinning the
+// store constants here makes a silent renumber visible next to the view they label.
 func TestQualityEntityKindValuesMatchTheReferenceKinds(t *testing.T) {
 	t.Parallel()
 

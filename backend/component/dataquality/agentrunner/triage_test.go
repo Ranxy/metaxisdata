@@ -154,7 +154,7 @@ func TestWithdrawDraftToolReachesTheApplicationLayer(t *testing.T) {
 	engine := NewEngine(newFakeStore())
 	engine.withdraw = func(_ context.Context, principalID int32, draftResourceID, reason string) (quality.WithdrawOutcome, error) {
 		gotPrincipal, gotDraft, gotReason = principalID, draftResourceID, reason
-		return quality.WithdrawOutcome{Draft: "qualitySuggestions/s1", Reason: reason, State: "WITHDRAWN"}, nil
+		return quality.WithdrawOutcome{DraftNumber: 87, Reason: reason, State: "WITHDRAWN"}, nil
 	}
 	result, err := engine.executeTool(context.Background(), testSession(), nil, "withdraw_draft",
 		`{"draft":"qualitySuggestions/s1","reason":"the target is emptied nightly"}`, &wakeControl{}, "")

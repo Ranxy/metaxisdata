@@ -210,7 +210,9 @@ func (r *Runner) raiseCaseRequest(ctx context.Context, openCase *store.QualityAg
 	language, _ := agentlang.OwnerLanguage(ctx, r.stores, agent)
 	title := ""
 	if rule != nil {
-		title = fmt.Sprintf("%q (#%d)", rule.Title, rule.Number)
+		// The question template quotes the title itself; carry the citation beside
+		// it instead of quoting it a second time.
+		title = fmt.Sprintf("%s (#%d)", rule.Title, rule.Number)
 		if rule.Title == "" {
 			title = fmt.Sprintf("#%d", rule.Number)
 		}

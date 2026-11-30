@@ -14,9 +14,11 @@ import (
 
 // AgentFlagResult is what one flagged draft recorded.
 type AgentFlagResult struct {
-	Draft   string `json:"draft"`
-	Concern string `json:"concern"`
-	State   string `json:"state"`
+	// DraftNumber is the draft's public citation number; the resource name stays the
+	// internal locator.
+	DraftNumber int64  `json:"draftNumber"`
+	Concern     string `json:"concern"`
+	State       string `json:"state"`
 }
 
 // maxDraftConcernBytes bounds one concern: it is a sentence about one proposal, not a report.
@@ -76,8 +78,8 @@ func (s *DataQualityService) FlagAgentProposal(ctx context.Context, agentPrincip
 	}
 	// The draft's state is PENDING by construction: the update refuses a decided row.
 	return &AgentFlagResult{
-		Draft:   "qualitySuggestions/" + flagged.ResourceID,
-		Concern: flagged.Concern,
-		State:   "PENDING",
+		DraftNumber: flagged.Number,
+		Concern:     flagged.Concern,
+		State:       "PENDING",
 	}, nil
 }

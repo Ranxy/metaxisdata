@@ -227,14 +227,20 @@ func (f *fakeStore) ListQualityIssues(_ context.Context, find *store.FindQuality
 	if f.issuesErr != nil {
 		return nil, f.issuesErr
 	}
-	if len(find.Numbers) == 0 {
-		return f.issues, nil
-	}
 	matched := make([]*store.QualityIssueMessage, 0, len(f.issues))
 	for _, issue := range f.issues {
-		if issue != nil && slices.Contains(find.Numbers, issue.Number) {
-			matched = append(matched, issue)
+		if issue == nil {
+			continue
 		}
+		// The real store ANDs its predicates; the resolver reads the two reference
+		// forms separately precisely because of that.
+		if len(find.ResourceIDs) > 0 && !slices.Contains(find.ResourceIDs, issue.ResourceID) {
+			continue
+		}
+		if len(find.Numbers) > 0 && !slices.Contains(find.Numbers, issue.Number) {
+			continue
+		}
+		matched = append(matched, issue)
 	}
 	return matched, nil
 }

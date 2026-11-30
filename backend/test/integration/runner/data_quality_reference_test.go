@@ -110,4 +110,41 @@ func TestResolveQualityReferenceRealServerIntegration(t *testing.T) {
 	_, err = fixture.dataQuality.ResolveQualityReference(ctx,
 		withToken(admin, &v1pb.ResolveQualityReferenceRequest{Parent: "workspaces/other", Number: rule.GetNumber()}))
 	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+
+	// The permission matrix: a plain member keeps the read baseline, so an issue, a
+	// run and a check resolve, while a draft needs the suggest permission and its
+	// scoped grant — a member without it gets NotFound, not PermissionDenied, so the
+	// call cannot be used to probe for drafts.
+	_, memberToken := createQualityAgentTestMember(t, fixture, "reference-member")
+	memberResolve := func(number int64) (*v1pb.QualityReference, error) {
+		resp, err := fixture.dataQuality.ResolveQualityReference(ctx,
+			withToken(memberToken, &v1pb.ResolveQualityReferenceRequest{Parent: "workspaces/-", Number: number}))
+		if err != nil {
+			return nil, err
+		}
+		return resp.Msg, nil
+	}
+	memberReference, err := memberResolve(issue.Number)
+	require.NoError(t, err, "an issue is part of the member read baseline")
+	require.Equal(t, v1pb.QualityReferenceKind_QUALITY_REFERENCE_KIND_ISSUE, memberReference.GetKind())
+	memberReference, err = memberResolve(execution.GetNumber())
+	require.NoError(t, err, "a run is part of the member read baseline")
+	require.Equal(t, v1pb.QualityReferenceKind_QUALITY_REFERENCE_KIND_EXECUTION, memberReference.GetKind())
+	_, err = memberResolve(suggestion.Number)
+	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err), "a draft outside the member's suggest scope is NotFound")
+
+	// An archived check keeps its number: archiving retires the check, not its
+	// history or the references a report already made to it.
+	archived := fixture.createRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_SCHEMA_DRIFT,
+		v1pb.QualityDimension_QUALITY_DIMENSION_CONSISTENCY, v1pb.QualitySeverity_QUALITY_SEVERITY_WARNING,
+		fixture.usersGUID, &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_SchemaDrift{
+			SchemaDrift: &v1pb.SchemaDriftConfig{},
+		}})
+	_, err = fixture.dataQuality.DeleteQualityRule(ctx,
+		withToken(admin, &v1pb.DeleteQualityRuleRequest{Name: archived.GetName()}))
+	require.NoError(t, err, "archive the check")
+	reference, err = resolve(archived.GetNumber())
+	require.NoError(t, err, "an archived check still resolves")
+	require.Equal(t, v1pb.QualityReferenceKind_QUALITY_REFERENCE_KIND_RULE, reference.GetKind())
+	require.Equal(t, v1pb.QualityRuleState_QUALITY_RULE_STATE_ARCHIVED, reference.GetCheck().GetState())
 }

@@ -170,9 +170,9 @@ export declare type QualityRule = Message<"metaxisdata.v1.QualityRule"> & {
   pinnedFields: string[];
 
   /**
-   * The public citation number an owner writes as "#42". It is allocated from one
-   * workspace-wide sequence, is never reused, and is deliberately not the
-   * resource id or the row id.
+   * The public citation number an owner writes as "#42". It is allocated from the
+   * one shared sequence, is never reused, and is deliberately not the resource id
+   * or the row id.
    *
    * @generated from field: int64 number = 24;
    */
@@ -1904,9 +1904,9 @@ export declare type QualityExecution = Message<"metaxisdata.v1.QualityExecution"
   segmentEvidence?: SegmentObservation;
 
   /**
-   * The public citation number an owner writes as "#4339". It is allocated from
-   * one workspace-wide sequence, is never reused, and is deliberately not the
-   * row id that name carries.
+   * The public citation number an owner writes as "#4339". It is allocated from the
+   * one shared sequence, is never reused, and is deliberately not the row id that
+   * name carries.
    *
    * @generated from field: int64 number = 33;
    */
@@ -2516,9 +2516,9 @@ export declare type QualityIssue = Message<"metaxisdata.v1.QualityIssue"> & {
   occurrenceCount: number;
 
   /**
-   * The public citation number an owner writes as "#125". It is allocated from
-   * one workspace-wide sequence, is never reused, and is deliberately not the
-   * resource id or the row id.
+   * The public citation number an owner writes as "#125". It is allocated from the
+   * one shared sequence, is never reused, and is deliberately not the resource id
+   * or the row id.
    *
    * @generated from field: int64 number = 17;
    */
@@ -2894,9 +2894,9 @@ export declare type QualitySuggestion = Message<"metaxisdata.v1.QualitySuggestio
   concern: string;
 
   /**
-   * The public citation number an owner writes as "#87". It is allocated from one
-   * workspace-wide sequence, is never reused, and is deliberately not the
-   * resource id or the row id.
+   * The public citation number an owner writes as "#87". It is allocated from the
+   * one shared sequence, is never reused, and is deliberately not the resource id
+   * or the row id.
    *
    * @generated from field: int64 number = 17;
    */
