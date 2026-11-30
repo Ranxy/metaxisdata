@@ -14,16 +14,25 @@ The check engine itself — rules, schedules, statuses, issues and reports — i
 ones they own.
 - **An agent's home** is its working page: the conversation with its owner, its **Team**, its **Patrol reports**, its
 **Needs you** ask list, its auto-adoption setting, and its scope and state. A breadcrumb and the **Conversation / Team /
-Usage / Drafts** tabs keep the agent and its views visible. Its header shows the main agent's phase — **Thinking**,
-**Running tools**, **Reviewing**, **Starting**, **Idle** or **Unresponsive** — and a count of background targets;
-**Runtime off** and **Blocked** say why it cannot work.
+Usage / Drafts** tabs keep the agent and its views visible. The conversation opens where you stopped reading, with a
+**New messages** line there (or at the top of the newest page when more arrived than it holds); on a first visit in this
+browser, or after its storage was cleared, it opens on the newest reply and that landing counts as read. It marks the
+replies after the line until you catch up, loads older history when you scroll to the top, and **Jump to latest** returns
+you with the number of replies that arrived meanwhile. Where you stopped is remembered in this browser, so the same
+browser reopens the conversation at your place. Its header shows the main
+agent's phase — **Thinking**, **Running tools**, **Reviewing**, **Starting**, **Idle** or **Unresponsive** — and a count
+of background targets; **Runtime off** and **Blocked** say why it cannot work.
 - **Drafts** (`/data-quality/agents/{workspace}/{id}/drafts`) lists the check drafts the subagents proposed, grouped by target and
 opening on pending, with the decided history; a pending draft approves alone, a target as one block, and the whole queue in one request (up to 200 at a time).
 - **Team** (`/data-quality/agents/{workspace}/{id}/subagents`) lists the agent's fixed subagents, one per target it watches.
-Opening one shows the full transcript: what woke the agent, its answer, its reasoning when the model returns it, every tool call with
-its arguments and result, and the runner's notes. The transcript opens on the newest message, follows a running session while you stay at
-the bottom, and loads the previous page when you scroll to the top; **Jump to latest** returns you with the number of messages that
-arrived meanwhile. The run-state rail shows the context the last model call used against its window, where the engine starts
+Opening one shows its transcript: what woke the agent, its answer, its reasoning when the model returns it, every tool call with its
+arguments and result, and the runner's turn-by-turn notes folded into one disclosure per wake. The transcript opens on the first message
+you had not read, with a **New messages** line marking where your previous visit stopped and the messages after it tinted; when more has
+happened than the page holds it opens at the top of the newest page, a session you have read to the end opens on the newest message, and a
+first visit in this browser (or a visit after its storage was cleared) opens on the newest message and counts that landing as read.
+It follows a running session while you stay at the bottom, loads the previous page when
+you scroll to the top, and **Jump to latest** returns you with the number of messages that arrived meanwhile. Reaching the newest message
+marks the transcript read; where you stopped is remembered in this browser, so the same browser reopens the session at your place. The run-state rail shows the context the last model call used against its window, where the engine starts
 compacting, and which model produced the reading; the used figure is provider-reported when available and marked **estimated**
 otherwise. A session without a model has no reading, and a new session has not measured its input yet. The owner and
 administrators can read it; only an administrator can resume a stuck session.

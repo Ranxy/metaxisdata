@@ -39,7 +39,7 @@
         </p>
         <pre
           v-if="argumentsText"
-          class="mt-1 whitespace-pre-wrap break-all rounded-md border bg-muted/30 p-2 font-mono text-[11px]"
+          class="mt-1 max-h-96 overflow-auto whitespace-pre-wrap break-all rounded-md border bg-muted/30 p-2 font-mono text-[11px]"
         >{{ argumentsText }}</pre>
         <p
           v-else
@@ -61,7 +61,7 @@
         </p>
         <pre
           v-if="result?.content"
-          class="mt-1 whitespace-pre-wrap break-all rounded-md border bg-muted/30 p-2 font-mono text-[11px]"
+          class="mt-1 max-h-96 overflow-auto whitespace-pre-wrap break-all rounded-md border bg-muted/30 p-2 font-mono text-[11px]"
         >{{ result.content }}</pre>
         <p
           v-else-if="result && !result.error"

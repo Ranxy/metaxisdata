@@ -91,12 +91,50 @@
               <div class="relative flex min-h-0 flex-1 flex-col">
                 <div
                   :ref="bindScroller"
-                  class="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 pt-4 pb-3 [scrollbar-gutter:stable]"
+                  class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-3 [scrollbar-gutter:stable]"
                   tabindex="0"
                   role="region"
                   :aria-label="t('qualityAgent.conversationTitle')"
                   @scroll="onScroll"
                 >
+                  <div
+                    ref="conversationTopSentinel"
+                    aria-hidden="true"
+                    class="h-px"
+                  />
+                  <!-- A fixed-height marker row: "load earlier" and the
+                       start-of-history note swap without moving the rows below. -->
+                  <div class="flex h-8 items-center justify-center">
+                    <Button
+                      v-if="conversationHasEarlier"
+                      variant="outline"
+                      size="sm"
+                      :disabled="conversationLoadingEarlier"
+                      @click="loadEarlierConversation"
+                    >
+                      <Loader2
+                        v-if="conversationLoadingEarlier"
+                        class="mr-2 h-4 w-4 animate-spin"
+                      />
+                      {{
+                        conversationLoadingEarlier
+                          ? t("qualityAgent.loadingEarlier")
+                          : t("qualityAgent.loadEarlier")
+                      }}
+                    </Button>
+                    <p
+                      v-else-if="visibleMessages.length > 0"
+                      class="text-xs text-muted-foreground"
+                    >
+                      {{ t("qualityAgent.conversationStart") }}
+                    </p>
+                  </div>
+                  <p
+                    v-if="conversationLoadEarlierError"
+                    class="pb-2 text-center text-xs text-destructive"
+                  >
+                    {{ conversationLoadEarlierError }}
+                  </p>
                   <p
                     v-if="chatLoading && messages.length === 0"
                     class="text-sm text-muted-foreground"
@@ -109,67 +147,99 @@
                   >
                     {{ t("qualityAgent.conversationEmpty") }}
                   </p>
-                  <div
-                    v-for="message in visibleMessages"
+                  <template
+                    v-for="(message, index) in visibleMessages"
                     :key="message.name"
-                    class="flex flex-col gap-1"
-                    :class="message.role === QualityAgentMessageRole.USER ? 'items-end' : 'items-start'"
                   >
-                    <span class="text-[11px] text-muted-foreground">
-                      {{ message.role === QualityAgentMessageRole.USER ? t("qualityAgent.you") : t("qualityAgent.agentReply") }}
-                    </span>
+                    <!-- A row outside the mounted window keeps only its measured
+                         height; the renderer's placeholders keep the scroll
+                         geometry continuous. -->
                     <div
-                      v-if="message.role === QualityAgentMessageRole.USER"
-                      class="max-w-[85%]"
-                    >
-                      <QualityAgentAnswerBubble
-                        v-if="isAskAnswer(message)"
-                        :content="message.content"
-                      />
-                      <QualityAgentDismissBubble
-                        v-else-if="isAskDismissal(message)"
-                        :content="message.content"
-                      />
-                      <p
-                        v-else
-                        class="whitespace-pre-wrap break-words rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground"
-                      >
-                        {{ message.content }}
-                      </p>
-                    </div>
+                      v-if="conversationIsPlaceholder(index)"
+                      :style="{ height: `${conversationWindowed.heightOf(message.name)}px` }"
+                      aria-hidden="true"
+                    />
                     <div
                       v-else
-                      class="max-w-[85%] space-y-1 rounded-lg bg-muted px-3 py-2 text-sm"
+                      :ref="bindConversationRow(message)"
+                      :data-conv-seq="message.seq.toString()"
+                      class="flex flex-col gap-1 pb-3"
+                      :class="[
+                        message.role === QualityAgentMessageRole.USER ? 'items-end' : 'items-start',
+                        conversationIsNew(message)
+                          ? 'border-l-2 border-primary/40 pl-3 -ml-3'
+                          : '',
+                      ]"
                     >
+                      <!-- Where this visit began: the first reply the owner had
+                           not read. -->
                       <div
-                        v-if="askForQuestionMessage(message)"
-                        class="flex flex-wrap items-center gap-2"
+                        v-if="conversationDividerIndex === index"
+                        class="mb-1 flex w-full items-center gap-3"
+                        role="separator"
                       >
-                        <Badge variant="secondary">
-                          {{ t("qualityAgent.questionBadge") }}
-                        </Badge>
-                        <Button
-                          v-if="askForQuestionMessage(message)?.status === QualityAgentAskStatus.OPEN"
-                          variant="link"
-                          size="xs"
-                          class="h-auto p-0 text-xs"
-                          @click="scrollToQuestionAsk(message)"
-                        >
-                          {{ t("qualityAgent.answerInNeedsYou") }}
-                        </Button>
+                        <span class="h-px flex-1 bg-primary/40" />
+                        <span class="rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
+                          {{ t("qualityAgent.newMessagesDivider") }}
+                        </span>
+                        <span class="h-px flex-1 bg-primary/40" />
                       </div>
-                      <AsyncMarkdown
-                        v-if="message.content"
-                        mode="chat"
-                        :content="message.content"
-                        :final="true"
-                      />
-                      <QualityAgentFileList
-                        v-if="message.attachments.length > 0"
-                        :files="message.attachments"
-                      />
+                      <span class="text-[11px] text-muted-foreground">
+                        {{ message.role === QualityAgentMessageRole.USER ? t("qualityAgent.you") : t("qualityAgent.agentReply") }}
+                      </span>
+                      <div
+                        v-if="message.role === QualityAgentMessageRole.USER"
+                        class="max-w-[85%]"
+                      >
+                        <QualityAgentAnswerBubble
+                          v-if="isAskAnswer(message)"
+                          :content="message.content"
+                        />
+                        <QualityAgentDismissBubble
+                          v-else-if="isAskDismissal(message)"
+                          :content="message.content"
+                        />
+                        <p
+                          v-else
+                          class="whitespace-pre-wrap break-words rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground"
+                        >
+                          {{ message.content }}
+                        </p>
+                      </div>
+                      <div
+                        v-else
+                        class="max-w-[85%] space-y-1 rounded-lg bg-muted px-3 py-2 text-sm"
+                      >
+                        <div
+                          v-if="askForQuestionMessage(message)"
+                          class="flex flex-wrap items-center gap-2"
+                        >
+                          <Badge variant="secondary">
+                            {{ t("qualityAgent.questionBadge") }}
+                          </Badge>
+                          <Button
+                            v-if="askForQuestionMessage(message)?.status === QualityAgentAskStatus.OPEN"
+                            variant="link"
+                            size="xs"
+                            class="h-auto p-0 text-xs"
+                            @click="scrollToQuestionAsk(message)"
+                          >
+                            {{ t("qualityAgent.answerInNeedsYou") }}
+                          </Button>
+                        </div>
+                        <AsyncMarkdown
+                          v-if="message.content"
+                          mode="chat"
+                          :content="message.content"
+                          :final="true"
+                        />
+                        <QualityAgentFileList
+                          v-if="message.attachments.length > 0"
+                          :files="message.attachments"
+                        />
+                      </div>
                     </div>
-                  </div>
+                  </template>
                 </div>
                 <Button
                   v-if="!pinned && visibleMessages.length > 0"
@@ -767,6 +837,9 @@ import {
 import { useChatScroll } from "@/composables/useChatScroll";
 import { useErrorMessage } from "@/composables/useErrorHandler";
 import { usePolling } from "@/composables/usePolling";
+import { useRowVisibility } from "@/composables/useRowVisibility";
+import { useTranscriptReadPosition } from "@/composables/useTranscriptReadPosition";
+import { useWindowedRows } from "@/composables/useWindowedRows";
 import { notify } from "@/lib/notify";
 import { useAuthStore } from "@/store/modules/auth";
 import {
@@ -805,6 +878,7 @@ import {
 import {
   countMessagesAfterSeq,
   lastTranscriptSeq,
+  mergeTranscriptMessages,
   truncateText,
 } from "@/utils/qualityAgentSession";
 
@@ -1021,33 +1095,24 @@ const chatLoading = ref(true);
 const chatError = ref("");
 const composer = ref("");
 const sending = ref(false);
-const { scrollerRef, pinned, onScroll, scrollToLatest, settleAtLatest } =
-  useChatScroll();
+const {
+  scrollerRef,
+  pinned,
+  onScroll,
+  scrollToLatest,
+  settleAtLatest,
+  settleAtElement,
+  preserveAnchor,
+} = useChatScroll();
 
 /** Bind the pane through a function ref; the composable owns the ref itself. */
 function bindScroller(element: Element | ComponentPublicInstance | null) {
   scrollerRef.value = element instanceof HTMLElement ? element : null;
 }
 
-/** The newest conversation seq the owner has seen while at the bottom. */
-const seenSeq = ref(0n);
 const lastConversationSeq = computed(() => lastTranscriptSeq(messages.value));
-const chatUnread = computed(() =>
-  pinned.value ? 0 : countMessagesAfterSeq(messages.value, seenSeq.value)
-);
 let pollTimer: number | undefined;
 let asksPollTimer: number | undefined;
-
-// Following the newest reply means the owner has seen everything loaded.
-watch(
-  [pinned, lastConversationSeq],
-  ([following, newest]) => {
-    if (following) {
-      seenSeq.value = newest;
-    }
-  },
-  { immediate: true }
-);
 
 const canManage = computed(() =>
   authStore.hasPermission("metaxisdata.dataQuality.agents.manage")
@@ -1082,6 +1147,151 @@ const agentId = computed(() => String(route.params.agentId));
 const agentName = computed(() =>
   qualityAgentName(String(route.params.workspace), agentId.value)
 );
+
+// ---- owner conversation reading ----
+
+/** The newest page: enough to fill the pane at first paint. */
+const CONVERSATION_LATEST_PAGE_SIZE = 50;
+/** Older history pages are bigger than the first paint; the chat is long-lived. */
+const CONVERSATION_EARLIER_PAGE_SIZE = 100;
+/** How close to the top of the pane the older-history request fires. */
+const CONVERSATION_EARLIER_ROOT_MARGIN_PX = 200;
+/** The gap the resumed reply keeps from the pane's top edge. */
+const CONVERSATION_RESUME_OFFSET_PX = 12;
+
+/** Whether the first landing has happened; read tracking starts after it. */
+const conversationLanded = ref(false);
+const conversationHasEarlier = ref(false);
+const conversationLoadingEarlier = ref(false);
+const conversationLoadEarlierError = ref("");
+const conversationTopSentinel = ref<HTMLElement | null>(null);
+let conversationEarlierObserver: IntersectionObserver | undefined;
+
+/**
+ * The owner's place in this conversation, remembered in this browser: the live
+ * cursor is what the next visit resumes from, the open snapshot is where the
+ * "new messages" line and the tint of the block that arrived since sit.
+ */
+const {
+  readSeq: conversationReadSeq,
+  openedAtSeq: conversationOpenedAtSeq,
+  markVisible: markConversationVisible,
+  markCaughtUp: markConversationCaughtUp,
+} = useTranscriptReadPosition({
+  sessionName: () => `${agentName.value}/conversation`,
+  lastSeq: () => lastConversationSeq.value,
+});
+
+const conversationWindowed = useWindowedRows({
+  scrollerRef,
+  rowIds: () => visibleMessages.value.map((message) => message.name),
+  // The first landing may put an unread reply at the top of the pane, so every
+  // row mounts until it has measured the page; that also seeds the height memory
+  // the window uses once it takes over.
+  forceFullRender: () => !conversationLanded.value,
+});
+
+const conversationVisibility = useRowVisibility({
+  root: () => scrollerRef.value,
+  enabled: () => conversationLanded.value,
+  onVisible: (seqs) => markConversationVisible(seqs),
+});
+
+const chatUnread = computed(() =>
+  pinned.value
+    ? 0
+    : countMessagesAfterSeq(visibleMessages.value, conversationReadSeq.value)
+);
+
+const conversationDividerIndex = computed(() => {
+  const watermark = conversationOpenedAtSeq.value;
+  if (watermark <= 0n) {
+    return -1;
+  }
+  return visibleMessages.value.findIndex((message) => message.seq > watermark);
+});
+
+/**
+ * Reaching the newest reply is what marks the conversation read: the pane cannot
+ * scroll further, so the owner has seen everything above it. Pausing inside the
+ * unread block is not a read gesture — the line must still be there next visit.
+ */
+watch([pinned, lastConversationSeq], () => {
+  if (conversationLanded.value && pinned.value) {
+    markConversationCaughtUp();
+  }
+});
+
+function conversationIsPlaceholder(index: number): boolean {
+  const { start, end } = conversationWindowed.range.value;
+  return index < start || index >= end;
+}
+
+/** A reply that arrived since the owner's previous visit. */
+function conversationIsNew(message: QualityAgentSessionMessage): boolean {
+  const watermark = conversationOpenedAtSeq.value;
+  return watermark > 0n && message.seq > watermark;
+}
+
+/** Bumped by every newest-page read; an older page for it is then dropped. */
+let conversationGeneration = 0;
+const conversationBinders = new Map<
+  string,
+  (element: Element | ComponentPublicInstance | null) => void
+>();
+
+/** One stable template ref per reply: a fresh one would re-measure every row. */
+function bindConversationRow(message: QualityAgentSessionMessage) {
+  const cached = conversationBinders.get(message.name);
+  if (cached) {
+    return cached;
+  }
+  const register = conversationWindowed.rowRef(message.name);
+  const visibility = conversationVisibility;
+  let bound: Element | null = null;
+  const binder = (target: Element | ComponentPublicInstance | null) => {
+    const element = target instanceof Element ? target : null;
+    if (bound === element) {
+      return;
+    }
+    if (bound) {
+      visibility.unobserve(bound);
+    }
+    bound = element;
+    register(element);
+    if (element !== null) {
+      visibility.observe(element, message.seq);
+    }
+  };
+  conversationBinders.set(message.name, binder);
+  return binder;
+}
+
+/**
+ * Append one reply the agent wrote for this owner without reloading the window.
+ * The page may hold hundreds of older rows; a reload would drop them and move the
+ * pane, while the sent message is exactly the row that appeared.
+ */
+function appendConversationMessage(message: QualityAgentSessionMessage): void {
+  if (
+    messages.value.some(
+      (existing) =>
+        existing.seq === message.seq || existing.name === message.name
+    )
+  ) {
+    return;
+  }
+  messages.value = mergeTranscriptMessages(messages.value, [message]);
+}
+
+/** The element of the reply with this seq, once it is rendered. */
+function conversationElement(seq: bigint): HTMLElement | null {
+  return (
+    scrollerRef.value?.querySelector<HTMLElement>(
+      `[data-conv-seq="${seq.toString()}"]`
+    ) ?? null
+  );
+}
 const sessionsRoute = computed(() =>
   qualityAgentSessionsRoute(agentName.value)
 );
@@ -1136,21 +1346,125 @@ async function loadAgent() {
 }
 
 async function loadConversation() {
+  const generation = ++conversationGeneration;
   chatLoading.value = true;
   chatError.value = "";
   try {
     const response = await listQualityAgentConversationMessages(
       agentName.value,
-      { pageSize: 200 }
+      { pageSize: CONVERSATION_LATEST_PAGE_SIZE }
     );
+    if (generation !== conversationGeneration) {
+      return;
+    }
     messages.value = response.qualityAgentConversationMessages;
-    await landAtLatest();
+    conversationHasEarlier.value = response.nextPageToken !== "";
+    await landConversation();
   } catch (err) {
-    chatError.value = formatError(err);
+    if (generation === conversationGeneration) {
+      chatError.value = formatError(err);
+    }
   } finally {
-    chatLoading.value = false;
+    if (generation === conversationGeneration) {
+      chatLoading.value = false;
+    }
   }
 }
+
+/**
+ * Walk one page of older history above what is loaded. The anchor is the oldest
+ * loaded seq, not an offset: a live reply appends rows, and an offset page would
+ * shift under it.
+ */
+async function loadEarlierConversation() {
+  if (!conversationHasEarlier.value || conversationLoadingEarlier.value) {
+    return;
+  }
+  const oldest = messages.value[0]?.seq ?? 0n;
+  if (oldest === 0n) {
+    conversationHasEarlier.value = false;
+    return;
+  }
+  conversationLoadingEarlier.value = true;
+  conversationLoadEarlierError.value = "";
+  const generation = conversationGeneration;
+  try {
+    const response = await listQualityAgentConversationMessages(
+      agentName.value,
+      {
+        pageSize: CONVERSATION_EARLIER_PAGE_SIZE,
+        beforeSeq: oldest,
+      }
+    );
+    // A newest-page reload replaced the list while this page was in flight;
+    // merging now would attach older rows to a list that no longer holds them.
+    if (generation !== conversationGeneration) {
+      return;
+    }
+    const older = response.qualityAgentConversationMessages;
+    if (older.length === 0) {
+      conversationHasEarlier.value = false;
+      return;
+    }
+    conversationHasEarlier.value =
+      older.length >= CONVERSATION_EARLIER_PAGE_SIZE;
+    // Inserting above the viewport must not move what the owner is reading.
+    await preserveAnchor(() => {
+      messages.value = mergeTranscriptMessages(older, messages.value);
+    });
+    await nextTick();
+    conversationWindowed.measure();
+  } catch (err) {
+    conversationLoadEarlierError.value = formatError(err);
+  } finally {
+    conversationLoadingEarlier.value = false;
+  }
+}
+
+/**
+ * Ask for older history when the owner reaches the top of the pane. The explicit
+ * button above the conversation stays as the keyboard and fallback path.
+ */
+function setupConversationEarlierObserver() {
+  conversationEarlierObserver?.disconnect();
+  conversationEarlierObserver = undefined;
+  const root = scrollerRef.value;
+  const sentinel = conversationTopSentinel.value;
+  if (!root || !sentinel || typeof IntersectionObserver === "undefined") {
+    return;
+  }
+  conversationEarlierObserver = new IntersectionObserver(
+    (entries) => {
+      // An owner at the newest reply is not asking for history.
+      if (
+        pinned.value ||
+        !conversationHasEarlier.value ||
+        conversationLoadingEarlier.value
+      ) {
+        return;
+      }
+      if (entries.some((entry) => entry.isIntersecting)) {
+        void loadEarlierConversation();
+      }
+    },
+    { root, rootMargin: `${CONVERSATION_EARLIER_ROOT_MARGIN_PX}px 0px 0px 0px` }
+  );
+  conversationEarlierObserver.observe(sentinel);
+}
+
+watch(
+  [
+    scrollerRef,
+    conversationTopSentinel,
+    pinned,
+    conversationLanded,
+    conversationHasEarlier,
+  ],
+  setupConversationEarlierObserver,
+  {
+    flush: "post",
+  }
+);
 
 async function loadSessions() {
   sessionsLoading.value = true;
@@ -1303,18 +1617,19 @@ async function replyToAsk(
   busy.value = true;
   chatError.value = "";
   try {
-    await sendQualityAgentMessage(agentName.value, "", {
+    const created = await sendQualityAgentMessage(agentName.value, "", {
       replyTo: ask.name,
       answers,
       requestId: `ask-${ask.name.split("/").pop()}-${Date.now().toString(36)}`,
     });
+    appendConversationMessage(created);
     void loadActivity();
-    await Promise.all([loadAsks(), loadConversation()]);
+    await loadAsks();
     notify.success(t("qualityAgent.askSent"));
     return true;
   } catch (err) {
     notify.error(formatError(err));
-    await Promise.all([loadAsks(), loadConversation()]);
+    await loadAsks();
     return false;
   } finally {
     busy.value = false;
@@ -1329,7 +1644,7 @@ async function dismissAsk(ask: QualityAgentAsk) {
   }
   busy.value = true;
   try {
-    await sendQualityAgentMessage(
+    const created = await sendQualityAgentMessage(
       agentName.value,
       t("qualityAgent.askDismissMessage"),
       {
@@ -1338,12 +1653,13 @@ async function dismissAsk(ask: QualityAgentAsk) {
         requestId: `dismiss-${ask.name.split("/").pop()}-${Date.now().toString(36)}`,
       }
     );
+    appendConversationMessage(created);
     void loadActivity();
-    await Promise.all([loadAsks(), loadConversation()]);
+    await loadAsks();
     notify.success(t("qualityAgent.askDismissed"));
   } catch (err) {
     notify.error(formatError(err));
-    await Promise.all([loadAsks(), loadConversation()]);
+    await loadAsks();
   } finally {
     busy.value = false;
   }
@@ -1381,15 +1697,35 @@ function openReport(report: QualityAgentReport) {
   reportOpen.value = true;
 }
 
-/** Show the newest reply, keeping up while lazily rendered content settles. */
-async function landAtLatest() {
+/**
+ * Put the first reply the owner had not read at the top of the pane, or the
+ * newest reply when they had read everything (or when the unread block is older
+ * than the loaded page). Kept in place while lazily rendered content settles.
+ */
+async function landConversation() {
   await nextTick();
-  seenSeq.value = lastConversationSeq.value;
-  await settleAtLatest();
+  // A conversation this browser has never opened has no previous place to resume
+  // at; it opens on the newest reply like any chat.
+  const watermark = conversationOpenedAtSeq.value;
+  const anchor =
+    watermark > 0n
+      ? visibleMessages.value.find((message) => message.seq > watermark)?.seq
+      : undefined;
+  const element = anchor === undefined ? null : conversationElement(anchor);
+  if (element) {
+    await settleAtElement(element, CONVERSATION_RESUME_OFFSET_PX);
+  } else {
+    await settleAtLatest();
+  }
+  conversationLanded.value = true;
+  // The landing itself can be the read gesture; doing it here rather than only in
+  // the watcher keeps a scroll in the same tick from being missed.
+  if (pinned.value) {
+    markConversationCaughtUp();
+  }
 }
 
 async function jumpToConversationLatest() {
-  seenSeq.value = lastConversationSeq.value;
   await scrollToLatest({ smooth: true });
 }
 
@@ -1420,15 +1756,13 @@ async function send() {
     const created = await sendQualityAgentMessage(agentName.value, content, {
       requestId: `chat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
     });
-    messages.value = [
-      ...messages.value.filter((message) => message.seq !== created.seq),
-      created,
-    ];
+    appendConversationMessage(created);
     composer.value = "";
-    seenSeq.value = lastConversationSeq.value;
-    await nextTick();
-    await scrollToLatest();
+    // Start watching for the reply before the landing window: the reply poll must
+    // not wait for lazily rendered content to settle.
     schedulePoll();
+    await nextTick();
+    await settleAtLatest();
     void loadActivity();
   } catch (err) {
     chatError.value = formatError(err);
@@ -1533,7 +1867,7 @@ function schedulePoll() {
           messages.value = [...messages.value, ...fresh];
           if (pinned.value) {
             await nextTick();
-            await scrollToLatest();
+            await settleAtLatest();
           }
         }
       }
@@ -1682,6 +2016,8 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   clearPoll();
   clearAsksPoll();
+  conversationEarlierObserver?.disconnect();
+  conversationEarlierObserver = undefined;
   fastActivityPolling.stop();
   idleActivityPolling.stop();
 });

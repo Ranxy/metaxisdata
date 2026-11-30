@@ -28,6 +28,16 @@ export interface ChatScroll {
    */
   settleAtLatest: () => Promise<void>;
   /**
+   * Put an element at `offsetPx` from the pane's top and keep it there while
+   * the rows above it settle.
+   *
+   * A reader resuming at an unread message needs the same treatment as a landing
+   * at the newest one: the rows between the element and the pane's top are lazy
+   * Markdown, so their height is only final after they render. Returns once the
+   * element stops moving, or as soon as the reader scrolls the pane themselves.
+   */
+  settleAtElement: (element: HTMLElement, offsetPx?: number) => Promise<void>;
+  /**
    * Keep the reader's place across an insertion above the viewport: older history
    * is loaded in front of the transcript, so the scroll offset has to grow by the
    * height the insertion added or the visible messages jump.
@@ -193,10 +203,14 @@ export function useChatScroll(options: ChatScrollOptions = {}): ChatScroll {
       !prefersReducedMotion() &&
       typeof scroller.scrollTo === "function"
     ) {
+      // A smooth scroll reports its own position: claiming the newest item is in
+      // view now would let a catch-up hook mark replies read before they arrived,
+      // and an interrupted scroll would have marked them anyway. The scroll
+      // events it emits pin the pane when it actually gets there.
       scroller.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" });
-    } else {
-      scroller.scrollTop = scroller.scrollHeight;
+      return;
     }
+    scroller.scrollTop = scroller.scrollHeight;
     pinned.value = true;
   }
 
@@ -254,6 +268,74 @@ export function useChatScroll(options: ChatScrollOptions = {}): ChatScroll {
     endLandingFollow();
   }
 
+  async function settleAtElement(
+    element: HTMLElement,
+    offsetPx = 0
+  ): Promise<void> {
+    const scroller = scrollerRef.value;
+    if (!scroller || !element.isConnected) {
+      return;
+    }
+    ticket += 1;
+    const currentTicket = ticket;
+    stopLandingFollow();
+    landingTarget = undefined;
+    let previousDelta = Number.NaN;
+    let stable = 0;
+    for (let attempt = 0; attempt < settleAttempts; attempt += 1) {
+      // Recompute the gap every probe: the rows above the element are lazy
+      // Markdown, so their height can change after the first adjustment.
+      const gap =
+        element.getBoundingClientRect().top -
+        scroller.getBoundingClientRect().top -
+        offsetPx;
+      const maxScroll = Math.max(
+        0,
+        scroller.scrollHeight - scroller.clientHeight
+      );
+      const desired = Math.max(0, scroller.scrollTop + gap);
+      const wanted = Math.min(desired, maxScroll);
+      const clamped = desired - wanted > 1;
+      const moved = Math.abs(wanted - scroller.scrollTop) >= 1;
+      if (!moved && clamped) {
+        // A resume whose unread block is shorter than the pane cannot put its
+        // first message at the offset: the pane is already as far down as it
+        // goes. That is settled, not a reason to re-write scrollTop for the
+        // whole probe budget.
+        syncPinned();
+        return;
+      }
+      if (moved) {
+        scroller.scrollTop = wanted;
+      }
+      const placedAt = scroller.scrollTop;
+      await sleep(settleIntervalMs);
+      if (disposed) {
+        return;
+      }
+      // A newer landing owns the pane now.
+      if (currentTicket !== ticket) {
+        return;
+      }
+      // The reader took over: the pane is no longer where this loop put it.
+      if (Math.abs(scroller.scrollTop - placedAt) > threshold) {
+        syncPinned();
+        return;
+      }
+      if (Math.abs(gap) < 1 && Math.abs(previousDelta) < 1) {
+        stable += 1;
+        if (stable >= SETTLE_STABLE_CHECKS) {
+          syncPinned();
+          return;
+        }
+      } else {
+        stable = 0;
+      }
+      previousDelta = gap;
+    }
+    syncPinned();
+  }
+
   async function preserveAnchor(
     mutate: () => Promise<unknown> | unknown
   ): Promise<void> {
@@ -302,6 +384,7 @@ export function useChatScroll(options: ChatScrollOptions = {}): ChatScroll {
     onScroll,
     scrollToLatest,
     settleAtLatest,
+    settleAtElement,
     preserveAnchor,
   };
 }

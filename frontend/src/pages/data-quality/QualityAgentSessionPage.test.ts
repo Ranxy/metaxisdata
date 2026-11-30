@@ -46,31 +46,53 @@ vi.mock("@/components/common/AsyncMarkdown", () => ({
   preloadMarkdown: () => Promise.resolve(),
 }));
 
-/** Captures the observer so a test can report the top sentinel coming into view. */
-let intersectionCallback: IntersectionObserverCallback | undefined;
+interface FakeObserver {
+  rootMargin: string;
+  callback: IntersectionObserverCallback;
+  observed: Element[];
+}
+
+let observers: FakeObserver[] = [];
 
 class FakeIntersectionObserver {
   readonly root = null;
-  readonly rootMargin = "";
   readonly thresholds = [];
-  constructor(callback: IntersectionObserverCallback) {
-    intersectionCallback = callback;
+  private readonly entry: FakeObserver;
+  constructor(
+    callback: IntersectionObserverCallback,
+    options?: IntersectionObserverInit
+  ) {
+    this.entry = {
+      rootMargin: options?.rootMargin ?? "",
+      callback,
+      observed: [],
+    };
+    observers.push(this.entry);
   }
-  observe = vi.fn();
-  unobserve = vi.fn();
-  disconnect = vi.fn();
+  observe = (element: Element) => {
+    this.entry.observed.push(element);
+  };
+  unobserve = () => undefined;
+  disconnect = () => undefined;
   takeRecords = () => [];
+}
+
+/** The top-of-pane observer that pages older history; the transcript adds its own. */
+function earlierObserver(): FakeObserver | undefined {
+  return observers.find((observer) => observer.rootMargin.includes("200px"));
 }
 
 const Dummy = { template: "<div />" };
 const SESSION = "workspaces/ws/qualityAgentSessions/session-1";
+const READ_STORAGE_KEY = `metaxisdata.qualityAgent.readSeq/${SESSION}`;
 const START = new Date("2026-11-07T10:00:00Z");
 
 function sessionFixture(
-  contextUsage?: QualityAgentSessionContextUsage
+  contextUsage?: QualityAgentSessionContextUsage,
+  name = SESSION
 ): QualityAgentSession {
   return create(QualityAgentSessionSchema, {
-    name: SESSION,
+    name,
     target: create(QualityTargetSchema, {
       metaGuid: "inst-1;shop;public;orders",
       metaType: MetaType.TABLE,
@@ -175,12 +197,59 @@ async function mountPage() {
   await router.push("/data-quality/agents/ws/agent-1/sessions/session-1");
   await router.isReady();
   const wrapper = mount(QualityAgentSessionPage, {
+    // The pane must be in the document: the landing loop only positions an
+    // element that is still connected, exactly as the browser's does.
+    attachTo: document.body,
     global: {
       plugins: [router, i18n],
     },
   });
   await flushPromises();
   return wrapper;
+}
+
+interface Layout {
+  scrollTop: number;
+  scrollHeight: number;
+  clientHeight: number;
+}
+
+/**
+ * jsdom lays nothing out, so the pane's geometry is supplied here: the anchor
+ * row sits 900px down the content and moves with the scroll, which is what the
+ * landing loop probes while it settles.
+ */
+function stubLayout(
+  wrapper: Awaited<ReturnType<typeof mountPage>>,
+  anchorSeq: bigint
+): Layout {
+  const layout: Layout = {
+    scrollTop: 0,
+    scrollHeight: 2000,
+    clientHeight: 400,
+  };
+  const pane = wrapper.get('[role="region"]').element as HTMLElement;
+  Object.defineProperty(pane, "scrollHeight", {
+    configurable: true,
+    get: () => layout.scrollHeight,
+  });
+  Object.defineProperty(pane, "clientHeight", {
+    configurable: true,
+    get: () => layout.clientHeight,
+  });
+  Object.defineProperty(pane, "scrollTop", {
+    configurable: true,
+    get: () => layout.scrollTop,
+    set: (value: number) => {
+      layout.scrollTop = value;
+    },
+  });
+  pane.getBoundingClientRect = () => ({ top: 0, bottom: 0 }) as DOMRect;
+  const anchor = wrapper.find(`[data-seq="${anchorSeq}"]`)
+    .element as HTMLElement;
+  anchor.getBoundingClientRect = () =>
+    ({ top: 900 - layout.scrollTop, bottom: 0 }) as DOMRect;
+  return layout;
 }
 
 describe("QualityAgentSessionPage", () => {
@@ -191,7 +260,8 @@ describe("QualityAgentSessionPage", () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     i18n.global.locale.value = "en-US";
-    intersectionCallback = undefined;
+    observers = [];
+    localStorage.clear();
     vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
     mocks.getQualityAgent.mockReset();
     mocks.getQualityAgentSession.mockReset();
@@ -202,7 +272,9 @@ describe("QualityAgentSessionPage", () => {
         displayName: "rece",
       })
     );
-    mocks.getQualityAgentSession.mockResolvedValue(sessionFixture());
+    mocks.getQualityAgentSession.mockImplementation((name: string) =>
+      Promise.resolve(sessionFixture(undefined, name))
+    );
     mocks.listQualityAgentSessionMessages.mockResolvedValue({
       messages: messagesFixture(),
       nextPageToken: "",
@@ -305,21 +377,14 @@ describe("QualityAgentSessionPage", () => {
     await vi.advanceTimersByTimeAsync(0);
     const wrapper = await pending;
     await vi.advanceTimersByTimeAsync(200);
-    expect(intersectionCallback).toBeDefined();
-    // The reader has scrolled back from the newest message.
-    const pane = wrapper.get('[role="region"]').element as HTMLElement;
-    Object.defineProperty(pane, "scrollHeight", {
-      configurable: true,
-      value: 1000,
-    });
-    Object.defineProperty(pane, "clientHeight", {
-      configurable: true,
-      value: 400,
-    });
-    pane.scrollTop = 100;
+    const layout = stubLayout(wrapper, 2n);
+    layout.scrollHeight = 1000;
+    layout.scrollTop = 100;
     await wrapper.get('[role="region"]').trigger("scroll");
 
-    intersectionCallback?.(
+    const observer = earlierObserver();
+    expect(observer).toBeDefined();
+    observer?.callback(
       [{ isIntersecting: true } as IntersectionObserverEntry],
       {} as IntersectionObserver
     );
@@ -341,17 +406,11 @@ describe("QualityAgentSessionPage", () => {
     const pending = mountPage();
     await vi.advanceTimersByTimeAsync(0);
     const wrapper = await pending;
-    await vi.advanceTimersByTimeAsync(200);
+    await vi.advanceTimersByTimeAsync(400);
+    await flushPromises();
+    stubLayout(wrapper, 2n);
     const region = wrapper.get('[role="region"]');
     const pane = region.element as HTMLElement;
-    Object.defineProperty(pane, "scrollHeight", {
-      configurable: true,
-      value: 1000,
-    });
-    Object.defineProperty(pane, "clientHeight", {
-      configurable: true,
-      value: 400,
-    });
     pane.scrollTop = 0;
 
     await region.trigger("scroll");
@@ -363,8 +422,94 @@ describe("QualityAgentSessionPage", () => {
     await jump?.trigger("click");
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(pane.scrollTop).toBe(1000);
+    expect(pane.scrollTop).toBe(2000);
     expect(wrapper.text()).not.toContain("Jump to latest");
+    vi.useRealTimers();
+    wrapper.unmount();
+  });
+
+  it("resumes at the first message the reader had not read", async () => {
+    localStorage.setItem(READ_STORAGE_KEY, "1");
+    vi.useFakeTimers();
+    const pending = mountPage();
+    await vi.advanceTimersByTimeAsync(0);
+    const wrapper = await pending;
+    const layout = stubLayout(wrapper, 2n);
+    // The loop probes the anchor's position until it stops moving.
+    await vi.advanceTimersByTimeAsync(400);
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("New messages");
+    // 900px down the content, with the 16px gap the page keeps above it.
+    expect(layout.scrollTop).toBe(884);
+    // The reader is inside the unread block, not at the newest message.
+    expect(wrapper.text()).toContain("1 new message");
+    vi.useRealTimers();
+    wrapper.unmount();
+  });
+
+  it("drops a page read for a session the reader already left", async () => {
+    const OTHER = "workspaces/ws/qualityAgentSessions/session-2";
+    const otherMessage = create(QualityAgentSessionMessageSchema, {
+      name: `${OTHER}/messages/9`,
+      seq: 9n,
+      wake: 1,
+      role: QualityAgentMessageRole.ASSISTANT,
+      origin: QualityAgentMessageOrigin.MODEL,
+      content: "the other session's answer",
+      createTime: timestampFromDate(START),
+    });
+    let resolveStale: ((page: unknown) => void) | undefined;
+    mocks.listQualityAgentSessionMessages
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveStale = resolve;
+          })
+      )
+      .mockResolvedValue({ messages: [otherMessage], nextPageToken: "" });
+    vi.useFakeTimers();
+    const pending = mountPage();
+    await vi.advanceTimersByTimeAsync(0);
+    const wrapper = await pending;
+
+    // The reader opens another session before the first page arrives.
+    const router = (
+      wrapper.vm as unknown as {
+        $router: { push: (location: unknown) => Promise<unknown> };
+      }
+    ).$router;
+    await router.push({
+      name: "QualityAgentSession",
+      params: { workspace: "ws", agentId: "agent-1", sessionId: "session-2" },
+    });
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(400);
+    await flushPromises();
+    expect(wrapper.text()).toContain("the other session's answer");
+
+    // The abandoned session's page arrives late; it must not overwrite the new one.
+    resolveStale?.({ messages: messagesFixture(), nextPageToken: "" });
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(wrapper.text()).toContain("the other session's answer");
+    expect(wrapper.text()).not.toContain("The table is healthy.");
+    vi.useRealTimers();
+    wrapper.unmount();
+  });
+
+  it("remembers how far the reader got", async () => {
+    vi.useFakeTimers();
+    const pending = mountPage();
+    await vi.advanceTimersByTimeAsync(0);
+    const wrapper = await pending;
+    await vi.advanceTimersByTimeAsync(400);
+    await flushPromises();
+
+    // Landing at the newest message is the read gesture, and the cursor is what
+    // the next visit resumes from.
+    expect(localStorage.getItem(READ_STORAGE_KEY)).toBe("3");
     vi.useRealTimers();
     wrapper.unmount();
   });

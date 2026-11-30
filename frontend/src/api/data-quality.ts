@@ -1930,6 +1930,7 @@ export async function listQualityAgentConversationMessages(
     pageSize?: number;
     pageToken?: string;
     afterSeq?: bigint;
+    beforeSeq?: bigint;
     signal?: AbortSignal;
   } = {}
 ): Promise<ListQualityAgentConversationMessagesResponse> {
@@ -1938,6 +1939,7 @@ export async function listQualityAgentConversationMessages(
     pageSize: options.pageSize ?? 50,
     pageToken: options.pageToken ?? "",
     afterSeq: options.afterSeq ?? 0n,
+    beforeSeq: options.beforeSeq ?? 0n,
   });
   return await dataQualityClient.listQualityAgentConversationMessages(request, {
     signal: options.signal,

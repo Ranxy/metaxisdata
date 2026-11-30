@@ -18481,14 +18481,30 @@ value is 200; values above 200 are coerced to 200. </p></td>
                   <td>page_token</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>A page token from a previous response; walks the newest page towards older
+ones. It is an offset, so a live append can repeat or skip a boundary row;
+walk history with before_seq while replies are still arriving. Mutually
+exclusive with after_seq and before_seq. </p></td>
                 </tr>
               
                 <tr>
                   <td>after_seq</td>
                   <td><a href="#int64">int64</a></td>
                   <td></td>
-                  <td><p>Return messages with seq greater than this; the polling watermark. </p></td>
+                  <td><p>Return messages with seq greater than this, ascending; the polling watermark.
+Mutually exclusive with page_token and before_seq. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>before_seq</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p>Return the page of messages with seq less than this, in chronological order
+(oldest first). It is how the UI walks older history while a live reply
+appends rows; the offset page_token cannot stay anchored under appends.
+The page carries no next_page_token: keep asking with the oldest loaded seq
+for as long as the page comes back full. Mutually exclusive with page_token
+and after_seq. </p></td>
                 </tr>
               
             </tbody>
@@ -18796,8 +18812,10 @@ have since left its database scope. </p></td>
                   <td>page_token</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>A page token from a previous response; walks towards older messages. Mutually
-exclusive with after_seq. </p></td>
+                  <td><p>A page token from a previous response; walks the newest page towards older
+ones. It is an offset, so a live append can repeat or skip a boundary row;
+walk history with before_seq while rows are still arriving. Mutually exclusive
+with after_seq and before_seq. </p></td>
                 </tr>
               
                 <tr>
@@ -18812,10 +18830,12 @@ Mutually exclusive with page_token and before_seq. </p></td>
                   <td>before_seq</td>
                   <td><a href="#int64">int64</a></td>
                   <td></td>
-                  <td><p>Return the page of messages with seq less than this, newest first (the caller
-reverses it). It is how the UI walks older history while a live wake appends
-rows; the offset page_token cannot stay anchored under appends.
-Mutually exclusive with page_token and after_seq. </p></td>
+                  <td><p>Return the page of messages with seq less than this, in chronological order
+(oldest first). It is how the UI walks older history while a live wake
+appends rows; the offset page_token cannot stay anchored under appends.
+The page carries no next_page_token: keep asking with the oldest loaded seq
+for as long as the page comes back full. Mutually exclusive with page_token
+and after_seq. </p></td>
                 </tr>
               
             </tbody>
@@ -31635,7 +31655,9 @@ agent&#39;s owner may send; administrators may read but not talk.</p></td>
                 <td><a href="#metaxisdata.v1.ListQualityAgentConversationMessagesRequest">ListQualityAgentConversationMessagesRequest</a></td>
                 <td><a href="#metaxisdata.v1.ListQualityAgentConversationMessagesResponse">ListQualityAgentConversationMessagesResponse</a></td>
                 <td><p>Read the agent&#39;s front-office conversation. The owner and administrators may
-read; only the owner may send.</p></td>
+read; only the owner may send. It pages like a work-session transcript: the
+newest page first, after_seq to poll for new replies, before_seq to walk older
+history while a live reply appends rows.</p></td>
               </tr>
             
               <tr>

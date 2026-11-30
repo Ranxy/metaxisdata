@@ -548,7 +548,9 @@ type DataQualityServiceClient interface {
 	// agent's owner may send; administrators may read but not talk.
 	SendQualityAgentMessage(context.Context, *connect.Request[v1.SendQualityAgentMessageRequest]) (*connect.Response[v1.QualityAgentSessionMessage], error)
 	// Read the agent's front-office conversation. The owner and administrators may
-	// read; only the owner may send.
+	// read; only the owner may send. It pages like a work-session transcript: the
+	// newest page first, after_seq to poll for new replies, before_seq to walk older
+	// history while a live reply appends rows.
 	ListQualityAgentConversationMessages(context.Context, *connect.Request[v1.ListQualityAgentConversationMessagesRequest]) (*connect.Response[v1.ListQualityAgentConversationMessagesResponse], error)
 	// List one agent's patrol reports, newest period first.
 	ListQualityAgentReports(context.Context, *connect.Request[v1.ListQualityAgentReportsRequest]) (*connect.Response[v1.ListQualityAgentReportsResponse], error)
@@ -1940,7 +1942,9 @@ type DataQualityServiceHandler interface {
 	// agent's owner may send; administrators may read but not talk.
 	SendQualityAgentMessage(context.Context, *connect.Request[v1.SendQualityAgentMessageRequest]) (*connect.Response[v1.QualityAgentSessionMessage], error)
 	// Read the agent's front-office conversation. The owner and administrators may
-	// read; only the owner may send.
+	// read; only the owner may send. It pages like a work-session transcript: the
+	// newest page first, after_seq to poll for new replies, before_seq to walk older
+	// history while a live reply appends rows.
 	ListQualityAgentConversationMessages(context.Context, *connect.Request[v1.ListQualityAgentConversationMessagesRequest]) (*connect.Response[v1.ListQualityAgentConversationMessagesResponse], error)
 	// List one agent's patrol reports, newest period first.
 	ListQualityAgentReports(context.Context, *connect.Request[v1.ListQualityAgentReportsRequest]) (*connect.Response[v1.ListQualityAgentReportsResponse], error)

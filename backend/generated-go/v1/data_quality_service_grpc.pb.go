@@ -377,7 +377,9 @@ type DataQualityServiceClient interface {
 	// agent's owner may send; administrators may read but not talk.
 	SendQualityAgentMessage(ctx context.Context, in *SendQualityAgentMessageRequest, opts ...grpc.CallOption) (*QualityAgentSessionMessage, error)
 	// Read the agent's front-office conversation. The owner and administrators may
-	// read; only the owner may send.
+	// read; only the owner may send. It pages like a work-session transcript: the
+	// newest page first, after_seq to poll for new replies, before_seq to walk older
+	// history while a live reply appends rows.
 	ListQualityAgentConversationMessages(ctx context.Context, in *ListQualityAgentConversationMessagesRequest, opts ...grpc.CallOption) (*ListQualityAgentConversationMessagesResponse, error)
 	// List one agent's patrol reports, newest period first.
 	ListQualityAgentReports(ctx context.Context, in *ListQualityAgentReportsRequest, opts ...grpc.CallOption) (*ListQualityAgentReportsResponse, error)
@@ -1639,7 +1641,9 @@ type DataQualityServiceServer interface {
 	// agent's owner may send; administrators may read but not talk.
 	SendQualityAgentMessage(context.Context, *SendQualityAgentMessageRequest) (*QualityAgentSessionMessage, error)
 	// Read the agent's front-office conversation. The owner and administrators may
-	// read; only the owner may send.
+	// read; only the owner may send. It pages like a work-session transcript: the
+	// newest page first, after_seq to poll for new replies, before_seq to walk older
+	// history while a live reply appends rows.
 	ListQualityAgentConversationMessages(context.Context, *ListQualityAgentConversationMessagesRequest) (*ListQualityAgentConversationMessagesResponse, error)
 	// List one agent's patrol reports, newest period first.
 	ListQualityAgentReports(context.Context, *ListQualityAgentReportsRequest) (*ListQualityAgentReportsResponse, error)

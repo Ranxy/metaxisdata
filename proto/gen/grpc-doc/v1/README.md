@@ -6440,8 +6440,9 @@ ListQualityAgentConversationMessagesRequest reads the agent&#39;s conversation.
 | ----- | ---- | ----- | ----------- |
 | parent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{quality_agent} |
 | page_size | [int32](#int32) |  |  |
-| page_token | [string](#string) |  |  |
-| after_seq | [int64](#int64) |  | Return messages with seq greater than this; the polling watermark. |
+| page_token | [string](#string) |  | A page token from a previous response; walks the newest page towards older ones. It is an offset, so a live append can repeat or skip a boundary row; walk history with before_seq while replies are still arriving. Mutually exclusive with after_seq and before_seq. |
+| after_seq | [int64](#int64) |  | Return messages with seq greater than this, ascending; the polling watermark. Mutually exclusive with page_token and before_seq. |
+| before_seq | [int64](#int64) |  | Return the page of messages with seq less than this, in chronological order (oldest first). It is how the UI walks older history while a live reply appends rows; the offset page_token cannot stay anchored under appends. The page carries no next_page_token: keep asking with the oldest loaded seq for as long as the page comes back full. Mutually exclusive with page_token and after_seq. |
 
 
 
@@ -6578,9 +6579,9 @@ the request&#39;s parent, so each name is a qualitySuggestions name.
 | ----- | ---- | ----- | ----------- |
 | parent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentSessions/{quality_agent_session} |
 | page_size | [int32](#int32) |  |  |
-| page_token | [string](#string) |  | A page token from a previous response; walks towards older messages. Mutually exclusive with after_seq. |
+| page_token | [string](#string) |  | A page token from a previous response; walks the newest page towards older ones. It is an offset, so a live append can repeat or skip a boundary row; walk history with before_seq while rows are still arriving. Mutually exclusive with after_seq and before_seq. |
 | after_seq | [int64](#int64) |  | Return messages with seq greater than this, ascending; the polling watermark. Mutually exclusive with page_token and before_seq. |
-| before_seq | [int64](#int64) |  | Return the page of messages with seq less than this, newest first (the caller reverses it). It is how the UI walks older history while a live wake appends rows; the offset page_token cannot stay anchored under appends. Mutually exclusive with page_token and after_seq. |
+| before_seq | [int64](#int64) |  | Return the page of messages with seq less than this, in chronological order (oldest first). It is how the UI walks older history while a live wake appends rows; the offset page_token cannot stay anchored under appends. The page carries no next_page_token: keep asking with the oldest loaded seq for as long as the page comes back full. Mutually exclusive with page_token and after_seq. |
 
 
 
@@ -10835,7 +10836,7 @@ The report includes real sample values from failed checks (capped), so it is a w
 | GetQualityAgentActivity | [GetQualityAgentActivityRequest](#metaxisdata-v1-GetQualityAgentActivityRequest) | [QualityAgentActivity](#metaxisdata-v1-QualityAgentActivity) | Read what an agent&#39;s lead conversation is doing right now: whether a wake is in flight, which phase it is in, why it is idle, and how many targets are working in the background. The owner and administrators may read; it is not audited. |
 | GetQualityAgentUsage | [GetQualityAgentUsageRequest](#metaxisdata-v1-GetQualityAgentUsageRequest) | [QualityAgentUsage](#metaxisdata-v1-QualityAgentUsage) | Read one agent&#39;s model-token consumption: today&#39;s totals and per-session breakdown, the daily history, the live runtime snapshot, and the hourly budgets that bound it. The owner and administrators may read; it is a product read, so it is not audited. The counts are provider-reported and are a lower bound, not a bill. |
 | SendQualityAgentMessage | [SendQualityAgentMessageRequest](#metaxisdata-v1-SendQualityAgentMessageRequest) | [QualityAgentSessionMessage](#metaxisdata-v1-QualityAgentSessionMessage) | Append the owner&#39;s message to the agent&#39;s conversation and wake it. Only the agent&#39;s owner may send; administrators may read but not talk. |
-| ListQualityAgentConversationMessages | [ListQualityAgentConversationMessagesRequest](#metaxisdata-v1-ListQualityAgentConversationMessagesRequest) | [ListQualityAgentConversationMessagesResponse](#metaxisdata-v1-ListQualityAgentConversationMessagesResponse) | Read the agent&#39;s front-office conversation. The owner and administrators may read; only the owner may send. |
+| ListQualityAgentConversationMessages | [ListQualityAgentConversationMessagesRequest](#metaxisdata-v1-ListQualityAgentConversationMessagesRequest) | [ListQualityAgentConversationMessagesResponse](#metaxisdata-v1-ListQualityAgentConversationMessagesResponse) | Read the agent&#39;s front-office conversation. The owner and administrators may read; only the owner may send. It pages like a work-session transcript: the newest page first, after_seq to poll for new replies, before_seq to walk older history while a live reply appends rows. |
 | ListQualityAgentReports | [ListQualityAgentReportsRequest](#metaxisdata-v1-ListQualityAgentReportsRequest) | [ListQualityAgentReportsResponse](#metaxisdata-v1-ListQualityAgentReportsResponse) | List one agent&#39;s patrol reports, newest period first. |
 | ListQualityAgentCases | [ListQualityAgentCasesRequest](#metaxisdata-v1-ListQualityAgentCasesRequest) | [ListQualityAgentCasesResponse](#metaxisdata-v1-ListQualityAgentCasesResponse) | List one agent&#39;s work items, the ones still open first. A case is the agent&#39;s durable record of a check it could not settle by itself; the owner and administrators may read it to see what the agent is working on and what it has given up on. |
 | ListQualityAgentCaseActions | [ListQualityAgentCaseActionsRequest](#metaxisdata-v1-ListQualityAgentCaseActionsRequest) | [ListQualityAgentCaseActionsResponse](#metaxisdata-v1-ListQualityAgentCaseActionsResponse) | List the writes one agent made to checks, newest first: the ledger behind the write budget and the answer to &#34;what has it changed&#34;. A case narrows it to one work item&#39;s history. |
