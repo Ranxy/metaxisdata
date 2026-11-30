@@ -37,6 +37,10 @@ const qualityIssueResourceIDLength = 12
 type QualityIssueMessage struct {
 	ID         int64
 	ResourceID string
+	// Number is the public citation number an owner writes as "#125". It comes
+	// from the shared quality_number_seq, is never reused, and is not the resource
+	// id or the row id.
+	Number     int64
 	RuleID     int64
 	TargetGUID string
 	TargetType storepb.MetaType
@@ -74,7 +78,10 @@ type FindQualityIssueMessage struct {
 	// It is how an owner-facing message resolves the references it names without a
 	// query per reference. An empty slice adds no predicate.
 	ResourceIDs []string
-	RuleID      *int64
+	// Numbers reads several issues in one query by their public citation numbers.
+	// It is how a "#125" reference is resolved; an empty slice adds no predicate.
+	Numbers []int64
+	RuleID  *int64
 	// RuleIDs keeps only issues of the listed rules. It is how the API resolves an
 	// owner filter: ownership lives on the rule, not on the issue, so the handler
 	// reads the owner's rules first and passes their ids here. An empty slice adds
@@ -117,7 +124,7 @@ type UpdateQualityIssueMessage struct {
 const qualityIssueColumns = `id, resource_id, rule_id, target_guid, target_type, status, severity, ` +
 	`first_seen_execution_id, last_seen_execution_id, first_seen_at, last_seen_at, resolved_at, ` +
 	`resolution_reason, resolution_note, acknowledged_by, acknowledged_at, muted_until, ` +
-	`occurrence_count, updated_at`
+	`occurrence_count, updated_at, number`
 
 // scanQualityIssue reads one row of qualityIssueColumns. The nullable timestamps and
 // ids scan through sql.Null* values, so a NULL column becomes a nil pointer rather
@@ -138,7 +145,7 @@ func scanQualityIssue(row interface{ Scan(...any) error }) (*QualityIssueMessage
 		&msg.ID, &msg.ResourceID, &msg.RuleID, &msg.TargetGUID, &targetType, &status, &severity,
 		&firstSeenExecutionID, &lastSeenExecutionID, &msg.FirstSeenAt, &msg.LastSeenAt, &resolvedAt,
 		&resolutionReason, &msg.ResolutionNote, &acknowledgedBy, &acknowledgedAt, &mutedUntil,
-		&occurrenceCount, &msg.UpdatedAt,
+		&occurrenceCount, &msg.UpdatedAt, &msg.Number,
 	); err != nil {
 		return nil, err
 	}
@@ -195,6 +202,10 @@ func buildQualityIssueWhere(find *FindQualityIssueMessage) ([]string, []any) {
 	if len(find.ResourceIDs) > 0 {
 		where = append(where, fmt.Sprintf("resource_id = ANY($%d::text[])", len(args)+1))
 		args = append(args, pq.Array(find.ResourceIDs))
+	}
+	if len(find.Numbers) > 0 {
+		where = append(where, fmt.Sprintf("number = ANY($%d::bigint[])", len(args)+1))
+		args = append(args, pq.Array(find.Numbers))
 	}
 	if v := find.RuleID; v != nil {
 		where = append(where, fmt.Sprintf("rule_id = $%d", len(args)+1))

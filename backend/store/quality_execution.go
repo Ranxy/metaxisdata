@@ -17,7 +17,7 @@ import (
 
 // qualityExecutionColumns is the projection every quality_execution query
 // returns, in the order scanQualityExecution reads it.
-const qualityExecutionColumns = `id, run_id, rule_id, rule_revision, rule_engine_version, target_guid, target_type, target_path, instance_resource_id, trigger, attempt, initiator_id, state, status, observed_value, observed_kind, thresholds, failed_rows, total_rows, sampled, sample_rows, truncated, sample, executed_sql, reference_executed_sql, error_code, error_message, duration_ms, started_at, finished_at, baseline_value, baseline_time, scheduled_at`
+const qualityExecutionColumns = `id, run_id, rule_id, rule_revision, rule_engine_version, target_guid, target_type, target_path, instance_resource_id, trigger, attempt, initiator_id, state, status, observed_value, observed_kind, thresholds, failed_rows, total_rows, sampled, sample_rows, truncated, sample, executed_sql, reference_executed_sql, error_code, error_message, duration_ms, started_at, finished_at, baseline_value, baseline_time, scheduled_at, number`
 
 // QualityExecutionMessage is one rule checked once: the durable, user-facing
 // unit of the data quality engine. Its public resource name is built from ID,
@@ -29,6 +29,10 @@ const qualityExecutionColumns = `id, run_id, rule_id, rule_revision, rule_engine
 // for; that batch is never exposed through the API.
 type QualityExecutionMessage struct {
 	ID int64
+	// Number is the public citation number an owner writes as "#4339". It comes
+	// from the shared quality_number_seq, is never reused, and is deliberately not
+	// the row id that the resource name carries.
+	Number int64
 	// RunID is the internal dispatch batch this execution belongs to. It admits
 	// one connection lease per instance and cascades retention; it is not part of
 	// the public resource.
@@ -102,6 +106,9 @@ type FindQualityExecutionMessage struct {
 	// IDs reads several runs in one query, by their public row ids. An empty slice
 	// adds no predicate.
 	IDs []int64
+	// Numbers reads several runs by their public citation numbers. An empty slice
+	// adds no predicate.
+	Numbers []int64
 	// RuleID and TargetGUID select one rule or one target.
 	RuleID     *int64
 	TargetGUID *string
@@ -189,6 +196,9 @@ func buildQualityExecutionWhere(find *FindQualityExecutionMessage) (string, []an
 	if len(find.IDs) > 0 {
 		conditions = append(conditions, "id = ANY("+placeholder(pq.Array(find.IDs))+"::bigint[])")
 	}
+	if len(find.Numbers) > 0 {
+		conditions = append(conditions, "number = ANY("+placeholder(pq.Array(find.Numbers))+"::bigint[])")
+	}
 
 	where := strings.Join(conditions, " AND ")
 	if where == "" {
@@ -258,6 +268,7 @@ func scanQualityExecution(scanner interface{ Scan(...any) error }) (*QualityExec
 		&baselineValue,
 		&baselineTime,
 		&scheduledAt,
+		&msg.Number,
 	)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to scan quality execution")
@@ -317,7 +328,7 @@ const qualityExecutionPlanStatement = `
 	) VALUES (
 		$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14
 	)
-	RETURNING id
+	RETURNING id, number
 `
 
 // PlanQualityExecutions inserts the executions of one dispatch batch as PENDING
@@ -391,7 +402,7 @@ func (s *Store) PlanQualityExecutions(ctx context.Context, executions []*Quality
 			int32(state),
 			startedAt,
 			qualityExecutionScheduledAt(execution.ScheduledAt),
-		).Scan(&execution.ID); err != nil {
+		).Scan(&execution.ID, &execution.Number); err != nil {
 			return errors.Wrapf(err, "failed to plan quality execution %d", i)
 		}
 		// Reflect the row's defaults on the caller's message: a caller that

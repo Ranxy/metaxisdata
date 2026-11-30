@@ -37,6 +37,10 @@ const (
 // so a model can neither invent a route nor name a check it did not read.
 type Reference struct {
 	Kind ReferenceKind
+	// Number is the public citation number an owner writes as "#125"; zero for a
+	// reference built for a resource name. A resolver that came from a number fills
+	// it so the renderer knows to keep the number as the link text.
+	Number int64
 	// ResourceID is the bare resource id, e.g. "Rkur80IfwLi9".
 	ResourceID string
 	// Label is the owner-facing identity, "<title> — <target path>", unescaped.
@@ -91,6 +95,14 @@ func SuggestionReference(workspaceID, agentResourceID, resourceID, title string,
 		workspaceID, resourceID, title, path)
 }
 
+// SuggestionQueueReference builds a draft reference that opens the suggestion
+// queue. A draft proposed by a person or by an analysis has no proposing agent, so
+// there is no agent draft queue to focus; the queue is where a reviewer finds it.
+func SuggestionQueueReference(workspaceID, resourceID, title string, path *storepb.QualityTargetPath) (Reference, bool) {
+	return targetReference(ReferenceKindSuggestion, SuggestionQueueReferencePath(),
+		workspaceID, resourceID, title, path)
+}
+
 // targetReference is the shared constructor of every target-scoped reference: the
 // readable identity is the same, only the resource kind and its route differ.
 func targetReference(kind ReferenceKind, route, workspaceID, resourceID, title string, path *storepb.QualityTargetPath) (Reference, bool) {
@@ -120,6 +132,11 @@ func RuleReferencePath(workspaceID, resourceID string) string {
 // ExecutionReferencePath is the app route of one run.
 func ExecutionReferencePath(workspaceID, resourceID string) string {
 	return "/data-quality/executions/" + common.FormatWorkspace(workspaceID) + "/qualityExecutions/" + resourceID
+}
+
+// SuggestionQueueReferencePath is the app route of the suggestion queue.
+func SuggestionQueueReferencePath() string {
+	return "/data-quality/suggestions"
 }
 
 // SuggestionReferencePath opens the agent's draft queue with the draft selected.

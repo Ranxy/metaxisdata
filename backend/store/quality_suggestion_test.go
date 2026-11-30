@@ -38,6 +38,7 @@ type qualitySuggestionScannerStub struct {
 	decisionNote  string
 	confidence    float64
 	concern       string
+	number        int64
 }
 
 func (s qualitySuggestionScannerStub) Scan(dest ...any) error {
@@ -62,6 +63,7 @@ func (s qualitySuggestionScannerStub) Scan(dest ...any) error {
 	*(dest[18].(*string)) = s.decisionNote
 	*(dest[19].(*float64)) = s.confidence
 	*(dest[20].(*string)) = s.concern
+	*(dest[21].(*int64)) = s.number
 	return nil
 }
 

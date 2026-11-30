@@ -39,11 +39,12 @@ type qualityIssueScannerStub struct {
 	mutedUntil           sql.NullTime
 	occurrenceCount      int32
 	updatedAt            time.Time
+	number               int64
 }
 
 func (s qualityIssueScannerStub) Scan(dest ...any) error {
-	if len(dest) != 19 {
-		return fmt.Errorf("scanQualityIssue scanned %d destinations, want 19", len(dest))
+	if len(dest) != 20 {
+		return fmt.Errorf("scanQualityIssue scanned %d destinations, want 20", len(dest))
 	}
 	*(dest[0].(*int64)) = s.id
 	*(dest[1].(*string)) = s.resourceID
@@ -64,6 +65,7 @@ func (s qualityIssueScannerStub) Scan(dest ...any) error {
 	*(dest[16].(*sql.NullTime)) = s.mutedUntil
 	*(dest[17].(*int32)) = s.occurrenceCount
 	*(dest[18].(*time.Time)) = s.updatedAt
+	*(dest[19].(*int64)) = s.number
 	return nil
 }
 
@@ -451,6 +453,7 @@ func TestQualityIssueColumnsMatchTheScan(t *testing.T) {
 		"muted_until",
 		"occurrence_count",
 		"updated_at",
+		"number",
 	}, columns)
 	require.NotContains(t, qualityIssueColumns, "*")
 }
