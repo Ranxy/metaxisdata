@@ -143,6 +143,9 @@ func TestRegisteredInstruments(t *testing.T) {
 		"metaxisdata_agent_case_opened_total":      {"class"},
 		"metaxisdata_agent_case_transitions_total": {"state"},
 		"metaxisdata_agent_write_refused_total":    {"verb", "level", "effect"},
+		// The agent's owner-visible publication channel: what it said and what the policy refused.
+		"metaxisdata_agent_owner_messages_total":      {"intent"},
+		"metaxisdata_agent_owner_write_refused_total": {"reason"},
 		// Outbound notifications.
 		"metaxisdata_notification_deliveries_attempted_total": {"outcome"},
 		"metaxisdata_notification_delivery_duration_seconds":  nil,
@@ -289,6 +292,12 @@ func TestLabelMappings(t *testing.T) {
 
 	require.Equal(t, "success", outcomeLabel(true))
 	require.Equal(t, "failure", outcomeLabel(false))
+
+	require.Equal(t, "message", agentOwnerIntentLabel("MESSAGE"))
+	require.Equal(t, "report", agentOwnerIntentLabel("report"))
+	require.Equal(t, "other", agentOwnerIntentLabel("A_KIND_FROM_THE_FUTURE"))
+	require.Equal(t, "quiet-window", agentOwnerRefusalLabel("QUIET-WINDOW"))
+	require.Equal(t, "other", agentOwnerRefusalLabel("A_REASON_FROM_THE_FUTURE"))
 }
 
 // sampleValue returns the value of the sample in the named family whose labels
@@ -359,6 +368,10 @@ func TestRecordersEmitExpectedLabels(t *testing.T) {
 	m.ObserveAgentCaseTransition("SOMETHING_NEW")
 	m.ObserveAgentWriteRefused("repair", "REPAIR", "CRITERION")
 	m.ObserveAgentWriteRefused("propose", "", "")
+	m.ObserveAgentOwnerMessage("message")
+	m.ObserveAgentOwnerMessage("not-an-intent")
+	m.ObserveAgentOwnerMessageRefused("quiet-window")
+	m.ObserveAgentOwnerMessageRefused("not-a-reason")
 	m.RunnerPanicked("schemasync")
 	// net/http accepts arbitrary method tokens; the recorder must not turn one
 	// into a series.
@@ -405,6 +418,18 @@ func TestRecordersEmitExpectedLabels(t *testing.T) {
 	}))
 	require.Equal(t, 1.0, sampleValue(t, families, "metaxisdata_agent_write_refused_total", map[string]string{
 		"verb": "propose", "level": "none", "effect": "none",
+	}))
+	require.Equal(t, 1.0, sampleValue(t, families, "metaxisdata_agent_owner_messages_total", map[string]string{
+		"intent": "message",
+	}))
+	require.Equal(t, 1.0, sampleValue(t, families, "metaxisdata_agent_owner_messages_total", map[string]string{
+		"intent": "other",
+	}))
+	require.Equal(t, 1.0, sampleValue(t, families, "metaxisdata_agent_owner_write_refused_total", map[string]string{
+		"reason": "quiet-window",
+	}))
+	require.Equal(t, 1.0, sampleValue(t, families, "metaxisdata_agent_owner_write_refused_total", map[string]string{
+		"reason": "other",
 	}))
 	require.Equal(t, 1.0, sampleValue(t, families, "metaxisdata_llm_calls_total", map[string]string{
 		"feature": "explain_sql", "provider": "openai", "outcome": LLMOutcomeSuccess,

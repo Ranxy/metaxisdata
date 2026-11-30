@@ -106,7 +106,10 @@ checks are created on it, a check fails or its owner asks.
 - **Monitors.** Covered targets are reviewed on the agent's schedule and when a check fails or errors; each wake continues the same
 conversation for that target, and the agent can record verified asset facts to remember across wakes.
 - **Converses with its owner.** The owner's questions join the same long-lived conversation. An agent without a configured model still
-answers with a deterministic scope summary.
+answers with a deterministic scope summary. An update the agent starts on its own is a settled message, not a progress feed: it writes at
+most one per wake and no more than one per ten minutes unless you asked it something, so a conclusion that a later wake would correct waits
+for the investigation to finish instead of arriving as a correction. Anything that needs your decision arrives as an ask card, which is never
+delayed.
 - **Reports.** On its schedule the agent produces a deterministic patrol report for its scope — scope health, targets and coverage,
 enabled checks, executions by verdict, new and open problems, pending proposals — and appends a note to the conversation. Its two
 closing sections answer what the owner asks: what the agent fixed by itself this period (work items it closed, broken down by
@@ -220,6 +223,7 @@ answers its asks. Model capacities themselves — context window and output budg
 | An agent's token usage is zero or below the provider's bill | The count covers this agent's provider-reported model calls only: a provider that reports no usage contributes nothing, a call that fails mid-stream may not be attributed, and the workspace's AI analyses are separate spend. A paused runtime or unavailable model also means no calls. |
 | An agent is blocked with `out-of-scope`, `agent-disabled` or `needs-human` | The scope changed, the agent was disabled, or the model reported the same blocker three times; fix the cause, then answer the pending ask. |
 | The owner cannot talk to the agent | Only the owner may; administrators can read but not send. |
+| The agent seems quiet after an update | It is inside the ten-minute owner update window. An ask and an answer to your own question are not delayed, and the next settled update arrives once the window opens. |
 | An agent's answer is a fixed scope summary | Model analysis is off under Settings → Data Quality, or the agent's provider profile or model is unavailable (deleted, or all its models disabled); turn the switch on, or restore it under Settings → LLM providers, then edit the agent. |
 | A target the agent never checked stays unchecked | Triage admission needs a model; with the analysis switch off or the agent's pair unavailable it is not admitted. Fix the provider and the target is admitted on the next scan. |
 | The agent dialog offers no provider | No provider profile enables a model; create one or enable a model under Settings → LLM providers. |

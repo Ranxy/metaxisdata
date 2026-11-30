@@ -1513,8 +1513,33 @@ func (s *Store) GetQualityAgentSubagentByAddress(ctx context.Context, agentID in
 	return message, nil
 }
 
+// leadWakeCoalesceDelay is the debounce an agent-to-agent message adds before it
+// makes the lead due. Parallel subagent reports otherwise wake the lead once per
+// report, and every wake is a publication opportunity; a short delay lets the batch
+// land in one wake and be read together. An owner's message takes the API path and
+// wakes the lead immediately.
+const leadWakeCoalesceDelay = time.Minute
+
+// deliverQualityAgentMessageQuery makes the recipient due at the delivered instant,
+// preserving an earlier due time. The coalesced instant is computed in Go so the
+// policy is testable without a database.
+const deliverQualityAgentMessageQuery = `
+		UPDATE quality_agent_session
+		SET next_wake_at = LEAST(COALESCE(next_wake_at, $2), $2), updated_at = NOW()
+		WHERE id = $1 AND archived_at IS NULL`
+
+// qualityAgentDeliveryWakeAt returns the instant a delivered message makes its
+// recipient due. The lead is the one conversation that must batch parallel reports;
+// a target session is woken at once.
+func qualityAgentDeliveryWakeAt(role storepb.QualityAgentSessionRole, now time.Time) time.Time {
+	if role == storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD {
+		return now.Add(leadWakeCoalesceDelay)
+	}
+	return now
+}
+
 // DeliverQualityAgentMessage appends one agent-to-agent message and makes the
-// recipient due now. It is the only cross-session delivery path.
+// recipient due. It is the only cross-session delivery path.
 func (s *Store) DeliverQualityAgentMessage(ctx context.Context, session *QualityAgentSessionMessage, input *QualityAgentTranscriptMessage) (*QualityAgentTranscriptMessage, error) {
 	if session == nil || input == nil || input.SessionID == 0 {
 		return nil, common.Errorf(common.Invalid, "a message needs a session")
@@ -1528,10 +1553,8 @@ func (s *Store) DeliverQualityAgentMessage(ctx context.Context, session *Quality
 	if err != nil {
 		return nil, err
 	}
-	result, err := tx.ExecContext(ctx, `
-		UPDATE quality_agent_session
-		SET next_wake_at = LEAST(COALESCE(next_wake_at, $2), $2), updated_at = NOW()
-		WHERE id = $1 AND archived_at IS NULL`, session.ID, time.Now().UTC())
+	due := qualityAgentDeliveryWakeAt(session.Role, time.Now().UTC())
+	result, err := tx.ExecContext(ctx, deliverQualityAgentMessageQuery, session.ID, due)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to wake the message recipient")
 	}
@@ -1546,6 +1569,32 @@ func (s *Store) DeliverQualityAgentMessage(ctx context.Context, session *Quality
 		return nil, errors.Wrap(err, "failed to commit the delivery")
 	}
 	return message, nil
+}
+
+// latestQualityAgentOwnerMessageAtQuery reads the newest owner-visible assistant row
+// of one session. The engine's owner update quiet window reads it; the audience index
+// (session_id, audience, seq) covers the read.
+const latestQualityAgentOwnerMessageAtQuery = `
+		SELECT created_at FROM quality_agent_message
+		WHERE session_id = $1 AND role = $2 AND audience = $3
+		ORDER BY seq DESC LIMIT 1`
+
+// LatestQualityAgentOwnerMessageAt reports when the session last published an
+// owner-visible message. ok is false when the conversation has never published one,
+// which is not an error and not a zero time the quiet window can compare against.
+func (s *Store) LatestQualityAgentOwnerMessageAt(ctx context.Context, sessionID int64) (time.Time, bool, error) {
+	var at time.Time
+	err := s.GetDB().QueryRowContext(ctx, latestQualityAgentOwnerMessageAtQuery,
+		sessionID,
+		int16(storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT),
+		int16(storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER)).Scan(&at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, errors.Wrap(err, "failed to read the last owner message")
+	}
+	return at, true, nil
 }
 
 // HasActionableQualityExecutionsSince reports whether a target produced a failure,

@@ -70,6 +70,7 @@ type Store interface {
 	CreateQualityMemory(ctx context.Context, input *store.CreateQualityMemoryInput) (*store.QualityMemoryMessage, error)
 	AppendQualityAgentTranscriptMessage(ctx context.Context, input *store.QualityAgentTranscriptMessage) (*store.QualityAgentTranscriptMessage, error)
 	ListQualityAgentTranscriptMessages(ctx context.Context, find *store.FindQualityAgentTranscriptMessage) ([]*store.QualityAgentTranscriptMessage, error)
+	LatestQualityAgentOwnerMessageAt(ctx context.Context, sessionID int64) (time.Time, bool, error)
 	CreateQualityAgentFile(ctx context.Context, input *store.CreateQualityAgentFileInput) (*store.QualityAgentFile, error)
 	GetQualityAgentFileBySessionKey(ctx context.Context, sessionID int64, idempotencyKey string) (*store.QualityAgentFile, error)
 	ListQualityAgentFilesByResourceIDs(ctx context.Context, sessionID int64, resourceIDs []string) ([]*store.QualityAgentFile, error)
@@ -672,6 +673,9 @@ func (e *Engine) modelWake(
 					// reference becomes its check title, target and link. The raw content
 					// still owns the idempotency key below.
 					content, _ = e.normalizeOwnerText(ctx, session, content)
+					// A wake that answers the owner publishes its final text; the
+					// proactive paths count their own writes.
+					e.metrics.ObserveAgentOwnerMessage("answer")
 				}
 				e.recordMessage(ctx, session, &store.QualityAgentTranscriptMessage{
 					Wake:           wake,

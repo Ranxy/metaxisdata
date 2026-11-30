@@ -194,7 +194,7 @@ func targetToolSpecs() []toolSpec {
 	specs := []toolSpec{
 		{
 			name:        "send_lead_message",
-			description: "Send a self-contained report or question to the lead. Use it when you need a decision, a repair failed, a check cannot run, a proposal needs a person, a task the lead assigned is done, or your target changed in a way the lead must know. A QUESTION may offer clickable options with multi_select. Do not send routine all-good reports.",
+			description: "Send one self-contained, settled report or question to the lead. Use it when you need a decision, a repair failed, a check cannot run, a proposal needs a person, a task the lead assigned is done, or your target changed in a way the lead must know. A report is not a running commentary: verify a correction completely before sending it and never send a chain of incremental corrections. A QUESTION may offer clickable options with multi_select. Do not send routine all-good reports.",
 			parameters: map[string]any{"type": "object", "properties": func() map[string]any {
 				parameters := askOptionParameters()
 				parameters["message"] = map[string]any{"type": "string", "description": "the report or question; the lead does not see your transcript"}
@@ -576,7 +576,7 @@ func conversationToolSpecs() []toolSpec {
 		},
 		{
 			name:        "reply_owner",
-			description: "Tell the owner something on a wake that was not an owner question (a follow-up or a result). Do not use it for routine chatter.",
+			description: "Tell the owner one settled update on a wake that was not an owner question. Use it only for the final conclusion of the current investigation, with every claim backed by a tool result read in this wake; do not use it for progress, for a hypothesis, or for a correction you have not verified. A wake delivers at most one owner message.",
 			parameters: map[string]any{"type": "object", "properties": map[string]any{
 				"message": map[string]any{"type": "string", "description": "what to tell the owner; may be empty when files are attached"},
 				"files":   deliverableFilesParameters("File ids returned by upload_workspace_file, in the order the owner should see them. The workspace's per-message limit applies (5 by default). The message may be empty when files are given."),
@@ -585,7 +585,7 @@ func conversationToolSpecs() []toolSpec {
 		},
 		{
 			name:        "ask_owner",
-			description: "Ask the owner one or more questions, optionally with clickable options and covering several requests. Use questions for the batch form; the legacy question form is still accepted for a single decision. This writes an owner-visible message and rings the doorbell; end the wake after it.",
+			description: "Ask the owner one or more questions, optionally with clickable options and covering several requests. Use questions for the batch form; the legacy question form is still accepted for a single decision. Put every related decision of this wake in one ask: a wake delivers at most one owner message. This writes an owner-visible message and rings the doorbell; end the wake after it.",
 			parameters:  map[string]any{"type": "object", "properties": askOwnerParameters(), "required": []string{"questions"}},
 			meta:        internalMeta(),
 		},

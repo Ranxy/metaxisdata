@@ -287,3 +287,55 @@ func TestRepairParticipationDoesNotPromiseEveryNonVerdictPause(t *testing.T) {
 	require.Contains(t, text, "pause one whose own definition cannot run")
 	require.NotContains(t, text, "pause one that cannot conclude")
 }
+
+// The owner conversation is a mailbox, not a live feed: an owner message is the
+// terminal act of a settled investigation, not a narration of the current wake. The
+// dev agent published a conclusion, then a correction, then a narrower correction on
+// consecutive wakes because nothing in the prompt made publication final.
+func TestLeadPromptMakesOwnerUpdatesSettledPublications(t *testing.T) {
+	t.Parallel()
+
+	base := conversationProduct.Prompt.Render()
+	for _, want := range []string{
+		"The owner conversation is a mailbox, not a live log",
+		"every claim is backed by a tool",
+		"result you read in this wake",
+		"Never send an interim state",
+		"A finding still under investigation produces no owner message",
+		"One investigation produces one message",
+		"correction that would itself need a correction",
+		"You do not open investigations",
+		"A wake may write at most one owner update",
+	} {
+		require.Contains(t, base, want)
+	}
+}
+
+// An event wake once instructed the lead to "tell the owner what matters", which made
+// every batch of events a publication. The wake now asks for a decision or a settled
+// fact and says silence is the default while a finding is investigated.
+func TestEventWakeDoesNotAskTheLeadToReportEveryEvent(t *testing.T) {
+	t.Parallel()
+
+	pending := []*store.QualityAgentTranscriptMessage{{
+		Role:    storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
+		Origin:  storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_EVENT,
+		Content: "qualityExecutions/1 failed",
+	}}
+	text := wakePrompt(leadTestSession(), 7, pending, nil, nil, nil, agentpolicy.ParticipationRepair)
+	require.Contains(t, text, "An event you are still investigating produces no owner message")
+	require.NotContains(t, text, "tell the owner what matters")
+}
+
+// A subagent's report is evidence for the lead, not a reason to publish one.
+func TestSubagentWakeDoesNotTreatAReportAsAPublication(t *testing.T) {
+	t.Parallel()
+
+	pending := []*store.QualityAgentTranscriptMessage{{
+		Role:    storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
+		Origin:  storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_AGENT,
+		Content: "Agent orders sent a message: done",
+	}}
+	text := wakePrompt(leadTestSession(), 8, pending, nil, nil, nil, agentpolicy.ParticipationRepair)
+	require.Contains(t, text, "A subagent report is not by itself a reason to message the owner")
+}

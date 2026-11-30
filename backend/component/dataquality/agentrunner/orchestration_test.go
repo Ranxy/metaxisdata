@@ -3,9 +3,11 @@ package agentrunner
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Ranxy/metaxisdata/backend/component/agent/tool"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
@@ -311,4 +313,110 @@ func TestAskOwnerBatchRejectsOverlappingRequests(t *testing.T) {
 	}`, nil)
 	require.ErrorContains(t, err, "decided by both")
 	require.Empty(t, stores.asks)
+}
+
+// A wake that already published one owner chat message has spent its publication
+// for the investigation; a second message in the same wake is the stream the bound
+// exists to stop. An idempotent retry of the same message is still allowed.
+func TestAWakeDeliversOneOwnerChatMessage(t *testing.T) {
+	t.Parallel()
+
+	stores, lead, _ := orchestrationStore()
+	engine := &Engine{store: stores, now: func() time.Time { return time.Unix(10_000, 0).UTC() }}
+	control := &wakeControl{wake: 2}
+
+	_, err := engine.replyOwner(context.Background(), lead, `{"message":"one"}`, control)
+	require.NoError(t, err)
+	_, err = engine.replyOwner(context.Background(), lead, `{"message":"one"}`, control)
+	require.NoError(t, err, "a retried delivery of the same message is idempotent")
+
+	_, err = engine.replyOwner(context.Background(), lead, `{"message":"two"}`, control)
+	var toolErr *tool.Error
+	require.ErrorAs(t, err, &toolErr)
+	require.Equal(t, tool.CodeResourceExhausted, toolErr.Code)
+	require.Contains(t, err.Error(), "one owner message")
+	require.Len(t, ownerMessages(stores.messages), 1)
+}
+
+// An ask is the wake's one owner message too. Every related decision belongs in one
+// ask; a second publication in the same wake is refused.
+func TestAnAskSpendsTheWakesOneOwnerMessage(t *testing.T) {
+	t.Parallel()
+
+	stores, lead, _ := orchestrationStore()
+	engine := NewEngine(stores)
+	control := &wakeControl{wake: 2}
+
+	_, err := engine.askOwner(context.Background(), lead,
+		`{"question":"Keep the check?"}`, control)
+	require.NoError(t, err)
+
+	_, err = engine.replyOwner(context.Background(), lead, `{"message":"and another thing"}`, control)
+	require.ErrorContains(t, err, "one owner message")
+	_, err = engine.askOwner(context.Background(), lead,
+		`{"question":"Pause the check?"}`, control)
+	require.ErrorContains(t, err, "one owner message")
+	require.Len(t, stores.asks, 1)
+}
+
+// The quiet window is a publication rate, not a silence rule: an answer to the owner
+// and a decision the owner must make are exempt, because the owner is already waiting
+// on those.
+func TestOwnerReplyInsideTheQuietWindowIsRefused(t *testing.T) {
+	t.Parallel()
+
+	stores, lead, _ := orchestrationStore()
+	now := time.Unix(10_000, 0).UTC()
+	stores.messages = append(stores.messages, &store.QualityAgentTranscriptMessage{
+		SessionID: lead.ID, Role: storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
+		Audience:  storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
+		Content:   "the earlier conclusion",
+		CreatedAt: now.Add(-2 * time.Minute),
+	})
+	engine := &Engine{store: stores, now: func() time.Time { return now }}
+
+	_, err := engine.replyOwner(context.Background(), lead, `{"message":"a correction"}`, &wakeControl{wake: 2})
+	var toolErr *tool.Error
+	require.ErrorAs(t, err, &toolErr)
+	require.Equal(t, tool.CodeResourceExhausted, toolErr.Code)
+	require.Contains(t, err.Error(), "owner update window")
+	require.Len(t, ownerMessages(stores.messages), 1, "the refused update writes nothing")
+}
+
+func TestOwnerReplyAfterTheQuietWindowIsDelivered(t *testing.T) {
+	t.Parallel()
+
+	stores, lead, _ := orchestrationStore()
+	now := time.Unix(10_000, 0).UTC()
+	stores.messages = append(stores.messages, &store.QualityAgentTranscriptMessage{
+		SessionID: lead.ID, Role: storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
+		Audience:  storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
+		Content:   "the earlier conclusion",
+		CreatedAt: now.Add(-ownerUpdateQuietWindow - time.Minute),
+	})
+	engine := &Engine{store: stores, now: func() time.Time { return now }}
+
+	_, err := engine.replyOwner(context.Background(), lead, `{"message":"a settled update"}`, &wakeControl{wake: 2})
+	require.NoError(t, err)
+	require.Len(t, ownerMessages(stores.messages), 2)
+}
+
+// A wake the owner asked for is an answer, and waiting for the quiet window would
+// leave the owner's question unanswered.
+func TestOwnerQuestionWakeIsNotSubjectToTheQuietWindow(t *testing.T) {
+	t.Parallel()
+
+	stores, lead, _ := orchestrationStore()
+	now := time.Unix(10_000, 0).UTC()
+	stores.messages = append(stores.messages, &store.QualityAgentTranscriptMessage{
+		SessionID: lead.ID, Role: storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
+		Audience:  storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
+		Content:   "the earlier conclusion",
+		CreatedAt: now.Add(-time.Minute),
+	})
+	engine := &Engine{store: stores, now: func() time.Time { return now }}
+
+	_, err := engine.replyOwner(context.Background(), lead, `{"message":"here is the answer"}`, &wakeControl{wake: 2, ownerAsked: true})
+	require.NoError(t, err)
+	require.Len(t, ownerMessages(stores.messages), 2)
 }

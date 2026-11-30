@@ -284,3 +284,47 @@ func TestScanQualityAgentTranscriptAcceptsEmptyJSONB(t *testing.T) {
 		require.Empty(t, message.ToolCalls.GetToolCalls())
 	}
 }
+
+// A message to the lead coalesces by a minute so parallel subagent reports land in
+// one wake; a message to a target session wakes it at once. The lead is the only
+// conversation where a per-message wake would become a per-message owner update.
+func TestQualityAgentDeliveryCoalescesLeadWakes(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(20_000, 0).UTC()
+	require.Equal(t, now.Add(leadWakeCoalesceDelay), qualityAgentDeliveryWakeAt(
+		storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD, now))
+	require.Equal(t, now, qualityAgentDeliveryWakeAt(
+		storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_SUBAGENT, now))
+}
+
+// The coalesced instant is what the delivery writes; the query must keep an earlier
+// due time so a wake the runner already scheduled is not delayed.
+func TestDeliverQualityAgentMessageQueryPinsTheCoalescedWake(t *testing.T) {
+	t.Parallel()
+
+	for _, fragment := range []string{
+		"next_wake_at = LEAST(COALESCE(next_wake_at, $2), $2)",
+		"archived_at IS NULL",
+	} {
+		require.Contains(t, deliverQualityAgentMessageQuery, fragment)
+	}
+	requirePlaceholdersMatchArgs(t, deliverQualityAgentMessageQuery, []any{int64(1), time.Now()})
+}
+
+// The quiet window reads the newest owner-visible assistant row, not any row: the
+// owner's own message and an internal note must not reset it, and the audience index
+// (session_id, audience, seq) is the read's dependency.
+func TestLatestQualityAgentOwnerMessageQueryPinsTheOwnerAudience(t *testing.T) {
+	t.Parallel()
+
+	for _, fragment := range []string{
+		"role = $2",
+		"audience = $3",
+		"ORDER BY seq DESC LIMIT 1",
+	} {
+		require.Contains(t, latestQualityAgentOwnerMessageAtQuery, fragment)
+	}
+	requirePlaceholdersMatchArgs(t, latestQualityAgentOwnerMessageAtQuery,
+		[]any{int64(1), int16(2), int16(1)})
+}

@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/pkg/errors"
 
@@ -27,6 +28,12 @@ const (
 	maxListedSubagents = 50
 	// maxCancelAskMessageBytes bounds the owner-facing notice on a withdrawn ask.
 	maxCancelAskMessageBytes = 2 << 10
+	// ownerUpdateQuietWindow is the minimum gap between two owner-visible chat
+	// messages on wakes the owner did not ask for. A settled update is worth reading;
+	// a second conclusion minutes later is the correction stream the quiet window
+	// exists to stop. An answer to the owner and an ask are exempt: the owner is
+	// already waiting on those.
+	ownerUpdateQuietWindow = 10 * time.Minute
 )
 
 // resolveSubagent resolves a model-facing address to one live subagent of the
@@ -750,6 +757,10 @@ func (e *Engine) cancelAsk(ctx context.Context, session *store.QualityAgentSessi
 	if err != nil {
 		return "", err
 	}
+	// A withdrawal notice is card state, not the wake's chat message: it does not
+	// spend the one-message slot, because cancelling several obsolete cards in one
+	// wake is legitimate cleanup.
+	e.metrics.ObserveAgentOwnerMessage("notice")
 	return marshalJSON(map[string]any{
 		"ask":               askName(ask.ResourceID),
 		"status":            "CANCELLED",
@@ -899,10 +910,58 @@ func (e *Engine) replyOwner(ctx context.Context, session *store.QualityAgentSess
 	if strings.TrimSpace(input.Message) == "" && len(files) == 0 {
 		return "", tool.NewError(tool.CodeInvalidArgument, "reply_owner needs a message or at least one attached file")
 	}
+	key := ownerMessageIdempotencyKey(session, input.Message, files)
+	if control != nil {
+		if control.ownerChatWritten {
+			// A retried delivery of the message this wake already wrote is allowed: the
+			// append is idempotent by key, and both bounds would otherwise refuse the
+			// retry of a message the owner already has. A different message is refused:
+			// one wake is one publication, and a wake that has spoken must stop.
+			if key != control.ownerChatKey {
+				e.metrics.ObserveAgentOwnerMessageRefused("one-per-wake")
+				return "", ownerMessageOncePerWakeError()
+			}
+		} else if !control.ownerAsked {
+			if refused := e.ownerQuietWindow(ctx, session); refused != nil {
+				e.metrics.ObserveAgentOwnerMessageRefused("quiet-window")
+				return "", refused
+			}
+		}
+	}
 	if err := e.appendOwnerMessage(ctx, session, input.Message, files, control); err != nil {
 		return "", err
 	}
 	return marshalJSON(map[string]any{"delivered": true, "to": "owner", "files": len(files)})
+}
+
+// ownerQuietWindow refuses an owner update that lands inside the quiet window of the
+// previous one. A wake the owner asked for is exempt: it is an answer, and silence is
+// not an option while the owner is waiting. A failed read does not silence the
+// channel; the next wake can still refuse a second message.
+func (e *Engine) ownerQuietWindow(ctx context.Context, session *store.QualityAgentSessionMessage) error {
+	lastAt, ok, err := e.store.LatestQualityAgentOwnerMessageAt(ctx, session.ID)
+	if err != nil {
+		slog.Warn("failed to read the last owner message; the update is allowed",
+			slog.String("session", session.ResourceID), log.WithError(err))
+		return nil
+	}
+	if !ok || e.now().Sub(lastAt) >= ownerUpdateQuietWindow {
+		return nil
+	}
+	refused := tool.NewError(tool.CodeResourceExhausted,
+		fmt.Sprintf("the owner received a message from you inside the %d-minute owner update window",
+			int(ownerUpdateQuietWindow/time.Minute)))
+	refused.Hint = "End the wake. Finish the investigation and send one consolidated message in a later wake, or call ask_owner now if the owner must decide something."
+	return refused
+}
+
+// ownerMessageOncePerWakeError refuses a second owner chat message in one wake. The
+// owner needs one answer, not a stream of drafts; a correction belongs to a later wake
+// after the investigation settles.
+func ownerMessageOncePerWakeError() error {
+	refused := tool.NewError(tool.CodeResourceExhausted, "this wake already wrote its one owner message")
+	refused.Hint = "End the wake. One investigation produces one message; a correction belongs to a later wake after it is verified."
+	return refused
 }
 
 // resolveDeliverableFiles turns the addresses one delivery tool call named into the
@@ -966,6 +1025,13 @@ func (e *Engine) resolveDeliverableFiles(ctx context.Context, session *store.Qua
 }
 
 func (e *Engine) createOwnerAsk(ctx context.Context, session *store.QualityAgentSessionMessage, questions []*storepb.QualityAgentAskQuestion, requests []*store.QualityAgentRequestMessage, control *wakeControl) (*store.QualityAgentAskMessage, error) {
+	// An ask is the wake's one owner message too. Every related decision belongs in
+	// one ask anyway; a second card in the same wake is the stream the quiet window
+	// exists to stop.
+	if control != nil && control.ownerChatWritten {
+		e.metrics.ObserveAgentOwnerMessageRefused("one-per-wake")
+		return nil, ownerMessageOncePerWakeError()
+	}
 	resolved, err := resolveAskQuestionRequestMessages(questions, requests)
 	if err != nil {
 		return nil, err
@@ -986,6 +1052,7 @@ func (e *Engine) createOwnerAsk(ctx context.Context, session *store.QualityAgent
 	// produces the stored copies afterwards.
 	summary := askSummary(resolved)
 	dedupeKey := "lead:" + askDedupeKey(resolved, requests)
+	key := fmt.Sprintf("ownerask:%d:%x", session.WakeCount+1, contentHash(summary+"|"+dedupeKey))
 	normalized, summaryMarkdown, summaryPlain, _ := e.normalizeAskQuestions(ctx, session, resolved)
 	now := e.now()
 	ask, err := e.store.CreateQualityAgentAskAtomic(ctx, &store.QualityAgentAskMessage{
@@ -1004,14 +1071,17 @@ func (e *Engine) createOwnerAsk(ctx context.Context, session *store.QualityAgent
 		SenderName:     "lead",
 		Intent:         storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_QUESTION,
 		Audience:       storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
-		IdempotencyKey: fmt.Sprintf("ownerask:%d:%x", session.WakeCount+1, contentHash(summary+"|"+dedupeKey)),
+		IdempotencyKey: key,
 	}, requests, now)
 	if err != nil {
 		return nil, err
 	}
+	e.metrics.ObserveAgentOwnerMessage("question")
 	if control != nil {
 		control.ownerFacing = true
 		control.ownerMessageWritten = true
+		control.ownerChatWritten = true
+		control.ownerChatKey = key
 	}
 	if e.askNotifier != nil {
 		targets := make([]string, 0, len(requests))
@@ -1095,6 +1165,7 @@ func normalizeRequestResourceID(value string) string {
 }
 
 func (e *Engine) appendOwnerMessage(ctx context.Context, session *store.QualityAgentSessionMessage, content string, files []*store.QualityAgentFile, control *wakeControl) error {
+	key := ownerMessageIdempotencyKey(session, content, files)
 	// Normalize the stored copy, not the idempotency key: a retried wake hashes the
 	// model's raw words and must find the row it already wrote.
 	normalized, _ := e.normalizeOwnerText(ctx, session, content)
@@ -1107,16 +1178,26 @@ func (e *Engine) appendOwnerMessage(ctx context.Context, session *store.QualityA
 		Intent:         storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_MESSAGE,
 		Audience:       storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
 		Attachments:    files,
-		IdempotencyKey: fmt.Sprintf("ownermsg:%d:%x", session.WakeCount+1, ownerMessageHash(content, files)),
+		IdempotencyKey: key,
 	})
 	if err != nil {
 		return err
 	}
+	e.metrics.ObserveAgentOwnerMessage("message")
 	if control != nil {
 		control.ownerFacing = true
 		control.ownerMessageWritten = true
+		control.ownerChatWritten = true
+		control.ownerChatKey = key
 	}
 	return nil
+}
+
+// ownerMessageIdempotencyKey is the identity of one owner chat message. A retried
+// delivery of the same wake and the same words (and files) finds the row it wrote; a
+// different message is a second publication.
+func ownerMessageIdempotencyKey(session *store.QualityAgentSessionMessage, content string, files []*store.QualityAgentFile) string {
+	return fmt.Sprintf("ownermsg:%d:%x", session.WakeCount+1, ownerMessageHash(content, files))
 }
 
 // ownerMessageHash folds the attached file ids into a delivery's idempotency hash.
@@ -1173,6 +1254,7 @@ func (e *Engine) publishReport(ctx context.Context, session *store.QualityAgentS
 	if err != nil {
 		return err
 	}
+	e.metrics.ObserveAgentOwnerMessage("report")
 	if control != nil {
 		control.ownerFacing = true
 		control.ownerMessageWritten = true

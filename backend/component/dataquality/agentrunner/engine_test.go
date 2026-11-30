@@ -261,6 +261,26 @@ func (f *fakeStore) UpdateQualityAgentSessionContextUsage(_ context.Context, _ s
 	return true, nil
 }
 
+// LatestQualityAgentOwnerMessageAt returns the newest owner-visible assistant row in the
+// in-memory transcript. A test row with a zero CreatedAt reads as long ago, which is
+// what a quiet-window test that only cares about the bound wants.
+func (f *fakeStore) LatestQualityAgentOwnerMessageAt(_ context.Context, sessionID int64) (time.Time, bool, error) {
+	var latest time.Time
+	found := false
+	for _, message := range f.messages {
+		if message.SessionID != sessionID ||
+			message.Role != storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT ||
+			message.Audience != storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER {
+			continue
+		}
+		if !found || message.CreatedAt.After(latest) {
+			latest = message.CreatedAt
+			found = true
+		}
+	}
+	return latest, found, nil
+}
+
 func (f *fakeStore) ListQualityAgentTranscriptMessages(_ context.Context, find *store.FindQualityAgentTranscriptMessage) ([]*store.QualityAgentTranscriptMessage, error) {
 	var matches []*store.QualityAgentTranscriptMessage
 	for _, message := range f.messages {
