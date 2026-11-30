@@ -16,6 +16,7 @@ import {
   QualityAgentAskStatus,
   QualityAgentFileSchema,
   QualityAgentMessageIntent,
+  QualityAgentMessageOrigin,
   QualityAgentMessageRole,
   QualityAgentQuestionOptionSchema,
   QualityAgentQuestionSchema,
@@ -68,6 +69,8 @@ let pinia = createPinia();
 
 const Dummy = { template: "<div />" };
 const AGENT = "workspaces/ws/qualityAgents/agent-1";
+/** The browser-local read cursor of this agent's conversation. */
+const CONVERSATION_READ_KEY = `metaxisdata.qualityAgent.readSeq/${AGENT}/conversation`;
 
 function agentFixture(pendingDrafts = 0): QualityAgent {
   return create(QualityAgentSchema, {
@@ -142,10 +145,82 @@ async function mountPage() {
   await router.push("/data-quality/agents/ws/agent-1");
   await router.isReady();
   const wrapper = mount(QualityAgentPage, {
+    // The pane must be in the document: the landing loop only positions an
+    // element that is still connected, exactly as the browser's does.
+    attachTo: document.body,
     global: { plugins: [router, i18n, pinia] },
   });
   await flushPromises();
   return wrapper;
+}
+
+/** The owner's conversation rows, as the front-office read returns them. */
+function conversationFixture() {
+  return [
+    create(QualityAgentSessionMessageSchema, {
+      name: "workspaces/ws/qualityAgentSessions/conv/messages/1",
+      seq: 1n,
+      role: QualityAgentMessageRole.USER,
+      origin: QualityAgentMessageOrigin.ASK,
+      content: "How are the orders?",
+    }),
+    create(QualityAgentSessionMessageSchema, {
+      name: "workspaces/ws/qualityAgentSessions/conv/messages/2",
+      seq: 2n,
+      role: QualityAgentMessageRole.ASSISTANT,
+      content: "All good this morning.",
+    }),
+    create(QualityAgentSessionMessageSchema, {
+      name: "workspaces/ws/qualityAgentSessions/conv/messages/3",
+      seq: 3n,
+      role: QualityAgentMessageRole.ASSISTANT,
+      content: "One check still warns.",
+    }),
+  ];
+}
+
+interface ConversationLayout {
+  scrollTop: number;
+  scrollHeight: number;
+  clientHeight: number;
+}
+
+/**
+ * jsdom lays nothing out, so the conversation pane's geometry is supplied here:
+ * the anchor reply sits 900px down the content and moves with the scroll, which
+ * is what the landing loop probes while it settles.
+ */
+function stubConversationLayout(
+  wrapper: Awaited<ReturnType<typeof mountPage>>,
+  anchorSeq: bigint
+): ConversationLayout {
+  const layout: ConversationLayout = {
+    scrollTop: 0,
+    scrollHeight: 2000,
+    clientHeight: 400,
+  };
+  const pane = wrapper.get('[role="region"]').element as HTMLElement;
+  Object.defineProperty(pane, "scrollHeight", {
+    configurable: true,
+    get: () => layout.scrollHeight,
+  });
+  Object.defineProperty(pane, "clientHeight", {
+    configurable: true,
+    get: () => layout.clientHeight,
+  });
+  Object.defineProperty(pane, "scrollTop", {
+    configurable: true,
+    get: () => layout.scrollTop,
+    set: (value: number) => {
+      layout.scrollTop = value;
+    },
+  });
+  pane.getBoundingClientRect = () => ({ top: 0, bottom: 0 }) as DOMRect;
+  const anchor = wrapper.find(`[data-conv-seq="${anchorSeq}"]`)
+    .element as HTMLElement;
+  anchor.getBoundingClientRect = () =>
+    ({ top: 900 - layout.scrollTop, bottom: 0 }) as DOMRect;
+  return layout;
 }
 
 describe("QualityAgentPage", () => {
@@ -154,6 +229,7 @@ describe("QualityAgentPage", () => {
     setActivePinia(pinia);
     useAuthStore().user = create(UserSchema, { name: "users/owner" });
     i18n.global.locale.value = "en-US";
+    localStorage.clear();
     for (const mock of Object.values(mocks)) {
       mock.mockReset();
     }
@@ -636,5 +712,156 @@ describe("QualityAgentPage", () => {
     wrapper.unmount();
     setIntervalSpy.mockRestore();
     clearIntervalSpy.mockRestore();
+  });
+
+  it("walks older conversation history by seq anchor", async () => {
+    const older = create(QualityAgentSessionMessageSchema, {
+      name: "workspaces/ws/qualityAgentSessions/conv/messages/0",
+      seq: 0n,
+      role: QualityAgentMessageRole.USER,
+      origin: QualityAgentMessageOrigin.ASK,
+      content: "an earlier question",
+    });
+    mocks.listQualityAgentConversationMessages
+      .mockResolvedValueOnce({
+        qualityAgentConversationMessages: conversationFixture(),
+        nextPageToken: "offset:1",
+      })
+      .mockResolvedValueOnce({
+        qualityAgentConversationMessages: [older],
+        nextPageToken: "",
+      });
+    const wrapper = await mountPage();
+
+    const loadEarlier = wrapper
+      .findAll("button")
+      .find((button) => button.text().includes("Load earlier"));
+    expect(loadEarlier).toBeDefined();
+    await loadEarlier?.trigger("click");
+    await flushPromises();
+
+    expect(mocks.listQualityAgentConversationMessages).toHaveBeenLastCalledWith(
+      AGENT,
+      expect.objectContaining({ beforeSeq: 1n, pageSize: 100 })
+    );
+    expect(wrapper.text()).toContain("an earlier question");
+    wrapper.unmount();
+  });
+
+  it("resumes at the first reply the owner had not read", async () => {
+    localStorage.setItem(CONVERSATION_READ_KEY, "1");
+    mocks.listQualityAgentConversationMessages.mockResolvedValue({
+      qualityAgentConversationMessages: conversationFixture(),
+      nextPageToken: "",
+    });
+    vi.useFakeTimers();
+    const pending = mountPage();
+    await vi.advanceTimersByTimeAsync(0);
+    const wrapper = await pending;
+    const layout = stubConversationLayout(wrapper, 2n);
+    await vi.advanceTimersByTimeAsync(400);
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("New messages");
+    // 900px down the content, with the 12px gap the pane keeps above it.
+    expect(layout.scrollTop).toBe(888);
+    // The owner is inside the unread block, not at the newest reply.
+    expect(wrapper.text()).toContain("2 new messages");
+    vi.useRealTimers();
+    wrapper.unmount();
+  });
+
+  it("marks a reply that arrives while the owner is scrolled away", async () => {
+    // Install the fake clock first: it replaces the timer functions, so a spy
+    // taken before it would never see the page's interval.
+    vi.useFakeTimers();
+    const intervals: Array<{ callback: () => unknown; delay: number }> = [];
+    const setIntervalSpy = vi.spyOn(window, "setInterval").mockImplementation(((
+      callback: () => unknown,
+      delay?: number
+    ) => {
+      intervals.push({ callback, delay: Number(delay) });
+      return intervals.length;
+    }) as typeof window.setInterval);
+    const clearIntervalSpy = vi
+      .spyOn(window, "clearInterval")
+      .mockImplementation(() => {});
+    mocks.listQualityAgentConversationMessages.mockResolvedValue({
+      qualityAgentConversationMessages: conversationFixture(),
+      nextPageToken: "",
+    });
+    mocks.sendQualityAgentMessage.mockResolvedValue(
+      create(QualityAgentSessionMessageSchema, {
+        name: "workspaces/ws/qualityAgentSessions/conv/messages/20",
+        seq: 20n,
+        role: QualityAgentMessageRole.USER,
+        origin: QualityAgentMessageOrigin.ASK,
+        content: "Check the orders export",
+      })
+    );
+    const pending = mountPage();
+    await vi.advanceTimersByTimeAsync(0);
+    const wrapper = await pending;
+    const layout = stubConversationLayout(wrapper, 2n);
+    // The first landing catches the owner up, so nothing is marked new yet.
+    await vi.advanceTimersByTimeAsync(400);
+    await flushPromises();
+    expect(wrapper.text()).not.toContain("New messages");
+
+    await wrapper.find("textarea").setValue("Check the orders export");
+    const sendButton = wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Send");
+    await sendButton?.trigger("click");
+    await flushPromises();
+    const poll = intervals.find((interval) => interval.delay === 2000);
+    expect(poll).toBeDefined();
+
+    // The owner scrolls back to read history while the agent works.
+    layout.scrollTop = 100;
+    await wrapper.get('[role="region"]').trigger("scroll");
+
+    mocks.listQualityAgentConversationMessages.mockResolvedValue({
+      qualityAgentConversationMessages: [
+        create(QualityAgentSessionMessageSchema, {
+          name: "workspaces/ws/qualityAgentSessions/conv/messages/21",
+          seq: 21n,
+          role: QualityAgentMessageRole.ASSISTANT,
+          content: "The export check now warns.",
+        }),
+      ],
+      nextPageToken: "",
+    });
+    await poll?.callback();
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("New messages");
+    expect(wrapper.find('[data-conv-seq="21"]').classes()).toContain(
+      "border-l-2"
+    );
+    vi.useRealTimers();
+    wrapper.unmount();
+    setIntervalSpy.mockRestore();
+    clearIntervalSpy.mockRestore();
+  });
+
+  it("draws no new-messages line on a first visit and remembers the reading", async () => {
+    mocks.listQualityAgentConversationMessages.mockResolvedValue({
+      qualityAgentConversationMessages: conversationFixture(),
+      nextPageToken: "",
+    });
+    vi.useFakeTimers();
+    const pending = mountPage();
+    await vi.advanceTimersByTimeAsync(0);
+    const wrapper = await pending;
+    await vi.advanceTimersByTimeAsync(400);
+    await flushPromises();
+
+    expect(wrapper.text()).not.toContain("New messages");
+    // Landing on the newest reply is the read gesture; the next visit resumes
+    // from the stored cursor.
+    expect(localStorage.getItem(CONVERSATION_READ_KEY)).toBe("3");
+    vi.useRealTimers();
+    wrapper.unmount();
   });
 });

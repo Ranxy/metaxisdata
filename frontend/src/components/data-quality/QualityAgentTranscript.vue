@@ -249,12 +249,7 @@
 
 <script setup lang="ts">
 import { Brain, ChevronDown } from "lucide-vue-next";
-import {
-  type ComponentPublicInstance,
-  computed,
-  onBeforeUnmount,
-  watch,
-} from "vue";
+import { type ComponentPublicInstance, computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 import { AsyncMarkdown } from "@/components/common/AsyncMarkdown";
@@ -266,6 +261,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { useRowVisibility } from "@/composables/useRowVisibility";
 import type { WindowedRows } from "@/composables/useWindowedRows";
 import {
   QualityAgentMessageOrigin,
@@ -378,11 +374,11 @@ function userMessageClass(message: QualityAgentSessionMessage): string {
 /** Vue hands a template ref either a DOM element or a component instance. */
 type RowRef = (element: Element | ComponentPublicInstance | null) => void;
 const binders = new Map<string, RowRef>();
-/** Mounted message rows and their seq, in bind order. */
-const messageElements = new Map<Element, bigint>();
-/** The newest seq already reported visible; visibility only moves forward. */
-let reportedSeq = 0n;
-let observer: IntersectionObserver | undefined;
+const visibility = useRowVisibility({
+  root: () => props.root ?? null,
+  enabled: () => props.tracking === true,
+  onVisible: (seqs) => emit("visible", seqs),
+});
 
 function binderFor(row: AgentTranscriptRow): RowRef {
   const cached = binders.get(row.id);
@@ -400,79 +396,15 @@ function binderFor(row: AgentTranscriptRow): RowRef {
       return;
     }
     if (bound) {
-      observer?.unobserve(bound);
-      messageElements.delete(bound);
+      visibility.unobserve(bound);
     }
     bound = element;
     register(element);
-    if (!element || seq === undefined) {
-      return;
-    }
-    messageElements.set(element, seq);
-    if (props.tracking) {
-      observe(element);
+    if (element !== null && seq !== undefined) {
+      visibility.observe(element, seq);
     }
   };
   binders.set(row.id, binder);
   return binder;
 }
-
-function createObserver(): IntersectionObserver | undefined {
-  if (typeof IntersectionObserver === "undefined") {
-    return undefined;
-  }
-  return new IntersectionObserver(onIntersect, {
-    root: props.root ?? null,
-    // A message counts as read only once it is well inside the pane, not when
-    // a sliver of it appears at the bottom edge.
-    rootMargin: "0px 0px -20% 0px",
-  });
-}
-
-function observe(element: Element): void {
-  observer ??= createObserver();
-  observer?.observe(element);
-}
-
-function onIntersect(entries: IntersectionObserverEntry[]): void {
-  const seqs = new Set<bigint>();
-  for (const entry of entries) {
-    if (!entry.isIntersecting) {
-      continue;
-    }
-    const seq = messageElements.get(entry.target);
-    if (seq === undefined || seq <= reportedSeq) {
-      continue;
-    }
-    seqs.add(seq);
-  }
-  if (seqs.size === 0) {
-    return;
-  }
-  const reported = [...seqs];
-  reportedSeq = reported.reduce((left, right) => (left > right ? left : right));
-  emit("visible", reported);
-}
-
-// The pane's root and the landing gate both decide whether an observation is
-// meaningful, so a change to either re-establishes them for the bound rows.
-watch(
-  () => [props.root, props.tracking] as const,
-  () => {
-    observer?.disconnect();
-    observer = undefined;
-    if (!props.tracking) {
-      return;
-    }
-    observer = createObserver();
-    for (const element of messageElements.keys()) {
-      observer?.observe(element);
-    }
-  }
-);
-
-onBeforeUnmount(() => {
-  observer?.disconnect();
-  observer = undefined;
-});
 </script>

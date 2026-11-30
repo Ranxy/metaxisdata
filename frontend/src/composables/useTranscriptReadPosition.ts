@@ -19,9 +19,10 @@ export interface TranscriptReadPosition {
    */
   readSeq: Ref<bigint>;
   /**
-   * The read cursor captured when the session opened: where the "new messages"
-   * line sits. It never moves while the session is open, so messages arriving
-   * during the visit stay countable.
+   * The watermark the "new messages" line starts from. It is the cursor captured
+   * when the session opened, and it only moves when the reader catches up — so the
+   * line stays where their previous visit stopped while they read forward, and a
+   * reply that arrives afterwards is marked as new again without a reload.
    */
   openedAtSeq: Ref<bigint>;
   /** Advance the cursor to the newest of `seqs`, persisting after a pause. */
@@ -169,7 +170,11 @@ export function useTranscriptReadPosition(
     if (newest > readSeq.value) {
       readSeq.value = newest;
     }
-    openedAtSeq.value = 0n;
+    // The line re-anchors at the caught-up watermark instead of disappearing: the
+    // owner who scrolls away again must see the next reply marked as new.
+    if (readSeq.value > openedAtSeq.value) {
+      openedAtSeq.value = readSeq.value;
+    }
     persist();
   }
 

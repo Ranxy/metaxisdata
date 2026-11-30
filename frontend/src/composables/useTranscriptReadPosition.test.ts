@@ -205,7 +205,9 @@ describe("useTranscriptReadPosition", () => {
     position.markCaughtUp();
 
     expect(position.readSeq.value).toBe(12n);
-    expect(position.openedAtSeq.value).toBe(0n);
+    // The line re-anchors at the caught-up watermark, so a reply that arrives
+    // afterwards is new again.
+    expect(position.openedAtSeq.value).toBe(12n);
     expect(storedSeq()).toBe("12");
   });
 
@@ -242,7 +244,7 @@ describe("useTranscriptReadPosition", () => {
 
     expect(() => position.markCaughtUp()).not.toThrow();
     expect(position.readSeq.value).toBe(3n);
-    expect(position.openedAtSeq.value).toBe(0n);
+    expect(position.openedAtSeq.value).toBe(3n);
   });
 
   it("keeps working when the storage object itself is unavailable", () => {
