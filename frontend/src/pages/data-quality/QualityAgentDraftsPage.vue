@@ -212,6 +212,7 @@
                       </Badge>
                       <div class="min-w-0 space-y-1">
                         <div class="flex flex-wrap items-center gap-1.5">
+                          <QualityReferenceNumber :number="draft.number" />
                           <button
                             type="button"
                             class="line-clamp-1 text-left text-sm font-medium wrap-anywhere hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -386,6 +387,7 @@ import PageState from "@/components/common/PageState.vue";
 import TablePager from "@/components/common/TablePager.vue";
 import QualityAgentBreadcrumb from "@/components/data-quality/QualityAgentBreadcrumb.vue";
 import QualityAgentTabs from "@/components/data-quality/QualityAgentTabs.vue";
+import QualityReferenceNumber from "@/components/data-quality/QualityReferenceNumber.vue";
 import SuggestionDetailDrawer from "@/components/data-quality/SuggestionDetailDrawer.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import { Alert, AlertDescription } from "@/components/ui/alert";

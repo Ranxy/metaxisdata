@@ -368,6 +368,22 @@
       "unlockForAgent": "Unlock this check for the agent",
       "unlockedForAgent": "The check is unlocked: the agent may repair it again"
     },
+    "citation": {
+      "check": "Check",
+      "execution": "Execution",
+      "failed": "This citation could not be opened.",
+      "invalid": "This citation number is not valid.",
+      "issue": "Issue",
+      "kind": "Type",
+      "observations": "{count} run observed it | {count} runs observed it",
+      "open": "Open",
+      "resolving": "Opening the citation…",
+      "severity": "Severity",
+      "state": "State",
+      "status": "Status",
+      "suggestion": "Suggestion",
+      "unavailable": "No item uses this citation number."
+    },
     "clearOwnerFilter": "Clear owner filter",
     "clearRuleFilter": "Clear check filter",
     "clearRunFilter": "Clear batch filter",

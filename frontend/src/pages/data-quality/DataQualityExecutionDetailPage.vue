@@ -12,6 +12,7 @@
       </template>
       <template #title-extra>
         <template v-if="execution">
+          <QualityReferenceNumber :number="execution.number" />
           <Badge :variant="qualityExecutionStateVariant(execution.state)">
             {{ t(qualityExecutionStateKey(execution.state)) }}
           </Badge>
@@ -619,6 +620,7 @@ import PageState from "@/components/common/PageState.vue";
 import ExecutionSampleRows from "@/components/data-quality/ExecutionSampleRows.vue";
 import QualityExplainDrawer from "@/components/data-quality/QualityExplainDrawer.vue";
 import QualityImpactCard from "@/components/data-quality/QualityImpactCard.vue";
+import QualityReferenceNumber from "@/components/data-quality/QualityReferenceNumber.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";

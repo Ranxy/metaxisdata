@@ -11,6 +11,10 @@
         </RouterLink>
       </template>
       <template #title-extra>
+        <QualityReferenceNumber
+          v-if="issue"
+          :number="issue.number"
+        />
         <Badge
           v-if="issue"
           :variant="qualityIssueStatusVariant(issue.status)"
@@ -442,6 +446,7 @@ import { getUser } from "@/api/user";
 import PageState from "@/components/common/PageState.vue";
 import QualityExplainDrawer from "@/components/data-quality/QualityExplainDrawer.vue";
 import QualityImpactCard from "@/components/data-quality/QualityImpactCard.vue";
+import QualityReferenceNumber from "@/components/data-quality/QualityReferenceNumber.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";

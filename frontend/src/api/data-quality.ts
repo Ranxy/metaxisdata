@@ -114,6 +114,7 @@ import {
   type QualityLLMUsage,
   type QualityOverview,
   type QualityPlan,
+  type QualityReference,
   QualityResolutionReason,
   type QualityRule,
   QualityRuleState,
@@ -134,6 +135,7 @@ import {
   type QualityTargetSummary,
   RecommendQualityChecksRequestSchema,
   type RecommendQualityChecksResponse,
+  ResolveQualityReferenceRequestSchema,
   ResumeQualityAgentSessionRequestSchema,
   RunQualityRulesRequestSchema,
   SendQualityAgentMessageRequestSchema,
@@ -868,6 +870,25 @@ export async function getQualityExecution(
 ): Promise<QualityExecution> {
   const request = create(GetQualityExecutionRequestSchema, { name });
   return await dataQualityClient.getQualityExecution(request, {
+    signal: options.signal,
+  });
+}
+
+/**
+ * Resolve one public citation number ("#125") into the entity it names. The number
+ * carries no kind, so this read is what turns it into a route and a preview; an
+ * unknown number and one the caller may not read both answer NotFound, which the
+ * caller renders as an unavailable citation rather than a dead link.
+ */
+export async function resolveQualityReference(
+  number: number,
+  options: { signal?: AbortSignal } = {}
+): Promise<QualityReference> {
+  const request = create(ResolveQualityReferenceRequestSchema, {
+    parent: "workspaces/-",
+    number: BigInt(number),
+  });
+  return await dataQualityClient.resolveQualityReference(request, {
     signal: options.signal,
   });
 }

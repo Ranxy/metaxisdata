@@ -18,9 +18,10 @@
                     {{ t(qualityStatusKey(execution.outcome)) }}
                   </Badge>
                 </div>
-                <div class="mt-1 font-mono text-xs text-muted-foreground">
-                  {{ qualityExecutionID(execution.name) }}
-                </div>
+                <QualityReferenceNumber
+                  :number="execution.number"
+                  class="mt-1 block"
+                />
                 <!-- Below md the rule, target, observed, rows, trigger,
                      duration and started columns collapse in here. -->
                 <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground md:hidden">
@@ -145,7 +146,8 @@
 import { Eye } from "lucide-vue-next";
 import { useI18n } from "vue-i18n";
 import { type RouteLocationRaw, RouterLink } from "vue-router";
-import { qualityExecutionID, qualityRuleID } from "@/api/data-quality";
+import { qualityRuleID } from "@/api/data-quality";
+import QualityReferenceNumber from "@/components/data-quality/QualityReferenceNumber.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { TableCell, TableRow } from "@/components/ui/table";
