@@ -114,6 +114,8 @@ func TestShutdownClosesWorkspacesAndRemovesTheRoot(t *testing.T) {
 	require.ErrorIs(t, err, errClosed)
 	_, err = workspace.Read(context.Background(), "notes.md", 1, 1)
 	require.ErrorIs(t, err, errClosed)
+	_, err = workspace.ReadForUpload(context.Background(), "notes.md")
+	require.ErrorIs(t, err, errClosed)
 	require.Zero(t, manager.UsedBytes())
 	require.NoError(t, manager.Shutdown(context.Background()), "shutdown is idempotent")
 }

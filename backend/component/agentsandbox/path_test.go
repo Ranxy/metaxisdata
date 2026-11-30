@@ -59,6 +59,7 @@ func TestEmptyPathIsTheWorkspaceRootForListAndSearch(t *testing.T) {
 		{"write", func() error { _, err := workspace.Write(ctx, "", []byte("x")); return err }},
 		{"edit", func() error { _, err := workspace.Edit(ctx, "", "a", "b", false); return err }},
 		{"publish", func() error { _, err := workspace.ReadForPublish(ctx, ""); return err }},
+		{"upload", func() error { _, err := workspace.ReadForUpload(ctx, ""); return err }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

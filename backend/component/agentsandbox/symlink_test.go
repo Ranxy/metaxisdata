@@ -69,6 +69,25 @@ func TestSymlinksThatEscapeTheWorkspaceAreRejected(t *testing.T) {
 	}
 }
 
+// The upload read is not a second, weaker read path: it is fenced exactly like
+// Read, so a symlink that leaves the workspace is refused before any byte is
+// returned.
+func TestReadForUploadRefusesSymlinkEscape(t *testing.T) {
+	t.Parallel()
+
+	workspace, outside := newWorkspaceWithOutside(t)
+	// The escape must reach a real out-of-workspace file, not a missing path.
+	require.FileExists(t, filepath.Join(outside, "secret.md"))
+	ctx := context.Background()
+	for _, path := range []string{"escape/secret.md", "absolute-escape/secret.md"} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+			_, err := workspace.ReadForUpload(ctx, path)
+			require.ErrorIs(t, err, ErrInvalidPath)
+		})
+	}
+}
+
 func TestSymlinkFinalTargetsAreRejected(t *testing.T) {
 	t.Parallel()
 
@@ -77,6 +96,8 @@ func TestSymlinkFinalTargetsAreRejected(t *testing.T) {
 	require.NoError(t, os.Symlink("real.md", filepath.Join(workspace.root, "alias.md")))
 
 	_, err := workspace.Read(context.Background(), "alias.md", 1, 1)
+	require.ErrorIs(t, err, ErrNotFile)
+	_, err = workspace.ReadForUpload(context.Background(), "alias.md")
 	require.ErrorIs(t, err, ErrNotFile)
 	_, err = workspace.List(context.Background(), "alias.md", false)
 	require.ErrorIs(t, err, ErrNotDir)

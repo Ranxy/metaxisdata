@@ -3,7 +3,8 @@ import type {
   AuditLog,
   AuditLogSeverity,
 } from "@/types/proto-es/v1/audit_log_service_pb";
-import { fileTimestamp, toCsv } from "./csv";
+import { toCsv } from "./csv";
+import { fileTimestamp } from "./download";
 
 /** The two display lookups the CSV columns need; the page owns their state. */
 export interface AuditCsvContext {

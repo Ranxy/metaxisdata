@@ -1327,6 +1327,14 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.v1.DownloadQualityAgentFileRequest"><span class="badge">M</span>DownloadQualityAgentFileRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.DownloadQualityAgentFileResponse"><span class="badge">M</span>DownloadQualityAgentFileResponse</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.ExplainQualityExecutionRequest"><span class="badge">M</span>ExplainQualityExecutionRequest</a>
                 </li>
               
@@ -1732,6 +1740,10 @@
               
                 <li>
                   <a href="#metaxisdata.v1.QualityAgentFieldPatch"><span class="badge">M</span>QualityAgentFieldPatch</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.QualityAgentFile"><span class="badge">M</span>QualityAgentFile</a>
                 </li>
               
                 <li>
@@ -13934,6 +13946,48 @@ report publishing). Off by default: agent tool sets do not grow unless an
 administrator turns it on. </p></td>
                 </tr>
               
+                <tr>
+                  <td>agent_file_max_bytes</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p>The largest file one upload may store, in bytes. Zero means the default
+(4 MiB); accepted range 0 or 64 KiB-4 MiB. The ceiling is the sandbox
+workspace&#39;s own single-file read limit (4 MiB), so this setting can only
+lower the limit, never raise it. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>agent_file_max_attachments_per_message</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>How many files one owner-visible message may attach. Zero means the default
+(5); accepted range 0-20. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>agent_file_max_uploads_per_wake</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>How many files one wake may upload. Zero means the default (5); accepted
+range 0-20. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>agent_file_daily_file_limit</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>How many files one agent may upload in a rolling day. Zero means the default
+(20); accepted range 0-500. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>agent_file_daily_byte_limit</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p>How many bytes one agent may upload in a rolling day. Zero means the default
+(128 MiB); accepted range 0 or 1 MiB-10 GiB. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -16406,6 +16460,62 @@ identity. The GUID and its meta type are the identity. </p></td>
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p>Format: workspaces/{workspace}/qualityAgents/{quality_agent} </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.DownloadQualityAgentFileRequest">DownloadQualityAgentFileRequest</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgentFiles/{quality_agent_file} </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.DownloadQualityAgentFileResponse">DownloadQualityAgentFileResponse</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>data</td>
+                  <td><a href="#bytes">bytes</a></td>
+                  <td></td>
+                  <td><p>A slice of the file; the document is the concatenation of every slice. A
+slice may split a multi-byte sequence. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>received_bytes</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p>Cumulative bytes sent so far; the last value equals QualityAgentFile.size_bytes. </p></td>
                 </tr>
               
             </tbody>
@@ -21480,6 +21590,58 @@ failure the case diagnosed, never sent by the agent. </p></td>
 
         
       
+        <h3 id="metaxisdata.v1.QualityAgentFile">QualityAgentFile</h3>
+        <p>QualityAgentFile is one file the quality agent copied out of its sandbox</p><p>workspace and delivered to a person. It is the metadata projection of the</p><p>stored file; the bytes are fetched with DownloadQualityAgentFile.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgentFiles/{quality_agent_file} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>display_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The name a person sees and the download&#39;s file name. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>content_type</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>size_bytes</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>create_time</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="metaxisdata.v1.QualityAgentQuestion">QualityAgentQuestion</h3>
         <p>QualityAgentQuestion is one decision in an ask. The id is stable within the ask</p><p>and is echoed by the answer, so several questions in one ask stay routable.</p>
 
@@ -22403,6 +22565,16 @@ returned none; never sent back to the provider. </p></td>
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p>The ask or request this message answers; empty otherwise. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>attachments</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentFile">QualityAgentFile</a></td>
+                  <td>repeated</td>
+                  <td><p>The files this message delivers, in render order. Only an owner-visible
+assistant row carries attachments; the field is a read projection of the
+stored file rows, and a file that was uploaded but never attached is not
+readable through the API. </p></td>
                 </tr>
               
             </tbody>
@@ -31649,6 +31821,21 @@ detail after a restart-limit/internal-error block; it is not a product action.</
 administrators may read; the transcript is product data, so reads are not
 audited, while waking a stuck session above remains an audited administrator
 action.</p></td>
+              </tr>
+            
+              <tr>
+                <td>DownloadQualityAgentFile</td>
+                <td><a href="#metaxisdata.v1.DownloadQualityAgentFileRequest">DownloadQualityAgentFileRequest</a></td>
+                <td><a href="#metaxisdata.v1.DownloadQualityAgentFileResponse">DownloadQualityAgentFileResponse</a> stream</td>
+                <td><p>Download one delivered file&#39;s bytes, streamed in slices. Only the agent&#39;s
+owner and the workspace administrators may call it, and only for a file an
+owner-visible message attaches; an uploaded-but-undelivered file is NotFound.
+The document is the concatenation of every response; a stream error means the
+download is incomplete and must be discarded.
+
+No (google.api.http) annotation: the REST gateway cannot carry a
+server-streaming method (the same reason the CSV exports have none). The
+browser calls the Connect endpoint directly.</p></td>
               </tr>
             
           </tbody>

@@ -26,6 +26,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentrunner"
 	"github.com/Ranxy/metaxisdata/backend/component/dbfactory"
+	"github.com/Ranxy/metaxisdata/backend/component/filestore"
 	"github.com/Ranxy/metaxisdata/backend/component/iam"
 	llmcomp "github.com/Ranxy/metaxisdata/backend/component/llm"
 	"github.com/Ranxy/metaxisdata/backend/component/notification"
@@ -88,6 +89,7 @@ func configureGrpcRouters(
 	notifier *notification.Service,
 	sessionEngine *agentrunner.Engine,
 	m *metrics.Metrics,
+	fileStore *filestore.Registry,
 ) error {
 	// Note: the gateway response modifier takes the token duration on server startup. If the value is changed,
 	// the user has to restart the server to take the latest value.
@@ -122,6 +124,7 @@ func configureGrpcRouters(
 	// Manual executions are planned by the API and queued to the quality runner;
 	// when it is absent they are still planned PENDING rather than dropped.
 	dataQualityService := apiv1.NewDataQualityService(stores, dbFactory, qualityRunner, suggester, llmQuota, stateCfg, m, iamManager, notifier)
+	dataQualityService.SetFileStore(fileStore)
 	dataQualityService.SetAuthorizer(scopedAuthorizer)
 	if sessionEngine != nil {
 		sessionEngine.SetAdoption(dataQualityService.AdoptQualitySuggestions)

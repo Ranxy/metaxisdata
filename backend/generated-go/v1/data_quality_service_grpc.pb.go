@@ -104,6 +104,7 @@ const (
 	DataQualityService_ListQualityAgentSessions_FullMethodName             = "/metaxisdata.v1.DataQualityService/ListQualityAgentSessions"
 	DataQualityService_ResumeQualityAgentSession_FullMethodName            = "/metaxisdata.v1.DataQualityService/ResumeQualityAgentSession"
 	DataQualityService_ListQualityAgentSessionMessages_FullMethodName      = "/metaxisdata.v1.DataQualityService/ListQualityAgentSessionMessages"
+	DataQualityService_DownloadQualityAgentFile_FullMethodName             = "/metaxisdata.v1.DataQualityService/DownloadQualityAgentFile"
 )
 
 // DataQualityServiceClient is the client API for DataQualityService service.
@@ -453,6 +454,16 @@ type DataQualityServiceClient interface {
 	// audited, while waking a stuck session above remains an audited administrator
 	// action.
 	ListQualityAgentSessionMessages(ctx context.Context, in *ListQualityAgentSessionMessagesRequest, opts ...grpc.CallOption) (*ListQualityAgentSessionMessagesResponse, error)
+	// Download one delivered file's bytes, streamed in slices. Only the agent's
+	// owner and the workspace administrators may call it, and only for a file an
+	// owner-visible message attaches; an uploaded-but-undelivered file is NotFound.
+	// The document is the concatenation of every response; a stream error means the
+	// download is incomplete and must be discarded.
+	//
+	// No (google.api.http) annotation: the REST gateway cannot carry a
+	// server-streaming method (the same reason the CSV exports have none). The
+	// browser calls the Connect endpoint directly.
+	DownloadQualityAgentFile(ctx context.Context, in *DownloadQualityAgentFileRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[DownloadQualityAgentFileResponse], error)
 }
 
 type dataQualityServiceClient struct {
@@ -1339,6 +1350,25 @@ func (c *dataQualityServiceClient) ListQualityAgentSessionMessages(ctx context.C
 	return out, nil
 }
 
+func (c *dataQualityServiceClient) DownloadQualityAgentFile(ctx context.Context, in *DownloadQualityAgentFileRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[DownloadQualityAgentFileResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &DataQualityService_ServiceDesc.Streams[4], DataQualityService_DownloadQualityAgentFile_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[DownloadQualityAgentFileRequest, DownloadQualityAgentFileResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type DataQualityService_DownloadQualityAgentFileClient = grpc.ServerStreamingClient[DownloadQualityAgentFileResponse]
+
 // DataQualityServiceServer is the server API for DataQualityService service.
 // All implementations must embed UnimplementedDataQualityServiceServer
 // for forward compatibility.
@@ -1686,6 +1716,16 @@ type DataQualityServiceServer interface {
 	// audited, while waking a stuck session above remains an audited administrator
 	// action.
 	ListQualityAgentSessionMessages(context.Context, *ListQualityAgentSessionMessagesRequest) (*ListQualityAgentSessionMessagesResponse, error)
+	// Download one delivered file's bytes, streamed in slices. Only the agent's
+	// owner and the workspace administrators may call it, and only for a file an
+	// owner-visible message attaches; an uploaded-but-undelivered file is NotFound.
+	// The document is the concatenation of every response; a stream error means the
+	// download is incomplete and must be discarded.
+	//
+	// No (google.api.http) annotation: the REST gateway cannot carry a
+	// server-streaming method (the same reason the CSV exports have none). The
+	// browser calls the Connect endpoint directly.
+	DownloadQualityAgentFile(*DownloadQualityAgentFileRequest, grpc.ServerStreamingServer[DownloadQualityAgentFileResponse]) error
 	mustEmbedUnimplementedDataQualityServiceServer()
 }
 
@@ -1947,6 +1987,9 @@ func (UnimplementedDataQualityServiceServer) ResumeQualityAgentSession(context.C
 }
 func (UnimplementedDataQualityServiceServer) ListQualityAgentSessionMessages(context.Context, *ListQualityAgentSessionMessagesRequest) (*ListQualityAgentSessionMessagesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListQualityAgentSessionMessages not implemented")
+}
+func (UnimplementedDataQualityServiceServer) DownloadQualityAgentFile(*DownloadQualityAgentFileRequest, grpc.ServerStreamingServer[DownloadQualityAgentFileResponse]) error {
+	return status.Error(codes.Unimplemented, "method DownloadQualityAgentFile not implemented")
 }
 func (UnimplementedDataQualityServiceServer) mustEmbedUnimplementedDataQualityServiceServer() {}
 func (UnimplementedDataQualityServiceServer) testEmbeddedByValue()                            {}
@@ -3453,6 +3496,17 @@ func _DataQualityService_ListQualityAgentSessionMessages_Handler(srv interface{}
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DataQualityService_DownloadQualityAgentFile_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(DownloadQualityAgentFileRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(DataQualityServiceServer).DownloadQualityAgentFile(m, &grpc.GenericServerStream[DownloadQualityAgentFileRequest, DownloadQualityAgentFileResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type DataQualityService_DownloadQualityAgentFileServer = grpc.ServerStreamingServer[DownloadQualityAgentFileResponse]
+
 // DataQualityService_ServiceDesc is the grpc.ServiceDesc for DataQualityService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -3800,6 +3854,11 @@ var DataQualityService_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "ExportQualityTargets",
 			Handler:       _DataQualityService_ExportQualityTargets_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "DownloadQualityAgentFile",
+			Handler:       _DataQualityService_DownloadQualityAgentFile_Handler,
 			ServerStreams: true,
 		},
 	},

@@ -156,7 +156,10 @@ PG_URL='postgres://<user>:<password>@<db-host>:5432/<database>?sslmode=disable' 
 `metaxisdata --version` prints the version, commit, and build time. Upgrading
 is replacing the binary and restarting: pending migrations apply on startup,
 so keep the PostgreSQL backup discipline of the container flow (the notes
-below).
+below). That discipline also covers quality agent files delivered in
+conversations: their bytes are stored in the metadata database, so a backup
+grows with the files the agents delivered (bounded by the workspace's per-agent
+daily upload quota).
 
 **Never run an old and a new binary side by side.** A binary that predates the
 connected-app refresh credential deletes and reinserts the grant row on a
@@ -212,7 +215,7 @@ the next scan. See [security-posture.md](security-posture.md).
 | `METAXISDATA_CORS_ALLOW_ORIGINS` | Comma-separated browser origins allowed to call the API with credentials. Only needed when the SPA is served from a different origin; empty installs no CORS middleware at all. |
 | `METAXISDATA_TRUSTED_PROXIES` | Comma-separated peer IPs/CIDRs whose `X-Forwarded-For` may be believed when recording the audit source address (step 4). |
 | `METAXISDATA_METRICS_ADDR` | Optional. Address for the Prometheus endpoint, for example `127.0.0.1:9090`; unset disables it. The endpoint is anonymous and is **never** served on the API port, so bind it to an interface your scraper can reach and nothing else. See [Prometheus metrics](#prometheus-metrics). |
-| `METAXISDATA_AGENT_WORKSPACE_ROOT` | Optional. Root directory of the quality agent's private workspaces, where an owner conversation drafts a report before publishing it. Unset uses `<tmpdir>/metaxisdata-agent-workspaces`. The directory is process-local: each server process works in its own `run-<pid>` subdirectory and wipes only that (a pre-existing directory without the workspace marker is refused rather than cleared) and it is **not** backed up, so only a published report (at most 64 KiB) survives a restart. The drafts are bounded per workspace (32 MiB), but on a `--read-only` deployment give `/tmp` a size-bounded writable filesystem such as `--tmpfs /tmp:size=512m`. See [data-quality.md](data-quality.md). |
+| `METAXISDATA_AGENT_WORKSPACE_ROOT` | Optional. Root directory of the quality agent's private workspaces, where an owner conversation drafts a report before publishing it. Unset uses `<tmpdir>/metaxisdata-agent-workspaces`. The directory is process-local: each server process works in its own `run-<pid>` subdirectory and wipes only that (a pre-existing directory without the workspace marker is refused rather than cleared) and it is **not** backed up, so only a published report (at most 64 KiB) and the files the agent uploaded out of the workspace before a restart survive — those are stored in the metadata database, not here. The drafts are bounded per workspace (32 MiB), but on a `--read-only` deployment give `/tmp` a size-bounded writable filesystem such as `--tmpfs /tmp:size=512m`. See [data-quality.md](data-quality.md). |
 
 Two further variables are host settings rather than deployment configuration,
 and the server reads them from its environment: `SSH_AUTH_SOCK`, the ssh-agent

@@ -122,12 +122,12 @@ vi.mock("@/api/data-quality", async (importOriginal) => ({
 }));
 
 // jsdom has no object-URL download path; the download itself is covered by the
-// CSV helper's own test, so these tests only assert what it was handed.
-const csvMocks = vi.hoisted(() => ({ downloadBlob: vi.fn() }));
+// download helper's own test, so these tests only assert what it was handed.
+const downloadMocks = vi.hoisted(() => ({ downloadBlob: vi.fn() }));
 
-vi.mock("@/utils/csv", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/utils/csv")>()),
-  downloadBlob: csvMocks.downloadBlob,
+vi.mock("@/utils/download", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/download")>()),
+  downloadBlob: downloadMocks.downloadBlob,
 }));
 
 // The inline composer lists the target's columns through this API.
@@ -775,8 +775,8 @@ describe("DataQualityTargetPage", () => {
       language: "en-US",
     });
     // The server names the file and writes the HTML; the page only saves it.
-    expect(csvMocks.downloadBlob).toHaveBeenCalledTimes(1);
-    const [blob, fileName] = csvMocks.downloadBlob.mock.calls[0] ?? [];
+    expect(downloadMocks.downloadBlob).toHaveBeenCalledTimes(1);
+    const [blob, fileName] = downloadMocks.downloadBlob.mock.calls[0] ?? [];
     expect(fileName).toBe("quality-report-2026-10-31T120000Z.html");
     expect((blob as Blob).type).toBe("text/html;charset=utf-8");
     expect(await (blob as Blob).text()).toContain("orders");
@@ -800,7 +800,7 @@ describe("DataQualityTargetPage", () => {
     await exportButton?.trigger("click");
     await flushPromises();
 
-    expect(csvMocks.downloadBlob).not.toHaveBeenCalled();
+    expect(downloadMocks.downloadBlob).not.toHaveBeenCalled();
     expect(error).toHaveBeenCalledWith(
       i18n.global.t("dataQuality.workspace.exportReportFailed")
     );

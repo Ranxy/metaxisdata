@@ -4,6 +4,7 @@ package qualityagent
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -149,6 +150,24 @@ func hasToolResult(request providerRequest, needle string) bool {
 	return false
 }
 
+// uploadedFileFromHistory returns the file resource name the upload tool reported,
+// so the scripted lead can attach it on the next turn.
+func uploadedFileFromHistory(request providerRequest) string {
+	for index := len(request.Messages) - 1; index >= 0; index-- {
+		message := request.Messages[index]
+		if message.Role != "tool" || !strings.Contains(message.Content, "qualityAgentFiles/") {
+			continue
+		}
+		var payload struct {
+			File string `json:"file"`
+		}
+		if err := json.Unmarshal([]byte(message.Content), &payload); err == nil && payload.File != "" {
+			return payload.File
+		}
+	}
+	return ""
+}
+
 func requestNameFromHistory(request providerRequest) string {
 	for _, message := range request.Messages {
 		if message.Role != "tool" || !strings.Contains(message.Content, "\"requests\"") {
@@ -193,6 +212,24 @@ func (*fakeAgentProvider) targetResponse(request providerRequest) providerRespon
 }
 
 func (*fakeAgentProvider) leadResponse(request providerRequest) providerResponse {
+	// The workspace files scenario writes a CSV, uploads it into durable storage
+	// and delivers the returned file id on a message, so the real upload tool,
+	// attachment writer and download RPC are exercised end to end.
+	if strings.Contains(lastUserContent(request), "[workspace files]") {
+		switch {
+		case !hasToolResult(request, "Created file data.csv"):
+			return toolCallResponse("call_files_write", "write_workspace_file",
+				`{"path":"data.csv","content":"id,name\n1,alpha\n2,beta\n"}`)
+		case !hasToolResult(request, "qualityAgentFiles/"):
+			return toolCallResponse("call_files_upload", "upload_workspace_file", `{"path":"data.csv"}`)
+		case !hasToolResult(request, "\"delivered\""):
+			return toolCallResponse("call_files_reply", "reply_owner",
+				fmt.Sprintf(`{"message":"The extracted rows are in the attachment.","files":[%q]}`,
+					uploadedFileFromHistory(request)))
+		default:
+			return providerResponse{Content: "sent the data"}
+		}
+	}
 	// The workspace scenario marks its owner message and plays a complete
 	// draft -> edit -> publish loop, so the real runner, tool set and transcript
 	// writer are exercised end to end.

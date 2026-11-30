@@ -154,3 +154,50 @@ func TestReadRejectsDirectoriesAndMissingFiles(t *testing.T) {
 	_, err = workspace.Read(context.Background(), "missing.md", 1, 1)
 	require.ErrorIs(t, err, ErrNotFound)
 }
+
+func TestReadForUploadReturnsBinaryBytes(t *testing.T) {
+	t.Parallel()
+
+	// Upload stores the file itself, so bytes that Read and ReadForPublish
+	// refuse as binary must round-trip unchanged.
+	binary := []byte{0x00, 0xff, 0xfe, 0x80, 'M', 'Z', 0x00, 0xc3, '\n'}
+	workspace := newTestWorkspace(t)
+	_, err := workspace.Write(context.Background(), "blob.bin", binary)
+	require.NoError(t, err)
+
+	data, err := workspace.ReadForUpload(context.Background(), "blob.bin")
+	require.NoError(t, err)
+	require.Equal(t, binary, data)
+}
+
+func TestReadForUploadRefusesEmptyFile(t *testing.T) {
+	t.Parallel()
+
+	workspace := newTestWorkspace(t)
+	mustWrite(t, workspace, "empty.bin", "")
+	_, err := workspace.ReadForUpload(context.Background(), "empty.bin")
+	require.ErrorIs(t, err, ErrEmpty)
+}
+
+func TestReadForUploadRefusesOversizeFile(t *testing.T) {
+	t.Parallel()
+
+	workspace := newTestWorkspace(t)
+	// Grow the file on disk: the per-call write limit keeps the public API
+	// from producing a file this large.
+	require.NoError(t, os.WriteFile(filepath.Join(workspace.root, "big.bin"),
+		bytes.Repeat([]byte("x"), MaxFileBytes+1), 0o600))
+	_, err := workspace.ReadForUpload(context.Background(), "big.bin")
+	require.ErrorIs(t, err, ErrTooLarge)
+}
+
+func TestReadForUploadRefusesNonRegularFiles(t *testing.T) {
+	t.Parallel()
+
+	workspace := newTestWorkspace(t)
+	mustWrite(t, workspace, "dir/child.md", "x")
+	_, err := workspace.ReadForUpload(context.Background(), "dir")
+	require.ErrorIs(t, err, ErrNotFile)
+	_, err = workspace.ReadForUpload(context.Background(), "missing.bin")
+	require.ErrorIs(t, err, ErrNotFound)
+}

@@ -484,10 +484,7 @@ and no decider. Nothing is enabled or executed without a person creating the che
 
 ## Quality agents
 
-A **quality agent** is the built-in autonomous runtime for this workspace. It is not an API client and it has no token: an agent is one
-identity with one configuration — an owner, databases, capabilities, a report schedule, adoption guardrails and budgets — and the server
-runs it in-process. Everything it does is scoped to the databases you give it; it discovers their tables and views, watches them on a
-schedule, reacts to failed checks, drafts checks into the review queue and escalates to its owner when it needs a person.
+A **quality agent** is the built-in autonomous runtime for this workspace. It is not an API client and it has no token: an agent is one identity with one configuration — an owner, databases, capabilities, a report schedule, adoption guardrails and budgets — and the server runs it in-process. Everything it does is scoped to the databases you give it; it discovers their tables and views, watches them on a schedule, reacts to failed checks, drafts checks into the review queue and escalates to its owner when it needs a person.
 
 ### Where agents live
 
@@ -509,22 +506,16 @@ or off.
 
 ### Turning the runtime on
 
-Settings → Quality agents has one workspace-wide switch, **Pause all agents**. It starts paused; while it is on, no agent wakes, no
-report is generated and no failure event is delivered. Each agent also has its own state, so one can be paused without stopping the
-others. Under Settings → Data Quality, **Agent sandbox** (off by default) lets an agent with the *Sandbox workspace* capability draft a report
-in a private temporary workspace and publish the finished text into its conversation; nothing in the workspace survives a restart.
+Settings → Quality agents has one workspace-wide switch, **Pause all agents**. It starts paused; while it is on, no agent wakes, no report is generated and no failure event is delivered. Each agent also has its own state, so one can be paused without stopping the others. Under Settings → Data Quality, **Agent sandbox** (off by default) lets an agent with the *Sandbox workspace* capability draft a report in a private temporary workspace, publish the finished text into its conversation, and deliver files the workspace wrote; nothing in the workspace survives a restart, but an uploaded file does. Delivered files render as cards under the message and download the exact bytes on click; only the agent's owner and workspace administrators can fetch a delivered file, an undelivered upload is invisible and reclaimed after a day, and delivered bytes live in the metadata database (so backups include them) for as long as the transcript, which is not pruned. The five quotas sit with the same sandbox card: largest file, files per message, uploads per wake, files and bytes per day (defaults 4 MiB, 5, 5, 20 and 128 MiB).
 
-Agents reason only while **LLM analysis** is on under Settings → Data Quality; that switch is independent of the provider and model you
-give an agent. With it off, an agent still surveys deterministic evidence and keeps its conversation open, but triage waits for a person.
+Agents reason only while **LLM analysis** is on under Settings → Data Quality; that switch is independent of the provider and model you give an agent. With it off, an agent still surveys deterministic evidence and keeps its conversation open, but triage waits for a person.
 
 ### Creating an agent
 
 An administrator creates an agent with:
 
-- **Owner** — the person the agent works for. The owner is the only person who can talk to it; the owner and administrators can read its
-home, team, reports, drafts and asks, but administrators cannot hold a conversation with it.
-- **Language** — English or Simplified Chinese, or *follow the owner*. The agent writes owner-visible answers, reports and escalations in
-this language; table names, column names and other identifiers stay unchanged. Raw work-session internals remain English.
+- **Owner** — the person the agent works for. The owner is the only person who can talk to it; the owner and administrators can read its home, team, reports, drafts and asks, but administrators cannot hold a conversation with it.
+- **Language** — English or Simplified Chinese, or *follow the owner*. The agent writes owner-visible answers, reports and escalations in this language; table names, column names and other identifiers stay unchanged. Raw work-session internals remain English.
 - **Model** — the LLM provider profile and the model the agent calls. Both are required, and the model is chosen explicitly: one profile
 can enable several models at different prices and quality, so the agent never inherits "whichever model comes first". The list offers
 every profile that enables at least one model; a profile that enables several asks you to pick one. Every model call the agent makes —
@@ -534,12 +525,12 @@ target that still needs triage is not admitted until a model is back (its enroll
 agents marks the pair as unavailable until you choose another. Editing the agent's other fields still works while the pair is stale;
 only a changed pair is validated. Agents do not follow the workspace pair in Settings → Data Quality; that setting is the
 analyses' provider and model.
-- **Database scope** — the databases the agent may watch. Every table, external table, view and materialized view in them is discovered
-and either triaged (no checks yet) or monitored; there is no per-target enrollment screen.
+- **Database scope** — the databases the agent may watch. Every table, external table, view and materialized view in them is discovered and either triaged (no checks yet) or monitored; there is no per-target enrollment screen.
 - **Capabilities** — each selected capability shapes the prompt and tool set the agent runs with, composed from the agent's product,
 capabilities and adoption settings: *Suggest* (draft checks from what it learns), *Adopt* (accept low-risk drafts for the owner under
 the guardrails below, and adopt pending drafts when the owner asks in conversation), *Patrol* (the scheduled review of
-the scope and its reports) and *Sandbox workspace* (draft a report in a temporary private workspace and publish it; needs **Agent sandbox**).
+the scope and its reports) and *Sandbox workspace* (draft a report in a temporary private workspace, publish it, and deliver files from
+the workspace; needs **Agent sandbox**).
 A capability change takes effect on the next wake; nothing restarts.
 - **Report schedule** — off, daily or weekly, with a time, a time zone and (for weekly) a weekday.
 - **Adoption guardrails** — off, paused or active; the eligible rule types, a minimum model confidence, a daily ceiling, and whether
@@ -648,6 +639,8 @@ still works), the daily AI analysis ceiling (L1+L2, default 10,000), the concurr
 sample values may be sent to the model, and the **weekly digest** schedule. A read-only **Today's AI usage** card shows used/limit for
 both analysis buckets and concurrency; the counters restart at zero with the process.
 
+The numbers are the same five agent file delivery quotas described under [Quality agents](#quality-agents); zero means the server default, an out-of-range value is refused when saved, the per-file field cannot exceed the sandbox's 4 MiB read limit, and lowering a quota never hides a delivered file.
+
 The **Code tables** card lists the workspace code tables used by standard-code checks and lets you create, edit (title, description,
 values) and delete them; the editor accepts a pasted list or a CSV upload parsed in the browser (a header row is imported as a value, so
 remove it). Deleting a table that a check or rule template still references is refused.
@@ -668,8 +661,9 @@ talks to it, reads its reports and answers its asks.
 
 Executions are kept 90 days, resolved issues 90 days, column profiles and the model result cache 7 days, decided, superseded or
 withdrawn suggestions 90 days, and raw LLM debug entries 7 days; the maintenance runner prunes them. Checks, open issues
-and accepted labels are not pruned. Agent conversation transcripts (`quality_agent_message`), per-agent reports and ask rows are
-**not pruned** in this release, so a workspace with many monitored targets accumulates rows.
+and accepted labels are not pruned. Agent conversation transcripts (`quality_agent_message`), the files those messages deliver, per-agent
+reports and ask rows are **not pruned** in this release, so a workspace with many monitored targets accumulates rows; files an agent
+uploaded but never delivered are reclaimed after a day.
 
 ## Troubleshooting
 
@@ -697,6 +691,8 @@ and accepted labels are not pruned. Agent conversation transcripts (`quality_age
 | A CSV export stops early | The selection is capped at 100,000 rows; narrow the filters and export again. |
 | "Too many concurrent exports" | Four exports already stream; wait for one to finish. |
 | The weekly digest did not arrive | Check the digest schedule, an **enabled** channel with **Data quality digest** ticked, and that the server was up within 24 hours. |
+| A file card's download fails | The card shows a generic failure toast; the API deliberately does not say whether the file exists. The usual causes are a file that was uploaded but never delivered (reclaimed after a day) and a file whose message is gone. Delivered files stay downloadable while their conversation is. |
+| An agent could not upload a file | The workspace sandbox or the *Sandbox workspace* capability is off, the file exceeds the per-file limit, or the per-wake or daily quota is spent; the agent's tool result names which. |
 | The digest email has no recipients | Email channels need fixed addresses; "include the audience" cannot resolve anyone. |
 | A sampled check returned no failure sample | The counts decided the verdict; the sample held no failing row. |
 | A time-variable filter is rejected or looks a day off | Use one whole variable with a valid name, unit and size (at most 366 days), unquoted; it resolves in the workspace's check time zone. |

@@ -247,6 +247,34 @@ message DataQualitySetting {
   // report publishing). Off by default: agent tool sets do not grow unless an
   // administrator turns it on.
   bool agent_sandbox_enabled = 31;
+
+  // The quality agent's file delivery quotas. Zero always means the server
+  // default; a value outside its documented range is refused when written and
+  // clamped when read (the data_quality contract). The quotas bound what the
+  // agent may upload; they never affect files already delivered, which stay
+  // downloadable for as long as the transcript is kept.
+
+  // The largest file one upload may store, in bytes. Zero means the default
+  // (4 MiB); accepted range 0 or 64 KiB-4 MiB. The ceiling is the sandbox
+  // workspace's own single-file read limit (4 MiB), so this setting can only
+  // lower the limit, never raise it.
+  int64 agent_file_max_bytes = 32;
+
+  // How many files one owner-visible message may attach. Zero means the default
+  // (5); accepted range 0-20.
+  int32 agent_file_max_attachments_per_message = 33;
+
+  // How many files one wake may upload. Zero means the default (5); accepted
+  // range 0-20.
+  int32 agent_file_max_uploads_per_wake = 34;
+
+  // How many files one agent may upload in a rolling day. Zero means the default
+  // (20); accepted range 0-500.
+  int32 agent_file_daily_file_limit = 35;
+
+  // How many bytes one agent may upload in a rolling day. Zero means the default
+  // (128 MiB); accepted range 0 or 1 MiB-10 GiB.
+  int64 agent_file_daily_byte_limit = 36;
 }
 
 // QualityDigestSetting is the schedule of the weekly data quality digest.

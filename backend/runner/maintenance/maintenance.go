@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Ranxy/metaxisdata/backend/common/log"
+	"github.com/Ranxy/metaxisdata/backend/component/filestore"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/metrics"
 	"github.com/Ranxy/metaxisdata/backend/runner"
@@ -95,6 +96,10 @@ type maintenanceStore interface {
 	DeleteExpiredDataQualityLLMCache(ctx context.Context, cutoff time.Time) (int64, error)
 	PruneNotificationDeliveries(ctx context.Context, before time.Time) (int64, error)
 	GetWorkspaceGeneralSetting(ctx context.Context) (*storepb.WorkspaceProfileSetting, error)
+	// Quality agent files reclaim their metadata rows and the bytes those rows own.
+	ListQualityAgentFilesForPrune(ctx context.Context, pendingBefore, orphanBefore time.Time, limit int) ([]*store.QualityAgentFile, error)
+	ReclaimUnreferencedQualityAgentFile(ctx context.Context, id int64) (*store.QualityAgentFile, error)
+	DeleteOrphanFileBlobs(ctx context.Context, olderThan time.Time, backend string) (int64, error)
 }
 
 // Runner prunes data with a retention window.
@@ -110,6 +115,10 @@ type Runner struct {
 	passTimeout time.Duration
 	// metrics records pass outcomes; a nil value disables instrumentation.
 	metrics *metrics.Metrics
+	// fileStore resolves the storage backend a quality agent file row names. Nil
+	// skips both file items: without it no bytes can be removed, and deleting the
+	// metadata first would leave bytes nothing can ever address again.
+	fileStore *filestore.Registry
 }
 
 // NewRunner creates a maintenance runner.
@@ -122,6 +131,12 @@ func NewRunner(stores *store.Store, revalidator LineageRevalidator, m *metrics.M
 		passTimeout: passTimeout,
 		metrics:     m,
 	}
+}
+
+// SetFileStore wires the storage registry the file reclamation deletes through. The
+// server calls it after construction; nil keeps both file items no-ops.
+func (r *Runner) SetFileStore(registry *filestore.Registry) {
+	r.fileStore = registry
 }
 
 // Name identifies the runner in the server's lifecycle logs.
@@ -275,6 +290,29 @@ func (r *Runner) runOnce(ctx context.Context) *passSummary {
 			success: "Pruned closed quality suggestions",
 			delete: func(ctx context.Context) (int64, error) {
 				return r.store.DeleteExpiredQualitySuggestions(ctx, now.Add(-qualitySuggestionRetention))
+			},
+		},
+		{
+			// The row is deleted first, under a lock that re-checks whether a
+			// message delivered it, and its bytes after; a crash between the two
+			// leaves bytes the orphan-blob sweep reclaims, while the reverse order
+			// could delete bytes of a file a concurrent wake just delivered.
+			name:    "quality_agent_files",
+			failure: "Failed to reclaim the quality agent files",
+			success: "Reclaimed the quality agent files",
+			delete: func(ctx context.Context) (int64, error) {
+				return r.pruneQualityAgentFiles(ctx, now)
+			},
+		},
+		{
+			// A metadata-row cascade does not reach file_blob, so bytes whose row is
+			// gone are swept separately; the PostgreSQL backend is the only one that
+			// can leave them.
+			name:    "file_blobs",
+			failure: "Failed to sweep the orphan file blobs",
+			success: "Swept the orphan file blobs",
+			delete: func(ctx context.Context) (int64, error) {
+				return r.sweepOrphanFileBlobs(ctx, now)
 			},
 		},
 		{

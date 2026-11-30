@@ -549,6 +549,49 @@
                 </p>
               </div>
             </div>
+
+            <div class="grid gap-4 sm:grid-cols-2">
+              <FormField
+                id="dq-setting-agent-file-max-mib"
+                v-model="form.agentFileMaxMiB"
+                type="number"
+                :disabled="!canUpdate"
+                :label="t('dataQualitySettings.agentFileMaxBytes')"
+                :hint="t('dataQualitySettings.agentFileMaxBytesHint')"
+              />
+              <FormField
+                id="dq-setting-agent-file-max-attachments"
+                v-model="form.agentFileMaxAttachmentsPerMessage"
+                type="number"
+                :disabled="!canUpdate"
+                :label="t('dataQualitySettings.agentFileMaxAttachmentsPerMessage')"
+                :hint="t('dataQualitySettings.agentFileMaxAttachmentsPerMessageHint')"
+              />
+              <FormField
+                id="dq-setting-agent-file-max-uploads"
+                v-model="form.agentFileMaxUploadsPerWake"
+                type="number"
+                :disabled="!canUpdate"
+                :label="t('dataQualitySettings.agentFileMaxUploadsPerWake')"
+                :hint="t('dataQualitySettings.agentFileMaxUploadsPerWakeHint')"
+              />
+              <FormField
+                id="dq-setting-agent-file-daily-files"
+                v-model="form.agentFileDailyFileLimit"
+                type="number"
+                :disabled="!canUpdate"
+                :label="t('dataQualitySettings.agentFileDailyFileLimit')"
+                :hint="t('dataQualitySettings.agentFileDailyFileLimitHint')"
+              />
+              <FormField
+                id="dq-setting-agent-file-daily-mib"
+                v-model="form.agentFileDailyMiB"
+                type="number"
+                :disabled="!canUpdate"
+                :label="t('dataQualitySettings.agentFileDailyByteLimit')"
+                :hint="t('dataQualitySettings.agentFileDailyByteLimitHint')"
+              />
+            </div>
           </CardContent>
         </Card>
 

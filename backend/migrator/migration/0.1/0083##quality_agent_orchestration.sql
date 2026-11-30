@@ -10,7 +10,10 @@
 -- this file is replayable on top of LATEST: every drop is IF EXISTS and every create is
 -- IF NOT EXISTS.
 
--- Children first: requests, asks, attention and enrollment reference the session.
+-- Children first: the file delivery tables reference the transcript and the session,
+-- requests, asks, attention and enrollment reference the session.
+DROP TABLE IF EXISTS quality_agent_message_attachment;
+DROP TABLE IF EXISTS quality_agent_file;
 DROP TABLE IF EXISTS quality_agent_request;
 DROP TABLE IF EXISTS quality_agent_ask;
 DROP TABLE IF EXISTS quality_agent_attention;

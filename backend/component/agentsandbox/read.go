@@ -157,3 +157,45 @@ func (w *Workspace) ReadForPublish(ctx context.Context, path string) ([]byte, er
 	}
 	return data, nil
 }
+
+// ReadForUpload returns a workspace file's exact bytes for durable storage.
+// Unlike Read and ReadForPublish it does not require text; it refuses an empty
+// file, a non-regular file, a hard-linked inode or a file above MaxFileBytes.
+func (w *Workspace) ReadForUpload(ctx context.Context, path string) ([]byte, error) {
+	rel, err := normalizePath(path, false)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return nil, errClosed
+	}
+	info, err := statWorkspaceFile(w.fs, rel)
+	if err != nil {
+		return nil, err
+	}
+	if !info.isFile {
+		return nil, NewError(ErrNotFile, filepath.ToSlash(rel), "not a regular file")
+	}
+	if info.size == 0 {
+		return nil, NewError(ErrEmpty, filepath.ToSlash(rel), "file is empty")
+	}
+	if info.size > MaxFileBytes {
+		return nil, NewError(ErrTooLarge, filepath.ToSlash(rel),
+			fmt.Sprintf("file is %d bytes, upload limit %d", info.size, MaxFileBytes))
+	}
+	data, err := w.fs.readFile(rel)
+	if err != nil {
+		return nil, err
+	}
+	// readFile already enforces MaxFileBytes, so only the truncation race is left:
+	// the file may have been emptied between the stat and the open.
+	if len(data) == 0 {
+		return nil, NewError(ErrEmpty, filepath.ToSlash(rel), "file is empty")
+	}
+	return data, nil
+}

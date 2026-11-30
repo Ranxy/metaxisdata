@@ -554,6 +554,7 @@ func (s *DataQualityService) ListQualityAgentConversationMessages(ctx context.Co
 		}
 		response.NextPageToken = nextPageToken
 	}
+	visible := make([]*store.QualityAgentTranscriptMessage, 0, len(messages))
 	for _, message := range messages {
 		// The front office is product content only: SYSTEM prompts, ENGINE notes,
 		// wake/event inputs, tool results and compaction rows stay on the work-session
@@ -566,8 +567,16 @@ func (s *DataQualityService) ListQualityAgentConversationMessages(ctx context.Co
 			continue
 		}
 		message.ToolCalls = &storepb.QualityToolCallList{}
-		response.QualityAgentConversationMessages = append(response.QualityAgentConversationMessages,
-			convertQualityAgentMessageToV1(workspaceID, conversation.ResourceID, message))
+		visible = append(visible, message)
+	}
+	attachments, err := s.qualityAgentMessageAttachments(ctx, visible)
+	if err != nil {
+		return nil, err
+	}
+	for _, message := range visible {
+		converted := convertQualityAgentMessageToV1(workspaceID, conversation.ResourceID, message)
+		converted.Attachments = convertQualityAgentFilesToV1(workspaceID, attachments[message.ID])
+		response.QualityAgentConversationMessages = append(response.QualityAgentConversationMessages, converted)
 	}
 	return connect.NewResponse(response), nil
 }

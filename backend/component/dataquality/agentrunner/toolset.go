@@ -37,6 +37,11 @@ func (e *Engine) toolSet(session *store.QualityAgentSessionMessage, agent *store
 		if isWorkspaceToolName(spec.name) && (!options.SandboxEnabled || e.sandbox == nil) {
 			continue
 		}
+		// Uploading also needs the byte backend. The delivery tools stay: attaching
+		// a file the model already uploaded needs no backend of its own.
+		if spec.name == "upload_workspace_file" && e.fileStore == nil {
+			continue
+		}
 		names = append(names, spec.name)
 		err := registry.Register(tool.Tool{
 			Name:        spec.name,

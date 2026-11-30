@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { DurationSchema, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { describe, expect, it, vi } from "vitest";
 import {
+  DownloadQualityAgentFileResponseSchema,
   ExportQualityDataChunkSchema,
   ExportQualityReportResponseSchema,
   GetQualityConsumptionCoverageResponseSchema,
@@ -20,6 +21,7 @@ import {
 } from "@/types/proto-es/v1/data_quality_service_pb";
 import { MetaType } from "@/types/proto-es/v1/database_service_pb";
 import {
+  downloadQualityAgentFile,
   exportQualityExecutions,
   exportQualityIssues,
   exportQualityReport,
@@ -32,6 +34,7 @@ import {
 } from "./data-quality";
 
 const mocks = vi.hoisted(() => ({
+  downloadQualityAgentFile: vi.fn(),
   exportQualityExecutions: vi.fn(),
   exportQualityIssues: vi.fn(),
   exportQualityTargets: vi.fn(),
@@ -45,6 +48,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("./client", () => ({
   dataQualityClient: {
+    downloadQualityAgentFile: mocks.downloadQualityAgentFile,
     exportQualityExecutions: mocks.exportQualityExecutions,
     exportQualityIssues: mocks.exportQualityIssues,
     exportQualityTargets: mocks.exportQualityTargets,
@@ -77,6 +81,56 @@ function chunkStream() {
 function requestOf(mock: typeof mocks.exportQualityExecutions) {
   return mock.mock.calls[0]?.[0] as Record<string, unknown>;
 }
+
+describe("quality agent file download", () => {
+  /** Two chunks of one file, split inside a multi-byte character. */
+  function fileStream() {
+    return (async function* () {
+      yield create(DownloadQualityAgentFileResponseSchema, {
+        data: new Uint8Array([0xc3]),
+        receivedBytes: 1n,
+      });
+      yield create(DownloadQualityAgentFileResponseSchema, {
+        data: new Uint8Array([0xa9, 0x0a]),
+        receivedBytes: 3n,
+      });
+    })();
+  }
+
+  it("concatenates the streamed chunks as bytes", async () => {
+    mocks.downloadQualityAgentFile.mockReturnValue(fileStream());
+    const controller = new AbortController();
+
+    const blob = await downloadQualityAgentFile(
+      "workspaces/ws/qualityAgentFiles/f1",
+      controller.signal
+    );
+
+    // 0xc3 0xa9 is "é" only when the chunks are joined before decoding.
+    expect(await blob.text()).toBe("é\n");
+    expect(mocks.downloadQualityAgentFile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "workspaces/ws/qualityAgentFiles/f1",
+      }),
+      { signal: controller.signal }
+    );
+  });
+
+  it("rejects a stream that delivered no bytes at all", async () => {
+    mocks.downloadQualityAgentFile.mockReturnValue(
+      (async function* () {
+        yield create(DownloadQualityAgentFileResponseSchema, {
+          data: new Uint8Array(0),
+          receivedBytes: 0n,
+        });
+      })()
+    );
+
+    await expect(
+      downloadQualityAgentFile("workspaces/ws/qualityAgentFiles/f1")
+    ).rejects.toThrow("The file download returned no data.");
+  });
+});
 
 describe("CSV export wrappers", () => {
   it("concatenates the streamed slices into one CSV file", async () => {

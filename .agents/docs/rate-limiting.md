@@ -47,6 +47,7 @@ Every budget above counts **calls**. What grows permanently is **rows**, and the
 | `oauth_refresh_token` (one connected app per authorization) | 1 per authorization exchange / device login; rotation and revocation UPDATE the row in place, they never append | the authorization exchange bucket; CLI rows mint inside `ExchangeDeviceLogin`, which can only follow an anonymous budgeted `CreateDeviceLogin` plus the signed-in `ApproveDeviceLogin`; `RevokeConnectedApp` is audited and therefore principal-budgeted; `last_tool_call_at` is a conditional UPDATE at most once per 5 minutes per grant | yes — 7 days after `expires_at` |
 | `web_refresh_token` | 1 per login / refresh (DELETE + INSERT) | the login/refresh buckets | yes, after 30 days |
 | `principal` | 1 per signup | the signup budget, 100/min | never |
+| `quality_agent_file` / `file_blob` | 1 metadata row + 1 byte row per `upload_workspace_file` call (up to the per-file limit) | the tool's per-wake cap (`agent_file_max_uploads_per_wake`, default 5) and rolling-day caps (`agent_file_daily_file_limit` / `agent_file_daily_byte_limit`, default 20 / 128 MiB); no Connect budget reaches an in-process tool call | never for delivered files (transcript retention is the missing half); unreferenced uploads are reclaimed by the maintenance pass after a day |
 
 Two consequences worth keeping in mind when adding a table or a bulk write: a budget on a method is not a budget on its rows, and "kept forever" tables need their per-call amplification reviewed rather than their call rate.
 

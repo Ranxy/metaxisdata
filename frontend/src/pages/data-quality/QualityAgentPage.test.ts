@@ -14,6 +14,7 @@ import {
   QualityAgentAskKind,
   QualityAgentAskSchema,
   QualityAgentAskStatus,
+  QualityAgentFileSchema,
   QualityAgentMessageIntent,
   QualityAgentMessageRole,
   QualityAgentQuestionOptionSchema,
@@ -518,5 +519,122 @@ describe("QualityAgentPage", () => {
     await tabs[3].trigger("click");
     expect(wrapper.text()).toContain("Every write the agent made");
     wrapper.unmount();
+  });
+
+  it("shows a message whose only content is a delivered file", async () => {
+    mocks.listQualityAgentConversationMessages.mockResolvedValue({
+      qualityAgentConversationMessages: [
+        create(QualityAgentSessionMessageSchema, {
+          name: "workspaces/ws/qualityAgentSessions/s1/messages/3",
+          seq: 3n,
+          role: QualityAgentMessageRole.ASSISTANT,
+          content: "",
+          attachments: [
+            create(QualityAgentFileSchema, {
+              name: "workspaces/ws/qualityAgentFiles/f1",
+              displayName: "results.csv",
+              contentType: "text/csv",
+              sizeBytes: 12_800n,
+            }),
+          ],
+        }),
+      ],
+    });
+
+    const wrapper = await mountPage();
+
+    expect(wrapper.text()).toContain("results.csv");
+    expect(wrapper.text()).toContain("12.5 KB · text/csv");
+    // An attachment-only body must not mount the lazily loaded markdown view.
+    const conversation = wrapper.find(
+      `[aria-label="${i18n.global.t("qualityAgent.conversationTitle")}"]`
+    );
+    expect(conversation.findAll(".markdown")).toHaveLength(0);
+    wrapper.unmount();
+  });
+
+  it("stays empty for an assistant message with no body and no files", async () => {
+    mocks.listQualityAgentConversationMessages.mockResolvedValue({
+      qualityAgentConversationMessages: [
+        create(QualityAgentSessionMessageSchema, {
+          name: "workspaces/ws/qualityAgentSessions/s1/messages/4",
+          seq: 4n,
+          role: QualityAgentMessageRole.ASSISTANT,
+          content: "",
+        }),
+      ],
+    });
+
+    const wrapper = await mountPage();
+
+    const conversation = wrapper.find(
+      `[aria-label="${i18n.global.t("qualityAgent.conversationTitle")}"]`
+    );
+    expect(conversation.findAll(".markdown")).toHaveLength(0);
+    // The empty turn is not a message, so the conversation is empty.
+    expect(wrapper.text()).toContain(
+      i18n.global.t("qualityAgent.conversationEmpty")
+    );
+    wrapper.unmount();
+  });
+
+  it("keeps the attachments a polling round returns", async () => {
+    const intervals: Array<{ callback: () => unknown; delay: number }> = [];
+    const setIntervalSpy = vi.spyOn(window, "setInterval").mockImplementation(((
+      callback: () => unknown,
+      delay?: number
+    ) => {
+      intervals.push({ callback, delay: Number(delay) });
+      return intervals.length;
+    }) as typeof window.setInterval);
+    const clearIntervalSpy = vi
+      .spyOn(window, "clearInterval")
+      .mockImplementation(() => {});
+    mocks.sendQualityAgentMessage.mockResolvedValue(
+      create(QualityAgentSessionMessageSchema, {
+        name: "workspaces/ws/qualityAgentSessions/s1/messages/20",
+        seq: 20n,
+        role: QualityAgentMessageRole.USER,
+        content: "Check the orders export",
+      })
+    );
+    const wrapper = await mountPage();
+
+    await wrapper.find("textarea").setValue("Check the orders export");
+    const send = wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Send");
+    await send?.trigger("click");
+    await flushPromises();
+
+    const poll = intervals.find((interval) => interval.delay === 2000);
+    expect(poll).toBeDefined();
+    mocks.listQualityAgentConversationMessages.mockResolvedValue({
+      qualityAgentConversationMessages: [
+        create(QualityAgentSessionMessageSchema, {
+          name: "workspaces/ws/qualityAgentSessions/s1/messages/21",
+          seq: 21n,
+          role: QualityAgentMessageRole.ASSISTANT,
+          content: "",
+          attachments: [
+            create(QualityAgentFileSchema, {
+              name: "workspaces/ws/qualityAgentFiles/f2",
+              displayName: "report.md",
+              contentType: "text/markdown",
+              sizeBytes: 3_072n,
+            }),
+          ],
+        }),
+      ],
+    });
+
+    await poll?.callback();
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("report.md");
+    expect(wrapper.text()).toContain("3.0 KB · text/markdown");
+    wrapper.unmount();
+    setIntervalSpy.mockRestore();
+    clearIntervalSpy.mockRestore();
   });
 });

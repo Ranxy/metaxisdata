@@ -27,6 +27,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentlang"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentpolicy"
+	"github.com/Ranxy/metaxisdata/backend/component/filestore"
 	"github.com/Ranxy/metaxisdata/backend/component/llm"
 	"github.com/Ranxy/metaxisdata/backend/component/tools/quality"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
@@ -69,6 +70,11 @@ type Store interface {
 	CreateQualityMemory(ctx context.Context, input *store.CreateQualityMemoryInput) (*store.QualityMemoryMessage, error)
 	AppendQualityAgentTranscriptMessage(ctx context.Context, input *store.QualityAgentTranscriptMessage) (*store.QualityAgentTranscriptMessage, error)
 	ListQualityAgentTranscriptMessages(ctx context.Context, find *store.FindQualityAgentTranscriptMessage) ([]*store.QualityAgentTranscriptMessage, error)
+	CreateQualityAgentFile(ctx context.Context, input *store.CreateQualityAgentFileInput) (*store.QualityAgentFile, error)
+	GetQualityAgentFileBySessionKey(ctx context.Context, sessionID int64, idempotencyKey string) (*store.QualityAgentFile, error)
+	ListQualityAgentFilesByResourceIDs(ctx context.Context, sessionID int64, resourceIDs []string) ([]*store.QualityAgentFile, error)
+	MarkQualityAgentFileReady(ctx context.Context, id int64, readyAt time.Time) error
+	CountQualityAgentFilesSince(ctx context.Context, agentID int64, since time.Time) (int64, int64, error)
 	UpdateQualityAgentSessionCompaction(ctx context.Context, resourceID, summary string, throughSeq int64) (bool, error)
 	UpdateQualityAgentSessionContextUsage(ctx context.Context, resourceID string, usage *storepb.QualityAgentSessionContextUsage) (bool, error)
 	SetQualityAgentSessionActivity(ctx context.Context, resourceID string, state storepb.QualityAgentActivityState, detail string, turn int32, at, leaseUntil time.Time) (bool, error)
@@ -169,6 +175,11 @@ type Engine struct {
 	// sandbox owns the per-session workspace the owner conversation drafts reports
 	// in. A process that does not wire it keeps every workspace tool out of reach.
 	sandbox *agentsandbox.Manager
+	// fileStore stores the bytes of the files the owner conversation delivers. A
+	// process that does not wire it keeps the upload tool out of reach; the
+	// delivery tools stay available because attaching an already uploaded file
+	// does not need the backend.
+	fileStore *filestore.Registry
 }
 
 // AskNotice is one owner-facing question the lead just asked. RequestCount and
@@ -260,6 +271,13 @@ func (e *Engine) SetSandbox(sandbox *agentsandbox.Manager) {
 	e.sandbox = sandbox
 }
 
+// SetFileStore wires the file byte storage. Without it the upload tool is filtered
+// out of the tool set: a declaration is not a capability, and a wake must never
+// claim an upload it cannot store.
+func (e *Engine) SetFileStore(fileStore *filestore.Registry) {
+	e.fileStore = fileStore
+}
+
 // NewEngine creates the deterministic engine.
 func NewEngine(store Store) *Engine {
 	return &Engine{store: store, now: func() time.Time { return time.Now().UTC() }}
@@ -289,6 +307,10 @@ type Options struct {
 	// workspace tool set and the workspace prompt fragment, so the model never
 	// sees a capability the workspace administrator turned off.
 	SandboxEnabled bool
+	// FileLimits is the workspace's file delivery quota. Zero means the server
+	// default; Wake resolves it once and copies it into the wake control so every
+	// tool of the wake enforces the same numbers.
+	FileLimits dataquality.AgentFileLimits
 }
 
 // Outcome is what the runner persists after one wake.
@@ -325,6 +347,9 @@ func (e *Engine) Wake(ctx context.Context, session *store.QualityAgentSessionMes
 	// One effective flag for the prompt and the tool set: the switch alone would
 	// advertise tools a wake without a manager cannot run.
 	options.SandboxEnabled = options.SandboxEnabled && e.sandbox != nil
+	if options.FileLimits == (dataquality.AgentFileLimits{}) {
+		options.FileLimits = dataquality.DefaultAgentFileLimits()
+	}
 	agent, err := e.store.GetQualityAgentByID(ctx, session.AgentID)
 	if err != nil {
 		return Outcome{}, errors.Wrap(err, "failed to read the session agent")
@@ -576,7 +601,7 @@ func (e *Engine) modelWake(
 	)
 	// The control tools write this state; the wake applies it once, after the loop.
 	askedByOwner := ownerAsked(pending)
-	control := &wakeControl{wake: wake, ownerAsked: askedByOwner}
+	control := &wakeControl{wake: wake, ownerAsked: askedByOwner, fileLimits: options.FileLimits}
 	set, err := e.toolSet(session, sessionAgent, control, options)
 	if err != nil {
 		return Outcome{}, err
@@ -686,7 +711,7 @@ func (e *Engine) modelWake(
 				// writer and the report follows the tool row that produced it.
 				if event.ToolCall.GetName() == "publish_report" && event.ToolError == "" &&
 					control.report != nil && !control.publishedReport {
-					if publishErr := e.publishReport(ctx, session, control.report, control); publishErr != nil {
+					if publishErr := e.publishReport(ctx, session, control.report, control.reportFiles, control); publishErr != nil {
 						slog.Warn("failed to publish the workspace report",
 							slog.String("session", session.ResourceID), log.WithError(publishErr))
 						e.recordEngine(ctx, session, wake, int32(event.Turn),

@@ -11214,6 +11214,16 @@ export declare type QualityAgentSessionMessage = Message<"metaxisdata.v1.Quality
    * @generated from field: string reply_to = 21;
    */
   replyTo: string;
+
+  /**
+   * The files this message delivers, in render order. Only an owner-visible
+   * assistant row carries attachments; the field is a read projection of the
+   * stored file rows, and a file that was uploaded but never attached is not
+   * readable through the API.
+   *
+   * @generated from field: repeated metaxisdata.v1.QualityAgentFile attachments = 22;
+   */
+  attachments: QualityAgentFile[];
 };
 
 /**
@@ -11221,6 +11231,50 @@ export declare type QualityAgentSessionMessage = Message<"metaxisdata.v1.Quality
  * Use `create(QualityAgentSessionMessageSchema)` to create a new message.
  */
 export declare const QualityAgentSessionMessageSchema: GenMessage<QualityAgentSessionMessage>;
+
+/**
+ * QualityAgentFile is one file the quality agent copied out of its sandbox
+ * workspace and delivered to a person. It is the metadata projection of the
+ * stored file; the bytes are fetched with DownloadQualityAgentFile.
+ *
+ * @generated from message metaxisdata.v1.QualityAgentFile
+ */
+export declare type QualityAgentFile = Message<"metaxisdata.v1.QualityAgentFile"> & {
+  /**
+   * Format: workspaces/{workspace}/qualityAgentFiles/{quality_agent_file}
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The name a person sees and the download's file name.
+   *
+   * @generated from field: string display_name = 2;
+   */
+  displayName: string;
+
+  /**
+   * @generated from field: string content_type = 3;
+   */
+  contentType: string;
+
+  /**
+   * @generated from field: int64 size_bytes = 4;
+   */
+  sizeBytes: bigint;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp create_time = 5;
+   */
+  createTime?: Timestamp;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityAgentFile.
+ * Use `create(QualityAgentFileSchema)` to create a new message.
+ */
+export declare const QualityAgentFileSchema: GenMessage<QualityAgentFile>;
 
 /**
  * @generated from message metaxisdata.v1.GetQualityAgentSessionRequest
@@ -11440,6 +11494,50 @@ export declare type ListQualityAgentSessionMessagesResponse = Message<"metaxisda
  * Use `create(ListQualityAgentSessionMessagesResponseSchema)` to create a new message.
  */
 export declare const ListQualityAgentSessionMessagesResponseSchema: GenMessage<ListQualityAgentSessionMessagesResponse>;
+
+/**
+ * @generated from message metaxisdata.v1.DownloadQualityAgentFileRequest
+ */
+export declare type DownloadQualityAgentFileRequest = Message<"metaxisdata.v1.DownloadQualityAgentFileRequest"> & {
+  /**
+   * Format: workspaces/{workspace}/qualityAgentFiles/{quality_agent_file}
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.DownloadQualityAgentFileRequest.
+ * Use `create(DownloadQualityAgentFileRequestSchema)` to create a new message.
+ */
+export declare const DownloadQualityAgentFileRequestSchema: GenMessage<DownloadQualityAgentFileRequest>;
+
+/**
+ * @generated from message metaxisdata.v1.DownloadQualityAgentFileResponse
+ */
+export declare type DownloadQualityAgentFileResponse = Message<"metaxisdata.v1.DownloadQualityAgentFileResponse"> & {
+  /**
+   * A slice of the file; the document is the concatenation of every slice. A
+   * slice may split a multi-byte sequence.
+   *
+   * @generated from field: bytes data = 1;
+   */
+  data: Uint8Array;
+
+  /**
+   * Cumulative bytes sent so far; the last value equals QualityAgentFile.size_bytes.
+   *
+   * @generated from field: int64 received_bytes = 2;
+   */
+  receivedBytes: bigint;
+};
+
+/**
+ * Describes the message metaxisdata.v1.DownloadQualityAgentFileResponse.
+ * Use `create(DownloadQualityAgentFileResponseSchema)` to create a new message.
+ */
+export declare const DownloadQualityAgentFileResponseSchema: GenMessage<DownloadQualityAgentFileResponse>;
 
 /**
  * QualityRuleType is the observation a rule makes. The value is immutable for a
@@ -14793,6 +14891,24 @@ export declare const DataQualityService: GenService<{
     methodKind: "unary";
     input: typeof ListQualityAgentSessionMessagesRequestSchema;
     output: typeof ListQualityAgentSessionMessagesResponseSchema;
+  },
+  /**
+   * Download one delivered file's bytes, streamed in slices. Only the agent's
+   * owner and the workspace administrators may call it, and only for a file an
+   * owner-visible message attaches; an uploaded-but-undelivered file is NotFound.
+   * The document is the concatenation of every response; a stream error means the
+   * download is incomplete and must be discarded.
+   *
+   * No (google.api.http) annotation: the REST gateway cannot carry a
+   * server-streaming method (the same reason the CSV exports have none). The
+   * browser calls the Connect endpoint directly.
+   *
+   * @generated from rpc metaxisdata.v1.DataQualityService.DownloadQualityAgentFile
+   */
+  downloadQualityAgentFile: {
+    methodKind: "server_streaming";
+    input: typeof DownloadQualityAgentFileRequestSchema;
+    output: typeof DownloadQualityAgentFileResponseSchema;
   },
 }>;
 

@@ -25,6 +25,7 @@ func TestOperationsHonorACanceledContext(t *testing.T) {
 		{"edit", func() error { _, err := workspace.Edit(ctx, "a.md", "hello", "hi", false); return err }},
 		{"search", func() error { _, err := workspace.Search(ctx, "hello", ".", ""); return err }},
 		{"publish", func() error { _, err := workspace.ReadForPublish(ctx, "a.md"); return err }},
+		{"upload", func() error { _, err := workspace.ReadForUpload(ctx, "a.md"); return err }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

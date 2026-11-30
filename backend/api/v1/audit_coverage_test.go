@@ -84,6 +84,9 @@ func isMutatingMethod(fullName string) bool {
 // The work-session reads are product reads and must stay out of the permanent
 // ledger; only the administrator resume action is audited. The generic
 // write-verb walk above cannot see that split, so pin the annotations here.
+// The file download is a product read too: auditing it would mint a permanent ledger
+// row per download and, worse, invite a response recorder over file bytes. Only the
+// administrator recovery action is audited.
 func TestQualityAgentSessionReadsAreNotAuditedAndResumeIs(t *testing.T) {
 	t.Parallel()
 
@@ -94,6 +97,7 @@ func TestQualityAgentSessionReadsAreNotAuditedAndResumeIs(t *testing.T) {
 		"ListQualityAgentSessions",
 		"ListQualityAgentSessionMessages",
 		"GetQualityAgentActivity",
+		"DownloadQualityAgentFile",
 	} {
 		method := service.Methods().ByName(protoreflect.Name(name))
 		require.NotNilf(t, method, "the %s method is missing", name)

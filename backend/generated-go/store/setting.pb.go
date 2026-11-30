@@ -604,8 +604,22 @@ type DataQualitySetting struct {
 	// report publishing). Off by default: agent tool sets do not grow unless an
 	// administrator turns it on.
 	AgentSandboxEnabled bool `protobuf:"varint,31,opt,name=agent_sandbox_enabled,json=agentSandboxEnabled,proto3" json:"agent_sandbox_enabled,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// The stored file delivery quotas; zero means the server default. Kept field
+	// for field in step with the v1 DataQualitySetting, because the setting
+	// service converts between the two shapes field by field.
+	//
+	// Largest file one upload may store, bytes (default 4 MiB, range 64 KiB-4 MiB).
+	AgentFileMaxBytes int64 `protobuf:"varint,32,opt,name=agent_file_max_bytes,json=agentFileMaxBytes,proto3" json:"agent_file_max_bytes,omitempty"`
+	// Files one owner-visible message may attach (default 5, range 1-20).
+	AgentFileMaxAttachmentsPerMessage int32 `protobuf:"varint,33,opt,name=agent_file_max_attachments_per_message,json=agentFileMaxAttachmentsPerMessage,proto3" json:"agent_file_max_attachments_per_message,omitempty"`
+	// Files one wake may upload (default 5, range 1-20).
+	AgentFileMaxUploadsPerWake int32 `protobuf:"varint,34,opt,name=agent_file_max_uploads_per_wake,json=agentFileMaxUploadsPerWake,proto3" json:"agent_file_max_uploads_per_wake,omitempty"`
+	// Files one agent may upload per rolling day (default 20, range 1-500).
+	AgentFileDailyFileLimit int32 `protobuf:"varint,35,opt,name=agent_file_daily_file_limit,json=agentFileDailyFileLimit,proto3" json:"agent_file_daily_file_limit,omitempty"`
+	// Bytes one agent may upload per rolling day (default 128 MiB, range 1 MiB-10 GiB).
+	AgentFileDailyByteLimit int64 `protobuf:"varint,36,opt,name=agent_file_daily_byte_limit,json=agentFileDailyByteLimit,proto3" json:"agent_file_daily_byte_limit,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *DataQualitySetting) Reset() {
@@ -748,6 +762,41 @@ func (x *DataQualitySetting) GetAgentSandboxEnabled() bool {
 		return x.AgentSandboxEnabled
 	}
 	return false
+}
+
+func (x *DataQualitySetting) GetAgentFileMaxBytes() int64 {
+	if x != nil {
+		return x.AgentFileMaxBytes
+	}
+	return 0
+}
+
+func (x *DataQualitySetting) GetAgentFileMaxAttachmentsPerMessage() int32 {
+	if x != nil {
+		return x.AgentFileMaxAttachmentsPerMessage
+	}
+	return 0
+}
+
+func (x *DataQualitySetting) GetAgentFileMaxUploadsPerWake() int32 {
+	if x != nil {
+		return x.AgentFileMaxUploadsPerWake
+	}
+	return 0
+}
+
+func (x *DataQualitySetting) GetAgentFileDailyFileLimit() int32 {
+	if x != nil {
+		return x.AgentFileDailyFileLimit
+	}
+	return 0
+}
+
+func (x *DataQualitySetting) GetAgentFileDailyByteLimit() int64 {
+	if x != nil {
+		return x.AgentFileDailyByteLimit
+	}
+	return 0
 }
 
 // QualityDigestSetting is the stored form of the weekly data quality digest
@@ -1273,7 +1322,7 @@ const file_store_setting_proto_rawDesc = "" +
 	"\x05color\x18\x04 \x01(\tR\x05color\x1a7\n" +
 	"\tTagsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc9\v\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8e\x0e\n" +
 	"\x12DataQualitySetting\x12.\n" +
 	"\x13enable_llm_analysis\x18\x01 \x01(\bR\x11enableLlmAnalysis\x120\n" +
 	"\x14llm_provider_profile\x18\x02 \x01(\tR\x12llmProviderProfile\x12,\n" +
@@ -1291,7 +1340,12 @@ const file_store_setting_proto_rawDesc = "" +
 	"\rweekly_digest\x18\f \x01(\v2'.metaxisdata.store.QualityDigestSettingR\fweeklyDigest\x12\x1b\n" +
 	"\ttime_zone\x18\r \x01(\tR\btimeZone\x120\n" +
 	"\x14agent_runner_enabled\x18\x0f \x01(\bR\x12agentRunnerEnabled\x122\n" +
-	"\x15agent_sandbox_enabled\x18\x1f \x01(\bR\x13agentSandboxEnabledJ\x04\b\x0e\x10\x0fJ\x04\b\x10\x10\x11J\x04\b\x11\x10\x12J\x04\b\x12\x10\x13J\x04\b\x13\x10\x14J\x04\b\x14\x10\x15J\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1bJ\x04\b\x1b\x10\x1cJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\x16agent_autonomy_enabledR\x16agent_runner_databasesR\x1bagent_runner_goals_per_hourR!agent_runner_max_concurrent_goalsR\x1cagent_runner_tokens_per_hourR\x1bagent_runner_wakes_per_hourR$agent_runner_max_concurrent_sessionsR&agent_runner_compaction_trigger_tokensR\x1eagent_runner_idle_wake_secondsR&agent_runner_auto_investigate_failuresR\x18agent_runner_auto_enrollR&agent_runner_max_new_sessions_per_hourR agent_runner_max_active_sessionsR agent_runner_dormant_review_daysR!agent_runner_event_budget_percent\"\x9e\x01\n" +
+	"\x15agent_sandbox_enabled\x18\x1f \x01(\bR\x13agentSandboxEnabled\x12/\n" +
+	"\x14agent_file_max_bytes\x18  \x01(\x03R\x11agentFileMaxBytes\x12Q\n" +
+	"&agent_file_max_attachments_per_message\x18! \x01(\x05R!agentFileMaxAttachmentsPerMessage\x12C\n" +
+	"\x1fagent_file_max_uploads_per_wake\x18\" \x01(\x05R\x1aagentFileMaxUploadsPerWake\x12<\n" +
+	"\x1bagent_file_daily_file_limit\x18# \x01(\x05R\x17agentFileDailyFileLimit\x12<\n" +
+	"\x1bagent_file_daily_byte_limit\x18$ \x01(\x03R\x17agentFileDailyByteLimitJ\x04\b\x0e\x10\x0fJ\x04\b\x10\x10\x11J\x04\b\x11\x10\x12J\x04\b\x12\x10\x13J\x04\b\x13\x10\x14J\x04\b\x14\x10\x15J\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1bJ\x04\b\x1b\x10\x1cJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\x16agent_autonomy_enabledR\x16agent_runner_databasesR\x1bagent_runner_goals_per_hourR!agent_runner_max_concurrent_goalsR\x1cagent_runner_tokens_per_hourR\x1bagent_runner_wakes_per_hourR$agent_runner_max_concurrent_sessionsR&agent_runner_compaction_trigger_tokensR\x1eagent_runner_idle_wake_secondsR&agent_runner_auto_investigate_failuresR\x18agent_runner_auto_enrollR&agent_runner_max_new_sessions_per_hourR agent_runner_max_active_sessionsR agent_runner_dormant_review_daysR!agent_runner_event_budget_percent\"\x9e\x01\n" +
 	"\x14QualityDigestSetting\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12<\n" +
 	"\vday_of_week\x18\x02 \x01(\x0e2\x1c.metaxisdata.store.DayOfWeekR\tdayOfWeek\x12\x12\n" +

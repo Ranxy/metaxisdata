@@ -256,6 +256,48 @@ export declare type DataQualitySetting = Message<"metaxisdata.v1.DataQualitySett
    * @generated from field: bool agent_sandbox_enabled = 31;
    */
   agentSandboxEnabled: boolean;
+
+  /**
+   * The largest file one upload may store, in bytes. Zero means the default
+   * (4 MiB); accepted range 0 or 64 KiB-4 MiB. The ceiling is the sandbox
+   * workspace's own single-file read limit (4 MiB), so this setting can only
+   * lower the limit, never raise it.
+   *
+   * @generated from field: int64 agent_file_max_bytes = 32;
+   */
+  agentFileMaxBytes: bigint;
+
+  /**
+   * How many files one owner-visible message may attach. Zero means the default
+   * (5); accepted range 0-20.
+   *
+   * @generated from field: int32 agent_file_max_attachments_per_message = 33;
+   */
+  agentFileMaxAttachmentsPerMessage: number;
+
+  /**
+   * How many files one wake may upload. Zero means the default (5); accepted
+   * range 0-20.
+   *
+   * @generated from field: int32 agent_file_max_uploads_per_wake = 34;
+   */
+  agentFileMaxUploadsPerWake: number;
+
+  /**
+   * How many files one agent may upload in a rolling day. Zero means the default
+   * (20); accepted range 0-500.
+   *
+   * @generated from field: int32 agent_file_daily_file_limit = 35;
+   */
+  agentFileDailyFileLimit: number;
+
+  /**
+   * How many bytes one agent may upload in a rolling day. Zero means the default
+   * (128 MiB); accepted range 0 or 1 MiB-10 GiB.
+   *
+   * @generated from field: int64 agent_file_daily_byte_limit = 36;
+   */
+  agentFileDailyByteLimit: bigint;
 };
 
 /**

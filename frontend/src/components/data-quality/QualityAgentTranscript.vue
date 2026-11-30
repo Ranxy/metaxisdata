@@ -136,6 +136,10 @@
             :content="message.content"
             final
           />
+          <QualityAgentFileList
+            v-if="message.attachments.length > 0"
+            :files="message.attachments"
+          />
           <QualityAgentToolCall
             v-for="call in message.toolCalls"
             :key="call.id"
@@ -215,6 +219,7 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 import { AsyncMarkdown } from "@/components/common/AsyncMarkdown";
+import QualityAgentFileList from "@/components/data-quality/QualityAgentFileList.vue";
 import QualityAgentToolCall from "@/components/data-quality/QualityAgentToolCall.vue";
 import { Badge } from "@/components/ui/badge";
 import {

@@ -8,6 +8,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/common/permission"
 	"github.com/Ranxy/metaxisdata/backend/component/agent"
 	"github.com/Ranxy/metaxisdata/backend/component/agent/tool"
+	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
@@ -144,7 +145,7 @@ func askQuestionParameters() map[string]any {
 		"questions": map[string]any{
 			"type":        "array",
 			"minItems":    1,
-			"maxItems":    5,
+			"maxItems":    dataquality.MaxAgentFileMaxAttachments,
 			"description": "the decisions to put to the owner. Related decisions may share one ask; each question names its own requests when it decides a subset.",
 			"items": map[string]any{
 				"type":       "object",
@@ -577,8 +578,9 @@ func conversationToolSpecs() []toolSpec {
 			name:        "reply_owner",
 			description: "Tell the owner something on a wake that was not an owner question (a follow-up or a result). Do not use it for routine chatter.",
 			parameters: map[string]any{"type": "object", "properties": map[string]any{
-				"message": map[string]any{"type": "string"},
-			}, "required": []string{"message"}},
+				"message": map[string]any{"type": "string", "description": "what to tell the owner; may be empty when files are attached"},
+				"files":   deliverableFilesParameters("File ids returned by upload_workspace_file, in the order the owner should see them. The workspace's per-message limit applies (5 by default). The message may be empty when files are given."),
+			}},
 			meta: internalMeta(),
 		},
 		{

@@ -23,6 +23,7 @@ import {
   DeleteQualityRuleRequestSchema,
   DeleteQualityRuleTemplateRequestSchema,
   DisableQualityAgentRequestSchema,
+  DownloadQualityAgentFileRequestSchema,
   ExplainQualityExecutionRequestSchema,
   type ExplainQualityExecutionResponse,
   ExportQualityExecutionsRequestSchema,
@@ -2051,4 +2052,38 @@ export async function listQualityAgentSessionMessages(
     messages: response.qualityAgentSessionMessages,
     nextPageToken: response.nextPageToken,
   };
+}
+
+// ---- quality agent files ----
+
+/**
+ * One file the quality agent delivered to a person, as the bytes the browser
+ * saves. The RPC is server-streaming: the body may split a multi-byte sequence
+ * across chunks, so the chunks are concatenated as bytes and never decoded.
+ * The metadata message (name, display name, content type) travels on the
+ * assistant message; the blob here is intentionally untyped.
+ */
+export async function downloadQualityAgentFile(
+  name: string,
+  signal?: AbortSignal
+): Promise<Blob> {
+  const request = create(DownloadQualityAgentFileRequestSchema, { name });
+  const parts: BlobPart[] = [];
+  let bytes = 0;
+  for await (const chunk of dataQualityClient.downloadQualityAgentFile(
+    request,
+    { signal }
+  )) {
+    if (chunk.data.byteLength === 0) {
+      continue;
+    }
+    // A byte view is typed over `ArrayBufferLike`, which BlobPart excludes, but
+    // Blob copies any view at run time.
+    parts.push(chunk.data as BlobPart);
+    bytes += chunk.data.byteLength;
+  }
+  if (bytes === 0) {
+    throw new Error("The file download returned no data.");
+  }
+  return new Blob(parts);
 }

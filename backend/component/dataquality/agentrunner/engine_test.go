@@ -62,6 +62,8 @@ type fakeStore struct {
 	activeRequests          map[string]*store.QualityAgentRequestMessage
 	activities              []recordedActivity
 	activityErr             error
+	files                   []*store.QualityAgentFile
+	nextFileID              int64
 }
 
 // recordedActivity is one phase write the engine made, for the activity tests.
@@ -311,6 +313,96 @@ func (f *fakeStore) ListQualityAgentTranscriptMessages(_ context.Context, find *
 
 func (*fakeStore) UpdateQualityAgentSessionCompaction(context.Context, string, string, int64) (bool, error) {
 	return true, nil
+}
+
+// CreateQualityAgentFile mimics the store's idempotent insert: the same session and
+// key returns the first row instead of writing a second one.
+func (f *fakeStore) CreateQualityAgentFile(_ context.Context, input *store.CreateQualityAgentFileInput) (*store.QualityAgentFile, error) {
+	if input == nil {
+		return nil, errors.New("a file needs an input")
+	}
+	if input.IdempotencyKey != "" {
+		for _, existing := range f.files {
+			if existing.SessionID == input.SessionID && existing.IdempotencyKey == input.IdempotencyKey {
+				return existing, nil
+			}
+		}
+	}
+	f.nextFileID++
+	resourceID := fmt.Sprintf("file%d", f.nextFileID)
+	blobStore := input.BlobStore
+	if blobStore == "" {
+		blobStore = "pg"
+	}
+	blobKey := input.BlobKey
+	if blobKey == "" {
+		blobKey = resourceID
+	}
+	file := &store.QualityAgentFile{
+		ID:             f.nextFileID,
+		ResourceID:     resourceID,
+		WorkspaceID:    input.WorkspaceID,
+		AgentID:        input.AgentID,
+		SessionID:      input.SessionID,
+		DisplayName:    input.DisplayName,
+		ContentType:    input.ContentType,
+		SizeBytes:      input.SizeBytes,
+		SHA256:         input.SHA256,
+		BlobStore:      blobStore,
+		BlobKey:        blobKey,
+		IdempotencyKey: input.IdempotencyKey,
+		CreatedAt:      time.Now().UTC(),
+	}
+	f.files = append(f.files, file)
+	return file, nil
+}
+
+func (f *fakeStore) GetQualityAgentFileBySessionKey(_ context.Context, sessionID int64, idempotencyKey string) (*store.QualityAgentFile, error) {
+	for _, file := range f.files {
+		if file.SessionID == sessionID && file.IdempotencyKey == idempotencyKey {
+			return file, nil
+		}
+	}
+	return nil, nil
+}
+
+func (f *fakeStore) ListQualityAgentFilesByResourceIDs(_ context.Context, sessionID int64, resourceIDs []string) ([]*store.QualityAgentFile, error) {
+	files := make([]*store.QualityAgentFile, 0, len(resourceIDs))
+	for _, file := range f.files {
+		if file.SessionID != sessionID {
+			continue
+		}
+		if slices.Contains(resourceIDs, file.ResourceID) {
+			files = append(files, file)
+		}
+	}
+	return files, nil
+}
+
+func (f *fakeStore) MarkQualityAgentFileReady(_ context.Context, id int64, readyAt time.Time) error {
+	for _, file := range f.files {
+		if file.ID != id {
+			continue
+		}
+		if file.ReadyAt == nil {
+			at := readyAt.UTC()
+			file.ReadyAt = &at
+		}
+		return nil
+	}
+	return errors.New("the quality agent file does not exist")
+}
+
+func (f *fakeStore) CountQualityAgentFilesSince(_ context.Context, agentID int64, since time.Time) (int64, int64, error) {
+	var count, bytes int64
+	for _, file := range f.files {
+		if file.AgentID != agentID || !file.CreatedAt.After(since) {
+			continue
+		}
+		count++
+		bytes += file.SizeBytes
+	}
+	return count, bytes, nil
 }
 
 func (f *fakeStore) GetQualityAgentConversation(context.Context, int64) (*store.QualityAgentSessionMessage, error) {

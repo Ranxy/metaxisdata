@@ -4778,6 +4778,13 @@ metaxisdata.v1.DataQualitySetting.
 | time_zone | [string](#string) |  | IANA time zone the time variables of check filters and custom SQL are resolved in, for example &#34;Asia/Shanghai&#34;. Empty means UTC. |
 | agent_runner_enabled | [bool](#bool) |  | Whether the built-in quality agent runner may run sessions. Off by default: turning it off stops agent wakes, reports and failure events. Per-agent budgets and scope live on the agent. |
 | agent_sandbox_enabled | [bool](#bool) |  | Whether quality agents may use the sandbox workspace (file tools and report publishing). Off by default: agent tool sets do not grow unless an administrator turns it on. |
+| agent_file_max_bytes | [int64](#int64) |  | The stored file delivery quotas; zero means the server default. Kept field for field in step with the v1 DataQualitySetting, because the setting service converts between the two shapes field by field.
+
+Largest file one upload may store, bytes (default 4 MiB, range 64 KiB-4 MiB). |
+| agent_file_max_attachments_per_message | [int32](#int32) |  | Files one owner-visible message may attach (default 5, range 1-20). |
+| agent_file_max_uploads_per_wake | [int32](#int32) |  | Files one wake may upload (default 5, range 1-20). |
+| agent_file_daily_file_limit | [int32](#int32) |  | Files one agent may upload per rolling day (default 20, range 1-500). |
+| agent_file_daily_byte_limit | [int64](#int64) |  | Bytes one agent may upload per rolling day (default 128 MiB, range 1 MiB-10 GiB). |
 
 
 

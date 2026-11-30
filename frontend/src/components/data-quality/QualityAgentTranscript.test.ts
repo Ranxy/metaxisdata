@@ -4,6 +4,7 @@ import { mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it } from "vitest";
 import { i18n } from "@/locales";
 import {
+  QualityAgentFileSchema,
   QualityAgentMessageOrigin,
   QualityAgentMessageRole,
   QualityAgentSessionMessageSchema,
@@ -143,6 +144,28 @@ describe("QualityAgentTranscript", () => {
     });
     const wrapper = mountTranscript([orphan]);
     expect(wrapper.text()).toContain("get_memory");
+    wrapper.unmount();
+  });
+
+  it("renders the files an assistant row delivered", () => {
+    const assistant = message({
+      content: "",
+      attachments: [
+        create(QualityAgentFileSchema, {
+          name: "workspaces/ws/qualityAgentFiles/f1",
+          displayName: "appendix.md",
+          contentType: "text/markdown",
+          sizeBytes: 2048n,
+        }),
+      ],
+    });
+    const wrapper = mountTranscript([assistant]);
+
+    expect(wrapper.text()).toContain("appendix.md");
+    expect(wrapper.text()).toContain("2.0 KB · text/markdown");
+    expect(
+      wrapper.find("button[aria-label='Download appendix.md']").exists()
+    ).toBe(true);
     wrapper.unmount();
   });
 });

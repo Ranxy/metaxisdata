@@ -34,4 +34,7 @@ const (
 	MaxListEntries = 200
 	// MaxPublishBytes is the largest report ReadForPublish accepts.
 	MaxPublishBytes = 64 << 10
+	// MaxUploadBytes is the hard ceiling of what the upload tool may copy out
+	// of a workspace. A workspace setting can only tighten it, never raise it.
+	MaxUploadBytes = MaxFileBytes
 )

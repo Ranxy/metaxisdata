@@ -1967,6 +1967,62 @@
       "scope": [
         "llmProvider."
       ]
+    },
+    {
+      "id": "file",
+      "category": "Data Quality",
+      "definition": "One stored artifact a quality agent hands to a person; it is fetched by name and saved under its display name.",
+      "translations": {
+        "en-US": "file",
+        "zh-CN": "文件"
+      },
+      "scope": [
+        "qualityAgent.",
+        "dataQualitySettings."
+      ],
+      "avoid": {
+        "zh-CN": [
+          "档案",
+          "文檔"
+        ]
+      }
+    },
+    {
+      "id": "attachment",
+      "category": "Data Quality",
+      "definition": "A delivered file carried by one owner-visible agent message.",
+      "translations": {
+        "en-US": "attachment",
+        "zh-CN": "附件"
+      },
+      "scope": [
+        "qualityAgent.",
+        "dataQualitySettings."
+      ],
+      "avoid": {
+        "zh-CN": [
+          "附带文件",
+          "附档"
+        ]
+      }
+    },
+    {
+      "id": "download",
+      "category": "Data Quality",
+      "definition": "The act of streaming a delivered file's bytes into the browser.",
+      "translations": {
+        "en-US": "download",
+        "zh-CN": "下载"
+      },
+      "scope": [
+        "qualityAgent.",
+        "dataQualitySettings."
+      ],
+      "avoid": {
+        "zh-CN": [
+          "下載"
+        ]
+      }
     }
   ]
 }
