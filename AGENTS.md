@@ -42,7 +42,8 @@ Two trees, split by audience. `docs/` is read by operators and integrators; `.ag
 | [docs/mcp.md](docs/mcp.md) | Connecting an MCP client, and what the endpoint promises |
 | [docs/application-sql-reporting.md](docs/application-sql-reporting.md) | Letting an application report the SQL it runs, and what the deployment stores |
 | [docs/notifications.md](docs/notifications.md) | The inbox, outbound channels, the delivery body and signature, retries |
-| [docs/data-quality.md](docs/data-quality.md) | Running quality checks: rule setup, cadence, statuses, issues, reports, agents, retention |
+| [docs/data-quality.md](docs/data-quality.md) | Running quality checks: rule setup, cadence, statuses, issues, reports, retention |
+| [docs/quality-agents.md](docs/quality-agents.md) | Running the built-in quality agents: enabling the runtime, creating an agent, what it does, its budgets, quotas and troubleshooting |
 | [docs/security-posture.md](docs/security-posture.md) | Behavior that looks like a bug — the deliberate, accepted decisions |
 | [.agents/docs/README.md](.agents/docs/README.md) | The index of maintenance references — read the row for the subsystem you are about to change |
 | [.agents/docs/i18n-glossary.md](.agents/docs/i18n-glossary.md) | The one accepted rendering of each professional term per locale — read before writing user-facing copy in either language |

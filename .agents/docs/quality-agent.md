@@ -9,7 +9,7 @@ This page is the runtime: identity and configuration, the runners, the model, th
 writes it may make, the work items it keeps, the delegated authority behind every write, adoption, escalations and the
 owner conversation. The checks it creates and the executions it reads are ordinary quality rules and executions;
 [data-quality.md](data-quality.md) describes their semantics, and the operator-facing behavior is in
-[docs/data-quality.md](../../docs/data-quality.md).
+[docs/quality-agents.md](../../docs/quality-agents.md).
 
 ## Identity and configuration
 
@@ -47,7 +47,7 @@ a fleet state permanently "thinking". `GetQualityAgentActivity` returns the lead
 switch, whether a due wake has not been claimed yet, the lead's runtime block, and the count of leased target
 sessions as a background digest. None of it is a decision input: activity writes never bump `revision` or
 `updated_at`, and a failed write never fails a wake. The operator-facing behavior is in
-[docs/data-quality.md](../../docs/data-quality.md).
+[docs/quality-agents.md](../../docs/quality-agents.md).
 
 ## Usage and token accounting
 

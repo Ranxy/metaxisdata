@@ -1,0 +1,223 @@
+# Quality agents
+
+A **quality agent** is the built-in autonomous runtime for this workspace. It is not an API client and it has no token:
+an agent is one identity with one configuration — an owner, databases, capabilities, a report schedule, adoption
+guardrails and budgets — and the server runs it in-process. Everything it does is scoped to the databases you give it;
+it discovers their tables and views, watches them on a schedule, reacts to failed checks, drafts checks into the review
+queue and escalates to its owner when it needs a person.
+
+The check engine itself — rules, schedules, statuses, issues and reports — is documented in [data-quality.md](data-quality.md). This page covers only the agent runtime.
+
+## Where agents live
+
+- **Data Quality → Agents** (`/data-quality/agents`) lists the agents you may see: administrators see every agent, other members see the
+ones they own.
+- **An agent's home** is its working page: the conversation with its owner, its **Team**, its **Patrol reports**, its
+**Needs you** ask list, its auto-adoption setting, and its scope and state. A breadcrumb and the **Conversation / Team /
+Usage / Drafts** tabs keep the agent and its views visible. Its header shows the main agent's phase — **Thinking**,
+**Running tools**, **Reviewing**, **Starting**, **Idle** or **Unresponsive** — and a count of background targets;
+**Runtime off** and **Blocked** say why it cannot work.
+- **Drafts** (`/data-quality/agents/{workspace}/{id}/drafts`) lists the check drafts the subagents proposed, grouped by target and
+opening on pending, with the decided history; a pending draft approves alone, a target as one block, and the whole queue in one request (up to 200 at a time).
+- **Team** (`/data-quality/agents/{workspace}/{id}/subagents`) lists the agent's fixed subagents, one per target it watches.
+Opening one shows the full transcript: what woke the agent, its answer, its reasoning when the model returns it, every tool call with
+its arguments and result, and the runner's notes. The transcript opens on the newest message, follows a running session while you stay at
+the bottom, and loads the previous page when you scroll to the top; **Jump to latest** returns you with the number of messages that
+arrived meanwhile. The run-state rail shows the context the last model call used against its window, where the engine starts
+compacting, and which model produced the reading; the used figure is provider-reported when available and marked **estimated**
+otherwise. A session without a model has no reading, and a new session has not measured its input yet. The owner and
+administrators can read it; only an administrator can resume a stuck session.
+- **Usage** (`/data-quality/agents/{workspace}/{id}/usage`) shows the agent's model-token spend: today's total split by
+the lead and its subagents, the last 7/30/90 days by day, the sessions running or parked now, and the hourly token/wake
+ceilings a subagent is held to. The numbers are provider-reported — a lower bound, not a bill — and the owner and
+administrators can read them.
+- **Settings → Quality agents** (`/settings/quality-agents`) is the administrator control panel; see [Settings](#settings).
+
+## Turning the runtime on
+
+Settings → Quality agents has one workspace-wide switch, **Pause all agents**. It starts paused; while it is on, no
+agent wakes, no report is generated and no failure event is delivered. Each agent also has its own state, so one can be
+paused without stopping the others. Under Settings → Data Quality, **Agent sandbox** (off by default) lets an agent with
+the *Sandbox workspace* capability draft a report in a private temporary workspace, publish the finished text into its
+conversation, and deliver files the workspace wrote; nothing in the workspace survives a restart, but an uploaded file
+does. Delivered files render as cards under the message and download the exact bytes on click; only the agent's owner
+and workspace administrators can fetch a delivered file, an undelivered upload is invisible and reclaimed after a day,
+and delivered bytes live in the metadata database (so backups include them) for as long as the transcript, which is not
+pruned. The five quotas sit with the same sandbox card: largest file, files per message, uploads per wake, files and
+bytes per day (defaults 4 MiB, 5, 5, 20 and 128 MiB). They are validated on save: zero means the server default, an out-of-range value
+is refused, the per-file limit cannot exceed the sandbox's 4 MiB read limit, and lowering a quota never hides a delivered file.
+
+Agents reason only while **LLM analysis** is on under Settings → Data Quality; that switch is independent of the
+provider and model you give an agent. With it off, an agent still surveys deterministic evidence and keeps its
+conversation open, but triage waits for a person.
+
+## Creating an agent
+
+An administrator creates an agent with:
+
+- **Owner** — the person the agent works for. The owner is the only person who can talk to it; the owner and
+administrators can read its home, team, reports, drafts and asks, but administrators cannot hold a conversation with it.
+- **Language** — English or Simplified Chinese, or *follow the owner*. The agent writes owner-visible answers, reports
+and escalations in this language; table names, column names and other identifiers stay unchanged. Raw work-session
+internals remain English.
+- **Model** — the LLM provider profile and the model the agent calls. Both are required, and the model is chosen explicitly: one profile
+can enable several models at different prices and quality, so the agent never inherits "whichever model comes first". The list offers
+every profile that enables at least one model; a profile that enables several asks you to pick one. Every model call the agent makes —
+wakes, compaction, triage and the drafts it writes — uses this pair. If the profile or model is later deleted, or all its models are
+disabled, the agent stops reasoning instead of silently switching: its conversation answers with the deterministic scope summary, a
+target that still needs triage is not admitted until a model is back (its enrollment row records `no-model`), and Settings → Quality
+agents marks the pair as unavailable until you choose another. Editing the agent's other fields still works while the pair is stale;
+only a changed pair is validated. Agents do not follow the workspace pair in Settings → Data Quality; that setting is the
+analyses' provider and model.
+- **Database scope** — the databases the agent may watch. Every table, external table, view and materialized view in
+them is discovered and either triaged (no checks yet) or monitored; there is no per-target enrollment screen.
+- **Capabilities** — each selected capability shapes the prompt and tool set the agent runs with, composed from the agent's product,
+capabilities and adoption settings: *Suggest* (draft checks from what it learns), *Adopt* (accept low-risk drafts for the owner under
+the guardrails below, and adopt pending drafts when the owner asks in conversation), *Patrol* (the scheduled review of
+the scope and its reports) and *Sandbox workspace* (draft a report in a temporary private workspace, publish it, and deliver files from
+the workspace; needs **Agent sandbox**).
+A capability change takes effect on the next wake; nothing restarts.
+- **Report schedule** — off, daily or weekly, with a time, a time zone and (for weekly) a weekday.
+- **Adoption guardrails** — off, paused or active; the eligible rule types, a minimum model confidence, a daily ceiling, and whether
+critical assets may be adopted. *Paused* creates an adopted check disabled for the owner to enable; *Active* creates it enabled. The
+owner can turn adoption off or back to paused; the rest is administrator-managed. A draft carries no dimension of its own: the adopted
+check takes the dimension its rule type measures, the same default the check editor offers.
+- **Budgets** — tokens and wakes per hour, concurrent sessions, new sessions per hour, active sessions and conversation messages per
+hour. Zero means the server default; the server's hard cap still applies.
+
+Saving keeps the agent in **Draft** until an administrator starts it. An **Active** agent runs; a **Paused** agent keeps its
+configuration and identity but wakes nothing; a **Disabled** agent is permanent — create a new one instead.
+
+## What an agent does
+
+- **Discovers and triages.** New targets in scope are queued by priority, targets with checks or a recent failure first. A target
+without checks gets one *triage*: the agent reads its schema, profiles, labels and lineage consumers, drafts checks into the
+suggestions queue and records what it concluded. That target then sleeps for its review interval (about 30 days) and wakes again when
+checks are created on it, a check fails or its owner asks.
+- **Monitors.** Covered targets are reviewed on the agent's schedule and when a check fails or errors; each wake continues the same
+conversation for that target, and the agent can record verified asset facts to remember across wakes.
+- **Converses with its owner.** The owner's questions join the same long-lived conversation. An agent without a configured model still
+answers with a deterministic scope summary.
+- **Reports.** On its schedule the agent produces a deterministic patrol report for its scope — scope health, targets and coverage,
+enabled checks, executions by verdict, new and open problems, pending proposals — and appends a note to the conversation. Its two
+closing sections answer what the owner asks: what the agent fixed by itself this period (work items it closed, broken down by
+failure class) and what is waiting for a person (work items it escalated or froze, work still in progress, pending proposals, open
+issues). Reports are generated from records, do not call a model, and have no on-demand variant.
+- **Escalates.** A subagent that cannot settle a work item asks its lead; the lead either answers it or forwards it to you as an **ask**
+in **Needs you**. An ask can cover several targets and names the requests behind it. It may put several questions, each naming its own
+requests; a question may offer choices, including ones the target's agent proposed. The validated answer goes straight to the requests
+that question decides, so the target's agent acts on it without guessing, and an answered question refuses a second answer. In a batch
+you may skip an individual question; the target's agent is told it was skipped rather than answered. A pending proposal still names the
+check, the config field, the value, the kind of change and the agent's reason, and the value already passed the validation a save runs,
+so nothing has changed until you edit the check yourself. A report that finds new failures is an agent-level ask; a target holding no
+rows is a fact the report names rather than a question. Work items dedupe **per target**, and a case's terminal state closes the
+requests it raised. The owner answers or dismisses from the agent's home, or answers a single question from the composer
+after selecting it; the agent can also withdraw a question that a later answer made obsolete, returning its requests to
+the agent to answer or re-ask; answering resumes the target's session, a reply can ask the agent to adopt pending
+drafts, and the proposal item offers **Approve pending drafts** to the
+agent's owner or an administrator. The item closes once no pending draft is left, whether the agent adopted them, the agent withdrew
+the last one, or a person created or rejected it, and the owner also gets an in-app notification.
+- **Shows what it is carrying.** The agent's home lists its **work items**: the checks it could not settle by itself, each with the
+  failure class, the repair attempts spent and where it stands; the ones that need a person also appear above as a proposal to apply
+  or a decision to make, and the rest answer "what is the agent stuck on" without reading a transcript.
+- **Shows whether adoption is working.** The agent's home reports the last 24 hours — checks the agent adopted, checks a person
+approved, drafts that failed to write, and drafts still pending — plus the most recent write failure. **Approve pending drafts**
+creates the agent's pending drafts as your decision: the approval writes through the internal create path, so it needs no rule-write
+permission of your own, the check is attributed to you and owned by the agent's owner (or by you when the agent has none), and the
+check starts enabled. Neither the rule-type allowlist, the confidence threshold, the critical-asset switch nor the agent's daily
+autonomous ceiling applies, but the agent's current database scope still does: an out-of-scope draft is skipped and waits for an
+administrator to widen the agent. Each draft is still validated; a draft whose rule cannot be written
+is reported, recorded as a failure in the last 24 hours, and stays pending.
+The owner and administrators may use it whether or not adoption is enabled, and it narrows to one target from a proposal
+item. The owner can also ask the agent in conversation to adopt pending drafts: with no drafts
+named the agent applies its guardrails to the target the conversation names, while drafts the owner names count as the owner's
+explicit decision — bypassing the allow-list, confidence and critical-asset switch, but never the database scope, the daily
+ceiling or rule validation. The daily ceiling therefore bounds what the agent adopts on its own or through that conversation
+tool; a person's approval is recorded under its own origin but never spends it.
+- **Can object to or retract its own drafts.** A draft it distrusts is flagged and waits. A draft it judges wrong — a check the target
+  cannot run, a misread intent — is withdrawn with its reason: no decider, no rejection, and a corrected draft may be proposed again.
+- **Runs on a write budget.** Each agent has two daily ceilings: writes to checks per day across its scope, and runs of one check
+  per day; zero means the server default (ten writes, three runs per check). At a ceiling the agent does not stall: proposing,
+  recording a fact and escalating still work, and the budgets reset the next day. Every write is recorded, so "what changed" is answerable.
+- **Tells you about a check once.** A check that runs without concluding is a **work item** the agent keeps across wakes — except
+  an empty target, which is a fact and cannot be paused; the daily "no verdict" event only arrives when no work item already carries
+  that check. A `FAIL` is a finding in the problem ledger, not a work item: the agent reports it, and the checks, runs and drafts it
+  names, by title and target with a link; a `WARN` alone opens no issue but keeps an existing FAIL issue alive. A case is opened
+  only by the server when a check cannot conclude, so no one can create one by hand.
+- **Escalates one question, not a whole target.** When the agent cannot settle a work item it hands that item to you — the case
+  becomes escalated and you get an ask — and keeps working on everything else. A session stops only on the runtime or a scope condition
+  (a spent budget, a transient error, an out-of-scope target or a disabled agent), not on a target's work.
+- **Keeps a readable record.** The agent's home has an **Activity** list of every write it made — which check, which field, from
+  which revision to which, the failure class and when — newest first, and each work item has a **History** dialog with just its own
+  writes. An execution the write planned is one click away. This is the record the daily write budget counts, so "what did it change"
+  and "how much is left" never disagree.
+- **Can be held back, check by check.** Each row in the checks list has a lock: locking a check tells the agent it may read the
+  check and propose changes but never write it, and unlocking hands it back. Pinning a single field (for example only
+  `range.min`) is the same metadata, set through the API. A lock is recorded in the audit log, changes no definition, and is the
+  only way to take a check away from the agent — editing a check yourself never does.
+- **Does not write freely.** An agent never approves on its own. It may adopt drafts the owner explicitly asks for — applying the
+configured guardrails, or accepting the drafts the owner names — bounded by its database scope and the daily ceiling, always
+through the normal check path with rule validation and the audit ledger. The agent page's **Approve pending drafts** is the
+person's own decision: it turns the agent's queued drafts into checks without the guardrails or the ceiling, but with rule
+validation, the audit ledger and the person's attribution. Publishing a contract, editing a check's definition,
+archiving or resuming a check, rejecting a draft a person is reviewing and changing settings remain human-only — the
+proposing agent may still withdraw its own undecided draft, which is a retraction rather than a decision; the agent's
+route to a definition it may not change is `propose_revision`, which asks the owner for one value and escalates the work
+item. The one exception is an agent delegated at **tune** level on that target: it may change a threshold or a bound
+itself, but only when re-judging the check's recent runs under the new value leaves every failing run failing — a change
+that would turn a red run green is refused and has to be proposed. Two things it may do without a person: a check whose
+own definition cannot run (an unsupported column, a refused bound, a moved structure) may be paused — the case is
+escalated, and a person still decides whether to resume, archive or replace it — and one kind of failure it may repair
+outright: a check that reports its target's structure changed gets its saved column snapshot aligned with what the
+registry says now, its fingerprint updated with it and the run that proves the repair planned immediately, so the work
+item closes on a real verdict instead of waiting for the next scheduled slot. That repair writes a value the registry
+owns, never a threshold or a bound. Its other writes are proposals and asset facts inside its own runtime, an adopted
+check is owned by
+the agent's owner (or by the approver when there is none), and MCP stays read-only.
+
+## Budgets, blocks and work sessions
+
+An agent that spends its hourly token or wake budget is **blocked** with `token-budget` or `wake-budget` and recovers at the hour
+boundary; the **Usage** view shows the same rolling-hour numbers, today's spend and the split. A target whose database
+left the agent's scope is blocked with `out-of-scope`, and a target of a disabled agent with
+`agent-disabled`; both recover on their own once the cause is cleared. Other blocks need the owner. Blocked states appear in the
+agent's **Needs you** and **Team** surfaces. Its transcript is read-only for the owner; an administrator can resume a stuck
+session there, and the resume action is recorded in the audit log.
+
+## External consumers
+
+There is no agent token and no external API through which an agent can be called or can write. Integrations that need quality data use
+the **MCP** server instead: its eight read-only quality tools expose the target directory, one target's checks and problems, the problem
+ledger, executions and their evidence, one object's trust signal, the lineage impact and consumption coverage. Those tools cannot
+create, change or run anything. See [mcp.md](mcp.md).
+
+## Settings
+
+Settings → Quality agents (`/settings/quality-agents`) is the agent control panel: the **Pause all agents** switch, the agent list, and
+the create/edit dialog for each agent, including the provider profile and model each agent runs on. A model can be pinned only when its
+output budget is at least 2,048 tokens and its capacities leave at least 32,768 tokens of compaction budget; a model too small for an
+agent is reported as unavailable rather than silently swapped. The agent's home is where its owner talks to it, reads its reports and
+answers its asks. Model capacities themselves — context window and output budget — are set under Settings → LLM providers, described in
+[data-quality.md](data-quality.md#settings).
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| A file card's download fails | The card shows a generic failure toast; the API deliberately does not say whether the file exists. The usual causes are a file that was uploaded but never delivered (reclaimed after a day) and a file whose message is gone. Delivered files stay downloadable while their conversation is. |
+| An agent could not upload a file | The workspace sandbox or the *Sandbox workspace* capability is off, the file exceeds the per-file limit, or the per-wake or daily quota is spent; the agent's tool result names which. |
+| An agent never wakes | The workspace runtime is paused, the agent is not Active, or its database scope is empty. |
+| An agent is blocked with `token-budget` or `wake-budget` | It spent its hourly budget and recovers at the hour boundary; an administrator can raise the budget. The agent's **Usage** view shows the rolling-hour spend and the subagent ceiling. |
+| An agent's token usage is zero or below the provider's bill | The count covers this agent's provider-reported model calls only: a provider that reports no usage contributes nothing, a call that fails mid-stream may not be attributed, and the workspace's AI analyses are separate spend. A paused runtime or unavailable model also means no calls. |
+| An agent is blocked with `out-of-scope`, `agent-disabled` or `needs-human` | The scope changed, the agent was disabled, or the model reported the same blocker three times; fix the cause, then answer the pending ask. |
+| The owner cannot talk to the agent | Only the owner may; administrators can read but not send. |
+| An agent's answer is a fixed scope summary | Model analysis is off under Settings → Data Quality, or the agent's provider profile or model is unavailable (deleted, or all its models disabled); turn the switch on, or restore it under Settings → LLM providers, then edit the agent. |
+| A target the agent never checked stays unchecked | Triage admission needs a model; with the analysis switch off or the agent's pair unavailable it is not admitted. Fix the provider and the target is admitted on the next scan. |
+| The agent dialog offers no provider | No provider profile enables a model; create one or enable a model under Settings → LLM providers. |
+
+## See also
+
+- [data-quality.md](data-quality.md) — the check engine: writing and scheduling checks, statuses, issues, exports and reports.
+- [mcp.md](mcp.md) — the read-only MCP surface, including the quality tools external consumers use.
+- [security-posture.md](security-posture.md) — the deliberate decisions behind agent reads, adoptions and delivered files.
+- [.agents/docs/quality-agent.md](../.agents/docs/quality-agent.md) — the maintenance reference for the agent runtime.
