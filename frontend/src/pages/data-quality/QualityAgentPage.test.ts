@@ -65,6 +65,44 @@ vi.mock("@/api/data-quality", async (importOriginal) => ({
   listQualityAgentCaseActions: mocks.listQualityAgentCaseActions,
 }));
 
+interface FakeObserver {
+  rootMargin: string;
+  callback: IntersectionObserverCallback;
+  observed: Element[];
+}
+
+let observers: FakeObserver[] = [];
+
+class FakeIntersectionObserver {
+  readonly root = null;
+  readonly thresholds = [];
+  private readonly entry: FakeObserver;
+  constructor(
+    callback: IntersectionObserverCallback,
+    options?: IntersectionObserverInit
+  ) {
+    this.entry = {
+      rootMargin: options?.rootMargin ?? "",
+      callback,
+      observed: [],
+    };
+    observers.push(this.entry);
+  }
+  observe = (element: Element) => {
+    this.entry.observed.push(element);
+  };
+  unobserve = () => undefined;
+  disconnect = () => undefined;
+  takeRecords = () => [];
+}
+
+/** The latest top-of-pane observer that pages older history. */
+function earlierObserver(): FakeObserver | undefined {
+  return [...observers]
+    .reverse()
+    .find((observer) => observer.rootMargin.includes("200px"));
+}
+
 let pinia = createPinia();
 
 const Dummy = { template: "<div />" };
@@ -230,6 +268,8 @@ describe("QualityAgentPage", () => {
     useAuthStore().user = create(UserSchema, { name: "users/owner" });
     i18n.global.locale.value = "en-US";
     localStorage.clear();
+    observers = [];
+    vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
     for (const mock of Object.values(mocks)) {
       mock.mockReset();
     }
@@ -716,15 +756,23 @@ describe("QualityAgentPage", () => {
 
   it("walks older conversation history by seq anchor", async () => {
     const older = create(QualityAgentSessionMessageSchema, {
-      name: "workspaces/ws/qualityAgentSessions/conv/messages/0",
-      seq: 0n,
+      name: "workspaces/ws/qualityAgentSessions/conv/messages/3",
+      seq: 3n,
       role: QualityAgentMessageRole.USER,
       origin: QualityAgentMessageOrigin.ASK,
       content: "an earlier question",
     });
+    const newestPage = [10n, 11n, 12n].map((seq) =>
+      create(QualityAgentSessionMessageSchema, {
+        name: `workspaces/ws/qualityAgentSessions/conv/messages/${seq}`,
+        seq,
+        role: QualityAgentMessageRole.ASSISTANT,
+        content: `reply ${seq}`,
+      })
+    );
     mocks.listQualityAgentConversationMessages
       .mockResolvedValueOnce({
-        qualityAgentConversationMessages: conversationFixture(),
+        qualityAgentConversationMessages: newestPage,
         nextPageToken: "offset:1",
       })
       .mockResolvedValueOnce({
@@ -742,9 +790,63 @@ describe("QualityAgentPage", () => {
 
     expect(mocks.listQualityAgentConversationMessages).toHaveBeenLastCalledWith(
       AGENT,
-      expect.objectContaining({ beforeSeq: 1n, pageSize: 100 })
+      expect.objectContaining({ beforeSeq: 10n, pageSize: 100 })
     );
     expect(wrapper.text()).toContain("an earlier question");
+    wrapper.unmount();
+  });
+
+  it("loads older history when the owner reaches the top of the pane", async () => {
+    const older = create(QualityAgentSessionMessageSchema, {
+      name: "workspaces/ws/qualityAgentSessions/conv/messages/3",
+      seq: 3n,
+      role: QualityAgentMessageRole.USER,
+      origin: QualityAgentMessageOrigin.ASK,
+      content: "a much earlier question",
+    });
+    const newestPage = [10n, 11n, 12n].map((seq) =>
+      create(QualityAgentSessionMessageSchema, {
+        name: `workspaces/ws/qualityAgentSessions/conv/messages/${seq}`,
+        seq,
+        role: QualityAgentMessageRole.ASSISTANT,
+        content: `reply ${seq}`,
+      })
+    );
+    mocks.listQualityAgentConversationMessages
+      .mockResolvedValueOnce({
+        qualityAgentConversationMessages: newestPage,
+        nextPageToken: "offset:1",
+      })
+      .mockResolvedValueOnce({
+        qualityAgentConversationMessages: [older],
+        nextPageToken: "",
+      });
+    vi.useFakeTimers();
+    const pending = mountPage();
+    await vi.advanceTimersByTimeAsync(0);
+    const wrapper = await pending;
+    const layout = stubConversationLayout(wrapper, 11n);
+    await vi.advanceTimersByTimeAsync(400);
+    await flushPromises();
+
+    // The owner scrolls to the top: the pane stops following the newest reply.
+    layout.scrollTop = 0;
+    await wrapper.get('[role="region"]').trigger("scroll");
+    await flushPromises();
+    const observer = earlierObserver();
+    expect(observer).toBeDefined();
+    observer?.callback(
+      [{ isIntersecting: true } as IntersectionObserverEntry],
+      {} as IntersectionObserver
+    );
+    await flushPromises();
+
+    expect(mocks.listQualityAgentConversationMessages).toHaveBeenLastCalledWith(
+      AGENT,
+      expect.objectContaining({ beforeSeq: 10n, pageSize: 100 })
+    );
+    expect(wrapper.text()).toContain("a much earlier question");
+    vi.useRealTimers();
     wrapper.unmount();
   });
 
@@ -763,6 +865,10 @@ describe("QualityAgentPage", () => {
     await flushPromises();
 
     expect(wrapper.text()).toContain("New messages");
+    // The line belongs to the first unread reply, not to the row before it.
+    expect(wrapper.find('[data-conv-seq="2"]').text()).toContain(
+      "New messages"
+    );
     // 900px down the content, with the 12px gap the pane keeps above it.
     expect(layout.scrollTop).toBe(888);
     // The owner is inside the unread block, not at the newest reply.

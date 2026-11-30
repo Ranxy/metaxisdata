@@ -1200,7 +1200,7 @@ const conversationVisibility = useRowVisibility({
 const chatUnread = computed(() =>
   pinned.value
     ? 0
-    : countMessagesAfterSeq(messages.value, conversationReadSeq.value)
+    : countMessagesAfterSeq(visibleMessages.value, conversationReadSeq.value)
 );
 
 const conversationDividerIndex = computed(() => {
@@ -1233,6 +1233,8 @@ function conversationIsNew(message: QualityAgentSessionMessage): boolean {
   return watermark > 0n && message.seq > watermark;
 }
 
+/** Bumped by every newest-page read; an older page for it is then dropped. */
+let conversationGeneration = 0;
 const conversationBinders = new Map<
   string,
   (element: Element | ComponentPublicInstance | null) => void
@@ -1263,6 +1265,23 @@ function bindConversationRow(message: QualityAgentSessionMessage) {
   };
   conversationBinders.set(message.name, binder);
   return binder;
+}
+
+/**
+ * Append one reply the agent wrote for this owner without reloading the window.
+ * The page may hold hundreds of older rows; a reload would drop them and move the
+ * pane, while the sent message is exactly the row that appeared.
+ */
+function appendConversationMessage(message: QualityAgentSessionMessage): void {
+  if (
+    messages.value.some(
+      (existing) =>
+        existing.seq === message.seq || existing.name === message.name
+    )
+  ) {
+    return;
+  }
+  messages.value = mergeTranscriptMessages(messages.value, [message]);
 }
 
 /** The element of the reply with this seq, once it is rendered. */
@@ -1327,6 +1346,7 @@ async function loadAgent() {
 }
 
 async function loadConversation() {
+  const generation = ++conversationGeneration;
   chatLoading.value = true;
   chatError.value = "";
   try {
@@ -1334,13 +1354,20 @@ async function loadConversation() {
       agentName.value,
       { pageSize: CONVERSATION_LATEST_PAGE_SIZE }
     );
+    if (generation !== conversationGeneration) {
+      return;
+    }
     messages.value = response.qualityAgentConversationMessages;
     conversationHasEarlier.value = response.nextPageToken !== "";
     await landConversation();
   } catch (err) {
-    chatError.value = formatError(err);
+    if (generation === conversationGeneration) {
+      chatError.value = formatError(err);
+    }
   } finally {
-    chatLoading.value = false;
+    if (generation === conversationGeneration) {
+      chatLoading.value = false;
+    }
   }
 }
 
@@ -1360,6 +1387,7 @@ async function loadEarlierConversation() {
   }
   conversationLoadingEarlier.value = true;
   conversationLoadEarlierError.value = "";
+  const generation = conversationGeneration;
   try {
     const response = await listQualityAgentConversationMessages(
       agentName.value,
@@ -1368,6 +1396,11 @@ async function loadEarlierConversation() {
         beforeSeq: oldest,
       }
     );
+    // A newest-page reload replaced the list while this page was in flight;
+    // merging now would attach older rows to a list that no longer holds them.
+    if (generation !== conversationGeneration) {
+      return;
+    }
     const older = response.qualityAgentConversationMessages;
     if (older.length === 0) {
       conversationHasEarlier.value = false;
@@ -1403,7 +1436,11 @@ function setupConversationEarlierObserver() {
   conversationEarlierObserver = new IntersectionObserver(
     (entries) => {
       // An owner at the newest reply is not asking for history.
-      if (pinned.value || !conversationHasEarlier.value) {
+      if (
+        pinned.value ||
+        !conversationHasEarlier.value ||
+        conversationLoadingEarlier.value
+      ) {
         return;
       }
       if (entries.some((entry) => entry.isIntersecting)) {
@@ -1416,7 +1453,13 @@ function setupConversationEarlierObserver() {
 }
 
 watch(
-  [scrollerRef, conversationTopSentinel],
+  [
+    scrollerRef,
+    conversationTopSentinel,
+    pinned,
+    conversationLanded,
+    conversationHasEarlier,
+  ],
   setupConversationEarlierObserver,
   {
     flush: "post",
@@ -1574,18 +1617,19 @@ async function replyToAsk(
   busy.value = true;
   chatError.value = "";
   try {
-    await sendQualityAgentMessage(agentName.value, "", {
+    const created = await sendQualityAgentMessage(agentName.value, "", {
       replyTo: ask.name,
       answers,
       requestId: `ask-${ask.name.split("/").pop()}-${Date.now().toString(36)}`,
     });
+    appendConversationMessage(created);
     void loadActivity();
-    await Promise.all([loadAsks(), loadConversation()]);
+    await loadAsks();
     notify.success(t("qualityAgent.askSent"));
     return true;
   } catch (err) {
     notify.error(formatError(err));
-    await Promise.all([loadAsks(), loadConversation()]);
+    await loadAsks();
     return false;
   } finally {
     busy.value = false;
@@ -1600,7 +1644,7 @@ async function dismissAsk(ask: QualityAgentAsk) {
   }
   busy.value = true;
   try {
-    await sendQualityAgentMessage(
+    const created = await sendQualityAgentMessage(
       agentName.value,
       t("qualityAgent.askDismissMessage"),
       {
@@ -1609,12 +1653,13 @@ async function dismissAsk(ask: QualityAgentAsk) {
         requestId: `dismiss-${ask.name.split("/").pop()}-${Date.now().toString(36)}`,
       }
     );
+    appendConversationMessage(created);
     void loadActivity();
-    await Promise.all([loadAsks(), loadConversation()]);
+    await loadAsks();
     notify.success(t("qualityAgent.askDismissed"));
   } catch (err) {
     notify.error(formatError(err));
-    await Promise.all([loadAsks(), loadConversation()]);
+    await loadAsks();
   } finally {
     busy.value = false;
   }
@@ -1711,10 +1756,7 @@ async function send() {
     const created = await sendQualityAgentMessage(agentName.value, content, {
       requestId: `chat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
     });
-    messages.value = [
-      ...messages.value.filter((message) => message.seq !== created.seq),
-      created,
-    ];
+    appendConversationMessage(created);
     composer.value = "";
     // Start watching for the reply before the landing window: the reply poll must
     // not wait for lazily rendered content to settle.

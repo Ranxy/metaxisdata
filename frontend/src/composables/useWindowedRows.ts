@@ -128,8 +128,26 @@ export function useWindowedRows(options: WindowedRowsOptions): WindowedRows {
     };
   }
 
+  /**
+   * Forget every remembered row. Row ids are only unique within one list (the
+   * session transcript uses `message:<seq>`), so a list that emptied — a session
+   * switch, a conversation reload — must not hand the next list the previous
+   * one's heights or stale ref closures.
+   */
+  function forgetRows(): void {
+    disposeHeightObserver();
+    heights.clear();
+    rowRefs.clear();
+  }
+
   function recompute(): void {
     const ids = options.rowIds();
+    if (ids.length === 0) {
+      forgetRows();
+      engaged.value = false;
+      publish(FULL_RANGE);
+      return;
+    }
     const engagedNow = measured && ids.length >= minRows;
     if (engaged.value !== engagedNow) {
       engaged.value = engagedNow;

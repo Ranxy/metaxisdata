@@ -88,10 +88,11 @@ const READ_STORAGE_KEY = `metaxisdata.qualityAgent.readSeq/${SESSION}`;
 const START = new Date("2026-11-07T10:00:00Z");
 
 function sessionFixture(
-  contextUsage?: QualityAgentSessionContextUsage
+  contextUsage?: QualityAgentSessionContextUsage,
+  name = SESSION
 ): QualityAgentSession {
   return create(QualityAgentSessionSchema, {
-    name: SESSION,
+    name,
     target: create(QualityTargetSchema, {
       metaGuid: "inst-1;shop;public;orders",
       metaType: MetaType.TABLE,
@@ -271,7 +272,9 @@ describe("QualityAgentSessionPage", () => {
         displayName: "rece",
       })
     );
-    mocks.getQualityAgentSession.mockResolvedValue(sessionFixture());
+    mocks.getQualityAgentSession.mockImplementation((name: string) =>
+      Promise.resolve(sessionFixture(undefined, name))
+    );
     mocks.listQualityAgentSessionMessages.mockResolvedValue({
       messages: messagesFixture(),
       nextPageToken: "",
@@ -441,6 +444,57 @@ describe("QualityAgentSessionPage", () => {
     expect(layout.scrollTop).toBe(884);
     // The reader is inside the unread block, not at the newest message.
     expect(wrapper.text()).toContain("1 new message");
+    vi.useRealTimers();
+    wrapper.unmount();
+  });
+
+  it("drops a page read for a session the reader already left", async () => {
+    const OTHER = "workspaces/ws/qualityAgentSessions/session-2";
+    const otherMessage = create(QualityAgentSessionMessageSchema, {
+      name: `${OTHER}/messages/9`,
+      seq: 9n,
+      wake: 1,
+      role: QualityAgentMessageRole.ASSISTANT,
+      origin: QualityAgentMessageOrigin.MODEL,
+      content: "the other session's answer",
+      createTime: timestampFromDate(START),
+    });
+    let resolveStale: ((page: unknown) => void) | undefined;
+    mocks.listQualityAgentSessionMessages
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveStale = resolve;
+          })
+      )
+      .mockResolvedValue({ messages: [otherMessage], nextPageToken: "" });
+    vi.useFakeTimers();
+    const pending = mountPage();
+    await vi.advanceTimersByTimeAsync(0);
+    const wrapper = await pending;
+
+    // The reader opens another session before the first page arrives.
+    const router = (
+      wrapper.vm as unknown as {
+        $router: { push: (location: unknown) => Promise<unknown> };
+      }
+    ).$router;
+    await router.push({
+      name: "QualityAgentSession",
+      params: { workspace: "ws", agentId: "agent-1", sessionId: "session-2" },
+    });
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(400);
+    await flushPromises();
+    expect(wrapper.text()).toContain("the other session's answer");
+
+    // The abandoned session's page arrives late; it must not overwrite the new one.
+    resolveStale?.({ messages: messagesFixture(), nextPageToken: "" });
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(wrapper.text()).toContain("the other session's answer");
+    expect(wrapper.text()).not.toContain("The table is healthy.");
     vi.useRealTimers();
     wrapper.unmount();
   });

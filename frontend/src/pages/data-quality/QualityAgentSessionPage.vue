@@ -429,6 +429,8 @@ const landed = ref(false);
 
 let disposed = false;
 let earlierObserver: IntersectionObserver | undefined;
+/** Bumped by every full load; an in-flight read for an older one is dropped. */
+let loadGeneration = 0;
 
 const workspace = computed(() => String(route.params.workspace));
 const agentId = computed(() => String(route.params.agentId));
@@ -579,7 +581,7 @@ async function loadSession(signal?: AbortSignal) {
   }
 }
 
-async function loadMessages(signal?: AbortSignal) {
+async function loadMessages(signal?: AbortSignal, generation?: number) {
   messagesLoading.value = true;
   messagesError.value = "";
   try {
@@ -588,6 +590,11 @@ async function loadMessages(signal?: AbortSignal) {
       signal,
     });
     if (signal?.aborted) {
+      return;
+    }
+    // A page read for a session the reader already left must not overwrite the
+    // one they are looking at.
+    if (generation !== undefined && generation !== loadGeneration) {
       return;
     }
     messages.value = page.messages;
@@ -645,6 +652,7 @@ async function load() {
   if (disposed) {
     return;
   }
+  const generation = ++loadGeneration;
   isLoading.value = true;
   loadError.value = "";
   error.value = "";
@@ -655,27 +663,47 @@ async function load() {
     // no network wait is left for the first paint; the landing window absorbs
     // whatever small growth remains. Only the first visit downloads it.
     await Promise.all([loadAgent(), loadSession(), preloadMarkdown()]);
-    await loadMessages();
+    if (generation !== loadGeneration || disposed) {
+      return;
+    }
+    await loadMessages(undefined, generation);
+    if (generation !== loadGeneration || disposed) {
+      return;
+    }
   } catch (err) {
-    loadError.value = formatError(err);
+    if (generation === loadGeneration) {
+      loadError.value = formatError(err);
+    }
+    return;
   } finally {
-    isLoading.value = false;
+    // A superseded load must not clear the spinner of the one that replaced it.
+    if (generation === loadGeneration) {
+      isLoading.value = false;
+    }
   }
   await land();
 }
 
 /** Retry the transcript page, then land on the reader's place in it. */
+/**
+ * Retry the newest page, then land on the reader's place in it. The page is
+ * replaced, so the window must not stay authoritative: the resumed row has to
+ * exist in the DOM for the landing to find it.
+ */
 async function reloadMessages() {
+  landed.value = false;
   await loadMessages();
   await land();
 }
 
 /**
- * A full resync replaces the loaded page with the newest one, so it explicitly
- * returns to the live end. Reading history through Refresh is not a supported
- * gesture; scrolling back is (the poll keeps history in place).
+ * A full resync replaces the loaded page with the newest one and lands the reader
+ * again — at their unread block when they had not caught up, at the newest
+ * message otherwise. Reading history through Refresh is not a supported gesture;
+ * scrolling back is (the poll keeps history in place).
  */
 async function reload() {
+  landed.value = false;
   await load();
   syncPolling();
 }
@@ -691,11 +719,17 @@ async function loadEarlier() {
   }
   loadingEarlier.value = true;
   loadEarlierError.value = "";
+  const requestedSession = sessionName.value;
   try {
-    const older = await listQualityAgentSessionMessages(sessionName.value, {
+    const older = await listQualityAgentSessionMessages(requestedSession, {
       pageSize: EARLIER_PAGE_SIZE,
       beforeSeq: oldest,
     });
+    // The reader may have opened another session while the page was in flight;
+    // merging it then would attach one session's history to another.
+    if (requestedSession !== sessionName.value || disposed) {
+      return;
+    }
     if (older.messages.length === 0) {
       hasEarlier.value = false;
       return;
@@ -718,24 +752,27 @@ async function loadEarlier() {
  * Ask for older history when the reader reaches the top of the pane. The
  * explicit button above the transcript stays as the keyboard and fallback path.
  */
+/**
+ * Ask for older history when the reader reaches the top of the pane.
+ *
+ * The observer is re-armed whenever the gate below it can change, not only when
+ * the pane appears: an IO only reports a threshold crossing, and "the reader is
+ * at the top and still short of the newest message" can become true without the
+ * sentinel moving (the anchor resume lands at the top of the loaded page).
+ */
 function setupEarlierObserver() {
   earlierObserver?.disconnect();
   earlierObserver = undefined;
   const root = scrollerRef.value;
   const sentinel = topSentinelRef.value;
-  if (
-    !root ||
-    !sentinel ||
-    messages.value.length === 0 ||
-    typeof IntersectionObserver === "undefined"
-  ) {
+  if (!root || !sentinel || typeof IntersectionObserver === "undefined") {
     return;
   }
   earlierObserver = new IntersectionObserver(
     (entries) => {
       // A reader still following the newest message is not asking for history:
       // this also keeps the first landing from reading as a scroll to the top.
-      if (pinned.value) {
+      if (pinned.value || !hasEarlier.value || loadingEarlier.value) {
         return;
       }
       if (entries.some((entry) => entry.isIntersecting)) {
@@ -747,7 +784,13 @@ function setupEarlierObserver() {
   earlierObserver.observe(sentinel);
 }
 
-watch([scrollerRef, topSentinelRef], setupEarlierObserver, { flush: "post" });
+watch(
+  [scrollerRef, topSentinelRef, pinned, landed, hasEarlier],
+  setupEarlierObserver,
+  {
+    flush: "post",
+  }
+);
 
 /** Append everything newer than the watermark, including a burst larger than one page. */
 async function poll(signal: AbortSignal) {

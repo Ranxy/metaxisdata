@@ -119,6 +119,30 @@ describe("useChatScroll", () => {
     wrapper.unmount();
   });
 
+  it("lets a smooth jump report its own arrival instead of pinning eagerly", async () => {
+    const { wrapper, chat } = mountChat();
+    const metrics = track(pane(wrapper));
+    metrics.scrollHeight = 1200;
+    metrics.clientHeight = 400;
+    Object.defineProperty(pane(wrapper), "scrollTo", {
+      configurable: true,
+      // The smooth animation has not moved the pane yet.
+      value: vi.fn(),
+    });
+    chat.onScroll();
+    expect(chat.pinned.value).toBe(false);
+
+    await chat.scrollToLatest({ smooth: true });
+
+    // Marking read early would record replies that are not on screen yet.
+    expect(chat.pinned.value).toBe(false);
+
+    metrics.scrollTop = 800;
+    chat.onScroll();
+    expect(chat.pinned.value).toBe(true);
+    wrapper.unmount();
+  });
+
   it("uses a smooth scroll for the jump control", async () => {
     const { wrapper, chat } = mountChat();
     const metrics = track(pane(wrapper));
@@ -564,6 +588,34 @@ describe("useChatScroll", () => {
       await settling;
 
       expect(metrics.scrollTop).toBe(1184);
+      wrapper.unmount();
+    });
+
+    it("settles at the bottom when the element cannot reach the offset", async () => {
+      vi.useFakeTimers();
+      const { wrapper, chat } = mountChat({
+        settleAttempts: 10,
+        settleIntervalMs: 10,
+      });
+      const metrics = track(pane(wrapper));
+      // The unread block is shorter than the pane: the first new message can
+      // never sit at the offset, and the pane is already as far down as it goes.
+      metrics.scrollHeight = 700;
+      metrics.clientHeight = 600;
+      const element = document.createElement("div");
+      Object.defineProperty(element, "isConnected", {
+        configurable: true,
+        get: () => true,
+      });
+      element.getBoundingClientRect = () => ({ top: 690 }) as DOMRect;
+
+      const settling = chat.settleAtElement(element, 12);
+      await vi.advanceTimersByTimeAsync(10);
+      await settling;
+
+      expect(metrics.scrollTop).toBe(100);
+      expect(chat.pinned.value).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
       wrapper.unmount();
     });
 

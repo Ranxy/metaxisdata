@@ -368,6 +368,25 @@ describe("useWindowedRows", () => {
     harness.wrapper.unmount();
   });
 
+  it("forgets remembered rows when the list empties", async () => {
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    const previous = Array.from({ length: 80 }, (_, index) => `old${index}`);
+    const harness = await mountRows({ ids: previous, minRows: 10 });
+    engage(harness);
+    await nextTick();
+    expect(harness.api.heightOf("old0")).toBe(ROW_HEIGHT);
+
+    // A session or conversation switch empties the list before the next one
+    // arrives; ids are only unique inside one list, so the old heights must go.
+    harness.rows.value = [];
+    await nextTick();
+    harness.rows.value = ids(80);
+    await nextTick();
+
+    expect(harness.api.heightOf("old0")).toBe(DEFAULT_ROW_HEIGHT);
+    harness.wrapper.unmount();
+  });
+
   it("remembers a measured height after the row unmounts", async () => {
     vi.stubGlobal("ResizeObserver", FakeResizeObserver);
     const harness = await mountRows({ ids: ids(200), rowHeight: 150 });

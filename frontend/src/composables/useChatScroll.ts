@@ -203,10 +203,14 @@ export function useChatScroll(options: ChatScrollOptions = {}): ChatScroll {
       !prefersReducedMotion() &&
       typeof scroller.scrollTo === "function"
     ) {
+      // A smooth scroll reports its own position: claiming the newest item is in
+      // view now would let a catch-up hook mark replies read before they arrived,
+      // and an interrupted scroll would have marked them anyway. The scroll
+      // events it emits pin the pane when it actually gets there.
       scroller.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" });
-    } else {
-      scroller.scrollTop = scroller.scrollHeight;
+      return;
     }
+    scroller.scrollTop = scroller.scrollHeight;
     pinned.value = true;
   }
 
@@ -285,7 +289,25 @@ export function useChatScroll(options: ChatScrollOptions = {}): ChatScroll {
         element.getBoundingClientRect().top -
         scroller.getBoundingClientRect().top -
         offsetPx;
-      scroller.scrollTop += gap;
+      const maxScroll = Math.max(
+        0,
+        scroller.scrollHeight - scroller.clientHeight
+      );
+      const desired = Math.max(0, scroller.scrollTop + gap);
+      const wanted = Math.min(desired, maxScroll);
+      const clamped = desired - wanted > 1;
+      const moved = Math.abs(wanted - scroller.scrollTop) >= 1;
+      if (!moved && clamped) {
+        // A resume whose unread block is shorter than the pane cannot put its
+        // first message at the offset: the pane is already as far down as it
+        // goes. That is settled, not a reason to re-write scrollTop for the
+        // whole probe budget.
+        syncPinned();
+        return;
+      }
+      if (moved) {
+        scroller.scrollTop = wanted;
+      }
       const placedAt = scroller.scrollTop;
       await sleep(settleIntervalMs);
       if (disposed) {
