@@ -234,6 +234,15 @@ service DataQualityService {
     option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.executions.get";
   }
 
+  // Resolve one public citation number ("#125") into the entity it names and the
+  // compact facts a hover card shows. It is a read: an unknown number and a
+  // number the caller may not read (a draft outside their suggest scope) answer
+  // NotFound, so the call cannot be used to probe for entities.
+  rpc ResolveQualityReference(ResolveQualityReferenceRequest) returns (QualityReference) {
+    option (google.api.http) = {get: "/v1/{parent=workspaces/*}/qualityReferences:resolve"};
+    option (google.api.method_signature) = "parent,number";
+  }
+
   // Read one check's judged values over its recent executions, the band its
   // current thresholds draw, and a threshold suggestion derived from that
   // history. It is a read model over the stored executions: nothing is written,
@@ -1267,6 +1276,11 @@ message QualityRule {
   // the definition and write no revision.
   repeated string pinned_fields = 23;
 
+  // The public citation number an owner writes as "#42". It is allocated from one
+  // workspace-wide sequence, is never reused, and is deliberately not the
+  // resource id or the row id.
+  int64 number = 24 [(google.api.field_behavior) = OUTPUT_ONLY];
+
   // Scheduling is a property of the target, not of one rule: see
   // QualityTargetSchedule and UpdateQualityTargetSchedule.
   reserved 11;
@@ -1851,6 +1865,11 @@ message QualityExecution {
   // The segment set a segment check observed, compared with its baseline.
   // Unset for every other check type.
   SegmentObservation segment_evidence = 32;
+
+  // The public citation number an owner writes as "#4339". It is allocated from
+  // one workspace-wide sequence, is never reused, and is deliberately not the
+  // row id that name carries.
+  int64 number = 33 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // QualityExecutionSummary is the compact projection of the latest execution
@@ -1864,6 +1883,68 @@ message QualityExecutionSummary {
   // Format: workspaces/{workspace}/qualityExecutions/{quality_execution}
   string execution = 6 [(google.api.resource_reference) = {type: "metaxisdata/QualityExecution"}];
   google.protobuf.Timestamp finish_time = 7;
+  // The execution's public citation number, when the read had it at hand.
+  int64 execution_number = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// QualityReferenceKind is what a public citation number points at. Its values are
+// the kind column of the quality_numbered_entity view, so the conversion is a
+// cast rather than a second mapping to keep in sync.
+enum QualityReferenceKind {
+  QUALITY_REFERENCE_KIND_UNSPECIFIED = 0;
+  QUALITY_REFERENCE_KIND_ISSUE = 1;
+  QUALITY_REFERENCE_KIND_EXECUTION = 2;
+  QUALITY_REFERENCE_KIND_SUGGESTION = 3;
+  QUALITY_REFERENCE_KIND_RULE = 4;
+}
+
+// QualityReference is the projection one public citation number resolves to: the
+// entity kind, the resource it names, the route it opens and the compact facts a
+// hover card shows. It is a read model over the stored entity, never a stored row.
+message QualityReference {
+  int64 number = 1;
+  QualityReferenceKind kind = 2;
+
+  // The resource name of the entity the number resolved to.
+  string name = 3;
+  // The in-app route the number opens. The server builds it; a model never does.
+  string route = 4;
+  // The readable identity, "<title> — <target path>", bounded.
+  string display = 5;
+
+  oneof detail {
+    QualityIssueReference issue = 6;
+    QualityExecutionReference execution = 7;
+    QualitySuggestionReference suggestion = 8;
+    QualityRuleReference check = 9;
+  }
+}
+
+message QualityIssueReference {
+  QualityIssueStatus status = 1;
+  QualitySeverity severity = 2;
+  int32 occurrence_count = 3;
+  google.protobuf.Timestamp last_seen_time = 4;
+  google.protobuf.Timestamp resolved_time = 5;
+}
+
+message QualityExecutionReference {
+  QualityStatus outcome = 1;
+  QualityExecutionState state = 2;
+  google.protobuf.Timestamp finish_time = 3;
+  int32 duration_ms = 4;
+}
+
+message QualitySuggestionReference {
+  QualitySuggestionKind kind = 1;
+  QualitySuggestionStatus status = 2;
+}
+
+message QualityRuleReference {
+  QualityRuleState state = 1;
+  QualitySeverity severity = 2;
+  // Why the target can no longer be resolved; empty while it is healthy.
+  string orphaned_reason = 3;
 }
 
 // QualityRun is one dispatch batch that belongs to one target: the executions a
@@ -2023,6 +2104,11 @@ message QualityIssue {
 
   // How many runs observed the problem while the issue was unresolved.
   int32 occurrence_count = 16;
+
+  // The public citation number an owner writes as "#125". It is allocated from
+  // one workspace-wide sequence, is never reused, and is deliberately not the
+  // resource id or the row id.
+  int64 number = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // ProfileValue is one frequent value of a low-cardinality column.
@@ -2148,6 +2234,11 @@ message QualitySuggestion {
   // automatically: the model that drafted it can see false positives the adoption gate cannot, and
   // the review queue shows the doubt beside the draft it is about.
   string concern = 16;
+
+  // The public citation number an owner writes as "#87". It is allocated from one
+  // workspace-wide sequence, is never reused, and is deliberately not the
+  // resource id or the row id.
+  int64 number = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // QualitySuggestionQueueSummary is what one generation pass did to the review
@@ -2552,6 +2643,14 @@ message GetQualityExecutionRequest {
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference) = {type: "metaxisdata/QualityExecution"}
   ];
+}
+
+message ResolveQualityReferenceRequest {
+  // Format: workspaces/{workspace}. "workspaces/-" is the current workspace.
+  string parent = 1 [(google.api.field_behavior) = REQUIRED];
+
+  // The public citation number to resolve, e.g. 125 for "#125".
+  int64 number = 2 [(google.api.field_behavior) = REQUIRED];
 }
 
 message GetQualityRuleTrendRequest {

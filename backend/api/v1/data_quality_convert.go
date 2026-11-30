@@ -411,6 +411,7 @@ func convertQualityRule(workspaceID string, rule *store.QualityRuleMessage) *v1p
 	}
 	return &v1pb.QualityRule{
 		Name:          formatQualityRuleName(workspaceID, rule.ResourceID),
+		Number:        rule.Number,
 		Title:         rule.Title,
 		Description:   rule.Description,
 		Dimension:     v1pb.QualityDimension(rule.Dimension),
@@ -443,6 +444,7 @@ func convertQualityExecution(workspaceID string, execution *store.QualityExecuti
 	}
 	converted := &v1pb.QualityExecution{
 		Name:              formatQualityExecutionName(workspaceID, execution.ID),
+		Number:            execution.Number,
 		Rule:              ruleName,
 		RuleRevision:      execution.RuleRevision,
 		RuleEngineVersion: execution.RuleEngineVersion,
@@ -497,13 +499,14 @@ func convertQualityExecutionSummary(workspaceID string, execution *store.Quality
 		return nil
 	}
 	return &v1pb.QualityExecutionSummary{
-		Status:        v1pb.QualityStatus(execution.Status),
-		ObservedValue: observedValue(execution.ObservedValue),
-		ObservedKind:  v1pb.QualityObservedKind(execution.ObservedKind),
-		FailedRows:    execution.FailedRows,
-		TotalRows:     execution.TotalRows,
-		Execution:     formatQualityExecutionName(workspaceID, execution.ID),
-		FinishTime:    timestamppb.New(execution.FinishedAt),
+		Status:          v1pb.QualityStatus(execution.Status),
+		ExecutionNumber: execution.Number,
+		ObservedValue:   observedValue(execution.ObservedValue),
+		ObservedKind:    v1pb.QualityObservedKind(execution.ObservedKind),
+		FailedRows:      execution.FailedRows,
+		TotalRows:       execution.TotalRows,
+		Execution:       formatQualityExecutionName(workspaceID, execution.ID),
+		FinishTime:      timestamppb.New(execution.FinishedAt),
 	}
 }
 
@@ -548,6 +551,7 @@ func convertQualityIssue(workspaceID string, issue *store.QualityIssueMessage, r
 	}
 	return &v1pb.QualityIssue{
 		Name:               formatQualityIssueName(workspaceID, issue.ResourceID),
+		Number:             issue.Number,
 		Rule:               ruleName,
 		Target:             &v1pb.QualityTarget{MetaGuid: issue.TargetGUID, MetaType: v1pb.MetaType(issue.TargetType)},
 		Status:             v1pb.QualityIssueStatus(issue.Status),
@@ -1297,6 +1301,7 @@ func convertQualitySuggestion(workspaceID string, suggestion *store.QualitySugge
 	}
 	return &v1pb.QualitySuggestion{
 		Name:          formatQualitySuggestionName(workspaceID, suggestion.ResourceID),
+		Number:        suggestion.Number,
 		Kind:          v1pb.QualitySuggestionKind(suggestion.Kind),
 		Source:        v1pb.QualitySuggestionSource(suggestion.Source),
 		Target:        &v1pb.QualityTarget{MetaGuid: suggestion.TargetGUID, MetaType: v1pb.MetaType(suggestion.TargetType)},

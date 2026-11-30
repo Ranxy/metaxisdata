@@ -437,11 +437,13 @@
     - [QualityCoverageRequirement](#metaxisdata-v1-QualityCoverageRequirement)
     - [QualityDimensionScore](#metaxisdata-v1-QualityDimensionScore)
     - [QualityExecution](#metaxisdata-v1-QualityExecution)
+    - [QualityExecutionReference](#metaxisdata-v1-QualityExecutionReference)
     - [QualityExecutionSummary](#metaxisdata-v1-QualityExecutionSummary)
     - [QualityFilter](#metaxisdata-v1-QualityFilter)
     - [QualityFilterClause](#metaxisdata-v1-QualityFilterClause)
     - [QualityImpactAsset](#metaxisdata-v1-QualityImpactAsset)
     - [QualityIssue](#metaxisdata-v1-QualityIssue)
+    - [QualityIssueReference](#metaxisdata-v1-QualityIssueReference)
     - [QualityLLMUsage](#metaxisdata-v1-QualityLLMUsage)
     - [QualityOverview](#metaxisdata-v1-QualityOverview)
     - [QualityOwnerScore](#metaxisdata-v1-QualityOwnerScore)
@@ -449,11 +451,13 @@
     - [QualityPlanCadence](#metaxisdata-v1-QualityPlanCadence)
     - [QualityPlanChange](#metaxisdata-v1-QualityPlanChange)
     - [QualityPlanCoverage](#metaxisdata-v1-QualityPlanCoverage)
+    - [QualityReference](#metaxisdata-v1-QualityReference)
     - [QualityRootCauseCandidate](#metaxisdata-v1-QualityRootCauseCandidate)
     - [QualityRule](#metaxisdata-v1-QualityRule)
     - [QualityRuleConfig](#metaxisdata-v1-QualityRuleConfig)
     - [QualityRuleDraftConfig](#metaxisdata-v1-QualityRuleDraftConfig)
     - [QualityRuleHistory](#metaxisdata-v1-QualityRuleHistory)
+    - [QualityRuleReference](#metaxisdata-v1-QualityRuleReference)
     - [QualityRuleSampling](#metaxisdata-v1-QualityRuleSampling)
     - [QualityRuleTemplate](#metaxisdata-v1-QualityRuleTemplate)
     - [QualityRuleTrend](#metaxisdata-v1-QualityRuleTrend)
@@ -463,6 +467,7 @@
     - [QualitySuggestion](#metaxisdata-v1-QualitySuggestion)
     - [QualitySuggestionPayload](#metaxisdata-v1-QualitySuggestionPayload)
     - [QualitySuggestionQueueSummary](#metaxisdata-v1-QualitySuggestionQueueSummary)
+    - [QualitySuggestionReference](#metaxisdata-v1-QualitySuggestionReference)
     - [QualitySuggestionRejection](#metaxisdata-v1-QualitySuggestionRejection)
     - [QualityTarget](#metaxisdata-v1-QualityTarget)
     - [QualityTargetColumn](#metaxisdata-v1-QualityTargetColumn)
@@ -479,6 +484,7 @@
     - [RecommendQualityChecksResponse](#metaxisdata-v1-RecommendQualityChecksResponse)
     - [ReferentialIntegrityConfig](#metaxisdata-v1-ReferentialIntegrityConfig)
     - [RegexConfig](#metaxisdata-v1-RegexConfig)
+    - [ResolveQualityReferenceRequest](#metaxisdata-v1-ResolveQualityReferenceRequest)
     - [ResumeQualityAgentSessionRequest](#metaxisdata-v1-ResumeQualityAgentSessionRequest)
     - [RowCountChangeConfig](#metaxisdata-v1-RowCountChangeConfig)
     - [RowCountConfig](#metaxisdata-v1-RowCountConfig)
@@ -552,6 +558,7 @@
     - [QualityObservedKind](#metaxisdata-v1-QualityObservedKind)
     - [QualityPlanChange.Kind](#metaxisdata-v1-QualityPlanChange-Kind)
     - [QualityPlanState](#metaxisdata-v1-QualityPlanState)
+    - [QualityReferenceKind](#metaxisdata-v1-QualityReferenceKind)
     - [QualityResolutionReason](#metaxisdata-v1-QualityResolutionReason)
     - [QualityRuleState](#metaxisdata-v1-QualityRuleState)
     - [QualityRuleType](#metaxisdata-v1-QualityRuleType)
@@ -8272,6 +8279,25 @@ the same row.
 | reference_executed_sql | [string](#string) |  | The statement that read a reconciliation&#39;s reference side, when the reference needed its own connection. Empty for every other execution and for a reconciliation whose two sides share the target&#39;s connection. |
 | passing_samples | [FailureSample](#metaxisdata-v1-FailureSample) | repeated | Rows that passed the same check, kept beside the failed rows so a reviewer can compare the two populations. Only the row-level check types whose passing rows are a row predicate keep them, and only when the verdict was WARN or FAIL (a passing verdict has no failed rows to compare against). |
 | segment_evidence | [SegmentObservation](#metaxisdata-v1-SegmentObservation) |  | The segment set a segment check observed, compared with its baseline. Unset for every other check type. |
+| number | [int64](#int64) |  | The public citation number an owner writes as &#34;#4339&#34;. It is allocated from one workspace-wide sequence, is never reused, and is deliberately not the row id that name carries. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-QualityExecutionReference"></a>
+
+### QualityExecutionReference
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| outcome | [QualityStatus](#metaxisdata-v1-QualityStatus) |  |  |
+| state | [QualityExecutionState](#metaxisdata-v1-QualityExecutionState) |  |  |
+| finish_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| duration_ms | [int32](#int32) |  |  |
 
 
 
@@ -8294,6 +8320,7 @@ that a rule list shows. It is not a stored entity.
 | total_rows | [int64](#int64) |  |  |
 | execution | [string](#string) |  | Format: workspaces/{workspace}/qualityExecutions/{quality_execution} |
 | finish_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| execution_number | [int64](#int64) |  | The execution&#39;s public citation number, when the read had it at hand. |
 
 
 
@@ -8378,6 +8405,26 @@ another, and a resolved issue is never reopened.
 | acknowledged_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | muted_until | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | Issue-level mute: notifications are suppressed until it passes, while the rule keeps running and results keep being recorded. |
 | occurrence_count | [int32](#int32) |  | How many runs observed the problem while the issue was unresolved. |
+| number | [int64](#int64) |  | The public citation number an owner writes as &#34;#125&#34;. It is allocated from one workspace-wide sequence, is never reused, and is deliberately not the resource id or the row id. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-QualityIssueReference"></a>
+
+### QualityIssueReference
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| status | [QualityIssueStatus](#metaxisdata-v1-QualityIssueStatus) |  |  |
+| severity | [QualitySeverity](#metaxisdata-v1-QualitySeverity) |  |  |
+| occurrence_count | [int32](#int32) |  |  |
+| last_seen_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| resolved_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 
 
 
@@ -8546,6 +8593,31 @@ records it.
 
 
 
+<a name="metaxisdata-v1-QualityReference"></a>
+
+### QualityReference
+QualityReference is the projection one public citation number resolves to: the
+entity kind, the resource it names, the route it opens and the compact facts a
+hover card shows. It is a read model over the stored entity, never a stored row.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| number | [int64](#int64) |  |  |
+| kind | [QualityReferenceKind](#metaxisdata-v1-QualityReferenceKind) |  |  |
+| name | [string](#string) |  | The resource name of the entity the number resolved to. |
+| route | [string](#string) |  | The in-app route the number opens. The server builds it; a model never does. |
+| display | [string](#string) |  | The readable identity, &#34;&lt;title&gt; — &lt;target path&gt;&#34;, bounded. |
+| issue | [QualityIssueReference](#metaxisdata-v1-QualityIssueReference) |  |  |
+| execution | [QualityExecutionReference](#metaxisdata-v1-QualityExecutionReference) |  |  |
+| suggestion | [QualitySuggestionReference](#metaxisdata-v1-QualitySuggestionReference) |  |  |
+| check | [QualityRuleReference](#metaxisdata-v1-QualityRuleReference) |  |  |
+
+
+
+
+
+
 <a name="metaxisdata-v1-QualityRootCauseCandidate"></a>
 
 ### QualityRootCauseCandidate
@@ -8597,6 +8669,7 @@ QualityRule is one data quality check.
 | frequency_tier | [QualityFrequencyTier](#metaxisdata-v1-QualityFrequencyTier) |  | How often this check needs to run inside the target&#39;s schedule. The target tick is the floor, so a tier denser than the target is a no-op; a manual run is not affected. It is scheduling metadata, not part of the rule definition: editing it does not append a revision. |
 | manual_lock | [bool](#bool) |  | A person manages this check. The agent may still read it and propose changes, but it never rewrites it: the lock is the explicit, revocable way to take a check out of the agent&#39;s reach, and the only one — editing a check never creates a lock. |
 | pinned_fields | [string](#string) | repeated | Config paths a person pinned, in dotted form (&#34;range.min&#34;). A pin on a parent path covers everything below it. Both this and manual_lock are head-only metadata: they are not part of the definition and write no revision. |
+| number | [int64](#int64) |  | The public citation number an owner writes as &#34;#42&#34;. It is allocated from one workspace-wide sequence, is never reused, and is deliberately not the resource id or the row id. |
 
 
 
@@ -8674,6 +8747,23 @@ QualityRuleHistory is one rule&#39;s recent completed executions.
 | ----- | ---- | ----- | ----------- |
 | rule | [string](#string) |  | Format: workspaces/{workspace}/qualityRules/{quality_rule} |
 | executions | [QualityExecutionSummary](#metaxisdata-v1-QualityExecutionSummary) | repeated | Newest first. At most 20 are returned. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-QualityRuleReference"></a>
+
+### QualityRuleReference
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| state | [QualityRuleState](#metaxisdata-v1-QualityRuleState) |  |  |
+| severity | [QualitySeverity](#metaxisdata-v1-QualitySeverity) |  |  |
+| orphaned_reason | [string](#string) |  | Why the target can no longer be resolved; empty while it is healthy. |
 
 
 
@@ -8851,6 +8941,7 @@ normal rule or label path.
 | refresh_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When a later generation pass refreshed this pending proposal&#39;s payload. Unset when the proposal has not been refreshed. |
 | viewer_permissions | [string](#string) | repeated | The permissions the caller holds on this suggestion&#39;s target, e.g. &#34;metaxisdata.dataQuality.rules.create&#34;. Output only; a page uses it to gate the row&#39;s create-rule and decision actions without a second request. |
 | concern | [string](#string) |  | The proposing agent&#39;s own objection to this draft. A draft carrying one is never adopted automatically: the model that drafted it can see false positives the adoption gate cannot, and the review queue shows the doubt beside the draft it is about. |
+| number | [int64](#int64) |  | The public citation number an owner writes as &#34;#87&#34;. It is allocated from one workspace-wide sequence, is never reused, and is deliberately not the resource id or the row id. |
 
 
 
@@ -8893,6 +8984,22 @@ proposals; these counts let the client explain the result.
 | skipped_decided | [int32](#int32) |  | Skipped because the same proposal was already accepted or rejected and the request did not force regeneration. |
 | skipped_columns | [string](#string) | repeated | The columns a generation pass derived no proposal for, so the client can name them. A label pass lists columns it left out because they already had a label or a live proposal; a deterministic recommendation lists columns no check could be derived for. A column whose candidate lost the pass&#39;s per-type budget is not listed, because a proposal for it was derived. |
 | rejected_drafts | [QualitySuggestionRejection](#metaxisdata-v1-QualitySuggestionRejection) | repeated | Drafts the model proposed that the rule pipeline refused, with the reason. The model&#39;s answer can name a value the target cannot hold (an accepted value that is not one of an enum column&#39;s labels, for example); reporting the refusal lets the client explain the smaller queue instead of leaving it unexplained. It is empty when every draft was usable. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-QualitySuggestionReference"></a>
+
+### QualitySuggestionReference
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| kind | [QualitySuggestionKind](#metaxisdata-v1-QualitySuggestionKind) |  |  |
+| status | [QualitySuggestionStatus](#metaxisdata-v1-QualitySuggestionStatus) |  |  |
 
 
 
@@ -9221,6 +9328,22 @@ engine&#39;s own regex operator.
 | pattern | [string](#string) |  |  |
 | fail_threshold | [double](#double) | optional |  |
 | warn_threshold | [double](#double) | optional |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ResolveQualityReferenceRequest"></a>
+
+### ResolveQualityReferenceRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| parent | [string](#string) |  | Format: workspaces/{workspace}. &#34;workspaces/-&#34; is the current workspace. |
+| number | [int64](#int64) |  | The public citation number to resolve, e.g. 125 for &#34;#125&#34;. |
 
 
 
@@ -10454,6 +10577,23 @@ what it promised.
 
 
 
+<a name="metaxisdata-v1-QualityReferenceKind"></a>
+
+### QualityReferenceKind
+QualityReferenceKind is what a public citation number points at. Its values are
+the kind column of the quality_numbered_entity view, so the conversion is a
+cast rather than a second mapping to keep in sync.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_REFERENCE_KIND_UNSPECIFIED | 0 |  |
+| QUALITY_REFERENCE_KIND_ISSUE | 1 |  |
+| QUALITY_REFERENCE_KIND_EXECUTION | 2 |  |
+| QUALITY_REFERENCE_KIND_SUGGESTION | 3 |  |
+| QUALITY_REFERENCE_KIND_RULE | 4 |  |
+
+
+
 <a name="metaxisdata-v1-QualityResolutionReason"></a>
 
 ### QualityResolutionReason
@@ -10776,6 +10916,7 @@ scheduling is an internal concern and is not exposed as a resource.
 | RunQualityRules | [RunQualityRulesRequest](#metaxisdata-v1-RunQualityRulesRequest) | [RunQualityRulesResponse](#metaxisdata-v1-RunQualityRulesResponse) | Execute rules now. One execution is planned per selected rule; the call returns them all as PENDING after queueing them. Clients poll GetQualityExecution for each execution&#39;s state and outcome. |
 | ListQualityExecutions | [ListQualityExecutionsRequest](#metaxisdata-v1-ListQualityExecutionsRequest) | [ListQualityExecutionsResponse](#metaxisdata-v1-ListQualityExecutionsResponse) | List executions, newest first. |
 | GetQualityExecution | [GetQualityExecutionRequest](#metaxisdata-v1-GetQualityExecutionRequest) | [QualityExecution](#metaxisdata-v1-QualityExecution) | Read one execution: its state, verdict, and the evidence behind it. |
+| ResolveQualityReference | [ResolveQualityReferenceRequest](#metaxisdata-v1-ResolveQualityReferenceRequest) | [QualityReference](#metaxisdata-v1-QualityReference) | Resolve one public citation number (&#34;#125&#34;) into the entity it names and the compact facts a hover card shows. It is a read: an unknown number and a number the caller may not read (a draft outside their suggest scope) answer NotFound, so the call cannot be used to probe for entities. |
 | GetQualityRuleTrend | [GetQualityRuleTrendRequest](#metaxisdata-v1-GetQualityRuleTrendRequest) | [QualityRuleTrend](#metaxisdata-v1-QualityRuleTrend) | Read one check&#39;s judged values over its recent executions, the band its current thresholds draw, and a threshold suggestion derived from that history. It is a read model over the stored executions: nothing is written, audited or measured against the target database.
 
 Only executions that reached a judged verdict (PASS, WARN or FAIL) carry a value, so only those appear as points; a check that has never been judged has no trend rather than a fabricated flat line. |
