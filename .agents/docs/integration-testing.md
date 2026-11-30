@@ -124,9 +124,11 @@ The invariants:
   its exact spelling: the MySQL-wire engines normalize the statement to
   `CREATE OR REPLACE VIEW`. Tightening it would make the shared contract engine-specific.
 - Readiness means "the engine can execute the fixture", not "the port is open". The
-  all-in-one analytical images answer on the FE port before the BE is registered, so the
-  container's health check is the readiness signal; a port wait produced capacity errors
-  from a cluster that was not up.
+  all-in-one analytical images answer on the FE port before the BE is registered, and
+  their health check does not wait for a backend that can accept a replica: the BE
+  reports its disks in a later, periodic message, so a table created in between fails
+  with a "Failed to find enough backend" replica-allocation error. The source starters
+  therefore also wait for an alive backend with reported storage before the fixture runs.
 - OceanBase is a no-container boundary on purpose: it has a driver and deliberately no
   analyzer. The scenario asserts that the skip is a stored lineage-version message with no
   edges, not a missing row, not an empty success, and not another engine's grammar. That
