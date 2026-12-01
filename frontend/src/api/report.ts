@@ -1,13 +1,19 @@
 import { create } from "@bufbuild/protobuf";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import {
+  CreateReportShareLinkRequestSchema,
   GetReportContentRequestSchema,
   GetReportRequestSchema,
+  GetSharedReportContentRequestSchema,
+  GetSharedReportRequestSchema,
   ListReportShareCandidatesRequestSchema,
   ListReportsRequestSchema,
   type Report,
   ReportListView,
   type ReportShareCandidate,
+  RevokeReportShareLinkRequestSchema,
   SetReportSharingRequestSchema,
+  type SharedReport,
 } from "@/types/proto-es/v1/report_service_pb";
 import { reportClient } from "./client";
 import type { ListPage } from "./list";
@@ -134,4 +140,82 @@ export async function listReportShareCandidates(
     signal: options.signal,
   });
   return response.candidates;
+}
+
+/** The options for creating (or rotating) a report's public link. */
+export interface CreateReportShareLinkOptions {
+  /** Format: workspaces/{workspace}/reports/{report}. */
+  report: string;
+  /** When the link stops working; omitted means it does not expire. */
+  expiresAt?: Timestamp;
+  signal?: AbortSignal;
+}
+
+/** The one-time answer of a link creation: the token and the report's new state. */
+export interface CreatedReportShareLink {
+  /** The plaintext token. Shown once; the server keeps only its digest. */
+  token: string;
+  report: Report;
+}
+
+/**
+ * Create or rotate a report's anonymous public link. A second call rotates: the
+ * previous link stops working immediately. The token is returned exactly once.
+ */
+export async function createReportShareLink(
+  options: CreateReportShareLinkOptions
+): Promise<CreatedReportShareLink> {
+  const request = create(CreateReportShareLinkRequestSchema, {
+    report: options.report,
+    expiresAt: options.expiresAt,
+  });
+  const response = await reportClient.createReportShareLink(request, {
+    signal: options.signal,
+  });
+  return { token: response.token, report: response.report as Report };
+}
+
+/**
+ * Revoke a report's public link and return the report's new state. Revoking
+ * when no link exists is a no-op, so the caller can always converge.
+ */
+export async function revokeReportShareLink(
+  report: string,
+  signal?: AbortSignal
+): Promise<Report> {
+  const request = create(RevokeReportShareLinkRequestSchema, { report });
+  const response = await reportClient.revokeReportShareLink(request, {
+    signal,
+  });
+  return response.report as Report;
+}
+
+/**
+ * Read a public link's report without a credential. The token travels in the
+ * POST body; an invalid, expired or revoked one answers NotFound.
+ */
+export async function getSharedReport(
+  token: string,
+  signal?: AbortSignal
+): Promise<SharedReport> {
+  const request = create(GetSharedReportRequestSchema, { token });
+  return await reportClient.getSharedReport(request, { signal });
+}
+
+/** A shared link's exact bytes; there is no content hash on the anonymous path. */
+export interface SharedReportContent {
+  bytes: Uint8Array;
+  contentType: string;
+}
+
+/** Read a public link's exact bytes. */
+export async function getSharedReportContent(
+  token: string,
+  signal?: AbortSignal
+): Promise<SharedReportContent> {
+  const request = create(GetSharedReportContentRequestSchema, { token });
+  const response = await reportClient.getSharedReportContent(request, {
+    signal,
+  });
+  return { bytes: response.content, contentType: response.contentType };
 }

@@ -49,6 +49,15 @@ export function reportPath(workspace: string, resourceId: string): string {
 }
 
 /**
+ * Builds the anonymous page URL of a public link. The token is the path
+ * segment, so the page URL is the credential and every caller must treat it as
+ * one (no logging, no share buttons, no Referer).
+ */
+export function publicReportPath(token: string): string {
+  return `/share/${encodeURIComponent(token)}`;
+}
+
+/**
  * Builds the report page route from the full resource name. A name that is not a
  * report falls back to the list, so a caller never pushes a broken route.
  */

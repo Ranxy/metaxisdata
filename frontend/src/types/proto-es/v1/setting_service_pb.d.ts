@@ -298,6 +298,16 @@ export declare type DataQualitySetting = Message<"metaxisdata.v1.DataQualitySett
    * @generated from field: int64 agent_file_daily_byte_limit = 36;
    */
   agentFileDailyByteLimit: bigint;
+
+  /**
+   * Whether the workspace allows anonymous public links to reports. Off by
+   * default: a public link is readable by anyone holding it, so an
+   * administrator opts in deliberately. Turning it off makes every existing
+   * link answer NotFound without revoking it.
+   *
+   * @generated from field: bool report_public_links_enabled = 37;
+   */
+  reportPublicLinksEnabled: boolean;
 };
 
 /**

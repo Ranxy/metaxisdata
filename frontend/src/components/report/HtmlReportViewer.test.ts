@@ -29,7 +29,12 @@ function html(bytes: string) {
 
 async function mountViewer() {
   const wrapper = mount(HtmlReportViewer, {
-    props: { name: NAME, title: "Weekly quality" },
+    props: {
+      title: "Weekly quality",
+      cacheKey: NAME,
+      loadContent: (signal?: AbortSignal) =>
+        mocks.getReportContent(NAME, signal),
+    },
     global: { plugins: [i18n] },
   });
   await flushPromises();

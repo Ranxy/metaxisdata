@@ -143,8 +143,9 @@
              content itself so a failed read can offer the download in place. -->
         <HtmlReportViewer
           v-else-if="isHtml"
-          :name="name"
           :title="report.title"
+          :cache-key="name"
+          :load-content="loadHtmlContent"
           class="min-h-0 flex-1"
         />
 
@@ -284,6 +285,11 @@ const canManageSharing = computed(() => {
       reportViewerCan(current, "manageAll"))
   );
 });
+
+/** The viewer fetches its own bytes through the signed-in content read. */
+function loadHtmlContent(signal?: AbortSignal) {
+  return getReportContent(name.value, signal);
+}
 
 async function load() {
   const ticket = ++loadTicket;

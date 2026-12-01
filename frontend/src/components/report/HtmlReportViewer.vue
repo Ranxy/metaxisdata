@@ -60,7 +60,6 @@ import {
   watch,
 } from "vue";
 import { useI18n } from "vue-i18n";
-import { getReportContent } from "@/api/report";
 import AppLoading from "@/components/common/AppLoading.vue";
 import PageState from "@/components/common/PageState.vue";
 import { Button } from "@/components/ui/button";
@@ -87,10 +86,19 @@ import { reportFileName } from "@/utils/report";
  */
 
 const props = defineProps<{
-  /** The report's resource name; the content RPC reads it. */
-  name: string;
   /** The report title, used as the iframe's accessible name. */
   title: string;
+  /**
+   * Fetches the report's bytes. The signed-in page and the anonymous public page
+   * read through different RPCs, so the viewer takes the read rather than the
+   * resource name; the bytes and content type are all it needs.
+   */
+  loadContent: (signal?: AbortSignal) => Promise<{
+    bytes: Uint8Array;
+    contentType: string;
+  }>;
+  /** A different report under the same component instance must reload. */
+  cacheKey: string;
 }>();
 
 /** How long the child may take to answer activation before the bridge is called missing. */
@@ -178,7 +186,7 @@ async function load(): Promise<void> {
   reset();
 
   try {
-    const response = await getReportContent(props.name, signal);
+    const response = await props.loadContent(signal);
     contentBytes = response.bytes;
     contentType = response.contentType;
     content.value = new TextDecoder().decode(response.bytes);
@@ -229,7 +237,7 @@ async function download(): Promise<void> {
     let bytes = contentBytes;
     let type = contentType;
     if (bytes === undefined) {
-      const response = await getReportContent(props.name);
+      const response = await props.loadContent();
       bytes = response.bytes;
       type = response.contentType;
     }
@@ -247,7 +255,7 @@ async function download(): Promise<void> {
 }
 
 watch(
-  () => props.name,
+  () => props.cacheKey,
   () => void load()
 );
 

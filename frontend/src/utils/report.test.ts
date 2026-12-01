@@ -4,6 +4,7 @@ import {
   ReportViewer,
 } from "@/types/proto-es/v1/report_service_pb";
 import {
+  publicReportPath,
   reportFileName,
   reportFormatLabelKey,
   reportName,
@@ -126,5 +127,15 @@ describe("reportFileName", () => {
   it("falls back to a generic stem when the title carries no usable characters", () => {
     expect(reportFileName("   ", "text/plain")).toBe("report.txt");
     expect(reportFileName("///", "text/plain")).toBe("report.txt");
+  });
+});
+
+describe("publicReportPath", () => {
+  it("puts the token in one path segment so a share URL is copyable", () => {
+    expect(publicReportPath("7fJt0Q-token")).toBe("/share/7fJt0Q-token");
+  });
+
+  it("escapes a token that would otherwise change the path", () => {
+    expect(publicReportPath("a/b?c")).toBe("/share/a%2Fb%3Fc");
   });
 });
