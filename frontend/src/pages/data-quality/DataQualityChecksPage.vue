@@ -354,6 +354,10 @@
                 </TableCell>
                 <TableCell>
                   <div class="flex max-w-[14rem] min-w-0 items-center gap-2 md:max-w-md">
+                    <QualityReferenceNumber
+                      :number="rule.number"
+                      class="shrink-0"
+                    />
                     <!-- The title is the way into the check's target workspace,
                          with this check selected there. -->
                     <RouterLink
@@ -599,6 +603,7 @@ import PageState from "@/components/common/PageState.vue";
 import TablePager from "@/components/common/TablePager.vue";
 import UserSelect from "@/components/common/UserSelect.vue";
 import BatchEditChecksDialog from "@/components/data-quality/BatchEditChecksDialog.vue";
+import QualityReferenceNumber from "@/components/data-quality/QualityReferenceNumber.vue";
 import TargetScopeFilter from "@/components/data-quality/TargetScopeFilter.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import { Badge } from "@/components/ui/badge";

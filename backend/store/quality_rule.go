@@ -24,7 +24,7 @@ import (
 const qualityRuleColumns = `id, resource_id, title, description, dimension, rule_type,
 	target_guid, target_type, target_path, target_meta_hash, config, severity, state,
 	frequency_tier, owner_id, tags, mute_until, revision,
-	created_by, updated_by, created_at, updated_at, deleted, manual_lock, pinned_fields`
+	created_by, updated_by, created_at, updated_at, deleted, manual_lock, pinned_fields, number`
 
 // qualifyQualityRuleColumns prefixes qualityRuleColumns with a table alias. A
 // query that joins quality_rule with tables that also carry target_guid or
@@ -48,8 +48,12 @@ const qualityRuleRevisionColumns = `id, rule_id, revision, target_guid, target_t
 // quality_rule_revision and is written from the same transaction on every
 // semantic edit.
 type QualityRuleMessage struct {
-	ID             int64
-	ResourceID     string
+	ID         int64
+	ResourceID string
+	// Number is the public citation number an owner writes as "#42". It comes from
+	// the shared quality_number_seq and is never reused. A rule is archived, never
+	// hard-deleted, so its number stays resolvable.
+	Number         int64
 	Title          string
 	Description    string
 	Dimension      storepb.QualityDimension
@@ -108,6 +112,9 @@ type QualityRuleRevisionMessage struct {
 type FindQualityRuleMessage struct {
 	ResourceID  *string
 	ResourceIDs []string
+	// Numbers reads several rules by their public citation numbers. An empty slice
+	// adds no predicate.
+	Numbers []int64
 	// TargetGUID is a GUID prefix: the rule's target_guid must equal it or live
 	// under it. That is what makes a table filter also match its columns.
 	TargetGUID *string
@@ -229,6 +236,7 @@ func scanQualityRule(row qualityRuleScanner) (*QualityRuleMessage, error) {
 		&msg.Deleted,
 		&msg.ManualLock,
 		&pinnedFields,
+		&msg.Number,
 	); err != nil {
 		return nil, err
 	}
@@ -417,6 +425,10 @@ func buildQualityRuleWhere(find *FindQualityRuleMessage) (string, []any, error) 
 	if len(find.ResourceIDs) > 0 {
 		args = append(args, pq.Array(find.ResourceIDs))
 		where = append(where, fmt.Sprintf("resource_id = ANY($%d)", len(args)))
+	}
+	if len(find.Numbers) > 0 {
+		args = append(args, pq.Array(find.Numbers))
+		where = append(where, fmt.Sprintf("number = ANY($%d::bigint[])", len(args)))
 	}
 	if v := find.TargetGUID; v != nil && *v != "" {
 		where, args = appendGUIDSubtreeCondition(where, args, "target_guid", *v)

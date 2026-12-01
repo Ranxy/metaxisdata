@@ -16,6 +16,7 @@ import (
 func completedRun(id int64, status storepb.QualityStatus, observed float64, observe bool) *store.QualityExecutionMessage {
 	execution := &store.QualityExecutionMessage{
 		ID:        id,
+		Number:    id,
 		State:     storepb.QualityExecutionState_QUALITY_EXECUTION_STATE_COMPLETED,
 		Status:    status,
 		TotalRows: 1000,
@@ -62,7 +63,7 @@ func TestReplayRuleRefusesAChangeThatTurnsAFailingRunIntoAPass(t *testing.T) {
 		replay := ReplayRule(storepb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT, loose, runs)
 		require.True(t, replay.Available)
 		require.Equal(t, 2, replay.Considered)
-		require.Equal(t, []string{"qualityExecutions/11"}, replay.Loosened)
+		require.Equal(t, []string{"#11"}, replay.Loosened)
 	})
 
 	t.Run("a run that reached no verdict turning green fails the replay", func(t *testing.T) {
@@ -74,7 +75,7 @@ func TestReplayRuleRefusesAChangeThatTurnsAFailingRunIntoAPass(t *testing.T) {
 		runs := []*store.QualityExecutionMessage{empty}
 		replay := ReplayRule(storepb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT,
 			replayNullPercent(10, storepb.QualityEmptyBehavior_QUALITY_EMPTY_BEHAVIOR_PASS), runs)
-		require.Equal(t, []string{"qualityExecutions/21"}, replay.Loosened)
+		require.Equal(t, []string{"#21"}, replay.Loosened)
 	})
 
 	t.Run("a freshness run replays from the lag it recorded", func(t *testing.T) {
@@ -87,7 +88,7 @@ func TestReplayRuleRefusesAChangeThatTurnsAFailingRunIntoAPass(t *testing.T) {
 		}
 		replay := ReplayRule(storepb.QualityRuleType_QUALITY_RULE_TYPE_FRESHNESS, loose, runs)
 		require.True(t, replay.Available)
-		require.Equal(t, []string{"qualityExecutions/31"}, replay.Loosened,
+		require.Equal(t, []string{"#31"}, replay.Loosened,
 			"the newest timestamp decides only whether there was one; the lag is the recorded value")
 	})
 }

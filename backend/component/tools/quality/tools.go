@@ -373,7 +373,9 @@ type ListQualityIssuesArgs struct {
 // qualityIssueRow is one problem-ledger row. It deliberately carries no rule
 // detail: get_quality_target and the execution tools answer that.
 type qualityIssueRow struct {
-	Name               string           `json:"name"`
+	Name string `json:"name"`
+	// Number is the issue's public citation number, what a person writes as "#125".
+	Number             int64            `json:"number"`
 	Rule               string           `json:"rule"`
 	Target             qualityTargetRef `json:"target"`
 	Status             string           `json:"status,omitempty"`
@@ -455,6 +457,7 @@ func qualityIssueRows(issues []*v1pb.QualityIssue, pathOf func(*v1pb.QualityTarg
 		target := issue.GetTarget()
 		rows = append(rows, qualityIssueRow{
 			Name:               issue.GetName(),
+			Number:             issue.GetNumber(),
 			Rule:               issue.GetRule(),
 			Target:             qualityTargetRefOf(target, pathOf(target)),
 			Status:             qualityEnumName(issue.GetStatus()),
@@ -562,7 +565,9 @@ type getQualityTargetResult struct {
 // qualityRuleRow is one check as this surface shows it: its definition, state and
 // latest result, without the rule's target, description, timestamps or history.
 type qualityRuleRow struct {
-	Name                string          `json:"name"`
+	Name string `json:"name"`
+	// Number is the check's public citation number, what a person writes as "#42".
+	Number              int64           `json:"number"`
 	Title               string          `json:"title"`
 	Dimension           string          `json:"dimension,omitempty"`
 	RuleType            string          `json:"ruleType,omitempty"`
@@ -690,6 +695,7 @@ func qualityRuleRows(rules []*v1pb.QualityRule) ([]qualityRuleRow, error) {
 		}
 		row := qualityRuleRow{
 			Name:                rule.GetName(),
+			Number:              rule.GetNumber(),
 			Title:               rule.GetTitle(),
 			Dimension:           qualityEnumName(rule.GetDimension()),
 			RuleType:            qualityEnumName(rule.GetRuleType()),
@@ -738,7 +744,9 @@ type ListQualityExecutionsArgs struct {
 // that say how far to trust it. The evidence itself stays in get_quality_execution:
 // failed sample rows and executed SQL are one run's worth of data, not a page't.
 type qualityExecutionRow struct {
-	Name      string           `json:"name"`
+	Name string `json:"name"`
+	// Number is the run's public citation number, what a person writes as "#4339".
+	Number    int64            `json:"number"`
 	Rule      string           `json:"rule"`
 	Target    qualityTargetRef `json:"target"`
 	Instance  string           `json:"instance,omitempty"`
@@ -843,6 +851,7 @@ func qualityExecutionRowOf(execution *v1pb.QualityExecution) (qualityExecutionRo
 	}
 	row := qualityExecutionRow{
 		Name:          execution.GetName(),
+		Number:        execution.GetNumber(),
 		Rule:          execution.GetRule(),
 		Target:        qualityTargetRefOf(execution.GetTarget(), path),
 		Instance:      execution.GetInstance(),

@@ -7375,6 +7375,41 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/qualityReferences:resolve:
+        get:
+            tags:
+                - DataQualityService
+            description: |-
+                Resolve one public citation number ("#125") into the entity it names and the
+                 compact facts a hover card shows. It is a read: an unknown number and a
+                 number the caller may not read (a draft outside their suggest scope) answer
+                 NotFound, so the call cannot be used to probe for entities.
+            operationId: DataQualityService_ResolveQualityReference
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: number
+                  in: query
+                  description: The public citation number to resolve, e.g. 125 for "#125".
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/QualityReference'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
     /v1/workspaces/{workspace}/qualityRuleTemplates:
         get:
             tags:
@@ -16500,11 +16535,47 @@ components:
                     description: |-
                         The segment set a segment check observed, compared with its baseline.
                          Unset for every other check type.
+                number:
+                    readOnly: true
+                    type: string
+                    description: |-
+                        The public citation number an owner writes as "#4339". It is allocated from the
+                         one shared sequence, is never reused, and is deliberately not the row id that
+                         name carries.
             description: |-
                 QualityExecution is one rule checked once: the durable unit of the data
                  quality engine. A scheduled tick or a manual request plans one execution per
                  rule; the runner then executes it and records the verdict and its evidence on
                  the same row.
+        QualityExecutionReference:
+            type: object
+            properties:
+                outcome:
+                    enum:
+                        - QUALITY_STATUS_UNSPECIFIED
+                        - QUALITY_STATUS_PASS
+                        - QUALITY_STATUS_WARN
+                        - QUALITY_STATUS_FAIL
+                        - QUALITY_STATUS_ERROR
+                        - QUALITY_STATUS_SKIPPED
+                        - QUALITY_STATUS_NOT_EVALUATED
+                    type: string
+                    format: enum
+                state:
+                    enum:
+                        - QUALITY_EXECUTION_STATE_UNSPECIFIED
+                        - QUALITY_EXECUTION_STATE_PENDING
+                        - QUALITY_EXECUTION_STATE_RUNNING
+                        - QUALITY_EXECUTION_STATE_COMPLETED
+                        - QUALITY_EXECUTION_STATE_ABANDONED
+                    type: string
+                    format: enum
+                finishTime:
+                    type: string
+                    format: date-time
+                durationMs:
+                    type: integer
+                    format: int32
         QualityExecutionSummary:
             type: object
             properties:
@@ -16542,6 +16613,10 @@ components:
                 finishTime:
                     type: string
                     format: date-time
+                executionNumber:
+                    readOnly: true
+                    type: string
+                    description: The execution's public citation number, when the read had it at hand.
             description: |-
                 QualityExecutionSummary is the compact projection of the latest execution
                  that a rule list shows. It is not a stored entity.
@@ -16682,10 +16757,45 @@ components:
                     type: integer
                     description: How many runs observed the problem while the issue was unresolved.
                     format: int32
+                number:
+                    readOnly: true
+                    type: string
+                    description: |-
+                        The public citation number an owner writes as "#125". It is allocated from the
+                         one shared sequence, is never reused, and is deliberately not the resource id
+                         or the row id.
             description: |-
                 QualityIssue is the durable problem behind a rule's failures. A rule has at
                  most one unresolved issue; a later failing run touches it instead of opening
                  another, and a resolved issue is never reopened.
+        QualityIssueReference:
+            type: object
+            properties:
+                status:
+                    enum:
+                        - QUALITY_ISSUE_STATUS_UNSPECIFIED
+                        - QUALITY_ISSUE_STATUS_OPEN
+                        - QUALITY_ISSUE_STATUS_ACKNOWLEDGED
+                        - QUALITY_ISSUE_STATUS_RESOLVED
+                    type: string
+                    format: enum
+                severity:
+                    enum:
+                        - QUALITY_SEVERITY_UNSPECIFIED
+                        - QUALITY_SEVERITY_WARNING
+                        - QUALITY_SEVERITY_ERROR
+                        - QUALITY_SEVERITY_CRITICAL
+                    type: string
+                    format: enum
+                occurrenceCount:
+                    type: integer
+                    format: int32
+                lastSeenTime:
+                    type: string
+                    format: date-time
+                resolvedTime:
+                    type: string
+                    format: date-time
         QualityLLMUsage:
             type: object
             properties:
@@ -16966,6 +17076,41 @@ components:
             description: |-
                 QualityPlanCoverage is one required property at one scope, as a published plan
                  records it.
+        QualityReference:
+            type: object
+            properties:
+                number:
+                    type: string
+                kind:
+                    enum:
+                        - QUALITY_REFERENCE_KIND_UNSPECIFIED
+                        - QUALITY_REFERENCE_KIND_ISSUE
+                        - QUALITY_REFERENCE_KIND_EXECUTION
+                        - QUALITY_REFERENCE_KIND_SUGGESTION
+                        - QUALITY_REFERENCE_KIND_RULE
+                    type: string
+                    format: enum
+                name:
+                    type: string
+                    description: The resource name of the entity the number resolved to.
+                route:
+                    type: string
+                    description: The in-app route the number opens. The server builds it; a model never does.
+                display:
+                    type: string
+                    description: The readable identity, "<title> — <target path>", bounded.
+                issue:
+                    $ref: '#/components/schemas/QualityIssueReference'
+                execution:
+                    $ref: '#/components/schemas/QualityExecutionReference'
+                suggestion:
+                    $ref: '#/components/schemas/QualitySuggestionReference'
+                check:
+                    $ref: '#/components/schemas/QualityRuleReference'
+            description: |-
+                QualityReference is the projection one public citation number resolves to: the
+                 entity kind, the resource it names, the route it opens and the compact facts a
+                 hover card shows. It is a read model over the stored entity, never a stored row.
         QualityRootCauseCandidate:
             type: object
             properties:
@@ -17159,6 +17304,13 @@ components:
                         Config paths a person pinned, in dotted form ("range.min"). A pin on a parent path covers
                          everything below it. Both this and manual_lock are head-only metadata: they are not part of
                          the definition and write no revision.
+                number:
+                    readOnly: true
+                    type: string
+                    description: |-
+                        The public citation number an owner writes as "#42". It is allocated from the
+                         one shared sequence, is never reused, and is deliberately not the resource id
+                         or the row id.
             description: QualityRule is one data quality check.
         QualityRuleConfig:
             type: object
@@ -17283,6 +17435,28 @@ components:
                         $ref: '#/components/schemas/QualityExecutionSummary'
                     description: Newest first. At most 20 are returned.
             description: QualityRuleHistory is one rule's recent completed executions.
+        QualityRuleReference:
+            type: object
+            properties:
+                state:
+                    enum:
+                        - QUALITY_RULE_STATE_UNSPECIFIED
+                        - QUALITY_RULE_STATE_ENABLED
+                        - QUALITY_RULE_STATE_PAUSED
+                        - QUALITY_RULE_STATE_ARCHIVED
+                    type: string
+                    format: enum
+                severity:
+                    enum:
+                        - QUALITY_SEVERITY_UNSPECIFIED
+                        - QUALITY_SEVERITY_WARNING
+                        - QUALITY_SEVERITY_ERROR
+                        - QUALITY_SEVERITY_CRITICAL
+                    type: string
+                    format: enum
+                orphanedReason:
+                    type: string
+                    description: Why the target can no longer be resolved; empty while it is healthy.
         QualityRuleSampling:
             type: object
             properties:
@@ -17682,6 +17856,13 @@ components:
                         The proposing agent's own objection to this draft. A draft carrying one is never adopted
                          automatically: the model that drafted it can see false positives the adoption gate cannot, and
                          the review queue shows the doubt beside the draft it is about.
+                number:
+                    readOnly: true
+                    type: string
+                    description: |-
+                        The public citation number an owner writes as "#87". It is allocated from the
+                         one shared sequence, is never reused, and is deliberately not the resource id
+                         or the row id.
             description: |-
                 QualitySuggestion is one model-proposed rule draft or semantic label waiting
                  for a reviewer. Nothing here is a rule: accepting a suggestion goes through the
@@ -17744,6 +17925,26 @@ components:
                  queue. Generation reconciles proposals instead of appending them, so a pass can
                  create, refresh, close or skip proposals. The counts let the caller tell the
                  user what changed without listing every row.
+        QualitySuggestionReference:
+            type: object
+            properties:
+                kind:
+                    enum:
+                        - QUALITY_SUGGESTION_KIND_UNSPECIFIED
+                        - QUALITY_SUGGESTION_KIND_RULE_DRAFT
+                        - QUALITY_SUGGESTION_KIND_LABEL
+                    type: string
+                    format: enum
+                status:
+                    enum:
+                        - QUALITY_SUGGESTION_STATUS_UNSPECIFIED
+                        - QUALITY_SUGGESTION_STATUS_PENDING
+                        - QUALITY_SUGGESTION_STATUS_ACCEPTED
+                        - QUALITY_SUGGESTION_STATUS_REJECTED
+                        - QUALITY_SUGGESTION_STATUS_SUPERSEDED
+                        - QUALITY_SUGGESTION_STATUS_WITHDRAWN
+                    type: string
+                    format: enum
         QualityTarget:
             type: object
             properties:

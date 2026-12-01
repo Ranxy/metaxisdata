@@ -2023,6 +2023,18 @@
           "下載"
         ]
       }
+    },
+    {
+      "id": "citation-number",
+      "category": "Data Quality",
+      "definition": "The public number an owner cites as #125 for a quality issue, execution, check or draft; it is not the resource id or a run's row id, and the app resolves it into a link.",
+      "translations": {
+        "en-US": "citation number",
+        "zh-CN": "编号"
+      },
+      "scope": [
+        "dataQuality."
+      ]
     }
   ]
 }

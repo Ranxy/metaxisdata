@@ -65,6 +65,7 @@ type fakeStore struct {
 	activityErr             error
 	files                   []*store.QualityAgentFile
 	nextFileID              int64
+	numbered                []*store.QualityNumberedEntity
 }
 
 // recordedActivity is one phase write the engine made, for the activity tests.
@@ -113,12 +114,27 @@ func (f *fakeStore) ListQualitySuggestions(_ context.Context, find *store.FindQu
 		if len(find.ResourceIDs) > 0 && !slices.Contains(find.ResourceIDs, suggestion.ResourceID) {
 			continue
 		}
+		if len(find.Numbers) > 0 && !slices.Contains(find.Numbers, suggestion.Number) {
+			continue
+		}
 		if find.AgentID != nil && (suggestion.AgentID == nil || *suggestion.AgentID != *find.AgentID) {
 			continue
 		}
 		suggestions = append(suggestions, suggestion)
 	}
 	return suggestions, nil
+}
+
+// FindQualityNumberedEntities is the quality_numbered_entity view read: a test
+// names what a citation number resolves to instead of inferring it.
+func (f *fakeStore) FindQualityNumberedEntities(_ context.Context, numbers []int64) ([]*store.QualityNumberedEntity, error) {
+	var entities []*store.QualityNumberedEntity
+	for _, entity := range f.numbered {
+		if entity != nil && slices.Contains(numbers, entity.Number) {
+			entities = append(entities, entity)
+		}
+	}
+	return entities, nil
 }
 
 func (*fakeStore) GetQualityAgentAdoptionStatus(context.Context, int64, time.Time) (*store.QualityAgentAdoptionStatusMessage, error) {
@@ -148,6 +164,9 @@ func (f *fakeStore) ListQualityRules(_ context.Context, find *store.FindQualityR
 			continue
 		}
 		if len(find.ResourceIDs) > 0 && !slices.Contains(find.ResourceIDs, rule.ResourceID) {
+			continue
+		}
+		if len(find.Numbers) > 0 && !slices.Contains(find.Numbers, rule.Number) {
 			continue
 		}
 		rules = append(rules, rule)
@@ -195,6 +214,9 @@ func (f *fakeStore) ListQualityExecutions(_ context.Context, find *store.FindQua
 		if len(find.IDs) > 0 && !slices.Contains(find.IDs, execution.ID) {
 			continue
 		}
+		if len(find.Numbers) > 0 && !slices.Contains(find.Numbers, execution.Number) {
+			continue
+		}
 		executions = append(executions, execution)
 	}
 	return executions, nil
@@ -205,7 +227,22 @@ func (f *fakeStore) ListQualityIssues(_ context.Context, find *store.FindQuality
 	if f.issuesErr != nil {
 		return nil, f.issuesErr
 	}
-	return f.issues, nil
+	matched := make([]*store.QualityIssueMessage, 0, len(f.issues))
+	for _, issue := range f.issues {
+		if issue == nil {
+			continue
+		}
+		// The real store ANDs its predicates; the resolver reads the two reference
+		// forms separately precisely because of that.
+		if len(find.ResourceIDs) > 0 && !slices.Contains(find.ResourceIDs, issue.ResourceID) {
+			continue
+		}
+		if len(find.Numbers) > 0 && !slices.Contains(find.Numbers, issue.Number) {
+			continue
+		}
+		matched = append(matched, issue)
+	}
+	return matched, nil
 }
 
 func (f *fakeStore) GetQualityExecution(_ context.Context, id int64) (*store.QualityExecutionMessage, error) {

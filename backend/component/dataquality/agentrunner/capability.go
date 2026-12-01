@@ -184,7 +184,7 @@ func suggestProfile() capabilityProfile {
 			case conversationProduct.Name:
 				return []agent.PromptSection{{Name: "capability-suggest", Text: strings.Join([]string{
 					"Pending proposals:",
-					"- Use list_pending_proposals to read this agent's pending check drafts with their ids, check types and confidence.",
+					"- Use list_pending_proposals to read this agent's pending check drafts with their `number` (cite it as #<number>), check type and confidence; the id is only the locator withdraw_draft takes.",
 					"- Never invent counts or titles; answer from the tool result.",
 					"- A draft is created only when a person or the Adoption policy accepts it.",
 					"- Withdraw a draft a subagent queued and you judge wrong with withdraw_draft and a reason. A person never decided it, so this is not a rejection.",
@@ -308,7 +308,7 @@ func draftChecksSpec() toolSpec {
 func listPendingProposalsSpec() toolSpec {
 	return toolSpec{
 		name:        "list_pending_proposals",
-		description: "List this agent's pending check drafts with their ids, check types and confidence.",
+		description: "List this agent's pending check drafts with their `number` (cite it as #<number>), check types and confidence.",
 		parameters:  emptyParameters(),
 		meta:        readMeta(),
 	}

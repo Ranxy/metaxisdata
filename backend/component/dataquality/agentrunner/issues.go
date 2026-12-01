@@ -3,7 +3,7 @@ package agentrunner
 import (
 	"context"
 	"encoding/json"
-	"strconv"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -29,17 +29,21 @@ const maxIssuesResultBytes = 7 << 10
 // the model must report, the readable display the owner should read, and the rule it
 // belongs to; the detail stays behind inspect_check.
 type agentIssueRow struct {
-	Issue             string `json:"issue"`
-	Display           string `json:"display,omitempty"`
-	Target            string `json:"target,omitempty"`
-	Rule              string `json:"rule,omitempty"`
-	Status            string `json:"status"`
-	Severity          string `json:"severity"`
-	OccurrenceCount   int32  `json:"occurrenceCount"`
-	FirstSeenTime     string `json:"firstSeenTime,omitempty"`
-	LastSeenTime      string `json:"lastSeenTime,omitempty"`
-	LastSeenExecution string `json:"lastSeenExecution,omitempty"`
-	MutedUntil        string `json:"mutedUntil,omitempty"`
+	Issue           string `json:"issue"`
+	Number          int64  `json:"number"`
+	Display         string `json:"display,omitempty"`
+	Target          string `json:"target,omitempty"`
+	Rule            string `json:"rule,omitempty"`
+	RuleNumber      int64  `json:"ruleNumber,omitempty"`
+	Status          string `json:"status"`
+	Severity        string `json:"severity"`
+	OccurrenceCount int32  `json:"occurrenceCount"`
+	FirstSeenTime   string `json:"firstSeenTime,omitempty"`
+	LastSeenTime    string `json:"lastSeenTime,omitempty"`
+	// LastSeenExecutionNumber is the run that last observed the problem, as the
+	// number an owner cites; the row id is not shown because it is not the citation.
+	LastSeenExecutionNumber int64  `json:"lastSeenExecutionNumber,omitempty"`
+	MutedUntil              string `json:"mutedUntil,omitempty"`
 }
 
 // listIssues is the problem-ledger read shared by a target session and the lead. A
@@ -89,7 +93,7 @@ func (e *Engine) listIssues(ctx context.Context, target quality.AgentSession, ar
 			return "", errors.Wrap(err, "failed to read the issues' rules")
 		}
 	}
-	rows := agentIssueRows(issues, rules)
+	rows := agentIssueRows(issues, rules, e.issueLastSeenExecutionNumbers(ctx, issues))
 	payload := map[string]any{"target": target.TargetGUID}
 	for {
 		payload["issues"] = rows
@@ -124,9 +128,43 @@ func applyIssueStatus(find *store.FindQualityIssueMessage, value string) error {
 	return nil
 }
 
+// issueLastSeenExecutionNumbers resolves the row ids of the executions an issue page
+// names to their citation numbers. One batch read, best effort: the number is how a
+// report cites the run, so a failed read leaves it zero instead of failing the page.
+func (e *Engine) issueLastSeenExecutionNumbers(ctx context.Context, issues []*store.QualityIssueMessage) map[int64]int64 {
+	ids := make([]int64, 0, len(issues))
+	seen := make(map[int64]bool, len(issues))
+	for _, issue := range issues {
+		if issue == nil || issue.LastSeenExecutionID == nil {
+			continue
+		}
+		id := *issue.LastSeenExecutionID
+		if id <= 0 || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	executions, err := e.store.ListQualityExecutions(ctx, &store.FindQualityExecutionMessage{IDs: ids})
+	if err != nil {
+		slog.Debug("failed to read the executions of owner-facing issue references", slog.Any("error", err))
+		return nil
+	}
+	numbers := make(map[int64]int64, len(executions))
+	for _, execution := range executions {
+		if execution != nil {
+			numbers[execution.ID] = execution.Number
+		}
+	}
+	return numbers
+}
+
 // agentIssueRows projects a bounded page. The rule map is built once so a page of
 // issues does not query the registry per row.
-func agentIssueRows(issues []*store.QualityIssueMessage, rules []*store.QualityRuleMessage) []agentIssueRow {
+func agentIssueRows(issues []*store.QualityIssueMessage, rules []*store.QualityRuleMessage, lastSeenNumbers map[int64]int64) []agentIssueRow {
 	byID := make(map[int64]*store.QualityRuleMessage, len(rules))
 	for _, rule := range rules {
 		if rule != nil {
@@ -140,6 +178,7 @@ func agentIssueRows(issues []*store.QualityIssueMessage, rules []*store.QualityR
 		}
 		row := agentIssueRow{
 			Issue:           "qualityIssues/" + issue.ResourceID,
+			Number:          issue.Number,
 			Target:          issue.TargetGUID,
 			Status:          strings.TrimPrefix(issue.Status.String(), "QUALITY_ISSUE_STATUS_"),
 			Severity:        strings.TrimPrefix(issue.Severity.String(), "QUALITY_SEVERITY_"),
@@ -154,6 +193,7 @@ func agentIssueRows(issues []*store.QualityIssueMessage, rules []*store.QualityR
 		title := ""
 		if rule := byID[issue.RuleID]; rule != nil {
 			row.Rule = "qualityRules/" + rule.ResourceID
+			row.RuleNumber = rule.Number
 			title = rule.Title
 			// The scanned snapshot is never nil but can be the empty object; an empty
 			// path falls back to the identity the issue's GUID carries.
@@ -162,8 +202,8 @@ func agentIssueRows(issues []*store.QualityIssueMessage, rules []*store.QualityR
 			}
 		}
 		row.Display, _ = dataquality.RenderReferenceLabel(title, path)
-		if issue.LastSeenExecutionID != nil {
-			row.LastSeenExecution = "qualityExecutions/" + strconv.FormatInt(*issue.LastSeenExecutionID, 10)
+		if issue.LastSeenExecutionID != nil && lastSeenNumbers != nil {
+			row.LastSeenExecutionNumber = lastSeenNumbers[*issue.LastSeenExecutionID]
 		}
 		if issue.MutedUntil != nil {
 			row.MutedUntil = issue.MutedUntil.UTC().Format(time.RFC3339)

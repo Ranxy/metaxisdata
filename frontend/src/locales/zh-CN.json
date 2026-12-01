@@ -368,6 +368,21 @@
       "unlockForAgent": "解除锁定，交回给 Agent",
       "unlockedForAgent": "已解锁：Agent 可以继续修复这条检查"
     },
+    "citation": {
+      "check": "检查",
+      "execution": "执行",
+      "failed": "无法打开该编号。",
+      "invalid": "编号格式不正确。",
+      "issue": "质量问题",
+      "kind": "类型",
+      "observations": "{count} 次执行观察到此问题",
+      "resolving": "正在打开该编号…",
+      "severity": "严重级别",
+      "state": "状态",
+      "status": "状态",
+      "suggestion": "建议",
+      "unavailable": "没有条目使用这个编号。"
+    },
     "clearOwnerFilter": "清除负责人筛选",
     "clearRuleFilter": "清除检查筛选",
     "clearRunFilter": "清除批次筛选",

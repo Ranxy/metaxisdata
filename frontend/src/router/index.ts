@@ -498,6 +498,20 @@ const routes: RouteRecordRaw[] = [
           permission: "metaxisdata.dataQuality.executions.get",
         },
       },
+      {
+        // A bare citation number resolves to the entity's canonical route. The
+        // number carries no kind, so the page asks the read model instead of
+        // guessing; a link written into a message already points at the canonical
+        // route and never lands here.
+        path: "ref/:number",
+        name: "DataQualityReference",
+        component: () =>
+          import("@/pages/data-quality/QualityReferenceRedirectPage.vue"),
+        meta: {
+          requiresAuth: true,
+          layout: "default",
+        },
+      },
     ],
   },
   {

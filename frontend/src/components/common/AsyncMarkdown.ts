@@ -1,4 +1,4 @@
-import { defineAsyncComponent, defineComponent, h } from "vue";
+import { type Component, defineAsyncComponent, defineComponent, h } from "vue";
 import { useI18n } from "vue-i18n";
 
 /** A quiet placeholder while the renderer's chunk downloads. */
@@ -35,10 +35,82 @@ const MarkdownFailure = defineComponent({
  * (`monaco-editor/lazy-editor.ts`); the stylesheet travels with this chunk
  * instead of `main.ts` so a page that never renders markdown never pays for it.
  */
-async function loadMarkdownRenderer() {
+interface MarkdownLinkNode {
+  href: string;
+  text: string;
+  title?: string | null;
+}
+
+interface MarkdownModule {
+  default: Component;
+  LinkNode: Component;
+  setCustomComponents: (id: string, mapping: { link: Component }) => void;
+}
+
+/**
+ * One load per tab: the session page warms the chunk and the first transcript
+ * render resolves the same promise, so the override is registered once instead of
+ * being rebuilt on every mount.
+ */
+let rendererPromise: Promise<Component> | null = null;
+
+async function buildMarkdownRenderer(): Promise<Component> {
   await import("markstream-vue/index.css");
-  const { default: MarkdownRender } = await import("markstream-vue");
-  return MarkdownRender;
+  const [markdownModule, qualityLink] = await Promise.all([
+    import("markstream-vue"),
+    import("@/components/common/QualityReferenceLink.vue"),
+  ]);
+  const markdown = markdownModule as unknown as MarkdownModule;
+
+  // The link override is registered under a scoped id so it cannot leak into any
+  // other renderer instance. It is defined here, not in a sibling module, because
+  // this file is the only one allowed to import the renderer at all (see the
+  // bundle-shape test): the app's own link node stays out of the static graph.
+  const QualityLink = defineComponent({
+    name: "QualityMarkdownLink",
+    inheritAttrs: false,
+    props: {
+      node: { type: Object as () => MarkdownLinkNode, required: true },
+    },
+    setup(props, { attrs }) {
+      return () =>
+        h(qualityLink.default, {
+          ...attrs,
+          node: props.node,
+          fallback: markdown.LinkNode,
+        });
+    },
+  });
+  markdown.setCustomComponents("quality-reference", { link: QualityLink });
+
+  // The renderer gets one id-scoped override, so every markdown surface (agent
+  // messages, ask cards, reports, SQL explanations) renders links the same way.
+  return defineComponent({
+    name: "QualityMarkdown",
+    inheritAttrs: false,
+    props: {
+      content: { type: String, default: "" },
+      final: { type: Boolean, default: false },
+      mode: { type: String, default: undefined },
+    },
+    setup(props, { attrs }) {
+      return () =>
+        h(markdown.default, {
+          ...attrs,
+          content: props.content,
+          final: props.final,
+          mode: props.mode,
+          customId: "quality-reference",
+        });
+    },
+  });
+}
+
+function loadMarkdownRenderer(): Promise<Component> {
+  if (rendererPromise === null) {
+    rendererPromise = buildMarkdownRenderer();
+  }
+  return rendererPromise;
 }
 
 /**

@@ -11,6 +11,20 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
+// The verdict row is what a failure event and a report cite, so the citation number
+// the due scan planned has to survive the mapping; the event content reads it.
+func TestFailureExecutionKeepsThePlannedCitationNumber(t *testing.T) {
+	t.Parallel()
+
+	planned := &store.QualityExecutionMessage{ID: 7, Number: 4339, RunID: 8, RuleID: 9}
+	completed := buildExecutionMessage(planned, &ruleExecutionOutcome{})
+	require.Equal(t, int64(4339), completed.Number)
+
+	failed := failureExecutionMessage(planned, nil, time.Now().UTC(),
+		storepb.QualityStatus_QUALITY_STATUS_ERROR, "", "")
+	require.Equal(t, int64(4339), failed.Number)
+}
+
 // TestFailureExecutionRecordsWhatItRead pins the audit trail of a failed check. The
 // planned row carries the revision and target the due scan saw, which may be minutes
 // old by the time the execution runs; once the runner has loaded the rule's snapshot,

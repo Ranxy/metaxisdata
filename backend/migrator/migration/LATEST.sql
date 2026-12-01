@@ -949,6 +949,13 @@ ALTER SEQUENCE application_id_seq RESTART WITH 101;
 ALTER SEQUENCE application_sql_id_seq RESTART WITH 101;
 ALTER SEQUENCE application_sql_api_key_id_seq RESTART WITH 101;
 
+-- quality_number_seq allocates the public citation numbers an owner writes as
+-- "#125". One sequence serves every numbered table (quality_rule, quality_issue,
+-- quality_execution, quality_suggestion): a number is unique across them and is
+-- never reused. It is deliberately separate from the row ids, so a citation is
+-- not the API identity and does not change when a row is archived.
+CREATE SEQUENCE IF NOT EXISTS quality_number_seq;
+
 -- quality_rule is the mutable head of a rule: display metadata, current config,
 -- target binding and state. The immutable definition history lives in
 -- quality_rule_revision; both are written in one transaction on every edit.
@@ -989,9 +996,13 @@ CREATE TABLE IF NOT EXISTS quality_rule (
     updated_by INT4,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    deleted BOOLEAN NOT NULL DEFAULT FALSE
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    -- The public citation number an owner writes as "#42"; allocated from
+    -- quality_number_seq, never reused, and not the row id.
+    number BIGINT NOT NULL DEFAULT nextval('quality_number_seq')
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_quality_rule_resource_id ON quality_rule(resource_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_quality_rule_number ON quality_rule(number);
 CREATE INDEX IF NOT EXISTS idx_quality_rule_target ON quality_rule(target_guid, target_type);
 CREATE INDEX IF NOT EXISTS idx_quality_rule_owner ON quality_rule(owner_id);
 CREATE INDEX IF NOT EXISTS idx_quality_rule_tags ON quality_rule USING GIN(tags);
@@ -1142,9 +1153,14 @@ CREATE TABLE IF NOT EXISTS quality_execution (
     -- count was measured. NULL for every other rule type and for a first
     -- observation that had no recent baseline to compare with.
     baseline_value DOUBLE PRECISION,
-    baseline_time TIMESTAMPTZ
+    baseline_time TIMESTAMPTZ,
+    -- The public citation number an owner writes as "#4339"; allocated from
+    -- quality_number_seq, never reused, and deliberately not the row id the
+    -- resource name carries.
+    number BIGINT NOT NULL DEFAULT nextval('quality_number_seq')
 );
 CREATE INDEX IF NOT EXISTS idx_quality_execution_run ON quality_execution(run_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_quality_execution_number ON quality_execution(number);
 CREATE INDEX IF NOT EXISTS idx_quality_execution_rule_time ON quality_execution(rule_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_quality_execution_rule_slot ON quality_execution(rule_id, scheduled_at);
 CREATE INDEX IF NOT EXISTS idx_quality_execution_target_time ON quality_execution(target_guid, target_type, started_at DESC);
@@ -1176,9 +1192,13 @@ CREATE TABLE IF NOT EXISTS quality_issue (
     acknowledged_at TIMESTAMPTZ,
     muted_until TIMESTAMPTZ,
     occurrence_count INT4 NOT NULL DEFAULT 1,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    -- The public citation number an owner writes as "#125"; allocated from
+    -- quality_number_seq, never reused, and not the row id.
+    number BIGINT NOT NULL DEFAULT nextval('quality_number_seq')
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_quality_issue_resource_id ON quality_issue(resource_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_quality_issue_number ON quality_issue(number);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_quality_issue_open_rule ON quality_issue(rule_id) WHERE status <> 3;
 CREATE INDEX IF NOT EXISTS idx_quality_issue_status_severity ON quality_issue(status, severity);
 CREATE INDEX IF NOT EXISTS idx_quality_issue_target ON quality_issue(target_guid, target_type);
@@ -1249,9 +1269,13 @@ CREATE TABLE IF NOT EXISTS quality_suggestion (
     refreshed_at TIMESTAMPTZ,
     decided_by INT4,
     decided_at TIMESTAMPTZ,
-    decision_note TEXT NOT NULL DEFAULT ''
+    decision_note TEXT NOT NULL DEFAULT '',
+    -- The public citation number an owner writes as "#87"; allocated from
+    -- quality_number_seq, never reused, and not the row id.
+    number BIGINT NOT NULL DEFAULT nextval('quality_number_seq')
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_quality_suggestion_resource_id ON quality_suggestion(resource_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_quality_suggestion_number ON quality_suggestion(number);
 CREATE INDEX IF NOT EXISTS idx_quality_suggestion_status_time ON quality_suggestion(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_quality_suggestion_target ON quality_suggestion(target_guid, target_type);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_quality_suggestion_pending_signature
@@ -1260,6 +1284,28 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_quality_suggestion_pending_signature
 COMMENT ON COLUMN quality_suggestion.status IS '1 PENDING, 2 ACCEPTED, 3 REJECTED, 4 SUPERSEDED, 5 WITHDRAWN (retracted by its proposing agent)';
 COMMENT ON COLUMN quality_suggestion.signature IS 'Deterministic proposal identity: label|<column> or rule|<type>|<sorted columns>|<discriminator>; one PENDING row per (target, signature)';
 COMMENT ON COLUMN quality_suggestion.refreshed_at IS 'When a later generation pass refreshed this pending proposal';
+
+-- quality_numbered_entity is the one read of "what is citation number N?". It is
+-- a view, not a table: the number lives on the entity row, so there is nothing to
+-- write, reconcile or prune, and a deleted entity simply stops resolving. Every
+-- numbered table must appear here; adding a kind means adding a branch and the
+-- matching QualityReferenceKind value (1 ISSUE, 2 EXECUTION, 3 SUGGESTION,
+-- 4 RULE).
+CREATE OR REPLACE VIEW quality_numbered_entity AS
+    SELECT 1::int2 AS kind, number, id AS entity_id, resource_id,
+           target_guid, target_type, first_seen_at AS created_at
+      FROM quality_issue
+    UNION ALL
+    SELECT 2::int2, number, id, NULL::text, target_guid, target_type, started_at
+      FROM quality_execution
+    UNION ALL
+    SELECT 3::int2, number, id, resource_id, target_guid, target_type, created_at
+      FROM quality_suggestion
+    UNION ALL
+    SELECT 4::int2, number, id, resource_id, target_guid, target_type, created_at
+      FROM quality_rule;
+COMMENT ON VIEW quality_numbered_entity IS
+    'Read-only mapping from a public citation number to its entity kind and row id.';
 
 -- quality_suggestion_job is one background AI drafting job. The job fans out over
 -- its targets, one LLM analysis per target, and leaves the queued suggestions for
@@ -1333,6 +1379,10 @@ COMMENT ON COLUMN column_profile.profile IS 'Stored as ColumnProfile (proto/stor
 COMMENT ON COLUMN column_semantic_label.evidence IS 'Stored as SemanticLabelEvidence (proto/store/store/data_quality.proto)';
 COMMENT ON COLUMN quality_suggestion.payload IS 'Stored as QualitySuggestionPayload (proto/store/store/data_quality.proto)';
 COMMENT ON COLUMN data_quality_llm_cache.result_json IS 'Stored as DataQualityLLMResult (proto/store/store/data_quality.proto)';
+COMMENT ON COLUMN quality_issue.number IS 'Public citation number (#125) from quality_number_seq; unique across the numbered quality tables, never reused, not the resource or row id';
+COMMENT ON COLUMN quality_execution.number IS 'Public citation number (#125) from quality_number_seq; unique across the numbered quality tables, never reused, not the resource or row id';
+COMMENT ON COLUMN quality_suggestion.number IS 'Public citation number (#125) from quality_number_seq; unique across the numbered quality tables, never reused, not the resource or row id';
+COMMENT ON COLUMN quality_rule.number IS 'Public citation number (#125) from quality_number_seq; unique across the numbered quality tables, never reused, not the resource or row id';
 
 ALTER SEQUENCE quality_rule_id_seq RESTART WITH 101;
 ALTER SEQUENCE quality_rule_revision_id_seq RESTART WITH 101;

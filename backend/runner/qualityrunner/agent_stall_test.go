@@ -18,6 +18,7 @@ func TestStalledCheckEventNamesTheCheckOnceADay(t *testing.T) {
 	now := time.Date(2026, 3, 2, 10, 0, 0, 0, time.UTC)
 	check := &store.QualityRuleStalenessMessage{
 		RuleID:         460,
+		Number:         42,
 		RuleResourceID: "r460",
 		Title:          "performed_at must be recent",
 		TargetGUID:     "inst1;app;public;orders",
@@ -27,6 +28,7 @@ func TestStalledCheckEventNamesTheCheckOnceADay(t *testing.T) {
 	event, stalled := stalledCheckEvent(check, "2026-03-02", now)
 	require.True(t, stalled)
 	require.Contains(t, event.Content, "performed_at must be recent")
+	require.Contains(t, event.Content, "#42", "the event cites the check's number")
 	require.Contains(t, event.Content, "never run")
 	require.Equal(t, "qualityRules/r460", event.Reference)
 	require.Equal(t, "stalled:460:2026-03-02", event.Key)

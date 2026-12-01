@@ -141,7 +141,10 @@ type TableContextReader interface {
 // call is the only place the model learns which proposals it just created; without
 // it, every self-correction needed a second read of the queue.
 type DraftedCheck struct {
-	ID         string  `json:"id"`
+	ID string `json:"id"`
+	// Number is the draft's public citation number, what a report writes as "#87";
+	// ID stays because a later flag/withdraw call names the draft by it.
+	Number     int64   `json:"number"`
 	Title      string  `json:"title,omitempty"`
 	RuleType   string  `json:"ruleType,omitempty"`
 	Confidence float64 `json:"confidence,omitempty"`
@@ -196,9 +199,11 @@ type AgentDeps struct {
 
 // RunOutcome is what one diagnostic run did.
 type RunOutcome struct {
-	Check     string
-	Execution string
-	State     string
+	// CheckNumber is the check's public citation number; Check carries its resource
+	// name only as the internal locator, never as the citation the model writes.
+	CheckNumber     int64
+	ExecutionNumber int64
+	State           string
 }
 
 // RunFunc asks the runner to execute one check now.
@@ -224,23 +229,27 @@ func (t *AgentTools) RunCheck(ctx context.Context, session AgentSession, argumen
 		return "", err
 	}
 	return marshalJSON(map[string]any{
-		"case":      sessionCaseName(input.Case),
-		"check":     outcome.Check,
-		"execution": outcome.Execution,
-		"state":     outcome.State,
-		"note":      "the runner picks the execution up within its tick; the verdict closes or advances the case",
+		"case":            sessionCaseName(input.Case),
+		"checkNumber":     outcome.CheckNumber,
+		"executionNumber": outcome.ExecutionNumber,
+		"state":           outcome.State,
+		"note":            "the runner picks the execution up within its tick; the verdict closes or advances the case",
 	})
 }
 
 // RevisionOutcome is what one repair wrote.
 type RevisionOutcome struct {
-	Check     string
-	Field     string
-	From      string
-	To        string
-	Revision  int32
-	Execution string
-	State     string
+	// CheckNumber is the check's public citation number; the resource name stays
+	// internal and is never what the model writes.
+	CheckNumber int64
+	Field       string
+	From        string
+	To          string
+	Revision    int32
+	// ExecutionNumber is the verifying run's public citation number, when one was
+	// planned; the row-id name is not shown to the model.
+	ExecutionNumber int64
+	State           string
 }
 
 // ReviseFunc applies one case's deterministic repair through the application layer. The field and
@@ -275,28 +284,28 @@ func (t *AgentTools) RepairCheck(ctx context.Context, session AgentSession, argu
 		return "", err
 	}
 	result := map[string]any{
-		"case":     sessionCaseName(input.Case),
-		"check":    outcome.Check,
-		"field":    outcome.Field,
-		"to":       outcome.To,
-		"revision": outcome.Revision,
-		"state":    outcome.State,
-		"note":     "the verdict of the next run closes or advances the case",
+		"case":        sessionCaseName(input.Case),
+		"checkNumber": outcome.CheckNumber,
+		"field":       outcome.Field,
+		"to":          outcome.To,
+		"revision":    outcome.Revision,
+		"state":       outcome.State,
+		"note":        "the verdict of the next run closes or advances the case",
 	}
 	if outcome.From != "" {
 		result["from"] = outcome.From
 	}
-	if outcome.Execution != "" {
-		result["execution"] = outcome.Execution
+	if outcome.ExecutionNumber > 0 {
+		result["executionNumber"] = outcome.ExecutionNumber
 	}
 	return marshalJSON(result)
 }
 
 // EscalationOutcome is the work item one escalation handed to a person.
 type EscalationOutcome struct {
-	Check  string
-	State  string
-	Reason string
+	CheckNumber int64
+	State       string
+	Reason      string
 }
 
 // EscalateFunc hands one case to a person through the application layer.
@@ -324,19 +333,19 @@ func (t *AgentTools) EscalateCase(ctx context.Context, session AgentSession, arg
 		return "", err
 	}
 	return marshalJSON(map[string]any{
-		"case":   sessionCaseName(input.Case),
-		"check":  outcome.Check,
-		"state":  outcome.State,
-		"reason": outcome.Reason,
-		"note":   "the owner now owes this decision; the work item is closed to you",
+		"case":        sessionCaseName(input.Case),
+		"checkNumber": outcome.CheckNumber,
+		"state":       outcome.State,
+		"reason":      outcome.Reason,
+		"note":        "the owner now owes this decision; the work item is closed to you",
 	})
 }
 
 // FlagOutcome is what one flagged draft recorded.
 type FlagOutcome struct {
-	Draft   string
-	Concern string
-	State   string
+	DraftNumber int64
+	Concern     string
+	State       string
 }
 
 // FlagFunc records the agent's objection to one of its own drafts.
@@ -364,7 +373,7 @@ func (t *AgentTools) FlagProposal(ctx context.Context, session AgentSession, arg
 		return "", err
 	}
 	return marshalJSON(map[string]any{
-		"draft":   outcome.Draft,
+		"number":  outcome.DraftNumber,
 		"concern": outcome.Concern,
 		"state":   outcome.State,
 		"note":    "a flagged draft is never adopted automatically; a person reads the concern and decides",
@@ -374,9 +383,9 @@ func (t *AgentTools) FlagProposal(ctx context.Context, session AgentSession, arg
 // WithdrawOutcome is what one withdrawal recorded. It carries no service type, for the
 // same reason FlagOutcome does not.
 type WithdrawOutcome struct {
-	Draft  string
-	Reason string
-	State  string
+	DraftNumber int64
+	Reason      string
+	State       string
 }
 
 // WithdrawFunc retracts one of the agent's own pending drafts through the application
@@ -405,7 +414,7 @@ func (t *AgentTools) WithdrawDraft(ctx context.Context, session AgentSession, ar
 		return "", err
 	}
 	return marshalJSON(map[string]any{
-		"draft":  outcome.Draft,
+		"number": outcome.DraftNumber,
 		"reason": outcome.Reason,
 		"state":  outcome.State,
 		"note":   "the draft has left the review queue; a person never decided it, so a corrected draft may be proposed again",
@@ -415,11 +424,11 @@ func (t *AgentTools) WithdrawDraft(ctx context.Context, session AgentSession, ar
 // ProposalOutcome is what one proposal asked for. It carries no service type, for the same
 // reason RunOutcome does not.
 type ProposalOutcome struct {
-	Check  string
-	Field  string
-	Value  string
-	Effect string
-	State  string
+	CheckNumber int64
+	Field       string
+	Value       string
+	Effect      string
+	State       string
 }
 
 // ProposeFunc records one proposed change on one case through the application layer.
@@ -449,13 +458,13 @@ func (t *AgentTools) ProposeRevision(ctx context.Context, session AgentSession, 
 		return "", err
 	}
 	return marshalJSON(map[string]any{
-		"case":   sessionCaseName(input.Case),
-		"check":  outcome.Check,
-		"field":  outcome.Field,
-		"value":  outcome.Value,
-		"effect": outcome.Effect,
-		"state":  outcome.State,
-		"note":   "the owner decides whether to apply the change; nothing has been written yet",
+		"case":        sessionCaseName(input.Case),
+		"checkNumber": outcome.CheckNumber,
+		"field":       outcome.Field,
+		"value":       outcome.Value,
+		"effect":      outcome.Effect,
+		"state":       outcome.State,
+		"note":        "the owner decides whether to apply the change; nothing has been written yet",
 	})
 }
 
@@ -612,6 +621,7 @@ func (t *AgentTools) targetPendingDrafts(ctx context.Context, session AgentSessi
 		}
 		view := map[string]any{
 			"id":         common.FormatWorkspace(session.WorkspaceID) + "/qualitySuggestions/" + row.ResourceID,
+			"number":     row.Number,
 			"title":      row.Payload.GetRule().GetTitle(),
 			"confidence": row.Confidence,
 		}
@@ -891,10 +901,10 @@ func ptrInt32(value int32) *int32 { return &value }
 // ControlOutcome is what one state change did, in the shape the tool reports. It carries no
 // service type so the application layer stays free to change its own response struct.
 type ControlOutcome struct {
-	Check    string
-	State    string
-	Revision int32
-	Reason   string
+	CheckNumber int64
+	State       string
+	Revision    int32
+	Reason      string
 }
 
 // ControlFunc applies one control action to the case the model named. A nil func reports the
@@ -923,11 +933,11 @@ func (t *AgentTools) ControlCheck(ctx context.Context, session AgentSession, arg
 		return "", err
 	}
 	return marshalJSON(map[string]any{
-		"case":     sessionCaseName(input.Case),
-		"check":    outcome.Check,
-		"state":    outcome.State,
-		"revision": outcome.Revision,
-		"reason":   outcome.Reason,
+		"case":        sessionCaseName(input.Case),
+		"checkNumber": outcome.CheckNumber,
+		"state":       outcome.State,
+		"revision":    outcome.Revision,
+		"reason":      outcome.Reason,
 	})
 }
 

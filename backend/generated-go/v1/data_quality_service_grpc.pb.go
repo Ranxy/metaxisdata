@@ -41,6 +41,7 @@ const (
 	DataQualityService_RunQualityRules_FullMethodName                      = "/metaxisdata.v1.DataQualityService/RunQualityRules"
 	DataQualityService_ListQualityExecutions_FullMethodName                = "/metaxisdata.v1.DataQualityService/ListQualityExecutions"
 	DataQualityService_GetQualityExecution_FullMethodName                  = "/metaxisdata.v1.DataQualityService/GetQualityExecution"
+	DataQualityService_ResolveQualityReference_FullMethodName              = "/metaxisdata.v1.DataQualityService/ResolveQualityReference"
 	DataQualityService_GetQualityRuleTrend_FullMethodName                  = "/metaxisdata.v1.DataQualityService/GetQualityRuleTrend"
 	DataQualityService_ExportQualityExecutions_FullMethodName              = "/metaxisdata.v1.DataQualityService/ExportQualityExecutions"
 	DataQualityService_ListQualityRuns_FullMethodName                      = "/metaxisdata.v1.DataQualityService/ListQualityRuns"
@@ -185,6 +186,11 @@ type DataQualityServiceClient interface {
 	ListQualityExecutions(ctx context.Context, in *ListQualityExecutionsRequest, opts ...grpc.CallOption) (*ListQualityExecutionsResponse, error)
 	// Read one execution: its state, verdict, and the evidence behind it.
 	GetQualityExecution(ctx context.Context, in *GetQualityExecutionRequest, opts ...grpc.CallOption) (*QualityExecution, error)
+	// Resolve one public citation number ("#125") into the entity it names and the
+	// compact facts a hover card shows. It is a read: an unknown number and a
+	// number the caller may not read (a draft outside their suggest scope) answer
+	// NotFound, so the call cannot be used to probe for entities.
+	ResolveQualityReference(ctx context.Context, in *ResolveQualityReferenceRequest, opts ...grpc.CallOption) (*QualityReference, error)
 	// Read one check's judged values over its recent executions, the band its
 	// current thresholds draw, and a threshold suggestion derived from that
 	// history. It is a read model over the stored executions: nothing is written,
@@ -685,6 +691,16 @@ func (c *dataQualityServiceClient) GetQualityExecution(ctx context.Context, in *
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(QualityExecution)
 	err := c.cc.Invoke(ctx, DataQualityService_GetQualityExecution_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *dataQualityServiceClient) ResolveQualityReference(ctx context.Context, in *ResolveQualityReferenceRequest, opts ...grpc.CallOption) (*QualityReference, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QualityReference)
+	err := c.cc.Invoke(ctx, DataQualityService_ResolveQualityReference_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1454,6 +1470,11 @@ type DataQualityServiceServer interface {
 	ListQualityExecutions(context.Context, *ListQualityExecutionsRequest) (*ListQualityExecutionsResponse, error)
 	// Read one execution: its state, verdict, and the evidence behind it.
 	GetQualityExecution(context.Context, *GetQualityExecutionRequest) (*QualityExecution, error)
+	// Resolve one public citation number ("#125") into the entity it names and the
+	// compact facts a hover card shows. It is a read: an unknown number and a
+	// number the caller may not read (a draft outside their suggest scope) answer
+	// NotFound, so the call cannot be used to probe for entities.
+	ResolveQualityReference(context.Context, *ResolveQualityReferenceRequest) (*QualityReference, error)
 	// Read one check's judged values over its recent executions, the band its
 	// current thresholds draw, and a threshold suggestion derived from that
 	// history. It is a read model over the stored executions: nothing is written,
@@ -1812,6 +1833,9 @@ func (UnimplementedDataQualityServiceServer) ListQualityExecutions(context.Conte
 }
 func (UnimplementedDataQualityServiceServer) GetQualityExecution(context.Context, *GetQualityExecutionRequest) (*QualityExecution, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetQualityExecution not implemented")
+}
+func (UnimplementedDataQualityServiceServer) ResolveQualityReference(context.Context, *ResolveQualityReferenceRequest) (*QualityReference, error) {
+	return nil, status.Error(codes.Unimplemented, "method ResolveQualityReference not implemented")
 }
 func (UnimplementedDataQualityServiceServer) GetQualityRuleTrend(context.Context, *GetQualityRuleTrendRequest) (*QualityRuleTrend, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetQualityRuleTrend not implemented")
@@ -2400,6 +2424,24 @@ func _DataQualityService_GetQualityExecution_Handler(srv interface{}, ctx contex
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(DataQualityServiceServer).GetQualityExecution(ctx, req.(*GetQualityExecutionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DataQualityService_ResolveQualityReference_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResolveQualityReferenceRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DataQualityServiceServer).ResolveQualityReference(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DataQualityService_ResolveQualityReference_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DataQualityServiceServer).ResolveQualityReference(ctx, req.(*ResolveQualityReferenceRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -3611,6 +3653,10 @@ var DataQualityService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetQualityExecution",
 			Handler:    _DataQualityService_GetQualityExecution_Handler,
+		},
+		{
+			MethodName: "ResolveQualityReference",
+			Handler:    _DataQualityService_ResolveQualityReference_Handler,
 		},
 		{
 			MethodName: "GetQualityRuleTrend",

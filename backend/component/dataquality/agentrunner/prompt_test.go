@@ -59,15 +59,17 @@ func TestBasePromptSaysAFailingCheckIsNotAWorkItem(t *testing.T) {
 	require.Contains(t, base, "A failing check is a finding, not a work item")
 	require.Contains(t, base, "issue ledger")
 	require.Contains(t, base, "list_issues")
-	// The resource name is the anchor the write boundary resolves; the app, not the
-	// model, renders the link.
-	require.Contains(t, base, "qualityIssues/<id>")
-	require.Contains(t, base, "the app expands that name into the check")
-	// A check, a run and a draft have the same readable identity as an issue.
-	require.Contains(t, base, "qualityRules/<id>")
-	require.Contains(t, base, "qualityExecutions/<id>")
-	require.Contains(t, base, "qualitySuggestions/<id>")
-	require.Contains(t, base, "Do not write the link yourself")
+	// The citation number is the anchor: the model writes #<number>, and the app,
+	// not the model, builds the link. A check, a run and a draft work the same way.
+	require.Contains(t, base, "#<number>")
+	require.Contains(t, base, "tool result that names one carries its number")
+	require.Contains(t, base, "do not write a link or a resource name")
+	require.Contains(t, base, "app turns that into a link")
+	require.Contains(t, base, "preview shows the check title and target")
+	require.Contains(t, base, "never invent one")
+	require.Contains(t, base, "not the digits in its resource name")
+	require.Contains(t, base, "A table cell or a list item is prose too")
+	require.Contains(t, base, "never a bare number, a bare id or a resource name")
 	require.Contains(t, base, "A WARN keeps an existing FAIL issue alive but opens none")
 	require.Contains(t, base, "An empty target is a fact, not a case")
 }
@@ -80,15 +82,18 @@ func TestLeadPromptStatesTheWorkItemBoundary(t *testing.T) {
 	base := conversationProduct.Prompt.Render()
 	require.Contains(t, base, "A failing check is a finding, not a work item")
 	require.Contains(t, base, "list_issues")
-	require.Contains(t, base, "qualityIssues/<id>")
-	require.Contains(t, base, "the app expands it into the check title, target and a")
-	require.Contains(t, base, "qualityRules/<id>")
-	require.Contains(t, base, "qualityExecutions/<id>")
-	require.Contains(t, base, "qualitySuggestions/<id>")
-	require.Contains(t, base, "Do not write the link yourself")
+	require.Contains(t, base, "#<number>")
+	require.Contains(t, base, "tool results that name")
+	require.Contains(t, base, "app turns it into a link with a preview")
+	require.Contains(t, base, "never invent one")
+	require.Contains(t, base, "not the digits in its resource name")
+	require.Contains(t, base, "Do not write a link or a")
+	require.Contains(t, base, "resource name yourself")
 	require.Contains(t, base, "you cannot create one and neither can")
 	require.Contains(t, base, "A WARN alone opens no")
 	require.Contains(t, base, "opened automatically")
+	require.Contains(t, base, "A table cell or a list item is prose too")
+	require.Contains(t, base, "never a bare number, a bare id or a resource name")
 	require.Contains(t, base, "Offer the owner only an action the product has")
 }
 

@@ -13,6 +13,7 @@
           </DialogTitle>
           <DialogDescription class="flex flex-wrap items-center gap-x-2 gap-y-1">
             <template v-if="rule">
+              <QualityReferenceNumber :number="rule.number" />
               <Badge variant="secondary">
                 {{ t(qualityRuleTypeKey(rule.ruleType)) }}
               </Badge>
@@ -605,6 +606,7 @@ import EmptyState from "@/components/common/EmptyState.vue";
 import PageState from "@/components/common/PageState.vue";
 import QualityExplainDrawer from "@/components/data-quality/QualityExplainDrawer.vue";
 import QualityObservedTrendChart from "@/components/data-quality/QualityObservedTrendChart.vue";
+import QualityReferenceNumber from "@/components/data-quality/QualityReferenceNumber.vue";
 import QualityResultStrip from "@/components/data-quality/QualityResultStrip.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";

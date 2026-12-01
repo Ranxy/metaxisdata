@@ -20,7 +20,7 @@ import (
 // returns, in the order scanQualitySuggestion expects them.
 const qualitySuggestionColumns = `id, resource_id, kind, source, agent_id, target_guid, target_type, payload, signature,
 	status, provider, model, prompt_version, created_by, created_at, refreshed_at, decided_by, decided_at,
-	decision_note, confidence, concern`
+	decision_note, confidence, concern, number`
 
 // queueQualitySuggestionQuery upserts one pending proposal by identity. A
 // suggestion is a proposal for a human, not a log entry: (target_guid,
@@ -117,8 +117,11 @@ const reopenQualitySuggestionQuery = `
 type QualitySuggestionMessage struct {
 	ID         int64
 	ResourceID string
-	Kind       storepb.QualitySuggestionKind
-	Source     storepb.QualitySuggestionSource
+	// Number is the public citation number an owner writes as "#87". It comes from
+	// the shared quality_number_seq and is never reused.
+	Number int64
+	Kind   storepb.QualitySuggestionKind
+	Source storepb.QualitySuggestionSource
 	// AgentID is the proposing agent; nil for human or external proposals.
 	AgentID       *int64
 	TargetGUID    string
@@ -151,10 +154,13 @@ type FindQualitySuggestionMessage struct {
 	// ResourceIDs reads several drafts in one query, by their public resource ids.
 	// An empty slice adds no predicate.
 	ResourceIDs []string
-	Statuses    []storepb.QualitySuggestionStatus
-	Kinds       []storepb.QualitySuggestionKind
-	Sources     []storepb.QualitySuggestionSource
-	TargetGUID  *string
+	// Numbers reads several drafts by their public citation numbers. An empty slice
+	// adds no predicate.
+	Numbers    []int64
+	Statuses   []storepb.QualitySuggestionStatus
+	Kinds      []storepb.QualitySuggestionKind
+	Sources    []storepb.QualitySuggestionSource
+	TargetGUID *string
 	// AgentID filters by proposing agent; nil keeps every source.
 	AgentID *int64
 	// Instance, Database, Schema and TablePrefix are GUID path prefixes, the same
@@ -193,6 +199,10 @@ func qualitySuggestionWhere(find *FindQualitySuggestionMessage) (string, []any, 
 	if len(find.ResourceIDs) > 0 {
 		args = append(args, pq.Array(find.ResourceIDs))
 		where = append(where, fmt.Sprintf("resource_id = ANY($%d::text[])", len(args)))
+	}
+	if len(find.Numbers) > 0 {
+		args = append(args, pq.Array(find.Numbers))
+		where = append(where, fmt.Sprintf("number = ANY($%d::bigint[])", len(args)))
 	}
 	if len(find.Statuses) > 0 {
 		statuses := make([]int32, 0, len(find.Statuses))
@@ -286,7 +296,7 @@ func scanQualitySuggestion(row rowScanner) (*QualitySuggestionMessage, error) {
 		&message.ID, &message.ResourceID, &kind, &source, &agentID, &message.TargetGUID, &targetType, &payload,
 		&message.Signature, &status, &message.Provider, &message.Model, &message.PromptVersion, &createdBy,
 		&message.CreatedAt, &refreshedAt, &decidedBy, &decidedAt, &message.DecisionNote, &message.Confidence,
-		&message.Concern,
+		&message.Concern, &message.Number,
 	); err != nil {
 		return nil, err
 	}
@@ -396,7 +406,15 @@ func validateSuggestionDecision(resourceID string, status storepb.QualitySuggest
 // target or status multiple rows are expected, so only a resource-scoped get is
 // allowed and the queue is read with ListQualitySuggestions.
 func validateFindQualitySuggestion(find *FindQualitySuggestionMessage) error {
-	if find == nil || find.ResourceID == nil || strings.TrimSpace(*find.ResourceID) == "" {
+	if find == nil {
+		return common.Errorf(common.Invalid, "a quality suggestion filter is required")
+	}
+	// A get may name the row by resource id or by its public citation number; a
+	// number is what a "#125" reference resolves through.
+	if len(find.Numbers) > 0 {
+		return nil
+	}
+	if find.ResourceID == nil || strings.TrimSpace(*find.ResourceID) == "" {
 		return common.Errorf(common.Invalid, "quality suggestion resource id is required")
 	}
 	return nil

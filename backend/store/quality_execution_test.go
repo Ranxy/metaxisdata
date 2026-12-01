@@ -55,11 +55,12 @@ type qualityExecutionScannerStub struct {
 	baselineValue        sql.NullFloat64
 	baselineTime         sql.NullTime
 	scheduledAt          sql.NullTime
+	number               int64
 }
 
 func (s qualityExecutionScannerStub) Scan(dest ...any) error {
-	if len(dest) != 33 {
-		return fmt.Errorf("scanQualityExecution scanned %d destinations, want 33", len(dest))
+	if len(dest) != 34 {
+		return fmt.Errorf("scanQualityExecution scanned %d destinations, want 34", len(dest))
 	}
 	*(dest[0].(*int64)) = s.id
 	*(dest[1].(*int64)) = s.runID
@@ -94,6 +95,7 @@ func (s qualityExecutionScannerStub) Scan(dest ...any) error {
 	*(dest[30].(*sql.NullFloat64)) = s.baselineValue
 	*(dest[31].(*sql.NullTime)) = s.baselineTime
 	*(dest[32].(*sql.NullTime)) = s.scheduledAt
+	*(dest[33].(*int64)) = s.number
 	return nil
 }
 
@@ -137,6 +139,7 @@ func TestQualityExecutionColumnsMatchTheScan(t *testing.T) {
 		"baseline_value",
 		"baseline_time",
 		"scheduled_at",
+		"number",
 	}, columns)
 	require.NotContains(t, qualityExecutionColumns, "*")
 }

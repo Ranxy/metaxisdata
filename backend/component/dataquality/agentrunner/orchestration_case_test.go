@@ -2,9 +2,12 @@ package agentrunner
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
 // A check or an execution is not a work item. The refusal has to name the issue ledger
@@ -57,4 +60,32 @@ func TestUnknownCaseExplainsTheIdSpace(t *testing.T) {
 		`{"case":"missing","reason":"x"}`, &wakeControl{}, "")
 	require.ErrorContains(t, err, "not found: these verbs act on a work item")
 	require.Empty(t, stores.requests)
+}
+
+// The store's case message has no JSON tags and carries the internal rule and
+// execution row ids. A tool result must expose the case identity instead: a model
+// told to cite "a number a tool returned" would otherwise be able to cite a row id,
+// which resolves to nothing or to an unrelated entity.
+func TestOpenCaseRowsProjectTheCaseAndHideRowIDs(t *testing.T) {
+	t.Parallel()
+
+	ruleID, executionID := int64(7), int64(6451)
+	rows := openCaseRows([]*store.QualityAgentCaseMessage{{
+		ResourceID:   "Abc123def456",
+		RuleID:       &ruleID,
+		ExecutionID:  &executionID,
+		State:        store.QualityAgentCaseStateOpen,
+		FailureClass: "NO_READ_ONLY_SOURCE",
+		Summary:      "cannot run the check",
+	}})
+	require.Len(t, rows, 1)
+	require.Equal(t, "qualityAgentCases/Abc123def456", rows[0]["case"])
+	require.Equal(t, "OPEN", rows[0]["state"])
+	require.Equal(t, "NO_READ_ONLY_SOURCE", rows[0]["failure_class"])
+	require.NotContains(t, rows[0], "rule_id")
+	require.NotContains(t, rows[0], "execution_id")
+
+	encoded, err := json.Marshal(rows)
+	require.NoError(t, err)
+	require.NotContains(t, string(encoded), "6451", "the execution row id must not reach the model")
 }

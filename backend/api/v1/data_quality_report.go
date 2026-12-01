@@ -365,12 +365,13 @@ func qualityReportFailedChecks(executions []*store.QualityExecutionMessage, rule
 
 // qualityReportFailedCheckTitle names the rule that failed. A rule archived
 // since the execution stays identified by its row id, so the evidence is never
-// anonymous.
+// anonymous. The fallback deliberately avoids "#N": that notation is the public
+// citation number an owner cites, and this branch has no number to offer.
 func qualityReportFailedCheckTitle(execution *store.QualityExecutionMessage, rules map[int64]*store.QualityRuleMessage) string {
 	if rule := rules[execution.RuleID]; rule != nil {
 		return rule.Title
 	}
-	return fmt.Sprintf("#%d", execution.RuleID)
+	return fmt.Sprintf("check %d", execution.RuleID)
 }
 
 // qualityReportFailedCheckColumn names the checked column, from the execution's

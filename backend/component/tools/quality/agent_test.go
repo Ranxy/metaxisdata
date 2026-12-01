@@ -172,10 +172,11 @@ func TestEvidenceToolsReadThroughTheApplicationLayer(t *testing.T) {
 
 	evidence := &fakeAgentEvidence{
 		executions: []dataquality.ExecutionEvidence{{
-			Execution: "qualityExecutions/4339",
-			Rule:      "qualityRules/r460",
-			Status:    "ERROR",
-			ErrorCode: "BAD_VALUE",
+			Number:     4339,
+			Rule:       "qualityRules/r460",
+			RuleNumber: 460,
+			Status:     "ERROR",
+			ErrorCode:  "BAD_VALUE",
 		}},
 		check: &dataquality.CheckEvidence{
 			Target: "target-1",
@@ -205,7 +206,8 @@ func TestEvidenceToolsReadThroughTheApplicationLayer(t *testing.T) {
 
 	executions, err := tools.ListRecentExecutions(context.Background(), session)
 	require.NoError(t, err)
-	require.Contains(t, executions, `"execution":"qualityExecutions/4339"`)
+	require.Contains(t, executions, `"number":4339`)
+	require.NotContains(t, executions, `"execution":`, "the row-id name is not the citation")
 	require.Contains(t, executions, `"errorCode":"BAD_VALUE"`)
 	require.Equal(t, int32(110), evidence.principal)
 	require.Equal(t, "target-1", evidence.target)
@@ -250,8 +252,8 @@ func TestRepairCheckPassesTheCaseAndReportsTheWrite(t *testing.T) {
 		Revise: func(_ context.Context, principalID int32, caseResourceID, field, value string) (RevisionOutcome, error) {
 			gotPrincipal, gotCase, gotField, gotValue = principalID, caseResourceID, field, value
 			return RevisionOutcome{
-				Check: "qualityRules/r460", Field: "", To: "the target's current columns",
-				Revision: 4, Execution: "qualityExecutions/4451", State: "ACTED",
+				CheckNumber: 42, Field: "", To: "the target's current columns",
+				Revision: 4, ExecutionNumber: 4451, State: "ACTED",
 			}, nil
 		},
 	})
@@ -264,7 +266,8 @@ func TestRepairCheckPassesTheCaseAndReportsTheWrite(t *testing.T) {
 	require.Empty(t, gotValue)
 	require.Contains(t, result, `"case":"c9"`)
 	require.Contains(t, result, `"revision":4`)
-	require.Contains(t, result, `"execution":"qualityExecutions/4451"`)
+	require.Contains(t, result, `"checkNumber":42`)
+	require.Contains(t, result, `"executionNumber":4451`)
 }
 
 // A criterion change travels through the same verb, with the field and value the model named; the
@@ -278,7 +281,7 @@ func TestRepairCheckCarriesACriterionChange(t *testing.T) {
 		Revise: func(_ context.Context, _ int32, _, field, value string) (RevisionOutcome, error) {
 			gotField, gotValue = field, value
 			return RevisionOutcome{
-				Check: "qualityRules/r460", Field: field, From: "now - 1 day", To: value, Revision: 5, State: "ACTED",
+				CheckNumber: 42, Field: field, From: "now - 1 day", To: value, Revision: 5, State: "ACTED",
 			}, nil
 		},
 	})
@@ -316,7 +319,7 @@ func TestProposeRevisionPassesTheRequestThrough(t *testing.T) {
 		Propose: func(_ context.Context, principalID int32, caseResourceID, field, value, rationale string) (ProposalOutcome, error) {
 			gotPrincipal, gotCase, gotField, gotValue, gotRationale = principalID, caseResourceID, field, value, rationale
 			return ProposalOutcome{
-				Check: "qualityRules/r460", Field: field, Value: value,
+				CheckNumber: 42, Field: field, Value: value,
 				Effect: "CRITERION", State: "ESCALATED",
 			}, nil
 		},
@@ -330,6 +333,7 @@ func TestProposeRevisionPassesTheRequestThrough(t *testing.T) {
 	require.Equal(t, "2024-01-01T00:00:00Z", gotValue)
 	require.Equal(t, "the bound never binds", gotRationale)
 	require.Contains(t, result, `"case":"c9"`)
+	require.Contains(t, result, `"checkNumber":42`)
 	require.Contains(t, result, `"effect":"CRITERION"`)
 	require.Contains(t, result, `"state":"ESCALATED"`)
 	require.Contains(t, result, "nothing has been written")
@@ -359,7 +363,7 @@ func TestControlCheckPassesTheRequestThrough(t *testing.T) {
 		Control: func(_ context.Context, principalID int32, caseResourceID, action string) (ControlOutcome, error) {
 			gotPrincipal, gotCase, gotAction = principalID, caseResourceID, action
 			return ControlOutcome{
-				Check: "qualityRules/r460", State: "PAUSED", Revision: 3,
+				CheckNumber: 42, State: "PAUSED", Revision: 3,
 				Reason: "the agent paused the check because it cannot run",
 			}, nil
 		},
@@ -399,14 +403,15 @@ func TestRunCheckPassesTheRequestThrough(t *testing.T) {
 		Store: &fakeAgentStore{},
 		Run: func(_ context.Context, principalID int32, caseResourceID string) (RunOutcome, error) {
 			gotPrincipal, gotCase = principalID, caseResourceID
-			return RunOutcome{Check: "qualityRules/r460", Execution: "qualityExecutions/4451", State: "ACTED"}, nil
+			return RunOutcome{CheckNumber: 42, ExecutionNumber: 4451, State: "ACTED"}, nil
 		},
 	})
 	result, err := tools.RunCheck(context.Background(), AgentSession{AgentPrincipalID: 110}, `{"case":"c9"}`)
 	require.NoError(t, err)
 	require.Equal(t, int32(110), gotPrincipal)
 	require.Equal(t, "c9", gotCase)
-	require.Contains(t, result, `"execution":"qualityExecutions/4451"`)
+	require.Contains(t, result, `"checkNumber":42`)
+	require.Contains(t, result, `"executionNumber":4451`)
 	require.Contains(t, result, `"state":"ACTED"`)
 
 	_, err = NewAgentTools(AgentDeps{Store: &fakeAgentStore{}}).RunCheck(context.Background(), AgentSession{}, `{"case":"c9"}`)
@@ -426,7 +431,7 @@ func TestFlagProposalPassesTheConcernThrough(t *testing.T) {
 		Flag: func(_ context.Context, principalID int32, draftResourceID, concern string) (FlagOutcome, error) {
 			gotPrincipal, gotDraft, gotConcern = principalID, draftResourceID, concern
 			return FlagOutcome{
-				Draft: "qualitySuggestions/s123", Concern: concern, State: "PENDING",
+				DraftNumber: 87, Concern: concern, State: "PENDING",
 			}, nil
 		},
 	})
@@ -436,7 +441,7 @@ func TestFlagProposalPassesTheConcernThrough(t *testing.T) {
 	require.Equal(t, int32(110), gotPrincipal)
 	require.Equal(t, "workspaces/ws/qualitySuggestions/s123", gotDraft)
 	require.Equal(t, "the audit table appends out of order", gotConcern)
-	require.Contains(t, result, `"draft":"qualitySuggestions/s123"`)
+	require.Contains(t, result, `"number":87`)
 	require.Contains(t, result, "never adopted automatically")
 
 	_, err = NewAgentTools(AgentDeps{Store: &fakeAgentStore{}}).FlagProposal(context.Background(), AgentSession{},
@@ -460,7 +465,7 @@ func TestWithdrawDraftPassesTheRetractionThrough(t *testing.T) {
 		Store: &fakeAgentStore{},
 		Withdraw: func(_ context.Context, principalID int32, draftResourceID, reason string) (WithdrawOutcome, error) {
 			gotPrincipal, gotDraft, gotReason = principalID, draftResourceID, reason
-			return WithdrawOutcome{Draft: "qualitySuggestions/s123", Reason: reason, State: "WITHDRAWN"}, nil
+			return WithdrawOutcome{DraftNumber: 87, Reason: reason, State: "WITHDRAWN"}, nil
 		},
 	})
 	result, err := tools.WithdrawDraft(context.Background(), AgentSession{AgentPrincipalID: 110},
@@ -492,7 +497,7 @@ func TestEscalateCasePassesTheQuestionThrough(t *testing.T) {
 		Store: &fakeAgentStore{},
 		Escalate: func(_ context.Context, principalID int32, caseResourceID, reason string) (EscalationOutcome, error) {
 			gotPrincipal, gotCase, gotReason = principalID, caseResourceID, reason
-			return EscalationOutcome{Check: "qualityRules/r460", State: "ESCALATED", Reason: reason}, nil
+			return EscalationOutcome{CheckNumber: 42, State: "ESCALATED", Reason: reason}, nil
 		},
 	})
 	result, err := tools.EscalateCase(context.Background(), AgentSession{AgentPrincipalID: 110},
