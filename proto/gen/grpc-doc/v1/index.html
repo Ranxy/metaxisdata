@@ -1013,6 +1013,14 @@
             <ul>
               
                 <li>
+                  <a href="#metaxisdata.v1.CreateReportShareLinkRequest"><span class="badge">M</span>CreateReportShareLinkRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.CreateReportShareLinkResponse"><span class="badge">M</span>CreateReportShareLinkResponse</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.GetReportContentRequest"><span class="badge">M</span>GetReportContentRequest</a>
                 </li>
               
@@ -1022,6 +1030,18 @@
               
                 <li>
                   <a href="#metaxisdata.v1.GetReportRequest"><span class="badge">M</span>GetReportRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.GetSharedReportContentRequest"><span class="badge">M</span>GetSharedReportContentRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.GetSharedReportContentResponse"><span class="badge">M</span>GetSharedReportContentResponse</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.GetSharedReportRequest"><span class="badge">M</span>GetSharedReportRequest</a>
                 </li>
               
                 <li>
@@ -1057,11 +1077,27 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.v1.ReportShareLink"><span class="badge">M</span>ReportShareLink</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.ReportSharing"><span class="badge">M</span>ReportSharing</a>
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.v1.RevokeReportShareLinkRequest"><span class="badge">M</span>RevokeReportShareLinkRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.RevokeReportShareLinkResponse"><span class="badge">M</span>RevokeReportShareLinkResponse</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.SetReportSharingRequest"><span class="badge">M</span>SetReportSharingRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.SharedReport"><span class="badge">M</span>SharedReport</a>
                 </li>
               
               
@@ -13205,6 +13241,70 @@ together with provider_name. </p></td>
       <p></p>
 
       
+        <h3 id="metaxisdata.v1.CreateReportShareLinkRequest">CreateReportShareLinkRequest</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>report</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/reports/{report} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>expires_at</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p>When the link stops working; unset means it does not expire. The workspace
+settings may cap the accepted lifetime. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.CreateReportShareLinkResponse">CreateReportShareLinkResponse</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>token</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The public link token. It is returned exactly once and is redacted from the
+audit ledger by field name. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>report</td>
+                  <td><a href="#metaxisdata.v1.Report">Report</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="metaxisdata.v1.GetReportContentRequest">GetReportContentRequest</h3>
         <p></p>
 
@@ -13282,6 +13382,85 @@ together with provider_name. </p></td>
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p>Format: workspaces/{workspace}/reports/{report} </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.GetSharedReportContentRequest">GetSharedReportContentRequest</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>token</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.GetSharedReportContentResponse">GetSharedReportContentResponse</h3>
+        <p>GetSharedReportContentResponse carries the linked report's exact bytes.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>content</td>
+                  <td><a href="#bytes">bytes</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>content_type</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.GetSharedReportRequest">GetSharedReportRequest</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>token</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The public link token. It is a POST-body field so it never reaches a URL. </p></td>
                 </tr>
               
             </tbody>
@@ -13684,6 +13863,59 @@ visibility rather than ownership. </p></td>
 
         
       
+        <h3 id="metaxisdata.v1.ReportShareLink">ReportShareLink</h3>
+        <p>ReportShareLink is the state of a report's anonymous link. The token itself</p><p>is never returned again after creation: this is what the owner sees.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>exists</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>True while a link exists that is neither expired nor revoked. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>fingerprint</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>A short fingerprint of the token, so an owner can tell links apart in the
+UI and an operator can match one in a ledger. It is not a token prefix. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>expires_at</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p>When the link stops working; unset means it does not expire. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>revoked</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>True when the newest link was explicitly revoked. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>create_time</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="metaxisdata.v1.ReportSharing">ReportSharing</h3>
         <p>ReportSharing is a report's sharing state. It is returned only to the owner</p><p>and administrators.</p>
 
@@ -13706,6 +13938,69 @@ visibility rather than ownership. </p></td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
                   <td><p>True means every signed-in workspace member may read the report. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>link</td>
+                  <td><a href="#metaxisdata.v1.ReportShareLink">ReportShareLink</a></td>
+                  <td></td>
+                  <td><p>The anonymous public link&#39;s state, when the workspace allows one. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>public_links_enabled</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the workspace has public links switched on. The settings page owns
+the switch; this is the owner-facing read of it. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.RevokeReportShareLinkRequest">RevokeReportShareLinkRequest</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>report</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/reports/{report} </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.RevokeReportShareLinkResponse">RevokeReportShareLinkResponse</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>report</td>
+                  <td><a href="#metaxisdata.v1.Report">Report</a></td>
+                  <td></td>
+                  <td><p> </p></td>
                 </tr>
               
             </tbody>
@@ -13745,6 +14040,79 @@ canonical users/{id} or groups/{email} string. </p></td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
                   <td><p>True shares the report with every signed-in workspace member. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.SharedReport">SharedReport</h3>
+        <p>SharedReport is the anonymous projection of a report. It is a whitelist, not</p><p>a Report: an anonymous reader never learns the resource id, the sharing graph,</p><p>the content hash, the agent, or any owner identity beyond a display name.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>title</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>summary</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>format</td>
+                  <td><a href="#metaxisdata.v1.ReportFormat">ReportFormat</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>size_bytes</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>owner_display_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The owner&#39;s display name; never an address or a principal id. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>create_time</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>period_start</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>period_end</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
                 </tr>
               
             </tbody>
@@ -13921,6 +14289,42 @@ picker&#39;s directory read: it returns display names and canonical member
 strings, never credentials, and is bounded.</p></td>
               </tr>
             
+              <tr>
+                <td>CreateReportShareLink</td>
+                <td><a href="#metaxisdata.v1.CreateReportShareLinkRequest">CreateReportShareLinkRequest</a></td>
+                <td><a href="#metaxisdata.v1.CreateReportShareLinkResponse">CreateReportShareLinkResponse</a></td>
+                <td><p>Create or rotate the report&#39;s anonymous public link. The owner and
+administrators may create one, and only while the workspace allows public
+links; a second call rotates, so the previous token stops working. The
+token is returned once and is redacted from the audit ledger.</p></td>
+              </tr>
+            
+              <tr>
+                <td>RevokeReportShareLink</td>
+                <td><a href="#metaxisdata.v1.RevokeReportShareLinkRequest">RevokeReportShareLinkRequest</a></td>
+                <td><a href="#metaxisdata.v1.RevokeReportShareLinkResponse">RevokeReportShareLinkResponse</a></td>
+                <td><p>Revoke the report&#39;s public link. Revoking a link that does not exist is a
+no-op, so an owner cannot use this call to probe another report.</p></td>
+              </tr>
+            
+              <tr>
+                <td>GetSharedReport</td>
+                <td><a href="#metaxisdata.v1.GetSharedReportRequest">GetSharedReportRequest</a></td>
+                <td><a href="#metaxisdata.v1.SharedReport">SharedReport</a></td>
+                <td><p>Read a public link&#39;s report without a credential. The token travels in the
+POST body, never in a URL a proxy or access log would record. An invalid,
+expired or revoked token, a deleted report, and a workspace that has public
+links switched off all answer NotFound, so the caller learns nothing.</p></td>
+              </tr>
+            
+              <tr>
+                <td>GetSharedReportContent</td>
+                <td><a href="#metaxisdata.v1.GetSharedReportContentRequest">GetSharedReportContentRequest</a></td>
+                <td><a href="#metaxisdata.v1.GetSharedReportContentResponse">GetSharedReportContentResponse</a></td>
+                <td><p>Read a public link&#39;s exact bytes. Authorized by the token only, and bounded
+like the signed-in content RPC.</p></td>
+              </tr>
+            
           </tbody>
         </table>
 
@@ -13986,6 +14390,26 @@ strings, never credentials, and is bounded.</p></td>
                 <td>GET</td>
                 <td>/v1/{parent=workspaces/*}/reports:shareCandidates</td>
                 <td></td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>CreateReportShareLink</td>
+                <td>POST</td>
+                <td>/v1/{report=workspaces/*/reports/*}:createShareLink</td>
+                <td>*</td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>RevokeReportShareLink</td>
+                <td>POST</td>
+                <td>/v1/{report=workspaces/*/reports/*}:revokeShareLink</td>
+                <td>*</td>
               </tr>
               
             
@@ -14889,6 +15313,16 @@ range 0-20. </p></td>
                   <td></td>
                   <td><p>How many bytes one agent may upload in a rolling day. Zero means the default
 (128 MiB); accepted range 0 or 1 MiB-10 GiB. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>report_public_links_enabled</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the workspace allows anonymous public links to reports. Off by
+default: a public link is readable by anyone holding it, so an
+administrator opts in deliberately. Turning it off makes every existing
+link answer NotFound without revoking it. </p></td>
                 </tr>
               
             </tbody>

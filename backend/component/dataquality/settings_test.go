@@ -434,3 +434,18 @@ func TestSettingsFromProfileClampsAgentFileLimits(t *testing.T) {
 		},
 	}).FileLimits)
 }
+
+// Public report links are a workspace switch too, and the default is off: a
+// link is readable by anyone holding it, so an administrator opts in.
+func TestSettingsFromProfileResolvesThePublicReportLinkSwitch(t *testing.T) {
+	t.Parallel()
+
+	require.False(t, DefaultSettings().ReportPublicLinksEnabled)
+	require.False(t, SettingsFromProfile(nil).ReportPublicLinksEnabled)
+	require.False(t, SettingsFromProfile(&storepb.WorkspaceProfileSetting{
+		DataQuality: &storepb.DataQualitySetting{},
+	}).ReportPublicLinksEnabled)
+	require.True(t, SettingsFromProfile(&storepb.WorkspaceProfileSetting{
+		DataQuality: &storepb.DataQualitySetting{ReportPublicLinksEnabled: true},
+	}).ReportPublicLinksEnabled)
+}

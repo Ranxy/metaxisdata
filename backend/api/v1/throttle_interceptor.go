@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"github.com/pkg/errors"
 
 	"github.com/Ranxy/metaxisdata/backend/component/audit"
 	"github.com/Ranxy/metaxisdata/backend/component/state"
@@ -73,7 +72,7 @@ func (in *ThrottleInterceptor) check(ctx context.Context, procedure string, head
 	// records, so a caller cannot reset its bucket with a forwarding header.
 	source := audit.BuildRequestMetadata(header, peerAddr, in.trustedProxies).GetIp()
 	if !limiter.Allow(source, now) {
-		return connect.NewError(connect.CodeResourceExhausted, errors.New("too many requests, try again later"))
+		return connectThrottled()
 	}
 	return nil
 }
@@ -136,6 +135,13 @@ func (in *ThrottleInterceptor) limiterFor(procedure string) (*state.WindowLimite
 		// reach the identity provider's token endpoint. It is never a normal
 		// signed-in call, so the budget applies to a caller that presents one too.
 		return in.stateCfg.SSOStateRequestLimiter, false
+	case v1connect.ReportServiceGetSharedReportProcedure, v1connect.ReportServiceGetSharedReportContentProcedure:
+		// The anonymous public-link reads. A token is a bearer capability, so the
+		// source budget is the only bound before the token is even parsed; the
+		// handler adds a second, per-token budget after hashing it. The two
+		// dimensions cover different abuse: one client with many tokens, and one
+		// leaked token from many clients.
+		return in.stateCfg.ReportShareRequestLimiter, false
 	default:
 		return nil, false
 	}

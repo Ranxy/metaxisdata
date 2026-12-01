@@ -3,6 +3,7 @@ package server
 import (
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
@@ -27,6 +28,12 @@ func configureEchoRouters(
 	// still counted. It labels by route template, never the raw path, and skips
 	// health, pprof and the REST gateway's loopback self-request.
 	e.Use(httpMetricsMiddleware(m))
+
+	// A public report link opens a signed-out reader on a document whose URL is
+	// the credential: it must not be cached, indexed or leak through a Referer to
+	// whatever the report links to. The middleware marks only the /share/ shell
+	// and leaves every other response alone.
+	e.Use(publicSharePageHeaders)
 
 	// The SPA is the only document this server serves and it rides on an
 	// HttpOnly session cookie, so it must not be framed (the /device approval
@@ -69,7 +76,7 @@ func configureEchoRouters(
 		LogError:  true,
 		LogValuesFunc: func(_ echo.Context, values middleware.RequestLoggerValues) error {
 			if values.Error != nil {
-				slog.Error("echo request logger", "method", values.Method, "uri", values.URI, "status", values.Status, log.WithError(values.Error))
+				slog.Error("echo request logger", "method", values.Method, "uri", redactShareLinkURI(values.URI), "status", values.Status, log.WithError(values.Error))
 			}
 			return nil
 		},
@@ -125,6 +132,37 @@ const contentSecurityPolicy = "default-src 'self'; " +
 	"base-uri 'none'; " +
 	"form-action 'self'; " +
 	"frame-ancestors 'none'"
+
+// publicSharePageHeaders marks the anonymous report page's SPA shell. The token
+// is in the path, so the response carries no-store, noindex and no-referrer:
+// caching would leave the document on disk after revocation, indexing would
+// publish a credential, and a Referer would hand the token to a third-party
+// destination the report content links to.
+func publicSharePageHeaders(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		if strings.HasPrefix(c.Request().URL.Path, "/share/") {
+			header := c.Response().Header()
+			header.Set("Cache-Control", "no-store")
+			header.Set("X-Robots-Tag", "noindex")
+			header.Set("Referrer-Policy", "no-referrer")
+		}
+		return next(c)
+	}
+}
+
+// redactShareLinkURI removes the token from a logged request URI. A public link
+// token is a bearer capability, and the request log is forwarded to operator
+// log stores that outlive the link.
+func redactShareLinkURI(uri string) string {
+	path, query, hasQuery := strings.Cut(uri, "?")
+	if !strings.HasPrefix(path, "/share/") {
+		return uri
+	}
+	if !hasQuery {
+		return "/share/{token}"
+	}
+	return "/share/{token}?" + query
+}
 
 func recoverMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {

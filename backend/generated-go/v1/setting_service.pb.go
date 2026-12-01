@@ -427,8 +427,13 @@ type DataQualitySetting struct {
 	// How many bytes one agent may upload in a rolling day. Zero means the default
 	// (128 MiB); accepted range 0 or 1 MiB-10 GiB.
 	AgentFileDailyByteLimit int64 `protobuf:"varint,36,opt,name=agent_file_daily_byte_limit,json=agentFileDailyByteLimit,proto3" json:"agent_file_daily_byte_limit,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	// Whether the workspace allows anonymous public links to reports. Off by
+	// default: a public link is readable by anyone holding it, so an
+	// administrator opts in deliberately. Turning it off makes every existing
+	// link answer NotFound without revoking it.
+	ReportPublicLinksEnabled bool `protobuf:"varint,37,opt,name=report_public_links_enabled,json=reportPublicLinksEnabled,proto3" json:"report_public_links_enabled,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *DataQualitySetting) Reset() {
@@ -606,6 +611,13 @@ func (x *DataQualitySetting) GetAgentFileDailyByteLimit() int64 {
 		return x.AgentFileDailyByteLimit
 	}
 	return 0
+}
+
+func (x *DataQualitySetting) GetReportPublicLinksEnabled() bool {
+	if x != nil {
+		return x.ReportPublicLinksEnabled
+	}
+	return false
 }
 
 // QualityDigestSetting is the schedule of the weekly data quality digest.
@@ -1580,7 +1592,7 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\x17sso_email_identity_idps\x18\n" +
 	" \x03(\tR\x14ssoEmailIdentityIdps\x12E\n" +
 	"\fdata_quality\x18\v \x01(\v2\".metaxisdata.v1.DataQualitySettingR\vdataQualityJ\x04\b\a\x10\bJ\x04\b\t\x10\n" +
-	"R\x1dallowed_llm_provider_profilesR\x18allow_sso_email_identity\"\x8b\x0e\n" +
+	"R\x1dallowed_llm_provider_profilesR\x18allow_sso_email_identity\"\xca\x0e\n" +
 	"\x12DataQualitySetting\x12.\n" +
 	"\x13enable_llm_analysis\x18\x01 \x01(\bR\x11enableLlmAnalysis\x120\n" +
 	"\x14llm_provider_profile\x18\x02 \x01(\tR\x12llmProviderProfile\x12,\n" +
@@ -1603,7 +1615,8 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"&agent_file_max_attachments_per_message\x18! \x01(\x05R!agentFileMaxAttachmentsPerMessage\x12C\n" +
 	"\x1fagent_file_max_uploads_per_wake\x18\" \x01(\x05R\x1aagentFileMaxUploadsPerWake\x12<\n" +
 	"\x1bagent_file_daily_file_limit\x18# \x01(\x05R\x17agentFileDailyFileLimit\x12<\n" +
-	"\x1bagent_file_daily_byte_limit\x18$ \x01(\x03R\x17agentFileDailyByteLimitJ\x04\b\x0e\x10\x0fJ\x04\b\x10\x10\x11J\x04\b\x11\x10\x12J\x04\b\x12\x10\x13J\x04\b\x13\x10\x14J\x04\b\x14\x10\x15J\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1bJ\x04\b\x1b\x10\x1cJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\x16agent_autonomy_enabledR\x16agent_runner_databasesR\x1bagent_runner_goals_per_hourR!agent_runner_max_concurrent_goalsR\x1cagent_runner_tokens_per_hourR\x1bagent_runner_wakes_per_hourR$agent_runner_max_concurrent_sessionsR&agent_runner_compaction_trigger_tokensR\x1eagent_runner_idle_wake_secondsR&agent_runner_auto_investigate_failuresR\x18agent_runner_auto_enrollR&agent_runner_max_new_sessions_per_hourR agent_runner_max_active_sessionsR agent_runner_dormant_review_daysR!agent_runner_event_budget_percent\"\x9b\x01\n" +
+	"\x1bagent_file_daily_byte_limit\x18$ \x01(\x03R\x17agentFileDailyByteLimit\x12=\n" +
+	"\x1breport_public_links_enabled\x18% \x01(\bR\x18reportPublicLinksEnabledJ\x04\b\x0e\x10\x0fJ\x04\b\x10\x10\x11J\x04\b\x11\x10\x12J\x04\b\x12\x10\x13J\x04\b\x13\x10\x14J\x04\b\x14\x10\x15J\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1bJ\x04\b\x1b\x10\x1cJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\x16agent_autonomy_enabledR\x16agent_runner_databasesR\x1bagent_runner_goals_per_hourR!agent_runner_max_concurrent_goalsR\x1cagent_runner_tokens_per_hourR\x1bagent_runner_wakes_per_hourR$agent_runner_max_concurrent_sessionsR&agent_runner_compaction_trigger_tokensR\x1eagent_runner_idle_wake_secondsR&agent_runner_auto_investigate_failuresR\x18agent_runner_auto_enrollR&agent_runner_max_new_sessions_per_hourR agent_runner_max_active_sessionsR agent_runner_dormant_review_daysR!agent_runner_event_budget_percent\"\x9b\x01\n" +
 	"\x14QualityDigestSetting\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x129\n" +
 	"\vday_of_week\x18\x02 \x01(\x0e2\x19.metaxisdata.v1.DayOfWeekR\tdayOfWeek\x12\x12\n" +

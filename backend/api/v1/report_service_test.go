@@ -4,7 +4,9 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/Ranxy/metaxisdata/backend/component/report"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
@@ -43,4 +45,74 @@ func TestConvertReportSummariesKeepsTheCardFields(t *testing.T) {
 	require.Equal(t, int64(123), out[0].GetSizeBytes())
 	require.Equal(t, "abcd", out[0].GetSha256())
 	require.True(t, out[0].GetCreateTime().AsTime().Equal(created))
+}
+
+// An owner-requested expiry is opt-in: no timestamp means the link never
+// expires, and an explicit one must be in the future and inside the deployment
+// ceiling.
+func TestShareLinkExpiry(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+
+	expiresAt, err := shareLinkExpiry(nil, now)
+	require.NoError(t, err)
+	require.Nil(t, expiresAt)
+
+	requested := now.Add(30 * 24 * time.Hour)
+	expiresAt, err = shareLinkExpiry(timestamppb.New(requested), now)
+	require.NoError(t, err)
+	require.NotNil(t, expiresAt)
+	require.True(t, expiresAt.Equal(requested))
+
+	for name, timestamp := range map[string]*timestamppb.Timestamp{
+		"the past":            timestamppb.New(now.Add(-time.Minute)),
+		"now":                 timestamppb.New(now),
+		"beyond the ceiling":  timestamppb.New(now.Add(report.MaxShareLinkLifetime + 24*time.Hour)),
+		"not a valid instant": {Seconds: 0, Nanos: 1e9},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := shareLinkExpiry(timestamp, now)
+			requireInvalidArgument(t, err)
+		})
+	}
+}
+
+// The owner sees the newest link with an honest live answer: an expired or
+// revoked link still carries its fingerprint for the UI, but exists is false.
+func TestReportShareLinkToV1(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	created := now.Add(-time.Hour)
+	expires := now.Add(time.Hour)
+	revoked := now.Add(-time.Minute)
+
+	require.Nil(t, reportShareLinkToV1(nil, now))
+
+	live := reportShareLinkToV1(&store.ReportShareLinkMessage{
+		TokenFingerprint: "abcdef", CreatedAt: created, ExpiresAt: &expires,
+	}, now)
+	require.True(t, live.GetExists())
+	require.Equal(t, "abcdef", live.GetFingerprint())
+	require.False(t, live.GetRevoked())
+	require.True(t, live.GetExpiresAt().AsTime().Equal(expires))
+	require.True(t, live.GetCreateTime().AsTime().Equal(created))
+
+	revokedView := reportShareLinkToV1(&store.ReportShareLinkMessage{
+		TokenFingerprint: "abcdef", CreatedAt: created, RevokedAt: &revoked,
+	}, now)
+	require.False(t, revokedView.GetExists())
+	require.True(t, revokedView.GetRevoked())
+	require.Nil(t, revokedView.GetExpiresAt())
+}
+
+// requireInvalidArgument asserts an InvalidArgument Connect error without
+// pinning its wording.
+func requireInvalidArgument(t *testing.T, err error) {
+	t.Helper()
+	var connectErr *connect.Error
+	require.ErrorAs(t, err, &connectErr)
+	require.Equal(t, connect.CodeInvalidArgument, connectErr.Code(), "unexpected error: %v", err)
 }

@@ -63,6 +63,51 @@ service ReportService {
     option (google.api.method_signature) = "parent,query";
     option (metaxisdata.v1.permission) = "metaxisdata.reports.read";
   }
+
+  // Create or rotate the report's anonymous public link. The owner and
+  // administrators may create one, and only while the workspace allows public
+  // links; a second call rotates, so the previous token stops working. The
+  // token is returned once and is redacted from the audit ledger.
+  rpc CreateReportShareLink(CreateReportShareLinkRequest) returns (CreateReportShareLinkResponse) {
+    option (google.api.http) = {
+      post: "/v1/{report=workspaces/*/reports/*}:createShareLink"
+      body: "*"
+    };
+    option (google.api.method_signature) = "report,expires_at";
+    option (metaxisdata.v1.audit) = true;
+    option (metaxisdata.v1.permission) = "metaxisdata.reports.manage";
+  }
+
+  // Revoke the report's public link. Revoking a link that does not exist is a
+  // no-op, so an owner cannot use this call to probe another report.
+  rpc RevokeReportShareLink(RevokeReportShareLinkRequest) returns (RevokeReportShareLinkResponse) {
+    option (google.api.http) = {
+      post: "/v1/{report=workspaces/*/reports/*}:revokeShareLink"
+      body: "*"
+    };
+    option (google.api.method_signature) = "report";
+    option (metaxisdata.v1.audit) = true;
+    option (metaxisdata.v1.permission) = "metaxisdata.reports.manage";
+  }
+
+  // Read a public link's report without a credential. The token travels in the
+  // POST body, never in a URL a proxy or access log would record. An invalid,
+  // expired or revoked token, a deleted report, and a workspace that has public
+  // links switched off all answer NotFound, so the caller learns nothing.
+  rpc GetSharedReport(GetSharedReportRequest) returns (SharedReport) {
+    option (metaxisdata.v1.allow_without_credential) = true;
+    // The permission is catalog documentation only: the interceptor short
+    // circuits before it and the token is the whole authorization. It is
+    // declared so the method's intended audience is visible in the catalog.
+    option (metaxisdata.v1.permission) = "metaxisdata.reports.read";
+  }
+
+  // Read a public link's exact bytes. Authorized by the token only, and bounded
+  // like the signed-in content RPC.
+  rpc GetSharedReportContent(GetSharedReportContentRequest) returns (GetSharedReportContentResponse) {
+    option (metaxisdata.v1.allow_without_credential) = true;
+    option (metaxisdata.v1.permission) = "metaxisdata.reports.read";
+  }
 }
 
 // ReportSource is what produced the report.
@@ -150,6 +195,26 @@ message ReportSharing {
   repeated ReportShare shares = 1;
   // True means every signed-in workspace member may read the report.
   bool workspace_visible = 2;
+  // The anonymous public link's state, when the workspace allows one.
+  ReportShareLink link = 3;
+  // Whether the workspace has public links switched on. The settings page owns
+  // the switch; this is the owner-facing read of it.
+  bool public_links_enabled = 4;
+}
+
+// ReportShareLink is the state of a report's anonymous link. The token itself
+// is never returned again after creation: this is what the owner sees.
+message ReportShareLink {
+  // True while a link exists that is neither expired nor revoked.
+  bool exists = 1;
+  // A short fingerprint of the token, so an owner can tell links apart in the
+  // UI and an operator can match one in a ledger. It is not a token prefix.
+  string fingerprint = 2;
+  // When the link stops working; unset means it does not expire.
+  google.protobuf.Timestamp expires_at = 3;
+  // True when the newest link was explicitly revoked.
+  bool revoked = 4;
+  google.protobuf.Timestamp create_time = 5;
 }
 
 // ReportShareCandidate is one selectable member.
@@ -215,6 +280,66 @@ message GetReportContentResponse {
   bytes content = 1;
   string content_type = 2;
   string sha256 = 3;
+}
+
+// SharedReport is the anonymous projection of a report. It is a whitelist, not
+// a Report: an anonymous reader never learns the resource id, the sharing graph,
+// the content hash, the agent, or any owner identity beyond a display name.
+message SharedReport {
+  string title = 1;
+  string summary = 2;
+  ReportFormat format = 3;
+  int64 size_bytes = 4;
+  // The owner's display name; never an address or a principal id.
+  string owner_display_name = 5;
+  google.protobuf.Timestamp create_time = 6;
+  google.protobuf.Timestamp period_start = 7;
+  google.protobuf.Timestamp period_end = 8;
+}
+
+message GetSharedReportRequest {
+  // The public link token. It is a POST-body field so it never reaches a URL.
+  string token = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message GetSharedReportContentRequest {
+  string token = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// GetSharedReportContentResponse carries the linked report's exact bytes.
+message GetSharedReportContentResponse {
+  bytes content = 1;
+  string content_type = 2;
+}
+
+message CreateReportShareLinkRequest {
+  // Format: workspaces/{workspace}/reports/{report}
+  string report = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = {type: "metaxisdata/Report"}
+  ];
+  // When the link stops working; unset means it does not expire. The workspace
+  // settings may cap the accepted lifetime.
+  google.protobuf.Timestamp expires_at = 2;
+}
+
+message CreateReportShareLinkResponse {
+  // The public link token. It is returned exactly once and is redacted from the
+  // audit ledger by field name.
+  string token = 1;
+  Report report = 2;
+}
+
+message RevokeReportShareLinkRequest {
+  // Format: workspaces/{workspace}/reports/{report}
+  string report = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = {type: "metaxisdata/Report"}
+  ];
+}
+
+message RevokeReportShareLinkResponse {
+  Report report = 1;
 }
 
 message SetReportSharingRequest {

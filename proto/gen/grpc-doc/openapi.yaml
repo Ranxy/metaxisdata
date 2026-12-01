@@ -9146,6 +9146,88 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/reports/{report}:createShareLink:
+        post:
+            tags:
+                - ReportService
+            description: |-
+                Create or rotate the report's anonymous public link. The owner and
+                 administrators may create one, and only while the workspace allows public
+                 links; a second call rotates, so the previous token stops working. The
+                 token is returned once and is redacted from the audit ledger.
+            operationId: ReportService_CreateReportShareLink
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: report
+                  in: path
+                  description: The report id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/CreateReportShareLinkRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/CreateReportShareLinkResponse'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/reports/{report}:revokeShareLink:
+        post:
+            tags:
+                - ReportService
+            description: |-
+                Revoke the report's public link. Revoking a link that does not exist is a
+                 no-op, so an owner cannot use this call to probe another report.
+            operationId: ReportService_RevokeReportShareLink
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: report
+                  in: path
+                  description: The report id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/RevokeReportShareLinkRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/RevokeReportShareLinkResponse'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
     /v1/workspaces/{workspace}/reports/{report}:setSharing:
         post:
             tags:
@@ -10744,6 +10826,30 @@ components:
                          The suggestion is marked accepted once the rule exists. A decision that
                          cannot be written does not roll the created rule back; it is logged and the
                          suggestion can be decided explicitly.
+        CreateReportShareLinkRequest:
+            required:
+                - report
+            type: object
+            properties:
+                report:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/reports/{report}'
+                expiresAt:
+                    type: string
+                    description: |-
+                        When the link stops working; unset means it does not expire. The workspace
+                         settings may cap the accepted lifetime.
+                    format: date-time
+        CreateReportShareLinkResponse:
+            type: object
+            properties:
+                token:
+                    type: string
+                    description: |-
+                        The public link token. It is returned exactly once and is redacted from the
+                         audit ledger by field name.
+                report:
+                    $ref: '#/components/schemas/Report'
         CreateSSOStateResponse:
             type: object
             properties:
@@ -11066,6 +11172,9 @@ components:
                 agentFileDailyByteLimit:
                     type: string
                     description: Bytes one agent may upload per rolling day (default 128 MiB, range 1 MiB-10 GiB).
+                reportPublicLinksEnabled:
+                    type: boolean
+                    description: Whether the workspace allows anonymous public links to reports (default off).
             description: |-
                 DataQualitySetting is the stored form of the data quality settings; it mirrors
                  metaxisdata.v1.DataQualitySetting.
@@ -18835,6 +18944,30 @@ components:
                 displayName:
                     type: string
             description: ReportShareCandidate is one selectable member.
+        ReportShareLink:
+            type: object
+            properties:
+                exists:
+                    type: boolean
+                    description: True while a link exists that is neither expired nor revoked.
+                fingerprint:
+                    type: string
+                    description: |-
+                        A short fingerprint of the token, so an owner can tell links apart in the
+                         UI and an operator can match one in a ledger. It is not a token prefix.
+                expiresAt:
+                    type: string
+                    description: When the link stops working; unset means it does not expire.
+                    format: date-time
+                revoked:
+                    type: boolean
+                    description: True when the newest link was explicitly revoked.
+                createTime:
+                    type: string
+                    format: date-time
+            description: |-
+                ReportShareLink is the state of a report's anonymous link. The token itself
+                 is never returned again after creation: this is what the owner sees.
         ReportSharing:
             type: object
             properties:
@@ -18845,6 +18978,15 @@ components:
                 workspaceVisible:
                     type: boolean
                     description: True means every signed-in workspace member may read the report.
+                link:
+                    allOf:
+                        - $ref: '#/components/schemas/ReportShareLink'
+                    description: The anonymous public link's state, when the workspace allows one.
+                publicLinksEnabled:
+                    type: boolean
+                    description: |-
+                        Whether the workspace has public links switched on. The settings page owns
+                         the switch; this is the owner-facing read of it.
             description: |-
                 ReportSharing is a report's sharing state. It is returned only to the owner
                  and administrators.
@@ -18876,6 +19018,19 @@ components:
                     description: |-
                         The resource name of the connected app to revoke, in the form
                          `connectedApps/{id}`.
+        RevokeReportShareLinkRequest:
+            required:
+                - report
+            type: object
+            properties:
+                report:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/reports/{report}'
+        RevokeReportShareLinkResponse:
+            type: object
+            properties:
+                report:
+                    $ref: '#/components/schemas/Report'
         Role:
             required:
                 - name

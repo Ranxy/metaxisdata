@@ -19,6 +19,7 @@ UPDATE quality_suggestion SET agent_id = NULL WHERE agent_id IS NOT NULL;
 -- A later migration that adds a child of quality_agent or of the transcript belongs in
 -- this list too: this file is replayed on top of LATEST, where the child exists.
 DROP TABLE IF EXISTS quality_agent_message_report;
+DROP TABLE IF EXISTS report_share_link;
 DROP TABLE IF EXISTS report_share;
 DROP TABLE IF EXISTS quality_agent_message_attachment;
 DROP TABLE IF EXISTS quality_agent_file;

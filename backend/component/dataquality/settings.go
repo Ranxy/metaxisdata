@@ -261,6 +261,11 @@ type Settings struct {
 	AgentSandboxEnabled bool
 	// FileLimits is the agent file delivery quota. Always populated.
 	FileLimits AgentFileLimits
+	// ReportPublicLinksEnabled is the workspace switch for anonymous report
+	// links. Off by default: a link is readable by anyone holding it, so an
+	// administrator opts in deliberately. Turning it off makes every existing
+	// link answer NotFound without revoking it.
+	ReportPublicLinksEnabled bool
 }
 
 // DefaultSettings returns the settings of a workspace that never saved any.
@@ -317,6 +322,7 @@ func SettingsFromProfile(profile *storepb.WorkspaceProfileSetting) Settings {
 	settings.AgentRunnerEnabled = dataQuality.GetAgentRunnerEnabled()
 	settings.AgentSandboxEnabled = dataQuality.GetAgentSandboxEnabled()
 	settings.FileLimits = agentFileLimitsFromStore(dataQuality)
+	settings.ReportPublicLinksEnabled = dataQuality.GetReportPublicLinksEnabled()
 	return settings
 }
 

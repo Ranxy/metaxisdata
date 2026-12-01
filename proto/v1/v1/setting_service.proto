@@ -275,6 +275,12 @@ message DataQualitySetting {
   // How many bytes one agent may upload in a rolling day. Zero means the default
   // (128 MiB); accepted range 0 or 1 MiB-10 GiB.
   int64 agent_file_daily_byte_limit = 36;
+
+  // Whether the workspace allows anonymous public links to reports. Off by
+  // default: a public link is readable by anyone holding it, so an
+  // administrator opts in deliberately. Turning it off makes every existing
+  // link answer NotFound without revoking it.
+  bool report_public_links_enabled = 37;
 }
 
 // QualityDigestSetting is the schedule of the weekly data quality digest.

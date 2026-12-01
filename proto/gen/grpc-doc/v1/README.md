@@ -220,9 +220,14 @@
     - [ExplainSQLService](#metaxisdata-v1-ExplainSQLService)
   
 - [v1/report_service.proto](#v1_report_service-proto)
+    - [CreateReportShareLinkRequest](#metaxisdata-v1-CreateReportShareLinkRequest)
+    - [CreateReportShareLinkResponse](#metaxisdata-v1-CreateReportShareLinkResponse)
     - [GetReportContentRequest](#metaxisdata-v1-GetReportContentRequest)
     - [GetReportContentResponse](#metaxisdata-v1-GetReportContentResponse)
     - [GetReportRequest](#metaxisdata-v1-GetReportRequest)
+    - [GetSharedReportContentRequest](#metaxisdata-v1-GetSharedReportContentRequest)
+    - [GetSharedReportContentResponse](#metaxisdata-v1-GetSharedReportContentResponse)
+    - [GetSharedReportRequest](#metaxisdata-v1-GetSharedReportRequest)
     - [ListReportShareCandidatesRequest](#metaxisdata-v1-ListReportShareCandidatesRequest)
     - [ListReportShareCandidatesResponse](#metaxisdata-v1-ListReportShareCandidatesResponse)
     - [ListReportsRequest](#metaxisdata-v1-ListReportsRequest)
@@ -231,8 +236,12 @@
     - [ReportFormat](#metaxisdata-v1-ReportFormat)
     - [ReportShare](#metaxisdata-v1-ReportShare)
     - [ReportShareCandidate](#metaxisdata-v1-ReportShareCandidate)
+    - [ReportShareLink](#metaxisdata-v1-ReportShareLink)
     - [ReportSharing](#metaxisdata-v1-ReportSharing)
+    - [RevokeReportShareLinkRequest](#metaxisdata-v1-RevokeReportShareLinkRequest)
+    - [RevokeReportShareLinkResponse](#metaxisdata-v1-RevokeReportShareLinkResponse)
     - [SetReportSharingRequest](#metaxisdata-v1-SetReportSharingRequest)
+    - [SharedReport](#metaxisdata-v1-SharedReport)
   
     - [ReportListView](#metaxisdata-v1-ReportListView)
     - [ReportSource](#metaxisdata-v1-ReportSource)
@@ -4296,6 +4305,38 @@ LIST, HASH (https://www.postgresql.org/docs/current/ddl-partitioning.html)
 
 
 
+<a name="metaxisdata-v1-CreateReportShareLinkRequest"></a>
+
+### CreateReportShareLinkRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| report | [string](#string) |  | Format: workspaces/{workspace}/reports/{report} |
+| expires_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When the link stops working; unset means it does not expire. The workspace settings may cap the accepted lifetime. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-CreateReportShareLinkResponse"></a>
+
+### CreateReportShareLinkResponse
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| token | [string](#string) |  | The public link token. It is returned exactly once and is redacted from the audit ledger by field name. |
+| report | [Report](#metaxisdata-v1-Report) |  |  |
+
+
+
+
+
+
 <a name="metaxisdata-v1-GetReportContentRequest"></a>
 
 ### GetReportContentRequest
@@ -4338,6 +4379,52 @@ by the format&#39;s content limit, so one unary response is enough.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | Format: workspaces/{workspace}/reports/{report} |
+
+
+
+
+
+
+<a name="metaxisdata-v1-GetSharedReportContentRequest"></a>
+
+### GetSharedReportContentRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| token | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-GetSharedReportContentResponse"></a>
+
+### GetSharedReportContentResponse
+GetSharedReportContentResponse carries the linked report&#39;s exact bytes.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| content | [bytes](#bytes) |  |  |
+| content_type | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-GetSharedReportRequest"></a>
+
+### GetSharedReportRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| token | [string](#string) |  | The public link token. It is a POST-body field so it never reaches a URL. |
 
 
 
@@ -4494,6 +4581,26 @@ ReportShareCandidate is one selectable member.
 
 
 
+<a name="metaxisdata-v1-ReportShareLink"></a>
+
+### ReportShareLink
+ReportShareLink is the state of a report&#39;s anonymous link. The token itself
+is never returned again after creation: this is what the owner sees.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| exists | [bool](#bool) |  | True while a link exists that is neither expired nor revoked. |
+| fingerprint | [string](#string) |  | A short fingerprint of the token, so an owner can tell links apart in the UI and an operator can match one in a ledger. It is not a token prefix. |
+| expires_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When the link stops working; unset means it does not expire. |
+| revoked | [bool](#bool) |  | True when the newest link was explicitly revoked. |
+| create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+
+
+
+
+
+
 <a name="metaxisdata-v1-ReportSharing"></a>
 
 ### ReportSharing
@@ -4505,6 +4612,38 @@ and administrators.
 | ----- | ---- | ----- | ----------- |
 | shares | [ReportShare](#metaxisdata-v1-ReportShare) | repeated |  |
 | workspace_visible | [bool](#bool) |  | True means every signed-in workspace member may read the report. |
+| link | [ReportShareLink](#metaxisdata-v1-ReportShareLink) |  | The anonymous public link&#39;s state, when the workspace allows one. |
+| public_links_enabled | [bool](#bool) |  | Whether the workspace has public links switched on. The settings page owns the switch; this is the owner-facing read of it. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-RevokeReportShareLinkRequest"></a>
+
+### RevokeReportShareLinkRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| report | [string](#string) |  | Format: workspaces/{workspace}/reports/{report} |
+
+
+
+
+
+
+<a name="metaxisdata-v1-RevokeReportShareLinkResponse"></a>
+
+### RevokeReportShareLinkResponse
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| report | [Report](#metaxisdata-v1-Report) |  |  |
 
 
 
@@ -4522,6 +4661,30 @@ and administrators.
 | report | [string](#string) |  | Format: workspaces/{workspace}/reports/{report} |
 | members | [string](#string) | repeated | The complete member list, replacing the current one. Each entry is a canonical users/{id} or groups/{email} string. |
 | workspace_visible | [bool](#bool) |  | True shares the report with every signed-in workspace member. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-SharedReport"></a>
+
+### SharedReport
+SharedReport is the anonymous projection of a report. It is a whitelist, not
+a Report: an anonymous reader never learns the resource id, the sharing graph,
+the content hash, the agent, or any owner identity beyond a display name.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| title | [string](#string) |  |  |
+| summary | [string](#string) |  |  |
+| format | [ReportFormat](#metaxisdata-v1-ReportFormat) |  |  |
+| size_bytes | [int64](#int64) |  |  |
+| owner_display_name | [string](#string) |  | The owner&#39;s display name; never an address or a principal id. |
+| create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| period_start | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| period_end | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 
 
 
@@ -4596,6 +4759,10 @@ metadata read and every method is permission-gated by the reports family.
 | GetReportContent | [GetReportContentRequest](#metaxisdata-v1-GetReportContentRequest) | [GetReportContentResponse](#metaxisdata-v1-GetReportContentResponse) | Read one report&#39;s exact bytes. Only a READY, non-deleted report answers; the response is bounded by the format&#39;s content limit. |
 | SetReportSharing | [SetReportSharingRequest](#metaxisdata-v1-SetReportSharingRequest) | [Report](#metaxisdata-v1-Report) | Replace a report&#39;s sharing: the member list and the workspace-visible switch. The owner and administrators may share; the write is audited. |
 | ListReportShareCandidates | [ListReportShareCandidatesRequest](#metaxisdata-v1-ListReportShareCandidatesRequest) | [ListReportShareCandidatesResponse](#metaxisdata-v1-ListReportShareCandidatesResponse) | Search the members a report may be shared with. This is the owner-facing picker&#39;s directory read: it returns display names and canonical member strings, never credentials, and is bounded. |
+| CreateReportShareLink | [CreateReportShareLinkRequest](#metaxisdata-v1-CreateReportShareLinkRequest) | [CreateReportShareLinkResponse](#metaxisdata-v1-CreateReportShareLinkResponse) | Create or rotate the report&#39;s anonymous public link. The owner and administrators may create one, and only while the workspace allows public links; a second call rotates, so the previous token stops working. The token is returned once and is redacted from the audit ledger. |
+| RevokeReportShareLink | [RevokeReportShareLinkRequest](#metaxisdata-v1-RevokeReportShareLinkRequest) | [RevokeReportShareLinkResponse](#metaxisdata-v1-RevokeReportShareLinkResponse) | Revoke the report&#39;s public link. Revoking a link that does not exist is a no-op, so an owner cannot use this call to probe another report. |
+| GetSharedReport | [GetSharedReportRequest](#metaxisdata-v1-GetSharedReportRequest) | [SharedReport](#metaxisdata-v1-SharedReport) | Read a public link&#39;s report without a credential. The token travels in the POST body, never in a URL a proxy or access log would record. An invalid, expired or revoked token, a deleted report, and a workspace that has public links switched off all answer NotFound, so the caller learns nothing. |
+| GetSharedReportContent | [GetSharedReportContentRequest](#metaxisdata-v1-GetSharedReportContentRequest) | [GetSharedReportContentResponse](#metaxisdata-v1-GetSharedReportContentResponse) | Read a public link&#39;s exact bytes. Authorized by the token only, and bounded like the signed-in content RPC. |
 
  
 
@@ -4911,6 +5078,7 @@ DataQualitySetting configures the data quality subsystem for the workspace.
 | agent_file_max_uploads_per_wake | [int32](#int32) |  | How many files one wake may upload. Zero means the default (5); accepted range 0-20. |
 | agent_file_daily_file_limit | [int32](#int32) |  | How many files one agent may upload in a rolling day. Zero means the default (20); accepted range 0-500. |
 | agent_file_daily_byte_limit | [int64](#int64) |  | How many bytes one agent may upload in a rolling day. Zero means the default (128 MiB); accepted range 0 or 1 MiB-10 GiB. |
+| report_public_links_enabled | [bool](#bool) |  | Whether the workspace allows anonymous public links to reports. Off by default: a public link is readable by anyone holding it, so an administrator opts in deliberately. Turning it off makes every existing link answer NotFound without revoking it. |
 
 
 
