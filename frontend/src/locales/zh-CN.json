@@ -3854,11 +3854,11 @@
     "ownedBy": "所有者：{name}",
     "permissionDeniedDescription": "你无权访问该报告。",
     "permissionDeniedTitle": "无权访问该报告",
-    "previewUnavailableDescription": "当前版本仅支持预览 Markdown 报告，请下载原文阅读。",
+    "previewUnavailableDescription": "当前版本暂不支持预览该报告格式，请下载原文阅读。",
     "previewUnavailableTitle": "暂不支持预览",
     "selectAgent": "选择 Agent",
     "share": "分享",
-    "sharedBadge": "已分享",
+    "sharedBadge": "已分享给你",
     "sharedWithMe": "分享给我",
     "sharing": {
       "candidatesFailed": "成员目录加载失败。",

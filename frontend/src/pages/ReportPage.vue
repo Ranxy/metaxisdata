@@ -127,7 +127,12 @@
             <CardContent class="pt-6">
               <AsyncMarkdown
                 mode="chat"
-                :content="content"
+                :content="displayContent"
+                :node-virtual="false"
+                :defer-nodes-until-visible="false"
+                :batch-rendering="false"
+                :fade="false"
+                html-policy="escape"
                 final
               />
             </CardContent>
@@ -201,6 +206,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useErrorMessage } from "@/composables/useErrorHandler";
 import { notify } from "@/lib/notify";
+import { prepareReportMarkdown } from "@/lib/reportMarkdown";
 import {
   type Report,
   ReportViewer,
@@ -237,6 +243,9 @@ const error = ref("");
 const errorTitle = ref("");
 const notFound = ref(false);
 
+/** The load that issued the current request; a stale response must not win. */
+let loadTicket = 0;
+
 /** The bytes already fetched for the preview, reused by a download. */
 let contentBytes: Uint8Array | undefined;
 
@@ -255,6 +264,13 @@ const isMarkdown = computed(() => reportViewer.value === ReportViewer.MARKDOWN);
 
 const isHtml = computed(() => reportViewer.value === ReportViewer.HTML);
 
+/** The page header owns the single h1; see lib/reportMarkdown.ts. */
+const displayContent = computed(() =>
+  report.value === undefined
+    ? content.value
+    : prepareReportMarkdown(content.value, report.value.title)
+);
+
 const ownerLabel = computed(
   () => report.value?.ownerDisplayName || report.value?.owner || ""
 );
@@ -270,6 +286,7 @@ const canManageSharing = computed(() => {
 });
 
 async function load() {
+  const ticket = ++loadTicket;
   isLoading.value = true;
   error.value = "";
   errorTitle.value = "";
@@ -281,6 +298,9 @@ async function load() {
 
   try {
     const loaded = await getReport(name.value);
+    if (ticket !== loadTicket) {
+      return;
+    }
     // The server derives this permission from the object decision; a caller
     // without it cannot read the bytes either.
     if (!reportViewerCan(loaded, "read")) {
@@ -291,6 +311,9 @@ async function load() {
     report.value = loaded;
     if (loaded.format?.viewer === ReportViewer.MARKDOWN) {
       const response = await getReportContent(name.value);
+      if (ticket !== loadTicket) {
+        return;
+      }
       contentBytes = response.bytes;
       content.value = new TextDecoder().decode(response.bytes);
     }
@@ -307,7 +330,9 @@ async function load() {
       error.value = formatError(e, "report.loadError");
     }
   } finally {
-    isLoading.value = false;
+    if (ticket === loadTicket) {
+      isLoading.value = false;
+    }
   }
 }
 

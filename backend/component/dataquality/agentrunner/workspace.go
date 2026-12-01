@@ -662,6 +662,11 @@ func (e *Engine) executePublishReport(ctx context.Context, session *store.Qualit
 	// bytes. A retried wake therefore finds the artifact it already created even
 	// if owner-facing citation normalization changed the stored copy.
 	sum := sha256.Sum256(content)
+	reportContent := content
+	if format.ContentType == "text/markdown" {
+		normalized, _ := e.normalizeOwnerText(ctx, session, string(content))
+		reportContent = []byte(normalized)
+	}
 	artifact, _, err := e.reports.Create(ctx, &reportcomponent.CreateInput{
 		WorkspaceID:          session.WorkspaceID,
 		OwnerPrincipalID:     ownerPrincipalID,
@@ -672,7 +677,7 @@ func (e *Engine) executePublishReport(ctx context.Context, session *store.Qualit
 		Title:                input.Title,
 		Summary:              input.Summary,
 		ContentType:          format.ContentType,
-		Content:              content,
+		Content:              reportContent,
 		IdempotencyKey:       fmt.Sprintf("report-card:%s:%d:%s", session.ResourceID, session.WakeCount+1, hex.EncodeToString(sum[:])),
 	})
 	if err != nil {

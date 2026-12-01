@@ -3854,11 +3854,11 @@
     "ownedBy": "Owner: {name}",
     "permissionDeniedDescription": "You do not have access to this report.",
     "permissionDeniedTitle": "No access to this report",
-    "previewUnavailableDescription": "Only markdown reports can be previewed in this version. Download the original to read it.",
+    "previewUnavailableDescription": "This report format has no in-app reader. Download the original to read it.",
     "previewUnavailableTitle": "Preview is not available yet",
     "selectAgent": "Select an agent",
     "share": "Share",
-    "sharedBadge": "Shared",
+    "sharedBadge": "Shared with you",
     "sharedWithMe": "Shared with me",
     "sharing": {
       "candidatesFailed": "The member directory could not be loaded.",

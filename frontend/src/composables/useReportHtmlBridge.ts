@@ -125,6 +125,11 @@ function finiteNumber(value: unknown): number {
 
 /** Whether the page may open `href` itself instead of the report navigating. */
 export function isAllowedReportLink(href: string): boolean {
+  // A fragment is the report's own in-document navigation; the child handles
+  // it without asking the parent, and opening it in a tab would be a duplicate.
+  if (href.trimStart().startsWith("#")) {
+    return false;
+  }
   try {
     return LINK_PROTOCOLS.has(new URL(href, window.location.href).protocol);
   } catch {

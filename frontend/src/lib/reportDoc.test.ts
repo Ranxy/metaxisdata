@@ -76,6 +76,27 @@ describe("buildReportDoc", () => {
     );
   });
 
+  it("ignores a body close inside a textarea or title", () => {
+    const textarea = "<body><textarea></body></textarea></body>";
+    expect(build(textarea)).toBe(
+      "<body><textarea></body></textarea>" + BRIDGE + "</body>"
+    );
+    const title =
+      "<html><head><title></body></title></head><body>x</body></html>";
+    expect(build(title)).toBe(
+      "<html><head><title></body></title></head><body>x" +
+        BRIDGE +
+        "</body></html>"
+    );
+  });
+
+  it("ignores a body close inside a quoted attribute value", () => {
+    const content = '<body><div title="</body>">x</div></body></html>';
+    expect(build(content)).toBe(
+      '<body><div title="</body>">x</div>' + BRIDGE + "</body></html>"
+    );
+  });
+
   it("injects before the last body close when the document has several", () => {
     const content = "<body>one</body><div><body>two</body></div>";
     expect(build(content)).toBe(

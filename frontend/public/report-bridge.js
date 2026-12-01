@@ -339,8 +339,17 @@
     if (!target || typeof target.closest !== "function") {
       return;
     }
-    var anchor = target.closest("a[href]");
+    // <area> is a real link too; leaving it out let an image map navigate the
+    // sandboxed iframe itself instead of going through the parent allow list.
+    var anchor = target.closest("a[href], area[href]");
     if (!anchor) {
+      return;
+    }
+    var href = String(anchor.getAttribute("href") || "");
+    // A same-document fragment is the report's own table of contents: let the
+    // browser scroll the iframe. Opening it in a new tab would show a duplicate
+    // report page and break the in-document navigation.
+    if (href.charAt(0) === "#") {
       return;
     }
     // Never let the sandbox navigate itself: the parent decides whether a link
@@ -349,7 +358,7 @@
     event.stopPropagation();
     post({
       type: "link-clicked",
-      href: truncate(String(anchor.getAttribute("href") || ""), MAX_HREF),
+      href: truncate(href, MAX_HREF),
       text: truncate(normalizeText(anchor.textContent), MAX_TEXT),
     });
   }

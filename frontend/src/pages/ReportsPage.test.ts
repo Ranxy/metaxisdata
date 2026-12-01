@@ -154,7 +154,7 @@ describe("ReportsPage", () => {
 
     const shared = wrapper
       .findAllComponents(Badge)
-      .filter((badge) => badge.text() === "Shared");
+      .filter((badge) => badge.text() === "Shared with you");
     expect(shared).toHaveLength(1);
     wrapper.unmount();
   });

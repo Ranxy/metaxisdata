@@ -78,7 +78,7 @@ func (s *Store) CreateReport(ctx context.Context, message *ReportMessage) (*Repo
 			(resource_id, workspace_id, owner_principal_id, created_by_principal_id,
 			 agent_id, session_id, source, title, summary, content_type, size_bytes,
 			 sha256, blob_store, blob_key, period_start, period_end,
-			 workspace_visible, comments_enabled, idempotency_key)
+			 workspace_visible, idempotency_key)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
 			$15, $16, $17, $18, $19)
 		ON CONFLICT DO NOTHING
@@ -88,7 +88,7 @@ func (s *Store) CreateReport(ctx context.Context, message *ReportMessage) (*Repo
 		nullInt64(message.SessionID), message.Source, message.Title, message.Summary,
 		message.ContentType, message.SizeBytes, message.SHA256, message.BlobStore,
 		message.BlobKey, message.PeriodStart, message.PeriodEnd,
-		message.WorkspaceVisible, message.CommentsEnabled, message.IdempotencyKey)
+		message.WorkspaceVisible, message.IdempotencyKey)
 	created, err := scanReport(row)
 	if err == nil {
 		return created, true, nil

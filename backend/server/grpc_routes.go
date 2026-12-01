@@ -408,6 +408,9 @@ func configureGrpcRouters(
 	if err := v1pb.RegisterConnectedAppServiceHandler(ctx, mux, grpcConn); err != nil {
 		return err
 	}
+	if err := v1pb.RegisterReportServiceHandler(ctx, mux, grpcConn); err != nil {
+		return err
+	}
 	if err := v1pb.RegisterDataQualityServiceHandler(ctx, mux, grpcConn); err != nil {
 		return err
 	}

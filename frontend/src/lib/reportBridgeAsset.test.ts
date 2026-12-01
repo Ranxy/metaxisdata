@@ -51,7 +51,7 @@ describe("report bridge asset", () => {
   });
 
   it("intercepts links and Escape in both modes", () => {
-    expect(bridgeSource).toContain('target.closest("a[href]")');
+    expect(bridgeSource).toContain('target.closest("a[href], area[href]")');
     expect(bridgeSource).toContain("event.preventDefault()");
     expect(bridgeSource).toContain("event.stopPropagation()");
     expect(bridgeSource).toContain('event.key === "Escape"');

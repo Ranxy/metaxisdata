@@ -87,11 +87,11 @@ func (s *Service) Create(ctx context.Context, input *CreateInput) (*store.Report
 	if input.Title == "" {
 		input.Title = "Report"
 	}
-	if len(input.Title) > 200 {
-		input.Title = input.Title[:200]
+	if runes := []rune(input.Title); len(runes) > 200 {
+		input.Title = string(runes[:200])
 	}
-	if len(input.Summary) > 2000 {
-		input.Summary = input.Summary[:2000]
+	if runes := []rune(input.Summary); len(runes) > 2000 {
+		input.Summary = string(runes[:2000])
 	}
 
 	if input.IdempotencyKey != "" {
@@ -101,6 +101,18 @@ func (s *Service) Create(ctx context.Context, input *CreateInput) (*store.Report
 			return nil, false, err
 		}
 		if existing != nil {
+			// A retried publish may find the row a crashed previous attempt left
+			// PENDING. The bytes are the same input, so finish the two-phase write
+			// instead of returning an unreadable artifact.
+			if existing.ReadyAt == nil {
+				if err := s.putContent(ctx, existing.BlobStore, existing.BlobKey, input.Content); err != nil {
+					return nil, false, err
+				}
+				if err := s.store.MarkReportReady(ctx, existing.ID); err != nil {
+					return nil, false, err
+				}
+				existing.ReadyAt = ptrTime(time.Now())
+			}
 			return existing, false, nil
 		}
 	}

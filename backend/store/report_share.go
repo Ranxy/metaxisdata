@@ -151,7 +151,7 @@ func (s *Store) SearchReportShareCandidates(ctx context.Context, query string, l
 	rows, err := s.GetDB().QueryContext(ctx, `
 		(SELECT 'users/' || id::text AS member, 'USER' AS member_type, name AS display_name
 		 FROM principal
-		 WHERE deleted = FALSE AND type = 'END_USER' AND (name ILIKE $1 OR email ILIKE $1)
+		 WHERE deleted = FALSE AND type = 'END_USER' AND name ILIKE $1
 		 ORDER BY name LIMIT $2)
 		UNION ALL
 		(SELECT 'groups/' || email AS member, 'GROUP' AS member_type, name AS display_name

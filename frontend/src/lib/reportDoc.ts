@@ -22,9 +22,6 @@ export interface ReportDocOptions {
   bridgeURL: string;
 }
 
-const INJECTION_TOKEN =
-  /<!--|-->|<script(?=[\s>/])|<\/script(?=[\s>/])|<style(?=[\s>/])|<\/style(?=[\s>/])|<\/body\s*>|<\/html\s*>/gi;
-
 interface InjectionPoints {
   /** Offsets of every safe `</body>`, in document order. */
   body: number[];
@@ -32,49 +29,122 @@ interface InjectionPoints {
   html: number[];
 }
 
+const RAW_TEXT_ELEMENTS = new Set(["script", "style", "textarea", "title"]);
+
+function isAsciiLetter(character: string): boolean {
+  const code = character.charCodeAt(0);
+  return (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
+}
+
+function isTagNameCharacter(character: string): boolean {
+  const code = character.charCodeAt(0);
+  return (
+    isAsciiLetter(character) ||
+    (code >= 0x30 && code <= 0x39) ||
+    character === "-" ||
+    character === ":" ||
+    character === "_"
+  );
+}
+
 /**
- * Scans once, ignoring tags that only appear inside a comment or inside a
- * script/style element's raw text. HTML parsing ends a script at the first
- * `</script>` regardless of JS strings, so this matches what the browser does.
+ * Finds the end of a tag starting at `index` (just after the tag name), taking
+ * quoted attribute values into account so a `>` inside an attribute does not end
+ * the tag early. Returns the index after the closing `>`.
+ */
+function skipTag(content: string, index: number): number {
+  let quote = "";
+  for (let cursor = index; cursor < content.length; cursor += 1) {
+    const character = content[cursor];
+    if (quote !== "") {
+      if (character === quote) {
+        quote = "";
+      }
+      continue;
+    }
+    if (character === '"' || character === "'") {
+      quote = character;
+    } else if (character === ">") {
+      return cursor + 1;
+    }
+  }
+  return content.length;
+}
+
+/**
+ * Scans the document once and records the offsets of safe `</body>` and
+ * `</html>` end tags. It tracks comments, quoted attribute values and raw-text
+ * elements (`script`, `style`, `textarea`, `title`), because a tag-looking string
+ * in any of those is not a document close. A malformed document simply yields no
+ * safe point and the bridge is appended at the end.
  */
 function scanInjectionPoints(content: string): InjectionPoints {
   const points: InjectionPoints = { body: [], html: [] };
-  let state: "text" | "comment" | "script" | "style" = "text";
+  const lower = content.toLowerCase();
+  let state: "text" | "comment" | "rawtext" = "text";
+  let rawTextElement = "";
+  let index = 0;
 
-  for (const match of content.matchAll(INJECTION_TOKEN)) {
-    const token = match[0].toLowerCase();
-    const offset = match.index ?? 0;
+  while (index < content.length) {
+    if (state === "text") {
+      if (content.startsWith("<!--", index)) {
+        state = "comment";
+        index += 4;
+        continue;
+      }
+      if (content[index] !== "<") {
+        index += 1;
+        continue;
+      }
+      let cursor = index + 1;
+      let closing = false;
+      if (lower[cursor] === "/") {
+        closing = true;
+        cursor += 1;
+      }
+      const nameStart = cursor;
+      while (cursor < content.length && isTagNameCharacter(content[cursor])) {
+        cursor += 1;
+      }
+      const name = lower.slice(nameStart, cursor);
+      if (name === "") {
+        index += 1;
+        continue;
+      }
+      if (closing) {
+        if (name === "body") {
+          points.body.push(index);
+        } else if (name === "html") {
+          points.html.push(index);
+        }
+      } else if (RAW_TEXT_ELEMENTS.has(name)) {
+        state = "rawtext";
+        rawTextElement = name;
+        index = cursor;
+        continue;
+      }
+      index = skipTag(content, cursor);
+      continue;
+    }
 
     if (state === "comment") {
-      if (token === "-->") {
-        state = "text";
+      const close = content.indexOf("-->", index);
+      if (close < 0) {
+        break;
       }
-      continue;
-    }
-    if (state === "script") {
-      if (token.startsWith("</script")) {
-        state = "text";
-      }
-      continue;
-    }
-    if (state === "style") {
-      if (token.startsWith("</style")) {
-        state = "text";
-      }
+      state = "text";
+      index = close + 3;
       continue;
     }
 
-    if (token === "<!--") {
-      state = "comment";
-    } else if (token.startsWith("<script")) {
-      state = "script";
-    } else if (token.startsWith("<style")) {
-      state = "style";
-    } else if (token.startsWith("</body")) {
-      points.body.push(offset);
-    } else if (token.startsWith("</html")) {
-      points.html.push(offset);
+    // Raw text: the browser ends it at the first matching close tag, regardless
+    // of JS strings or quoted text inside.
+    const close = lower.indexOf(`</${rawTextElement}`, index);
+    if (close < 0) {
+      break;
     }
+    state = "text";
+    index = skipTag(content, close + rawTextElement.length + 2);
   }
 
   return points;

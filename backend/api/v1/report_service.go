@@ -46,7 +46,7 @@ func (s *ReportService) GetReport(ctx context.Context, req *connect.Request[v1pb
 	if !allowed {
 		return nil, reportNotFound(message.ResourceID)
 	}
-	view, err := s.convertReport(ctx, workspaceID, message)
+	view, err := s.convertReport(ctx, workspaceID, message, true)
 	if err != nil {
 		return nil, err
 	}
@@ -86,13 +86,9 @@ func (s *ReportService) ListReports(ctx context.Context, req *connect.Request[v1
 		if err != nil {
 			return nil, err
 		}
-		if admin {
-			find.All = true
-		} else {
-			find.SharedOnly = true
-			find.SharedWith = members
-			find.OwnerPrincipalID = int32(currentUserID(ctx))
-		}
+		find.SharedOnly = true
+		find.SharedWith = members
+		find.OwnerPrincipalID = int32(currentUserID(ctx))
 	case v1pb.ReportListView_REPORT_LIST_VIEW_AGENT:
 		agentID, err := s.reportListingAgent(ctx, req.Msg.GetAgent(), admin)
 		if err != nil {
@@ -109,10 +105,11 @@ func (s *ReportService) ListReports(ctx context.Context, req *connect.Request[v1
 				errors.New("listing every report requires reports.manageAll"))
 		}
 		find.All = true
+	case v1pb.ReportListView_REPORT_LIST_VIEW_OWNED:
+		find.OwnerPrincipalID = int32(currentUserID(ctx))
 	default:
-		// UNSPECIFIED and OWNED list the caller's own reports; an administrator
-		// may list everything with an explicit ALL request (or when the default
-		// view of an administrator is used).
+		// UNSPECIFIED defaults to the caller's own reports for a member and to
+		// everything for an administrator; an explicit OWNED stays owner-only.
 		if admin {
 			find.All = true
 		} else {
@@ -129,7 +126,7 @@ func (s *ReportService) ListReports(ctx context.Context, req *connect.Request[v1
 	}
 	response := &v1pb.ListReportsResponse{}
 	for _, message := range reports {
-		view, err := s.convertReport(ctx, workspaceID, message)
+		view, err := s.convertReport(ctx, workspaceID, message, false)
 		if err != nil {
 			return nil, err
 		}
@@ -312,7 +309,7 @@ func (s *ReportService) reportListingAgent(ctx context.Context, agentName string
 // convertReport projects one row into the API message. The owner display name
 // is read for the list/card and is cheap (one indexed primary-key read per row
 // on a bounded page).
-func (s *ReportService) convertReport(ctx context.Context, workspaceID string, message *store.ReportMessage) (*v1pb.Report, error) {
+func (s *ReportService) convertReport(ctx context.Context, workspaceID string, message *store.ReportMessage, withSharing bool) (*v1pb.Report, error) {
 	view := &v1pb.Report{
 		Name:       common.FormatReport(workspaceID, message.ResourceID),
 		Title:      message.Title,
@@ -362,7 +359,7 @@ func (s *ReportService) convertReport(ctx context.Context, workspaceID string, m
 		view.ViewerPermissions = []string{string(permission.ReportsRead)}
 		view.SharedWithYou = true
 	}
-	if admin || (message.OwnerPrincipalID > 0 && int32(currentUserID(ctx)) == message.OwnerPrincipalID) {
+	if withSharing && (admin || (message.OwnerPrincipalID > 0 && int32(currentUserID(ctx)) == message.OwnerPrincipalID)) {
 		sharing, err := s.reportSharing(ctx, message)
 		if err != nil {
 			return nil, err
@@ -506,7 +503,7 @@ func (s *ReportService) SetReportSharing(ctx context.Context, req *connect.Reque
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to update the report sharing"))
 	}
 	message.WorkspaceVisible = req.Msg.GetWorkspaceVisible()
-	view, err := s.convertReport(ctx, workspaceID, message)
+	view, err := s.convertReport(ctx, workspaceID, message, true)
 	if err != nil {
 		return nil, err
 	}
@@ -566,6 +563,7 @@ func (s *ReportService) validateReportShareMembers(ctx context.Context, members 
 			if user == nil || user.MemberDeleted || user.Type != storepb.PrincipalType_END_USER {
 				return nil, connectErrorInvalid("share member %q is not a workspace user", member)
 			}
+			member = common.FormatUserUID(userID)
 		case strings.HasPrefix(member, common.GroupPrefix):
 			email, err := common.GetGroupEmail(member)
 			if err != nil {
@@ -578,6 +576,7 @@ func (s *ReportService) validateReportShareMembers(ctx context.Context, members 
 			if group == nil {
 				return nil, connectErrorInvalid("share member %q is not a workspace group", member)
 			}
+			member = common.FormatGroupEmail(email)
 		default:
 			return nil, connectErrorInvalid("share member %q must be users/{id} or groups/{email}", member)
 		}

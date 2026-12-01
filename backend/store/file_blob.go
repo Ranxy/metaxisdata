@@ -77,7 +77,10 @@ const deleteOrphanFileBlobsQuery = `DELETE FROM file_blob b
 	WHERE b.created_at < $1
 		AND NOT EXISTS (
 			SELECT 1 FROM quality_agent_file f
-			WHERE f.blob_store = $2 AND f.blob_key = b.key)`
+			WHERE f.blob_store = $2 AND f.blob_key = b.key)
+		AND NOT EXISTS (
+			SELECT 1 FROM report r
+			WHERE r.blob_store = $2 AND r.blob_key = b.key)`
 
 func deleteOrphanFileBlobsArgs(olderThan time.Time, backend string) []any {
 	return []any{olderThan.UTC(), backend}
