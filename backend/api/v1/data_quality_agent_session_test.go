@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
+	"github.com/Ranxy/metaxisdata/backend/common/permission"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/store"
@@ -261,7 +262,9 @@ func TestCallerCanReadQualityAgentThreadServesTheLeadToAnAdministratorInDebugMod
 
 	var debug atomic.Bool
 	debug.Store(true)
-	service := &DataQualityService{}
+	service := &DataQualityService{iam: &fakeChecker{granted: map[permission.Permission]bool{
+		permission.DataQualityAgentsManage: true,
+	}}}
 	service.SetRuntimeDebug(&debug)
 	ctx := context.WithValue(context.Background(), common.UserContextKey, &store.UserMessage{ID: 7})
 	allowed, err := service.callerCanReadQualityAgentThread(ctx, &store.QualityAgentSessionMessage{
@@ -269,6 +272,23 @@ func TestCallerCanReadQualityAgentThreadServesTheLeadToAnAdministratorInDebugMod
 	})
 	require.NoError(t, err)
 	require.True(t, allowed)
+}
+
+// The table's CHECK admits only LEAD and SUBAGENT; a row outside both must fail
+// closed rather than fall into the permissive product rule.
+func TestCallerCanReadQualityAgentThreadFailsClosedForAnUnknownRole(t *testing.T) {
+	t.Parallel()
+
+	var debug atomic.Bool
+	debug.Store(true)
+	service := &DataQualityService{iam: &fakeChecker{granted: map[permission.Permission]bool{
+		permission.DataQualityAgentsManage: true,
+	}}}
+	service.SetRuntimeDebug(&debug)
+	ctx := context.WithValue(context.Background(), common.UserContextKey, &store.UserMessage{ID: 7})
+	allowed, err := service.callerCanReadQualityAgentThread(ctx, &store.QualityAgentSessionMessage{})
+	require.NoError(t, err)
+	require.False(t, allowed)
 }
 
 func TestCallerCanReadQualityAgentThreadHidesTheLeadFromANonAdministrator(t *testing.T) {

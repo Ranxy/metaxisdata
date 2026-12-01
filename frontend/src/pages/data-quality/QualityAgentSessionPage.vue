@@ -24,16 +24,16 @@
       <AlertDescription>{{ error }}</AlertDescription>
     </Alert>
 
-    <Alert class="shrink-0">
+    <Alert
+      v-if="session"
+      class="shrink-0"
+    >
       <Info class="h-4 w-4" />
       <AlertDescription>
         {{
-          t(
-            session?.role === QualityAgentSessionRole.LEAD
-              ? "qualityAgent.leadSessionBanner"
-              : "qualityAgent.subagentBanner",
-            { agent: agentLabel }
-          )
+          session.role === QualityAgentSessionRole.LEAD
+            ? t("qualityAgent.leadSessionBanner")
+            : t("qualityAgent.subagentBanner", { agent: agentLabel })
         }}
       </AlertDescription>
     </Alert>

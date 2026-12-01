@@ -367,13 +367,20 @@ func (s *DataQualityService) callerCanReadQualityAgent(ctx context.Context, agen
 // read instead: administrators only, and only while the process runtime debug
 // switch is on.
 func (s *DataQualityService) callerCanReadQualityAgentThread(ctx context.Context, session *store.QualityAgentSessionMessage) (bool, error) {
-	if session.Role == storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD {
+	switch session.Role {
+	case storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD:
 		if !s.debugViewEnabled() {
 			return false, nil
 		}
 		return s.callerIsQualityAgentAdmin(ctx)
+	case storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_SUBAGENT:
+		return s.callerCanReadQualityAgent(ctx, session.AgentID)
+	default:
+		// The table's CHECK admits only LEAD and SUBAGENT. A row outside those is
+		// not a product surface, so it fails closed instead of falling into the
+		// permissive product rule.
+		return false, nil
 	}
-	return s.callerCanReadQualityAgent(ctx, session.AgentID)
 }
 
 // convertQualityAgentSessionToV1 renders one session. "Running" is derived from the

@@ -31815,8 +31815,11 @@ restart resets them and they roll over at 00:00 UTC.</p></td>
                 <td>GetQualityAgentSession</td>
                 <td><a href="#metaxisdata.v1.GetQualityAgentSessionRequest">GetQualityAgentSessionRequest</a></td>
                 <td><a href="#metaxisdata.v1.QualityAgentSession">QualityAgentSession</a></td>
-                <td><p>Read one session&#39;s durable state. The owner and administrators may read; the
-list and detail of a session are product reads, so they are not audited.</p></td>
+                <td><p>Read one session&#39;s durable state. A target work session is readable by the
+agent&#39;s owner and administrators; the agent&#39;s lead session is a developer
+read, served only to administrators while the process runtime debug switch is
+on and NotFound otherwise. The list and detail of a session are product
+reads, so they are not audited.</p></td>
               </tr>
             
               <tr>
@@ -31839,9 +31842,11 @@ detail after a restart-limit/internal-error block; it is not a product action.</
                 <td>ListQualityAgentSessionMessages</td>
                 <td><a href="#metaxisdata.v1.ListQualityAgentSessionMessagesRequest">ListQualityAgentSessionMessagesRequest</a></td>
                 <td><a href="#metaxisdata.v1.ListQualityAgentSessionMessagesResponse">ListQualityAgentSessionMessagesResponse</a></td>
-                <td><p>Read one session&#39;s transcript. after_seq polls for new messages. The owner and
-administrators may read; the transcript is product data, so reads are not
-audited, while waking a stuck session above remains an audited administrator
+                <td><p>Read one session&#39;s transcript. after_seq polls for new messages. A target
+work session is product data readable by the agent&#39;s owner and administrators;
+the lead session&#39;s internal transcript is an administrator-only developer read
+served only while the process runtime debug switch is on. Reads are not
+audited, while waking a stuck session above remains the audited administrator
 action.</p></td>
               </tr>
             

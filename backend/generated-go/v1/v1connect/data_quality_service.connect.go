@@ -613,8 +613,11 @@ type DataQualityServiceClient interface {
 	// settings, with server defaults resolved). The counters are process state: a
 	// restart resets them and they roll over at 00:00 UTC.
 	GetQualityLLMUsage(context.Context, *connect.Request[v1.GetQualityLLMUsageRequest]) (*connect.Response[v1.QualityLLMUsage], error)
-	// Read one session's durable state. The owner and administrators may read; the
-	// list and detail of a session are product reads, so they are not audited.
+	// Read one session's durable state. A target work session is readable by the
+	// agent's owner and administrators; the agent's lead session is a developer
+	// read, served only to administrators while the process runtime debug switch is
+	// on and NotFound otherwise. The list and detail of a session are product
+	// reads, so they are not audited.
 	GetQualityAgentSession(context.Context, *connect.Request[v1.GetQualityAgentSessionRequest]) (*connect.Response[v1.QualityAgentSession], error)
 	// List the workspace's sessions by newest activity first. An administrator sees
 	// every session; the owner must filter by an agent they own.
@@ -622,9 +625,11 @@ type DataQualityServiceClient interface {
 	// Resume a stuck session. Administrator-only recovery, used from the work-session
 	// detail after a restart-limit/internal-error block; it is not a product action.
 	ResumeQualityAgentSession(context.Context, *connect.Request[v1.ResumeQualityAgentSessionRequest]) (*connect.Response[v1.QualityAgentSession], error)
-	// Read one session's transcript. after_seq polls for new messages. The owner and
-	// administrators may read; the transcript is product data, so reads are not
-	// audited, while waking a stuck session above remains an audited administrator
+	// Read one session's transcript. after_seq polls for new messages. A target
+	// work session is product data readable by the agent's owner and administrators;
+	// the lead session's internal transcript is an administrator-only developer read
+	// served only while the process runtime debug switch is on. Reads are not
+	// audited, while waking a stuck session above remains the audited administrator
 	// action.
 	ListQualityAgentSessionMessages(context.Context, *connect.Request[v1.ListQualityAgentSessionMessagesRequest]) (*connect.Response[v1.ListQualityAgentSessionMessagesResponse], error)
 	// Download one delivered file's bytes, streamed in slices. Only the agent's
@@ -2007,8 +2012,11 @@ type DataQualityServiceHandler interface {
 	// settings, with server defaults resolved). The counters are process state: a
 	// restart resets them and they roll over at 00:00 UTC.
 	GetQualityLLMUsage(context.Context, *connect.Request[v1.GetQualityLLMUsageRequest]) (*connect.Response[v1.QualityLLMUsage], error)
-	// Read one session's durable state. The owner and administrators may read; the
-	// list and detail of a session are product reads, so they are not audited.
+	// Read one session's durable state. A target work session is readable by the
+	// agent's owner and administrators; the agent's lead session is a developer
+	// read, served only to administrators while the process runtime debug switch is
+	// on and NotFound otherwise. The list and detail of a session are product
+	// reads, so they are not audited.
 	GetQualityAgentSession(context.Context, *connect.Request[v1.GetQualityAgentSessionRequest]) (*connect.Response[v1.QualityAgentSession], error)
 	// List the workspace's sessions by newest activity first. An administrator sees
 	// every session; the owner must filter by an agent they own.
@@ -2016,9 +2024,11 @@ type DataQualityServiceHandler interface {
 	// Resume a stuck session. Administrator-only recovery, used from the work-session
 	// detail after a restart-limit/internal-error block; it is not a product action.
 	ResumeQualityAgentSession(context.Context, *connect.Request[v1.ResumeQualityAgentSessionRequest]) (*connect.Response[v1.QualityAgentSession], error)
-	// Read one session's transcript. after_seq polls for new messages. The owner and
-	// administrators may read; the transcript is product data, so reads are not
-	// audited, while waking a stuck session above remains an audited administrator
+	// Read one session's transcript. after_seq polls for new messages. A target
+	// work session is product data readable by the agent's owner and administrators;
+	// the lead session's internal transcript is an administrator-only developer read
+	// served only while the process runtime debug switch is on. Reads are not
+	// audited, while waking a stuck session above remains the audited administrator
 	// action.
 	ListQualityAgentSessionMessages(context.Context, *connect.Request[v1.ListQualityAgentSessionMessagesRequest]) (*connect.Response[v1.ListQualityAgentSessionMessagesResponse], error)
 	// Download one delivered file's bytes, streamed in slices. Only the agent's

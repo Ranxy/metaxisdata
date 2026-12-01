@@ -15,20 +15,34 @@
     </div>
 
     <PageState :loading="!debugLoaded">
-      <!-- The developer view is gated by the workspace runtime debug switch and is
+      <!-- The developer view is gated by the runtime debug switch and is
            administrator-only: the tab is hidden otherwise, and a direct visit
-           explains the missing switch instead of showing a raw error. -->
+           explains which of the two is missing instead of showing a raw error. -->
       <div
         v-if="!canReadDebugView"
         class="grid min-h-[24rem] flex-1 place-items-center rounded-lg border border-dashed border-border/70 p-8"
       >
         <div class="max-w-md space-y-1 text-center">
-          <p class="font-medium">{{ t("qualityAgent.debugOffTitle") }}</p>
+          <p class="font-medium">
+            {{
+              t(
+                debugOnButNotAdmin
+                  ? "qualityAgent.debugAdminOnlyTitle"
+                  : "qualityAgent.debugOffTitle"
+              )
+            }}
+          </p>
           <p class="text-sm text-muted-foreground">
-            {{ t("qualityAgent.debugOffHint") }}
+            {{
+              t(
+                debugOnButNotAdmin
+                  ? "qualityAgent.debugAdminOnlyHint"
+                  : "qualityAgent.debugOffHint"
+              )
+            }}
           </p>
           <Button
-            v-if="canOpenSettings"
+            v-if="canOpenSettings && !debugOnButNotAdmin"
             variant="outline"
             size="sm"
             class="mt-3"
@@ -69,7 +83,7 @@
           </template>
 
           <div
-            v-if="messages.length === 0"
+            v-if="!session"
             class="grid min-h-[24rem] flex-1 place-items-center rounded-lg border border-dashed border-border/70"
           >
             <p class="text-sm text-muted-foreground">
@@ -96,7 +110,6 @@
                     {{ t("qualityAgent.roleLead") }}
                   </Badge>
                   <Badge
-                    v-if="session"
                     :variant="agentSessionStateVariant(session.state)"
                   >
                     {{ t(agentSessionStateKey(session.state)) }}
@@ -121,7 +134,10 @@
                 </template>
               </PageHeader>
 
-              <Card v-if="session">
+              <!-- At xl the run state is a card in the rail; below it the rail
+                   stacks above the transcript, so it folds into one disclosure
+                   instead of eating the pane's height. -->
+              <Card class="hidden xl:block">
                 <CardHeader class="border-b">
                   <CardTitle class="text-base">
                     {{ t("qualityAgent.runPanelTitle") }}
@@ -141,8 +157,46 @@
                   />
                 </CardContent>
               </Card>
+              <Collapsible class="rounded-lg border border-border/70 bg-card shadow-e1 xl:hidden">
+                <CollapsibleTrigger
+                  class="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm hover:bg-accent/40"
+                >
+                  <span
+                    class="h-2 w-2 shrink-0 rounded-full"
+                    :class="heartbeat.running ? 'bg-info' : 'bg-muted-foreground/40'"
+                  />
+                  <span class="truncate font-medium">{{ statusLabel }}</span>
+                  <span
+                    class="ml-auto flex shrink-0 items-center gap-3 text-xs tabular-nums text-muted-foreground"
+                  >
+                    <span>
+                      {{ t("qualityAgent.sessionWakes") }}
+                      {{ session.wakeCount }}
+                    </span>
+                    <ChevronDown class="h-4 w-4" />
+                  </span>
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <div class="border-t px-4 py-3">
+                    <QualityAgentRunState
+                      :session="session"
+                      :heartbeat="heartbeat"
+                      :status-label="statusLabel"
+                      :next-wake-label="nextWakeLabel"
+                      :last-activity-label="lastActivityLabel"
+                      :current-turn="currentTurn"
+                      :poll-error="pollError"
+                      :agent-model="agent?.providerModel"
+                      :agent-model-known="agent !== undefined"
+                    />
+                  </div>
+                </CollapsibleContent>
+              </Collapsible>
 
-              <Card>
+              <!-- The resource names are developer detail, not a phone reading
+                   surface: below xl they would push the transcript out of the
+                   workbench. -->
+              <Card class="hidden xl:block">
                 <CardHeader class="border-b">
                   <CardTitle class="text-base">
                     {{ t("qualityAgent.debugFacts") }}
@@ -189,7 +243,18 @@
               class="order-2 flex min-h-[24rem] min-w-0 flex-1 flex-col overflow-hidden xl:order-1"
             >
               <CardContent class="flex min-h-0 flex-1 flex-col p-0">
-                <div class="relative flex min-h-0 flex-1 flex-col">
+                <div
+                  v-if="messages.length === 0"
+                  class="grid flex-1 place-items-center"
+                >
+                  <p class="text-sm text-muted-foreground">
+                    {{ t("qualityAgent.debugEmpty") }}
+                  </p>
+                </div>
+                <div
+                  v-else
+                  class="relative flex min-h-0 flex-1 flex-col"
+                >
                   <!-- The transcript pane: the only scroll container besides the
                        shell. It opens at the newest row and follows the wake while
                        the reader stays at the bottom; scrolling back stops the
@@ -237,8 +302,9 @@
                       >
                         {{ loadEarlierError }}
                       </p>
+                      <!-- The transcript stays mounted when an older page
+                           fails: the error is an extra row, not a replacement. -->
                       <QualityAgentTranscript
-                        v-else
                         :rows="rows"
                         :windowed="windowed"
                         :root="scrollerRef"
@@ -273,8 +339,26 @@
 </template>
 
 <script setup lang="ts">
+/**
+ * The lead agent's raw run context for developers.
+ *
+ * This is not the owner conversation: it renders the internal transcript the
+ * engine already stores (system prompt, wake instruction, reasoning, tool calls
+ * and results, runner notes, compaction) through the same workbench the Team
+ * transcript uses. It opens at the newest wake and follows it, with history
+ * behind an explicit "load earlier" control rather than the product transcript's
+ * unread cursor: a developer watching a run wants the live tail, not a reading
+ * position. The server serves it only to administrators while the runtime debug
+ * switch is on; this page only mirrors that rule.
+ */
 import { Code } from "@connectrpc/connect";
-import { ArrowDown, Info, Loader2, RefreshCcw } from "lucide-vue-next";
+import {
+  ArrowDown,
+  ChevronDown,
+  Info,
+  Loader2,
+  RefreshCcw,
+} from "lucide-vue-next";
 import {
   computed,
   nextTick,
@@ -301,6 +385,11 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { useChatScroll } from "@/composables/useChatScroll";
 import { useDebugMode } from "@/composables/useDebugMode";
 import { useErrorMessage } from "@/composables/useErrorHandler";
@@ -389,6 +478,15 @@ const canReadDebugView = computed(
 );
 const canOpenSettings = computed(() =>
   authStore.hasPermission("metaxisdata.settings.update")
+);
+/**
+ * The switch can be on for a caller the server still refuses (a custom role
+ * holding `settings.get` without `agents.manage`). Saying "debug mode is off"
+ * there would send them to a switch that is already on, so the page names the
+ * actual reason.
+ */
+const debugOnButNotAdmin = computed(
+  () => debugEnabled.value && !canReadDebugView.value
 );
 
 const rows = computed(() => buildAgentTranscriptRows(messages.value));
@@ -505,6 +603,19 @@ async function land() {
   landed.value = true;
 }
 
+/**
+ * A NotFound on a lead read means the developer read was closed (the runtime
+ * switch was turned off, possibly on another replica), not that the session is
+ * gone. Re-read the switch and let the caller fall back to the closed state.
+ */
+async function debugViewClosed(err: unknown): Promise<boolean> {
+  if (errorCode(err) !== Code.NotFound) {
+    return false;
+  }
+  await refreshDebugMode();
+  return !canReadDebugView.value;
+}
+
 async function load() {
   if (disposed) {
     return;
@@ -529,7 +640,13 @@ async function load() {
     await Promise.all([loadSession(), loadMessages(undefined, generation)]);
   } catch (err) {
     if (generation === loadGeneration) {
-      loadError.value = formatError(err);
+      if (await debugViewClosed(err)) {
+        session.value = undefined;
+        messages.value = [];
+        loadError.value = "";
+      } else {
+        loadError.value = formatError(err);
+      }
     }
     return;
   } finally {
@@ -619,15 +736,12 @@ async function poll(signal: AbortSignal) {
  * gone": re-read the switch, stop polling and show the closed state again.
  */
 async function handlePollError(err: unknown) {
-  if (errorCode(err) === Code.NotFound) {
-    await refreshDebugMode();
-    if (!canReadDebugView.value) {
-      fastPolling.stop();
-      idlePolling.stop();
-      session.value = undefined;
-      messages.value = [];
-      return;
-    }
+  if (await debugViewClosed(err)) {
+    fastPolling.stop();
+    idlePolling.stop();
+    session.value = undefined;
+    messages.value = [];
+    return;
   }
   pollError.value = formatError(err);
 }
@@ -672,7 +786,7 @@ watch(
 
 // The route carries the agent, so a link from one agent's debug view to
 // another's reuses this component; reset everything before loading the next one.
-watch(agentName, () => {
+watch(agentName, async () => {
   fastPolling.stop();
   idlePolling.stop();
   agent.value = undefined;
@@ -684,7 +798,11 @@ watch(agentName, () => {
   loadEarlierError.value = "";
   landed.value = false;
   pinned.value = true;
-  void reload();
+  await refreshDebugMode();
+  if (!canReadDebugView.value) {
+    return;
+  }
+  await reload();
 });
 
 async function jumpToLatest() {

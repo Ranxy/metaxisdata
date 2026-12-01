@@ -950,6 +950,18 @@ func TestHTTPAgentLeadTranscriptIsADebugRead(t *testing.T) {
 		&v1pb.ListQualityAgentSessionMessagesRequest{Parent: conversation}))
 	require.NoError(t, err)
 
+	// The switch is about the lead session only: a target work session keeps its
+	// owner-or-administrator product rule while the switch is on (and a future
+	// change that gates every session on the switch must fail this).
+	subagentSession := f.waitForTargetSession(t)
+	subagent, err := f.dataQuality.GetQualityAgentSession(f.ctx, withToken(f.ownerToken,
+		&v1pb.GetQualityAgentSessionRequest{Name: subagentSession.GetName()}))
+	require.NoError(t, err)
+	require.Equal(t, v1pb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_SUBAGENT, subagent.Msg.GetRole())
+	_, err = f.dataQuality.ListQualityAgentSessionMessages(f.ctx, withToken(f.ownerToken,
+		&v1pb.ListQualityAgentSessionMessagesRequest{Parent: subagentSession.GetName()}))
+	require.NoError(t, err)
+
 	// The owner is not an administrator, so the lead transcript stays hidden from
 	// them even in debug mode, and the answer does not disclose that it exists.
 	_, err = f.dataQuality.GetQualityAgentSession(f.ctx, withToken(f.ownerToken,

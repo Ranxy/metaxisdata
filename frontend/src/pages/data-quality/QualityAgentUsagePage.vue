@@ -731,12 +731,7 @@ const windowSummary = computed<UsageWindowSummary | undefined>(() => {
  * first; the client re-pins it so the row order does not depend on the server's
  * sort for the one row that is not a subagent.
  */
-/**
- * The lead row opens the developer debug view, and only while that view exists:
- * the lead has no product session page (the owner conversation is the product
- * read), so an unavailable debug view leaves the name as plain text instead of a
- * dead link to a session the server refuses.
- */
+/** The lead row links to the developer view only while that view is available. */
 const authStore = useAuthStore();
 const { enabled: debugEnabled, refresh: refreshDebugMode } = useDebugMode();
 void refreshDebugMode();
@@ -764,6 +759,12 @@ function heartbeat(row: QualityAgentUsageSession) {
   return agentSessionHeartbeat(row);
 }
 
+/**
+ * The lead row opens the developer debug view, and only while that view exists:
+ * the lead has no product session page (the owner conversation is the product
+ * read), so an unavailable debug view leaves the name as plain text instead of a
+ * dead link to a session the server refuses.
+ */
 function sessionRoute(row: QualityAgentUsageSession) {
   if (row.role === QualityAgentSessionRole.LEAD) {
     return canOpenDebugView.value

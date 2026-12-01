@@ -15,7 +15,7 @@ ones they own.
 - **An agent's home** is its working page: the conversation with its owner, its **Team**, its **Patrol reports**, its
 **Needs you** ask list, its auto-adoption setting, and its scope and state. A breadcrumb and the **Conversation / Team /
 Usage / Drafts** tabs keep the agent and its views visible; an administrator sees a fifth **Debug** tab while the
-workspace runtime debug mode is on (see **Debug** below). The conversation opens where you stopped reading, with a
+runtime debug mode is on (see **Debug** below). The conversation opens where you stopped reading, with a
 **New messages** line there (or at the top of the newest page when more arrived than it holds); on a first visit in this
 browser, or after its storage was cleared, it opens on the newest reply and that landing counts as read. It marks the
 replies after the line until you catch up, loads older history when you scroll to the top, and **Jump to latest** returns
@@ -41,11 +41,13 @@ administrators can read it; only an administrator can resume a stuck session.
 shows the lead conversation's transcript the way the Team view shows a subagent's: what woke it, the system prompt and
 the wake instruction, its reasoning when the model returns it, every tool call with arguments and result, its answer,
 the runner's turn-by-turn notes folded per wake, compaction checkpoints, and the run-state rail with the context the
-last model call used. It is read-only and only reads what the transcript already stores, so a wake's model output
-written before the view was opened is all there. The tab appears only for a workspace administrator and only while
+last model call used. It is read-only: opening it does not change the run, and the wakes stored
+before the view was opened are there. The transcript is written while the agent runs and is best-effort — a
+failed write is logged and the wake continues, and long payloads are bounded (a tool result or a reasoning
+block can be marked truncated) — so read it as what was recorded, not as a guaranteed complete record. The tab appears only for a workspace administrator and only while
 **Settings → General → Debug mode** is on; without it the page says the switch is off. Debug mode is the runtime
-diagnostics switch: it also raises the server's log level, opens `/debug/pprof` and lets panic handlers return stack
-traces, it is not persisted (a restart returns to the server's `--debug` state), and on more than one server replica
+diagnostics switch: it also raises the server's log level, opens `/debug/pprof` (served without authentication to anyone
+who can reach the server) and lets panic handlers return stack traces, it is not persisted (a restart returns to the server's `--debug` state), and on more than one server replica
 each replica has its own value. Turn it off again when you are done. The main agent's internal transcript is served by
 the same session reads the Team view uses, but only to administrators in debug mode; a target subagent keeps its
 owner-or-administrator rule.
