@@ -1126,6 +1126,13 @@ func escapeMarkdownLabel(label string) string {
 
 // renderOwnerMarkdown replaces each resolved token with a markdown link to its
 // canonical route; an unresolved token keeps the text the model wrote.
+//
+// The link text is the citation number whenever the entity has one, no matter
+// which form the model wrote: a #125 token, a short resource name, a full name, a
+// detail-route link or an inline-code name all reach the owner as [#125](route).
+// The label is only the fallback for a row numbered before the numbering
+// migration; a model that still writes a resource name must not bring the long
+// label back into owner-facing prose.
 func renderOwnerMarkdown(text string, tokens []ownerReferenceToken, references map[ownerReferenceKey]dataquality.Reference) string {
 	if len(tokens) == 0 {
 		return text
@@ -1139,12 +1146,16 @@ func renderOwnerMarkdown(text string, tokens []ownerReferenceToken, references m
 		}
 		_, _ = builder.WriteString(text[previous:token.Start])
 		if reference, ok := references[token.key()]; ok {
+			number := reference.Number
+			if number == 0 {
+				number = token.Number
+			}
 			_, _ = builder.WriteString("[")
-			if token.Number > 0 {
-				// A citation keeps the number the model wrote as the link text: it is
-				// the public identity, and the sentence reads as the model wrote it.
+			if number > 0 {
+				// The number is the public identity: one link text for every form the
+				// model can write, so the owner reads a citation, not a label.
 				_, _ = builder.WriteString("#")
-				_, _ = builder.WriteString(strconv.FormatInt(token.Number, 10))
+				_, _ = builder.WriteString(strconv.FormatInt(number, 10))
 			} else {
 				_, _ = builder.WriteString(escapeMarkdownLabel(reference.Label))
 			}
@@ -1167,7 +1178,8 @@ func renderOwnerMarkdown(text string, tokens []ownerReferenceToken, references m
 }
 
 // renderOwnerPlain renders the plain-text form the notification and the ask detail
-// need: a reference becomes its label, and every markdown link (not only a resolved
+// need: a reference becomes its citation number (or its label for a row numbered
+// before the numbering migration), and every markdown link (not only a resolved
 // one) degrades to its label so plain surfaces never show link syntax.
 func renderOwnerPlain(text string, tokens []ownerReferenceToken, references map[ownerReferenceKey]dataquality.Reference) string {
 	var builder strings.Builder
@@ -1178,8 +1190,19 @@ func renderOwnerPlain(text string, tokens []ownerReferenceToken, references map[
 			continue
 		}
 		_, _ = builder.WriteString(stripMarkdownLinks(text[previous:token.Start]))
-		if reference, ok := references[token.key()]; ok && token.Number == 0 {
-			_, _ = builder.WriteString(reference.Label)
+		if reference, ok := references[token.key()]; ok {
+			number := reference.Number
+			if number == 0 {
+				number = token.Number
+			}
+			if number > 0 {
+				// The same identity as the rendered link, so the notification and the
+				// conversation name the entity the same way.
+				_, _ = builder.WriteString("#")
+				_, _ = builder.WriteString(strconv.FormatInt(number, 10))
+			} else {
+				_, _ = builder.WriteString(reference.Label)
+			}
 		} else {
 			// A citation is not link markup: a plain surface keeps "#125" (and strips the
 			// link syntax of a citation link a previous pass stored).

@@ -356,9 +356,10 @@ failing. Data Quality → Issues lets you acknowledge it, resolve it with a reas
 issue as *auto-recovered*. Each issue links the first and the latest execution that observed the problem.
 
 Every issue, execution, check and suggestion has a public number, shown beside it in the app. Reports and agent messages cite it as
-`#125`; in those rendered messages the number is a link, and hovering or focusing it previews what it names. The number is stable for
-the item's life, is not the resource id, and is not reused after retention removes the item; an item that is gone simply stops
-resolving. A downloaded report file keeps the numbers as the agent wrote them, without links.
+`#125`; in those rendered messages the number is a link, and hovering or focusing it previews what it names. If an agent names an item
+by its internal resource name instead, the rendered message still shows the number; only a reference the reader may not see stays as
+written. The number is stable for the item's life, is not the resource id, and is not reused after retention removes the item; an item
+that is gone simply stops resolving. A downloaded report file keeps the numbers as the agent wrote them, without links.
 
 Issues produce in-app notifications (bell icon) for the check's owner, or the workspace administrators when there is no owner; a
 recovered issue notifies the same audience. Execution failures always notify the administrators and cannot be muted. When more than ten

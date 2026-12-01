@@ -256,6 +256,36 @@ func TestRenderOwnerMarkdownToleratesTheDisplayBesideTheName(t *testing.T) {
 	require.Equal(t, strings.Count(rendered, "](/data-quality"), 1)
 }
 
+// A model that ignores the citation instruction still writes a resource name or a
+// link of its own. Whatever form it wrote, the owner-facing text names the entity by
+// its number: the label was the old rendering, and it is not what a citation is.
+func TestRenderOwnerMarkdownCitesEveryResolvedFormByNumber(t *testing.T) {
+	t.Parallel()
+
+	path := "/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9"
+	references := map[ownerReferenceKey]dataquality.Reference{
+		{Kind: dataquality.ReferenceKindIssue, ID: "Rkur80IfwLi9"}: {
+			Number: 125,
+			Label:  "Null rate — prod/shop/public/orders",
+			Path:   path,
+		},
+	}
+	for _, text := range []string{
+		"see qualityIssues/Rkur80IfwLi9",
+		"see workspaces/ws/qualityIssues/Rkur80IfwLi9",
+		"see `qualityIssues/Rkur80IfwLi9`",
+		"see [the issue](" + path + ")",
+	} {
+		t.Run(text, func(t *testing.T) {
+			t.Parallel()
+			tokens := parseOwnerReferences(text, "ws")
+			require.Len(t, tokens, 1)
+			require.Equal(t, "see [#125]("+path+")", renderOwnerMarkdown(text, tokens, references))
+			require.Equal(t, "see #125", renderOwnerPlain(text, tokens, references))
+		})
+	}
+}
+
 // A link the model wrote to an issue that no longer resolves is downgraded to its
 // label: the owner never gets a dead link.
 func TestRenderOwnerMarkdownDowngradesAnUnresolvedQualityLink(t *testing.T) {
@@ -292,8 +322,8 @@ func TestNormalizeOwnerTextResolvesAnIssueOfTheTarget(t *testing.T) {
 
 	markdown, plain := engine.normalizeOwnerText(context.Background(), session,
 		"the check qualityIssues/Rkur80IfwLi9 is still failing")
-	require.Equal(t, "the check [Null rate — prod/shop/public/orders](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9) is still failing", markdown)
-	require.Equal(t, "the check Null rate — prod/shop/public/orders is still failing", plain)
+	require.Equal(t, "the check [#125](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9) is still failing", markdown)
+	require.Equal(t, "the check #125 is still failing", plain)
 	require.NotNil(t, stores.lastIssueFind)
 	require.Equal(t, []string{"Rkur80IfwLi9"}, stores.lastIssueFind.ResourceIDs)
 }
@@ -321,7 +351,7 @@ func TestNormalizeOwnerTextKeepsOutOfScopeReferencesRaw(t *testing.T) {
 	}
 	leadEngine := NewEngine(stores)
 	markdown, _ = leadEngine.normalizeOwnerText(context.Background(), lead, "issue qualityIssues/Rkur80IfwLi9")
-	require.Equal(t, "issue [Null rate — prod/shop/public/orders](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9)", markdown)
+	require.Equal(t, "issue [#125](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9)", markdown)
 
 	stores.enrollment = &store.QualityAgentEnrollmentMessage{
 		State: storepb.QualityAgentEnrollmentState_QUALITY_AGENT_ENROLLMENT_STATE_OUT_OF_SCOPE,
@@ -411,12 +441,12 @@ func TestNormalizeAskQuestionsRendersEachFieldForItsSurface(t *testing.T) {
 	normalized, summaryMarkdown, summaryPlain, ok := engine.normalizeAskQuestions(context.Background(), session, raw)
 	require.True(t, ok)
 	require.Len(t, normalized, 1)
-	require.Equal(t, "issue Null rate — prod/shop/public/orders", normalized[0].GetHeader())
-	require.Equal(t, "Should I pause [Null rate — prod/shop/public/orders](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9)? [details](https://example.com)", normalized[0].GetQuestion())
-	require.Equal(t, "opened at Null rate — prod/shop/public/orders", normalized[0].GetDetail())
+	require.Equal(t, "issue #125", normalized[0].GetHeader())
+	require.Equal(t, "Should I pause [#125](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9)? [details](https://example.com)", normalized[0].GetQuestion())
+	require.Equal(t, "opened at #125", normalized[0].GetDetail())
 	require.Equal(t, "Pause it", normalized[0].GetOptions()[0].GetLabel(), "an option label is the answer value and stays untouched")
 	require.Equal(t, normalized[0].GetQuestion(), summaryMarkdown)
-	require.Equal(t, "Should I pause Null rate — prod/shop/public/orders? details", summaryPlain)
+	require.Equal(t, "Should I pause #125? details", summaryPlain)
 	require.NotContains(t, summaryPlain, "](")
 }
 
@@ -452,7 +482,7 @@ func TestReplyOwnerStoresTheLinkAndKeepsTheRawIdempotencyKey(t *testing.T) {
 	err := engine.appendOwnerMessage(context.Background(), session, raw, nil, nil)
 	require.NoError(t, err)
 	require.Len(t, stores.messages, 1)
-	require.Equal(t, "the check [Null rate — prod/shop/public/orders](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9) is still failing",
+	require.Equal(t, "the check [#125](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9) is still failing",
 		stores.messages[0].Content)
 	require.Contains(t, stores.messages[0].IdempotencyKey, "ownermsg:",
 		"the key exists so a retried wake finds this row")
@@ -493,7 +523,7 @@ func TestOwnerAnswerWakeStoresTheLink(t *testing.T) {
 		}
 	}
 	require.NotNil(t, answer, "the wake wrote the owner's answer")
-	require.Contains(t, answer.Content, "[Null rate — prod/shop/public/orders](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9)")
+	require.Contains(t, answer.Content, "[#125](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9)")
 }
 
 func TestAskOwnerNormalizesEverySurfaceAndKeepsTheRawQuestionDistinct(t *testing.T) {
@@ -527,14 +557,14 @@ func TestAskOwnerNormalizesEverySurfaceAndKeepsTheRawQuestionDistinct(t *testing
 	require.NoError(t, err)
 	require.Len(t, stores.asks, 1)
 	ask := stores.asks[0]
-	require.Equal(t, "Should I pause [Null rate — prod/shop/public/orders](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9)? [details](https://example.com)",
+	require.Equal(t, "Should I pause [#125](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9)? [details](https://example.com)",
 		ask.Questions[0].GetQuestion())
-	require.Equal(t, "issue Null rate — prod/shop/public/orders", ask.Questions[0].GetHeader())
-	require.Equal(t, "opened at Null rate — prod/shop/public/orders", ask.Questions[0].GetDetail())
+	require.Equal(t, "issue #125", ask.Questions[0].GetHeader())
+	require.Equal(t, "opened at #125", ask.Questions[0].GetDetail())
 	require.Equal(t, "Pause it", ask.Questions[0].GetOptions()[0].GetLabel())
-	require.Equal(t, "Should I pause Null rate — prod/shop/public/orders? details", ask.Question,
+	require.Equal(t, "Should I pause #125? details", ask.Question,
 		"the notification text carries no markup")
-	require.Contains(t, stores.messages[0].Content, "[Null rate — prod/shop/public/orders]",
+	require.Contains(t, stores.messages[0].Content, "[#125]",
 		"the transcript row the conversation renders is markdown")
 
 	_, err = engine.askOwner(context.Background(), lead, `{
@@ -568,7 +598,7 @@ func TestCancelAskNormalizesTheNotice(t *testing.T) {
 	}`, nil)
 	require.NoError(t, err)
 	require.Len(t, stores.messages, 1)
-	require.Equal(t, "withdrawn: [Null rate — prod/shop/public/orders](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9) is resolved",
+	require.Equal(t, "withdrawn: [#125](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9) is resolved",
 		stores.messages[0].Content)
 }
 
@@ -611,13 +641,11 @@ func TestNormalizeOwnerTextResolvesChecksRunsAndDrafts(t *testing.T) {
 	markdown, plain := engine.normalizeOwnerText(context.Background(), session,
 		"check qualityRules/MG95jGF8dc8U, run qualityExecutions/6451, draft qualitySuggestions/Draft123456")
 	require.Equal(t,
-		"check [Null rate — prod/shop/public/orders](/data-quality/rules/workspaces/ws/qualityRules/MG95jGF8dc8U), "+
-			"run [Null rate — prod/shop/public/orders — FAIL · 2026-11-28 12:11 UTC](/data-quality/executions/workspaces/ws/qualityExecutions/6451), "+
-			"draft [Null rate — prod/shop/public/orders](/data-quality/agents/ws/agent-1/drafts?draft=workspaces/ws/qualitySuggestions/Draft123456)",
+		"check [#42](/data-quality/rules/workspaces/ws/qualityRules/MG95jGF8dc8U), "+
+			"run [#4339](/data-quality/executions/workspaces/ws/qualityExecutions/6451), "+
+			"draft [#87](/data-quality/agents/ws/agent-1/drafts?draft=workspaces/ws/qualitySuggestions/Draft123456)",
 		markdown)
-	require.Equal(t,
-		"check Null rate — prod/shop/public/orders, run Null rate — prod/shop/public/orders — FAIL · 2026-11-28 12:11 UTC, draft Null rate — prod/shop/public/orders",
-		plain)
+	require.Equal(t, "check #42, run #4339, draft #87", plain)
 }
 
 // A reference to a resource another agent owns or to a target outside the delegation
@@ -722,8 +750,8 @@ func TestReferenceLabelFallsBackFromAnEmptySnapshot(t *testing.T) {
 	session.TargetGUID = "prod;shop;public;orders"
 
 	markdown, plain := engine.normalizeOwnerText(context.Background(), session, "issue qualityIssues/Rkur80IfwLi9")
-	require.Equal(t, "issue [Null rate — prod/shop/public/orders](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9)", markdown)
-	require.Equal(t, "issue Null rate — prod/shop/public/orders", plain)
+	require.Equal(t, "issue [#125](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9)", markdown)
+	require.Equal(t, "issue #125", plain)
 
 	result, err := engine.listIssues(context.Background(), quality.AgentSession{TargetGUID: "t"}, `{}`)
 	require.NoError(t, err)
@@ -747,7 +775,7 @@ func TestNormalizeOwnerTextIsIdempotent(t *testing.T) {
 	require.Equal(t, markdown, again)
 
 	// A citation link the normalizer wrote re-parses as its number, so a second pass
-	// does not expand its link text into the long label.
+	// does not expand its link text into a label.
 	citation, _ := engine.normalizeOwnerText(context.Background(), session, "issue #125")
 	require.Contains(t, citation, "[#125](")
 	againCitation, plainCitation := engine.normalizeOwnerText(context.Background(), session, citation)
