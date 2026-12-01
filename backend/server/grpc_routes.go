@@ -126,6 +126,9 @@ func configureGrpcRouters(
 	dataQualityService := apiv1.NewDataQualityService(stores, dbFactory, qualityRunner, suggester, llmQuota, stateCfg, m, iamManager, notifier)
 	dataQualityService.SetFileStore(fileStore)
 	dataQualityService.SetAuthorizer(scopedAuthorizer)
+	// The agent's lead session transcript is a developer read; it is served only
+	// while the process runtime debug switch is on.
+	dataQualityService.SetRuntimeDebug(&profile.RuntimeDebug)
 	if sessionEngine != nil {
 		sessionEngine.SetAdoption(dataQualityService.AdoptQualitySuggestions)
 		sessionEngine.SetOwnerAdoption(dataQualityService.AdoptQualitySuggestionsForOwner)

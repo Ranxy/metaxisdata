@@ -908,3 +908,59 @@ func TestGetQualityAgentUsageIsOwnerOrAdministrator(t *testing.T) {
 	require.Error(t, err)
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 }
+
+// The lead session's internal transcript is a developer read: administrators only,
+// and only while the process runtime debug switch is on. A target work session keeps
+// the product rule.
+func TestHTTPAgentLeadTranscriptIsADebugRead(t *testing.T) {
+	f := newHTTPAgentFixture(t)
+
+	agent, err := f.dataQuality.GetQualityAgent(f.ctx, withToken(f.adminToken,
+		&v1pb.GetQualityAgentRequest{Name: f.agentName}))
+	require.NoError(t, err)
+	conversation := agent.Msg.GetConversation()
+	require.NotEmpty(t, conversation)
+
+	original, err := f.settings.GetDebugConfig(f.ctx, withToken(f.adminToken,
+		&v1pb.GetDebugConfigRequest{}))
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = f.settings.UpdateDebugConfig(context.Background(),
+			withToken(testEnv.AdminToken(), &v1pb.UpdateDebugConfigRequest{Enabled: original.Msg.GetEnabled()}))
+	})
+
+	setDebug := func(enabled bool) {
+		_, err := f.settings.UpdateDebugConfig(f.ctx, withToken(f.adminToken,
+			&v1pb.UpdateDebugConfigRequest{Enabled: enabled}))
+		require.NoError(t, err)
+	}
+
+	setDebug(false)
+	_, err = f.dataQuality.GetQualityAgentSession(f.ctx, withToken(f.adminToken,
+		&v1pb.GetQualityAgentSessionRequest{Name: conversation}))
+	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+
+	setDebug(true)
+	session, err := f.dataQuality.GetQualityAgentSession(f.ctx, withToken(f.adminToken,
+		&v1pb.GetQualityAgentSessionRequest{Name: conversation}))
+	require.NoError(t, err)
+	require.Equal(t, v1pb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD, session.Msg.GetRole())
+
+	_, err = f.dataQuality.ListQualityAgentSessionMessages(f.ctx, withToken(f.adminToken,
+		&v1pb.ListQualityAgentSessionMessagesRequest{Parent: conversation}))
+	require.NoError(t, err)
+
+	// The owner is not an administrator, so the lead transcript stays hidden from
+	// them even in debug mode, and the answer does not disclose that it exists.
+	_, err = f.dataQuality.GetQualityAgentSession(f.ctx, withToken(f.ownerToken,
+		&v1pb.GetQualityAgentSessionRequest{Name: conversation}))
+	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+	_, err = f.dataQuality.ListQualityAgentSessionMessages(f.ctx, withToken(f.ownerToken,
+		&v1pb.ListQualityAgentSessionMessagesRequest{Parent: conversation}))
+	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+
+	setDebug(false)
+	_, err = f.dataQuality.GetQualityAgentSession(f.ctx, withToken(f.adminToken,
+		&v1pb.GetQualityAgentSessionRequest{Name: conversation}))
+	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+}
