@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { type Component, computed, defineOptions } from "vue";
+import { type Component, computed } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import QualityReferenceCard from "@/components/data-quality/QualityReferenceCard.vue";
 import {
