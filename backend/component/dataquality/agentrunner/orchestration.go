@@ -1280,6 +1280,14 @@ func (e *Engine) appendOwnerMessage(ctx context.Context, session *store.QualityA
 	return nil
 }
 
+// reportMessageIdempotencyKey is the identity of the owner row a publish writes.
+// The digest is hex, not raw bytes: the column is TEXT, and Postgres rejects a
+// binary digest as an invalid UTF-8 sequence, so a raw digest would fail the
+// delivery after the tool had already reported the report as published.
+func reportMessageIdempotencyKey(wake int32, artifact *store.ReportMessage, files []*store.QualityAgentFile) string {
+	return fmt.Sprintf("report:%d:%s:%x", wake, artifact.ResourceID, ownerMessageHash(artifact.ResourceID, files))
+}
+
 // ownerMessageIdempotencyKey is the identity of one owner chat message. A retried
 // delivery of the same wake and the same words (and files) finds the row it wrote; a
 // different message is a second publication.
@@ -1332,7 +1340,7 @@ func (e *Engine) publishReport(ctx context.Context, session *store.QualityAgentS
 		Audience:       storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
 		Attachments:    files,
 		Reports:        []*store.ReportMessage{artifact},
-		IdempotencyKey: fmt.Sprintf("report:%d:%s:%s", session.WakeCount+1, artifact.ResourceID, ownerMessageHash(artifact.ResourceID, files)),
+		IdempotencyKey: reportMessageIdempotencyKey(session.WakeCount+1, artifact, files),
 	})
 	if err != nil {
 		return err
