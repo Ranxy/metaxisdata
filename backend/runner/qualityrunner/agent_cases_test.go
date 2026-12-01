@@ -141,11 +141,11 @@ func TestCaseTransition(t *testing.T) {
 func TestCaseSummaryNamesTheCheck(t *testing.T) {
 	t.Parallel()
 
-	rule := &store.QualityRuleMessage{ID: 460, ResourceID: "r460", Title: "performed_at must be recent"}
+	rule := &store.QualityRuleMessage{ID: 460, ResourceID: "r460", Number: 42, Title: "performed_at must be recent"}
 	diagnosis := &dataquality.Diagnosis{Class: dataquality.ClassConfigValueInvalid, Summary: "the target database refused a bound value"}
 	summary := caseSummary(rule, diagnosis)
 	require.Contains(t, summary, `check "performed_at must be recent"`)
-	require.Contains(t, summary, "qualityRules/r460")
+	require.Contains(t, summary, "#42", "the summary cites the check's number")
 	require.Contains(t, summary, "refused a bound value")
 
 	require.Empty(t, caseSummary(nil, diagnosis))

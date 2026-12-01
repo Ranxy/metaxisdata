@@ -1871,6 +1871,10 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.v1.QualityExecutionReference"><span class="badge">M</span>QualityExecutionReference</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.QualityExecutionSummary"><span class="badge">M</span>QualityExecutionSummary</a>
                 </li>
               
@@ -1888,6 +1892,10 @@
               
                 <li>
                   <a href="#metaxisdata.v1.QualityIssue"><span class="badge">M</span>QualityIssue</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.QualityIssueReference"><span class="badge">M</span>QualityIssueReference</a>
                 </li>
               
                 <li>
@@ -1919,6 +1927,10 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.v1.QualityReference"><span class="badge">M</span>QualityReference</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.QualityRootCauseCandidate"><span class="badge">M</span>QualityRootCauseCandidate</a>
                 </li>
               
@@ -1936,6 +1948,10 @@
               
                 <li>
                   <a href="#metaxisdata.v1.QualityRuleHistory"><span class="badge">M</span>QualityRuleHistory</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.QualityRuleReference"><span class="badge">M</span>QualityRuleReference</a>
                 </li>
               
                 <li>
@@ -1972,6 +1988,10 @@
               
                 <li>
                   <a href="#metaxisdata.v1.QualitySuggestionQueueSummary"><span class="badge">M</span>QualitySuggestionQueueSummary</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.QualitySuggestionReference"><span class="badge">M</span>QualitySuggestionReference</a>
                 </li>
               
                 <li>
@@ -2036,6 +2056,10 @@
               
                 <li>
                   <a href="#metaxisdata.v1.RegexConfig"><span class="badge">M</span>RegexConfig</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ResolveQualityReferenceRequest"><span class="badge">M</span>ResolveQualityReferenceRequest</a>
                 </li>
               
                 <li>
@@ -2325,6 +2349,10 @@
               
                 <li>
                   <a href="#metaxisdata.v1.QualityPlanState"><span class="badge">E</span>QualityPlanState</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.QualityReferenceKind"><span class="badge">E</span>QualityReferenceKind</a>
                 </li>
               
                 <li>
@@ -24087,6 +24115,60 @@ WARN or FAIL (a passing verdict has no failed rows to compare against). </p></td
 Unset for every other check type. </p></td>
                 </tr>
               
+                <tr>
+                  <td>number</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p>The public citation number an owner writes as &#34;#4339&#34;. It is allocated from the
+one shared sequence, is never reused, and is deliberately not the row id that
+name carries. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.QualityExecutionReference">QualityExecutionReference</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>outcome</td>
+                  <td><a href="#metaxisdata.v1.QualityStatus">QualityStatus</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>state</td>
+                  <td><a href="#metaxisdata.v1.QualityExecutionState">QualityExecutionState</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>finish_time</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>duration_ms</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -24151,6 +24233,13 @@ Unset for every other check type. </p></td>
                   <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
                   <td></td>
                   <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>execution_number</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p>The execution&#39;s public citation number, when the read had it at hand. </p></td>
                 </tr>
               
             </tbody>
@@ -24386,6 +24475,67 @@ rule keeps running and results keep being recorded. </p></td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
                   <td><p>How many runs observed the problem while the issue was unresolved. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>number</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p>The public citation number an owner writes as &#34;#125&#34;. It is allocated from the
+one shared sequence, is never reused, and is deliberately not the resource id
+or the row id. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.QualityIssueReference">QualityIssueReference</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>status</td>
+                  <td><a href="#metaxisdata.v1.QualityIssueStatus">QualityIssueStatus</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>severity</td>
+                  <td><a href="#metaxisdata.v1.QualitySeverity">QualitySeverity</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>occurrence_count</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>last_seen_time</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>resolved_time</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
                 </tr>
               
             </tbody>
@@ -24904,6 +25054,86 @@ records the expression&#39;s nominal gap here and its expression in cron. </p></
 
         
       
+        <h3 id="metaxisdata.v1.QualityReference">QualityReference</h3>
+        <p>QualityReference is the projection one public citation number resolves to: the</p><p>entity kind, the resource it names, the route it opens and the compact facts a</p><p>hover card shows. It is a read model over the stored entity, never a stored row.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>number</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>kind</td>
+                  <td><a href="#metaxisdata.v1.QualityReferenceKind">QualityReferenceKind</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The resource name of the entity the number resolved to. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>route</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The in-app route the number opens. The server builds it; a model never does. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>display</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The readable identity, &#34;&lt;title&gt; — &lt;target path&gt;&#34;, bounded. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>issue</td>
+                  <td><a href="#metaxisdata.v1.QualityIssueReference">QualityIssueReference</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>execution</td>
+                  <td><a href="#metaxisdata.v1.QualityExecutionReference">QualityExecutionReference</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>suggestion</td>
+                  <td><a href="#metaxisdata.v1.QualitySuggestionReference">QualitySuggestionReference</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>check</td>
+                  <td><a href="#metaxisdata.v1.QualityRuleReference">QualityRuleReference</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="metaxisdata.v1.QualityRootCauseCandidate">QualityRootCauseCandidate</h3>
         <p>QualityRootCauseCandidate is one upstream target that may explain a failure.</p>
 
@@ -25153,6 +25383,15 @@ and the only one — editing a check never creates a lock. </p></td>
                   <td><p>Config paths a person pinned, in dotted form (&#34;range.min&#34;). A pin on a parent path covers
 everything below it. Both this and manual_lock are head-only metadata: they are not part of
 the definition and write no revision. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>number</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p>The public citation number an owner writes as &#34;#42&#34;. It is allocated from the
+one shared sequence, is never reused, and is deliberately not the resource id
+or the row id. </p></td>
                 </tr>
               
             </tbody>
@@ -25432,6 +25671,44 @@ method depends on the target engine. </p></td>
                   <td><a href="#metaxisdata.v1.QualityExecutionSummary">QualityExecutionSummary</a></td>
                   <td>repeated</td>
                   <td><p>Newest first. At most 20 are returned. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.QualityRuleReference">QualityRuleReference</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>state</td>
+                  <td><a href="#metaxisdata.v1.QualityRuleState">QualityRuleState</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>severity</td>
+                  <td><a href="#metaxisdata.v1.QualitySeverity">QualitySeverity</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>orphaned_reason</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Why the target can no longer be resolved; empty while it is healthy. </p></td>
                 </tr>
               
             </tbody>
@@ -26033,6 +26310,15 @@ automatically: the model that drafted it can see false positives the adoption ga
 the review queue shows the doubt beside the draft it is about. </p></td>
                 </tr>
               
+                <tr>
+                  <td>number</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p>The public citation number an owner writes as &#34;#87&#34;. It is allocated from the
+one shared sequence, is never reused, and is deliberately not the resource id
+or the row id. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -26146,6 +26432,37 @@ The model&#39;s answer can name a value the target cannot hold (an accepted valu
 that is not one of an enum column&#39;s labels, for example); reporting the
 refusal lets the client explain the smaller queue instead of leaving it
 unexplained. It is empty when every draft was usable. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.QualitySuggestionReference">QualitySuggestionReference</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>kind</td>
+                  <td><a href="#metaxisdata.v1.QualitySuggestionKind">QualitySuggestionKind</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>status</td>
+                  <td><a href="#metaxisdata.v1.QualitySuggestionStatus">QualitySuggestionStatus</a></td>
+                  <td></td>
+                  <td><p> </p></td>
                 </tr>
               
             </tbody>
@@ -27066,6 +27383,37 @@ for. </p></td>
                   <td><a href="#double">double</a></td>
                   <td>optional</td>
                   <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ResolveQualityReferenceRequest">ResolveQualityReferenceRequest</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>parent</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}. &#34;workspaces/-&#34; is the current workspace. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>number</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p>The public citation number to resolve, e.g. 125 for &#34;#125&#34;. </p></td>
                 </tr>
               
             </tbody>
@@ -30250,6 +30598,47 @@ accepted range expressed as a pass band.</p></td>
           </tbody>
         </table>
       
+        <h3 id="metaxisdata.v1.QualityReferenceKind">QualityReferenceKind</h3>
+        <p>QualityReferenceKind is what a public citation number points at. Its values are</p><p>the kind column of the quality_numbered_entity view, so the conversion is a</p><p>cast rather than a second mapping to keep in sync.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>QUALITY_REFERENCE_KIND_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_REFERENCE_KIND_ISSUE</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_REFERENCE_KIND_EXECUTION</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_REFERENCE_KIND_SUGGESTION</td>
+                <td>3</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_REFERENCE_KIND_RULE</td>
+                <td>4</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
         <h3 id="metaxisdata.v1.QualityResolutionReason">QualityResolutionReason</h3>
         <p>QualityResolutionReason is why an issue was closed.</p>
         <table class="enum-table">
@@ -31260,6 +31649,16 @@ GetQualityExecution for each execution&#39;s state and outcome.</p></td>
               </tr>
             
               <tr>
+                <td>ResolveQualityReference</td>
+                <td><a href="#metaxisdata.v1.ResolveQualityReferenceRequest">ResolveQualityReferenceRequest</a></td>
+                <td><a href="#metaxisdata.v1.QualityReference">QualityReference</a></td>
+                <td><p>Resolve one public citation number (&#34;#125&#34;) into the entity it names and the
+compact facts a hover card shows. It is a read: an unknown number and a
+number the caller may not read (a draft outside their suggest scope) answer
+NotFound, so the call cannot be used to probe for entities.</p></td>
+              </tr>
+            
+              <tr>
                 <td>GetQualityRuleTrend</td>
                 <td><a href="#metaxisdata.v1.GetQualityRuleTrendRequest">GetQualityRuleTrendRequest</a></td>
                 <td><a href="#metaxisdata.v1.QualityRuleTrend">QualityRuleTrend</a></td>
@@ -32084,6 +32483,16 @@ browser calls the Connect endpoint directly.</p></td>
                 <td>GetQualityExecution</td>
                 <td>GET</td>
                 <td>/v1/{name=workspaces/*/qualityExecutions/*}</td>
+                <td></td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>ResolveQualityReference</td>
+                <td>GET</td>
+                <td>/v1/{parent=workspaces/*}/qualityReferences:resolve</td>
                 <td></td>
               </tr>
               

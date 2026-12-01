@@ -43,11 +43,12 @@ type qualityRuleRowStub struct {
 	deleted        bool
 	manualLock     bool
 	pinnedFields   pq.StringArray
+	number         int64
 }
 
 func (s qualityRuleRowStub) Scan(dest ...any) error {
-	if len(dest) != 25 {
-		return fmt.Errorf("quality rule stub got %d destinations, want 25", len(dest))
+	if len(dest) != 26 {
+		return fmt.Errorf("quality rule stub got %d destinations, want 26", len(dest))
 	}
 	*(dest[0].(*int64)) = s.id
 	*(dest[1].(*string)) = s.resourceID
@@ -74,6 +75,7 @@ func (s qualityRuleRowStub) Scan(dest ...any) error {
 	*(dest[22].(*bool)) = s.deleted
 	*(dest[23].(*bool)) = s.manualLock
 	*(dest[24].(*pq.StringArray)) = s.pinnedFields
+	*(dest[25].(*int64)) = s.number
 	return nil
 }
 

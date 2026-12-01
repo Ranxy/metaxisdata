@@ -125,10 +125,10 @@ func stalledCheckEvent(check *store.QualityRuleStalenessMessage, day string, now
 		title = "a check"
 	}
 	return agentEvent{
-		Content: fmt.Sprintf("[event] Check %q (qualityRules/%s) is not running: %s. "+
+		Content: fmt.Sprintf("[event] Check %q (#%d) is not running: %s. "+
 			"Nothing it was watching is being judged. Decide whether the check, its schedule or the target is the problem, "+
 			"and use run_check to see what happens when it runs now.",
-			title, check.RuleResourceID, health.Reason),
+			title, check.Number, health.Reason),
 		Reference: "qualityRules/" + check.RuleResourceID,
 		Key:       fmt.Sprintf("stalled:%d:%s", check.RuleID, day),
 	}, true
@@ -210,9 +210,11 @@ func (r *Runner) raiseCaseRequest(ctx context.Context, openCase *store.QualityAg
 	language, _ := agentlang.OwnerLanguage(ctx, r.stores, agent)
 	title := ""
 	if rule != nil {
-		title = rule.Title
-		if title == "" {
-			title = "qualityRules/" + rule.ResourceID
+		// The question template quotes the title itself; carry the citation beside
+		// it instead of quoting it a second time.
+		title = fmt.Sprintf("%s (#%d)", rule.Title, rule.Number)
+		if rule.Title == "" {
+			title = fmt.Sprintf("#%d", rule.Number)
 		}
 	}
 	question := render(language, title)

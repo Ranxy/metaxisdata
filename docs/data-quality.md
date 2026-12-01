@@ -223,7 +223,8 @@ contract setting and is not part of published versions.
 An execution is **one check checked once**, on demand or by the scheduler. If a scheduled batch times out or is abandoned before a check
 runs, that check is retried in the same target cycle; the execution detail shows its attempt number, and a check is attempted at most
 three times per cycle. Data Quality → **Executions** lists every run started by the scheduler or a manual run as one row; filter by
-lifecycle state, outcome and trigger, and open a row for the evidence.
+lifecycle state, outcome and trigger, and open a row for the evidence. Each run carries its own number (`#4339`), separate from the
+check's number, so a report can cite the exact run rather than only the check.
 
 An execution's lifecycle is *pending* (planned, waiting for the runner), *running*, or *completed*. A queued or running execution left
 behind by a stopped server process is marked abandoned by a startup sweep instead of being resumed: an abandoned row means "the check
@@ -353,6 +354,12 @@ impact and consumption coverage.
 A check that starts failing opens an **issue**; it is the same issue until it recovers, and its occurrence count grows while it keeps
 failing. Data Quality → Issues lets you acknowledge it, resolve it with a reason, or mute it for a while; a passing check resolves its
 issue as *auto-recovered*. Each issue links the first and the latest execution that observed the problem.
+
+Every issue, execution, check and suggestion has a public number, shown beside it in the app. Reports and agent messages cite it as
+`#125`; in those rendered messages the number is a link, and hovering or focusing it previews what it names. If an agent names an item
+by its internal resource name instead, the rendered message still shows the number; a reference the agent may not see stays as
+written (a model-written link whose target no longer resolves keeps only its text). The number is stable for the item's life, is not the resource id, and is not reused after retention removes the item; an item
+that is gone simply stops resolving. A downloaded report file keeps the numbers as the agent wrote them, without links.
 
 Issues produce in-app notifications (bell icon) for the check's owner, or the workspace administrators when there is no owner; a
 recovered issue notifies the same audience. Execution failures always notify the administrators and cannot be muted. When more than ten

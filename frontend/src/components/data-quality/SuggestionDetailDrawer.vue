@@ -9,6 +9,10 @@
       <div class="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
         <DialogHeader class="shrink-0 border-b px-6 py-5">
           <div class="flex flex-wrap items-center gap-2">
+            <QualityReferenceNumber
+              v-if="suggestion"
+              :number="suggestion.number"
+            />
             <Badge
               v-if="suggestion"
               variant="outline"
@@ -331,6 +335,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import QualityReferenceNumber from "@/components/data-quality/QualityReferenceNumber.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {

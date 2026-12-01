@@ -109,24 +109,24 @@ func (r *Runner) appendSessionEvent(ctx context.Context, session *store.QualityA
 // executionEventContent renders one failed execution for the agent. It carries the
 // identifiers and numbers a conclusion must cite, and no sample rows.
 func executionEventContent(execution *ruleExecution) string {
-	reference := fmt.Sprintf("qualityExecutions/%d", execution.result.ID)
-	title := ""
+	run := fmt.Sprintf("#%d", execution.result.Number)
+	check := ""
 	if execution.head != nil {
-		title = execution.head.Title
+		check = fmt.Sprintf("check %q (#%d)", execution.head.Title, execution.head.Number)
 	}
-	if title == "" {
-		title = "a check"
+	if check == "" {
+		check = "a check"
 	}
 	if execution.result.Status == storepb.QualityStatus_QUALITY_STATUS_ERROR {
 		message := execution.result.ErrorMessage
 		if message == "" {
 			message = execution.result.ErrorCode
 		}
-		return fmt.Sprintf("[event] Execution %s (check %q) ended ERROR: %s. Decide whether the check or the data needs a person.",
-			reference, title, message)
+		return fmt.Sprintf("[event] Execution %s (%s) ended ERROR: %s. Decide whether the check or the data needs a person.",
+			run, check, message)
 	}
-	return fmt.Sprintf("[event] Execution %s (check %q) finished FAIL with %d failed rows. Investigate whether this is a real data problem or a broken check.",
-		reference, title, execution.result.FailedRows)
+	return fmt.Sprintf("[event] Execution %s (%s) finished FAIL with %d failed rows. Investigate whether this is a real data problem or a broken check.",
+		run, check, execution.result.FailedRows)
 }
 
 // sessionAcceptsAgentEvents reports whether a failure should be appended to this session.

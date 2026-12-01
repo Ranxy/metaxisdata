@@ -249,7 +249,7 @@ func TestQualityReportFailedCheckTitleFallsBackToTheRuleID(t *testing.T) {
 	t.Parallel()
 
 	execution := &store.QualityExecutionMessage{RuleID: 42}
-	require.Equal(t, "#42", qualityReportFailedCheckTitle(execution, nil))
+	require.Equal(t, "check 42", qualityReportFailedCheckTitle(execution, nil))
 	require.Equal(t, "archived rule", qualityReportFailedCheckTitle(execution, map[int64]*store.QualityRuleMessage{
 		42: {ID: 42, Title: "archived rule"},
 	}))

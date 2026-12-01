@@ -1,7 +1,6 @@
 package dataquality
 
 import (
-	"fmt"
 	"strings"
 	"time"
 
@@ -23,12 +22,13 @@ const maxEvidenceErrorMessageBytes = 240
 // the engine's own failure code and message, counts and timings — never sample
 // values.
 type ExecutionEvidence struct {
-	// Execution is the resource name "qualityExecutions/<id>".
-	Execution string `json:"execution"`
+	// Number is the run's public citation number, what an owner writes as "#4339".
+	Number int64 `json:"number"`
 	// Rule and Title name the check that ran. A reader that cannot say which check
-	// failed can only guess at the cause.
-	Rule  string `json:"rule"`
-	Title string `json:"title"`
+	// failed can only guess at the cause; RuleNumber is the check's citation number.
+	Rule       string `json:"rule"`
+	RuleNumber int64  `json:"ruleNumber,omitempty"`
+	Title      string `json:"title"`
 	// Status is the verdict without the proto enum prefix: PASS, FAIL, ERROR, ...
 	Status string `json:"status"`
 	// ErrorCode is the stable class (BAD_VALUE, TIMEOUT, ...) and ErrorMessage the
@@ -72,7 +72,7 @@ func BuildExecutionEvidence(executions []*store.QualityExecutionMessage, rules [
 			continue
 		}
 		view := ExecutionEvidence{
-			Execution:     fmt.Sprintf("qualityExecutions/%d", execution.ID),
+			Number:        execution.Number,
 			Status:        statusLabel(execution.Status),
 			ErrorCode:     execution.ErrorCode,
 			ErrorMessage:  common.TruncateUTF8Bytes(execution.ErrorMessage, maxEvidenceErrorMessageBytes),
@@ -93,6 +93,7 @@ func BuildExecutionEvidence(executions []*store.QualityExecutionMessage, rules [
 		}
 		if rule := byID[execution.RuleID]; rule != nil {
 			view.Rule = "qualityRules/" + rule.ResourceID
+			view.RuleNumber = rule.Number
 			view.Title = rule.Title
 		}
 		evidence = append(evidence, view)
@@ -128,7 +129,9 @@ const maxInspectConfigBytes = 4 << 10
 // CheckDefinition is one check's definition as an inspecting reader needs it: the
 // head revision, the fields that decide how strict it is, and the config itself.
 type CheckDefinition struct {
-	Name        string `json:"name"`
+	Name string `json:"name"`
+	// Number is the check's public citation number, what an owner writes as "#42".
+	Number      int64  `json:"number"`
 	Title       string `json:"title"`
 	Type        string `json:"type"`
 	State       string `json:"state"`
@@ -175,6 +178,7 @@ func BuildCheckEvidence(targetGUID string, rule *store.QualityRuleMessage, execu
 func BuildCheckDefinition(rule *store.QualityRuleMessage) CheckDefinition {
 	definition := CheckDefinition{
 		Name:        "qualityRules/" + rule.ResourceID,
+		Number:      rule.Number,
 		Title:       rule.Title,
 		Type:        strings.TrimPrefix(rule.RuleType.String(), "QUALITY_RULE_TYPE_"),
 		State:       strings.TrimPrefix(rule.State.String(), "QUALITY_RULE_STATE_"),

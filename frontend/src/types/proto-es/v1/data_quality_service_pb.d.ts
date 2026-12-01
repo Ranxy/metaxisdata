@@ -168,6 +168,15 @@ export declare type QualityRule = Message<"metaxisdata.v1.QualityRule"> & {
    * @generated from field: repeated string pinned_fields = 23;
    */
   pinnedFields: string[];
+
+  /**
+   * The public citation number an owner writes as "#42". It is allocated from the
+   * one shared sequence, is never reused, and is deliberately not the resource id
+   * or the row id.
+   *
+   * @generated from field: int64 number = 24;
+   */
+  number: bigint;
 };
 
 /**
@@ -1893,6 +1902,15 @@ export declare type QualityExecution = Message<"metaxisdata.v1.QualityExecution"
    * @generated from field: metaxisdata.v1.SegmentObservation segment_evidence = 32;
    */
   segmentEvidence?: SegmentObservation;
+
+  /**
+   * The public citation number an owner writes as "#4339". It is allocated from the
+   * one shared sequence, is never reused, and is deliberately not the row id that
+   * name carries.
+   *
+   * @generated from field: int64 number = 33;
+   */
+  number: bigint;
 };
 
 /**
@@ -1944,6 +1962,13 @@ export declare type QualityExecutionSummary = Message<"metaxisdata.v1.QualityExe
    * @generated from field: google.protobuf.Timestamp finish_time = 7;
    */
   finishTime?: Timestamp;
+
+  /**
+   * The execution's public citation number, when the read had it at hand.
+   *
+   * @generated from field: int64 execution_number = 8;
+   */
+  executionNumber: bigint;
 };
 
 /**
@@ -1951,6 +1976,197 @@ export declare type QualityExecutionSummary = Message<"metaxisdata.v1.QualityExe
  * Use `create(QualityExecutionSummarySchema)` to create a new message.
  */
 export declare const QualityExecutionSummarySchema: GenMessage<QualityExecutionSummary>;
+
+/**
+ * QualityReference is the projection one public citation number resolves to: the
+ * entity kind, the resource it names, the route it opens and the compact facts a
+ * hover card shows. It is a read model over the stored entity, never a stored row.
+ *
+ * @generated from message metaxisdata.v1.QualityReference
+ */
+export declare type QualityReference = Message<"metaxisdata.v1.QualityReference"> & {
+  /**
+   * @generated from field: int64 number = 1;
+   */
+  number: bigint;
+
+  /**
+   * @generated from field: metaxisdata.v1.QualityReferenceKind kind = 2;
+   */
+  kind: QualityReferenceKind;
+
+  /**
+   * The resource name of the entity the number resolved to.
+   *
+   * @generated from field: string name = 3;
+   */
+  name: string;
+
+  /**
+   * The in-app route the number opens. The server builds it; a model never does.
+   *
+   * @generated from field: string route = 4;
+   */
+  route: string;
+
+  /**
+   * The readable identity, "<title> — <target path>", bounded.
+   *
+   * @generated from field: string display = 5;
+   */
+  display: string;
+
+  /**
+   * @generated from oneof metaxisdata.v1.QualityReference.detail
+   */
+  detail: {
+    /**
+     * @generated from field: metaxisdata.v1.QualityIssueReference issue = 6;
+     */
+    value: QualityIssueReference;
+    case: "issue";
+  } | {
+    /**
+     * @generated from field: metaxisdata.v1.QualityExecutionReference execution = 7;
+     */
+    value: QualityExecutionReference;
+    case: "execution";
+  } | {
+    /**
+     * @generated from field: metaxisdata.v1.QualitySuggestionReference suggestion = 8;
+     */
+    value: QualitySuggestionReference;
+    case: "suggestion";
+  } | {
+    /**
+     * @generated from field: metaxisdata.v1.QualityRuleReference check = 9;
+     */
+    value: QualityRuleReference;
+    case: "check";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityReference.
+ * Use `create(QualityReferenceSchema)` to create a new message.
+ */
+export declare const QualityReferenceSchema: GenMessage<QualityReference>;
+
+/**
+ * @generated from message metaxisdata.v1.QualityIssueReference
+ */
+export declare type QualityIssueReference = Message<"metaxisdata.v1.QualityIssueReference"> & {
+  /**
+   * @generated from field: metaxisdata.v1.QualityIssueStatus status = 1;
+   */
+  status: QualityIssueStatus;
+
+  /**
+   * @generated from field: metaxisdata.v1.QualitySeverity severity = 2;
+   */
+  severity: QualitySeverity;
+
+  /**
+   * @generated from field: int32 occurrence_count = 3;
+   */
+  occurrenceCount: number;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp last_seen_time = 4;
+   */
+  lastSeenTime?: Timestamp;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp resolved_time = 5;
+   */
+  resolvedTime?: Timestamp;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityIssueReference.
+ * Use `create(QualityIssueReferenceSchema)` to create a new message.
+ */
+export declare const QualityIssueReferenceSchema: GenMessage<QualityIssueReference>;
+
+/**
+ * @generated from message metaxisdata.v1.QualityExecutionReference
+ */
+export declare type QualityExecutionReference = Message<"metaxisdata.v1.QualityExecutionReference"> & {
+  /**
+   * @generated from field: metaxisdata.v1.QualityStatus outcome = 1;
+   */
+  outcome: QualityStatus;
+
+  /**
+   * @generated from field: metaxisdata.v1.QualityExecutionState state = 2;
+   */
+  state: QualityExecutionState;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp finish_time = 3;
+   */
+  finishTime?: Timestamp;
+
+  /**
+   * @generated from field: int32 duration_ms = 4;
+   */
+  durationMs: number;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityExecutionReference.
+ * Use `create(QualityExecutionReferenceSchema)` to create a new message.
+ */
+export declare const QualityExecutionReferenceSchema: GenMessage<QualityExecutionReference>;
+
+/**
+ * @generated from message metaxisdata.v1.QualitySuggestionReference
+ */
+export declare type QualitySuggestionReference = Message<"metaxisdata.v1.QualitySuggestionReference"> & {
+  /**
+   * @generated from field: metaxisdata.v1.QualitySuggestionKind kind = 1;
+   */
+  kind: QualitySuggestionKind;
+
+  /**
+   * @generated from field: metaxisdata.v1.QualitySuggestionStatus status = 2;
+   */
+  status: QualitySuggestionStatus;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualitySuggestionReference.
+ * Use `create(QualitySuggestionReferenceSchema)` to create a new message.
+ */
+export declare const QualitySuggestionReferenceSchema: GenMessage<QualitySuggestionReference>;
+
+/**
+ * @generated from message metaxisdata.v1.QualityRuleReference
+ */
+export declare type QualityRuleReference = Message<"metaxisdata.v1.QualityRuleReference"> & {
+  /**
+   * @generated from field: metaxisdata.v1.QualityRuleState state = 1;
+   */
+  state: QualityRuleState;
+
+  /**
+   * @generated from field: metaxisdata.v1.QualitySeverity severity = 2;
+   */
+  severity: QualitySeverity;
+
+  /**
+   * Why the target can no longer be resolved; empty while it is healthy.
+   *
+   * @generated from field: string orphaned_reason = 3;
+   */
+  orphanedReason: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityRuleReference.
+ * Use `create(QualityRuleReferenceSchema)` to create a new message.
+ */
+export declare const QualityRuleReferenceSchema: GenMessage<QualityRuleReference>;
 
 /**
  * QualityRun is one dispatch batch that belongs to one target: the executions a
@@ -2298,6 +2514,15 @@ export declare type QualityIssue = Message<"metaxisdata.v1.QualityIssue"> & {
    * @generated from field: int32 occurrence_count = 16;
    */
   occurrenceCount: number;
+
+  /**
+   * The public citation number an owner writes as "#125". It is allocated from the
+   * one shared sequence, is never reused, and is deliberately not the resource id
+   * or the row id.
+   *
+   * @generated from field: int64 number = 17;
+   */
+  number: bigint;
 };
 
 /**
@@ -2667,6 +2892,15 @@ export declare type QualitySuggestion = Message<"metaxisdata.v1.QualitySuggestio
    * @generated from field: string concern = 16;
    */
   concern: string;
+
+  /**
+   * The public citation number an owner writes as "#87". It is allocated from the
+   * one shared sequence, is never reused, and is deliberately not the resource id
+   * or the row id.
+   *
+   * @generated from field: int64 number = 17;
+   */
+  number: bigint;
 };
 
 /**
@@ -3768,6 +4002,31 @@ export declare type GetQualityExecutionRequest = Message<"metaxisdata.v1.GetQual
  * Use `create(GetQualityExecutionRequestSchema)` to create a new message.
  */
 export declare const GetQualityExecutionRequestSchema: GenMessage<GetQualityExecutionRequest>;
+
+/**
+ * @generated from message metaxisdata.v1.ResolveQualityReferenceRequest
+ */
+export declare type ResolveQualityReferenceRequest = Message<"metaxisdata.v1.ResolveQualityReferenceRequest"> & {
+  /**
+   * Format: workspaces/{workspace}. "workspaces/-" is the current workspace.
+   *
+   * @generated from field: string parent = 1;
+   */
+  parent: string;
+
+  /**
+   * The public citation number to resolve, e.g. 125 for "#125".
+   *
+   * @generated from field: int64 number = 2;
+   */
+  number: bigint;
+};
+
+/**
+ * Describes the message metaxisdata.v1.ResolveQualityReferenceRequest.
+ * Use `create(ResolveQualityReferenceRequestSchema)` to create a new message.
+ */
+export declare const ResolveQualityReferenceRequestSchema: GenMessage<ResolveQualityReferenceRequest>;
 
 /**
  * @generated from message metaxisdata.v1.GetQualityRuleTrendRequest
@@ -12773,6 +13032,45 @@ export enum QualityAggregateFunction {
 export declare const QualityAggregateFunctionSchema: GenEnum<QualityAggregateFunction>;
 
 /**
+ * QualityReferenceKind is what a public citation number points at. Its values are
+ * the kind column of the quality_numbered_entity view, so the conversion is a
+ * cast rather than a second mapping to keep in sync.
+ *
+ * @generated from enum metaxisdata.v1.QualityReferenceKind
+ */
+export enum QualityReferenceKind {
+  /**
+   * @generated from enum value: QUALITY_REFERENCE_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: QUALITY_REFERENCE_KIND_ISSUE = 1;
+   */
+  ISSUE = 1,
+
+  /**
+   * @generated from enum value: QUALITY_REFERENCE_KIND_EXECUTION = 2;
+   */
+  EXECUTION = 2,
+
+  /**
+   * @generated from enum value: QUALITY_REFERENCE_KIND_SUGGESTION = 3;
+   */
+  SUGGESTION = 3,
+
+  /**
+   * @generated from enum value: QUALITY_REFERENCE_KIND_RULE = 4;
+   */
+  RULE = 4,
+}
+
+/**
+ * Describes the enum metaxisdata.v1.QualityReferenceKind.
+ */
+export declare const QualityReferenceKindSchema: GenEnum<QualityReferenceKind>;
+
+/**
  * QualityTrendUnit is the unit of a trend's values and threshold bounds.
  *
  * @generated from enum metaxisdata.v1.QualityTrendUnit
@@ -14140,6 +14438,19 @@ export declare const DataQualityService: GenService<{
     methodKind: "unary";
     input: typeof GetQualityExecutionRequestSchema;
     output: typeof QualityExecutionSchema;
+  },
+  /**
+   * Resolve one public citation number ("#125") into the entity it names and the
+   * compact facts a hover card shows. It is a read: an unknown number and a
+   * number the caller may not read (a draft outside their suggest scope) answer
+   * NotFound, so the call cannot be used to probe for entities.
+   *
+   * @generated from rpc metaxisdata.v1.DataQualityService.ResolveQualityReference
+   */
+  resolveQualityReference: {
+    methodKind: "unary";
+    input: typeof ResolveQualityReferenceRequestSchema;
+    output: typeof QualityReferenceSchema;
   },
   /**
    * Read one check's judged values over its recent executions, the band its

@@ -234,6 +234,7 @@ func draftedChecks(queued []*store.QualitySuggestionMessage) []agentrunner.Draft
 	for _, suggestion := range queued {
 		draft := agentrunner.DraftedCheck{
 			ID:         "qualitySuggestions/" + suggestion.ResourceID,
+			Number:     suggestion.Number,
 			Title:      suggestion.Payload.GetRule().GetTitle(),
 			Confidence: suggestion.Confidence,
 		}

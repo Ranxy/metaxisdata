@@ -16,9 +16,11 @@ import (
 
 // AgentWithdrawResult is what one draft withdrawal recorded.
 type AgentWithdrawResult struct {
-	Draft  string `json:"draft"`
-	Reason string `json:"reason"`
-	State  string `json:"state"`
+	// DraftNumber is the draft's public citation number; the resource name stays the
+	// internal locator.
+	DraftNumber int64  `json:"draftNumber"`
+	Reason      string `json:"reason"`
+	State       string `json:"state"`
 }
 
 // maxDraftWithdrawalBytes bounds one withdrawal reason: it is a sentence about why the
@@ -84,9 +86,9 @@ func (s *DataQualityService) WithdrawAgentDraft(ctx context.Context, agentPrinci
 	// already withdrawn and the next adoption pass will drain the ask anyway.
 	s.resolveProposalAskForSuggestion(ctx, withdrawn)
 	return &AgentWithdrawResult{
-		Draft:  "qualitySuggestions/" + withdrawn.ResourceID,
-		Reason: withdrawn.DecisionNote,
-		State:  "WITHDRAWN",
+		DraftNumber: withdrawn.Number,
+		Reason:      withdrawn.DecisionNote,
+		State:       "WITHDRAWN",
 	}, nil
 }
 
@@ -107,9 +109,9 @@ func (s *DataQualityService) withdrawNotApplied(ctx context.Context, resourceID 
 	}
 	if current.Status == storepb.QualitySuggestionStatus_QUALITY_SUGGESTION_STATUS_WITHDRAWN {
 		return &AgentWithdrawResult{
-			Draft:  "qualitySuggestions/" + current.ResourceID,
-			Reason: current.DecisionNote,
-			State:  "WITHDRAWN",
+			DraftNumber: current.Number,
+			Reason:      current.DecisionNote,
+			State:       "WITHDRAWN",
 		}, nil
 	}
 	return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf(

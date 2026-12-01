@@ -260,6 +260,7 @@ func (e *Engine) conversationToolResult(ctx context.Context, session *store.Qual
 		}
 		type proposalView struct {
 			ID         string  `json:"id"`
+			Number     int64   `json:"number"`
 			Target     string  `json:"target"`
 			Title      string  `json:"title"`
 			RuleType   string  `json:"ruleType,omitempty"`
@@ -269,6 +270,7 @@ func (e *Engine) conversationToolResult(ctx context.Context, session *store.Qual
 		for _, row := range rows {
 			view := proposalView{
 				ID:         common.FormatWorkspace(session.WorkspaceID) + "/qualitySuggestions/" + row.ResourceID,
+				Number:     row.Number,
 				Target:     row.TargetGUID,
 				Title:      row.Payload.GetRule().GetTitle(),
 				Confidence: row.Confidence,

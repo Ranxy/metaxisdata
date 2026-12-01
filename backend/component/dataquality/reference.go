@@ -37,9 +37,15 @@ const (
 // so a model can neither invent a route nor name a check it did not read.
 type Reference struct {
 	Kind ReferenceKind
+	// Number is the public citation number an owner writes as "#125". Constructors
+	// leave it zero; a resolver fills it from the numbered row, whatever form the
+	// token was written in, which is how the renderer keys the reference map.
+	Number int64
 	// ResourceID is the bare resource id, e.g. "Rkur80IfwLi9".
 	ResourceID string
-	// Label is the owner-facing identity, "<title> — <target path>", unescaped.
+	// Label is the readable identity, "<title> — <target path>", unescaped. It
+	// survives in tool results and as the defensive fallback of a reference built
+	// without a number; owner-facing citations render the number instead.
 	Label string
 	// Path is the app route, e.g.
 	// "/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9".
@@ -91,6 +97,14 @@ func SuggestionReference(workspaceID, agentResourceID, resourceID, title string,
 		workspaceID, resourceID, title, path)
 }
 
+// SuggestionQueueReference builds a draft reference that opens the suggestion
+// queue. A draft proposed by a person or by an analysis has no proposing agent, so
+// there is no agent draft queue to focus; the queue is where a reviewer finds it.
+func SuggestionQueueReference(workspaceID, resourceID, title string, path *storepb.QualityTargetPath) (Reference, bool) {
+	return targetReference(ReferenceKindSuggestion, SuggestionQueueReferencePath(),
+		workspaceID, resourceID, title, path)
+}
+
 // targetReference is the shared constructor of every target-scoped reference: the
 // readable identity is the same, only the resource kind and its route differ.
 func targetReference(kind ReferenceKind, route, workspaceID, resourceID, title string, path *storepb.QualityTargetPath) (Reference, bool) {
@@ -120,6 +134,11 @@ func RuleReferencePath(workspaceID, resourceID string) string {
 // ExecutionReferencePath is the app route of one run.
 func ExecutionReferencePath(workspaceID, resourceID string) string {
 	return "/data-quality/executions/" + common.FormatWorkspace(workspaceID) + "/qualityExecutions/" + resourceID
+}
+
+// SuggestionQueueReferencePath is the app route of the suggestion queue.
+func SuggestionQueueReferencePath() string {
+	return "/data-quality/suggestions"
 }
 
 // SuggestionReferencePath opens the agent's draft queue with the draft selected.

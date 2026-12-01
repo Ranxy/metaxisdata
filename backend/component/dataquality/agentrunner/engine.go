@@ -66,6 +66,7 @@ type Store interface {
 	ListQualityExecutions(ctx context.Context, find *store.FindQualityExecutionMessage) ([]*store.QualityExecutionMessage, error)
 	GetQualityExecution(ctx context.Context, id int64) (*store.QualityExecutionMessage, error)
 	ListQualityIssues(ctx context.Context, find *store.FindQualityIssueMessage) ([]*store.QualityIssueMessage, error)
+	FindQualityNumberedEntities(ctx context.Context, numbers []int64) ([]*store.QualityNumberedEntity, error)
 	ListQualityMemories(ctx context.Context, find *store.FindQualityMemoryMessage) ([]*store.QualityMemoryMessage, error)
 	CreateQualityMemory(ctx context.Context, input *store.CreateQualityMemoryInput) (*store.QualityMemoryMessage, error)
 	AppendQualityAgentTranscriptMessage(ctx context.Context, input *store.QualityAgentTranscriptMessage) (*store.QualityAgentTranscriptMessage, error)
@@ -673,9 +674,9 @@ func (e *Engine) modelWake(
 				}
 				content := event.Assistant.Content
 				if audience == storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER {
-					// The answer the owner reads is the one place a model-written issue
-					// reference becomes its check title, target and link. The raw content
-					// still owns the idempotency key below.
+					// The answer the owner reads is where each quality reference becomes
+					// its citation number and route. The raw content still owns the
+					// idempotency key below.
 					content, _ = e.normalizeOwnerText(ctx, session, content)
 					// A wake that answers the owner publishes its final text; the
 					// proactive paths count their own writes.

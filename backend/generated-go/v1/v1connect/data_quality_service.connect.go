@@ -97,6 +97,9 @@ const (
 	// DataQualityServiceGetQualityExecutionProcedure is the fully-qualified name of the
 	// DataQualityService's GetQualityExecution RPC.
 	DataQualityServiceGetQualityExecutionProcedure = "/metaxisdata.v1.DataQualityService/GetQualityExecution"
+	// DataQualityServiceResolveQualityReferenceProcedure is the fully-qualified name of the
+	// DataQualityService's ResolveQualityReference RPC.
+	DataQualityServiceResolveQualityReferenceProcedure = "/metaxisdata.v1.DataQualityService/ResolveQualityReference"
 	// DataQualityServiceGetQualityRuleTrendProcedure is the fully-qualified name of the
 	// DataQualityService's GetQualityRuleTrend RPC.
 	DataQualityServiceGetQualityRuleTrendProcedure = "/metaxisdata.v1.DataQualityService/GetQualityRuleTrend"
@@ -356,6 +359,11 @@ type DataQualityServiceClient interface {
 	ListQualityExecutions(context.Context, *connect.Request[v1.ListQualityExecutionsRequest]) (*connect.Response[v1.ListQualityExecutionsResponse], error)
 	// Read one execution: its state, verdict, and the evidence behind it.
 	GetQualityExecution(context.Context, *connect.Request[v1.GetQualityExecutionRequest]) (*connect.Response[v1.QualityExecution], error)
+	// Resolve one public citation number ("#125") into the entity it names and the
+	// compact facts a hover card shows. It is a read: an unknown number and a
+	// number the caller may not read (a draft outside their suggest scope) answer
+	// NotFound, so the call cannot be used to probe for entities.
+	ResolveQualityReference(context.Context, *connect.Request[v1.ResolveQualityReferenceRequest]) (*connect.Response[v1.QualityReference], error)
 	// Read one check's judged values over its recent executions, the band its
 	// current thresholds draw, and a threshold suggestion derived from that
 	// history. It is a read model over the stored executions: nothing is written,
@@ -776,6 +784,12 @@ func NewDataQualityServiceClient(httpClient connect.HTTPClient, baseURL string, 
 			connect.WithSchema(dataQualityServiceMethods.ByName("GetQualityExecution")),
 			connect.WithClientOptions(opts...),
 		),
+		resolveQualityReference: connect.NewClient[v1.ResolveQualityReferenceRequest, v1.QualityReference](
+			httpClient,
+			baseURL+DataQualityServiceResolveQualityReferenceProcedure,
+			connect.WithSchema(dataQualityServiceMethods.ByName("ResolveQualityReference")),
+			connect.WithClientOptions(opts...),
+		),
 		getQualityRuleTrend: connect.NewClient[v1.GetQualityRuleTrendRequest, v1.QualityRuleTrend](
 			httpClient,
 			baseURL+DataQualityServiceGetQualityRuleTrendProcedure,
@@ -1186,6 +1200,7 @@ type dataQualityServiceClient struct {
 	runQualityRules                      *connect.Client[v1.RunQualityRulesRequest, v1.RunQualityRulesResponse]
 	listQualityExecutions                *connect.Client[v1.ListQualityExecutionsRequest, v1.ListQualityExecutionsResponse]
 	getQualityExecution                  *connect.Client[v1.GetQualityExecutionRequest, v1.QualityExecution]
+	resolveQualityReference              *connect.Client[v1.ResolveQualityReferenceRequest, v1.QualityReference]
 	getQualityRuleTrend                  *connect.Client[v1.GetQualityRuleTrendRequest, v1.QualityRuleTrend]
 	exportQualityExecutions              *connect.Client[v1.ExportQualityExecutionsRequest, v1.ExportQualityDataChunk]
 	listQualityRuns                      *connect.Client[v1.ListQualityRunsRequest, v1.ListQualityRunsResponse]
@@ -1355,6 +1370,11 @@ func (c *dataQualityServiceClient) ListQualityExecutions(ctx context.Context, re
 // GetQualityExecution calls metaxisdata.v1.DataQualityService.GetQualityExecution.
 func (c *dataQualityServiceClient) GetQualityExecution(ctx context.Context, req *connect.Request[v1.GetQualityExecutionRequest]) (*connect.Response[v1.QualityExecution], error) {
 	return c.getQualityExecution.CallUnary(ctx, req)
+}
+
+// ResolveQualityReference calls metaxisdata.v1.DataQualityService.ResolveQualityReference.
+func (c *dataQualityServiceClient) ResolveQualityReference(ctx context.Context, req *connect.Request[v1.ResolveQualityReferenceRequest]) (*connect.Response[v1.QualityReference], error) {
+	return c.resolveQualityReference.CallUnary(ctx, req)
 }
 
 // GetQualityRuleTrend calls metaxisdata.v1.DataQualityService.GetQualityRuleTrend.
@@ -1750,6 +1770,11 @@ type DataQualityServiceHandler interface {
 	ListQualityExecutions(context.Context, *connect.Request[v1.ListQualityExecutionsRequest]) (*connect.Response[v1.ListQualityExecutionsResponse], error)
 	// Read one execution: its state, verdict, and the evidence behind it.
 	GetQualityExecution(context.Context, *connect.Request[v1.GetQualityExecutionRequest]) (*connect.Response[v1.QualityExecution], error)
+	// Resolve one public citation number ("#125") into the entity it names and the
+	// compact facts a hover card shows. It is a read: an unknown number and a
+	// number the caller may not read (a draft outside their suggest scope) answer
+	// NotFound, so the call cannot be used to probe for entities.
+	ResolveQualityReference(context.Context, *connect.Request[v1.ResolveQualityReferenceRequest]) (*connect.Response[v1.QualityReference], error)
 	// Read one check's judged values over its recent executions, the band its
 	// current thresholds draw, and a threshold suggestion derived from that
 	// history. It is a read model over the stored executions: nothing is written,
@@ -2164,6 +2189,12 @@ func NewDataQualityServiceHandler(svc DataQualityServiceHandler, opts ...connect
 		DataQualityServiceGetQualityExecutionProcedure,
 		svc.GetQualityExecution,
 		connect.WithSchema(dataQualityServiceMethods.ByName("GetQualityExecution")),
+		connect.WithHandlerOptions(opts...),
+	)
+	dataQualityServiceResolveQualityReferenceHandler := connect.NewUnaryHandler(
+		DataQualityServiceResolveQualityReferenceProcedure,
+		svc.ResolveQualityReference,
+		connect.WithSchema(dataQualityServiceMethods.ByName("ResolveQualityReference")),
 		connect.WithHandlerOptions(opts...),
 	)
 	dataQualityServiceGetQualityRuleTrendHandler := connect.NewUnaryHandler(
@@ -2594,6 +2625,8 @@ func NewDataQualityServiceHandler(svc DataQualityServiceHandler, opts ...connect
 			dataQualityServiceListQualityExecutionsHandler.ServeHTTP(w, r)
 		case DataQualityServiceGetQualityExecutionProcedure:
 			dataQualityServiceGetQualityExecutionHandler.ServeHTTP(w, r)
+		case DataQualityServiceResolveQualityReferenceProcedure:
+			dataQualityServiceResolveQualityReferenceHandler.ServeHTTP(w, r)
 		case DataQualityServiceGetQualityRuleTrendProcedure:
 			dataQualityServiceGetQualityRuleTrendHandler.ServeHTTP(w, r)
 		case DataQualityServiceExportQualityExecutionsProcedure:
@@ -2813,6 +2846,10 @@ func (UnimplementedDataQualityServiceHandler) ListQualityExecutions(context.Cont
 
 func (UnimplementedDataQualityServiceHandler) GetQualityExecution(context.Context, *connect.Request[v1.GetQualityExecutionRequest]) (*connect.Response[v1.QualityExecution], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.DataQualityService.GetQualityExecution is not implemented"))
+}
+
+func (UnimplementedDataQualityServiceHandler) ResolveQualityReference(context.Context, *connect.Request[v1.ResolveQualityReferenceRequest]) (*connect.Response[v1.QualityReference], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.DataQualityService.ResolveQualityReference is not implemented"))
 }
 
 func (UnimplementedDataQualityServiceHandler) GetQualityRuleTrend(context.Context, *connect.Request[v1.GetQualityRuleTrendRequest]) (*connect.Response[v1.QualityRuleTrend], error) {

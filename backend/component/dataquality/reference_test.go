@@ -148,4 +148,12 @@ func TestReferenceKindsBuildTheirOwnRoutes(t *testing.T) {
 
 	_, ok = SuggestionReference("ws", "", "Draft123456", "Null rate", path)
 	require.False(t, ok, "a draft route needs the agent that owns the queue")
+
+	// A draft proposed by a person or an analysis has no agent queue, so it opens
+	// the review queue; the label still names the target.
+	queue, ok := SuggestionQueueReference("ws", "Draft654321", "Null rate", path)
+	require.True(t, ok)
+	require.Equal(t, ReferenceKindSuggestion, queue.Kind)
+	require.Equal(t, "Null rate — prod/shop/orders", queue.Label)
+	require.Equal(t, "/data-quality/suggestions", queue.Path)
 }

@@ -29,9 +29,11 @@ type AgentAdoptionRequest struct {
 // AgentAdoptionItem is one draft's outcome in an adoption report.
 type AgentAdoptionItem struct {
 	ResourceID string `json:"id"`
-	Title      string `json:"title"`
-	Outcome    string `json:"outcome"`
-	Reason     string `json:"reason,omitempty"`
+	// Number is the draft's public citation number, what a report cites as "#87".
+	Number  int64  `json:"number"`
+	Title   string `json:"title"`
+	Outcome string `json:"outcome"`
+	Reason  string `json:"reason,omitempty"`
 }
 
 // AgentAdoptionReport is what one adoption pass did. The agent runtime renders it

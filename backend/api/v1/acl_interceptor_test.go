@@ -234,6 +234,13 @@ var unannotatedMethods = map[string]bool{
 	// becoming the default.
 	"metaxisdata.v1.ConnectedAppService.ListConnectedApps":  true,
 	"metaxisdata.v1.ConnectedAppService.RevokeConnectedApp": true,
+	// A citation number can point at four entity kinds with different read rules,
+	// so no single catalog permission expresses it: the handler resolves the
+	// number, then applies the kind's own gate (the read baseline for an issue, a
+	// run or a check; the draft's suggest permission and scoped grant, answered
+	// NotFound on denial). The permission matrix of the call is pinned by
+	// TestResolveQualityReferenceRealServerIntegration.
+	"metaxisdata.v1.DataQualityService.ResolveQualityReference": true,
 }
 
 // TestEveryMethodIsPermissionGated is the read-path guard the authorization

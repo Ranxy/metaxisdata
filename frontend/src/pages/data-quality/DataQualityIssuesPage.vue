@@ -146,6 +146,10 @@
                 @click="openIssue(issue)"
               >
                 <TableCell>
+                  <QualityReferenceNumber
+                    :number="issue.number"
+                    class="mb-0.5 block"
+                  />
                   <!-- An issue names a check that failed on a target; both lines
                        lead into that target's workspace, the check selected on
                        the first one. -->
@@ -274,6 +278,7 @@ import EmptyState from "@/components/common/EmptyState.vue";
 import PageState from "@/components/common/PageState.vue";
 import TablePager from "@/components/common/TablePager.vue";
 import ExportCsvButton from "@/components/data-quality/ExportCsvButton.vue";
+import QualityReferenceNumber from "@/components/data-quality/QualityReferenceNumber.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

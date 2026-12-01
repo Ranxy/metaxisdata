@@ -175,6 +175,9 @@ func buildExecutionMessage(planned *store.QualityExecutionMessage, outcome *rule
 	execution := &store.QualityExecutionMessage{}
 	if planned != nil {
 		execution.ID = planned.ID
+		// Number is the run's public citation; the verdict row is what a failure
+		// event and a report cite, so the planned value has to survive the mapping.
+		execution.Number = planned.Number
 		execution.RunID = planned.RunID
 		execution.RuleID = planned.RuleID
 		execution.RuleRevision = planned.RuleRevision
