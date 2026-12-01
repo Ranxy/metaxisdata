@@ -2676,6 +2676,7 @@
     "notifications": "Notifications",
     "openlineage": "OpenLineage",
     "qualityAgents": "Quality agents",
+    "reports": "Reports",
     "roles": "Roles",
     "settings": "Settings",
     "users": "User Management"
@@ -3821,6 +3822,46 @@
     "title": "Username",
     "titlePlaceholder": "Enter your username",
     "welcome": "Create Account"
+  },
+  "report": {
+    "agentLabel": "Agent",
+    "backToReports": "All reports",
+    "byAgent": "By agent",
+    "createdAt": "Created {time}",
+    "description": "Durable documents published by quality agents.",
+    "download": "Download",
+    "downloadFailed": "The report could not be downloaded.",
+    "downloading": "Downloading…",
+    "emptyAgentDescription": "This agent has not published a report yet.",
+    "emptyAgentTitle": "No reports from this agent",
+    "emptyOwnedDescription": "Reports an agent publishes for you appear here.",
+    "emptyOwnedTitle": "No reports yet",
+    "format": {
+      "download": "Download",
+      "html": "HTML",
+      "markdown": "Markdown",
+      "unspecified": "Unknown"
+    },
+    "loadError": "The reports could not be loaded.",
+    "noAgentsDescription": "Create a quality agent before filtering reports by agent.",
+    "noAgentsTitle": "No quality agents yet",
+    "notFoundDescription": "The report was deleted or never existed.",
+    "notFoundTitle": "Report not found",
+    "openCard": "Open report {title}",
+    "owned": "Owned by me",
+    "ownedBy": "Owner: {name}",
+    "permissionDeniedDescription": "You do not have access to this report.",
+    "permissionDeniedTitle": "No access to this report",
+    "previewUnavailableDescription": "Only markdown reports can be previewed in this version. Download the original to read it.",
+    "previewUnavailableTitle": "Preview is not available yet",
+    "selectAgent": "Select an agent",
+    "source": {
+      "agent": "Agent",
+      "system": "System",
+      "unspecified": "Unknown",
+      "user": "User"
+    },
+    "title": "Reports"
   },
   "resetPassword": {
     "confirmPassword": "Confirm New Password",

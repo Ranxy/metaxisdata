@@ -113,3 +113,13 @@ func TestGetNotificationRouteIDRejectsMalformedNames(t *testing.T) {
 		require.Errorf(t, err, "%q should be rejected", name)
 	}
 }
+
+func TestFormatReportAndParseItBack(t *testing.T) {
+	t.Parallel()
+
+	name := FormatReport("ws-1", "RptAbc12345")
+	require.Equal(t, "workspaces/ws-1/reports/RptAbc12345", name)
+	tokens, err := GetNameParentTokens(name, WorkspacePrefix, ReportPrefix)
+	require.NoError(t, err)
+	require.Equal(t, []string{"ws-1", "RptAbc12345"}, tokens)
+}

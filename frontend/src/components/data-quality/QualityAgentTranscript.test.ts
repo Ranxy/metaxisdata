@@ -1,8 +1,9 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ref } from "vue";
+import { createMemoryHistory, createRouter } from "vue-router";
 import type { WindowedRows } from "@/composables/useWindowedRows";
 import { i18n } from "@/locales";
 import {
@@ -12,6 +13,12 @@ import {
   QualityAgentSessionMessageSchema,
   QualityToolCallSchema,
 } from "@/types/proto-es/v1/data_quality_service_pb";
+import {
+  ReportFormatSchema,
+  ReportSchema,
+  ReportSource,
+  ReportViewer,
+} from "@/types/proto-es/v1/report_service_pb";
 import { buildAgentTranscriptRows } from "@/utils/qualityAgentTranscript";
 import QualityAgentTranscript from "./QualityAgentTranscript.vue";
 
@@ -80,6 +87,9 @@ function fullWindow(): WindowedRows {
   };
 }
 
+const Dummy = { template: "<div />" };
+let activeRouter: ReturnType<typeof createRouter> | undefined;
+
 function mountTranscript(
   messages: ReturnType<typeof message>[],
   options: {
@@ -88,7 +98,20 @@ function mountTranscript(
     tracking?: boolean;
   } = {}
 ) {
-  return mount(QualityAgentTranscript, {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/", name: "Home", component: Dummy },
+      {
+        path: "/reports/:workspace/:reportId",
+        name: "Report",
+        component: Dummy,
+      },
+      { path: "/data-quality/agents", name: "Reports", component: Dummy },
+    ],
+  });
+  activeRouter = router;
+  const wrapper = mount(QualityAgentTranscript, {
     props: {
       rows: buildAgentTranscriptRows(messages),
       windowed: options.windowed ?? fullWindow(),
@@ -98,12 +121,13 @@ function mountTranscript(
       sessionName: SESSION,
     },
     global: {
-      plugins: [i18n],
+      plugins: [router, i18n],
       stubs: {
         RouterLink: { template: "<a><slot /></a>" },
       },
     },
   });
+  return wrapper;
 }
 
 describe("QualityAgentTranscript", () => {
@@ -229,6 +253,38 @@ describe("QualityAgentTranscript", () => {
     expect(
       wrapper.find("button[aria-label='Download appendix.md']").exists()
     ).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("renders the reports an assistant row delivered and opens the report page", async () => {
+    const report = create(ReportSchema, {
+      name: "workspaces/ws/reports/r1",
+      title: "Quarterly quality report",
+      format: create(ReportFormatSchema, {
+        contentType: "text/markdown",
+        viewer: ReportViewer.MARKDOWN,
+      }),
+      sizeBytes: 4096n,
+      source: ReportSource.SYSTEM,
+      createTime: timestampFromDate(START),
+    });
+    const assistant = message({ content: "Published.", reports: [report] });
+    const wrapper = mountTranscript([assistant]);
+
+    expect(wrapper.text()).toContain("Quarterly quality report");
+    expect(wrapper.text()).toContain("4.0 KB");
+    expect(wrapper.text()).toContain("System");
+
+    const card = wrapper.find(
+      "button[aria-label='Open report Quarterly quality report']"
+    );
+    expect(card.exists()).toBe(true);
+    await card.trigger("click");
+    await flushPromises();
+
+    const route = activeRouter?.currentRoute.value;
+    expect(route?.name).toBe("Report");
+    expect(route?.params).toMatchObject({ workspace: "ws", reportId: "r1" });
     wrapper.unmount();
   });
 

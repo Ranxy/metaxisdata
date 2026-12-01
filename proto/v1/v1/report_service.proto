@@ -1,0 +1,163 @@
+syntax = "proto3";
+
+package metaxisdata.v1;
+
+import "google/api/annotations.proto";
+import "google/api/client.proto";
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+import "v1/annotation.proto";
+
+option go_package = "github.com/Ranxy/metaxisdata/backend/generated-go/v1";
+
+// ReportService serves the durable reports an agent publishes to its owner.
+//
+// A report is an immutable document: a title, a format (content type), the
+// exact bytes an agent wrote, and the owner it was published for. It has a
+// stable URL and it outlives the conversation that delivered it. Reading a
+// report is a bulk read of evidence, so the content RPC is separate from the
+// metadata read and every method is permission-gated by the reports family.
+service ReportService {
+  // Read one report's metadata. The owner and administrators may read; a
+  // caller who may not read the report gets NotFound.
+  rpc GetReport(GetReportRequest) returns (Report) {
+    option (google.api.http) = {get: "/v1/{name=workspaces/*/reports/*}"};
+    option (google.api.method_signature) = "name";
+    option (metaxisdata.v1.permission) = "metaxisdata.reports.read";
+  }
+
+  // List reports the caller may read. Members see the reports they own; an
+  // administrator may list every report in the workspace.
+  rpc ListReports(ListReportsRequest) returns (ListReportsResponse) {
+    option (google.api.http) = {get: "/v1/{parent=workspaces/*}/reports"};
+    option (google.api.method_signature) = "parent";
+    option (metaxisdata.v1.permission) = "metaxisdata.reports.read";
+  }
+
+  // Read one report's exact bytes. Only a READY, non-deleted report answers;
+  // the response is bounded by the format's content limit.
+  rpc GetReportContent(GetReportContentRequest) returns (GetReportContentResponse) {
+    option (google.api.http) = {get: "/v1/{name=workspaces/*/reports/*}:content"};
+    option (google.api.method_signature) = "name";
+    option (metaxisdata.v1.permission) = "metaxisdata.reports.read";
+  }
+}
+
+// ReportSource is what produced the report.
+enum ReportSource {
+  REPORT_SOURCE_UNSPECIFIED = 0;
+  // An agent tool published a workspace file.
+  REPORT_SOURCE_AGENT = 1;
+  // A server-side generator rendered the document (patrol report, quality export).
+  REPORT_SOURCE_SYSTEM = 2;
+  // A person created it.
+  REPORT_SOURCE_USER = 3;
+}
+
+// ReportViewer is how a client should render the report. A value the client
+// does not know falls back to REPORT_VIEWER_DOWNLOAD.
+enum ReportViewer {
+  REPORT_VIEWER_UNSPECIFIED = 0;
+  REPORT_VIEWER_MARKDOWN = 1;
+  REPORT_VIEWER_HTML = 2;
+  REPORT_VIEWER_DOWNLOAD = 3;
+}
+
+// ReportFormat is the report's format capability: the stored content type and
+// the viewer a client should use. It is deliberately a value, not an enum in
+// the report row: a new format is a registry entry, not a schema migration.
+message ReportFormat {
+  // The MIME content type as stored, for example "text/markdown".
+  string content_type = 1;
+  // How a client should render it.
+  ReportViewer viewer = 2;
+}
+
+// Report is one durable document an agent published.
+message Report {
+  option (google.api.resource) = {
+    type: "metaxisdata/Report"
+    pattern: "workspaces/{workspace}/reports/{report}"
+  };
+
+  // Format: workspaces/{workspace}/reports/{report}
+  string name = 1;
+  string title = 2;
+  // A short summary for the list and the card; may be empty.
+  string summary = 3;
+  ReportFormat format = 4;
+  int64 size_bytes = 5;
+  // Lowercase hex SHA-256 of the stored bytes.
+  string sha256 = 6;
+  ReportSource source = 7;
+  // Format: workspaces/{workspace}/qualityAgents/{agent}; empty for a report
+  // that does not belong to an agent.
+  string agent = 8 [(google.api.resource_reference) = {type: "metaxisdata/QualityAgent"}];
+  // Format: users/{id}; the owner the report was published for.
+  string owner = 9;
+  // The owner's display name, for surfaces that cannot read the user directory.
+  string owner_display_name = 10;
+  google.protobuf.Timestamp create_time = 11;
+  // The covered period, for a patrol or export report; unset otherwise.
+  google.protobuf.Timestamp period_start = 12;
+  google.protobuf.Timestamp period_end = 13;
+  // What the caller may do with this report. Derived from the object decision,
+  // never from the workspace baseline.
+  repeated string viewer_permissions = 14;
+}
+
+message GetReportRequest {
+  // Format: workspaces/{workspace}/reports/{report}
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = {type: "metaxisdata/Report"}
+  ];
+}
+
+// ReportListView selects which reports a list returns.
+enum ReportListView {
+  REPORT_LIST_VIEW_UNSPECIFIED = 0;
+  // Reports the caller owns.
+  REPORT_LIST_VIEW_OWNED = 1;
+  // Reports one agent produced; pair it with agent.
+  REPORT_LIST_VIEW_AGENT = 2;
+  // Every report in the workspace; only an administrator may use it.
+  REPORT_LIST_VIEW_ALL = 3;
+}
+
+message ListReportsRequest {
+  // Format: workspaces/{workspace}. "workspaces/-" is the current workspace.
+  string parent = 1 [(google.api.field_behavior) = REQUIRED];
+  int32 page_size = 2;
+  // An opaque offset token from a previous response.
+  string page_token = 3;
+  // UNSPECIFIED behaves as OWNED for a member and ALL for an administrator.
+  ReportListView view = 4;
+  // Format: workspaces/{workspace}/qualityAgents/{agent}; required for
+  // REPORT_LIST_VIEW_AGENT.
+  string agent = 5 [(google.api.resource_reference) = {type: "metaxisdata/QualityAgent"}];
+  // A case-insensitive title search, optional.
+  string search = 6;
+}
+
+message ListReportsResponse {
+  repeated Report reports = 1;
+  string next_page_token = 2;
+}
+
+message GetReportContentRequest {
+  // Format: workspaces/{workspace}/reports/{report}
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = {type: "metaxisdata/Report"}
+  ];
+}
+
+// GetReportContentResponse carries the exact stored bytes. A report is bounded
+// by the format's content limit, so one unary response is enough.
+message GetReportContentResponse {
+  bytes content = 1;
+  string content_type = 2;
+  string sha256 = 3;
+}

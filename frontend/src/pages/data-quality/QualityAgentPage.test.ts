@@ -20,6 +20,7 @@ import {
   QualityAgentMessageRole,
   QualityAgentQuestionOptionSchema,
   QualityAgentQuestionSchema,
+  QualityAgentReportSchema,
   QualityAgentSchema,
   QualityAgentSessionActivitySchema,
   QualityAgentSessionMessageSchema,
@@ -104,6 +105,7 @@ function earlierObserver(): FakeObserver | undefined {
 }
 
 let pinia = createPinia();
+let activeRouter: ReturnType<typeof createRouter> | undefined;
 
 const Dummy = { template: "<div />" };
 const AGENT = "workspaces/ws/qualityAgents/agent-1";
@@ -178,10 +180,17 @@ async function mountPage() {
         name: "QualityAgentUsage",
         component: Dummy,
       },
+      { path: "/reports", name: "Reports", component: Dummy },
+      {
+        path: "/reports/:workspace/:reportId",
+        name: "Report",
+        component: Dummy,
+      },
     ],
   });
   await router.push("/data-quality/agents/ws/agent-1");
   await router.isReady();
+  activeRouter = router;
   const wrapper = mount(QualityAgentPage, {
     // The pane must be in the document: the landing loop only positions an
     // element that is still connected, exactly as the browser's does.
@@ -634,6 +643,49 @@ describe("QualityAgentPage", () => {
 
     await tabs[3].trigger("click");
     expect(wrapper.text()).toContain("Every write the agent made");
+    wrapper.unmount();
+  });
+
+  it("opens a durable report's page from the reports rail", async () => {
+    mocks.listQualityAgentReports.mockResolvedValue([
+      create(QualityAgentReportSchema, {
+        name: "workspaces/ws/qualityAgents/agent-1/reports/r0",
+        report: "workspaces/ws/reports/r1",
+      }),
+    ]);
+    const wrapper = await mountPage();
+    await wrapper.findAll('[role="tab"]')[1].trigger("click");
+    const view = wrapper
+      .findAll("button")
+      .find((button) => button.text().trim() === "View");
+    await view?.trigger("click");
+    await flushPromises();
+
+    const route = activeRouter?.currentRoute.value;
+    expect(route?.name).toBe("Report");
+    expect(route?.params).toMatchObject({ workspace: "ws", reportId: "r1" });
+    wrapper.unmount();
+  });
+
+  it("keeps the inline dialog for a legacy report without an artifact", async () => {
+    mocks.listQualityAgentReports.mockResolvedValue([
+      create(QualityAgentReportSchema, {
+        name: "workspaces/ws/qualityAgents/agent-1/reports/r0",
+        bodyMarkdown: "# Legacy patrol report",
+      }),
+    ]);
+    const wrapper = await mountPage();
+    await wrapper.findAll('[role="tab"]')[1].trigger("click");
+    const view = wrapper
+      .findAll("button")
+      .find((button) => button.text().trim() === "View");
+    await view?.trigger("click");
+    await flushPromises();
+
+    // The dialog teleports out of the page subtree, so the assertion reads the
+    // document the user actually sees.
+    expect(document.body.textContent).toContain("Legacy patrol report");
+    expect(activeRouter?.currentRoute.value.name).toBe("QualityAgent");
     wrapper.unmount();
   });
 

@@ -41,6 +41,9 @@ const (
 	// QualityAgentFilePrefix is the collection segment of a delivered file's
 	// resource name: workspaces/{workspace}/qualityAgentFiles/{file}.
 	QualityAgentFilePrefix = "qualityAgentFiles/"
+	// ReportPrefix is the collection segment of a report's resource name:
+	// workspaces/{workspace}/reports/{report}.
+	ReportPrefix = "reports/"
 )
 
 // GetOpenLineageToken returns the last segment of an OpenLineage resource name.
@@ -262,6 +265,12 @@ func FormatWorkspace(id string) string {
 // workspaces/{workspace}/qualityAgentFiles/{file}.
 func FormatQualityAgentFile(workspaceID, fileID string) string {
 	return FormatWorkspace(workspaceID) + "/" + QualityAgentFilePrefix + fileID
+}
+
+// FormatReport returns the resource name of one report:
+// workspaces/{workspace}/reports/{report}.
+func FormatReport(workspaceID, reportID string) string {
+	return FormatWorkspace(workspaceID) + "/" + ReportPrefix + reportID
 }
 
 // GetNotificationID returns the notification ID from its resource name.

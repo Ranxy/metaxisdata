@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -75,15 +74,6 @@ func TestReadForPublishRejectsUnpublishableFiles(t *testing.T) {
 				t.Helper()
 				mustWrite(t, workspace, "report.md", "")
 			},
-		},
-		{
-			name: "over the publish limit",
-			path: "report.md",
-			prepare: func(t *testing.T, workspace *Workspace) {
-				t.Helper()
-				mustWrite(t, workspace, "report.md", strings.Repeat("x", MaxPublishBytes+1))
-			},
-			wantErr: ErrTooLarge,
 		},
 		{
 			name: "binary file",

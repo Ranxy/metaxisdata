@@ -16,6 +16,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentlang"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentreport"
 	"github.com/Ranxy/metaxisdata/backend/component/notification"
+	reportcomponent "github.com/Ranxy/metaxisdata/backend/component/report"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
@@ -38,6 +39,13 @@ type Store interface {
 	AdvanceQualityAgentSessionWake(ctx context.Context, resourceID string, now time.Time) (bool, error)
 	GetUserByID(ctx context.Context, id int) (*store.UserMessage, error)
 	CreateQualityAgentAskAtomic(ctx context.Context, ask *store.QualityAgentAskMessage, lead *store.QualityAgentSessionMessage, message *store.QualityAgentTranscriptMessage, requests []*store.QualityAgentRequestMessage, at time.Time) (*store.QualityAgentAskMessage, error)
+	SetQualityAgentReportReportID(ctx context.Context, reportRowID int64, reportResourceID string) error
+}
+
+// ReportCreator stores the patrol report's durable artifact. A process that
+// does not wire it keeps the legacy markdown-only row.
+type ReportCreator interface {
+	Create(ctx context.Context, input *reportcomponent.CreateInput) (*store.ReportMessage, bool, error)
 }
 
 // Runner generates the agents' scheduled reports.
@@ -45,6 +53,7 @@ type Runner struct {
 	store        Store
 	loadSettings func(ctx context.Context) (dataquality.Settings, error)
 	notifier     *notification.Service
+	reports      ReportCreator
 	now          func() time.Time
 	tick         time.Duration
 }
@@ -60,6 +69,12 @@ func NewRunner(stores *store.Store, notifier *notification.Service) *Runner {
 		now:      func() time.Time { return time.Now().UTC() },
 		tick:     tickInterval,
 	}
+}
+
+// SetReportCreator wires the durable report component. Without it the patrol
+// report stays a markdown row and the conversation gets no card.
+func (r *Runner) SetReportCreator(creator ReportCreator) {
+	r.reports = creator
 }
 
 // Name identifies the runner in logs.
@@ -168,12 +183,17 @@ func (r *Runner) reportAgent(ctx context.Context, workspaceID string, agent *sto
 	if err != nil || !created {
 		return err
 	}
+	artifact := r.createReportArtifact(ctx, workspaceID, agent, report, body)
 	conversation, err := r.store.EnsureQualityAgentConversation(ctx, workspaceID, agent.ID)
 	if err != nil {
 		return err
 	}
 	content := agentlang.ReportReady(language,
 		schedule.periodStart.Format("2006-01-02"), schedule.periodEnd.Format("2006-01-02"))
+	var reports []*store.ReportMessage
+	if artifact != nil {
+		reports = []*store.ReportMessage{artifact}
+	}
 	_, appendErr := r.store.AppendQualityAgentTranscriptMessage(ctx, &store.QualityAgentTranscriptMessage{
 		SessionID:      conversation.ID,
 		WorkspaceID:    workspaceID,
@@ -182,6 +202,7 @@ func (r *Runner) reportAgent(ctx context.Context, workspaceID string, agent *sto
 		Origin:         storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_RUNNER,
 		Content:        content,
 		Reference:      "qualityAgentReports/" + report.ResourceID,
+		Reports:        reports,
 		IdempotencyKey: "report:" + report.ResourceID,
 	})
 	if appendErr != nil {
@@ -192,6 +213,41 @@ func (r *Runner) reportAgent(ctx context.Context, workspaceID string, agent *sto
 	}
 	r.escalateAnomaly(ctx, workspaceID, agent, report, snapshot, conversation)
 	return nil
+}
+
+// createReportArtifact publishes the deterministic patrol body as a durable
+// report and links the row to it. A failure is logged and the report stays
+// legacy: a missing artifact must not stop the patrol report from being stored.
+func (r *Runner) createReportArtifact(ctx context.Context, workspaceID string, agent *store.QualityAgentMessage, report *store.QualityAgentReportMessage, body string) *store.ReportMessage {
+	if r.reports == nil {
+		return nil
+	}
+	ownerPrincipalID := int32(0)
+	if agent.OwnerPrincipalID != nil {
+		ownerPrincipalID = *agent.OwnerPrincipalID
+	}
+	artifact, _, err := r.reports.Create(ctx, &reportcomponent.CreateInput{
+		WorkspaceID:      workspaceID,
+		OwnerPrincipalID: ownerPrincipalID,
+		AgentID:          agent.ID,
+		Source:           reportcomponent.SourceSystem,
+		Title:            "Quality patrol report " + report.PeriodKey,
+		ContentType:      "text/markdown",
+		Content:          []byte(body),
+		PeriodStart:      &report.PeriodStart,
+		PeriodEnd:        &report.PeriodEnd,
+		IdempotencyKey:   "patrol:" + report.ResourceID,
+	})
+	if err != nil {
+		slog.Warn("failed to store the patrol report artifact",
+			slog.String("agent", agent.ResourceID), log.WithError(err))
+		return nil
+	}
+	if err := r.store.SetQualityAgentReportReportID(ctx, report.ID, artifact.ResourceID); err != nil {
+		slog.Warn("failed to link the patrol report artifact",
+			slog.String("agent", agent.ResourceID), log.WithError(err))
+	}
+	return artifact
 }
 
 // agentLanguage is the agent's configured prose language, falling back to its

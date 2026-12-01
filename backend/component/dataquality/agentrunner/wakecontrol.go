@@ -45,10 +45,11 @@ type wakeControl struct {
 	// for that instant, so an intervening owner question or subagent request does not
 	// end the deferral before the window opens.
 	deferredOwnerUpdateDue *time.Time
-	// report is the file publish_report read in this wake. The engine writes the
-	// OWNER row when the tool result event arrives, so the transcript keeps one
-	// writer and the report lands after the tool row it answers.
-	report []byte
+	// report is the durable artifact publish_report created in this wake. The
+	// engine writes the OWNER row (and the message/report join) when the tool
+	// result event arrives, so the transcript keeps one writer and the report
+	// lands after the tool row it answers.
+	report *store.ReportMessage
 	// publishedReport reports that the engine delivered this wake's report. A
 	// second publish in the same wake is refused: the owner needs one answer, not
 	// a stream of drafts.

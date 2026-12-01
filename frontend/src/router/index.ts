@@ -515,6 +515,29 @@ const routes: RouteRecordRaw[] = [
     ],
   },
   {
+    // Reports are the durable documents quality agents publish. The list is a
+    // product destination under Data Quality, but the reading page is addressed
+    // as a first-class resource so a link to one report keeps working on its own.
+    path: "/reports",
+    name: "Reports",
+    component: () => import("@/pages/ReportsPage.vue"),
+    meta: {
+      requiresAuth: true,
+      layout: "default",
+      permission: "metaxisdata.reports.read",
+    },
+  },
+  {
+    path: "/reports/:workspace/:reportId",
+    name: "Report",
+    component: () => import("@/pages/ReportPage.vue"),
+    meta: {
+      requiresAuth: true,
+      layout: "default",
+      permission: "metaxisdata.reports.read",
+    },
+  },
+  {
     path: "/explain-sql",
     name: "ExplainSQL",
     component: () => import("@/pages/ExplainSQLPage.vue"),

@@ -108,6 +108,10 @@ const (
 	ConnectedAppsList                  Permission = "metaxisdata.connectedApps.list"
 	ConnectedAppsRevoke                Permission = "metaxisdata.connectedApps.revoke"
 	AuditLogsSearch                    Permission = "metaxisdata.auditLogs.search"
+	ReportsRead                        Permission = "metaxisdata.reports.read"
+	ReportsManage                      Permission = "metaxisdata.reports.manage"
+	ReportsManageAll                   Permission = "metaxisdata.reports.manageAll"
+	ReportsComment                     Permission = "metaxisdata.reports.comment"
 )
 
 // allPermissions is the complete, authoritative list of valid permission
@@ -217,6 +221,10 @@ var allPermissions = []Permission{
 	ConnectedAppsList,
 	ConnectedAppsRevoke,
 	AuditLogsSearch,
+	ReportsRead,
+	ReportsManage,
+	ReportsManageAll,
+	ReportsComment,
 }
 
 var allPermissionsMap = func() map[Permission]bool {

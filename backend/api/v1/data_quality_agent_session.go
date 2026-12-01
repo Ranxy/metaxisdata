@@ -283,9 +283,14 @@ func (s *DataQualityService) ListQualityAgentSessionMessages(ctx context.Context
 	if err != nil {
 		return nil, err
 	}
+	reports, err := s.qualityAgentMessageReports(ctx, messages)
+	if err != nil {
+		return nil, err
+	}
 	for _, message := range messages {
 		converted := convertQualityAgentMessageToV1(workspaceID, session.ResourceID, message, senders)
 		converted.Attachments = convertQualityAgentFilesToV1(workspaceID, attachments[message.ID])
+		converted.Reports = convertReportSummariesToV1(workspaceID, reports[message.ID])
 		response.QualityAgentSessionMessages = append(response.QualityAgentSessionMessages, converted)
 	}
 	return connect.NewResponse(response), nil

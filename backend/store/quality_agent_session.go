@@ -103,7 +103,10 @@ type QualityAgentTranscriptMessage struct {
 	// Attachments are the files this row delivers, in render order. Only an
 	// ASSISTANT/OWNER row may carry them; the append validates it.
 	Attachments []*QualityAgentFile
-	CreatedAt   time.Time
+	// Reports are the durable reports this row delivers, in render order. Only an
+	// ASSISTANT/OWNER row may carry them, and the append re-reads each row.
+	Reports   []*ReportMessage
+	CreatedAt time.Time
 }
 
 const qualityAgentSessionColumns = `id, resource_id, workspace_id, target_guid, target_type,
@@ -1014,7 +1017,76 @@ func (*Store) appendQualityAgentTranscriptTx(ctx context.Context, tx *sql.Tx, in
 		}
 		message.Attachments = attachments
 	}
+	reports, err := validateQualityAgentMessageReports(ctx, tx, input, message)
+	if err != nil {
+		return nil, err
+	}
+	if len(reports) > 0 {
+		if err := appendQualityAgentMessageReportsTx(ctx, tx, message.ID, reports); err != nil {
+			return nil, err
+		}
+		message.Reports = reports
+	}
 	return message, nil
+}
+
+// maxQualityAgentMessageReports bounds the reports one card may deliver. A
+// message is a delivery, not a report library.
+const maxQualityAgentMessageReports = 5
+
+// validateQualityAgentMessageReports re-reads every report in the same
+// transaction as the message: only an owner-visible assistant row may attach
+// one, and each must be READY, not deleted, in the same workspace, and either
+// published from this session or a system report for this workspace.
+func validateQualityAgentMessageReports(ctx context.Context, tx *sql.Tx, input *QualityAgentTranscriptMessage, message *QualityAgentTranscriptMessage) ([]*ReportMessage, error) {
+	if len(input.Reports) == 0 {
+		return nil, nil
+	}
+	if input.Role != storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT ||
+		input.Audience != storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER {
+		return nil, common.Errorf(common.Invalid, "only an owner-visible assistant message may deliver a report")
+	}
+	if len(input.Reports) > maxQualityAgentMessageReports {
+		return nil, common.Errorf(common.Invalid,
+			"a message may deliver at most %d reports", maxQualityAgentMessageReports)
+	}
+	seen := make(map[int64]bool, len(input.Reports))
+	out := make([]*ReportMessage, 0, len(input.Reports))
+	for _, candidate := range input.Reports {
+		if candidate == nil || candidate.ID <= 0 || seen[candidate.ID] {
+			continue
+		}
+		seen[candidate.ID] = true
+		row, err := scanReport(tx.QueryRowContext(ctx,
+			`SELECT `+reportColumns+` FROM report WHERE id = $1`, candidate.ID))
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, common.Errorf(common.NotFound, "the report does not exist")
+			}
+			return nil, errors.Wrap(err, "failed to read the message report")
+		}
+		if row.ReadyAt == nil || row.DeletedAt != nil || row.WorkspaceID != message.WorkspaceID {
+			return nil, common.Errorf(common.Invalid, "the report is not deliverable")
+		}
+		if row.Source == ReportSourceAgent && row.SessionID != input.SessionID {
+			return nil, common.Errorf(common.Invalid, "the report belongs to another session")
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}
+
+// appendQualityAgentMessageReportsTx writes the message/report join rows in the
+// message transaction, so a card and its reports can never commit apart.
+func appendQualityAgentMessageReportsTx(ctx context.Context, tx *sql.Tx, messageID int64, reports []*ReportMessage) error {
+	for ordinal, report := range reports {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO quality_agent_message_report (message_id, report_id, ordinal)
+			VALUES ($1, $2, $3)`, messageID, report.ID, ordinal); err != nil {
+			return errors.Wrap(err, "failed to append the message report")
+		}
+	}
+	return nil
 }
 
 // QualityAgentDeferredOwnerUpdateKeyPrefix marks the runtime's own deferred owner

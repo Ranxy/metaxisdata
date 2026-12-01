@@ -89,6 +89,13 @@ var memberBaselinePermissions = permissionSet(
 	// the handler filters the list to owned agents and rejects non-owners.
 	permission.DataQualityAgentsGet,
 	permission.DataQualityAgentsList,
+	// Reports are an agent's owner-facing output: every member may call the
+	// report RPCs, and the handler decides per report whether this caller may
+	// read it. reports.manageAll is deliberately absent (workspaceAdmin holds
+	// it through the whole catalog).
+	permission.ReportsRead,
+	permission.ReportsManage,
+	permission.ReportsComment,
 )
 
 // PredefinedRoles are the read-only, Go-defined roles shown on the Roles page

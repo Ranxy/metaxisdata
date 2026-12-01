@@ -1,0 +1,342 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"time"
+
+	"github.com/lib/pq"
+	"github.com/pkg/errors"
+
+	"github.com/Ranxy/metaxisdata/backend/common"
+)
+
+// ReportSource is what produced a report; it is validated by the store rather
+// than by a CHECK constraint so a future source does not need a migration.
+const (
+	ReportSourceAgent  = "AGENT"
+	ReportSourceSystem = "SYSTEM"
+	ReportSourceUser   = "USER"
+)
+
+// ReportMessage is one durable report row. The bytes are not here: the row
+// names a filestore blob, and only a READY row may serve content.
+type ReportMessage struct {
+	ID                   int64
+	ResourceID           string
+	WorkspaceID          string
+	OwnerPrincipalID     int32
+	CreatedByPrincipalID int32
+	AgentID              int64
+	SessionID            int64
+	Source               string
+	Title                string
+	Summary              string
+	ContentType          string
+	SizeBytes            int64
+	SHA256               []byte
+	BlobStore            string
+	BlobKey              string
+	PeriodStart          *time.Time
+	PeriodEnd            *time.Time
+	WorkspaceVisible     bool
+	CommentsEnabled      bool
+	ReadyAt              *time.Time
+	IdempotencyKey       string
+	CreatedAt            time.Time
+	DeletedAt            *time.Time
+}
+
+const reportColumns = `id, resource_id, workspace_id,
+	COALESCE(owner_principal_id, 0), COALESCE(created_by_principal_id, 0),
+	COALESCE(agent_id, 0), COALESCE(session_id, 0), source, title, summary,
+	content_type, size_bytes, sha256, blob_store, blob_key, period_start,
+	period_end, workspace_visible, comments_enabled, ready_at, idempotency_key,
+	created_at, deleted_at`
+
+// CreateReport inserts one report row in PENDING state. The caller stores the
+// bytes and then marks it READY; a row that never becomes READY is invisible to
+// every reader. A retried publish converges on the existing row through one of
+// the two idempotency indexes and returns created=false.
+func (s *Store) CreateReport(ctx context.Context, message *ReportMessage) (*ReportMessage, bool, error) {
+	if message == nil || message.WorkspaceID == "" || message.ContentType == "" || message.BlobKey == "" {
+		return nil, false, common.Errorf(common.Invalid, "a report needs a workspace, a content type and a blob key")
+	}
+	if message.Source != ReportSourceAgent && message.Source != ReportSourceSystem && message.Source != ReportSourceUser {
+		return nil, false, common.Errorf(common.Invalid, "unknown report source %q", message.Source)
+	}
+	resourceID := message.ResourceID
+	var err error
+	if resourceID == "" {
+		resourceID, err = common.RandomString(12)
+		if err != nil {
+			return nil, false, errors.Wrap(err, "failed to generate the report id")
+		}
+	}
+	row := s.GetDB().QueryRowContext(ctx, `
+		INSERT INTO report
+			(resource_id, workspace_id, owner_principal_id, created_by_principal_id,
+			 agent_id, session_id, source, title, summary, content_type, size_bytes,
+			 sha256, blob_store, blob_key, period_start, period_end,
+			 workspace_visible, comments_enabled, idempotency_key)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+			$15, $16, $17, $18, $19)
+		ON CONFLICT DO NOTHING
+		RETURNING `+reportColumns,
+		resourceID, message.WorkspaceID, nullInt32(message.OwnerPrincipalID),
+		nullInt32(message.CreatedByPrincipalID), nullInt64(message.AgentID),
+		nullInt64(message.SessionID), message.Source, message.Title, message.Summary,
+		message.ContentType, message.SizeBytes, message.SHA256, message.BlobStore,
+		message.BlobKey, message.PeriodStart, message.PeriodEnd,
+		message.WorkspaceVisible, message.CommentsEnabled, message.IdempotencyKey)
+	created, err := scanReport(row)
+	if err == nil {
+		return created, true, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, false, errors.Wrap(err, "failed to create the report")
+	}
+	existing, readErr := s.findReportByIdempotencyKey(ctx, message)
+	if readErr != nil {
+		return nil, false, readErr
+	}
+	if existing == nil {
+		return nil, false, errors.New("the report conflicted but no row was found")
+	}
+	return existing, false, nil
+}
+
+func (s *Store) findReportByIdempotencyKey(ctx context.Context, message *ReportMessage) (*ReportMessage, error) {
+	if message.IdempotencyKey == "" {
+		return nil, nil
+	}
+	if message.Source == ReportSourceAgent {
+		if message.SessionID == 0 {
+			return nil, nil
+		}
+		return scanReport(s.GetDB().QueryRowContext(ctx,
+			`SELECT `+reportColumns+` FROM report
+			 WHERE session_id = $1 AND idempotency_key = $2`,
+			message.SessionID, message.IdempotencyKey))
+	}
+	return scanReport(s.GetDB().QueryRowContext(ctx,
+		`SELECT `+reportColumns+` FROM report
+		 WHERE workspace_id = $1 AND source = $2 AND idempotency_key = $3`,
+		message.WorkspaceID, message.Source, message.IdempotencyKey))
+}
+
+// GetReportByIdempotencyKey reads the row a retried publish already wrote.
+func (s *Store) GetReportByIdempotencyKey(ctx context.Context, sessionID int64, workspaceID, source, key string) (*ReportMessage, error) {
+	message, err := s.findReportByIdempotencyKey(ctx, &ReportMessage{
+		SessionID: sessionID, WorkspaceID: workspaceID, Source: source, IdempotencyKey: key,
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, errors.Wrap(err, "failed to read the idempotent report")
+	}
+	return message, nil
+}
+
+// GetReportByResourceID reads one report by its API identity; nil means absent.
+func (s *Store) GetReportByResourceID(ctx context.Context, resourceID string) (*ReportMessage, error) {
+	if resourceID == "" {
+		return nil, nil
+	}
+	message, err := scanReport(s.GetDB().QueryRowContext(ctx,
+		`SELECT `+reportColumns+` FROM report WHERE resource_id = $1`, resourceID))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, errors.Wrap(err, "failed to read the report")
+	}
+	return message, nil
+}
+
+// DeletePendingReport removes a row whose bytes were never stored. It refuses a
+// READY row: deleting a readable report goes through the soft-delete path, not
+// through cleanup.
+func (s *Store) DeletePendingReport(ctx context.Context, reportID int64) error {
+	if reportID <= 0 {
+		return nil
+	}
+	if _, err := s.GetDB().ExecContext(ctx,
+		`DELETE FROM report WHERE id = $1 AND ready_at IS NULL`, reportID); err != nil {
+		return errors.Wrap(err, "failed to remove the pending report")
+	}
+	return nil
+}
+
+// GetReportByID reads one report by its numeric id; nil means absent.
+func (s *Store) GetReportByID(ctx context.Context, reportID int64) (*ReportMessage, error) {
+	if reportID <= 0 {
+		return nil, nil
+	}
+	message, err := scanReport(s.GetDB().QueryRowContext(ctx,
+		`SELECT `+reportColumns+` FROM report WHERE id = $1`, reportID))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, errors.Wrap(err, "failed to read the report")
+	}
+	return message, nil
+}
+
+// MarkReportReady makes the stored bytes readable. The row keeps the first
+// completion instant, so a duplicate write cannot move it.
+func (s *Store) MarkReportReady(ctx context.Context, reportID int64) error {
+	if reportID <= 0 {
+		return common.Errorf(common.Invalid, "a report id is required")
+	}
+	if _, err := s.GetDB().ExecContext(ctx,
+		`UPDATE report SET ready_at = COALESCE(ready_at, NOW()) WHERE id = $1`, reportID); err != nil {
+		return errors.Wrap(err, "failed to mark the report ready")
+	}
+	return nil
+}
+
+// FindReportMessage filters a report list.
+type FindReportMessage struct {
+	WorkspaceID string
+	// OwnerPrincipalID keeps the caller's own reports. Zero means no owner filter.
+	OwnerPrincipalID int32
+	// AgentID keeps one agent's reports. Zero means no agent filter.
+	AgentID int64
+	// All drops the owner/agent filter; the caller is an administrator.
+	All bool
+	// Search is a case-insensitive title match.
+	Search string
+	Limit  int
+	Offset int
+}
+
+// ListReports returns READY, non-deleted reports newest first.
+func (s *Store) ListReports(ctx context.Context, find *FindReportMessage) ([]*ReportMessage, error) {
+	if find == nil || find.WorkspaceID == "" {
+		return nil, common.Errorf(common.Invalid, "a workspace is required")
+	}
+	limit := find.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := s.GetDB().QueryContext(ctx, `
+		SELECT `+reportColumns+` FROM report
+		WHERE workspace_id = $1
+			AND ready_at IS NOT NULL AND deleted_at IS NULL
+			AND ($2 OR owner_principal_id = $3)
+			AND ($4 = 0 OR agent_id = $4)
+			AND ($5 = '' OR title ILIKE '%' || $5 || '%')
+		ORDER BY created_at DESC, id DESC
+		LIMIT $6 OFFSET $7`,
+		find.WorkspaceID, find.All, find.OwnerPrincipalID, find.AgentID,
+		find.Search, limit, maxInt(find.Offset, 0))
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to list reports")
+	}
+	defer rows.Close()
+	var reports []*ReportMessage
+	for rows.Next() {
+		message, err := scanReport(rows)
+		if err != nil {
+			return nil, errors.Wrap(err, "failed to scan the report list")
+		}
+		reports = append(reports, message)
+	}
+	return reports, rows.Err()
+}
+
+// ListQualityAgentMessageReports reads the reports each message delivers, keyed
+// by message id and ordered by the join's ordinal. A report deleted after the
+// message was written simply disappears from the projection.
+func (s *Store) ListQualityAgentMessageReports(ctx context.Context, messageIDs []int64) (map[int64][]*ReportMessage, error) {
+	if len(messageIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := s.GetDB().QueryContext(ctx, `
+		SELECT j.message_id, `+reportColumns+`
+		FROM quality_agent_message_report j
+		JOIN report ON report.id = j.report_id
+		WHERE j.message_id = ANY($1) AND report.ready_at IS NOT NULL AND report.deleted_at IS NULL
+		ORDER BY j.message_id, j.ordinal`, pq.Array(messageIDs))
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to list the message reports")
+	}
+	defer rows.Close()
+	result := make(map[int64][]*ReportMessage, len(messageIDs))
+	for rows.Next() {
+		var messageID int64
+		message, err := scanReportWithPrefix(rows, &messageID)
+		if err != nil {
+			return nil, errors.Wrap(err, "failed to scan the message reports")
+		}
+		result[messageID] = append(result[messageID], message)
+	}
+	return result, rows.Err()
+}
+
+// SetQualityAgentReportReportID points a patrol report row at its durable
+// artifact. A second call is a no-op once the column is set.
+func (s *Store) SetQualityAgentReportReportID(ctx context.Context, reportRowID int64, reportResourceID string) error {
+	if reportRowID <= 0 || reportResourceID == "" {
+		return common.Errorf(common.Invalid, "a report row and a report id are required")
+	}
+	if _, err := s.GetDB().ExecContext(ctx, `
+		UPDATE quality_agent_report
+		SET report_id = (SELECT id FROM report WHERE resource_id = $2)
+		WHERE id = $1 AND report_id IS NULL`, reportRowID, reportResourceID); err != nil {
+		return errors.Wrap(err, "failed to link the patrol report artifact")
+	}
+	return nil
+}
+
+type reportScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanReport(row reportScanner) (*ReportMessage, error) {
+	return scanReportWithPrefix(row, nil)
+}
+
+func scanReportWithPrefix(row reportScanner, messageID *int64) (*ReportMessage, error) {
+	message := &ReportMessage{}
+	dest := []any{
+		&message.ID, &message.ResourceID, &message.WorkspaceID,
+		&message.OwnerPrincipalID, &message.CreatedByPrincipalID,
+		&message.AgentID, &message.SessionID, &message.Source, &message.Title,
+		&message.Summary, &message.ContentType, &message.SizeBytes, &message.SHA256,
+		&message.BlobStore, &message.BlobKey, &message.PeriodStart, &message.PeriodEnd,
+		&message.WorkspaceVisible, &message.CommentsEnabled, &message.ReadyAt,
+		&message.IdempotencyKey, &message.CreatedAt, &message.DeletedAt,
+	}
+	if messageID != nil {
+		dest = append([]any{messageID}, dest...)
+	}
+	if err := row.Scan(dest...); err != nil {
+		return nil, err
+	}
+	return message, nil
+}
+
+func nullInt32(value int32) any {
+	if value == 0 {
+		return nil
+	}
+	return value
+}
+
+func nullInt64(value int64) any {
+	if value == 0 {
+		return nil
+	}
+	return value
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}

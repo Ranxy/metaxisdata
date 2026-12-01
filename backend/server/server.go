@@ -29,6 +29,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/component/iam"
 	llmcomp "github.com/Ranxy/metaxisdata/backend/component/llm"
 	"github.com/Ranxy/metaxisdata/backend/component/notification"
+	reportcomponent "github.com/Ranxy/metaxisdata/backend/component/report"
 	"github.com/Ranxy/metaxisdata/backend/component/state"
 	"github.com/Ranxy/metaxisdata/backend/config"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
@@ -353,6 +354,7 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	// A process without a usable blob backend still runs; it simply never sees
 	// the upload tool (the tool set drops it when the registry is nil).
 	sessionEngine.SetFileStore(fileStore)
+	sessionEngine.SetReportCreator(reportcomponent.NewService(stores, fileStore))
 	sessionEngine.SetAskNotifier(func(ctx context.Context, notice agentrunner.AskNotice) {
 		agent, err := stores.GetQualityAgentByID(ctx, notice.AgentID)
 		if err != nil || agent == nil || notice.Ask == nil || s.notifier == nil {
@@ -408,6 +410,7 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 		}
 	})
 	s.agentReportRunner = qualityagentrunner.NewRunner(stores, s.notifier)
+	s.agentReportRunner.SetReportCreator(reportcomponent.NewService(stores, fileStore))
 	// The enrollment runner discovers the database scope into a queue and admits
 	// targets by priority; triage admission needs that agent's model, so it reads the
 	// same resolver the session engine uses.

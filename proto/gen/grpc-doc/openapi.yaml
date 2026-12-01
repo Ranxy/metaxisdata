@@ -9016,6 +9016,135 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/reports:
+        get:
+            tags:
+                - ReportService
+            description: |-
+                List reports the caller may read. Members see the reports they own; an
+                 administrator may list every report in the workspace.
+            operationId: ReportService_ListReports
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: pageSize
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+                - name: pageToken
+                  in: query
+                  description: An opaque offset token from a previous response.
+                  schema:
+                    type: string
+                - name: view
+                  in: query
+                  description: UNSPECIFIED behaves as OWNED for a member and ALL for an administrator.
+                  schema:
+                    enum:
+                        - REPORT_LIST_VIEW_UNSPECIFIED
+                        - REPORT_LIST_VIEW_OWNED
+                        - REPORT_LIST_VIEW_AGENT
+                        - REPORT_LIST_VIEW_ALL
+                    type: string
+                    format: enum
+                - name: agent
+                  in: query
+                  description: |-
+                    Format: workspaces/{workspace}/qualityAgents/{agent}; required for
+                     REPORT_LIST_VIEW_AGENT.
+                  schema:
+                    type: string
+                - name: search
+                  in: query
+                  description: A case-insensitive title search, optional.
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ListReportsResponse'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/reports/{report}:
+        get:
+            tags:
+                - ReportService
+            description: |-
+                Read one report's metadata. The owner and administrators may read; a
+                 caller who may not read the report gets NotFound.
+            operationId: ReportService_GetReport
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: report
+                  in: path
+                  description: The report id.
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Report'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/reports/{report}:content:
+        get:
+            tags:
+                - ReportService
+            description: |-
+                Read one report's exact bytes. Only a READY, non-deleted report answers;
+                 the response is bounded by the format's content limit.
+            operationId: ReportService_GetReportContent
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: report
+                  in: path
+                  description: The report id.
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/GetReportContentResponse'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
 components:
     schemas:
         APIKey:
@@ -11993,6 +12122,19 @@ components:
                         The target's current columns, from the resolved metadata. The workspace uses
                          them for the coverage card and the check dialog's column fields; unlike
                          ListMetadata(COLUMN) this also covers views and external tables.
+        GetReportContentResponse:
+            type: object
+            properties:
+                content:
+                    type: string
+                    format: bytes
+                contentType:
+                    type: string
+                sha256:
+                    type: string
+            description: |-
+                GetReportContentResponse carries the exact stored bytes. A report is bounded
+                 by the format's content limit, so one unary response is enough.
         GetUnreadNotificationCountResponse:
             type: object
             properties:
@@ -13073,6 +13215,15 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/QualityTargetSummary'
+                nextPageToken:
+                    type: string
+        ListReportsResponse:
+            type: object
+            properties:
+                reports:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/Report'
                 nextPageToken:
                     type: string
         ListRolesResponse:
@@ -15257,6 +15408,12 @@ components:
                     type: integer
                     description: Work items still in progress when the report was generated. Not period-bounded.
                     format: int32
+                report:
+                    type: string
+                    description: |-
+                        The durable report artifact this row generated, when one exists. Format:
+                         workspaces/{workspace}/reports/{report}; empty for a legacy row that only
+                         carries body_markdown.
             description: QualityAgentReport is one deterministic patrol report over an agent's scope.
         QualityAgentReportSchedule:
             type: object
@@ -15672,6 +15829,15 @@ components:
                          assistant row carries attachments; the field is a read projection of the
                          stored file rows, and a file that was uploaded but never attached is not
                          readable through the API.
+                reports:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/Report'
+                    description: |-
+                        The reports this message delivers, in render order. Only an owner-visible
+                         assistant row carries reports; the field is a read projection of the
+                         message/report join, and a report that was created but never delivered is
+                         not readable through this field.
             description: |-
                 QualityAgentSessionMessage is one append-only transcript entry of a session. (The
                  internal store row type is QualityAgentTranscriptMessage; the v1 resource is named
@@ -18474,6 +18640,80 @@ components:
                 RegexConfig counts rows whose column value does not match a regular
                  expression. The pattern is Go RE2 syntax and is also translated for the
                  engine's own regex operator.
+        Report:
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/reports/{report}'
+                title:
+                    type: string
+                summary:
+                    type: string
+                    description: A short summary for the list and the card; may be empty.
+                format:
+                    $ref: '#/components/schemas/ReportFormat'
+                sizeBytes:
+                    type: string
+                sha256:
+                    type: string
+                    description: Lowercase hex SHA-256 of the stored bytes.
+                source:
+                    enum:
+                        - REPORT_SOURCE_UNSPECIFIED
+                        - REPORT_SOURCE_AGENT
+                        - REPORT_SOURCE_SYSTEM
+                        - REPORT_SOURCE_USER
+                    type: string
+                    format: enum
+                agent:
+                    type: string
+                    description: |-
+                        Format: workspaces/{workspace}/qualityAgents/{agent}; empty for a report
+                         that does not belong to an agent.
+                owner:
+                    type: string
+                    description: 'Format: users/{id}; the owner the report was published for.'
+                ownerDisplayName:
+                    type: string
+                    description: The owner's display name, for surfaces that cannot read the user directory.
+                createTime:
+                    type: string
+                    format: date-time
+                periodStart:
+                    type: string
+                    description: The covered period, for a patrol or export report; unset otherwise.
+                    format: date-time
+                periodEnd:
+                    type: string
+                    format: date-time
+                viewerPermissions:
+                    type: array
+                    items:
+                        type: string
+                    description: |-
+                        What the caller may do with this report. Derived from the object decision,
+                         never from the workspace baseline.
+            description: Report is one durable document an agent published.
+        ReportFormat:
+            type: object
+            properties:
+                contentType:
+                    type: string
+                    description: The MIME content type as stored, for example "text/markdown".
+                viewer:
+                    enum:
+                        - REPORT_VIEWER_UNSPECIFIED
+                        - REPORT_VIEWER_MARKDOWN
+                        - REPORT_VIEWER_HTML
+                        - REPORT_VIEWER_DOWNLOAD
+                    type: string
+                    description: How a client should render it.
+                    format: enum
+            description: |-
+                ReportFormat is the report's format capability: the stored content type and
+                 the viewer a client should use. It is deliberately a value, not an enum in
+                 the report row: a new format is a registry entry, not a schema migration.
         ResumeQualityAgentSessionRequest:
             required:
                 - name
@@ -20436,6 +20676,15 @@ tags:
          because OAuth clients do not speak ConnectRPC; this service carries only what
          the SPA consent page needs.
     - name: OpenLineageService
+    - name: ReportService
+      description: |-
+        ReportService serves the durable reports an agent publishes to its owner.
+
+         A report is an immutable document: a title, a format (content type), the
+         exact bytes an agent wrote, and the owner it was published for. It has a
+         stable URL and it outlives the conversation that delivered it. Reading a
+         report is a bulk read of evidence, so the content RPC is separate from the
+         metadata read and every method is permission-gated by the reports family.
     - name: RoleService
       description: |-
         RoleService manages custom roles. Predefined roles are read-only over this

@@ -192,6 +192,7 @@ import {
   Database,
   FileCode2,
   Files,
+  FileText,
   Home,
   LayoutDashboard,
   Lightbulb,
@@ -402,6 +403,13 @@ function buildMenuItems(): MenuItem[] {
           path: "/data-quality/agents",
           icon: Bot,
           permission: "metaxisdata.dataQuality.agents.list",
+        },
+        {
+          key: "reports",
+          label: t("menu.reports"),
+          path: "/reports",
+          icon: FileText,
+          permission: "metaxisdata.reports.read",
         },
         {
           key: "dataQualityChecks",

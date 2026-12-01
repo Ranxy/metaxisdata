@@ -881,6 +881,7 @@ import {
   mergeTranscriptMessages,
   truncateText,
 } from "@/utils/qualityAgentSession";
+import { reportRoute } from "@/utils/report";
 
 const { t, locale } = useI18n();
 const route = useRoute();
@@ -1692,7 +1693,15 @@ async function loadReports() {
   }
 }
 
+/**
+ * A report with a durable artifact opens its own page; only a legacy row that
+ * carries no report id still needs the inline markdown dialog.
+ */
 function openReport(report: QualityAgentReport) {
+  if (report.report !== "") {
+    void router.push(reportRoute(report.report));
+    return;
+  }
   selectedReport.value = report;
   reportOpen.value = true;
 }

@@ -199,6 +199,14 @@
             :content="row.message.content"
             final
           />
+          <!-- A report is a durable document, not message text: the card is the
+               way into its own page, and the message body stays as delivered. -->
+          <ReportCard
+            v-for="report in row.message.reports"
+            :key="report.name"
+            :report="report"
+            @open="openReport"
+          />
           <QualityAgentFileList
             v-if="row.message.attachments.length > 0"
             :files="row.message.attachments"
@@ -251,10 +259,11 @@
 import { Brain, ChevronDown } from "lucide-vue-next";
 import { type ComponentPublicInstance, computed } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink } from "vue-router";
+import { RouterLink, useRouter } from "vue-router";
 import { AsyncMarkdown } from "@/components/common/AsyncMarkdown";
 import QualityAgentFileList from "@/components/data-quality/QualityAgentFileList.vue";
 import QualityAgentToolCall from "@/components/data-quality/QualityAgentToolCall.vue";
+import ReportCard from "@/components/report/ReportCard.vue";
 import { Badge } from "@/components/ui/badge";
 import {
   Collapsible,
@@ -268,6 +277,7 @@ import {
   QualityAgentMessageRole,
   type QualityAgentSessionMessage,
 } from "@/types/proto-es/v1/data_quality_service_pb";
+import type { Report } from "@/types/proto-es/v1/report_service_pb";
 import { formatDateTime, formatRelativeTime } from "@/utils/datetime";
 import {
   type AgentEventExecutionReference,
@@ -281,6 +291,7 @@ import type {
   AgentTranscriptMessageRow,
   AgentTranscriptRow,
 } from "@/utils/qualityAgentTranscript";
+import { reportRoute } from "@/utils/report";
 
 /**
  * A target work session's transcript as flat, windowed rows.
@@ -313,6 +324,7 @@ const props = defineProps<{
 const emit = defineEmits<{ visible: [seqs: bigint[]] }>();
 
 const { t, locale } = useI18n();
+const router = useRouter();
 
 const dividerIndex = computed(() => {
   const watermark = props.openedAtSeq ?? 0n;
@@ -348,6 +360,11 @@ function executionReference(
     message.reference,
     props.sessionName ?? ""
   );
+}
+
+/** Open the report page a delivered card points at. */
+function openReport(report: Report) {
+  void router.push(reportRoute(report.name));
 }
 
 /** A user row's surface: an event is a warning, a question is an accent. */

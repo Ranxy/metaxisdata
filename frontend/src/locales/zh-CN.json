@@ -2676,6 +2676,7 @@
     "notifications": "通知渠道",
     "openlineage": "OpenLineage",
     "qualityAgents": "质量 Agent",
+    "reports": "报告",
     "roles": "角色",
     "settings": "设置",
     "users": "用户管理"
@@ -3821,6 +3822,46 @@
     "title": "用户名",
     "titlePlaceholder": "请输入用户名",
     "welcome": "创建账户"
+  },
+  "report": {
+    "agentLabel": "Agent",
+    "backToReports": "全部报告",
+    "byAgent": "按 Agent",
+    "createdAt": "创建于 {time}",
+    "description": "质量 Agent 发布的持久报告。",
+    "download": "下载",
+    "downloadFailed": "报告下载失败。",
+    "downloading": "正在下载…",
+    "emptyAgentDescription": "该 Agent 还没有发布报告。",
+    "emptyAgentTitle": "该 Agent 没有报告",
+    "emptyOwnedDescription": "Agent 为你发布的报告会出现在这里。",
+    "emptyOwnedTitle": "还没有报告",
+    "format": {
+      "download": "下载",
+      "html": "HTML",
+      "markdown": "Markdown",
+      "unspecified": "未知"
+    },
+    "loadError": "报告加载失败。",
+    "noAgentsDescription": "请先创建质量 Agent，再按 Agent 筛选报告。",
+    "noAgentsTitle": "还没有质量 Agent",
+    "notFoundDescription": "报告已删除或不存在。",
+    "notFoundTitle": "报告不存在",
+    "openCard": "打开报告 {title}",
+    "owned": "我拥有的",
+    "ownedBy": "所有者：{name}",
+    "permissionDeniedDescription": "你无权访问该报告。",
+    "permissionDeniedTitle": "无权访问该报告",
+    "previewUnavailableDescription": "当前版本仅支持预览 Markdown 报告，请下载原文阅读。",
+    "previewUnavailableTitle": "暂不支持预览",
+    "selectAgent": "选择 Agent",
+    "source": {
+      "agent": "Agent",
+      "system": "系统",
+      "unspecified": "未知",
+      "user": "用户"
+    },
+    "title": "报告"
   },
   "resetPassword": {
     "confirmPassword": "确认新密码",

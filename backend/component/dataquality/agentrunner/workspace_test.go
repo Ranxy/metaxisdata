@@ -19,6 +19,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentcapability"
 	"github.com/Ranxy/metaxisdata/backend/component/filestore"
 	"github.com/Ranxy/metaxisdata/backend/component/llm"
+	reportcomponent "github.com/Ranxy/metaxisdata/backend/component/report"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
@@ -72,8 +73,43 @@ func newFileEngineOverStoreWith(t *testing.T, stores *fakeStore, turns []scripte
 	engine := NewModelEngine(stores, scriptedChat(turns), resolveToModel, nil)
 	engine.SetSandbox(sandbox)
 	engine.SetFileStore(fileStore)
+	engine.SetReportCreator(&fakeReportCreator{})
 	return engine
 }
+
+// fakeReportCreator stands in for the report component: it records the exact
+// input so a tool test can assert the artifact the wake control carries without
+// a database.
+type fakeReportCreator struct {
+	messages []*store.ReportMessage
+}
+
+func (f *fakeReportCreator) Create(_ context.Context, input *reportcomponent.CreateInput) (*store.ReportMessage, bool, error) {
+	if strings.TrimSpace(string(input.Content)) == "" {
+		return nil, false, common.Errorf(common.Invalid, "the report is empty")
+	}
+	message := &store.ReportMessage{
+		ID:          int64(len(f.messages) + 1),
+		ResourceID:  fmt.Sprintf("report-%d", len(f.messages)+1),
+		WorkspaceID: input.WorkspaceID,
+		AgentID:     input.AgentID,
+		SessionID:   input.SessionID,
+		Source:      string(input.Source),
+		Title:       input.Title,
+		Summary:     input.Summary,
+		ContentType: input.ContentType,
+		SizeBytes:   int64(len(input.Content)),
+		ReadyAt:     ptrTimeForTest(time.Now().UTC()),
+		CreatedAt:   time.Now().UTC(),
+	}
+	if message.Title == "" {
+		message.Title = "Report"
+	}
+	f.messages = append(f.messages, message)
+	return message, true, nil
+}
+
+func ptrTimeForTest(value time.Time) *time.Time { return &value }
 
 // newTestSandbox returns a real sandbox manager rooted in the test's temp dir.
 func newTestSandbox(t *testing.T) *agentsandbox.Manager {
@@ -187,8 +223,10 @@ func TestWorkspaceDraftAndPublishDeliversTheFile(t *testing.T) {
 		}
 	}
 	require.NotNil(t, report, "the published report must be an owner-visible assistant row")
-	require.Equal(t, "# Weekly report\n- one fact", report.Content)
-	require.Equal(t, "lead", report.SenderName)
+	require.Empty(t, report.Content, "the report body lives in the artifact, not the message")
+	require.Len(t, report.Reports, 1, "the owner row delivers exactly the artifact")
+	require.Equal(t, int64(len("# Weekly report\n- one fact")), report.Reports[0].SizeBytes)
+	require.Equal(t, "text/markdown", report.Reports[0].ContentType)
 
 	var closing *store.QualityAgentTranscriptMessage
 	for _, message := range stores.messages {
@@ -308,7 +346,7 @@ func TestPublishReportRejectsEmptyContent(t *testing.T) {
 
 	engine, _ := newWorkspaceEngine(t, nil)
 	control := &wakeControl{}
-	require.ErrorContains(t, engine.publishReport(context.Background(), leadTestSession(), nil, nil, control), "empty")
+	require.ErrorContains(t, engine.publishReport(context.Background(), leadTestSession(), nil, nil, control), "not readable")
 	require.False(t, control.publishedReport)
 }
 
@@ -345,19 +383,21 @@ func TestPublishReportBoundaries(t *testing.T) {
 	control := &wakeControl{}
 	_, err = engine.executePublishReport(context.Background(), session, `{"path":"exact.md"}`, control)
 	require.NoError(t, err)
-	require.Len(t, control.report, agentsandbox.MaxPublishBytes)
+	require.NotNil(t, control.report)
+	require.Equal(t, int64(agentsandbox.MaxPublishBytes), control.report.SizeBytes)
 
+	// A file over the publish cap cannot exist: MaxPublishBytes equals the
+	// single-write ceiling, so the write itself refuses it. The publish path
+	// still checks the cap defensively in the report component.
 	_, err = workspace.Write(context.Background(), "over.md", append(exact, 'a'))
-	require.NoError(t, err)
-	overControl := &wakeControl{}
-	_, err = engine.executePublishReport(context.Background(), session, `{"path":"over.md"}`, overControl)
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "too large")
-	require.Nil(t, overControl.report)
 
 	_, err = workspace.Write(context.Background(), "blank.md", []byte(" \n\t"))
 	require.NoError(t, err)
-	require.ErrorContains(t, engine.publishReport(context.Background(), session, []byte(" \n\t"), nil, &wakeControl{}), "empty")
+	blankControl := &wakeControl{}
+	_, err = engine.executePublishReport(context.Background(), session, `{"path":"blank.md"}`, blankControl)
+	require.ErrorContains(t, err, "empty")
+	require.Nil(t, blankControl.report)
 }
 
 // Workspace tools are not available to a target session even if a declaration
@@ -709,7 +749,8 @@ func TestPublishReportCarriesAttachments(t *testing.T) {
 	owner := ownerMessages(stores.messages)
 	require.Len(t, owner, 1)
 	require.Equal(t, storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_REPORT, owner[0].Intent)
-	require.Equal(t, "# Report\n- one fact", owner[0].Content)
+	require.Empty(t, owner[0].Content, "the report body lives in the artifact, not the message")
+	require.Len(t, owner[0].Reports, 1)
 	require.Len(t, owner[0].Attachments, 1)
 	require.Equal(t, file.ID, owner[0].Attachments[0].ID)
 

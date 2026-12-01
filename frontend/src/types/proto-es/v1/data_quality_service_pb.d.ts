@@ -8,6 +8,7 @@ import type { Duration, EmptySchema, FieldMask, Timestamp } from "@bufbuild/prot
 import type { MetaType } from "./database_service_pb";
 import type { ExplainSQLMetadata, ExplainSQLProgress } from "./explain_sql_service_pb";
 import type { DayOfWeek } from "./setting_service_pb";
+import type { Report } from "./report_service_pb";
 
 /**
  * Describes the file v1/data_quality_service.proto.
@@ -8483,6 +8484,15 @@ export declare type QualityAgentReport = Message<"metaxisdata.v1.QualityAgentRep
    * @generated from field: int32 open_case_count = 28;
    */
   openCaseCount: number;
+
+  /**
+   * The durable report artifact this row generated, when one exists. Format:
+   * workspaces/{workspace}/reports/{report}; empty for a legacy row that only
+   * carries body_markdown.
+   *
+   * @generated from field: string report = 29;
+   */
+  report: string;
 };
 
 /**
@@ -11501,6 +11511,16 @@ export declare type QualityAgentSessionMessage = Message<"metaxisdata.v1.Quality
    * @generated from field: repeated metaxisdata.v1.QualityAgentFile attachments = 22;
    */
   attachments: QualityAgentFile[];
+
+  /**
+   * The reports this message delivers, in render order. Only an owner-visible
+   * assistant row carries reports; the field is a read projection of the
+   * message/report join, and a report that was created but never delivered is
+   * not readable through this field.
+   *
+   * @generated from field: repeated metaxisdata.v1.Report reports = 23;
+   */
+  reports: Report[];
 };
 
 /**

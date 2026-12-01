@@ -145,6 +145,11 @@ export const DYNAMIC_PREFIXES = [
   "qualityAgent.role",
   "qualityAgent.rail",
   "qualityAgent.origin",
+  // reportSourceLabelKey()/reportFormatLabelKey() in src/utils/report.ts map a
+  // report's source and viewer to their label key; the checker cannot follow a
+  // key a helper returns.
+  "report.source",
+  "report.format",
   // CODE_MESSAGE_KEYS in src/utils/error.ts maps every Connect status code to an
   // "error.*" sentence. The table is exhaustive by type (Record<Code, …>) and its
   // values are checked against the locale schema at compile time, so a stray key
