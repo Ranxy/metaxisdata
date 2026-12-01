@@ -113,9 +113,10 @@ window is carried to the wake the agent schedules for when the window opens, ins
 decision arrives as an ask card, and an answer to your own question is never delayed.
 - **Cites what it reports.** Every check, run, problem and draft has a public number. When the agent names one in a message or report it
 writes that number, such as `#125`; the app turns it into a link that opens the entity and previews it on hover, so you can follow a
-conclusion back to its evidence. A message written before the agent learned this, or one that still names an item by its internal
-resource name, is rendered with the number as well; only a reference you may not see stays as written. A link is a pointer, not a
-guarantee: the agent is told to cite only numbers a tool returned, and the number opens whatever entity actually holds it.
+conclusion back to its evidence. A message that still names an item by its internal resource name is rendered with the number as
+well; a message stored before this behavior shipped keeps the form it was written with, and a reference you may not see stays as
+written (a link whose target no longer resolves keeps only its text). A link is a pointer, not a guarantee: the agent is told to cite
+only numbers a tool returned, and the number opens whatever entity actually holds it.
 - **Reports.** On its schedule the agent produces a deterministic patrol report for its scope — scope health, targets and coverage,
 enabled checks, executions by verdict, new and open problems, pending proposals — and appends a note to the conversation. Its two
 closing sections answer what the owner asks: what the agent fixed by itself this period (work items it closed, broken down by

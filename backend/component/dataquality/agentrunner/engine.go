@@ -674,9 +674,9 @@ func (e *Engine) modelWake(
 				}
 				content := event.Assistant.Content
 				if audience == storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER {
-					// The answer the owner reads is the one place a model-written issue
-					// reference becomes its check title, target and link. The raw content
-					// still owns the idempotency key below.
+					// The answer the owner reads is where each quality reference becomes
+					// its citation number and route. The raw content still owns the
+					// idempotency key below.
 					content, _ = e.normalizeOwnerText(ctx, session, content)
 					// A wake that answers the owner publishes its final text; the
 					// proactive paths count their own writes.

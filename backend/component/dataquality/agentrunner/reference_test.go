@@ -219,6 +219,9 @@ func TestParseOwnerReferencesCapsCitationNumbers(t *testing.T) {
 	require.Equal(t, int64(ownerReferenceLimit), tokens[len(tokens)-1].Number)
 }
 
+// A reference built without a number keeps its label, and the label is escaped so a
+// bracket or pipe cannot break the markdown it lands in. The resolver never produces
+// such a reference from a migrated row; this pins the defensive branch.
 func TestRenderOwnerMarkdownEscapesTheLabel(t *testing.T) {
 	t.Parallel()
 
@@ -249,10 +252,10 @@ func TestRenderOwnerMarkdownToleratesTheDisplayBesideTheName(t *testing.T) {
 	text := "Null rate — prod/shop/public/orders (qualityIssues/Rkur80IfwLi9)"
 	tokens := parseOwnerReferences(text, "ws")
 	references := map[ownerReferenceKey]dataquality.Reference{
-		{Kind: dataquality.ReferenceKindIssue, ID: "Rkur80IfwLi9"}: {Label: "Null rate — prod/shop/public/orders", Path: "/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9"},
+		{Kind: dataquality.ReferenceKindIssue, ID: "Rkur80IfwLi9"}: {Number: 125, Label: "Null rate — prod/shop/public/orders", Path: "/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9"},
 	}
 	rendered := renderOwnerMarkdown(text, tokens, references)
-	require.Equal(t, "Null rate — prod/shop/public/orders ([Null rate — prod/shop/public/orders](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9))", rendered)
+	require.Equal(t, "Null rate — prod/shop/public/orders ([#125](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9))", rendered)
 	require.Equal(t, strings.Count(rendered, "](/data-quality"), 1)
 }
 
@@ -302,6 +305,7 @@ func TestRenderOwnerPlainDegradesMarkdownLinks(t *testing.T) {
 
 	text := "see [the docs](https://example.com) and qualityIssues/Rkur80IfwLi9"
 	tokens := parseOwnerReferences(text, "ws")
+	// The reference carries no number: the defensive branch keeps the label.
 	references := map[ownerReferenceKey]dataquality.Reference{
 		{Kind: dataquality.ReferenceKindIssue, ID: "Rkur80IfwLi9"}: {Label: "Null rate — prod/shop/orders"},
 	}
@@ -397,6 +401,24 @@ func TestNormalizeOwnerTextLinksACitationToItsRoute(t *testing.T) {
 	stores.issues[0].TargetGUID = "other;db;;t"
 	markdown, _ = engine.normalizeOwnerText(context.Background(), session, "issue #125 needs a look")
 	require.Equal(t, "issue #125 needs a look", markdown)
+}
+
+// Only a written citation or a prefixed resource name is a reference. A bare number
+// or a bare id stays as written: the same message carries row counts, observed values
+// and revisions, so turning an arbitrary integer into a citation would mislink data.
+func TestNormalizeOwnerTextLeavesBareNumbersAndIdsAsWritten(t *testing.T) {
+	t.Parallel()
+
+	stores := testIssueReferenceStore()
+	engine := NewEngine(stores)
+	session := testSession()
+	session.TargetGUID = "prod;shop;public;orders"
+
+	text := "run 9334, check GA1u1zuu4aeM, issue 125"
+	markdown, plain := engine.normalizeOwnerText(context.Background(), session, text)
+	require.Equal(t, text, markdown)
+	require.Equal(t, text, plain)
+	require.Nil(t, stores.lastIssueFind, "a bare number is not worth a store read")
 }
 
 // Enrichment is best effort: a store failure must leave the model's words alone,
@@ -530,15 +552,6 @@ func TestAskOwnerNormalizesEverySurfaceAndKeepsTheRawQuestionDistinct(t *testing
 	t.Parallel()
 
 	stores := testIssueReferenceStore()
-	// A second issue of the same rule and target: its label equals the first one's, so
-	// the two asks below differ only by the id the model wrote.
-	stores.issues = append(stores.issues, &store.QualityIssueMessage{
-		ResourceID: "DifferentId1",
-		TargetGUID: "prod;shop;public;orders",
-		RuleID:     7,
-		Status:     storepb.QualityIssueStatus_QUALITY_ISSUE_STATUS_RESOLVED,
-		Severity:   storepb.QualitySeverity_QUALITY_SEVERITY_ERROR,
-	})
 	stores.enrollment = &store.QualityAgentEnrollmentMessage{
 		State: storepb.QualityAgentEnrollmentState_QUALITY_AGENT_ENROLLMENT_STATE_ACTIVE,
 	}
@@ -567,13 +580,24 @@ func TestAskOwnerNormalizesEverySurfaceAndKeepsTheRawQuestionDistinct(t *testing
 	require.Contains(t, stores.messages[0].Content, "[#125]",
 		"the transcript row the conversation renders is markdown")
 
+	// The same question written with the citation number instead of the resource name
+	// renders identically, but the dedupe key hashes the raw text: a retry of the same
+	// wording stays one ask, and a different wording stays two.
 	_, err = engine.askOwner(context.Background(), lead, `{
-		"questions": [{"id": "q1", "question": "Should I pause qualityIssues/DifferentId1?"}]
+		"questions": [{
+			"id": "q1",
+			"header": "issue #125",
+			"question": "Should I pause #125? [details](https://example.com)",
+			"detail": "opened at #125",
+			"options": [{"label": "Pause it", "description": "Stop the failures."}]
+		}]
 	}`, nil)
 	require.NoError(t, err)
 	require.Len(t, stores.asks, 2)
 	require.NotEqual(t, stores.asks[0].DedupeKey, stores.asks[1].DedupeKey,
-		"two raw questions that only differ by id stay two questions")
+		"the dedupe key hashes the raw text, not the normalized question")
+	require.Equal(t, stores.asks[0].Questions[0].GetQuestion(), stores.asks[1].Questions[0].GetQuestion(),
+		"the two raw forms render as one citation link")
 }
 
 func TestCancelAskNormalizesTheNotice(t *testing.T) {
@@ -627,8 +651,8 @@ func TestTargetWakeKeepsInternalProseUnchanged(t *testing.T) {
 	require.Equal(t, storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL, assistant.Audience)
 }
 
-// A check, a run and a draft are resolved like an issue: the same readable identity,
-// the route of their own surface, and the facts that tell a run from its check.
+// A check, a run and a draft are resolved like an issue: the citation number as the
+// link text, and the route of their own surface.
 func TestNormalizeOwnerTextResolvesChecksRunsAndDrafts(t *testing.T) {
 	t.Parallel()
 
@@ -738,9 +762,9 @@ func TestReferenceFromDestinationAcceptsTheDraftsRoute(t *testing.T) {
 }
 
 // An empty-but-present target snapshot is what a scanned row actually carries; the
-// label must fall back to the identity encoded in the GUID rather than losing the
-// target.
-func TestReferenceLabelFallsBackFromAnEmptySnapshot(t *testing.T) {
+// display label must fall back to the identity encoded in the GUID rather than losing
+// the target, while the owner-facing citation stays the number.
+func TestIssueDisplayFallsBackFromAnEmptyTargetSnapshot(t *testing.T) {
 	t.Parallel()
 
 	stores := testIssueReferenceStore()

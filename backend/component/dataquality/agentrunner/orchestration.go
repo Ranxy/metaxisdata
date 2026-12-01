@@ -389,15 +389,7 @@ func (e *Engine) getSubagent(ctx context.Context, session *store.QualityAgentSes
 		return "", err
 	}
 	cases, _ := e.store.ListOpenQualityAgentCasesByTarget(ctx, session.AgentID, subagent.TargetGUID, 5)
-	caseRows := make([]map[string]any, 0, len(cases))
-	for _, openCase := range cases {
-		caseRows = append(caseRows, map[string]any{
-			"case":          "qualityAgentCases/" + openCase.ResourceID,
-			"state":         openCase.State.Name(),
-			"failure_class": openCase.FailureClass,
-			"summary":       openCase.Summary,
-		})
-	}
+	caseRows := openCaseRows(cases)
 	return marshalJSON(map[string]any{
 		"name":          subagent.SubagentName,
 		"target":        subagent.TargetGUID,

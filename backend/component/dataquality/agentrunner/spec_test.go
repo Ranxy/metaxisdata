@@ -302,3 +302,38 @@ func TestWithdrawDraftPlacementFollowsTheProduct(t *testing.T) {
 	require.Contains(t, toolSpecNames(toolsFor(conversationProduct, leadWithSuggest)), "withdraw_draft")
 	require.Contains(t, renderSystemPrompt(conversationProduct, leadWithSuggest, "en-US", false), "withdraw_draft")
 }
+
+// The tool descriptions are the model-facing half of the citation contract: the
+// fields it must cite, and the reminder that a table cell is prose too. The
+// conversation product and the target product both expose these tools, so both
+// copies are asserted; a future edit that drops either one has to change this test.
+func TestToolDescriptionsNameTheCitationFields(t *testing.T) {
+	t.Parallel()
+
+	seen := map[string]bool{}
+	for _, spec := range append(targetToolSpecs(), conversationToolSpecs()...) {
+		switch spec.name {
+		case "inspect_check":
+			require.Contains(t, spec.description, "cite `rule.number` as #<number>")
+			seen[spec.name] = true
+		case "list_recent_executions":
+			require.Contains(t, spec.description, "`ruleNumber`")
+			require.Contains(t, spec.description, "even inside a table or list")
+			seen[spec.name] = true
+		case "list_issues":
+			require.Contains(t, spec.description, "`number`")
+			require.Contains(t, spec.description, "`ruleNumber`")
+			seen[spec.name] = true
+		case "list_open_cases":
+			require.Contains(t, spec.description, "not a citation")
+			seen[spec.name] = true
+		default:
+			// Every other tool needs no citation assertion.
+		}
+	}
+	require.True(t, seen["inspect_check"], "the check tool names rule.number as the citation")
+	require.True(t, seen["list_recent_executions"], "the run tool names ruleNumber and the table rule")
+	require.True(t, seen["list_issues"], "the issue tool names its citation fields")
+	require.True(t, seen["list_open_cases"], "a case row is not a citation")
+	require.Contains(t, listPendingProposalsSpec().description, "#<number>")
+}

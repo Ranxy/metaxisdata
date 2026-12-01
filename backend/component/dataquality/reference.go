@@ -37,13 +37,15 @@ const (
 // so a model can neither invent a route nor name a check it did not read.
 type Reference struct {
 	Kind ReferenceKind
-	// Number is the public citation number an owner writes as "#125"; zero for a
-	// reference built for a resource name. A resolver fills it for a citation token,
-	// which is how the renderer's reference map is keyed for that token.
+	// Number is the public citation number an owner writes as "#125". Constructors
+	// leave it zero; a resolver fills it from the numbered row, whatever form the
+	// token was written in, which is how the renderer keys the reference map.
 	Number int64
 	// ResourceID is the bare resource id, e.g. "Rkur80IfwLi9".
 	ResourceID string
-	// Label is the owner-facing identity, "<title> — <target path>", unescaped.
+	// Label is the readable identity, "<title> — <target path>", unescaped. It
+	// survives in tool results and as the defensive fallback of a reference built
+	// without a number; owner-facing citations render the number instead.
 	Label string
 	// Path is the app route, e.g.
 	// "/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9".

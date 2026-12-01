@@ -223,7 +223,7 @@ func targetToolSpecs() []toolSpec {
 		{
 			name: "inspect_check",
 			description: "Read one check's definition — type, revision, severity and the rest of its config — together with that check's own recent executions and failure evidence. " +
-				"Each execution carries `number`, the citation to write as #<number>; the check itself carries `number` too, so cite it as #<number>, never as a resource name or a bare id. Naming no check inspects the newest failing one.",
+				"Each execution carries `number`, the citation to write as #<number>; the check is the `rule` object, so cite `rule.number` as #<number> and treat `rule.name` only as a locator. Naming no check inspects the newest failing one.",
 			parameters: map[string]any{"type": "object", "properties": map[string]any{
 				"rule": map[string]any{
 					"type":        "string",
@@ -467,7 +467,7 @@ func conversationToolSpecs() []toolSpec {
 		},
 		{
 			name:        "inspect_check",
-			description: "Read one check's definition and its own recent executions for a target. Each execution carries `number`, the citation to write as #<number>; the check itself carries `number` too, so cite it as #<number>, never as a resource name or a bare id. Naming no check inspects the newest failing one.",
+			description: "Read one check's definition and its own recent executions for a target. Each execution carries `number`, the citation to write as #<number>; the check is the `rule` object, so cite `rule.number` as #<number> and treat `rule.name` only as a locator. Naming no check inspects the newest failing one.",
 			parameters: map[string]any{"type": "object", "properties": map[string]any{
 				"target":     map[string]any{"type": "string", "description": "subagent name, target GUID or session resource name"},
 				"rule":       map[string]any{"type": "string", "description": "optional check resource name"},
@@ -485,7 +485,7 @@ func conversationToolSpecs() []toolSpec {
 		},
 		{
 			name:        "list_open_cases",
-			description: "List a target's open work items.",
+			description: "List a target's open work items. A case row names the work item, not a citation: to name the check or run behind it, cite the number a check or run tool returned.",
 			parameters: map[string]any{"type": "object", "properties": map[string]any{
 				"target": map[string]any{"type": "string", "description": "subagent name, target GUID or session resource name"},
 				"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 20},
@@ -494,7 +494,7 @@ func conversationToolSpecs() []toolSpec {
 		},
 		{
 			name:        "list_issues",
-			description: "Read one target's issue ledger — the durable problems a FAIL opened (a WARN keeps an existing issue alive but opens none). Use it before saying a defect is untracked: the issue id is the record, and a failing check is not a work item.",
+			description: "Read one target's issue ledger — the durable problems a FAIL opened (a WARN keeps an existing issue alive but opens none). Use it before saying a defect is untracked. Each row carries `number` (cite it as #<number>; the app links it), `display` (the check title and target path, for telling rows apart), `ruleNumber` and `lastSeenExecutionNumber`. A failing check is a finding, not a work item.",
 			parameters: map[string]any{"type": "object", "properties": map[string]any{
 				"target": map[string]any{"type": "string", "description": "subagent name, session resource name, or a target GUID that is one of this agent's enrollments"},
 				"status": map[string]any{

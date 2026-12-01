@@ -1130,9 +1130,8 @@ func escapeMarkdownLabel(label string) string {
 // The link text is the citation number whenever the entity has one, no matter
 // which form the model wrote: a #125 token, a short resource name, a full name, a
 // detail-route link or an inline-code name all reach the owner as [#125](route).
-// The label is only the fallback for a row numbered before the numbering
-// migration; a model that still writes a resource name must not bring the long
-// label back into owner-facing prose.
+// The label survives only as a defensive fallback for a reference built without a
+// number; every migrated row carries one, so production output is the number.
 func renderOwnerMarkdown(text string, tokens []ownerReferenceToken, references map[ownerReferenceKey]dataquality.Reference) string {
 	if len(tokens) == 0 {
 		return text
@@ -1147,9 +1146,6 @@ func renderOwnerMarkdown(text string, tokens []ownerReferenceToken, references m
 		_, _ = builder.WriteString(text[previous:token.Start])
 		if reference, ok := references[token.key()]; ok {
 			number := reference.Number
-			if number == 0 {
-				number = token.Number
-			}
 			_, _ = builder.WriteString("[")
 			if number > 0 {
 				// The number is the public identity: one link text for every form the
@@ -1178,9 +1174,10 @@ func renderOwnerMarkdown(text string, tokens []ownerReferenceToken, references m
 }
 
 // renderOwnerPlain renders the plain-text form the notification and the ask detail
-// need: a reference becomes its citation number (or its label for a row numbered
-// before the numbering migration), and every markdown link (not only a resolved
-// one) degrades to its label so plain surfaces never show link syntax.
+// need: a reference becomes its citation number (or its label when a reference was
+// built without one, a defensive branch no migrated row hits), and every markdown
+// link (not only a resolved one) degrades to its label so plain surfaces never show
+// link syntax.
 func renderOwnerPlain(text string, tokens []ownerReferenceToken, references map[ownerReferenceKey]dataquality.Reference) string {
 	var builder strings.Builder
 	builder.Grow(len(text))
@@ -1192,9 +1189,6 @@ func renderOwnerPlain(text string, tokens []ownerReferenceToken, references map[
 		_, _ = builder.WriteString(stripMarkdownLinks(text[previous:token.Start]))
 		if reference, ok := references[token.key()]; ok {
 			number := reference.Number
-			if number == 0 {
-				number = token.Number
-			}
 			if number > 0 {
 				// The same identity as the rendered link, so the notification and the
 				// conversation name the entity the same way.

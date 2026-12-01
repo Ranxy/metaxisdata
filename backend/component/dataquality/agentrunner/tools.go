@@ -466,7 +466,7 @@ func (e *Engine) listOpenCases(ctx context.Context, session *store.QualityAgentS
 		if err != nil {
 			return "", err
 		}
-		return marshalJSON(map[string]any{"cases": cases})
+		return marshalJSON(map[string]any{"cases": openCaseRows(cases)})
 	}
 	var input struct {
 		Target string `json:"target"`
@@ -492,7 +492,25 @@ func (e *Engine) listOpenCases(ctx context.Context, session *store.QualityAgentS
 	if err != nil {
 		return "", err
 	}
-	return marshalJSON(map[string]any{"target": target, "cases": cases})
+	return marshalJSON(map[string]any{"target": target, "cases": openCaseRows(cases)})
+}
+
+// openCaseRows projects stored case rows for a tool result. The store message has no
+// JSON tags and carries internal row ids (rule_id, execution_id); handing it to the
+// model would invite it to cite one of those numbers, which resolves to nothing or to
+// an unrelated entity. A case is addressed by its resource name; the check and the run
+// behind it are cited by the numbers a check or run tool returned.
+func openCaseRows(cases []*store.QualityAgentCaseMessage) []map[string]any {
+	rows := make([]map[string]any, 0, len(cases))
+	for _, openCase := range cases {
+		rows = append(rows, map[string]any{
+			"case":          "qualityAgentCases/" + openCase.ResourceID,
+			"state":         openCase.State.Name(),
+			"failure_class": openCase.FailureClass,
+			"summary":       openCase.Summary,
+		})
+	}
+	return rows
 }
 
 // agentSessionOf maps the stored session onto the shared tool package's view.
