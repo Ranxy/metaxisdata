@@ -9050,6 +9050,7 @@ paths:
                         - REPORT_LIST_VIEW_OWNED
                         - REPORT_LIST_VIEW_AGENT
                         - REPORT_LIST_VIEW_ALL
+                        - REPORT_LIST_VIEW_SHARED
                     type: string
                     format: enum
                 - name: agent
@@ -9139,6 +9140,85 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/GetReportContentResponse'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/reports/{report}:setSharing:
+        post:
+            tags:
+                - ReportService
+            description: |-
+                Replace a report's sharing: the member list and the workspace-visible
+                 switch. The owner and administrators may share; the write is audited.
+            operationId: ReportService_SetReportSharing
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: report
+                  in: path
+                  description: The report id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/SetReportSharingRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Report'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/reports:shareCandidates:
+        get:
+            tags:
+                - ReportService
+            description: |-
+                Search the members a report may be shared with. This is the owner-facing
+                 picker's directory read: it returns display names and canonical member
+                 strings, never credentials, and is bounded.
+            operationId: ReportService_ListReportShareCandidates
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: query
+                  in: query
+                  description: A case-insensitive name search; empty returns the first page.
+                  schema:
+                    type: string
+                - name: pageSize
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ListReportShareCandidatesResponse'
                 default:
                     description: Default error response
                     content:
@@ -13217,6 +13297,13 @@ components:
                         $ref: '#/components/schemas/QualityTargetSummary'
                 nextPageToken:
                     type: string
+        ListReportShareCandidatesResponse:
+            type: object
+            properties:
+                candidates:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/ReportShareCandidate'
         ListReportsResponse:
             type: object
             properties:
@@ -18694,6 +18781,17 @@ components:
                     description: |-
                         What the caller may do with this report. Derived from the object decision,
                          never from the workspace baseline.
+                sharing:
+                    allOf:
+                        - $ref: '#/components/schemas/ReportSharing'
+                    description: |-
+                        Present only for the owner and administrators; another reader sees only
+                         shared_with_you.
+                sharedWithYou:
+                    type: boolean
+                    description: |-
+                        True when this report reached the caller through a share or workspace
+                         visibility rather than ownership.
             description: Report is one durable document an agent published.
         ReportFormat:
             type: object
@@ -18714,6 +18812,42 @@ components:
                 ReportFormat is the report's format capability: the stored content type and
                  the viewer a client should use. It is deliberately a value, not an enum in
                  the report row: a new format is a registry entry, not a schema migration.
+        ReportShare:
+            type: object
+            properties:
+                member:
+                    type: string
+                    description: 'Canonical member string: users/{id} or groups/{email}.'
+                memberType:
+                    type: string
+                    description: USER or GROUP, derived from the member prefix.
+                displayName:
+                    type: string
+                    description: A display name for the picker; groups use their title.
+            description: ReportShare is one member a report is shared with.
+        ReportShareCandidate:
+            type: object
+            properties:
+                member:
+                    type: string
+                memberType:
+                    type: string
+                displayName:
+                    type: string
+            description: ReportShareCandidate is one selectable member.
+        ReportSharing:
+            type: object
+            properties:
+                shares:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/ReportShare'
+                workspaceVisible:
+                    type: boolean
+                    description: True means every signed-in workspace member may read the report.
+            description: |-
+                ReportSharing is a report's sharing state. It is returned only to the owner
+                 and administrators.
         ResumeQualityAgentSessionRequest:
             required:
                 - name
@@ -19375,6 +19509,24 @@ components:
                     description: 'Format: workspaces/{workspace}/qualityAgents/{quality_agent}'
                 adoption:
                     $ref: '#/components/schemas/QualityAgentAdoptionSetting'
+        SetReportSharingRequest:
+            required:
+                - report
+            type: object
+            properties:
+                report:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/reports/{report}'
+                members:
+                    type: array
+                    items:
+                        type: string
+                    description: |-
+                        The complete member list, replacing the current one. Each entry is a
+                         canonical users/{id} or groups/{email} string.
+                workspaceVisible:
+                    type: boolean
+                    description: True shares the report with every signed-in workspace member.
         SetWorkspaceIamPolicyRequest:
             required:
                 - policy

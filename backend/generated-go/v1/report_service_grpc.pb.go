@@ -19,9 +19,11 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ReportService_GetReport_FullMethodName        = "/metaxisdata.v1.ReportService/GetReport"
-	ReportService_ListReports_FullMethodName      = "/metaxisdata.v1.ReportService/ListReports"
-	ReportService_GetReportContent_FullMethodName = "/metaxisdata.v1.ReportService/GetReportContent"
+	ReportService_GetReport_FullMethodName                 = "/metaxisdata.v1.ReportService/GetReport"
+	ReportService_ListReports_FullMethodName               = "/metaxisdata.v1.ReportService/ListReports"
+	ReportService_GetReportContent_FullMethodName          = "/metaxisdata.v1.ReportService/GetReportContent"
+	ReportService_SetReportSharing_FullMethodName          = "/metaxisdata.v1.ReportService/SetReportSharing"
+	ReportService_ListReportShareCandidates_FullMethodName = "/metaxisdata.v1.ReportService/ListReportShareCandidates"
 )
 
 // ReportServiceClient is the client API for ReportService service.
@@ -45,6 +47,13 @@ type ReportServiceClient interface {
 	// Read one report's exact bytes. Only a READY, non-deleted report answers;
 	// the response is bounded by the format's content limit.
 	GetReportContent(ctx context.Context, in *GetReportContentRequest, opts ...grpc.CallOption) (*GetReportContentResponse, error)
+	// Replace a report's sharing: the member list and the workspace-visible
+	// switch. The owner and administrators may share; the write is audited.
+	SetReportSharing(ctx context.Context, in *SetReportSharingRequest, opts ...grpc.CallOption) (*Report, error)
+	// Search the members a report may be shared with. This is the owner-facing
+	// picker's directory read: it returns display names and canonical member
+	// strings, never credentials, and is bounded.
+	ListReportShareCandidates(ctx context.Context, in *ListReportShareCandidatesRequest, opts ...grpc.CallOption) (*ListReportShareCandidatesResponse, error)
 }
 
 type reportServiceClient struct {
@@ -85,6 +94,26 @@ func (c *reportServiceClient) GetReportContent(ctx context.Context, in *GetRepor
 	return out, nil
 }
 
+func (c *reportServiceClient) SetReportSharing(ctx context.Context, in *SetReportSharingRequest, opts ...grpc.CallOption) (*Report, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Report)
+	err := c.cc.Invoke(ctx, ReportService_SetReportSharing_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *reportServiceClient) ListReportShareCandidates(ctx context.Context, in *ListReportShareCandidatesRequest, opts ...grpc.CallOption) (*ListReportShareCandidatesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListReportShareCandidatesResponse)
+	err := c.cc.Invoke(ctx, ReportService_ListReportShareCandidates_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ReportServiceServer is the server API for ReportService service.
 // All implementations must embed UnimplementedReportServiceServer
 // for forward compatibility.
@@ -106,6 +135,13 @@ type ReportServiceServer interface {
 	// Read one report's exact bytes. Only a READY, non-deleted report answers;
 	// the response is bounded by the format's content limit.
 	GetReportContent(context.Context, *GetReportContentRequest) (*GetReportContentResponse, error)
+	// Replace a report's sharing: the member list and the workspace-visible
+	// switch. The owner and administrators may share; the write is audited.
+	SetReportSharing(context.Context, *SetReportSharingRequest) (*Report, error)
+	// Search the members a report may be shared with. This is the owner-facing
+	// picker's directory read: it returns display names and canonical member
+	// strings, never credentials, and is bounded.
+	ListReportShareCandidates(context.Context, *ListReportShareCandidatesRequest) (*ListReportShareCandidatesResponse, error)
 	mustEmbedUnimplementedReportServiceServer()
 }
 
@@ -124,6 +160,12 @@ func (UnimplementedReportServiceServer) ListReports(context.Context, *ListReport
 }
 func (UnimplementedReportServiceServer) GetReportContent(context.Context, *GetReportContentRequest) (*GetReportContentResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetReportContent not implemented")
+}
+func (UnimplementedReportServiceServer) SetReportSharing(context.Context, *SetReportSharingRequest) (*Report, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetReportSharing not implemented")
+}
+func (UnimplementedReportServiceServer) ListReportShareCandidates(context.Context, *ListReportShareCandidatesRequest) (*ListReportShareCandidatesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListReportShareCandidates not implemented")
 }
 func (UnimplementedReportServiceServer) mustEmbedUnimplementedReportServiceServer() {}
 func (UnimplementedReportServiceServer) testEmbeddedByValue()                       {}
@@ -200,6 +242,42 @@ func _ReportService_GetReportContent_Handler(srv interface{}, ctx context.Contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ReportService_SetReportSharing_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetReportSharingRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReportServiceServer).SetReportSharing(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReportService_SetReportSharing_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReportServiceServer).SetReportSharing(ctx, req.(*SetReportSharingRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ReportService_ListReportShareCandidates_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListReportShareCandidatesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReportServiceServer).ListReportShareCandidates(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReportService_ListReportShareCandidates_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReportServiceServer).ListReportShareCandidates(ctx, req.(*ListReportShareCandidatesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ReportService_ServiceDesc is the grpc.ServiceDesc for ReportService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -218,6 +296,14 @@ var ReportService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetReportContent",
 			Handler:    _ReportService_GetReportContent_Handler,
+		},
+		{
+			MethodName: "SetReportSharing",
+			Handler:    _ReportService_SetReportSharing_Handler,
+		},
+		{
+			MethodName: "ListReportShareCandidates",
+			Handler:    _ReportService_ListReportShareCandidates_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

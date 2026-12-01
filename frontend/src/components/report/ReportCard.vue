@@ -31,6 +31,12 @@
         <Badge variant="secondary">
           {{ t(reportFormatLabelKey(reportViewer)) }}
         </Badge>
+        <Badge
+          v-if="report.sharedWithYou"
+          variant="outline"
+        >
+          {{ t("report.sharedBadge") }}
+        </Badge>
         <span class="tabular-nums">{{ formatBytes(report.sizeBytes) }}</span>
         <span>{{ t(reportSourceLabelKey(report.source)) }}</span>
         <span

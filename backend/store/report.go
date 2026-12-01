@@ -205,6 +205,12 @@ type FindReportMessage struct {
 	OwnerPrincipalID int32
 	// AgentID keeps one agent's reports. Zero means no agent filter.
 	AgentID int64
+	// SharedOnly lists the reports visible through a share or workspace
+	// visibility but not owned by the caller.
+	SharedOnly bool
+	// SharedWith is the caller's canonical member strings (users/{id} and the
+	// group emails the caller belongs to); it feeds the shared predicate.
+	SharedWith []string
 	// All drops the owner/agent filter; the caller is an administrator.
 	All bool
 	// Search is a case-insensitive title match.
@@ -226,13 +232,24 @@ func (s *Store) ListReports(ctx context.Context, find *FindReportMessage) ([]*Re
 		SELECT `+reportColumns+` FROM report
 		WHERE workspace_id = $1
 			AND ready_at IS NOT NULL AND deleted_at IS NULL
-			AND ($2 OR owner_principal_id = $3)
-			AND ($4 = 0 OR agent_id = $4)
-			AND ($5 = '' OR title ILIKE '%' || $5 || '%')
+			AND (
+				$2
+				OR ($3 AND (
+					workspace_visible
+					OR EXISTS (
+						SELECT 1 FROM report_share
+						WHERE report_share.report_id = report.id
+							AND report_share.member = ANY($4)
+					)
+				) AND COALESCE(owner_principal_id, 0) <> $5)
+				OR (NOT $3 AND owner_principal_id = $5)
+			)
+			AND ($6 = 0 OR agent_id = $6)
+			AND ($7 = '' OR title ILIKE '%' || $7 || '%')
 		ORDER BY created_at DESC, id DESC
-		LIMIT $6 OFFSET $7`,
-		find.WorkspaceID, find.All, find.OwnerPrincipalID, find.AgentID,
-		find.Search, limit, maxInt(find.Offset, 0))
+		LIMIT $8 OFFSET $9`,
+		find.WorkspaceID, find.All, find.SharedOnly, pq.Array(find.SharedWith),
+		find.OwnerPrincipalID, find.AgentID, find.Search, limit, maxInt(find.Offset, 0))
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to list reports")
 	}

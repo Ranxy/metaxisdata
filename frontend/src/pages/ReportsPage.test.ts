@@ -3,6 +3,7 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
+import { Badge } from "@/components/ui/badge";
 import { i18n } from "@/locales";
 import { QualityAgentSchema } from "@/types/proto-es/v1/data_quality_service_pb";
 import {
@@ -35,7 +36,7 @@ const START = new Date("2026-11-07T10:00:00Z");
 
 let activeRouter: ReturnType<typeof createRouter> | undefined;
 
-function report(title: string, id = "r1") {
+function report(title: string, id = "r1", sharedWithYou = false) {
   return create(ReportSchema, {
     name: `workspaces/ws/reports/${id}`,
     title,
@@ -46,6 +47,7 @@ function report(title: string, id = "r1") {
     sizeBytes: 2048n,
     source: ReportSource.AGENT,
     ownerDisplayName: "Ada",
+    sharedWithYou,
     createTime: timestampFromDate(START),
   });
 }
@@ -127,6 +129,33 @@ describe("ReportsPage", () => {
         agent: AGENT,
       })
     );
+    wrapper.unmount();
+  });
+
+  it("lists the reports shared with the caller", async () => {
+    const wrapper = await mountPage();
+    mocks.listReports.mockClear();
+
+    await tabButton(wrapper, "Shared with me")?.trigger("click");
+    await flushPromises();
+
+    expect(mocks.listReports).toHaveBeenCalledWith(
+      expect.objectContaining({ view: ReportListView.SHARED, agent: "" })
+    );
+    wrapper.unmount();
+  });
+
+  it("marks a row that reached the caller through a share", async () => {
+    mocks.listReports.mockResolvedValue({
+      items: [report("Weekly quality", "r1", true)],
+      nextPageToken: "",
+    });
+    const wrapper = await mountPage();
+
+    const shared = wrapper
+      .findAllComponents(Badge)
+      .filter((badge) => badge.text() === "Shared");
+    expect(shared).toHaveLength(1);
     wrapper.unmount();
   });
 

@@ -55,6 +55,14 @@
 
       <template #actions>
         <Button
+          v-if="canManageSharing"
+          variant="outline"
+          @click="shareOpen = true"
+        >
+          <Share2 class="mr-2 h-4 w-4" />
+          {{ t("report.share") }}
+        </Button>
+        <Button
           v-if="report"
           variant="outline"
           :disabled="downloading"
@@ -158,12 +166,26 @@
         </div>
       </template>
     </PageState>
+
+    <ReportShareDialog
+      v-if="report"
+      :open="shareOpen"
+      :report="report"
+      @update:open="shareOpen = $event"
+      @saved="onSharingSaved"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { Code } from "@connectrpc/connect";
-import { ArrowLeft, Download, Loader2, RefreshCcw } from "lucide-vue-next";
+import {
+  ArrowLeft,
+  Download,
+  Loader2,
+  RefreshCcw,
+  Share2,
+} from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute } from "vue-router";
@@ -173,6 +195,7 @@ import EmptyState from "@/components/common/EmptyState.vue";
 import PageState from "@/components/common/PageState.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import HtmlReportViewer from "@/components/report/HtmlReportViewer.vue";
+import ReportShareDialog from "@/components/report/ReportShareDialog.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -209,6 +232,7 @@ const report = ref<Report>();
 const content = ref("");
 const isLoading = ref(true);
 const downloading = ref(false);
+const shareOpen = ref(false);
 const error = ref("");
 const errorTitle = ref("");
 const notFound = ref(false);
@@ -235,11 +259,22 @@ const ownerLabel = computed(
   () => report.value?.ownerDisplayName || report.value?.owner || ""
 );
 
+/** Only the owner and administrators may change who can read the report. */
+const canManageSharing = computed(() => {
+  const current = report.value;
+  return (
+    current !== undefined &&
+    (reportViewerCan(current, "manage") ||
+      reportViewerCan(current, "manageAll"))
+  );
+});
+
 async function load() {
   isLoading.value = true;
   error.value = "";
   errorTitle.value = "";
   notFound.value = false;
+  shareOpen.value = false;
   report.value = undefined;
   content.value = "";
   contentBytes = undefined;
@@ -314,6 +349,13 @@ async function download() {
 // Two reports share a route name, so the router reuses this instance when the id
 // changes; reloading on the name keeps the page from showing the previous report.
 watch(name, () => void load());
+
+/** The sharing write answers with the report's new state; replace the stale one. */
+function onSharingSaved(saved: Report) {
+  report.value = saved;
+  shareOpen.value = false;
+  notify.success(t("report.sharing.saved"));
+}
 
 onMounted(() => void load());
 </script>

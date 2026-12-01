@@ -144,6 +144,9 @@ const (
 	ReportListView_REPORT_LIST_VIEW_AGENT ReportListView = 2
 	// Every report in the workspace; only an administrator may use it.
 	ReportListView_REPORT_LIST_VIEW_ALL ReportListView = 3
+	// Reports shared with the caller personally, through a group, or with the
+	// whole workspace; excludes the caller's own reports.
+	ReportListView_REPORT_LIST_VIEW_SHARED ReportListView = 4
 )
 
 // Enum value maps for ReportListView.
@@ -153,12 +156,14 @@ var (
 		1: "REPORT_LIST_VIEW_OWNED",
 		2: "REPORT_LIST_VIEW_AGENT",
 		3: "REPORT_LIST_VIEW_ALL",
+		4: "REPORT_LIST_VIEW_SHARED",
 	}
 	ReportListView_value = map[string]int32{
 		"REPORT_LIST_VIEW_UNSPECIFIED": 0,
 		"REPORT_LIST_VIEW_OWNED":       1,
 		"REPORT_LIST_VIEW_AGENT":       2,
 		"REPORT_LIST_VIEW_ALL":         3,
+		"REPORT_LIST_VIEW_SHARED":      4,
 	}
 )
 
@@ -273,8 +278,14 @@ type Report struct {
 	// What the caller may do with this report. Derived from the object decision,
 	// never from the workspace baseline.
 	ViewerPermissions []string `protobuf:"bytes,14,rep,name=viewer_permissions,json=viewerPermissions,proto3" json:"viewer_permissions,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Present only for the owner and administrators; another reader sees only
+	// shared_with_you.
+	Sharing *ReportSharing `protobuf:"bytes,15,opt,name=sharing,proto3" json:"sharing,omitempty"`
+	// True when this report reached the caller through a share or workspace
+	// visibility rather than ownership.
+	SharedWithYou bool `protobuf:"varint,16,opt,name=shared_with_you,json=sharedWithYou,proto3" json:"shared_with_you,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Report) Reset() {
@@ -405,6 +416,200 @@ func (x *Report) GetViewerPermissions() []string {
 	return nil
 }
 
+func (x *Report) GetSharing() *ReportSharing {
+	if x != nil {
+		return x.Sharing
+	}
+	return nil
+}
+
+func (x *Report) GetSharedWithYou() bool {
+	if x != nil {
+		return x.SharedWithYou
+	}
+	return false
+}
+
+// ReportShare is one member a report is shared with.
+type ReportShare struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Canonical member string: users/{id} or groups/{email}.
+	Member string `protobuf:"bytes,1,opt,name=member,proto3" json:"member,omitempty"`
+	// USER or GROUP, derived from the member prefix.
+	MemberType string `protobuf:"bytes,2,opt,name=member_type,json=memberType,proto3" json:"member_type,omitempty"`
+	// A display name for the picker; groups use their title.
+	DisplayName   string `protobuf:"bytes,3,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportShare) Reset() {
+	*x = ReportShare{}
+	mi := &file_v1_report_service_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportShare) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportShare) ProtoMessage() {}
+
+func (x *ReportShare) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_report_service_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportShare.ProtoReflect.Descriptor instead.
+func (*ReportShare) Descriptor() ([]byte, []int) {
+	return file_v1_report_service_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ReportShare) GetMember() string {
+	if x != nil {
+		return x.Member
+	}
+	return ""
+}
+
+func (x *ReportShare) GetMemberType() string {
+	if x != nil {
+		return x.MemberType
+	}
+	return ""
+}
+
+func (x *ReportShare) GetDisplayName() string {
+	if x != nil {
+		return x.DisplayName
+	}
+	return ""
+}
+
+// ReportSharing is a report's sharing state. It is returned only to the owner
+// and administrators.
+type ReportSharing struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Shares []*ReportShare         `protobuf:"bytes,1,rep,name=shares,proto3" json:"shares,omitempty"`
+	// True means every signed-in workspace member may read the report.
+	WorkspaceVisible bool `protobuf:"varint,2,opt,name=workspace_visible,json=workspaceVisible,proto3" json:"workspace_visible,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *ReportSharing) Reset() {
+	*x = ReportSharing{}
+	mi := &file_v1_report_service_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportSharing) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportSharing) ProtoMessage() {}
+
+func (x *ReportSharing) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_report_service_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportSharing.ProtoReflect.Descriptor instead.
+func (*ReportSharing) Descriptor() ([]byte, []int) {
+	return file_v1_report_service_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *ReportSharing) GetShares() []*ReportShare {
+	if x != nil {
+		return x.Shares
+	}
+	return nil
+}
+
+func (x *ReportSharing) GetWorkspaceVisible() bool {
+	if x != nil {
+		return x.WorkspaceVisible
+	}
+	return false
+}
+
+// ReportShareCandidate is one selectable member.
+type ReportShareCandidate struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Member        string                 `protobuf:"bytes,1,opt,name=member,proto3" json:"member,omitempty"`
+	MemberType    string                 `protobuf:"bytes,2,opt,name=member_type,json=memberType,proto3" json:"member_type,omitempty"`
+	DisplayName   string                 `protobuf:"bytes,3,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportShareCandidate) Reset() {
+	*x = ReportShareCandidate{}
+	mi := &file_v1_report_service_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportShareCandidate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportShareCandidate) ProtoMessage() {}
+
+func (x *ReportShareCandidate) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_report_service_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportShareCandidate.ProtoReflect.Descriptor instead.
+func (*ReportShareCandidate) Descriptor() ([]byte, []int) {
+	return file_v1_report_service_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *ReportShareCandidate) GetMember() string {
+	if x != nil {
+		return x.Member
+	}
+	return ""
+}
+
+func (x *ReportShareCandidate) GetMemberType() string {
+	if x != nil {
+		return x.MemberType
+	}
+	return ""
+}
+
+func (x *ReportShareCandidate) GetDisplayName() string {
+	if x != nil {
+		return x.DisplayName
+	}
+	return ""
+}
+
 type GetReportRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Format: workspaces/{workspace}/reports/{report}
@@ -415,7 +620,7 @@ type GetReportRequest struct {
 
 func (x *GetReportRequest) Reset() {
 	*x = GetReportRequest{}
-	mi := &file_v1_report_service_proto_msgTypes[2]
+	mi := &file_v1_report_service_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -427,7 +632,7 @@ func (x *GetReportRequest) String() string {
 func (*GetReportRequest) ProtoMessage() {}
 
 func (x *GetReportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_report_service_proto_msgTypes[2]
+	mi := &file_v1_report_service_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -440,7 +645,7 @@ func (x *GetReportRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetReportRequest.ProtoReflect.Descriptor instead.
 func (*GetReportRequest) Descriptor() ([]byte, []int) {
-	return file_v1_report_service_proto_rawDescGZIP(), []int{2}
+	return file_v1_report_service_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *GetReportRequest) GetName() string {
@@ -470,7 +675,7 @@ type ListReportsRequest struct {
 
 func (x *ListReportsRequest) Reset() {
 	*x = ListReportsRequest{}
-	mi := &file_v1_report_service_proto_msgTypes[3]
+	mi := &file_v1_report_service_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -482,7 +687,7 @@ func (x *ListReportsRequest) String() string {
 func (*ListReportsRequest) ProtoMessage() {}
 
 func (x *ListReportsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_report_service_proto_msgTypes[3]
+	mi := &file_v1_report_service_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -495,7 +700,7 @@ func (x *ListReportsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListReportsRequest.ProtoReflect.Descriptor instead.
 func (*ListReportsRequest) Descriptor() ([]byte, []int) {
-	return file_v1_report_service_proto_rawDescGZIP(), []int{3}
+	return file_v1_report_service_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ListReportsRequest) GetParent() string {
@@ -550,7 +755,7 @@ type ListReportsResponse struct {
 
 func (x *ListReportsResponse) Reset() {
 	*x = ListReportsResponse{}
-	mi := &file_v1_report_service_proto_msgTypes[4]
+	mi := &file_v1_report_service_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -562,7 +767,7 @@ func (x *ListReportsResponse) String() string {
 func (*ListReportsResponse) ProtoMessage() {}
 
 func (x *ListReportsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_report_service_proto_msgTypes[4]
+	mi := &file_v1_report_service_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -575,7 +780,7 @@ func (x *ListReportsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListReportsResponse.ProtoReflect.Descriptor instead.
 func (*ListReportsResponse) Descriptor() ([]byte, []int) {
-	return file_v1_report_service_proto_rawDescGZIP(), []int{4}
+	return file_v1_report_service_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ListReportsResponse) GetReports() []*Report {
@@ -602,7 +807,7 @@ type GetReportContentRequest struct {
 
 func (x *GetReportContentRequest) Reset() {
 	*x = GetReportContentRequest{}
-	mi := &file_v1_report_service_proto_msgTypes[5]
+	mi := &file_v1_report_service_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -614,7 +819,7 @@ func (x *GetReportContentRequest) String() string {
 func (*GetReportContentRequest) ProtoMessage() {}
 
 func (x *GetReportContentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_report_service_proto_msgTypes[5]
+	mi := &file_v1_report_service_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -627,7 +832,7 @@ func (x *GetReportContentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetReportContentRequest.ProtoReflect.Descriptor instead.
 func (*GetReportContentRequest) Descriptor() ([]byte, []int) {
-	return file_v1_report_service_proto_rawDescGZIP(), []int{5}
+	return file_v1_report_service_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *GetReportContentRequest) GetName() string {
@@ -650,7 +855,7 @@ type GetReportContentResponse struct {
 
 func (x *GetReportContentResponse) Reset() {
 	*x = GetReportContentResponse{}
-	mi := &file_v1_report_service_proto_msgTypes[6]
+	mi := &file_v1_report_service_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -662,7 +867,7 @@ func (x *GetReportContentResponse) String() string {
 func (*GetReportContentResponse) ProtoMessage() {}
 
 func (x *GetReportContentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_report_service_proto_msgTypes[6]
+	mi := &file_v1_report_service_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -675,7 +880,7 @@ func (x *GetReportContentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetReportContentResponse.ProtoReflect.Descriptor instead.
 func (*GetReportContentResponse) Descriptor() ([]byte, []int) {
-	return file_v1_report_service_proto_rawDescGZIP(), []int{6}
+	return file_v1_report_service_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *GetReportContentResponse) GetContent() []byte {
@@ -699,6 +904,176 @@ func (x *GetReportContentResponse) GetSha256() string {
 	return ""
 }
 
+type SetReportSharingRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Format: workspaces/{workspace}/reports/{report}
+	Report string `protobuf:"bytes,1,opt,name=report,proto3" json:"report,omitempty"`
+	// The complete member list, replacing the current one. Each entry is a
+	// canonical users/{id} or groups/{email} string.
+	Members []string `protobuf:"bytes,2,rep,name=members,proto3" json:"members,omitempty"`
+	// True shares the report with every signed-in workspace member.
+	WorkspaceVisible bool `protobuf:"varint,3,opt,name=workspace_visible,json=workspaceVisible,proto3" json:"workspace_visible,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *SetReportSharingRequest) Reset() {
+	*x = SetReportSharingRequest{}
+	mi := &file_v1_report_service_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetReportSharingRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetReportSharingRequest) ProtoMessage() {}
+
+func (x *SetReportSharingRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_report_service_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetReportSharingRequest.ProtoReflect.Descriptor instead.
+func (*SetReportSharingRequest) Descriptor() ([]byte, []int) {
+	return file_v1_report_service_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *SetReportSharingRequest) GetReport() string {
+	if x != nil {
+		return x.Report
+	}
+	return ""
+}
+
+func (x *SetReportSharingRequest) GetMembers() []string {
+	if x != nil {
+		return x.Members
+	}
+	return nil
+}
+
+func (x *SetReportSharingRequest) GetWorkspaceVisible() bool {
+	if x != nil {
+		return x.WorkspaceVisible
+	}
+	return false
+}
+
+type ListReportShareCandidatesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Format: workspaces/{workspace}. "workspaces/-" is the current workspace.
+	Parent string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
+	// A case-insensitive name search; empty returns the first page.
+	Query         string `protobuf:"bytes,2,opt,name=query,proto3" json:"query,omitempty"`
+	PageSize      int32  `protobuf:"varint,3,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListReportShareCandidatesRequest) Reset() {
+	*x = ListReportShareCandidatesRequest{}
+	mi := &file_v1_report_service_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListReportShareCandidatesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListReportShareCandidatesRequest) ProtoMessage() {}
+
+func (x *ListReportShareCandidatesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_report_service_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListReportShareCandidatesRequest.ProtoReflect.Descriptor instead.
+func (*ListReportShareCandidatesRequest) Descriptor() ([]byte, []int) {
+	return file_v1_report_service_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ListReportShareCandidatesRequest) GetParent() string {
+	if x != nil {
+		return x.Parent
+	}
+	return ""
+}
+
+func (x *ListReportShareCandidatesRequest) GetQuery() string {
+	if x != nil {
+		return x.Query
+	}
+	return ""
+}
+
+func (x *ListReportShareCandidatesRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+type ListReportShareCandidatesResponse struct {
+	state         protoimpl.MessageState  `protogen:"open.v1"`
+	Candidates    []*ReportShareCandidate `protobuf:"bytes,1,rep,name=candidates,proto3" json:"candidates,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListReportShareCandidatesResponse) Reset() {
+	*x = ListReportShareCandidatesResponse{}
+	mi := &file_v1_report_service_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListReportShareCandidatesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListReportShareCandidatesResponse) ProtoMessage() {}
+
+func (x *ListReportShareCandidatesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_report_service_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListReportShareCandidatesResponse.ProtoReflect.Descriptor instead.
+func (*ListReportShareCandidatesResponse) Descriptor() ([]byte, []int) {
+	return file_v1_report_service_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ListReportShareCandidatesResponse) GetCandidates() []*ReportShareCandidate {
+	if x != nil {
+		return x.Candidates
+	}
+	return nil
+}
+
 var File_v1_report_service_proto protoreflect.FileDescriptor
 
 const file_v1_report_service_proto_rawDesc = "" +
@@ -706,7 +1081,7 @@ const file_v1_report_service_proto_rawDesc = "" +
 	"\x17v1/report_service.proto\x12\x0emetaxisdata.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x17google/api/client.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x13v1/annotation.proto\"g\n" +
 	"\fReportFormat\x12!\n" +
 	"\fcontent_type\x18\x01 \x01(\tR\vcontentType\x124\n" +
-	"\x06viewer\x18\x02 \x01(\x0e2\x1c.metaxisdata.v1.ReportViewerR\x06viewer\"\x90\x05\n" +
+	"\x06viewer\x18\x02 \x01(\x0e2\x1c.metaxisdata.v1.ReportViewerR\x06viewer\"\xf1\x05\n" +
 	"\x06Report\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x18\n" +
@@ -726,8 +1101,23 @@ const file_v1_report_service_proto_rawDesc = "" +
 	"\fperiod_start\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\vperiodStart\x129\n" +
 	"\n" +
 	"period_end\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\tperiodEnd\x12-\n" +
-	"\x12viewer_permissions\x18\x0e \x03(\tR\x11viewerPermissions:@\xeaA=\n" +
-	"\x12metaxisdata/Report\x12'workspaces/{workspace}/reports/{report}\"B\n" +
+	"\x12viewer_permissions\x18\x0e \x03(\tR\x11viewerPermissions\x127\n" +
+	"\asharing\x18\x0f \x01(\v2\x1d.metaxisdata.v1.ReportSharingR\asharing\x12&\n" +
+	"\x0fshared_with_you\x18\x10 \x01(\bR\rsharedWithYou:@\xeaA=\n" +
+	"\x12metaxisdata/Report\x12'workspaces/{workspace}/reports/{report}\"i\n" +
+	"\vReportShare\x12\x16\n" +
+	"\x06member\x18\x01 \x01(\tR\x06member\x12\x1f\n" +
+	"\vmember_type\x18\x02 \x01(\tR\n" +
+	"memberType\x12!\n" +
+	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\"q\n" +
+	"\rReportSharing\x123\n" +
+	"\x06shares\x18\x01 \x03(\v2\x1b.metaxisdata.v1.ReportShareR\x06shares\x12+\n" +
+	"\x11workspace_visible\x18\x02 \x01(\bR\x10workspaceVisible\"r\n" +
+	"\x14ReportShareCandidate\x12\x16\n" +
+	"\x06member\x18\x01 \x01(\tR\x06member\x12\x1f\n" +
+	"\vmember_type\x18\x02 \x01(\tR\n" +
+	"memberType\x12!\n" +
+	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\"B\n" +
 	"\x10GetReportRequest\x12.\n" +
 	"\x04name\x18\x01 \x01(\tB\x1a\xe0A\x02\xfaA\x14\n" +
 	"\x12metaxisdata/ReportR\x04name\"\xee\x01\n" +
@@ -749,7 +1139,20 @@ const file_v1_report_service_proto_rawDesc = "" +
 	"\x18GetReportContentResponse\x12\x18\n" +
 	"\acontent\x18\x01 \x01(\fR\acontent\x12!\n" +
 	"\fcontent_type\x18\x02 \x01(\tR\vcontentType\x12\x16\n" +
-	"\x06sha256\x18\x03 \x01(\tR\x06sha256*x\n" +
+	"\x06sha256\x18\x03 \x01(\tR\x06sha256\"\x94\x01\n" +
+	"\x17SetReportSharingRequest\x122\n" +
+	"\x06report\x18\x01 \x01(\tB\x1a\xe0A\x02\xfaA\x14\n" +
+	"\x12metaxisdata/ReportR\x06report\x12\x18\n" +
+	"\amembers\x18\x02 \x03(\tR\amembers\x12+\n" +
+	"\x11workspace_visible\x18\x03 \x01(\bR\x10workspaceVisible\"r\n" +
+	" ListReportShareCandidatesRequest\x12\x1b\n" +
+	"\x06parent\x18\x01 \x01(\tB\x03\xe0A\x02R\x06parent\x12\x14\n" +
+	"\x05query\x18\x02 \x01(\tR\x05query\x12\x1b\n" +
+	"\tpage_size\x18\x03 \x01(\x05R\bpageSize\"i\n" +
+	"!ListReportShareCandidatesResponse\x12D\n" +
+	"\n" +
+	"candidates\x18\x01 \x03(\v2$.metaxisdata.v1.ReportShareCandidateR\n" +
+	"candidates*x\n" +
 	"\fReportSource\x12\x1d\n" +
 	"\x19REPORT_SOURCE_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13REPORT_SOURCE_AGENT\x10\x01\x12\x18\n" +
@@ -759,16 +1162,19 @@ const file_v1_report_service_proto_rawDesc = "" +
 	"\x19REPORT_VIEWER_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16REPORT_VIEWER_MARKDOWN\x10\x01\x12\x16\n" +
 	"\x12REPORT_VIEWER_HTML\x10\x02\x12\x1a\n" +
-	"\x16REPORT_VIEWER_DOWNLOAD\x10\x03*\x84\x01\n" +
+	"\x16REPORT_VIEWER_DOWNLOAD\x10\x03*\xa1\x01\n" +
 	"\x0eReportListView\x12 \n" +
 	"\x1cREPORT_LIST_VIEW_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16REPORT_LIST_VIEW_OWNED\x10\x01\x12\x1a\n" +
 	"\x16REPORT_LIST_VIEW_AGENT\x10\x02\x12\x18\n" +
-	"\x14REPORT_LIST_VIEW_ALL\x10\x032\x8c\x04\n" +
+	"\x14REPORT_LIST_VIEW_ALL\x10\x03\x12\x1b\n" +
+	"\x17REPORT_LIST_VIEW_SHARED\x10\x042\xcb\a\n" +
 	"\rReportService\x12\x93\x01\n" +
 	"\tGetReport\x12 .metaxisdata.v1.GetReportRequest\x1a\x16.metaxisdata.v1.Report\"L\xdaA\x04name\x8a\xea0\x18metaxisdata.reports.read\x82\xd3\xe4\x93\x02#\x12!/v1/{name=workspaces/*/reports/*}\x12\xa6\x01\n" +
 	"\vListReports\x12\".metaxisdata.v1.ListReportsRequest\x1a#.metaxisdata.v1.ListReportsResponse\"N\xdaA\x06parent\x8a\xea0\x18metaxisdata.reports.read\x82\xd3\xe4\x93\x02#\x12!/v1/{parent=workspaces/*}/reports\x12\xbb\x01\n" +
-	"\x10GetReportContent\x12'.metaxisdata.v1.GetReportContentRequest\x1a(.metaxisdata.v1.GetReportContentResponse\"T\xdaA\x04name\x8a\xea0\x18metaxisdata.reports.read\x82\xd3\xe4\x93\x02+\x12)/v1/{name=workspaces/*/reports/*}:contentB6Z4github.com/Ranxy/metaxisdata/backend/generated-go/v1b\x06proto3"
+	"\x10GetReportContent\x12'.metaxisdata.v1.GetReportContentRequest\x1a(.metaxisdata.v1.GetReportContentResponse\"T\xdaA\x04name\x8a\xea0\x18metaxisdata.reports.read\x82\xd3\xe4\x93\x02+\x12)/v1/{name=workspaces/*/reports/*}:content\x12\xd3\x01\n" +
+	"\x10SetReportSharing\x12'.metaxisdata.v1.SetReportSharingRequest\x1a\x16.metaxisdata.v1.Report\"~\xdaA report,members,workspace_visible\x8a\xea0\x1ametaxisdata.reports.manage\x98\xea0\x01\x82\xd3\xe4\x93\x023:\x01*\"./v1/{report=workspaces/*/reports/*}:setSharing\x12\xe6\x01\n" +
+	"\x19ListReportShareCandidates\x120.metaxisdata.v1.ListReportShareCandidatesRequest\x1a1.metaxisdata.v1.ListReportShareCandidatesResponse\"d\xdaA\fparent,query\x8a\xea0\x18metaxisdata.reports.read\x82\xd3\xe4\x93\x023\x121/v1/{parent=workspaces/*}/reports:shareCandidatesB6Z4github.com/Ranxy/metaxisdata/backend/generated-go/v1b\x06proto3"
 
 var (
 	file_v1_report_service_proto_rawDescOnce sync.Once
@@ -783,40 +1189,53 @@ func file_v1_report_service_proto_rawDescGZIP() []byte {
 }
 
 var file_v1_report_service_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_v1_report_service_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_v1_report_service_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_v1_report_service_proto_goTypes = []any{
-	(ReportSource)(0),                // 0: metaxisdata.v1.ReportSource
-	(ReportViewer)(0),                // 1: metaxisdata.v1.ReportViewer
-	(ReportListView)(0),              // 2: metaxisdata.v1.ReportListView
-	(*ReportFormat)(nil),             // 3: metaxisdata.v1.ReportFormat
-	(*Report)(nil),                   // 4: metaxisdata.v1.Report
-	(*GetReportRequest)(nil),         // 5: metaxisdata.v1.GetReportRequest
-	(*ListReportsRequest)(nil),       // 6: metaxisdata.v1.ListReportsRequest
-	(*ListReportsResponse)(nil),      // 7: metaxisdata.v1.ListReportsResponse
-	(*GetReportContentRequest)(nil),  // 8: metaxisdata.v1.GetReportContentRequest
-	(*GetReportContentResponse)(nil), // 9: metaxisdata.v1.GetReportContentResponse
-	(*timestamppb.Timestamp)(nil),    // 10: google.protobuf.Timestamp
+	(ReportSource)(0),                         // 0: metaxisdata.v1.ReportSource
+	(ReportViewer)(0),                         // 1: metaxisdata.v1.ReportViewer
+	(ReportListView)(0),                       // 2: metaxisdata.v1.ReportListView
+	(*ReportFormat)(nil),                      // 3: metaxisdata.v1.ReportFormat
+	(*Report)(nil),                            // 4: metaxisdata.v1.Report
+	(*ReportShare)(nil),                       // 5: metaxisdata.v1.ReportShare
+	(*ReportSharing)(nil),                     // 6: metaxisdata.v1.ReportSharing
+	(*ReportShareCandidate)(nil),              // 7: metaxisdata.v1.ReportShareCandidate
+	(*GetReportRequest)(nil),                  // 8: metaxisdata.v1.GetReportRequest
+	(*ListReportsRequest)(nil),                // 9: metaxisdata.v1.ListReportsRequest
+	(*ListReportsResponse)(nil),               // 10: metaxisdata.v1.ListReportsResponse
+	(*GetReportContentRequest)(nil),           // 11: metaxisdata.v1.GetReportContentRequest
+	(*GetReportContentResponse)(nil),          // 12: metaxisdata.v1.GetReportContentResponse
+	(*SetReportSharingRequest)(nil),           // 13: metaxisdata.v1.SetReportSharingRequest
+	(*ListReportShareCandidatesRequest)(nil),  // 14: metaxisdata.v1.ListReportShareCandidatesRequest
+	(*ListReportShareCandidatesResponse)(nil), // 15: metaxisdata.v1.ListReportShareCandidatesResponse
+	(*timestamppb.Timestamp)(nil),             // 16: google.protobuf.Timestamp
 }
 var file_v1_report_service_proto_depIdxs = []int32{
 	1,  // 0: metaxisdata.v1.ReportFormat.viewer:type_name -> metaxisdata.v1.ReportViewer
 	3,  // 1: metaxisdata.v1.Report.format:type_name -> metaxisdata.v1.ReportFormat
 	0,  // 2: metaxisdata.v1.Report.source:type_name -> metaxisdata.v1.ReportSource
-	10, // 3: metaxisdata.v1.Report.create_time:type_name -> google.protobuf.Timestamp
-	10, // 4: metaxisdata.v1.Report.period_start:type_name -> google.protobuf.Timestamp
-	10, // 5: metaxisdata.v1.Report.period_end:type_name -> google.protobuf.Timestamp
-	2,  // 6: metaxisdata.v1.ListReportsRequest.view:type_name -> metaxisdata.v1.ReportListView
-	4,  // 7: metaxisdata.v1.ListReportsResponse.reports:type_name -> metaxisdata.v1.Report
-	5,  // 8: metaxisdata.v1.ReportService.GetReport:input_type -> metaxisdata.v1.GetReportRequest
-	6,  // 9: metaxisdata.v1.ReportService.ListReports:input_type -> metaxisdata.v1.ListReportsRequest
-	8,  // 10: metaxisdata.v1.ReportService.GetReportContent:input_type -> metaxisdata.v1.GetReportContentRequest
-	4,  // 11: metaxisdata.v1.ReportService.GetReport:output_type -> metaxisdata.v1.Report
-	7,  // 12: metaxisdata.v1.ReportService.ListReports:output_type -> metaxisdata.v1.ListReportsResponse
-	9,  // 13: metaxisdata.v1.ReportService.GetReportContent:output_type -> metaxisdata.v1.GetReportContentResponse
-	11, // [11:14] is the sub-list for method output_type
-	8,  // [8:11] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	16, // 3: metaxisdata.v1.Report.create_time:type_name -> google.protobuf.Timestamp
+	16, // 4: metaxisdata.v1.Report.period_start:type_name -> google.protobuf.Timestamp
+	16, // 5: metaxisdata.v1.Report.period_end:type_name -> google.protobuf.Timestamp
+	6,  // 6: metaxisdata.v1.Report.sharing:type_name -> metaxisdata.v1.ReportSharing
+	5,  // 7: metaxisdata.v1.ReportSharing.shares:type_name -> metaxisdata.v1.ReportShare
+	2,  // 8: metaxisdata.v1.ListReportsRequest.view:type_name -> metaxisdata.v1.ReportListView
+	4,  // 9: metaxisdata.v1.ListReportsResponse.reports:type_name -> metaxisdata.v1.Report
+	7,  // 10: metaxisdata.v1.ListReportShareCandidatesResponse.candidates:type_name -> metaxisdata.v1.ReportShareCandidate
+	8,  // 11: metaxisdata.v1.ReportService.GetReport:input_type -> metaxisdata.v1.GetReportRequest
+	9,  // 12: metaxisdata.v1.ReportService.ListReports:input_type -> metaxisdata.v1.ListReportsRequest
+	11, // 13: metaxisdata.v1.ReportService.GetReportContent:input_type -> metaxisdata.v1.GetReportContentRequest
+	13, // 14: metaxisdata.v1.ReportService.SetReportSharing:input_type -> metaxisdata.v1.SetReportSharingRequest
+	14, // 15: metaxisdata.v1.ReportService.ListReportShareCandidates:input_type -> metaxisdata.v1.ListReportShareCandidatesRequest
+	4,  // 16: metaxisdata.v1.ReportService.GetReport:output_type -> metaxisdata.v1.Report
+	10, // 17: metaxisdata.v1.ReportService.ListReports:output_type -> metaxisdata.v1.ListReportsResponse
+	12, // 18: metaxisdata.v1.ReportService.GetReportContent:output_type -> metaxisdata.v1.GetReportContentResponse
+	4,  // 19: metaxisdata.v1.ReportService.SetReportSharing:output_type -> metaxisdata.v1.Report
+	15, // 20: metaxisdata.v1.ReportService.ListReportShareCandidates:output_type -> metaxisdata.v1.ListReportShareCandidatesResponse
+	16, // [16:21] is the sub-list for method output_type
+	11, // [11:16] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_v1_report_service_proto_init() }
@@ -831,7 +1250,7 @@ func file_v1_report_service_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_report_service_proto_rawDesc), len(file_v1_report_service_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   7,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

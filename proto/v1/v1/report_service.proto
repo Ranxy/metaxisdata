@@ -42,6 +42,27 @@ service ReportService {
     option (google.api.method_signature) = "name";
     option (metaxisdata.v1.permission) = "metaxisdata.reports.read";
   }
+
+  // Replace a report's sharing: the member list and the workspace-visible
+  // switch. The owner and administrators may share; the write is audited.
+  rpc SetReportSharing(SetReportSharingRequest) returns (Report) {
+    option (google.api.http) = {
+      post: "/v1/{report=workspaces/*/reports/*}:setSharing"
+      body: "*"
+    };
+    option (google.api.method_signature) = "report,members,workspace_visible";
+    option (metaxisdata.v1.audit) = true;
+    option (metaxisdata.v1.permission) = "metaxisdata.reports.manage";
+  }
+
+  // Search the members a report may be shared with. This is the owner-facing
+  // picker's directory read: it returns display names and canonical member
+  // strings, never credentials, and is bounded.
+  rpc ListReportShareCandidates(ListReportShareCandidatesRequest) returns (ListReportShareCandidatesResponse) {
+    option (google.api.http) = {get: "/v1/{parent=workspaces/*}/reports:shareCandidates"};
+    option (google.api.method_signature) = "parent,query";
+    option (metaxisdata.v1.permission) = "metaxisdata.reports.read";
+  }
 }
 
 // ReportSource is what produced the report.
@@ -105,6 +126,37 @@ message Report {
   // What the caller may do with this report. Derived from the object decision,
   // never from the workspace baseline.
   repeated string viewer_permissions = 14;
+  // Present only for the owner and administrators; another reader sees only
+  // shared_with_you.
+  ReportSharing sharing = 15;
+  // True when this report reached the caller through a share or workspace
+  // visibility rather than ownership.
+  bool shared_with_you = 16;
+}
+
+// ReportShare is one member a report is shared with.
+message ReportShare {
+  // Canonical member string: users/{id} or groups/{email}.
+  string member = 1;
+  // USER or GROUP, derived from the member prefix.
+  string member_type = 2;
+  // A display name for the picker; groups use their title.
+  string display_name = 3;
+}
+
+// ReportSharing is a report's sharing state. It is returned only to the owner
+// and administrators.
+message ReportSharing {
+  repeated ReportShare shares = 1;
+  // True means every signed-in workspace member may read the report.
+  bool workspace_visible = 2;
+}
+
+// ReportShareCandidate is one selectable member.
+message ReportShareCandidate {
+  string member = 1;
+  string member_type = 2;
+  string display_name = 3;
 }
 
 message GetReportRequest {
@@ -124,6 +176,9 @@ enum ReportListView {
   REPORT_LIST_VIEW_AGENT = 2;
   // Every report in the workspace; only an administrator may use it.
   REPORT_LIST_VIEW_ALL = 3;
+  // Reports shared with the caller personally, through a group, or with the
+  // whole workspace; excludes the caller's own reports.
+  REPORT_LIST_VIEW_SHARED = 4;
 }
 
 message ListReportsRequest {
@@ -160,4 +215,29 @@ message GetReportContentResponse {
   bytes content = 1;
   string content_type = 2;
   string sha256 = 3;
+}
+
+message SetReportSharingRequest {
+  // Format: workspaces/{workspace}/reports/{report}
+  string report = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = {type: "metaxisdata/Report"}
+  ];
+  // The complete member list, replacing the current one. Each entry is a
+  // canonical users/{id} or groups/{email} string.
+  repeated string members = 2;
+  // True shares the report with every signed-in workspace member.
+  bool workspace_visible = 3;
+}
+
+message ListReportShareCandidatesRequest {
+  // Format: workspaces/{workspace}. "workspaces/-" is the current workspace.
+  string parent = 1 [(google.api.field_behavior) = REQUIRED];
+  // A case-insensitive name search; empty returns the first page.
+  string query = 2;
+  int32 page_size = 3;
+}
+
+message ListReportShareCandidatesResponse {
+  repeated ReportShareCandidate candidates = 1;
 }

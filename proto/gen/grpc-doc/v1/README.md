@@ -223,10 +223,16 @@
     - [GetReportContentRequest](#metaxisdata-v1-GetReportContentRequest)
     - [GetReportContentResponse](#metaxisdata-v1-GetReportContentResponse)
     - [GetReportRequest](#metaxisdata-v1-GetReportRequest)
+    - [ListReportShareCandidatesRequest](#metaxisdata-v1-ListReportShareCandidatesRequest)
+    - [ListReportShareCandidatesResponse](#metaxisdata-v1-ListReportShareCandidatesResponse)
     - [ListReportsRequest](#metaxisdata-v1-ListReportsRequest)
     - [ListReportsResponse](#metaxisdata-v1-ListReportsResponse)
     - [Report](#metaxisdata-v1-Report)
     - [ReportFormat](#metaxisdata-v1-ReportFormat)
+    - [ReportShare](#metaxisdata-v1-ReportShare)
+    - [ReportShareCandidate](#metaxisdata-v1-ReportShareCandidate)
+    - [ReportSharing](#metaxisdata-v1-ReportSharing)
+    - [SetReportSharingRequest](#metaxisdata-v1-SetReportSharingRequest)
   
     - [ReportListView](#metaxisdata-v1-ReportListView)
     - [ReportSource](#metaxisdata-v1-ReportSource)
@@ -4338,6 +4344,38 @@ by the format&#39;s content limit, so one unary response is enough.
 
 
 
+<a name="metaxisdata-v1-ListReportShareCandidatesRequest"></a>
+
+### ListReportShareCandidatesRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| parent | [string](#string) |  | Format: workspaces/{workspace}. &#34;workspaces/-&#34; is the current workspace. |
+| query | [string](#string) |  | A case-insensitive name search; empty returns the first page. |
+| page_size | [int32](#int32) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListReportShareCandidatesResponse"></a>
+
+### ListReportShareCandidatesResponse
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| candidates | [ReportShareCandidate](#metaxisdata-v1-ReportShareCandidate) | repeated |  |
+
+
+
+
+
+
 <a name="metaxisdata-v1-ListReportsRequest"></a>
 
 ### ListReportsRequest
@@ -4396,6 +4434,8 @@ Report is one durable document an agent published.
 | period_start | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | The covered period, for a patrol or export report; unset otherwise. |
 | period_end | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | viewer_permissions | [string](#string) | repeated | What the caller may do with this report. Derived from the object decision, never from the workspace baseline. |
+| sharing | [ReportSharing](#metaxisdata-v1-ReportSharing) |  | Present only for the owner and administrators; another reader sees only shared_with_you. |
+| shared_with_you | [bool](#bool) |  | True when this report reached the caller through a share or workspace visibility rather than ownership. |
 
 
 
@@ -4419,6 +4459,74 @@ the report row: a new format is a registry entry, not a schema migration.
 
 
 
+
+<a name="metaxisdata-v1-ReportShare"></a>
+
+### ReportShare
+ReportShare is one member a report is shared with.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| member | [string](#string) |  | Canonical member string: users/{id} or groups/{email}. |
+| member_type | [string](#string) |  | USER or GROUP, derived from the member prefix. |
+| display_name | [string](#string) |  | A display name for the picker; groups use their title. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ReportShareCandidate"></a>
+
+### ReportShareCandidate
+ReportShareCandidate is one selectable member.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| member | [string](#string) |  |  |
+| member_type | [string](#string) |  |  |
+| display_name | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ReportSharing"></a>
+
+### ReportSharing
+ReportSharing is a report&#39;s sharing state. It is returned only to the owner
+and administrators.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| shares | [ReportShare](#metaxisdata-v1-ReportShare) | repeated |  |
+| workspace_visible | [bool](#bool) |  | True means every signed-in workspace member may read the report. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-SetReportSharingRequest"></a>
+
+### SetReportSharingRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| report | [string](#string) |  | Format: workspaces/{workspace}/reports/{report} |
+| members | [string](#string) | repeated | The complete member list, replacing the current one. Each entry is a canonical users/{id} or groups/{email} string. |
+| workspace_visible | [bool](#bool) |  | True shares the report with every signed-in workspace member. |
+
+
+
+
+
  
 
 
@@ -4433,6 +4541,7 @@ ReportListView selects which reports a list returns.
 | REPORT_LIST_VIEW_OWNED | 1 | Reports the caller owns. |
 | REPORT_LIST_VIEW_AGENT | 2 | Reports one agent produced; pair it with agent. |
 | REPORT_LIST_VIEW_ALL | 3 | Every report in the workspace; only an administrator may use it. |
+| REPORT_LIST_VIEW_SHARED | 4 | Reports shared with the caller personally, through a group, or with the whole workspace; excludes the caller&#39;s own reports. |
 
 
 
@@ -4485,6 +4594,8 @@ metadata read and every method is permission-gated by the reports family.
 | GetReport | [GetReportRequest](#metaxisdata-v1-GetReportRequest) | [Report](#metaxisdata-v1-Report) | Read one report&#39;s metadata. The owner and administrators may read; a caller who may not read the report gets NotFound. |
 | ListReports | [ListReportsRequest](#metaxisdata-v1-ListReportsRequest) | [ListReportsResponse](#metaxisdata-v1-ListReportsResponse) | List reports the caller may read. Members see the reports they own; an administrator may list every report in the workspace. |
 | GetReportContent | [GetReportContentRequest](#metaxisdata-v1-GetReportContentRequest) | [GetReportContentResponse](#metaxisdata-v1-GetReportContentResponse) | Read one report&#39;s exact bytes. Only a READY, non-deleted report answers; the response is bounded by the format&#39;s content limit. |
+| SetReportSharing | [SetReportSharingRequest](#metaxisdata-v1-SetReportSharingRequest) | [Report](#metaxisdata-v1-Report) | Replace a report&#39;s sharing: the member list and the workspace-visible switch. The owner and administrators may share; the write is audited. |
+| ListReportShareCandidates | [ListReportShareCandidatesRequest](#metaxisdata-v1-ListReportShareCandidatesRequest) | [ListReportShareCandidatesResponse](#metaxisdata-v1-ListReportShareCandidatesResponse) | Search the members a report may be shared with. This is the owner-facing picker&#39;s directory read: it returns display names and canonical member strings, never credentials, and is bounded. |
 
  
 

@@ -185,12 +185,14 @@ func (s *Service) Content(ctx context.Context, message *store.ReportMessage) ([]
 	return data, nil
 }
 
-// CanView is the only read gate: the report's owner, or an administrator.
-func CanView(message *store.ReportMessage, callerPrincipalID int32, callerIsAdmin bool) bool {
+// CanView is the only read gate: a READY, live report is readable by its owner,
+// an administrator, every signed-in member when workspace-visible, and a member
+// the report is shared with (directly or through a group).
+func CanView(message *store.ReportMessage, callerPrincipalID int32, callerIsAdmin, sharedWithCaller bool) bool {
 	if message == nil || message.ReadyAt == nil || message.DeletedAt != nil {
 		return false
 	}
-	if callerIsAdmin {
+	if callerIsAdmin || message.WorkspaceVisible || sharedWithCaller {
 		return true
 	}
 	return message.OwnerPrincipalID > 0 && message.OwnerPrincipalID == callerPrincipalID

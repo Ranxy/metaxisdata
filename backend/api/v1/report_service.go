@@ -12,6 +12,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/common/permission"
 	"github.com/Ranxy/metaxisdata/backend/component/report"
+	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
@@ -74,11 +75,24 @@ func (s *ReportService) ListReports(ctx context.Context, req *connect.Request[v1
 	}
 	find := &store.FindReportMessage{
 		WorkspaceID: workspaceID,
+		SharedWith:  []string{},
 		Search:      strings.TrimSpace(req.Msg.GetSearch()),
 		Limit:       offset.limit + 1,
 		Offset:      offset.offset,
 	}
 	switch req.Msg.GetView() {
+	case v1pb.ReportListView_REPORT_LIST_VIEW_SHARED:
+		members, err := s.callerReportMembers(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if admin {
+			find.All = true
+		} else {
+			find.SharedOnly = true
+			find.SharedWith = members
+			find.OwnerPrincipalID = int32(currentUserID(ctx))
+		}
 	case v1pb.ReportListView_REPORT_LIST_VIEW_AGENT:
 		agentID, err := s.reportListingAgent(ctx, req.Msg.GetAgent(), admin)
 		if err != nil {
@@ -208,7 +222,51 @@ func (s *ReportService) canViewReport(ctx context.Context, message *store.Report
 	if err != nil {
 		return false, err
 	}
-	return report.CanView(message, int32(currentUserID(ctx)), admin), nil
+	if admin || message.WorkspaceVisible {
+		return report.CanView(message, int32(currentUserID(ctx)), admin, false), nil
+	}
+	members, err := s.callerReportMembers(ctx)
+	if err != nil {
+		return false, err
+	}
+	shared, err := s.store.ReportSharedWith(ctx, message.ID, members)
+	if err != nil {
+		return false, err
+	}
+	return report.CanView(message, int32(currentUserID(ctx)), false, shared), nil
+}
+
+// callerReportMembers is the caller's canonical member set for the share
+// predicate: the user principal plus every group the caller currently belongs
+// to. Group membership is read live; a share never materializes it.
+func (s *ReportService) callerReportMembers(ctx context.Context) ([]string, error) {
+	userID := currentUserID(ctx)
+	if userID == 0 {
+		return nil, nil
+	}
+	members := []string{common.FormatUserUID(userID)}
+	groups, err := s.store.ListUserGroupEmails(ctx, int32(userID))
+	if err != nil {
+		return nil, err
+	}
+	for _, email := range groups {
+		members = append(members, common.FormatGroupEmail(email))
+	}
+	return members, nil
+}
+
+// callerCanManageReport is the write gate: the caller can see the report and is
+// its owner or an administrator. It answers 404 before 403 so a private report
+// cannot be enumerated.
+func (s *ReportService) callerCanManageReport(ctx context.Context, message *store.ReportMessage) (bool, error) {
+	admin, err := s.callerIsReportAdmin(ctx)
+	if err != nil {
+		return false, err
+	}
+	if admin {
+		return true, nil
+	}
+	return message.OwnerPrincipalID > 0 && int32(currentUserID(ctx)) == message.OwnerPrincipalID, nil
 }
 
 // callerIsReportAdmin answers whether the caller may manage every report.
@@ -302,8 +360,45 @@ func (s *ReportService) convertReport(ctx context.Context, workspaceID string, m
 		}
 	default:
 		view.ViewerPermissions = []string{string(permission.ReportsRead)}
+		view.SharedWithYou = true
+	}
+	if admin || (message.OwnerPrincipalID > 0 && int32(currentUserID(ctx)) == message.OwnerPrincipalID) {
+		sharing, err := s.reportSharing(ctx, message)
+		if err != nil {
+			return nil, err
+		}
+		view.Sharing = sharing
 	}
 	return view, nil
+}
+
+// reportSharing projects the member list for the owner/administrator. Display
+// names come from the same principal/group rows the picker reads.
+func (s *ReportService) reportSharing(ctx context.Context, message *store.ReportMessage) (*v1pb.ReportSharing, error) {
+	shares, err := s.store.ListReportShares(ctx, message.ID)
+	if err != nil {
+		return nil, err
+	}
+	sharing := &v1pb.ReportSharing{WorkspaceVisible: message.WorkspaceVisible}
+	for _, share := range shares {
+		view := &v1pb.ReportShare{Member: share.Member, MemberType: share.MemberType}
+		switch share.MemberType {
+		case "GROUP":
+			if email, err := common.GetGroupEmail(share.Member); err == nil {
+				if group, err := s.store.GetGroup(ctx, email); err == nil && group != nil {
+					view.DisplayName = group.Title
+				}
+			}
+		default:
+			if id, err := common.GetUserID(share.Member); err == nil {
+				if user, err := s.store.GetUserByID(ctx, id); err == nil && user != nil {
+					view.DisplayName = user.Name
+				}
+			}
+		}
+		sharing.Shares = append(sharing.Shares, view)
+	}
+	return sharing, nil
 }
 
 func reportViewerToV1(viewer report.Viewer) v1pb.ReportViewer {
@@ -374,4 +469,119 @@ func (s *DataQualityService) qualityAgentMessageReports(ctx context.Context, mes
 		return nil, nil
 	}
 	return s.store.ListQualityAgentMessageReports(ctx, ids)
+}
+
+// SetReportSharing replaces a report's members and workspace visibility. The
+// owner and administrators may share; every member is validated first so a
+// failed write changes nothing. Sharing a group is live membership: the report
+// stores the group, never a snapshot of its members.
+func (s *ReportService) SetReportSharing(ctx context.Context, req *connect.Request[v1pb.SetReportSharingRequest]) (*connect.Response[v1pb.Report], error) {
+	workspaceID, message, err := s.reportResourceID(ctx, req.Msg.GetReport())
+	if err != nil {
+		return nil, err
+	}
+	visible, err := s.canViewReport(ctx, message)
+	if err != nil {
+		return nil, err
+	}
+	if !visible {
+		return nil, reportNotFound(message.ResourceID)
+	}
+	allowed, err := s.callerCanManageReport(ctx, message)
+	if err != nil {
+		return nil, err
+	}
+	if !allowed {
+		return nil, connect.NewError(connect.CodePermissionDenied,
+			errors.New("sharing a report requires its owner or an administrator"))
+	}
+	members, err := s.validateReportShareMembers(ctx, req.Msg.GetMembers())
+	if err != nil {
+		return nil, err
+	}
+	if err := s.store.ReplaceReportShares(ctx, message.ID, members, req.Msg.GetWorkspaceVisible(), int32(currentUserID(ctx))); err != nil {
+		if common.ErrorCode(err) == common.NotFound {
+			return nil, reportNotFound(message.ResourceID)
+		}
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to update the report sharing"))
+	}
+	message.WorkspaceVisible = req.Msg.GetWorkspaceVisible()
+	view, err := s.convertReport(ctx, workspaceID, message)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(view), nil
+}
+
+// ListReportShareCandidates searches the members a report can be shared with.
+// It is a bounded display-name read: it never returns an email address for a
+// user, and a group's canonical member (the group email) is all a group needs.
+func (s *ReportService) ListReportShareCandidates(ctx context.Context, req *connect.Request[v1pb.ListReportShareCandidatesRequest]) (*connect.Response[v1pb.ListReportShareCandidatesResponse], error) {
+	if _, err := s.reportWorkspace(ctx, req.Msg.GetParent()); err != nil {
+		return nil, err
+	}
+	limit := int(req.Msg.GetPageSize())
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 50 {
+		limit = 50
+	}
+	candidates, err := s.store.SearchReportShareCandidates(ctx, strings.TrimSpace(req.Msg.GetQuery()), limit)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to search the share candidates"))
+	}
+	response := &v1pb.ListReportShareCandidatesResponse{}
+	for _, candidate := range candidates {
+		response.Candidates = append(response.Candidates, &v1pb.ReportShareCandidate{
+			Member:      candidate.Member,
+			MemberType:  candidate.MemberType,
+			DisplayName: candidate.DisplayName,
+		})
+	}
+	return connect.NewResponse(response), nil
+}
+
+// validateReportShareMembers checks every member exists and is a shareable
+// principal. It returns the deduplicated canonical list the store writes.
+func (s *ReportService) validateReportShareMembers(ctx context.Context, members []string) ([]string, error) {
+	seen := make(map[string]bool, len(members))
+	out := make([]string, 0, len(members))
+	for _, raw := range members {
+		member := strings.TrimSpace(raw)
+		if member == "" || seen[member] {
+			continue
+		}
+		seen[member] = true
+		switch {
+		case strings.HasPrefix(member, common.UserNamePrefix):
+			userID, err := common.GetUserID(member)
+			if err != nil {
+				return nil, connectErrorInvalid("invalid share member %q", member)
+			}
+			user, err := s.store.GetUserByID(ctx, userID)
+			if err != nil {
+				return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the share member"))
+			}
+			if user == nil || user.MemberDeleted || user.Type != storepb.PrincipalType_END_USER {
+				return nil, connectErrorInvalid("share member %q is not a workspace user", member)
+			}
+		case strings.HasPrefix(member, common.GroupPrefix):
+			email, err := common.GetGroupEmail(member)
+			if err != nil {
+				return nil, connectErrorInvalid("invalid share member %q", member)
+			}
+			group, err := s.store.GetGroup(ctx, email)
+			if err != nil {
+				return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the share group"))
+			}
+			if group == nil {
+				return nil, connectErrorInvalid("share member %q is not a workspace group", member)
+			}
+		default:
+			return nil, connectErrorInvalid("share member %q must be users/{id} or groups/{email}", member)
+		}
+		out = append(out, member)
+	}
+	return out, nil
 }

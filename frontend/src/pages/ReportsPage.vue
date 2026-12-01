@@ -158,7 +158,7 @@ import { reportRoute } from "@/utils/report";
  * a list.
  */
 
-type ReportTab = "owned" | "agent";
+type ReportTab = "owned" | "shared" | "agent";
 
 const { t } = useI18n();
 const router = useRouter();
@@ -166,6 +166,7 @@ const { handleError } = useErrorHandler();
 
 const tabs: Array<{ value: ReportTab; labelKey: string }> = [
   { value: "owned", labelKey: "report.owned" },
+  { value: "shared", labelKey: "report.sharedWithMe" },
   { value: "agent", labelKey: "report.byAgent" },
 ];
 const activeTab = ref<ReportTab>("owned");
@@ -195,7 +196,9 @@ const {
       view:
         activeTab.value === "owned"
           ? ReportListView.OWNED
-          : ReportListView.AGENT,
+          : activeTab.value === "shared"
+            ? ReportListView.SHARED
+            : ReportListView.AGENT,
       agent: activeTab.value === "agent" ? selectedAgent.value : "",
       pageSize: pageSize.value,
       pageToken,
@@ -215,6 +218,12 @@ const emptyState = computed(() => {
     return {
       title: t("report.emptyOwnedTitle"),
       description: t("report.emptyOwnedDescription"),
+    };
+  }
+  if (activeTab.value === "shared") {
+    return {
+      title: t("report.emptySharedTitle"),
+      description: t("report.emptySharedDescription"),
     };
   }
   if (agents.value.length === 0) {

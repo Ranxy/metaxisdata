@@ -41,6 +41,12 @@ const (
 	// ReportServiceGetReportContentProcedure is the fully-qualified name of the ReportService's
 	// GetReportContent RPC.
 	ReportServiceGetReportContentProcedure = "/metaxisdata.v1.ReportService/GetReportContent"
+	// ReportServiceSetReportSharingProcedure is the fully-qualified name of the ReportService's
+	// SetReportSharing RPC.
+	ReportServiceSetReportSharingProcedure = "/metaxisdata.v1.ReportService/SetReportSharing"
+	// ReportServiceListReportShareCandidatesProcedure is the fully-qualified name of the
+	// ReportService's ListReportShareCandidates RPC.
+	ReportServiceListReportShareCandidatesProcedure = "/metaxisdata.v1.ReportService/ListReportShareCandidates"
 )
 
 // ReportServiceClient is a client for the metaxisdata.v1.ReportService service.
@@ -54,6 +60,13 @@ type ReportServiceClient interface {
 	// Read one report's exact bytes. Only a READY, non-deleted report answers;
 	// the response is bounded by the format's content limit.
 	GetReportContent(context.Context, *connect.Request[v1.GetReportContentRequest]) (*connect.Response[v1.GetReportContentResponse], error)
+	// Replace a report's sharing: the member list and the workspace-visible
+	// switch. The owner and administrators may share; the write is audited.
+	SetReportSharing(context.Context, *connect.Request[v1.SetReportSharingRequest]) (*connect.Response[v1.Report], error)
+	// Search the members a report may be shared with. This is the owner-facing
+	// picker's directory read: it returns display names and canonical member
+	// strings, never credentials, and is bounded.
+	ListReportShareCandidates(context.Context, *connect.Request[v1.ListReportShareCandidatesRequest]) (*connect.Response[v1.ListReportShareCandidatesResponse], error)
 }
 
 // NewReportServiceClient constructs a client for the metaxisdata.v1.ReportService service. By
@@ -85,14 +98,28 @@ func NewReportServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(reportServiceMethods.ByName("GetReportContent")),
 			connect.WithClientOptions(opts...),
 		),
+		setReportSharing: connect.NewClient[v1.SetReportSharingRequest, v1.Report](
+			httpClient,
+			baseURL+ReportServiceSetReportSharingProcedure,
+			connect.WithSchema(reportServiceMethods.ByName("SetReportSharing")),
+			connect.WithClientOptions(opts...),
+		),
+		listReportShareCandidates: connect.NewClient[v1.ListReportShareCandidatesRequest, v1.ListReportShareCandidatesResponse](
+			httpClient,
+			baseURL+ReportServiceListReportShareCandidatesProcedure,
+			connect.WithSchema(reportServiceMethods.ByName("ListReportShareCandidates")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // reportServiceClient implements ReportServiceClient.
 type reportServiceClient struct {
-	getReport        *connect.Client[v1.GetReportRequest, v1.Report]
-	listReports      *connect.Client[v1.ListReportsRequest, v1.ListReportsResponse]
-	getReportContent *connect.Client[v1.GetReportContentRequest, v1.GetReportContentResponse]
+	getReport                 *connect.Client[v1.GetReportRequest, v1.Report]
+	listReports               *connect.Client[v1.ListReportsRequest, v1.ListReportsResponse]
+	getReportContent          *connect.Client[v1.GetReportContentRequest, v1.GetReportContentResponse]
+	setReportSharing          *connect.Client[v1.SetReportSharingRequest, v1.Report]
+	listReportShareCandidates *connect.Client[v1.ListReportShareCandidatesRequest, v1.ListReportShareCandidatesResponse]
 }
 
 // GetReport calls metaxisdata.v1.ReportService.GetReport.
@@ -110,6 +137,16 @@ func (c *reportServiceClient) GetReportContent(ctx context.Context, req *connect
 	return c.getReportContent.CallUnary(ctx, req)
 }
 
+// SetReportSharing calls metaxisdata.v1.ReportService.SetReportSharing.
+func (c *reportServiceClient) SetReportSharing(ctx context.Context, req *connect.Request[v1.SetReportSharingRequest]) (*connect.Response[v1.Report], error) {
+	return c.setReportSharing.CallUnary(ctx, req)
+}
+
+// ListReportShareCandidates calls metaxisdata.v1.ReportService.ListReportShareCandidates.
+func (c *reportServiceClient) ListReportShareCandidates(ctx context.Context, req *connect.Request[v1.ListReportShareCandidatesRequest]) (*connect.Response[v1.ListReportShareCandidatesResponse], error) {
+	return c.listReportShareCandidates.CallUnary(ctx, req)
+}
+
 // ReportServiceHandler is an implementation of the metaxisdata.v1.ReportService service.
 type ReportServiceHandler interface {
 	// Read one report's metadata. The owner and administrators may read; a
@@ -121,6 +158,13 @@ type ReportServiceHandler interface {
 	// Read one report's exact bytes. Only a READY, non-deleted report answers;
 	// the response is bounded by the format's content limit.
 	GetReportContent(context.Context, *connect.Request[v1.GetReportContentRequest]) (*connect.Response[v1.GetReportContentResponse], error)
+	// Replace a report's sharing: the member list and the workspace-visible
+	// switch. The owner and administrators may share; the write is audited.
+	SetReportSharing(context.Context, *connect.Request[v1.SetReportSharingRequest]) (*connect.Response[v1.Report], error)
+	// Search the members a report may be shared with. This is the owner-facing
+	// picker's directory read: it returns display names and canonical member
+	// strings, never credentials, and is bounded.
+	ListReportShareCandidates(context.Context, *connect.Request[v1.ListReportShareCandidatesRequest]) (*connect.Response[v1.ListReportShareCandidatesResponse], error)
 }
 
 // NewReportServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -148,6 +192,18 @@ func NewReportServiceHandler(svc ReportServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(reportServiceMethods.ByName("GetReportContent")),
 		connect.WithHandlerOptions(opts...),
 	)
+	reportServiceSetReportSharingHandler := connect.NewUnaryHandler(
+		ReportServiceSetReportSharingProcedure,
+		svc.SetReportSharing,
+		connect.WithSchema(reportServiceMethods.ByName("SetReportSharing")),
+		connect.WithHandlerOptions(opts...),
+	)
+	reportServiceListReportShareCandidatesHandler := connect.NewUnaryHandler(
+		ReportServiceListReportShareCandidatesProcedure,
+		svc.ListReportShareCandidates,
+		connect.WithSchema(reportServiceMethods.ByName("ListReportShareCandidates")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/metaxisdata.v1.ReportService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ReportServiceGetReportProcedure:
@@ -156,6 +212,10 @@ func NewReportServiceHandler(svc ReportServiceHandler, opts ...connect.HandlerOp
 			reportServiceListReportsHandler.ServeHTTP(w, r)
 		case ReportServiceGetReportContentProcedure:
 			reportServiceGetReportContentHandler.ServeHTTP(w, r)
+		case ReportServiceSetReportSharingProcedure:
+			reportServiceSetReportSharingHandler.ServeHTTP(w, r)
+		case ReportServiceListReportShareCandidatesProcedure:
+			reportServiceListReportShareCandidatesHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -175,4 +235,12 @@ func (UnimplementedReportServiceHandler) ListReports(context.Context, *connect.R
 
 func (UnimplementedReportServiceHandler) GetReportContent(context.Context, *connect.Request[v1.GetReportContentRequest]) (*connect.Response[v1.GetReportContentResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.ReportService.GetReportContent is not implemented"))
+}
+
+func (UnimplementedReportServiceHandler) SetReportSharing(context.Context, *connect.Request[v1.SetReportSharingRequest]) (*connect.Response[v1.Report], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.ReportService.SetReportSharing is not implemented"))
+}
+
+func (UnimplementedReportServiceHandler) ListReportShareCandidates(context.Context, *connect.Request[v1.ListReportShareCandidatesRequest]) (*connect.Response[v1.ListReportShareCandidatesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.ReportService.ListReportShareCandidates is not implemented"))
 }

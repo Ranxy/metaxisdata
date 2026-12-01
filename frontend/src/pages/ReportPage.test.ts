@@ -16,12 +16,14 @@ import ReportPage from "./ReportPage.vue";
 const mocks = vi.hoisted(() => ({
   getReport: vi.fn(),
   getReportContent: vi.fn(),
+  listReportShareCandidates: vi.fn(),
 }));
 
 vi.mock("@/api/report", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/report")>()),
   getReport: mocks.getReport,
   getReportContent: mocks.getReportContent,
+  listReportShareCandidates: mocks.listReportShareCandidates,
 }));
 
 const downloadMocks = vi.hoisted(() => ({ downloadBlob: vi.fn() }));
@@ -44,7 +46,7 @@ vi.mock("@/components/common/AsyncMarkdown", () => ({
 const Dummy = { template: "<div />" };
 const START = new Date("2026-11-07T10:00:00Z");
 
-function report(viewer: ReportViewer) {
+function report(viewer: ReportViewer, viewerPermissions: string[] = ["read"]) {
   return create(ReportSchema, {
     name: "workspaces/ws/reports/r1",
     title: "Weekly quality",
@@ -56,7 +58,7 @@ function report(viewer: ReportViewer) {
     sha256: "abc",
     source: ReportSource.SYSTEM,
     ownerDisplayName: "Ada",
-    viewerPermissions: ["read"],
+    viewerPermissions,
     createTime: timestampFromDate(START),
   });
 }
@@ -85,7 +87,9 @@ async function mountPage() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  document.body.innerHTML = "";
   i18n.global.locale.value = "en-US";
+  mocks.listReportShareCandidates.mockResolvedValue([]);
   mocks.getReportContent.mockResolvedValue({
     bytes: new TextEncoder().encode("# Weekly quality\n\nAll good."),
     contentType: "text/markdown",
@@ -174,5 +178,32 @@ describe("ReportPage", () => {
       "The report was deleted or never existed."
     );
     wrapper.unmount();
+  });
+
+  it("offers sharing to the owner and hides it from a shared reader", async () => {
+    mocks.getReport.mockResolvedValue(report(ReportViewer.MARKDOWN));
+    const reader = await mountPage();
+    expect(
+      reader
+        .findAll("button")
+        .some((button) => button.text().trim() === "Share")
+    ).toBe(false);
+    reader.unmount();
+
+    mocks.getReport.mockResolvedValue(
+      report(ReportViewer.MARKDOWN, ["read", "comment", "manage"])
+    );
+    const owner = await mountPage();
+    const share = owner
+      .findAll("button")
+      .find((button) => button.text().trim() === "Share");
+    expect(share).toBeDefined();
+
+    await share?.trigger("click");
+    await flushPromises();
+
+    expect(document.body.textContent).toContain("Share report");
+    expect(mocks.listReportShareCandidates).toHaveBeenCalled();
+    owner.unmount();
   });
 });

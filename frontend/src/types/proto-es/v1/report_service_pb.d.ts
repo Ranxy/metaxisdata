@@ -133,6 +133,22 @@ export declare type Report = Message<"metaxisdata.v1.Report"> & {
    * @generated from field: repeated string viewer_permissions = 14;
    */
   viewerPermissions: string[];
+
+  /**
+   * Present only for the owner and administrators; another reader sees only
+   * shared_with_you.
+   *
+   * @generated from field: metaxisdata.v1.ReportSharing sharing = 15;
+   */
+  sharing?: ReportSharing;
+
+  /**
+   * True when this report reached the caller through a share or workspace
+   * visibility rather than ownership.
+   *
+   * @generated from field: bool shared_with_you = 16;
+   */
+  sharedWithYou: boolean;
 };
 
 /**
@@ -140,6 +156,94 @@ export declare type Report = Message<"metaxisdata.v1.Report"> & {
  * Use `create(ReportSchema)` to create a new message.
  */
 export declare const ReportSchema: GenMessage<Report>;
+
+/**
+ * ReportShare is one member a report is shared with.
+ *
+ * @generated from message metaxisdata.v1.ReportShare
+ */
+export declare type ReportShare = Message<"metaxisdata.v1.ReportShare"> & {
+  /**
+   * Canonical member string: users/{id} or groups/{email}.
+   *
+   * @generated from field: string member = 1;
+   */
+  member: string;
+
+  /**
+   * USER or GROUP, derived from the member prefix.
+   *
+   * @generated from field: string member_type = 2;
+   */
+  memberType: string;
+
+  /**
+   * A display name for the picker; groups use their title.
+   *
+   * @generated from field: string display_name = 3;
+   */
+  displayName: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.ReportShare.
+ * Use `create(ReportShareSchema)` to create a new message.
+ */
+export declare const ReportShareSchema: GenMessage<ReportShare>;
+
+/**
+ * ReportSharing is a report's sharing state. It is returned only to the owner
+ * and administrators.
+ *
+ * @generated from message metaxisdata.v1.ReportSharing
+ */
+export declare type ReportSharing = Message<"metaxisdata.v1.ReportSharing"> & {
+  /**
+   * @generated from field: repeated metaxisdata.v1.ReportShare shares = 1;
+   */
+  shares: ReportShare[];
+
+  /**
+   * True means every signed-in workspace member may read the report.
+   *
+   * @generated from field: bool workspace_visible = 2;
+   */
+  workspaceVisible: boolean;
+};
+
+/**
+ * Describes the message metaxisdata.v1.ReportSharing.
+ * Use `create(ReportSharingSchema)` to create a new message.
+ */
+export declare const ReportSharingSchema: GenMessage<ReportSharing>;
+
+/**
+ * ReportShareCandidate is one selectable member.
+ *
+ * @generated from message metaxisdata.v1.ReportShareCandidate
+ */
+export declare type ReportShareCandidate = Message<"metaxisdata.v1.ReportShareCandidate"> & {
+  /**
+   * @generated from field: string member = 1;
+   */
+  member: string;
+
+  /**
+   * @generated from field: string member_type = 2;
+   */
+  memberType: string;
+
+  /**
+   * @generated from field: string display_name = 3;
+   */
+  displayName: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.ReportShareCandidate.
+ * Use `create(ReportShareCandidateSchema)` to create a new message.
+ */
+export declare const ReportShareCandidateSchema: GenMessage<ReportShareCandidate>;
 
 /**
  * @generated from message metaxisdata.v1.GetReportRequest
@@ -280,6 +384,85 @@ export declare type GetReportContentResponse = Message<"metaxisdata.v1.GetReport
 export declare const GetReportContentResponseSchema: GenMessage<GetReportContentResponse>;
 
 /**
+ * @generated from message metaxisdata.v1.SetReportSharingRequest
+ */
+export declare type SetReportSharingRequest = Message<"metaxisdata.v1.SetReportSharingRequest"> & {
+  /**
+   * Format: workspaces/{workspace}/reports/{report}
+   *
+   * @generated from field: string report = 1;
+   */
+  report: string;
+
+  /**
+   * The complete member list, replacing the current one. Each entry is a
+   * canonical users/{id} or groups/{email} string.
+   *
+   * @generated from field: repeated string members = 2;
+   */
+  members: string[];
+
+  /**
+   * True shares the report with every signed-in workspace member.
+   *
+   * @generated from field: bool workspace_visible = 3;
+   */
+  workspaceVisible: boolean;
+};
+
+/**
+ * Describes the message metaxisdata.v1.SetReportSharingRequest.
+ * Use `create(SetReportSharingRequestSchema)` to create a new message.
+ */
+export declare const SetReportSharingRequestSchema: GenMessage<SetReportSharingRequest>;
+
+/**
+ * @generated from message metaxisdata.v1.ListReportShareCandidatesRequest
+ */
+export declare type ListReportShareCandidatesRequest = Message<"metaxisdata.v1.ListReportShareCandidatesRequest"> & {
+  /**
+   * Format: workspaces/{workspace}. "workspaces/-" is the current workspace.
+   *
+   * @generated from field: string parent = 1;
+   */
+  parent: string;
+
+  /**
+   * A case-insensitive name search; empty returns the first page.
+   *
+   * @generated from field: string query = 2;
+   */
+  query: string;
+
+  /**
+   * @generated from field: int32 page_size = 3;
+   */
+  pageSize: number;
+};
+
+/**
+ * Describes the message metaxisdata.v1.ListReportShareCandidatesRequest.
+ * Use `create(ListReportShareCandidatesRequestSchema)` to create a new message.
+ */
+export declare const ListReportShareCandidatesRequestSchema: GenMessage<ListReportShareCandidatesRequest>;
+
+/**
+ * @generated from message metaxisdata.v1.ListReportShareCandidatesResponse
+ */
+export declare type ListReportShareCandidatesResponse = Message<"metaxisdata.v1.ListReportShareCandidatesResponse"> & {
+  /**
+   * @generated from field: repeated metaxisdata.v1.ReportShareCandidate candidates = 1;
+   */
+  candidates: ReportShareCandidate[];
+};
+
+/**
+ * Describes the message metaxisdata.v1.ListReportShareCandidatesResponse.
+ * Use `create(ListReportShareCandidatesResponseSchema)` to create a new message.
+ */
+export declare const ListReportShareCandidatesResponseSchema: GenMessage<ListReportShareCandidatesResponse>;
+
+/**
  * ReportSource is what produced the report.
  *
  * @generated from enum metaxisdata.v1.ReportSource
@@ -381,6 +564,14 @@ export enum ReportListView {
    * @generated from enum value: REPORT_LIST_VIEW_ALL = 3;
    */
   ALL = 3,
+
+  /**
+   * Reports shared with the caller personally, through a group, or with the
+   * whole workspace; excludes the caller's own reports.
+   *
+   * @generated from enum value: REPORT_LIST_VIEW_SHARED = 4;
+   */
+  SHARED = 4,
 }
 
 /**
@@ -432,6 +623,29 @@ export declare const ReportService: GenService<{
     methodKind: "unary";
     input: typeof GetReportContentRequestSchema;
     output: typeof GetReportContentResponseSchema;
+  },
+  /**
+   * Replace a report's sharing: the member list and the workspace-visible
+   * switch. The owner and administrators may share; the write is audited.
+   *
+   * @generated from rpc metaxisdata.v1.ReportService.SetReportSharing
+   */
+  setReportSharing: {
+    methodKind: "unary";
+    input: typeof SetReportSharingRequestSchema;
+    output: typeof ReportSchema;
+  },
+  /**
+   * Search the members a report may be shared with. This is the owner-facing
+   * picker's directory read: it returns display names and canonical member
+   * strings, never credentials, and is bounded.
+   *
+   * @generated from rpc metaxisdata.v1.ReportService.ListReportShareCandidates
+   */
+  listReportShareCandidates: {
+    methodKind: "unary";
+    input: typeof ListReportShareCandidatesRequestSchema;
+    output: typeof ListReportShareCandidatesResponseSchema;
   },
 }>;
 
