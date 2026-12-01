@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { flushPromises, mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { i18n } from "@/locales";
@@ -29,6 +30,7 @@ vi.mock("@/api/data-quality", async (importOriginal) => ({
 }));
 
 const Dummy = { template: "<div />" };
+let pinia = createPinia();
 const AGENT = "workspaces/ws/qualityAgents/agent-1";
 const SESSION = "workspaces/ws/qualityAgentSessions/session-1";
 
@@ -106,7 +108,7 @@ async function mountPage() {
   await router.push("/data-quality/agents/ws/agent-1/subagents");
   await router.isReady();
   const wrapper = mount(QualityAgentSessionsPage, {
-    global: { plugins: [router, i18n] },
+    global: { plugins: [router, i18n, pinia] },
   });
   await flushPromises();
   return wrapper;
@@ -114,6 +116,8 @@ async function mountPage() {
 
 describe("QualityAgentSessionsPage", () => {
   beforeEach(() => {
+    pinia = createPinia();
+    setActivePinia(pinia);
     i18n.global.locale.value = "en-US";
     mocks.getQualityAgent.mockReset();
     mocks.listQualityAgentSessionsPage.mockReset();

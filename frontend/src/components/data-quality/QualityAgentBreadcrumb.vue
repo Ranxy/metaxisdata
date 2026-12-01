@@ -45,6 +45,12 @@
         {{ t("qualityAgent.tabUsage") }}
       </span>
       <span
+        v-else-if="variant === 'debug'"
+        class="text-foreground"
+      >
+        {{ t("qualityAgent.tabDebug") }}
+      </span>
+      <span
         v-else
         class="text-foreground"
       >
@@ -69,14 +75,15 @@ import {
 } from "@/utils/qualityAgent";
 
 /**
- * The agent-level location trail. The agent home, the work-session list and a
- * session detail all sit under the same agent, so the breadcrumb names that
- * agent instead of leaving the reader to infer it from the page body.
+ * The agent-level location trail. The agent home, the work-session list, a
+ * session detail and the developer debug view all sit under the same agent, so
+ * the breadcrumb names that agent instead of leaving the reader to infer it from
+ * the page body.
  */
 const props = defineProps<{
   agentName: string;
   agentLabel: string;
-  variant: "home" | "sessions" | "session" | "usage" | "drafts";
+  variant: "home" | "sessions" | "session" | "usage" | "drafts" | "debug";
   sessionLabel?: string;
 }>();
 
