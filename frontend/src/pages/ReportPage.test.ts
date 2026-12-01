@@ -105,16 +105,49 @@ describe("ReportPage", () => {
     wrapper.unmount();
   });
 
-  it("offers the download instead of a preview for an HTML report", async () => {
+  it("renders an HTML report in a sandboxed srcdoc iframe", async () => {
     mocks.getReport.mockResolvedValue(report(ReportViewer.HTML));
     mocks.getReportContent.mockResolvedValue({
-      bytes: new TextEncoder().encode("<html><body>All good.</body></html>"),
+      bytes: new TextEncoder().encode(
+        "<!doctype html><html><body><h1>All good.</h1></body></html>"
+      ),
       contentType: "text/html",
       sha256: "abc",
     });
     const wrapper = await mountPage();
 
+    const frame = wrapper.get("iframe");
+    expect(frame.attributes("sandbox")).toBe("allow-scripts");
+    expect(frame.attributes("referrerpolicy")).toBe("no-referrer");
+    expect(frame.attributes("title")).toBe("Weekly quality");
+    const srcdoc = frame.attributes("srcdoc") ?? "";
+    expect(srcdoc).toContain("<h1>All good.</h1>");
+    expect(srcdoc).toContain('data-mode="readonly"');
+    expect(srcdoc).toContain("report-bridge.js");
+    expect(mocks.getReportContent).toHaveBeenCalledWith(
+      "workspaces/ws/reports/r1",
+      expect.any(AbortSignal)
+    );
+
+    const download = wrapper
+      .findAll("button")
+      .find((button) => button.text().trim() === "Download");
+    await download?.trigger("click");
+    await flushPromises();
+
+    expect(downloadMocks.downloadBlob).toHaveBeenCalledTimes(1);
+    const [blob, fileName] = downloadMocks.downloadBlob.mock.calls[0];
+    expect(blob).toBeInstanceOf(Blob);
+    expect(fileName).toBe("Weekly-quality.html");
+    wrapper.unmount();
+  });
+
+  it("offers the download for a viewer this build cannot render", async () => {
+    mocks.getReport.mockResolvedValue(report(ReportViewer.DOWNLOAD));
+    const wrapper = await mountPage();
+
     expect(wrapper.text()).toContain("Preview is not available yet");
+    expect(wrapper.find("iframe").exists()).toBe(false);
     expect(mocks.getReportContent).not.toHaveBeenCalled();
 
     const download = wrapper
@@ -127,9 +160,6 @@ describe("ReportPage", () => {
       "workspaces/ws/reports/r1"
     );
     expect(downloadMocks.downloadBlob).toHaveBeenCalledTimes(1);
-    const [blob, fileName] = downloadMocks.downloadBlob.mock.calls[0];
-    expect(blob).toBeInstanceOf(Blob);
-    expect(fileName).toBe("Weekly-quality.html");
     wrapper.unmount();
   });
 

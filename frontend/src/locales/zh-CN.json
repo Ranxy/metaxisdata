@@ -3861,7 +3861,16 @@
       "unspecified": "未知",
       "user": "用户"
     },
-    "title": "报告"
+    "title": "报告",
+    "viewer": {
+      "bridgeUnavailable": "报告查看器脚本未能加载。报告仍可阅读，但链接可能会在报告内部打开。",
+      "loadFailed": "报告内容加载失败。",
+      "loading": "正在加载报告…",
+      "rateLimitedDescription": "报告请求过于频繁，请稍后再试。",
+      "rateLimitedTitle": "请求过于频繁",
+      "sessionExpiredDescription": "请重新登录后阅读此报告。",
+      "sessionExpiredTitle": "登录已过期"
+    }
   },
   "resetPassword": {
     "confirmPassword": "确认新密码",

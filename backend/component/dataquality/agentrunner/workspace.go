@@ -61,6 +61,7 @@ func workspaceProfile() capabilityProfile {
 				"- Paths are relative to the workspace root. Use list_workspace_files, read_workspace_file, write_workspace_file, edit_workspace_file and search_workspace_files. Read a file before editing it.",
 				"- Do not put a number or a fact in the report that you did not read from a tool result. Check the draft against the tool results before publishing.",
 				"- Publish only the final report with publish_report, and attach the data files that belong with it via its files parameter. The owner reads the published report; do not repeat it in your reply.",
+				"- A Markdown report starts with a heading. An HTML report must be a static self-contained document: inline CSS and inline SVG only, no scripts, event handlers, iframes, forms, meta refresh or base tags.",
 				"- The workspace is temporary and may be reset when the server restarts. Anything the owner must keep has to be published before the wake ends.",
 				"",
 				"Files to the owner:",

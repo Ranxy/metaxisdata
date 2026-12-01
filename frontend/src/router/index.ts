@@ -528,12 +528,15 @@ const routes: RouteRecordRaw[] = [
     },
   },
   {
+    // A full-height workbench: an HTML report fills the shell's single scroller,
+    // and the markdown branch caps its own reading column. The list stays capped.
     path: "/reports/:workspace/:reportId",
     name: "Report",
     component: () => import("@/pages/ReportPage.vue"),
     meta: {
       requiresAuth: true,
       layout: "default",
+      contentWidth: "full",
       permission: "metaxisdata.reports.read",
     },
   },

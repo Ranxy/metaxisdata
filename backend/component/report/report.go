@@ -76,6 +76,11 @@ func (s *Service) Create(ctx context.Context, input *CreateInput) (*store.Report
 		return nil, false, common.Errorf(common.SizeExceeded,
 			"the report is too large (max %d bytes)", maxBytes)
 	}
+	if input.ContentType == "text/html" {
+		if err := ValidateStaticHTML(input.Content); err != nil {
+			return nil, false, common.Errorf(common.Invalid, "%s", err)
+		}
+	}
 	if input.Title == "" {
 		input.Title = titleFromContent(input.Content, input.ContentType)
 	}

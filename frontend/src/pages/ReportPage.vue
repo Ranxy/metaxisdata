@@ -1,6 +1,15 @@
 <template>
-  <div class="space-y-4">
-    <PageHeader :title="report?.title || t('report.title')">
+  <!-- An HTML report is a full-height workbench; the markdown branch is a
+       reading column capped inside the page because this route opts out of the
+       shell's centered wrapper. -->
+  <div
+    class="flex min-h-0 flex-col gap-3"
+    :class="{ 'h-full': isHtml }"
+  >
+    <PageHeader
+      :title="report?.title || t('report.title')"
+      class="shrink-0"
+    >
       <template #breadcrumb>
         <RouterLink
           :to="{ name: 'Reports' }"
@@ -102,34 +111,51 @@
       </template>
 
       <template v-if="report">
-        <Card v-if="isMarkdown">
-          <CardContent class="pt-6">
-            <AsyncMarkdown
-              mode="chat"
-              :content="content"
-              final
-            />
-          </CardContent>
-        </Card>
-
-        <!-- An HTML report renders in the next phase (sandboxed srcdoc plus a
-             same-origin bridge). Until that ships, the page says so and offers
-             the original bytes instead of pretending to render them. -->
-        <EmptyState
-          v-else
-          :icon="Download"
-          :title="t('report.previewUnavailableTitle')"
-          :description="t('report.previewUnavailableDescription')"
+        <div
+          v-if="isMarkdown"
+          class="mx-auto w-full max-w-4xl"
         >
-          <Button
-            variant="outline"
-            size="sm"
-            :disabled="downloading"
-            @click="download"
+          <Card>
+            <CardContent class="pt-6">
+              <AsyncMarkdown
+                mode="chat"
+                :content="content"
+                final
+              />
+            </CardContent>
+          </Card>
+        </div>
+
+        <!-- The report's own bytes in a sandboxed iframe; the viewer fetches the
+             content itself so a failed read can offer the download in place. -->
+        <HtmlReportViewer
+          v-else-if="isHtml"
+          :name="name"
+          :title="report.title"
+          class="min-h-0 flex-1"
+        />
+
+        <!-- A viewer this build does not know (or a format with no in-app
+             reader): never guess, offer the original bytes. -->
+        <div
+          v-else
+          class="mx-auto w-full max-w-4xl"
+        >
+          <EmptyState
+            :icon="Download"
+            :title="t('report.previewUnavailableTitle')"
+            :description="t('report.previewUnavailableDescription')"
           >
-            {{ t("report.download") }}
-          </Button>
-        </EmptyState>
+            <Button
+              variant="outline"
+              size="sm"
+              :disabled="downloading"
+              @click="download"
+            >
+              {{ t("report.download") }}
+            </Button>
+          </EmptyState>
+        </div>
       </template>
     </PageState>
   </div>
@@ -146,6 +172,7 @@ import { AsyncMarkdown } from "@/components/common/AsyncMarkdown";
 import EmptyState from "@/components/common/EmptyState.vue";
 import PageState from "@/components/common/PageState.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
+import HtmlReportViewer from "@/components/report/HtmlReportViewer.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -169,9 +196,9 @@ import {
 /**
  * One report's reading page. The metadata read decides the format and what the
  * caller may do; a markdown report is fetched as bytes and rendered by the same
- * markdown panel every other prose surface uses. An HTML report — or a viewer
- * this build does not know — has no preview yet, so the page states that and
- * offers the original download.
+ * markdown panel every other prose surface uses, and an HTML report renders in
+ * the sandboxed iframe viewer. A viewer this build does not know falls back to
+ * the original download.
  */
 
 const { t, locale } = useI18n();
@@ -201,6 +228,8 @@ const reportViewer = computed(
 );
 
 const isMarkdown = computed(() => reportViewer.value === ReportViewer.MARKDOWN);
+
+const isHtml = computed(() => reportViewer.value === ReportViewer.HTML);
 
 const ownerLabel = computed(
   () => report.value?.ownerDisplayName || report.value?.owner || ""

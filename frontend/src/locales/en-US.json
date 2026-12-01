@@ -3861,7 +3861,16 @@
       "unspecified": "Unknown",
       "user": "User"
     },
-    "title": "Reports"
+    "title": "Reports",
+    "viewer": {
+      "bridgeUnavailable": "The report viewer script did not load. The report is still readable, but links may open inside it.",
+      "loadFailed": "The report content could not be loaded.",
+      "loading": "Loading report…",
+      "rateLimitedDescription": "Too many report requests right now. Try again in a moment.",
+      "rateLimitedTitle": "Too many requests",
+      "sessionExpiredDescription": "Sign in again to read this report.",
+      "sessionExpiredTitle": "Your session expired"
+    }
   },
   "resetPassword": {
     "confirmPassword": "Confirm New Password",
