@@ -25,7 +25,10 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
+import { useDebugMode } from "@/composables/useDebugMode";
+import { useAuthStore } from "@/store/modules/auth";
 import {
+  qualityAgentDebugRoute,
   qualityAgentDraftsRoute,
   qualityAgentRoute,
   qualityAgentSessionsRoute,
@@ -35,33 +38,56 @@ import {
 /** The product views of one agent: the owner conversation, the fixed subagents,
  * their token usage and the drafts those subagents proposed. Every agent page
  * carries the switch, so moving between them never depends on a page-level back
- * button. */
+ * button. The debug view joins them only for an administrator while the runtime
+ * debug switch is on: it is a developer surface, not a product tab. */
 const props = defineProps<{
   agentName: string;
-  active: "conversation" | "sessions" | "usage" | "drafts";
+  active: "conversation" | "sessions" | "usage" | "drafts" | "debug";
 }>();
 
 const { t } = useI18n();
-const tabs = computed(() => [
-  {
-    value: "conversation",
-    label: t("qualityAgent.tabConversation"),
-    to: qualityAgentRoute(props.agentName),
-  },
-  {
-    value: "sessions",
-    label: t("qualityAgent.tabSessions"),
-    to: qualityAgentSessionsRoute(props.agentName),
-  },
-  {
-    value: "usage",
-    label: t("qualityAgent.tabUsage"),
-    to: qualityAgentUsageRoute(props.agentName),
-  },
-  {
-    value: "drafts",
-    label: t("qualityAgent.tabDrafts"),
-    to: qualityAgentDraftsRoute(props.agentName),
-  },
-]);
+const authStore = useAuthStore();
+const { enabled: debugEnabled, refresh: refreshDebugMode } = useDebugMode();
+// The tab strip is the first thing an agent page mounts, so the switch is read
+// once here and the tab appears as soon as it resolves.
+void refreshDebugMode();
+
+const canReadDebugView = computed(
+  () =>
+    debugEnabled.value &&
+    authStore.hasPermission("metaxisdata.dataQuality.agents.manage")
+);
+
+const tabs = computed(() => {
+  const rows = [
+    {
+      value: "conversation",
+      label: t("qualityAgent.tabConversation"),
+      to: qualityAgentRoute(props.agentName),
+    },
+    {
+      value: "sessions",
+      label: t("qualityAgent.tabSessions"),
+      to: qualityAgentSessionsRoute(props.agentName),
+    },
+    {
+      value: "usage",
+      label: t("qualityAgent.tabUsage"),
+      to: qualityAgentUsageRoute(props.agentName),
+    },
+    {
+      value: "drafts",
+      label: t("qualityAgent.tabDrafts"),
+      to: qualityAgentDraftsRoute(props.agentName),
+    },
+  ];
+  if (canReadDebugView.value) {
+    rows.push({
+      value: "debug",
+      label: t("qualityAgent.tabDebug"),
+      to: qualityAgentDebugRoute(props.agentName),
+    });
+  }
+  return rows;
+});
 </script>

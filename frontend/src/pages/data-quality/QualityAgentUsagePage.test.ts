@@ -2,9 +2,11 @@ import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { flushPromises, mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { i18n } from "@/locales";
+import { useAuthStore } from "@/store/modules/auth";
 import {
   type QualityAgent,
   QualityAgentSchema,
@@ -24,6 +26,7 @@ import {
   QualityTargetSchema,
 } from "@/types/proto-es/v1/data_quality_service_pb";
 import { MetaType } from "@/types/proto-es/v1/database_service_pb";
+import { UserSchema } from "@/types/proto-es/v1/user_service_pb";
 import QualityAgentUsagePage from "./QualityAgentUsagePage.vue";
 
 const mocks = vi.hoisted(() => ({
@@ -37,7 +40,14 @@ vi.mock("@/api/data-quality", async (importOriginal) => ({
   getQualityAgentUsage: mocks.getQualityAgentUsage,
 }));
 
+const settingMocks = vi.hoisted(() => ({ getDebugConfig: vi.fn() }));
+
+vi.mock("@/api/setting", () => ({
+  getDebugConfig: settingMocks.getDebugConfig,
+}));
+
 const Dummy = { template: "<div />" };
+let pinia = createPinia();
 const UsageChartStub = {
   name: "QualityAgentUsageChart",
   props: ["days", "todayLabel", "ariaLabel", "describedBy", "locale"],
@@ -203,13 +213,18 @@ async function mountPage() {
         name: "QualityAgentDrafts",
         component: Dummy,
       },
+      {
+        path: "/data-quality/agents/:workspace/:agentId/debug",
+        name: "QualityAgentDebug",
+        component: Dummy,
+      },
     ],
   });
   await router.push("/data-quality/agents/ws/agent-1/usage");
   await router.isReady();
   const wrapper = mount(QualityAgentUsagePage, {
     global: {
-      plugins: [router, i18n],
+      plugins: [router, i18n, pinia],
       stubs: { QualityAgentUsageChart: UsageChartStub },
     },
   });
@@ -232,11 +247,15 @@ function findButton(
 
 describe("QualityAgentUsagePage", () => {
   beforeEach(() => {
+    pinia = createPinia();
+    setActivePinia(pinia);
     i18n.global.locale.value = "en-US";
     mocks.getQualityAgent.mockReset();
     mocks.getQualityAgentUsage.mockReset();
     mocks.getQualityAgent.mockResolvedValue(agentFixture());
     mocks.getQualityAgentUsage.mockResolvedValue(usageFixture());
+    settingMocks.getDebugConfig.mockReset();
+    settingMocks.getDebugConfig.mockResolvedValue({ enabled: false });
   });
 
   it("renders today's cards, the daily table, the chart and the session split", async () => {
@@ -267,8 +286,34 @@ describe("QualityAgentUsagePage", () => {
       sessionTable === undefined ? [] : sessionTable.findAll("tbody tr");
     expect(sessionRows).toHaveLength(2);
     expect(sessionRows[0]?.text()).toContain("Lead");
+    // The caller cannot see the debug view here, so the lead row is plain text:
+    // the link it used to carry pointed at a session the server refuses.
+    expect(
+      sessionRows[0]?.findAll("a").find((link) => link.text() === "Lead")
+    ).toBeUndefined();
     expect(sessionRows[1]?.text()).toContain("orders-watch");
     expect(sessionRows[1]?.text()).toContain("public.orders");
+    wrapper.unmount();
+  });
+
+  it("links the lead row to the debug view for an administrator in debug mode", async () => {
+    useAuthStore().user = create(UserSchema, {
+      name: "users/admin",
+      permissions: [
+        "metaxisdata.settings.get",
+        "metaxisdata.dataQuality.agents.manage",
+      ],
+    });
+    settingMocks.getDebugConfig.mockResolvedValue({ enabled: true });
+    const wrapper = await mountPage();
+    await flushPromises();
+
+    const leadLink = wrapper
+      .findAll("a")
+      .find((link) => link.text() === "Lead");
+    expect(leadLink?.attributes("href")).toBe(
+      "/data-quality/agents/ws/agent-1/debug"
+    );
     wrapper.unmount();
   });
 

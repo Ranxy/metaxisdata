@@ -95,6 +95,14 @@ export function qualityAgentUsageRoute(name: string) {
     : { name: "QualityAgentUsage", params };
 }
 
+/** Builds the agent's developer debug route from the agent resource name. */
+export function qualityAgentDebugRoute(name: string) {
+  const params = qualityAgentRouteParams(name);
+  return params === undefined
+    ? { name: "QualityAgents" }
+    : { name: "QualityAgentDebug", params };
+}
+
 /** The resource id inside `workspaces/{workspace}/qualityAgentSessions/{id}`. */
 export function qualityAgentSessionId(name: string): string {
   const parts = name.split("/");

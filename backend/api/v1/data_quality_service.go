@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
@@ -130,6 +131,10 @@ type DataQualityService struct {
 	// state before the server wires it (and of tests that build the service
 	// directly).
 	fileStore *filestore.Registry
+	// runtimeDebug is the process runtime debug switch the lead session's
+	// internal transcript is gated on. The server wires it; nil means off, so a
+	// test that builds the service directly never exposes the lead transcript.
+	runtimeDebug *atomic.Bool
 }
 
 // NewDataQualityService creates the service. executionScheduler may be nil.
@@ -163,6 +168,20 @@ func (s *DataQualityService) SetAuthorizer(authorizer iam.Authorizer) {
 // Unavailable.
 func (s *DataQualityService) SetFileStore(registry *filestore.Registry) {
 	s.fileStore = registry
+}
+
+// SetRuntimeDebug wires the process runtime debug switch. The lead session's
+// internal transcript is a developer read served only while the switch is on;
+// nil (tests that build the service directly) keeps it closed.
+func (s *DataQualityService) SetRuntimeDebug(flag *atomic.Bool) {
+	s.runtimeDebug = flag
+}
+
+// debugViewEnabled reports whether the process runtime debug switch is on. It
+// stays false until the server wires the switch, so a service built without it
+// never serves the developer surfaces.
+func (s *DataQualityService) debugViewEnabled() bool {
+	return s.runtimeDebug != nil && s.runtimeDebug.Load()
 }
 
 // qualityExportConcurrency is how many exports may stream at once per process.

@@ -24,8 +24,10 @@ const (
 
 // GetQualityAgentSession reads one target work thread. The owner and
 // administrators may read; an unauthorized caller gets NotFound so the response
-// does not disclose that the session exists. Reads are product reads and are not
-// audited; resuming a stuck session is the audited administrator action.
+// does not disclose that the session exists. The agent's lead session is a
+// developer read instead: administrators only, and only while the process runtime
+// debug switch is on. Reads are product reads and are not audited; resuming a
+// stuck session is the audited administrator action.
 func (s *DataQualityService) GetQualityAgentSession(ctx context.Context, req *connect.Request[v1pb.GetQualityAgentSessionRequest]) (*connect.Response[v1pb.QualityAgentSession], error) {
 	workspaceID, resourceID, err := s.qualityAgentSessionResourceID(ctx, req.Msg.GetName())
 	if err != nil {
@@ -35,11 +37,7 @@ func (s *DataQualityService) GetQualityAgentSession(ctx context.Context, req *co
 	if err != nil {
 		return nil, err
 	}
-	if session.Kind != 1 {
-		return nil, connect.NewError(connect.CodeNotFound,
-			errors.Errorf("quality agent session %q not found", resourceID))
-	}
-	allowed, err := s.callerCanReadQualityAgent(ctx, session.AgentID)
+	allowed, err := s.callerCanReadQualityAgentThread(ctx, session)
 	if err != nil {
 		return nil, err
 	}
@@ -215,11 +213,7 @@ func (s *DataQualityService) ListQualityAgentSessionMessages(ctx context.Context
 	if err != nil {
 		return nil, err
 	}
-	if session.Kind != 1 {
-		return nil, connect.NewError(connect.CodeNotFound,
-			errors.Errorf("quality agent session %q not found", resourceID))
-	}
-	allowed, err := s.callerCanReadQualityAgent(ctx, session.AgentID)
+	allowed, err := s.callerCanReadQualityAgentThread(ctx, session)
 	if err != nil {
 		return nil, err
 	}
@@ -364,6 +358,29 @@ func (s *DataQualityService) callerCanReadQualityAgent(ctx context.Context, agen
 		return true, nil
 	}
 	return agent.OwnerPrincipalID != nil && int32(currentUserID(ctx)) == *agent.OwnerPrincipalID, nil
+}
+
+// callerCanReadQualityAgentThread reports whether the caller may read this thread's
+// internal transcript. A target work session is a product read for the agent's
+// owner and administrators. The lead is the owner conversation, so its internal
+// rows (system prompt, wake instructions, tool payloads, reasoning) are a developer
+// read instead: administrators only, and only while the process runtime debug
+// switch is on.
+func (s *DataQualityService) callerCanReadQualityAgentThread(ctx context.Context, session *store.QualityAgentSessionMessage) (bool, error) {
+	switch session.Role {
+	case storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD:
+		if !s.debugViewEnabled() {
+			return false, nil
+		}
+		return s.callerIsQualityAgentAdmin(ctx)
+	case storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_SUBAGENT:
+		return s.callerCanReadQualityAgent(ctx, session.AgentID)
+	default:
+		// The table's CHECK admits only LEAD and SUBAGENT. A row outside those is
+		// not a product surface, so it fails closed instead of falling into the
+		// permissive product rule.
+		return false, nil
+	}
 }
 
 // convertQualityAgentSessionToV1 renders one session. "Running" is derived from the

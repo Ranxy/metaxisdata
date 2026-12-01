@@ -24,10 +24,17 @@
       <AlertDescription>{{ error }}</AlertDescription>
     </Alert>
 
-    <Alert class="shrink-0">
+    <Alert
+      v-if="session"
+      class="shrink-0"
+    >
       <Info class="h-4 w-4" />
       <AlertDescription>
-        {{ t("qualityAgent.subagentBanner", { agent: agentLabel }) }}
+        {{
+          session.role === QualityAgentSessionRole.LEAD
+            ? t("qualityAgent.leadSessionBanner")
+            : t("qualityAgent.subagentBanner", { agent: agentLabel })
+        }}
       </AlertDescription>
     </Alert>
 
@@ -354,6 +361,7 @@ import {
   QualityAgentMessageRole,
   type QualityAgentSession,
   type QualityAgentSessionMessage,
+  QualityAgentSessionRole,
   QualityAgentSessionState,
 } from "@/types/proto-es/v1/data_quality_service_pb";
 import { MetaType } from "@/types/proto-es/v1/database_service_pb";

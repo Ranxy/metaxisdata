@@ -15182,8 +15182,11 @@ export declare const DataQualityService: GenService<{
     output: typeof QualityLLMUsageSchema;
   },
   /**
-   * Read one session's durable state. The owner and administrators may read; the
-   * list and detail of a session are product reads, so they are not audited.
+   * Read one session's durable state. A target work session is readable by the
+   * agent's owner and administrators; the agent's lead session is a developer
+   * read, served only to administrators while the process runtime debug switch is
+   * on and NotFound otherwise. The list and detail of a session are product
+   * reads, so they are not audited.
    *
    * @generated from rpc metaxisdata.v1.DataQualityService.GetQualityAgentSession
    */
@@ -15215,9 +15218,11 @@ export declare const DataQualityService: GenService<{
     output: typeof QualityAgentSessionSchema;
   },
   /**
-   * Read one session's transcript. after_seq polls for new messages. The owner and
-   * administrators may read; the transcript is product data, so reads are not
-   * audited, while waking a stuck session above remains an audited administrator
+   * Read one session's transcript. after_seq polls for new messages. A target
+   * work session is product data readable by the agent's owner and administrators;
+   * the lead session's internal transcript is an administrator-only developer read
+   * served only while the process runtime debug switch is on. Reads are not
+   * audited, while waking a stuck session above remains the audited administrator
    * action.
    *
    * @generated from rpc metaxisdata.v1.DataQualityService.ListQualityAgentSessionMessages

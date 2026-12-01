@@ -12,6 +12,7 @@ import {
   qualityAgentAskKindKey,
   qualityAgentAskStatusKey,
   qualityAgentAskTargetGuid,
+  qualityAgentDebugRoute,
   qualityAgentDraftsRoute,
   qualityAgentName,
   qualityAgentPath,
@@ -111,6 +112,14 @@ describe("quality agent route helpers", () => {
       params: { workspace: "ws-1", agentId: "agent-1" },
     });
     expect(qualityAgentUsageRoute("bad")).toEqual({ name: "QualityAgents" });
+  });
+
+  it("builds the developer debug route and falls back for a malformed name", () => {
+    expect(qualityAgentDebugRoute(name)).toEqual({
+      name: "QualityAgentDebug",
+      params: { workspace: "ws-1", agentId: "agent-1" },
+    });
+    expect(qualityAgentDebugRoute("bad")).toEqual({ name: "QualityAgents" });
   });
 
   it("rejects names with the wrong prefix or an empty segment", () => {

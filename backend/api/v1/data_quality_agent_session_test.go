@@ -1,6 +1,8 @@
 package v1
 
 import (
+	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -8,6 +10,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
+	"github.com/Ranxy/metaxisdata/backend/common/permission"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/store"
@@ -238,4 +241,67 @@ func TestSlicesReverseKeepsChronologicalOrder(t *testing.T) {
 	messages := []*store.QualityAgentTranscriptMessage{third, second, first}
 	slicesReverse(messages)
 	require.Equal(t, []int64{1, 2, 3}, []int64{messages[0].Seq, messages[1].Seq, messages[2].Seq})
+}
+
+// The lead session is the owner conversation, so its internal transcript is a
+// developer read: administrators only, and only while the process runtime debug
+// switch is on. A target work session keeps the product rule.
+func TestCallerCanReadQualityAgentThreadHidesTheLeadWithoutDebugMode(t *testing.T) {
+	t.Parallel()
+
+	service := &DataQualityService{}
+	allowed, err := service.callerCanReadQualityAgentThread(context.Background(), &store.QualityAgentSessionMessage{
+		Role: storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD,
+	})
+	require.NoError(t, err)
+	require.False(t, allowed)
+}
+
+func TestCallerCanReadQualityAgentThreadServesTheLeadToAnAdministratorInDebugMode(t *testing.T) {
+	t.Parallel()
+
+	var debug atomic.Bool
+	debug.Store(true)
+	service := &DataQualityService{iam: &fakeChecker{granted: map[permission.Permission]bool{
+		permission.DataQualityAgentsManage: true,
+	}}}
+	service.SetRuntimeDebug(&debug)
+	ctx := context.WithValue(context.Background(), common.UserContextKey, &store.UserMessage{ID: 7})
+	allowed, err := service.callerCanReadQualityAgentThread(ctx, &store.QualityAgentSessionMessage{
+		Role: storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD,
+	})
+	require.NoError(t, err)
+	require.True(t, allowed)
+}
+
+// The table's CHECK admits only LEAD and SUBAGENT; a row outside both must fail
+// closed rather than fall into the permissive product rule.
+func TestCallerCanReadQualityAgentThreadFailsClosedForAnUnknownRole(t *testing.T) {
+	t.Parallel()
+
+	var debug atomic.Bool
+	debug.Store(true)
+	service := &DataQualityService{iam: &fakeChecker{granted: map[permission.Permission]bool{
+		permission.DataQualityAgentsManage: true,
+	}}}
+	service.SetRuntimeDebug(&debug)
+	ctx := context.WithValue(context.Background(), common.UserContextKey, &store.UserMessage{ID: 7})
+	allowed, err := service.callerCanReadQualityAgentThread(ctx, &store.QualityAgentSessionMessage{})
+	require.NoError(t, err)
+	require.False(t, allowed)
+}
+
+func TestCallerCanReadQualityAgentThreadHidesTheLeadFromANonAdministrator(t *testing.T) {
+	t.Parallel()
+
+	var debug atomic.Bool
+	debug.Store(true)
+	service := &DataQualityService{iam: &fakeChecker{}}
+	service.SetRuntimeDebug(&debug)
+	ctx := context.WithValue(context.Background(), common.UserContextKey, &store.UserMessage{ID: 7})
+	allowed, err := service.callerCanReadQualityAgentThread(ctx, &store.QualityAgentSessionMessage{
+		Role: storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD,
+	})
+	require.NoError(t, err)
+	require.False(t, allowed)
 }

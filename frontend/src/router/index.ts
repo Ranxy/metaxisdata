@@ -366,6 +366,21 @@ const routes: RouteRecordRaw[] = [
         },
       },
       {
+        // The lead agent's raw run context for developers: the wake, the system
+        // prompt, reasoning, tool calls and results. The page itself gates on the
+        // workspace runtime debug switch; the gate is not expressible as a route
+        // permission because the switch is runtime state, not IAM.
+        path: "agents/:workspace/:agentId/debug",
+        name: "QualityAgentDebug",
+        component: () =>
+          import("@/pages/data-quality/QualityAgentDebugPage.vue"),
+        meta: {
+          requiresAuth: true,
+          layout: "default",
+          permission: "metaxisdata.dataQuality.agents.get",
+        },
+      },
+      {
         // Old work-session URLs stay valid for bookmarks and notifications.
         path: "agents/:workspace/:agentId/sessions",
         redirect: (to) => ({ name: "QualityAgentSessions", params: to.params }),

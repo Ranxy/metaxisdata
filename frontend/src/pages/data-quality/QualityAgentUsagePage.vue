@@ -415,11 +415,18 @@
                   <TableCell class="max-w-[24rem]">
                     <div class="flex flex-wrap items-center gap-1.5">
                       <RouterLink
-                        :to="sessionRoute(row)"
+                        v-if="sessionRoute(row)"
+                        :to="sessionRoute(row)!"
                         class="font-medium hover:underline"
                       >
                         {{ agentSessionDisplayName(row, t("qualityAgent.roleLead")) }}
                       </RouterLink>
+                      <span
+                        v-else
+                        class="font-medium"
+                      >
+                        {{ agentSessionDisplayName(row, t("qualityAgent.roleLead")) }}
+                      </span>
                       <Badge variant="outline">
                         {{ t(agentSessionRoleKey(row.role)) }}
                       </Badge>
@@ -552,7 +559,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useAsync } from "@/composables/useAsync";
+import { useDebugMode } from "@/composables/useDebugMode";
 import { useErrorMessage } from "@/composables/useErrorHandler";
+import { useAuthStore } from "@/store/modules/auth";
 import {
   type QualityAgent,
   QualityAgentSessionRole,
@@ -569,6 +578,7 @@ import {
 } from "@/utils/datetime";
 import { formatNumber } from "@/utils/format";
 import {
+  qualityAgentDebugRoute,
   qualityAgentName,
   qualityAgentSessionRoute,
   qualityAgentSessionsRoute,
@@ -721,6 +731,16 @@ const windowSummary = computed<UsageWindowSummary | undefined>(() => {
  * first; the client re-pins it so the row order does not depend on the server's
  * sort for the one row that is not a subagent.
  */
+/** The lead row links to the developer view only while that view is available. */
+const authStore = useAuthStore();
+const { enabled: debugEnabled, refresh: refreshDebugMode } = useDebugMode();
+void refreshDebugMode();
+const canOpenDebugView = computed(
+  () =>
+    debugEnabled.value &&
+    authStore.hasPermission("metaxisdata.dataQuality.agents.manage")
+);
+
 const usageSessions = computed<QualityAgentUsageSession[]>(() => {
   const rows = usage.value?.sessions ?? [];
   const lead: QualityAgentUsageSession[] = [];
@@ -739,7 +759,18 @@ function heartbeat(row: QualityAgentUsageSession) {
   return agentSessionHeartbeat(row);
 }
 
+/**
+ * The lead row opens the developer debug view, and only while that view exists:
+ * the lead has no product session page (the owner conversation is the product
+ * read), so an unavailable debug view leaves the name as plain text instead of a
+ * dead link to a session the server refuses.
+ */
 function sessionRoute(row: QualityAgentUsageSession) {
+  if (row.role === QualityAgentSessionRole.LEAD) {
+    return canOpenDebugView.value
+      ? qualityAgentDebugRoute(agentName.value)
+      : undefined;
+  }
   return qualityAgentSessionRoute(agentName.value, row.session);
 }
 
