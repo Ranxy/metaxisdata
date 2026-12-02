@@ -308,6 +308,23 @@ export declare type DataQualitySetting = Message<"metaxisdata.v1.DataQualitySett
    * @generated from field: bool report_public_links_enabled = 37;
    */
   reportPublicLinksEnabled: boolean;
+
+  /**
+   * How many reports one agent may publish in a rolling day. Zero means the
+   * server default (10); accepted range 0-50. A report is persisted forever, so
+   * this quota and explicit deletion are the only growth bounds.
+   *
+   * @generated from field: int32 agent_report_daily_count = 38;
+   */
+  agentReportDailyCount: number;
+
+  /**
+   * How many report bytes one agent may publish in a rolling day. Zero means the
+   * default (32 MiB); accepted range 0 or 1 MiB-256 MiB.
+   *
+   * @generated from field: int64 agent_report_daily_bytes = 39;
+   */
+  agentReportDailyBytes: bigint;
 };
 
 /**

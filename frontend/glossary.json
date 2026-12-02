@@ -2035,6 +2035,15 @@
       "scope": [
         "dataQuality."
       ]
+    },
+    {
+      "id": "quality-report",
+      "category": "Data Quality",
+      "definition": "The durable document an agent publishes to its owner, or a quality export saved as one; it has its own URL, sharing and comments.",
+      "translations": {
+        "en-US": "report",
+        "zh-CN": "报告"
+      }
     }
   ]
 }

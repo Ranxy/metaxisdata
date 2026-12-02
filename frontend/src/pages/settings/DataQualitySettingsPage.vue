@@ -621,6 +621,27 @@
                 </p>
               </div>
             </div>
+
+            <!-- Reports are kept until an owner deletes one, so the rolling-day
+                 quota is the only automatic growth bound. -->
+            <div class="grid gap-4 sm:grid-cols-2">
+              <FormField
+                id="dq-setting-agent-report-daily-count"
+                v-model="form.agentReportDailyCount"
+                type="number"
+                :disabled="!canUpdate"
+                :label="t('dataQualitySettings.agentReportDailyCount')"
+                :hint="t('dataQualitySettings.agentReportDailyCountHint')"
+              />
+              <FormField
+                id="dq-setting-agent-report-daily-mib"
+                v-model="form.agentReportDailyMiB"
+                type="number"
+                :disabled="!canUpdate"
+                :label="t('dataQualitySettings.agentReportDailyByteLimit')"
+                :hint="t('dataQualitySettings.agentReportDailyByteLimitHint')"
+              />
+            </div>
           </CardContent>
         </Card>
 

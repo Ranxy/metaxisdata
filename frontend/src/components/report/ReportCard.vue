@@ -1,5 +1,25 @@
 <template>
+  <!-- A deleted report keeps its card as a tombstone so the conversation does not
+       silently lose an answer; every read of the report itself is gone. -->
+  <div
+    v-if="report.deleted"
+    class="flex w-full items-center gap-3 rounded-lg border border-dashed bg-muted/30 px-3 py-2.5 opacity-80"
+  >
+    <span
+      class="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground"
+      aria-hidden="true"
+    >
+      <FileX class="h-4 w-4" />
+    </span>
+    <span class="min-w-0 flex-1">
+      <span class="block truncate text-sm font-medium line-through">{{ title }}</span>
+      <span class="mt-0.5 block text-xs text-muted-foreground">
+        {{ t("report.deletedBadge") }}
+      </span>
+    </span>
+  </div>
   <button
+    v-else
     type="button"
     class="group flex w-full items-center gap-3 rounded-lg border bg-card px-3 py-2.5 text-left transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
     :aria-label="t('report.openCard', { title })"
@@ -62,7 +82,13 @@
 </template>
 
 <script setup lang="ts">
-import { ChevronRight, Download, FileCode2, FileText } from "lucide-vue-next";
+import {
+  ChevronRight,
+  Download,
+  FileCode2,
+  FileText,
+  FileX,
+} from "lucide-vue-next";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { Badge } from "@/components/ui/badge";

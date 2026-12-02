@@ -13,6 +13,8 @@ import {
   AGENT_FILE_MAX_MIB,
   AGENT_FILE_MAX_UPLOADS_PER_WAKE_MAX,
   AGENT_FILE_MIN_MIB,
+  AGENT_REPORT_DAILY_COUNT_MAX,
+  AGENT_REPORT_DAILY_MIB_MAX,
   bytesToMiBInput,
   DAILY_LLM_ANALYSIS_LIMIT_MAX,
   type DataQualitySettingsForm,
@@ -50,6 +52,8 @@ function baseForm(
     agentFileMaxUploadsPerWake: "",
     agentFileDailyFileLimit: "",
     agentFileDailyMiB: "",
+    agentReportDailyCount: "",
+    agentReportDailyMiB: "",
     sendSampleValuesToLlm: false,
     checkTimeZone: "",
     reportPublicLinksEnabled: false,
@@ -114,6 +118,8 @@ describe("settingsToForm", () => {
       sendSampleValuesToLlm: true,
       checkTimeZone: "Asia/Shanghai",
       reportPublicLinksEnabled: false,
+      agentReportDailyCount: "",
+      agentReportDailyMiB: "",
       // No digest stored yet: show the schedule the server resolves instead.
       weeklyDigest: {
         enabled: false,
@@ -246,6 +252,8 @@ describe("formToSetting", () => {
         agentFileMaxUploadsPerWake: "",
         agentFileDailyFileLimit: "",
         agentFileDailyMiB: "",
+        agentReportDailyCount: "",
+        agentReportDailyMiB: "",
       })
     );
     expect(setting.llmProviderProfile).toBe("llmProfiles/p2");
@@ -624,6 +632,8 @@ describe("agent file quotas", () => {
           ),
           agentFileDailyFileLimit: String(AGENT_FILE_DAILY_FILE_LIMIT_MAX),
           agentFileDailyMiB: String(AGENT_FILE_DAILY_MIB_MAX),
+          agentReportDailyCount: String(AGENT_REPORT_DAILY_COUNT_MAX),
+          agentReportDailyMiB: String(AGENT_REPORT_DAILY_MIB_MAX),
         })
       )
     ).toEqual([]);
@@ -635,6 +645,8 @@ describe("agent file quotas", () => {
           agentFileMaxUploadsPerWake: "0",
           agentFileDailyFileLimit: "0",
           agentFileDailyMiB: "0",
+          agentReportDailyCount: "0",
+          agentReportDailyMiB: "0",
         })
       )
     ).toEqual([]);
@@ -653,6 +665,8 @@ describe("agent file quotas", () => {
         agentFileMaxUploadsPerWake: "21",
         agentFileDailyFileLimit: "501",
         agentFileDailyMiB: "0.5",
+        agentReportDailyCount: "51",
+        agentReportDailyMiB: "257",
       })
     ).map((issue) => issue.key);
 
@@ -662,6 +676,8 @@ describe("agent file quotas", () => {
       `${SETTINGS_VALIDATION_PREFIX}agentFileMaxUploadsPerWakeInvalid`,
       `${SETTINGS_VALIDATION_PREFIX}agentFileDailyFileLimitInvalid`,
       `${SETTINGS_VALIDATION_PREFIX}agentFileDailyByteLimitInvalid`,
+      `${SETTINGS_VALIDATION_PREFIX}agentReportDailyCountInvalid`,
+      `${SETTINGS_VALIDATION_PREFIX}agentReportDailyByteLimitInvalid`,
     ]);
     // The single-file limit may tighten below the sandbox ceiling but not vanish.
     expect(

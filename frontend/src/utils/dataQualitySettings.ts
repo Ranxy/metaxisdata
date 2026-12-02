@@ -39,6 +39,9 @@ export const AGENT_FILE_MAX_ATTACHMENTS_MAX = 20;
 export const AGENT_FILE_MAX_UPLOADS_PER_WAKE_MAX = 20;
 export const AGENT_FILE_DAILY_FILE_LIMIT_MAX = 500;
 export const AGENT_FILE_DAILY_MIB_MAX = 10 * 1024;
+/** The report publication quota ceilings: 50 reports / 256 MiB per rolling day. */
+export const AGENT_REPORT_DAILY_COUNT_MAX = 50;
+export const AGENT_REPORT_DAILY_MIB_MAX = 256;
 
 const BYTES_PER_MIB = 1024 * 1024;
 
@@ -113,6 +116,10 @@ export interface DataQualitySettingsForm {
   agentFileDailyFileLimit: string;
   /** The daily byte budget in MiB; blank/0 means the server default (128 MiB). */
   agentFileDailyMiB: string;
+  /** Reports an agent may publish per day; blank/0 means the server default (10). */
+  agentReportDailyCount: string;
+  /** The daily report byte budget in MiB; blank/0 means the default (32 MiB). */
+  agentReportDailyMiB: string;
   sendSampleValuesToLlm: boolean;
   /**
    * The IANA zone the time variables resolve in; blank means UTC. The server
@@ -155,6 +162,8 @@ export function settingsToForm(
     ),
     agentFileDailyFileLimit: numberToInput(setting?.agentFileDailyFileLimit),
     agentFileDailyMiB: bytesToMiBInput(setting?.agentFileDailyByteLimit),
+    agentReportDailyCount: numberToInput(setting?.agentReportDailyCount),
+    agentReportDailyMiB: bytesToMiBInput(setting?.agentReportDailyBytes),
     sendSampleValuesToLlm: setting?.sendSampleValuesToLlm ?? false,
     // A blank zone is UTC; the field shows that only as a placeholder so an
     // unconfigured workspace is not made to look explicitly configured.
@@ -198,6 +207,8 @@ export function formToSetting(
       inputToInt(form.agentFileMaxUploadsPerWake) ?? 0,
     agentFileDailyFileLimit: inputToInt(form.agentFileDailyFileLimit) ?? 0,
     agentFileDailyByteLimit: mibInputToBytes(form.agentFileDailyMiB),
+    agentReportDailyCount: inputToInt(form.agentReportDailyCount) ?? 0,
+    agentReportDailyBytes: mibInputToBytes(form.agentReportDailyMiB),
     sendSampleValuesToLlm: form.sendSampleValuesToLlm,
     reportPublicLinksEnabled: form.reportPublicLinksEnabled,
     timeZone: form.checkTimeZone.trim(),
@@ -345,6 +356,23 @@ export function validateSettingsForm(
     issue("agentFileDailyByteLimitInvalid", {
       min: 1,
       max: AGENT_FILE_DAILY_MIB_MAX,
+    });
+  }
+  if (
+    checkRange(form.agentReportDailyCount, 0, AGENT_REPORT_DAILY_COUNT_MAX) ===
+    "invalid"
+  ) {
+    issue("agentReportDailyCountInvalid", {
+      max: AGENT_REPORT_DAILY_COUNT_MAX,
+    });
+  }
+  if (
+    checkMiBRange(form.agentReportDailyMiB, 1, AGENT_REPORT_DAILY_MIB_MAX) ===
+    "invalid"
+  ) {
+    issue("agentReportDailyByteLimitInvalid", {
+      min: 1,
+      max: AGENT_REPORT_DAILY_MIB_MAX,
     });
   }
   // The stored pair is always written with both halves: both blank means Auto,
