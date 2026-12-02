@@ -1404,6 +1404,10 @@ const eventTypeOptions = computed(() => [
     value: NotificationType.OPENLINEAGE,
     label: t("notificationSettings.eventOpenLineage"),
   },
+  {
+    value: NotificationType.REPORT,
+    label: t("notificationSettings.eventReport"),
+  },
 ]);
 
 /**
@@ -2396,6 +2400,8 @@ function eventTypeLabel(value: NotificationType): string {
       return t("notificationSettings.eventSchemaSync");
     case NotificationType.OPENLINEAGE:
       return t("notificationSettings.eventOpenLineage");
+    case NotificationType.REPORT:
+      return t("notificationSettings.eventReport");
     default:
       return "—";
   }

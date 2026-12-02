@@ -2984,6 +2984,7 @@
     "eventDataQuality": "数据质量",
     "eventDataQualityDigest": "数据质量摘要",
     "eventOpenLineage": "OpenLineage",
+    "eventReport": "报告",
     "eventSchemaSync": "模式同步",
     "eventTypes": "事件类型",
     "eventTypesHint": "不勾选表示接收除数据质量摘要以外的全部事件类型；摘要需要渠道单独勾选。",
