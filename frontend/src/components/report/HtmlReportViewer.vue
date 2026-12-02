@@ -126,6 +126,8 @@ const props = defineProps<{
 
 /** How long the child may take to answer activation before the bridge is called missing. */
 const BRIDGE_READY_TIMEOUT_MS = 3000;
+/** How long a restored reading position waits for the rebuilt document's bridge. */
+const SCROLL_RESTORE_TIMEOUT_MS = 3000;
 
 const emit = defineEmits<{
   selection: [selection: ReportHtmlSelection];
@@ -134,24 +136,33 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const { formatError } = useErrorMessage();
-const { iframeRef, nonce, ready, state, activate, reset, locate, scrollTo } =
-  useReportHtmlBridge({
-    // The report is a static document; a link leaves through the page's scheme
-    // allow list instead of navigating the sandbox itself.
-    onLinkClicked: (link) => {
-      openReportLink(link.href);
-    },
-    onSelection: (selection) => {
-      if (props.annotate) {
-        emit("selection", selection);
-      }
-    },
-    onSelectionCleared: () => {
-      if (props.annotate) {
-        emit("selection-cleared");
-      }
-    },
-  });
+const {
+  iframeRef,
+  nonce,
+  ready,
+  state,
+  activate,
+  whenReady,
+  reset,
+  locate,
+  scrollTo,
+} = useReportHtmlBridge({
+  // The report is a static document; a link leaves through the page's scheme
+  // allow list instead of navigating the sandbox itself.
+  onLinkClicked: (link) => {
+    openReportLink(link.href);
+  },
+  onSelection: (selection) => {
+    if (props.annotate) {
+      emit("selection", selection);
+    }
+  },
+  onSelectionCleared: () => {
+    if (props.annotate) {
+      emit("selection-cleared");
+    }
+  },
+});
 
 /** The composable owns the frame ref; a template ref callback is the only way to hand it over. */
 function bindFrame(element: Element | ComponentPublicInstance | null): void {
@@ -168,6 +179,12 @@ let contentBytes: Uint8Array | undefined;
 let contentType = "";
 let controller: AbortController | undefined;
 let bridgeTimer: ReturnType<typeof setTimeout> | undefined;
+/**
+ * The reading position to put back after an annotation-mode rebuild. Toggling
+ * annotation rewrites the `srcdoc`, which navigates the sandboxed document back
+ * to the top; the reader's place is part of what they were reading.
+ */
+let savedScroll: { x: number; y: number } | undefined;
 
 const doc = computed(() =>
   content.value === undefined
@@ -210,9 +227,40 @@ function armBridgeCheck(): void {
 
 function onFrameLoad(): void {
   bridgeUnavailable.value = false;
+  // A rebuilt document has its own bridge: the previous document's readiness and
+  // geometry must not authorise a locate on the new one, or hide a failed asset.
+  ready.value = false;
+  state.value = undefined;
   activate();
   armBridgeCheck();
+  restoreScroll();
 }
+
+/** Put the reader back where they were after an annotation-mode rebuild. */
+function restoreScroll(): void {
+  const saved = savedScroll;
+  if (saved === undefined) {
+    return;
+  }
+  savedScroll = undefined;
+  void whenReady(SCROLL_RESTORE_TIMEOUT_MS).then((isReady) => {
+    if (isReady) {
+      scrollTo(saved.x, saved.y);
+    }
+  });
+}
+
+// The srcdoc recomputes from `annotate`, so record the position before the new
+// document replaces the old one.
+watch(
+  () => props.annotate,
+  () => {
+    const current = state.value;
+    if (current !== undefined) {
+      savedScroll = { x: current.scrollX, y: current.scrollY };
+    }
+  }
+);
 
 watch(ready, (isReady) => {
   if (isReady) {
@@ -320,7 +368,7 @@ function frameRect(): DOMRect | undefined {
   return iframeRef.value?.getBoundingClientRect();
 }
 
-defineExpose({ locate, scrollTo, state, frameRect });
+defineExpose({ locate, scrollTo, whenReady, state, frameRect });
 
 void load();
 </script>

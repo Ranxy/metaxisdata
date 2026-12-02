@@ -5,11 +5,15 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
+import { notify } from "@/lib/notify";
 import { i18n } from "@/locales";
 import {
+  ReportAnchorSchema,
   ReportCommentSchema,
   ReportFormatSchema,
   ReportSchema,
+  ReportShareLinkSchema,
+  ReportSharingSchema,
   ReportSource,
   ReportViewer,
 } from "@/types/proto-es/v1/report_service_pb";
@@ -19,6 +23,9 @@ const mocks = vi.hoisted(() => ({
   getReport: vi.fn(),
   getReportContent: vi.fn(),
   listReportShareCandidates: vi.fn(),
+  setReportSharing: vi.fn(),
+  createReportShareLink: vi.fn(),
+  revokeReportShareLink: vi.fn(),
   listReportComments: vi.fn(),
   createReportComment: vi.fn(),
   updateReportComment: vi.fn(),
@@ -32,12 +39,25 @@ vi.mock("@/api/report", async (importOriginal) => ({
   getReport: mocks.getReport,
   getReportContent: mocks.getReportContent,
   listReportShareCandidates: mocks.listReportShareCandidates,
+  setReportSharing: mocks.setReportSharing,
+  createReportShareLink: mocks.createReportShareLink,
+  revokeReportShareLink: mocks.revokeReportShareLink,
   listReportComments: mocks.listReportComments,
   createReportComment: mocks.createReportComment,
   updateReportComment: mocks.updateReportComment,
   deleteReportComment: mocks.deleteReportComment,
   deleteReport: mocks.deleteReport,
   resolveReportComment: mocks.resolveReportComment,
+}));
+
+/**
+ * The lazy markdown chunk's own timing is the point of one case: the stub can
+ * hold its first paint until `preloadMarkdown()` is called, which is exactly what
+ * a cold deep link sees.
+ */
+const markdownMocks = vi.hoisted(() => ({
+  autoRender: true,
+  release: undefined as (() => void) | undefined,
 }));
 
 const downloadMocks = vi.hoisted(() => ({ downloadBlob: vi.fn() }));
@@ -50,7 +70,7 @@ vi.mock("@/utils/download", async (importOriginal) => ({
 // The lazy markdown chunk is not part of this page's contract, but the stub has
 // to keep the block structure the outline and the selection tests read.
 vi.mock("@/components/common/AsyncMarkdown", async () => {
-  const { computed } = await import("vue");
+  const { computed, onMounted, ref } = await import("vue");
   const escape = (value: string) =>
     value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const toHtml = (content: string) =>
@@ -70,11 +90,26 @@ vi.mock("@/components/common/AsyncMarkdown", async () => {
       props: ["content"],
       template: '<div class="markdown" v-html="rendered" />',
       setup(props: { content?: string }) {
-        const rendered = computed(() => toHtml(String(props.content ?? "")));
+        const shown = ref(markdownMocks.autoRender);
+        onMounted(async () => {
+          if (shown.value) {
+            return;
+          }
+          await new Promise<void>((resolve) => {
+            markdownMocks.release = resolve;
+          });
+          shown.value = true;
+        });
+        const rendered = computed(() =>
+          shown.value ? toHtml(String(props.content ?? "")) : ""
+        );
         return { rendered };
       },
     },
-    preloadMarkdown: () => Promise.resolve(),
+    preloadMarkdown: () => {
+      markdownMocks.release?.();
+      return Promise.resolve();
+    },
   };
 });
 
@@ -88,6 +123,11 @@ const START = new Date("2026-11-07T10:00:00Z");
  */
 let desktopViewport = true;
 const scrollIntoView = vi.fn();
+/**
+ * jsdom reports no scroll offset. The locate case simulates a smooth scroll by
+ * moving this value, so a rect measured too early is observably wrong.
+ */
+let simulatedScrollY = 0;
 
 function installMatchMedia(): void {
   window.matchMedia = (query: string): MediaQueryList =>
@@ -126,7 +166,10 @@ function report(viewer: ReportViewer, viewerPermissions: string[] = ["read"]) {
   });
 }
 
-async function mountPage() {
+/** The mounted page's router, so a case can change the report under it. */
+let pageRouter: ReturnType<typeof createRouter>;
+
+async function mountPage(path = "/reports/ws/r1") {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -139,7 +182,8 @@ async function mountPage() {
       },
     ],
   });
-  await router.push("/reports/ws/r1");
+  pageRouter = router;
+  await router.push(path);
   await router.isReady();
   const wrapper = mount(ReportPage, {
     // A selection needs the page in the document; jsdom will not put a range
@@ -151,14 +195,36 @@ async function mountPage() {
   return wrapper;
 }
 
+/** A report whose workspace allows public links, and optionally already has one. */
+function ownedReport(link?: { exists: boolean; fingerprint: string }) {
+  const owned = report(ReportViewer.MARKDOWN, ["read", "comment", "manage"]);
+  owned.sharing = create(ReportSharingSchema, {
+    publicLinksEnabled: true,
+    link: link === undefined ? undefined : create(ReportShareLinkSchema, link),
+  });
+  return owned;
+}
+
 beforeEach(() => {
+  Object.defineProperty(window, "scrollY", {
+    configurable: true,
+    get: () => simulatedScrollY,
+  });
   vi.clearAllMocks();
   document.body.innerHTML = "";
   i18n.global.locale.value = "en-US";
   desktopViewport = true;
+  markdownMocks.autoRender = true;
+  markdownMocks.release = undefined;
+  simulatedScrollY = 0;
   installMatchMedia();
   Element.prototype.scrollIntoView = scrollIntoView;
   mocks.listReportShareCandidates.mockResolvedValue([]);
+  mocks.setReportSharing.mockResolvedValue(report(ReportViewer.MARKDOWN));
+  mocks.createReportShareLink.mockResolvedValue({
+    token: "7fJt0Q",
+    report: ownedReport({ exists: true, fingerprint: "abcdef" }),
+  });
   mocks.listReportComments.mockResolvedValue({
     items: [],
     nextPageToken: "",
@@ -279,7 +345,93 @@ describe("ReportPage", () => {
     expect(mocks.listReportShareCandidates).toHaveBeenCalled();
     owner.unmount();
   });
+
+  it("keeps the created public link on screen instead of closing the dialog", async () => {
+    mocks.getReport.mockResolvedValue(ownedReport());
+    const wrapper = await mountPage();
+
+    const share = wrapper
+      .findAll("button")
+      .find((button) => button.text().trim() === "Share");
+    await share?.trigger("click");
+    await flushPromises();
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+
+    const create = [
+      ...document.querySelectorAll<HTMLElement>('[role="dialog"] button'),
+    ].find((button) => button.textContent?.trim() === "Create link");
+    create?.click();
+    await flushPromises();
+
+    expect(mocks.createReportShareLink).toHaveBeenCalledWith({
+      report: "workspaces/ws/reports/r1",
+      expiresAt: undefined,
+    });
+    // The token is shown once and nowhere else: the dialog must stay open.
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    const url = document.querySelector<HTMLInputElement>(
+      '[role="dialog"] input[readonly]'
+    );
+    expect(url?.value).toContain("/share/7fJt0Q");
+    expect(document.body.textContent).toContain("shown only once");
+    wrapper.unmount();
+  });
 });
+
+/** The page action whose visible label is `text`. */
+function headingButton(
+  wrapper: Awaited<ReturnType<typeof mountPage>>,
+  text: string
+) {
+  return wrapper
+    .findAll("button")
+    .find((button) => button.text().trim() === text);
+}
+
+/** A stored comment thread the rail renders. */
+function storedComment(
+  reportId: string,
+  commentId: string,
+  body: string,
+  quote = "",
+  sectionId = ""
+) {
+  return create(ReportCommentSchema, {
+    name: `workspaces/ws/reports/${reportId}/comments/${commentId}`,
+    report: `workspaces/ws/reports/${reportId}`,
+    author: "users/1",
+    authorDisplayName: "Ada",
+    messageBody: body,
+    quotedText: quote,
+    anchor:
+      quote === ""
+        ? undefined
+        : create(ReportAnchorSchema, { kind: "markdown", quote, sectionId }),
+    viewerPermissions: ["comment", "edit", "delete", "resolve"],
+  });
+}
+
+/** jsdom lays nothing out: give a Range a box the locate can measure. */
+function stubRangeRect(top: () => number): () => void {
+  Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+    configurable: true,
+    value: () => ({
+      x: 0,
+      y: top(),
+      left: 0,
+      top: top(),
+      width: 40,
+      height: 12,
+      right: 40,
+      bottom: top() + 12,
+      toJSON: () => ({}),
+    }),
+  });
+  return () => {
+    delete (Range.prototype as { getBoundingClientRect?: unknown })
+      .getBoundingClientRect;
+  };
+}
 
 /** Selects `text` inside the rendered markdown, as a reader's drag would. */
 function selectMarkdownText(
@@ -390,28 +542,24 @@ describe("ReportPage annotations", () => {
     wrapper.unmount();
   });
 
-  it("opens annotation as a bottom drawer on a narrow viewport", async () => {
+  it("annotates on a narrow viewport without the drawer blocking the selection", async () => {
     desktopViewport = false;
     mocks.getReport.mockResolvedValue(
       report(ReportViewer.MARKDOWN, ["read", "comment"])
     );
     const wrapper = await mountPage();
 
-    // Closed: no side rail, but a floating action reopens annotation.
+    // Closed: no rail, but a floating action enters annotation.
     expect(wrapper.find("aside").exists()).toBe(false);
-    const reopen = wrapper
-      .findAll("button")
-      .find((button) => button.attributes("aria-label") === "Annotate");
-    expect(reopen).toBeDefined();
-
-    await reopen?.trigger("click");
+    const enter = headingButton(wrapper, "Annotate");
+    expect(enter).toBeDefined();
+    await enter?.trigger("click");
     await flushPromises();
 
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog).not.toBeNull();
     // The rail fills the drawer instead of the page's own column.
     expect(dialog?.querySelector("aside")).not.toBeNull();
-    expect(wrapper.find("aside").exists()).toBe(false);
 
     const close = Array.from(dialog?.querySelectorAll("button") ?? []).find(
       (button) => button.textContent?.trim() === "Close"
@@ -419,13 +567,46 @@ describe("ReportPage annotations", () => {
     close?.click();
     await flushPromises();
 
-    // Closing the drawer also leaves annotation mode.
+    // Closing the drawer keeps annotation on: the report is now selectable.
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+    const exit = headingButton(wrapper, "Exit annotate");
+    expect(exit).toBeDefined();
+    expect(exit?.attributes("aria-pressed")).toBe("true");
     expect(
       wrapper
         .findAll("button")
-        .some((button) => button.attributes("aria-label") === "Annotate")
+        .some((button) => button.attributes("aria-label") === "Comments")
     ).toBe(true);
+
+    selectMarkdownText(wrapper, "All good.");
+    document.dispatchEvent(new Event("selectionchange"));
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await flushPromises();
+
+    // The pending selection reopened the drawer with its composer.
+    const reopened = document.querySelector('[role="dialog"]');
+    expect(reopened).not.toBeNull();
+    expect(reopened?.textContent).toContain("All good.");
+    const textarea = reopened?.querySelector("textarea");
+    expect(textarea).not.toBeNull();
+    textarea!.value = "Looks good";
+    textarea!.dispatchEvent(new Event("input"));
+    await nextTick();
+    Array.from(reopened?.querySelectorAll("button") ?? [])
+      .find((button) => button.textContent?.trim() === "Send")
+      ?.click();
+    await flushPromises();
+
+    expect(mocks.createReportComment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        report: "workspaces/ws/reports/r1",
+        messageBody: "Looks good",
+        anchor: expect.objectContaining({
+          kind: "markdown",
+          quote: "All good.",
+        }),
+      })
+    );
     wrapper.unmount();
   });
 });
@@ -455,6 +636,282 @@ describe("ReportPage deletion", () => {
     await flushPromises();
 
     expect(mocks.deleteReport).toHaveBeenCalledWith("workspaces/ws/reports/r1");
+    wrapper.unmount();
+  });
+});
+
+describe("ReportPage reader stability", () => {
+  it("ignores a stale load failure from the report the reader left", async () => {
+    mocks.getReport.mockResolvedValue(report(ReportViewer.MARKDOWN));
+    const wrapper = await mountPage();
+
+    let rejectStale: (error: unknown) => void = () => {};
+    mocks.getReport.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectStale = reject;
+        })
+    );
+    void pageRouter.push("/reports/ws/r2");
+    await flushPromises();
+    mocks.getReport.mockResolvedValue(report(ReportViewer.MARKDOWN));
+    await pageRouter.push("/reports/ws/r1");
+    await flushPromises();
+
+    rejectStale(new ConnectError("gone", Code.NotFound));
+    await flushPromises();
+
+    // The current report loaded fine; the departed report's failure is noise.
+    expect(wrapper.text()).toContain("All good.");
+    expect(wrapper.text()).not.toContain("Report not found");
+    wrapper.unmount();
+  });
+
+  it("does not let a slow comment page repopulate another report's rail", async () => {
+    mocks.getReport.mockResolvedValue(
+      report(ReportViewer.MARKDOWN, ["read", "comment"])
+    );
+    const wrapper = await mountPage();
+
+    let resolveFirst: (page: {
+      items: ReturnType<typeof storedComment>[];
+      nextPageToken: string;
+    }) => void = () => {};
+    mocks.listReportComments.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFirst = resolve;
+        })
+    );
+    await headingButton(wrapper, "Annotate")?.trigger("click");
+    await flushPromises();
+
+    mocks.listReportComments.mockResolvedValue({
+      items: [storedComment("r2", "c2", "report b thread")],
+      nextPageToken: "",
+    });
+    void pageRouter.push("/reports/ws/r2");
+    await flushPromises();
+    await headingButton(wrapper, "Annotate")?.trigger("click");
+    await flushPromises();
+
+    resolveFirst({
+      items: [storedComment("r1", "c1", "report a thread")],
+      nextPageToken: "",
+    });
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("report b thread");
+    expect(wrapper.text()).not.toContain("report a thread");
+    wrapper.unmount();
+  });
+
+  it("keeps the host's resolved filter across a rail remount", async () => {
+    mocks.getReport.mockResolvedValue(
+      report(ReportViewer.MARKDOWN, ["read", "comment"])
+    );
+    const wrapper = await mountPage();
+
+    await headingButton(wrapper, "Annotate")?.trigger("click");
+    await flushPromises();
+    await wrapper
+      .findAll("aside button")
+      .find((button) => button.text().trim() === "All")
+      ?.trigger("click");
+    await flushPromises();
+    expect(
+      wrapper
+        .findAll("aside button")
+        .find((button) => button.text().trim() === "All")
+        ?.attributes("aria-pressed")
+    ).toBe("true");
+
+    await headingButton(wrapper, "Exit annotate")?.trigger("click");
+    await flushPromises();
+    await headingButton(wrapper, "Annotate")?.trigger("click");
+    await flushPromises();
+
+    // The remounted rail still shows the filter the host queried with.
+    expect(
+      wrapper
+        .findAll("aside button")
+        .find((button) => button.text().trim() === "All")
+        ?.attributes("aria-pressed")
+    ).toBe("true");
+    wrapper.unmount();
+  });
+
+  it("measures the markdown quote after the smooth scroll settles", async () => {
+    mocks.getReport.mockResolvedValue(
+      report(ReportViewer.MARKDOWN, ["read", "comment"])
+    );
+    mocks.getReportContent.mockResolvedValue({
+      bytes: new TextEncoder().encode(
+        "# Weekly quality\n\n## Overview\n\nAll good."
+      ),
+      contentType: "text/markdown",
+      sha256: "abc",
+    });
+    mocks.listReportComments.mockResolvedValue({
+      items: [storedComment("r1", "c1", "Nice", "All good.", "md-1-overview")],
+      nextPageToken: "",
+    });
+    const restoreRect = stubRangeRect(() => simulatedScrollY);
+    Element.prototype.scrollIntoView = () => {
+      // The smooth scroll takes a moment; measuring now would use the old offset.
+      setTimeout(() => {
+        simulatedScrollY = 480;
+      }, 80);
+    };
+    try {
+      const wrapper = await mountPage();
+      await headingButton(wrapper, "Annotate")?.trigger("click");
+      await flushPromises();
+
+      const quote = wrapper
+        .findAll("button")
+        .find(
+          (button) => button.attributes("title") === "Go to the quoted text"
+        );
+      await quote?.trigger("click");
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await nextTick();
+
+      const overlay = wrapper.get("[data-markdown-highlight]");
+      expect(overlay.attributes("style")).toContain("top: 480px");
+      wrapper.unmount();
+    } finally {
+      restoreRect();
+    }
+  });
+
+  it("retries a deep link once the lazy markdown renderer paints", async () => {
+    markdownMocks.autoRender = false;
+    mocks.getReport.mockResolvedValue(
+      report(ReportViewer.MARKDOWN, ["read", "comment"])
+    );
+    mocks.getReportContent.mockResolvedValue({
+      bytes: new TextEncoder().encode(
+        "# Weekly quality\n\n## Overview\n\nAll good."
+      ),
+      contentType: "text/markdown",
+      sha256: "abc",
+    });
+    mocks.listReportComments.mockResolvedValue({
+      items: [storedComment("r1", "c1", "Nice", "All good.")],
+      nextPageToken: "",
+    });
+    const restoreRect = stubRangeRect(() => 20);
+    const info = vi.spyOn(notify, "info");
+    try {
+      const wrapper = await mountPage("/reports/ws/r1#comment-c1");
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await flushPromises();
+
+      expect(info).not.toHaveBeenCalled();
+      expect(wrapper.find("[data-markdown-highlight]").exists()).toBe(true);
+      wrapper.unmount();
+    } finally {
+      restoreRect();
+      info.mockRestore();
+    }
+  });
+
+  it("widens the deep-link filter once per report, not once per page", async () => {
+    mocks.getReport.mockResolvedValue(
+      report(ReportViewer.MARKDOWN, ["read", "comment"])
+    );
+    mocks.getReportContent.mockResolvedValue({
+      bytes: new TextEncoder().encode(
+        "# Weekly quality\n\n## Overview\n\nAll good."
+      ),
+      contentType: "text/markdown",
+      sha256: "abc",
+    });
+    mocks.listReportComments.mockImplementation(
+      (request: { report: string; includeResolved: boolean }) => {
+        const reportId = request.report.endsWith("/r2") ? "r2" : "r1";
+        const commentId = reportId === "r2" ? "c2" : "c1";
+        return Promise.resolve({
+          items: request.includeResolved
+            ? [
+                storedComment(
+                  reportId,
+                  commentId,
+                  `${reportId} resolved thread`
+                ),
+              ]
+            : [],
+          nextPageToken: "",
+        });
+      }
+    );
+    const wrapper = await mountPage("/reports/ws/r1#comment-c1");
+    await flushPromises();
+    expect(wrapper.text()).toContain("r1 resolved thread");
+
+    void pageRouter.push("/reports/ws/r2#comment-c2");
+    await flushPromises();
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("r2 resolved thread");
+    wrapper.unmount();
+  });
+
+  it("keeps a failed comment edit's draft", async () => {
+    mocks.getReport.mockResolvedValue(
+      report(ReportViewer.MARKDOWN, ["read", "comment", "manage"])
+    );
+    mocks.listReportComments.mockResolvedValue({
+      items: [storedComment("r1", "c1", "A note")],
+      nextPageToken: "",
+    });
+    const wrapper = await mountPage();
+    await headingButton(wrapper, "Annotate")?.trigger("click");
+    await flushPromises();
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text().trim() === "Edit")
+      ?.trigger("click");
+    const editor = wrapper.get("textarea");
+    await editor.setValue("A better note");
+    mocks.updateReportComment.mockRejectedValue(
+      new ConnectError("no", Code.PermissionDenied)
+    );
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text().trim() === "Save")
+      ?.trigger("click");
+    await flushPromises();
+
+    const kept = wrapper.find("textarea");
+    expect(kept.exists()).toBe(true);
+    expect((kept.element as HTMLTextAreaElement).value).toBe("A better note");
+    wrapper.unmount();
+  });
+
+  it("refreshes the header's comment count after a mutation", async () => {
+    const empty = report(ReportViewer.MARKDOWN, ["read", "comment"]);
+    const counted = report(ReportViewer.MARKDOWN, ["read", "comment"]);
+    counted.commentCount = 1;
+    mocks.getReport.mockResolvedValueOnce(empty).mockResolvedValue(counted);
+    mocks.createReportComment.mockResolvedValue(
+      storedComment("r1", "c1", "Looks good")
+    );
+    const wrapper = await mountPage();
+    await headingButton(wrapper, "Annotate")?.trigger("click");
+    await flushPromises();
+
+    selectMarkdownText(wrapper, "All good.");
+    await wrapper.get(".markdown").trigger("mouseup");
+    await nextTick();
+    await wrapper.get("textarea").setValue("Looks good");
+    await headingButton(wrapper, "Send")?.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("1 comment");
+    expect(wrapper.text()).not.toContain("1 comments");
     wrapper.unmount();
   });
 });

@@ -1,6 +1,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { nextTick } from "vue";
 import { i18n } from "@/locales";
 import HtmlReportViewer from "./HtmlReportViewer.vue";
 
@@ -43,6 +44,7 @@ async function mountViewer() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  document.body.innerHTML = "";
   i18n.global.locale.value = "en-US";
 });
 
@@ -109,6 +111,71 @@ describe("HtmlReportViewer", () => {
     expect(downloadMocks.downloadBlob).toHaveBeenCalledTimes(1);
     const [, fileName] = downloadMocks.downloadBlob.mock.calls[0];
     expect(fileName).toBe("Weekly-quality.html");
+    wrapper.unmount();
+  });
+
+  it("keeps the reader's place when annotation mode rebuilds the document", async () => {
+    mocks.getReportContent.mockResolvedValue(
+      html("<!doctype html><html><body><p>All good.</p></body></html>")
+    );
+    const wrapper = mount(HtmlReportViewer, {
+      attachTo: document.body,
+      props: {
+        title: "Weekly quality",
+        cacheKey: NAME,
+        annotate: false,
+        loadContent: (signal?: AbortSignal) =>
+          mocks.getReportContent(NAME, signal),
+      },
+      global: { plugins: [i18n] },
+    });
+    await flushPromises();
+
+    const frame = wrapper.get("iframe").element as HTMLIFrameElement;
+    const post = vi.fn();
+    Object.defineProperty(frame.contentWindow as Window, "postMessage", {
+      configurable: true,
+      value: post,
+    });
+    const lastSent = () =>
+      post.mock.calls[post.mock.calls.length - 1][0] as Record<string, unknown>;
+    const answerState = (scrollY: number) => {
+      const activation = lastSent();
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "null",
+          source: frame.contentWindow,
+          data: {
+            reportBridge: 1,
+            nonce: activation.nonce,
+            epoch: activation.epoch,
+            type: "state",
+            scrollX: 0,
+            scrollY,
+            docWidth: 800,
+            docHeight: 2000,
+            viewportWidth: 1024,
+            viewportHeight: 768,
+          },
+        })
+      );
+    };
+
+    await wrapper.get("iframe").trigger("load");
+    answerState(420);
+    await nextTick();
+
+    // Toggling annotation rewrites the srcdoc, so the document reloads at the top.
+    await wrapper.setProps({ annotate: true });
+    await nextTick();
+    await wrapper.get("iframe").trigger("load");
+    answerState(0);
+    await flushPromises();
+
+    const restored = post.mock.calls
+      .map(([message]) => message as Record<string, unknown>)
+      .find((message) => message.type === "scroll-to");
+    expect(restored).toMatchObject({ x: 0, y: 420 });
     wrapper.unmount();
   });
 

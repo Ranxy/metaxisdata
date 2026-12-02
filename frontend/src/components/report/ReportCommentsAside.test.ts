@@ -85,10 +85,21 @@ describe("ReportCommentsAside", () => {
     expect(wrapper.text()).toContain("Grace");
   });
 
-  it("filters closed threads through the host", async () => {
-    const wrapper = mountAside();
+  it("shows the filter the host owns and reports a change", async () => {
+    const wrapper = mountAside({ showResolved: false });
+    expect(button(wrapper, "Open")?.attributes("aria-pressed")).toBe("true");
     await button(wrapper, "All")?.trigger("click");
     expect(wrapper.emitted("filterChange")).toEqual([[true]]);
+    // The pill is controlled: it cannot claim a filter the host did not query.
+    expect(button(wrapper, "Open")?.attributes("aria-pressed")).toBe("true");
+    await wrapper.setProps({ showResolved: true });
+    expect(button(wrapper, "All")?.attributes("aria-pressed")).toBe("true");
+  });
+
+  it("counts a single thread in the singular", () => {
+    const wrapper = mountAside({ comments: [rootComment] });
+    expect(wrapper.text()).toContain("1 comment");
+    expect(wrapper.text()).not.toContain("1 comments");
   });
 
   it("shows the composer for a pending selection and sends the body", async () => {

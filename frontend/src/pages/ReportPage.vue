@@ -232,11 +232,12 @@
           />
         </div>
 
-        <!-- Below lg, annotation mode is a bottom drawer: opening it enters
-             annotation, and closing it (X, overlay or Esc) leaves it. The same
-             rail fills the drawer, so the panel's own header keeps the filter. -->
+        <!-- Below lg annotation mode is a reading mode, not a panel: the
+             drawer can close so the report is selectable, and the floating
+             action reopens the thread list. A pending selection reopens it
+             with the composer. -->
         <Sheet
-          :open="annotate && !isDesktop"
+          :open="commentsOpen && !isDesktop"
           @update:open="onDrawerOpen"
         >
           <SheetContent
@@ -259,16 +260,26 @@
           </SheetContent>
         </Sheet>
 
-        <!-- Re-entering annotation after the drawer closed, without hunting for
-             the header action on a phone. -->
+        <!-- One floating action below lg: enter annotation, or reopen the
+             drawer after it closed. Annotation stays on while the drawer is
+             closed, so this is a thread-list affordance, not a mode switch. -->
         <Button
-          v-if="canAnnotate && !annotate && !isDesktop"
+          v-if="canAnnotate && !isDesktop && (!annotate || !commentsOpen)"
           size="icon"
           class="fixed right-4 bottom-4 z-30 shadow-e2"
-          :aria-label="t('report.comments.annotate')"
-          @click="toggleAnnotate"
+          :aria-label="
+            annotate ? t('report.comments.title') : t('report.comments.annotate')
+          "
+          @click="annotate ? openComments() : toggleAnnotate()"
         >
-          <MessageSquarePlus class="h-4 w-4" />
+          <MessagesSquare
+            v-if="annotate"
+            class="h-4 w-4"
+          />
+          <MessageSquarePlus
+            v-else
+            class="h-4 w-4"
+          />
         </Button>
 
         <!-- A located markdown quote is highlighted in the page, not in the
@@ -276,6 +287,7 @@
              report and lose the reader's place. -->
         <div
           v-if="markdownHighlight !== undefined"
+          data-markdown-highlight
           class="pointer-events-none fixed z-20 rounded-sm bg-primary/20 ring-2 ring-primary/50"
           :style="markdownHighlightStyle"
           aria-hidden="true"
@@ -289,6 +301,7 @@
       :report="report"
       @update:open="shareOpen = $event"
       @saved="onSharingSaved"
+      @report-changed="onSharingChanged"
     />
 
     <ConfirmDeleteDialog
@@ -311,6 +324,7 @@ import {
   Download,
   Loader2,
   MessageSquarePlus,
+  MessagesSquare,
   RefreshCcw,
   Share2,
   Trash2,
@@ -337,7 +351,10 @@ import {
   resolveReportComment,
   updateReportComment,
 } from "@/api/report";
-import { AsyncMarkdown } from "@/components/common/AsyncMarkdown";
+import {
+  AsyncMarkdown,
+  preloadMarkdown,
+} from "@/components/common/AsyncMarkdown";
 import ConfirmDeleteDialog from "@/components/common/ConfirmDeleteDialog.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import PageState from "@/components/common/PageState.vue";
@@ -400,6 +417,8 @@ import {
 
 /** What the HTML viewer exposes to the page in annotation mode. */
 interface HtmlViewerApi {
+  /** Resolves once the sandboxed document's bridge answered activation. */
+  whenReady: (timeoutMs?: number) => Promise<boolean>;
   locate: (quote: string, nearY?: number) => Promise<ReportHtmlRect | null>;
   scrollTo: (x: number, y: number) => void;
 }
@@ -420,7 +439,14 @@ const error = ref("");
 const errorTitle = ref("");
 const notFound = ref(false);
 
+/** Selection/comment mode. On a wide screen it also opens the rail. */
 const annotate = ref(false);
+/**
+ * Below lg, whether the comment drawer is on screen. It is deliberately separate
+ * from {@link annotate}: the modal drawer covers the report, so the reader has to
+ * be able to dismiss it and keep selection enabled.
+ */
+const commentsOpen = ref(false);
 const comments = ref<ReportComment[]>([]);
 const commentsLoading = ref(false);
 const commentsError = ref("");
@@ -438,6 +464,17 @@ const htmlViewer = ref<HtmlViewerApi>();
 
 /** The load that issued the current request; a stale response must not win. */
 let loadTicket = 0;
+
+/** The comment request that issued the current page; a stale page must not win. */
+let commentsTicket = 0;
+/** The report whose first comment page is already loaded, for the lazy load. */
+let commentsReport = "";
+
+/** Smooth scrolling can outlast the measurement; this is the fallback cap. */
+const SCROLL_SETTLE_TIMEOUT_MS = 600;
+/** Selection changes arrive in a burst while a touch drag grows a range. */
+const SELECTION_DEBOUNCE_MS = 150;
+let selectionTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** The bytes already fetched for the preview, reused by a download. */
 let contentBytes: Uint8Array | undefined;
@@ -540,9 +577,17 @@ function scrollToOutline(id: string): void {
   locateMarkdownAnchor(root, { sectionId: id });
 }
 
-/** Closing the drawer (X, overlay or Esc) is also leaving annotation mode. */
+/**
+ * The drawer's open state. Closing it only hides the thread list: on a phone the
+ * reader must be able to select report text, and a modal drawer blocks that.
+ */
 function onDrawerOpen(open: boolean): void {
-  annotate.value = open;
+  commentsOpen.value = open;
+}
+
+/** Reopen the thread list without leaving annotation mode. */
+function openComments(): void {
+  commentsOpen.value = true;
 }
 
 /** The desktop panel and the narrow drawer bind the same state and handlers. */
@@ -554,6 +599,7 @@ const commentsAsideProps = computed(() => ({
   canComment: canComment.value,
   pendingQuote: pendingQuote.value,
   busy: commentBusy.value,
+  showResolved: includeResolved.value,
 }));
 
 const commentsAsideEvents = {
@@ -593,6 +639,7 @@ async function load() {
   contentBytes = undefined;
   resetAnnotationState();
 
+  const deepLink = route.hash.startsWith("#comment-");
   try {
     const loaded = await getReport(name.value);
     if (ticket !== loadTicket) {
@@ -614,13 +661,20 @@ async function load() {
       contentBytes = response.bytes;
       content.value = new TextDecoder().decode(response.bytes);
     }
-    // A notification deep-link opens the rail and locates the comment once the
-    // threads are loaded.
-    if (route.hash.startsWith("#comment-")) {
+    // A notification deep-link opens the rail; the threads load once the reader
+    // is on screen, because locating needs the rendered document.
+    if (deepLink) {
       annotate.value = true;
-      await loadComments();
+      if (!isDesktop.value) {
+        commentsOpen.value = true;
+      }
     }
   } catch (e: unknown) {
+    // A stale read may fail after the current report already loaded; its failure
+    // must not replace what is on screen.
+    if (ticket !== loadTicket) {
+      return;
+    }
     const code = errorCode(e);
     if (code === Code.NotFound) {
       notFound.value = true;
@@ -635,16 +689,24 @@ async function load() {
   } finally {
     if (ticket === loadTicket) {
       isLoading.value = false;
+      if (deepLink && report.value !== undefined) {
+        void loadComments();
+      }
     }
   }
 }
 
 function resetAnnotationState(): void {
   annotate.value = false;
+  commentsOpen.value = false;
+  commentsLoading.value = false;
+  commentsTicket += 1;
+  commentsReport = "";
   comments.value = [];
   commentsError.value = "";
   commentsNextToken.value = "";
   includeResolved.value = false;
+  deepLinkRetried = false;
   clearPendingSelection();
   htmlHighlight.value = undefined;
   markdownHighlight.value = undefined;
@@ -653,12 +715,30 @@ function resetAnnotationState(): void {
 
 function toggleAnnotate(): void {
   annotate.value = !annotate.value;
-  if (annotate.value && comments.value.length === 0) {
-    void loadComments();
+  if (!annotate.value) {
+    commentsOpen.value = false;
+    return;
   }
+  if (!isDesktop.value) {
+    // Entering annotation opens the thread list once; it can be dismissed again
+    // without leaving the mode.
+    commentsOpen.value = true;
+  }
+  ensureCommentsLoaded();
+}
+
+/** Load the first comment page once per report, however the mode was entered. */
+function ensureCommentsLoaded(): void {
+  if (!annotate.value || commentsReport === name.value) {
+    return;
+  }
+  void loadComments();
 }
 
 async function loadComments(reset = true): Promise<void> {
+  const ticket = ++commentsTicket;
+  const requestedReport = name.value;
+  const requestedResolved = includeResolved.value;
   commentsLoading.value = true;
   commentsError.value = "";
   if (reset) {
@@ -667,19 +747,34 @@ async function loadComments(reset = true): Promise<void> {
   }
   try {
     const page = await listReportComments({
-      report: name.value,
-      includeResolved: includeResolved.value,
+      report: requestedReport,
+      includeResolved: requestedResolved,
       pageToken: reset ? "" : commentsNextToken.value,
     });
+    // A slower earlier page must not repopulate the rail for another report or
+    // the other filter.
+    if (
+      ticket !== commentsTicket ||
+      requestedReport !== name.value ||
+      requestedResolved !== includeResolved.value
+    ) {
+      return;
+    }
     comments.value = reset ? page.items : [...comments.value, ...page.items];
     commentsNextToken.value = page.nextPageToken;
+    commentsReport = requestedReport;
     if (reset) {
       void focusDeepLink();
     }
   } catch (e: unknown) {
+    if (ticket !== commentsTicket || requestedReport !== name.value) {
+      return;
+    }
     commentsError.value = formatError(e, "report.comments.loadFailed");
   } finally {
-    commentsLoading.value = false;
+    if (ticket === commentsTicket) {
+      commentsLoading.value = false;
+    }
   }
 }
 
@@ -731,12 +826,46 @@ function setPendingAnchor(anchor: ReportAnchor, quote: string): void {
   }
   pendingAnchor.value = anchor;
   pendingQuote.value = quote;
+  if (!isDesktop.value) {
+    // A selection made with the drawer closed opens it with the composer: the
+    // reader never has to find the thread-list action mid-selection.
+    commentsOpen.value = true;
+  }
 }
 
 function clearPendingSelection(): void {
   pendingAnchor.value = undefined;
   pendingQuote.value = undefined;
 }
+
+/**
+ * Touch text selection reports through `selectionchange`, not `mouseup`; the
+ * event arrives in bursts while the drag grows, so the read is debounced.
+ */
+function onSelectionChange(): void {
+  if (selectionTimer !== undefined) {
+    clearTimeout(selectionTimer);
+  }
+  selectionTimer = setTimeout(() => {
+    selectionTimer = undefined;
+    onMarkdownSelection();
+  }, SELECTION_DEBOUNCE_MS);
+}
+
+watch(
+  [annotate, isMarkdown],
+  () => {
+    if (typeof document === "undefined") {
+      return;
+    }
+    if (annotate.value && isMarkdown.value) {
+      document.addEventListener("selectionchange", onSelectionChange);
+      return;
+    }
+    document.removeEventListener("selectionchange", onSelectionChange);
+  },
+  { immediate: true }
+);
 
 /** Reads the markdown selection and turns it into a pending anchored comment. */
 function onMarkdownSelection(): void {
@@ -804,6 +933,7 @@ async function createComment(body: string): Promise<void> {
     clearPendingSelection();
     commentsAside.value?.resetComposer();
     await loadComments();
+    void refreshReportMeta();
     notify.success(t("report.comments.created"));
   } catch (e: unknown) {
     commentsError.value = formatError(e, "report.comments.createFailed");
@@ -826,6 +956,7 @@ async function replyComment(body: string, replyTo: string): Promise<void> {
     });
     commentsAside.value?.resetComposer();
     await loadComments();
+    void refreshReportMeta();
     notify.success(t("report.comments.created"));
   } catch (e: unknown) {
     commentsError.value = formatError(e, "report.comments.createFailed");
@@ -836,7 +967,8 @@ async function replyComment(body: string, replyTo: string): Promise<void> {
 
 async function editComment(
   comment: ReportComment,
-  body: string
+  body: string,
+  done: (saved: boolean) => void
 ): Promise<void> {
   if (commentBusy.value) {
     return;
@@ -847,8 +979,10 @@ async function editComment(
     comments.value = comments.value.map((candidate) =>
       candidate.name === updated.name ? updated : candidate
     );
+    done(true);
     notify.success(t("report.comments.updated"));
   } catch (e: unknown) {
+    done(false);
     commentsError.value = formatError(e, "report.comments.updateFailed");
   } finally {
     commentBusy.value = false;
@@ -866,6 +1000,7 @@ async function deleteComment(comment: ReportComment): Promise<void> {
       (candidate) =>
         candidate.name !== comment.name && candidate.parent !== comment.name
     );
+    void refreshReportMeta();
     notify.success(t("report.comments.deleted"));
   } catch (e: unknown) {
     commentsError.value = formatError(e, "report.comments.deleteFailed");
@@ -887,11 +1022,49 @@ async function resolveComment(
     comments.value = comments.value.map((candidate) =>
       candidate.name === updated.name ? updated : candidate
     );
+    void refreshReportMeta();
   } catch (e: unknown) {
     commentsError.value = formatError(e, "report.comments.resolveFailed");
   } finally {
     commentBusy.value = false;
   }
+}
+
+/**
+ * Resolves once the smooth scroll started by `scrollIntoView` has settled. The
+ * highlight is a fixed overlay measured from the viewport, so measuring before
+ * the scroll finishes puts it where the text used to be.
+ */
+function waitForScrollSettle(
+  timeoutMs = SCROLL_SETTLE_TIMEOUT_MS
+): Promise<void> {
+  return new Promise((resolve) => {
+    let last = window.scrollY;
+    let stable = 0;
+    const finish = (): void => {
+      window.removeEventListener("scrollend", finish);
+      clearTimeout(timer);
+      clearInterval(poll);
+      resolve();
+    };
+    const markSettled = (): void => {
+      const current = window.scrollY;
+      if (current !== last) {
+        last = current;
+        stable = 0;
+        return;
+      }
+      stable += 1;
+      if (stable >= 2) {
+        finish();
+      }
+    };
+    // The first scroll position change is what resets the counter; a report that
+    // does not need to scroll settles after two quiet polls.
+    window.addEventListener("scrollend", finish, { once: true });
+    const timer = setTimeout(finish, timeoutMs);
+    const poll = setInterval(markSettled, 50);
+  });
 }
 
 /** Locate a comment's anchor and highlight it in the reader. */
@@ -905,15 +1078,22 @@ async function locateComment(comment: ReportComment): Promise<void> {
     if (root === undefined) {
       return;
     }
-    const located = locateMarkdownAnchor(root, {
-      sectionId: anchor.sectionId,
-      quote: anchor.quote,
-    });
-    if (located.rect === undefined) {
+    const target = { sectionId: anchor.sectionId, quote: anchor.quote };
+    let located = locateMarkdownAnchor(root, target);
+    if (located.range === undefined) {
+      // The renderer is a lazy chunk: a deep link can locate before its first
+      // paint. Waiting for the chunk and retrying once is what makes a cold-open
+      // notification land instead of reporting the quote missing.
+      await preloadMarkdown();
+      await nextTick();
+      located = locateMarkdownAnchor(root, target);
+    }
+    if (located.range === undefined) {
       notify.info(t("report.comments.anchorMissing"));
       return;
     }
-    showMarkdownHighlight(located.rect);
+    await waitForScrollSettle();
+    showMarkdownHighlight(located.range.getBoundingClientRect());
     return;
   }
   if (isHtml.value) {
@@ -921,6 +1101,9 @@ async function locateComment(comment: ReportComment): Promise<void> {
     if (viewer === undefined) {
       return;
     }
+    // The viewer fetches its own bytes and handshakes with the iframe; locating
+    // before that resolves is always a miss.
+    await viewer.whenReady();
     const located = await viewer.locate(
       anchor.quote,
       anchor.y > 0 ? anchor.y : undefined
@@ -950,6 +1133,23 @@ function clearHighlightTimer(): void {
   if (highlightTimer !== undefined) {
     clearTimeout(highlightTimer);
     highlightTimer = undefined;
+  }
+}
+
+/**
+ * Replaces the page's report metadata after a comment mutation so the header's
+ * count is not stale until a reload. A background refresh never turns into a page
+ * error: the comment write already succeeded.
+ */
+async function refreshReportMeta(): Promise<void> {
+  try {
+    const loaded = await getReport(name.value);
+    if (loaded.name === name.value) {
+      report.value = loaded;
+    }
+  } catch {
+    // The badge stays at its last known value; the mutation itself is what the
+    // reader cares about.
   }
 }
 
@@ -1010,16 +1210,31 @@ async function download() {
 // changes; reloading on the name keeps the page from showing the previous report.
 watch(name, () => void load());
 
-/** The sharing write answers with the report's new state; replace the stale one. */
+/** The member-list write answers with the report's new state; replace the stale one. */
 function onSharingSaved(saved: Report) {
   report.value = saved;
   shareOpen.value = false;
   notify.success(t("report.sharing.saved"));
 }
 
+/**
+ * A public-link write also answers with the report's new state. The dialog stays
+ * open: that is where the one-time URL is, and closing it would lose the token.
+ */
+function onSharingChanged(changed: Report) {
+  report.value = changed;
+}
+
 onMounted(() => void load());
 
 onBeforeUnmount(() => {
   clearHighlightTimer();
+  if (typeof document !== "undefined") {
+    document.removeEventListener("selectionchange", onSelectionChange);
+  }
+  if (selectionTimer !== undefined) {
+    clearTimeout(selectionTimer);
+    selectionTimer = undefined;
+  }
 });
 </script>

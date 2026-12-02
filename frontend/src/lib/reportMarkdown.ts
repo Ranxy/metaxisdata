@@ -196,11 +196,19 @@ export function anchorForMarkdownSelection(
 export interface MarkdownLocateResult {
   /** The section heading, when the anchor named one that still exists. */
   heading?: HTMLElement;
-  /** The quote's viewport rectangle; undefined when the text could not be found. */
-  rect?: DOMRect;
+  /**
+   * The quote's DOM range; the caller measures it once the scroll settles, so a
+   * smooth `scrollIntoView` cannot leave the highlight behind. Undefined when
+   * the text could not be found.
+   */
+  range?: Range;
 }
 
-/** The text nodes of the section that starts at `heading`. */
+/**
+ * The text nodes of a section. The heading's own text is included: a selection
+ * can land inside the heading line itself, and the locate must still find it.
+ * A text node owned by a *later* heading ends the section.
+ */
 function sectionTextNodes(heading: HTMLElement, root: HTMLElement): Text[] {
   const nodes: Text[] = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -209,6 +217,7 @@ function sectionTextNodes(heading: HTMLElement, root: HTMLElement): Text[] {
     const owner = (node as Text).parentElement?.closest(HEADING_SELECTOR);
     if (owner !== null && owner !== undefined) {
       if (owner === heading) {
+        nodes.push(node as Text);
         inSection = true;
         continue;
       }
@@ -224,23 +233,29 @@ function sectionTextNodes(heading: HTMLElement, root: HTMLElement): Text[] {
   return nodes;
 }
 
+/** Every text node of the rendered report, in document order. */
+function documentTextNodes(root: HTMLElement): Text[] {
+  const nodes: Text[] = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    nodes.push(node as Text);
+  }
+  return nodes;
+}
+
 /**
- * Finds `quote` across the section's text nodes. The normalized haystack maps
- * every character back to its node and offset, so a quote that crosses inline
- * elements (`<strong>`, links) is still locatable.
+ * Finds `quote` across a list of text nodes. The normalized haystack maps every
+ * character back to its node and offset, so a quote that crosses inline elements
+ * (`<strong>`, links) or block boundaries is still locatable.
  */
-function quoteRange(
-  heading: HTMLElement,
-  root: HTMLElement,
-  quote: string
-): Range | undefined {
+function quoteRangeIn(nodes: Text[], quote: string): Range | undefined {
   const needle = normalizeQuote(quote);
   if (needle === "") {
     return undefined;
   }
   let haystack = "";
   const positions: Array<{ node: Text; offset: number }> = [];
-  for (const node of sectionTextNodes(heading, root)) {
+  for (const node of nodes) {
     const value = node.textContent ?? "";
     for (let index = 0; index < value.length; index += 1) {
       if (/\s/.test(value[index])) {
@@ -275,10 +290,13 @@ function quoteRange(
 }
 
 /**
- * Locates one markdown anchor: scroll the section heading into view and, when the
- * quote can still be found in that section, return its box. A missing quote is
- * not an error — the content is immutable, but a client's rendered DOM can
- * differ — so the heading alone is still a useful destination.
+ * Locates one markdown anchor: scroll the section heading into view and, when
+ * the quote can still be found, return its range. A heading that could not be
+ * matched is not the end of the search — a comment on the document's lead
+ * paragraph has no section, and a heading id can outlive a re-render — so the
+ * whole document is the fallback haystack. A missing quote is not an error
+ * (the content is immutable, but a client's rendered DOM can differ); the caller
+ * decides whether a heading alone is a useful destination.
  */
 export function locateMarkdownAnchor(
   root: HTMLElement,
@@ -289,7 +307,7 @@ export function locateMarkdownAnchor(
     root.querySelectorAll<HTMLElement>(HEADING_SELECTOR)
   );
   const heading =
-    anchor.sectionId === undefined
+    anchor.sectionId === undefined || anchor.sectionId === ""
       ? undefined
       : headings.find(
           (candidate, index) =>
@@ -299,9 +317,13 @@ export function locateMarkdownAnchor(
   if (typeof heading?.scrollIntoView === "function") {
     heading.scrollIntoView({ block: "start", behavior: "smooth" });
   }
-  if (heading === undefined || anchor.quote === undefined) {
+  if (anchor.quote === undefined || anchor.quote === "") {
     return { heading };
   }
-  const range = quoteRange(heading, root, anchor.quote);
-  return { heading, rect: range === undefined ? undefined : rangeRect(range) };
+  const range =
+    (heading === undefined
+      ? undefined
+      : quoteRangeIn(sectionTextNodes(heading, root), anchor.quote)) ??
+    quoteRangeIn(documentTextNodes(root), anchor.quote);
+  return { heading, range };
 }

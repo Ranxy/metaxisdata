@@ -413,7 +413,14 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   "update:open": [value: boolean];
+  /** The member list was saved and the dialog may close. */
   saved: [report: Report];
+  /**
+   * The report's sharing state changed in place (a public link was created,
+   * rotated or revoked). The dialog stays open: the one-time link URL is only
+   * visible here, and closing would lose it for good.
+   */
+  "report-changed": [report: Report];
 }>();
 
 const { t, locale } = useI18n();
@@ -557,7 +564,7 @@ async function createLink() {
         ? created.token
         : `${window.location.origin}${publicReportPath(created.token)}`;
     confirmingRotate.value = false;
-    emit("saved", created.report);
+    emit("report-changed", created.report);
   } catch (e: unknown) {
     linkError.value = formatError(e, "report.sharing.publicLink.createFailed");
   } finally {
@@ -574,7 +581,7 @@ async function revokeLink() {
   try {
     const updated = await revokeReportShareLink(props.report.name);
     createdURL.value = "";
-    emit("saved", updated);
+    emit("report-changed", updated);
     notify.success(t("report.sharing.publicLink.revoked"));
   } catch (e: unknown) {
     linkError.value = formatError(e, "report.sharing.publicLink.revokeFailed");
@@ -612,6 +619,9 @@ watch(
   () => props.open,
   (isOpen) => {
     if (!isOpen) {
+      // A search typed just before closing must not land on the next open's
+      // empty query and replace its candidates.
+      runSearch.cancel();
       return;
     }
     // Every open starts from the stored sharing and a clean search, never from

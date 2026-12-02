@@ -29,7 +29,22 @@ interface InjectionPoints {
   html: number[];
 }
 
-const RAW_TEXT_ELEMENTS = new Set(["script", "style", "textarea", "title"]);
+/**
+ * Elements whose content the HTML parser does not tokenize as markup, so a
+ * `</body>` inside one is literal text. `plaintext` is special: it has no close
+ * tag and swallows the rest of the document, so nothing after it is a safe
+ * injection point either.
+ */
+const RAW_TEXT_ELEMENTS = new Set([
+  "script",
+  "style",
+  "textarea",
+  "title",
+  "xmp",
+  "noembed",
+  "noframes",
+  "plaintext",
+]);
 
 function isAsciiLetter(character: string): boolean {
   const code = character.charCodeAt(0);
@@ -73,16 +88,21 @@ function skipTag(content: string, index: number): number {
 
 /**
  * Scans the document once and records the offsets of safe `</body>` and
- * `</html>` end tags. It tracks comments, quoted attribute values and raw-text
- * elements (`script`, `style`, `textarea`, `title`), because a tag-looking string
- * in any of those is not a document close. A malformed document simply yields no
- * safe point and the bridge is appended at the end.
+ * `</html>` end tags. It tracks comments, quoted attribute values, raw-text
+ * elements (see {@link RAW_TEXT_ELEMENTS}) and the inert content of
+ * `<template>`, because a tag-looking string in any of those is not a document
+ * close. A malformed document simply yields no safe point and the bridge is
+ * appended at the end.
  */
 function scanInjectionPoints(content: string): InjectionPoints {
   const points: InjectionPoints = { body: [], html: [] };
   const lower = content.toLowerCase();
   let state: "text" | "comment" | "rawtext" = "text";
   let rawTextElement = "";
+  // Template content is inert: it is parsed into a document fragment, never
+  // instantiated, so its tags are not the outer document's. Track the nesting
+  // depth and ignore everything inside.
+  let templateDepth = 0;
   let index = 0;
 
   while (index < content.length) {
@@ -111,11 +131,21 @@ function scanInjectionPoints(content: string): InjectionPoints {
         index += 1;
         continue;
       }
-      if (closing) {
-        if (name === "body") {
-          points.body.push(index);
-        } else if (name === "html") {
-          points.html.push(index);
+      if (name === "template") {
+        if (closing) {
+          if (templateDepth > 0) {
+            templateDepth -= 1;
+          }
+        } else {
+          templateDepth += 1;
+        }
+      } else if (closing) {
+        if (templateDepth === 0) {
+          if (name === "body") {
+            points.body.push(index);
+          } else if (name === "html") {
+            points.html.push(index);
+          }
         }
       } else if (RAW_TEXT_ELEMENTS.has(name)) {
         state = "rawtext";
@@ -137,6 +167,10 @@ function scanInjectionPoints(content: string): InjectionPoints {
       continue;
     }
 
+    // `plaintext` never closes: the rest of the document is its text.
+    if (rawTextElement === "plaintext") {
+      break;
+    }
     // Raw text: the browser ends it at the first matching close tag, regardless
     // of JS strings or quoted text inside.
     const close = lower.indexOf(`</${rawTextElement}`, index);

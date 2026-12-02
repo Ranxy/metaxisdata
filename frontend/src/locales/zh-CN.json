@@ -3401,7 +3401,7 @@
     "loadFailed": "加载分享的报告失败。",
     "readOnlyNotice": "这是通过链接分享的只读副本。",
     "signIn": "登录",
-    "signInToComment": "登录后可在工作区中打开。",
+    "signInToComment": "登录后可在工作区中阅读。",
     "unavailableDescription": "链接可能已过期、被撤销，或报告已被删除。",
     "unavailableTitle": "该链接不可用",
     "untitled": "未命名报告"
