@@ -3929,6 +3929,9 @@
     "notFoundDescription": "The report was deleted or never existed.",
     "notFoundTitle": "Report not found",
     "openCard": "Open report {title}",
+    "outline": {
+      "label": "Report outline"
+    },
     "owned": "Owned by me",
     "ownedBy": "Owner: {name}",
     "permissionDeniedDescription": "You do not have access to this report.",

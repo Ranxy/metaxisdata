@@ -3929,6 +3929,9 @@
     "notFoundDescription": "报告已删除或不存在。",
     "notFoundTitle": "报告不存在",
     "openCard": "打开报告 {title}",
+    "outline": {
+      "label": "报告目录"
+    },
     "owned": "我拥有的",
     "ownedBy": "所有者：{name}",
     "permissionDeniedDescription": "你无权访问该报告。",

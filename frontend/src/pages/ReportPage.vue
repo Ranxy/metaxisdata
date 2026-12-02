@@ -145,6 +145,15 @@
 
       <template v-if="report">
         <div class="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row">
+          <!-- The outline only exists in annotation mode; the reading column
+               keeps its own max width on every other surface. -->
+          <ReportOutline
+            v-if="annotate && isMarkdown"
+            :items="outline"
+            class="hidden w-56 shrink-0 xl:sticky xl:top-4 xl:block xl:self-start"
+            @select="scrollToOutline"
+          />
+
           <div
             class="min-w-0 flex-1"
             :class="{ 'flex min-h-0 flex-col': isHtml }"
@@ -215,27 +224,52 @@
           </div>
 
           <ReportCommentsAside
-            v-if="annotate"
+            v-if="annotate && isDesktop"
             ref="commentsAside"
-            :comments="comments"
-            :loading="commentsLoading"
-            :error="commentsError"
-            :has-more="commentsNextToken !== ''"
-            :can-comment="canComment"
-            :pending-quote="pendingQuote"
-            :busy="commentBusy"
-            class="border-t pt-3 lg:w-80 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-4"
-            @create="createComment"
-            @reply="replyComment"
-            @edit="editComment"
-            @delete="deleteComment"
-            @resolve="resolveComment"
-            @locate="locateComment"
-            @load-more="loadMoreComments"
-            @filter-change="onFilterChange"
-            @cancel-pending="clearPendingSelection"
+            v-bind="commentsAsideProps"
+            v-on="commentsAsideEvents"
+            class="lg:w-80 lg:border-l lg:pl-4"
           />
         </div>
+
+        <!-- Below lg, annotation mode is a bottom drawer: opening it enters
+             annotation, and closing it (X, overlay or Esc) leaves it. The same
+             rail fills the drawer, so the panel's own header keeps the filter. -->
+        <Sheet
+          :open="annotate && !isDesktop"
+          @update:open="onDrawerOpen"
+        >
+          <SheetContent
+            side="bottom"
+            class="flex h-[75vh] flex-col gap-0 p-0"
+          >
+            <SheetHeader class="sr-only">
+              <SheetTitle>{{ t("report.comments.title") }}</SheetTitle>
+              <SheetDescription>
+                {{ t("report.comments.selectHint") }}
+              </SheetDescription>
+            </SheetHeader>
+            <ReportCommentsAside
+              v-if="annotate"
+              ref="commentsAside"
+              v-bind="commentsAsideProps"
+              v-on="commentsAsideEvents"
+              class="min-h-0 flex-1 rounded-none border-0 pr-10"
+            />
+          </SheetContent>
+        </Sheet>
+
+        <!-- Re-entering annotation after the drawer closed, without hunting for
+             the header action on a phone. -->
+        <Button
+          v-if="canAnnotate && !annotate && !isDesktop"
+          size="icon"
+          class="fixed right-4 bottom-4 z-30 shadow-e2"
+          :aria-label="t('report.comments.annotate')"
+          @click="toggleAnnotate"
+        >
+          <MessageSquarePlus class="h-4 w-4" />
+        </Button>
 
         <!-- A located markdown quote is highlighted in the page, not in the
              rendered DOM: wrapping or replacing nodes would re-render the
@@ -271,6 +305,7 @@
 <script setup lang="ts">
 import { create } from "@bufbuild/protobuf";
 import { Code } from "@connectrpc/connect";
+import { useMediaQuery } from "@vueuse/core";
 import {
   ArrowLeft,
   Download,
@@ -309,10 +344,18 @@ import PageState from "@/components/common/PageState.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import HtmlReportViewer from "@/components/report/HtmlReportViewer.vue";
 import ReportCommentsAside from "@/components/report/ReportCommentsAside.vue";
+import ReportOutline from "@/components/report/ReportOutline.vue";
 import ReportShareDialog from "@/components/report/ReportShareDialog.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { useErrorMessage } from "@/composables/useErrorHandler";
 import type { ReportHtmlRect } from "@/composables/useReportHtmlBridge";
 import { notify } from "@/lib/notify";
@@ -320,7 +363,9 @@ import { anchorForHtmlSelection } from "@/lib/reportHtml";
 import {
   anchorForMarkdownSelection,
   locateMarkdownAnchor,
+  markdownOutline,
   prepareReportMarkdown,
+  type ReportOutlineItem,
 } from "@/lib/reportMarkdown";
 import {
   type Report,
@@ -464,6 +509,64 @@ const markdownRoot = computed((): HTMLElement | undefined => {
   }
   return (element?.$el as HTMLElement | undefined) ?? undefined;
 });
+
+/** Below lg the comment rail is a bottom drawer instead of a side panel. */
+const isDesktop = useMediaQuery("(min-width: 1024px)");
+
+const outline = ref<ReportOutlineItem[]>([]);
+
+/**
+ * The outline is derived from the rendered document, not the markdown source,
+ * so it waits one tick for the panel to paint. Recomputing on annotate covers a
+ * report whose markdown chunk finished loading after the content watcher ran.
+ */
+async function refreshOutline(): Promise<void> {
+  await nextTick();
+  const root = markdownRoot.value;
+  outline.value =
+    isMarkdown.value && root !== undefined ? markdownOutline(root) : [];
+}
+
+watch([displayContent, report, annotate], () => void refreshOutline(), {
+  flush: "post",
+});
+
+/** Clicking a heading scrolls the rendered heading into view. */
+function scrollToOutline(id: string): void {
+  const root = markdownRoot.value;
+  if (root === undefined) {
+    return;
+  }
+  locateMarkdownAnchor(root, { sectionId: id });
+}
+
+/** Closing the drawer (X, overlay or Esc) is also leaving annotation mode. */
+function onDrawerOpen(open: boolean): void {
+  annotate.value = open;
+}
+
+/** The desktop panel and the narrow drawer bind the same state and handlers. */
+const commentsAsideProps = computed(() => ({
+  comments: comments.value,
+  loading: commentsLoading.value,
+  error: commentsError.value,
+  hasMore: commentsNextToken.value !== "",
+  canComment: canComment.value,
+  pendingQuote: pendingQuote.value,
+  busy: commentBusy.value,
+}));
+
+const commentsAsideEvents = {
+  create: createComment,
+  reply: replyComment,
+  edit: editComment,
+  delete: deleteComment,
+  resolve: resolveComment,
+  locate: locateComment,
+  loadMore: loadMoreComments,
+  filterChange: onFilterChange,
+  cancelPending: clearPendingSelection,
+};
 
 /** The viewer exposes its bridge API through a template ref callback. */
 function bindHtmlViewer(
