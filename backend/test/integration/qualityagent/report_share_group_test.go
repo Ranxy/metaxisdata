@@ -7,11 +7,13 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/component/filestore"
@@ -158,10 +160,11 @@ func TestReportShareWriteRefusesAGroupDeletedBeforeTheWrite(t *testing.T) {
 	})
 
 	member := common.FormatUserUID(1)
-	require.NoError(t, testEnv.Store.ReplaceReportShares(ctx, row.ID, []string{member}, false, 0))
+	_, err = testEnv.Store.ReplaceReportShares(ctx, row.ID, []string{member}, false, 0)
+	require.NoError(t, err)
 
 	missingEmail := fmt.Sprintf("it-share-missing-%d@example.com", time.Now().UnixNano())
-	err = testEnv.Store.ReplaceReportShares(ctx, row.ID, []string{member, "groups/" + missingEmail}, false, 0)
+	_, err = testEnv.Store.ReplaceReportShares(ctx, row.ID, []string{member, "groups/" + missingEmail}, false, 0)
 	require.ErrorIs(t, err, store.ErrReportShareGroupGone)
 
 	shares, err := testEnv.Store.ListReportShares(ctx, row.ID)
@@ -328,4 +331,88 @@ func TestGroupDeleteSerializesWithACreateGrant(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, deleted)
 	require.Empty(t, guard.GrantScopes)
+}
+
+// Two identical share writes racing must ring the new member's inbox once: the
+// added set is computed under the report row lock, so the writer that commits
+// second sees the member already there. A caller-side pre-read of the members
+// reads the same old list in both requests and rings twice.
+func TestConcurrentShareWritesNotifyTheNewMemberOnce(t *testing.T) {
+	require.NotNil(t, testEnv)
+	ctx := context.Background()
+	adminToken := testEnv.AdminToken()
+	db := testEnv.Store.GetDB()
+	httpClient := &http.Client{Timeout: 30 * time.Second}
+	reports := v1connect.NewReportServiceClient(httpClient, testEnv.BaseURL)
+	users := v1connect.NewUserServiceClient(httpClient, testEnv.BaseURL)
+	workspaceID, err := testEnv.Store.GetWorkspaceID(ctx)
+	require.NoError(t, err)
+
+	email := fmt.Sprintf("it-share-notify-%d@example.com", time.Now().UnixNano())
+	const password = "Integration-Password-1!"
+	createdUser, err := users.CreateUser(ctx, withToken(adminToken, &v1pb.CreateUserRequest{
+		User: &v1pb.User{Email: email, Title: "Notified reader", Password: password, UserType: v1pb.UserType_END_USER},
+	}))
+	require.NoError(t, err)
+	readerID, err := common.GetUserID(createdUser.Msg.GetName())
+	require.NoError(t, err)
+	admin, err := users.GetCurrentUser(ctx, withToken(adminToken, &emptypb.Empty{}))
+	require.NoError(t, err)
+	adminID, err := common.GetUserID(admin.Msg.GetName())
+	require.NoError(t, err)
+
+	content := []byte("# Shared report\n")
+	resourceID, err := common.RandomString(12)
+	require.NoError(t, err)
+	sum := sha256.Sum256(content)
+	row, created, err := testEnv.Store.CreateReport(ctx, &store.ReportMessage{
+		ResourceID:       resourceID,
+		WorkspaceID:      workspaceID,
+		OwnerPrincipalID: int32(adminID),
+		Source:           store.ReportSourceSystem,
+		Title:            "Shared report",
+		ContentType:      "text/markdown",
+		SizeBytes:        int64(len(content)),
+		SHA256:           sum[:],
+		BlobStore:        filestore.BackendPostgres,
+		BlobKey:          resourceID,
+		IdempotencyKey:   "it-share-notify:" + resourceID,
+	})
+	require.NoError(t, err)
+	require.True(t, created)
+	require.NoError(t, testEnv.Store.PutFileBlob(ctx, resourceID, content))
+	require.NoError(t, testEnv.Store.MarkReportReady(ctx, row.ID))
+	reportName := common.FormatReport(workspaceID, resourceID)
+	t.Cleanup(func() {
+		background := context.Background()
+		_, _ = db.ExecContext(background, `DELETE FROM notification WHERE recipient_id = $1`, readerID)
+		_, _ = db.ExecContext(background, `DELETE FROM report_share WHERE report_id = $1`, row.ID)
+		_, _ = db.ExecContext(background, `DELETE FROM report WHERE id = $1`, row.ID)
+		_ = testEnv.Store.DeleteFileBlob(background, resourceID)
+	})
+
+	member := common.FormatUserUID(readerID)
+	var waiting sync.WaitGroup
+	writeErrs := make([]error, 2)
+	for index := range writeErrs {
+		waiting.Add(1)
+		go func() {
+			defer waiting.Done()
+			_, writeErrs[index] = reports.SetReportSharing(ctx, withToken(adminToken, &v1pb.SetReportSharingRequest{
+				Report:  reportName,
+				Members: []string{member},
+			}))
+		}()
+	}
+	waiting.Wait()
+	for _, writeErr := range writeErrs {
+		require.NoError(t, writeErr, "both identical share writes succeed")
+	}
+
+	var notifications int
+	require.NoError(t, db.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM notification
+		WHERE recipient_id = $1 AND payload->>'type' = 'NOTIFICATION_TYPE_REPORT'
+			AND payload->'report'->>'kind' = 'REPORT_NOTIFICATION_KIND_SHARED'`, readerID).Scan(&notifications))
+	require.Equal(t, 1, notifications, "two concurrent share writes add the member once and ring once")
 }

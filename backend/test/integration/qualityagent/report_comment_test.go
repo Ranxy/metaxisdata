@@ -261,8 +261,8 @@ func TestQualityAgentHTTPReportComments(t *testing.T) {
 	}
 
 	// Removing a share and adding it back makes the recipient new again, so the
-	// doorbell must ring again; a retried request would not, because it re-reads
-	// the members and nobody is new.
+	// doorbell must ring again; a retried request would not, because the replace
+	// reports no addition and no notification is attempted.
 	_, err = reports.SetReportSharing(ctx, withToken(adminToken, &v1pb.SetReportSharingRequest{
 		Report: reportName,
 	}))
