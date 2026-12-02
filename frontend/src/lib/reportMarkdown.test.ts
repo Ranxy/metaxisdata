@@ -154,6 +154,69 @@ describe("anchorForMarkdownSelection", () => {
     outside.remove();
     root.remove();
   });
+
+  it("ignores a selection that is only whitespace", () => {
+    const root = renderReport();
+    selectText(root, " ");
+    expect(anchorForMarkdownSelection(root)).toBeUndefined();
+    root.remove();
+  });
+
+  it("anchors a selection that starts at the end of a text node", () => {
+    const root = renderReport();
+    const paragraph = root.querySelector("p") as HTMLElement;
+    const nodes: Text[] = [];
+    const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+    for (
+      let node = walker.nextNode();
+      node !== null;
+      node = walker.nextNode()
+    ) {
+      nodes.push(node as Text);
+    }
+    const range = document.createRange();
+    range.setStart(nodes[0], (nodes[0].textContent ?? "").length);
+    range.setEnd(nodes[1], 4);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    const info = anchorForMarkdownSelection(root);
+    expect(info?.anchor.quote).toContain("fact");
+    expect(info?.anchor.charOffset).toBeGreaterThanOrEqual(0);
+    root.remove();
+  });
+
+  it("anchors a selection that starts on an element boundary", () => {
+    const root = renderReport();
+    const paragraph = root.querySelector("p") as HTMLElement;
+    const range = document.createRange();
+    range.setStart(paragraph, 0);
+    range.setEnd(paragraph, paragraph.childNodes.length);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    const info = anchorForMarkdownSelection(root);
+    expect(info?.anchor.quote).toContain("The first");
+    root.remove();
+  });
+
+  it("anchors a selection that starts on an element without text", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "<h2>Overview</h2><p>alpha beta</p><hr><p>gamma delta</p>";
+    document.body.appendChild(root);
+    const paragraphs = root.querySelectorAll("p");
+    const range = document.createRange();
+    range.setStart(root.querySelector("hr") as HTMLElement, 0);
+    range.setEnd(paragraphs[1].firstChild as Text, 5);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    const info = anchorForMarkdownSelection(root);
+    expect(info).toBeDefined();
+    expect(info?.anchor.quote).toContain("gamma");
+    expect(info?.anchor.charOffset).toBe(0);
+    root.remove();
+  });
 });
 
 describe("locateMarkdownAnchor", () => {
@@ -313,6 +376,13 @@ describe("locateMarkdownAnchor", () => {
     });
     expect(located.heading).toBeUndefined();
     expect(located.range?.toString()).toBe("ten percent");
+    root.remove();
+  });
+
+  it("does nothing for a quote that normalizes to nothing", () => {
+    const root = renderReport();
+    const located = locateMarkdownAnchor(root, { quote: "   " });
+    expect(located.range).toBeUndefined();
     root.remove();
   });
 });
