@@ -201,10 +201,19 @@ func TestQualityAgentHTTPReportComments(t *testing.T) {
 	require.Len(t, all.Msg.GetComments(), 2)
 
 	// The owner may delete another person's thread; the notification rows exist.
+	// Delete the root first, while its reply is still a live row: every read hides
+	// a reply whose root is gone, so the report's counts must be zero. (Deleting the
+	// reply first would make the count zero even if the count query still counted
+	// hidden replies.)
+	_, err = reports.DeleteReportComment(ctx, withToken(adminToken, &v1pb.DeleteReportCommentRequest{Name: root.Msg.GetName()}))
+	require.NoError(t, err)
+	afterDelete, err := reports.GetReport(ctx, withToken(adminToken, &v1pb.GetReportRequest{Name: reportName}))
+	require.NoError(t, err)
+	require.Zero(t, afterDelete.Msg.GetCommentCount(),
+		"a reply hidden by its deleted root must not be counted")
+	require.Zero(t, afterDelete.Msg.GetUnresolvedCommentCount())
 	_, err = reports.DeleteReportComment(ctx, withToken(adminToken, &v1pb.DeleteReportCommentRequest{Name: reply.Msg.GetName()}))
-	require.NoError(t, err)
-	_, err = reports.DeleteReportComment(ctx, withToken(authorToken, &v1pb.DeleteReportCommentRequest{Name: root.Msg.GetName()}))
-	require.NoError(t, err)
+	require.NoError(t, err, "delete the reply the deleted root hid")
 
 	// The audit ledger records the writes and never the prose.
 	var leaked int
@@ -230,13 +239,6 @@ func TestQualityAgentHTTPReportComments(t *testing.T) {
 		SELECT COUNT(*) FROM audit_log WHERE payload->>'method' = $1`,
 		"/metaxisdata.v1.ReportService/CreateReportComment").Scan(&audited))
 	require.NotZero(t, audited)
-
-	// A deleted thread is invisible to every read, so the report's count must not
-	// keep counting the replies it hid.
-	afterDelete, err := reports.GetReport(ctx, withToken(adminToken, &v1pb.GetReportRequest{Name: reportName}))
-	require.NoError(t, err)
-	require.Zero(t, afterDelete.Msg.GetCommentCount())
-	require.Zero(t, afterDelete.Msg.GetUnresolvedCommentCount())
 
 	// Sharing rang the new reader's inbox, and the comment/rereply/resolve
 	// notifications reached their recipients.
@@ -432,13 +434,19 @@ func TestQualityAgentHTTPReportCommentPagesAreNewestFirst(t *testing.T) {
 	require.Equal(t, newer.GetName(), first.Msg.GetComments()[0].GetName(), "the newest thread is first")
 	require.NotEmpty(t, first.Msg.GetNextPageToken())
 
+	// Delete the thread the first page showed before reading the next page: a
+	// cursor names the last thread read, so the deletion cannot shift the window
+	// and skip the older thread the way an offset would.
+	_, err = reports.DeleteReportComment(ctx, withToken(adminToken, &v1pb.DeleteReportCommentRequest{Name: newer.GetName()}))
+	require.NoError(t, err, "delete the thread the first page showed")
+
 	second, err := reports.ListReportComments(ctx, withToken(adminToken, &v1pb.ListReportCommentsRequest{
 		Parent:    reportName,
 		PageSize:  1,
 		PageToken: first.Msg.GetNextPageToken(),
 	}))
 	require.NoError(t, err)
-	require.Len(t, second.Msg.GetComments(), 2, "the older thread and its reply")
+	require.Len(t, second.Msg.GetComments(), 2, "the older thread and its reply, none skipped by the delete")
 	require.Equal(t, older.GetName(), second.Msg.GetComments()[0].GetName())
 	require.Equal(t, reply.Msg.GetName(), second.Msg.GetComments()[1].GetName(),
 		"a thread's replies stay in creation order under it")

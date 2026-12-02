@@ -172,8 +172,11 @@ link, a READY report and the workspace switch, and `SharedReport` is its whiteli
   because every read starts from live roots, and the report's comment counts exclude
   those hidden replies so the badge and the rail agree. The list pages thread roots
   **newest first**, so a just-created thread is on the first page; a page's replies
-  ride along with their root in creation order, and the next-page token counts roots
-  only, never the reply rows.
+  ride along with their root in creation order. The next-page token is a keyset
+  cursor naming the last root the page returned, not a row offset, so a thread
+  deleted between two pages cannot shift the window and skip the thread after it;
+  the size bounds (50 by default, at most 100) belong to the comment list, not to
+  the shared list pager.
 - A mutation does not re-read the list: a new root is merged at the top and a reply
   under its thread, which is why sending keeps the pages the reader already loaded
   (and why the rail shows loaded-of-total from `comment_count`). A deep link walks

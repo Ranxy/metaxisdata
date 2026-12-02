@@ -1,12 +1,15 @@
 package v1
 
 import (
+	"encoding/base64"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
+	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
 // Every list method shares one page-token format. These cases pin the size
@@ -196,5 +199,60 @@ func TestLineagePageOffset(t *testing.T) {
 		_, err := lineagePageOffset(0, "not-a-token")
 		require.Error(t, err)
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	})
+}
+
+// The comment rail pages by keyset, not offset: a thread deleted between two
+// pages must not shift the window and skip the thread after it. These cases pin
+// the token round-trip, the documented size bounds and the refusal of a token
+// that is not a cursor.
+func TestReportCommentPageCursor(t *testing.T) {
+	t.Parallel()
+
+	t.Run("the cursor round-trips", func(t *testing.T) {
+		t.Parallel()
+		position := time.Date(2026, time.October, 31, 9, 30, 0, 123456000, time.UTC)
+		page, err := parseReportCommentPage(
+			encodeReportCommentCursor(store.ReportCommentCursor{CreatedAt: position, ID: 42}), 20)
+		require.NoError(t, err)
+		require.Equal(t, 20, page.limit)
+		require.NotNil(t, page.before)
+		require.True(t, position.Equal(page.before.CreatedAt))
+		require.Equal(t, int64(42), page.before.ID)
+	})
+
+	t.Run("an empty token asks for the first page at the default size", func(t *testing.T) {
+		t.Parallel()
+		page, err := parseReportCommentPage("", 0)
+		require.NoError(t, err)
+		require.Equal(t, reportCommentDefaultPageSize, page.limit)
+		require.Nil(t, page.before)
+	})
+
+	t.Run("the size clamps to the documented bounds", func(t *testing.T) {
+		t.Parallel()
+		page, err := parseReportCommentPage("", 5)
+		require.NoError(t, err)
+		require.Equal(t, 5, page.limit)
+		page, err = parseReportCommentPage("", 500)
+		require.NoError(t, err)
+		require.Equal(t, reportCommentMaximumPageSize, page.limit)
+	})
+
+	t.Run("a token that is not a cursor is refused", func(t *testing.T) {
+		t.Parallel()
+		for name, token := range map[string]string{
+			"not base64":    "not base64!",
+			"no separator":  base64.RawURLEncoding.EncodeToString([]byte("nonsense")),
+			"no comment id": base64.RawURLEncoding.EncodeToString([]byte("2026-10-31T09:30:00Z|0")),
+			"no timestamp":  base64.RawURLEncoding.EncodeToString([]byte("not-a-time|7")),
+			"negative id":   base64.RawURLEncoding.EncodeToString([]byte("2026-10-31T09:30:00Z|-1")),
+		} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				_, err := parseReportCommentPage(token, 20)
+				require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+			})
+		}
 	})
 }
