@@ -153,6 +153,7 @@ func (s *ReportService) CreateReportComment(ctx context.Context, req *connect.Re
 			return nil, connectErrorInvalid("a reply must answer a thread, not another reply")
 		}
 		input.ParentID = root.ID
+		input.MaxThreadReplies = report.MaxThreadReplies
 		parentName = common.FormatReportComment(workspaceID, message.ResourceID, root.ResourceID)
 	} else {
 		format, ok := report.FormatForContentType(message.ContentType)
@@ -175,6 +176,11 @@ func (s *ReportService) CreateReportComment(ctx context.Context, req *connect.Re
 	if err != nil {
 		if common.ErrorCode(err) == common.NotFound {
 			return nil, commentNotFound(resourceID)
+		}
+		if errors.Is(err, store.ErrReportCommentReplyLimit) {
+			// The thread is full: an actionable precondition, not an internal
+			// failure. The rail shows the server wording.
+			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 		}
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to create the comment"))
 	}

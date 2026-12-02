@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"time"
 
 	"github.com/lib/pq"
@@ -30,6 +31,10 @@ type ReportCommentMessage struct {
 	CreatedAt             time.Time
 	UpdatedAt             time.Time
 	DeletedAt             *time.Time
+	// MaxThreadReplies bounds a reply's thread; zero means the caller enforces no
+	// per-thread cap. It is a field rather than a store constant because the limit
+	// is a product rule that lives with the report component.
+	MaxThreadReplies int
 }
 
 // ReportCommentCounts is one report's comment summary: every live comment
@@ -38,6 +43,10 @@ type ReportCommentCounts struct {
 	Total      int32
 	Unresolved int32
 }
+
+// ErrReportCommentReplyLimit reports a thread that already holds its maximum
+// number of replies. The caller maps it to a precondition the reader can act on.
+var ErrReportCommentReplyLimit = errors.New("the thread has reached its reply limit")
 
 const reportCommentColumns = `id, resource_id, report_id, COALESCE(parent_id, 0),
 	author_principal_id, body, anchor_kind, anchor_selector, quoted_text,
@@ -81,6 +90,17 @@ func (s *Store) CreateReportComment(ctx context.Context, message *ReportCommentM
 		}
 		if parentParentID != 0 || parentDeletedAt != nil {
 			return nil, common.Errorf(common.Invalid, "a reply must answer a thread, not another reply")
+		}
+		if message.MaxThreadReplies > 0 {
+			var replies int
+			if err := tx.QueryRowContext(ctx,
+				`SELECT COUNT(*) FROM report_comment WHERE parent_id = $1 AND deleted_at IS NULL`,
+				message.ParentID).Scan(&replies); err != nil {
+				return nil, errors.Wrap(err, "failed to count the thread's replies")
+			}
+			if replies >= message.MaxThreadReplies {
+				return nil, fmt.Errorf("%w (%d); start a new thread for a new subject", ErrReportCommentReplyLimit, message.MaxThreadReplies)
+			}
 		}
 	}
 	selector := message.AnchorSelector

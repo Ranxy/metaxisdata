@@ -16,6 +16,7 @@ import (
 
 	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/component/filestore"
+	reportcomponent "github.com/Ranxy/metaxisdata/backend/component/report"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/generated-go/v1/v1connect"
 	"github.com/Ranxy/metaxisdata/backend/store"
@@ -442,4 +443,87 @@ func TestQualityAgentHTTPReportCommentPagesAreNewestFirst(t *testing.T) {
 	require.Equal(t, reply.Msg.GetName(), second.Msg.GetComments()[1].GetName(),
 		"a thread's replies stay in creation order under it")
 	require.Empty(t, second.Msg.GetNextPageToken())
+}
+
+// A thread holds at most report.MaxThreadReplies replies: the page returns every
+// reply of each root on its page, so an unbounded thread would make every later
+// read of that page unbounded. The refusal is an actionable precondition, and a
+// deleted reply frees a slot because only live replies count.
+func TestQualityAgentHTTPReportCommentThreadHasAReplyLimit(t *testing.T) {
+	require.NotNil(t, testEnv)
+	ctx := context.Background()
+	adminToken := testEnv.AdminToken()
+	httpClient := &http.Client{Timeout: 30 * time.Second}
+	reports := v1connect.NewReportServiceClient(httpClient, testEnv.BaseURL)
+	users := v1connect.NewUserServiceClient(httpClient, testEnv.BaseURL)
+
+	workspaceID, err := testEnv.Store.GetWorkspaceID(ctx)
+	require.NoError(t, err)
+	admin, err := users.GetCurrentUser(ctx, withToken(adminToken, &emptypb.Empty{}))
+	require.NoError(t, err)
+	adminID, err := common.GetUserID(admin.Msg.GetName())
+	require.NoError(t, err)
+
+	content := []byte("# Threaded report\n\n## Details\n\nten percent\n")
+	resourceID, err := common.RandomString(12)
+	require.NoError(t, err)
+	sum := sha256.Sum256(content)
+	row, created, err := testEnv.Store.CreateReport(ctx, &store.ReportMessage{
+		ResourceID:       resourceID,
+		WorkspaceID:      workspaceID,
+		OwnerPrincipalID: int32(adminID),
+		Source:           store.ReportSourceSystem,
+		Title:            "Threaded report",
+		ContentType:      "text/markdown",
+		SizeBytes:        int64(len(content)),
+		SHA256:           sum[:],
+		BlobStore:        filestore.BackendPostgres,
+		BlobKey:          resourceID,
+		IdempotencyKey:   "it-report-reply-limit:" + resourceID,
+	})
+	require.NoError(t, err)
+	require.True(t, created)
+	reportName := common.FormatReport(workspaceID, resourceID)
+	require.NoError(t, testEnv.Store.PutFileBlob(ctx, resourceID, content))
+	require.NoError(t, testEnv.Store.MarkReportReady(ctx, row.ID))
+	t.Cleanup(func() {
+		cleanupCtx := context.Background()
+		_, _ = testEnv.Store.GetDB().ExecContext(cleanupCtx, `DELETE FROM report WHERE id = $1`, row.ID)
+		_ = testEnv.Store.DeleteFileBlob(cleanupCtx, resourceID)
+	})
+
+	root, err := reports.CreateReportComment(ctx, withToken(adminToken, &v1pb.CreateReportCommentRequest{
+		Parent:      reportName,
+		MessageBody: "the thread",
+		Anchor:      &v1pb.ReportAnchor{Kind: "markdown", Quote: "ten percent", SectionId: "md-2-details"},
+	}))
+	require.NoError(t, err)
+	reply := func(body string) (*v1pb.ReportComment, error) {
+		created, err := reports.CreateReportComment(ctx, withToken(adminToken, &v1pb.CreateReportCommentRequest{
+			Parent:      reportName,
+			MessageBody: body,
+			ReplyTo:     root.Msg.GetName(),
+		}))
+		if err != nil {
+			return nil, err
+		}
+		return created.Msg, nil
+	}
+	var firstReply *v1pb.ReportComment
+	for index := 0; index < reportcomponent.MaxThreadReplies; index++ {
+		created, err := reply(fmt.Sprintf("reply %d", index))
+		require.NoError(t, err, "reply %d is inside the limit", index)
+		if index == 0 {
+			firstReply = created
+		}
+	}
+	_, err = reply("one reply too many")
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	require.ErrorContains(t, err, "reply limit")
+
+	// Only live replies count: deleting one reopens the slot.
+	_, err = reports.DeleteReportComment(ctx, withToken(adminToken, &v1pb.DeleteReportCommentRequest{Name: firstReply.GetName()}))
+	require.NoError(t, err)
+	_, err = reply("back inside the limit")
+	require.NoError(t, err)
 }
