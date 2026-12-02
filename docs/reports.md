@@ -41,7 +41,7 @@ A public link lets **anyone holding it** read the report without signing in. It 
 
 ## Comments
 
-The **Annotate** action opens the comment rail (a side panel on a wide screen, a sheet from the bottom on a narrow one). Select text in a Markdown or HTML report, write the comment, and send it; the comment stores the selected text and its location, so reopening the report can find it again. Clicking a comment scrolls to the quoted text and highlights it; clicking an outline entry scrolls to that heading.
+The **Annotate** action opens the comment rail (a side panel on a wide screen, a sheet from the bottom on a narrow one). Select text in a Markdown or HTML report, write the comment, and send it; the comment stores the selected text and its location, so reopening the report can find it again. The rail lists the newest threads first and keeps a just-sent comment in place instead of reloading to the top of the list. Clicking a comment scrolls to the quoted text and highlights it; clicking an outline entry scrolls to that heading. A notification link opens the thread it names even when that thread is older than the first page of the rail.
 
 - Comments form threads: one root comment plus replies (two levels).
 - The author can edit a comment for 15 minutes; after that the comment stays readable but frozen.
