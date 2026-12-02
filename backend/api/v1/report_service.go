@@ -603,6 +603,11 @@ func (s *ReportService) SetReportSharing(ctx context.Context, req *connect.Reque
 		if common.ErrorCode(err) == common.NotFound {
 			return nil, reportNotFound(message.ResourceID)
 		}
+		if errors.Is(err, store.ErrReportShareGroupGone) {
+			// The group was deleted after the member validation: the write changed
+			// nothing, so the dialog can reopen with a fresh member list.
+			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+		}
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to update the report sharing"))
 	}
 	message.WorkspaceVisible = req.Msg.GetWorkspaceVisible()

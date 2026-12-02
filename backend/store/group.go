@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 
@@ -244,20 +245,46 @@ func (s *Store) CreateGroup(ctx context.Context, group *GroupMessage) (*GroupMes
 	return group, nil
 }
 
-// DeleteGroup deletes a group. It reports whether a row was removed; callers
-// map false to NotFound.
-func (s *Store) DeleteGroup(ctx context.Context, email string) (bool, error) {
-	result, err := s.GetDB().ExecContext(ctx, `DELETE FROM user_group WHERE email = $1`, email)
+// DeleteGroupWhenUnshared deletes a group only when no report share names it.
+// The check and the delete are one transaction: the group row is locked FOR
+// UPDATE and the shares are counted under that lock, so a concurrent
+// ReplaceReportShares either commits its share first (this delete sees it and
+// refuses) or waits for this lock and then finds the group gone. Without the
+// lock the delete could pass the count and still race an incoming share, leaving
+// a row that points at the deleted group and resurrecting access if the email is
+// re-created.
+//
+// It reports whether a row was deleted and how many shares still reference it;
+// deleted=false with shared=0 means the group does not exist.
+func (s *Store) DeleteGroupWhenUnshared(ctx context.Context, email string) (deleted bool, shared int64, err error) {
+	tx, err := s.GetDB().BeginTx(ctx, nil)
 	if err != nil {
-		return false, err
+		return false, 0, errors.Wrap(err, "failed to begin the group delete")
 	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return false, err
+	defer func() { _ = tx.Rollback() }()
+
+	var lockedEmail string
+	if err := tx.QueryRowContext(ctx,
+		`SELECT email FROM user_group WHERE email = $1 FOR UPDATE`, email).Scan(&lockedEmail); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, 0, nil
+		}
+		return false, 0, errors.Wrap(err, "failed to lock the group")
+	}
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM report_share WHERE member = $1`, "groups/"+email).Scan(&shared); err != nil {
+		return false, 0, errors.Wrap(err, "failed to count the group report shares")
+	}
+	if shared > 0 {
+		return false, shared, nil
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM user_group WHERE email = $1`, email); err != nil {
+		return false, 0, errors.Wrap(err, "failed to delete the group")
+	}
+	if err := tx.Commit(); err != nil {
+		return false, 0, errors.Wrap(err, "failed to commit the group delete")
 	}
 	s.groupCache.Remove(email)
-	if affected > 0 {
-		s.bumpAuthorizationGeneration()
-	}
-	return affected > 0, nil
+	s.bumpAuthorizationGeneration()
+	return true, 0, nil
 }
