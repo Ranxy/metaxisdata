@@ -279,21 +279,6 @@ func TestQualityAgentHTTPReportComments(t *testing.T) {
 			AND payload->'report'->>'kind' = 'REPORT_NOTIFICATION_KIND_SHARED'`,
 		authorID).Scan(&sharedCount))
 	require.Equal(t, 2, sharedCount, "a re-added member is notified again")
-
-	// Turning commenting off keeps the thread readable and refuses new comments.
-	_, err = testEnv.Store.GetDB().ExecContext(ctx, `UPDATE report SET comments_enabled = FALSE WHERE id = $1`, row.ID)
-	require.NoError(t, err)
-	_, err = reports.CreateReportComment(ctx, withToken(authorToken, &v1pb.CreateReportCommentRequest{
-		Parent:      reportName,
-		MessageBody: "one more",
-		Anchor:      anchor,
-	}))
-	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
-	_, err = reports.ListReportComments(ctx, withToken(authorToken, &v1pb.ListReportCommentsRequest{
-		Parent:          reportName,
-		IncludeResolved: true,
-	}))
-	require.NoError(t, err, "comments stay readable when new ones are closed")
 }
 
 // A reader who cannot see the report cannot see or write its comments, and the

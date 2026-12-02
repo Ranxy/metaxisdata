@@ -238,17 +238,13 @@ func requireInvalidArgument(t *testing.T, err error) {
 func TestReportViewerPermissionsUseTheShortClientNames(t *testing.T) {
 	t.Parallel()
 
-	report := &store.ReportMessage{OwnerPrincipalID: 7, CommentsEnabled: true}
+	viewer := &store.ReportMessage{OwnerPrincipalID: 7}
 	require.Equal(t, []string{"manageAll", "manage", "comment", "read"},
-		reportViewerPermissions(1, report, true))
+		reportViewerPermissions(1, viewer, true))
 	require.Equal(t, []string{"manage", "comment", "read"},
-		reportViewerPermissions(7, report, false))
+		reportViewerPermissions(7, viewer, false))
 	require.Equal(t, []string{"comment", "read"},
-		reportViewerPermissions(9, report, false))
-
-	closed := &store.ReportMessage{OwnerPrincipalID: 7, CommentsEnabled: false}
-	require.Equal(t, []string{"manage", "read"}, reportViewerPermissions(7, closed, false))
-	require.Equal(t, []string{"read"}, reportViewerPermissions(9, closed, false))
+		reportViewerPermissions(9, viewer, false))
 }
 
 // A comment's actions are the short names comment, edit, delete and resolve;
@@ -257,7 +253,7 @@ func TestCommentPermissions(t *testing.T) {
 	t.Parallel()
 
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-	report := &store.ReportMessage{OwnerPrincipalID: 7, CommentsEnabled: true}
+	report := &store.ReportMessage{OwnerPrincipalID: 7}
 	root := &store.ReportCommentMessage{AuthorPrincipalID: 9, CreatedAt: now.Add(-time.Minute)}
 	reply := &store.ReportCommentMessage{ParentID: 1, AuthorPrincipalID: 9, CreatedAt: now.Add(-time.Minute)}
 	old := &store.ReportCommentMessage{AuthorPrincipalID: 9, CreatedAt: now.Add(-time.Hour)}
@@ -272,12 +268,6 @@ func TestCommentPermissions(t *testing.T) {
 		commentPermissions(7, report, root, false, now), "the owner acts on another person's thread")
 	require.Equal(t, []string{"comment", "delete", "resolve"},
 		commentPermissions(1, report, root, true, now), "an administrator acts on any thread")
-	require.Equal(t, []string{"delete", "resolve"},
-		commentPermissions(7, &store.ReportMessage{OwnerPrincipalID: 7}, root, false, now),
-		"comments disabled drops the comment action but keeps thread management")
-	require.Equal(t, []string{"edit", "delete", "resolve"},
-		commentPermissions(9, &store.ReportMessage{OwnerPrincipalID: 7}, root, false, now),
-		"the author may still edit and delete when comments are closed")
 }
 
 // A comment page is one page of roots with their replies; the extra root the

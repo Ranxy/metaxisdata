@@ -168,10 +168,6 @@ func (s *ReportService) CreateReportComment(ctx context.Context, req *connect.Re
 	if err != nil {
 		return nil, err
 	}
-	if !message.CommentsEnabled {
-		return nil, connect.NewError(connect.CodeFailedPrecondition,
-			errors.New("comments are turned off for this report"))
-	}
 	authorID := int32(currentUserID(ctx))
 	if authorID <= 0 {
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("a comment needs a signed-in author"))
@@ -454,9 +450,7 @@ func commentPermissions(callerID int32, message *store.ReportMessage, comment *s
 	owns := admin || (message.OwnerPrincipalID > 0 && callerID == message.OwnerPrincipalID)
 	author := callerID == comment.AuthorPrincipalID
 	permissions := make([]string, 0, 4)
-	if message.CommentsEnabled {
-		permissions = append(permissions, "comment")
-	}
+	permissions = append(permissions, "comment")
 	if author && now.Sub(comment.CreatedAt) <= report.CommentEditWindow {
 		permissions = append(permissions, "edit")
 	}

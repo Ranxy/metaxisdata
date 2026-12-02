@@ -40,7 +40,6 @@ type ReportMessage struct {
 	PeriodStart          *time.Time
 	PeriodEnd            *time.Time
 	WorkspaceVisible     bool
-	CommentsEnabled      bool
 	ReadyAt              *time.Time
 	IdempotencyKey       string
 	CreatedAt            time.Time
@@ -51,7 +50,7 @@ const reportColumns = `id, resource_id, workspace_id,
 	COALESCE(owner_principal_id, 0), COALESCE(created_by_principal_id, 0),
 	COALESCE(agent_id, 0), COALESCE(session_id, 0), source, title, summary,
 	content_type, size_bytes, sha256, blob_store, blob_key, period_start,
-	period_end, workspace_visible, comments_enabled, ready_at, idempotency_key,
+	period_end, workspace_visible, ready_at, idempotency_key,
 	created_at, deleted_at`
 
 // CreateReport inserts one report row in PENDING state. The caller stores the
@@ -405,7 +404,7 @@ func scanReportWithPrefix(row reportScanner, messageID *int64) (*ReportMessage, 
 		&message.AgentID, &message.SessionID, &message.Source, &message.Title,
 		&message.Summary, &message.ContentType, &message.SizeBytes, &message.SHA256,
 		&message.BlobStore, &message.BlobKey, &message.PeriodStart, &message.PeriodEnd,
-		&message.WorkspaceVisible, &message.CommentsEnabled, &message.ReadyAt,
+		&message.WorkspaceVisible, &message.ReadyAt,
 		&message.IdempotencyKey, &message.CreatedAt, &message.DeletedAt,
 	}
 	if messageID != nil {

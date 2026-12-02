@@ -34,7 +34,7 @@ vi.mock("@/components/common/AsyncMarkdown", () => ({
 
 const Dummy = { template: "<div />" };
 
-function sharedReport(viewer: ReportViewer, commentsEnabled = true) {
+function sharedReport(viewer: ReportViewer) {
   return create(SharedReportSchema, {
     title: "Weekly quality",
     format: create(ReportFormatSchema, {
@@ -43,7 +43,6 @@ function sharedReport(viewer: ReportViewer, commentsEnabled = true) {
     }),
     sizeBytes: 2048n,
     ownerDisplayName: "Ada",
-    commentsEnabled,
     createTime: timestampFromDate(new Date("2026-11-07T10:00:00Z")),
   });
 }
@@ -91,27 +90,6 @@ describe("PublicReportPage", () => {
     expect(wrapper.find('a[href="/reports"]').exists()).toBe(true);
     expect(mocks.getSharedReport).toHaveBeenCalledWith("7fJt0Q-token");
     expect(mocks.getSharedReportContent).toHaveBeenCalledWith("7fJt0Q-token");
-    wrapper.unmount();
-  });
-
-  it("shows only the read-only notice when the report does not accept comments", async () => {
-    mocks.getSharedReport.mockResolvedValue(
-      sharedReport(ReportViewer.MARKDOWN, false)
-    );
-    mocks.getSharedReportContent.mockResolvedValue({
-      bytes: new TextEncoder().encode("# Weekly quality\n\nAll good."),
-      contentType: "text/markdown",
-    });
-    const wrapper = await mountPage();
-
-    expect(wrapper.text()).toContain(
-      "This is a read-only copy shared by link."
-    );
-    // The sign-in offer promises commenting, so it is not made.
-    expect(wrapper.text()).not.toContain(
-      "Sign in to read it in your workspace"
-    );
-    expect(wrapper.find('a[href="/reports"]').exists()).toBe(false);
     wrapper.unmount();
   });
 

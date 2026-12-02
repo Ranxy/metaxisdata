@@ -347,8 +347,9 @@ type Report struct {
 	// The covered period, for a patrol or export report; unset otherwise.
 	PeriodStart *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=period_start,json=periodStart,proto3" json:"period_start,omitempty"`
 	PeriodEnd   *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=period_end,json=periodEnd,proto3" json:"period_end,omitempty"`
-	// What the caller may do with this report. Derived from the object decision,
-	// never from the workspace baseline.
+	// What the caller may do with this report, as the closed set of action short
+	// names the API uses for reports: read, comment, manage, manageAll. Derived from
+	// the object decision, never from the workspace baseline.
 	ViewerPermissions []string `protobuf:"bytes,14,rep,name=viewer_permissions,json=viewerPermissions,proto3" json:"viewer_permissions,omitempty"`
 	// Present only for the owner and administrators; another reader sees only
 	// shared_with_you.
@@ -356,9 +357,6 @@ type Report struct {
 	// True when this report reached the caller through a share or workspace
 	// visibility rather than ownership.
 	SharedWithYou bool `protobuf:"varint,16,opt,name=shared_with_you,json=sharedWithYou,proto3" json:"shared_with_you,omitempty"`
-	// Whether new comments may be created on the report. Existing comments stay
-	// readable either way.
-	CommentsEnabled bool `protobuf:"varint,17,opt,name=comments_enabled,json=commentsEnabled,proto3" json:"comments_enabled,omitempty"`
 	// How many comment threads and replies the report has, deleted ones excluded.
 	CommentCount int32 `protobuf:"varint,18,opt,name=comment_count,json=commentCount,proto3" json:"comment_count,omitempty"`
 	// How many of the report's threads are still open.
@@ -508,13 +506,6 @@ func (x *Report) GetSharing() *ReportSharing {
 func (x *Report) GetSharedWithYou() bool {
 	if x != nil {
 		return x.SharedWithYou
-	}
-	return false
-}
-
-func (x *Report) GetCommentsEnabled() bool {
-	if x != nil {
-		return x.CommentsEnabled
 	}
 	return false
 }
@@ -971,8 +962,9 @@ type ReportComment struct {
 	UpdateTime *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
 	// True when the body was edited after it was written.
 	Edited bool `protobuf:"varint,12,opt,name=edited,proto3" json:"edited,omitempty"`
-	// What the caller may do with this comment: a subset of comment, edit,
-	// delete and resolve. The client never guesses from the author or the owner.
+	// What the caller may do with this comment, as the closed set of action short
+	// names: comment, edit, delete, resolve. The client never guesses from the
+	// author or the owner.
 	ViewerPermissions []string `protobuf:"bytes,13,rep,name=viewer_permissions,json=viewerPermissions,proto3" json:"viewer_permissions,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
@@ -1172,7 +1164,7 @@ func (x *ListReportCommentsRequest) GetIncludeResolved() bool {
 
 type ListReportCommentsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The roots of the page newest first, each followed by its replies in
+	// All roots of the page newest first, then every reply of those roots in
 	// creation order; a reply names its root through parent.
 	Comments      []*ReportComment `protobuf:"bytes,1,rep,name=comments,proto3" json:"comments,omitempty"`
 	NextPageToken string           `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
@@ -1902,11 +1894,8 @@ type SharedReport struct {
 	CreateTime       *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
 	PeriodStart      *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=period_start,json=periodStart,proto3" json:"period_start,omitempty"`
 	PeriodEnd        *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=period_end,json=periodEnd,proto3" json:"period_end,omitempty"`
-	// Whether signing in would let the reader comment. The page does not show the
-	// workspace's comments to an anonymous reader.
-	CommentsEnabled bool `protobuf:"varint,9,opt,name=comments_enabled,json=commentsEnabled,proto3" json:"comments_enabled,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *SharedReport) Reset() {
@@ -1993,13 +1982,6 @@ func (x *SharedReport) GetPeriodEnd() *timestamppb.Timestamp {
 		return x.PeriodEnd
 	}
 	return nil
-}
-
-func (x *SharedReport) GetCommentsEnabled() bool {
-	if x != nil {
-		return x.CommentsEnabled
-	}
-	return false
 }
 
 type GetSharedReportRequest struct {
@@ -2523,7 +2505,7 @@ const file_v1_report_service_proto_rawDesc = "" +
 	"\fcontent_type\x18\x01 \x01(\tR\vcontentType\x124\n" +
 	"\x06viewer\x18\x02 \x01(\x0e2\x1c.metaxisdata.v1.ReportViewerR\x06viewer\x12!\n" +
 	"\fanchor_kinds\x18\x03 \x03(\tR\vanchorKinds\x12\x1b\n" +
-	"\tmax_bytes\x18\x04 \x01(\x03R\bmaxBytes\"\x9a\a\n" +
+	"\tmax_bytes\x18\x04 \x01(\x03R\bmaxBytes\"\x87\a\n" +
 	"\x06Report\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x18\n" +
@@ -2545,12 +2527,11 @@ const file_v1_report_service_proto_rawDesc = "" +
 	"period_end\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\tperiodEnd\x122\n" +
 	"\x12viewer_permissions\x18\x0e \x03(\tB\x03\xe0A\x03R\x11viewerPermissions\x127\n" +
 	"\asharing\x18\x0f \x01(\v2\x1d.metaxisdata.v1.ReportSharingR\asharing\x12&\n" +
-	"\x0fshared_with_you\x18\x10 \x01(\bR\rsharedWithYou\x12)\n" +
-	"\x10comments_enabled\x18\x11 \x01(\bR\x0fcommentsEnabled\x12#\n" +
+	"\x0fshared_with_you\x18\x10 \x01(\bR\rsharedWithYou\x12#\n" +
 	"\rcomment_count\x18\x12 \x01(\x05R\fcommentCount\x128\n" +
 	"\x18unresolved_comment_count\x18\x13 \x01(\x05R\x16unresolvedCommentCount\x12\x18\n" +
 	"\adeleted\x18\x14 \x01(\bR\adeleted:@\xeaA=\n" +
-	"\x12metaxisdata/Report\x12'workspaces/{workspace}/reports/{report}\"\x90\x01\n" +
+	"\x12metaxisdata/Report\x12'workspaces/{workspace}/reports/{report}J\x04\b\x11\x10\x12R\x10comments_enabled\"\x90\x01\n" +
 	"\vReportShare\x12\x16\n" +
 	"\x06member\x18\x01 \x01(\tR\x06member\x12F\n" +
 	"\vmember_type\x18\x02 \x01(\x0e2%.metaxisdata.v1.ReportShareMemberTypeR\n" +
@@ -2669,7 +2650,7 @@ const file_v1_report_service_proto_rawDesc = "" +
 	"\x18GetReportContentResponse\x12\x18\n" +
 	"\acontent\x18\x01 \x01(\fR\acontent\x12!\n" +
 	"\fcontent_type\x18\x02 \x01(\tR\vcontentType\x12\x16\n" +
-	"\x06sha256\x18\x03 \x01(\tR\x06sha256\"\xa3\x03\n" +
+	"\x06sha256\x18\x03 \x01(\tR\x06sha256\"\x90\x03\n" +
 	"\fSharedReport\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x18\n" +
 	"\asummary\x18\x02 \x01(\tR\asummary\x124\n" +
@@ -2681,8 +2662,8 @@ const file_v1_report_service_proto_rawDesc = "" +
 	"createTime\x12=\n" +
 	"\fperiod_start\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\vperiodStart\x129\n" +
 	"\n" +
-	"period_end\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tperiodEnd\x12)\n" +
-	"\x10comments_enabled\x18\t \x01(\bR\x0fcommentsEnabled\"3\n" +
+	"period_end\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tperiodEndJ\x04\b\t\x10\n" +
+	"R\x10comments_enabled\"3\n" +
 	"\x16GetSharedReportRequest\x12\x19\n" +
 	"\x05token\x18\x01 \x01(\tB\x03\xe0A\x02R\x05token\":\n" +
 	"\x1dGetSharedReportContentRequest\x12\x19\n" +

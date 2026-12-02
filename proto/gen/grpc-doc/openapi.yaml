@@ -13734,7 +13734,7 @@ components:
                     items:
                         $ref: '#/components/schemas/ReportComment'
                     description: |-
-                        The roots of the page newest first, each followed by its replies in
+                        All roots of the page newest first, then every reply of those roots in
                          creation order; a reply names its root through parent.
                 nextPageToken:
                     type: string
@@ -19227,8 +19227,9 @@ components:
                     items:
                         type: string
                     description: |-
-                        What the caller may do with this report. Derived from the object decision,
-                         never from the workspace baseline.
+                        What the caller may do with this report, as the closed set of action short
+                         names the API uses for reports: read, comment, manage, manageAll. Derived from
+                         the object decision, never from the workspace baseline.
                 sharing:
                     allOf:
                         - $ref: '#/components/schemas/ReportSharing'
@@ -19240,11 +19241,6 @@ components:
                     description: |-
                         True when this report reached the caller through a share or workspace
                          visibility rather than ownership.
-                commentsEnabled:
-                    type: boolean
-                    description: |-
-                        Whether new comments may be created on the report. Existing comments stay
-                         readable either way.
                 commentCount:
                     type: integer
                     description: How many comment threads and replies the report has, deleted ones excluded.
@@ -19343,8 +19339,9 @@ components:
                     items:
                         type: string
                     description: |-
-                        What the caller may do with this comment: a subset of comment, edit,
-                         delete and resolve. The client never guesses from the author or the owner.
+                        What the caller may do with this comment, as the closed set of action short
+                         names: comment, edit, delete, resolve. The client never guesses from the
+                         author or the owner.
             description: |-
                 ReportComment is one anchored comment or one reply in a thread. A comment is
                  immutable in its anchor: changing the anchor means writing a new comment.

@@ -19,7 +19,7 @@ func TestScanReportRoundTripsTheColumns(t *testing.T) {
 		int64(11), "RptAbc12345", "ws", int32(7), int32(8), int64(3), int64(4),
 		"AGENT", "Weekly report", "summary", "text/markdown", int64(2048),
 		[]byte{0xab, 0xcd}, "pg", "RptAbc12345", &periodStart, (*time.Time)(nil),
-		true, true, &ready, "report-card:session:1:abcd", created, (*time.Time)(nil),
+		true, &ready, "report-card:session:1:abcd", created, (*time.Time)(nil),
 	}})
 	require.NoError(t, err)
 	require.Equal(t, int64(11), message.ID)
@@ -39,7 +39,6 @@ func TestScanReportRoundTripsTheColumns(t *testing.T) {
 	require.NotNil(t, message.PeriodStart)
 	require.Nil(t, message.PeriodEnd)
 	require.True(t, message.WorkspaceVisible)
-	require.True(t, message.CommentsEnabled)
 	require.NotNil(t, message.ReadyAt)
 	require.Equal(t, "report-card:session:1:abcd", message.IdempotencyKey)
 	require.True(t, message.CreatedAt.Equal(created))
