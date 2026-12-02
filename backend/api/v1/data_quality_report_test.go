@@ -2,6 +2,7 @@ package v1
 
 import (
 	"context"
+	"crypto/sha256"
 	"testing"
 	"time"
 
@@ -221,6 +222,36 @@ func TestBuildQualityReportRenders(t *testing.T) {
 			"%s: the report renders the target's quality score card, not just any 100.0", language)
 		require.Contains(t, document, "<svg")
 	}
+}
+
+// A save's dedupe key must identify the content, not the moment of the save: the
+// same evidence fingerprints the same across generation seconds and attribution,
+// while a moved window or changed evidence does not. Without this the second
+// save of an unchanged report would write a second row.
+func TestQualityReportFingerprintIsStableAcrossSaves(t *testing.T) {
+	t.Parallel()
+
+	windowStart := time.Date(2026, time.October, 25, 0, 0, 0, 0, time.UTC)
+	reportAt := func(windowStart time.Time, generatedAt time.Time, generatedBy string) *qualityreport.Report {
+		return buildQualityReport(qualityReportWorkspaceFixture(), qualityReportTrendPointsFixture(),
+			qualityReportFailedExecutionsFixture(), nil, windowStart, generatedAt, generatedBy)
+	}
+	fingerprintAt := func(report *qualityreport.Report) string {
+		t.Helper()
+		fingerprint, err := qualityReportFingerprint("en-US", report)
+		require.NoError(t, err)
+		require.Len(t, fingerprint, 2*sha256.Size)
+		return fingerprint
+	}
+	generatedAt := time.Date(2026, time.October, 31, 9, 30, 0, 0, time.UTC)
+	first := fingerprintAt(reportAt(windowStart, generatedAt, "admin@example.com"))
+	require.Equal(t, first, fingerprintAt(reportAt(windowStart, generatedAt.Add(time.Second), "")),
+		"a save one second later, attributed differently, is the same content")
+	require.NotEqual(t, first, fingerprintAt(reportAt(windowStart.AddDate(0, 0, 1), generatedAt, "admin@example.com")),
+		"the next UTC day covers another window")
+	changed := reportAt(windowStart, generatedAt, "admin@example.com")
+	changed.Rules = changed.Rules[:1]
+	require.NotEqual(t, first, fingerprintAt(changed), "changed evidence is another content")
 }
 
 // An orphaned target has no resolution and no live columns, so the report keeps

@@ -68,7 +68,7 @@ A workspace administrator can set the quota to zero to fall back to the server d
 
 ## Saved quality reports
 
-On a target's quality page, **Save as report** renders the same document as **Export report** and stores it as a report you own. The saved report is shareable and annotatable like any other; saving the same document twice returns the same report instead of creating a duplicate, and deleting it and saving again writes a new copy.
+On a target's quality page, **Save as report** renders the same document as **Export report** and stores it as a report you own. The saved report is shareable and annotatable like any other. A repeat save of the same content on the same UTC day returns the report the first save wrote — it keeps its original generation time — while changed data or a later day writes a new report; deleting it and saving again also writes a new copy.
 
 ## Troubleshooting
 

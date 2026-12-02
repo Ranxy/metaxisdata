@@ -44,10 +44,12 @@ upload endpoint.
   session is part of the key) and `(workspace_id, idempotency_key)` for
   SYSTEM/USER creates. A retried publish finds its artifact and finishes a PENDING
   row's byte write instead of creating a second report. The saved-quality-report
-  producer puts the owner and the rendered document's hash in its key, so two
-  people saving the same target document each get their own report; soft delete
-  releases the key, so saving the same document again after a delete writes a new
-  report instead of returning the tombstone.
+  producer puts the owner in its key and hashes a normalised render — the
+  generation timestamp and attribution blanked — so two people saving the same
+  target report each get their own while one person's retry on the same UTC day
+  converges on the first; the stored document keeps its original generation time.
+  Soft delete releases the key, so saving the same content again after a delete
+  writes a new report instead of returning the tombstone.
 - A retried publish's idempotency key hashes the **raw workspace file bytes**, while
   `report.sha256` hashes the **stored bytes**; Markdown owner-facing citation
   normalization happens between the two, so the same raw file converges on the same

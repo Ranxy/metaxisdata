@@ -2,8 +2,6 @@ package v1
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -19,11 +17,12 @@ import (
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 )
 
-// QualityReportSource renders one target's quality report document. The data
+// QualityReportSource renders one target's quality report for saving: the
+// document to store and the stable fingerprint the dedupe key uses. The data
 // quality service implements it; the interface keeps the report service from
 // depending on the whole quality surface.
 type QualityReportSource interface {
-	RenderQualityReportDocument(ctx context.Context, parent, targetGUID string, metaType v1pb.MetaType, trendDays int32, language string) ([]byte, error)
+	RenderQualityReportForSave(ctx context.Context, parent, targetGUID string, metaType v1pb.MetaType, trendDays int32, language string) ([]byte, string, error)
 }
 
 // SetQualityReportSource wires the renderer SaveQualityReport stores. It is a
@@ -36,8 +35,8 @@ func (s *ReportService) SetQualityReportSource(source QualityReportSource) {
 // SaveQualityReport stores one rendered quality report as a durable report. It
 // renders through the export path, so the saved document is the one the download
 // produces and the target's own read permission is the gate; the response is the
-// report, and a retried save with the same rendered bytes returns the report it
-// already wrote.
+// report, and a retried save of the same content on the same UTC day returns the
+// report it already wrote.
 func (s *ReportService) SaveQualityReport(ctx context.Context, req *connect.Request[v1pb.SaveQualityReportRequest]) (*connect.Response[v1pb.Report], error) {
 	workspaceID, err := s.reportWorkspace(ctx, req.Msg.GetParent())
 	if err != nil {
@@ -50,7 +49,7 @@ func (s *ReportService) SaveQualityReport(ctx context.Context, req *connect.Requ
 	if targetGUID == "" {
 		return nil, connectErrorInvalid("target_guid is required")
 	}
-	document, err := s.qualityReports.RenderQualityReportDocument(ctx,
+	document, fingerprint, err := s.qualityReports.RenderQualityReportForSave(ctx,
 		common.FormatWorkspace(workspaceID), targetGUID, req.Msg.GetMetaType(), req.Msg.GetTrendDays(), req.Msg.GetLanguage())
 	if err != nil {
 		return nil, err
@@ -72,7 +71,7 @@ func (s *ReportService) SaveQualityReport(ctx context.Context, req *connect.Requ
 		Title:                title,
 		ContentType:          "text/html",
 		Content:              document,
-		IdempotencyKey:       qualityExportIdempotencyKey(ownerID, targetGUID, document),
+		IdempotencyKey:       qualityExportIdempotencyKey(ownerID, targetGUID, req.Msg.GetMetaType(), req.Msg.GetTrendDays(), req.Msg.GetLanguage(), fingerprint),
 	})
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to save the quality report"))
@@ -85,13 +84,14 @@ func (s *ReportService) SaveQualityReport(ctx context.Context, req *connect.Requ
 }
 
 // qualityExportIdempotencyKey is the save's dedupe key: the same person saving
-// the same rendered document twice converges on one report. The owner is part of
-// the key because a saved report belongs to the person who saved it -- a
-// workspace-wide key would hand a second saver the first saver's private report,
-// which they then cannot open.
-func qualityExportIdempotencyKey(ownerID int32, targetGUID string, document []byte) string {
-	sum := sha256.Sum256(document)
-	return fmt.Sprintf("quality-export:%d:%s:%s", ownerID, targetGUID, hex.EncodeToString(sum[:8]))
+// the same report content on the same UTC day converges on one report. The owner
+// is part of the key because a saved report belongs to the person who saved it --
+// a workspace-wide key would hand a second saver the first saver's private
+// report, which they then cannot open. The readable inputs stay in front of the
+// fingerprint so a key in the database names the request that produced it.
+func qualityExportIdempotencyKey(ownerID int32, targetGUID string, metaType v1pb.MetaType, trendDays int32, language, fingerprint string) string {
+	return fmt.Sprintf("quality-export:%d:%s:%s:%d:%s:%s",
+		ownerID, targetGUID, qualityReportEnumKey(metaType), qualityReportTrendDays(trendDays), language, fingerprint)
 }
 
 // DeleteReport soft-deletes one report. Every read turns into NotFound, the
