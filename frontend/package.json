@@ -12,6 +12,7 @@
     "test": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:ci": "vitest run --coverage --reporter=default --reporter=json --outputFile=coverage/vitest-results.json",
+    "test:report-bridge": "node scripts/verify-report-bridge.mjs",
     "i18n": "node scripts/check-vue-i18n.mjs && node scripts/sort_i18n_keys.mjs --check && node scripts/check-i18n-glossary.mjs",
     "i18n:glossary": "node scripts/check-i18n-glossary.mjs",
     "i18n:sort": "node scripts/sort_i18n_keys.mjs",

@@ -52,6 +52,7 @@
                styled from outside, and the highlight is only a reading aid. -->
           <div
             v-if="highlightBox !== undefined"
+            data-report-highlight
             class="pointer-events-none absolute rounded-sm bg-primary/20 ring-2 ring-primary/50 transition-opacity"
             :style="highlightBox"
             aria-hidden="true"

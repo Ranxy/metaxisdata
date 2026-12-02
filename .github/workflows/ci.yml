@@ -152,6 +152,14 @@ jobs:
       - name: Test with coverage
         run: pnpm --dir frontend test:ci
 
+      # The HTML report's selection and highlight live inside a sandboxed srcdoc
+      # iframe, which jsdom cannot render: no layout, no opaque origin, no real
+      # selection. The check starts Vite and the runner's preinstalled Chrome
+      # itself and drives the DevTools Protocol, so it needs no browser install
+      # step. See frontend/e2e/report-bridge.html.
+      - name: Verify the HTML report bridge in a browser
+        run: pnpm --dir frontend test:report-bridge
+
       - name: Build
         run: pnpm --dir frontend build
 
