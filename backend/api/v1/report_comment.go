@@ -50,7 +50,7 @@ func (s *ReportService) ListReportComments(ctx context.Context, req *connect.Req
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to list the report comments"))
 	}
-	roots, replies := splitCommentPage(comments, offset.limit)
+	roots, replies, more := splitCommentPage(comments, offset.limit)
 	rootNames := make(map[int64]string, len(roots))
 	for _, root := range roots {
 		rootNames[root.ID] = common.FormatReportComment(workspaceID, message.ResourceID, root.ResourceID)
@@ -77,7 +77,7 @@ func (s *ReportService) ListReportComments(ctx context.Context, req *connect.Req
 		response.Comments = append(response.Comments,
 			s.convertReportComment(ctx, workspaceID, message, comment, rootNames[comment.ParentID], admin, authorNames))
 	}
-	if len(comments) > offset.limit {
+	if more {
 		nextPageToken, err := offset.getNextPageToken()
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to marshal next page token"))
@@ -89,15 +89,18 @@ func (s *ReportService) ListReportComments(ctx context.Context, req *connect.Req
 
 // splitCommentPage separates a page's roots from its replies. The store returns
 // at most limit+1 roots so a next page can be detected; the extra root and its
-// replies are dropped here.
-func splitCommentPage(comments []*store.ReportCommentMessage, limit int) (roots, replies []*store.ReportCommentMessage) {
+// replies are dropped here. The next-page answer counts roots alone: a page's
+// replies ride along with their roots, so counting the whole slice would report
+// another page whenever one page's threads happen to carry enough replies.
+func splitCommentPage(comments []*store.ReportCommentMessage, limit int) (roots, replies []*store.ReportCommentMessage, more bool) {
 	allowed := make(map[int64]bool, limit)
 	for _, comment := range comments {
 		if comment.ParentID != 0 {
 			continue
 		}
 		if len(allowed) >= limit {
-			break
+			more = true
+			continue
 		}
 		allowed[comment.ID] = true
 		roots = append(roots, comment)
@@ -107,7 +110,7 @@ func splitCommentPage(comments []*store.ReportCommentMessage, limit int) (roots,
 			replies = append(replies, comment)
 		}
 	}
-	return roots, replies
+	return roots, replies, more
 }
 
 // CreateReportComment writes one thread root or one reply. A root must carry an

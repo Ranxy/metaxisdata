@@ -213,11 +213,29 @@ func TestQualityAgentHTTPReportComments(t *testing.T) {
 			AND payload::text LIKE '%Where does this number come from%'`,
 		"/metaxisdata.v1.ReportService/CreateReportComment").Scan(&leaked))
 	require.Zero(t, leaked, "the comment body must not reach the audit ledger")
+	// The anchor names a slice of the report document, and the response echoes it
+	// as quotedText. Report content is as ledger-sensitive as the comment body, so
+	// neither the request's anchor.quote nor the response's quotedText may be
+	// stored.
+	var quotedLeak int
+	require.NoError(t, testEnv.Store.GetDB().QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM audit_log
+		WHERE payload->>'method' = $1
+			AND payload::text LIKE '%ten percent%'`,
+		"/metaxisdata.v1.ReportService/CreateReportComment").Scan(&quotedLeak))
+	require.Zero(t, quotedLeak, "the quoted report text must not reach the audit ledger")
 	var audited int
 	require.NoError(t, testEnv.Store.GetDB().QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM audit_log WHERE payload->>'method' = $1`,
 		"/metaxisdata.v1.ReportService/CreateReportComment").Scan(&audited))
 	require.NotZero(t, audited)
+
+	// A deleted thread is invisible to every read, so the report's count must not
+	// keep counting the replies it hid.
+	afterDelete, err := reports.GetReport(ctx, withToken(adminToken, &v1pb.GetReportRequest{Name: reportName}))
+	require.NoError(t, err)
+	require.Zero(t, afterDelete.Msg.GetCommentCount())
+	require.Zero(t, afterDelete.Msg.GetUnresolvedCommentCount())
 
 	// Sharing rang the new reader's inbox, and the comment/rereply/resolve
 	// notifications reached their recipients.
@@ -238,6 +256,26 @@ func TestQualityAgentHTTPReportComments(t *testing.T) {
 			expected.recipient, expected.kind).Scan(&count))
 		require.NotZero(t, count, "missing %s notification for principal %d", expected.kind, expected.recipient)
 	}
+
+	// Removing a share and adding it back makes the recipient new again, so the
+	// doorbell must ring again; a retried request would not, because it re-reads
+	// the members and nobody is new.
+	_, err = reports.SetReportSharing(ctx, withToken(adminToken, &v1pb.SetReportSharingRequest{
+		Report: reportName,
+	}))
+	require.NoError(t, err)
+	_, err = reports.SetReportSharing(ctx, withToken(adminToken, &v1pb.SetReportSharingRequest{
+		Report:  reportName,
+		Members: []string{common.FormatUserUID(authorID)},
+	}))
+	require.NoError(t, err)
+	var sharedCount int
+	require.NoError(t, testEnv.Store.GetDB().QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM notification
+		WHERE recipient_id = $1 AND payload->>'type' = 'NOTIFICATION_TYPE_REPORT'
+			AND payload->'report'->>'kind' = 'REPORT_NOTIFICATION_KIND_SHARED'`,
+		authorID).Scan(&sharedCount))
+	require.Equal(t, 2, sharedCount, "a re-added member is notified again")
 
 	// Turning commenting off keeps the thread readable and refuses new comments.
 	_, err = testEnv.Store.GetDB().ExecContext(ctx, `UPDATE report SET comments_enabled = FALSE WHERE id = $1`, row.ID)

@@ -217,17 +217,21 @@ func (*Store) scanReportComments(rows *sql.Rows, queryErr error) ([]*ReportComme
 }
 
 // CommentCountsForReports aggregates one page's comment counts in one query, so
-// a report list does not read comments per row.
+// a report list does not read comments per row. A reply whose root was deleted
+// is not shown by any read (the list starts from live roots), so it must not be
+// counted: the badge and the rail would otherwise disagree.
 func (s *Store) CommentCountsForReports(ctx context.Context, reportIDs []int64) (map[int64]ReportCommentCounts, error) {
 	if len(reportIDs) == 0 {
 		return nil, nil
 	}
 	rows, err := s.GetDB().QueryContext(ctx, `
-		SELECT report_id, COUNT(*),
-			COUNT(*) FILTER (WHERE parent_id IS NULL AND resolved_at IS NULL)
-		FROM report_comment
-		WHERE report_id = ANY($1) AND deleted_at IS NULL
-		GROUP BY report_id`, pq.Array(reportIDs))
+		SELECT comment.report_id,
+			COUNT(*) FILTER (WHERE comment.parent_id IS NULL OR root.deleted_at IS NULL),
+			COUNT(*) FILTER (WHERE comment.parent_id IS NULL AND comment.resolved_at IS NULL)
+		FROM report_comment comment
+		LEFT JOIN report_comment root ON root.id = comment.parent_id
+		WHERE comment.report_id = ANY($1) AND comment.deleted_at IS NULL
+		GROUP BY comment.report_id`, pq.Array(reportIDs))
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to count the report comments")
 	}

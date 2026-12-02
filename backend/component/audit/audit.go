@@ -259,7 +259,13 @@ func IsSensitiveAuditField(key string) bool {
 		// message_body rather than content so this does not redact the LLM/explain
 		// content fields of unrelated messages. The structured answers to an ask are
 		// the same product prose and the same permanent-ledger problem.
-		"messagebody", "message_body", "answers":
+		"messagebody", "message_body", "answers",
+		// A comment's anchor excerpt is a slice of the report document the caller
+		// quoted (a client may put arbitrary text there), and the comment response
+		// echoes it back as quoted_text. The report body is exactly as permanent-
+		// ledger-sensitive as the comment body: it can carry failed-sample-derived
+		// data, and the ledger is kept forever, so neither spelling may be stored.
+		"quote", "quotedtext", "quoted_text":
 		return true
 	}
 	// A numeric output budget is not a credential. The generic "token" marker
