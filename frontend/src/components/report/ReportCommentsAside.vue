@@ -6,7 +6,14 @@
           {{ t("report.comments.title") }}
         </h2>
         <p class="text-xs text-muted-foreground">
-          {{ t("report.comments.count", { count: comments.length }) }}
+          {{
+            total !== undefined && total > comments.length
+              ? t("report.comments.countOf", {
+                  loaded: comments.length,
+                  total,
+                })
+              : t("report.comments.count", { count: comments.length })
+          }}
         </p>
       </div>
       <div class="inline-flex items-center rounded-full border p-0.5">
@@ -192,6 +199,8 @@ const props = defineProps<{
   loading?: boolean;
   error?: string;
   hasMore?: boolean;
+  /** The report's total comment count, when it is larger than the loaded page. */
+  total?: number;
   canComment?: boolean;
   /** The pending selection's quote, when one is waiting for a composer. */
   pendingQuote?: string;

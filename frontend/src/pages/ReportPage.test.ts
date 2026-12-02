@@ -915,3 +915,110 @@ describe("ReportPage reader stability", () => {
     wrapper.unmount();
   });
 });
+
+describe("ReportPage comment paging", () => {
+  it("shows a new thread at once and keeps the pages already loaded", async () => {
+    const counted = report(ReportViewer.MARKDOWN, ["read", "comment"]);
+    counted.commentCount = 3;
+    mocks.getReport.mockResolvedValue(counted);
+    mocks.listReportComments.mockImplementation(
+      (request: { pageToken: string }) =>
+        Promise.resolve(
+          request.pageToken === ""
+            ? {
+                items: [storedComment("r1", "c1", "Recent thread")],
+                nextPageToken: "page-2",
+              }
+            : {
+                items: [storedComment("r1", "c0", "An older thread")],
+                nextPageToken: "",
+              }
+        )
+    );
+    mocks.createReportComment.mockResolvedValue(
+      storedComment("r1", "c-new", "Fresh thread")
+    );
+    const wrapper = await mountPage();
+    await headingButton(wrapper, "Annotate")?.trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Recent thread");
+
+    // Load the second page, then write a new thread: it appears immediately and
+    // the mutation does not discard what the reader already paged in.
+    await headingButton(wrapper, "Load more comments")?.trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("An older thread");
+
+    selectMarkdownText(wrapper, "All good.");
+    await wrapper.get(".markdown").trigger("mouseup");
+    await nextTick();
+    await wrapper.get("textarea").setValue("Fresh thread");
+    await headingButton(wrapper, "Send")?.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("Fresh thread");
+    expect(wrapper.text()).toContain("An older thread");
+    wrapper.unmount();
+  });
+
+  it("pages to a deep-linked thread behind the first page", async () => {
+    const counted = report(ReportViewer.MARKDOWN, ["read", "comment"]);
+    counted.commentCount = 2;
+    mocks.getReport.mockResolvedValue(counted);
+    mocks.listReportComments.mockImplementation(
+      (request: { pageToken: string }) =>
+        Promise.resolve(
+          request.pageToken === ""
+            ? {
+                items: [storedComment("r1", "c1", "Recent thread")],
+                nextPageToken: "page-2",
+              }
+            : {
+                items: [
+                  storedComment(
+                    "r1",
+                    "c2",
+                    "Older thread",
+                    "All good.",
+                    "md-1-overview"
+                  ),
+                ],
+                nextPageToken: "",
+              }
+        )
+    );
+    const restoreRect = stubRangeRect(() => 20);
+    const info = vi.spyOn(notify, "info");
+    try {
+      const wrapper = await mountPage("/reports/ws/r1#comment-c2");
+      await flushPromises();
+      await flushPromises();
+
+      // The thread is not on the first page; the link walked the pages to it
+      // instead of silently doing nothing.
+      expect(wrapper.text()).toContain("Older thread");
+      expect(scrollIntoView).toHaveBeenCalled();
+      expect(info).not.toHaveBeenCalled();
+      wrapper.unmount();
+    } finally {
+      restoreRect();
+      info.mockRestore();
+    }
+  });
+
+  it("labels the rail with how much of the thread list is loaded", async () => {
+    const counted = report(ReportViewer.MARKDOWN, ["read", "comment"]);
+    counted.commentCount = 5;
+    mocks.getReport.mockResolvedValue(counted);
+    mocks.listReportComments.mockResolvedValue({
+      items: [storedComment("r1", "c1", "Recent thread")],
+      nextPageToken: "page-2",
+    });
+    const wrapper = await mountPage();
+    await headingButton(wrapper, "Annotate")?.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("1 of 5");
+    wrapper.unmount();
+  });
+});
