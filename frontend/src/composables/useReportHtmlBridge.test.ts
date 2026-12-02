@@ -553,24 +553,35 @@ describe("useReportHtmlBridge", () => {
 });
 
 describe("report link scheme", () => {
-  it("allows only http, https and mailto", () => {
+  it("allows only absolute http, https and mailto URLs", () => {
     expect(isAllowedReportLink("https://example.com")).toBe(true);
     expect(isAllowedReportLink("http://example.com")).toBe(true);
     expect(isAllowedReportLink("mailto:owner@example.com")).toBe(true);
     expect(isAllowedReportLink("javascript:alert(1)")).toBe(false);
     expect(isAllowedReportLink("data:text/html,<p>x</p>")).toBe(false);
     expect(isAllowedReportLink("http://[")).toBe(false);
+    // A report is a self-contained file: a relative href has no base in the app,
+    // and resolving it against the page would open the SPA itself.
+    expect(isAllowedReportLink("report.html")).toBe(false);
+    expect(isAllowedReportLink("//example.com/x")).toBe(false);
+    expect(isAllowedReportLink("")).toBe(false);
+    expect(isAllowedReportLink("   ")).toBe(false);
   });
 
-  it("does not open a refused href", () => {
+  it("refuses a disallowed href and reports a blocked popup", () => {
     const open = vi.spyOn(window, "open").mockImplementation(() => null);
     expect(openReportLink("data:text/html,x")).toBe(false);
     expect(open).not.toHaveBeenCalled();
-    expect(openReportLink("https://example.com/x")).toBe(true);
+    // An allowed link whose popup the browser refuses returns false so the page
+    // can tell the reader instead of failing silently.
+    expect(openReportLink("https://example.com/x")).toBe(false);
     expect(open).toHaveBeenCalledWith(
       "https://example.com/x",
       "_blank",
       "noopener,noreferrer"
     );
+
+    open.mockImplementation(() => ({}) as Window);
+    expect(openReportLink("https://example.com/x")).toBe(true);
   });
 });

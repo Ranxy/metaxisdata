@@ -370,6 +370,30 @@ describe("locateMarkdownAnchor", () => {
     root.remove();
   });
 
+  it("scrolls the located quote into view, not only its section heading", () => {
+    const root = document.createElement("div");
+    root.innerHTML =
+      "<h2>Long</h2><p>lead</p><p>more</p><p>the target sentence</p>";
+    document.body.appendChild(root);
+    const scrolled: Element[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element): void {
+      scrolled.push(this);
+    };
+    try {
+      selectText(root, "the target sentence");
+      const info = anchorForMarkdownSelection(root);
+      const located = locateMarkdownAnchor(root, { ...info?.anchor });
+      expect(located.range).toBeDefined();
+      expect(scrolled).toHaveLength(1);
+      expect(scrolled[0].tagName).toBe("P");
+      expect(scrolled[0].textContent).toContain("the target sentence");
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+    root.remove();
+  });
+
   it("does nothing without a section or a quote", () => {
     const root = renderReport();
     expect(locateMarkdownAnchor(root, {})).toEqual({});

@@ -162,13 +162,18 @@ function normalizePath(value: unknown): string {
 
 /** Whether the page may open `href` itself instead of the report navigating. */
 export function isAllowedReportLink(href: string): boolean {
-  // A fragment is the report's own in-document navigation; the child handles
-  // it without asking the parent, and opening it in a tab would be a duplicate.
-  if (href.trimStart().startsWith("#")) {
+  const trimmed = href.trim();
+  // A fragment is the report's own in-document navigation; the child handles it
+  // without asking the parent, and opening it in a tab would be a duplicate.
+  // An empty href is not a destination either.
+  if (trimmed === "" || trimmed.startsWith("#")) {
     return false;
   }
   try {
-    return LINK_PROTOCOLS.has(new URL(href, window.location.href).protocol);
+    // Absolute only: a report is a self-contained file, so a relative href has no
+    // base in the app and resolving it here would open the SPA's own page (or a
+    // 404) in a new tab.
+    return LINK_PROTOCOLS.has(new URL(trimmed).protocol);
   } catch {
     return false;
   }
@@ -183,9 +188,10 @@ export function openReportLink(href: string): boolean {
   if (!isAllowedReportLink(href)) {
     return false;
   }
-  const url = new URL(href, window.location.href);
-  window.open(url.href, "_blank", "noopener,noreferrer");
-  return true;
+  // The call happens in a message handler, not inside the click's own task, so a
+  // browser with a strict popup blocker can refuse it; the caller tells the reader
+  // instead of leaving the click silent.
+  return window.open(href, "_blank", "noopener,noreferrer") !== null;
 }
 
 interface PendingLocate {

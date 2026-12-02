@@ -535,10 +535,10 @@ export function locateMarkdownAnchor(
             candidate.id === anchor.sectionId ||
             outline[index]?.id === anchor.sectionId
         );
-  if (typeof heading?.scrollIntoView === "function") {
-    heading.scrollIntoView({ block: "start", behavior: "smooth" });
-  }
   if (anchor.quote === undefined || anchor.quote === "") {
+    if (typeof heading?.scrollIntoView === "function") {
+      heading.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
     return { heading };
   }
   const range =
@@ -550,5 +550,17 @@ export function locateMarkdownAnchor(
           anchor.charOffset
         )) ??
     quoteRangeIn(documentTextNodes(root), anchor.quote, anchor.charOffset);
+  // Scroll to the quote itself, not only its heading: in a section longer than a
+  // viewport the heading is already gone from view, so the fixed overlay would be
+  // drawn off-screen and expire before the reader could see it. The heading is
+  // still the destination when the quote has moved.
+  const destination =
+    range === undefined ? heading : range.startContainer.parentElement;
+  if (typeof destination?.scrollIntoView === "function") {
+    destination.scrollIntoView({
+      block: range === undefined ? "start" : "center",
+      behavior: "smooth",
+    });
+  }
   return { heading, range };
 }

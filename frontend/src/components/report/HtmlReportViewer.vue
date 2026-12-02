@@ -78,11 +78,13 @@ import PageState from "@/components/common/PageState.vue";
 import { Button } from "@/components/ui/button";
 import { useErrorMessage } from "@/composables/useErrorHandler";
 import {
+  isAllowedReportLink,
   openReportLink,
   type ReportHtmlRect,
   type ReportHtmlSelection,
   useReportHtmlBridge,
 } from "@/composables/useReportHtmlBridge";
+import { notify } from "@/lib/notify";
 import { buildReportDoc, reportBridgeURL } from "@/lib/reportDoc";
 import { htmlHighlightBox } from "@/lib/reportHtml";
 import { downloadBlob } from "@/utils/download";
@@ -150,7 +152,14 @@ const {
   // The report is a static document; a link leaves through the page's scheme
   // allow list instead of navigating the sandbox itself.
   onLinkClicked: (link) => {
-    openReportLink(link.href);
+    if (openReportLink(link.href)) {
+      return;
+    }
+    // A popup-blocked link is not a refused scheme: the href is allowed, so tell
+    // the reader how to reach it instead of swallowing the click.
+    if (isAllowedReportLink(link.href)) {
+      notify.info(t("report.linkBlocked", { url: link.href }));
+    }
   },
   onSelection: (selection) => {
     if (props.annotate) {

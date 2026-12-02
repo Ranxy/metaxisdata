@@ -284,5 +284,14 @@ function resetComposer(): void {
   replyTo.value = undefined;
 }
 
-defineExpose({ resetComposer });
+/**
+ * Whether the composer holds something the reader would lose if the rail
+ * unmounted: typed prose or an open reply target. The host keeps the mobile
+ * drawer open rather than dropping it.
+ */
+function hasDraft(): boolean {
+  return body.value.trim() !== "" || replyTo.value !== undefined;
+}
+
+defineExpose({ resetComposer, hasDraft });
 </script>

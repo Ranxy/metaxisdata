@@ -473,6 +473,12 @@ describe("ReportPage annotations", () => {
     await flushPromises();
     expect(mocks.listReportComments).toHaveBeenCalled();
 
+    // The rail is pinned beside a report taller than the viewport; otherwise the
+    // composer appears above the reader's scroll position and a selection seems to
+    // do nothing.
+    expect(wrapper.get("aside").classes()).toContain("lg:sticky");
+    expect(wrapper.get("aside").classes()).toContain("lg:self-start");
+
     selectMarkdownText(wrapper, "All good.");
     await wrapper.get(".markdown").trigger("mouseup");
     await nextTick();
@@ -987,6 +993,73 @@ describe("ReportPage reader stability", () => {
 
     expect(wrapper.text()).toContain("r2 resolved thread");
     wrapper.unmount();
+  });
+
+  it("focuses a comment notification for the report already open", async () => {
+    mocks.getReport.mockResolvedValue(
+      report(ReportViewer.MARKDOWN, ["read", "comment"])
+    );
+    mocks.getReportContent.mockResolvedValue({
+      bytes: new TextEncoder().encode(
+        "# Weekly quality\n\n## Overview\n\nAll good."
+      ),
+      contentType: "text/markdown",
+      sha256: "abc",
+    });
+    mocks.listReportComments.mockResolvedValue({
+      items: [storedComment("r1", "c1", "Nice", "All good.", "md-1-overview")],
+      nextPageToken: "",
+    });
+    const restoreRect = stubRangeRect(() => 20);
+    try {
+      const wrapper = await mountPage();
+      // A notification clicked while its report is open only changes the hash.
+      await pageRouter.push("/reports/ws/r1#comment-c1");
+      await flushPromises();
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      await flushPromises();
+
+      expect(wrapper.text()).toContain("Nice");
+      expect(scrollIntoView).toHaveBeenCalled();
+      expect(wrapper.find("[data-markdown-highlight]").exists()).toBe(true);
+      wrapper.unmount();
+    } finally {
+      restoreRect();
+    }
+  });
+
+  it("keeps a typed draft when the mobile drawer would close", async () => {
+    desktopViewport = false;
+    mocks.getReport.mockResolvedValue(
+      report(ReportViewer.MARKDOWN, ["read", "comment"])
+    );
+    const wrapper = await mountPage();
+    await headingButton(wrapper, "Annotate")?.trigger("click");
+    await flushPromises();
+
+    selectMarkdownText(wrapper, "All good.");
+    document.dispatchEvent(new Event("selectionchange"));
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await flushPromises();
+    const dialog = document.querySelector('[role="dialog"]');
+    const textarea = dialog?.querySelector("textarea");
+    expect(textarea).not.toBeNull();
+    textarea!.value = "Half-written note";
+    textarea!.dispatchEvent(new Event("input"));
+    await nextTick();
+
+    const info = vi.spyOn(notify, "info");
+    try {
+      Array.from(dialog?.querySelectorAll("button") ?? [])
+        .find((button) => button.textContent?.trim() === "Close")
+        ?.click();
+      await flushPromises();
+      expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+      expect(info).toHaveBeenCalled();
+    } finally {
+      info.mockRestore();
+      wrapper.unmount();
+    }
   });
 
   it("keeps a failed comment edit's draft", async () => {
