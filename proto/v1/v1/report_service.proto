@@ -260,7 +260,7 @@ message Report {
   google.protobuf.Timestamp period_end = 13;
   // What the caller may do with this report. Derived from the object decision,
   // never from the workspace baseline.
-  repeated string viewer_permissions = 14;
+  repeated string viewer_permissions = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Present only for the owner and administrators; another reader sees only
   // shared_with_you.
   ReportSharing sharing = 15;
@@ -279,12 +279,20 @@ message Report {
   bool deleted = 20;
 }
 
+// ReportShareMemberType is the kind of principal a share names. It is a closed
+// set, so it is an enum rather than the free-form string the API used first.
+enum ReportShareMemberType {
+  REPORT_SHARE_MEMBER_TYPE_UNSPECIFIED = 0;
+  REPORT_SHARE_MEMBER_TYPE_USER = 1;
+  REPORT_SHARE_MEMBER_TYPE_GROUP = 2;
+}
+
 // ReportShare is one member a report is shared with.
 message ReportShare {
   // Canonical member string: users/{id} or groups/{email}.
   string member = 1;
-  // USER or GROUP, derived from the member prefix.
-  string member_type = 2;
+  // The kind of principal the member names, derived from the member prefix.
+  ReportShareMemberType member_type = 2;
   // A display name for the picker; groups use their title.
   string display_name = 3;
 }
@@ -320,7 +328,8 @@ message ReportShareLink {
 // ReportShareCandidate is one selectable member.
 message ReportShareCandidate {
   string member = 1;
-  string member_type = 2;
+  // The kind of principal the member names.
+  ReportShareMemberType member_type = 2;
   string display_name = 3;
 }
 
@@ -382,7 +391,7 @@ message ReportComment {
   bool edited = 12;
   // What the caller may do with this comment: a subset of comment, edit,
   // delete and resolve. The client never guesses from the author or the owner.
-  repeated string viewer_permissions = 13;
+  repeated string viewer_permissions = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 message ListReportCommentsRequest {
@@ -612,6 +621,8 @@ message ListReportShareCandidatesRequest {
   string parent = 1 [(google.api.field_behavior) = REQUIRED];
   // A case-insensitive name search; empty returns the first page.
   string query = 2;
+  // The bounded prefix search returns at most this many candidates and has no
+  // page token by design: narrow the query instead of paging a directory.
   int32 page_size = 3;
 }
 

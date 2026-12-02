@@ -254,6 +254,7 @@
     - [UpdateReportCommentRequest](#metaxisdata-v1-UpdateReportCommentRequest)
   
     - [ReportListView](#metaxisdata-v1-ReportListView)
+    - [ReportShareMemberType](#metaxisdata-v1-ReportShareMemberType)
     - [ReportSource](#metaxisdata-v1-ReportSource)
     - [ReportViewer](#metaxisdata-v1-ReportViewer)
   
@@ -4535,7 +4536,7 @@ GetSharedReportContentResponse carries the linked report&#39;s exact bytes.
 | ----- | ---- | ----- | ----------- |
 | parent | [string](#string) |  | Format: workspaces/{workspace}. &#34;workspaces/-&#34; is the current workspace. |
 | query | [string](#string) |  | A case-insensitive name search; empty returns the first page. |
-| page_size | [int32](#int32) |  |  |
+| page_size | [int32](#int32) |  | The bounded prefix search returns at most this many candidates and has no page token by design: narrow the query instead of paging a directory. |
 
 
 
@@ -4709,7 +4710,7 @@ ReportShare is one member a report is shared with.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | member | [string](#string) |  | Canonical member string: users/{id} or groups/{email}. |
-| member_type | [string](#string) |  | USER or GROUP, derived from the member prefix. |
+| member_type | [ReportShareMemberType](#metaxisdata-v1-ReportShareMemberType) |  | The kind of principal the member names, derived from the member prefix. |
 | display_name | [string](#string) |  | A display name for the picker; groups use their title. |
 
 
@@ -4726,7 +4727,7 @@ ReportShareCandidate is one selectable member.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | member | [string](#string) |  |  |
-| member_type | [string](#string) |  |  |
+| member_type | [ReportShareMemberType](#metaxisdata-v1-ReportShareMemberType) |  | The kind of principal the member names. |
 | display_name | [string](#string) |  |  |
 
 
@@ -4912,6 +4913,20 @@ ReportListView selects which reports a list returns.
 | REPORT_LIST_VIEW_AGENT | 2 | Reports one agent produced; pair it with agent. |
 | REPORT_LIST_VIEW_ALL | 3 | Every report in the workspace; only an administrator may use it. |
 | REPORT_LIST_VIEW_SHARED | 4 | Reports shared with the caller personally, through a group, or with the whole workspace; excludes the caller&#39;s own reports. |
+
+
+
+<a name="metaxisdata-v1-ReportShareMemberType"></a>
+
+### ReportShareMemberType
+ReportShareMemberType is the kind of principal a share names. It is a closed
+set, so it is an enum rather than the free-form string the API used first.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| REPORT_SHARE_MEMBER_TYPE_UNSPECIFIED | 0 |  |
+| REPORT_SHARE_MEMBER_TYPE_USER | 1 |  |
+| REPORT_SHARE_MEMBER_TYPE_GROUP | 2 |  |
 
 
 

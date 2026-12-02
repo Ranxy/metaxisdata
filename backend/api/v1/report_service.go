@@ -513,7 +513,7 @@ func (s *ReportService) reportSharing(ctx context.Context, message *store.Report
 	}
 	sharing := &v1pb.ReportSharing{WorkspaceVisible: message.WorkspaceVisible}
 	for _, share := range shares {
-		view := &v1pb.ReportShare{Member: share.Member, MemberType: share.MemberType}
+		view := &v1pb.ReportShare{Member: share.Member, MemberType: reportShareMemberTypeToV1(share.MemberType)}
 		switch share.MemberType {
 		case "GROUP":
 			if email, err := common.GetGroupEmail(share.Member); err == nil {
@@ -541,6 +541,20 @@ func (s *ReportService) reportSharing(ctx context.Context, message *store.Report
 	}
 	sharing.PublicLinksEnabled = settings.ReportPublicLinksEnabled
 	return sharing, nil
+}
+
+// reportShareMemberTypeToV1 maps the stored member type onto the API enum. The
+// store keeps the string because the column predates the enum and a share is
+// canonicalized once; the API exposes the closed set.
+func reportShareMemberTypeToV1(memberType string) v1pb.ReportShareMemberType {
+	switch memberType {
+	case "GROUP":
+		return v1pb.ReportShareMemberType_REPORT_SHARE_MEMBER_TYPE_GROUP
+	case "USER":
+		return v1pb.ReportShareMemberType_REPORT_SHARE_MEMBER_TYPE_USER
+	default:
+		return v1pb.ReportShareMemberType_REPORT_SHARE_MEMBER_TYPE_UNSPECIFIED
+	}
 }
 
 // reportShareLinkToV1 projects the newest link row. Exists is the live answer:
@@ -783,7 +797,7 @@ func (s *ReportService) ListReportShareCandidates(ctx context.Context, req *conn
 	for _, candidate := range candidates {
 		response.Candidates = append(response.Candidates, &v1pb.ReportShareCandidate{
 			Member:      candidate.Member,
-			MemberType:  candidate.MemberType,
+			MemberType:  reportShareMemberTypeToV1(candidate.MemberType),
 			DisplayName: candidate.DisplayName,
 		})
 	}

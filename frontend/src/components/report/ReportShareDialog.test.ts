@@ -9,6 +9,7 @@ import {
   ReportSchema,
   ReportShareCandidateSchema,
   ReportShareLinkSchema,
+  ReportShareMemberType,
   ReportShareSchema,
   ReportSharingSchema,
 } from "@/types/proto-es/v1/report_service_pb";
@@ -33,7 +34,7 @@ const REPORT_NAME = "workspaces/ws/reports/r1";
 
 interface ShareFixture {
   member: string;
-  memberType: string;
+  memberType: ReportShareMemberType;
   displayName: string;
 }
 
@@ -62,7 +63,11 @@ function report(
   });
 }
 
-function candidate(member: string, memberType: string, displayName: string) {
+function candidate(
+  member: string,
+  memberType: ReportShareMemberType,
+  displayName: string
+) {
   return create(ReportShareCandidateSchema, {
     member,
     memberType,
@@ -72,12 +77,12 @@ function candidate(member: string, memberType: string, displayName: string) {
 
 const ADA: ShareFixture = {
   member: "users/1",
-  memberType: "USER",
+  memberType: ReportShareMemberType.USER,
   displayName: "Ada",
 };
 const ENGINEERING: ShareFixture = {
   member: "groups/eng@example.com",
-  memberType: "GROUP",
+  memberType: ReportShareMemberType.GROUP,
   displayName: "Engineering",
 };
 

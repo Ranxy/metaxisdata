@@ -135,6 +135,22 @@ func TestReportShareCandidateSearchIsThrottledPerCaller(t *testing.T) {
 	require.True(t, service.allowReportShareCandidateSearch(otherCaller, now), "another caller has its own bucket")
 }
 
+// The stored member type is an open string (the column predates the API enum);
+// the projection exposes only the closed set, and an unknown value is
+// UNSPECIFIED rather than guessed.
+func TestReportShareMemberTypeMapping(t *testing.T) {
+	t.Parallel()
+
+	require.Equal(t, v1pb.ReportShareMemberType_REPORT_SHARE_MEMBER_TYPE_USER,
+		reportShareMemberTypeToV1("USER"))
+	require.Equal(t, v1pb.ReportShareMemberType_REPORT_SHARE_MEMBER_TYPE_GROUP,
+		reportShareMemberTypeToV1("GROUP"))
+	require.Equal(t, v1pb.ReportShareMemberType_REPORT_SHARE_MEMBER_TYPE_UNSPECIFIED,
+		reportShareMemberTypeToV1(""))
+	require.Equal(t, v1pb.ReportShareMemberType_REPORT_SHARE_MEMBER_TYPE_UNSPECIFIED,
+		reportShareMemberTypeToV1("SOMETHING_ELSE"))
+}
+
 // A saved quality report is a person's report, so the dedupe key names the owner:
 // two people saving the same rendered document must not converge on one private
 // report, while the same person's repeat save still deduplicates.

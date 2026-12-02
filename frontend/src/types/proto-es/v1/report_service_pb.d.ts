@@ -218,11 +218,11 @@ export declare type ReportShare = Message<"metaxisdata.v1.ReportShare"> & {
   member: string;
 
   /**
-   * USER or GROUP, derived from the member prefix.
+   * The kind of principal the member names, derived from the member prefix.
    *
-   * @generated from field: string member_type = 2;
+   * @generated from field: metaxisdata.v1.ReportShareMemberType member_type = 2;
    */
-  memberType: string;
+  memberType: ReportShareMemberType;
 
   /**
    * A display name for the picker; groups use their title.
@@ -339,9 +339,11 @@ export declare type ReportShareCandidate = Message<"metaxisdata.v1.ReportShareCa
   member: string;
 
   /**
-   * @generated from field: string member_type = 2;
+   * The kind of principal the member names.
+   *
+   * @generated from field: metaxisdata.v1.ReportShareMemberType member_type = 2;
    */
-  memberType: string;
+  memberType: ReportShareMemberType;
 
   /**
    * @generated from field: string display_name = 3;
@@ -1174,6 +1176,9 @@ export declare type ListReportShareCandidatesRequest = Message<"metaxisdata.v1.L
   query: string;
 
   /**
+   * The bounded prefix search returns at most this many candidates and has no
+   * page token by design: narrow the query instead of paging a directory.
+   *
    * @generated from field: int32 page_size = 3;
    */
   pageSize: number;
@@ -1271,6 +1276,34 @@ export enum ReportViewer {
  * Describes the enum metaxisdata.v1.ReportViewer.
  */
 export declare const ReportViewerSchema: GenEnum<ReportViewer>;
+
+/**
+ * ReportShareMemberType is the kind of principal a share names. It is a closed
+ * set, so it is an enum rather than the free-form string the API used first.
+ *
+ * @generated from enum metaxisdata.v1.ReportShareMemberType
+ */
+export enum ReportShareMemberType {
+  /**
+   * @generated from enum value: REPORT_SHARE_MEMBER_TYPE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: REPORT_SHARE_MEMBER_TYPE_USER = 1;
+   */
+  USER = 1,
+
+  /**
+   * @generated from enum value: REPORT_SHARE_MEMBER_TYPE_GROUP = 2;
+   */
+  GROUP = 2,
+}
+
+/**
+ * Describes the enum metaxisdata.v1.ReportShareMemberType.
+ */
+export declare const ReportShareMemberTypeSchema: GenEnum<ReportShareMemberType>;
 
 /**
  * ReportListView selects which reports a list returns.
