@@ -63,7 +63,6 @@ func (s *ReportService) SaveQualityReport(ctx context.Context, req *connect.Requ
 	if title == "" {
 		title = fmt.Sprintf("Quality report %s", time.Now().UTC().Format("2006-01-02"))
 	}
-	sum := sha256.Sum256(document)
 	ownerID := int32(currentUserID(ctx))
 	artifact, _, err := s.reports.Create(ctx, &report.CreateInput{
 		WorkspaceID:          workspaceID,
@@ -73,7 +72,7 @@ func (s *ReportService) SaveQualityReport(ctx context.Context, req *connect.Requ
 		Title:                title,
 		ContentType:          "text/html",
 		Content:              document,
-		IdempotencyKey:       "quality-export:" + targetGUID + ":" + hex.EncodeToString(sum[:8]),
+		IdempotencyKey:       qualityExportIdempotencyKey(ownerID, targetGUID, document),
 	})
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to save the quality report"))
@@ -83,6 +82,16 @@ func (s *ReportService) SaveQualityReport(ctx context.Context, req *connect.Requ
 		return nil, err
 	}
 	return connect.NewResponse(view), nil
+}
+
+// qualityExportIdempotencyKey is the save's dedupe key: the same person saving
+// the same rendered document twice converges on one report. The owner is part of
+// the key because a saved report belongs to the person who saved it -- a
+// workspace-wide key would hand a second saver the first saver's private report,
+// which they then cannot open.
+func qualityExportIdempotencyKey(ownerID int32, targetGUID string, document []byte) string {
+	sum := sha256.Sum256(document)
+	return fmt.Sprintf("quality-export:%d:%s:%s", ownerID, targetGUID, hex.EncodeToString(sum[:8]))
 }
 
 // DeleteReport soft-deletes one report. Every read turns into NotFound, the
