@@ -2,6 +2,9 @@ package server
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -77,6 +80,27 @@ func TestSecurityHeadersAreServed(t *testing.T) {
 			})
 		}
 	}
+}
+
+// The browser bridge check mounts the real viewer with the server's policy
+// declared in a meta element, because a plain dev server sends no CSP. That
+// harness is the one place the policy is duplicated; if it drifts, the check
+// proves a policy the server does not send. A meta element cannot deliver
+// frame-ancestors, so the harness omits exactly that directive.
+func TestReportBridgeHarnessMirrorsTheServedCSP(t *testing.T) {
+	t.Parallel()
+
+	harness, err := os.ReadFile(filepath.Join("..", "..", "frontend", "e2e", "report-bridge.html"))
+	require.NoError(t, err, "the browser bridge harness ships with the repo")
+	match := regexp.MustCompile(`http-equiv="Content-Security-Policy"\s+content="([^"]+)"`).FindSubmatch(harness)
+	require.NotNil(t, match, "the harness must declare the inherited policy")
+
+	want := strings.TrimSuffix(
+		strings.TrimSpace(strings.Replace(contentSecurityPolicy, "frame-ancestors 'none'", "", 1)),
+		";",
+	)
+	got := strings.TrimSuffix(strings.Join(strings.Fields(string(match[1])), " "), ";")
+	require.Equal(t, want, got)
 }
 
 func parseContentSecurityPolicy(csp string) map[string]string {
