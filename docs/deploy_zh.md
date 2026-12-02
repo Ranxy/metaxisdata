@@ -135,7 +135,7 @@ PG_URL='postgres://<user>:<password>@<db-host>:5432/<database>?sslmode=disable' 
 | `METAXISDATA_CORS_ALLOW_ORIGINS` | 允许携带凭据调用 API 的浏览器源，逗号分隔。仅当 SPA 由另一个源提供时需要；留空则不安装任何 CORS 中间件。 |
 | `METAXISDATA_TRUSTED_PROXIES` | 记录审计来源地址时可以采信其 `X-Forwarded-For` 的 peer IP/CIDR，逗号分隔（第 4 步）。 |
 | `METAXISDATA_METRICS_ADDR` | 可选。Prometheus 指标端点的监听地址，例如 `127.0.0.1:9090`；不设置则关闭。该端点匿名且**从不在 API 端口**提供服务，请只绑到抓取方能访问的接口。见 [Prometheus 指标](#prometheus-指标)。 |
-| `METAXISDATA_AGENT_WORKSPACE_ROOT` | 可选。质量 agent 私有工作区的根目录，owner 对话在其中起草报告后再发布。不设置则使用 `<tmpdir>/metaxisdata-agent-workspaces`。该目录是进程本地的：每个服务端进程使用自己的 `run-<pid>` 子目录并只清空它（已存在但没有工作区标记的目录会被拒绝而不是清空），且**不会**被备份，因此重启后只有已发布的报告（最多 64 KiB）以及 agent 在重启前从工作区上传过的文件会保留——后者存放在元数据库中，不在此目录。单个工作区有 32 MiB 上限；在 `--read-only` 部署中，请给 `/tmp` 一个限容的可写文件系统，例如 `--tmpfs /tmp:size=512m`。见 [quality-agents.md](quality-agents.md)（英文）。 |
+| `METAXISDATA_AGENT_WORKSPACE_ROOT` | 可选。质量 agent 私有工作区的根目录，owner 对话在其中起草报告后再发布。不设置则使用 `<tmpdir>/metaxisdata-agent-workspaces`。该目录是进程本地的：每个服务端进程使用自己的 `run-<pid>` 子目录并只清空它（已存在但没有工作区标记的目录会被拒绝而不是清空），且**不会**被备份，因此重启后只有已发布的报告（最多 256 KiB）以及 agent 在重启前从工作区上传过的文件会保留——后者存放在元数据库中，不在此目录。单个工作区有 32 MiB 上限；在 `--read-only` 部署中，请给 `/tmp` 一个限容的可写文件系统，例如 `--tmpfs /tmp:size=512m`。见 [quality-agents.md](quality-agents.md)（英文）。 |
 
 另有两个变量属于宿主机设置而非部署配置，服务端会从环境中读取：`SSH_AUTH_SOCK`，当数据源没有内联 SSH 私钥时 SSH 隧道使用的 ssh-agent socket；以及 `TZ`，日志时间戳所遵循的进程时区（不设置即为 UTC）。
 

@@ -74,6 +74,7 @@ Two consequences worth keeping in mind when adding a table or a bulk write: a bu
 
 ## Tests and gate
 
+- `backend/component/state/window_limiter_test.go` is the budget registry: every limiter this package wires has a row asserting its per-key budget and that another key has its own bucket, including the two anonymous report-read budgets and the share-picker search. `backend/api/v1/report_service_test.go` pins the picker's per-caller key and the per-token report-read key on top of that.
 - `backend/api/v1/principal_throttle_interceptor_test.go` walks the protobuf registry and requires every audited method to be bounded either per source or per principal; the runtime allowlists must match the test's copies exactly, so adding an exemption is a deliberate two-file change.
 - `backend/server/openlineage_ingestion_test.go` pins the key and address dimensions, that an invented key cannot outrun the address budget, and that one caller spending its own address budget does not refuse a producer on another address.
 - `backend/server/rate_limiter_test.go` pins the identifier ceiling and the property it deliberately does not provide: a rotating caller always gets a fresh bucket. `backend/api/v1/auth_service_device_login_test.go` pins that `CreateDeviceLogin` is bounded on the chain, not in its handler. `backend/mcp/source_limiter_test.go` pins the address budget and the bearer-check ordering.

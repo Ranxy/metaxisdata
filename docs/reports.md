@@ -35,7 +35,7 @@ Saving replaces the member list with the one shown. Sharing a report never grant
 A public link lets **anyone holding it** read the report without signing in. It is off by default; a workspace administrator enables **Settings → Data quality → Report links** first.
 
 - Creating a link (with an optional lifetime) shows the full URL **once**. If you lose it, rotate the link to get a new one — the old link stops working immediately.
-- The public page is read-only: it shows the report and lets the reader download it, but not the workspace's comments, and it cannot be commented on. It offers a **Sign in** action only while the report accepts comments; a report with commenting turned off shows the read-only notice without the offer.
+- The public page is read-only: it shows the report and lets the reader download it, but not the workspace's comments, and it cannot be commented on. While the report accepts comments the page offers to sign in, which lands in the workspace (the report list) where a report shared with the reader can be opened; a report with commenting turned off shows the read-only notice without that offer.
 - Revoke the link, rotate it, or turn the workspace switch off to stop it working. Turning the switch off does not delete the link record, but every existing link answers "not found".
 - The page is served with `Cache-Control: no-store`, `X-Robots-Tag: noindex` and `Referrer-Policy: no-referrer`, and the server's request log redacts the token. Treat the URL itself as a credential: anyone who sees it can read the report until the link is revoked or expires.
 
@@ -48,7 +48,7 @@ The **Annotate** action opens the comment rail (a side panel on a wide screen, a
 - Authors can delete their own comments. The report's owner and administrators can delete any comment on the report and can resolve or reopen a thread.
 - A thread's author, the report's owner and administrators can resolve it, which hides it under the default **Open** filter; **All** shows resolved threads.
 - Commenting can be switched off for a report; existing comments stay readable and the rail explains the state.
-- Every comment write is audited; the comment text is never copied into the audit ledger.
+- Every comment write is audited; neither the comment text nor the quoted report excerpt is copied into the audit ledger.
 
 ## Deleting a report
 
@@ -68,7 +68,7 @@ A workspace administrator can set the quota to zero to fall back to the server d
 
 ## Saved quality reports
 
-On a target's quality page, **Save as report** renders the same document as **Export report** and stores it as a report you own. The saved report is shareable and annotatable like any other; saving the same document twice returns the same report instead of creating a duplicate.
+On a target's quality page, **Save as report** renders the same document as **Export report** and stores it as a report you own. The saved report is shareable and annotatable like any other; saving the same document twice returns the same report instead of creating a duplicate, and deleting it and saving again writes a new copy.
 
 ## Troubleshooting
 
