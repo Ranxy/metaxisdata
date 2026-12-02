@@ -676,6 +676,9 @@ func (s *ReportService) ListReportShareCandidates(ctx context.Context, req *conn
 	if _, err := s.reportWorkspace(ctx, req.Msg.GetParent()); err != nil {
 		return nil, err
 	}
+	if !s.allowReportShareCandidateSearch(ctx, time.Now()) {
+		return nil, connectThrottled()
+	}
 	limit := int(req.Msg.GetPageSize())
 	if limit <= 0 {
 		limit = 20
@@ -696,6 +699,16 @@ func (s *ReportService) ListReportShareCandidates(ctx context.Context, req *conn
 		})
 	}
 	return connect.NewResponse(response), nil
+}
+
+// allowReportShareCandidateSearch charges one picker search to the caller's
+// budget. Each search runs two unindexed ILIKE scans, so a scripted loop is the
+// risk; the dialog's debounce keeps normal typing far below the budget.
+func (s *ReportService) allowReportShareCandidateSearch(ctx context.Context, now time.Time) bool {
+	if s.stateCfg == nil || s.stateCfg.ReportShareCandidateRequestLimiter == nil {
+		return true
+	}
+	return s.stateCfg.ReportShareCandidateRequestLimiter.Allow(fmt.Sprintf("user:%d", currentUserID(ctx)), now)
 }
 
 // validateReportShareMembers checks every member exists and is a shareable
