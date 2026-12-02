@@ -66,6 +66,11 @@ func (s *IamService) SetWorkspaceIamPolicy(ctx context.Context, request *connect
 		if errors.Is(err, store.ErrPolicyEtagMismatch) {
 			return nil, connect.NewError(connect.CodeAborted, errors.New("iam policy changed since last read; re-fetch and retry"))
 		}
+		if common.ErrorCode(err) == common.Invalid {
+			// The store refuses a group the validation above saw but the write could
+			// not lock: it was deleted concurrently. The caller reloads and retries.
+			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+		}
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to set workspace iam policy"))
 	}
 	return connect.NewResponse(toIamPolicyView(updated)), nil

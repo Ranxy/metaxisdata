@@ -1371,3 +1371,99 @@ func TestGroupBindingWritesRefuseADeletedGroup(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, proto.Equal(current.Policy, after.Policy), "a refused policy write leaves the stored policy untouched")
 }
+
+// The policy side of the guarded group delete: a group a workspace policy binds
+// blocks the delete and the guard names the policy. Restoring the policy lets the
+// same delete succeed, which proves the refusal came from the binding and not
+// from something the test left behind.
+func TestGroupDeleteGuardReportsAWorkspacePolicyBinding(t *testing.T) {
+	require.NotNil(t, testEnv)
+	ctx := context.Background()
+	email := fmt.Sprintf("it-guard-policy-%d@example.com", time.Now().UnixNano())
+	member := "groups/" + email
+	_, err := testEnv.Store.CreateGroup(ctx, &store.GroupMessage{
+		Email: email, Title: "Policy-guarded group", Payload: &storepb.GroupPayload{},
+	})
+	require.NoError(t, err)
+
+	current, err := testEnv.Store.GetWorkspaceIamPolicy(ctx)
+	require.NoError(t, err)
+	require.NotNil(t, current.Policy)
+	policy, ok := proto.Clone(current.Policy).(*storepb.IamPolicy)
+	require.True(t, ok, "the stored policy clones to its own type")
+	policy.Bindings = append(policy.Bindings, &storepb.Binding{
+		Role:    common.FormatRole(common.WorkspaceMember),
+		Members: []string{member},
+	})
+	_, err = testEnv.Store.SetWorkspaceIamPolicy(ctx, policy, current.Etag)
+	require.NoError(t, err)
+	restorePolicy := func() {
+		latest, getErr := testEnv.Store.GetWorkspaceIamPolicy(context.Background())
+		if getErr != nil {
+			t.Logf("cleanup: failed to read the workspace policy: %v", getErr)
+			return
+		}
+		if _, setErr := testEnv.Store.SetWorkspaceIamPolicy(context.Background(), current.Policy, latest.Etag); setErr != nil {
+			t.Logf("cleanup: failed to restore the workspace policy: %v", setErr)
+		}
+	}
+	t.Cleanup(restorePolicy)
+
+	deleted, guard, err := testEnv.Store.DeleteGroupGuarded(ctx, email)
+	require.NoError(t, err)
+	require.False(t, deleted, "a group a workspace policy binds is not deletable")
+	require.Contains(t, guard.PolicyNames, "the workspace IAM policy",
+		"the guard names the policy that still binds the group")
+	group, err := testEnv.Store.GetGroup(ctx, email)
+	require.NoError(t, err)
+	require.NotNil(t, group, "a refused delete leaves the group in place")
+
+	restorePolicy()
+	deleted, guard, err = testEnv.Store.DeleteGroupGuarded(ctx, email)
+	require.NoError(t, err)
+	require.True(t, deleted, "the group is deletable once the binding is gone")
+	require.Empty(t, guard.PolicyNames)
+}
+
+// The notification-route side of the guarded group delete: a route whose audience
+// filter names the group blocks the delete, the guard names the route, and the
+// route write itself refuses a group that does not exist.
+func TestGroupDeleteGuardReportsANotificationRoute(t *testing.T) {
+	require.NotNil(t, testEnv)
+	ctx := context.Background()
+	email := fmt.Sprintf("it-guard-route-%d@example.com", time.Now().UnixNano())
+	_, err := testEnv.Store.CreateGroup(ctx, &store.GroupMessage{
+		Email: email, Title: "Route-guarded group", Payload: &storepb.GroupPayload{},
+	})
+	require.NoError(t, err)
+
+	route, err := testEnv.Store.CreateNotificationRoute(ctx, &store.CreateNotificationRouteMessage{
+		Payload: &storepb.NotificationRoute{Match: &storepb.NotificationRouteMatch{Groups: []string{email}}},
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, route.ResourceID)
+	t.Cleanup(func() {
+		_ = testEnv.Store.DeleteNotificationRoute(context.Background(), route.ResourceID)
+	})
+
+	deleted, guard, err := testEnv.Store.DeleteGroupGuarded(ctx, email)
+	require.NoError(t, err)
+	require.False(t, deleted, "a group a notification route selects is not deletable")
+	require.Equal(t, []string{route.ResourceID}, guard.RouteNames,
+		"the guard names the route that still selects the group")
+
+	require.NoError(t, testEnv.Store.DeleteNotificationRoute(ctx, route.ResourceID))
+	deleted, guard, err = testEnv.Store.DeleteGroupGuarded(ctx, email)
+	require.NoError(t, err)
+	require.True(t, deleted, "the group is deletable once the route is gone")
+	require.Empty(t, guard.RouteNames)
+
+	// A route write that names a group that does not exist is refused instead of
+	// stored, and the store reports it as invalid input.
+	_, err = testEnv.Store.CreateNotificationRoute(ctx, &store.CreateNotificationRouteMessage{
+		Payload: &storepb.NotificationRoute{Match: &storepb.NotificationRouteMatch{Groups: []string{email}}},
+	})
+	require.Error(t, err)
+	require.Equal(t, common.Invalid, common.ErrorCode(err),
+		"a route cannot select a group that does not exist")
+}

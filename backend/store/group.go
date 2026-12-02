@@ -270,14 +270,47 @@ type GroupDeleteGuard struct {
 	GrantScopes []string
 	// ReportShares counts the reports shared with the group.
 	ReportShares int64
+	// RouteNames are the notification routes whose audience filter names the
+	// group.
+	RouteNames []string
+}
+
+// notificationRoutesUsingGroup returns the resource ids of the outbound routes
+// whose audience filter names this group. A route with no group filter is a
+// wildcard and names none. The comparison is case-insensitive because outbound
+// route matching lower-cases both sides, and protojson omits an empty repeated
+// field, so a missing groups list is an empty one.
+func notificationRoutesUsingGroup(ctx context.Context, q Queryer, email string) ([]string, error) {
+	rows, err := q.QueryContext(ctx, `
+		SELECT route.resource_id
+		FROM notification_route route
+		WHERE EXISTS (
+			SELECT 1
+			FROM jsonb_array_elements_text(COALESCE(route.payload->'match'->'groups', '[]'::jsonb)) AS grp
+			WHERE lower(grp) = lower($1))
+		ORDER BY route.resource_id`, email)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	return names, rows.Err()
 }
 
 // DeleteGroupGuarded deletes a group only when nothing still names it: no IAM
-// policy binding, no scoped grant and no report share. The check and the delete
-// are one transaction: the group row is locked FOR UPDATE and every reference is
-// read under that lock, while the writers that can create one -- the workspace
-// policy, grant creation and ReplaceReportShares -- take FOR SHARE on the group
-// rows they bind. Either the reference commits first (this delete sees it and
+// policy binding, no scoped grant, no report share and no notification route's
+// audience filter. The check and the delete are one transaction: the group row is
+// locked FOR UPDATE and every reference is read under that lock, while the
+// writers that can create one -- the workspace policy, grant creation,
+// ReplaceReportShares and the notification-route writes -- take FOR SHARE on the
+// group rows they bind. Either the reference commits first (this delete sees it and
 // refuses) or it waits for this lock and then fails because the group is gone.
 // Without the lock a check-then-delete could pass its reads and still race an
 // incoming binding, leaving a grant or share that names a deleted group (and
@@ -310,14 +343,23 @@ func (s *Store) DeleteGroupGuarded(ctx context.Context, email string) (deleted b
 		return false, GroupDeleteGuard{}, errors.Wrap(err, "failed to read the policies using the group")
 	}
 	for _, policy := range policies {
-		guard.PolicyNames = append(guard.PolicyNames, policy.Resource)
+		name := policy.Resource
+		if name == "" {
+			// The workspace policy is the one policy with no resource name of its own.
+			name = "the workspace IAM policy"
+		}
+		guard.PolicyNames = append(guard.PolicyNames, name)
 	}
 	guard.GrantScopes, err = grantScopes(ctx, tx,
 		`SELECT resource_type, resource_id FROM iam_grant WHERE member = $1 ORDER BY id`, member)
 	if err != nil {
 		return false, GroupDeleteGuard{}, errors.Wrap(err, "failed to read the grants using the group")
 	}
-	if len(guard.PolicyNames) > 0 || len(guard.GrantScopes) > 0 || guard.ReportShares > 0 {
+	guard.RouteNames, err = notificationRoutesUsingGroup(ctx, tx, email)
+	if err != nil {
+		return false, GroupDeleteGuard{}, errors.Wrap(err, "failed to read the notification routes using the group")
+	}
+	if len(guard.PolicyNames) > 0 || len(guard.GrantScopes) > 0 || guard.ReportShares > 0 || len(guard.RouteNames) > 0 {
 		return false, guard, nil
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM user_group WHERE email = $1`, email); err != nil {

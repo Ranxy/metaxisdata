@@ -73,7 +73,7 @@ func (s *NotificationService) CreateNotificationRoute(ctx context.Context, req *
 	}
 	created, err := s.store.CreateNotificationRoute(ctx, &store.CreateNotificationRouteMessage{Payload: payload})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to create the notification route"))
+		return nil, notificationRouteWriteError(err, "failed to create the notification route")
 	}
 	return connect.NewResponse(convertToV1NotificationRoute(created, workspaceID)), nil
 }
@@ -110,12 +110,23 @@ func (s *NotificationService) UpdateNotificationRoute(ctx context.Context, req *
 		Payload:    payload,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to update the notification route"))
+		return nil, notificationRouteWriteError(err, "failed to update the notification route")
 	}
 	if updated == nil {
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("notification route %q not found", req.Msg.GetRoute().GetName()))
 	}
 	return connect.NewResponse(convertToV1NotificationRoute(updated, workspaceID)), nil
+}
+
+// notificationRouteWriteError maps a route write failure. The store locks the
+// route's audience groups in the write transaction, so a group deleted between
+// the validation above and the lock is reported as a precondition the caller can
+// fix by reloading, not as an internal error.
+func notificationRouteWriteError(err error, message string) error {
+	if common.ErrorCode(err) == common.Invalid {
+		return connect.NewError(connect.CodeFailedPrecondition, err)
+	}
+	return connect.NewError(connect.CodeInternal, errors.Wrap(err, message))
 }
 
 // DeleteNotificationRoute removes one routing rule.
