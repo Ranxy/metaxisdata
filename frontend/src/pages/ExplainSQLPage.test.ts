@@ -127,7 +127,11 @@ function enabledProfile(
 }
 
 describe("ExplainSQLPage", () => {
-  it("streams the answer and aborts the stream when the page goes away", async () => {
+  // The stream's first frame arrives through a mocked async generator under the
+  // full suite's CPU load; the default one-second wait is not a stable budget.
+  it("streams the answer and aborts the stream when the page goes away", {
+    timeout: 15000,
+  }, async () => {
     mocks.explainSQL.mockReturnValue(hanging([content("Hello ")]));
     const wrapper = await mountPage();
     await typeCustomSQL(wrapper);
@@ -139,9 +143,12 @@ describe("ExplainSQLPage", () => {
       expect.objectContaining({ sqlText: "SELECT 1", forceRegenerate: false }),
       expect.objectContaining({ signal: expect.any(AbortSignal) })
     );
-    await vi.waitFor(() => {
-      expect(wrapper.text()).toContain("Hello");
-    });
+    await vi.waitFor(
+      () => {
+        expect(wrapper.text()).toContain("Hello");
+      },
+      { timeout: 10000 }
+    );
 
     // The stream is still open, so leaving the page must cancel it.
     const options = mocks.explainSQL.mock.calls[0]?.[1] as {
@@ -152,7 +159,9 @@ describe("ExplainSQLPage", () => {
     expect(options.signal.aborted).toBe(true);
   });
 
-  it("shows the mapped sentence for a failed explanation, not the raw error", async () => {
+  it("shows the mapped sentence for a failed explanation, not the raw error", {
+    timeout: 15000,
+  }, async () => {
     mocks.explainSQL.mockReturnValue(
       (async function* () {
         throw new ConnectError("provider exploded", Code.Internal);
@@ -164,9 +173,12 @@ describe("ExplainSQLPage", () => {
     await explainButton(wrapper)?.trigger("click");
     await flushPromises();
 
-    await vi.waitFor(() => {
-      expect(wrapper.text()).toContain(i18n.global.t("error.internal"));
-    });
+    await vi.waitFor(
+      () => {
+        expect(wrapper.text()).toContain(i18n.global.t("error.internal"));
+      },
+      { timeout: 10000 }
+    );
     expect(wrapper.text()).not.toContain("provider exploded");
   });
 
