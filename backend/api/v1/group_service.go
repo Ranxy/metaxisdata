@@ -137,34 +137,26 @@ func (s *GroupService) DeleteGroup(ctx context.Context, request *connect.Request
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
-	// Deleting a group that a policy still binds would silently revoke (or
-	// strand) that binding, so refuse until the bindings are removed.
-	used, err := s.store.GetPoliciesUsingMember(ctx, common.FormatGroupEmail(email))
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check group references"))
-	}
-	scopes, err := s.store.GetGrantScopesUsingMember(ctx, common.FormatGroupEmail(email))
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check scoped grant references"))
-	}
-	if len(used) > 0 || len(scopes) > 0 {
-		names := make([]string, 0, len(used)+len(scopes))
-		for _, u := range used {
-			names = append(names, u.Resource)
-		}
-		names = append(names, scopes...)
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("group %q is still bound in: %s", email, strings.Join(names, ", ")))
-	}
-	// The report-share check and the delete are one store transaction: a share
-	// written between them cannot be left pointing at a deleted group.
-	deleted, reportShares, err := s.store.DeleteGroupWhenUnshared(ctx, email)
+	// Deleting a group that anything still names would silently revoke (or strand)
+	// that binding, so the guard and the delete are one store transaction under
+	// the group row lock: a policy binding, a scoped grant or a report share
+	// written concurrently either commits first (the delete sees it and refuses)
+	// or fails because the group is gone.
+	deleted, guard, err := s.store.DeleteGroupGuarded(ctx, email)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to delete group"))
 	}
 	if !deleted {
-		if reportShares > 0 {
+		if len(guard.PolicyNames) > 0 || len(guard.GrantScopes) > 0 {
+			names := make([]string, 0, len(guard.PolicyNames)+len(guard.GrantScopes))
+			names = append(names, guard.PolicyNames...)
+			names = append(names, guard.GrantScopes...)
 			return nil, connect.NewError(connect.CodeFailedPrecondition,
-				errors.Errorf("group %q is still shared on %d report(s); revoke those shares first", email, reportShares))
+				errors.Errorf("group %q is still bound in: %s", email, strings.Join(names, ", ")))
+		}
+		if guard.ReportShares > 0 {
+			return nil, connect.NewError(connect.CodeFailedPrecondition,
+				errors.Errorf("group %q is still shared on %d report(s); revoke those shares first", email, guard.ReportShares))
 		}
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("group %q not found", email))
 	}

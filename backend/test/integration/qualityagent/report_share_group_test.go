@@ -81,13 +81,13 @@ func TestReportGroupDeleteWaitsForAConcurrentShareWrite(t *testing.T) {
 
 	type deleteResult struct {
 		deleted bool
-		shared  int64
+		guard   store.GroupDeleteGuard
 		err     error
 	}
 	results := make(chan deleteResult, 1)
 	go func() {
-		deleted, shared, deleteErr := testEnv.Store.DeleteGroupWhenUnshared(ctx, email)
-		results <- deleteResult{deleted: deleted, shared: shared, err: deleteErr}
+		deleted, guard, deleteErr := testEnv.Store.DeleteGroupGuarded(ctx, email)
+		results <- deleteResult{deleted: deleted, guard: guard, err: deleteErr}
 	}()
 
 	// Poll the lock view so the interleaving is observed, not slept past: the
@@ -107,7 +107,7 @@ func TestReportGroupDeleteWaitsForAConcurrentShareWrite(t *testing.T) {
 	case result := <-results:
 		require.NoError(t, result.err)
 		require.False(t, result.deleted, "a group a live report share names is not deleted")
-		require.Equal(t, int64(1), result.shared)
+		require.Equal(t, int64(1), result.guard.ReportShares)
 	case <-time.After(10 * time.Second):
 		t.Fatal("the guarded delete stayed blocked after the share committed")
 	}
@@ -115,10 +115,10 @@ func TestReportGroupDeleteWaitsForAConcurrentShareWrite(t *testing.T) {
 	// Once the share is revoked the same call deletes the group.
 	_, err = db.ExecContext(ctx, `DELETE FROM report_share WHERE report_id = $1`, row.ID)
 	require.NoError(t, err)
-	deleted, shared, err := testEnv.Store.DeleteGroupWhenUnshared(ctx, email)
+	deleted, guard, err := testEnv.Store.DeleteGroupGuarded(ctx, email)
 	require.NoError(t, err)
 	require.True(t, deleted)
-	require.Zero(t, shared)
+	require.Zero(t, guard.ReportShares)
 }
 
 // TestReportShareWriteRefusesAGroupDeletedBeforeTheWrite pins the other half of
@@ -256,4 +256,76 @@ func TestQualityAgentHTTPDeleteGroupRefusesAReportShare(t *testing.T) {
 	require.NoError(t, err)
 	_, err = groups.DeleteGroup(ctx, withToken(adminToken, &v1pb.DeleteGroupRequest{Name: groupName}))
 	require.NoError(t, err)
+}
+
+// A scoped grant that names a group is the third reference the delete must not
+// strand. The grant writer holds the group row FOR SHARE while its row is
+// inserted but not committed; the guarded delete must block on that lock and
+// then refuse, and delete the group once the grant is gone.
+func TestGroupDeleteSerializesWithACreateGrant(t *testing.T) {
+	require.NotNil(t, testEnv)
+	ctx := context.Background()
+	db := testEnv.Store.GetDB()
+	email := fmt.Sprintf("it-grant-group-%d@example.com", time.Now().UnixNano())
+	_, err := testEnv.Store.CreateGroup(ctx, &store.GroupMessage{
+		Email: email, Title: "Grant group", Payload: &storepb.GroupPayload{},
+	})
+	require.NoError(t, err)
+	member := "groups/" + email
+	t.Cleanup(func() {
+		cleanupCtx := context.Background()
+		_, _ = db.ExecContext(cleanupCtx, `DELETE FROM iam_grant WHERE member = $1`, member)
+		_, _ = db.ExecContext(cleanupCtx, `DELETE FROM user_group WHERE email = $1`, email)
+	})
+
+	// The grant writer holds the group row FOR SHARE and its grant is inserted
+	// but not committed; the guarded delete cannot pass that row lock.
+	tx, err := db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	var lockedEmail string
+	require.NoError(t, tx.QueryRowContext(ctx,
+		`SELECT email FROM user_group WHERE email = $1 FOR SHARE`, email).Scan(&lockedEmail))
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO iam_grant (resource_type, resource_id, role, member, created_at)
+		VALUES ('database', 'it-grant-db', 'roles/it-grant', $1, NOW())`, member)
+	require.NoError(t, err)
+
+	type deleteResult struct {
+		deleted bool
+		guard   store.GroupDeleteGuard
+		err     error
+	}
+	results := make(chan deleteResult, 1)
+	go func() {
+		deleted, guard, deleteErr := testEnv.Store.DeleteGroupGuarded(ctx, email)
+		results <- deleteResult{deleted: deleted, guard: guard, err: deleteErr}
+	}()
+
+	require.Eventually(t, func() bool {
+		var blocked int
+		queryErr := db.QueryRowContext(ctx, `
+			SELECT COUNT(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'
+				AND query LIKE '%user_group%'`).Scan(&blocked)
+		return queryErr == nil && blocked > 0
+	}, 10*time.Second, 10*time.Millisecond, "the guarded delete never blocked on the grant's row lock")
+
+	require.NoError(t, tx.Commit())
+
+	select {
+	case result := <-results:
+		require.NoError(t, result.err)
+		require.False(t, result.deleted, "a group a live grant names is not deleted")
+		require.Len(t, result.guard.GrantScopes, 1)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the guarded delete stayed blocked after the grant committed")
+	}
+
+	_, err = db.ExecContext(ctx, `DELETE FROM iam_grant WHERE member = $1`, member)
+	require.NoError(t, err)
+	deleted, guard, err := testEnv.Store.DeleteGroupGuarded(ctx, email)
+	require.NoError(t, err)
+	require.True(t, deleted)
+	require.Empty(t, guard.GrantScopes)
 }

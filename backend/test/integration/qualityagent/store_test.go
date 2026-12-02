@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
@@ -1332,4 +1333,41 @@ func TestUndeliveredSystemReportsAreReclaimedButReferencedOnesSurvive(t *testing
 			require.Nil(t, read, "%s must be reclaimed", test.name)
 		}
 	}
+}
+
+// The write side of the group guard: a grant or policy binding that names a
+// group that does not exist is refused instead of stored. The store locks the
+// group row for the duration of the write, so a concurrent delete serializes
+// with it (the delete path's own lock test covers the blocking half).
+func TestGroupBindingWritesRefuseADeletedGroup(t *testing.T) {
+	require.NotNil(t, testEnv)
+	ctx := context.Background()
+	missing := fmt.Sprintf("it-missing-group-%d@example.com", time.Now().UnixNano())
+
+	_, err := testEnv.Store.CreateIamGrant(ctx, &store.IamGrantMessage{
+		ResourceType: "database",
+		ResourceID:   "it-missing-db",
+		Role:         "roles/it-missing",
+		Member:       "groups/" + missing,
+	})
+	require.Error(t, err)
+	require.Equal(t, common.Invalid, common.ErrorCode(err), "a grant cannot name a group that does not exist")
+
+	current, err := testEnv.Store.GetWorkspaceIamPolicy(ctx)
+	require.NoError(t, err)
+	require.NotNil(t, current.Policy)
+	policy, ok := proto.Clone(current.Policy).(*storepb.IamPolicy)
+	require.True(t, ok, "the stored policy clones to its own type")
+	policy.Bindings = append(policy.Bindings, &storepb.Binding{
+		Role:    common.FormatRole(common.WorkspaceMember),
+		Members: []string{"groups/" + missing},
+	})
+	_, err = testEnv.Store.SetWorkspaceIamPolicy(ctx, policy, current.Etag)
+	require.Error(t, err)
+	require.Equal(t, common.Invalid, common.ErrorCode(err), "a policy binding cannot name a group that does not exist")
+
+	// The refused write changed nothing.
+	after, err := testEnv.Store.GetWorkspaceIamPolicy(ctx)
+	require.NoError(t, err)
+	require.True(t, proto.Equal(current.Policy, after.Policy), "a refused policy write leaves the stored policy untouched")
 }
