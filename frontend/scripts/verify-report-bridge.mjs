@@ -563,6 +563,42 @@ async function runCheck(cdp, harnessURL) {
     `  · a repeated quote locates by path at y=${Math.round(byPath.rect.y)} (text-only picks y=${Math.round(byText.rect.y)})`
   );
 
+  // A same-document fragment stays inside the report. The srcdoc document resolves
+  // "#next-steps" against the parent page's URL, so a fragment link the browser
+  // follows navigates the iframe to the app shell; the parent then refuses to
+  // activate that unexpected document and the reader loses the report.
+  const fragment = await page.evaluate(
+    childSession,
+    `(() => {
+      const link = document.querySelector('a[href="#next-steps"]');
+      if (!link) throw new Error("the fixture's fragment link is missing");
+      link.click();
+      const target = document.getElementById("next-steps");
+      return {
+        href: location.href,
+        found: target !== null,
+        top: target === null ? null : Math.round(target.getBoundingClientRect().top),
+        viewport: window.innerHeight,
+      };
+    })()`
+  );
+  assert(
+    typeof fragment.href === "string" &&
+      fragment.href.indexOf("about:srcdoc") === 0,
+    `a same-document link navigated the report to ${fragment.href}`
+  );
+  assert(
+    fragment.found,
+    "the fragment target is still in the report document"
+  );
+  assert(
+    fragment.top !== null &&
+      fragment.top >= -1 &&
+      fragment.top <= fragment.viewport,
+    `the fragment target is at ${fragment.top}px, outside the ${fragment.viewport}px viewport`
+  );
+  console.log("  · a same-document link scrolled inside the report");
+
   return page;
 }
 

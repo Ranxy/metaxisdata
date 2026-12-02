@@ -446,10 +446,14 @@
       return;
     }
     var href = String(anchor.getAttribute("href") || "");
-    // A same-document fragment is the report's own table of contents: let the
-    // browser scroll the iframe. Opening it in a new tab would show a duplicate
-    // report page and break the in-document navigation.
+    // A same-document fragment is the report's own table of contents. The srcdoc
+    // document's base URL is the parent page, so letting the browser follow
+    // "#id" navigates the iframe to the app shell and replaces the report; scroll
+    // the target inside the child instead, in both modes.
     if (href.charAt(0) === "#") {
+      event.preventDefault();
+      event.stopPropagation();
+      scrollToFragment(href);
       return;
     }
     // Never let the sandbox navigate itself: the parent decides whether a link
@@ -461,6 +465,29 @@
       href: truncate(href, MAX_HREF),
       text: truncate(normalizeText(anchor.textContent), MAX_TEXT),
     });
+  }
+
+  function scrollToFragment(href) {
+    var id = href.slice(1);
+    try {
+      id = decodeURIComponent(id);
+    } catch {
+      return;
+    }
+    if (!id) {
+      return;
+    }
+    var target = document.getElementById(id);
+    if (!target && typeof document.getElementsByName === "function") {
+      target = document.getElementsByName(id)[0] || null;
+    }
+    if (!target || typeof target.scrollIntoView !== "function") {
+      return;
+    }
+    target.scrollIntoView({ block: "start" });
+    // The parent's reading position and overlays are measured against the child's
+    // viewport, so a scroll inside the report is a state change to report.
+    scheduleState();
   }
 
   function handleKeyDown(event) {
