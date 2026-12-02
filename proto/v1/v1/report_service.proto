@@ -9,6 +9,7 @@ import "google/api/resource.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 import "v1/annotation.proto";
+import "v1/database_service.proto";
 
 option go_package = "github.com/Ranxy/metaxisdata/backend/generated-go/v1";
 
@@ -54,6 +55,34 @@ service ReportService {
     option (google.api.method_signature) = "report,members,workspace_visible";
     option (metaxisdata.v1.audit) = true;
     option (metaxisdata.v1.permission) = "metaxisdata.reports.manage";
+  }
+
+  // Soft-delete one report: it disappears from every read and the conversation
+  // card becomes a tombstone. The owner and administrators may delete; sharing
+  // links stop working immediately and a maintenance pass reclaims the row and its
+  // bytes after a grace window. The write is audited.
+  rpc DeleteReport(DeleteReportRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/v1/{name=workspaces/*/reports/*}"};
+    option (google.api.method_signature) = "name";
+    option (metaxisdata.v1.audit) = true;
+    option (metaxisdata.v1.permission) = "metaxisdata.reports.manage";
+  }
+
+  // Save one rendered quality report as a durable report, so a target's evidence
+  // can be forwarded and annotated like any other report. It reuses the export
+  // read (the target's own permission) and never changes what ExportQualityReport
+  // returns: a retried save deduplicates on the rendered content. The write is
+  // audited.
+  rpc SaveQualityReport(SaveQualityReportRequest) returns (Report) {
+    option (google.api.http) = {
+      post: "/v1/{parent=workspaces/*}/reports:saveQualityReport"
+      body: "*"
+    };
+    option (google.api.method_signature) = "parent,target_guid,meta_type,trend_days,title";
+    option (metaxisdata.v1.audit) = true;
+    // The target read is the report's read: the handler renders through the
+    // export path, which enforces the same permission at the target's scope.
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.rules.list";
   }
 
   // Search the members a report may be shared with. This is the owner-facing
@@ -245,6 +274,9 @@ message Report {
   int32 comment_count = 18;
   // How many of the report's threads are still open.
   int32 unresolved_comment_count = 19;
+  // True for a deleted report projected into a conversation card as a tombstone.
+  // Every other read refuses a deleted report with NotFound.
+  bool deleted = 20;
 }
 
 // ReportShare is one member a report is shared with.
@@ -411,6 +443,32 @@ message ResolveReportCommentRequest {
   ];
   // True closes the thread; false reopens it.
   bool resolved = 2;
+}
+
+message DeleteReportRequest {
+  // Format: workspaces/{workspace}/reports/{report}
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = {type: "metaxisdata/Report"}
+  ];
+}
+
+message SaveQualityReportRequest {
+  // Format: workspaces/{workspace}. "workspaces/-" is the current workspace.
+  string parent = 1 [(google.api.field_behavior) = REQUIRED];
+  // The registry GUID of the target whose report is saved.
+  string target_guid = 2 [(google.api.field_behavior) = REQUIRED];
+  MetaType meta_type = 3;
+  // The trend window in days; zero means the export default (30), capped at the
+  // execution retention (90).
+  int32 trend_days = 4;
+  // The report title; empty falls back to a generated one.
+  string title = 5;
+  // The language the document is rendered in, matching ExportQualityReport.
+  string language = 6;
+  // The byte size the caller previewed. Nonzero means the save refuses a document
+  // that changed since the preview instead of silently storing a different one.
+  int64 expected_size_bytes = 7;
 }
 
 message GetReportRequest {

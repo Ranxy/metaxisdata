@@ -291,6 +291,9 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	s.lineageValidate = lineagevalidation.NewRunner(ingestedLineage, s.metrics)
 	s.maintenance = maintenance.NewRunner(stores, ingestedLineage, s.metrics)
 	s.maintenance.SetFileStore(fileStore)
+	maintenanceReports := reportcomponent.NewService(stores, fileStore)
+	maintenanceReports.SetMetrics(s.metrics)
+	s.maintenance.SetReportCreator(maintenanceReports)
 	s.dispatcher = notificationdispatcher.NewRunner(stores, s.metrics)
 
 	// The notification service is what a background runner reports through: a
@@ -354,7 +357,9 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	// A process without a usable blob backend still runs; it simply never sees
 	// the upload tool (the tool set drops it when the registry is nil).
 	sessionEngine.SetFileStore(fileStore)
-	sessionEngine.SetReportCreator(reportcomponent.NewService(stores, fileStore))
+	engineReports := reportcomponent.NewService(stores, fileStore)
+	engineReports.SetMetrics(s.metrics)
+	sessionEngine.SetReportCreator(engineReports)
 	sessionEngine.SetAskNotifier(func(ctx context.Context, notice agentrunner.AskNotice) {
 		agent, err := stores.GetQualityAgentByID(ctx, notice.AgentID)
 		if err != nil || agent == nil || notice.Ask == nil || s.notifier == nil {

@@ -155,6 +155,20 @@ func (s *Store) GetReportByResourceID(ctx context.Context, resourceID string) (*
 	return message, nil
 }
 
+// SoftDeleteReport hides one report from every read. The row is kept as a
+// tombstone for the conversation card and is reclaimed by the maintenance pass
+// after its grace window; the bytes go with it then.
+func (s *Store) SoftDeleteReport(ctx context.Context, reportID int64, now time.Time) error {
+	if reportID <= 0 {
+		return common.Errorf(common.Invalid, "a report id is required")
+	}
+	if _, err := s.GetDB().ExecContext(ctx,
+		`UPDATE report SET deleted_at = $2 WHERE id = $1 AND deleted_at IS NULL`, reportID, now); err != nil {
+		return errors.Wrap(err, "failed to delete the report")
+	}
+	return nil
+}
+
 // DeletePendingReport removes a row whose bytes were never stored. It refuses a
 // READY row: deleting a readable report goes through the soft-delete path, not
 // through cleanup.
@@ -167,6 +181,24 @@ func (s *Store) DeletePendingReport(ctx context.Context, reportID int64) error {
 		return errors.Wrap(err, "failed to remove the pending report")
 	}
 	return nil
+}
+
+// CountAgentReportsSince counts one agent's reports and bytes created since a
+// cutoff. It is the agent report quota's read: every row counts, READY or not,
+// deleted or not, so deleting a report inside the window cannot refill the day's
+// budget.
+func (s *Store) CountAgentReportsSince(ctx context.Context, agentID int64, since time.Time) (int64, int64, error) {
+	if agentID <= 0 {
+		return 0, 0, nil
+	}
+	var count, bytes int64
+	if err := s.GetDB().QueryRowContext(ctx, `
+		SELECT COUNT(*), COALESCE(SUM(size_bytes), 0) FROM report
+		WHERE agent_id = $1 AND source = $2 AND created_at >= $3`,
+		agentID, ReportSourceAgent, since).Scan(&count, &bytes); err != nil {
+		return 0, 0, errors.Wrap(err, "failed to count the agent's reports")
+	}
+	return count, bytes, nil
 }
 
 // GetReportByID reads one report by its numeric id; nil means absent.
@@ -276,7 +308,7 @@ func (s *Store) ListQualityAgentMessageReports(ctx context.Context, messageIDs [
 		SELECT j.message_id, `+reportColumns+`
 		FROM quality_agent_message_report j
 		JOIN report ON report.id = j.report_id
-		WHERE j.message_id = ANY($1) AND report.ready_at IS NOT NULL AND report.deleted_at IS NULL
+		WHERE j.message_id = ANY($1) AND report.ready_at IS NOT NULL
 		ORDER BY j.message_id, j.ordinal`, pq.Array(messageIDs))
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to list the message reports")
@@ -356,4 +388,63 @@ func maxInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// DeleteStalePendingReports removes rows whose bytes were never stored. A report
+// row is written before its bytes, so only a crash or a database failure leaves a
+// PENDING row behind; deleting it frees its blob key to the orphan sweep.
+func (s *Store) DeleteStalePendingReports(ctx context.Context, before time.Time, limit int) (int64, error) {
+	limit = boundedBatch(limit)
+	result, err := s.GetDB().ExecContext(ctx, `
+		DELETE FROM report WHERE id IN (
+			SELECT id FROM report WHERE ready_at IS NULL AND created_at < $1 LIMIT $2
+		)`, before, limit)
+	if err != nil {
+		return 0, errors.Wrap(err, "failed to delete the stale pending reports")
+	}
+	return result.RowsAffected()
+}
+
+// DeleteReclaimedReports hard-deletes soft-deleted rows past their grace window.
+// The cascade removes shares, comments and conversation joins; the bytes are left
+// for the orphan sweep, which is why this must run before it in a pass.
+func (s *Store) DeleteReclaimedReports(ctx context.Context, before time.Time, limit int) (int64, error) {
+	limit = boundedBatch(limit)
+	result, err := s.GetDB().ExecContext(ctx, `
+		DELETE FROM report WHERE id IN (
+			SELECT id FROM report WHERE deleted_at IS NOT NULL AND deleted_at < $1 LIMIT $2
+		)`, before, limit)
+	if err != nil {
+		return 0, errors.Wrap(err, "failed to reclaim the deleted reports")
+	}
+	return result.RowsAffected()
+}
+
+// DeleteUndeliveredAgentReports reclaims agent reports whose message append never
+// happened. A publish writes the report before the owner row, so a crash between
+// the two leaves a READY artifact no conversation points at.
+func (s *Store) DeleteUndeliveredAgentReports(ctx context.Context, before time.Time, limit int) (int64, error) {
+	limit = boundedBatch(limit)
+	result, err := s.GetDB().ExecContext(ctx, `
+		DELETE FROM report WHERE id IN (
+			SELECT report.id FROM report
+			WHERE report.source = $1 AND report.ready_at IS NOT NULL
+				AND report.deleted_at IS NULL AND report.created_at < $2
+				AND NOT EXISTS (
+					SELECT 1 FROM quality_agent_message_report j WHERE j.report_id = report.id
+				)
+			LIMIT $3
+		)`, ReportSourceAgent, before, limit)
+	if err != nil {
+		return 0, errors.Wrap(err, "failed to reclaim the undelivered agent reports")
+	}
+	return result.RowsAffected()
+}
+
+// boundedBatch keeps one maintenance batch finite.
+func boundedBatch(limit int) int {
+	if limit <= 0 {
+		return 500
+	}
+	return limit
 }

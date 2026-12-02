@@ -620,8 +620,12 @@ type DataQualitySetting struct {
 	AgentFileDailyByteLimit int64 `protobuf:"varint,36,opt,name=agent_file_daily_byte_limit,json=agentFileDailyByteLimit,proto3" json:"agent_file_daily_byte_limit,omitempty"`
 	// Whether the workspace allows anonymous public links to reports (default off).
 	ReportPublicLinksEnabled bool `protobuf:"varint,37,opt,name=report_public_links_enabled,json=reportPublicLinksEnabled,proto3" json:"report_public_links_enabled,omitempty"`
-	unknownFields            protoimpl.UnknownFields
-	sizeCache                protoimpl.SizeCache
+	// Reports one agent may publish per rolling day (default 10, range 1-50).
+	AgentReportDailyCount int32 `protobuf:"varint,38,opt,name=agent_report_daily_count,json=agentReportDailyCount,proto3" json:"agent_report_daily_count,omitempty"`
+	// Report bytes one agent may publish per rolling day (default 32 MiB, range 1 MiB-256 MiB).
+	AgentReportDailyBytes int64 `protobuf:"varint,39,opt,name=agent_report_daily_bytes,json=agentReportDailyBytes,proto3" json:"agent_report_daily_bytes,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *DataQualitySetting) Reset() {
@@ -806,6 +810,20 @@ func (x *DataQualitySetting) GetReportPublicLinksEnabled() bool {
 		return x.ReportPublicLinksEnabled
 	}
 	return false
+}
+
+func (x *DataQualitySetting) GetAgentReportDailyCount() int32 {
+	if x != nil {
+		return x.AgentReportDailyCount
+	}
+	return 0
+}
+
+func (x *DataQualitySetting) GetAgentReportDailyBytes() int64 {
+	if x != nil {
+		return x.AgentReportDailyBytes
+	}
+	return 0
 }
 
 // QualityDigestSetting is the stored form of the weekly data quality digest
@@ -1331,7 +1349,7 @@ const file_store_setting_proto_rawDesc = "" +
 	"\x05color\x18\x04 \x01(\tR\x05color\x1a7\n" +
 	"\tTagsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xcd\x0e\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xbf\x0f\n" +
 	"\x12DataQualitySetting\x12.\n" +
 	"\x13enable_llm_analysis\x18\x01 \x01(\bR\x11enableLlmAnalysis\x120\n" +
 	"\x14llm_provider_profile\x18\x02 \x01(\tR\x12llmProviderProfile\x12,\n" +
@@ -1355,7 +1373,9 @@ const file_store_setting_proto_rawDesc = "" +
 	"\x1fagent_file_max_uploads_per_wake\x18\" \x01(\x05R\x1aagentFileMaxUploadsPerWake\x12<\n" +
 	"\x1bagent_file_daily_file_limit\x18# \x01(\x05R\x17agentFileDailyFileLimit\x12<\n" +
 	"\x1bagent_file_daily_byte_limit\x18$ \x01(\x03R\x17agentFileDailyByteLimit\x12=\n" +
-	"\x1breport_public_links_enabled\x18% \x01(\bR\x18reportPublicLinksEnabledJ\x04\b\x0e\x10\x0fJ\x04\b\x10\x10\x11J\x04\b\x11\x10\x12J\x04\b\x12\x10\x13J\x04\b\x13\x10\x14J\x04\b\x14\x10\x15J\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1bJ\x04\b\x1b\x10\x1cJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\x16agent_autonomy_enabledR\x16agent_runner_databasesR\x1bagent_runner_goals_per_hourR!agent_runner_max_concurrent_goalsR\x1cagent_runner_tokens_per_hourR\x1bagent_runner_wakes_per_hourR$agent_runner_max_concurrent_sessionsR&agent_runner_compaction_trigger_tokensR\x1eagent_runner_idle_wake_secondsR&agent_runner_auto_investigate_failuresR\x18agent_runner_auto_enrollR&agent_runner_max_new_sessions_per_hourR agent_runner_max_active_sessionsR agent_runner_dormant_review_daysR!agent_runner_event_budget_percent\"\x9e\x01\n" +
+	"\x1breport_public_links_enabled\x18% \x01(\bR\x18reportPublicLinksEnabled\x127\n" +
+	"\x18agent_report_daily_count\x18& \x01(\x05R\x15agentReportDailyCount\x127\n" +
+	"\x18agent_report_daily_bytes\x18' \x01(\x03R\x15agentReportDailyBytesJ\x04\b\x0e\x10\x0fJ\x04\b\x10\x10\x11J\x04\b\x11\x10\x12J\x04\b\x12\x10\x13J\x04\b\x13\x10\x14J\x04\b\x14\x10\x15J\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1bJ\x04\b\x1b\x10\x1cJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\x16agent_autonomy_enabledR\x16agent_runner_databasesR\x1bagent_runner_goals_per_hourR!agent_runner_max_concurrent_goalsR\x1cagent_runner_tokens_per_hourR\x1bagent_runner_wakes_per_hourR$agent_runner_max_concurrent_sessionsR&agent_runner_compaction_trigger_tokensR\x1eagent_runner_idle_wake_secondsR&agent_runner_auto_investigate_failuresR\x18agent_runner_auto_enrollR&agent_runner_max_new_sessions_per_hourR agent_runner_max_active_sessionsR agent_runner_dormant_review_daysR!agent_runner_event_budget_percent\"\x9e\x01\n" +
 	"\x14QualityDigestSetting\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12<\n" +
 	"\vday_of_week\x18\x02 \x01(\x0e2\x1c.metaxisdata.store.DayOfWeekR\tdayOfWeek\x12\x12\n" +

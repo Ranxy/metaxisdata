@@ -210,6 +210,12 @@ func normalizeDataQualitySetting(dataQuality *v1pb.DataQualitySetting) (*storepb
 	if value := dataQuality.GetAgentFileDailyByteLimit(); value != 0 && (value < dataquality.MinAgentFileDailyBytes || value > dataquality.MaxAgentFileDailyBytes) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("agent_file_daily_byte_limit must be 0 or between %d and %d", dataquality.MinAgentFileDailyBytes, dataquality.MaxAgentFileDailyBytes))
 	}
+	if value := dataQuality.GetAgentReportDailyCount(); value < 0 || value > dataquality.MaxAgentReportDailyCount {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("agent_report_daily_count must be between 0 and %d", dataquality.MaxAgentReportDailyCount))
+	}
+	if value := dataQuality.GetAgentReportDailyBytes(); value != 0 && (value < dataquality.MinAgentReportDailyBytes || value > dataquality.MaxAgentReportDailyBytes) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("agent_report_daily_bytes must be 0 or between %d and %d", dataquality.MinAgentReportDailyBytes, dataquality.MaxAgentReportDailyBytes))
+	}
 	timeZone := strings.TrimSpace(dataQuality.GetTimeZone())
 	if err := dataquality.ValidateTimeZone(timeZone); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
@@ -259,6 +265,8 @@ func normalizeDataQualitySetting(dataQuality *v1pb.DataQualitySetting) (*storepb
 		AgentFileMaxUploadsPerWake:        dataQuality.GetAgentFileMaxUploadsPerWake(),
 		AgentFileDailyFileLimit:           dataQuality.GetAgentFileDailyFileLimit(),
 		AgentFileDailyByteLimit:           dataQuality.GetAgentFileDailyByteLimit(),
+		AgentReportDailyCount:             dataQuality.GetAgentReportDailyCount(),
+		AgentReportDailyBytes:             dataQuality.GetAgentReportDailyBytes(),
 	}
 	if interval != nil {
 		result.DefaultScheduleInterval = durationpb.New(intervalDuration)
@@ -315,6 +323,8 @@ func convertDataQualitySetting(dataQuality *storepb.DataQualitySetting) *v1pb.Da
 		AgentFileMaxUploadsPerWake:        dataQuality.GetAgentFileMaxUploadsPerWake(),
 		AgentFileDailyFileLimit:           dataQuality.GetAgentFileDailyFileLimit(),
 		AgentFileDailyByteLimit:           dataQuality.GetAgentFileDailyByteLimit(),
+		AgentReportDailyCount:             dataQuality.GetAgentReportDailyCount(),
+		AgentReportDailyBytes:             dataQuality.GetAgentReportDailyBytes(),
 	}
 }
 
@@ -354,6 +364,8 @@ func resolveDataQualitySetting(setting *storepb.WorkspaceProfileSetting) *storep
 		AgentFileMaxUploadsPerWake:        int32(resolved.FileLimits.MaxUploadsPerWake),
 		AgentFileDailyFileLimit:           int32(resolved.FileLimits.DailyFiles),
 		AgentFileDailyByteLimit:           resolved.FileLimits.DailyBytes,
+		AgentReportDailyCount:             int32(resolved.ReportLimits.DailyCount),
+		AgentReportDailyBytes:             resolved.ReportLimits.DailyBytes,
 	}
 }
 

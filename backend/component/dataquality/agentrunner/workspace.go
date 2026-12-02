@@ -18,6 +18,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/component/agent"
 	"github.com/Ranxy/metaxisdata/backend/component/agent/tool"
 	"github.com/Ranxy/metaxisdata/backend/component/agentsandbox"
+	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentcapability"
 	"github.com/Ranxy/metaxisdata/backend/component/filestore"
 	reportcomponent "github.com/Ranxy/metaxisdata/backend/component/report"
@@ -62,6 +63,7 @@ func workspaceProfile() capabilityProfile {
 				"- Do not put a number or a fact in the report that you did not read from a tool result. Check the draft against the tool results before publishing.",
 				"- Publish only the final report with publish_report, and attach the data files that belong with it via its files parameter. The owner reads the published report; do not repeat it in your reply.",
 				"- A Markdown report starts with a heading. An HTML report must be a static self-contained document: inline CSS and inline SVG only, no scripts, event handlers, iframes, forms, meta refresh or base tags.",
+				"- A report holds at most 256 KiB, and the workspace's daily report quota limits how many reports and bytes you may publish (10 reports and 32 MiB per rolling day unless an administrator changed it). A larger report has to be split across reports or trimmed before publishing; the tool refuses a publish that would exceed the quota.",
 				"- The workspace is temporary and may be reset when the server restarts. Anything the owner must keep has to be published before the wake ends.",
 				"",
 				"Files to the owner:",
@@ -679,6 +681,7 @@ func (e *Engine) executePublishReport(ctx context.Context, session *store.Qualit
 		ContentType:          format.ContentType,
 		Content:              reportContent,
 		IdempotencyKey:       fmt.Sprintf("report-card:%s:%d:%s", session.ResourceID, session.WakeCount+1, hex.EncodeToString(sum[:])),
+		Quota:                reportQuota(control.agentReportLimits()),
 	})
 	if err != nil {
 		return "", reportToolError(err)
@@ -690,8 +693,9 @@ func (e *Engine) executePublishReport(ctx context.Context, session *store.Qualit
 		control.report = artifact
 		control.reportFiles = files
 	}
-	return fmt.Sprintf("Published report %s (%s, %s) as %s with %d attached file(s).",
-		input.Path, artifact.Title, artifact.ContentType, humanBytes(artifact.SizeBytes), len(files)), nil
+	return fmt.Sprintf("Published report %s (%s, %s) as %s; report: workspaces/%s/reports/%s; with %d attached file(s).",
+		input.Path, artifact.Title, artifact.ContentType, humanBytes(artifact.SizeBytes),
+		session.WorkspaceID, artifact.ResourceID, len(files)), nil
 }
 
 // reportToolError maps the report component's application errors onto the
@@ -729,4 +733,9 @@ func humanBytes(size int64) string {
 	default:
 		return fmt.Sprintf("%d B", size)
 	}
+}
+
+// reportQuota copies the wake's resolved report quota into the component's shape.
+func reportQuota(limits dataquality.AgentReportLimits) *reportcomponent.AgentReportQuota {
+	return &reportcomponent.AgentReportQuota{DailyCount: limits.DailyCount, DailyBytes: limits.DailyBytes}
 }

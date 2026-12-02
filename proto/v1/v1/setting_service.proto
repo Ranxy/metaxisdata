@@ -281,6 +281,15 @@ message DataQualitySetting {
   // administrator opts in deliberately. Turning it off makes every existing
   // link answer NotFound without revoking it.
   bool report_public_links_enabled = 37;
+
+  // How many reports one agent may publish in a rolling day. Zero means the
+  // server default (10); accepted range 0-50. A report is persisted forever, so
+  // this quota and explicit deletion are the only growth bounds.
+  int32 agent_report_daily_count = 38;
+
+  // How many report bytes one agent may publish in a rolling day. Zero means the
+  // default (32 MiB); accepted range 0 or 1 MiB-256 MiB.
+  int64 agent_report_daily_bytes = 39;
 }
 
 // QualityDigestSetting is the schedule of the weekly data quality digest.

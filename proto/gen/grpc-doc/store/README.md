@@ -4871,6 +4871,8 @@ Largest file one upload may store, bytes (default 4 MiB, range 64 KiB-4 MiB). |
 | agent_file_daily_file_limit | [int32](#int32) |  | Files one agent may upload per rolling day (default 20, range 1-500). |
 | agent_file_daily_byte_limit | [int64](#int64) |  | Bytes one agent may upload per rolling day (default 128 MiB, range 1 MiB-10 GiB). |
 | report_public_links_enabled | [bool](#bool) |  | Whether the workspace allows anonymous public links to reports (default off). |
+| agent_report_daily_count | [int32](#int32) |  | Reports one agent may publish per rolling day (default 10, range 1-50). |
+| agent_report_daily_bytes | [int64](#int64) |  | Report bytes one agent may publish per rolling day (default 32 MiB, range 1 MiB-256 MiB). |
 
 
 

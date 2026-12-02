@@ -385,3 +385,29 @@ func TestErrorModelContentCarriesTheActionableParts(t *testing.T) {
 	require.Contains(t, content, "candidates: orders_a, orders_b")
 	require.Contains(t, content, "retryable: yes")
 }
+
+// A side-effecting call's audit entry carries the bounded result, so the ledger
+// can name the resource the tool created (a report, a run) without guessing from
+// the arguments.
+func TestExecuteAuditsTheToolResult(t *testing.T) {
+	t.Parallel()
+
+	create := validTool("create")
+	create.Meta.SideEffect = SideEffectPropose
+	create.Execute = func(context.Context, Call, *Invocation) (Result, error) {
+		return Result{Content: "created reports/r1"}, nil
+	}
+	registry := NewRegistry()
+	require.NoError(t, registry.Register(create))
+	set, err := registry.Resolve([]string{"create"})
+	require.NoError(t, err)
+
+	sink := &fakeAuditSink{}
+	set.Execute(context.Background(), Call{Name: "create"}, &Invocation{
+		Principal: &store.UserMessage{ID: 7},
+		Workspace: "ws",
+		Audit:     sink,
+	})
+	require.Len(t, sink.entries, 1)
+	require.Equal(t, "created reports/r1", sink.entries[0].Result)
+}

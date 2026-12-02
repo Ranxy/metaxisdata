@@ -83,8 +83,9 @@ func TestSettingsFromProfileResolvesExplicitValues(t *testing.T) {
 			Minute:   45,
 			Timezone: "Asia/Shanghai",
 		},
-		TimeZone:   "Asia/Shanghai",
-		FileLimits: DefaultAgentFileLimits(),
+		TimeZone:     "Asia/Shanghai",
+		FileLimits:   DefaultAgentFileLimits(),
+		ReportLimits: DefaultAgentReportLimits(),
 	}, SettingsFromProfile(profile))
 }
 
@@ -448,4 +449,32 @@ func TestSettingsFromProfileResolvesThePublicReportLinkSwitch(t *testing.T) {
 	require.True(t, SettingsFromProfile(&storepb.WorkspaceProfileSetting{
 		DataQuality: &storepb.DataQualitySetting{ReportPublicLinksEnabled: true},
 	}).ReportPublicLinksEnabled)
+}
+
+// The report publication quota is a workspace setting with defaults and hard
+// ceilings: zero means the default, and an out-of-band value is clamped when read.
+func TestSettingsFromProfileResolvesAgentReportLimits(t *testing.T) {
+	t.Parallel()
+
+	require.Equal(t, AgentReportLimits{DailyCount: 10, DailyBytes: 32 << 20}, DefaultAgentReportLimits())
+	require.Equal(t, DefaultAgentReportLimits(), SettingsFromProfile(nil).ReportLimits)
+	require.Equal(t, DefaultAgentReportLimits(), SettingsFromProfile(&storepb.WorkspaceProfileSetting{
+		DataQuality: &storepb.DataQualitySetting{},
+	}).ReportLimits)
+
+	explicit := SettingsFromProfile(&storepb.WorkspaceProfileSetting{
+		DataQuality: &storepb.DataQualitySetting{AgentReportDailyCount: 5, AgentReportDailyBytes: 8 << 20},
+	})
+	require.Equal(t, AgentReportLimits{DailyCount: 5, DailyBytes: 8 << 20}, explicit.ReportLimits)
+
+	clamped := SettingsFromProfile(&storepb.WorkspaceProfileSetting{
+		DataQuality: &storepb.DataQualitySetting{
+			AgentReportDailyCount: MaxAgentReportDailyCount + 10,
+			AgentReportDailyBytes: MaxAgentReportDailyBytes + 10,
+		},
+	})
+	require.Equal(t, AgentReportLimits{DailyCount: MaxAgentReportDailyCount, DailyBytes: MaxAgentReportDailyBytes}, clamped.ReportLimits)
+	require.Equal(t, int64(MinAgentReportDailyBytes), SettingsFromProfile(&storepb.WorkspaceProfileSetting{
+		DataQuality: &storepb.DataQualitySetting{AgentReportDailyBytes: 1},
+	}).ReportLimits.DailyBytes)
 }

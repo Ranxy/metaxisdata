@@ -3,11 +3,14 @@
 package runner
 
 import (
+	"context"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
@@ -328,4 +331,81 @@ func withQualityReportLanguage(request *v1pb.ExportQualityReportRequest, languag
 func withQualityReportTrendDays(request *v1pb.ExportQualityReportRequest, days int32) *v1pb.ExportQualityReportRequest {
 	request.TrendDays = days
 	return request
+}
+
+// A quality report can be saved as a durable report: the stored bytes are the
+// exported document, a repeat save deduplicates, a changed document is refused,
+// and the report is deletable like any other.
+func TestDataQualitySaveReportRealServerIntegration(t *testing.T) {
+	fixture := setupQualityMySQLFixture(t, true)
+	rule := fixture.createRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_REGEX,
+		v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY, v1pb.QualitySeverity_QUALITY_SEVERITY_WARNING,
+		fixture.usersGUID, &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_Regex{
+			Regex: &v1pb.RegexConfig{Column: "name", Pattern: "^z"},
+		}})
+	t.Cleanup(func() {
+		_, err := fixture.dataQuality.DeleteQualityRule(fixture.ctx,
+			withToken(fixture.env.AdminToken(), &v1pb.DeleteQualityRuleRequest{Name: rule.GetName()}))
+		require.NoError(t, err, "delete the scenario's rule")
+	})
+	fixture.runToCompletion(t, rule.GetName())
+
+	exported, err := fixture.dataQuality.ExportQualityReport(fixture.ctx, withToken(fixture.env.AdminToken(),
+		&v1pb.ExportQualityReportRequest{
+			Parent:     "workspaces/-",
+			TargetGuid: fixture.usersGUID,
+			MetaType:   v1pb.MetaType_TABLE,
+			TrendDays:  7,
+			Language:   "en-US",
+		}))
+	require.NoError(t, err)
+	document := exported.Msg.GetHtmlContent()
+
+	httpClient := &http.Client{Timeout: 30 * time.Second}
+	reports := v1connect.NewReportServiceClient(httpClient, fixture.env.BaseURL)
+	save := func(expected int64) *v1pb.Report {
+		t.Helper()
+		saved, err := reports.SaveQualityReport(fixture.ctx, withToken(fixture.env.AdminToken(),
+			&v1pb.SaveQualityReportRequest{
+				Parent:            "workspaces/-",
+				TargetGuid:        fixture.usersGUID,
+				MetaType:          v1pb.MetaType_TABLE,
+				TrendDays:         7,
+				Language:          "en-US",
+				Title:             "Saved quality report",
+				ExpectedSizeBytes: expected,
+			}))
+		require.NoError(t, err, "save the quality report")
+		return saved.Msg
+	}
+
+	saved := save(int64(len(document)))
+	require.Equal(t, "Saved quality report", saved.GetTitle())
+	require.Equal(t, v1pb.ReportViewer_REPORT_VIEWER_HTML, saved.GetFormat().GetViewer())
+	require.Equal(t, "text/html", saved.GetFormat().GetContentType())
+	require.Equal(t, int64(len(document)), saved.GetSizeBytes())
+	t.Cleanup(func() {
+		_, _ = reports.DeleteReport(context.Background(), withToken(fixture.env.AdminToken(),
+			&v1pb.DeleteReportRequest{Name: saved.GetName()}))
+	})
+
+	content, err := reports.GetReportContent(fixture.ctx, withToken(fixture.env.AdminToken(),
+		&v1pb.GetReportContentRequest{Name: saved.GetName()}))
+	require.NoError(t, err)
+	require.Equal(t, document, string(content.Msg.GetContent()), "the saved bytes are the exported document")
+
+	again := save(int64(len(document)))
+	require.Equal(t, saved.GetName(), again.GetName(), "an identical save deduplicates")
+
+	_, err = reports.SaveQualityReport(fixture.ctx, withToken(fixture.env.AdminToken(),
+		&v1pb.SaveQualityReportRequest{
+			Parent:            "workspaces/-",
+			TargetGuid:        fixture.usersGUID,
+			MetaType:          v1pb.MetaType_TABLE,
+			TrendDays:         7,
+			Language:          "en-US",
+			ExpectedSizeBytes: int64(len(document)) + 1,
+		}))
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err),
+		"a document that changed since the preview is refused")
 }

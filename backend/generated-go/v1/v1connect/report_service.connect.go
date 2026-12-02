@@ -45,6 +45,12 @@ const (
 	// ReportServiceSetReportSharingProcedure is the fully-qualified name of the ReportService's
 	// SetReportSharing RPC.
 	ReportServiceSetReportSharingProcedure = "/metaxisdata.v1.ReportService/SetReportSharing"
+	// ReportServiceDeleteReportProcedure is the fully-qualified name of the ReportService's
+	// DeleteReport RPC.
+	ReportServiceDeleteReportProcedure = "/metaxisdata.v1.ReportService/DeleteReport"
+	// ReportServiceSaveQualityReportProcedure is the fully-qualified name of the ReportService's
+	// SaveQualityReport RPC.
+	ReportServiceSaveQualityReportProcedure = "/metaxisdata.v1.ReportService/SaveQualityReport"
 	// ReportServiceListReportShareCandidatesProcedure is the fully-qualified name of the
 	// ReportService's ListReportShareCandidates RPC.
 	ReportServiceListReportShareCandidatesProcedure = "/metaxisdata.v1.ReportService/ListReportShareCandidates"
@@ -91,6 +97,17 @@ type ReportServiceClient interface {
 	// Replace a report's sharing: the member list and the workspace-visible
 	// switch. The owner and administrators may share; the write is audited.
 	SetReportSharing(context.Context, *connect.Request[v1.SetReportSharingRequest]) (*connect.Response[v1.Report], error)
+	// Soft-delete one report: it disappears from every read and the conversation
+	// card becomes a tombstone. The owner and administrators may delete; sharing
+	// links stop working immediately and a maintenance pass reclaims the row and its
+	// bytes after a grace window. The write is audited.
+	DeleteReport(context.Context, *connect.Request[v1.DeleteReportRequest]) (*connect.Response[emptypb.Empty], error)
+	// Save one rendered quality report as a durable report, so a target's evidence
+	// can be forwarded and annotated like any other report. It reuses the export
+	// read (the target's own permission) and never changes what ExportQualityReport
+	// returns: a retried save deduplicates on the rendered content. The write is
+	// audited.
+	SaveQualityReport(context.Context, *connect.Request[v1.SaveQualityReportRequest]) (*connect.Response[v1.Report], error)
 	// Search the members a report may be shared with. This is the owner-facing
 	// picker's directory read: it returns display names and canonical member
 	// strings, never credentials, and is bounded.
@@ -164,6 +181,18 @@ func NewReportServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(reportServiceMethods.ByName("SetReportSharing")),
 			connect.WithClientOptions(opts...),
 		),
+		deleteReport: connect.NewClient[v1.DeleteReportRequest, emptypb.Empty](
+			httpClient,
+			baseURL+ReportServiceDeleteReportProcedure,
+			connect.WithSchema(reportServiceMethods.ByName("DeleteReport")),
+			connect.WithClientOptions(opts...),
+		),
+		saveQualityReport: connect.NewClient[v1.SaveQualityReportRequest, v1.Report](
+			httpClient,
+			baseURL+ReportServiceSaveQualityReportProcedure,
+			connect.WithSchema(reportServiceMethods.ByName("SaveQualityReport")),
+			connect.WithClientOptions(opts...),
+		),
 		listReportShareCandidates: connect.NewClient[v1.ListReportShareCandidatesRequest, v1.ListReportShareCandidatesResponse](
 			httpClient,
 			baseURL+ReportServiceListReportShareCandidatesProcedure,
@@ -233,6 +262,8 @@ type reportServiceClient struct {
 	listReports               *connect.Client[v1.ListReportsRequest, v1.ListReportsResponse]
 	getReportContent          *connect.Client[v1.GetReportContentRequest, v1.GetReportContentResponse]
 	setReportSharing          *connect.Client[v1.SetReportSharingRequest, v1.Report]
+	deleteReport              *connect.Client[v1.DeleteReportRequest, emptypb.Empty]
+	saveQualityReport         *connect.Client[v1.SaveQualityReportRequest, v1.Report]
 	listReportShareCandidates *connect.Client[v1.ListReportShareCandidatesRequest, v1.ListReportShareCandidatesResponse]
 	createReportShareLink     *connect.Client[v1.CreateReportShareLinkRequest, v1.CreateReportShareLinkResponse]
 	revokeReportShareLink     *connect.Client[v1.RevokeReportShareLinkRequest, v1.RevokeReportShareLinkResponse]
@@ -263,6 +294,16 @@ func (c *reportServiceClient) GetReportContent(ctx context.Context, req *connect
 // SetReportSharing calls metaxisdata.v1.ReportService.SetReportSharing.
 func (c *reportServiceClient) SetReportSharing(ctx context.Context, req *connect.Request[v1.SetReportSharingRequest]) (*connect.Response[v1.Report], error) {
 	return c.setReportSharing.CallUnary(ctx, req)
+}
+
+// DeleteReport calls metaxisdata.v1.ReportService.DeleteReport.
+func (c *reportServiceClient) DeleteReport(ctx context.Context, req *connect.Request[v1.DeleteReportRequest]) (*connect.Response[emptypb.Empty], error) {
+	return c.deleteReport.CallUnary(ctx, req)
+}
+
+// SaveQualityReport calls metaxisdata.v1.ReportService.SaveQualityReport.
+func (c *reportServiceClient) SaveQualityReport(ctx context.Context, req *connect.Request[v1.SaveQualityReportRequest]) (*connect.Response[v1.Report], error) {
+	return c.saveQualityReport.CallUnary(ctx, req)
 }
 
 // ListReportShareCandidates calls metaxisdata.v1.ReportService.ListReportShareCandidates.
@@ -329,6 +370,17 @@ type ReportServiceHandler interface {
 	// Replace a report's sharing: the member list and the workspace-visible
 	// switch. The owner and administrators may share; the write is audited.
 	SetReportSharing(context.Context, *connect.Request[v1.SetReportSharingRequest]) (*connect.Response[v1.Report], error)
+	// Soft-delete one report: it disappears from every read and the conversation
+	// card becomes a tombstone. The owner and administrators may delete; sharing
+	// links stop working immediately and a maintenance pass reclaims the row and its
+	// bytes after a grace window. The write is audited.
+	DeleteReport(context.Context, *connect.Request[v1.DeleteReportRequest]) (*connect.Response[emptypb.Empty], error)
+	// Save one rendered quality report as a durable report, so a target's evidence
+	// can be forwarded and annotated like any other report. It reuses the export
+	// read (the target's own permission) and never changes what ExportQualityReport
+	// returns: a retried save deduplicates on the rendered content. The write is
+	// audited.
+	SaveQualityReport(context.Context, *connect.Request[v1.SaveQualityReportRequest]) (*connect.Response[v1.Report], error)
 	// Search the members a report may be shared with. This is the owner-facing
 	// picker's directory read: it returns display names and canonical member
 	// strings, never credentials, and is bounded.
@@ -396,6 +448,18 @@ func NewReportServiceHandler(svc ReportServiceHandler, opts ...connect.HandlerOp
 		ReportServiceSetReportSharingProcedure,
 		svc.SetReportSharing,
 		connect.WithSchema(reportServiceMethods.ByName("SetReportSharing")),
+		connect.WithHandlerOptions(opts...),
+	)
+	reportServiceDeleteReportHandler := connect.NewUnaryHandler(
+		ReportServiceDeleteReportProcedure,
+		svc.DeleteReport,
+		connect.WithSchema(reportServiceMethods.ByName("DeleteReport")),
+		connect.WithHandlerOptions(opts...),
+	)
+	reportServiceSaveQualityReportHandler := connect.NewUnaryHandler(
+		ReportServiceSaveQualityReportProcedure,
+		svc.SaveQualityReport,
+		connect.WithSchema(reportServiceMethods.ByName("SaveQualityReport")),
 		connect.WithHandlerOptions(opts...),
 	)
 	reportServiceListReportShareCandidatesHandler := connect.NewUnaryHandler(
@@ -468,6 +532,10 @@ func NewReportServiceHandler(svc ReportServiceHandler, opts ...connect.HandlerOp
 			reportServiceGetReportContentHandler.ServeHTTP(w, r)
 		case ReportServiceSetReportSharingProcedure:
 			reportServiceSetReportSharingHandler.ServeHTTP(w, r)
+		case ReportServiceDeleteReportProcedure:
+			reportServiceDeleteReportHandler.ServeHTTP(w, r)
+		case ReportServiceSaveQualityReportProcedure:
+			reportServiceSaveQualityReportHandler.ServeHTTP(w, r)
 		case ReportServiceListReportShareCandidatesProcedure:
 			reportServiceListReportShareCandidatesHandler.ServeHTTP(w, r)
 		case ReportServiceCreateReportShareLinkProcedure:
@@ -511,6 +579,14 @@ func (UnimplementedReportServiceHandler) GetReportContent(context.Context, *conn
 
 func (UnimplementedReportServiceHandler) SetReportSharing(context.Context, *connect.Request[v1.SetReportSharingRequest]) (*connect.Response[v1.Report], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.ReportService.SetReportSharing is not implemented"))
+}
+
+func (UnimplementedReportServiceHandler) DeleteReport(context.Context, *connect.Request[v1.DeleteReportRequest]) (*connect.Response[emptypb.Empty], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.ReportService.DeleteReport is not implemented"))
+}
+
+func (UnimplementedReportServiceHandler) SaveQualityReport(context.Context, *connect.Request[v1.SaveQualityReportRequest]) (*connect.Response[v1.Report], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.ReportService.SaveQualityReport is not implemented"))
 }
 
 func (UnimplementedReportServiceHandler) ListReportShareCandidates(context.Context, *connect.Request[v1.ListReportShareCandidatesRequest]) (*connect.Response[v1.ListReportShareCandidatesResponse], error) {
