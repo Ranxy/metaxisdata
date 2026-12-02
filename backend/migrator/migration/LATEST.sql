@@ -2431,6 +2431,20 @@ CREATE INDEX IF NOT EXISTS idx_report_agent_created ON report(agent_id, created_
 CREATE INDEX IF NOT EXISTS idx_report_workspace_visible
     ON report(workspace_id, created_at DESC) WHERE workspace_visible AND deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_report_deleted ON report(deleted_at) WHERE deleted_at IS NOT NULL;
+-- Every list view pages the live set newest first; only the workspace-visible slice
+-- had an index, so an owner's and an administrator's list sorted a sequential scan
+-- of a table with no retention window.
+CREATE INDEX IF NOT EXISTS idx_report_workspace_live
+    ON report(workspace_id, created_at DESC, id DESC)
+    WHERE ready_at IS NOT NULL AND deleted_at IS NULL;
+-- Both undelivered-report reclaimers filter one source by age over the live set.
+CREATE INDEX IF NOT EXISTS idx_report_source_live
+    ON report(source, created_at)
+    WHERE ready_at IS NOT NULL AND deleted_at IS NULL;
+-- The stale-PENDING reclaimer scans incomplete two-phase writes by age.
+CREATE INDEX IF NOT EXISTS idx_report_pending
+    ON report(created_at)
+    WHERE ready_at IS NULL;
 COMMENT ON TABLE report IS 'One durable report an agent published; bytes live behind filestore';
 COMMENT ON COLUMN report.sha256 IS 'SHA-256 of the stored bytes';
 COMMENT ON COLUMN report.ready_at IS 'NULL while the blob is not durably stored; a PENDING report is unreadable';
