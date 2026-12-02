@@ -374,7 +374,10 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { useErrorMessage } from "@/composables/useErrorHandler";
-import type { ReportHtmlRect } from "@/composables/useReportHtmlBridge";
+import type {
+  ReportHtmlRect,
+  ReportHtmlSelection,
+} from "@/composables/useReportHtmlBridge";
 import { notify } from "@/lib/notify";
 import { anchorForHtmlSelection } from "@/lib/reportHtml";
 import {
@@ -419,7 +422,11 @@ import {
 interface HtmlViewerApi {
   /** Resolves once the sandboxed document's bridge answered activation. */
   whenReady: (timeoutMs?: number) => Promise<boolean>;
-  locate: (quote: string, nearY?: number) => Promise<ReportHtmlRect | null>;
+  locate: (
+    quote: string,
+    nearY?: number,
+    path?: string
+  ) => Promise<ReportHtmlRect | null>;
   scrollTo: (x: number, y: number) => void;
 }
 
@@ -994,14 +1001,15 @@ function onMarkdownSelection(): void {
 }
 
 /** Reads the HTML bridge's selection and turns it into a pending comment. */
-function onHtmlSelection(selection: {
-  quote: string;
-  rect: ReportHtmlRect;
-}): void {
+function onHtmlSelection(selection: ReportHtmlSelection): void {
   if (!annotate.value || !canComment.value) {
     return;
   }
-  const fields = anchorForHtmlSelection(selection.quote, selection.rect);
+  const fields = anchorForHtmlSelection(
+    selection.quote,
+    selection.rect,
+    selection.path
+  );
   if (fields === undefined) {
     return;
   }
@@ -1010,6 +1018,7 @@ function onHtmlSelection(selection: {
     quote: fields.quote,
     x: fields.x,
     y: fields.y,
+    path: fields.path,
   });
   setPendingAnchor(anchor, fields.quote);
 }
@@ -1217,7 +1226,8 @@ async function locateComment(comment: ReportComment): Promise<void> {
     await viewer.whenReady();
     const located = await viewer.locate(
       anchor.quote,
-      anchor.y > 0 ? anchor.y : undefined
+      anchor.y > 0 ? anchor.y : undefined,
+      anchor.path
     );
     if (located === null) {
       notify.info(t("report.comments.anchorMissing"));

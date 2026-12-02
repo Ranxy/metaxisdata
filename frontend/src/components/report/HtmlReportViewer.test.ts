@@ -129,14 +129,17 @@ describe("HtmlReportViewer", () => {
       },
       global: { plugins: [i18n] },
     });
-    await flushPromises();
-
+    // jsdom fires the installed document's load itself; stubbing the frame after
+    // the iframe exists but before that event keeps the activation observable.
+    await nextTick();
+    await nextTick();
     const frame = wrapper.get("iframe").element as HTMLIFrameElement;
     const post = vi.fn();
     Object.defineProperty(frame.contentWindow as Window, "postMessage", {
       configurable: true,
       value: post,
     });
+    await flushPromises();
     const lastSent = () =>
       post.mock.calls[post.mock.calls.length - 1][0] as Record<string, unknown>;
     const answerState = (scrollY: number) => {
@@ -161,7 +164,6 @@ describe("HtmlReportViewer", () => {
       );
     };
 
-    await wrapper.get("iframe").trigger("load");
     answerState(420);
     await nextTick();
 
@@ -176,6 +178,67 @@ describe("HtmlReportViewer", () => {
       .map(([message]) => message as Record<string, unknown>)
       .find((message) => message.type === "scroll-to");
     expect(restored).toMatchObject({ x: 0, y: 420 });
+    // Both documents were installed by the parent, so both were activated.
+    expect(
+      post.mock.calls
+        .map(([message]) => message as Record<string, unknown>)
+        .filter((message) => message.type === "activate")
+    ).toHaveLength(2);
+    wrapper.unmount();
+  });
+
+  it("does not activate a document the parent did not install", async () => {
+    mocks.getReportContent.mockResolvedValue(
+      html("<html><body><p>All good.</p></body></html>")
+    );
+    const wrapper = mount(HtmlReportViewer, {
+      attachTo: document.body,
+      props: {
+        title: "Weekly quality",
+        cacheKey: NAME,
+        loadContent: (signal?: AbortSignal) =>
+          mocks.getReportContent(NAME, signal),
+      },
+      global: { plugins: [i18n] },
+    });
+    await nextTick();
+    await nextTick();
+    const frame = wrapper.get("iframe").element as HTMLIFrameElement;
+    const post = vi.fn();
+    Object.defineProperty(frame.contentWindow as Window, "postMessage", {
+      configurable: true,
+      value: post,
+    });
+    await flushPromises();
+
+    // The document the parent built was activated...
+    const activation = post.mock.calls[0][0] as Record<string, unknown>;
+    expect(activation.type).toBe("activate");
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: "null",
+        source: frame.contentWindow,
+        data: {
+          reportBridge: 1,
+          nonce: activation.nonce,
+          epoch: activation.epoch,
+          type: "state",
+          scrollX: 0,
+          scrollY: 0,
+          docWidth: 800,
+          docHeight: 2000,
+          viewportWidth: 1024,
+          viewportHeight: 768,
+        },
+      })
+    );
+    await nextTick();
+
+    // A report that navigates itself fires a load without a new srcdoc; the
+    // parent must not hand that document a nonce and epoch.
+    await wrapper.get("iframe").trigger("load");
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(wrapper.text()).toContain("The report viewer script did not load");
     wrapper.unmount();
   });
 
@@ -186,7 +249,11 @@ describe("HtmlReportViewer", () => {
     const wrapper = await mountViewer();
     expect(wrapper.find("iframe").exists()).toBe(true);
 
+    // A parent-installed rebuild activates a bridge that never answers; the
+    // report stays readable and the notice is the only cost.
     vi.useFakeTimers();
+    await wrapper.setProps({ annotate: true });
+    await nextTick();
     await wrapper.get("iframe").trigger("load");
     await vi.advanceTimersByTimeAsync(3000);
 

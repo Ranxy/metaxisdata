@@ -265,6 +265,8 @@ describe("useReportHtmlBridge", () => {
     expect(selection.quote).toHaveLength(500);
     expect(selection.quote).toBe("a".repeat(500));
     expect(selection.rect).toEqual({ x: 1, y: 2, w: 3, h: 4 });
+    // A selection that carried no path anchors on the quote alone.
+    expect(selection.path).toBe("");
 
     // An empty quote is not a selection the page can anchor.
     emit(frame, childMessage(envelope, { type: "selection", quote: "  " }));
@@ -272,6 +274,40 @@ describe("useReportHtmlBridge", () => {
 
     emit(frame, childMessage(envelope, { type: "selection-cleared" }));
     expect(onSelectionCleared).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps only a selector-shaped selection path", () => {
+    const onSelection = vi.fn();
+    const { bridge, frame, post } = mountTracked({ onSelection });
+    bridge.activate();
+    const envelope = sentEnvelope(post);
+    const select = (path: unknown) =>
+      emit(
+        frame,
+        childMessage(envelope, {
+          type: "selection",
+          quote: "total revenue",
+          path,
+          x: 1,
+          y: 2,
+          w: 3,
+          h: 4,
+        })
+      );
+
+    select("body > div:nth-of-type(2) > p:nth-of-type(1)");
+    expect(onSelection.mock.calls[0][0].path).toBe(
+      "body > div:nth-of-type(2) > p:nth-of-type(1)"
+    );
+
+    // Not a path the child could have generated, or longer than the protocol:
+    // the page anchors on the quote alone rather than passing it to a selector.
+    select('body > p[data-x="1"]; background:url(x)');
+    expect(onSelection.mock.calls[1][0].path).toBe("");
+    select("div".repeat(1025));
+    expect(onSelection.mock.calls[2][0].path).toBe("");
+    select(42);
+    expect(onSelection.mock.calls[3][0].path).toBe("");
   });
 
   it("locates a quote and resolves null when the child misses or is silent", async () => {
@@ -329,6 +365,73 @@ describe("useReportHtmlBridge", () => {
     const pending = bridge.locate("still pending");
     wrapper.unmount();
     await expect(pending).resolves.toBeNull();
+  });
+
+  it("forwards a locate path only when it survived validation", async () => {
+    const { bridge, frame, post } = mountTracked();
+    bridge.activate();
+    const envelope = sentEnvelope(post);
+
+    const found = bridge.locate(
+      "total revenue",
+      100,
+      "body > div:nth-of-type(2) > p:nth-of-type(1)"
+    );
+    const request = sentMessage(post);
+    expect(request).toMatchObject({
+      type: "locate",
+      quote: "total revenue",
+      nearY: 100,
+      path: "body > div:nth-of-type(2) > p:nth-of-type(1)",
+    });
+    emit(
+      frame,
+      childMessage(envelope, {
+        type: "located",
+        requestId: request.requestId,
+        x: 10,
+        y: 20,
+        w: 30,
+        h: 40,
+      })
+    );
+    await expect(found).resolves.toEqual({ x: 10, y: 20, w: 30, h: 40 });
+
+    // A path the child could never have sent is not forwarded at all, so the
+    // child falls back to its text search.
+    const malformed = bridge.locate(
+      "total revenue",
+      100,
+      "body > p; background:url(x)"
+    );
+    expect(sentMessage(post)).not.toHaveProperty("path");
+    emit(
+      frame,
+      childMessage(envelope, {
+        type: "located",
+        requestId: sentMessage(post).requestId,
+        x: -1,
+        y: 0,
+        w: 0,
+        h: 0,
+      })
+    );
+    await expect(malformed).resolves.toBeNull();
+
+    const absent = bridge.locate("total revenue");
+    expect(sentMessage(post)).not.toHaveProperty("path");
+    emit(
+      frame,
+      childMessage(envelope, {
+        type: "located",
+        requestId: sentMessage(post).requestId,
+        x: -1,
+        y: 0,
+        w: 0,
+        h: 0,
+      })
+    );
+    await expect(absent).resolves.toBeNull();
   });
 
   it("resolves whenReady only once the document answers activation", async () => {

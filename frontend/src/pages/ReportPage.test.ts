@@ -8,6 +8,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { notify } from "@/lib/notify";
 import { i18n } from "@/locales";
 import {
+  type ReportAnchor,
   ReportAnchorSchema,
   ReportCommentSchema,
   ReportFormatSchema,
@@ -507,6 +508,145 @@ describe("ReportPage annotations", () => {
         }),
       })
     );
+    wrapper.unmount();
+  });
+
+  it("anchors an HTML selection with its element path and locates with it", async () => {
+    mocks.getReport.mockResolvedValue(
+      report(ReportViewer.HTML, ["read", "comment"])
+    );
+    mocks.getReportContent.mockResolvedValue({
+      bytes: new TextEncoder().encode(
+        "<!doctype html><html><body><p>All good.</p></body></html>"
+      ),
+      contentType: "text/html",
+      sha256: "abc",
+    });
+    mocks.createReportComment.mockImplementation(
+      (request: { anchor: ReportAnchor }) =>
+        Promise.resolve(
+          create(ReportCommentSchema, {
+            name: "workspaces/ws/reports/r1/comments/c1",
+            report: "workspaces/ws/reports/r1",
+            author: "users/1",
+            authorDisplayName: "Ada",
+            messageBody: "Looks good",
+            quotedText: request.anchor.quote,
+            anchor: request.anchor,
+            viewerPermissions: ["comment", "edit", "delete", "resolve"],
+          })
+        )
+    );
+    const wrapper = await mountPage();
+
+    const frame = wrapper.get("iframe").element as HTMLIFrameElement;
+    const post = vi.fn();
+    Object.defineProperty(frame.contentWindow as Window, "postMessage", {
+      configurable: true,
+      value: post,
+    });
+    /** Answer the sandboxed document through the real bridge envelope. */
+    const fromChild = (payload: Record<string, unknown>) => {
+      const activation = post.mock.calls
+        .map(([message]) => message as Record<string, unknown>)
+        .filter((message) => message.type === "activate")
+        .pop() as Record<string, unknown>;
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "null",
+          source: frame.contentWindow,
+          data: {
+            reportBridge: 1,
+            nonce: activation.nonce,
+            epoch: activation.epoch,
+            ...payload,
+          },
+        })
+      );
+    };
+
+    // Annotation mode rebuilds the document; answer its activation.
+    await headingButton(wrapper, "Annotate")?.trigger("click");
+    await flushPromises();
+    await wrapper.get("iframe").trigger("load");
+    fromChild({
+      type: "state",
+      scrollX: 0,
+      scrollY: 0,
+      docWidth: 800,
+      docHeight: 2000,
+      viewportWidth: 1024,
+      viewportHeight: 768,
+    });
+    await nextTick();
+
+    fromChild({
+      type: "selection",
+      quote: "All good.",
+      path: "body > p:nth-of-type(1)",
+      x: 100,
+      y: 200,
+      w: 40,
+      h: 20,
+    });
+    await nextTick();
+
+    await wrapper.get("textarea").setValue("Looks good");
+    await headingButton(wrapper, "Send")?.trigger("click");
+    await flushPromises();
+
+    expect(mocks.createReportComment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        report: "workspaces/ws/reports/r1",
+        messageBody: "Looks good",
+        anchor: expect.objectContaining({
+          kind: "html",
+          quote: "All good.",
+          x: 120,
+          y: 210,
+          path: "body > p:nth-of-type(1)",
+        }),
+      })
+    );
+
+    // The thread's quote affordance locates the occurrence by the stored path.
+    const quoteButton = wrapper
+      .findAll("button")
+      .find((button) => button.attributes("title") === "Go to the quoted text");
+    expect(quoteButton).toBeDefined();
+    await quoteButton?.trigger("click");
+    await flushPromises();
+
+    const locate = post.mock.calls
+      .map(([message]) => message as Record<string, unknown>)
+      .find((message) => message.type === "locate") as
+      | Record<string, unknown>
+      | undefined;
+    expect(locate).toMatchObject({
+      type: "locate",
+      quote: "All good.",
+      path: "body > p:nth-of-type(1)",
+    });
+
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: "null",
+        source: frame.contentWindow,
+        data: {
+          reportBridge: 1,
+          nonce: locate?.nonce,
+          epoch: locate?.epoch,
+          type: "located",
+          requestId: locate?.requestId,
+          x: 10,
+          y: 20,
+          w: 30,
+          h: 12,
+        },
+      })
+    );
+    await flushPromises();
+    expect(wrapper.find("[data-report-highlight]").exists()).toBe(true);
     wrapper.unmount();
   });
 
