@@ -1118,8 +1118,8 @@ func (x *ListReportCommentsRequest) GetIncludeResolved() bool {
 
 type ListReportCommentsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The roots of the page in creation order, each followed by its replies; a
-	// reply names its root through parent.
+	// The roots of the page newest first, each followed by its replies in
+	// creation order; a reply names its root through parent.
 	Comments      []*ReportComment `protobuf:"bytes,1,rep,name=comments,proto3" json:"comments,omitempty"`
 	NextPageToken string           `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
 	unknownFields protoimpl.UnknownFields

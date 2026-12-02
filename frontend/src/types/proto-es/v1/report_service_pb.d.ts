@@ -573,8 +573,8 @@ export declare const ListReportCommentsRequestSchema: GenMessage<ListReportComme
  */
 export declare type ListReportCommentsResponse = Message<"metaxisdata.v1.ListReportCommentsResponse"> & {
   /**
-   * The roots of the page in creation order, each followed by its replies; a
-   * reply names its root through parent.
+   * The roots of the page newest first, each followed by its replies in
+   * creation order; a reply names its root through parent.
    *
    * @generated from field: repeated metaxisdata.v1.ReportComment comments = 1;
    */

@@ -355,3 +355,91 @@ func TestQualityAgentHTTPReportCommentsRespectTheReportReadRule(t *testing.T) {
 	}))
 	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
 }
+
+// The comment rail is newest-first and paged by thread root: a just-written
+// thread lands on the first page, and an older thread (with its replies) is one
+// page further back. This is what a notification deep link pages through.
+func TestQualityAgentHTTPReportCommentPagesAreNewestFirst(t *testing.T) {
+	require.NotNil(t, testEnv)
+	ctx := context.Background()
+	adminToken := testEnv.AdminToken()
+	httpClient := &http.Client{Timeout: 30 * time.Second}
+	reports := v1connect.NewReportServiceClient(httpClient, testEnv.BaseURL)
+	users := v1connect.NewUserServiceClient(httpClient, testEnv.BaseURL)
+
+	workspaceID, err := testEnv.Store.GetWorkspaceID(ctx)
+	require.NoError(t, err)
+	admin, err := users.GetCurrentUser(ctx, withToken(adminToken, &emptypb.Empty{}))
+	require.NoError(t, err)
+	adminID, err := common.GetUserID(admin.Msg.GetName())
+	require.NoError(t, err)
+
+	content := []byte("# Paged report\n\n## Details\n\nten percent\n")
+	resourceID, err := common.RandomString(12)
+	require.NoError(t, err)
+	sum := sha256.Sum256(content)
+	row, created, err := testEnv.Store.CreateReport(ctx, &store.ReportMessage{
+		ResourceID:       resourceID,
+		WorkspaceID:      workspaceID,
+		OwnerPrincipalID: int32(adminID),
+		Source:           store.ReportSourceSystem,
+		Title:            "Paged report",
+		ContentType:      "text/markdown",
+		SizeBytes:        int64(len(content)),
+		SHA256:           sum[:],
+		BlobStore:        filestore.BackendPostgres,
+		BlobKey:          resourceID,
+		IdempotencyKey:   "it-report-paging:" + resourceID,
+	})
+	require.NoError(t, err)
+	require.True(t, created)
+	reportName := common.FormatReport(workspaceID, resourceID)
+	require.NoError(t, testEnv.Store.PutFileBlob(ctx, resourceID, content))
+	require.NoError(t, testEnv.Store.MarkReportReady(ctx, row.ID))
+	t.Cleanup(func() {
+		cleanupCtx := context.Background()
+		_, _ = testEnv.Store.GetDB().ExecContext(cleanupCtx, `DELETE FROM report WHERE id = $1`, row.ID)
+		_ = testEnv.Store.DeleteFileBlob(cleanupCtx, resourceID)
+	})
+
+	anchor := &v1pb.ReportAnchor{Kind: "markdown", Quote: "ten percent", SectionId: "md-2-details"}
+	root := func(body string) *v1pb.ReportComment {
+		t.Helper()
+		created, err := reports.CreateReportComment(ctx, withToken(adminToken, &v1pb.CreateReportCommentRequest{
+			Parent:      reportName,
+			MessageBody: body,
+			Anchor:      anchor,
+		}))
+		require.NoError(t, err, "create %q", body)
+		return created.Msg
+	}
+	older := root("older thread")
+	newer := root("newer thread")
+	reply, err := reports.CreateReportComment(ctx, withToken(adminToken, &v1pb.CreateReportCommentRequest{
+		Parent:      reportName,
+		MessageBody: "a reply",
+		ReplyTo:     older.GetName(),
+	}))
+	require.NoError(t, err)
+
+	first, err := reports.ListReportComments(ctx, withToken(adminToken, &v1pb.ListReportCommentsRequest{
+		Parent:   reportName,
+		PageSize: 1,
+	}))
+	require.NoError(t, err)
+	require.Len(t, first.Msg.GetComments(), 1, "a page of one thread carries no other thread's rows")
+	require.Equal(t, newer.GetName(), first.Msg.GetComments()[0].GetName(), "the newest thread is first")
+	require.NotEmpty(t, first.Msg.GetNextPageToken())
+
+	second, err := reports.ListReportComments(ctx, withToken(adminToken, &v1pb.ListReportCommentsRequest{
+		Parent:    reportName,
+		PageSize:  1,
+		PageToken: first.Msg.GetNextPageToken(),
+	}))
+	require.NoError(t, err)
+	require.Len(t, second.Msg.GetComments(), 2, "the older thread and its reply")
+	require.Equal(t, older.GetName(), second.Msg.GetComments()[0].GetName())
+	require.Equal(t, reply.Msg.GetName(), second.Msg.GetComments()[1].GetName(),
+		"a thread's replies stay in creation order under it")
+	require.Empty(t, second.Msg.GetNextPageToken())
+}

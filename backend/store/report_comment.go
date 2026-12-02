@@ -159,8 +159,10 @@ func (s *Store) GetReportCommentByID(ctx context.Context, commentID int64) (*Rep
 }
 
 // ListReportComments reads one page of thread roots plus every reply of those
-// roots. includeResolved lists closed threads too; a deleted row is never
-// listed.
+// roots. Roots are newest first -- the rail shows the latest discussion at the
+// top and a just-created thread is on the first page -- while each root's
+// replies stay in creation order. includeResolved lists closed threads too; a
+// deleted row is never listed.
 func (s *Store) ListReportComments(ctx context.Context, reportID int64, includeResolved bool, limit, offset int) ([]*ReportCommentMessage, error) {
 	if reportID <= 0 {
 		return nil, nil
@@ -172,7 +174,7 @@ func (s *Store) ListReportComments(ctx context.Context, reportID int64, includeR
 		SELECT `+reportCommentColumns+` FROM report_comment
 		WHERE report_id = $1 AND parent_id IS NULL AND deleted_at IS NULL
 			AND ($2 OR resolved_at IS NULL)
-		ORDER BY created_at, id
+		ORDER BY created_at DESC, id DESC
 		LIMIT $3 OFFSET $4`, reportID, includeResolved, limit, maxInt(offset, 0)))
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to list the report comment threads")

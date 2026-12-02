@@ -4517,7 +4517,7 @@ GetSharedReportContentResponse carries the linked report&#39;s exact bytes.
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| comments | [ReportComment](#metaxisdata-v1-ReportComment) | repeated | The roots of the page in creation order, each followed by its replies; a reply names its root through parent. |
+| comments | [ReportComment](#metaxisdata-v1-ReportComment) | repeated | The roots of the page newest first, each followed by its replies in creation order; a reply names its root through parent. |
 | next_page_token | [string](#string) |  |  |
 
 
