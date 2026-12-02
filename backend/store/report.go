@@ -251,6 +251,33 @@ func (s *Store) MarkReportReady(ctx context.Context, reportID int64) error {
 	return nil
 }
 
+// ReportResourceIDsByID resolves report row ids to their resource ids in one
+// read, for a page projection that must not turn one page into one query per
+// row. Only a READY, live report resolves: a tombstone or a PENDING row cannot
+// be opened, so a link to it must not be projected.
+func (s *Store) ReportResourceIDsByID(ctx context.Context, reportIDs []int64) (map[int64]string, error) {
+	if len(reportIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := s.GetDB().QueryContext(ctx, `
+		SELECT id, resource_id FROM report
+		WHERE id = ANY($1) AND ready_at IS NOT NULL AND deleted_at IS NULL`, pq.Array(reportIDs))
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to read the report resource ids")
+	}
+	defer rows.Close()
+	resolved := make(map[int64]string, len(reportIDs))
+	for rows.Next() {
+		var id int64
+		var resourceID string
+		if err := rows.Scan(&id, &resourceID); err != nil {
+			return nil, errors.Wrap(err, "failed to scan the report resource id")
+		}
+		resolved[id] = resourceID
+	}
+	return resolved, rows.Err()
+}
+
 // FindReportMessage filters a report list.
 type FindReportMessage struct {
 	WorkspaceID string

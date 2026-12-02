@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"connectrpc.com/connect"
+	"github.com/pkg/errors"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
@@ -28,16 +29,23 @@ func (s *DataQualityService) ListQualityAgentReports(ctx context.Context, req *c
 	if err != nil {
 		return nil, err
 	}
+	// The page's artifact links are one read, not one per row: a page's row count
+	// must not become its query count. A tombstoned or PENDING artifact resolves to
+	// nothing, so the row keeps no link to something a reader cannot open.
+	linkedIDs := make([]int64, 0, len(reports))
+	for _, report := range reports {
+		if report.ReportID > 0 {
+			linkedIDs = append(linkedIDs, report.ReportID)
+		}
+	}
+	linked, err := s.store.ReportResourceIDsByID(ctx, linkedIDs)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to resolve the patrol report artifacts"))
+	}
 	response := &v1pb.ListQualityAgentReportsResponse{}
 	for _, report := range reports {
-		reportResourceID := ""
-		if report.ReportID > 0 {
-			if linked, err := s.store.GetReportByID(ctx, report.ReportID); err == nil && linked != nil {
-				reportResourceID = linked.ResourceID
-			}
-		}
 		response.QualityAgentReports = append(response.QualityAgentReports,
-			convertQualityAgentReportToV1(workspaceID, agent.ResourceID, reportResourceID, report))
+			convertQualityAgentReportToV1(workspaceID, agent.ResourceID, linked[report.ReportID], report))
 	}
 	return connect.NewResponse(response), nil
 }
