@@ -43,6 +43,7 @@ const RAW_TEXT_ELEMENTS = new Set([
   "xmp",
   "noembed",
   "noframes",
+  "noscript",
   "plaintext",
 ]);
 

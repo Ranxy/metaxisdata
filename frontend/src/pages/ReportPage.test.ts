@@ -124,12 +124,6 @@ const START = new Date("2026-11-07T10:00:00Z");
  */
 let desktopViewport = true;
 const scrollIntoView = vi.fn();
-/**
- * jsdom reports no scroll offset. The locate case simulates a smooth scroll by
- * moving this value, so a rect measured too early is observably wrong.
- */
-let simulatedScrollY = 0;
-
 function installMatchMedia(): void {
   window.matchMedia = (query: string): MediaQueryList =>
     ({
@@ -207,17 +201,12 @@ function ownedReport(link?: { exists: boolean; fingerprint: string }) {
 }
 
 beforeEach(() => {
-  Object.defineProperty(window, "scrollY", {
-    configurable: true,
-    get: () => simulatedScrollY,
-  });
   vi.clearAllMocks();
   document.body.innerHTML = "";
   i18n.global.locale.value = "en-US";
   desktopViewport = true;
   markdownMocks.autoRender = true;
   markdownMocks.release = undefined;
-  simulatedScrollY = 0;
   installMatchMedia();
   Element.prototype.scrollIntoView = scrollIntoView;
   mocks.listReportShareCandidates.mockResolvedValue([]);
@@ -881,7 +870,7 @@ describe("ReportPage reader stability", () => {
     wrapper.unmount();
   });
 
-  it("measures the markdown quote after the smooth scroll settles", async () => {
+  it("measures the markdown quote after the reader's scroll settles", async () => {
     mocks.getReport.mockResolvedValue(
       report(ReportViewer.MARKDOWN, ["read", "comment"])
     );
@@ -896,11 +885,13 @@ describe("ReportPage reader stability", () => {
       items: [storedComment("r1", "c1", "Nice", "All good.", "md-1-overview")],
       nextPageToken: "",
     });
-    const restoreRect = stubRangeRect(() => simulatedScrollY);
+    // The page's scroller is the layout's <main>, not the window, so the settle
+    // probe has to watch the located range: the smooth scroll animates it downward.
+    const rangeTop = { value: 20 };
+    const restoreRect = stubRangeRect(() => rangeTop.value);
     Element.prototype.scrollIntoView = () => {
-      // The smooth scroll takes a moment; measuring now would use the old offset.
       setTimeout(() => {
-        simulatedScrollY = 480;
+        rangeTop.value = 480;
       }, 80);
     };
     try {
@@ -1146,6 +1137,95 @@ describe("ReportPage comment paging", () => {
     }
   });
 
+  it("does not call a deep-linked thread gone when a page read fails", async () => {
+    mocks.getReport.mockResolvedValue(
+      report(ReportViewer.MARKDOWN, ["read", "comment"])
+    );
+    mocks.getReportContent.mockResolvedValue({
+      bytes: new TextEncoder().encode(
+        "# Weekly quality\n\n## Overview\n\nAll good."
+      ),
+      contentType: "text/markdown",
+      sha256: "abc",
+    });
+    mocks.listReportComments.mockImplementation(
+      (request: { pageToken: string }) =>
+        request.pageToken === ""
+          ? Promise.resolve({
+              items: [storedComment("r1", "c1", "Recent thread")],
+              nextPageToken: "page-2",
+            })
+          : Promise.reject(new ConnectError("unavailable", Code.Unavailable))
+    );
+    const info = vi.spyOn(notify, "info");
+    try {
+      const wrapper = await mountPage("/reports/ws/r1#comment-c9");
+      await flushPromises();
+      await flushPromises();
+
+      // The walk stopped on the failed page instead of widening the filter and
+      // claiming the thread no longer exists; the rail carries the read error.
+      expect(mocks.listReportComments).toHaveBeenCalledTimes(2);
+      expect(info).not.toHaveBeenCalled();
+      expect(wrapper.text()).not.toContain("no longer available");
+      wrapper.unmount();
+    } finally {
+      info.mockRestore();
+    }
+  });
+
+  it("stops a deep-link walk that outlived the report it started on", async () => {
+    mocks.getReport.mockResolvedValue(
+      report(ReportViewer.MARKDOWN, ["read", "comment"])
+    );
+    mocks.getReportContent.mockResolvedValue({
+      bytes: new TextEncoder().encode(
+        "# Weekly quality\n\n## Overview\n\nAll good."
+      ),
+      contentType: "text/markdown",
+      sha256: "abc",
+    });
+    let releaseSlowPage: (() => void) | undefined;
+    mocks.listReportComments.mockImplementation(
+      (request: { report: string; pageToken: string }) => {
+        if (request.report.endsWith("/r2")) {
+          return Promise.resolve({ items: [], nextPageToken: "" });
+        }
+        if (request.pageToken === "") {
+          return Promise.resolve({
+            items: [storedComment("r1", "c1", "Recent thread")],
+            nextPageToken: "page-2",
+          });
+        }
+        return new Promise((resolve) => {
+          releaseSlowPage = () =>
+            resolve({
+              items: [storedComment("r1", "c2", "Another report's thread")],
+              nextPageToken: "",
+            });
+        });
+      }
+    );
+    const info = vi.spyOn(notify, "info");
+    try {
+      const wrapper = await mountPage("/reports/ws/r1#comment-c9");
+      await flushPromises();
+      // The first report's walk is waiting on a page; the reader opens another
+      // report. Its answer must not land in the new report's rail or toast there.
+      void pageRouter.push("/reports/ws/r2");
+      await flushPromises();
+      await flushPromises();
+      releaseSlowPage?.();
+      await flushPromises();
+
+      expect(info).not.toHaveBeenCalled();
+      expect(wrapper.text()).not.toContain("Another report's thread");
+      wrapper.unmount();
+    } finally {
+      info.mockRestore();
+    }
+  });
+
   it("labels the rail with how much of the thread list is loaded", async () => {
     const counted = report(ReportViewer.MARKDOWN, ["read", "comment"]);
     counted.commentCount = 5;
@@ -1158,6 +1238,15 @@ describe("ReportPage comment paging", () => {
     await headingButton(wrapper, "Annotate")?.trigger("click");
     await flushPromises();
 
+    // The report's comment_count covers every thread, and the open filter hides
+    // the resolved ones, so the rail promises "of 5" only once the reader asks for
+    // every thread.
+    expect(wrapper.text()).not.toContain("1 of 5");
+    await wrapper
+      .findAll("aside button")
+      .find((button) => button.text().trim() === "All")
+      ?.trigger("click");
+    await flushPromises();
     expect(wrapper.text()).toContain("1 of 5");
     wrapper.unmount();
   });

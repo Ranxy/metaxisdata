@@ -316,7 +316,7 @@
 </template>
 
 <script setup lang="ts">
-import { create } from "@bufbuild/protobuf";
+import { create, equals } from "@bufbuild/protobuf";
 import { Code } from "@connectrpc/connect";
 import { useMediaQuery } from "@vueuse/core";
 import {
@@ -493,17 +493,12 @@ let selectionTimer: ReturnType<typeof setTimeout> | undefined;
 /** The bytes already fetched for the preview, reused by a download. */
 let contentBytes: Uint8Array | undefined;
 let highlightTimer: ReturnType<typeof setTimeout> | undefined;
-/** The scroll-settle probe of an in-flight locate; cleared on unmount. */
+/** The range-settle probe of an in-flight locate; cleared on unmount. */
 let scrollSettleTimer: ReturnType<typeof setTimeout> | undefined;
 let scrollSettlePoller: ReturnType<typeof setInterval> | undefined;
-let scrollSettleEnd: (() => void) | undefined;
 
 /** Stops the settle probe. The promise it belongs to simply never resolves. */
 function cancelScrollSettle(): void {
-  if (scrollSettleEnd !== undefined) {
-    window.removeEventListener("scrollend", scrollSettleEnd);
-    scrollSettleEnd = undefined;
-  }
   if (scrollSettleTimer !== undefined) {
     clearTimeout(scrollSettleTimer);
     scrollSettleTimer = undefined;
@@ -639,7 +634,9 @@ const commentsAsideProps = computed(() => ({
   pendingQuote: pendingQuote.value,
   busy: commentBusy.value,
   showResolved: includeResolved.value,
-  total: commentTotal.value,
+  // The report's count covers every thread; under the open filter the rail holds
+  // only open ones, so "loaded of total" would promise threads this filter hides.
+  total: includeResolved.value ? commentTotal.value : undefined,
 }));
 
 const commentsAsideEvents = {
@@ -746,6 +743,7 @@ function resetAnnotationState(): void {
   commentsError.value = "";
   commentsNextToken.value = "";
   includeResolved.value = false;
+  deepLinkRun += 1;
   deepLinkRetried = false;
   focusedHash = "";
   clearPendingSelection();
@@ -837,6 +835,9 @@ function loadMoreComments(): void {
 }
 
 function onFilterChange(resolved: boolean): void {
+  // A walk in flight was walking the previous filter; it must not keep paging or
+  // widen the filter behind the reader's back.
+  deepLinkRun += 1;
   includeResolved.value = resolved;
   void loadComments();
 }
@@ -845,8 +846,15 @@ function onFilterChange(resolved: boolean): void {
 let deepLinkRetried = false;
 /** The hash already focused, so a filter reload does not scroll the reader back. */
 let focusedHash = "";
-/** Guards the paging loop against re-entry from a reset load. */
-let deepLinkFocusing = false;
+/**
+ * The reader generation a deep-link walk belongs to. Loading a report and changing
+ * the thread filter advance it, so a walk that started against the previous reader
+ * state stops instead of widening the filter, paging another report, or reporting a
+ * thread the new state never held.
+ */
+let deepLinkRun = 0;
+/** The run whose walk is in flight. A newer run is never blocked by it. */
+let deepLinkFocusRun = 0;
 
 function commentFromResourceID(commentID: string): ReportComment | undefined {
   return comments.value.find((comment) =>
@@ -878,10 +886,17 @@ async function loadDeepLinkPage(): Promise<boolean> {
 async function focusDeepLink(): Promise<void> {
   const hash = route.hash;
   const id = hash.replace(/^#/, "");
-  if (!id.startsWith("comment-") || focusedHash === hash || deepLinkFocusing) {
+  if (!id.startsWith("comment-") || focusedHash === hash) {
     return;
   }
-  deepLinkFocusing = true;
+  const run = deepLinkRun;
+  if (deepLinkFocusRun === run) {
+    return;
+  }
+  deepLinkFocusRun = run;
+  // Every await below may hand control to a load, a filter change or a navigation;
+  // the walk stops as soon as the reader state it started against is gone.
+  const stale = (): boolean => run !== deepLinkRun;
   focusedHash = hash;
   const commentID = id.slice("comment-".length);
   try {
@@ -892,7 +907,13 @@ async function focusDeepLink(): Promise<void> {
       if (!(await loadDeepLinkPage())) {
         break;
       }
+      if (stale()) {
+        return;
+      }
       target = commentFromResourceID(commentID);
+    }
+    if (commentsError.value !== "") {
+      return;
     }
     if (target === undefined && !includeResolved.value && !deepLinkRetried) {
       // A resolved thread is hidden by the open filter; the link was explicit, so
@@ -901,20 +922,36 @@ async function focusDeepLink(): Promise<void> {
       includeResolved.value = true;
       pages = 0;
       await loadComments();
+      if (stale()) {
+        return;
+      }
       target = commentFromResourceID(commentID);
       while (target === undefined && pages < DEEP_LINK_MAX_PAGES) {
         pages += 1;
         if (!(await loadDeepLinkPage())) {
           break;
         }
+        if (stale()) {
+          return;
+        }
         target = commentFromResourceID(commentID);
       }
     }
+    if (stale()) {
+      return;
+    }
+    // A page that failed to load is not an exhausted list: the rail already shows
+    // the error, and "the thread is gone" would be a second, wrong explanation.
     if (target === undefined) {
-      notify.info(t("report.comments.deepLinkMissing"));
+      if (commentsError.value === "") {
+        notify.info(t("report.comments.deepLinkMissing"));
+      }
       return;
     }
     await nextTick();
+    if (stale()) {
+      return;
+    }
     document
       .getElementById(id)
       ?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -925,12 +962,20 @@ async function focusDeepLink(): Promise<void> {
           target);
     void locateComment(anchorTarget);
   } finally {
-    deepLinkFocusing = false;
+    if (deepLinkFocusRun === run) {
+      deepLinkFocusRun = 0;
+    }
   }
 }
 
 function setPendingAnchor(anchor: ReportAnchor, quote: string): void {
-  if (pendingQuote.value === quote) {
+  // The same selection again is a no-op, but the same words selected elsewhere are
+  // a different anchor: comparing the quote alone kept the composer on the first
+  // occurrence.
+  if (
+    pendingAnchor.value !== undefined &&
+    equals(ReportAnchorSchema, pendingAnchor.value, anchor)
+  ) {
     return;
   }
   pendingAnchor.value = anchor;
@@ -1145,27 +1190,35 @@ async function resolveComment(
 }
 
 /**
- * Resolves once the smooth scroll started by `scrollIntoView` has settled. The
- * highlight is a fixed overlay measured from the viewport, so measuring before
- * the scroll finishes puts it where the text used to be.
+ * Resolves once the located range stops moving. `scrollIntoView` animates that
+ * range, and the highlight is a fixed overlay measured from the viewport, so
+ * measuring before the animation finishes puts the highlight where the text used
+ * to be. The probe watches the range itself: the page's only scroller is the
+ * layout's `<main>`, whose scroll position is not `window.scrollY`.
  */
-function waitForScrollSettle(
+function waitForRangeSettle(
+  range: Range,
   timeoutMs = SCROLL_SETTLE_TIMEOUT_MS
 ): Promise<void> {
   return new Promise((resolve) => {
     // A second locate replaces the first probe: the newest highlight wins and no
-    // interval outlives the component.
+    // timer outlives the component.
     cancelScrollSettle();
-    let last = window.scrollY;
-    let stable = 0;
     const finish = (): void => {
       cancelScrollSettle();
       resolve();
     };
+    if (typeof range.getBoundingClientRect !== "function") {
+      // Without layout there is nothing to wait for; measure once.
+      finish();
+      return;
+    }
+    let last = Number.NaN;
+    let stable = 0;
     const markSettled = (): void => {
-      const current = window.scrollY;
-      if (current !== last) {
-        last = current;
+      const top = range.getBoundingClientRect().top;
+      if (top !== last) {
+        last = top;
         stable = 0;
         return;
       }
@@ -1174,10 +1227,6 @@ function waitForScrollSettle(
         finish();
       }
     };
-    // The first scroll position change is what resets the counter; a report that
-    // does not need to scroll settles after two quiet polls.
-    scrollSettleEnd = finish;
-    window.addEventListener("scrollend", finish);
     scrollSettleTimer = setTimeout(finish, timeoutMs);
     scrollSettlePoller = setInterval(markSettled, 50);
   });
@@ -1212,7 +1261,7 @@ async function locateComment(comment: ReportComment): Promise<void> {
       notify.info(t("report.comments.anchorMissing"));
       return;
     }
-    await waitForScrollSettle();
+    await waitForRangeSettle(located.range);
     showMarkdownHighlight(located.range.getBoundingClientRect());
     return;
   }
@@ -1222,8 +1271,11 @@ async function locateComment(comment: ReportComment): Promise<void> {
       return;
     }
     // The viewer fetches its own bytes and handshakes with the iframe; locating
-    // before that resolves is always a miss.
-    await viewer.whenReady();
+    // before that resolves is always a miss, and a bridge that never activated is
+    // a viewer problem the page already reports rather than a missing quote.
+    if (!(await viewer.whenReady())) {
+      return;
+    }
     const located = await viewer.locate(
       anchor.quote,
       anchor.y > 0 ? anchor.y : undefined,
