@@ -129,6 +129,47 @@ func (s *Store) GetUserByID(ctx context.Context, id int) (*UserMessage, error) {
 	return s.getUser(ctx, &FindUserMessage{ID: &id, ShowDeleted: true})
 }
 
+// GetUserDisplayNames reads the names of the given principals in one query and
+// returns them by id. It exists for list projections that would otherwise read a
+// row per item. Like GetUserByID it includes soft-deleted rows: a report's owner
+// or a comment's author is a snapshot, so a deleted account still needs its
+// display name. Ids are deduplicated and missing ids are simply absent from the
+// map, so a page of repeats cannot make the query grow.
+func (s *Store) GetUserDisplayNames(ctx context.Context, ids []int) (map[int]string, error) {
+	names := make(map[int]string, len(ids))
+	unique := make([]int, 0, len(ids))
+	seen := make(map[int]bool, len(ids))
+	for _, id := range ids {
+		if id <= 0 || seen[id] {
+			continue
+		}
+		seen[id] = true
+		unique = append(unique, id)
+	}
+	if len(unique) == 0 {
+		return names, nil
+	}
+
+	rows, err := s.GetDB().QueryContext(ctx,
+		`SELECT id, name FROM principal WHERE id = ANY($1)`, pq.Array(unique))
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to read the user display names")
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, errors.Wrap(err, "failed to scan the user display name")
+		}
+		names[id] = name
+	}
+	if err := rows.Err(); err != nil {
+		return nil, errors.Wrap(err, "failed to iterate the user display names")
+	}
+	return names, nil
+}
+
 // GetUserByEmail gets the user by email.
 func (s *Store) GetUserByEmail(ctx context.Context, email string) (*UserMessage, error) {
 	cacheKey := userEmailCacheKey(email)
