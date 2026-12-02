@@ -462,6 +462,34 @@ func (s *Store) DeleteUndeliveredAgentReports(ctx context.Context, before time.T
 	return result.RowsAffected()
 }
 
+// DeleteUndeliveredSystemReports reclaims SYSTEM reports that neither a patrol
+// row nor a conversation message references. The patrol runner stores the artifact
+// before it links quality_agent_report.report_id and before the transcript message
+// carries it, so a crash (or a failed link) in that window leaves a READY report no
+// reader can reach. It is deliberately SYSTEM-only: a USER report is somebody's
+// explicit save and stays until they delete it, and AGENT reports have their own
+// reclaimer.
+func (s *Store) DeleteUndeliveredSystemReports(ctx context.Context, before time.Time, limit int) (int64, error) {
+	limit = boundedBatch(limit)
+	result, err := s.GetDB().ExecContext(ctx, `
+		DELETE FROM report WHERE id IN (
+			SELECT report.id FROM report
+			WHERE report.source = $1 AND report.ready_at IS NOT NULL
+				AND report.deleted_at IS NULL AND report.created_at < $2
+				AND NOT EXISTS (
+					SELECT 1 FROM quality_agent_message_report j WHERE j.report_id = report.id
+				)
+				AND NOT EXISTS (
+					SELECT 1 FROM quality_agent_report r WHERE r.report_id = report.id
+				)
+			LIMIT $3
+		)`, ReportSourceSystem, before, limit)
+	if err != nil {
+		return 0, errors.Wrap(err, "failed to reclaim the undelivered system reports")
+	}
+	return result.RowsAffected()
+}
+
 // boundedBatch keeps one maintenance batch finite.
 func boundedBatch(limit int) int {
 	if limit <= 0 {

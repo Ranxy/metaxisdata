@@ -199,6 +199,16 @@ func (s *Service) Create(ctx context.Context, input *CreateInput) (*store.Report
 	return message, true, nil
 }
 
+// PatrolReportIdempotencyKey is the dedupe key both the patrol runner and the
+// legacy backfill use for a patrol report's artifact. The patrol row's resource
+// id is the identity: the runner stores the artifact before it links the row (and
+// before the transcript message), so a retry -- or the backfill after a crash in
+// that window -- has to converge on that artifact instead of writing a second
+// one. Two keys for the same row were what left unreclaimable SYSTEM orphans.
+func PatrolReportIdempotencyKey(reportResourceID string) string {
+	return "patrol:" + reportResourceID
+}
+
 // Get reads one report by resource id; nil means absent.
 func (s *Service) Get(ctx context.Context, resourceID string) (*store.ReportMessage, error) {
 	return s.store.GetReportByResourceID(ctx, resourceID)

@@ -119,6 +119,7 @@ type maintenanceStore interface {
 	DeleteStalePendingReports(ctx context.Context, before time.Time, limit int) (int64, error)
 	DeleteReclaimedReports(ctx context.Context, before time.Time, limit int) (int64, error)
 	DeleteUndeliveredAgentReports(ctx context.Context, before time.Time, limit int) (int64, error)
+	DeleteUndeliveredSystemReports(ctx context.Context, before time.Time, limit int) (int64, error)
 	ListLegacyQualityAgentReports(ctx context.Context, limit int) ([]*store.QualityAgentReportMessage, error)
 	GetQualityAgentByID(ctx context.Context, agentID int64) (*store.QualityAgentMessage, error)
 	SetQualityAgentReportReportID(ctx context.Context, reportRowID int64, reportResourceID string) error

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strconv"
 	"time"
 
 	"github.com/Ranxy/metaxisdata/backend/common/log"
@@ -27,21 +26,24 @@ func (r *Runner) pruneReports(ctx context.Context, now time.Time) (int64, error)
 	pending, pendingErr := r.store.DeleteStalePendingReports(ctx, now.Add(-reportPendingGrace), reportReclaimBatch)
 	deleted, deletedErr := r.store.DeleteReclaimedReports(ctx, now.Add(-reportDeletedGrace), reportReclaimBatch)
 	undelivered, undeliveredErr := r.store.DeleteUndeliveredAgentReports(ctx, now.Add(-reportUndeliveredGrace), reportReclaimBatch)
-	reclaimed := pending + deleted + undelivered
-	failure := errors.Join(pendingErr, deletedErr, undeliveredErr)
+	system, systemErr := r.store.DeleteUndeliveredSystemReports(ctx, now.Add(-reportUndeliveredGrace), reportReclaimBatch)
+	reclaimed := pending + deleted + undelivered + system
+	failure := errors.Join(pendingErr, deletedErr, undeliveredErr, systemErr)
 	if reclaimed > 0 {
 		slog.Info("Reclaimed report rows",
 			slog.Int64("pending", pending), slog.Int64("deleted", deleted),
-			slog.Int64("undelivered", undelivered))
+			slog.Int64("undelivered", undelivered), slog.Int64("undelivered_system", system))
 	}
 	return reclaimed, failure
 }
 
 // backfillPatrolReports turns legacy patrol reports (rows that predate the report
-// artifact) into durable reports and points the row at the artifact. The backfill
-// is idempotent per (agent, period): a row whose artifact was already created but
-// not linked reuses the artifact. A failure keeps the legacy markdown and is
-// retried on the next pass, so a report generator never blocks on the backfill.
+// artifact) into durable reports and points the row at the artifact. The key is
+// the patrol row's own resource id -- the same key the patrol runner uses -- so a
+// row whose artifact was already created but not linked (a crash between the two)
+// reuses that artifact instead of creating an orphan and a duplicate. A failure
+// keeps the legacy markdown and is retried on the next pass, so a report
+// generator never blocks on the backfill.
 func (r *Runner) backfillPatrolReports(ctx context.Context) (int64, error) {
 	if r.reports == nil {
 		return 0, nil
@@ -82,7 +84,7 @@ func (r *Runner) backfillPatrolReports(ctx context.Context) (int64, error) {
 			Content:              []byte(row.BodyMarkdown),
 			PeriodStart:          &row.PeriodStart,
 			PeriodEnd:            &row.PeriodEnd,
-			IdempotencyKey:       "patrol-artifact:" + strconv.FormatInt(row.AgentID, 10) + ":" + row.PeriodKey,
+			IdempotencyKey:       reportcomponent.PatrolReportIdempotencyKey(row.ResourceID),
 		})
 		if err != nil {
 			failed++
