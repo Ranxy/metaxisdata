@@ -3,9 +3,11 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { nextTick } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { i18n } from "@/locales";
 import {
+  ReportCommentSchema,
   ReportFormatSchema,
   ReportSchema,
   ReportSource,
@@ -17,6 +19,11 @@ const mocks = vi.hoisted(() => ({
   getReport: vi.fn(),
   getReportContent: vi.fn(),
   listReportShareCandidates: vi.fn(),
+  listReportComments: vi.fn(),
+  createReportComment: vi.fn(),
+  updateReportComment: vi.fn(),
+  deleteReportComment: vi.fn(),
+  resolveReportComment: vi.fn(),
 }));
 
 vi.mock("@/api/report", async (importOriginal) => ({
@@ -24,6 +31,11 @@ vi.mock("@/api/report", async (importOriginal) => ({
   getReport: mocks.getReport,
   getReportContent: mocks.getReportContent,
   listReportShareCandidates: mocks.listReportShareCandidates,
+  listReportComments: mocks.listReportComments,
+  createReportComment: mocks.createReportComment,
+  updateReportComment: mocks.updateReportComment,
+  deleteReportComment: mocks.deleteReportComment,
+  resolveReportComment: mocks.resolveReportComment,
 }));
 
 const downloadMocks = vi.hoisted(() => ({ downloadBlob: vi.fn() }));
@@ -53,6 +65,12 @@ function report(viewer: ReportViewer, viewerPermissions: string[] = ["read"]) {
     format: create(ReportFormatSchema, {
       contentType: viewer === ReportViewer.HTML ? "text/html" : "text/markdown",
       viewer,
+      anchorKinds:
+        viewer === ReportViewer.HTML
+          ? ["html"]
+          : viewer === ReportViewer.MARKDOWN
+            ? ["markdown"]
+            : [],
     }),
     sizeBytes: 2048n,
     sha256: "abc",
@@ -79,6 +97,9 @@ async function mountPage() {
   await router.push("/reports/ws/r1");
   await router.isReady();
   const wrapper = mount(ReportPage, {
+    // A selection needs the page in the document; jsdom will not put a range
+    // over a detached tree into the window's selection.
+    attachTo: document.body,
     global: { plugins: [router, i18n] },
   });
   await flushPromises();
@@ -90,6 +111,10 @@ beforeEach(() => {
   document.body.innerHTML = "";
   i18n.global.locale.value = "en-US";
   mocks.listReportShareCandidates.mockResolvedValue([]);
+  mocks.listReportComments.mockResolvedValue({
+    items: [],
+    nextPageToken: "",
+  });
   mocks.getReportContent.mockResolvedValue({
     bytes: new TextEncoder().encode("# Weekly quality\n\nAll good."),
     contentType: "text/markdown",
@@ -205,5 +230,83 @@ describe("ReportPage", () => {
     expect(document.body.textContent).toContain("Share report");
     expect(mocks.listReportShareCandidates).toHaveBeenCalled();
     owner.unmount();
+  });
+});
+
+/** Selects `text` inside the rendered markdown, as a reader's drag would. */
+function selectMarkdownText(
+  wrapper: Awaited<ReturnType<typeof mountPage>>,
+  text: string
+): void {
+  const element = wrapper.get(".markdown").element;
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    const value = node.textContent ?? "";
+    const index = value.indexOf(text);
+    if (index < 0) {
+      continue;
+    }
+    const range = document.createRange();
+    range.setStart(node, index);
+    range.setEnd(node, index + text.length);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    return;
+  }
+  throw new Error(`text ${text} not found`);
+}
+
+describe("ReportPage annotations", () => {
+  it("turns a markdown selection into an anchored comment", async () => {
+    mocks.getReport.mockResolvedValue(
+      report(ReportViewer.MARKDOWN, ["read", "comment", "manage"])
+    );
+    mocks.createReportComment.mockResolvedValue(
+      create(ReportCommentSchema, {
+        name: "workspaces/ws/reports/r1/comments/c1",
+        report: "workspaces/ws/reports/r1",
+        author: "users/1",
+        authorDisplayName: "Ada",
+        messageBody: "Looks good",
+        quotedText: "All good.",
+        viewerPermissions: ["comment", "edit", "delete", "resolve"],
+      })
+    );
+    const wrapper = await mountPage();
+
+    const annotate = wrapper
+      .findAll("button")
+      .find((button) => button.text().trim() === "Annotate");
+    expect(annotate).toBeDefined();
+    await annotate?.trigger("click");
+    await flushPromises();
+    expect(mocks.listReportComments).toHaveBeenCalled();
+
+    selectMarkdownText(wrapper, "All good.");
+    await wrapper.get(".markdown").trigger("mouseup");
+    await nextTick();
+
+    const composer = wrapper.get("textarea");
+    expect(wrapper.find("textarea").exists()).toBe(true);
+    expect(wrapper.text()).toContain("All good.");
+    await composer.setValue("Looks good");
+    const send = wrapper
+      .findAll("button")
+      .find((button) => button.text().trim() === "Send");
+    await send?.trigger("click");
+    await flushPromises();
+
+    expect(mocks.createReportComment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        report: "workspaces/ws/reports/r1",
+        messageBody: "Looks good",
+        anchor: expect.objectContaining({
+          kind: "markdown",
+          quote: "All good.",
+        }),
+      })
+    );
+    wrapper.unmount();
   });
 });

@@ -1,19 +1,26 @@
 import { create } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import {
+  CreateReportCommentRequestSchema,
   CreateReportShareLinkRequestSchema,
+  DeleteReportCommentRequestSchema,
   GetReportContentRequestSchema,
   GetReportRequestSchema,
   GetSharedReportContentRequestSchema,
   GetSharedReportRequestSchema,
+  ListReportCommentsRequestSchema,
   ListReportShareCandidatesRequestSchema,
   ListReportsRequestSchema,
   type Report,
+  type ReportAnchor,
+  type ReportComment,
   ReportListView,
   type ReportShareCandidate,
+  ResolveReportCommentRequestSchema,
   RevokeReportShareLinkRequestSchema,
   SetReportSharingRequestSchema,
   type SharedReport,
+  UpdateReportCommentRequestSchema,
 } from "@/types/proto-es/v1/report_service_pb";
 import { reportClient } from "./client";
 import type { ListPage } from "./list";
@@ -218,4 +225,93 @@ export async function getSharedReportContent(
     signal,
   });
   return { bytes: response.content, contentType: response.contentType };
+}
+
+/** One page of comment threads, roots followed by their replies. */
+export interface ReportCommentListOptions {
+  /** Format: workspaces/{workspace}/reports/{report}. */
+  report: string;
+  /** False lists only open threads. */
+  includeResolved?: boolean;
+  pageSize?: number;
+  pageToken?: string;
+  signal?: AbortSignal;
+}
+
+/** Read one report's comment threads. */
+export async function listReportComments(
+  options: ReportCommentListOptions
+): Promise<ListPage<ReportComment>> {
+  const request = create(ListReportCommentsRequestSchema, {
+    parent: options.report,
+    includeResolved: options.includeResolved ?? false,
+    pageSize: options.pageSize ?? 50,
+    pageToken: options.pageToken ?? "",
+  });
+  const response = await reportClient.listReportComments(request, {
+    signal: options.signal,
+  });
+  return {
+    items: response.comments,
+    nextPageToken: response.nextPageToken,
+  };
+}
+
+/** The options for writing one comment or reply. */
+export interface CreateReportCommentOptions {
+  /** Format: workspaces/{workspace}/reports/{report}. */
+  report: string;
+  messageBody: string;
+  /** Required on a thread root; omitted on a reply. */
+  anchor?: ReportAnchor;
+  /** Format: workspaces/{workspace}/reports/{report}/comments/{comment}. */
+  replyTo?: string;
+  signal?: AbortSignal;
+}
+
+/** Write one anchored comment or reply. */
+export async function createReportComment(
+  options: CreateReportCommentOptions
+): Promise<ReportComment> {
+  const request = create(CreateReportCommentRequestSchema, {
+    parent: options.report,
+    messageBody: options.messageBody,
+    anchor: options.anchor,
+    replyTo: options.replyTo ?? "",
+  });
+  return await reportClient.createReportComment(request, {
+    signal: options.signal,
+  });
+}
+
+/** Edit one's own comment inside the edit window. */
+export async function updateReportComment(
+  name: string,
+  messageBody: string,
+  signal?: AbortSignal
+): Promise<ReportComment> {
+  const request = create(UpdateReportCommentRequestSchema, {
+    name,
+    messageBody,
+  });
+  return await reportClient.updateReportComment(request, { signal });
+}
+
+/** Soft-delete one comment. */
+export async function deleteReportComment(
+  name: string,
+  signal?: AbortSignal
+): Promise<void> {
+  const request = create(DeleteReportCommentRequestSchema, { name });
+  await reportClient.deleteReportComment(request, { signal });
+}
+
+/** Resolve or reopen one thread. */
+export async function resolveReportComment(
+  name: string,
+  resolved: boolean,
+  signal?: AbortSignal
+): Promise<ReportComment> {
+  const request = create(ResolveReportCommentRequestSchema, { name, resolved });
+  return await reportClient.resolveReportComment(request, { signal });
 }

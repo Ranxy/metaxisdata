@@ -11,6 +11,8 @@ import {
   OpenLineageDetailSchema,
   OpenLineageFailureKind,
   QualityAgentAskDetailSchema,
+  ReportDetailSchema,
+  ReportNotificationKind,
   SchemaSyncDetailSchema,
   SyncTrigger,
 } from "@/types/proto-es/v1/notification_service_pb";
@@ -506,5 +508,91 @@ describe("databaseLabel", () => {
   it("shows the database name of a resource name", () => {
     expect(databaseLabel("databases/inst1/app")).toBe("app");
     expect(databaseLabel("app")).toBe("app");
+  });
+});
+
+describe("report notifications", () => {
+  function report(
+    kind: ReportNotificationKind,
+    fields: Record<string, unknown> = {}
+  ) {
+    return create(NotificationSchema, {
+      type: NotificationType.REPORT,
+      severity: NotificationSeverity.INFO,
+      detail: {
+        case: "report",
+        value: create(ReportDetailSchema, {
+          kind,
+          report: "workspaces/ws/reports/r1",
+          reportTitle: "Weekly quality",
+          actorDisplayName: "Ada",
+          comment: "",
+          quotedText: "",
+          resolved: false,
+          ...fields,
+        }),
+      },
+    });
+  }
+
+  it("links a share to the report itself", () => {
+    const text = describeNotification(report(ReportNotificationKind.SHARED));
+    expect(text.titleKey).toBe("notifications.reportSharedTitle");
+    expect(text.titleParams).toEqual({ title: "Weekly quality" });
+    expect(text.messageParams).toEqual({ actor: "Ada" });
+    expect(text.href).toBe("/reports/ws/r1");
+  });
+
+  it("deep-links a comment to its anchor", () => {
+    const text = describeNotification(
+      report(ReportNotificationKind.COMMENTED, {
+        comment: "workspaces/ws/reports/r1/comments/c1",
+        quotedText: "ten percent",
+      })
+    );
+    expect(text.messageKey).toBe("notifications.reportCommentedMessage");
+    expect(text.messageParams).toEqual({ actor: "Ada", quote: "ten percent" });
+    expect(text.href).toBe("/reports/ws/r1#comment-c1");
+  });
+
+  it("distinguishes resolving from reopening a thread", () => {
+    expect(
+      describeNotification(
+        report(ReportNotificationKind.RESOLVED, { resolved: true })
+      ).titleKey
+    ).toBe("notifications.reportResolvedTitle");
+    expect(
+      describeNotification(
+        report(ReportNotificationKind.RESOLVED, { resolved: false })
+      ).titleKey
+    ).toBe("notifications.reportReopenedTitle");
+  });
+
+  it("degrades an unknown kind to a generic report line", () => {
+    const text = describeNotification(
+      report(ReportNotificationKind.UNSPECIFIED)
+    );
+    expect(text.titleKey).toBe("notifications.reportUnknownTitle");
+    expect(text.messageKey).toBe("notifications.reportUnknownMessage");
+  });
+
+  it("renders every new key in both catalogs", () => {
+    for (const key of [
+      "notifications.reportSharedTitle",
+      "notifications.reportSharedMessage",
+      "notifications.reportCommentedTitle",
+      "notifications.reportCommentedMessage",
+      "notifications.reportRepliedTitle",
+      "notifications.reportRepliedMessage",
+      "notifications.reportResolvedTitle",
+      "notifications.reportResolvedMessage",
+      "notifications.reportReopenedTitle",
+      "notifications.reportReopenedMessage",
+      "notifications.reportUnknownTitle",
+      "notifications.reportUnknownMessage",
+    ]) {
+      expect(label(CATALOGS["en-US"], key)).toEqual(expect.any(String));
+      expect(label(CATALOGS["zh-CN"], key)).toEqual(expect.any(String));
+    }
   });
 });

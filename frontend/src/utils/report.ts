@@ -147,3 +147,41 @@ export function reportFileName(title: string, contentType: string): string {
       .replace(/^-+|-+$/g, "") || "report";
   return `${stem}.${extensionFor(contentType)}`;
 }
+
+/** The route hash a comment deep-links to; undefined for a non-comment name. */
+export function reportCommentAnchorId(commentName: string): string | undefined {
+  const parts = commentName.split("/");
+  if (parts.length < 2 || parts[parts.length - 2] !== "comments") {
+    return undefined;
+  }
+  const id = parts[parts.length - 1];
+  return id === "" ? undefined : `comment-${id}`;
+}
+
+/**
+ * The full app path of one comment: the report page plus the comment's hash,
+ * which the page scrolls to and highlights. Undefined when either name is not a
+ * report/comment name, so a malformed notification renders no link.
+ */
+export function reportCommentHref(
+  reportName: string,
+  commentName: string
+): string | undefined {
+  const params = reportRouteParams(reportName);
+  const anchor = reportCommentAnchorId(commentName);
+  if (params === undefined || anchor === undefined) {
+    return undefined;
+  }
+  return `${reportPath(params.workspace, params.reportId)}#${anchor}`;
+}
+
+/** The per-comment actions the server may put in viewer_permissions. */
+export type ReportCommentPermission = "comment" | "edit" | "delete" | "resolve";
+
+/** Whether the server said this caller may perform `permission` on the comment. */
+export function reportCommentViewerCan(
+  comment: { viewerPermissions: string[] },
+  permission: ReportCommentPermission
+): boolean {
+  return comment.viewerPermissions.includes(permission);
+}

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { prepareReportMarkdown } from "./reportMarkdown";
+import {
+  anchorForMarkdownSelection,
+  locateMarkdownAnchor,
+  markdownOutline,
+  prepareReportMarkdown,
+} from "./reportMarkdown";
 
 describe("prepareReportMarkdown", () => {
   it("drops a leading h1 that repeats the page title", () => {
@@ -29,5 +34,133 @@ describe("prepareReportMarkdown", () => {
 
   it("leaves text without headings unchanged", () => {
     expect(prepareReportMarkdown("plain text", "Title")).toBe("plain text");
+  });
+});
+
+/** A small rendered report: two sections with a paragraph each. */
+function renderReport(): HTMLElement {
+  const root = document.createElement("div");
+  root.innerHTML = `
+    <h2>Overview</h2>
+    <p>The first <strong>fact</strong> is stable.</p>
+    <h2>Details</h2>
+    <p>Revenue grew by <em>ten</em> percent.</p>
+    <h3>Notes</h3>
+    <p>Nothing else.</p>
+  `;
+  document.body.appendChild(root);
+  return root;
+}
+
+/** Selects the text node that holds `text` from `start` for `length` characters. */
+function selectText(root: HTMLElement, text: string): void {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    const value = node.textContent ?? "";
+    const index = value.indexOf(text);
+    if (index < 0) {
+      continue;
+    }
+    const range = document.createRange();
+    range.setStart(node, index);
+    range.setEnd(node, index + text.length);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    return;
+  }
+  throw new Error(`text ${text} not found`);
+}
+
+describe("markdownOutline", () => {
+  it("assigns stable heading ids in document order and labels them", () => {
+    const root = renderReport();
+    const outline = markdownOutline(root);
+    expect(outline).toEqual([
+      { id: "md-1-overview", level: 2, label: "§ 1 Overview" },
+      { id: "md-2-details", level: 2, label: "§ 2 Details" },
+      { id: "md-3-notes", level: 3, label: "§ 3 Notes" },
+    ]);
+    expect(markdownOutline(root)).toEqual(outline);
+    root.remove();
+  });
+});
+
+describe("anchorForMarkdownSelection", () => {
+  it("names the section that contains the selected text", () => {
+    const root = renderReport();
+    selectText(root, "ten");
+    const info = anchorForMarkdownSelection(root);
+    expect(info?.anchor).toEqual({
+      sectionId: "md-2-details",
+      sectionLabel: "§ 2 Details",
+      quote: "ten",
+      blockIndex: 0,
+      charOffset: 0,
+    });
+    root.remove();
+  });
+
+  it("carries a selection that crosses inline markup", () => {
+    const root = renderReport();
+    selectText(root, "fact");
+    expect(anchorForMarkdownSelection(root)?.anchor.quote).toBe("fact");
+    root.remove();
+  });
+
+  it("ignores a selection outside the report", () => {
+    const root = renderReport();
+    const outside = document.createElement("p");
+    outside.textContent = "elsewhere";
+    document.body.appendChild(outside);
+    selectText(outside, "elsewhere");
+    expect(anchorForMarkdownSelection(root)).toBeUndefined();
+    outside.remove();
+    root.remove();
+  });
+});
+
+describe("locateMarkdownAnchor", () => {
+  it("finds the quote inside the anchored section", () => {
+    // jsdom lays nothing out, so a Range has no box until the test gives it one.
+    const rect = {
+      x: 10,
+      y: 20,
+      width: 40,
+      height: 12,
+      top: 20,
+      left: 10,
+      right: 50,
+      bottom: 32,
+      toJSON: () => ({}),
+    } as DOMRect;
+    Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+      value: () => rect,
+      configurable: true,
+    });
+    const root = renderReport();
+    selectText(root, "ten");
+    const info = anchorForMarkdownSelection(root);
+    expect(info).toBeDefined();
+    const located = locateMarkdownAnchor(root, {
+      sectionId: info?.anchor.sectionId,
+      quote: info?.anchor.quote,
+    });
+    expect(located.heading?.textContent).toBe("Details");
+    expect(located.rect).toEqual(rect);
+    delete (Range.prototype as { getBoundingClientRect?: unknown })
+      .getBoundingClientRect;
+    root.remove();
+  });
+
+  it("falls back to the heading when the quote is gone", () => {
+    const root = renderReport();
+    const located = locateMarkdownAnchor(root, {
+      sectionId: "md-2-details",
+      quote: "text that is not there",
+    });
+    expect(located.heading?.textContent).toBe("Details");
+    expect(located.rect).toBeUndefined();
+    root.remove();
   });
 });
