@@ -108,6 +108,40 @@ describe("anchorForMarkdownSelection", () => {
     root.remove();
   });
 
+  it("gives a heading with no words a stable fallback id", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "<h2>!!!</h2><p>text</p>";
+    document.body.appendChild(root);
+    expect(markdownOutline(root)[0].id).toBe("md-1-section");
+    root.remove();
+  });
+
+  it("returns nothing when there is no usable selection", () => {
+    const root = renderReport();
+    window.getSelection()?.removeAllRanges();
+    expect(anchorForMarkdownSelection(root)).toBeUndefined();
+
+    const range = document.createRange();
+    range.setStart(root, 0);
+    range.collapse(true);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    expect(anchorForMarkdownSelection(root)).toBeUndefined();
+    root.remove();
+  });
+
+  it("bounds a long quote to what the server stores", () => {
+    const root = document.createElement("div");
+    const long = "x".repeat(600);
+    root.innerHTML = `<h2>Long</h2><p>${long}</p>`;
+    document.body.appendChild(root);
+    selectText(root, "x".repeat(50));
+    const info = anchorForMarkdownSelection(root);
+    expect(info?.anchor.quote.length).toBeLessThanOrEqual(500);
+    root.remove();
+  });
+
   it("ignores a selection outside the report", () => {
     const root = renderReport();
     const outside = document.createElement("p");
@@ -150,6 +184,39 @@ describe("locateMarkdownAnchor", () => {
     expect(located.rect).toEqual(rect);
     delete (Range.prototype as { getBoundingClientRect?: unknown })
       .getBoundingClientRect;
+    root.remove();
+  });
+
+  it("finds a quote that crosses inline markup", () => {
+    const root = renderReport();
+    const first = root.querySelector("p") as HTMLElement;
+    const textNodes: Text[] = [];
+    const walker = document.createTreeWalker(first, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      textNodes.push(node as Text);
+    }
+    const range = document.createRange();
+    range.setStart(textNodes[0], 4);
+    range.setEnd(textNodes[1], 4);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    const info = anchorForMarkdownSelection(root);
+    expect(info?.anchor.quote).toBe("first fact");
+    const located = locateMarkdownAnchor(root, {
+      sectionId: info?.anchor.sectionId,
+      quote: info?.anchor.quote,
+    });
+    expect(located.heading?.textContent).toBe("Overview");
+    root.remove();
+  });
+
+  it("does nothing without a section or a quote", () => {
+    const root = renderReport();
+    expect(locateMarkdownAnchor(root, {})).toEqual({});
+    expect(
+      locateMarkdownAnchor(root, { sectionId: "md-404" }).heading
+    ).toBeUndefined();
     root.remove();
   });
 

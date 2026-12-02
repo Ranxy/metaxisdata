@@ -568,12 +568,30 @@ describe("report notifications", () => {
     ).toBe("notifications.reportReopenedTitle");
   });
 
+  it("has no link for a report name it cannot address", () => {
+    const text = describeNotification(
+      report(ReportNotificationKind.SHARED, { report: "not-a-report" })
+    );
+    expect(text.href).toBeUndefined();
+  });
+
   it("degrades an unknown kind to a generic report line", () => {
     const text = describeNotification(
       report(ReportNotificationKind.UNSPECIFIED)
     );
     expect(text.titleKey).toBe("notifications.reportUnknownTitle");
     expect(text.messageKey).toBe("notifications.reportUnknownMessage");
+  });
+
+  it("falls back to the generic line when the type has no report detail", () => {
+    const text = describeNotification(
+      create(NotificationSchema, {
+        type: NotificationType.REPORT,
+        severity: NotificationSeverity.INFO,
+      })
+    );
+    expect(text.titleKey).toBe("notifications.unknownTitle");
+    expect(text.href).toBeUndefined();
   });
 
   it("renders every new key in both catalogs", () => {
