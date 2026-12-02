@@ -192,7 +192,11 @@ describe("locateMarkdownAnchor", () => {
     const first = root.querySelector("p") as HTMLElement;
     const textNodes: Text[] = [];
     const walker = document.createTreeWalker(first, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    for (
+      let node = walker.nextNode();
+      node !== null;
+      node = walker.nextNode()
+    ) {
       textNodes.push(node as Text);
     }
     const range = document.createRange();
