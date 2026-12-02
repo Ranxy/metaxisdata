@@ -154,29 +154,23 @@ func TestReportShareMemberTypeMapping(t *testing.T) {
 // A saved quality report is a person's report, so the dedupe key names the owner:
 // two people saving the same report must not converge on one private report,
 // while the same person's repeat save of unchanged content still deduplicates.
+// The key carries only the stable identity: the renderer normalises the request's
+// language/meta-type/window, so those spellings never reach the key (a key that
+// included them would let one document mint another key, and another 2 MiB row).
 func TestQualityExportDeduplicationIsPerOwner(t *testing.T) {
 	t.Parallel()
 
 	const fingerprint = "0123456789abcdef"
-	// The readable request inputs stay in the key in front of the content
-	// fingerprint, so a stored key names what produced it.
-	first := qualityExportIdempotencyKey(7, "inst;db;public;users", v1pb.MetaType_TABLE, 7, "en-US", fingerprint)
-	require.Contains(t, first, "quality-export:7:inst;db;public;users:TABLE:7:en-US:"+fingerprint)
-	require.Equal(t, first, qualityExportIdempotencyKey(7, "inst;db;public;users", v1pb.MetaType_TABLE, 7, "en-US", fingerprint),
-		"the same owner, request and content deduplicate")
-	require.NotEqual(t, first, qualityExportIdempotencyKey(8, "inst;db;public;users", v1pb.MetaType_TABLE, 7, "en-US", fingerprint),
+	first := qualityExportIdempotencyKey(7, "inst;db;public;users", fingerprint)
+	require.Contains(t, first, "quality-export:7:inst;db;public;users:"+fingerprint)
+	require.Equal(t, first, qualityExportIdempotencyKey(7, "inst;db;public;users", fingerprint),
+		"the same owner, target and content deduplicate")
+	require.NotEqual(t, first, qualityExportIdempotencyKey(8, "inst;db;public;users", fingerprint),
 		"another owner writes their own report")
-	require.NotEqual(t, first, qualityExportIdempotencyKey(7, "inst;db;public;orders", v1pb.MetaType_TABLE, 7, "en-US", fingerprint),
+	require.NotEqual(t, first, qualityExportIdempotencyKey(7, "inst;db;public;orders", fingerprint),
 		"another target is another report")
-	require.NotEqual(t, first, qualityExportIdempotencyKey(7, "inst;db;public;users", v1pb.MetaType_TABLE, 7, "en-US", "fedcba9876543210"),
+	require.NotEqual(t, first, qualityExportIdempotencyKey(7, "inst;db;public;users", "fedcba9876543210"),
 		"changed content is another report")
-	require.NotEqual(t, first, qualityExportIdempotencyKey(7, "inst;db;public;users", v1pb.MetaType_TABLE, 30, "en-US", fingerprint),
-		"another window is another report")
-	require.NotEqual(t, first, qualityExportIdempotencyKey(7, "inst;db;public;users", v1pb.MetaType_TABLE, 7, "zh-CN", fingerprint),
-		"another language is another document")
-	require.Equal(t, qualityExportIdempotencyKey(7, "inst;db;public;users", v1pb.MetaType_TABLE, 0, "en-US", fingerprint),
-		qualityExportIdempotencyKey(7, "inst;db;public;users", v1pb.MetaType_TABLE, qualityReportDefaultTrendDays, "en-US", fingerprint),
-		"an omitted window is the default window, not another report")
 }
 
 // A leaked public link is bounded by its own token digest, not only by the
