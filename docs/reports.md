@@ -16,6 +16,8 @@ The same report appears as a card in the quality agent's conversation; clicking 
 
 The reading page shows the title, format, owner, creation time and comment count. Markdown reports render as prose; HTML reports render in a sandboxed viewer. **HTML reports are static documents**: they may use inline CSS and SVG (charts are usually inline SVG), but no scripts, forms, frames or external assets. That restriction is what lets the app render an agent-written document safely inside its own page; a report that needs interactivity has to be a different format (not available yet).
 
+In annotation mode a Markdown report also shows its **outline**: the list of its headings, so a long report is navigable without scrolling. On a narrow screen the comment rail opens as a sheet from the bottom of the page rather than as a side panel.
+
 **Download** saves the original bytes under the report's title and format extension. The download and the on-screen document are the same bytes.
 
 ## Sharing
@@ -33,13 +35,13 @@ Saving replaces the member list with the one shown. Sharing a report never grant
 A public link lets **anyone holding it** read the report without signing in. It is off by default; a workspace administrator enables **Settings → Data quality → Report links** first.
 
 - Creating a link (with an optional lifetime) shows the full URL **once**. If you lose it, rotate the link to get a new one — the old link stops working immediately.
-- The public page is read-only: it shows the report and lets the reader download it, but not the workspace's comments, and it cannot be commented on. A **Sign in** action opens the report in the workspace.
+- The public page is read-only: it shows the report and lets the reader download it, but not the workspace's comments, and it cannot be commented on. It offers a **Sign in** action only while the report accepts comments; a report with commenting turned off shows the read-only notice without the offer.
 - Revoke the link, rotate it, or turn the workspace switch off to stop it working. Turning the switch off does not delete the link record, but every existing link answers "not found".
 - The page is served with `Cache-Control: no-store`, `X-Robots-Tag: noindex` and `Referrer-Policy: no-referrer`, and the server's request log redacts the token. Treat the URL itself as a credential: anyone who sees it can read the report until the link is revoked or expires.
 
 ## Comments
 
-The **Annotate** action opens the comment rail. Select text in a Markdown or HTML report, write the comment, and send it; the comment stores the selected text and its location, so reopening the report can find it again.
+The **Annotate** action opens the comment rail (a side panel on a wide screen, a sheet from the bottom on a narrow one). Select text in a Markdown or HTML report, write the comment, and send it; the comment stores the selected text and its location, so reopening the report can find it again. Clicking a comment scrolls to the quoted text and highlights it; clicking an outline entry scrolls to that heading.
 
 - Comments form threads: one root comment plus replies (two levels).
 - The author can edit a comment for 15 minutes; after that the comment stays readable but frozen.
@@ -74,6 +76,7 @@ On a target's quality page, **Save as report** renders the same document as **Ex
 | --- | --- |
 | A report page says it does not exist | It was deleted, or you never had access. A shared report answers the same 404 to a caller who cannot read it, so access cannot be probed. |
 | A public link says it is not available | The link expired or was revoked, the report was deleted, the workspace switch was turned off, or the token is wrong — all answer the same not-found. |
+| A public link shows no sign-in prompt | The report has commenting turned off, so the public page does not offer to sign the reader in for a comment. |
 | An agent reports its daily report quota is spent | Its rolling-day count or byte budget is spent; wait for the window to roll, delete reports, or raise the quota. |
 | A public link cannot be created | The workspace switch is off, or the requested lifetime is beyond the deployment maximum (365 days). |
 | Commenting is unavailable | `comments_enabled` is off for the report, or you are reading through a public link (comments need a signed-in member). |
