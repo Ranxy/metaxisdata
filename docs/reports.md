@@ -35,7 +35,8 @@ Saving replaces the member list with the one shown. Sharing a report never grant
 A public link lets **anyone holding it** read the report without signing in. It is off by default; a workspace administrator enables **Settings → Data quality → Report links** first.
 
 - Creating a link (with an optional lifetime) shows the full URL **once**. If you lose it, rotate the link to get a new one — the old link stops working immediately.
-- The public page is read-only: it shows the report and lets the reader download it, but not the workspace's comments, and it cannot be commented on. While the report accepts comments the read-only notice offers to sign in, which lands in the workspace (the report list) where a report shared with the reader can be opened; a report with commenting turned off shows the notice without that offer. The page header always carries the generic workspace sign-in.
+- The public page is read-only: it shows the report and lets the reader download it, but not the workspace's comments, and it cannot be commented on. Its read-only notice offers to sign in, which lands in the workspace (the report list) where a report shared with the reader can be opened and commented on. The page header always carries the generic workspace sign-in.
+- **A saved quality report is the one document that can carry real row values.** The quality export includes the failed-row samples (bounded, and masked where the stored sample was masked), so forwarding or publicly linking a saved quality report can expose those rows anonymously. Share it as deliberately as the export file itself.
 - Revoke the link, rotate it, or turn the workspace switch off to stop it working. Turning the switch off does not delete the link record, but every existing link answers "not found".
 - The page is served with `Cache-Control: no-store`, `X-Robots-Tag: noindex` and `Referrer-Policy: no-referrer`, and the server's request log redacts the token. Treat the URL itself as a credential: anyone who sees it can read the report until the link is revoked or expires.
 
@@ -47,21 +48,24 @@ The **Annotate** action opens the comment rail (a side panel on a wide screen, a
 - The author can edit a comment for 15 minutes; after that the comment stays readable but frozen.
 - Authors can delete their own comments. The report's owner and administrators can delete any comment on the report and can resolve or reopen a thread.
 - A thread's author, the report's owner and administrators can resolve it, which hides it under the default **Open** filter; **All** shows resolved threads.
-- Commenting can be switched off for a report; existing comments stay readable and the rail explains the state.
 - Every comment write is audited; neither the comment text nor the quoted report excerpt is copied into the audit ledger.
 
 ## Deleting a report
 
 The owner or an administrator can delete a report from its reading page. Deleting is immediate: the report and its comments stop being readable, every share link stops working, and the conversation card becomes a tombstone. The app has no undo; the row is kept for seven days for recovery from a backup and then reclaimed together with its bytes.
 
+One exception: a patrol report is also retained as the quality agent's own markdown copy. If its artifact is reclaimed, the maintenance backfill can rebuild the artifact from that copy, so deleting a patrol report does not remove it from the agent's history. This is recorded in [.agents/docs/security-open-items.md](../.agents/docs/security-open-items.md).
+
 ## Retention, quotas and backups
 
 Reports have **no expiry**: they stay until someone deletes them. They are stored in the metadata database (PostgreSQL `file_blob`), so they are included in database backups and WAL.
 
-Growth is bounded by:
+Growth depends on who produces the report:
 
-- **The agent report quota** — per rolling day, per agent, controlled by **Settings → Data quality** (default 10 reports / 32 MiB; at most 50 reports / 256 MiB). A quality report saved from the export page is a person's report and does not spend the agent quota.
-- **Explicit deletion.**
+- **Agent publishes** are bounded by the agent report quota — per rolling day, per agent, controlled by **Settings → Data quality** (default 10 reports / 32 MiB; at most 50 reports / 256 MiB). A retried publish does not spend the quota twice.
+- **Scheduled patrol reports** are bounded by the patrol schedule instead: one SYSTEM report per agent and period. They do not spend the quota because no caller publishes them.
+- **Saved quality reports** are a person's explicit action and do not spend the agent quota; they are bounded only by the per-caller request budget and by explicit deletion. Deleting a report frees its storage, not the rolling-day quota it already spent.
+- **Comments are permanent**: any comment on a live report is kept until the report itself is reclaimed, and no page has a per-report comment cap.
 - **The publish cap** — one agent report is at most 256 KiB; a saved quality report is at most 2 MiB (the page rendering cap).
 
 A workspace administrator can set the quota to zero to fall back to the server default. Changing a quota never hides or deletes a report that already exists.
@@ -76,10 +80,9 @@ On a target's quality page, **Save as report** renders the same document as **Ex
 | --- | --- |
 | A report page says it does not exist | It was deleted, or you never had access. A shared report answers the same 404 to a caller who cannot read it, so access cannot be probed. |
 | A public link says it is not available | The link expired or was revoked, the report was deleted, the workspace switch was turned off, or the token is wrong — all answer the same not-found. |
-| A public link shows no sign-in prompt | The report has commenting turned off, so the public page does not offer to sign the reader in for a comment. |
 | An agent reports its daily report quota is spent | Its rolling-day count or byte budget is spent. Deleting a report does not give the day back — the window counts every report the agent wrote in it — so wait for the window to roll or raise the quota. |
 | A public link cannot be created | The workspace switch is off, or the requested lifetime is beyond the deployment maximum (365 days). |
-| Commenting is unavailable | `comments_enabled` is off for the report, or you are reading through a public link (comments need a signed-in member). |
+| Commenting is unavailable | You are reading through a public link, or (in a deployment with scoped permissions) you do not hold comment permission on the report. Comments need a signed-in workspace member. |
 | An HTML report was rejected at publish time | It contains a script, event handler, frame, form, base element or meta refresh; HTML reports must be static. |
 | "The quoted text could not be found" | The comment was written against different content than the document the client rendered, or the rendered document differs from the one the comment was made on. |
 | A reply is refused because the thread is full | Each thread holds at most 50 replies. Start a new thread for a new subject, or delete a reply to free a slot. |

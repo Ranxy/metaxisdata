@@ -386,11 +386,17 @@ func TestPublishReportBoundaries(t *testing.T) {
 	require.NotNil(t, control.report)
 	require.Equal(t, int64(agentsandbox.MaxPublishBytes), control.report.SizeBytes)
 
-	// A file over the publish cap cannot exist: MaxPublishBytes equals the
-	// single-write ceiling, so the write itself refuses it. The publish path
-	// still checks the cap defensively in the report component.
-	_, err = workspace.Write(context.Background(), "over.md", append(exact, 'a'))
-	require.Error(t, err)
+	// A file over the publish cap can exist: a single write is capped, but an edit
+	// may grow a file up to the read ceiling. Publishing it must answer the cap and
+	// a next step instead of the shared "too large for this tool" wording.
+	overContent := append([]byte("MARK"), bytes.Repeat([]byte("a"), agentsandbox.MaxPublishBytes-4)...)
+	_, err = workspace.Write(context.Background(), "over.md", overContent)
+	require.NoError(t, err)
+	_, err = workspace.Edit(context.Background(), "over.md", "MARK", "MARKXXXX", false)
+	require.NoError(t, err)
+	_, err = engine.executePublishReport(context.Background(), session, `{"path":"over.md"}`, &wakeControl{})
+	require.ErrorContains(t, err, humanBytes(int64(agentsandbox.MaxPublishBytes)))
+	require.ErrorContains(t, err, "report limit")
 
 	_, err = workspace.Write(context.Background(), "blank.md", []byte(" \n\t"))
 	require.NoError(t, err)

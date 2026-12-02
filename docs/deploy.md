@@ -159,9 +159,11 @@ so keep the PostgreSQL backup discipline of the container flow (the notes
 below). That discipline also covers quality agent files and published reports:
 their bytes are stored in the metadata database, so a backup grows with what the
 agents delivered. Delivered files are bounded by the workspace's per-agent daily
-upload quota; a report is persisted until its owner or an administrator deletes
-it, because there is no retention policy, so report growth is bounded by the
-report quota and explicit deletion rather than by time.
+upload quota. Reports have no retention policy: agent publishes are bounded by
+the report quota, scheduled patrol reports by the patrol schedule (one per agent
+and period), and saved quality reports only by the per-caller request budget and
+deletion, so plan backups for reports that people save as well as for agent
+publishes.
 
 **Never run an old and a new binary side by side.** A binary that predates the
 connected-app refresh credential deletes and reinserts the grant row on a

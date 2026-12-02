@@ -122,11 +122,29 @@ func (s *Store) GetReportShareLinkByTokenHash(ctx context.Context, tokenHash []b
 
 // RevokeReportShareLink revokes every live link of a report. It reports whether
 // any link was still live, which is what an audit row can usefully say.
+//
+// The revoke takes the report row lock for the duration, like
+// ReplaceReportShareLink does, so a rotate and a revoke serialize: either the
+// revoke sees the rotated link and revokes it, or the rotate runs after and the
+// owner asked for revocation before rotating. Without the lock a concurrent
+// revoke could answer "revoked" while the rotate's new token stayed live.
 func (s *Store) RevokeReportShareLink(ctx context.Context, reportID int64) (bool, error) {
 	if reportID <= 0 {
 		return false, common.Errorf(common.Invalid, "a report id is required")
 	}
-	result, err := s.GetDB().ExecContext(ctx,
+	tx, err := s.GetDB().BeginTx(ctx, nil)
+	if err != nil {
+		return false, errors.Wrap(err, "failed to begin the share link transaction")
+	}
+	defer func() { _ = tx.Rollback() }()
+	var exists int64
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM report WHERE id = $1 FOR UPDATE`, reportID).Scan(&exists); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, common.Errorf(common.NotFound, "the report does not exist")
+		}
+		return false, errors.Wrap(err, "failed to lock the report")
+	}
+	result, err := tx.ExecContext(ctx,
 		`UPDATE report_share_link SET revoked_at = NOW() WHERE report_id = $1 AND revoked_at IS NULL`, reportID)
 	if err != nil {
 		return false, errors.Wrap(err, "failed to revoke the share link")
@@ -134,6 +152,9 @@ func (s *Store) RevokeReportShareLink(ctx context.Context, reportID int64) (bool
 	affected, err := result.RowsAffected()
 	if err != nil {
 		return false, errors.Wrap(err, "failed to read the revoked link count")
+	}
+	if err := tx.Commit(); err != nil {
+		return false, errors.Wrap(err, "failed to commit the share link revocation")
 	}
 	return affected > 0, nil
 }

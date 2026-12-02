@@ -719,3 +719,37 @@ func TestQualityAgentHTTPReportListVisibilityMatrix(t *testing.T) {
 	require.True(t, adminAll[otherOwn.ResourceID], "an administrator's ALL view includes another member's report")
 	require.False(t, adminAll[deletedReport.ResourceID], "the ALL view is still the live set")
 }
+
+// The picker's search runs one bounded page: the store searches users and groups
+// separately, and the union used to return up to twice the requested page size
+// even though the proto promises one page with no token.
+func TestQualityAgentHTTPReportShareCandidatesRespectThePageSize(t *testing.T) {
+	require.NotNil(t, testEnv)
+	ctx := context.Background()
+	adminToken := testEnv.AdminToken()
+	httpClient := &http.Client{Timeout: 30 * time.Second}
+	reports := v1connect.NewReportServiceClient(httpClient, testEnv.BaseURL)
+	prefix := fmt.Sprintf("it-candidates-%d", time.Now().UnixNano())
+	for index := range 3 {
+		_, err := testEnv.Store.CreateGroup(ctx, &store.GroupMessage{
+			Email:   fmt.Sprintf("%s-%d@example.com", prefix, index),
+			Title:   fmt.Sprintf("Candidate %d", index),
+			Payload: &storepb.GroupPayload{},
+		})
+		require.NoError(t, err)
+	}
+	t.Cleanup(func() {
+		_, _ = testEnv.Store.GetDB().ExecContext(context.Background(),
+			`DELETE FROM user_group WHERE email LIKE $1`, prefix+"%")
+	})
+
+	response, err := reports.ListReportShareCandidates(ctx, withToken(adminToken,
+		&v1pb.ListReportShareCandidatesRequest{
+			Parent:   "workspaces/-",
+			Query:    prefix,
+			PageSize: 2,
+		}))
+	require.NoError(t, err)
+	require.Len(t, response.Msg.GetCandidates(), 2,
+		"one page holds the requested number of candidates across both searches")
+}
