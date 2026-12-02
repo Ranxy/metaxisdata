@@ -784,9 +784,11 @@ type ReportAnchor struct {
 	SectionId string `protobuf:"bytes,3,opt,name=section_id,json=sectionId,proto3" json:"section_id,omitempty"`
 	// markdown: the human label of that section, for example "§ 2 Overview".
 	SectionLabel string `protobuf:"bytes,4,opt,name=section_label,json=sectionLabel,proto3" json:"section_label,omitempty"`
-	// markdown: the ordinal of the selected block inside the section.
+	// markdown: reserved; the codec currently writes 0.
 	BlockIndex int32 `protobuf:"varint,5,opt,name=block_index,json=blockIndex,proto3" json:"block_index,omitempty"`
-	// markdown: a character offset inside that block, when the codec knows one.
+	// markdown: the selected quote's character offset in the section's normalized
+	// text. The locate picks the nearest occurrence of the quote, so a selection
+	// on the second of two identical sentences highlights the right one.
 	CharOffset int32 `protobuf:"varint,6,opt,name=char_offset,json=charOffset,proto3" json:"char_offset,omitempty"`
 	// html: the selection center in the report document's content coordinates.
 	X float64 `protobuf:"fixed64,7,opt,name=x,proto3" json:"x,omitempty"`

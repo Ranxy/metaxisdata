@@ -180,13 +180,27 @@ export function anchorForMarkdownSelection(
     heading === undefined
       ? undefined
       : outline.find((item) => item.id === heading.id);
+  // Which occurrence of the quote inside the section (or, for text before the
+  // first heading, inside the document) this selection is. The locate uses it to
+  // pick the right one when the same words repeat; without it the first match
+  // won and an annotation on the second occurrence pointed at the first.
+  const nodes =
+    heading === undefined
+      ? documentTextNodes(root)
+      : sectionTextNodes(heading, root);
+  const charOffset =
+    normalizedIndexAt(
+      buildHaystack(nodes),
+      range.startContainer,
+      range.startOffset
+    ) ?? 0;
   return {
     anchor: {
       sectionId: section?.id ?? "",
       sectionLabel: section?.label ?? "",
       quote,
       blockIndex: 0,
-      charOffset: 0,
+      charOffset,
     },
     rect: rangeRect(range),
   };
@@ -244,42 +258,119 @@ function documentTextNodes(root: HTMLElement): Text[] {
 }
 
 /**
- * Finds `quote` across a list of text nodes. The normalized haystack maps every
- * character back to its node and offset, so a quote that crosses inline elements
- * (`<strong>`, links) or block boundaries is still locatable.
+ * One normalized haystack over a list of text nodes, with a position for every
+ * character, so a quote that crosses inline elements or block boundaries is still
+ * locatable and a stored character offset maps back to a DOM point.
  */
-function quoteRangeIn(nodes: Text[], quote: string): Range | undefined {
-  const needle = normalizeQuote(quote);
-  if (needle === "") {
-    return undefined;
-  }
-  let haystack = "";
+interface TextHaystack {
+  text: string;
+  positions: Array<{ node: Text; offset: number }>;
+}
+
+function buildHaystack(nodes: Text[]): TextHaystack {
+  let text = "";
   const positions: Array<{ node: Text; offset: number }> = [];
   for (const node of nodes) {
     const value = node.textContent ?? "";
     for (let index = 0; index < value.length; index += 1) {
       if (/\s/.test(value[index])) {
-        if (haystack !== "" && !haystack.endsWith(" ")) {
-          haystack += " ";
+        if (text !== "" && !text.endsWith(" ")) {
+          text += " ";
           positions.push({ node, offset: index });
         }
         continue;
       }
-      haystack += value[index];
+      text += value[index];
       positions.push({ node, offset: index });
     }
-    if (haystack !== "" && !haystack.endsWith(" ")) {
-      haystack += " ";
+    if (text !== "" && !text.endsWith(" ")) {
+      text += " ";
       positions.push({ node, offset: value.length });
     }
   }
-  const start = haystack.indexOf(needle);
-  if (start < 0) {
+  return { text, positions };
+}
+
+/** The haystack index a selection's start maps to, if the node is in it. */
+function normalizedIndexAt(
+  haystack: TextHaystack,
+  container: Node,
+  offset: number
+): number | undefined {
+  if (container.nodeType === Node.TEXT_NODE) {
+    const node = container as Text;
+    let fallback: number | undefined;
+    for (let index = 0; index < haystack.positions.length; index += 1) {
+      const position = haystack.positions[index];
+      if (position.node !== node) {
+        continue;
+      }
+      fallback = index;
+      if (position.offset >= offset) {
+        return index;
+      }
+    }
+    return fallback;
+  }
+  // A selection can start on an element boundary; the first text node inside it
+  // is the closest DOM point the haystack knows.
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+  const first = walker.nextNode();
+  if (first === null) {
     return undefined;
   }
-  const first = positions[start];
+  for (let index = 0; index < haystack.positions.length; index += 1) {
+    if (haystack.positions[index].node === first) {
+      return index;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Finds `quote` across a list of text nodes. With a charOffset (the position the
+ * selection recorded) it picks the occurrence nearest that position, so a quote
+ * repeated inside one section highlights where the reader selected.
+ */
+function quoteRangeIn(
+  nodes: Text[],
+  quote: string,
+  charOffset?: number
+): Range | undefined {
+  const needle = normalizeQuote(quote);
+  if (needle === "") {
+    return undefined;
+  }
+  const haystack = buildHaystack(nodes);
+  const starts: number[] = [];
+  let from = 0;
+  for (;;) {
+    const found = haystack.text.indexOf(needle, from);
+    if (found < 0) {
+      break;
+    }
+    starts.push(found);
+    from = found + 1;
+  }
+  if (starts.length === 0) {
+    return undefined;
+  }
+  let start = starts[0];
+  if (charOffset !== undefined && charOffset > 0) {
+    let nearest = Number.POSITIVE_INFINITY;
+    for (const candidate of starts) {
+      const distance = Math.abs(candidate - charOffset);
+      if (distance < nearest) {
+        nearest = distance;
+        start = candidate;
+      }
+    }
+  }
+  const first = haystack.positions[start];
   const last =
-    positions[Math.min(start + needle.length - 1, positions.length - 1)];
+    haystack.positions[
+      Math.min(start + needle.length - 1, haystack.positions.length - 1)
+    ];
   if (first === undefined || last === undefined) {
     return undefined;
   }
@@ -300,7 +391,7 @@ function quoteRangeIn(nodes: Text[], quote: string): Range | undefined {
  */
 export function locateMarkdownAnchor(
   root: HTMLElement,
-  anchor: { sectionId?: string; quote?: string }
+  anchor: { sectionId?: string; quote?: string; charOffset?: number }
 ): MarkdownLocateResult {
   const outline = markdownOutline(root);
   const headings = Array.from(
@@ -323,7 +414,11 @@ export function locateMarkdownAnchor(
   const range =
     (heading === undefined
       ? undefined
-      : quoteRangeIn(sectionTextNodes(heading, root), anchor.quote)) ??
-    quoteRangeIn(documentTextNodes(root), anchor.quote);
+      : quoteRangeIn(
+          sectionTextNodes(heading, root),
+          anchor.quote,
+          anchor.charOffset
+        )) ??
+    quoteRangeIn(documentTextNodes(root), anchor.quote, anchor.charOffset);
   return { heading, range };
 }

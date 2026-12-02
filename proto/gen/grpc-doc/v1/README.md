@@ -4641,8 +4641,8 @@ never interprets a coordinate: the client codec owns selection and location.
 | quote | [string](#string) |  | The normalized selected text, at most 500 characters. |
 | section_id | [string](#string) |  | markdown: the id of the heading whose section holds the quote. |
 | section_label | [string](#string) |  | markdown: the human label of that section, for example &#34;§ 2 Overview&#34;. |
-| block_index | [int32](#int32) |  | markdown: the ordinal of the selected block inside the section. |
-| char_offset | [int32](#int32) |  | markdown: a character offset inside that block, when the codec knows one. |
+| block_index | [int32](#int32) |  | markdown: reserved; the codec currently writes 0. |
+| char_offset | [int32](#int32) |  | markdown: the selected quote&#39;s character offset in the section&#39;s normalized text. The locate picks the nearest occurrence of the quote, so a selection on the second of two identical sentences highlights the right one. |
 | x | [double](#double) |  | html: the selection center in the report document&#39;s content coordinates. |
 | y | [double](#double) |  |  |
 | path | [string](#string) |  | html: an optional CSS path to the containing element. |

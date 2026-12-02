@@ -18,6 +18,9 @@ message ReportAnchor {
   string section_id = 4;
   // markdown: the human label of that section.
   string section_label = 5;
+  // markdown: reserved; the codec currently writes 0.
   int32 block_index = 6;
+  // markdown: the selected quote's character offset in the section's normalized
+  // text, used to pick the right occurrence when the quote repeats.
   int32 char_offset = 7;
 }

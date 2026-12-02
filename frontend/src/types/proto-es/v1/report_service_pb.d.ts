@@ -392,14 +392,16 @@ export declare type ReportAnchor = Message<"metaxisdata.v1.ReportAnchor"> & {
   sectionLabel: string;
 
   /**
-   * markdown: the ordinal of the selected block inside the section.
+   * markdown: reserved; the codec currently writes 0.
    *
    * @generated from field: int32 block_index = 5;
    */
   blockIndex: number;
 
   /**
-   * markdown: a character offset inside that block, when the codec knows one.
+   * markdown: the selected quote's character offset in the section's normalized
+   * text. The locate picks the nearest occurrence of the quote, so a selection
+   * on the second of two identical sentences highlights the right one.
    *
    * @generated from field: int32 char_offset = 6;
    */

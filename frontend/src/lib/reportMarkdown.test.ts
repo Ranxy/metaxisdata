@@ -96,7 +96,9 @@ describe("anchorForMarkdownSelection", () => {
       sectionLabel: "§ 2 Details",
       quote: "ten",
       blockIndex: 0,
-      charOffset: 0,
+      // The section's normalized text is "Details Revenue grew by ten percent.";
+      // the offset lets a locate pick this occurrence when the quote repeats.
+      charOffset: "Details Revenue grew by ten percent.".indexOf("ten"),
     });
     root.remove();
   });
@@ -237,6 +239,39 @@ describe("locateMarkdownAnchor", () => {
     });
     expect(located.heading?.textContent).toBe("Details");
     expect(located.range).toBeUndefined();
+    root.remove();
+  });
+
+  it("keeps which occurrence of a repeated quote was selected", () => {
+    const root = document.createElement("div");
+    root.innerHTML = `<h2>Repeats</h2><p>alpha beta alpha beta</p>`;
+    document.body.appendChild(root);
+    const paragraph = root.querySelector("p") as HTMLElement;
+    const text = paragraph.firstChild as Text;
+    const secondStart = (text.textContent ?? "").lastIndexOf("alpha");
+    const range = document.createRange();
+    range.setStart(text, secondStart);
+    range.setEnd(text, secondStart + "alpha".length);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+
+    const info = anchorForMarkdownSelection(root);
+    expect(info?.anchor.quote).toBe("alpha");
+    expect(info?.anchor.charOffset).toBeGreaterThan(0);
+
+    // Without the offset the first occurrence wins; with it, the selected one.
+    const first = locateMarkdownAnchor(root, {
+      sectionId: info?.anchor.sectionId,
+      quote: "alpha",
+    });
+    expect(first.range?.startOffset).toBe(0);
+    const located = locateMarkdownAnchor(root, {
+      sectionId: info?.anchor.sectionId,
+      quote: "alpha",
+      charOffset: info?.anchor.charOffset,
+    });
+    expect(located.range?.startOffset).toBe(secondStart);
     root.remove();
   });
 

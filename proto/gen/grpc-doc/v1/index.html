@@ -14048,14 +14048,16 @@ Every other read refuses a deleted report with NotFound. </p></td>
                   <td>block_index</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p>markdown: the ordinal of the selected block inside the section. </p></td>
+                  <td><p>markdown: reserved; the codec currently writes 0. </p></td>
                 </tr>
               
                 <tr>
                   <td>char_offset</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p>markdown: a character offset inside that block, when the codec knows one. </p></td>
+                  <td><p>markdown: the selected quote&#39;s character offset in the section&#39;s normalized
+text. The locate picks the nearest occurrence of the quote, so a selection
+on the second of two identical sentences highlights the right one. </p></td>
                 </tr>
               
                 <tr>

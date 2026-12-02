@@ -1185,7 +1185,11 @@ async function locateComment(comment: ReportComment): Promise<void> {
     if (root === undefined) {
       return;
     }
-    const target = { sectionId: anchor.sectionId, quote: anchor.quote };
+    const target = {
+      sectionId: anchor.sectionId,
+      quote: anchor.quote,
+      charOffset: anchor.charOffset,
+    };
     let located = locateMarkdownAnchor(root, target);
     if (located.range === undefined) {
       // The renderer is a lazy chunk: a deep link can locate before its first

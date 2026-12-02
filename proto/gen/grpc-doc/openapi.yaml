@@ -19274,9 +19274,13 @@ components:
                     description: 'markdown: the human label of that section.'
                 blockIndex:
                     type: integer
+                    description: 'markdown: reserved; the codec currently writes 0.'
                     format: int32
                 charOffset:
                     type: integer
+                    description: |-
+                        markdown: the selected quote's character offset in the section's normalized
+                         text, used to pick the right occurrence when the quote repeats.
                     format: int32
             description: |-
                 This file defines the JSONB payload of the report comment table. The API's

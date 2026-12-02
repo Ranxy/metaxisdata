@@ -4780,8 +4780,8 @@ anchor_kind and quoted_text columns carry the other two anchor fields.
 | path | [string](#string) |  | html: an optional CSS path to the containing element. |
 | section_id | [string](#string) |  | markdown: the heading id whose section holds the quote. |
 | section_label | [string](#string) |  | markdown: the human label of that section. |
-| block_index | [int32](#int32) |  |  |
-| char_offset | [int32](#int32) |  |  |
+| block_index | [int32](#int32) |  | markdown: reserved; the codec currently writes 0. |
+| char_offset | [int32](#int32) |  | markdown: the selected quote&#39;s character offset in the section&#39;s normalized text, used to pick the right occurrence when the quote repeats. |
 
 
 
