@@ -5,6 +5,7 @@ package qualityagent
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"sync"
@@ -13,6 +14,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
@@ -391,6 +393,17 @@ func TestConcurrentShareWritesNotifyTheNewMemberOnce(t *testing.T) {
 		_ = testEnv.Store.DeleteFileBlob(background, resourceID)
 	})
 
+	// Hold the report row so both requests finish their member read (the pre-fix
+	// implementation read it outside the transaction) and then park on the replace.
+	// Releasing the lock is the interleaving this case pins: without it the two
+	// goroutines can serialize by luck and the pre-fix code also passes.
+	tx, err := db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	var lockedReport int64
+	require.NoError(t, tx.QueryRowContext(ctx,
+		`SELECT id FROM report WHERE id = $1 FOR UPDATE`, row.ID).Scan(&lockedReport))
+
 	member := common.FormatUserUID(readerID)
 	var waiting sync.WaitGroup
 	writeErrs := make([]error, 2)
@@ -404,6 +417,16 @@ func TestConcurrentShareWritesNotifyTheNewMemberOnce(t *testing.T) {
 			}))
 		}()
 	}
+	require.Eventually(t, func() bool {
+		var parked int
+		queryErr := db.QueryRowContext(ctx, `
+			SELECT COUNT(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'
+				AND query LIKE '%FROM report%' AND query LIKE '%FOR UPDATE%'`).Scan(&parked)
+		return queryErr == nil && parked >= 2
+	}, 10*time.Second, 10*time.Millisecond,
+		"the two identical share writes never parked on the report row lock")
+	require.NoError(t, tx.Commit())
 	waiting.Wait()
 	for _, writeErr := range writeErrs {
 		require.NoError(t, writeErr, "both identical share writes succeed")
@@ -415,4 +438,284 @@ func TestConcurrentShareWritesNotifyTheNewMemberOnce(t *testing.T) {
 		WHERE recipient_id = $1 AND payload->>'type' = 'NOTIFICATION_TYPE_REPORT'
 			AND payload->'report'->>'kind' = 'REPORT_NOTIFICATION_KIND_SHARED'`, readerID).Scan(&notifications))
 	require.Equal(t, 1, notifications, "two concurrent share writes add the member once and ring once")
+}
+
+// The writers that can bind a group take the group row FOR SHARE inside their own
+// transaction, which is the documented half of the guarded-delete invariant. The
+// existing serialization cases hand-write that lock, so they stay green if a
+// writer drops it; here the real store call must fail with the actionable code
+// when the group is deleted from under it.
+func TestGroupBindingWritersFailWhenTheGroupIsDeletedUnderThem(t *testing.T) {
+	require.NotNil(t, testEnv)
+	ctx := context.Background()
+	db := testEnv.Store.GetDB()
+
+	newGroup := func(prefix string) string {
+		t.Helper()
+		email := fmt.Sprintf("%s-%d@example.com", prefix, time.Now().UnixNano())
+		_, err := testEnv.Store.CreateGroup(ctx, &store.GroupMessage{
+			Email: email, Title: prefix, Payload: &storepb.GroupPayload{},
+		})
+		require.NoError(t, err)
+		return email
+	}
+	lockGroup := func(t *testing.T, email string) *sql.Tx {
+		t.Helper()
+		tx, err := db.BeginTx(ctx, nil)
+		require.NoError(t, err)
+		var locked string
+		require.NoError(t, tx.QueryRowContext(ctx,
+			`SELECT email FROM user_group WHERE email = $1 FOR UPDATE`, email).Scan(&locked))
+		return tx
+	}
+	waitForWriterLock := func(t *testing.T) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			var parked int
+			queryErr := db.QueryRowContext(ctx, `
+				SELECT COUNT(*) FROM pg_stat_activity
+				WHERE datname = current_database() AND wait_event_type = 'Lock'
+					AND query LIKE '%user_group%' AND query LIKE '%FOR SHARE%'`).Scan(&parked)
+			return queryErr == nil && parked > 0
+		}, 10*time.Second, 10*time.Millisecond,
+			"the writer never parked on the group row lock")
+	}
+	// raceWriter holds the group lock, starts the real writer, waits until it is
+	// parked, deletes the group and commits, then returns the writer's error.
+	raceWriter := func(t *testing.T, email string, write func(context.Context) error) error {
+		t.Helper()
+		tx := lockGroup(t, email)
+		defer func() { _ = tx.Rollback() }()
+		done := make(chan error, 1)
+		go func() { done <- write(ctx) }()
+		waitForWriterLock(t)
+		_, err := tx.ExecContext(ctx, `DELETE FROM user_group WHERE email = $1`, email)
+		require.NoError(t, err)
+		require.NoError(t, tx.Commit())
+		select {
+		case writeErr := <-done:
+			return writeErr
+		case <-time.After(10 * time.Second):
+			t.Fatal("the writer stayed blocked after the group was deleted")
+			return nil
+		}
+	}
+
+	t.Run("scoped grant", func(t *testing.T) {
+		email := newGroup("it-race-grant")
+		member := common.FormatGroupEmail(email)
+		t.Cleanup(func() {
+			cleanupCtx := context.Background()
+			_, _ = db.ExecContext(cleanupCtx, `DELETE FROM iam_grant WHERE member = $1`, member)
+			_, _ = db.ExecContext(cleanupCtx, `DELETE FROM user_group WHERE email = $1`, email)
+		})
+		writeErr := raceWriter(t, email, func(ctx context.Context) error {
+			_, err := testEnv.Store.CreateIamGrant(ctx, &store.IamGrantMessage{
+				ResourceType: "database",
+				ResourceID:   "it-race-db",
+				Role:         "roles/it-race",
+				Member:       member,
+			})
+			return err
+		})
+		require.Equal(t, common.Invalid, common.ErrorCode(writeErr),
+			"a grant writer losing the race answers the actionable code")
+		var grants int
+		require.NoError(t, db.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM iam_grant WHERE member = $1`, member).Scan(&grants))
+		require.Zero(t, grants, "no grant was written against the deleted group")
+	})
+
+	t.Run("workspace policy", func(t *testing.T) {
+		email := newGroup("it-race-policy")
+		member := common.FormatGroupEmail(email)
+		t.Cleanup(func() {
+			_, _ = db.ExecContext(context.Background(), `DELETE FROM user_group WHERE email = $1`, email)
+		})
+		current, err := testEnv.Store.GetWorkspaceIamPolicy(ctx)
+		require.NoError(t, err)
+		require.NotNil(t, current.Policy)
+		policy, ok := proto.Clone(current.Policy).(*storepb.IamPolicy)
+		require.True(t, ok, "the stored policy clones to its own type")
+		policy.Bindings = append(policy.Bindings, &storepb.Binding{
+			Role:    common.FormatRole(common.WorkspaceMember),
+			Members: []string{member},
+		})
+		writeErr := raceWriter(t, email, func(ctx context.Context) error {
+			_, err := testEnv.Store.SetWorkspaceIamPolicy(ctx, policy, current.Etag)
+			return err
+		})
+		require.Equal(t, common.Invalid, common.ErrorCode(writeErr))
+		after, err := testEnv.Store.GetWorkspaceIamPolicy(ctx)
+		require.NoError(t, err)
+		require.True(t, proto.Equal(current.Policy, after.Policy),
+			"a refused policy write changes nothing")
+	})
+
+	t.Run("notification route", func(t *testing.T) {
+		email := newGroup("it-race-route")
+		t.Cleanup(func() {
+			_, _ = db.ExecContext(context.Background(), `DELETE FROM user_group WHERE email = $1`, email)
+		})
+		writeErr := raceWriter(t, email, func(ctx context.Context) error {
+			_, err := testEnv.Store.CreateNotificationRoute(ctx, &store.CreateNotificationRouteMessage{
+				Payload: &storepb.NotificationRoute{
+					Match: &storepb.NotificationRouteMatch{Groups: []string{email}},
+				},
+			})
+			return err
+		})
+		require.Equal(t, common.Invalid, common.ErrorCode(writeErr))
+		var routes int
+		require.NoError(t, db.QueryRowContext(ctx, `
+			SELECT COUNT(*) FROM notification_route
+			WHERE payload->'match'->'groups' ? $1`, email).Scan(&routes))
+		require.Zero(t, routes, "no route was written against the deleted group")
+	})
+}
+
+// The list read gate is a SQL predicate next to the in-memory CanView rule, and
+// until this case only an administrator's ALL view was exercised. Pin the member
+// matrix: owned, shared with the reader directly, shared with their group,
+// workspace-visible, soft-deleted, and another member's own report. A widened
+// predicate would hand the reader a private report with no other test turning red.
+func TestQualityAgentHTTPReportListVisibilityMatrix(t *testing.T) {
+	require.NotNil(t, testEnv)
+	ctx := context.Background()
+	adminToken := testEnv.AdminToken()
+	httpClient := &http.Client{Timeout: 30 * time.Second}
+	users := v1connect.NewUserServiceClient(httpClient, testEnv.BaseURL)
+	reports := v1connect.NewReportServiceClient(httpClient, testEnv.BaseURL)
+	workspaceID, err := testEnv.Store.GetWorkspaceID(ctx)
+	require.NoError(t, err)
+	admin, err := users.GetCurrentUser(ctx, withToken(adminToken, &emptypb.Empty{}))
+	require.NoError(t, err)
+	adminID, err := common.GetUserID(admin.Msg.GetName())
+	require.NoError(t, err)
+
+	createUser := func(prefix string) (int, string) {
+		t.Helper()
+		email := fmt.Sprintf("%s-%d@example.com", prefix, time.Now().UnixNano())
+		const password = "Integration-Password-1!"
+		created, err := users.CreateUser(ctx, withToken(adminToken, &v1pb.CreateUserRequest{
+			User: &v1pb.User{Email: email, Title: prefix, Password: password, UserType: v1pb.UserType_END_USER},
+		}))
+		require.NoError(t, err)
+		id, err := common.GetUserID(created.Msg.GetName())
+		require.NoError(t, err)
+		token, err := testEnv.LoginAs(ctx, email, password)
+		require.NoError(t, err)
+		return id, token
+	}
+	readerID, readerToken := createUser("it-report-list-reader")
+	otherID, _ := createUser("it-report-list-other")
+
+	groupEmail := fmt.Sprintf("it-report-list-group-%d@example.com", time.Now().UnixNano())
+	_, err = testEnv.Store.CreateGroup(ctx, &store.GroupMessage{
+		Email: groupEmail,
+		Title: "Report list readers",
+		Payload: &storepb.GroupPayload{Members: []*storepb.GroupMember{{
+			Member: common.FormatUserUID(readerID),
+			Role:   storepb.GroupMember_MEMBER,
+		}}},
+	})
+	require.NoError(t, err)
+
+	createReport := func(title string, ownerID int, workspaceVisible bool) *store.ReportMessage {
+		t.Helper()
+		resourceID, err := common.RandomString(12)
+		require.NoError(t, err)
+		content := []byte("# " + title + "\n")
+		sum := sha256.Sum256(content)
+		row, created, err := testEnv.Store.CreateReport(ctx, &store.ReportMessage{
+			ResourceID:       resourceID,
+			WorkspaceID:      workspaceID,
+			OwnerPrincipalID: int32(ownerID),
+			Source:           store.ReportSourceSystem,
+			Title:            title,
+			ContentType:      "text/markdown",
+			SizeBytes:        int64(len(content)),
+			SHA256:           sum[:],
+			BlobStore:        filestore.BackendPostgres,
+			BlobKey:          resourceID,
+			WorkspaceVisible: workspaceVisible,
+			IdempotencyKey:   "it-report-list:" + resourceID,
+		})
+		require.NoError(t, err)
+		require.True(t, created)
+		require.NoError(t, testEnv.Store.PutFileBlob(ctx, resourceID, content))
+		require.NoError(t, testEnv.Store.MarkReportReady(ctx, row.ID))
+		return row
+	}
+
+	privateReport := createReport("private under test", adminID, false)
+	directShare := createReport("shared with the reader", adminID, false)
+	groupShare := createReport("shared with the reader's group", adminID, false)
+	workspaceVisible := createReport("workspace visible", adminID, true)
+	deletedReport := createReport("deleted report", adminID, false)
+	require.NoError(t, testEnv.Store.SoftDeleteReport(ctx, deletedReport.ID, time.Now().UTC()))
+	otherOwn := createReport("another member's own", otherID, false)
+	_, err = testEnv.Store.ReplaceReportShares(ctx, directShare.ID,
+		[]string{common.FormatUserUID(readerID)}, false, 0)
+	require.NoError(t, err)
+	_, err = testEnv.Store.ReplaceReportShares(ctx, groupShare.ID,
+		[]string{common.FormatGroupEmail(groupEmail)}, false, 0)
+	require.NoError(t, err)
+
+	t.Cleanup(func() {
+		cleanupCtx := context.Background()
+		for _, row := range []*store.ReportMessage{
+			privateReport, directShare, groupShare, workspaceVisible, deletedReport, otherOwn,
+		} {
+			_, _ = testEnv.Store.GetDB().ExecContext(cleanupCtx, `DELETE FROM report WHERE id = $1`, row.ID)
+			_ = testEnv.Store.DeleteFileBlob(cleanupCtx, row.ResourceID)
+		}
+		_, _ = testEnv.Store.GetDB().ExecContext(cleanupCtx, `DELETE FROM user_group WHERE email = $1`, groupEmail)
+	})
+
+	listed := func(token string, view v1pb.ReportListView) map[string]bool {
+		t.Helper()
+		response, err := reports.ListReports(ctx, withToken(token, &v1pb.ListReportsRequest{
+			Parent: "workspaces/-",
+			View:   view,
+		}))
+		require.NoError(t, err)
+		got := make(map[string]bool, len(response.Msg.GetReports()))
+		for _, item := range response.Msg.GetReports() {
+			got[resourceIDFromName(item.GetName())] = true
+		}
+		return got
+	}
+
+	owned := listed(readerToken, v1pb.ReportListView_REPORT_LIST_VIEW_OWNED)
+	require.Empty(t, owned, "the reader owns no report")
+
+	shared := listed(readerToken, v1pb.ReportListView_REPORT_LIST_VIEW_SHARED)
+	require.True(t, shared[directShare.ResourceID], "a report shared with the reader is listed")
+	require.True(t, shared[groupShare.ResourceID], "a report shared with the reader's group is listed")
+	require.True(t, shared[workspaceVisible.ResourceID], "a workspace-visible report is listed")
+	require.False(t, shared[privateReport.ResourceID], "a private report of another member must not be listed")
+	require.False(t, shared[deletedReport.ResourceID], "a deleted report is not listed")
+	require.False(t, shared[otherOwn.ResourceID], "another member's own report must not be listed")
+
+	defaultView := listed(readerToken, v1pb.ReportListView_REPORT_LIST_VIEW_UNSPECIFIED)
+	require.Empty(t, defaultView, "an unspecified view defaults to the reader's own reports")
+
+	_, err = reports.ListReports(ctx, withToken(readerToken, &v1pb.ListReportsRequest{
+		Parent: "workspaces/-",
+		View:   v1pb.ReportListView_REPORT_LIST_VIEW_ALL,
+	}))
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err),
+		"listing every report requires reports.manageAll")
+
+	adminOwned := listed(adminToken, v1pb.ReportListView_REPORT_LIST_VIEW_OWNED)
+	for _, row := range []*store.ReportMessage{privateReport, directShare, groupShare, workspaceVisible} {
+		require.True(t, adminOwned[row.ResourceID], "the owner lists their own live report")
+	}
+	require.False(t, adminOwned[deletedReport.ResourceID], "a deleted report is not in the owner's list")
+
+	adminAll := listed(adminToken, v1pb.ReportListView_REPORT_LIST_VIEW_ALL)
+	require.True(t, adminAll[privateReport.ResourceID])
+	require.True(t, adminAll[otherOwn.ResourceID], "an administrator's ALL view includes another member's report")
+	require.False(t, adminAll[deletedReport.ResourceID], "the ALL view is still the live set")
 }
