@@ -512,7 +512,19 @@ async function main() {
       await cleanup();
     }
     if (profileDir !== undefined) {
-      await rm(profileDir, { recursive: true, force: true });
+      // Chrome may still be flushing its profile helpers when it exits, and a
+      // leftover temp directory is an environment failure rather than a product
+      // regression: retry briefly and warn instead of failing the bridge check.
+      try {
+        await rm(profileDir, {
+          recursive: true,
+          force: true,
+          maxRetries: 10,
+          retryDelay: 100,
+        });
+      } catch (error) {
+        console.warn(`could not remove the temporary Chrome profile: ${error}`);
+      }
     }
   }
 }
