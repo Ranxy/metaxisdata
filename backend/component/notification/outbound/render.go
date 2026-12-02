@@ -31,6 +31,8 @@ func Render(language string, event *storepb.NotificationDeliveryEvent, externalU
 		renderSchemaSync(zh, detail.SchemaSync, &message)
 	case *storepb.NotificationDeliveryEvent_Openlineage:
 		renderOpenLineage(zh, detail.Openlineage, &message)
+	case *storepb.NotificationDeliveryEvent_Report:
+		renderReport(zh, detail.Report, &message)
 	default:
 		// A message with no detail keeps the type as its title; there is nothing
 		// else to say about it.
@@ -429,8 +431,87 @@ func link(externalURL string, event *storepb.NotificationDeliveryEvent) string {
 		return base + "/instances"
 	case *storepb.NotificationDeliveryEvent_Openlineage:
 		return base + "/openlineage/events"
+	case *storepb.NotificationDeliveryEvent_Report:
+		return reportLink(base, detail.Report)
 	default:
 		return base
+	}
+}
+
+// reportLink renders the reading page of the report a notification is about,
+// with the comment anchor when the event names one.
+func reportLink(base string, detail *storepb.ReportDetail) string {
+	workspace, report, ok := splitReportName(detail.GetReport())
+	if !ok {
+		return base + "/reports"
+	}
+	link := base + "/reports/" + url.PathEscape(workspace) + "/" + url.PathEscape(report)
+	if comment := lastSegment(detail.GetComment()); comment != "" {
+		link += "#comment-" + url.PathEscape(comment)
+	}
+	return link
+}
+
+// splitReportName splits workspaces/{workspace}/reports/{report}.
+func splitReportName(name string) (workspace, report string, ok bool) {
+	parts := strings.Split(strings.Trim(name, "/"), "/")
+	if len(parts) != 4 || parts[0] != "workspaces" || parts[2] != "reports" {
+		return "", "", false
+	}
+	return parts[1], parts[3], parts[1] != "" && parts[3] != ""
+}
+
+// renderReport renders one report activity for an outbound destination.
+func renderReport(zh bool, detail *storepb.ReportDetail, message *Message) {
+	title := detail.GetReportTitle()
+	actor := detail.GetActorDisplayName()
+	switch detail.GetKind() {
+	case storepb.ReportNotificationKind_REPORT_NOTIFICATION_KIND_SHARED:
+		if zh {
+			message.Title = fmt.Sprintf("报告已分享：%s", title)
+			message.Text = joinFacts(zh, fact(zh, "分享者", actor))
+		} else {
+			message.Title = fmt.Sprintf("Report shared: %s", title)
+			message.Text = joinFacts(zh, fact(zh, "Shared by", actor))
+		}
+	case storepb.ReportNotificationKind_REPORT_NOTIFICATION_KIND_COMMENTED:
+		if zh {
+			message.Title = fmt.Sprintf("报告有新批注：%s", title)
+			message.Text = joinFacts(zh, fact(zh, "批注者", actor), fact(zh, "选中的内容", detail.GetQuotedText()))
+		} else {
+			message.Title = fmt.Sprintf("New comment on %s", title)
+			message.Text = joinFacts(zh, fact(zh, "By", actor), fact(zh, "Selected text", detail.GetQuotedText()))
+		}
+	case storepb.ReportNotificationKind_REPORT_NOTIFICATION_KIND_REPLIED:
+		if zh {
+			message.Title = fmt.Sprintf("批注有新回复：%s", title)
+			message.Text = joinFacts(zh, fact(zh, "回复者", actor))
+		} else {
+			message.Title = fmt.Sprintf("New reply on %s", title)
+			message.Text = joinFacts(zh, fact(zh, "By", actor))
+		}
+	case storepb.ReportNotificationKind_REPORT_NOTIFICATION_KIND_RESOLVED:
+		state := "已解决"
+		if !detail.GetResolved() {
+			state = "已重新打开"
+		}
+		if zh {
+			message.Title = fmt.Sprintf("批注%s：%s", state, title)
+			message.Text = joinFacts(zh, fact(zh, "操作者", actor))
+		} else {
+			action := "resolved"
+			if !detail.GetResolved() {
+				action = "reopened"
+			}
+			message.Title = fmt.Sprintf("Comment thread %s: %s", action, title)
+			message.Text = joinFacts(zh, fact(zh, "By", actor))
+		}
+	default:
+		if zh {
+			message.Title = fmt.Sprintf("报告动态：%s", title)
+		} else {
+			message.Title = fmt.Sprintf("Report activity: %s", title)
+		}
 	}
 }
 

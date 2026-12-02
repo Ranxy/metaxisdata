@@ -3,6 +3,8 @@ package v1
 import (
 	"context"
 	"encoding/hex"
+	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -11,8 +13,10 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
+	"github.com/Ranxy/metaxisdata/backend/common/log"
 	"github.com/Ranxy/metaxisdata/backend/common/permission"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
+	"github.com/Ranxy/metaxisdata/backend/component/notification"
 	"github.com/Ranxy/metaxisdata/backend/component/report"
 	"github.com/Ranxy/metaxisdata/backend/component/state"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
@@ -29,11 +33,12 @@ type ReportService struct {
 	reports  *report.Service
 	iam      PermissionChecker
 	stateCfg *state.State
+	notifier *notification.Service
 }
 
 // NewReportService wires the report RPCs.
-func NewReportService(stores *store.Store, reports *report.Service, iam PermissionChecker, stateCfg *state.State) *ReportService {
-	return &ReportService{store: stores, reports: reports, iam: iam, stateCfg: stateCfg}
+func NewReportService(stores *store.Store, reports *report.Service, iam PermissionChecker, stateCfg *state.State, notifier *notification.Service) *ReportService {
+	return &ReportService{store: stores, reports: reports, iam: iam, stateCfg: stateCfg, notifier: notifier}
 }
 
 // GetReport reads one report's metadata. A caller who may not read it gets
@@ -50,7 +55,7 @@ func (s *ReportService) GetReport(ctx context.Context, req *connect.Request[v1pb
 	if !allowed {
 		return nil, reportNotFound(message.ResourceID)
 	}
-	view, err := s.convertReport(ctx, workspaceID, message, true)
+	view, err := s.convertReport(ctx, workspaceID, message)
 	if err != nil {
 		return nil, err
 	}
@@ -128,9 +133,13 @@ func (s *ReportService) ListReports(ctx context.Context, req *connect.Request[v1
 	if more {
 		reports = reports[:offset.limit]
 	}
+	counts, err := s.reportCommentCounts(ctx, reports)
+	if err != nil {
+		return nil, err
+	}
 	response := &v1pb.ListReportsResponse{}
 	for _, message := range reports {
-		view, err := s.convertReport(ctx, workspaceID, message, false)
+		view, err := s.convertReportWithCounts(ctx, workspaceID, message, false, counts[message.ID])
 		if err != nil {
 			return nil, err
 		}
@@ -310,19 +319,48 @@ func (s *ReportService) reportListingAgent(ctx context.Context, agentName string
 	return agent.ID, nil
 }
 
+// reportCommentCounts reads one page's comment counts in one query. A report
+// with no comments has no row in the map, which is the zero count.
+func (s *ReportService) reportCommentCounts(ctx context.Context, reports []*store.ReportMessage) (map[int64]store.ReportCommentCounts, error) {
+	ids := make([]int64, 0, len(reports))
+	for _, message := range reports {
+		if message != nil {
+			ids = append(ids, message.ID)
+		}
+	}
+	counts, err := s.store.CommentCountsForReports(ctx, ids)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to count the report comments"))
+	}
+	return counts, nil
+}
+
 // convertReport projects one row into the API message. The owner display name
 // is read for the list/card and is cheap (one indexed primary-key read per row
 // on a bounded page).
-func (s *ReportService) convertReport(ctx context.Context, workspaceID string, message *store.ReportMessage, withSharing bool) (*v1pb.Report, error) {
+func (s *ReportService) convertReport(ctx context.Context, workspaceID string, message *store.ReportMessage) (*v1pb.Report, error) {
+	counts, err := s.reportCommentCounts(ctx, []*store.ReportMessage{message})
+	if err != nil {
+		return nil, err
+	}
+	return s.convertReportWithCounts(ctx, workspaceID, message, true, counts[message.ID])
+}
+
+// convertReportWithCounts is convertReport with the comment counts the caller
+// already batched for a page.
+func (s *ReportService) convertReportWithCounts(ctx context.Context, workspaceID string, message *store.ReportMessage, withSharing bool, counts store.ReportCommentCounts) (*v1pb.Report, error) {
 	view := &v1pb.Report{
-		Name:       common.FormatReport(workspaceID, message.ResourceID),
-		Title:      message.Title,
-		Summary:    message.Summary,
-		Format:     &v1pb.ReportFormat{ContentType: message.ContentType, Viewer: reportViewerToV1(report.ViewerOf(message.ContentType))},
-		SizeBytes:  message.SizeBytes,
-		Sha256:     hex.EncodeToString(message.SHA256),
-		Source:     reportSourceToV1(message.Source),
-		CreateTime: timestamppb.New(message.CreatedAt),
+		Name:                   common.FormatReport(workspaceID, message.ResourceID),
+		Title:                  message.Title,
+		Summary:                message.Summary,
+		Format:                 reportFormatToV1(message.ContentType),
+		SizeBytes:              message.SizeBytes,
+		Sha256:                 hex.EncodeToString(message.SHA256),
+		Source:                 reportSourceToV1(message.Source),
+		CreateTime:             timestamppb.New(message.CreatedAt),
+		CommentsEnabled:        message.CommentsEnabled,
+		CommentCount:           counts.Total,
+		UnresolvedCommentCount: counts.Unresolved,
 	}
 	if message.AgentID > 0 {
 		if agent, err := s.store.GetQualityAgentByID(ctx, message.AgentID); err == nil && agent != nil {
@@ -345,24 +383,9 @@ func (s *ReportService) convertReport(ctx context.Context, workspaceID string, m
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case admin:
-		view.ViewerPermissions = []string{
-			string(permission.ReportsManageAll),
-			string(permission.ReportsManage),
-			string(permission.ReportsComment),
-			string(permission.ReportsRead),
-		}
-	case message.OwnerPrincipalID > 0 && int32(currentUserID(ctx)) == message.OwnerPrincipalID:
-		view.ViewerPermissions = []string{
-			string(permission.ReportsManage),
-			string(permission.ReportsComment),
-			string(permission.ReportsRead),
-		}
-	default:
-		view.ViewerPermissions = []string{string(permission.ReportsRead)}
-		view.SharedWithYou = true
-	}
+	view.ViewerPermissions = reportViewerPermissions(int32(currentUserID(ctx)), message, admin)
+	view.SharedWithYou = !admin &&
+		(message.OwnerPrincipalID <= 0 || int32(currentUserID(ctx)) != message.OwnerPrincipalID)
 	if withSharing && (admin || (message.OwnerPrincipalID > 0 && int32(currentUserID(ctx)) == message.OwnerPrincipalID)) {
 		sharing, err := s.reportSharing(ctx, message)
 		if err != nil {
@@ -371,6 +394,24 @@ func (s *ReportService) convertReport(ctx context.Context, workspaceID string, m
 		view.Sharing = sharing
 	}
 	return view, nil
+}
+
+// reportViewerPermissions is the per-object action answer of one report. The
+// values are the short names the client compares (manageAll, manage, comment,
+// read); a client never derives them from a permission check.
+func reportViewerPermissions(callerID int32, message *store.ReportMessage, admin bool) []string {
+	permissions := make([]string, 0, 4)
+	switch {
+	case admin:
+		permissions = append(permissions, "manageAll", "manage")
+	case message.OwnerPrincipalID > 0 && callerID == message.OwnerPrincipalID:
+		permissions = append(permissions, "manage")
+	default:
+	}
+	if message.CommentsEnabled {
+		permissions = append(permissions, "comment")
+	}
+	return append(permissions, "read")
 }
 
 // reportSharing projects the member list for the owner/administrator. Display
@@ -433,6 +474,22 @@ func reportShareLinkToV1(link *store.ReportShareLinkMessage, now time.Time) *v1p
 	return view
 }
 
+// reportFormatToV1 projects the format registry's capability descriptor. The
+// client chooses its viewer and anchor codec from this, so a new format needs no
+// client-side content-type table.
+func reportFormatToV1(contentType string) *v1pb.ReportFormat {
+	format, ok := report.FormatForContentType(contentType)
+	if !ok {
+		return &v1pb.ReportFormat{ContentType: contentType, Viewer: v1pb.ReportViewer_REPORT_VIEWER_DOWNLOAD}
+	}
+	return &v1pb.ReportFormat{
+		ContentType: contentType,
+		Viewer:      reportViewerToV1(format.Viewer),
+		AnchorKinds: format.AnchorKinds,
+		MaxBytes:    format.MaxBytes,
+	}
+}
+
 func reportViewerToV1(viewer report.Viewer) v1pb.ReportViewer {
 	switch viewer {
 	case report.ViewerMarkdown:
@@ -477,7 +534,7 @@ func convertReportSummariesToV1(workspaceID string, reports []*store.ReportMessa
 			Name:       common.FormatReport(workspaceID, message.ResourceID),
 			Title:      message.Title,
 			Summary:    message.Summary,
-			Format:     &v1pb.ReportFormat{ContentType: message.ContentType, Viewer: reportViewerToV1(report.ViewerOf(message.ContentType))},
+			Format:     reportFormatToV1(message.ContentType),
 			SizeBytes:  message.SizeBytes,
 			Sha256:     hex.EncodeToString(message.SHA256),
 			Source:     reportSourceToV1(message.Source),
@@ -531,6 +588,12 @@ func (s *ReportService) SetReportSharing(ctx context.Context, req *connect.Reque
 	if err != nil {
 		return nil, err
 	}
+	// Read the previous members before the replace so the people who are new to
+	// the report are the ones who get the doorbell.
+	previous, err := s.store.ListReportShares(ctx, message.ID)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the report shares"))
+	}
 	if err := s.store.ReplaceReportShares(ctx, message.ID, members, req.Msg.GetWorkspaceVisible(), int32(currentUserID(ctx))); err != nil {
 		if common.ErrorCode(err) == common.NotFound {
 			return nil, reportNotFound(message.ResourceID)
@@ -538,11 +601,57 @@ func (s *ReportService) SetReportSharing(ctx context.Context, req *connect.Reque
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to update the report sharing"))
 	}
 	message.WorkspaceVisible = req.Msg.GetWorkspaceVisible()
-	view, err := s.convertReport(ctx, workspaceID, message, true)
+	s.notifyNewShares(ctx, workspaceID, message, previous, members)
+	view, err := s.convertReport(ctx, workspaceID, message)
 	if err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(view), nil
+}
+
+// notifyNewShares rings the inbox of every member a sharing write adds. A group
+// is expanded at send time, so the people who are in it now are the ones told;
+// a self-share and a workspace-wide visibility notify nobody.
+func (s *ReportService) notifyNewShares(ctx context.Context, workspaceID string, message *store.ReportMessage, previous []*store.ReportShareMessage, members []string) {
+	existing := make(map[string]bool, len(previous))
+	for _, share := range previous {
+		existing[share.Member] = true
+	}
+	recipients := make(map[int32]bool)
+	for _, member := range members {
+		if existing[member] {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(member, common.UserNamePrefix):
+			id, err := common.GetUserID(member)
+			if err == nil && id > 0 {
+				recipients[int32(id)] = true
+			}
+		case strings.HasPrefix(member, common.GroupPrefix):
+			email, err := common.GetGroupEmail(member)
+			if err != nil {
+				continue
+			}
+			ids, err := s.store.ListGroupPrincipalIDs(ctx, email)
+			if err != nil {
+				slog.Warn("failed to expand a shared group for its notification",
+					slog.String("group", email), log.WithError(err))
+				continue
+			}
+			for _, id := range ids {
+				recipients[id] = true
+			}
+		default:
+		}
+	}
+	reportName := common.FormatReport(workspaceID, message.ResourceID)
+	for recipientID := range recipients {
+		s.notifyReport(ctx, recipientID,
+			fmt.Sprintf("report-share:%s:%d", reportName, recipientID),
+			storepb.ReportNotificationKind_REPORT_NOTIFICATION_KIND_SHARED,
+			workspaceID, message, "", "", false)
+	}
 }
 
 // ListReportShareCandidates searches the members a report can be shared with.
@@ -677,7 +786,7 @@ func (s *ReportService) CreateReportShareLink(ctx context.Context, req *connect.
 		}
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to create the report share link"))
 	}
-	view, err := s.convertReport(ctx, workspaceID, message, true)
+	view, err := s.convertReport(ctx, workspaceID, message)
 	if err != nil {
 		return nil, err
 	}
@@ -694,7 +803,7 @@ func (s *ReportService) RevokeReportShareLink(ctx context.Context, req *connect.
 	if _, err := s.store.RevokeReportShareLink(ctx, message.ID); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to revoke the report share link"))
 	}
-	view, err := s.convertReport(ctx, workspaceID, message, true)
+	view, err := s.convertReport(ctx, workspaceID, message)
 	if err != nil {
 		return nil, err
 	}
@@ -730,11 +839,12 @@ func (s *ReportService) GetSharedReport(ctx context.Context, req *connect.Reques
 		return nil, err
 	}
 	view := &v1pb.SharedReport{
-		Title:      message.Title,
-		Summary:    message.Summary,
-		Format:     &v1pb.ReportFormat{ContentType: message.ContentType, Viewer: reportViewerToV1(report.ViewerOf(message.ContentType))},
-		SizeBytes:  message.SizeBytes,
-		CreateTime: timestamppb.New(message.CreatedAt),
+		Title:           message.Title,
+		Summary:         message.Summary,
+		Format:          reportFormatToV1(message.ContentType),
+		SizeBytes:       message.SizeBytes,
+		CreateTime:      timestamppb.New(message.CreatedAt),
+		CommentsEnabled: message.CommentsEnabled,
 	}
 	if message.OwnerPrincipalID > 0 {
 		if owner, err := s.store.GetUserByID(ctx, int(message.OwnerPrincipalID)); err == nil && owner != nil {

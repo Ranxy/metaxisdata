@@ -228,6 +228,7 @@
     - [NotificationRouteMatch](#metaxisdata-store-NotificationRouteMatch)
     - [OpenLineageDetail](#metaxisdata-store-OpenLineageDetail)
     - [QualityAgentAskDetail](#metaxisdata-store-QualityAgentAskDetail)
+    - [ReportDetail](#metaxisdata-store-ReportDetail)
     - [SchemaSyncDetail](#metaxisdata-store-SchemaSyncDetail)
     - [SyncDatabaseResult](#metaxisdata-store-SyncDatabaseResult)
     - [WeComChannelConfig](#metaxisdata-store-WeComChannelConfig)
@@ -239,6 +240,7 @@
     - [NotificationSeverity](#metaxisdata-store-NotificationSeverity)
     - [NotificationType](#metaxisdata-store-NotificationType)
     - [OpenLineageFailureKind](#metaxisdata-store-OpenLineageFailureKind)
+    - [ReportNotificationKind](#metaxisdata-store-ReportNotificationKind)
     - [SyncDatabaseState](#metaxisdata-store-SyncDatabaseState)
     - [SyncTrigger](#metaxisdata-store-SyncTrigger)
   
@@ -249,6 +251,9 @@
   
     - [Policy.Resource](#metaxisdata-store-Policy-Resource)
     - [Policy.Type](#metaxisdata-store-Policy-Type)
+  
+- [store/report.proto](#store_report-proto)
+    - [ReportAnchor](#metaxisdata-store-ReportAnchor)
   
 - [store/role.proto](#store_role-proto)
     - [RolePermissions](#metaxisdata-store-RolePermissions)
@@ -4246,6 +4251,7 @@ columns cannot disagree. The payload holds only the message proper.
 | openlineage | [OpenLineageDetail](#metaxisdata-store-OpenLineageDetail) |  |  |
 | data_quality | [DataQualityDetail](#metaxisdata-store-DataQualityDetail) |  |  |
 | quality_agent_ask | [QualityAgentAskDetail](#metaxisdata-store-QualityAgentAskDetail) |  |  |
+| report | [ReportDetail](#metaxisdata-store-ReportDetail) |  |  |
 
 
 
@@ -4331,6 +4337,7 @@ and is what the dispatcher renders and posts.
 | openlineage | [OpenLineageDetail](#metaxisdata-store-OpenLineageDetail) |  |  |
 | data_quality | [DataQualityDetail](#metaxisdata-store-DataQualityDetail) |  |  |
 | data_quality_digest | [DataQualityDigestDetail](#metaxisdata-store-DataQualityDigestDetail) |  |  |
+| report | [ReportDetail](#metaxisdata-store-ReportDetail) |  |  |
 | audience_user_ids | [int32](#int32) | repeated | The user ids the event&#39;s in-app message addressed: the rule&#39;s owner, the initiator of a sync operation, or the workspace administrators. The email channel resolves them to addresses at send time; no other kind reads this field. Storing ids rather than addresses keeps a changed or deleted account resolving at delivery time. |
 
 
@@ -4420,6 +4427,28 @@ renders the prose; the server stores only identities and the bounded text.
 | request_count | [int32](#int32) |  | How many subagent requests this question covers. |
 | targets | [string](#string) | repeated | Display paths of the affected targets, bounded by the server. |
 | options | [string](#string) | repeated | Option labels the question offered, bounded by the server. Empty for a free-text question. |
+
+
+
+
+
+
+<a name="metaxisdata-store-ReportDetail"></a>
+
+### ReportDetail
+ReportDetail reports one report activity. It carries identities and a bounded
+excerpt only; the client renders the sentence.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| kind | [ReportNotificationKind](#metaxisdata-store-ReportNotificationKind) |  |  |
+| report | [string](#string) |  | Format: workspaces/{workspace}/reports/{report} |
+| report_title | [string](#string) |  |  |
+| actor_display_name | [string](#string) |  | The person whose action produced the notification, for display. |
+| comment | [string](#string) |  | Format: workspaces/{workspace}/reports/{report}/comments/{comment}; empty for a share. |
+| quoted_text | [string](#string) |  | A bounded excerpt of the anchored text, for the body line. |
+| resolved | [bool](#bool) |  | True when the thread was resolved rather than reopened. |
 
 
 
@@ -4569,6 +4598,7 @@ message the notification carries.
 | NOTIFICATION_TYPE_DATA_QUALITY | 3 | A data quality rule opened, recovered, failed to execute, or failed in a storm that was merged into one summary. |
 | NOTIFICATION_TYPE_DATA_QUALITY_DIGEST | 4 | The workspace&#39;s scheduled data quality digest. It has no in-app copy; only the outbound channels subscribed to this type receive it. |
 | NOTIFICATION_TYPE_DATA_QUALITY_AGENT | 5 | A quality agent escalated a session or a proposal to its owner. |
+| NOTIFICATION_TYPE_REPORT | 6 | A report was shared with the recipient, or somebody commented on, replied to or resolved a comment on a report the recipient can read. |
 
 
 
@@ -4586,6 +4616,21 @@ OpenLineageFailureKind is why an OpenLineage request produced no lineage.
 | OPENLINEAGE_FAILURE_KIND_PERSIST_FAILED | 4 | The event could not be persisted. |
 | OPENLINEAGE_FAILURE_KIND_PROCESS_FAILED | 5 | The event was persisted but its lineage could not be derived. |
 | OPENLINEAGE_FAILURE_KIND_NAMESPACE_UNMAPPED | 6 | The dataset matched no registered instance and was stored as an external dataset, so any lineage naming it points at something the registry does not describe. |
+
+
+
+<a name="metaxisdata-store-ReportNotificationKind"></a>
+
+### ReportNotificationKind
+ReportNotificationKind is the event a report notification reports.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| REPORT_NOTIFICATION_KIND_UNSPECIFIED | 0 |  |
+| REPORT_NOTIFICATION_KIND_SHARED | 1 | The report was shared with the recipient. |
+| REPORT_NOTIFICATION_KIND_COMMENTED | 2 | Somebody commented on a report the recipient owns or can manage. |
+| REPORT_NOTIFICATION_KIND_REPLIED | 3 | Somebody replied to the recipient&#39;s comment. |
+| REPORT_NOTIFICATION_KIND_RESOLVED | 4 | A thread the recipient took part in was resolved or reopened. |
 
 
 
@@ -4703,6 +4748,46 @@ others.
 | IAM | 1 |  |
 | TAG | 2 |  |
 
+
+ 
+
+ 
+
+ 
+
+
+
+<a name="store_report-proto"></a>
+<p align="right"><a href="#top">Top</a></p>
+
+## store/report.proto
+
+
+
+<a name="metaxisdata-store-ReportAnchor"></a>
+
+### ReportAnchor
+This file defines the JSONB payload of the report comment table. The API&#39;s
+metaxisdata.v1.ReportAnchor is the client contract; this shape is what
+protojson writes into report_comment.anchor_selector, and the comment row&#39;s
+anchor_kind and quoted_text columns carry the other two anchor fields.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| x | [double](#double) |  | html: the selection center in the report document&#39;s content coordinates. |
+| y | [double](#double) |  |  |
+| path | [string](#string) |  | html: an optional CSS path to the containing element. |
+| section_id | [string](#string) |  | markdown: the heading id whose section holds the quote. |
+| section_label | [string](#string) |  | markdown: the human label of that section. |
+| block_index | [int32](#int32) |  |  |
+| char_offset | [int32](#int32) |  |  |
+
+
+
+
+
+ 
 
  
 

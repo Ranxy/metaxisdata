@@ -24,6 +24,9 @@ enum NotificationType {
   NOTIFICATION_TYPE_DATA_QUALITY_DIGEST = 4;
   // A quality agent escalated a session or a proposal to its owner.
   NOTIFICATION_TYPE_DATA_QUALITY_AGENT = 5;
+  // A report was shared with the recipient, or somebody commented on, replied
+  // to or resolved a comment on a report the recipient can read.
+  NOTIFICATION_TYPE_REPORT = 6;
 }
 
 // NotificationSeverity ranks a notification for the recipient.
@@ -108,6 +111,7 @@ message Notification {
     OpenLineageDetail openlineage = 10;
     DataQualityDetail data_quality = 11;
     QualityAgentAskDetail quality_agent_ask = 13;
+    ReportDetail report = 14;
   }
 }
 
@@ -402,6 +406,7 @@ message NotificationDeliveryEvent {
     OpenLineageDetail openlineage = 4;
     DataQualityDetail data_quality = 5;
     DataQualityDigestDetail data_quality_digest = 7;
+    ReportDetail report = 8;
   }
   // The user ids the event's in-app message addressed: the rule's owner, the
   // initiator of a sync operation, or the workspace administrators. The email
@@ -457,4 +462,35 @@ message NotificationRouteMatch {
   repeated string owners = 3;
   // Audience filters, as group emails of IAM groups. Empty means any audience.
   repeated string groups = 4;
+}
+
+// ReportNotificationKind is the event a report notification reports.
+enum ReportNotificationKind {
+  REPORT_NOTIFICATION_KIND_UNSPECIFIED = 0;
+  // The report was shared with the recipient.
+  REPORT_NOTIFICATION_KIND_SHARED = 1;
+  // Somebody commented on a report the recipient owns or can manage.
+  REPORT_NOTIFICATION_KIND_COMMENTED = 2;
+  // Somebody replied to the recipient's comment.
+  REPORT_NOTIFICATION_KIND_REPLIED = 3;
+  // A thread the recipient took part in was resolved or reopened.
+  REPORT_NOTIFICATION_KIND_RESOLVED = 4;
+}
+
+// ReportDetail reports one report activity. It carries identities and a bounded
+// excerpt only; the client renders the sentence.
+message ReportDetail {
+  ReportNotificationKind kind = 1;
+  // Format: workspaces/{workspace}/reports/{report}
+  string report = 2;
+  string report_title = 3;
+  // The person whose action produced the notification, for display.
+  string actor_display_name = 4;
+  // Format: workspaces/{workspace}/reports/{report}/comments/{comment}; empty
+  // for a share.
+  string comment = 5;
+  // A bounded excerpt of the anchored text, for the body line.
+  string quoted_text = 6;
+  // True when the thread was resolved rather than reopened.
+  bool resolved = 7;
 }

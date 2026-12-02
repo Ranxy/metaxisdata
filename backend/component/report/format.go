@@ -19,6 +19,9 @@ type Format struct {
 	ContentType string
 	Extensions  []string
 	Viewer      Viewer
+	// AnchorKinds are the comment anchor codecs this format's reader can create.
+	// Empty means the report is read-only.
+	AnchorKinds []string
 	// MaxBytes is the hard ceiling for every producer.
 	MaxBytes int64
 }
@@ -29,8 +32,14 @@ type Format struct {
 const AgentReportMaxBytes int64 = 256 << 10
 
 var formats = map[string]Format{
-	"text/markdown": {ContentType: "text/markdown", Extensions: []string{".md", ".markdown"}, Viewer: ViewerMarkdown, MaxBytes: 1 << 20},
-	"text/html":     {ContentType: "text/html", Extensions: []string{".html", ".htm"}, Viewer: ViewerHTML, MaxBytes: 2 << 20},
+	"text/markdown": {
+		ContentType: "text/markdown", Extensions: []string{".md", ".markdown"},
+		Viewer: ViewerMarkdown, AnchorKinds: []string{AnchorKindMarkdown}, MaxBytes: 1 << 20,
+	},
+	"text/html": {
+		ContentType: "text/html", Extensions: []string{".html", ".htm"},
+		Viewer: ViewerHTML, AnchorKinds: []string{AnchorKindHTML}, MaxBytes: 2 << 20,
+	},
 }
 
 // FormatForContentType returns the registered format, if any.

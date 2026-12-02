@@ -6,6 +6,7 @@ import "google/api/annotations.proto";
 import "google/api/client.proto";
 import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
+import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 import "v1/annotation.proto";
 
@@ -108,6 +109,60 @@ service ReportService {
     option (metaxisdata.v1.allow_without_credential) = true;
     option (metaxisdata.v1.permission) = "metaxisdata.reports.read";
   }
+
+  // List one report's comment threads: the roots in creation order, each with
+  // its replies. Reading needs only the report's own read rule.
+  rpc ListReportComments(ListReportCommentsRequest) returns (ListReportCommentsResponse) {
+    option (google.api.http) = {get: "/v1/{parent=workspaces/*/reports/*}/comments"};
+    option (google.api.method_signature) = "parent";
+    option (metaxisdata.v1.permission) = "metaxisdata.reports.comment";
+  }
+
+  // Create one anchored comment or reply. The caller must be able to read the
+  // report and the report must have commenting switched on; the write is audited
+  // and its text is redacted from the ledger by field name.
+  rpc CreateReportComment(CreateReportCommentRequest) returns (ReportComment) {
+    option (google.api.http) = {
+      post: "/v1/{parent=workspaces/*/reports/*}/comments"
+      body: "*"
+    };
+    option (google.api.method_signature) = "parent,message_body,anchor,reply_to";
+    option (metaxisdata.v1.audit) = true;
+    option (metaxisdata.v1.permission) = "metaxisdata.reports.comment";
+  }
+
+  // Edit one's own comment inside the edit window. The body is audited and
+  // redacted, and an edited comment is marked as edited on every read.
+  rpc UpdateReportComment(UpdateReportCommentRequest) returns (ReportComment) {
+    option (google.api.http) = {
+      patch: "/v1/{name=workspaces/*/reports/*/comments/*}"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name,message_body";
+    option (metaxisdata.v1.audit) = true;
+    option (metaxisdata.v1.permission) = "metaxisdata.reports.comment";
+  }
+
+  // Delete one's own comment; the report's owner and administrators may delete
+  // any comment. The row is a tombstone, so a deleted thread stops being listed.
+  rpc DeleteReportComment(DeleteReportCommentRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/v1/{name=workspaces/*/reports/*/comments/*}"};
+    option (google.api.method_signature) = "name";
+    option (metaxisdata.v1.audit) = true;
+    option (metaxisdata.v1.permission) = "metaxisdata.reports.comment";
+  }
+
+  // Resolve or reopen one thread. The thread's author, the report's owner and
+  // administrators may resolve it; a reply's author may not.
+  rpc ResolveReportComment(ResolveReportCommentRequest) returns (ReportComment) {
+    option (google.api.http) = {
+      post: "/v1/{name=workspaces/*/reports/*/comments/*}:resolve"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name,resolved";
+    option (metaxisdata.v1.audit) = true;
+    option (metaxisdata.v1.permission) = "metaxisdata.reports.comment";
+  }
 }
 
 // ReportSource is what produced the report.
@@ -138,6 +193,12 @@ message ReportFormat {
   string content_type = 1;
   // How a client should render it.
   ReportViewer viewer = 2;
+  // The anchor kinds this format's reader can create, for example "markdown"
+  // or "html". Empty means the report is read-only.
+  repeated string anchor_kinds = 3;
+  // The format's hard size ceiling, so a client can refuse a render before it
+  // fetches the bytes.
+  int64 max_bytes = 4;
 }
 
 // Report is one durable document an agent published.
@@ -177,6 +238,13 @@ message Report {
   // True when this report reached the caller through a share or workspace
   // visibility rather than ownership.
   bool shared_with_you = 16;
+  // Whether new comments may be created on the report. Existing comments stay
+  // readable either way.
+  bool comments_enabled = 17;
+  // How many comment threads and replies the report has, deleted ones excluded.
+  int32 comment_count = 18;
+  // How many of the report's threads are still open.
+  int32 unresolved_comment_count = 19;
 }
 
 // ReportShare is one member a report is shared with.
@@ -222,6 +290,127 @@ message ReportShareCandidate {
   string member = 1;
   string member_type = 2;
   string display_name = 3;
+}
+
+// ReportAnchor is where one comment points in the report's content. The server
+// validates the kind against the format registry and every field's size, but it
+// never interprets a coordinate: the client codec owns selection and location.
+message ReportAnchor {
+  // "markdown" or "html", one of the format's registered anchor kinds.
+  string kind = 1;
+  // The normalized selected text, at most 500 characters.
+  string quote = 2;
+  // markdown: the id of the heading whose section holds the quote.
+  string section_id = 3;
+  // markdown: the human label of that section, for example "§ 2 Overview".
+  string section_label = 4;
+  // markdown: the ordinal of the selected block inside the section.
+  int32 block_index = 5;
+  // markdown: a character offset inside that block, when the codec knows one.
+  int32 char_offset = 6;
+  // html: the selection center in the report document's content coordinates.
+  double x = 7;
+  double y = 8;
+  // html: an optional CSS path to the containing element.
+  string path = 9;
+}
+
+// ReportComment is one anchored comment or one reply in a thread. A comment is
+// immutable in its anchor: changing the anchor means writing a new comment.
+message ReportComment {
+  option (google.api.resource) = {
+    type: "metaxisdata/ReportComment"
+    pattern: "workspaces/{workspace}/reports/{report}/comments/{comment}"
+  };
+
+  // Format: workspaces/{workspace}/reports/{report}/comments/{comment}
+  string name = 1;
+  // Format: workspaces/{workspace}/reports/{report}
+  string report = 2 [(google.api.resource_reference) = {type: "metaxisdata/Report"}];
+  // Format: workspaces/{workspace}/reports/{report}/comments/{comment}; empty
+  // for a thread root.
+  string parent = 3;
+  // Format: users/{id}; empty when the account no longer exists.
+  string author = 4;
+  string author_display_name = 5;
+  // The comment text. The field name is the audit redaction contract: it must
+  // stay message_body so the permanent ledger never records what was said.
+  string message_body = 6;
+  // Where the comment points; empty on a reply, which inherits its thread's
+  // anchor.
+  ReportAnchor anchor = 7;
+  // A short excerpt of the anchored text, for a compact card.
+  string quoted_text = 8;
+  bool resolved = 9;
+  google.protobuf.Timestamp create_time = 10;
+  google.protobuf.Timestamp update_time = 11;
+  // True when the body was edited after it was written.
+  bool edited = 12;
+  // What the caller may do with this comment: a subset of comment, edit,
+  // delete and resolve. The client never guesses from the author or the owner.
+  repeated string viewer_permissions = 13;
+}
+
+message ListReportCommentsRequest {
+  // Format: workspaces/{workspace}/reports/{report}
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = {type: "metaxisdata/Report"}
+  ];
+  int32 page_size = 2;
+  string page_token = 3;
+  // False lists only open threads; a resolved thread stays open in this list
+  // only when this is true.
+  bool include_resolved = 4;
+}
+
+message ListReportCommentsResponse {
+  // The roots of the page in creation order, each followed by its replies; a
+  // reply names its root through parent.
+  repeated ReportComment comments = 1;
+  string next_page_token = 2;
+}
+
+message CreateReportCommentRequest {
+  // Format: workspaces/{workspace}/reports/{report}
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = {type: "metaxisdata/Report"}
+  ];
+  // The comment text, at most 10,000 characters.
+  string message_body = 2 [(google.api.field_behavior) = REQUIRED];
+  // Required on a thread root; omitted on a reply.
+  ReportAnchor anchor = 3;
+  // Format: workspaces/{workspace}/reports/{report}/comments/{comment}; set to
+  // answer an existing thread. A reply to a reply is refused.
+  string reply_to = 4 [(google.api.resource_reference) = {type: "metaxisdata/ReportComment"}];
+}
+
+message UpdateReportCommentRequest {
+  // Format: workspaces/{workspace}/reports/{report}/comments/{comment}
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = {type: "metaxisdata/ReportComment"}
+  ];
+  string message_body = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+message DeleteReportCommentRequest {
+  // Format: workspaces/{workspace}/reports/{report}/comments/{comment}
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = {type: "metaxisdata/ReportComment"}
+  ];
+}
+
+message ResolveReportCommentRequest {
+  // Format: workspaces/{workspace}/reports/{report}/comments/{comment}
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = {type: "metaxisdata/ReportComment"}
+  ];
+  // True closes the thread; false reopens it.
+  bool resolved = 2;
 }
 
 message GetReportRequest {
@@ -295,6 +484,9 @@ message SharedReport {
   google.protobuf.Timestamp create_time = 6;
   google.protobuf.Timestamp period_start = 7;
   google.protobuf.Timestamp period_end = 8;
+  // Whether signing in would let the reader comment. The page does not show the
+  // workspace's comments to an anonymous reader.
+  bool comments_enabled = 9;
 }
 
 message GetSharedReportRequest {

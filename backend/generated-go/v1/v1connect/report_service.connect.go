@@ -9,6 +9,7 @@ import (
 	context "context"
 	errors "errors"
 	v1 "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
+	emptypb "google.golang.org/protobuf/types/known/emptypb"
 	http "net/http"
 	strings "strings"
 )
@@ -59,6 +60,21 @@ const (
 	// ReportServiceGetSharedReportContentProcedure is the fully-qualified name of the ReportService's
 	// GetSharedReportContent RPC.
 	ReportServiceGetSharedReportContentProcedure = "/metaxisdata.v1.ReportService/GetSharedReportContent"
+	// ReportServiceListReportCommentsProcedure is the fully-qualified name of the ReportService's
+	// ListReportComments RPC.
+	ReportServiceListReportCommentsProcedure = "/metaxisdata.v1.ReportService/ListReportComments"
+	// ReportServiceCreateReportCommentProcedure is the fully-qualified name of the ReportService's
+	// CreateReportComment RPC.
+	ReportServiceCreateReportCommentProcedure = "/metaxisdata.v1.ReportService/CreateReportComment"
+	// ReportServiceUpdateReportCommentProcedure is the fully-qualified name of the ReportService's
+	// UpdateReportComment RPC.
+	ReportServiceUpdateReportCommentProcedure = "/metaxisdata.v1.ReportService/UpdateReportComment"
+	// ReportServiceDeleteReportCommentProcedure is the fully-qualified name of the ReportService's
+	// DeleteReportComment RPC.
+	ReportServiceDeleteReportCommentProcedure = "/metaxisdata.v1.ReportService/DeleteReportComment"
+	// ReportServiceResolveReportCommentProcedure is the fully-qualified name of the ReportService's
+	// ResolveReportComment RPC.
+	ReportServiceResolveReportCommentProcedure = "/metaxisdata.v1.ReportService/ResolveReportComment"
 )
 
 // ReportServiceClient is a client for the metaxisdata.v1.ReportService service.
@@ -95,6 +111,22 @@ type ReportServiceClient interface {
 	// Read a public link's exact bytes. Authorized by the token only, and bounded
 	// like the signed-in content RPC.
 	GetSharedReportContent(context.Context, *connect.Request[v1.GetSharedReportContentRequest]) (*connect.Response[v1.GetSharedReportContentResponse], error)
+	// List one report's comment threads: the roots in creation order, each with
+	// its replies. Reading needs only the report's own read rule.
+	ListReportComments(context.Context, *connect.Request[v1.ListReportCommentsRequest]) (*connect.Response[v1.ListReportCommentsResponse], error)
+	// Create one anchored comment or reply. The caller must be able to read the
+	// report and the report must have commenting switched on; the write is audited
+	// and its text is redacted from the ledger by field name.
+	CreateReportComment(context.Context, *connect.Request[v1.CreateReportCommentRequest]) (*connect.Response[v1.ReportComment], error)
+	// Edit one's own comment inside the edit window. The body is audited and
+	// redacted, and an edited comment is marked as edited on every read.
+	UpdateReportComment(context.Context, *connect.Request[v1.UpdateReportCommentRequest]) (*connect.Response[v1.ReportComment], error)
+	// Delete one's own comment; the report's owner and administrators may delete
+	// any comment. The row is a tombstone, so a deleted thread stops being listed.
+	DeleteReportComment(context.Context, *connect.Request[v1.DeleteReportCommentRequest]) (*connect.Response[emptypb.Empty], error)
+	// Resolve or reopen one thread. The thread's author, the report's owner and
+	// administrators may resolve it; a reply's author may not.
+	ResolveReportComment(context.Context, *connect.Request[v1.ResolveReportCommentRequest]) (*connect.Response[v1.ReportComment], error)
 }
 
 // NewReportServiceClient constructs a client for the metaxisdata.v1.ReportService service. By
@@ -162,6 +194,36 @@ func NewReportServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(reportServiceMethods.ByName("GetSharedReportContent")),
 			connect.WithClientOptions(opts...),
 		),
+		listReportComments: connect.NewClient[v1.ListReportCommentsRequest, v1.ListReportCommentsResponse](
+			httpClient,
+			baseURL+ReportServiceListReportCommentsProcedure,
+			connect.WithSchema(reportServiceMethods.ByName("ListReportComments")),
+			connect.WithClientOptions(opts...),
+		),
+		createReportComment: connect.NewClient[v1.CreateReportCommentRequest, v1.ReportComment](
+			httpClient,
+			baseURL+ReportServiceCreateReportCommentProcedure,
+			connect.WithSchema(reportServiceMethods.ByName("CreateReportComment")),
+			connect.WithClientOptions(opts...),
+		),
+		updateReportComment: connect.NewClient[v1.UpdateReportCommentRequest, v1.ReportComment](
+			httpClient,
+			baseURL+ReportServiceUpdateReportCommentProcedure,
+			connect.WithSchema(reportServiceMethods.ByName("UpdateReportComment")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteReportComment: connect.NewClient[v1.DeleteReportCommentRequest, emptypb.Empty](
+			httpClient,
+			baseURL+ReportServiceDeleteReportCommentProcedure,
+			connect.WithSchema(reportServiceMethods.ByName("DeleteReportComment")),
+			connect.WithClientOptions(opts...),
+		),
+		resolveReportComment: connect.NewClient[v1.ResolveReportCommentRequest, v1.ReportComment](
+			httpClient,
+			baseURL+ReportServiceResolveReportCommentProcedure,
+			connect.WithSchema(reportServiceMethods.ByName("ResolveReportComment")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -176,6 +238,11 @@ type reportServiceClient struct {
 	revokeReportShareLink     *connect.Client[v1.RevokeReportShareLinkRequest, v1.RevokeReportShareLinkResponse]
 	getSharedReport           *connect.Client[v1.GetSharedReportRequest, v1.SharedReport]
 	getSharedReportContent    *connect.Client[v1.GetSharedReportContentRequest, v1.GetSharedReportContentResponse]
+	listReportComments        *connect.Client[v1.ListReportCommentsRequest, v1.ListReportCommentsResponse]
+	createReportComment       *connect.Client[v1.CreateReportCommentRequest, v1.ReportComment]
+	updateReportComment       *connect.Client[v1.UpdateReportCommentRequest, v1.ReportComment]
+	deleteReportComment       *connect.Client[v1.DeleteReportCommentRequest, emptypb.Empty]
+	resolveReportComment      *connect.Client[v1.ResolveReportCommentRequest, v1.ReportComment]
 }
 
 // GetReport calls metaxisdata.v1.ReportService.GetReport.
@@ -223,6 +290,31 @@ func (c *reportServiceClient) GetSharedReportContent(ctx context.Context, req *c
 	return c.getSharedReportContent.CallUnary(ctx, req)
 }
 
+// ListReportComments calls metaxisdata.v1.ReportService.ListReportComments.
+func (c *reportServiceClient) ListReportComments(ctx context.Context, req *connect.Request[v1.ListReportCommentsRequest]) (*connect.Response[v1.ListReportCommentsResponse], error) {
+	return c.listReportComments.CallUnary(ctx, req)
+}
+
+// CreateReportComment calls metaxisdata.v1.ReportService.CreateReportComment.
+func (c *reportServiceClient) CreateReportComment(ctx context.Context, req *connect.Request[v1.CreateReportCommentRequest]) (*connect.Response[v1.ReportComment], error) {
+	return c.createReportComment.CallUnary(ctx, req)
+}
+
+// UpdateReportComment calls metaxisdata.v1.ReportService.UpdateReportComment.
+func (c *reportServiceClient) UpdateReportComment(ctx context.Context, req *connect.Request[v1.UpdateReportCommentRequest]) (*connect.Response[v1.ReportComment], error) {
+	return c.updateReportComment.CallUnary(ctx, req)
+}
+
+// DeleteReportComment calls metaxisdata.v1.ReportService.DeleteReportComment.
+func (c *reportServiceClient) DeleteReportComment(ctx context.Context, req *connect.Request[v1.DeleteReportCommentRequest]) (*connect.Response[emptypb.Empty], error) {
+	return c.deleteReportComment.CallUnary(ctx, req)
+}
+
+// ResolveReportComment calls metaxisdata.v1.ReportService.ResolveReportComment.
+func (c *reportServiceClient) ResolveReportComment(ctx context.Context, req *connect.Request[v1.ResolveReportCommentRequest]) (*connect.Response[v1.ReportComment], error) {
+	return c.resolveReportComment.CallUnary(ctx, req)
+}
+
 // ReportServiceHandler is an implementation of the metaxisdata.v1.ReportService service.
 type ReportServiceHandler interface {
 	// Read one report's metadata. The owner and administrators may read; a
@@ -257,6 +349,22 @@ type ReportServiceHandler interface {
 	// Read a public link's exact bytes. Authorized by the token only, and bounded
 	// like the signed-in content RPC.
 	GetSharedReportContent(context.Context, *connect.Request[v1.GetSharedReportContentRequest]) (*connect.Response[v1.GetSharedReportContentResponse], error)
+	// List one report's comment threads: the roots in creation order, each with
+	// its replies. Reading needs only the report's own read rule.
+	ListReportComments(context.Context, *connect.Request[v1.ListReportCommentsRequest]) (*connect.Response[v1.ListReportCommentsResponse], error)
+	// Create one anchored comment or reply. The caller must be able to read the
+	// report and the report must have commenting switched on; the write is audited
+	// and its text is redacted from the ledger by field name.
+	CreateReportComment(context.Context, *connect.Request[v1.CreateReportCommentRequest]) (*connect.Response[v1.ReportComment], error)
+	// Edit one's own comment inside the edit window. The body is audited and
+	// redacted, and an edited comment is marked as edited on every read.
+	UpdateReportComment(context.Context, *connect.Request[v1.UpdateReportCommentRequest]) (*connect.Response[v1.ReportComment], error)
+	// Delete one's own comment; the report's owner and administrators may delete
+	// any comment. The row is a tombstone, so a deleted thread stops being listed.
+	DeleteReportComment(context.Context, *connect.Request[v1.DeleteReportCommentRequest]) (*connect.Response[emptypb.Empty], error)
+	// Resolve or reopen one thread. The thread's author, the report's owner and
+	// administrators may resolve it; a reply's author may not.
+	ResolveReportComment(context.Context, *connect.Request[v1.ResolveReportCommentRequest]) (*connect.Response[v1.ReportComment], error)
 }
 
 // NewReportServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -320,6 +428,36 @@ func NewReportServiceHandler(svc ReportServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(reportServiceMethods.ByName("GetSharedReportContent")),
 		connect.WithHandlerOptions(opts...),
 	)
+	reportServiceListReportCommentsHandler := connect.NewUnaryHandler(
+		ReportServiceListReportCommentsProcedure,
+		svc.ListReportComments,
+		connect.WithSchema(reportServiceMethods.ByName("ListReportComments")),
+		connect.WithHandlerOptions(opts...),
+	)
+	reportServiceCreateReportCommentHandler := connect.NewUnaryHandler(
+		ReportServiceCreateReportCommentProcedure,
+		svc.CreateReportComment,
+		connect.WithSchema(reportServiceMethods.ByName("CreateReportComment")),
+		connect.WithHandlerOptions(opts...),
+	)
+	reportServiceUpdateReportCommentHandler := connect.NewUnaryHandler(
+		ReportServiceUpdateReportCommentProcedure,
+		svc.UpdateReportComment,
+		connect.WithSchema(reportServiceMethods.ByName("UpdateReportComment")),
+		connect.WithHandlerOptions(opts...),
+	)
+	reportServiceDeleteReportCommentHandler := connect.NewUnaryHandler(
+		ReportServiceDeleteReportCommentProcedure,
+		svc.DeleteReportComment,
+		connect.WithSchema(reportServiceMethods.ByName("DeleteReportComment")),
+		connect.WithHandlerOptions(opts...),
+	)
+	reportServiceResolveReportCommentHandler := connect.NewUnaryHandler(
+		ReportServiceResolveReportCommentProcedure,
+		svc.ResolveReportComment,
+		connect.WithSchema(reportServiceMethods.ByName("ResolveReportComment")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/metaxisdata.v1.ReportService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ReportServiceGetReportProcedure:
@@ -340,6 +478,16 @@ func NewReportServiceHandler(svc ReportServiceHandler, opts ...connect.HandlerOp
 			reportServiceGetSharedReportHandler.ServeHTTP(w, r)
 		case ReportServiceGetSharedReportContentProcedure:
 			reportServiceGetSharedReportContentHandler.ServeHTTP(w, r)
+		case ReportServiceListReportCommentsProcedure:
+			reportServiceListReportCommentsHandler.ServeHTTP(w, r)
+		case ReportServiceCreateReportCommentProcedure:
+			reportServiceCreateReportCommentHandler.ServeHTTP(w, r)
+		case ReportServiceUpdateReportCommentProcedure:
+			reportServiceUpdateReportCommentHandler.ServeHTTP(w, r)
+		case ReportServiceDeleteReportCommentProcedure:
+			reportServiceDeleteReportCommentHandler.ServeHTTP(w, r)
+		case ReportServiceResolveReportCommentProcedure:
+			reportServiceResolveReportCommentHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -383,4 +531,24 @@ func (UnimplementedReportServiceHandler) GetSharedReport(context.Context, *conne
 
 func (UnimplementedReportServiceHandler) GetSharedReportContent(context.Context, *connect.Request[v1.GetSharedReportContentRequest]) (*connect.Response[v1.GetSharedReportContentResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.ReportService.GetSharedReportContent is not implemented"))
+}
+
+func (UnimplementedReportServiceHandler) ListReportComments(context.Context, *connect.Request[v1.ListReportCommentsRequest]) (*connect.Response[v1.ListReportCommentsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.ReportService.ListReportComments is not implemented"))
+}
+
+func (UnimplementedReportServiceHandler) CreateReportComment(context.Context, *connect.Request[v1.CreateReportCommentRequest]) (*connect.Response[v1.ReportComment], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.ReportService.CreateReportComment is not implemented"))
+}
+
+func (UnimplementedReportServiceHandler) UpdateReportComment(context.Context, *connect.Request[v1.UpdateReportCommentRequest]) (*connect.Response[v1.ReportComment], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.ReportService.UpdateReportComment is not implemented"))
+}
+
+func (UnimplementedReportServiceHandler) DeleteReportComment(context.Context, *connect.Request[v1.DeleteReportCommentRequest]) (*connect.Response[emptypb.Empty], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.ReportService.DeleteReportComment is not implemented"))
+}
+
+func (UnimplementedReportServiceHandler) ResolveReportComment(context.Context, *connect.Request[v1.ResolveReportCommentRequest]) (*connect.Response[v1.ReportComment], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.ReportService.ResolveReportComment is not implemented"))
 }

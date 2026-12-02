@@ -116,3 +116,72 @@ func requireInvalidArgument(t *testing.T, err error) {
 	require.ErrorAs(t, err, &connectErr)
 	require.Equal(t, connect.CodeInvalidArgument, connectErr.Code(), "unexpected error: %v", err)
 }
+
+// The client compares short action names (manageAll, manage, comment, read), so
+// the server must emit exactly those; a permission catalog string here silently
+// hides every action in the UI.
+func TestReportViewerPermissionsUseTheShortClientNames(t *testing.T) {
+	t.Parallel()
+
+	report := &store.ReportMessage{OwnerPrincipalID: 7, CommentsEnabled: true}
+	require.Equal(t, []string{"manageAll", "manage", "comment", "read"},
+		reportViewerPermissions(1, report, true))
+	require.Equal(t, []string{"manage", "comment", "read"},
+		reportViewerPermissions(7, report, false))
+	require.Equal(t, []string{"comment", "read"},
+		reportViewerPermissions(9, report, false))
+
+	closed := &store.ReportMessage{OwnerPrincipalID: 7, CommentsEnabled: false}
+	require.Equal(t, []string{"manage", "read"}, reportViewerPermissions(7, closed, false))
+	require.Equal(t, []string{"read"}, reportViewerPermissions(9, closed, false))
+}
+
+// A comment's actions are the short names comment, edit, delete and resolve;
+// the edit window and the reply-vs-thread rule are part of the answer.
+func TestCommentPermissions(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	report := &store.ReportMessage{OwnerPrincipalID: 7, CommentsEnabled: true}
+	root := &store.ReportCommentMessage{AuthorPrincipalID: 9, CreatedAt: now.Add(-time.Minute)}
+	reply := &store.ReportCommentMessage{ParentID: 1, AuthorPrincipalID: 9, CreatedAt: now.Add(-time.Minute)}
+	old := &store.ReportCommentMessage{AuthorPrincipalID: 9, CreatedAt: now.Add(-time.Hour)}
+
+	require.Equal(t, []string{"comment", "edit", "delete", "resolve"},
+		commentPermissions(9, report, root, false, now))
+	require.Equal(t, []string{"comment", "edit", "delete"},
+		commentPermissions(9, report, reply, false, now))
+	require.Equal(t, []string{"comment", "delete", "resolve"},
+		commentPermissions(9, report, old, false, now), "the edit window closes")
+	require.Equal(t, []string{"comment", "delete", "resolve"},
+		commentPermissions(7, report, root, false, now), "the owner acts on another person's thread")
+	require.Equal(t, []string{"comment", "delete", "resolve"},
+		commentPermissions(1, report, root, true, now), "an administrator acts on any thread")
+	require.Equal(t, []string{"delete", "resolve"},
+		commentPermissions(7, &store.ReportMessage{OwnerPrincipalID: 7}, root, false, now),
+		"comments disabled drops the comment action but keeps thread management")
+	require.Equal(t, []string{"edit", "delete", "resolve"},
+		commentPermissions(9, &store.ReportMessage{OwnerPrincipalID: 7}, root, false, now),
+		"the author may still edit and delete when comments are closed")
+}
+
+// A comment page is one page of roots with their replies; the extra root the
+// store returns to signal a next page must not leak into the response.
+func TestSplitCommentPage(t *testing.T) {
+	t.Parallel()
+
+	comments := []*store.ReportCommentMessage{
+		{ID: 1},
+		{ID: 2, ParentID: 1},
+		{ID: 3},
+		{ID: 4, ParentID: 3},
+		{ID: 5}, // the extra root: its presence means there is another page
+	}
+	roots, replies := splitCommentPage(comments, 2)
+	require.Len(t, roots, 2)
+	require.Equal(t, int64(1), roots[0].ID)
+	require.Equal(t, int64(3), roots[1].ID)
+	require.Len(t, replies, 2)
+	require.Equal(t, int64(2), replies[0].ID)
+	require.Equal(t, int64(4), replies[1].ID)
+}

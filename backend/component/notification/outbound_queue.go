@@ -131,6 +131,8 @@ func deliveryEvent(n *storepb.Notification, audience []int32) *storepb.Notificat
 		event.Detail = &storepb.NotificationDeliveryEvent_Openlineage{Openlineage: detail.Openlineage}
 	case *storepb.Notification_DataQuality:
 		event.Detail = &storepb.NotificationDeliveryEvent_DataQuality{DataQuality: detail.DataQuality}
+	case *storepb.Notification_Report:
+		event.Detail = &storepb.NotificationDeliveryEvent_Report{Report: detail.Report}
 	default:
 		return nil
 	}

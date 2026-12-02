@@ -9112,6 +9112,224 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/reports/{report}/comments:
+        get:
+            tags:
+                - ReportService
+            description: |-
+                List one report's comment threads: the roots in creation order, each with
+                 its replies. Reading needs only the report's own read rule.
+            operationId: ReportService_ListReportComments
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: report
+                  in: path
+                  description: The report id.
+                  required: true
+                  schema:
+                    type: string
+                - name: pageSize
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+                - name: pageToken
+                  in: query
+                  schema:
+                    type: string
+                - name: includeResolved
+                  in: query
+                  description: |-
+                    False lists only open threads; a resolved thread stays open in this list
+                     only when this is true.
+                  schema:
+                    type: boolean
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ListReportCommentsResponse'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+        post:
+            tags:
+                - ReportService
+            description: |-
+                Create one anchored comment or reply. The caller must be able to read the
+                 report and the report must have commenting switched on; the write is audited
+                 and its text is redacted from the ledger by field name.
+            operationId: ReportService_CreateReportComment
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: report
+                  in: path
+                  description: The report id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/CreateReportCommentRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ReportComment'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/reports/{report}/comments/{comment}:
+        delete:
+            tags:
+                - ReportService
+            description: |-
+                Delete one's own comment; the report's owner and administrators may delete
+                 any comment. The row is a tombstone, so a deleted thread stops being listed.
+            operationId: ReportService_DeleteReportComment
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: report
+                  in: path
+                  description: The report id.
+                  required: true
+                  schema:
+                    type: string
+                - name: comment
+                  in: path
+                  description: The comment id.
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+        patch:
+            tags:
+                - ReportService
+            description: |-
+                Edit one's own comment inside the edit window. The body is audited and
+                 redacted, and an edited comment is marked as edited on every read.
+            operationId: ReportService_UpdateReportComment
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: report
+                  in: path
+                  description: The report id.
+                  required: true
+                  schema:
+                    type: string
+                - name: comment
+                  in: path
+                  description: The comment id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/UpdateReportCommentRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ReportComment'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/reports/{report}/comments/{comment}:resolve:
+        post:
+            tags:
+                - ReportService
+            description: |-
+                Resolve or reopen one thread. The thread's author, the report's owner and
+                 administrators may resolve it; a reply's author may not.
+            operationId: ReportService_ResolveReportComment
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: report
+                  in: path
+                  description: The report id.
+                  required: true
+                  schema:
+                    type: string
+                - name: comment
+                  in: path
+                  description: The comment id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ResolveReportCommentRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ReportComment'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
     /v1/workspaces/{workspace}/reports/{report}:content:
         get:
             tags:
@@ -10826,6 +11044,27 @@ components:
                          The suggestion is marked accepted once the rule exists. A decision that
                          cannot be written does not roll the created rule back; it is logged and the
                          suggestion can be decided explicitly.
+        CreateReportCommentRequest:
+            required:
+                - parent
+                - messageBody
+            type: object
+            properties:
+                parent:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/reports/{report}'
+                messageBody:
+                    type: string
+                    description: The comment text, at most 10,000 characters.
+                anchor:
+                    allOf:
+                        - $ref: '#/components/schemas/ReportAnchor'
+                    description: Required on a thread root; omitted on a reply.
+                replyTo:
+                    type: string
+                    description: |-
+                        Format: workspaces/{workspace}/reports/{report}/comments/{comment}; set to
+                         answer an existing thread. A reply to a reply is refused.
         CreateReportShareLinkRequest:
             required:
                 - report
@@ -13406,6 +13645,18 @@ components:
                         $ref: '#/components/schemas/QualityTargetSummary'
                 nextPageToken:
                     type: string
+        ListReportCommentsResponse:
+            type: object
+            properties:
+                comments:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/ReportComment'
+                    description: |-
+                        The roots of the page in creation order, each followed by its replies; a
+                         reply names its root through parent.
+                nextPageToken:
+                    type: string
         ListReportShareCandidatesResponse:
             type: object
             properties:
@@ -14022,6 +14273,7 @@ components:
                         - NOTIFICATION_TYPE_DATA_QUALITY
                         - NOTIFICATION_TYPE_DATA_QUALITY_DIGEST
                         - NOTIFICATION_TYPE_DATA_QUALITY_AGENT
+                        - NOTIFICATION_TYPE_REPORT
                     type: string
                     format: enum
                 severity:
@@ -14052,6 +14304,8 @@ components:
                     $ref: '#/components/schemas/DataQualityDetail'
                 qualityAgentAsk:
                     $ref: '#/components/schemas/QualityAgentAskDetail'
+                report:
+                    $ref: '#/components/schemas/ReportDetail'
             description: |-
                 Notification is one in-app message for one recipient: the outcome of a sync
                  operation the recipient asked for, or an ingestion failure the workspace
@@ -14089,6 +14343,7 @@ components:
                             - NOTIFICATION_TYPE_DATA_QUALITY
                             - NOTIFICATION_TYPE_DATA_QUALITY_DIGEST
                             - NOTIFICATION_TYPE_DATA_QUALITY_AGENT
+                            - NOTIFICATION_TYPE_REPORT
                         type: string
                         format: enum
                     description: |-
@@ -14165,6 +14420,7 @@ components:
                         - NOTIFICATION_TYPE_DATA_QUALITY
                         - NOTIFICATION_TYPE_DATA_QUALITY_DIGEST
                         - NOTIFICATION_TYPE_DATA_QUALITY_AGENT
+                        - NOTIFICATION_TYPE_REPORT
                     type: string
                     format: enum
                 severity:
@@ -14247,6 +14503,7 @@ components:
                             - NOTIFICATION_TYPE_DATA_QUALITY
                             - NOTIFICATION_TYPE_DATA_QUALITY_DIGEST
                             - NOTIFICATION_TYPE_DATA_QUALITY_AGENT
+                            - NOTIFICATION_TYPE_REPORT
                         type: string
                         format: enum
                     description: |-
@@ -18901,7 +19158,138 @@ components:
                     description: |-
                         True when this report reached the caller through a share or workspace
                          visibility rather than ownership.
+                commentsEnabled:
+                    type: boolean
+                    description: |-
+                        Whether new comments may be created on the report. Existing comments stay
+                         readable either way.
+                commentCount:
+                    type: integer
+                    description: How many comment threads and replies the report has, deleted ones excluded.
+                    format: int32
+                unresolvedCommentCount:
+                    type: integer
+                    description: How many of the report's threads are still open.
+                    format: int32
             description: Report is one durable document an agent published.
+        ReportAnchor:
+            type: object
+            properties:
+                x:
+                    type: number
+                    description: 'html: the selection center in the report document''s content coordinates.'
+                    format: double
+                y:
+                    type: number
+                    format: double
+                path:
+                    type: string
+                    description: 'html: an optional CSS path to the containing element.'
+                sectionId:
+                    type: string
+                    description: 'markdown: the heading id whose section holds the quote.'
+                sectionLabel:
+                    type: string
+                    description: 'markdown: the human label of that section.'
+                blockIndex:
+                    type: integer
+                    format: int32
+                charOffset:
+                    type: integer
+                    format: int32
+            description: |-
+                This file defines the JSONB payload of the report comment table. The API's
+                 metaxisdata.v1.ReportAnchor is the client contract; this shape is what
+                 protojson writes into report_comment.anchor_selector, and the comment row's
+                 anchor_kind and quoted_text columns carry the other two anchor fields.
+        ReportComment:
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/reports/{report}/comments/{comment}'
+                report:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/reports/{report}'
+                parent:
+                    type: string
+                    description: |-
+                        Format: workspaces/{workspace}/reports/{report}/comments/{comment}; empty
+                         for a thread root.
+                author:
+                    type: string
+                    description: 'Format: users/{id}; empty when the account no longer exists.'
+                authorDisplayName:
+                    type: string
+                messageBody:
+                    type: string
+                    description: |-
+                        The comment text. The field name is the audit redaction contract: it must
+                         stay message_body so the permanent ledger never records what was said.
+                anchor:
+                    allOf:
+                        - $ref: '#/components/schemas/ReportAnchor'
+                    description: |-
+                        Where the comment points; empty on a reply, which inherits its thread's
+                         anchor.
+                quotedText:
+                    type: string
+                    description: A short excerpt of the anchored text, for a compact card.
+                resolved:
+                    type: boolean
+                createTime:
+                    type: string
+                    format: date-time
+                updateTime:
+                    type: string
+                    format: date-time
+                edited:
+                    type: boolean
+                    description: True when the body was edited after it was written.
+                viewerPermissions:
+                    type: array
+                    items:
+                        type: string
+                    description: |-
+                        What the caller may do with this comment: a subset of comment, edit,
+                         delete and resolve. The client never guesses from the author or the owner.
+            description: |-
+                ReportComment is one anchored comment or one reply in a thread. A comment is
+                 immutable in its anchor: changing the anchor means writing a new comment.
+        ReportDetail:
+            type: object
+            properties:
+                kind:
+                    enum:
+                        - REPORT_NOTIFICATION_KIND_UNSPECIFIED
+                        - REPORT_NOTIFICATION_KIND_SHARED
+                        - REPORT_NOTIFICATION_KIND_COMMENTED
+                        - REPORT_NOTIFICATION_KIND_REPLIED
+                        - REPORT_NOTIFICATION_KIND_RESOLVED
+                    type: string
+                    format: enum
+                report:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/reports/{report}'
+                reportTitle:
+                    type: string
+                actorDisplayName:
+                    type: string
+                    description: The person whose action produced the notification, for display.
+                comment:
+                    type: string
+                    description: |-
+                        Format: workspaces/{workspace}/reports/{report}/comments/{comment}; empty
+                         for a share.
+                quotedText:
+                    type: string
+                    description: A bounded excerpt of the anchored text, for the body line.
+                resolved:
+                    type: boolean
+                    description: True when the thread was resolved rather than reopened.
+            description: |-
+                ReportDetail reports one report activity. It carries identities and a bounded
+                 excerpt only; the client renders the sentence.
         ReportFormat:
             type: object
             properties:
@@ -18917,6 +19305,18 @@ components:
                     type: string
                     description: How a client should render it.
                     format: enum
+                anchorKinds:
+                    type: array
+                    items:
+                        type: string
+                    description: |-
+                        The anchor kinds this format's reader can create, for example "markdown"
+                         or "html". Empty means the report is read-only.
+                maxBytes:
+                    type: string
+                    description: |-
+                        The format's hard size ceiling, so a client can refuse a render before it
+                         fetches the bytes.
             description: |-
                 ReportFormat is the report's format capability: the stored content type and
                  the viewer a client should use. It is deliberately a value, not an enum in
@@ -18990,6 +19390,17 @@ components:
             description: |-
                 ReportSharing is a report's sharing state. It is returned only to the owner
                  and administrators.
+        ResolveReportCommentRequest:
+            required:
+                - name
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/reports/{report}/comments/{comment}'
+                resolved:
+                    type: boolean
+                    description: True closes the thread; false reopens it.
         ResumeQualityAgentSessionRequest:
             required:
                 - name
@@ -20676,6 +21087,17 @@ components:
                         The IANA time zone the cron expression is evaluated in, for example
                          "Asia/Shanghai". Empty resolves to the workspace's check time zone, and the
                          resolved zone is what the target stores and what reads return.
+        UpdateReportCommentRequest:
+            required:
+                - name
+                - messageBody
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/reports/{report}/comments/{comment}'
+                messageBody:
+                    type: string
         User:
             type: object
             properties:
