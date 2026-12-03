@@ -202,6 +202,15 @@ export const PERMISSION_GROUPS = [
     ],
   },
   {
+    resource: "reports",
+    permissions: [
+      "metaxisdata.reports.read",
+      "metaxisdata.reports.manage",
+      "metaxisdata.reports.manageAll",
+      "metaxisdata.reports.comment",
+    ],
+  },
+  {
     resource: "auditLogs",
     permissions: ["metaxisdata.auditLogs.search"],
   },

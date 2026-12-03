@@ -1,0 +1,68 @@
+// Package report owns the durable report artifact: the format registry, the
+// two-phase create path, the read projections and the per-report access rule.
+// It knows nothing about HTTP or ConnectRPC; the API layer maps its errors.
+package report
+
+// Viewer is how a client renders a content type. The value is part of the API
+// contract (ReportFormat.viewer); an unknown type falls back to download.
+type Viewer int
+
+const (
+	ViewerDownload Viewer = iota
+	ViewerMarkdown
+	ViewerHTML
+)
+
+// Format is one registered content type. Adding a format is an entry here plus
+// the matching frontend viewer; it is not a schema or proto change.
+type Format struct {
+	ContentType string
+	Extensions  []string
+	Viewer      Viewer
+	// MaxBytes is the hard ceiling for every producer.
+	MaxBytes int64
+}
+
+// AgentReportMaxBytes is what an agent may publish from its workspace. It
+// matches the sandbox's single-write ceiling; the format's hard ceiling stays
+// available to server-rendered SYSTEM reports.
+const AgentReportMaxBytes int64 = 256 << 10
+
+var formats = map[string]Format{
+	"text/markdown": {ContentType: "text/markdown", Extensions: []string{".md", ".markdown"}, Viewer: ViewerMarkdown, MaxBytes: 1 << 20},
+	"text/html":     {ContentType: "text/html", Extensions: []string{".html", ".htm"}, Viewer: ViewerHTML, MaxBytes: 2 << 20},
+}
+
+// FormatForContentType returns the registered format, if any.
+func FormatForContentType(contentType string) (Format, bool) {
+	format, ok := formats[contentType]
+	return format, ok
+}
+
+// FormatForExtension resolves a workspace file path's extension to a format.
+func FormatForExtension(ext string) (Format, bool) {
+	for _, format := range formats {
+		for _, candidate := range format.Extensions {
+			if candidate == ext {
+				return format, true
+			}
+		}
+	}
+	return Format{}, false
+}
+
+// SupportedContentTypes lists the registered content types for an actionable
+// rejection. It is sorted so the message is stable.
+func SupportedContentTypes() []string {
+	out := make([]string, 0, len(formats))
+	for contentType := range formats {
+		out = append(out, contentType)
+	}
+	// The map is small; a stable order keeps the model-facing error identical.
+	for i := 1; i < len(out); i++ {
+		for j := i; j > 0 && out[j] < out[j-1]; j-- {
+			out[j], out[j-1] = out[j-1], out[j]
+		}
+	}
+	return out
+}

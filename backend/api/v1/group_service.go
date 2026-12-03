@@ -147,6 +147,14 @@ func (s *GroupService) DeleteGroup(ctx context.Context, request *connect.Request
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check scoped grant references"))
 	}
+	reportShares, err := s.store.CountReportSharesForGroup(ctx, email)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check report share references"))
+	}
+	if reportShares > 0 {
+		return nil, connect.NewError(connect.CodeFailedPrecondition,
+			errors.Errorf("group %q is still shared on %d report(s); revoke those shares first", email, reportShares))
+	}
 	if len(used) > 0 || len(scopes) > 0 {
 		names := make([]string, 0, len(used)+len(scopes))
 		for _, u := range used {

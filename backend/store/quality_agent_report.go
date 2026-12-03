@@ -49,8 +49,10 @@ type QualityAgentReportMessage struct {
 	EscalatedCount int32
 	OpenCaseCount  int32
 	BodyMarkdown   string
-	CreatedAt      time.Time
-	GeneratedAt    *time.Time
+	// ReportID points at the durable report artifact; 0 for a legacy row.
+	ReportID    int64
+	CreatedAt   time.Time
+	GeneratedAt *time.Time
 }
 
 const qualityAgentReportColumns = `id, resource_id, workspace_id, agent_id,
@@ -58,7 +60,7 @@ const qualityAgentReportColumns = `id, resource_id, workspace_id, agent_id,
 	covered_target_count, rule_count, execution_count, passed_count, warned_count,
 	failed_count, errored_count, new_issue_count, open_issue_count,
 	pending_proposal_count, repaired_count, escalated_count, open_case_count,
-	body_markdown, created_at, generated_at`
+	body_markdown, COALESCE(report_id, 0), created_at, generated_at`
 
 // CreateQualityAgentReport inserts one report row. The unique (agent, period) index
 // makes a retried tick converge on one report; an existing row is returned with
@@ -362,7 +364,7 @@ func scanQualityAgentReport(scanner interface{ Scan(dest ...any) error }) (*Qual
 		&message.WarnedCount, &message.FailedCount, &message.ErroredCount,
 		&message.NewIssueCount, &message.OpenIssueCount, &message.PendingProposalCount,
 		&message.RepairedCount, &message.EscalatedCount, &message.OpenCaseCount,
-		&message.BodyMarkdown, &message.CreatedAt, &generatedAt,
+		&message.BodyMarkdown, &message.ReportID, &message.CreatedAt, &generatedAt,
 	); err != nil {
 		return nil, err
 	}

@@ -3,6 +3,7 @@ package agentrunner
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	stderrors "errors"
 	"fmt"
@@ -12,12 +13,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/common/log"
 	"github.com/Ranxy/metaxisdata/backend/component/agent"
 	"github.com/Ranxy/metaxisdata/backend/component/agent/tool"
 	"github.com/Ranxy/metaxisdata/backend/component/agentsandbox"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentcapability"
 	"github.com/Ranxy/metaxisdata/backend/component/filestore"
+	reportcomponent "github.com/Ranxy/metaxisdata/backend/component/report"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -40,8 +43,6 @@ const (
 	// workspaceToolTimeout bounds one filesystem tool call. The files involved are
 	// capped by the workspace limits, so a call that exceeds this is stuck, not big.
 	workspaceToolTimeout = 15 * time.Second
-	// maxPublishedReportBytes is the largest report one publish may deliver.
-	maxPublishedReportBytes = agentsandbox.MaxPublishBytes
 )
 
 // workspaceProfile is the workspace capability: file tools and report publishing
@@ -60,6 +61,7 @@ func workspaceProfile() capabilityProfile {
 				"- Paths are relative to the workspace root. Use list_workspace_files, read_workspace_file, write_workspace_file, edit_workspace_file and search_workspace_files. Read a file before editing it.",
 				"- Do not put a number or a fact in the report that you did not read from a tool result. Check the draft against the tool results before publishing.",
 				"- Publish only the final report with publish_report, and attach the data files that belong with it via its files parameter. The owner reads the published report; do not repeat it in your reply.",
+				"- A Markdown report starts with a heading. An HTML report must be a static self-contained document: inline CSS and inline SVG only, no scripts, event handlers, iframes, forms, meta refresh or base tags.",
 				"- The workspace is temporary and may be reset when the server restarts. Anything the owner must keep has to be published before the wake ends.",
 				"",
 				"Files to the owner:",
@@ -224,10 +226,12 @@ func uploadWorkspaceFileSpec() toolSpec {
 func publishReportSpec() toolSpec {
 	return toolSpec{
 		name:        "publish_report",
-		description: "Publish the finished report to the owner. Reads the workspace file and delivers its exact text as the answer; call it once, only when the report is final. The owner reads the published report, so do not repeat it in your reply.",
+		description: "Publish the finished report to the owner as a durable report artifact. Reads the workspace file and delivers it as a report card the owner can reopen later; call it once, only when the report is final. The owner reads the report itself, so do not repeat it in your reply.",
 		parameters: map[string]any{"type": "object", "properties": map[string]any{
-			"path":  map[string]any{"type": "string", "description": "workspace-relative path of the final report"},
-			"files": deliverableFilesParameters("File ids returned by upload_workspace_file to deliver together with the report, in display order. The workspace's per-message limit applies (5 by default)."),
+			"path":    map[string]any{"type": "string", "description": "workspace-relative path of the final report"},
+			"title":   map[string]any{"type": "string", "description": "optional report title; the first heading or the file name is used when omitted"},
+			"summary": map[string]any{"type": "string", "description": "optional one-paragraph summary for the report list and card"},
+			"files":   deliverableFilesParameters("File ids returned by upload_workspace_file to deliver together with the report, in display order. The workspace's per-message limit applies (5 by default)."),
 		}, "required": []string{"path"}},
 		meta: publishReportMeta(),
 	}
@@ -610,8 +614,10 @@ func uploadReadError(err error, workspacePath string) error {
 // data files the model uploaded in the same wake.
 func (e *Engine) executePublishReport(ctx context.Context, session *store.QualityAgentSessionMessage, arguments string, control *wakeControl) (string, error) {
 	var input struct {
-		Path  string   `json:"path"`
-		Files []string `json:"files"`
+		Path    string   `json:"path"`
+		Title   string   `json:"title"`
+		Summary string   `json:"summary"`
+		Files   []string `json:"files"`
 	}
 	if err := json.Unmarshal([]byte(arguments), &input); err != nil {
 		return "", tool.NewError(tool.CodeInvalidArgument, "invalid publish_report arguments")
@@ -619,6 +625,9 @@ func (e *Engine) executePublishReport(ctx context.Context, session *store.Qualit
 	if control != nil && (control.report != nil || control.publishedReport) {
 		return "", tool.NewError(tool.CodeInvalidArgument,
 			"a report was already published in this wake; edit the file and publish it in a later wake")
+	}
+	if e.reports == nil {
+		return "", tool.NewError(tool.CodeUnavailable, "report storage is not configured on this deployment")
 	}
 	workspace, err := e.workspaceFor(session)
 	if err != nil {
@@ -628,22 +637,86 @@ func (e *Engine) executePublishReport(ctx context.Context, session *store.Qualit
 	if err != nil {
 		return "", workspaceError(err, input.Path)
 	}
+	format, ok := reportcomponent.FormatForExtension(strings.ToLower(filepath.Ext(input.Path)))
+	if !ok {
+		return "", tool.NewError(tool.CodeInvalidArgument,
+			fmt.Sprintf("unsupported report format %q; supported: .md, .html", filepath.Ext(input.Path)))
+	}
 	files, err := e.resolveDeliverableFiles(ctx, session, control, input.Files)
 	if err != nil {
 		return "", err
 	}
+	agent, err := e.store.GetQualityAgentByID(ctx, session.AgentID)
+	if err != nil {
+		return "", tool.NewError(tool.CodeInternal, "the agent could not be read for this report")
+	}
+	ownerPrincipalID := int32(0)
+	if agent != nil && agent.OwnerPrincipalID != nil {
+		ownerPrincipalID = *agent.OwnerPrincipalID
+	}
+	createdByPrincipalID := int32(0)
+	if agent != nil {
+		createdByPrincipalID = int32(agent.PrincipalID)
+	}
+	// The idempotency key hashes the raw file; the stored sha256 is the served
+	// bytes. A retried wake therefore finds the artifact it already created even
+	// if owner-facing citation normalization changed the stored copy.
+	sum := sha256.Sum256(content)
+	reportContent := content
+	if format.ContentType == "text/markdown" {
+		normalized, _ := e.normalizeOwnerText(ctx, session, string(content))
+		reportContent = []byte(normalized)
+	}
+	artifact, _, err := e.reports.Create(ctx, &reportcomponent.CreateInput{
+		WorkspaceID:          session.WorkspaceID,
+		OwnerPrincipalID:     ownerPrincipalID,
+		CreatedByPrincipalID: createdByPrincipalID,
+		AgentID:              session.AgentID,
+		SessionID:            session.ID,
+		Source:               reportcomponent.SourceAgent,
+		Title:                input.Title,
+		Summary:              input.Summary,
+		ContentType:          format.ContentType,
+		Content:              reportContent,
+		IdempotencyKey:       fmt.Sprintf("report-card:%s:%d:%s", session.ResourceID, session.WakeCount+1, hex.EncodeToString(sum[:])),
+	})
+	if err != nil {
+		return "", reportToolError(err)
+	}
 	// The engine writes the owner row when this tool's result event arrives:
 	// publishing from the tool goroutine would race the engine's transcript
-	// writes and could order the report before the tool call it answers.
+	// writes and could order the card before the tool call it answers.
 	if control != nil {
-		control.report = content
+		control.report = artifact
 		control.reportFiles = files
 	}
-	if len(files) > 0 {
-		return fmt.Sprintf("Published report %s to the owner (%s) with %d attached file(s).",
-			input.Path, humanBytes(int64(len(content))), len(files)), nil
+	return fmt.Sprintf("Published report %s (%s, %s) as %s with %d attached file(s).",
+		input.Path, artifact.Title, artifact.ContentType, humanBytes(artifact.SizeBytes), len(files)), nil
+}
+
+// reportToolError maps the report component's application errors onto the
+// model-facing tool vocabulary, so an unsupported format or a spent quota reads
+// as something the model can act on.
+func reportToolError(err error) error {
+	if err == nil {
+		return nil
 	}
-	return fmt.Sprintf("Published report %s to the owner (%s).", input.Path, humanBytes(int64(len(content)))), nil
+	var toolErr *tool.Error
+	if stderrors.As(err, &toolErr) {
+		return err
+	}
+	switch common.ErrorCode(err) {
+	case common.Invalid:
+		return tool.NewError(tool.CodeInvalidArgument, err.Error())
+	case common.SizeExceeded:
+		return tool.NewError(tool.CodeResourceExhausted, err.Error())
+	case common.NotImplemented:
+		return tool.NewError(tool.CodeUnavailable, err.Error())
+	case common.NotFound:
+		return tool.NewError(tool.CodeNotFound, err.Error())
+	default:
+		return tool.NewError(tool.CodeInternal, "the report could not be stored")
+	}
 }
 
 // humanBytes renders a compact size for a model-facing result.

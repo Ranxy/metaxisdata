@@ -114,6 +114,10 @@ const ROUTES = [
     tableTopMaxY: 200,
   },
   { path: "/data-quality/issues", name: "data quality issues", tableTopMaxY: 240 },
+  // The report directory is a card list, not a table; it carries the page header,
+  // the owned/by-agent filter and the cards only. The reading page needs a real
+  // report id, so its layout invariants are exercised by its page test instead.
+  { path: "/reports", name: "reports" },
   // The suggestion center carries the AI drafting job status strip above the
   // queue. The strip is a fixed two-row block (summary + the one live/recent
   // job) that never grows with the job history; the old collapsed header

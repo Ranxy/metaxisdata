@@ -39,6 +39,7 @@ func TestDeleteOrphanFileBlobsExcludesReferencedKeys(t *testing.T) {
 	require.Contains(t, deleteOrphanFileBlobsQuery, "b.created_at < $1")
 	require.Contains(t, deleteOrphanFileBlobsQuery, "NOT EXISTS")
 	require.Contains(t, deleteOrphanFileBlobsQuery, "f.blob_store = $2 AND f.blob_key = b.key")
+	require.Contains(t, deleteOrphanFileBlobsQuery, "r.blob_store = $2 AND r.blob_key = b.key")
 
 	cutoff := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
 	args := deleteOrphanFileBlobsArgs(cutoff, "pg")

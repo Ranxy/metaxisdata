@@ -29,6 +29,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentpolicy"
 	"github.com/Ranxy/metaxisdata/backend/component/filestore"
 	"github.com/Ranxy/metaxisdata/backend/component/llm"
+	reportcomponent "github.com/Ranxy/metaxisdata/backend/component/report"
 	"github.com/Ranxy/metaxisdata/backend/component/tools/quality"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/metrics"
@@ -182,6 +183,15 @@ type Engine struct {
 	// delivery tools stay available because attaching an already uploaded file
 	// does not need the backend.
 	fileStore *filestore.Registry
+	// reports creates the durable report artifact publish_report delivers. A
+	// process that does not wire it keeps the publish tool out of reach.
+	reports ReportCreator
+}
+
+// ReportCreator is the report component's create path, narrowed so the engine
+// stays independent of the storage backend.
+type ReportCreator interface {
+	Create(ctx context.Context, input *reportcomponent.CreateInput) (*store.ReportMessage, bool, error)
 }
 
 // AskNotice is one owner-facing question the lead just asked. RequestCount and
@@ -278,6 +288,12 @@ func (e *Engine) SetSandbox(sandbox *agentsandbox.Manager) {
 // claim an upload it cannot store.
 func (e *Engine) SetFileStore(fileStore *filestore.Registry) {
 	e.fileStore = fileStore
+}
+
+// SetReportCreator wires the durable report store. Without it publish_report
+// refuses: a card that names no artifact would be a dead link.
+func (e *Engine) SetReportCreator(creator ReportCreator) {
+	e.reports = creator
 }
 
 // NewEngine creates the deterministic engine.

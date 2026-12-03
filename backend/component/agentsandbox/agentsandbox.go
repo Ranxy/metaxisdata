@@ -32,8 +32,9 @@ const (
 	MaxSearchMatches = 100
 	// MaxListEntries bounds one List result.
 	MaxListEntries = 200
-	// MaxPublishBytes is the largest report ReadForPublish accepts.
-	MaxPublishBytes = 64 << 10
+	// MaxPublishBytes is the largest report ReadForPublish accepts. It matches
+	// the single-write ceiling so an agent can publish any file it could write.
+	MaxPublishBytes = MaxWriteBytes
 	// MaxUploadBytes is the hard ceiling of what the upload tool may copy out
 	// of a workspace. A workspace setting can only tighten it, never raise it.
 	MaxUploadBytes = MaxFileBytes

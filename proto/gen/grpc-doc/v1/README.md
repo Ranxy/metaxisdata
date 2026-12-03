@@ -219,6 +219,27 @@
   
     - [ExplainSQLService](#metaxisdata-v1-ExplainSQLService)
   
+- [v1/report_service.proto](#v1_report_service-proto)
+    - [GetReportContentRequest](#metaxisdata-v1-GetReportContentRequest)
+    - [GetReportContentResponse](#metaxisdata-v1-GetReportContentResponse)
+    - [GetReportRequest](#metaxisdata-v1-GetReportRequest)
+    - [ListReportShareCandidatesRequest](#metaxisdata-v1-ListReportShareCandidatesRequest)
+    - [ListReportShareCandidatesResponse](#metaxisdata-v1-ListReportShareCandidatesResponse)
+    - [ListReportsRequest](#metaxisdata-v1-ListReportsRequest)
+    - [ListReportsResponse](#metaxisdata-v1-ListReportsResponse)
+    - [Report](#metaxisdata-v1-Report)
+    - [ReportFormat](#metaxisdata-v1-ReportFormat)
+    - [ReportShare](#metaxisdata-v1-ReportShare)
+    - [ReportShareCandidate](#metaxisdata-v1-ReportShareCandidate)
+    - [ReportSharing](#metaxisdata-v1-ReportSharing)
+    - [SetReportSharingRequest](#metaxisdata-v1-SetReportSharingRequest)
+  
+    - [ReportListView](#metaxisdata-v1-ReportListView)
+    - [ReportSource](#metaxisdata-v1-ReportSource)
+    - [ReportViewer](#metaxisdata-v1-ReportViewer)
+  
+    - [ReportService](#metaxisdata-v1-ReportService)
+  
 - [v1/llm_service.proto](#v1_llm_service-proto)
     - [CreateLLMProviderProfileRequest](#metaxisdata-v1-CreateLLMProviderProfileRequest)
     - [DeleteLLMProviderProfileRequest](#metaxisdata-v1-DeleteLLMProviderProfileRequest)
@@ -4268,6 +4289,318 @@ LIST, HASH (https://www.postgresql.org/docs/current/ddl-partitioning.html)
 
 
 
+<a name="v1_report_service-proto"></a>
+<p align="right"><a href="#top">Top</a></p>
+
+## v1/report_service.proto
+
+
+
+<a name="metaxisdata-v1-GetReportContentRequest"></a>
+
+### GetReportContentRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/reports/{report} |
+
+
+
+
+
+
+<a name="metaxisdata-v1-GetReportContentResponse"></a>
+
+### GetReportContentResponse
+GetReportContentResponse carries the exact stored bytes. A report is bounded
+by the format&#39;s content limit, so one unary response is enough.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| content | [bytes](#bytes) |  |  |
+| content_type | [string](#string) |  |  |
+| sha256 | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-GetReportRequest"></a>
+
+### GetReportRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/reports/{report} |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListReportShareCandidatesRequest"></a>
+
+### ListReportShareCandidatesRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| parent | [string](#string) |  | Format: workspaces/{workspace}. &#34;workspaces/-&#34; is the current workspace. |
+| query | [string](#string) |  | A case-insensitive name search; empty returns the first page. |
+| page_size | [int32](#int32) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListReportShareCandidatesResponse"></a>
+
+### ListReportShareCandidatesResponse
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| candidates | [ReportShareCandidate](#metaxisdata-v1-ReportShareCandidate) | repeated |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListReportsRequest"></a>
+
+### ListReportsRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| parent | [string](#string) |  | Format: workspaces/{workspace}. &#34;workspaces/-&#34; is the current workspace. |
+| page_size | [int32](#int32) |  |  |
+| page_token | [string](#string) |  | An opaque offset token from a previous response. |
+| view | [ReportListView](#metaxisdata-v1-ReportListView) |  | UNSPECIFIED behaves as OWNED for a member and ALL for an administrator. |
+| agent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent}; required for REPORT_LIST_VIEW_AGENT. |
+| search | [string](#string) |  | A case-insensitive title search, optional. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListReportsResponse"></a>
+
+### ListReportsResponse
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| reports | [Report](#metaxisdata-v1-Report) | repeated |  |
+| next_page_token | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-Report"></a>
+
+### Report
+Report is one durable document an agent published.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/reports/{report} |
+| title | [string](#string) |  |  |
+| summary | [string](#string) |  | A short summary for the list and the card; may be empty. |
+| format | [ReportFormat](#metaxisdata-v1-ReportFormat) |  |  |
+| size_bytes | [int64](#int64) |  |  |
+| sha256 | [string](#string) |  | Lowercase hex SHA-256 of the stored bytes. |
+| source | [ReportSource](#metaxisdata-v1-ReportSource) |  |  |
+| agent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent}; empty for a report that does not belong to an agent. |
+| owner | [string](#string) |  | Format: users/{id}; the owner the report was published for. |
+| owner_display_name | [string](#string) |  | The owner&#39;s display name, for surfaces that cannot read the user directory. |
+| create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| period_start | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | The covered period, for a patrol or export report; unset otherwise. |
+| period_end | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| viewer_permissions | [string](#string) | repeated | What the caller may do with this report. Derived from the object decision, never from the workspace baseline. |
+| sharing | [ReportSharing](#metaxisdata-v1-ReportSharing) |  | Present only for the owner and administrators; another reader sees only shared_with_you. |
+| shared_with_you | [bool](#bool) |  | True when this report reached the caller through a share or workspace visibility rather than ownership. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ReportFormat"></a>
+
+### ReportFormat
+ReportFormat is the report&#39;s format capability: the stored content type and
+the viewer a client should use. It is deliberately a value, not an enum in
+the report row: a new format is a registry entry, not a schema migration.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| content_type | [string](#string) |  | The MIME content type as stored, for example &#34;text/markdown&#34;. |
+| viewer | [ReportViewer](#metaxisdata-v1-ReportViewer) |  | How a client should render it. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ReportShare"></a>
+
+### ReportShare
+ReportShare is one member a report is shared with.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| member | [string](#string) |  | Canonical member string: users/{id} or groups/{email}. |
+| member_type | [string](#string) |  | USER or GROUP, derived from the member prefix. |
+| display_name | [string](#string) |  | A display name for the picker; groups use their title. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ReportShareCandidate"></a>
+
+### ReportShareCandidate
+ReportShareCandidate is one selectable member.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| member | [string](#string) |  |  |
+| member_type | [string](#string) |  |  |
+| display_name | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ReportSharing"></a>
+
+### ReportSharing
+ReportSharing is a report&#39;s sharing state. It is returned only to the owner
+and administrators.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| shares | [ReportShare](#metaxisdata-v1-ReportShare) | repeated |  |
+| workspace_visible | [bool](#bool) |  | True means every signed-in workspace member may read the report. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-SetReportSharingRequest"></a>
+
+### SetReportSharingRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| report | [string](#string) |  | Format: workspaces/{workspace}/reports/{report} |
+| members | [string](#string) | repeated | The complete member list, replacing the current one. Each entry is a canonical users/{id} or groups/{email} string. |
+| workspace_visible | [bool](#bool) |  | True shares the report with every signed-in workspace member. |
+
+
+
+
+
+ 
+
+
+<a name="metaxisdata-v1-ReportListView"></a>
+
+### ReportListView
+ReportListView selects which reports a list returns.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| REPORT_LIST_VIEW_UNSPECIFIED | 0 |  |
+| REPORT_LIST_VIEW_OWNED | 1 | Reports the caller owns. |
+| REPORT_LIST_VIEW_AGENT | 2 | Reports one agent produced; pair it with agent. |
+| REPORT_LIST_VIEW_ALL | 3 | Every report in the workspace; only an administrator may use it. |
+| REPORT_LIST_VIEW_SHARED | 4 | Reports shared with the caller personally, through a group, or with the whole workspace; excludes the caller&#39;s own reports. |
+
+
+
+<a name="metaxisdata-v1-ReportSource"></a>
+
+### ReportSource
+ReportSource is what produced the report.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| REPORT_SOURCE_UNSPECIFIED | 0 |  |
+| REPORT_SOURCE_AGENT | 1 | An agent tool published a workspace file. |
+| REPORT_SOURCE_SYSTEM | 2 | A server-side generator rendered the document (patrol report, quality export). |
+| REPORT_SOURCE_USER | 3 | A person created it. |
+
+
+
+<a name="metaxisdata-v1-ReportViewer"></a>
+
+### ReportViewer
+ReportViewer is how a client should render the report. A value the client
+does not know falls back to REPORT_VIEWER_DOWNLOAD.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| REPORT_VIEWER_UNSPECIFIED | 0 |  |
+| REPORT_VIEWER_MARKDOWN | 1 |  |
+| REPORT_VIEWER_HTML | 2 |  |
+| REPORT_VIEWER_DOWNLOAD | 3 |  |
+
+
+ 
+
+ 
+
+
+<a name="metaxisdata-v1-ReportService"></a>
+
+### ReportService
+ReportService serves the durable reports an agent publishes to its owner.
+
+A report is an immutable document: a title, a format (content type), the
+exact bytes an agent wrote, and the owner it was published for. It has a
+stable URL and it outlives the conversation that delivered it. Reading a
+report is a bulk read of evidence, so the content RPC is separate from the
+metadata read and every method is permission-gated by the reports family.
+
+| Method Name | Request Type | Response Type | Description |
+| ----------- | ------------ | ------------- | ------------|
+| GetReport | [GetReportRequest](#metaxisdata-v1-GetReportRequest) | [Report](#metaxisdata-v1-Report) | Read one report&#39;s metadata. The owner and administrators may read; a caller who may not read the report gets NotFound. |
+| ListReports | [ListReportsRequest](#metaxisdata-v1-ListReportsRequest) | [ListReportsResponse](#metaxisdata-v1-ListReportsResponse) | List reports the caller may read. Members see the reports they own; an administrator may list every report in the workspace. |
+| GetReportContent | [GetReportContentRequest](#metaxisdata-v1-GetReportContentRequest) | [GetReportContentResponse](#metaxisdata-v1-GetReportContentResponse) | Read one report&#39;s exact bytes. Only a READY, non-deleted report answers; the response is bounded by the format&#39;s content limit. |
+| SetReportSharing | [SetReportSharingRequest](#metaxisdata-v1-SetReportSharingRequest) | [Report](#metaxisdata-v1-Report) | Replace a report&#39;s sharing: the member list and the workspace-visible switch. The owner and administrators may share; the write is audited. |
+| ListReportShareCandidates | [ListReportShareCandidatesRequest](#metaxisdata-v1-ListReportShareCandidatesRequest) | [ListReportShareCandidatesResponse](#metaxisdata-v1-ListReportShareCandidatesResponse) | Search the members a report may be shared with. This is the owner-facing picker&#39;s directory read: it returns display names and canonical member strings, never credentials, and is bounded. |
+
+ 
+
+
+
 <a name="v1_llm_service-proto"></a>
 <p align="right"><a href="#top">Top</a></p>
 
@@ -7625,6 +7958,7 @@ QualityAgentReport is one deterministic patrol report over an agent&#39;s scope.
 | repaired_count | [int32](#int32) |  | Work items the agent closed by itself inside the period, and the ones it escalated or froze. They are the report&#39;s answer to &#34;what did it fix&#34; and &#34;what is waiting for me&#34;; both were counted from the agent&#39;s own cases, not from the checks. |
 | escalated_count | [int32](#int32) |  |  |
 | open_case_count | [int32](#int32) |  | Work items still in progress when the report was generated. Not period-bounded. |
+| report | [string](#string) |  | The durable report artifact this row generated, when one exists. Format: workspaces/{workspace}/reports/{report}; empty for a legacy row that only carries body_markdown. |
 
 
 
@@ -7794,6 +8128,7 @@ after the session so a message always carries its parent in the name.)
 | audience | [QualityAgentMessageAudience](#metaxisdata-v1-QualityAgentMessageAudience) |  |  |
 | reply_to | [string](#string) |  | The ask or request this message answers; empty otherwise. |
 | attachments | [QualityAgentFile](#metaxisdata-v1-QualityAgentFile) | repeated | The files this message delivers, in render order. Only an owner-visible assistant row carries attachments; the field is a read projection of the stored file rows, and a file that was uploaded but never attached is not readable through the API. |
+| reports | [Report](#metaxisdata-v1-Report) | repeated | The reports this message delivers, in render order. Only an owner-visible assistant row carries reports; the field is a read projection of the message/report join, and a report that was created but never delivered is not readable through this field. |
 
 
 

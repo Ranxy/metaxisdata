@@ -30,6 +30,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/component/iam"
 	llmcomp "github.com/Ranxy/metaxisdata/backend/component/llm"
 	"github.com/Ranxy/metaxisdata/backend/component/notification"
+	reportcomponent "github.com/Ranxy/metaxisdata/backend/component/report"
 	"github.com/Ranxy/metaxisdata/backend/component/state"
 	"github.com/Ranxy/metaxisdata/backend/component/tools/quality"
 	"github.com/Ranxy/metaxisdata/backend/config"
@@ -212,6 +213,7 @@ func configureGrpcRouters(
 	oauthService := apiv1.NewOAuthService(stores, profile, stateCfg)
 	identityProviderService := apiv1.NewIdentityProviderService(stores)
 	connectedAppService := apiv1.NewConnectedAppService(stores, iamManager, stateCfg)
+	reportService := apiv1.NewReportService(stores, reportcomponent.NewService(stores, fileStore), iamManager)
 
 	onPanic := func(_ context.Context, s connect.Spec, _ http.Header, p any) error {
 		stack := stacktrace.TakeStacktrace(20 /* n */, 5 /* skip */)
@@ -304,6 +306,8 @@ func configureGrpcRouters(
 	connectHandlers[identityProviderPath] = identityProviderHandler
 	connectedAppPath, connectedAppHandler := v1connect.NewConnectedAppServiceHandler(connectedAppService, handlerOpts)
 	connectHandlers[connectedAppPath] = connectedAppHandler
+	reportPath, reportHandler := v1connect.NewReportServiceHandler(reportService, handlerOpts)
+	connectHandlers[reportPath] = reportHandler
 	// grpc reflection handlers.
 	reflector := grpcreflect.NewStaticReflector(
 		v1connect.AuthServiceName,
@@ -326,6 +330,7 @@ func configureGrpcRouters(
 		v1connect.IdentityProviderServiceName,
 		v1connect.ConnectedAppServiceName,
 		v1connect.DataQualityServiceName,
+		v1connect.ReportServiceName,
 	)
 	reflectPath, reflectHandler := grpcreflect.NewHandlerV1(reflector, connect.WithReadMaxBytes(maxConnectRequestBytes))
 	connectHandlers[reflectPath] = reflectHandler
@@ -401,6 +406,9 @@ func configureGrpcRouters(
 		return err
 	}
 	if err := v1pb.RegisterConnectedAppServiceHandler(ctx, mux, grpcConn); err != nil {
+		return err
+	}
+	if err := v1pb.RegisterReportServiceHandler(ctx, mux, grpcConn); err != nil {
 		return err
 	}
 	if err := v1pb.RegisterDataQualityServiceHandler(ctx, mux, grpcConn); err != nil {

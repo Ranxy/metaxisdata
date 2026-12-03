@@ -411,6 +411,22 @@
     {
       "name": "AuditLogsSearch",
       "id": "metaxisdata.auditLogs.search"
+    },
+    {
+      "name": "ReportsRead",
+      "id": "metaxisdata.reports.read"
+    },
+    {
+      "name": "ReportsManage",
+      "id": "metaxisdata.reports.manage"
+    },
+    {
+      "name": "ReportsManageAll",
+      "id": "metaxisdata.reports.manageAll"
+    },
+    {
+      "name": "ReportsComment",
+      "id": "metaxisdata.reports.comment"
     }
   ]
 }

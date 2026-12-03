@@ -17,6 +17,7 @@ import { LLMService } from "@/types/proto-es/v1/llm_service_pb";
 import { NotificationService } from "@/types/proto-es/v1/notification_service_pb";
 import { OAuthService } from "@/types/proto-es/v1/oauth_service_pb";
 import { OpenLineageService } from "@/types/proto-es/v1/openlineage_service_pb";
+import { ReportService } from "@/types/proto-es/v1/report_service_pb";
 import { RoleService } from "@/types/proto-es/v1/role_service_pb";
 import { SettingService } from "@/types/proto-es/v1/setting_service_pb";
 import { UserService } from "@/types/proto-es/v1/user_service_pb";
@@ -86,3 +87,4 @@ export const identityProviderClient = createClient(
   IdentityProviderService,
   transport
 );
+export const reportClient = createClient(ReportService, transport);

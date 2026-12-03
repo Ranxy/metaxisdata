@@ -104,6 +104,10 @@ func (*gatingStore) CreateQualityAgentAskAtomic(context.Context, *store.QualityA
 	return nil, nil
 }
 
+func (*gatingStore) SetQualityAgentReportReportID(context.Context, int64, string) error {
+	return nil
+}
+
 // The report runner is gated by the workspace runner switch, like the session,
 // enrollment and event paths.
 func TestRunOnceRespectsTheRunnerSwitch(t *testing.T) {

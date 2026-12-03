@@ -10,8 +10,17 @@
 -- this file is replayable on top of LATEST: every drop is IF EXISTS and every create is
 -- IF NOT EXISTS.
 
--- Children first: the file delivery tables reference the transcript and the session,
--- requests, asks, attention and enrollment reference the session.
+-- Children first: the report tables reference the transcript, the session and the
+-- report parent this rebuild replaces, and the patrol row's artifact column points at
+-- report; a replay on current LATEST drops them here and 0098 and later recreate them.
+-- Then the file delivery tables reference the transcript, and requests, asks, attention
+-- and enrollment reference the session.
+ALTER TABLE quality_agent_report DROP COLUMN IF EXISTS report_id;
+DROP TABLE IF EXISTS report_comment;
+DROP TABLE IF EXISTS report_share_link;
+DROP TABLE IF EXISTS report_share;
+DROP TABLE IF EXISTS quality_agent_message_report;
+DROP TABLE IF EXISTS report;
 DROP TABLE IF EXISTS quality_agent_message_attachment;
 DROP TABLE IF EXISTS quality_agent_file;
 DROP TABLE IF EXISTS quality_agent_request;

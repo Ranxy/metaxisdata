@@ -1280,6 +1280,14 @@ func (e *Engine) appendOwnerMessage(ctx context.Context, session *store.QualityA
 	return nil
 }
 
+// reportMessageIdempotencyKey is the identity of the owner row a publish writes.
+// The digest is hex, not raw bytes: the column is TEXT, and Postgres rejects a
+// binary digest as an invalid UTF-8 sequence, so a raw digest would fail the
+// delivery after the tool had already reported the report as published.
+func reportMessageIdempotencyKey(wake int32, artifact *store.ReportMessage, files []*store.QualityAgentFile) string {
+	return fmt.Sprintf("report:%d:%s:%x", wake, artifact.ResourceID, ownerMessageHash(artifact.ResourceID, files))
+}
+
 // ownerMessageIdempotencyKey is the identity of one owner chat message. A retried
 // delivery of the same wake and the same words (and files) finds the row it wrote; a
 // different message is a second publication.
@@ -1309,7 +1317,7 @@ func ownerMessageHash(content string, files []*store.QualityAgentFile) []byte {
 // text is exactly what it last edited, not a retelling. It writes an OWNER
 // assistant row with the report intent, which is the same row the owner
 // conversation already renders.
-func (e *Engine) publishReport(ctx context.Context, session *store.QualityAgentSessionMessage, content []byte, files []*store.QualityAgentFile, control *wakeControl) error {
+func (e *Engine) publishReport(ctx context.Context, session *store.QualityAgentSessionMessage, artifact *store.ReportMessage, files []*store.QualityAgentFile, control *wakeControl) error {
 	if !isLeadSession(session) {
 		return common.Errorf(common.NotAuthorized, "a report can be published only in the owner conversation")
 	}
@@ -1317,26 +1325,22 @@ func (e *Engine) publishReport(ctx context.Context, session *store.QualityAgentS
 		return common.Errorf(common.Conflict,
 			"a report was already published in this wake; edit the file and publish it in a later wake")
 	}
-	if strings.TrimSpace(string(content)) == "" {
-		return common.Errorf(common.Invalid, "the report is empty; write the report before publishing it")
+	if artifact == nil || artifact.ReadyAt == nil || artifact.DeletedAt != nil {
+		return common.Errorf(common.Invalid, "the published report is not readable")
 	}
-	if len(content) > maxPublishedReportBytes {
-		return common.Errorf(common.SizeExceeded,
-			"the report is too large (max %d bytes); shorten it or split it", maxPublishedReportBytes)
-	}
-	// Normalize the stored copy, not the idempotency key: a retried wake hashes the
-	// model's file bytes and must find the row it already wrote.
-	normalized, _ := e.normalizeOwnerText(ctx, session, string(content))
+	// The report body lives in the artifact; the owner row is the card that
+	// delivers it. Content stays empty so the owner does not read the same text
+	// twice.
 	_, err := e.appendMessage(ctx, session, &store.QualityAgentTranscriptMessage{
 		Wake:           session.WakeCount + 1,
 		Role:           storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
 		Origin:         storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL,
-		Content:        normalized,
 		SenderName:     "lead",
 		Intent:         storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_REPORT,
 		Audience:       storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
 		Attachments:    files,
-		IdempotencyKey: fmt.Sprintf("report:%d:%x", session.WakeCount+1, ownerMessageHash(string(content), files)),
+		Reports:        []*store.ReportMessage{artifact},
+		IdempotencyKey: reportMessageIdempotencyKey(session.WakeCount+1, artifact, files),
 	})
 	if err != nil {
 		return err

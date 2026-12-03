@@ -3,7 +3,6 @@
 package qualityagent
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -46,7 +45,7 @@ func TestQualityAgentHTTPServerWorkspaceReport(t *testing.T) {
 		}
 		for _, message := range conversation.Msg.GetQualityAgentConversationMessages() {
 			if message.GetIntent() == v1pb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_REPORT &&
-				strings.Contains(message.GetContent(), "Quality report") {
+				len(message.GetReports()) > 0 {
 				published = message
 				return true
 			}
@@ -56,8 +55,14 @@ func TestQualityAgentHTTPServerWorkspaceReport(t *testing.T) {
 		"the published report never reached the owner conversation: %s", f.env.ServerLogs())
 
 	require.Equal(t, v1pb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT, published.GetRole())
-	require.Contains(t, published.GetContent(), "# Quality report")
-	require.Contains(t, published.GetContent(), "- one fact")
+	require.Empty(t, published.GetContent(), "the report body lives in the artifact")
+	require.Len(t, published.GetReports(), 1)
+	reportName := published.GetReports()[0].GetName()
+	content, err := f.reports.GetReportContent(f.ctx, withToken(f.ownerToken,
+		&v1pb.GetReportContentRequest{Name: reportName}))
+	require.NoError(t, err)
+	require.Contains(t, string(content.Msg.GetContent()), "# Quality report")
+	require.Contains(t, string(content.Msg.GetContent()), "- one fact")
 
 	// The report is the answer: the model's closing sentence is written to the
 	// work-session transcript as an internal row, and the owner conversation never

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
 
@@ -701,4 +702,28 @@ func TestCancelAskDoesNotSpendTheWakesChatMessage(t *testing.T) {
 	require.NoError(t, err)
 	_, err = engine.replyOwner(context.Background(), lead, `{"message":"the settled update"}`, control)
 	require.NoError(t, err, "the notice does not spend the chat slot or start the window")
+}
+
+// A delivery key is written to a TEXT column, so its digest must be hex. A raw
+// SHA-256 digest is not valid UTF-8 and Postgres rejects the whole append, which
+// turned every published report into a failed delivery the model had already been
+// told had succeeded.
+func TestReportMessageIdempotencyKeyIsPrintableText(t *testing.T) {
+	t.Parallel()
+
+	artifact := &store.ReportMessage{ResourceID: "RptAbc12345"}
+	key := reportMessageIdempotencyKey(3, artifact, nil)
+	require.Equal(t, "report:3:RptAbc12345:"+fmt.Sprintf("%x", contentHash(artifact.ResourceID)), key)
+	require.Regexp(t, `^report:3:RptAbc12345:[0-9a-f]{16}$`, key)
+	require.True(t, utf8.ValidString(key))
+
+	first := &store.QualityAgentFile{ResourceID: "F1"}
+	second := &store.QualityAgentFile{ResourceID: "F2"}
+	require.Equal(t,
+		reportMessageIdempotencyKey(3, artifact, []*store.QualityAgentFile{first, second}),
+		reportMessageIdempotencyKey(3, artifact, []*store.QualityAgentFile{second, first}),
+		"file order must not change the delivery identity")
+	require.NotEqual(t, key,
+		reportMessageIdempotencyKey(3, artifact, []*store.QualityAgentFile{first}),
+		"attaching a file is a different delivery")
 }

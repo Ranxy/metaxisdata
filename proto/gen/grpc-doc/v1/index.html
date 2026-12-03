@@ -1009,6 +1009,85 @@
         
           
           <li>
+            <a href="#v1%2freport_service.proto">v1/report_service.proto</a>
+            <ul>
+              
+                <li>
+                  <a href="#metaxisdata.v1.GetReportContentRequest"><span class="badge">M</span>GetReportContentRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.GetReportContentResponse"><span class="badge">M</span>GetReportContentResponse</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.GetReportRequest"><span class="badge">M</span>GetReportRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ListReportShareCandidatesRequest"><span class="badge">M</span>ListReportShareCandidatesRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ListReportShareCandidatesResponse"><span class="badge">M</span>ListReportShareCandidatesResponse</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ListReportsRequest"><span class="badge">M</span>ListReportsRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ListReportsResponse"><span class="badge">M</span>ListReportsResponse</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.Report"><span class="badge">M</span>Report</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ReportFormat"><span class="badge">M</span>ReportFormat</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ReportShare"><span class="badge">M</span>ReportShare</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ReportShareCandidate"><span class="badge">M</span>ReportShareCandidate</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ReportSharing"><span class="badge">M</span>ReportSharing</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.SetReportSharingRequest"><span class="badge">M</span>SetReportSharingRequest</a>
+                </li>
+              
+              
+                <li>
+                  <a href="#metaxisdata.v1.ReportListView"><span class="badge">E</span>ReportListView</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ReportSource"><span class="badge">E</span>ReportSource</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ReportViewer"><span class="badge">E</span>ReportViewer</a>
+                </li>
+              
+              
+              
+                <li>
+                  <a href="#metaxisdata.v1.ReportService"><span class="badge">S</span>ReportService</a>
+                </li>
+              
+            </ul>
+          </li>
+        
+          
+          <li>
             <a href="#v1%2fllm_service.proto">v1/llm_service.proto</a>
             <ul>
               
@@ -13121,6 +13200,802 @@ together with provider_name. </p></td>
     
       
       <div class="file-heading">
+        <h2 id="v1/report_service.proto">v1/report_service.proto</h2><a href="#title">Top</a>
+      </div>
+      <p></p>
+
+      
+        <h3 id="metaxisdata.v1.GetReportContentRequest">GetReportContentRequest</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/reports/{report} </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.GetReportContentResponse">GetReportContentResponse</h3>
+        <p>GetReportContentResponse carries the exact stored bytes. A report is bounded</p><p>by the format's content limit, so one unary response is enough.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>content</td>
+                  <td><a href="#bytes">bytes</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>content_type</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>sha256</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.GetReportRequest">GetReportRequest</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/reports/{report} </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ListReportShareCandidatesRequest">ListReportShareCandidatesRequest</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>parent</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}. &#34;workspaces/-&#34; is the current workspace. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>query</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>A case-insensitive name search; empty returns the first page. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>page_size</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ListReportShareCandidatesResponse">ListReportShareCandidatesResponse</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>candidates</td>
+                  <td><a href="#metaxisdata.v1.ReportShareCandidate">ReportShareCandidate</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ListReportsRequest">ListReportsRequest</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>parent</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}. &#34;workspaces/-&#34; is the current workspace. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>page_size</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>page_token</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>An opaque offset token from a previous response. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>view</td>
+                  <td><a href="#metaxisdata.v1.ReportListView">ReportListView</a></td>
+                  <td></td>
+                  <td><p>UNSPECIFIED behaves as OWNED for a member and ALL for an administrator. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>agent</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgents/{agent}; required for
+REPORT_LIST_VIEW_AGENT. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>search</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>A case-insensitive title search, optional. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ListReportsResponse">ListReportsResponse</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>reports</td>
+                  <td><a href="#metaxisdata.v1.Report">Report</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>next_page_token</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.Report">Report</h3>
+        <p>Report is one durable document an agent published.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/reports/{report} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>title</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>summary</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>A short summary for the list and the card; may be empty. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>format</td>
+                  <td><a href="#metaxisdata.v1.ReportFormat">ReportFormat</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>size_bytes</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>sha256</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Lowercase hex SHA-256 of the stored bytes. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>source</td>
+                  <td><a href="#metaxisdata.v1.ReportSource">ReportSource</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>agent</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgents/{agent}; empty for a report
+that does not belong to an agent. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>owner</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: users/{id}; the owner the report was published for. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>owner_display_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The owner&#39;s display name, for surfaces that cannot read the user directory. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>create_time</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>period_start</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p>The covered period, for a patrol or export report; unset otherwise. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>period_end</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>viewer_permissions</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>What the caller may do with this report. Derived from the object decision,
+never from the workspace baseline. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>sharing</td>
+                  <td><a href="#metaxisdata.v1.ReportSharing">ReportSharing</a></td>
+                  <td></td>
+                  <td><p>Present only for the owner and administrators; another reader sees only
+shared_with_you. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>shared_with_you</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>True when this report reached the caller through a share or workspace
+visibility rather than ownership. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ReportFormat">ReportFormat</h3>
+        <p>ReportFormat is the report's format capability: the stored content type and</p><p>the viewer a client should use. It is deliberately a value, not an enum in</p><p>the report row: a new format is a registry entry, not a schema migration.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>content_type</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The MIME content type as stored, for example &#34;text/markdown&#34;. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>viewer</td>
+                  <td><a href="#metaxisdata.v1.ReportViewer">ReportViewer</a></td>
+                  <td></td>
+                  <td><p>How a client should render it. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ReportShare">ReportShare</h3>
+        <p>ReportShare is one member a report is shared with.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>member</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Canonical member string: users/{id} or groups/{email}. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>member_type</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>USER or GROUP, derived from the member prefix. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>display_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>A display name for the picker; groups use their title. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ReportShareCandidate">ReportShareCandidate</h3>
+        <p>ReportShareCandidate is one selectable member.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>member</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>member_type</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>display_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ReportSharing">ReportSharing</h3>
+        <p>ReportSharing is a report's sharing state. It is returned only to the owner</p><p>and administrators.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>shares</td>
+                  <td><a href="#metaxisdata.v1.ReportShare">ReportShare</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>workspace_visible</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>True means every signed-in workspace member may read the report. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.SetReportSharingRequest">SetReportSharingRequest</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>report</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/reports/{report} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>members</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The complete member list, replacing the current one. Each entry is a
+canonical users/{id} or groups/{email} string. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>workspace_visible</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>True shares the report with every signed-in workspace member. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+
+      
+        <h3 id="metaxisdata.v1.ReportListView">ReportListView</h3>
+        <p>ReportListView selects which reports a list returns.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>REPORT_LIST_VIEW_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>REPORT_LIST_VIEW_OWNED</td>
+                <td>1</td>
+                <td><p>Reports the caller owns.</p></td>
+              </tr>
+            
+              <tr>
+                <td>REPORT_LIST_VIEW_AGENT</td>
+                <td>2</td>
+                <td><p>Reports one agent produced; pair it with agent.</p></td>
+              </tr>
+            
+              <tr>
+                <td>REPORT_LIST_VIEW_ALL</td>
+                <td>3</td>
+                <td><p>Every report in the workspace; only an administrator may use it.</p></td>
+              </tr>
+            
+              <tr>
+                <td>REPORT_LIST_VIEW_SHARED</td>
+                <td>4</td>
+                <td><p>Reports shared with the caller personally, through a group, or with the
+whole workspace; excludes the caller&#39;s own reports.</p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.v1.ReportSource">ReportSource</h3>
+        <p>ReportSource is what produced the report.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>REPORT_SOURCE_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>REPORT_SOURCE_AGENT</td>
+                <td>1</td>
+                <td><p>An agent tool published a workspace file.</p></td>
+              </tr>
+            
+              <tr>
+                <td>REPORT_SOURCE_SYSTEM</td>
+                <td>2</td>
+                <td><p>A server-side generator rendered the document (patrol report, quality export).</p></td>
+              </tr>
+            
+              <tr>
+                <td>REPORT_SOURCE_USER</td>
+                <td>3</td>
+                <td><p>A person created it.</p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.v1.ReportViewer">ReportViewer</h3>
+        <p>ReportViewer is how a client should render the report. A value the client</p><p>does not know falls back to REPORT_VIEWER_DOWNLOAD.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>REPORT_VIEWER_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>REPORT_VIEWER_MARKDOWN</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>REPORT_VIEWER_HTML</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>REPORT_VIEWER_DOWNLOAD</td>
+                <td>3</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+
+      
+
+      
+        <h3 id="metaxisdata.v1.ReportService">ReportService</h3>
+        <p>ReportService serves the durable reports an agent publishes to its owner.</p><p>A report is an immutable document: a title, a format (content type), the</p><p>exact bytes an agent wrote, and the owner it was published for. It has a</p><p>stable URL and it outlives the conversation that delivered it. Reading a</p><p>report is a bulk read of evidence, so the content RPC is separate from the</p><p>metadata read and every method is permission-gated by the reports family.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Method Name</td><td>Request Type</td><td>Response Type</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>GetReport</td>
+                <td><a href="#metaxisdata.v1.GetReportRequest">GetReportRequest</a></td>
+                <td><a href="#metaxisdata.v1.Report">Report</a></td>
+                <td><p>Read one report&#39;s metadata. The owner and administrators may read; a
+caller who may not read the report gets NotFound.</p></td>
+              </tr>
+            
+              <tr>
+                <td>ListReports</td>
+                <td><a href="#metaxisdata.v1.ListReportsRequest">ListReportsRequest</a></td>
+                <td><a href="#metaxisdata.v1.ListReportsResponse">ListReportsResponse</a></td>
+                <td><p>List reports the caller may read. Members see the reports they own; an
+administrator may list every report in the workspace.</p></td>
+              </tr>
+            
+              <tr>
+                <td>GetReportContent</td>
+                <td><a href="#metaxisdata.v1.GetReportContentRequest">GetReportContentRequest</a></td>
+                <td><a href="#metaxisdata.v1.GetReportContentResponse">GetReportContentResponse</a></td>
+                <td><p>Read one report&#39;s exact bytes. Only a READY, non-deleted report answers;
+the response is bounded by the format&#39;s content limit.</p></td>
+              </tr>
+            
+              <tr>
+                <td>SetReportSharing</td>
+                <td><a href="#metaxisdata.v1.SetReportSharingRequest">SetReportSharingRequest</a></td>
+                <td><a href="#metaxisdata.v1.Report">Report</a></td>
+                <td><p>Replace a report&#39;s sharing: the member list and the workspace-visible
+switch. The owner and administrators may share; the write is audited.</p></td>
+              </tr>
+            
+              <tr>
+                <td>ListReportShareCandidates</td>
+                <td><a href="#metaxisdata.v1.ListReportShareCandidatesRequest">ListReportShareCandidatesRequest</a></td>
+                <td><a href="#metaxisdata.v1.ListReportShareCandidatesResponse">ListReportShareCandidatesResponse</a></td>
+                <td><p>Search the members a report may be shared with. This is the owner-facing
+picker&#39;s directory read: it returns display names and canonical member
+strings, never credentials, and is bounded.</p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+
+        
+          
+          
+          <h4>Methods with HTTP bindings</h4>
+          <table>
+            <thead>
+              <tr>
+                <td>Method Name</td>
+                <td>Method</td>
+                <td>Pattern</td>
+                <td>Body</td>
+              </tr>
+            </thead>
+            <tbody>
+            
+              
+              
+              <tr>
+                <td>GetReport</td>
+                <td>GET</td>
+                <td>/v1/{name=workspaces/*/reports/*}</td>
+                <td></td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>ListReports</td>
+                <td>GET</td>
+                <td>/v1/{parent=workspaces/*}/reports</td>
+                <td></td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>GetReportContent</td>
+                <td>GET</td>
+                <td>/v1/{name=workspaces/*/reports/*}:content</td>
+                <td></td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>SetReportSharing</td>
+                <td>POST</td>
+                <td>/v1/{report=workspaces/*/reports/*}:setSharing</td>
+                <td>*</td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>ListReportShareCandidates</td>
+                <td>GET</td>
+                <td>/v1/{parent=workspaces/*}/reports:shareCandidates</td>
+                <td></td>
+              </tr>
+              
+            
+            </tbody>
+          </table>
+          
+        
+    
+      
+      <div class="file-heading">
         <h2 id="v1/llm_service.proto">v1/llm_service.proto</h2><a href="#title">Top</a>
       </div>
       <p></p>
@@ -21969,6 +22844,15 @@ counted from the agent&#39;s own cases, not from the checks. </p></td>
                   <td><p>Work items still in progress when the report was generated. Not period-bounded. </p></td>
                 </tr>
               
+                <tr>
+                  <td>report</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The durable report artifact this row generated, when one exists. Format:
+workspaces/{workspace}/reports/{report}; empty for a legacy row that only
+carries body_markdown. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -22623,6 +23507,16 @@ returned none; never sent back to the provider. </p></td>
 assistant row carries attachments; the field is a read projection of the
 stored file rows, and a file that was uploaded but never attached is not
 readable through the API. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>reports</td>
+                  <td><a href="#metaxisdata.v1.Report">Report</a></td>
+                  <td>repeated</td>
+                  <td><p>The reports this message delivers, in render order. Only an owner-visible
+assistant row carries reports; the field is a read projection of the
+message/report join, and a report that was created but never delivered is
+not readable through this field. </p></td>
                 </tr>
               
             </tbody>

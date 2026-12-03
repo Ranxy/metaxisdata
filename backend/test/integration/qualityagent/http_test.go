@@ -28,6 +28,7 @@ type httpAgentFixture struct {
 	ctx          context.Context
 	env          *integrationenv.ServiceEnv
 	dataQuality  v1connect.DataQualityServiceClient
+	reports      v1connect.ReportServiceClient
 	settings     v1connect.SettingServiceClient
 	llm          v1connect.LLMServiceClient
 	users        v1connect.UserServiceClient
@@ -82,6 +83,7 @@ func newHTTPAgentFixtureWithOptions(t *testing.T, options httpAgentFixtureOption
 		ctx:         ctx,
 		env:         testEnv,
 		dataQuality: v1connect.NewDataQualityServiceClient(client, testEnv.BaseURL),
+		reports:     v1connect.NewReportServiceClient(client, testEnv.BaseURL),
 		settings:    v1connect.NewSettingServiceClient(client, testEnv.BaseURL),
 		llm:         v1connect.NewLLMServiceClient(client, testEnv.BaseURL),
 		users:       v1connect.NewUserServiceClient(client, testEnv.BaseURL),

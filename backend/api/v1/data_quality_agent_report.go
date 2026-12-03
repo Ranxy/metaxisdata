@@ -30,13 +30,19 @@ func (s *DataQualityService) ListQualityAgentReports(ctx context.Context, req *c
 	}
 	response := &v1pb.ListQualityAgentReportsResponse{}
 	for _, report := range reports {
+		reportResourceID := ""
+		if report.ReportID > 0 {
+			if linked, err := s.store.GetReportByID(ctx, report.ReportID); err == nil && linked != nil {
+				reportResourceID = linked.ResourceID
+			}
+		}
 		response.QualityAgentReports = append(response.QualityAgentReports,
-			convertQualityAgentReportToV1(workspaceID, agent.ResourceID, report))
+			convertQualityAgentReportToV1(workspaceID, agent.ResourceID, reportResourceID, report))
 	}
 	return connect.NewResponse(response), nil
 }
 
-func convertQualityAgentReportToV1(workspaceID, agentResourceID string, report *store.QualityAgentReportMessage) *v1pb.QualityAgentReport {
+func convertQualityAgentReportToV1(workspaceID, agentResourceID, reportResourceID string, report *store.QualityAgentReportMessage) *v1pb.QualityAgentReport {
 	if report == nil {
 		return nil
 	}
@@ -64,6 +70,9 @@ func convertQualityAgentReportToV1(workspaceID, agentResourceID string, report *
 		OpenCaseCount:        report.OpenCaseCount,
 		BodyMarkdown:         report.BodyMarkdown,
 		CreateTime:           timestamppb.New(report.CreatedAt),
+	}
+	if reportResourceID != "" {
+		view.Report = common.FormatReport(workspaceID, reportResourceID)
 	}
 	if report.GeneratedAt != nil {
 		view.GenerateTime = timestamppb.New(*report.GeneratedAt)
