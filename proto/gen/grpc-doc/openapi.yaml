@@ -9578,6 +9578,9 @@ paths:
                     type: string
                 - name: pageSize
                   in: query
+                  description: |-
+                    The bounded prefix search returns at most this many candidates and has no
+                     page token by design: narrow the query instead of paging a directory.
                   schema:
                     type: integer
                     format: int32
@@ -19217,6 +19220,7 @@ components:
                     type: string
                     format: date-time
                 viewerPermissions:
+                    readOnly: true
                     type: array
                     items:
                         type: string
@@ -19332,6 +19336,7 @@ components:
                     type: boolean
                     description: True when the body was edited after it was written.
                 viewerPermissions:
+                    readOnly: true
                     type: array
                     items:
                         type: string
@@ -19413,8 +19418,13 @@ components:
                     type: string
                     description: 'Canonical member string: users/{id} or groups/{email}.'
                 memberType:
+                    enum:
+                        - REPORT_SHARE_MEMBER_TYPE_UNSPECIFIED
+                        - REPORT_SHARE_MEMBER_TYPE_USER
+                        - REPORT_SHARE_MEMBER_TYPE_GROUP
                     type: string
-                    description: USER or GROUP, derived from the member prefix.
+                    description: The kind of principal the member names, derived from the member prefix.
+                    format: enum
                 displayName:
                     type: string
                     description: A display name for the picker; groups use their title.
@@ -19425,7 +19435,13 @@ components:
                 member:
                     type: string
                 memberType:
+                    enum:
+                        - REPORT_SHARE_MEMBER_TYPE_UNSPECIFIED
+                        - REPORT_SHARE_MEMBER_TYPE_USER
+                        - REPORT_SHARE_MEMBER_TYPE_GROUP
                     type: string
+                    description: The kind of principal the member names.
+                    format: enum
                 displayName:
                     type: string
             description: ReportShareCandidate is one selectable member.

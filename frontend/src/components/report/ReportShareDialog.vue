@@ -383,10 +383,11 @@ import { Switch } from "@/components/ui/switch";
 import { useErrorMessage } from "@/composables/useErrorHandler";
 import { useDebounced } from "@/composables/useTimers";
 import { notify } from "@/lib/notify";
-import type {
-  Report,
-  ReportShare,
-  ReportShareCandidate,
+import {
+  type Report,
+  type ReportShare,
+  type ReportShareCandidate,
+  ReportShareMemberType,
 } from "@/types/proto-es/v1/report_service_pb";
 import { formatDateTime } from "@/utils/datetime";
 import { publicReportPath } from "@/utils/report";
@@ -487,9 +488,9 @@ function memberLabel(member: ShareMember): string {
   return member.displayName || member.member;
 }
 
-function memberTypeLabel(memberType: string): string {
+function memberTypeLabel(memberType: ReportShareMemberType): string {
   return t(
-    memberType === "GROUP"
+    memberType === ReportShareMemberType.GROUP
       ? "report.sharing.memberType.group"
       : "report.sharing.memberType.user"
   );

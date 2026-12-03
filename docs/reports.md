@@ -35,7 +35,7 @@ Saving replaces the member list with the one shown. Sharing a report never grant
 A public link lets **anyone holding it** read the report without signing in. It is off by default; a workspace administrator enables **Settings → Data quality → Report links** first.
 
 - Creating a link (with an optional lifetime) shows the full URL **once**. If you lose it, rotate the link to get a new one — the old link stops working immediately.
-- The public page is read-only: it shows the report and lets the reader download it, but not the workspace's comments, and it cannot be commented on. While the report accepts comments the page offers to sign in, which lands in the workspace (the report list) where a report shared with the reader can be opened; a report with commenting turned off shows the read-only notice without that offer.
+- The public page is read-only: it shows the report and lets the reader download it, but not the workspace's comments, and it cannot be commented on. While the report accepts comments the read-only notice offers to sign in, which lands in the workspace (the report list) where a report shared with the reader can be opened; a report with commenting turned off shows the notice without that offer. The page header always carries the generic workspace sign-in.
 - Revoke the link, rotate it, or turn the workspace switch off to stop it working. Turning the switch off does not delete the link record, but every existing link answers "not found".
 - The page is served with `Cache-Control: no-store`, `X-Robots-Tag: noindex` and `Referrer-Policy: no-referrer`, and the server's request log redacts the token. Treat the URL itself as a credential: anyone who sees it can read the report until the link is revoked or expires.
 

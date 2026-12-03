@@ -122,6 +122,13 @@ func (s *Store) SetWorkspaceIamPolicy(ctx context.Context, policy *storepb.IamPo
 	}
 	defer tx.Rollback()
 
+	// A policy can name groups; lock them (in email order) before writing so a
+	// concurrent group delete either sees this binding or makes this write fail,
+	// never leaving a binding that names a deleted group.
+	if err := lockPolicyGroups(ctx, tx, policy); err != nil {
+		return nil, err
+	}
+
 	if err := upsertPolicyImpl(ctx, tx, &PolicyMessage{
 		ResourceType:      storepb.Policy_WORKSPACE,
 		Payload:           string(payload),
@@ -217,6 +224,36 @@ func (s *Store) patchWorkspaceIamPolicyImpl(ctx context.Context, txn *sql.Tx, pa
 		return err
 	}
 
+	return nil
+}
+
+// lockPolicyGroups takes a shared lock on every group the policy binds. A group
+// member that no longer exists fails the whole write with an actionable error:
+// silently storing it would leave a binding nothing can resolve.
+func lockPolicyGroups(ctx context.Context, tx *sql.Tx, policy *storepb.IamPolicy) error {
+	unique := make(map[string]bool)
+	for _, binding := range policy.GetBindings() {
+		for _, member := range binding.GetMembers() {
+			if !strings.HasPrefix(member, common.GroupPrefix) {
+				continue
+			}
+			email, err := common.GetGroupEmail(member)
+			if err != nil {
+				return common.Errorf(common.Invalid, "invalid group member %q", member)
+			}
+			unique[email] = true
+		}
+	}
+	emails := make([]string, 0, len(unique))
+	for email := range unique {
+		emails = append(emails, email)
+	}
+	slices.Sort(emails)
+	for _, email := range emails {
+		if err := lockGroupForBinding(ctx, tx, email); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

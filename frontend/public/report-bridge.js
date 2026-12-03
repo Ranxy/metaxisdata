@@ -23,6 +23,7 @@
   var MAX_QUOTE = 500;
   var MAX_HREF = 4097;
   var MAX_TEXT = 200;
+  var MAX_PATH = 1024;
   var MAX_REQUEST_ID = 64;
   var MAX_LOCATE_NODES = 5000;
   var SELECTION_DEBOUNCE_MS = 200;
@@ -139,6 +140,74 @@
     };
   }
 
+  // One segment of the CSS path: the tag and its index among same-tag
+  // siblings, which survives a reorder of the other tags around it.
+  function elementSegment(element) {
+    var tag = String(element.tagName || "").toLowerCase();
+    if (tag === "") {
+      return "";
+    }
+    var index = 1;
+    var sibling = element.previousElementSibling;
+    while (sibling) {
+      if (sibling.tagName === element.tagName) {
+        index += 1;
+      }
+      sibling = sibling.previousElementSibling;
+    }
+    return tag + ":nth-of-type(" + index + ")";
+  }
+
+  // The path from `body` to the element, or "" when the document is not a
+  // normal element tree. Bounded like every other payload.
+  function elementPath(element) {
+    if (!document.body || !element) {
+      return "";
+    }
+    if (element === document.body) {
+      return "body";
+    }
+    var segments = [];
+    var node = element;
+    while (node && node !== document.body) {
+      var segment = elementSegment(node);
+      if (segment === "") {
+        return "";
+      }
+      segments.unshift(segment);
+      node = node.parentElement;
+    }
+    if (node !== document.body) {
+      return "";
+    }
+    var path = "body";
+    for (var i = 0; i < segments.length; i++) {
+      path += " > " + segments[i];
+    }
+    return truncate(path, MAX_PATH);
+  }
+
+  // The innermost element whose normalized text holds the quote, walking up from
+  // the range's common ancestor. The path to it is what disambiguates a locate
+  // when the same quote appears more than once.
+  function quoteContainer(range, quote) {
+    var node = range.commonAncestorContainer;
+    if (node && node.nodeType !== 1) {
+      node = node.parentNode;
+    }
+    while (node) {
+      var text = normalizeText(node.textContent);
+      if (text !== "" && text.indexOf(quote) !== -1) {
+        return node;
+      }
+      if (node === document.body) {
+        break;
+      }
+      node = node.parentNode;
+    }
+    return null;
+  }
+
   function reportSelection() {
     if (mode !== "full") {
       return;
@@ -157,14 +226,17 @@
       }
       return;
     }
-    var rect = contentRect(selection.getRangeAt(0));
+    var range = selection.getRangeAt(0);
+    var rect = contentRect(range);
     if (!rect) {
       return;
     }
+    var needle = truncate(quote, MAX_QUOTE);
     hadSelection = true;
     post({
       type: "selection",
-      quote: truncate(quote, MAX_QUOTE),
+      quote: needle,
+      path: elementPath(quoteContainer(range, needle)),
       x: rect.x,
       y: rect.y,
       w: rect.w,
@@ -258,6 +330,31 @@
     return nearestToY(minimalContainers(candidates), nearY);
   }
 
+  // A path the parent stored with the anchor short-circuits the text search, but
+  // only while it still points at an element holding the quote: the same report
+  // may have been rebuilt, and a report is untrusted input even for its own
+  // selector, so this runs in a try/catch and the result is only ever measured.
+  function locateByPath(path, quote) {
+    if (typeof path !== "string" || path === "" || path.length > MAX_PATH) {
+      return null;
+    }
+    var element;
+    try {
+      element = document.querySelector(path);
+    } catch {
+      return null;
+    }
+    if (!element) {
+      return null;
+    }
+    var needle = truncate(normalizeText(quote), MAX_QUOTE);
+    if (needle === "") {
+      return null;
+    }
+    var text = normalizeText(element.textContent);
+    return text.indexOf(needle) === -1 ? null : element;
+  }
+
   function round(value) {
     return Math.round(value);
   }
@@ -271,7 +368,10 @@
       return;
     }
     var nearY = finiteNumber(data.nearY, NaN);
-    var target = locateQuote(data.quote, nearY);
+    var target = locateByPath(data.path, data.quote);
+    if (!target) {
+      target = locateQuote(data.quote, nearY);
+    }
     if (!target) {
       post({ type: "located", requestId: requestId, x: -1, y: 0, w: 0, h: 0 });
       return;

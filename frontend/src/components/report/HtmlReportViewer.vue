@@ -210,6 +210,20 @@ const highlightBox = computed(() => {
   };
 });
 
+/**
+ * Whether the iframe's next `load` is the one a document the parent installed
+ * causes. A report that navigates itself also fires `load`, and issuing a fresh
+ * nonce and epoch to that document would let it speak for the report the reader
+ * opened; only an expected load is activated.
+ */
+let expectedLoad = false;
+
+// `doc` changes before the iframe's srcdoc is patched, so the watcher has already
+// marked the coming load as the parent's by the time it fires.
+watch(doc, () => {
+  expectedLoad = true;
+});
+
 function clearBridgeTimer(): void {
   if (bridgeTimer !== undefined) {
     clearTimeout(bridgeTimer);
@@ -226,6 +240,17 @@ function armBridgeCheck(): void {
 }
 
 function onFrameLoad(): void {
+  const expected = expectedLoad;
+  expectedLoad = false;
+  if (!expected) {
+    // The report document navigated itself. It must not receive an activation,
+    // and whatever it might send carries no epoch the parent issued.
+    ready.value = false;
+    state.value = undefined;
+    clearBridgeTimer();
+    bridgeUnavailable.value = true;
+    return;
+  }
   bridgeUnavailable.value = false;
   // A rebuilt document has its own bridge: the previous document's readiness and
   // geometry must not authorise a locate on the new one, or hide a failed asset.

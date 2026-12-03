@@ -1146,6 +1146,10 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.v1.ReportShareMemberType"><span class="badge">E</span>ReportShareMemberType</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.ReportSource"><span class="badge">E</span>ReportSource</a>
                 </li>
               
@@ -13718,7 +13722,8 @@ creation order; a reply names its root through parent. </p></td>
                   <td>page_size</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>The bounded prefix search returns at most this many candidates and has no
+page token by design: narrow the query instead of paging a directory. </p></td>
                 </tr>
               
             </tbody>
@@ -14266,9 +14271,9 @@ fetches the bytes. </p></td>
               
                 <tr>
                   <td>member_type</td>
-                  <td><a href="#string">string</a></td>
+                  <td><a href="#metaxisdata.v1.ReportShareMemberType">ReportShareMemberType</a></td>
                   <td></td>
-                  <td><p>USER or GROUP, derived from the member prefix. </p></td>
+                  <td><p>The kind of principal the member names, derived from the member prefix. </p></td>
                 </tr>
               
                 <tr>
@@ -14304,9 +14309,9 @@ fetches the bytes. </p></td>
               
                 <tr>
                   <td>member_type</td>
-                  <td><a href="#string">string</a></td>
+                  <td><a href="#metaxisdata.v1.ReportShareMemberType">ReportShareMemberType</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>The kind of principal the member names. </p></td>
                 </tr>
               
                 <tr>
@@ -14759,6 +14764,35 @@ workspace&#39;s comments to an anonymous reader. </p></td>
                 <td>4</td>
                 <td><p>Reports shared with the caller personally, through a group, or with the
 whole workspace; excludes the caller&#39;s own reports.</p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.v1.ReportShareMemberType">ReportShareMemberType</h3>
+        <p>ReportShareMemberType is the kind of principal a share names. It is a closed</p><p>set, so it is an enum rather than the free-form string the API used first.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>REPORT_SHARE_MEMBER_TYPE_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>REPORT_SHARE_MEMBER_TYPE_USER</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>REPORT_SHARE_MEMBER_TYPE_GROUP</td>
+                <td>2</td>
+                <td><p></p></td>
               </tr>
             
           </tbody>

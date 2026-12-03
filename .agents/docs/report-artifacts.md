@@ -127,13 +127,15 @@ link, a READY report and the workspace switch, and `SharedReport` is its whiteli
 - `report_share` stores canonical members (`users/{id}`, `groups/{email}`), and
   workspace visibility is a boolean on the report row. Group membership is read live;
   a share never materializes its members.
-- A group may not be deleted while a report share names it, and that guard is one
-  transaction: `DeleteGroupWhenUnshared` locks the group row `FOR UPDATE`, counts
-  the shares under the lock and deletes only a zero count, while
-  `ReplaceReportShares` locks every named group `FOR SHARE` before inserting. The
-  two serialize instead of racing, so a share can never point at a deleted group
-  (nor resurrect access when the same email is re-created); the share write that
-  loses the race answers `FailedPrecondition` and changes nothing.
+- A group may not be deleted while anything still names it, and that guard is one
+  transaction: `DeleteGroupGuarded` locks the group row `FOR UPDATE` and, under the
+  lock, reads the report shares, the policy bindings and the scoped grants before
+  deleting anything. The writers take the other side by locking every group they
+  bind `FOR SHARE`: `ReplaceReportShares`, `SetWorkspaceIamPolicy` and
+  `CreateIamGrant`. The two sides serialize instead of racing, so a share, binding
+  or grant can never name a deleted group (nor resurrect access when the same
+  email is re-created); the writer that loses the race fails with an actionable
+  error and changes nothing.
 - The share picker's search (`ListReportShareCandidates`) is per-caller budgeted
   (`ReportShareCandidateRequestLimiter`) because it runs two unindexed `ILIKE`
   scans per call. The number is a loop bound, not a typing pacer — see
@@ -189,9 +191,14 @@ link, a READY report and the workspace switch, and `SharedReport` is its whiteli
   `char_offset` in the section's normalized text, and the locate picks the
   occurrence nearest that offset, so a selection on the second of two identical
   sentences lands on the right one. `block_index` is reserved (written as 0). HTML
-  anchors come from the bridge's `full` mode (normalized quote plus selection
-  center), and highlighting is a parent-page overlay in content coordinates — the
-  sandboxed document is never modified.
+  anchors come from the bridge's `full` mode: a normalized quote, the selection
+  center and the CSS path from `body` to the innermost element holding the quote.
+  The locate tries the path first (the child resolves it with `querySelector` in a
+  try/catch and only accepts an element that still contains the quote), so a
+  repeated quote resolves to the element the reader selected; the text search with
+  the selection center is the fallback. The parent bounds and character-filters
+  the path before forwarding it, and highlighting is a parent-page overlay in
+  content coordinates — the sandboxed document is never modified.
 
 ## Conversation card
 
@@ -255,7 +262,9 @@ blocks anything inline the report might still contain. The parent treats every b
 message as untrusted data, validates source/origin/marker/nonce/epoch, and only opens
 `http`/`https`/`mailto` links itself. Read-only mode forwards no selections; annotation
 mode turns on selection, locate and scroll messages, and the parent draws the highlight
-overlay.
+overlay. The parent activates only a document it installed: an iframe `load` that does
+not follow a `doc` change (a report that navigated itself) is never activated and is
+shown as the bridge-unavailable notice, so no new document gets a nonce/epoch.
 
 **Do not add a content route or relax the CSP for reports.** An interactive HTML report
 would be a separate format with its own response and policy; the current format is

@@ -245,21 +245,50 @@ func (s *Store) CreateGroup(ctx context.Context, group *GroupMessage) (*GroupMes
 	return group, nil
 }
 
-// DeleteGroupWhenUnshared deletes a group only when no report share names it.
-// The check and the delete are one transaction: the group row is locked FOR
-// UPDATE and the shares are counted under that lock, so a concurrent
-// ReplaceReportShares either commits its share first (this delete sees it and
-// refuses) or waits for this lock and then finds the group gone. Without the
-// lock the delete could pass the count and still race an incoming share, leaving
-// a row that points at the deleted group and resurrecting access if the email is
-// re-created.
+// lockGroupForBinding takes a shared row lock on a group a policy or grant write
+// is about to name, and refuses a group that no longer exists. The group delete
+// holds FOR UPDATE while it reads the references, so the two serialize: either
+// the binding commits first (the delete sees it) or the delete commits first and
+// this write fails instead of storing a reference nothing can resolve.
+func lockGroupForBinding(ctx context.Context, tx *sql.Tx, email string) error {
+	var lockedEmail string
+	if err := tx.QueryRowContext(ctx,
+		`SELECT email FROM user_group WHERE email = $1 FOR SHARE`, email).Scan(&lockedEmail); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return common.Errorf(common.Invalid, "group %q no longer exists; reload and try again", email)
+		}
+		return errors.Wrap(err, "failed to lock the group")
+	}
+	return nil
+}
+
+// GroupDeleteGuard reports what still names a group when a delete refuses.
+type GroupDeleteGuard struct {
+	// PolicyNames are the policy resources whose IAM bindings name the group.
+	PolicyNames []string
+	// GrantScopes are the scopes whose iam_grant row names the group.
+	GrantScopes []string
+	// ReportShares counts the reports shared with the group.
+	ReportShares int64
+}
+
+// DeleteGroupGuarded deletes a group only when nothing still names it: no IAM
+// policy binding, no scoped grant and no report share. The check and the delete
+// are one transaction: the group row is locked FOR UPDATE and every reference is
+// read under that lock, while the writers that can create one -- the workspace
+// policy, grant creation and ReplaceReportShares -- take FOR SHARE on the group
+// rows they bind. Either the reference commits first (this delete sees it and
+// refuses) or it waits for this lock and then fails because the group is gone.
+// Without the lock a check-then-delete could pass its reads and still race an
+// incoming binding, leaving a grant or share that names a deleted group (and
+// resurrecting it when the email is re-created).
 //
-// It reports whether a row was deleted and how many shares still reference it;
-// deleted=false with shared=0 means the group does not exist.
-func (s *Store) DeleteGroupWhenUnshared(ctx context.Context, email string) (deleted bool, shared int64, err error) {
+// It reports whether a row was deleted and what blocked it otherwise; deleted
+// false with an empty guard means the group does not exist.
+func (s *Store) DeleteGroupGuarded(ctx context.Context, email string) (deleted bool, guard GroupDeleteGuard, err error) {
 	tx, err := s.GetDB().BeginTx(ctx, nil)
 	if err != nil {
-		return false, 0, errors.Wrap(err, "failed to begin the group delete")
+		return false, GroupDeleteGuard{}, errors.Wrap(err, "failed to begin the group delete")
 	}
 	defer func() { _ = tx.Rollback() }()
 
@@ -267,24 +296,37 @@ func (s *Store) DeleteGroupWhenUnshared(ctx context.Context, email string) (dele
 	if err := tx.QueryRowContext(ctx,
 		`SELECT email FROM user_group WHERE email = $1 FOR UPDATE`, email).Scan(&lockedEmail); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return false, 0, nil
+			return false, GroupDeleteGuard{}, nil
 		}
-		return false, 0, errors.Wrap(err, "failed to lock the group")
+		return false, GroupDeleteGuard{}, errors.Wrap(err, "failed to lock the group")
 	}
+	member := common.FormatGroupEmail(email)
 	if err := tx.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM report_share WHERE member = $1`, "groups/"+email).Scan(&shared); err != nil {
-		return false, 0, errors.Wrap(err, "failed to count the group report shares")
+		`SELECT COUNT(*) FROM report_share WHERE member = $1`, member).Scan(&guard.ReportShares); err != nil {
+		return false, GroupDeleteGuard{}, errors.Wrap(err, "failed to count the group report shares")
 	}
-	if shared > 0 {
-		return false, shared, nil
+	policies, err := policiesUsingMember(ctx, tx, member)
+	if err != nil {
+		return false, GroupDeleteGuard{}, errors.Wrap(err, "failed to read the policies using the group")
+	}
+	for _, policy := range policies {
+		guard.PolicyNames = append(guard.PolicyNames, policy.Resource)
+	}
+	guard.GrantScopes, err = grantScopes(ctx, tx,
+		`SELECT resource_type, resource_id FROM iam_grant WHERE member = $1 ORDER BY id`, member)
+	if err != nil {
+		return false, GroupDeleteGuard{}, errors.Wrap(err, "failed to read the grants using the group")
+	}
+	if len(guard.PolicyNames) > 0 || len(guard.GrantScopes) > 0 || guard.ReportShares > 0 {
+		return false, guard, nil
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM user_group WHERE email = $1`, email); err != nil {
-		return false, 0, errors.Wrap(err, "failed to delete the group")
+		return false, GroupDeleteGuard{}, errors.Wrap(err, "failed to delete the group")
 	}
 	if err := tx.Commit(); err != nil {
-		return false, 0, errors.Wrap(err, "failed to commit the group delete")
+		return false, GroupDeleteGuard{}, errors.Wrap(err, "failed to commit the group delete")
 	}
 	s.groupCache.Remove(email)
 	s.bumpAuthorizationGeneration()
-	return true, 0, nil
+	return true, GroupDeleteGuard{}, nil
 }

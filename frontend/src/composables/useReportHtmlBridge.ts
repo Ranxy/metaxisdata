@@ -32,9 +32,16 @@ export const REPORT_BRIDGE_PARENT_MESSAGES = [
 export const REPORT_BRIDGE_MAX_QUOTE = 500;
 export const REPORT_BRIDGE_MAX_HREF = 4097;
 export const REPORT_BRIDGE_MAX_TEXT = 200;
+export const REPORT_BRIDGE_MAX_PATH = 1024;
 
 const MAX_REQUEST_ID = 64;
 const LOCATE_TIMEOUT_MS = 3000;
+/**
+ * The child builds its CSS path from tag names, `:nth-of-type(...)` and ` > `,
+ * so anything outside this set did not come from it and is dropped rather than
+ * passed on to a selector.
+ */
+const PATH_PATTERN = /^[A-Za-z0-9 >:#.()[\]_*+~="'-]*$/;
 const LINK_PROTOCOLS: ReadonlySet<string> = new Set([
   "http:",
   "https:",
@@ -61,6 +68,11 @@ export interface ReportHtmlRect {
 export interface ReportHtmlSelection {
   quote: string;
   rect: ReportHtmlRect;
+  /**
+   * A CSS path from `body` to the element holding the quote, bounded by
+   * {@link REPORT_BRIDGE_MAX_PATH}; "" when the child found none.
+   */
+  path: string;
 }
 
 export interface ReportHtmlLink {
@@ -96,8 +108,16 @@ export interface ReportHtmlBridge {
   whenReady: (timeoutMs?: number) => Promise<boolean>;
   /** Rotate the nonce and epoch for a new document; drops pending locates. */
   reset: () => void;
-  /** Locate a quote in the report; resolves null when missing or timed out. */
-  locate: (quote: string, nearY?: number) => Promise<ReportHtmlRect | null>;
+  /**
+   * Locate a quote in the report; resolves null when missing or timed out. An
+   * optional `path` narrows the search to the element the selection was made in,
+   * which is what picks the right occurrence of a repeated quote.
+   */
+  locate: (
+    quote: string,
+    nearY?: number,
+    path?: string
+  ) => Promise<ReportHtmlRect | null>;
   /** Scroll the report document to content coordinates. */
   scrollTo: (x: number, y: number) => void;
 }
@@ -127,6 +147,17 @@ function normalizeText(value: unknown): string {
 
 function finiteNumber(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+/** A bridge path, or "" when it is missing, oversized or not selector-shaped. */
+function normalizePath(value: unknown): string {
+  if (typeof value !== "string" || value === "") {
+    return "";
+  }
+  if (value.length > REPORT_BRIDGE_MAX_PATH || !PATH_PATTERN.test(value)) {
+    return "";
+  }
+  return value;
 }
 
 /** Whether the page may open `href` itself instead of the report navigating. */
@@ -238,6 +269,7 @@ export function useReportHtmlBridge(
         w: finiteNumber(data.w),
         h: finiteNumber(data.h),
       },
+      path: normalizePath(data.path),
     });
   }
 
@@ -366,9 +398,11 @@ export function useReportHtmlBridge(
 
   function locate(
     quote: string,
-    nearY = Number.NaN
+    nearY = Number.NaN,
+    path = ""
   ): Promise<ReportHtmlRect | null> {
     const needle = normalizeText(quote).slice(0, REPORT_BRIDGE_MAX_QUOTE);
+    const targetPath = normalizePath(path);
     if (needle === "" || !frameWindow()) {
       return Promise.resolve(null);
     }
@@ -385,6 +419,7 @@ export function useReportHtmlBridge(
         requestId,
         quote: needle,
         ...(Number.isFinite(nearY) ? { nearY } : {}),
+        ...(targetPath === "" ? {} : { path: targetPath }),
       });
       if (!sent) {
         pendingLocates.delete(requestId);

@@ -32,6 +32,9 @@ const FIXTURE = `<!doctype html>
     <p>Freshness on the inventory feed is still outside the agreed window.</p>
     <h2>Next steps</h2>
     <p>Retire the legacy duplicate rule and re-run the profile tomorrow.</p>
+    <h2>Repeats</h2>
+    <p id="duplicate-first">The same sentence appears twice in this report.</p>
+    <p id="duplicate-second">The same sentence appears twice in this report.</p>
   </body>
 </html>`;
 
@@ -39,6 +42,7 @@ const FIXTURE = `<!doctype html>
 const QUOTES = {
   selection: "Null rate on orders.customer_id fell to two percent.",
   locate: "Freshness on the inventory feed is still outside the agreed window.",
+  duplicate: "The same sentence appears twice in this report.",
 };
 
 /** What the driver reads through `window.__reportBridgeHarness`. */
@@ -49,8 +53,14 @@ interface ReportBridgeHarness {
   selections: () => ReportHtmlSelection[];
   /** Whether the viewer forwarded a collapsed selection. */
   cleared: () => boolean;
-  /** Locate a quote and return both the bridge answer and the drawn box. */
-  locate: (quote: string) => Promise<{
+  /**
+   * Locate a quote, optionally narrowed to the element path a selection
+   * recorded, and return both the bridge answer and the drawn box.
+   */
+  locate: (
+    quote: string,
+    path?: string
+  ) => Promise<{
     rect: ReportHtmlRect | null;
     box: { width: number; height: number } | null;
   }>;
@@ -66,7 +76,11 @@ declare global {
 /** The viewer's exposed surface, as the page's own template ref sees it. */
 interface HtmlViewerApi {
   state?: ReportHtmlViewState;
-  locate: (quote: string, nearY?: number) => Promise<ReportHtmlRect | null>;
+  locate: (
+    quote: string,
+    nearY?: number,
+    path?: string
+  ) => Promise<ReportHtmlRect | null>;
 }
 
 const selections = ref<ReportHtmlSelection[]>([]);
@@ -86,7 +100,10 @@ function nextFrame(): Promise<void> {
   });
 }
 
-async function locate(quote: string): Promise<{
+async function locate(
+  quote: string,
+  path = ""
+): Promise<{
   rect: ReportHtmlRect | null;
   box: { width: number; height: number } | null;
 }> {
@@ -94,7 +111,7 @@ async function locate(quote: string): Promise<{
   if (target === undefined) {
     return { rect: null, box: null };
   }
-  const rect = (await target.locate(quote)) ?? null;
+  const rect = (await target.locate(quote, undefined, path)) ?? null;
   if (rect !== null) {
     highlight.value = rect;
     await nextTick();
@@ -150,6 +167,7 @@ window.__reportBridgeHarness = {
   selections: () =>
     selections.value.map((selection) => ({
       quote: selection.quote,
+      path: selection.path,
       rect: {
         x: selection.rect.x,
         y: selection.rect.y,

@@ -64,7 +64,24 @@ func (s *Store) CreateIamGrant(ctx context.Context, message *IamGrantMessage) (*
 	if message.CreatedAt.IsZero() {
 		message.CreatedAt = time.Now().UTC()
 	}
-	row := s.GetDB().QueryRowContext(ctx, `
+	tx, err := s.GetDB().BeginTx(ctx, nil)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to begin the grant transaction")
+	}
+	defer func() { _ = tx.Rollback() }()
+	// A grant can name a group; lock it before inserting so a concurrent group
+	// delete serializes with this write instead of leaving a grant that names a
+	// deleted group.
+	if strings.HasPrefix(message.Member, common.GroupPrefix) {
+		email, err := common.GetGroupEmail(message.Member)
+		if err != nil {
+			return nil, common.Errorf(common.Invalid, "invalid group member %q", message.Member)
+		}
+		if err := lockGroupForBinding(ctx, tx, email); err != nil {
+			return nil, err
+		}
+	}
+	row := tx.QueryRowContext(ctx, `
 		INSERT INTO iam_grant
 			(resource_type, resource_id, role, member, condition, created_by, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -77,6 +94,9 @@ func (s *Store) CreateIamGrant(ctx context.Context, message *IamGrantMessage) (*
 			return nil, common.Errorf(common.Conflict, "the grant already exists")
 		}
 		return nil, errors.Wrap(err, "failed to create the iam grant")
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, errors.Wrap(err, "failed to commit the iam grant")
 	}
 	s.bumpAuthorizationGeneration()
 	return created, nil

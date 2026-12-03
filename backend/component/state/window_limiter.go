@@ -171,8 +171,11 @@ func newReportShareRequestLimiter() *WindowLimiter {
 }
 
 // newReportShareTokenRequestLimiter bounds anonymous public report reads per
-// token digest. The key is a digest the server computed, not a caller string, so
-// it cannot be steered to evict other keys.
+// token digest. The digest is derived from a token the caller supplies, so a
+// caller can invent keys; that cannot buy budget. A bucket only matters while
+// its one-minute window is open, the capacity is far above what the global
+// budget admits in a window, and evicting a full bucket would only reset the
+// evictor's own spent quota.
 func newReportShareTokenRequestLimiter() *WindowLimiter {
 	return newWindowLimiter(reportShareTokenLimit, reportShareTokenGlobalLimit)
 }

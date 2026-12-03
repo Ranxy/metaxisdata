@@ -496,6 +496,73 @@ async function runCheck(cdp, harnessURL) {
   );
   console.log("  · collapsing the selection cleared the draft");
 
+  // The same sentence twice: a selection records the element path, and a locate
+  // narrowed by it lands on the paragraph the reader selected rather than the
+  // first identical one.
+  await page.evaluate(
+    childSession,
+    `(() => {
+      const target = document.querySelector("#duplicate-second");
+      if (!target) throw new Error("the fixture's repeated paragraph is missing");
+      const range = document.createRange();
+      range.selectNodeContents(target);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    })()`
+  );
+  const duplicate = await waitFor(
+    "the repeated-quote selection",
+    async () => {
+      const list = await page.evaluate(
+        page.sessionId,
+        "window.__reportBridgeHarness.selections()"
+      );
+      return Array.isArray(list) && list.length > 1
+        ? list[list.length - 1]
+        : undefined;
+    },
+    { kind: "regression" }
+  );
+  assert(
+    duplicate.quote === quotes.duplicate,
+    `the repeated selection quote is ${JSON.stringify(duplicate.quote)}`
+  );
+  assert(
+    typeof duplicate.path === "string" && duplicate.path !== "",
+    "the selection records the containing element's path"
+  );
+  const byPath = await page.evaluate(
+    page.sessionId,
+    `window.__reportBridgeHarness.locate(${JSON.stringify(quotes.duplicate)}, ${JSON.stringify(duplicate.path)})`,
+    { awaitPromise: true }
+  );
+  const byText = await page.evaluate(
+    page.sessionId,
+    `window.__reportBridgeHarness.locate(${JSON.stringify(quotes.duplicate)})`,
+    { awaitPromise: true }
+  );
+  assert(
+    byPath !== null && byPath.rect !== null,
+    "the path-narrowed locate found nothing"
+  );
+  assert(
+    Math.abs(byPath.rect.y - duplicate.rect.y) <= 2,
+    `the path-narrowed locate landed at ${JSON.stringify(byPath.rect)}, want the selected paragraph at ${JSON.stringify(duplicate.rect)}`
+  );
+  assert(
+    byText !== null && byText.rect !== null,
+    "the text-only locate found nothing"
+  );
+  assert(
+    Math.abs(byText.rect.y - duplicate.rect.y) > 2,
+    "without the path the first identical paragraph must be picked, proving the path decides"
+  );
+  console.log(
+    `  · a repeated quote locates by path at y=${Math.round(byPath.rect.y)} (text-only picks y=${Math.round(byText.rect.y)})`
+  );
+
   return page;
 }
 

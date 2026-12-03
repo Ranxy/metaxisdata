@@ -3,6 +3,7 @@ import {
   REPORT_BRIDGE_CHILD_MESSAGES,
   REPORT_BRIDGE_MARKER,
   REPORT_BRIDGE_MAX_HREF,
+  REPORT_BRIDGE_MAX_PATH,
   REPORT_BRIDGE_MAX_QUOTE,
   REPORT_BRIDGE_MAX_TEXT,
   REPORT_BRIDGE_PARENT_MESSAGES,
@@ -45,6 +46,7 @@ describe("report bridge asset", () => {
     expect(bridgeSource).toContain(`MAX_QUOTE = ${REPORT_BRIDGE_MAX_QUOTE}`);
     expect(bridgeSource).toContain(`MAX_HREF = ${REPORT_BRIDGE_MAX_HREF}`);
     expect(bridgeSource).toContain(`MAX_TEXT = ${REPORT_BRIDGE_MAX_TEXT}`);
+    expect(bridgeSource).toContain(`MAX_PATH = ${REPORT_BRIDGE_MAX_PATH}`);
     expect(bridgeSource).toContain("MAX_LOCATE_NODES = 5000");
     expect(bridgeSource).toContain("truncate(");
     expect(bridgeSource).toContain("normalizeText(");
@@ -64,6 +66,18 @@ describe("report bridge asset", () => {
     expect(bridgeSource).toContain("getBoundingClientRect()");
     expect(bridgeSource).toContain("scrollX()");
     expect(bridgeSource).toContain("scrollY()");
+  });
+
+  it("records and reuses a selection's element path without trusting it", () => {
+    // The selection carries the path from body to the selected element...
+    expect(bridgeSource).toContain('" > "');
+    expect(bridgeSource).toContain(":nth-of-type(");
+    expect(bridgeSource).toContain("path: elementPath(");
+    // ...and a locate resolves it only inside the sandbox, never throwing on a
+    // selector the parent supplied.
+    expect(bridgeSource).toContain("document.querySelector(path)");
+    expect(bridgeSource).toContain("locateByPath(data.path, data.quote)");
+    expect(bridgeSource).toContain("locateByPath(path, quote)");
   });
 
   it("streams geometry after activation only", () => {
