@@ -227,7 +227,7 @@ func (s *Store) SearchReportShareCandidates(ctx context.Context, query string, l
 		 FROM user_group
 		 WHERE email ILIKE $1 OR name ILIKE $1
 		 ORDER BY name LIMIT $2)
-		LIMIT $3`, like, limit, limit*2)
+		LIMIT $3`, like, limit, limit)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to search the share candidates")
 	}

@@ -236,22 +236,28 @@ func TestQualityReportFingerprintIsStableAcrossSaves(t *testing.T) {
 		return buildQualityReport(qualityReportWorkspaceFixture(), qualityReportTrendPointsFixture(),
 			qualityReportFailedExecutionsFixture(), nil, windowStart, generatedAt, generatedBy)
 	}
-	fingerprintAt := func(report *qualityreport.Report) string {
+	fingerprintAt := func(language string, report *qualityreport.Report) string {
 		t.Helper()
-		fingerprint, err := qualityReportFingerprint("en-US", report)
+		fingerprint, err := qualityReportFingerprint(language, report)
 		require.NoError(t, err)
 		require.Len(t, fingerprint, 2*sha256.Size)
 		return fingerprint
 	}
 	generatedAt := time.Date(2026, time.October, 31, 9, 30, 0, 0, time.UTC)
-	first := fingerprintAt(reportAt(windowStart, generatedAt, "admin@example.com"))
-	require.Equal(t, first, fingerprintAt(reportAt(windowStart, generatedAt.Add(time.Second), "")),
+	first := fingerprintAt("en-US", reportAt(windowStart, generatedAt, "admin@example.com"))
+	require.Equal(t, first, fingerprintAt("en-US", reportAt(windowStart, generatedAt.Add(time.Second), "")),
 		"a save one second later, attributed differently, is the same content")
-	require.NotEqual(t, first, fingerprintAt(reportAt(windowStart.AddDate(0, 0, 1), generatedAt, "admin@example.com")),
+	require.Equal(t, first, fingerprintAt("en", reportAt(windowStart, generatedAt, "admin@example.com")),
+		"the renderer normalises an English variant, so it names the same content")
+	require.Equal(t, first, fingerprintAt("xx", reportAt(windowStart, generatedAt, "admin@example.com")),
+		"an unknown language falls back to English, so it names the same content")
+	require.NotEqual(t, first, fingerprintAt("en-US", reportAt(windowStart.AddDate(0, 0, 1), generatedAt, "admin@example.com")),
 		"the next UTC day covers another window")
+	require.NotEqual(t, first, fingerprintAt("zh-CN", reportAt(windowStart, generatedAt, "admin@example.com")),
+		"another language is another document")
 	changed := reportAt(windowStart, generatedAt, "admin@example.com")
 	changed.Rules = changed.Rules[:1]
-	require.NotEqual(t, first, fingerprintAt(changed), "changed evidence is another content")
+	require.NotEqual(t, first, fingerprintAt("en-US", changed), "changed evidence is another content")
 }
 
 // An orphaned target has no resolution and no live columns, so the report keeps

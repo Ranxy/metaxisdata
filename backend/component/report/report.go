@@ -130,14 +130,8 @@ func (s *Service) Create(ctx context.Context, input *CreateInput) (*store.Report
 			// A retried publish may find the row a crashed previous attempt left
 			// PENDING. The bytes are the same input, so finish the two-phase write
 			// instead of returning an unreadable artifact.
-			if existing.ReadyAt == nil {
-				if err := s.putContent(ctx, existing.BlobStore, existing.BlobKey, input.Content); err != nil {
-					return nil, false, err
-				}
-				if err := s.store.MarkReportReady(ctx, existing.ID); err != nil {
-					return nil, false, err
-				}
-				existing.ReadyAt = ptrTime(time.Now())
+			if err := s.finishPending(ctx, existing, input.Content); err != nil {
+				return nil, false, err
 			}
 			return existing, false, nil
 		}
@@ -182,6 +176,14 @@ func (s *Service) Create(ctx context.Context, input *CreateInput) (*store.Report
 		return nil, false, err
 	}
 	if !created {
+		// A concurrent producer holding the same key won the insert after our own
+		// lookup found nothing, so its row may still be PENDING (it is writing the
+		// bytes now). Answering success for a report no read can open is a broken
+		// retry: finish the write ourselves. The key names the same input, so either
+		// writer's bytes are the right ones.
+		if err := s.finishPending(ctx, message, input.Content); err != nil {
+			return nil, false, err
+		}
 		return message, false, nil
 	}
 	if err := s.putContent(ctx, message.BlobStore, message.BlobKey, input.Content); err != nil {
@@ -197,6 +199,23 @@ func (s *Service) Create(ctx context.Context, input *CreateInput) (*store.Report
 	message.ReadyAt = ptrTime(time.Now())
 	s.metrics.ObserveReportCreated(string(input.Source))
 	return message, true, nil
+}
+
+// finishPending completes the two-phase write an earlier or concurrent attempt
+// left behind. The bytes are the same input, so writing them again is safe; a
+// READY row is left alone.
+func (s *Service) finishPending(ctx context.Context, message *store.ReportMessage, content []byte) error {
+	if message == nil || message.ReadyAt != nil {
+		return nil
+	}
+	if err := s.putContent(ctx, message.BlobStore, message.BlobKey, content); err != nil {
+		return err
+	}
+	if err := s.store.MarkReportReady(ctx, message.ID); err != nil {
+		return err
+	}
+	message.ReadyAt = ptrTime(time.Now())
+	return nil
 }
 
 // PatrolReportIdempotencyKey is the dedupe key both the patrol runner and the

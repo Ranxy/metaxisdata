@@ -52,6 +52,37 @@ function renderReport(): HTMLElement {
   return root;
 }
 
+/** Selects from one text node (matched by a snippet) to another. */
+function selectAcross(
+  root: HTMLElement,
+  from: { text: string; offset: number },
+  to: { text: string; offset: number }
+): void {
+  const nodes: Text[] = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    nodes.push(node as Text);
+  }
+  const find = (snippet: string, offset: number): [Text, number] => {
+    for (const node of nodes) {
+      const value = node.textContent ?? "";
+      const index = value.indexOf(snippet);
+      if (index >= 0) {
+        return [node, index + offset];
+      }
+    }
+    throw new Error(`text ${snippet} not found`);
+  };
+  const [startNode, startOffset] = find(from.text, from.offset);
+  const [endNode, endOffset] = find(to.text, to.offset);
+  const range = document.createRange();
+  range.setStart(startNode, startOffset);
+  range.setEnd(endNode, endOffset);
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+}
+
 /** Selects the text node that holds `text` from `start` for `length` characters. */
 function selectText(root: HTMLElement, text: string): void {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -279,6 +310,87 @@ describe("locateMarkdownAnchor", () => {
     });
     expect(located.heading?.textContent).toBe("Overview");
     expect(located.range).toBeDefined();
+    root.remove();
+  });
+
+  it("locates a quote that crosses inline punctuation with no whitespace", () => {
+    // `**important**` renders as separate inline nodes with no space before the
+    // colon; the stored quote must still be findable in the locate haystack.
+    const root = document.createElement("div");
+    root.innerHTML =
+      "<h2>Summary</h2><p><span>This is </span><strong>important</strong><span>: read it carefully.</span></p>";
+    document.body.appendChild(root);
+    selectAcross(
+      root,
+      { text: "important", offset: 0 },
+      { text: ": read", offset: 1 }
+    );
+    const info = anchorForMarkdownSelection(root);
+    expect(info?.anchor.quote).toBe("important:");
+    const located = locateMarkdownAnchor(root, {
+      ...info?.anchor,
+    });
+    expect(located.range).toBeDefined();
+    root.remove();
+  });
+
+  it("locates a CJK quote that crosses inline emphasis", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "<h2>摘要</h2><p>第二段<strong>重要</strong>事项。</p>";
+    document.body.appendChild(root);
+    selectAcross(
+      root,
+      { text: "重要", offset: 0 },
+      { text: "事项。", offset: 3 }
+    );
+    const info = anchorForMarkdownSelection(root);
+    expect(info?.anchor.quote).toBe("重要事项。");
+    const located = locateMarkdownAnchor(root, {
+      ...info?.anchor,
+    });
+    expect(located.range).toBeDefined();
+    root.remove();
+  });
+
+  it("locates a quote that spans two blocks", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "<h2>Two</h2><p>First line.</p><p>Second line.</p>";
+    document.body.appendChild(root);
+    selectAcross(
+      root,
+      { text: "First line.", offset: 0 },
+      { text: "Second line.", offset: 12 }
+    );
+    const info = anchorForMarkdownSelection(root);
+    expect(info?.anchor.quote).toBe("First line. Second line.");
+    const located = locateMarkdownAnchor(root, {
+      ...info?.anchor,
+    });
+    expect(located.range).toBeDefined();
+    root.remove();
+  });
+
+  it("scrolls the located quote into view, not only its section heading", () => {
+    const root = document.createElement("div");
+    root.innerHTML =
+      "<h2>Long</h2><p>lead</p><p>more</p><p>the target sentence</p>";
+    document.body.appendChild(root);
+    const scrolled: Element[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element): void {
+      scrolled.push(this);
+    };
+    try {
+      selectText(root, "the target sentence");
+      const info = anchorForMarkdownSelection(root);
+      const located = locateMarkdownAnchor(root, { ...info?.anchor });
+      expect(located.range).toBeDefined();
+      expect(scrolled).toHaveLength(1);
+      expect(scrolled[0].tagName).toBe("P");
+      expect(scrolled[0].textContent).toContain("the target sentence");
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
     root.remove();
   });
 

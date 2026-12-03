@@ -265,7 +265,11 @@ func IsSensitiveAuditField(key string) bool {
 		// echoes it back as quoted_text. The report body is exactly as permanent-
 		// ledger-sensitive as the comment body: it can carry failed-sample-derived
 		// data, and the ledger is kept forever, so neither spelling may be stored.
-		"quote", "quotedtext", "quoted_text":
+		// The same applies to the other report-derived free text: a comment
+		// anchor's section_label is the document's heading, and a report's summary
+		// is producer prose. Redacting every field named summary over-redacts other
+		// messages' summaries, which is the safer trade for a permanent ledger.
+		"quote", "quotedtext", "quoted_text", "summary", "sectionlabel", "section_label":
 		return true
 	}
 	// A numeric output budget is not a credential. The generic "token" marker

@@ -448,7 +448,6 @@ func (s *ReportService) convertReportWithCounts(ctx context.Context, workspaceID
 		Sha256:                 hex.EncodeToString(message.SHA256),
 		Source:                 reportSourceToV1(message.Source),
 		CreateTime:             timestamppb.New(message.CreatedAt),
-		CommentsEnabled:        message.CommentsEnabled,
 		CommentCount:           counts.Total,
 		UnresolvedCommentCount: counts.Unresolved,
 	}
@@ -496,9 +495,7 @@ func reportViewerPermissions(callerID int32, message *store.ReportMessage, admin
 		permissions = append(permissions, "manage")
 	default:
 	}
-	if message.CommentsEnabled {
-		permissions = append(permissions, "comment")
-	}
+	permissions = append(permissions, "comment")
 	return append(permissions, "read")
 }
 
@@ -963,12 +960,11 @@ func (s *ReportService) GetSharedReport(ctx context.Context, req *connect.Reques
 		return nil, err
 	}
 	view := &v1pb.SharedReport{
-		Title:           message.Title,
-		Summary:         message.Summary,
-		Format:          reportFormatToV1(message.ContentType),
-		SizeBytes:       message.SizeBytes,
-		CreateTime:      timestamppb.New(message.CreatedAt),
-		CommentsEnabled: message.CommentsEnabled,
+		Title:      message.Title,
+		Summary:    message.Summary,
+		Format:     reportFormatToV1(message.ContentType),
+		SizeBytes:  message.SizeBytes,
+		CreateTime: timestamppb.New(message.CreatedAt),
 	}
 	if message.OwnerPrincipalID > 0 {
 		if owner, err := s.store.GetUserByID(ctx, int(message.OwnerPrincipalID)); err == nil && owner != nil {

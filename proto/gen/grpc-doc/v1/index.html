@@ -13676,7 +13676,7 @@ only when this is true. </p></td>
                   <td>comments</td>
                   <td><a href="#metaxisdata.v1.ReportComment">ReportComment</a></td>
                   <td>repeated</td>
-                  <td><p>The roots of the page newest first, each followed by its replies in
+                  <td><p>All roots of the page newest first, then every reply of those roots in
 creation order; a reply names its root through parent. </p></td>
                 </tr>
               
@@ -13954,8 +13954,9 @@ that does not belong to an agent. </p></td>
                   <td>viewer_permissions</td>
                   <td><a href="#string">string</a></td>
                   <td>repeated</td>
-                  <td><p>What the caller may do with this report. Derived from the object decision,
-never from the workspace baseline. </p></td>
+                  <td><p>What the caller may do with this report, as the closed set of action short
+names the API uses for reports: read, comment, manage, manageAll. Derived from
+the object decision, never from the workspace baseline. </p></td>
                 </tr>
               
                 <tr>
@@ -13972,14 +13973,6 @@ shared_with_you. </p></td>
                   <td></td>
                   <td><p>True when this report reached the caller through a share or workspace
 visibility rather than ownership. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>comments_enabled</td>
-                  <td><a href="#bool">bool</a></td>
-                  <td></td>
-                  <td><p>Whether new comments may be created on the report. Existing comments stay
-readable either way. </p></td>
                 </tr>
               
                 <tr>
@@ -14194,8 +14187,9 @@ anchor. </p></td>
                   <td>viewer_permissions</td>
                   <td><a href="#string">string</a></td>
                   <td>repeated</td>
-                  <td><p>What the caller may do with this comment: a subset of comment, edit,
-delete and resolve. The client never guesses from the author or the owner. </p></td>
+                  <td><p>What the caller may do with this comment, as the closed set of action short
+names: comment, edit, delete, resolve. The client never guesses from the
+author or the owner. </p></td>
                 </tr>
               
             </tbody>
@@ -14677,14 +14671,6 @@ canonical users/{id} or groups/{email} string. </p></td>
                   <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
                   <td></td>
                   <td><p> </p></td>
-                </tr>
-              
-                <tr>
-                  <td>comments_enabled</td>
-                  <td><a href="#bool">bool</a></td>
-                  <td></td>
-                  <td><p>Whether signing in would let the reader comment. The page does not show the
-workspace&#39;s comments to an anonymous reader. </p></td>
                 </tr>
               
             </tbody>

@@ -612,6 +612,20 @@ func uploadReadError(err error, workspacePath string) error {
 	}
 }
 
+// publishReadError maps a publish read onto a model-facing error whose wording
+// names the cap and a next step. A file over the publish cap can exist even
+// though one write cannot create it (an edit may grow a file up to the read
+// ceiling), so the refusal must not be the shared "too large for this tool".
+func publishReadError(err error, workspacePath string) error {
+	if stderrors.Is(err, agentsandbox.ErrTooLarge) {
+		publishErr := tool.NewError(tool.CodeResourceExhausted,
+			fmt.Sprintf("%q is larger than the %s report limit; shorten it before publishing", workspacePath, humanBytes(int64(agentsandbox.MaxPublishBytes))))
+		publishErr.Hint = "a report may be at most " + humanBytes(int64(agentsandbox.MaxPublishBytes)) + "; keep the evidence in the draft and publish a shorter summary"
+		return publishErr
+	}
+	return workspaceError(err, workspacePath)
+}
+
 // executePublishReport publishes one workspace file to the owner, optionally with
 // data files the model uploaded in the same wake.
 func (e *Engine) executePublishReport(ctx context.Context, session *store.QualityAgentSessionMessage, arguments string, control *wakeControl) (string, error) {
@@ -637,7 +651,7 @@ func (e *Engine) executePublishReport(ctx context.Context, session *store.Qualit
 	}
 	content, err := workspace.ReadForPublish(ctx, input.Path)
 	if err != nil {
-		return "", workspaceError(err, input.Path)
+		return "", publishReadError(err, input.Path)
 	}
 	format, ok := reportcomponent.FormatForExtension(strings.ToLower(filepath.Ext(input.Path)))
 	if !ok {

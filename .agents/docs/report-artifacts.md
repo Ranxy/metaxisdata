@@ -50,13 +50,17 @@ upload endpoint.
   converges on the first; the stored document keeps its original generation time.
   Soft delete releases the key, so saving the same content again after a delete
   writes a new report instead of returning the tombstone.
+- The live set is indexed for the list and reclaimer scans: a partial
+  `(workspace_id, created_at DESC, id DESC)` index for every list view, a
+  `(source, created_at)` index for the undelivered reclaimers and a
+  `(created_at) WHERE ready_at IS NULL` index for stale two-phase writes.
 - A retried publish's idempotency key hashes the **raw workspace file bytes**, while
   `report.sha256` hashes the **stored bytes**; Markdown owner-facing citation
   normalization happens between the two, so the same raw file converges on the same
   artifact even though the served text has normalized links.
 - Titles and summaries are bounded in the component (200 / 2,000 characters, rune-safe);
-  a Markdown title falls back to the first heading. A report's title is display data,
-  never a download filename.
+  a Markdown title falls back to the first heading. The title is display data and the
+  client also names the downloaded file after it.
 - A page projection batches its display reads: `ListReports` resolves the page's owner
   names and agent resource ids once (`GetUserDisplayNames` plus one agent list),
   `ListReportComments` resolves the page's authors once, and the single-item paths
@@ -105,6 +109,9 @@ the SQL predicate), `ListReportComments` and comment writes. `reports.read` in t
 member baseline only makes the RPC callable; it is not the read gate. The anonymous
 public link is a separate authorization: `report.PublicLinkReachable` requires a live
 link, a READY report and the workspace switch, and `SharedReport` is its whitelist.
+The SQL predicate is the list-path implementation of the same rule, and an integration
+matrix (owner, direct share, group share, workspace-visible, deleted, another member's
+own) pins it so a widened predicate cannot pass unnoticed.
 
 - **Management** is a second decision: owner or a caller holding `reports.manageAll`
   (administrators hold it through `workspaceAdmin`). A private report answers 404 to
@@ -116,9 +123,9 @@ link, a READY report and the workspace switch, and `SharedReport` is its whiteli
   silently hides every action in the UI.
 - Per-comment actions are `comment`, `edit`, `delete`, `resolve`, computed by
   `commentPermissions`: the edit window is 15 minutes from creation, resolution is a
-  thread-level action (not a reply), the report owner and administrators can delete
-  any comment and resolve any thread, and `comments_enabled=false` removes `comment`
-  without hiding existing threads.
+  thread-level action (not a reply), and the report owner and administrators can
+  delete any comment and resolve any thread. There is no per-report comment switch:
+  anyone who may read the report may comment.
 - The public link is a separate authorization: token digest lookup → report READY and
   live → link active → workspace switch on. Every failure is one NotFound. The
   anonymous projection (`SharedReport`) is a whitelist; it carries no resource name,
@@ -229,14 +236,19 @@ render as markdown.
   that neither a message nor a `quality_agent_report.report_id` names (a crash
   between the patrol artifact's creation and its link). The row goes first; its bytes
   become orphans and the `file_blobs` sweep reclaims them on a later pass. Never
-  reverse that order: bytes must outlive the row.
+  reverse that order: bytes must outlive the row. The undelivered reclaimers
+  anti-join only the delivery and patrol tables, so a SYSTEM report that somebody
+  already shared, linked or commented on can still be reclaimed in that crash window
+  (a narrow, recorded trade-off in `security-open-items.md`).
 - A second item backfills legacy patrol reports a bounded batch at a time, creating
   the artifact and writing `quality_agent_report.report_id`. Both the patrol runner
   and the backfill use `report.PatrolReportIdempotencyKey` (the patrol row's resource
   id), so a row whose artifact exists but was never linked adopts that artifact
   instead of leaving an orphan and writing a second copy. A failed row keeps rendering
   as legacy markdown and is retried next pass; the backfill never blocks patrol
-  generation.
+  generation. The patrol row keeps `body_markdown` for its own history, so once a
+  reclaimed artifact's link is nulled the backfill can rebuild it; deleting a patrol
+  report therefore does not remove the agent's copy.
 - Reports have no retention window. The growth bounds differ by producer. An AGENT
   report spends the agent report quota (rolling day, per agent): the component checks
   it after the idempotency lookup and before the byte write, so a retried publish is
@@ -260,9 +272,8 @@ of a stacked panel, opened when annotation starts; closing it (X, overlay or Esc
 dismisses the list but keeps annotation on, so the report stays selectable and a
 floating action reopens it. Both placements render the same `ReportCommentsAside`, so
 the thread list, filter and composer have one implementation. The public page is
-read-only and shows no comments: it offers the sign-in action only while the report
-accepts comments (`comments_enabled`), because that action is the promise that a
-comment is possible.
+read-only and shows no comments: its sign-in action is the promise that a member can
+open the report and comment on it.
 
 The only script the iframe runs is the app's own same-origin `report-bridge.js`, which
 the parent injects before the last safe `</body>` (`lib/reportDoc.ts` tracks comments,

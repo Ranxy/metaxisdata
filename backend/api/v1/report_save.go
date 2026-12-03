@@ -71,7 +71,7 @@ func (s *ReportService) SaveQualityReport(ctx context.Context, req *connect.Requ
 		Title:                title,
 		ContentType:          "text/html",
 		Content:              document,
-		IdempotencyKey:       qualityExportIdempotencyKey(ownerID, targetGUID, req.Msg.GetMetaType(), req.Msg.GetTrendDays(), req.Msg.GetLanguage(), fingerprint),
+		IdempotencyKey:       qualityExportIdempotencyKey(ownerID, targetGUID, fingerprint),
 	})
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to save the quality report"))
@@ -87,11 +87,15 @@ func (s *ReportService) SaveQualityReport(ctx context.Context, req *connect.Requ
 // the same report content on the same UTC day converges on one report. The owner
 // is part of the key because a saved report belongs to the person who saved it --
 // a workspace-wide key would hand a second saver the first saver's private
-// report, which they then cannot open. The readable inputs stay in front of the
-// fingerprint so a key in the database names the request that produced it.
-func qualityExportIdempotencyKey(ownerID int32, targetGUID string, metaType v1pb.MetaType, trendDays int32, language, fingerprint string) string {
-	return fmt.Sprintf("quality-export:%d:%s:%s:%d:%s:%s",
-		ownerID, targetGUID, qualityReportEnumKey(metaType), qualityReportTrendDays(trendDays), language, fingerprint)
+// report, which they then cannot open.
+//
+// The fingerprint is the only content input. The request's language, meta type
+// and window are deliberately absent: the renderer normalises them (an unknown
+// language falls back to English, a wider window is clamped), so keying on the
+// raw spelling would let a caller mint a new key -- and a new durable 2 MiB
+// report -- for a document that is byte-identical to one already stored.
+func qualityExportIdempotencyKey(ownerID int32, targetGUID, fingerprint string) string {
+	return fmt.Sprintf("quality-export:%d:%s:%s", ownerID, targetGUID, fingerprint)
 }
 
 // DeleteReport soft-deletes one report. Every read turns into NotFound, the

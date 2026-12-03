@@ -170,10 +170,6 @@ export function anchorForMarkdownSelection(
   if (!root.contains(range.commonAncestorContainer)) {
     return undefined;
   }
-  const quote = normalizeQuote(selection.toString());
-  if (quote === "") {
-    return undefined;
-  }
   const outline = markdownOutline(root);
   const heading = headingBefore(root, range.startContainer);
   const section =
@@ -188,12 +184,33 @@ export function anchorForMarkdownSelection(
     heading === undefined
       ? documentTextNodes(root)
       : sectionTextNodes(heading, root);
+  const haystack = buildHaystack(nodes);
+  const start = normalizedIndexAt(
+    haystack,
+    range.startContainer,
+    range.startOffset
+  );
+  const end = normalizedEndIndexAt(
+    haystack,
+    range.endContainer,
+    range.endOffset
+  );
+  // The stored quote is a slice of the locate's own haystack, so the two strings
+  // cannot disagree about inline boundaries, whitespace or block breaks. (Reading
+  // `selection.toString()` instead made a quote that crossed `<strong>` with no
+  // adjacent space unfindable, because the haystack normalizes that boundary
+  // while the selection string does not.)
+  const selected =
+    start === undefined || end === undefined
+      ? normalizeQuote(selection.toString())
+      : haystack.text.slice(start, Math.max(start, end) + 1);
+  const leadingSpace = selected.length - selected.trimStart().length;
+  const quote = selected.trim().slice(0, MAX_QUOTE);
+  if (quote === "") {
+    return undefined;
+  }
   const charOffset =
-    normalizedIndexAt(
-      buildHaystack(nodes),
-      range.startContainer,
-      range.startOffset
-    ) ?? 0;
+    start === undefined || end === undefined ? 0 : start + leadingSpace;
   return {
     anchor: {
       sectionId: section?.id ?? "",
@@ -267,11 +284,80 @@ interface TextHaystack {
   positions: Array<{ node: Text; offset: number }>;
 }
 
+/** Block-level elements: a browser's selected text breaks between them, never
+ * inside them. Anything else (span, strong, em, code, a, …) is inline flow. */
+const BLOCK_ELEMENTS = new Set([
+  "address",
+  "article",
+  "aside",
+  "blockquote",
+  "dd",
+  "details",
+  "div",
+  "dl",
+  "dt",
+  "fieldset",
+  "figcaption",
+  "figure",
+  "footer",
+  "form",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "header",
+  "hr",
+  "li",
+  "main",
+  "nav",
+  "ol",
+  "p",
+  "pre",
+  "section",
+  "summary",
+  "table",
+  "tbody",
+  "td",
+  "tfoot",
+  "th",
+  "thead",
+  "tr",
+  "ul",
+]);
+
+/** The nearest block-level ancestor a text node flows in, undefined at the root. */
+function closestBlock(node: Text): Element | undefined {
+  let element = node.parentElement;
+  while (element !== null) {
+    if (BLOCK_ELEMENTS.has(element.tagName.toLowerCase())) {
+      return element;
+    }
+    element = element.parentElement;
+  }
+  return undefined;
+}
+
 function buildHaystack(nodes: Text[]): TextHaystack {
   let text = "";
   const positions: Array<{ node: Text; offset: number }> = [];
+  let previousBlock: Element | undefined;
   for (const node of nodes) {
     const value = node.textContent ?? "";
+    const block = closestBlock(node);
+    // A separator only at block boundaries. Inserting one after *every* text node
+    // made `**important**:` ("important:") normalize to "important :", which the
+    // stored quote (selected text) never contains.
+    if (
+      text !== "" &&
+      !text.endsWith(" ") &&
+      value !== "" &&
+      (previousBlock === undefined || block !== previousBlock)
+    ) {
+      text += " ";
+      positions.push({ node, offset: 0 });
+    }
     for (let index = 0; index < value.length; index += 1) {
       if (/\s/.test(value[index])) {
         if (text !== "" && !text.endsWith(" ")) {
@@ -283,9 +369,8 @@ function buildHaystack(nodes: Text[]): TextHaystack {
       text += value[index];
       positions.push({ node, offset: index });
     }
-    if (text !== "" && !text.endsWith(" ")) {
-      text += " ";
-      positions.push({ node, offset: value.length });
+    if (value !== "") {
+      previousBlock = block;
     }
   }
   return { text, positions };
@@ -325,6 +410,51 @@ function normalizedIndexAt(
     }
   }
   return undefined;
+}
+
+/**
+ * The haystack index of the last selected character, i.e. the position just
+ * before the range's end point. A selection can end on an element boundary
+ * (drag to the end of a `<strong>`); that maps to the last character before the
+ * boundary's child.
+ */
+function normalizedEndIndexAt(
+  haystack: TextHaystack,
+  container: Node,
+  offset: number
+): number | undefined {
+  if (container.nodeType === Node.TEXT_NODE) {
+    const node = container as Text;
+    let index: number | undefined;
+    for (let i = 0; i < haystack.positions.length; i += 1) {
+      const position = haystack.positions[i];
+      if (position.node !== node) {
+        continue;
+      }
+      if (position.offset >= offset) {
+        break;
+      }
+      index = i;
+    }
+    return index;
+  }
+  const boundary =
+    offset < container.childNodes.length ? container.childNodes[offset] : null;
+  let index: number | undefined;
+  for (let i = 0; i < haystack.positions.length; i += 1) {
+    const node = haystack.positions[i].node;
+    if (!container.contains(node)) {
+      if (index !== undefined) {
+        break;
+      }
+      continue;
+    }
+    if (boundary !== null && (node === boundary || boundary.contains(node))) {
+      break;
+    }
+    index = i;
+  }
+  return index;
 }
 
 /**
@@ -405,10 +535,10 @@ export function locateMarkdownAnchor(
             candidate.id === anchor.sectionId ||
             outline[index]?.id === anchor.sectionId
         );
-  if (typeof heading?.scrollIntoView === "function") {
-    heading.scrollIntoView({ block: "start", behavior: "smooth" });
-  }
   if (anchor.quote === undefined || anchor.quote === "") {
+    if (typeof heading?.scrollIntoView === "function") {
+      heading.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
     return { heading };
   }
   const range =
@@ -420,5 +550,17 @@ export function locateMarkdownAnchor(
           anchor.charOffset
         )) ??
     quoteRangeIn(documentTextNodes(root), anchor.quote, anchor.charOffset);
+  // Scroll to the quote itself, not only its heading: in a section longer than a
+  // viewport the heading is already gone from view, so the fixed overlay would be
+  // drawn off-screen and expire before the reader could see it. The heading is
+  // still the destination when the quote has moved.
+  const destination =
+    range === undefined ? heading : range.startContainer.parentElement;
+  if (typeof destination?.scrollIntoView === "function") {
+    destination.scrollIntoView({
+      block: range === undefined ? "start" : "center",
+      behavior: "smooth",
+    });
+  }
   return { heading, range };
 }

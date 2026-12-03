@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +20,8 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/component/filestore"
 	reportcomponent "github.com/Ranxy/metaxisdata/backend/component/report"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
+	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
+	"github.com/Ranxy/metaxisdata/backend/generated-go/v1/v1connect"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -1563,4 +1566,87 @@ func TestPatrolBackfillAdoptsTheRunnersArtifact(t *testing.T) {
 		SELECT COUNT(*) FROM report
 		WHERE idempotency_key = $1 AND source = 'SYSTEM'`, key).Scan(&live))
 	require.Equal(t, 1, live)
+
+	// The agent page projects the linked artifact, resolved for the whole page in
+	// one read; a tombstoned artifact resolves to no link rather than one that
+	// answers NotFound.
+	httpClient := &http.Client{Timeout: 30 * time.Second}
+	qualityAgentClient := v1connect.NewDataQualityServiceClient(httpClient, testEnv.BaseURL)
+	page := func() *v1pb.QualityAgentReport {
+		t.Helper()
+		response, err := qualityAgentClient.ListQualityAgentReports(ctx, withToken(testEnv.AdminToken(),
+			&v1pb.ListQualityAgentReportsRequest{
+				Parent: common.FormatWorkspace(workspaceID) + "/qualityAgents/" + agent.ResourceID,
+			}))
+		require.NoError(t, err)
+		require.Len(t, response.Msg.GetQualityAgentReports(), 1)
+		return response.Msg.GetQualityAgentReports()[0]
+	}
+	require.Equal(t, common.FormatReport(workspaceID, artifact.ResourceID), page().GetReport(),
+		"the patrol row links the artifact it adopted")
+	require.NoError(t, testEnv.Store.SoftDeleteReport(ctx, artifact.ID, time.Now().UTC()))
+	require.Empty(t, page().GetReport(), "a tombstoned artifact is not projected as a link")
+}
+
+// A retried create that finds its row still PENDING (a crashed two-phase write)
+// finishes the byte write instead of returning an unreadable report. The
+// idempotent lookup and the concurrent-insert race share one completion path, so
+// this case covers that path end to end through the real component and store.
+func TestReportCreateFinishesAPendingRetry(t *testing.T) {
+	require.NotNil(t, testEnv)
+	ctx := context.Background()
+	workspaceID, err := testEnv.Store.GetWorkspaceID(ctx)
+	require.NoError(t, err)
+	resourceID, err := common.RandomString(12)
+	require.NoError(t, err)
+	content := []byte("# Pending retry\n\none fact\n")
+	sum := sha256.Sum256(content)
+	key := "it-pending-retry:" + resourceID
+	row, created, err := testEnv.Store.CreateReport(ctx, &store.ReportMessage{
+		ResourceID:       resourceID,
+		WorkspaceID:      workspaceID,
+		OwnerPrincipalID: 1,
+		Source:           store.ReportSourceSystem,
+		Title:            "Pending retry",
+		ContentType:      "text/markdown",
+		SizeBytes:        int64(len(content)),
+		SHA256:           sum[:],
+		BlobStore:        filestore.BackendPostgres,
+		BlobKey:          resourceID,
+		IdempotencyKey:   key,
+	})
+	require.NoError(t, err)
+	require.True(t, created)
+	require.Nil(t, row.ReadyAt, "the row starts PENDING")
+	t.Cleanup(func() {
+		cleanupCtx := context.Background()
+		_, _ = testEnv.Store.GetDB().ExecContext(cleanupCtx, `DELETE FROM report WHERE id = $1`, row.ID)
+		_ = testEnv.Store.DeleteFileBlob(cleanupCtx, resourceID)
+	})
+
+	registry := filestore.NewRegistry(map[string]filestore.Store{
+		filestore.BackendPostgres: filestore.NewPostgres(testEnv.Store),
+	})
+	service := reportcomponent.NewService(testEnv.Store, registry)
+	finished, created, err := service.Create(ctx, &reportcomponent.CreateInput{
+		WorkspaceID:          workspaceID,
+		OwnerPrincipalID:     1,
+		CreatedByPrincipalID: 1,
+		Source:               reportcomponent.SourceSystem,
+		Title:                "Pending retry",
+		ContentType:          "text/markdown",
+		Content:              content,
+		IdempotencyKey:       key,
+	})
+	require.NoError(t, err)
+	require.False(t, created, "the retry adopts its own pending row")
+	require.Equal(t, row.ID, finished.ID)
+	require.NotNil(t, finished.ReadyAt, "the retry finishes the two-phase write")
+
+	ready, err := testEnv.Store.GetReportByID(ctx, row.ID)
+	require.NoError(t, err)
+	require.NotNil(t, ready.ReadyAt, "the stored row is READY, so every read can open it")
+	stored, err := testEnv.Store.GetFileBlob(ctx, resourceID)
+	require.NoError(t, err)
+	require.Equal(t, content, stored)
 }

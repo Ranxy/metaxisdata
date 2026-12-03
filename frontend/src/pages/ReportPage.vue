@@ -228,7 +228,7 @@
             ref="commentsAside"
             v-bind="commentsAsideProps"
             v-on="commentsAsideEvents"
-            class="lg:w-80 lg:border-l lg:pl-4"
+            class="lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:w-80 lg:self-start lg:border-l lg:pl-4"
           />
         </div>
 
@@ -616,6 +616,13 @@ function scrollToOutline(id: string): void {
  * reader must be able to select report text, and a modal drawer blocks that.
  */
 function onDrawerOpen(open: boolean): void {
+  if (!open && commentsAside.value?.hasDraft() === true) {
+    // Closing the sheet unmounts the rail, and the composer with it; keep the
+    // drawer up instead of silently discarding what the reader typed. The draft
+    // can be cancelled explicitly, after which closing works.
+    notify.info(t("report.comments.draftKept"));
+    return;
+  }
   commentsOpen.value = open;
 }
 
@@ -1080,12 +1087,16 @@ async function createComment(body: string): Promise<void> {
   }
   commentBusy.value = true;
   commentsError.value = "";
+  const requestedReport = name.value;
   try {
     const created = await createReportComment({
       report: name.value,
       messageBody: body,
       anchor,
     });
+    if (requestedReport !== name.value) {
+      return;
+    }
     clearPendingSelection();
     commentsAside.value?.resetComposer();
     // Show the new thread at once instead of re-reading page one: the rail is
@@ -1107,12 +1118,16 @@ async function replyComment(body: string, replyTo: string): Promise<void> {
   }
   commentBusy.value = true;
   commentsError.value = "";
+  const requestedReport = name.value;
   try {
     const created = await createReportComment({
       report: name.value,
       messageBody: body,
       replyTo,
     });
+    if (requestedReport !== name.value) {
+      return;
+    }
     commentsAside.value?.resetComposer();
     comments.value = [...comments.value, created];
     void refreshReportMeta();
@@ -1153,8 +1168,12 @@ async function deleteComment(comment: ReportComment): Promise<void> {
     return;
   }
   commentBusy.value = true;
+  const requestedReport = name.value;
   try {
     await deleteReportComment(comment.name);
+    if (requestedReport !== name.value) {
+      return;
+    }
     comments.value = comments.value.filter(
       (candidate) =>
         candidate.name !== comment.name && candidate.parent !== comment.name
@@ -1176,8 +1195,12 @@ async function resolveComment(
     return;
   }
   commentBusy.value = true;
+  const requestedReport = name.value;
   try {
     const updated = await resolveReportComment(comment.name, resolved);
+    if (requestedReport !== name.value) {
+      return;
+    }
     comments.value = comments.value.map((candidate) =>
       candidate.name === updated.name ? updated : candidate
     );
@@ -1383,8 +1406,31 @@ async function download() {
 // changes; reloading on the name keeps the page from showing the previous report.
 watch(name, () => void load());
 
+// A notification clicked while its report is already open only changes the hash;
+// the reader expects the thread to be focused just like a fresh deep link.
+watch(
+  () => route.hash,
+  (hash) => {
+    if (!hash.startsWith("#comment-")) {
+      return;
+    }
+    annotate.value = true;
+    if (!isDesktop.value) {
+      commentsOpen.value = true;
+    }
+    ensureCommentsLoaded();
+    void focusDeepLink();
+  }
+);
+
 /** The member-list write answers with the report's new state; replace the stale one. */
 function onSharingSaved(saved: Report) {
+  if (saved.name !== name.value) {
+    // The reader navigated while the dialog's save was in flight; the new page's
+    // own load owns its report. Replacing it here would leave the old report's
+    // title and permissions at the new URL.
+    return;
+  }
   report.value = saved;
   shareOpen.value = false;
   notify.success(t("report.sharing.saved"));
@@ -1395,6 +1441,9 @@ function onSharingSaved(saved: Report) {
  * open: that is where the one-time URL is, and closing it would lose the token.
  */
 function onSharingChanged(changed: Report) {
+  if (changed.name !== name.value) {
+    return;
+  }
   report.value = changed;
 }
 

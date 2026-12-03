@@ -4518,7 +4518,7 @@ GetSharedReportContentResponse carries the linked report&#39;s exact bytes.
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| comments | [ReportComment](#metaxisdata-v1-ReportComment) | repeated | The roots of the page newest first, each followed by its replies in creation order; a reply names its root through parent. |
+| comments | [ReportComment](#metaxisdata-v1-ReportComment) | repeated | All roots of the page newest first, then every reply of those roots in creation order; a reply names its root through parent. |
 | next_page_token | [string](#string) |  |  |
 
 
@@ -4615,10 +4615,9 @@ Report is one durable document an agent published.
 | create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | period_start | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | The covered period, for a patrol or export report; unset otherwise. |
 | period_end | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
-| viewer_permissions | [string](#string) | repeated | What the caller may do with this report. Derived from the object decision, never from the workspace baseline. |
+| viewer_permissions | [string](#string) | repeated | What the caller may do with this report, as the closed set of action short names the API uses for reports: read, comment, manage, manageAll. Derived from the object decision, never from the workspace baseline. |
 | sharing | [ReportSharing](#metaxisdata-v1-ReportSharing) |  | Present only for the owner and administrators; another reader sees only shared_with_you. |
 | shared_with_you | [bool](#bool) |  | True when this report reached the caller through a share or workspace visibility rather than ownership. |
-| comments_enabled | [bool](#bool) |  | Whether new comments may be created on the report. Existing comments stay readable either way. |
 | comment_count | [int32](#int32) |  | How many comment threads and replies the report has, deleted ones excluded. |
 | unresolved_comment_count | [int32](#int32) |  | How many of the report&#39;s threads are still open. |
 | deleted | [bool](#bool) |  | True for a deleted report projected into a conversation card as a tombstone. Every other read refuses a deleted report with NotFound. |
@@ -4674,7 +4673,7 @@ immutable in its anchor: changing the anchor means writing a new comment.
 | create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | update_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | edited | [bool](#bool) |  | True when the body was edited after it was written. |
-| viewer_permissions | [string](#string) | repeated | What the caller may do with this comment: a subset of comment, edit, delete and resolve. The client never guesses from the author or the owner. |
+| viewer_permissions | [string](#string) | repeated | What the caller may do with this comment, as the closed set of action short names: comment, edit, delete, resolve. The client never guesses from the author or the owner. |
 
 
 
@@ -4876,7 +4875,6 @@ the content hash, the agent, or any owner identity beyond a display name.
 | create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | period_start | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | period_end | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
-| comments_enabled | [bool](#bool) |  | Whether signing in would let the reader comment. The page does not show the workspace&#39;s comments to an anonymous reader. |
 
 
 

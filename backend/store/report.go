@@ -40,7 +40,6 @@ type ReportMessage struct {
 	PeriodStart          *time.Time
 	PeriodEnd            *time.Time
 	WorkspaceVisible     bool
-	CommentsEnabled      bool
 	ReadyAt              *time.Time
 	IdempotencyKey       string
 	CreatedAt            time.Time
@@ -51,7 +50,7 @@ const reportColumns = `id, resource_id, workspace_id,
 	COALESCE(owner_principal_id, 0), COALESCE(created_by_principal_id, 0),
 	COALESCE(agent_id, 0), COALESCE(session_id, 0), source, title, summary,
 	content_type, size_bytes, sha256, blob_store, blob_key, period_start,
-	period_end, workspace_visible, comments_enabled, ready_at, idempotency_key,
+	period_end, workspace_visible, ready_at, idempotency_key,
 	created_at, deleted_at`
 
 // CreateReport inserts one report row in PENDING state. The caller stores the
@@ -251,6 +250,33 @@ func (s *Store) MarkReportReady(ctx context.Context, reportID int64) error {
 	return nil
 }
 
+// ReportResourceIDsByID resolves report row ids to their resource ids in one
+// read, for a page projection that must not turn one page into one query per
+// row. Only a READY, live report resolves: a tombstone or a PENDING row cannot
+// be opened, so a link to it must not be projected.
+func (s *Store) ReportResourceIDsByID(ctx context.Context, reportIDs []int64) (map[int64]string, error) {
+	if len(reportIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := s.GetDB().QueryContext(ctx, `
+		SELECT id, resource_id FROM report
+		WHERE id = ANY($1) AND ready_at IS NOT NULL AND deleted_at IS NULL`, pq.Array(reportIDs))
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to read the report resource ids")
+	}
+	defer rows.Close()
+	resolved := make(map[int64]string, len(reportIDs))
+	for rows.Next() {
+		var id int64
+		var resourceID string
+		if err := rows.Scan(&id, &resourceID); err != nil {
+			return nil, errors.Wrap(err, "failed to scan the report resource id")
+		}
+		resolved[id] = resourceID
+	}
+	return resolved, rows.Err()
+}
+
 // FindReportMessage filters a report list.
 type FindReportMessage struct {
 	WorkspaceID string
@@ -378,7 +404,7 @@ func scanReportWithPrefix(row reportScanner, messageID *int64) (*ReportMessage, 
 		&message.AgentID, &message.SessionID, &message.Source, &message.Title,
 		&message.Summary, &message.ContentType, &message.SizeBytes, &message.SHA256,
 		&message.BlobStore, &message.BlobKey, &message.PeriodStart, &message.PeriodEnd,
-		&message.WorkspaceVisible, &message.CommentsEnabled, &message.ReadyAt,
+		&message.WorkspaceVisible, &message.ReadyAt,
 		&message.IdempotencyKey, &message.CreatedAt, &message.DeletedAt,
 	}
 	if messageID != nil {

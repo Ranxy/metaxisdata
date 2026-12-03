@@ -144,8 +144,9 @@ export declare type Report = Message<"metaxisdata.v1.Report"> & {
   periodEnd?: Timestamp;
 
   /**
-   * What the caller may do with this report. Derived from the object decision,
-   * never from the workspace baseline.
+   * What the caller may do with this report, as the closed set of action short
+   * names the API uses for reports: read, comment, manage, manageAll. Derived from
+   * the object decision, never from the workspace baseline.
    *
    * @generated from field: repeated string viewer_permissions = 14;
    */
@@ -166,14 +167,6 @@ export declare type Report = Message<"metaxisdata.v1.Report"> & {
    * @generated from field: bool shared_with_you = 16;
    */
   sharedWithYou: boolean;
-
-  /**
-   * Whether new comments may be created on the report. Existing comments stay
-   * readable either way.
-   *
-   * @generated from field: bool comments_enabled = 17;
-   */
-  commentsEnabled: boolean;
 
   /**
    * How many comment threads and replies the report has, deleted ones excluded.
@@ -522,8 +515,9 @@ export declare type ReportComment = Message<"metaxisdata.v1.ReportComment"> & {
   edited: boolean;
 
   /**
-   * What the caller may do with this comment: a subset of comment, edit,
-   * delete and resolve. The client never guesses from the author or the owner.
+   * What the caller may do with this comment, as the closed set of action short
+   * names: comment, edit, delete, resolve. The client never guesses from the
+   * author or the owner.
    *
    * @generated from field: repeated string viewer_permissions = 13;
    */
@@ -577,7 +571,7 @@ export declare const ListReportCommentsRequestSchema: GenMessage<ListReportComme
  */
 export declare type ListReportCommentsResponse = Message<"metaxisdata.v1.ListReportCommentsResponse"> & {
   /**
-   * The roots of the page newest first, each followed by its replies in
+   * All roots of the page newest first, then every reply of those roots in
    * creation order; a reply names its root through parent.
    *
    * @generated from field: repeated metaxisdata.v1.ReportComment comments = 1;
@@ -967,14 +961,6 @@ export declare type SharedReport = Message<"metaxisdata.v1.SharedReport"> & {
    * @generated from field: google.protobuf.Timestamp period_end = 8;
    */
   periodEnd?: Timestamp;
-
-  /**
-   * Whether signing in would let the reader comment. The page does not show the
-   * workspace's comments to an anonymous reader.
-   *
-   * @generated from field: bool comments_enabled = 9;
-   */
-  commentsEnabled: boolean;
 };
 
 /**

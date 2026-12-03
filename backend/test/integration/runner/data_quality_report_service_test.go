@@ -363,7 +363,7 @@ func TestDataQualitySaveReportRealServerIntegration(t *testing.T) {
 
 	httpClient := &http.Client{Timeout: 30 * time.Second}
 	reports := v1connect.NewReportServiceClient(httpClient, fixture.env.BaseURL)
-	save := func(expected int64) *v1pb.Report {
+	save := func(expected int64, language string) *v1pb.Report {
 		t.Helper()
 		saved, err := reports.SaveQualityReport(fixture.ctx, withToken(fixture.env.AdminToken(),
 			&v1pb.SaveQualityReportRequest{
@@ -371,7 +371,7 @@ func TestDataQualitySaveReportRealServerIntegration(t *testing.T) {
 				TargetGuid:        fixture.usersGUID,
 				MetaType:          v1pb.MetaType_TABLE,
 				TrendDays:         7,
-				Language:          "en-US",
+				Language:          language,
 				Title:             "Saved quality report",
 				ExpectedSizeBytes: expected,
 			}))
@@ -392,7 +392,7 @@ func TestDataQualitySaveReportRealServerIntegration(t *testing.T) {
 		_ = fixture.env.Store.DeleteFileBlob(cleanupCtx, row.ResourceID)
 	}
 
-	saved := save(int64(len(document)))
+	saved := save(int64(len(document)), "en-US")
 	require.Equal(t, "Saved quality report", saved.GetTitle())
 	require.Equal(t, v1pb.ReportViewer_REPORT_VIEWER_HTML, saved.GetFormat().GetViewer())
 	require.Equal(t, "text/html", saved.GetFormat().GetContentType())
@@ -406,8 +406,15 @@ func TestDataQualitySaveReportRealServerIntegration(t *testing.T) {
 
 	// The dedupe key hashes stable content, not the rendered bytes, so a save a
 	// moment later still converges: the document embeds its generation second.
-	again := save(int64(len(document)))
+	again := save(int64(len(document)), "en-US")
 	require.Equal(t, saved.GetName(), again.GetName(), "an unchanged save deduplicates")
+
+	// The request's language never mints a key: the renderer normalises an English
+	// variant to the same document, so the same save under another spelling must
+	// return the report the first save wrote instead of storing a copy.
+	varied := save(int64(len(document)), "en")
+	require.Equal(t, saved.GetName(), varied.GetName(),
+		"a normalised language spelling is the same save")
 
 	_, err = reports.SaveQualityReport(fixture.ctx, withToken(fixture.env.AdminToken(),
 		&v1pb.SaveQualityReportRequest{
@@ -427,7 +434,7 @@ func TestDataQualitySaveReportRealServerIntegration(t *testing.T) {
 	_, err = reports.DeleteReport(fixture.ctx, withToken(fixture.env.AdminToken(),
 		&v1pb.DeleteReportRequest{Name: saved.GetName()}))
 	require.NoError(t, err, "delete the saved report")
-	resaved := save(int64(len(document)))
+	resaved := save(int64(len(document)), "en-US")
 	require.NotEqual(t, saved.GetName(), resaved.GetName(), "a deleted report cannot answer the retried save")
 	resavedContent, err := reports.GetReportContent(fixture.ctx, withToken(fixture.env.AdminToken(),
 		&v1pb.GetReportContentRequest{Name: resaved.GetName()}))
@@ -445,7 +452,7 @@ func TestDataQualitySaveReportRealServerIntegration(t *testing.T) {
 	_, err = fixture.env.Store.GetDB().ExecContext(fixture.ctx,
 		`UPDATE report SET deleted_at = NOW() WHERE id = $1`, legacy.ID)
 	require.NoError(t, err, "simulate a tombstone that still holds the key")
-	repaired := save(int64(len(document)))
+	repaired := save(int64(len(document)), "en-US")
 	require.NotEqual(t, resaved.GetName(), repaired.GetName(),
 		"a tombstone holding the key is repaired on the next save of the same content")
 	repairedContent, err := reports.GetReportContent(fixture.ctx, withToken(fixture.env.AdminToken(),

@@ -80,8 +80,9 @@ service ReportService {
     };
     option (google.api.method_signature) = "parent,target_guid,meta_type,trend_days,title";
     option (metaxisdata.v1.audit) = true;
-    // The target read is the report's read: the handler renders through the
-    // export path, which enforces the same permission at the target's scope.
+    // The RPC is gated by the workspace's quality-read permission, the same
+    // permission the quality page that offers Save uses; the saved report is the
+    // caller's own object and grants no new access to the target's evidence.
     option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.rules.list";
   }
 
@@ -260,8 +261,9 @@ message Report {
   // The covered period, for a patrol or export report; unset otherwise.
   google.protobuf.Timestamp period_start = 12;
   google.protobuf.Timestamp period_end = 13;
-  // What the caller may do with this report. Derived from the object decision,
-  // never from the workspace baseline.
+  // What the caller may do with this report, as the closed set of action short
+  // names the API uses for reports: read, comment, manage, manageAll. Derived from
+  // the object decision, never from the workspace baseline.
   repeated string viewer_permissions = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Present only for the owner and administrators; another reader sees only
   // shared_with_you.
@@ -269,9 +271,10 @@ message Report {
   // True when this report reached the caller through a share or workspace
   // visibility rather than ownership.
   bool shared_with_you = 16;
-  // Whether new comments may be created on the report. Existing comments stay
-  // readable either way.
-  bool comments_enabled = 17;
+  // Removed: a report has no per-report comment switch. Comments follow the
+  // caller's comment permission and the report's read grant.
+  reserved 17;
+  reserved "comments_enabled";
   // How many comment threads and replies the report has, deleted ones excluded.
   int32 comment_count = 18;
   // How many of the report's threads are still open.
@@ -391,8 +394,9 @@ message ReportComment {
   google.protobuf.Timestamp update_time = 11;
   // True when the body was edited after it was written.
   bool edited = 12;
-  // What the caller may do with this comment: a subset of comment, edit,
-  // delete and resolve. The client never guesses from the author or the owner.
+  // What the caller may do with this comment, as the closed set of action short
+  // names: comment, edit, delete, resolve. The client never guesses from the
+  // author or the owner.
   repeated string viewer_permissions = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
@@ -410,7 +414,7 @@ message ListReportCommentsRequest {
 }
 
 message ListReportCommentsResponse {
-  // The roots of the page newest first, each followed by its replies in
+  // All roots of the page newest first, then every reply of those roots in
   // creation order; a reply names its root through parent.
   repeated ReportComment comments = 1;
   string next_page_token = 2;
@@ -555,9 +559,10 @@ message SharedReport {
   google.protobuf.Timestamp create_time = 6;
   google.protobuf.Timestamp period_start = 7;
   google.protobuf.Timestamp period_end = 8;
-  // Whether signing in would let the reader comment. The page does not show the
-  // workspace's comments to an anonymous reader.
-  bool comments_enabled = 9;
+  // Removed: signing in always lets the reader comment (subject to their
+  // permission in the workspace); the page itself never shows comments.
+  reserved 9;
+  reserved "comments_enabled";
 }
 
 message GetSharedReportRequest {
