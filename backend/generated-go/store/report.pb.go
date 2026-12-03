@@ -35,9 +35,12 @@ type ReportAnchor struct {
 	// markdown: the heading id whose section holds the quote.
 	SectionId string `protobuf:"bytes,4,opt,name=section_id,json=sectionId,proto3" json:"section_id,omitempty"`
 	// markdown: the human label of that section.
-	SectionLabel  string `protobuf:"bytes,5,opt,name=section_label,json=sectionLabel,proto3" json:"section_label,omitempty"`
-	BlockIndex    int32  `protobuf:"varint,6,opt,name=block_index,json=blockIndex,proto3" json:"block_index,omitempty"`
-	CharOffset    int32  `protobuf:"varint,7,opt,name=char_offset,json=charOffset,proto3" json:"char_offset,omitempty"`
+	SectionLabel string `protobuf:"bytes,5,opt,name=section_label,json=sectionLabel,proto3" json:"section_label,omitempty"`
+	// markdown: reserved; the codec currently writes 0.
+	BlockIndex int32 `protobuf:"varint,6,opt,name=block_index,json=blockIndex,proto3" json:"block_index,omitempty"`
+	// markdown: the selected quote's character offset in the section's normalized
+	// text, used to pick the right occurrence when the quote repeats.
+	CharOffset    int32 `protobuf:"varint,7,opt,name=char_offset,json=charOffset,proto3" json:"char_offset,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }

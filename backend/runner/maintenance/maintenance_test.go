@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -52,6 +53,9 @@ type fakeStore struct {
 	blobBackend   string
 	// order, when set, records the blob and row deletions of one pass in sequence.
 	order *[]string
+	// recordDeletes adds every fake delete call's kind to order, so a test can pin
+	// which reclaimer ran before the blob sweep.
+	recordDeletes bool
 
 	// Legacy patrol reports and the agent each names; linked records the artifact
 	// each row was pointed at.
@@ -95,6 +99,9 @@ func (f *fakeStore) delete(ctx context.Context, name string, cutoff time.Time) (
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.recordDeletes {
+		f.recordOrderLocked("delete:" + name)
+	}
 	return f.deleted[name], f.errs[name]
 }
 
@@ -108,6 +115,10 @@ func (f *fakeStore) DeleteReclaimedReports(ctx context.Context, before time.Time
 
 func (f *fakeStore) DeleteUndeliveredAgentReports(ctx context.Context, before time.Time, _ int) (int64, error) {
 	return f.delete(ctx, "undelivered_reports", before)
+}
+
+func (f *fakeStore) DeleteUndeliveredSystemReports(ctx context.Context, before time.Time, _ int) (int64, error) {
+	return f.delete(ctx, "undelivered_system_reports", before)
 }
 
 func (f *fakeStore) ListLegacyQualityAgentReports(_ context.Context, _ int) ([]*store.QualityAgentReportMessage, error) {
@@ -825,7 +836,7 @@ func TestBackfillPatrolReportsLinksLegacyRows(t *testing.T) {
 	owner := int32(7)
 	stores := newFakeStore()
 	stores.legacy = []*store.QualityAgentReportMessage{{
-		ID: 11, WorkspaceID: "ws", AgentID: 3, PeriodKey: "2026-11-30",
+		ID: 11, ResourceID: "RptLegacy", WorkspaceID: "ws", AgentID: 3, PeriodKey: "2026-11-30",
 		PeriodStart: passTime.Add(-24 * time.Hour), PeriodEnd: passTime,
 		BodyMarkdown: "# Patrol\n\nAll good.",
 	}}
@@ -846,8 +857,46 @@ func TestBackfillPatrolReportsLinksLegacyRows(t *testing.T) {
 	require.Equal(t, reportcomponent.SourceSystem, input.Source)
 	require.Equal(t, "text/markdown", input.ContentType)
 	require.Equal(t, "# Patrol\n\nAll good.", string(input.Content))
-	require.Equal(t, "patrol-artifact:3:2026-11-30", input.IdempotencyKey)
+	require.Equal(t, reportcomponent.PatrolReportIdempotencyKey("RptLegacy"), input.IdempotencyKey,
+		"the backfill reuses the patrol runner's key so an unlinked artifact is adopted, not duplicated")
 	require.Equal(t, "RptBackfill", stores.linkedRows[11])
+}
+
+// The report reclaimer deletes its rows before the blob sweep runs: the rows are
+// already invisible when they are reclaimed, so the bytes must outlive them and the
+// sweep is what finally frees the bytes. It also reclaims the SYSTEM artifact no
+// patrol row and no message references, which is the crash window between creating
+// an artifact and linking it.
+func TestReportRowsAreReclaimedBeforeTheBlobSweep(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	stores.recordDeletes = true
+	order := []string{}
+	stores.order = &order
+	stores.deleted["pending_reports"] = 1
+	stores.deleted["deleted_reports"] = 1
+	stores.deleted["undelivered_reports"] = 1
+	stores.deleted["undelivered_system_reports"] = 1
+	blobs := &recordingFileStore{order: &order}
+	runner := newTestRunner(stores, nil)
+	runner.fileStore = filestore.NewRegistry(map[string]filestore.Store{"pg": blobs})
+
+	summary := runner.runOnce(context.Background())
+
+	require.Empty(t, summary.failed)
+	require.Equal(t, int64(4), summary.counts["reports"])
+	blobIndex := slices.Index(order, "delete:file_blobs")
+	require.NotEqual(t, -1, blobIndex, "the orphan sweep runs in this pass")
+	for _, name := range []string{"pending_reports", "deleted_reports", "undelivered_reports", "undelivered_system_reports"} {
+		index := slices.Index(order, "delete:"+name)
+		require.NotEqual(t, -1, index, "the %s reclaimer runs", name)
+		require.Less(t, index, blobIndex, "%s must run before the blob sweep", name)
+	}
+	require.Equal(t, passTime.Add(-reportPendingGrace), stores.cutoff("pending_reports"))
+	require.Equal(t, passTime.Add(-reportDeletedGrace), stores.cutoff("deleted_reports"))
+	require.Equal(t, passTime.Add(-reportUndeliveredGrace), stores.cutoff("undelivered_reports"))
+	require.Equal(t, passTime.Add(-reportUndeliveredGrace), stores.cutoff("undelivered_system_reports"))
 }
 
 // A failed backfill keeps the legacy row and is retried next pass; it is reported

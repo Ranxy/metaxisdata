@@ -96,7 +96,9 @@ describe("anchorForMarkdownSelection", () => {
       sectionLabel: "§ 2 Details",
       quote: "ten",
       blockIndex: 0,
-      charOffset: 0,
+      // The section's normalized text is "Details Revenue grew by ten percent.";
+      // the offset lets a locate pick this occurrence when the quote repeats.
+      charOffset: "Details Revenue grew by ten percent.".indexOf("ten"),
     });
     root.remove();
   });
@@ -150,6 +152,69 @@ describe("anchorForMarkdownSelection", () => {
     selectText(outside, "elsewhere");
     expect(anchorForMarkdownSelection(root)).toBeUndefined();
     outside.remove();
+    root.remove();
+  });
+
+  it("ignores a selection that is only whitespace", () => {
+    const root = renderReport();
+    selectText(root, " ");
+    expect(anchorForMarkdownSelection(root)).toBeUndefined();
+    root.remove();
+  });
+
+  it("anchors a selection that starts at the end of a text node", () => {
+    const root = renderReport();
+    const paragraph = root.querySelector("p") as HTMLElement;
+    const nodes: Text[] = [];
+    const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+    for (
+      let node = walker.nextNode();
+      node !== null;
+      node = walker.nextNode()
+    ) {
+      nodes.push(node as Text);
+    }
+    const range = document.createRange();
+    range.setStart(nodes[0], (nodes[0].textContent ?? "").length);
+    range.setEnd(nodes[1], 4);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    const info = anchorForMarkdownSelection(root);
+    expect(info?.anchor.quote).toContain("fact");
+    expect(info?.anchor.charOffset).toBeGreaterThanOrEqual(0);
+    root.remove();
+  });
+
+  it("anchors a selection that starts on an element boundary", () => {
+    const root = renderReport();
+    const paragraph = root.querySelector("p") as HTMLElement;
+    const range = document.createRange();
+    range.setStart(paragraph, 0);
+    range.setEnd(paragraph, paragraph.childNodes.length);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    const info = anchorForMarkdownSelection(root);
+    expect(info?.anchor.quote).toContain("The first");
+    root.remove();
+  });
+
+  it("anchors a selection that starts on an element without text", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "<h2>Overview</h2><p>alpha beta</p><hr><p>gamma delta</p>";
+    document.body.appendChild(root);
+    const paragraphs = root.querySelectorAll("p");
+    const range = document.createRange();
+    range.setStart(root.querySelector("hr") as HTMLElement, 0);
+    range.setEnd(paragraphs[1].firstChild as Text, 5);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    const info = anchorForMarkdownSelection(root);
+    expect(info).toBeDefined();
+    expect(info?.anchor.quote).toContain("gamma");
+    expect(info?.anchor.charOffset).toBe(0);
     root.remove();
   });
 });
@@ -240,6 +305,39 @@ describe("locateMarkdownAnchor", () => {
     root.remove();
   });
 
+  it("keeps which occurrence of a repeated quote was selected", () => {
+    const root = document.createElement("div");
+    root.innerHTML = `<h2>Repeats</h2><p>alpha beta alpha beta</p>`;
+    document.body.appendChild(root);
+    const paragraph = root.querySelector("p") as HTMLElement;
+    const text = paragraph.firstChild as Text;
+    const secondStart = (text.textContent ?? "").lastIndexOf("alpha");
+    const range = document.createRange();
+    range.setStart(text, secondStart);
+    range.setEnd(text, secondStart + "alpha".length);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+
+    const info = anchorForMarkdownSelection(root);
+    expect(info?.anchor.quote).toBe("alpha");
+    expect(info?.anchor.charOffset).toBeGreaterThan(0);
+
+    // Without the offset the first occurrence wins; with it, the selected one.
+    const first = locateMarkdownAnchor(root, {
+      sectionId: info?.anchor.sectionId,
+      quote: "alpha",
+    });
+    expect(first.range?.startOffset).toBe(0);
+    const located = locateMarkdownAnchor(root, {
+      sectionId: info?.anchor.sectionId,
+      quote: "alpha",
+      charOffset: info?.anchor.charOffset,
+    });
+    expect(located.range?.startOffset).toBe(secondStart);
+    root.remove();
+  });
+
   it("finds a quote selected before the first heading", () => {
     const root = document.createElement("div");
     root.innerHTML = `<p>Intro paragraph.</p><h2>Overview</h2><p>Body.</p>`;
@@ -278,6 +376,13 @@ describe("locateMarkdownAnchor", () => {
     });
     expect(located.heading).toBeUndefined();
     expect(located.range?.toString()).toBe("ten percent");
+    root.remove();
+  });
+
+  it("does nothing for a quote that normalizes to nothing", () => {
+    const root = renderReport();
+    const located = locateMarkdownAnchor(root, { quote: "   " });
+    expect(located.range).toBeUndefined();
     root.remove();
   });
 });

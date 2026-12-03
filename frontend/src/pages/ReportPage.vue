@@ -474,11 +474,38 @@ let commentsReport = "";
 const SCROLL_SETTLE_TIMEOUT_MS = 600;
 /** Selection changes arrive in a burst while a touch drag grows a range. */
 const SELECTION_DEBOUNCE_MS = 150;
+/**
+ * How many comment pages a deep link may page through before giving up. The
+ * list is newest-first, so an old thread named by a notification link lives
+ * behind the pages the reader has loaded; the bound keeps a stale link from
+ * walking the whole report.
+ */
+const DEEP_LINK_MAX_PAGES = 10;
 let selectionTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** The bytes already fetched for the preview, reused by a download. */
 let contentBytes: Uint8Array | undefined;
 let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+/** The scroll-settle probe of an in-flight locate; cleared on unmount. */
+let scrollSettleTimer: ReturnType<typeof setTimeout> | undefined;
+let scrollSettlePoller: ReturnType<typeof setInterval> | undefined;
+let scrollSettleEnd: (() => void) | undefined;
+
+/** Stops the settle probe. The promise it belongs to simply never resolves. */
+function cancelScrollSettle(): void {
+  if (scrollSettleEnd !== undefined) {
+    window.removeEventListener("scrollend", scrollSettleEnd);
+    scrollSettleEnd = undefined;
+  }
+  if (scrollSettleTimer !== undefined) {
+    clearTimeout(scrollSettleTimer);
+    scrollSettleTimer = undefined;
+  }
+  if (scrollSettlePoller !== undefined) {
+    clearInterval(scrollSettlePoller);
+    scrollSettlePoller = undefined;
+  }
+}
 
 const name = computed(() =>
   reportName(
@@ -524,6 +551,11 @@ const canAnnotate = computed(
 /** The composer is offered only when the server says commenting is open. */
 const canComment = computed(
   () => report.value !== undefined && reportViewerCan(report.value, "comment")
+);
+
+/** The report's total comment count, for the rail's loaded-of-total label. */
+const commentTotal = computed(
+  () => report.value?.commentCount ?? comments.value.length
 );
 
 const markdownHighlightStyle = computed(() => {
@@ -600,6 +632,7 @@ const commentsAsideProps = computed(() => ({
   pendingQuote: pendingQuote.value,
   busy: commentBusy.value,
   showResolved: includeResolved.value,
+  total: commentTotal.value,
 }));
 
 const commentsAsideEvents = {
@@ -707,6 +740,7 @@ function resetAnnotationState(): void {
   commentsNextToken.value = "";
   includeResolved.value = false;
   deepLinkRetried = false;
+  focusedHash = "";
   clearPendingSelection();
   htmlHighlight.value = undefined;
   markdownHighlight.value = undefined;
@@ -760,7 +794,17 @@ async function loadComments(reset = true): Promise<void> {
     ) {
       return;
     }
-    comments.value = reset ? page.items : [...comments.value, ...page.items];
+    if (reset) {
+      comments.value = page.items;
+    } else {
+      // A thread added locally, or an offset shifted by another person's new
+      // thread, can make a later page repeat a row; the rail keys rows by name.
+      const loaded = new Set(comments.value.map((comment) => comment.name));
+      comments.value = [
+        ...comments.value,
+        ...page.items.filter((comment) => !loaded.has(comment.name)),
+      ];
+    }
     commentsNextToken.value = page.nextPageToken;
     commentsReport = requestedReport;
     if (reset) {
@@ -792,32 +836,90 @@ function onFilterChange(resolved: boolean): void {
 
 /** Set once the deep link's thread was known to be resolved. */
 let deepLinkRetried = false;
+/** The hash already focused, so a filter reload does not scroll the reader back. */
+let focusedHash = "";
+/** Guards the paging loop against re-entry from a reset load. */
+let deepLinkFocusing = false;
 
-/** Scroll to the comment a deep link names and locate its anchor. */
-async function focusDeepLink(): Promise<void> {
-  const id = route.hash.replace(/^#/, "");
-  if (!id.startsWith("comment-")) {
-    return;
-  }
-  const commentID = id.slice("comment-".length);
-  const target = comments.value.find((comment) =>
+function commentFromResourceID(commentID: string): ReportComment | undefined {
+  return comments.value.find((comment) =>
     comment.name.endsWith(`/${commentID}`)
   );
-  if (target === undefined) {
-    // A resolved thread is hidden by the open filter; the link was explicit, so
-    // widen the filter once instead of landing on nothing.
-    if (!includeResolved.value && !deepLinkRetried) {
-      deepLinkRetried = true;
-      includeResolved.value = true;
-      await loadComments();
-    }
+}
+
+/**
+ * Loads one more page for a deep link. True means the page token advanced, so
+ * the walk can continue; a failed or exhausted load stops it.
+ */
+async function loadDeepLinkPage(): Promise<boolean> {
+  const token = commentsNextToken.value;
+  if (token === "") {
+    return false;
+  }
+  await loadComments(false);
+  return commentsNextToken.value !== token;
+}
+
+/**
+ * Scroll to the comment a deep link names and locate its anchor.
+ *
+ * The rail is newest-first and paged, so the named thread may be behind pages
+ * that are not loaded; the link walks forward a bounded number of pages, first
+ * with the open filter and then once with resolved threads included. A reply has
+ * no anchor of its own, so its position comes from the thread root it belongs to.
+ */
+async function focusDeepLink(): Promise<void> {
+  const hash = route.hash;
+  const id = hash.replace(/^#/, "");
+  if (!id.startsWith("comment-") || focusedHash === hash || deepLinkFocusing) {
     return;
   }
-  await nextTick();
-  document
-    .getElementById(id)
-    ?.scrollIntoView({ block: "center", behavior: "smooth" });
-  void locateComment(target);
+  deepLinkFocusing = true;
+  focusedHash = hash;
+  const commentID = id.slice("comment-".length);
+  try {
+    let target = commentFromResourceID(commentID);
+    let pages = 0;
+    while (target === undefined && pages < DEEP_LINK_MAX_PAGES) {
+      pages += 1;
+      if (!(await loadDeepLinkPage())) {
+        break;
+      }
+      target = commentFromResourceID(commentID);
+    }
+    if (target === undefined && !includeResolved.value && !deepLinkRetried) {
+      // A resolved thread is hidden by the open filter; the link was explicit, so
+      // widen the filter once and walk the pages again.
+      deepLinkRetried = true;
+      includeResolved.value = true;
+      pages = 0;
+      await loadComments();
+      target = commentFromResourceID(commentID);
+      while (target === undefined && pages < DEEP_LINK_MAX_PAGES) {
+        pages += 1;
+        if (!(await loadDeepLinkPage())) {
+          break;
+        }
+        target = commentFromResourceID(commentID);
+      }
+    }
+    if (target === undefined) {
+      notify.info(t("report.comments.deepLinkMissing"));
+      return;
+    }
+    await nextTick();
+    document
+      .getElementById(id)
+      ?.scrollIntoView({ block: "center", behavior: "smooth" });
+    const anchorTarget =
+      target.parent === ""
+        ? target
+        : (comments.value.find((comment) => comment.name === target.parent) ??
+          target);
+    void locateComment(anchorTarget);
+  } finally {
+    deepLinkFocusing = false;
+  }
 }
 
 function setPendingAnchor(anchor: ReportAnchor, quote: string): void {
@@ -925,14 +1027,17 @@ async function createComment(body: string): Promise<void> {
   commentBusy.value = true;
   commentsError.value = "";
   try {
-    await createReportComment({
+    const created = await createReportComment({
       report: name.value,
       messageBody: body,
       anchor,
     });
     clearPendingSelection();
     commentsAside.value?.resetComposer();
-    await loadComments();
+    // Show the new thread at once instead of re-reading page one: the rail is
+    // newest-first, so it belongs at the top, and the pages the reader already
+    // loaded must not be discarded by a mutation.
+    comments.value = [created, ...comments.value];
     void refreshReportMeta();
     notify.success(t("report.comments.created"));
   } catch (e: unknown) {
@@ -949,13 +1054,13 @@ async function replyComment(body: string, replyTo: string): Promise<void> {
   commentBusy.value = true;
   commentsError.value = "";
   try {
-    await createReportComment({
+    const created = await createReportComment({
       report: name.value,
       messageBody: body,
       replyTo,
     });
     commentsAside.value?.resetComposer();
-    await loadComments();
+    comments.value = [...comments.value, created];
     void refreshReportMeta();
     notify.success(t("report.comments.created"));
   } catch (e: unknown) {
@@ -1039,12 +1144,13 @@ function waitForScrollSettle(
   timeoutMs = SCROLL_SETTLE_TIMEOUT_MS
 ): Promise<void> {
   return new Promise((resolve) => {
+    // A second locate replaces the first probe: the newest highlight wins and no
+    // interval outlives the component.
+    cancelScrollSettle();
     let last = window.scrollY;
     let stable = 0;
     const finish = (): void => {
-      window.removeEventListener("scrollend", finish);
-      clearTimeout(timer);
-      clearInterval(poll);
+      cancelScrollSettle();
       resolve();
     };
     const markSettled = (): void => {
@@ -1061,9 +1167,10 @@ function waitForScrollSettle(
     };
     // The first scroll position change is what resets the counter; a report that
     // does not need to scroll settles after two quiet polls.
-    window.addEventListener("scrollend", finish, { once: true });
-    const timer = setTimeout(finish, timeoutMs);
-    const poll = setInterval(markSettled, 50);
+    scrollSettleEnd = finish;
+    window.addEventListener("scrollend", finish);
+    scrollSettleTimer = setTimeout(finish, timeoutMs);
+    scrollSettlePoller = setInterval(markSettled, 50);
   });
 }
 
@@ -1078,7 +1185,11 @@ async function locateComment(comment: ReportComment): Promise<void> {
     if (root === undefined) {
       return;
     }
-    const target = { sectionId: anchor.sectionId, quote: anchor.quote };
+    const target = {
+      sectionId: anchor.sectionId,
+      quote: anchor.quote,
+      charOffset: anchor.charOffset,
+    };
     let located = locateMarkdownAnchor(root, target);
     if (located.range === undefined) {
       // The renderer is a lazy chunk: a deep link can locate before its first
@@ -1229,6 +1340,7 @@ onMounted(() => void load());
 
 onBeforeUnmount(() => {
   clearHighlightTimer();
+  cancelScrollSettle();
   if (typeof document !== "undefined") {
     document.removeEventListener("selectionchange", onSelectionChange);
   }

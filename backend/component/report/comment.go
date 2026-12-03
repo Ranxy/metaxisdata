@@ -25,6 +25,11 @@ const (
 	MaxAnchorQuote = 500
 	// CommentEditWindow is how long an author may still edit a comment.
 	CommentEditWindow = 15 * time.Minute
+	// MaxThreadReplies bounds one thread. A report page renders a page of roots
+	// with every reply of each root; without a per-thread bound one busy or
+	// malicious member could make every later read of that page unbounded. The
+	// answer is actionable: start a new thread for a new subject.
+	MaxThreadReplies = 50
 )
 
 // Anchor is one comment's typed location, as the API layer decodes it. The

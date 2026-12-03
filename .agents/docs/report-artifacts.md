@@ -160,10 +160,23 @@ link, a READY report and the workspace switch, and `SharedReport` is its whiteli
   `quoted_text`, and `content_sha256`. The server never interprets a coordinate; the
   client codec creates, locates and highlights it.
 - Threads are two levels: a reply points at a root, and a reply to a reply is refused.
-  Deleting a root hides its replies because every read starts from live roots, and
-  the report's comment counts exclude those hidden replies so the badge and the
-  rail agree. The list pages thread roots; a page's replies ride along with them,
-  and the next-page token counts roots only, never the reply rows.
+  A thread holds at most `report.MaxThreadReplies` live replies, checked inside the
+  create transaction under the report row's lock; a full thread answers
+  `FailedPrecondition` with actionable wording ("start a new thread"), and deleting
+  a reply frees a slot. The cap is what keeps a page's reply payload bounded: every
+  root on the page arrives with its whole thread. Deleting a root hides its replies
+  because every read starts from live roots, and the report's comment counts exclude
+  those hidden replies so the badge and the rail agree. The list pages thread roots
+  **newest first**, so a just-created thread is on the first page; a page's replies
+  ride along with their root in creation order, and the next-page token counts roots
+  only, never the reply rows.
+- A mutation does not re-read the list: a new root is merged at the top and a reply
+  under its thread, which is why sending keeps the pages the reader already loaded
+  (and why the rail shows loaded-of-total from `comment_count`). A deep link walks
+  the pages forward a bounded number of times until it finds the named thread --
+  first under the open filter, then once with resolved threads included -- and a
+  reply target is located through its thread root's anchor, because a reply has
+  none of its own.
 - Reads are normal product reads and un-audited. The four writes are audited; the
   request/response field is named `message_body` so the permanent ledger records the
   action and never the prose. `message_body` is also the name a frontend form field
@@ -172,10 +185,13 @@ link, a READY report and the workspace switch, and `SharedReport` is its whiteli
   content (it can carry failed-sample-derived data) and is exactly as ledger-
   sensitive as the comment body.
 - Markdown anchors are derived from the rendered document: `lib/reportMarkdown.ts`
-  assigns stable heading ids (`md-<n>-<slug>`) and locates the quote inside that
-  section. HTML anchors come from the bridge's `full` mode (normalized quote plus
-  selection center), and highlighting is a parent-page overlay in content
-  coordinates — the sandboxed document is never modified.
+  assigns stable heading ids (`md-<n>-<slug>`), stores the selected quote's
+  `char_offset` in the section's normalized text, and the locate picks the
+  occurrence nearest that offset, so a selection on the second of two identical
+  sentences lands on the right one. `block_index` is reserved (written as 0). HTML
+  anchors come from the bridge's `full` mode (normalized quote plus selection
+  center), and highlighting is a parent-page overlay in content coordinates — the
+  sandboxed document is never modified.
 
 ## Conversation card
 
@@ -193,14 +209,19 @@ render as markdown.
   becomes a tombstone; every report read is NotFound.
 - The maintenance pass (`backend/runner/maintenance/report.go`) has one report item
   that reclaims, in order: PENDING rows older than an hour (a crashed two-phase write),
-  soft-deleted rows older than seven days, and READY agent reports older than a day
-  that no message delivers (a crashed publish). The row goes first; its bytes become
-  orphans and the `file_blobs` sweep reclaims them on a later pass. Never reverse that
-  order: bytes must outlive the row.
+  soft-deleted rows older than seven days, READY agent reports older than a day that
+  no message delivers (a crashed publish), and READY SYSTEM reports older than a day
+  that neither a message nor a `quality_agent_report.report_id` names (a crash
+  between the patrol artifact's creation and its link). The row goes first; its bytes
+  become orphans and the `file_blobs` sweep reclaims them on a later pass. Never
+  reverse that order: bytes must outlive the row.
 - A second item backfills legacy patrol reports a bounded batch at a time, creating
-  the artifact and writing `quality_agent_report.report_id`. A failed row keeps
-  rendering as legacy markdown and is retried next pass; the backfill never blocks
-  patrol generation.
+  the artifact and writing `quality_agent_report.report_id`. Both the patrol runner
+  and the backfill use `report.PatrolReportIdempotencyKey` (the patrol row's resource
+  id), so a row whose artifact exists but was never linked adopts that artifact
+  instead of leaving an orphan and writing a second copy. A failed row keeps rendering
+  as legacy markdown and is retried next pass; the backfill never blocks patrol
+  generation.
 - Reports have no retention window. The only growth bounds are explicit deletion and
   the agent report quota (rolling day, per agent): the component checks it after the
   idempotency lookup and before the byte write, so a retried publish is not refused by
@@ -254,8 +275,8 @@ static by design.
   link/failure/skip, and the pass' bounded batches.
 - Integration (`backend/test/integration/qualityagent`, `.../runner`): a real server
   and PostgreSQL drive publish → card → read, sharing, public links, comments (two
-  users, notifications, audit redaction), quota, delete/tombstone/reclaim, and
-  save-a-quality-report.
+  users, notifications, audit redaction, newest-first paging with a per-thread
+  reply page), quota, delete/tombstone/reclaim, and save-a-quality-report.
 - Frontend: `lib/reportDoc`, `lib/reportMarkdown`, `lib/reportHtml`, the viewer,
   comment rail/card, page and shared-dialog tests; `pnpm test:coverage` enforces the
   lib/utils thresholds.

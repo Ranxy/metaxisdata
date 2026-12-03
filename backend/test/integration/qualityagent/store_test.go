@@ -4,6 +4,7 @@ package qualityagent
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"strings"
 	"sync"
@@ -12,7 +13,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
+	"github.com/Ranxy/metaxisdata/backend/component/filestore"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
@@ -1236,4 +1239,97 @@ func TestQualityAgentDeliveryCoalescesOnlyTheLeadWake(t *testing.T) {
 	require.NotNil(t, target.NextWakeAt)
 	require.WithinDuration(t, time.Now().UTC(), *target.NextWakeAt, 5*time.Second,
 		"a target wakes at once")
+}
+
+// A SYSTEM report is reclaimed only when neither a patrol row nor a message
+// references it: that is the crash window between the patrol runner creating the
+// artifact and linking it. A linked patrol artifact, a saved (USER) report and a
+// system report a message delivers all survive.
+func TestUndeliveredSystemReportsAreReclaimedButReferencedOnesSurvive(t *testing.T) {
+	require.NotNil(t, testEnv)
+	ctx := context.Background()
+	db := testEnv.Store.GetDB()
+	workspaceID, err := testEnv.Store.GetWorkspaceID(ctx)
+	require.NoError(t, err)
+
+	createReport := func(source string, title string) *store.ReportMessage {
+		t.Helper()
+		content := []byte("# " + title + "\n")
+		resourceID, err := common.RandomString(12)
+		require.NoError(t, err)
+		sum := sha256.Sum256(content)
+		row, created, err := testEnv.Store.CreateReport(ctx, &store.ReportMessage{
+			ResourceID:     resourceID,
+			WorkspaceID:    workspaceID,
+			Source:         source,
+			Title:          title,
+			ContentType:    "text/markdown",
+			SizeBytes:      int64(len(content)),
+			SHA256:         sum[:],
+			BlobStore:      filestore.BackendPostgres,
+			BlobKey:        resourceID,
+			IdempotencyKey: "it-system-reclaim:" + resourceID,
+		})
+		require.NoError(t, err)
+		require.True(t, created)
+		require.NoError(t, testEnv.Store.PutFileBlob(ctx, resourceID, content))
+		require.NoError(t, testEnv.Store.MarkReportReady(ctx, row.ID))
+		// The reclaimer's cutoff is "older than a day"; the row must be older so a
+		// report another parallel test is still using can never be a candidate.
+		_, err = db.ExecContext(ctx, `UPDATE report SET created_at = NOW() - INTERVAL '48 hours' WHERE id = $1`, row.ID)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			cleanupCtx := context.Background()
+			_, _ = db.ExecContext(cleanupCtx, `DELETE FROM report WHERE id = $1`, row.ID)
+			_ = testEnv.Store.DeleteFileBlob(cleanupCtx, resourceID)
+		})
+		return row
+	}
+
+	orphan := createReport(store.ReportSourceSystem, "Orphan patrol artifact")
+	linked := createReport(store.ReportSourceSystem, "Linked patrol artifact")
+	saved := createReport(store.ReportSourceUser, "Saved by a person")
+
+	suffix, err := common.RandomString(8)
+	require.NoError(t, err)
+	agent, err := testEnv.Store.CreateQualityAgent(ctx, "it-reclaim-"+suffix, "Reclaim agent", "", nil)
+	require.NoError(t, err)
+	periodKey := "it-reclaim-" + suffix
+	generatedAt := time.Now().Add(-24 * time.Hour)
+	patrol, created, err := testEnv.Store.CreateQualityAgentReport(ctx, &store.QualityAgentReportMessage{
+		WorkspaceID: workspaceID, AgentID: agent.ID, PeriodKey: periodKey,
+		PeriodStart: time.Now().Add(-25 * time.Hour), PeriodEnd: time.Now().Add(-24 * time.Hour),
+		Scope: []string{}, GeneratedAt: &generatedAt,
+		BodyMarkdown: "# Patrol",
+	})
+	require.NoError(t, err)
+	require.True(t, created)
+	require.NoError(t, testEnv.Store.SetQualityAgentReportReportID(ctx, patrol.ID, linked.ResourceID))
+	t.Cleanup(func() {
+		cleanupCtx := context.Background()
+		_, _ = db.ExecContext(cleanupCtx, `DELETE FROM quality_agent_report WHERE id = $1`, patrol.ID)
+		_, _ = db.ExecContext(cleanupCtx, `DELETE FROM quality_agent WHERE id = $1`, agent.ID)
+	})
+
+	deleted, err := testEnv.Store.DeleteUndeliveredSystemReports(ctx, time.Now().Add(-24*time.Hour), 100)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), deleted, "only the unreferenced SYSTEM artifact is reclaimed")
+
+	for _, test := range []struct {
+		name     string
+		row      *store.ReportMessage
+		survives bool
+	}{
+		{"orphan artifact", orphan, false},
+		{"artifact a patrol row links", linked, true},
+		{"report a person saved", saved, true},
+	} {
+		read, err := testEnv.Store.GetReportByID(ctx, test.row.ID)
+		require.NoError(t, err)
+		if test.survives {
+			require.NotNil(t, read, "%s must survive", test.name)
+		} else {
+			require.Nil(t, read, "%s must be reclaimed", test.name)
+		}
+	}
 }

@@ -236,7 +236,7 @@ func (r *Runner) createReportArtifact(ctx context.Context, workspaceID string, a
 		Content:          []byte(body),
 		PeriodStart:      &report.PeriodStart,
 		PeriodEnd:        &report.PeriodEnd,
-		IdempotencyKey:   "patrol:" + report.ResourceID,
+		IdempotencyKey:   reportcomponent.PatrolReportIdempotencyKey(report.ResourceID),
 	})
 	if err != nil {
 		slog.Warn("failed to store the patrol report artifact",

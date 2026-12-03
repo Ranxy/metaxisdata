@@ -392,14 +392,16 @@ export declare type ReportAnchor = Message<"metaxisdata.v1.ReportAnchor"> & {
   sectionLabel: string;
 
   /**
-   * markdown: the ordinal of the selected block inside the section.
+   * markdown: reserved; the codec currently writes 0.
    *
    * @generated from field: int32 block_index = 5;
    */
   blockIndex: number;
 
   /**
-   * markdown: a character offset inside that block, when the codec knows one.
+   * markdown: the selected quote's character offset in the section's normalized
+   * text. The locate picks the nearest occurrence of the quote, so a selection
+   * on the second of two identical sentences highlights the right one.
    *
    * @generated from field: int32 char_offset = 6;
    */
@@ -573,8 +575,8 @@ export declare const ListReportCommentsRequestSchema: GenMessage<ListReportComme
  */
 export declare type ListReportCommentsResponse = Message<"metaxisdata.v1.ListReportCommentsResponse"> & {
   /**
-   * The roots of the page in creation order, each followed by its replies; a
-   * reply names its root through parent.
+   * The roots of the page newest first, each followed by its replies in
+   * creation order; a reply names its root through parent.
    *
    * @generated from field: repeated metaxisdata.v1.ReportComment comments = 1;
    */
