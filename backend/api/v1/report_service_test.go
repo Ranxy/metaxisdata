@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -8,7 +9,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/component/report"
+	"github.com/Ranxy/metaxisdata/backend/component/state"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
@@ -106,6 +109,57 @@ func TestReportShareLinkToV1(t *testing.T) {
 	require.False(t, revokedView.GetExists())
 	require.True(t, revokedView.GetRevoked())
 	require.Nil(t, revokedView.GetExpiresAt())
+}
+
+// The picker search is counted per signed-in principal: an exhausted caller is
+// refused while another caller keeps its own bucket. A source-address key would
+// let one signed-in script spend everyone's budget behind one proxy.
+func TestReportShareCandidateSearchIsThrottledPerCaller(t *testing.T) {
+	t.Parallel()
+
+	stateCfg, err := state.New(nil)
+	require.NoError(t, err)
+	service := &ReportService{stateCfg: stateCfg}
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	caller := context.WithValue(context.Background(), common.UserContextKey, &store.UserMessage{ID: 7})
+	otherCaller := context.WithValue(context.Background(), common.UserContextKey, &store.UserMessage{ID: 8})
+
+	spent := 0
+	for stateCfg.ReportShareCandidateRequestLimiter.Allow("user:7", now) {
+		spent++
+	}
+	require.Positive(t, spent, "the seeded key has a budget to spend")
+
+	require.False(t, service.allowReportShareCandidateSearch(caller, now), "the caller's budget is spent")
+	require.True(t, service.allowReportShareCandidateSearch(otherCaller, now), "another caller has its own bucket")
+}
+
+// A page's batched name directory is what the projection reads: the store is
+// never touched per row, an absent id names nothing (the account may have been
+// deleted between the snapshot and the read), and the agent id projects as a
+// resource id.
+func TestBatchedDisplayNamesProjectWithoutPerRowReads(t *testing.T) {
+	t.Parallel()
+
+	// A service without a store: the batched branch must not need one.
+	service := &ReportService{}
+	ctx := context.Background()
+	batched := &reportDisplayNames{
+		users:  map[int]string{7: "Ada"},
+		agents: map[int64]string{3: "agent-3"},
+	}
+
+	require.Equal(t, "Ada", service.reportOwnerDisplayName(ctx, &store.ReportMessage{OwnerPrincipalID: 7}, batched))
+	require.Empty(t, service.reportOwnerDisplayName(ctx, &store.ReportMessage{OwnerPrincipalID: 8}, batched),
+		"an owner absent from the batch renders no name")
+	require.Equal(t, "agent-3", service.reportAgentResourceID(ctx, &store.ReportMessage{AgentID: 3}, batched))
+	require.Empty(t, service.reportAgentResourceID(ctx, &store.ReportMessage{AgentID: 4}, batched),
+		"an agent absent from the batch renders no resource")
+
+	require.Equal(t, "Ada", displayNameFor(batched.users, 7))
+	require.Empty(t, displayNameFor(batched.users, 8))
+	require.Empty(t, displayNameFor(nil, 7))
+	require.Empty(t, displayNameFor(batched.users, 0))
 }
 
 // requireInvalidArgument asserts an InvalidArgument Connect error without

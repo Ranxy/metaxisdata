@@ -89,6 +89,11 @@ type State struct {
 	// token digest, so a leaked link cannot be used to drive unbounded work even
 	// from many addresses.
 	ReportShareTokenRequestLimiter *WindowLimiter
+	// ReportShareCandidateRequestLimiter bounds the share picker's search per
+	// signed-in caller and per deployment. Each search runs two ILIKE '%query%'
+	// scans, so the budget bounds a scripted loop, not normal typing: the dialog
+	// debounces typed searches, and a person cannot type fast enough to reach it.
+	ReportShareCandidateRequestLimiter *WindowLimiter
 }
 
 func New(m *metrics.Metrics) (*State, error) {
@@ -105,23 +110,24 @@ func New(m *metrics.Metrics) (*State, error) {
 		return nil, errors.Wrapf(err, "failed to create sso state cache")
 	}
 	return &State{
-		instanceConnections:            newConnectionGovernor(m),
-		TokenRevocationCache:           revocationCache,
-		GrantRevocationCache:           grantRevocationCache,
-		LoginLimiter:                   newLoginLimiter(),
-		LoginRequestLimiter:            newLoginRequestLimiter(),
-		CreateUserRequestLimiter:       newCreateUserRequestLimiter(),
-		LogoutRequestLimiter:           newLogoutRequestLimiter(),
-		PrincipalRequestLimiter:        newPrincipalRequestLimiter(),
-		SSOStateCache:                  ssoStateCache,
-		SSOStateRequestLimiter:         newSSOStateRequestLimiter(),
-		DeviceLoginStore:               newDeviceLoginStore(),
-		DeviceLoginLimiter:             newDeviceLoginCreateLimiter(),
-		DeviceLoginLookupLimiter:       newDeviceLoginLookupLimiter(),
-		OAuthAuthorizationRequestStore: NewOAuthAuthorizationRequestStore(),
-		MCPCallLimiter:                 newMCPCallLimiter(),
-		MCPSourceCallLimiter:           newMCPSourceCallLimiter(),
-		ReportShareRequestLimiter:      newReportShareRequestLimiter(),
-		ReportShareTokenRequestLimiter: newReportShareTokenRequestLimiter(),
+		instanceConnections:                newConnectionGovernor(m),
+		TokenRevocationCache:               revocationCache,
+		GrantRevocationCache:               grantRevocationCache,
+		LoginLimiter:                       newLoginLimiter(),
+		LoginRequestLimiter:                newLoginRequestLimiter(),
+		CreateUserRequestLimiter:           newCreateUserRequestLimiter(),
+		LogoutRequestLimiter:               newLogoutRequestLimiter(),
+		PrincipalRequestLimiter:            newPrincipalRequestLimiter(),
+		SSOStateCache:                      ssoStateCache,
+		SSOStateRequestLimiter:             newSSOStateRequestLimiter(),
+		DeviceLoginStore:                   newDeviceLoginStore(),
+		DeviceLoginLimiter:                 newDeviceLoginCreateLimiter(),
+		DeviceLoginLookupLimiter:           newDeviceLoginLookupLimiter(),
+		OAuthAuthorizationRequestStore:     NewOAuthAuthorizationRequestStore(),
+		MCPCallLimiter:                     newMCPCallLimiter(),
+		MCPSourceCallLimiter:               newMCPSourceCallLimiter(),
+		ReportShareRequestLimiter:          newReportShareRequestLimiter(),
+		ReportShareTokenRequestLimiter:     newReportShareTokenRequestLimiter(),
+		ReportShareCandidateRequestLimiter: newReportShareCandidateRequestLimiter(),
 	}, nil
 }

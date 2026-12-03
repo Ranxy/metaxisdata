@@ -3,6 +3,8 @@
 // It knows nothing about HTTP or ConnectRPC; the API layer maps its errors.
 package report
 
+import "strings"
+
 // Viewer is how a client renders a content type. The value is part of the API
 // contract (ReportFormat.viewer); an unknown type falls back to download.
 type Viewer int
@@ -24,6 +26,12 @@ type Format struct {
 	AnchorKinds []string
 	// MaxBytes is the hard ceiling for every producer.
 	MaxBytes int64
+	// Validate checks the bytes against the format's product contract before
+	// they are stored. Nil means the format accepts the bytes as written.
+	Validate func([]byte) error
+	// TitleFromContent derives a fallback title when the producer omitted one.
+	// Nil means the format carries no title of its own.
+	TitleFromContent func([]byte) string
 }
 
 // AgentReportMaxBytes is what an agent may publish from its workspace. It
@@ -35,10 +43,12 @@ var formats = map[string]Format{
 	"text/markdown": {
 		ContentType: "text/markdown", Extensions: []string{".md", ".markdown"},
 		Viewer: ViewerMarkdown, AnchorKinds: []string{AnchorKindMarkdown}, MaxBytes: 1 << 20,
+		TitleFromContent: markdownTitleFromContent,
 	},
 	"text/html": {
 		ContentType: "text/html", Extensions: []string{".html", ".htm"},
 		Viewer: ViewerHTML, AnchorKinds: []string{AnchorKindHTML}, MaxBytes: 2 << 20,
+		Validate: ValidateStaticHTML,
 	},
 }
 
@@ -74,4 +84,20 @@ func SupportedContentTypes() []string {
 		}
 	}
 	return out
+}
+
+// markdownTitleFromContent derives a fallback title from the document's first
+// heading. It is deliberately forgiving: the agent's title parameter is
+// optional.
+func markdownTitleFromContent(content []byte) string {
+	for _, line := range splitLines(content) {
+		trimmed := trimSpace(string(line))
+		if len(trimmed) > 2 && trimmed[0] == '#' {
+			text := trimSpace(strings.TrimLeft(trimmed, "#"))
+			if text != "" {
+				return text
+			}
+		}
+	}
+	return ""
 }

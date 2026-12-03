@@ -54,13 +54,16 @@
     </header>
 
     <!-- The link is read-only by design: annotations need a workspace member
-         identity, and a public page never shows the workspace's discussion. -->
+         identity, and a public page never shows the workspace's discussion.
+         The sign-in offer promises commenting, so it is only shown while the
+         report accepts comments. -->
     <p
       v-if="report"
       class="rounded-md border border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
     >
       {{ t("publicReport.readOnlyNotice") }}
       <RouterLink
+        v-if="report.commentsEnabled"
         :to="signInTarget"
         class="font-medium text-primary underline-offset-4 hover:underline"
       >

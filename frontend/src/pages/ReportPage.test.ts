@@ -47,18 +47,61 @@ vi.mock("@/utils/download", async (importOriginal) => ({
   downloadBlob: downloadMocks.downloadBlob,
 }));
 
-// The lazy markdown chunk is not part of this page's contract; the panel itself
-// is covered by its own bundle-shape test.
-vi.mock("@/components/common/AsyncMarkdown", () => ({
-  AsyncMarkdown: {
-    props: ["content"],
-    template: '<div class="markdown">{{ content }}</div>',
-  },
-  preloadMarkdown: () => Promise.resolve(),
-}));
+// The lazy markdown chunk is not part of this page's contract, but the stub has
+// to keep the block structure the outline and the selection tests read.
+vi.mock("@/components/common/AsyncMarkdown", async () => {
+  const { computed } = await import("vue");
+  const escape = (value: string) =>
+    value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const toHtml = (content: string) =>
+    content
+      .split("\n")
+      .map((line) => {
+        const heading = /^(#{2,6})\s+(.*)$/.exec(line);
+        if (heading !== null) {
+          const level = heading[1].length;
+          return `<h${level}>${escape(heading[2])}</h${level}>`;
+        }
+        return line.trim() === "" ? "" : `<p>${escape(line)}</p>`;
+      })
+      .join("");
+  return {
+    AsyncMarkdown: {
+      props: ["content"],
+      template: '<div class="markdown" v-html="rendered" />',
+      setup(props: { content?: string }) {
+        const rendered = computed(() => toHtml(String(props.content ?? "")));
+        return { rendered };
+      },
+    },
+    preloadMarkdown: () => Promise.resolve(),
+  };
+});
 
 const Dummy = { template: "<div />" };
 const START = new Date("2026-11-07T10:00:00Z");
+
+/**
+ * The page chooses the desktop rail or the narrow drawer from this query.
+ * jsdom's shared stub always reports a non-match, so this file installs its own
+ * controllable one to exercise both branches.
+ */
+let desktopViewport = true;
+const scrollIntoView = vi.fn();
+
+function installMatchMedia(): void {
+  window.matchMedia = (query: string): MediaQueryList =>
+    ({
+      matches: desktopViewport,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    }) as unknown as MediaQueryList;
+}
 
 function report(viewer: ReportViewer, viewerPermissions: string[] = ["read"]) {
   return create(ReportSchema, {
@@ -112,6 +155,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   document.body.innerHTML = "";
   i18n.global.locale.value = "en-US";
+  desktopViewport = true;
+  installMatchMedia();
+  Element.prototype.scrollIntoView = scrollIntoView;
   mocks.listReportShareCandidates.mockResolvedValue([]);
   mocks.listReportComments.mockResolvedValue({
     items: [],
@@ -309,6 +355,77 @@ describe("ReportPage annotations", () => {
         }),
       })
     );
+    wrapper.unmount();
+  });
+
+  it("shows the markdown outline in annotation mode and scrolls to a heading", async () => {
+    mocks.getReport.mockResolvedValue(
+      report(ReportViewer.MARKDOWN, ["read", "comment"])
+    );
+    mocks.getReportContent.mockResolvedValue({
+      bytes: new TextEncoder().encode(
+        "# Weekly quality\n\n## Overview\n\nAll good.\n\n### Details\n\nSome detail."
+      ),
+      contentType: "text/markdown",
+      sha256: "abc",
+    });
+    const wrapper = await mountPage();
+
+    const annotate = wrapper
+      .findAll("button")
+      .find((button) => button.text().trim() === "Annotate");
+    await annotate?.trigger("click");
+    await flushPromises();
+    await nextTick();
+
+    const outline = wrapper.get("nav");
+    expect(outline.attributes("aria-label")).toBe("Report outline");
+    expect(outline.findAll("button").map((button) => button.text())).toEqual([
+      "§ 1 Overview",
+      "§ 2 Details",
+    ]);
+
+    await outline.findAll("button")[1].trigger("click");
+    expect(scrollIntoView).toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it("opens annotation as a bottom drawer on a narrow viewport", async () => {
+    desktopViewport = false;
+    mocks.getReport.mockResolvedValue(
+      report(ReportViewer.MARKDOWN, ["read", "comment"])
+    );
+    const wrapper = await mountPage();
+
+    // Closed: no side rail, but a floating action reopens annotation.
+    expect(wrapper.find("aside").exists()).toBe(false);
+    const reopen = wrapper
+      .findAll("button")
+      .find((button) => button.attributes("aria-label") === "Annotate");
+    expect(reopen).toBeDefined();
+
+    await reopen?.trigger("click");
+    await flushPromises();
+
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    // The rail fills the drawer instead of the page's own column.
+    expect(dialog?.querySelector("aside")).not.toBeNull();
+    expect(wrapper.find("aside").exists()).toBe(false);
+
+    const close = Array.from(dialog?.querySelectorAll("button") ?? []).find(
+      (button) => button.textContent?.trim() === "Close"
+    );
+    close?.click();
+    await flushPromises();
+
+    // Closing the drawer also leaves annotation mode.
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(
+      wrapper
+        .findAll("button")
+        .some((button) => button.attributes("aria-label") === "Annotate")
+    ).toBe(true);
     wrapper.unmount();
   });
 });

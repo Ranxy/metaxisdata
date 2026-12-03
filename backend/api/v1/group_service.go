@@ -147,14 +147,6 @@ func (s *GroupService) DeleteGroup(ctx context.Context, request *connect.Request
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check scoped grant references"))
 	}
-	reportShares, err := s.store.CountReportSharesForGroup(ctx, email)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check report share references"))
-	}
-	if reportShares > 0 {
-		return nil, connect.NewError(connect.CodeFailedPrecondition,
-			errors.Errorf("group %q is still shared on %d report(s); revoke those shares first", email, reportShares))
-	}
 	if len(used) > 0 || len(scopes) > 0 {
 		names := make([]string, 0, len(used)+len(scopes))
 		for _, u := range used {
@@ -163,11 +155,17 @@ func (s *GroupService) DeleteGroup(ctx context.Context, request *connect.Request
 		names = append(names, scopes...)
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("group %q is still bound in: %s", email, strings.Join(names, ", ")))
 	}
-	deleted, err := s.store.DeleteGroup(ctx, email)
+	// The report-share check and the delete are one store transaction: a share
+	// written between them cannot be left pointing at a deleted group.
+	deleted, reportShares, err := s.store.DeleteGroupWhenUnshared(ctx, email)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to delete group"))
 	}
 	if !deleted {
+		if reportShares > 0 {
+			return nil, connect.NewError(connect.CodeFailedPrecondition,
+				errors.Errorf("group %q is still shared on %d report(s); revoke those shares first", email, reportShares))
+		}
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("group %q not found", email))
 	}
 	return connect.NewResponse(&emptypb.Empty{}), nil

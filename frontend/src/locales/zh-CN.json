@@ -2984,6 +2984,7 @@
     "eventDataQuality": "数据质量",
     "eventDataQualityDigest": "数据质量摘要",
     "eventOpenLineage": "OpenLineage",
+    "eventReport": "报告",
     "eventSchemaSync": "模式同步",
     "eventTypes": "事件类型",
     "eventTypesHint": "不勾选表示接收除数据质量摘要以外的全部事件类型；摘要需要渠道单独勾选。",
@@ -3929,6 +3930,9 @@
     "notFoundDescription": "报告已删除或不存在。",
     "notFoundTitle": "报告不存在",
     "openCard": "打开报告 {title}",
+    "outline": {
+      "label": "报告目录"
+    },
     "owned": "我拥有的",
     "ownedBy": "所有者：{name}",
     "permissionDeniedDescription": "你无权访问该报告。",

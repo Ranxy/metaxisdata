@@ -657,6 +657,26 @@ describe("NotificationSettingsPage", () => {
     expect(created.eventTypes).toContain(NotificationType.DATA_QUALITY_DIGEST);
   });
 
+  it("lets a channel subscribe to report activity", async () => {
+    mountPage();
+    await flushPromises();
+
+    buttonsByText("New channel")[0]?.click();
+    await flushPromises();
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog.textContent).toContain("Report");
+    await setInput(inputByLabel("Name"), "report-watch");
+    await setInput(inputByLabel("Endpoint URL"), "https://example.com/reports");
+    await clickCheckbox(checkboxByText("Report", dialog));
+
+    dialogButtonsByText("Save")[0]?.click();
+    await flushPromises();
+
+    expect(mocks.createNotificationChannel).toHaveBeenCalledTimes(1);
+    const [created] = mocks.createNotificationChannel.mock.calls[0];
+    expect(created.eventTypes).toContain(NotificationType.REPORT);
+  });
+
   it("does not offer the digest on a routing rule", async () => {
     mountPage();
     await flushPromises();

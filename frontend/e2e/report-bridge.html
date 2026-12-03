@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!--
+      A development-only harness for `scripts/verify-report-bridge.mjs`, not a
+      shipped page: it is not an entry of the production build.
+
+      The meta CSP is the same policy the server sends, so the srcdoc iframe
+      inherits it exactly as it does in the app: `script-src 'self'` must allow
+      the same-origin `report-bridge.js` and nothing the report itself carries.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'"
+    />
+    <title>Report bridge harness</title>
+    <style>
+      html,
+      body,
+      #app {
+        height: 100%;
+        margin: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/e2e/reportBridgeHarness.ts"></script>
+  </body>
+</html>

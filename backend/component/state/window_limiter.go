@@ -96,6 +96,13 @@ const (
 	reportShareTokenLimit        = 120
 	reportShareTokenGlobalLimit  = 600
 
+	// The share picker's search runs two ILIKE '%query%' scans per call and is a
+	// typed field: the dialog debounces input at 250 ms, so sustained legitimate
+	// typing is ~240 requests a minute. The budget is a loop bound above that
+	// rate, not a pacer for a person (300/min per caller, 1500/min deployment).
+	reportShareCandidateLimit       = 300
+	reportShareCandidateGlobalLimit = 1500
+
 	// A signed-in caller may make this many ledger-writing calls a minute to one
 	// method, and the whole deployment this many across every covered method.
 	// Deliberately far above normal use (a bulk import is thousands of rows, not
@@ -168,6 +175,13 @@ func newReportShareRequestLimiter() *WindowLimiter {
 // it cannot be steered to evict other keys.
 func newReportShareTokenRequestLimiter() *WindowLimiter {
 	return newWindowLimiter(reportShareTokenLimit, reportShareTokenGlobalLimit)
+}
+
+// newReportShareCandidateRequestLimiter bounds the share picker's search per
+// signed-in caller. The key is the principal, not the source address: it is an
+// authenticated dialog and an office behind one NAT address is normal use.
+func newReportShareCandidateRequestLimiter() *WindowLimiter {
+	return newWindowLimiter(reportShareCandidateLimit, reportShareCandidateGlobalLimit)
 }
 
 // newLogoutRequestLimiter bounds anonymous Logout requests, each of which writes a

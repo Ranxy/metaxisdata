@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,6 +13,14 @@ import (
 
 	"github.com/Ranxy/metaxisdata/backend/common"
 )
+
+// ErrReportShareGroupGone reports a group the caller selected that no longer
+// exists when the share write runs: the group was deleted between the API's
+// member validation and this transaction. The replace is rolled back; the
+// handler answers FailedPrecondition and the share dialog can reload its
+// members instead of the caller retrying a write that would point at a dead
+// group.
+var ErrReportShareGroupGone = errors.New("a selected group no longer exists; reopen the share dialog to reload the members")
 
 // ReportShareMessage is one member a report is shared with.
 type ReportShareMessage struct {
@@ -74,6 +84,7 @@ func (s *Store) ReplaceReportShares(ctx context.Context, reportID int64, members
 	if _, err := tx.ExecContext(ctx, `DELETE FROM report_share WHERE report_id = $1`, reportID); err != nil {
 		return errors.Wrap(err, "failed to clear the report shares")
 	}
+	canonical := make([]string, 0, len(members))
 	seen := make(map[string]bool, len(members))
 	for _, member := range members {
 		member = strings.TrimSpace(member)
@@ -81,8 +92,39 @@ func (s *Store) ReplaceReportShares(ctx context.Context, reportID int64, members
 			continue
 		}
 		seen[member] = true
+		canonical = append(canonical, member)
+	}
+	// Lock every group this write names before inserting the shares. The group
+	// delete holds the same row FOR UPDATE while it counts report shares, so
+	// either the share commit comes first (the delete sees it and refuses) or
+	// the delete commits first and this write fails rather than leaving a share
+	// that points at a deleted group. The email order is stable so two reports
+	// shared with the same groups cannot deadlock on the row locks.
+	groupEmails := make([]string, 0, len(canonical))
+	for _, member := range canonical {
+		if !strings.HasPrefix(member, common.GroupPrefix) {
+			continue
+		}
+		email, err := common.GetGroupEmail(member)
+		if err != nil {
+			return common.Errorf(common.Invalid, "invalid share member %q", member)
+		}
+		groupEmails = append(groupEmails, email)
+	}
+	slices.Sort(groupEmails)
+	for _, email := range groupEmails {
+		var lockedEmail string
+		if err := tx.QueryRowContext(ctx,
+			`SELECT email FROM user_group WHERE email = $1 FOR SHARE`, email).Scan(&lockedEmail); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("group %q: %w", email, ErrReportShareGroupGone)
+			}
+			return errors.Wrap(err, "failed to lock the shared group")
+		}
+	}
+	for _, member := range canonical {
 		memberType := "USER"
-		if strings.HasPrefix(member, "groups/") {
+		if strings.HasPrefix(member, common.GroupPrefix) {
 			memberType = "GROUP"
 		}
 		if _, err := tx.ExecContext(ctx, `
@@ -126,18 +168,6 @@ func (s *Store) ListUserGroupEmails(ctx context.Context, principalID int32) ([]s
 		emails = append(emails, email)
 	}
 	return emails, rows.Err()
-}
-
-// CountReportSharesForGroup counts the reports shared with one group. The group
-// delete path refuses while a report still points at it, so a re-created group
-// with the same email cannot resurrect access to old reports.
-func (s *Store) CountReportSharesForGroup(ctx context.Context, email string) (int64, error) {
-	var count int64
-	if err := s.GetDB().QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM report_share WHERE member = $1`, "groups/"+email).Scan(&count); err != nil {
-		return 0, errors.Wrap(err, "failed to count the group report shares")
-	}
-	return count, nil
 }
 
 // SearchReportShareCandidates returns users and groups matching a prefix. The

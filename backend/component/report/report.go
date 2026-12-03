@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/pkg/errors"
@@ -93,13 +92,13 @@ func (s *Service) Create(ctx context.Context, input *CreateInput) (*store.Report
 		return nil, false, common.Errorf(common.SizeExceeded,
 			"the report is too large (max %d bytes)", maxBytes)
 	}
-	if input.ContentType == "text/html" {
-		if err := ValidateStaticHTML(input.Content); err != nil {
+	if format.Validate != nil {
+		if err := format.Validate(input.Content); err != nil {
 			return nil, false, common.Errorf(common.Invalid, "%s", err)
 		}
 	}
-	if input.Title == "" {
-		input.Title = titleFromContent(input.Content, input.ContentType)
+	if input.Title == "" && format.TitleFromContent != nil {
+		input.Title = format.TitleFromContent(input.Content)
 	}
 	if input.Title == "" {
 		input.Title = "Report"
@@ -261,25 +260,6 @@ func ViewerOf(contentType string) Viewer {
 
 func ptrTime(value time.Time) *time.Time {
 	return &value
-}
-
-// titleFromContent derives a fallback title from the document itself. It is
-// deliberately forgiving: the agent's title parameter is optional.
-func titleFromContent(content []byte, contentType string) string {
-	if contentType != "text/markdown" {
-		return ""
-	}
-	lines := splitLines(content)
-	for _, line := range lines {
-		trimmed := trimSpace(string(line))
-		if len(trimmed) > 2 && trimmed[0] == '#' {
-			text := trimSpace(strings.TrimLeft(trimmed, "#"))
-			if text != "" {
-				return text
-			}
-		}
-	}
-	return ""
 }
 
 // humanBytes renders a byte count for a model-facing quota message.

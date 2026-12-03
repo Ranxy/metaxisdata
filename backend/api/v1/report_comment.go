@@ -55,14 +55,27 @@ func (s *ReportService) ListReportComments(ctx context.Context, req *connect.Req
 	for _, root := range roots {
 		rootNames[root.ID] = common.FormatReportComment(workspaceID, message.ResourceID, root.ResourceID)
 	}
+	page := make([]*store.ReportCommentMessage, 0, len(roots)+len(replies))
+	page = append(page, roots...)
+	page = append(page, replies...)
+	authorIDs := make([]int, 0, len(page))
+	for _, comment := range page {
+		if comment.AuthorPrincipalID > 0 {
+			authorIDs = append(authorIDs, int(comment.AuthorPrincipalID))
+		}
+	}
+	authorNames, err := s.store.GetUserDisplayNames(ctx, authorIDs)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the comment author names"))
+	}
 	admin, err := s.callerIsReportAdmin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	response := &v1pb.ListReportCommentsResponse{}
-	for _, comment := range append(roots, replies...) {
+	for _, comment := range page {
 		response.Comments = append(response.Comments,
-			s.convertReportComment(ctx, workspaceID, message, comment, rootNames[comment.ParentID], admin))
+			s.convertReportComment(ctx, workspaceID, message, comment, rootNames[comment.ParentID], admin, authorNames))
 	}
 	if len(comments) > offset.limit {
 		nextPageToken, err := offset.getNextPageToken()
@@ -166,7 +179,7 @@ func (s *ReportService) CreateReportComment(ctx context.Context, req *connect.Re
 	if err != nil {
 		return nil, err
 	}
-	view := s.convertReportComment(ctx, workspaceID, message, created, parentName, admin)
+	view := s.convertReportComment(ctx, workspaceID, message, created, parentName, admin, nil)
 	s.notifyComment(ctx, workspaceID, message, created)
 	return connect.NewResponse(view), nil
 }
@@ -198,7 +211,7 @@ func (s *ReportService) UpdateReportComment(ctx context.Context, req *connect.Re
 	if err != nil {
 		return nil, err
 	}
-	view := s.convertReportComment(ctx, workspaceID, message, updated, s.commentParentName(ctx, workspaceID, message, updated), admin)
+	view := s.convertReportComment(ctx, workspaceID, message, updated, s.commentParentName(ctx, workspaceID, message, updated), admin, nil)
 	return connect.NewResponse(view), nil
 }
 
@@ -250,7 +263,7 @@ func (s *ReportService) ResolveReportComment(ctx context.Context, req *connect.R
 		}
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to resolve the comment thread"))
 	}
-	view := s.convertReportComment(ctx, workspaceID, message, resolved, "", admin)
+	view := s.convertReportComment(ctx, workspaceID, message, resolved, "", admin, nil)
 	s.notifyReport(ctx, comment.AuthorPrincipalID,
 		fmt.Sprintf("report-comment-resolve:%s:%d:%t",
 			common.FormatReportComment(workspaceID, message.ResourceID, comment.ResourceID), actorID, req.Msg.GetResolved()),
@@ -343,8 +356,10 @@ func (*ReportService) callerOwnsReport(ctx context.Context, message *store.Repor
 }
 
 // convertReportComment projects one stored comment. The parent name is the
-// thread the caller already resolved; a root passes an empty string.
-func (s *ReportService) convertReportComment(ctx context.Context, workspaceID string, message *store.ReportMessage, comment *store.ReportCommentMessage, parentName string, admin bool) *v1pb.ReportComment {
+// thread the caller already resolved; a root passes an empty string. A nil
+// authorNames means the single-item path, which reads the one author row; a page
+// passes its batched map.
+func (s *ReportService) convertReportComment(ctx context.Context, workspaceID string, message *store.ReportMessage, comment *store.ReportCommentMessage, parentName string, admin bool, authorNames map[int]string) *v1pb.ReportComment {
 	view := &v1pb.ReportComment{
 		Name:        common.FormatReportComment(workspaceID, message.ResourceID, comment.ResourceID),
 		Report:      common.FormatReport(workspaceID, message.ResourceID),
@@ -357,7 +372,9 @@ func (s *ReportService) convertReportComment(ctx context.Context, workspaceID st
 		UpdateTime:  timestamppb.New(comment.UpdatedAt),
 		Edited:      comment.UpdatedAt.Sub(comment.CreatedAt) > time.Millisecond,
 	}
-	if author, err := s.store.GetUserByID(ctx, int(comment.AuthorPrincipalID)); err == nil && author != nil {
+	if authorNames != nil {
+		view.AuthorDisplayName = displayNameFor(authorNames, comment.AuthorPrincipalID)
+	} else if author, err := s.store.GetUserByID(ctx, int(comment.AuthorPrincipalID)); err == nil && author != nil {
 		view.AuthorDisplayName = author.Name
 	}
 	if comment.ParentID == 0 {

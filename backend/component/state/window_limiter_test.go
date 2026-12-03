@@ -30,6 +30,7 @@ func TestRequestLimitersEnforceTheirOwnBudgetsPerKey(t *testing.T) {
 		{"mcp endpoint per address", newMCPSourceCallLimiter(), mcpSourceCallLimit},
 		{"sso state per source", newSSOStateRequestLimiter(), ssoStateSourceLimit},
 		{"principal request per (principal, procedure)", newPrincipalRequestLimiter(), principalMethodLimit},
+		{"report share candidate per principal", newReportShareCandidateRequestLimiter(), reportShareCandidateLimit},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

@@ -140,9 +140,13 @@ func (s *ReportService) ListReports(ctx context.Context, req *connect.Request[v1
 	if err != nil {
 		return nil, err
 	}
+	names, err := s.reportDisplayNamesForPage(ctx, reports)
+	if err != nil {
+		return nil, err
+	}
 	response := &v1pb.ListReportsResponse{}
 	for _, message := range reports {
-		view, err := s.convertReportWithCounts(ctx, workspaceID, message, false, counts[message.ID])
+		view, err := s.convertReportWithCounts(ctx, workspaceID, message, false, counts[message.ID], names)
 		if err != nil {
 			return nil, err
 		}
@@ -339,20 +343,102 @@ func (s *ReportService) reportCommentCounts(ctx context.Context, reports []*stor
 	return counts, nil
 }
 
-// convertReport projects one row into the API message. The owner display name
-// is read for the list/card and is cheap (one indexed primary-key read per row
-// on a bounded page).
+// reportDisplayNames is one page's batched display directory: owner names and
+// agent resource ids, read once for the page instead of a row per report.
+type reportDisplayNames struct {
+	users  map[int]string
+	agents map[int64]string
+}
+
+// reportDisplayNamesForPage batches the owner and agent display reads of one
+// list page. The agent directory is small and its own list read, so it is read
+// only when the page carries an agent.
+func (s *ReportService) reportDisplayNamesForPage(ctx context.Context, reports []*store.ReportMessage) (*reportDisplayNames, error) {
+	ownerIDs := make([]int, 0, len(reports))
+	agentIDs := make([]int64, 0, len(reports))
+	for _, message := range reports {
+		if message == nil {
+			continue
+		}
+		if message.OwnerPrincipalID > 0 {
+			ownerIDs = append(ownerIDs, int(message.OwnerPrincipalID))
+		}
+		if message.AgentID > 0 {
+			agentIDs = append(agentIDs, message.AgentID)
+		}
+	}
+	users, err := s.store.GetUserDisplayNames(ctx, ownerIDs)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the report owner names"))
+	}
+	names := &reportDisplayNames{users: users, agents: make(map[int64]string, len(agentIDs))}
+	if len(agentIDs) > 0 {
+		agents, err := s.store.ListQualityAgents(ctx)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the report agents"))
+		}
+		wanted := make(map[int64]bool, len(agentIDs))
+		for _, id := range agentIDs {
+			wanted[id] = true
+		}
+		for _, agent := range agents {
+			if wanted[agent.ID] {
+				names.agents[agent.ID] = agent.ResourceID
+			}
+		}
+	}
+	return names, nil
+}
+
+// reportOwnerDisplayName is the owner's display name from the page batch, or the
+// one row read on a single-item path.
+func (s *ReportService) reportOwnerDisplayName(ctx context.Context, message *store.ReportMessage, names *reportDisplayNames) string {
+	if names != nil {
+		return displayNameFor(names.users, message.OwnerPrincipalID)
+	}
+	if owner, err := s.store.GetUserByID(ctx, int(message.OwnerPrincipalID)); err == nil && owner != nil {
+		return owner.Name
+	}
+	return ""
+}
+
+// reportAgentResourceID is the agent's resource id from the page batch, or the
+// one row read on a single-item path.
+func (s *ReportService) reportAgentResourceID(ctx context.Context, message *store.ReportMessage, names *reportDisplayNames) string {
+	if names != nil {
+		return names.agents[message.AgentID]
+	}
+	if agent, err := s.store.GetQualityAgentByID(ctx, message.AgentID); err == nil && agent != nil {
+		return agent.ResourceID
+	}
+	return ""
+}
+
+// displayNameFor projects one principal id through a batched name map. An absent
+// id is the empty display name, not a failure: the projection keeps rendering a
+// page whose account row is gone.
+func displayNameFor(names map[int]string, principalID int32) string {
+	if principalID <= 0 {
+		return ""
+	}
+	return names[int(principalID)]
+}
+
+// convertReport projects one row into the API message. It is the single-item
+// path, so it reads the one owner and agent row the view needs; the list path
+// batches those reads in reportDisplayNamesForPage.
 func (s *ReportService) convertReport(ctx context.Context, workspaceID string, message *store.ReportMessage) (*v1pb.Report, error) {
 	counts, err := s.reportCommentCounts(ctx, []*store.ReportMessage{message})
 	if err != nil {
 		return nil, err
 	}
-	return s.convertReportWithCounts(ctx, workspaceID, message, true, counts[message.ID])
+	return s.convertReportWithCounts(ctx, workspaceID, message, true, counts[message.ID], nil)
 }
 
-// convertReportWithCounts is convertReport with the comment counts the caller
-// already batched for a page.
-func (s *ReportService) convertReportWithCounts(ctx context.Context, workspaceID string, message *store.ReportMessage, withSharing bool, counts store.ReportCommentCounts) (*v1pb.Report, error) {
+// convertReportWithCounts is convertReport with the comment counts and display
+// names the caller already batched for a page. A nil names means the single-item
+// path: the one owner and agent row are read directly.
+func (s *ReportService) convertReportWithCounts(ctx context.Context, workspaceID string, message *store.ReportMessage, withSharing bool, counts store.ReportCommentCounts, names *reportDisplayNames) (*v1pb.Report, error) {
 	view := &v1pb.Report{
 		Name:                   common.FormatReport(workspaceID, message.ResourceID),
 		Title:                  message.Title,
@@ -367,15 +453,13 @@ func (s *ReportService) convertReportWithCounts(ctx context.Context, workspaceID
 		UnresolvedCommentCount: counts.Unresolved,
 	}
 	if message.AgentID > 0 {
-		if agent, err := s.store.GetQualityAgentByID(ctx, message.AgentID); err == nil && agent != nil {
-			view.Agent = common.FormatWorkspace(workspaceID) + "/" + qualityAgentPrefix + agent.ResourceID
+		if resourceID := s.reportAgentResourceID(ctx, message, names); resourceID != "" {
+			view.Agent = common.FormatWorkspace(workspaceID) + "/" + qualityAgentPrefix + resourceID
 		}
 	}
 	if message.OwnerPrincipalID > 0 {
 		view.Owner = common.FormatUserUID(int(message.OwnerPrincipalID))
-		if owner, err := s.store.GetUserByID(ctx, int(message.OwnerPrincipalID)); err == nil && owner != nil {
-			view.OwnerDisplayName = owner.Name
-		}
+		view.OwnerDisplayName = s.reportOwnerDisplayName(ctx, message, names)
 	}
 	if message.PeriodStart != nil {
 		view.PeriodStart = timestamppb.New(*message.PeriodStart)
@@ -603,6 +687,11 @@ func (s *ReportService) SetReportSharing(ctx context.Context, req *connect.Reque
 		if common.ErrorCode(err) == common.NotFound {
 			return nil, reportNotFound(message.ResourceID)
 		}
+		if errors.Is(err, store.ErrReportShareGroupGone) {
+			// The group was deleted after the member validation: the write changed
+			// nothing, so the dialog can reopen with a fresh member list.
+			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+		}
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to update the report sharing"))
 	}
 	message.WorkspaceVisible = req.Msg.GetWorkspaceVisible()
@@ -671,6 +760,9 @@ func (s *ReportService) ListReportShareCandidates(ctx context.Context, req *conn
 	if _, err := s.reportWorkspace(ctx, req.Msg.GetParent()); err != nil {
 		return nil, err
 	}
+	if !s.allowReportShareCandidateSearch(ctx, time.Now()) {
+		return nil, connectThrottled()
+	}
 	limit := int(req.Msg.GetPageSize())
 	if limit <= 0 {
 		limit = 20
@@ -691,6 +783,16 @@ func (s *ReportService) ListReportShareCandidates(ctx context.Context, req *conn
 		})
 	}
 	return connect.NewResponse(response), nil
+}
+
+// allowReportShareCandidateSearch charges one picker search to the caller's
+// budget. Each search runs two unindexed ILIKE scans, so a scripted loop is the
+// risk; the dialog's debounce keeps normal typing far below the budget.
+func (s *ReportService) allowReportShareCandidateSearch(ctx context.Context, now time.Time) bool {
+	if s.stateCfg == nil || s.stateCfg.ReportShareCandidateRequestLimiter == nil {
+		return true
+	}
+	return s.stateCfg.ReportShareCandidateRequestLimiter.Allow(fmt.Sprintf("user:%d", currentUserID(ctx)), now)
 }
 
 // validateReportShareMembers checks every member exists and is a shareable

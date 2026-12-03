@@ -51,6 +51,12 @@ upload endpoint.
 - Titles and summaries are bounded in the component (200 / 2,000 characters, rune-safe);
   a Markdown title falls back to the first heading. A report's title is display data,
   never a download filename.
+- A page projection batches its display reads: `ListReports` resolves the page's owner
+  names and agent resource ids once (`GetUserDisplayNames` plus one agent list),
+  `ListReportComments` resolves the page's authors once, and the single-item paths
+  (get, create, update, resolve) read their one row. A new field whose name comes from
+  another table joins that batch instead of adding a per-row read; a page is bounded
+  but its row count must not become its query count.
 - `deleted_at` is a soft delete: reads answer NotFound, the conversation join keeps
   the row so the card renders a tombstone, and the maintenance pass hard-deletes the
   row past the grace window. Bytes are swept by the file-blob anti-join, never by a
@@ -59,8 +65,12 @@ upload endpoint.
 ## Formats and viewers
 
 The format registry in `backend/component/report/format.go` is the single source of
-truth: content type, extensions, viewer kind, anchor kinds, hard size cap. The API
-projects it as `ReportFormat` (`viewer`, `anchor_kinds`, `max_bytes`), so the client
+truth: content type, extensions, viewer kind, anchor kinds, hard size cap, the
+content validator (`Validate`, static-HTML for `text/html`) and the fallback title
+rule (`TitleFromContent`, the first Markdown heading). `Create` consults the
+registry entry for every format decision; a content-type-shaped branch in the
+create path is a leak that the next format would have to edit. The API projects the
+descriptor as `ReportFormat` (`viewer`, `anchor_kinds`, `max_bytes`), so the client
 chooses a component from that descriptor instead of keeping a content-type table.
 
 | Content type | Viewer | Anchor kind | Hard cap | Agent cap |
@@ -112,6 +122,17 @@ gate.
 - `report_share` stores canonical members (`users/{id}`, `groups/{email}`), and
   workspace visibility is a boolean on the report row. Group membership is read live;
   a share never materializes its members.
+- A group may not be deleted while a report share names it, and that guard is one
+  transaction: `DeleteGroupWhenUnshared` locks the group row `FOR UPDATE`, counts
+  the shares under the lock and deletes only a zero count, while
+  `ReplaceReportShares` locks every named group `FOR SHARE` before inserting. The
+  two serialize instead of racing, so a share can never point at a deleted group
+  (nor resurrect access when the same email is re-created); the share write that
+  loses the race answers `FailedPrecondition` and changes nothing.
+- The share picker's search (`ListReportShareCandidates`) is per-caller budgeted
+  (`ReportShareCandidateRequestLimiter`) because it runs two unindexed `ILIKE`
+  scans per call. The number is a loop bound, not a typing pacer — see
+  [rate-limiting.md](rate-limiting.md).
 - `SetReportSharing` is a replace: the complete member list plus the workspace switch.
   It also rings the inbox of newly added members (a group is expanded at send time).
 - `report_share_link` keeps only the token digest and a display fingerprint. A create
@@ -179,6 +200,17 @@ off) after `prepareReportMarkdown` drops a duplicate title heading. HTML reports
 in a `srcdoc` iframe with `sandbox="allow-scripts"` and no `src`: the report document
 has an opaque origin and cannot reach the page, cookies or storage.
 
+Annotation mode is a reading mode, not a separate page: a Markdown report shows its
+outline (`ReportOutline`, fed by `markdownOutline` from the rendered headings; the ids
+it scrolls to are the same ones a comment anchor names), and the comment rail sits
+beside the document on wide screens. Below `lg` that rail is a bottom `Sheet` instead
+of a stacked panel, opened when annotation starts and closed (X, overlay or Esc) by
+leaving annotation; both placements render the same `ReportCommentsAside`, so the
+thread list, filter and composer have one implementation. The public page is
+read-only and shows no comments: it offers the sign-in action only while the report
+accepts comments (`comments_enabled`), because that action is the promise that a
+comment is possible.
+
 The only script the iframe runs is the app's own same-origin `report-bridge.js`, which
 the parent injects before the last safe `</body>` (`lib/reportDoc.ts` tracks comments,
 quoted attributes and raw-text elements) with a per-open nonce and a mode. The app's
@@ -212,9 +244,17 @@ static by design.
 - Frontend: `lib/reportDoc`, `lib/reportMarkdown`, `lib/reportHtml`, the viewer,
   comment rail/card, page and shared-dialog tests; `pnpm test:coverage` enforces the
   lib/utils thresholds.
+- `frontend/e2e/report-bridge.html` and `frontend/scripts/verify-report-bridge.mjs`
+  (`pnpm --dir frontend test:report-bridge`, run in CI) are the browser half: jsdom
+  has no layout, no opaque-origin iframe and no real selection, so this check mounts
+  the real viewer under the server's CSP, selects a quote in the sandboxed document,
+  locates a quote and asserts the parent's highlight overlay. It needs Chrome and
+  drives the DevTools Protocol directly, so it adds no browser-automation
+  dependency; when it fails, the report reader path is broken even if the jsdom
+  suite is green.
 - Gates: `gofmt`, `golangci-lint run --allow-parallel-runners`, `go test ./...`, build,
   `make test-integration-migrator`; frontend `biome:check`, `lint`, `i18n`,
-  `type-check`, `test run`/`test:coverage`; `make check-docs`.
+  `type-check`, `test run`/`test:coverage`, `test:report-bridge`; `make check-docs`.
 
 ## Where to look
 

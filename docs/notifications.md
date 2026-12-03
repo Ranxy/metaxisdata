@@ -13,12 +13,15 @@ The bell at the bottom of the sidebar collects the messages the deployment sends
 to you: the outcome of a schema sync you asked for, OpenLineage ingestion
 failures, data quality events — an issue opened or recovered, a check that
 could not run, a scan that failed many checks at once, or a watched table's
-schema changing — and quality-agent escalations. An escalation tells the agent's
-owner that its session is blocked and needs a decision, that a suggested rule
-awaits review, or that a patrol report found failures or new issues; without an
-owner it goes to the workspace administrators. Opening the inbox clears its
-badge; individual messages are marked read when you click them. Messages are
-kept forever and are personal to their recipient.
+schema changing — quality-agent escalations, and report activity. An escalation
+tells the agent's owner that its session is blocked and needs a decision, that a
+suggested rule awaits review, or that a patrol report found failures or new
+issues; without an owner it goes to the workspace administrators. Report activity
+means a report was shared with you or your group, or somebody commented on,
+replied to or resolved a thread on a report you own or commented in; the message
+links to the report (and to the thread, when it is a comment). Opening the inbox
+clears its badge; individual messages are marked read when you click them.
+Messages are kept forever and are personal to their recipient.
 
 ## Outbound channels
 
@@ -41,9 +44,9 @@ A channel is one destination and the rules for what it receives:
   workspace administrators for an event that concerns nobody in particular. At
   least one of the two is required. An email channel fails while no SMTP server
   is configured.
-- **Subscription** — which event types (data quality, schema sync, OpenLineage;
-  nothing selected means all) and the **minimum severity**. A channel below the
-  floor receives nothing; the inbox is unaffected.
+- **Subscription** — which event types (data quality, schema sync, OpenLineage,
+  report activity; nothing selected means all) and the **minimum severity**. A
+  channel below the floor receives nothing; the inbox is unaffected.
 - **Message language** — the outbound text is rendered in this language
   (`zh-CN` or `en-US`).
 - **Signing** — webhook, DingTalk and Feishu can sign their requests; WeCom's

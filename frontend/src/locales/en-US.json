@@ -2984,6 +2984,7 @@
     "eventDataQuality": "Data quality",
     "eventDataQualityDigest": "Data quality digest",
     "eventOpenLineage": "OpenLineage",
+    "eventReport": "Report",
     "eventSchemaSync": "Schema sync",
     "eventTypes": "Event types",
     "eventTypesHint": "Nothing selected means every event type except the data quality digest, which a channel opts into.",
@@ -3929,6 +3930,9 @@
     "notFoundDescription": "The report was deleted or never existed.",
     "notFoundTitle": "Report not found",
     "openCard": "Open report {title}",
+    "outline": {
+      "label": "Report outline"
+    },
     "owned": "Owned by me",
     "ownedBy": "Owner: {name}",
     "permissionDeniedDescription": "You do not have access to this report.",

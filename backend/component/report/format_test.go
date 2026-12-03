@@ -75,10 +75,39 @@ func TestCanViewIsOwnerOrAdministratorAndRequiresAReadyLiveReport(t *testing.T) 
 	require.False(t, CanView(nil, 7, true, false))
 }
 
+// The title fallback is a property of the format, so it moves with the registry
+// entry: markdown derives the first heading, HTML derives nothing.
 func TestTitleFallbackUsesTheFirstMarkdownHeading(t *testing.T) {
 	t.Parallel()
 
-	require.Equal(t, "Quality report", titleFromContent([]byte("# Quality report\nbody\n"), "text/markdown"))
-	require.Equal(t, "Second", titleFromContent([]byte("\n## Second\n"), "text/markdown"))
-	require.Empty(t, titleFromContent([]byte("<h1>HTML</h1>"), "text/html"))
+	markdown, ok := FormatForContentType("text/markdown")
+	require.True(t, ok)
+	require.NotNil(t, markdown.TitleFromContent)
+	require.Equal(t, "Quality report", markdown.TitleFromContent([]byte("# Quality report\nbody\n")))
+	require.Equal(t, "Second", markdown.TitleFromContent([]byte("\n## Second\n")))
+	require.Empty(t, markdown.TitleFromContent([]byte("no heading\n")))
+
+	html, ok := FormatForContentType("text/html")
+	require.True(t, ok)
+	require.Nil(t, html.TitleFromContent, "an HTML report derives no title")
+}
+
+// The static-HTML contract is a property of the HTML format, not of Create: the
+// registry is what a new format extends, so any format that renders as HTML must
+// carry its validator or it would ship unvalidated.
+func TestEveryHTMLViewerFormatCarriesAStaticValidator(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range formats {
+		if format.Viewer != ViewerHTML {
+			continue
+		}
+		require.NotNil(t, format.Validate, "format %q renders as HTML but has no validator", format.ContentType)
+		require.ErrorContains(t, format.Validate([]byte(`<p>hi</p><script>alert(1)</script>`)),
+			"remove the <script> element")
+	}
+
+	markdown, ok := FormatForContentType("text/markdown")
+	require.True(t, ok)
+	require.Nil(t, markdown.Validate, "markdown is stored as written")
 }
