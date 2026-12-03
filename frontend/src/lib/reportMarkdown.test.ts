@@ -181,7 +181,8 @@ describe("locateMarkdownAnchor", () => {
       quote: info?.anchor.quote,
     });
     expect(located.heading?.textContent).toBe("Details");
-    expect(located.rect).toEqual(rect);
+    expect(located.range).toBeDefined();
+    expect(located.range?.getBoundingClientRect()).toEqual(rect);
     delete (Range.prototype as { getBoundingClientRect?: unknown })
       .getBoundingClientRect;
     root.remove();
@@ -212,6 +213,7 @@ describe("locateMarkdownAnchor", () => {
       quote: info?.anchor.quote,
     });
     expect(located.heading?.textContent).toBe("Overview");
+    expect(located.range).toBeDefined();
     root.remove();
   });
 
@@ -220,6 +222,9 @@ describe("locateMarkdownAnchor", () => {
     expect(locateMarkdownAnchor(root, {})).toEqual({});
     expect(
       locateMarkdownAnchor(root, { sectionId: "md-404" }).heading
+    ).toBeUndefined();
+    expect(
+      locateMarkdownAnchor(root, { sectionId: "" }).heading
     ).toBeUndefined();
     root.remove();
   });
@@ -231,7 +236,48 @@ describe("locateMarkdownAnchor", () => {
       quote: "text that is not there",
     });
     expect(located.heading?.textContent).toBe("Details");
-    expect(located.rect).toBeUndefined();
+    expect(located.range).toBeUndefined();
+    root.remove();
+  });
+
+  it("finds a quote selected before the first heading", () => {
+    const root = document.createElement("div");
+    root.innerHTML = `<p>Intro paragraph.</p><h2>Overview</h2><p>Body.</p>`;
+    document.body.appendChild(root);
+    selectText(root, "Intro");
+    const info = anchorForMarkdownSelection(root);
+    expect(info?.anchor.sectionId).toBe("");
+    const located = locateMarkdownAnchor(root, {
+      sectionId: info?.anchor.sectionId,
+      quote: info?.anchor.quote,
+    });
+    expect(located.heading).toBeUndefined();
+    expect(located.range?.toString()).toBe("Intro");
+    root.remove();
+  });
+
+  it("finds a quote selected inside a heading", () => {
+    const root = renderReport();
+    selectText(root, "Details");
+    const info = anchorForMarkdownSelection(root);
+    expect(info?.anchor.sectionId).toBe("md-2-details");
+    const located = locateMarkdownAnchor(root, {
+      sectionId: info?.anchor.sectionId,
+      quote: info?.anchor.quote,
+    });
+    expect(located.heading?.textContent).toBe("Details");
+    expect(located.range?.toString()).toBe("Details");
+    root.remove();
+  });
+
+  it("finds a quote whose heading id no longer exists", () => {
+    const root = renderReport();
+    const located = locateMarkdownAnchor(root, {
+      sectionId: "md-gone",
+      quote: "ten percent",
+    });
+    expect(located.heading).toBeUndefined();
+    expect(located.range?.toString()).toBe("ten percent");
     root.remove();
   });
 });

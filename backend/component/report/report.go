@@ -116,6 +116,16 @@ func (s *Service) Create(ctx context.Context, input *CreateInput) (*store.Report
 		if err != nil {
 			return nil, false, err
 		}
+		if existing != nil && existing.DeletedAt != nil {
+			// The owner deleted the artifact, so the tombstone is not an answer a
+			// retried producer can use: saving the same document again has to write a
+			// new report. Free the key first -- rows deleted before SoftDeleteReport
+			// released it still hold one -- and fall through to a fresh create.
+			if err := s.store.ReleaseDeletedReportIdempotencyKey(ctx, existing.ID); err != nil {
+				return nil, false, err
+			}
+			existing = nil
+		}
 		if existing != nil {
 			// A retried publish may find the row a crashed previous attempt left
 			// PENDING. The bytes are the same input, so finish the two-phase write

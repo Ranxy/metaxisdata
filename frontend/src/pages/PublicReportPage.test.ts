@@ -54,6 +54,7 @@ async function mountPage(path = "/share/7fJt0Q-token") {
     routes: [
       { path: "/", name: "Home", component: Dummy },
       { path: "/login", name: "Login", component: Dummy },
+      { path: "/reports", name: "Reports", component: Dummy },
       { path: "/share/:token", name: "SharedReport", component: Dummy },
     ],
   });
@@ -84,8 +85,10 @@ describe("PublicReportPage", () => {
 
     expect(wrapper.get("h1").text()).toBe("Weekly quality");
     expect(wrapper.text()).toContain("All good.");
-    expect(wrapper.text()).toContain("Sign in to open it in the workspace");
-    expect(wrapper.find('a[href^="/login"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain("Sign in to read it in your workspace");
+    // The anonymous projection carries no report name: the workspace's reports
+    // list is the destination, not this same read-only page.
+    expect(wrapper.find('a[href="/reports"]').exists()).toBe(true);
     expect(mocks.getSharedReport).toHaveBeenCalledWith("7fJt0Q-token");
     expect(mocks.getSharedReportContent).toHaveBeenCalledWith("7fJt0Q-token");
     wrapper.unmount();
@@ -105,8 +108,10 @@ describe("PublicReportPage", () => {
       "This is a read-only copy shared by link."
     );
     // The sign-in offer promises commenting, so it is not made.
-    expect(wrapper.text()).not.toContain("Sign in to open it in the workspace");
-    expect(wrapper.find('a[href^="/login"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain(
+      "Sign in to read it in your workspace"
+    );
+    expect(wrapper.find('a[href="/reports"]').exists()).toBe(false);
     wrapper.unmount();
   });
 

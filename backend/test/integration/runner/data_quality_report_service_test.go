@@ -4,6 +4,8 @@ package runner
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"strings"
@@ -379,15 +381,25 @@ func TestDataQualitySaveReportRealServerIntegration(t *testing.T) {
 		return saved.Msg
 	}
 
+	// Remove the scenario's report rows and bytes, including the soft-deleted ones
+	// the test creates on purpose: the shared control-plane database must not
+	// accumulate tombstones another scenario could list.
+	hardDelete := func(name string) {
+		cleanupCtx := context.Background()
+		row, err := fixture.env.Store.GetReportByResourceID(cleanupCtx, resourceIDFromName(name))
+		if err != nil || row == nil {
+			return
+		}
+		_, _ = fixture.env.Store.GetDB().ExecContext(cleanupCtx, `DELETE FROM report WHERE id = $1`, row.ID)
+		_ = fixture.env.Store.DeleteFileBlob(cleanupCtx, row.ResourceID)
+	}
+
 	saved := save(int64(len(document)))
 	require.Equal(t, "Saved quality report", saved.GetTitle())
 	require.Equal(t, v1pb.ReportViewer_REPORT_VIEWER_HTML, saved.GetFormat().GetViewer())
 	require.Equal(t, "text/html", saved.GetFormat().GetContentType())
 	require.Equal(t, int64(len(document)), saved.GetSizeBytes())
-	t.Cleanup(func() {
-		_, _ = reports.DeleteReport(context.Background(), withToken(fixture.env.AdminToken(),
-			&v1pb.DeleteReportRequest{Name: saved.GetName()}))
-	})
+	t.Cleanup(func() { hardDelete(saved.GetName()) })
 
 	content, err := reports.GetReportContent(fixture.ctx, withToken(fixture.env.AdminToken(),
 		&v1pb.GetReportContentRequest{Name: saved.GetName()}))
@@ -408,4 +420,41 @@ func TestDataQualitySaveReportRealServerIntegration(t *testing.T) {
 		}))
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err),
 		"a document that changed since the preview is refused")
+
+	// Deleting the saved report and saving the same document again writes a new
+	// report: the tombstone is not an answer a retry can use, and the owner wants
+	// their document back.
+	_, err = reports.DeleteReport(fixture.ctx, withToken(fixture.env.AdminToken(),
+		&v1pb.DeleteReportRequest{Name: saved.GetName()}))
+	require.NoError(t, err, "delete the saved report")
+	resaved := save(int64(len(document)))
+	require.NotEqual(t, saved.GetName(), resaved.GetName(), "a deleted report cannot answer the retried save")
+	resavedContent, err := reports.GetReportContent(fixture.ctx, withToken(fixture.env.AdminToken(),
+		&v1pb.GetReportContentRequest{Name: resaved.GetName()}))
+	require.NoError(t, err)
+	require.Equal(t, document, string(resavedContent.Msg.GetContent()))
+	t.Cleanup(func() { hardDelete(resaved.GetName()) })
+
+	// A row soft-deleted before the store released the idempotency key on delete
+	// still holds the key. The next save repairs that row and writes a new report
+	// instead of returning the tombstone forever.
+	ownerID, err := common.GetUserID(resaved.GetOwner())
+	require.NoError(t, err)
+	sum := sha256.Sum256([]byte(document))
+	legacyKey := fmt.Sprintf("quality-export:%d:%s:%s", ownerID, fixture.usersGUID, hex.EncodeToString(sum[:8]))
+	legacy, err := fixture.env.Store.GetReportByResourceID(fixture.ctx, resourceIDFromName(resaved.GetName()))
+	require.NoError(t, err)
+	require.NotNil(t, legacy)
+	_, err = fixture.env.Store.GetDB().ExecContext(fixture.ctx, `
+		UPDATE report SET deleted_at = NOW(), idempotency_key = $2 WHERE id = $1`,
+		legacy.ID, legacyKey)
+	require.NoError(t, err, "simulate a tombstone that still holds the key")
+	repaired := save(int64(len(document)))
+	require.NotEqual(t, resaved.GetName(), repaired.GetName(),
+		"a legacy tombstone holding the key is repaired on the next save")
+	repairedContent, err := reports.GetReportContent(fixture.ctx, withToken(fixture.env.AdminToken(),
+		&v1pb.GetReportContentRequest{Name: repaired.GetName()}))
+	require.NoError(t, err)
+	require.Equal(t, document, string(repairedContent.Msg.GetContent()))
+	t.Cleanup(func() { hardDelete(repaired.GetName()) })
 }

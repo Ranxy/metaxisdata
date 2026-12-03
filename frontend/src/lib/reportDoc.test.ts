@@ -90,6 +90,38 @@ describe("buildReportDoc", () => {
     );
   });
 
+  it("ignores a body close inside the other raw-text elements", () => {
+    for (const element of ["xmp", "noembed", "noframes"]) {
+      const content = `<body><${element}></body></${element}></body></html>`;
+      expect(build(content)).toBe(
+        `<body><${element}></body></${element}>` + BRIDGE + "</body></html>"
+      );
+    }
+  });
+
+  it("treats everything after plaintext as text", () => {
+    const content = "<body><plaintext></body></html>";
+    // The element never closes, so the browser never sees those closes: append.
+    expect(build(content)).toBe(content + BRIDGE);
+  });
+
+  it("ignores a body close inside an inert template", () => {
+    const content = "<body><template><p></body></p></template></body></html>";
+    expect(build(content)).toBe(
+      "<body><template><p></body></p></template>" + BRIDGE + "</body></html>"
+    );
+  });
+
+  it("tracks nested templates and resumes after the outermost close", () => {
+    const content =
+      "<template><template></body></template></body></template><body>x</body>";
+    expect(build(content)).toBe(
+      "<template><template></body></template></body></template><body>x" +
+        BRIDGE +
+        "</body>"
+    );
+  });
+
   it("ignores a body close inside a quoted attribute value", () => {
     const content = '<body><div title="</body>">x</div></body></html>';
     expect(build(content)).toBe(

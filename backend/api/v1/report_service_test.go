@@ -2,6 +2,7 @@ package v1
 
 import (
 	"context"
+	"encoding/hex"
 	"testing"
 	"time"
 
@@ -134,6 +135,47 @@ func TestReportShareCandidateSearchIsThrottledPerCaller(t *testing.T) {
 	require.True(t, service.allowReportShareCandidateSearch(otherCaller, now), "another caller has its own bucket")
 }
 
+// A saved quality report is a person's report, so the dedupe key names the owner:
+// two people saving the same rendered document must not converge on one private
+// report, while the same person's repeat save still deduplicates.
+func TestQualityExportDeduplicationIsPerOwner(t *testing.T) {
+	t.Parallel()
+
+	document := []byte("<!doctype html><html><body>quality</body></html>")
+	first := qualityExportIdempotencyKey(7, "inst;db;public;users", document)
+	require.NotEmpty(t, first)
+	require.Equal(t, first, qualityExportIdempotencyKey(7, "inst;db;public;users", document),
+		"the same owner and document deduplicate")
+	require.NotEqual(t, first, qualityExportIdempotencyKey(8, "inst;db;public;users", document),
+		"another owner writes their own report")
+	require.NotEqual(t, first, qualityExportIdempotencyKey(7, "inst;db;public;orders", document),
+		"another target is another report")
+	require.NotEqual(t, first, qualityExportIdempotencyKey(7, "inst;db;public;users", []byte("<!doctype html><html></html>")),
+		"a changed document is another report")
+}
+
+// A leaked public link is bounded by its own token digest, not only by the
+// caller's address: reads of one link share one bucket while another link keeps
+// its own. A service without the state (a unit test, a process without the
+// component) charges nothing.
+func TestAnonymousReportReadsAreThrottledPerTokenDigest(t *testing.T) {
+	t.Parallel()
+
+	stateCfg, err := state.New(nil)
+	require.NoError(t, err)
+	service := &ReportService{stateCfg: stateCfg}
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+
+	hash := report.ShareLinkTokenHash("one-token")
+	require.True(t, service.allowReportShareTokenRead(hash, now), "the first read is inside the budget")
+	for stateCfg.ReportShareTokenRequestLimiter.Allow(hex.EncodeToString(hash), now) {
+	}
+	require.False(t, service.allowReportShareTokenRead(hash, now), "the link's budget is spent")
+	require.True(t, service.allowReportShareTokenRead(report.ShareLinkTokenHash("another-token"), now),
+		"another link has its own bucket")
+	require.True(t, (&ReportService{}).allowReportShareTokenRead(hash, now), "no state means no budget")
+}
+
 // A page's batched name directory is what the projection reads: the store is
 // never touched per row, an absent id names nothing (the account may have been
 // deleted between the snapshot and the read), and the agent id projects as a
@@ -231,11 +273,30 @@ func TestSplitCommentPage(t *testing.T) {
 		{ID: 4, ParentID: 3},
 		{ID: 5}, // the extra root: its presence means there is another page
 	}
-	roots, replies := splitCommentPage(comments, 2)
+	roots, replies, more := splitCommentPage(comments, 2)
 	require.Len(t, roots, 2)
 	require.Equal(t, int64(1), roots[0].ID)
 	require.Equal(t, int64(3), roots[1].ID)
 	require.Len(t, replies, 2)
 	require.Equal(t, int64(2), replies[0].ID)
 	require.Equal(t, int64(4), replies[1].ID)
+	require.True(t, more, "the extra root means another page exists")
+
+	// Replies ride along with their roots, so a page whose roots all fit must not
+	// claim another page just because the threads are busy. Counting the whole
+	// slice produced a page token whose page was empty.
+	busy := []*store.ReportCommentMessage{
+		{ID: 10},
+		{ID: 11, ParentID: 10},
+		{ID: 12, ParentID: 10},
+		{ID: 13, ParentID: 10},
+		{ID: 14, ParentID: 10},
+		{ID: 20},
+		{ID: 21, ParentID: 20},
+		{ID: 22, ParentID: 20},
+	}
+	roots, replies, more = splitCommentPage(busy, 2)
+	require.Len(t, roots, 2)
+	require.Len(t, replies, 6)
+	require.False(t, more, "two roots fit the page even though their replies outnumber it")
 }

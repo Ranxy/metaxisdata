@@ -2508,8 +2508,8 @@ CREATE TABLE IF NOT EXISTS report_comment (
     parent_id BIGINT REFERENCES report_comment(id) ON DELETE CASCADE,
     author_principal_id INT4 NOT NULL REFERENCES principal(id),
     body TEXT NOT NULL,
-    -- The format-specific anchor kind ("markdown", "html"); empty only on a row
-    -- whose anchor was not stored, which the API never writes.
+    -- The format-specific anchor kind ("markdown", "html"); empty on a reply,
+    -- which inherits its thread's anchor instead of carrying its own.
     anchor_kind TEXT NOT NULL DEFAULT '',
     -- protojson of metaxisdata.store.ReportAnchor: the format-specific coordinates.
     anchor_selector JSONB NOT NULL DEFAULT '{}',

@@ -331,6 +331,33 @@ describe("useReportHtmlBridge", () => {
     await expect(pending).resolves.toBeNull();
   });
 
+  it("resolves whenReady only once the document answers activation", async () => {
+    const { bridge, frame, post } = mountTracked();
+    const pending = bridge.whenReady();
+    let settled = false;
+    void pending.then(() => {
+      settled = true;
+    });
+    // Activation was never issued: the child would ignore a locate anyway.
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    bridge.activate();
+    const envelope = sentEnvelope(post);
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    emit(frame, childMessage(envelope, statePayload()));
+    await expect(pending).resolves.toBe(true);
+
+    // Already ready: the next call resolves without waiting for a message.
+    await expect(bridge.whenReady()).resolves.toBe(true);
+
+    vi.useFakeTimers();
+    bridge.reset();
+    const timedOut = bridge.whenReady(1000);
+    await vi.advanceTimersByTimeAsync(1000);
+    await expect(timedOut).resolves.toBe(false);
+  });
+
   it("opens a link only through the scheme allow list", () => {
     const open = vi.spyOn(window, "open").mockImplementation(() => null);
     const { bridge, frame, post } = mountTracked();

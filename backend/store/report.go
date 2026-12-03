@@ -158,13 +158,34 @@ func (s *Store) GetReportByResourceID(ctx context.Context, resourceID string) (*
 // SoftDeleteReport hides one report from every read. The row is kept as a
 // tombstone for the conversation card and is reclaimed by the maintenance pass
 // after its grace window; the bytes go with it then.
+//
+// The idempotency key is released in the same statement: a producer that retries
+// after the owner deleted the artifact (saving the same export again) must write
+// a new report rather than converge on the tombstone. The unique indexes exclude
+// the empty key, so the row stays free for the next attempt.
 func (s *Store) SoftDeleteReport(ctx context.Context, reportID int64, now time.Time) error {
 	if reportID <= 0 {
 		return common.Errorf(common.Invalid, "a report id is required")
 	}
 	if _, err := s.GetDB().ExecContext(ctx,
-		`UPDATE report SET deleted_at = $2 WHERE id = $1 AND deleted_at IS NULL`, reportID, now); err != nil {
+		`UPDATE report SET deleted_at = $2, idempotency_key = '' WHERE id = $1 AND deleted_at IS NULL`,
+		reportID, now); err != nil {
 		return errors.Wrap(err, "failed to delete the report")
+	}
+	return nil
+}
+
+// ReleaseDeletedReportIdempotencyKey frees the key of a soft-deleted row. It is
+// the repair for rows deleted before SoftDeleteReport released the key on its
+// own: without it, a retried save keeps finding the tombstone through the
+// workspace idempotency index and can never write the replacement report.
+func (s *Store) ReleaseDeletedReportIdempotencyKey(ctx context.Context, reportID int64) error {
+	if reportID <= 0 {
+		return nil
+	}
+	if _, err := s.GetDB().ExecContext(ctx,
+		`UPDATE report SET idempotency_key = '' WHERE id = $1 AND deleted_at IS NOT NULL`, reportID); err != nil {
+		return errors.Wrap(err, "failed to release the deleted report's idempotency key")
 	}
 	return nil
 }

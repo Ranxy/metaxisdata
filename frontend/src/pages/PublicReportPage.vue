@@ -217,10 +217,13 @@ const displayContent = computed(() =>
     : prepareReportMarkdown(content.value, report.value.title)
 );
 
-const signInTarget = computed(() => ({
-  name: "Login",
-  query: { redirect: route.fullPath },
-}));
+/**
+ * The anonymous projection deliberately carries no report name, so there is no
+ * workspace URL to open. The reports list is the honest destination: signing in
+ * from the public page used to redirect back to this same read-only page, which
+ * cannot comment either.
+ */
+const signInTarget = { name: "Reports" };
 
 async function load() {
   isLoading.value = true;

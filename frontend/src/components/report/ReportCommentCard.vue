@@ -112,7 +112,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   reply: [comment: ReportComment];
-  edit: [comment: ReportComment, body: string];
+  edit: [comment: ReportComment, body: string, done: (saved: boolean) => void];
   delete: [comment: ReportComment];
   resolve: [comment: ReportComment, resolved: boolean];
   locate: [comment: ReportComment];
@@ -196,7 +196,13 @@ function saveEdit(): void {
   if (body === "") {
     return;
   }
-  emit("edit", props.comment, body);
-  editing.value = false;
+  // Stay in edit mode until the host confirms the write: a failed save must not
+  // throw the reader's draft away.
+  emit("edit", props.comment, body, (saved) => {
+    if (saved) {
+      editing.value = false;
+      draft.value = "";
+    }
+  });
 }
 </script>

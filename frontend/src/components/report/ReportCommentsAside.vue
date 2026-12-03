@@ -129,7 +129,7 @@
             :comment="root"
             :busy="busy"
             @reply="startReply"
-            @edit="(comment, body) => emit('edit', comment, body)"
+            @edit="(comment, body, done) => emit('edit', comment, body, done)"
             @delete="(comment) => emit('delete', comment)"
             @resolve="(comment, resolved) => emit('resolve', comment, resolved)"
             @locate="(comment) => emit('locate', comment)"
@@ -144,7 +144,7 @@
               :root="root"
               :busy="busy"
               @reply="startReply"
-              @edit="(comment, body) => emit('edit', comment, body)"
+              @edit="(comment, body, done) => emit('edit', comment, body, done)"
               @delete="(comment) => emit('delete', comment)"
               @resolve="(comment, resolved) => emit('resolve', comment, resolved)"
               @locate="(comment) => emit('locate', comment)"
@@ -196,12 +196,18 @@ const props = defineProps<{
   /** The pending selection's quote, when one is waiting for a composer. */
   pendingQuote?: string;
   busy?: boolean;
+  /**
+   * Whether closed threads are shown. The host owns it so a remounted rail (the
+   * drawer closing, a desktop↔mobile resize) cannot disagree with the filter the
+   * host queried with.
+   */
+  showResolved?: boolean;
 }>();
 
 const emit = defineEmits<{
   create: [body: string];
   reply: [body: string, replyTo: string];
-  edit: [comment: ReportComment, body: string];
+  edit: [comment: ReportComment, body: string, done: (saved: boolean) => void];
   delete: [comment: ReportComment];
   resolve: [comment: ReportComment, resolved: boolean];
   locate: [comment: ReportComment];
@@ -212,7 +218,9 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 
-const filter = ref<ReportCommentFilter>("open");
+const filter = computed<ReportCommentFilter>(() =>
+  props.showResolved === true ? "all" : "open"
+);
 const body = ref("");
 const replyTo = ref<ReportComment>();
 
@@ -236,7 +244,6 @@ function setFilter(value: ReportCommentFilter): void {
   if (filter.value === value) {
     return;
   }
-  filter.value = value;
   emit("filterChange", value === "all");
 }
 

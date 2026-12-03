@@ -239,16 +239,20 @@ describe("ReportShareDialog", () => {
       const input = searchInput();
       input!.value = "eng";
       input!.dispatchEvent(new Event("input"));
-      await vi.advanceTimersByTimeAsync(250);
-      await vi.advanceTimersByTimeAsync(0);
-
+      // The input's model update reaches the handler on the next tick.
+      await nextTick();
+      // Closing inside the debounce window must cancel the pending term instead
+      // of letting it replace the next open's candidates.
       await wrapper.setProps({ open: false });
       mocks.listReportShareCandidates.mockClear();
+      await vi.advanceTimersByTimeAsync(250);
+      expect(mocks.listReportShareCandidates).not.toHaveBeenCalled();
 
       await wrapper.setProps({ open: true });
       await vi.advanceTimersByTimeAsync(0);
 
       expect(searchInput()?.value).toBe("");
+      expect(mocks.listReportShareCandidates).toHaveBeenCalledTimes(1);
       expect(mocks.listReportShareCandidates).toHaveBeenCalledWith(
         expect.objectContaining({ query: "" })
       );
@@ -313,7 +317,10 @@ describe("ReportShareDialog public link", () => {
     expect(url).not.toBeNull();
     expect(url!.value).toContain("/share/7fJt0Q");
     expect(dialogText()).toContain("shown only once");
-    expect(wrapper.emitted("saved")).toEqual([[created]]);
+    // A link write refreshes the host's report state but must not close the
+    // dialog: the URL is the only place the token is ever visible.
+    expect(wrapper.emitted("report-changed")).toEqual([[created]]);
+    expect(wrapper.emitted("saved")).toBeUndefined();
     wrapper.unmount();
   });
 
@@ -335,7 +342,8 @@ describe("ReportShareDialog public link", () => {
     await flushPromises();
 
     expect(mocks.revokeReportShareLink).toHaveBeenCalledWith(REPORT_NAME);
-    expect(wrapper.emitted("saved")).toEqual([[revoked]]);
+    expect(wrapper.emitted("report-changed")).toEqual([[revoked]]);
+    expect(wrapper.emitted("saved")).toBeUndefined();
     wrapper.unmount();
   });
 });

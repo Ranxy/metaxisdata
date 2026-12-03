@@ -1,4 +1,4 @@
-import { getCurrentScope, onScopeDispose, type Ref, ref } from "vue";
+import { getCurrentScope, onScopeDispose, type Ref, ref, watch } from "vue";
 
 /**
  * The parent half of the report HTML bridge.
@@ -88,6 +88,12 @@ export interface ReportHtmlBridge {
   state: Ref<ReportHtmlViewState | undefined>;
   /** Called from the iframe's `load` event: issue an epoch and activate. */
   activate: () => void;
+  /**
+   * Resolves true once the current document answered activation, else false
+   * after `timeoutMs`. A caller that needs the bridge (a deep link) must wait for
+   * this instead of posting before activation, when the child ignores everything.
+   */
+  whenReady: (timeoutMs?: number) => Promise<boolean>;
   /** Rotate the nonce and epoch for a new document; drops pending locates. */
   reset: () => void;
   /** Locate a quote in the report; resolves null when missing or timed out. */
@@ -338,6 +344,26 @@ export function useReportHtmlBridge(
     drainPendingLocates();
   }
 
+  function whenReady(timeoutMs = 5000): Promise<boolean> {
+    if (ready.value) {
+      return Promise.resolve(true);
+    }
+    return new Promise((resolve) => {
+      const stop = watch(ready, (isReady) => {
+        if (!isReady) {
+          return;
+        }
+        stop();
+        clearTimeout(timer);
+        resolve(true);
+      });
+      const timer = setTimeout(() => {
+        stop();
+        resolve(false);
+      }, timeoutMs);
+    });
+  }
+
   function locate(
     quote: string,
     nearY = Number.NaN
@@ -391,6 +417,7 @@ export function useReportHtmlBridge(
     ready,
     state,
     activate,
+    whenReady,
     reset,
     locate,
     scrollTo,

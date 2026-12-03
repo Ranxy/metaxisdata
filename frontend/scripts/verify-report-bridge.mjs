@@ -38,6 +38,7 @@ const HARNESS_PATH = "e2e/report-bridge.html";
 const DEFAULT_PORT = 5199;
 const START_TIMEOUT_MS = 30000;
 const STEP_TIMEOUT_MS = 15000;
+const CDP_TIMEOUT_MS = 15000;
 
 const USAGE = `Usage: node scripts/verify-report-bridge.mjs [--base-url url]
        [--cdp-url url] [--chrome path] [--port n]`;
@@ -96,7 +97,17 @@ function assert(condition, message) {
   if (!condition) throw regression(message);
 }
 
-async function waitFor(description, probe, timeoutMs = STEP_TIMEOUT_MS) {
+/**
+ * Waits for a probe. A timeout is classified: `fatal` means the check could not
+ * run (Vite or Chrome never came up), `regression` means the harness loaded but
+ * the product did not answer -- the bridge, a selection or a cleared selection
+ * never arrived, which is exactly what this check exists to catch.
+ */
+async function waitFor(
+  description,
+  probe,
+  { timeoutMs = STEP_TIMEOUT_MS, kind = "fatal" } = {}
+) {
   const deadline = Date.now() + timeoutMs;
   let lastError;
   while (Date.now() < deadline) {
@@ -108,9 +119,8 @@ async function waitFor(description, probe, timeoutMs = STEP_TIMEOUT_MS) {
     }
     await delay(50);
   }
-  throw fatalError(
-    `timed out waiting for ${description}${lastError ? `: ${lastError.message}` : ""}`
-  );
+  const message = `timed out waiting for ${description}${lastError ? `: ${lastError.message}` : ""}`;
+  throw kind === "regression" ? regression(message) : fatalError(message);
 }
 
 function findOnPath(binary) {
@@ -181,6 +191,7 @@ class Cdp {
         const entry = this.pending.get(message.id);
         if (!entry) return;
         this.pending.delete(message.id);
+        clearTimeout(entry.timer);
         if (message.error) entry.reject(new Error(message.error.message));
         else entry.resolve(message.result);
         return;
@@ -192,7 +203,13 @@ class Cdp {
   send(method, params = {}, sessionId) {
     const id = (this.nextId += 1);
     return new Promise((resolveSend, rejectSend) => {
-      this.pending.set(id, { resolve: resolveSend, reject: rejectSend });
+      // A hung browser must fail the check, not hang the CI job until its
+      // timeout; the call is an environment failure, not a product regression.
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        rejectSend(fatalError(`the browser did not answer ${method} within ${CDP_TIMEOUT_MS}ms`));
+      }, CDP_TIMEOUT_MS);
+      this.pending.set(id, { resolve: resolveSend, reject: rejectSend, timer });
       this.socket.send(
         JSON.stringify({ id, method, params, ...(sessionId && { sessionId }) })
       );
@@ -206,6 +223,7 @@ class Cdp {
 
   close() {
     this.listeners.clear();
+    for (const entry of this.pending.values()) clearTimeout(entry.timer);
     this.pending.clear();
     this.socket.close();
   }
@@ -252,7 +270,7 @@ async function startVite(port) {
         });
         return response.ok;
       },
-      START_TIMEOUT_MS
+      { timeoutMs: START_TIMEOUT_MS }
     );
   } catch (error) {
     await stopChild(child);
@@ -291,7 +309,7 @@ async function startChrome(chrome, profileDir) {
         if (!existsSync(portFile)) return undefined;
         return readFile(portFile, "utf8");
       },
-      START_TIMEOUT_MS
+      { timeoutMs: START_TIMEOUT_MS }
     );
     const [port, path] = contents.split("\n");
     return { child, webSocketURL: `ws://127.0.0.1:${port}${path}` };
@@ -356,7 +374,9 @@ async function openHarness(cdp, harnessURL) {
       (target) => target.type === "iframe" && target.url === "about:srcdoc"
     );
     if (iframe === undefined) {
-      throw fatalError("the report iframe target was not found");
+      // The bridge answered, so the frame exists; a missing target is a product
+      // regression in how the viewer builds its document, not a missing browser.
+      throw regression("the report iframe target was not found after the bridge activated");
     }
     const child = await cdp.send("Target.attachToTarget", {
       targetId: iframe.targetId,
@@ -376,11 +396,14 @@ async function runCheck(cdp, harnessURL) {
   // activates after the iframe loads the srcdoc it was given. A state message
   // therefore proves both the CSP allowed the same-origin bridge asset and the
   // sandboxed document could talk back.
-  await waitFor("the bridge to answer activation", () =>
-    page.evaluate(
-      page.sessionId,
-      "Boolean(window.__reportBridgeHarness && window.__reportBridgeHarness.ready())"
-    )
+  await waitFor(
+    "the bridge to answer activation",
+    () =>
+      page.evaluate(
+        page.sessionId,
+        "Boolean(window.__reportBridgeHarness && window.__reportBridgeHarness.ready())"
+      ),
+    { kind: "regression" }
   );
   console.log("  · bridge activated inside the CSP-restricted iframe");
 
@@ -408,13 +431,17 @@ async function runCheck(cdp, harnessURL) {
       document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
     })()`
   );
-  const selection = await waitFor("a selection message", async () => {
-    const list = await page.evaluate(
-      page.sessionId,
-      "window.__reportBridgeHarness.selections()"
-    );
-    return Array.isArray(list) && list.length > 0 ? list[0] : undefined;
-  });
+  const selection = await waitFor(
+    "a selection message",
+    async () => {
+      const list = await page.evaluate(
+        page.sessionId,
+        "window.__reportBridgeHarness.selections()"
+      );
+      return Array.isArray(list) && list.length > 0 ? list[0] : undefined;
+    },
+    { kind: "regression" }
+  );
   assert(
     selection.quote === quotes.selection,
     `the selection quote is ${JSON.stringify(selection.quote)}, want ${JSON.stringify(quotes.selection)}`
@@ -458,11 +485,14 @@ async function runCheck(cdp, harnessURL) {
       document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
     })()`
   );
-  await waitFor("a selection-cleared message", () =>
-    page.evaluate(
-      page.sessionId,
-      "window.__reportBridgeHarness.cleared()"
-    )
+  await waitFor(
+    "a selection-cleared message",
+    () =>
+      page.evaluate(
+        page.sessionId,
+        "window.__reportBridgeHarness.cleared()"
+      ),
+    { kind: "regression" }
   );
   console.log("  · collapsing the selection cleared the draft");
 

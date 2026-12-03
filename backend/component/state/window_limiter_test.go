@@ -31,6 +31,8 @@ func TestRequestLimitersEnforceTheirOwnBudgetsPerKey(t *testing.T) {
 		{"sso state per source", newSSOStateRequestLimiter(), ssoStateSourceLimit},
 		{"principal request per (principal, procedure)", newPrincipalRequestLimiter(), principalMethodLimit},
 		{"report share candidate per principal", newReportShareCandidateRequestLimiter(), reportShareCandidateLimit},
+		{"anonymous report read per address", newReportShareRequestLimiter(), reportShareSourceLimit},
+		{"anonymous report read per token", newReportShareTokenRequestLimiter(), reportShareTokenLimit},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

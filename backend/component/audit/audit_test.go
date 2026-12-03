@@ -56,6 +56,7 @@ func TestSensitiveAuditFieldsAreRedacted(t *testing.T) {
 		"requestBody", "request_body", "responseBody", "response_body",
 		"htmlContent", "html_content",
 		"messageBody", "message_body", "answers",
+		"quote", "quotedText", "quoted_text",
 	} {
 		raw := map[string]any{
 			"name":   "instances/i1",
@@ -88,6 +89,44 @@ func TestMarshalAuditMessageRedactsReportHTML(t *testing.T) {
 	require.Equal(t, RedactedValue, raw["htmlContent"])
 	require.NotContains(t, fmt.Sprint(structured), "123-45-6789")
 	require.Equal(t, "quality-report-2026-10-31.html", structured.GetFields()["fileName"].GetStringValue())
+}
+
+// A comment's anchor carries a slice of the report document, and the response
+// echoes it as quoted_text. The ledger records who commented where, never the
+// prose -- neither the comment body nor the quoted report text may be stored, in
+// either spelling and at any nesting depth.
+func TestMarshalAuditMessageRedactsCommentAnchorText(t *testing.T) {
+	t.Parallel()
+
+	const excerpt = "customer_id null rate is twelve percent"
+	request := &v1pb.CreateReportCommentRequest{
+		Parent:      "workspaces/ws/reports/r1",
+		MessageBody: "where does this number come from?",
+		Anchor: &v1pb.ReportAnchor{
+			Kind:      "markdown",
+			Quote:     excerpt,
+			SectionId: "md-2-details",
+		},
+	}
+	structured, raw := auditMarshal(t, request)
+	require.Equal(t, RedactedValue, raw["messageBody"])
+	anchor, ok := raw["anchor"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, RedactedValue, anchor["quote"], "the anchor excerpt is report content")
+	require.Equal(t, "md-2-details", anchor["sectionId"], "the location stays visible")
+	require.NotContains(t, fmt.Sprint(structured), excerpt)
+	require.NotContains(t, fmt.Sprint(structured), "where does this number come from?")
+
+	response := &v1pb.ReportComment{
+		Name:        "workspaces/ws/reports/r1/comments/c1",
+		MessageBody: "where does this number come from?",
+		QuotedText:  excerpt,
+		Anchor:      &v1pb.ReportAnchor{Kind: "markdown", Quote: excerpt},
+	}
+	responseStructured, responseRaw := auditMarshal(t, response)
+	require.Equal(t, RedactedValue, responseRaw["quotedText"])
+	require.Equal(t, RedactedValue, responseRaw["messageBody"])
+	require.NotContains(t, fmt.Sprint(responseStructured), excerpt)
 }
 
 // Every string in a payload is bounded, wherever it sits: truncating only the

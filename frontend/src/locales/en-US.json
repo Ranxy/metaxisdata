@@ -3401,7 +3401,7 @@
     "loadFailed": "The shared report could not be loaded.",
     "readOnlyNotice": "This is a read-only copy shared by link.",
     "signIn": "Sign in",
-    "signInToComment": "Sign in to open it in the workspace.",
+    "signInToComment": "Sign in to read it in your workspace.",
     "unavailableDescription": "The link may have expired, been revoked, or the report may have been deleted.",
     "unavailableTitle": "This link is not available",
     "untitled": "Untitled report"
@@ -3867,11 +3867,11 @@
     "comments": {
       "anchorMissing": "The quoted text could not be found in the report.",
       "annotate": "Annotate",
-      "badge": "{count} comments",
+      "badge": "{count} comment | {count} comments",
       "cancelDraft": "Discard the draft",
       "composerLabel": "Comment",
       "composerPlaceholder": "Write a comment…",
-      "count": "{count} comments",
+      "count": "{count} comment | {count} comments",
       "createFailed": "The comment could not be added.",
       "created": "Comment added.",
       "delete": "Delete",

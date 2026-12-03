@@ -43,7 +43,11 @@ upload endpoint.
   idempotency_key)` for an agent publish (a wake counter is per session, so the
   session is part of the key) and `(workspace_id, idempotency_key)` for
   SYSTEM/USER creates. A retried publish finds its artifact and finishes a PENDING
-  row's byte write instead of creating a second report.
+  row's byte write instead of creating a second report. The saved-quality-report
+  producer puts the owner and the rendered document's hash in its key, so two
+  people saving the same target document each get their own report; soft delete
+  releases the key, so saving the same document again after a delete writes a new
+  report instead of returning the tombstone.
 - A retried publish's idempotency key hashes the **raw workspace file bytes**, while
   `report.sha256` hashes the **stored bytes**; Markdown owner-facing citation
   normalization happens between the two, so the same raw file converges on the same
@@ -94,10 +98,11 @@ boundary is the sandboxed `srcdoc` iframe plus the inherited CSP (see below).
 
 One function decides who may read a report: `report.CanView` (READY, not deleted,
 owner, administrator, workspace-visible, or shared directly/through a group). Every
-read path calls it: `GetReport`, `GetReportContent`, `ListReports` (through the SQL
-predicate), `ListReportComments`, comment writes and the anonymous projection.
-`reports.read` in the member baseline only makes the RPC callable; it is not the read
-gate.
+signed-in read path calls it: `GetReport`, `GetReportContent`, `ListReports` (through
+the SQL predicate), `ListReportComments` and comment writes. `reports.read` in the
+member baseline only makes the RPC callable; it is not the read gate. The anonymous
+public link is a separate authorization: `report.PublicLinkReachable` requires a live
+link, a READY report and the workspace switch, and `SharedReport` is its whitelist.
 
 - **Management** is a second decision: owner or a caller holding `reports.manageAll`
   (administrators hold it through `workspaceAdmin`). A private report answers 404 to
@@ -135,6 +140,9 @@ gate.
   [rate-limiting.md](rate-limiting.md).
 - `SetReportSharing` is a replace: the complete member list plus the workspace switch.
   It also rings the inbox of newly added members (a group is expanded at send time).
+  The notification key carries the write's generation, so a member removed and
+  added again is notified again; a retried request reads the members first, finds
+  nobody new, and stays silent.
 - `report_share_link` keeps only the token digest and a display fingerprint. A create
   or rotate revokes the previous live link in the same transaction; the plaintext
   token is returned once and the audit ledger redacts it by field name.
@@ -152,11 +160,17 @@ gate.
   `quoted_text`, and `content_sha256`. The server never interprets a coordinate; the
   client codec creates, locates and highlights it.
 - Threads are two levels: a reply points at a root, and a reply to a reply is refused.
-  Deleting a root hides its replies because every read starts from live roots.
+  Deleting a root hides its replies because every read starts from live roots, and
+  the report's comment counts exclude those hidden replies so the badge and the
+  rail agree. The list pages thread roots; a page's replies ride along with them,
+  and the next-page token counts roots only, never the reply rows.
 - Reads are normal product reads and un-audited. The four writes are audited; the
   request/response field is named `message_body` so the permanent ledger records the
   action and never the prose. `message_body` is also the name a frontend form field
-  must use to stay inside the audit redaction rule.
+  must use to stay inside the audit redaction rule. The anchor's `quote` and the
+  response's `quotedText` are redacted by the same field list: the excerpt is report
+  content (it can carry failed-sample-derived data) and is exactly as ledger-
+  sensitive as the comment body.
 - Markdown anchors are derived from the rendered document: `lib/reportMarkdown.ts`
   assigns stable heading ids (`md-<n>-<slug>`) and locates the quote inside that
   section. HTML anchors come from the bridge's `full` mode (normalized quote plus
@@ -191,7 +205,8 @@ render as markdown.
   the agent report quota (rolling day, per agent): the component checks it after the
   idempotency lookup and before the byte write, so a retried publish is not refused by
   the quota its own first attempt spent. SYSTEM/USER reports (patrol, saved export) do
-  not spend it.
+  not spend it and are not otherwise quota-bound: they are explicit human actions,
+  bounded by the per-principal call budget and by deletion.
 
 ## Frontend rendering and the bridge
 

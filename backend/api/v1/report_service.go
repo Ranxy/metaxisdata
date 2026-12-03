@@ -744,10 +744,15 @@ func (s *ReportService) notifyNewShares(ctx context.Context, workspaceID string,
 		default:
 		}
 	}
+	// A person removed from the report and added again is a new audience, so the
+	// dedupe key carries this write's generation. A retried request does not ring
+	// twice for a different reason: it re-reads the members, so nobody is new and
+	// no notification is attempted at all.
 	reportName := common.FormatReport(workspaceID, message.ResourceID)
+	generationNano := time.Now().UTC().UnixNano()
 	for recipientID := range recipients {
 		s.notifyReport(ctx, recipientID,
-			fmt.Sprintf("report-share:%s:%d", reportName, recipientID),
+			fmt.Sprintf("report-share:%s:%d:%d", reportName, recipientID, generationNano),
 			storepb.ReportNotificationKind_REPORT_NOTIFICATION_KIND_SHARED,
 			workspaceID, message, "", "", false)
 	}
@@ -1004,11 +1009,9 @@ func (s *ReportService) sharedReportFor(ctx context.Context, token string) (*sto
 		return nil, sharedReportNotFound()
 	}
 	hash := report.ShareLinkTokenHash(token)
-	if s.stateCfg != nil && s.stateCfg.ReportShareTokenRequestLimiter != nil {
-		if !s.stateCfg.ReportShareTokenRequestLimiter.Allow(hex.EncodeToString(hash), time.Now()) {
-			s.metrics.ObserveReportPublicRead("throttled")
-			return nil, connectThrottled()
-		}
+	if !s.allowReportShareTokenRead(hash, time.Now()) {
+		s.metrics.ObserveReportPublicRead("throttled")
+		return nil, connectThrottled()
 	}
 	link, err := s.store.GetReportShareLinkByTokenHash(ctx, hash)
 	if err != nil {
@@ -1035,6 +1038,17 @@ func (s *ReportService) sharedReportFor(ctx context.Context, token string) (*sto
 	}
 	s.metrics.ObserveReportPublicRead("ok")
 	return message, nil
+}
+
+// allowReportShareTokenRead charges one anonymous read to the presented token's
+// own budget, so a leaked link used from many addresses is bounded independently
+// of the per-address budget. The key is the digest the server computed from the
+// token; every read of one link shares one bucket, and another link has its own.
+func (s *ReportService) allowReportShareTokenRead(hash []byte, now time.Time) bool {
+	if s.stateCfg == nil || s.stateCfg.ReportShareTokenRequestLimiter == nil {
+		return true
+	}
+	return s.stateCfg.ReportShareTokenRequestLimiter.Allow(hex.EncodeToString(hash), now)
 }
 
 // sharedReportNotFound is the single refusal of the anonymous surface. It names
