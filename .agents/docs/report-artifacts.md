@@ -44,10 +44,12 @@ upload endpoint.
   session is part of the key) and `(workspace_id, idempotency_key)` for
   SYSTEM/USER creates. A retried publish finds its artifact and finishes a PENDING
   row's byte write instead of creating a second report. The saved-quality-report
-  producer puts the owner and the rendered document's hash in its key, so two
-  people saving the same target document each get their own report; soft delete
-  releases the key, so saving the same document again after a delete writes a new
-  report instead of returning the tombstone.
+  producer puts the owner in its key and hashes a normalised render — the
+  generation timestamp and attribution blanked — so two people saving the same
+  target report each get their own while one person's retry on the same UTC day
+  converges on the first; the stored document keeps its original generation time.
+  Soft delete releases the key, so saving the same content again after a delete
+  writes a new report instead of returning the tombstone.
 - A retried publish's idempotency key hashes the **raw workspace file bytes**, while
   `report.sha256` hashes the **stored bytes**; Markdown owner-facing citation
   normalization happens between the two, so the same raw file converges on the same
@@ -129,13 +131,15 @@ link, a READY report and the workspace switch, and `SharedReport` is its whiteli
   a share never materializes its members.
 - A group may not be deleted while anything still names it, and that guard is one
   transaction: `DeleteGroupGuarded` locks the group row `FOR UPDATE` and, under the
-  lock, reads the report shares, the policy bindings and the scoped grants before
-  deleting anything. The writers take the other side by locking every group they
-  bind `FOR SHARE`: `ReplaceReportShares`, `SetWorkspaceIamPolicy` and
-  `CreateIamGrant`. The two sides serialize instead of racing, so a share, binding
-  or grant can never name a deleted group (nor resurrect access when the same
-  email is re-created); the writer that loses the race fails with an actionable
-  error and changes nothing.
+  lock, reads the report shares, the policy bindings, the scoped grants and the
+  notification routes whose audience filter selects the group before deleting
+  anything. The writers take the other side by locking every group they bind
+  `FOR SHARE`: `ReplaceReportShares`, `SetWorkspaceIamPolicy`, `CreateIamGrant`
+  and the `notification_route` create/update. The two sides serialize instead of
+  racing, so a share, binding, grant or route can never name a deleted group (nor
+  resurrect access when the same email is re-created); the writer that loses the
+  race fails with an actionable error and changes nothing. A refused delete names
+  what is still bound, so the caller can find and remove it.
 - The share picker's search (`ListReportShareCandidates`) is per-caller budgeted
   (`ReportShareCandidateRequestLimiter`) because it runs two unindexed `ILIKE`
   scans per call. The number is a loop bound, not a typing pacer — see
@@ -143,8 +147,9 @@ link, a READY report and the workspace switch, and `SharedReport` is its whiteli
 - `SetReportSharing` is a replace: the complete member list plus the workspace switch.
   It also rings the inbox of newly added members (a group is expanded at send time).
   The notification key carries the write's generation, so a member removed and
-  added again is notified again; a retried request reads the members first, finds
-  nobody new, and stays silent.
+  added again is notified again; the added set is computed inside the replace
+  transaction under the report lock, so a retried request finds nobody new and
+  stays silent, and two concurrent identical writes notify once.
 - `report_share_link` keeps only the token digest and a display fingerprint. A create
   or rotate revokes the previous live link in the same transaction; the plaintext
   token is returned once and the audit ledger redacts it by field name.
@@ -170,8 +175,11 @@ link, a READY report and the workspace switch, and `SharedReport` is its whiteli
   because every read starts from live roots, and the report's comment counts exclude
   those hidden replies so the badge and the rail agree. The list pages thread roots
   **newest first**, so a just-created thread is on the first page; a page's replies
-  ride along with their root in creation order, and the next-page token counts roots
-  only, never the reply rows.
+  ride along with their root in creation order. The next-page token is a keyset
+  cursor naming the last root the page returned, not a row offset, so a thread
+  deleted between two pages cannot shift the window and skip the thread after it;
+  the size bounds (50 by default, at most 100) belong to the comment list, not to
+  the shared list pager.
 - A mutation does not re-read the list: a new root is merged at the top and a reply
   under its thread, which is why sending keeps the pages the reader already loaded
   (and why the rail shows loaded-of-total from `comment_count`). A deep link walks
@@ -229,12 +237,13 @@ render as markdown.
   instead of leaving an orphan and writing a second copy. A failed row keeps rendering
   as legacy markdown and is retried next pass; the backfill never blocks patrol
   generation.
-- Reports have no retention window. The only growth bounds are explicit deletion and
-  the agent report quota (rolling day, per agent): the component checks it after the
-  idempotency lookup and before the byte write, so a retried publish is not refused by
-  the quota its own first attempt spent. SYSTEM/USER reports (patrol, saved export) do
-  not spend it and are not otherwise quota-bound: they are explicit human actions,
-  bounded by the per-principal call budget and by deletion.
+- Reports have no retention window. The growth bounds differ by producer. An AGENT
+  report spends the agent report quota (rolling day, per agent): the component checks
+  it after the idempotency lookup and before the byte write, so a retried publish is
+  not refused by the quota its own first attempt spent. A SYSTEM report is a patrol
+  artifact, so it is bounded by the patrol schedule -- one row per agent and period,
+  unique on that pair -- not by a call budget. A USER report is a person's explicit
+  action, bounded by the per-principal call budget and by deletion.
 
 ## Frontend rendering and the bridge
 
@@ -247,9 +256,10 @@ Annotation mode is a reading mode, not a separate page: a Markdown report shows 
 outline (`ReportOutline`, fed by `markdownOutline` from the rendered headings; the ids
 it scrolls to are the same ones a comment anchor names), and the comment rail sits
 beside the document on wide screens. Below `lg` that rail is a bottom `Sheet` instead
-of a stacked panel, opened when annotation starts and closed (X, overlay or Esc) by
-leaving annotation; both placements render the same `ReportCommentsAside`, so the
-thread list, filter and composer have one implementation. The public page is
+of a stacked panel, opened when annotation starts; closing it (X, overlay or Esc)
+dismisses the list but keeps annotation on, so the report stays selectable and a
+floating action reopens it. Both placements render the same `ReportCommentsAside`, so
+the thread list, filter and composer have one implementation. The public page is
 read-only and shows no comments: it offers the sign-in action only while the report
 accepts comments (`comments_enabled`), because that action is the promise that a
 comment is possible.
@@ -278,14 +288,19 @@ static by design.
 - `backend/api/v1/report_service_test.go` and `report_comment`-adjacent tests: viewer
   permission mapping (short names), comment page split, share-link expiry, source/
   viewer mapping.
-- `backend/store/report*_test.go`: row scanning, public-link activity, comment page
-  semantics where the query shape is the invariant.
+- `backend/store/report*_test.go`: row scanning and the public-link activity rule. The
+  comment queries' own shape -- cursor pages that cannot skip a thread, counts that
+  skip a deleted root's replies -- needs a database, so it is pinned by the integration
+  suite instead.
 - `backend/runner/maintenance/maintenance_test.go`: reclaim ordering, patrol backfill
   link/failure/skip, and the pass' bounded batches.
 - Integration (`backend/test/integration/qualityagent`, `.../runner`): a real server
-  and PostgreSQL drive publish → card → read, sharing, public links, comments (two
-  users, notifications, audit redaction, newest-first paging with a per-thread
-  reply page), quota, delete/tombstone/reclaim, and save-a-quality-report.
+  and PostgreSQL drive publish → card → read, sharing (including two concurrent
+  writes ringing a new member once), public links, comments (two users,
+  notifications, audit redaction, newest-first cursor paging that survives a delete
+  between pages, the per-thread reply cap), the group delete's guard (report share,
+  policy binding, grant, notification route), patrol artifact adoption, quota,
+  delete/tombstone/reclaim, and save-a-quality-report.
 - Frontend: `lib/reportDoc`, `lib/reportMarkdown`, `lib/reportHtml`, the viewer,
   comment rail/card, page and shared-dialog tests; `pnpm test:coverage` enforces the
   lib/utils thresholds.

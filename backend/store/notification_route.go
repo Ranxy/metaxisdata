@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"time"
 
 	"github.com/pkg/errors"
@@ -61,7 +62,9 @@ func scanNotificationRoute(row routeScanner) (*NotificationRouteMessage, error) 
 	return &message, nil
 }
 
-// CreateNotificationRoute inserts one route and returns it as stored.
+// CreateNotificationRoute inserts one route and returns it as stored. The write
+// takes the route's audience groups FOR SHARE in one transaction with the insert,
+// so it serializes with the guarded group delete (see lockNotificationRouteGroups).
 func (s *Store) CreateNotificationRoute(ctx context.Context, create *CreateNotificationRouteMessage) (*NotificationRouteMessage, error) {
 	if create == nil || create.Payload == nil {
 		return nil, common.Errorf(common.Invalid, "a notification route is required")
@@ -74,13 +77,24 @@ func (s *Store) CreateNotificationRoute(ctx context.Context, create *CreateNotif
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to generate a notification route resource id")
 	}
-	message, err := scanNotificationRoute(s.GetDB().QueryRowContext(ctx, `
+	tx, err := s.GetDB().BeginTx(ctx, nil)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to begin the notification route write")
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := lockNotificationRouteGroups(ctx, tx, create.Payload.GetMatch()); err != nil {
+		return nil, err
+	}
+	message, err := scanNotificationRoute(tx.QueryRowContext(ctx, `
 		INSERT INTO notification_route (resource_id, payload)
 		VALUES ($1, $2)
 		RETURNING `+notificationRouteColumns,
 		resourceID, raw))
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to create the notification route")
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, errors.Wrap(err, "failed to commit the notification route")
 	}
 	return message, nil
 }
@@ -130,7 +144,8 @@ func (s *Store) GetNotificationRoute(ctx context.Context, resourceID string) (*N
 }
 
 // UpdateNotificationRoute rewrites one route's payload. A nil message means no
-// such route.
+// such route. The write takes the new audience groups FOR SHARE in one
+// transaction with the update, like the create.
 func (s *Store) UpdateNotificationRoute(ctx context.Context, update *UpdateNotificationRouteMessage) (*NotificationRouteMessage, error) {
 	if update == nil || update.Payload == nil {
 		return nil, common.Errorf(common.Invalid, "a notification route is required")
@@ -142,7 +157,15 @@ func (s *Store) UpdateNotificationRoute(ctx context.Context, update *UpdateNotif
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to marshal the notification route")
 	}
-	message, err := scanNotificationRoute(s.GetDB().QueryRowContext(ctx, `
+	tx, err := s.GetDB().BeginTx(ctx, nil)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to begin the notification route write")
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := lockNotificationRouteGroups(ctx, tx, update.Payload.GetMatch()); err != nil {
+		return nil, err
+	}
+	message, err := scanNotificationRoute(tx.QueryRowContext(ctx, `
 		UPDATE notification_route
 		SET payload = $2, updated_at = NOW()
 		WHERE resource_id = $1
@@ -154,7 +177,34 @@ func (s *Store) UpdateNotificationRoute(ctx context.Context, update *UpdateNotif
 		}
 		return nil, errors.Wrap(err, "failed to update the notification route")
 	}
+	if err := tx.Commit(); err != nil {
+		return nil, errors.Wrap(err, "failed to commit the notification route")
+	}
 	return message, nil
+}
+
+// lockNotificationRouteGroups takes a shared row lock on every group a route's
+// audience filter names, in sorted order, and refuses a group that no longer
+// exists. The guarded group delete holds FOR UPDATE while it counts the routes
+// that name the group, so the two serialize: the route write either commits first
+// (the delete sees it and refuses) or fails instead of storing a filter that
+// points at a deleted group. A route with no filter names no group.
+func lockNotificationRouteGroups(ctx context.Context, tx *sql.Tx, match *storepb.NotificationRouteMatch) error {
+	unique := make(map[string]bool)
+	for _, group := range match.GetGroups() {
+		unique[group] = true
+	}
+	groups := make([]string, 0, len(unique))
+	for group := range unique {
+		groups = append(groups, group)
+	}
+	slices.Sort(groups)
+	for _, group := range groups {
+		if err := lockGroupForBinding(ctx, tx, group); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // DeleteNotificationRoute removes one route.

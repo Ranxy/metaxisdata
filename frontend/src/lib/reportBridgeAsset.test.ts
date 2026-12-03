@@ -59,6 +59,17 @@ describe("report bridge asset", () => {
     expect(bridgeSource).toContain('event.key === "Escape"');
   });
 
+  it("scrolls a same-document fragment inside the report", () => {
+    // A srcdoc document resolves "#id" against the parent page's URL, so a link the
+    // browser follows replaces the report with the app shell; the child scrolls the
+    // target itself instead.
+    expect(bridgeSource).toContain('href.charAt(0) === "#"');
+    expect(bridgeSource).toContain("scrollToFragment(href)");
+    expect(bridgeSource).toContain("document.getElementById(id)");
+    expect(bridgeSource).toContain("decodeURIComponent(");
+    expect(bridgeSource).toContain('scrollIntoView({ block: "start" })');
+  });
+
   it("locates with a bounded element walk and content coordinates", () => {
     expect(bridgeSource).toContain("document.createTreeWalker");
     expect(bridgeSource).toContain("NodeFilter.SHOW_ELEMENT");

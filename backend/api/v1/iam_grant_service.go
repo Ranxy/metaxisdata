@@ -123,10 +123,16 @@ func (s *IamService) CreateIamGrant(ctx context.Context, req *connect.Request[v1
 		CreatedBy:    principalIDPointer(currentUserID(ctx)),
 	})
 	if err != nil {
-		if common.ErrorCode(err) == common.Conflict {
+		switch common.ErrorCode(err) {
+		case common.Conflict:
 			return nil, connect.NewError(connect.CodeAlreadyExists, err)
+		case common.Invalid:
+			// The store refuses a group the validation above saw but the write could
+			// not lock: it was deleted concurrently. The caller reloads and retries.
+			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+		default:
+			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to create the iam grant"))
 		}
-		return nil, errors.Wrap(err, "failed to create the iam grant")
 	}
 	return connect.NewResponse(convertIamGrant(created)), nil
 }

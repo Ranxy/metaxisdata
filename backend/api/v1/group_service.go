@@ -139,18 +139,19 @@ func (s *GroupService) DeleteGroup(ctx context.Context, request *connect.Request
 	}
 	// Deleting a group that anything still names would silently revoke (or strand)
 	// that binding, so the guard and the delete are one store transaction under
-	// the group row lock: a policy binding, a scoped grant or a report share
-	// written concurrently either commits first (the delete sees it and refuses)
-	// or fails because the group is gone.
+	// the group row lock: a policy binding, a scoped grant, a report share or a
+	// notification route's audience filter written concurrently either commits
+	// first (the delete sees it and refuses) or fails because the group is gone.
 	deleted, guard, err := s.store.DeleteGroupGuarded(ctx, email)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to delete group"))
 	}
 	if !deleted {
-		if len(guard.PolicyNames) > 0 || len(guard.GrantScopes) > 0 {
-			names := make([]string, 0, len(guard.PolicyNames)+len(guard.GrantScopes))
+		if len(guard.PolicyNames) > 0 || len(guard.GrantScopes) > 0 || len(guard.RouteNames) > 0 {
+			names := make([]string, 0, len(guard.PolicyNames)+len(guard.GrantScopes)+len(guard.RouteNames))
 			names = append(names, guard.PolicyNames...)
 			names = append(names, guard.GrantScopes...)
+			names = append(names, guard.RouteNames...)
 			return nil, connect.NewError(connect.CodeFailedPrecondition,
 				errors.Errorf("group %q is still bound in: %s", email, strings.Join(names, ", ")))
 		}

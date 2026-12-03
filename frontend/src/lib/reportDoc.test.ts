@@ -91,7 +91,7 @@ describe("buildReportDoc", () => {
   });
 
   it("ignores a body close inside the other raw-text elements", () => {
-    for (const element of ["xmp", "noembed", "noframes"]) {
+    for (const element of ["xmp", "noembed", "noframes", "noscript"]) {
       const content = `<body><${element}></body></${element}></body></html>`;
       expect(build(content)).toBe(
         `<body><${element}></body></${element}>` + BRIDGE + "</body></html>"

@@ -691,13 +691,11 @@ func (s *ReportService) SetReportSharing(ctx context.Context, req *connect.Reque
 	if err != nil {
 		return nil, err
 	}
-	// Read the previous members before the replace so the people who are new to
-	// the report are the ones who get the doorbell.
-	previous, err := s.store.ListReportShares(ctx, message.ID)
+	// The added set comes back from the replace, computed under the report row
+	// lock: the people new to the report are the ones who get the doorbell, and two
+	// concurrent writes of the same member notify once.
+	added, err := s.store.ReplaceReportShares(ctx, message.ID, members, req.Msg.GetWorkspaceVisible(), int32(currentUserID(ctx)))
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the report shares"))
-	}
-	if err := s.store.ReplaceReportShares(ctx, message.ID, members, req.Msg.GetWorkspaceVisible(), int32(currentUserID(ctx))); err != nil {
 		if common.ErrorCode(err) == common.NotFound {
 			return nil, reportNotFound(message.ResourceID)
 		}
@@ -714,7 +712,7 @@ func (s *ReportService) SetReportSharing(ctx context.Context, req *connect.Reque
 		scope = "workspace"
 	}
 	s.metrics.ObserveReportShared(scope)
-	s.notifyNewShares(ctx, workspaceID, message, previous, members)
+	s.notifyNewShares(ctx, workspaceID, message, added)
 	view, err := s.convertReport(ctx, workspaceID, message)
 	if err != nil {
 		return nil, err
@@ -722,19 +720,13 @@ func (s *ReportService) SetReportSharing(ctx context.Context, req *connect.Reque
 	return connect.NewResponse(view), nil
 }
 
-// notifyNewShares rings the inbox of every member a sharing write adds. A group
-// is expanded at send time, so the people who are in it now are the ones told;
-// a self-share and a workspace-wide visibility notify nobody.
-func (s *ReportService) notifyNewShares(ctx context.Context, workspaceID string, message *store.ReportMessage, previous []*store.ReportShareMessage, members []string) {
-	existing := make(map[string]bool, len(previous))
-	for _, share := range previous {
-		existing[share.Member] = true
-	}
+// notifyNewShares rings the inbox of every member a sharing write added, as the
+// store reported the additions under its lock. A group is expanded at send time,
+// so the people who are in it now are the ones told; a self-share and a
+// workspace-wide visibility notify nobody.
+func (s *ReportService) notifyNewShares(ctx context.Context, workspaceID string, message *store.ReportMessage, added []string) {
 	recipients := make(map[int32]bool)
-	for _, member := range members {
-		if existing[member] {
-			continue
-		}
+	for _, member := range added {
 		switch {
 		case strings.HasPrefix(member, common.UserNamePrefix):
 			id, err := common.GetUserID(member)
@@ -760,8 +752,8 @@ func (s *ReportService) notifyNewShares(ctx context.Context, workspaceID string,
 	}
 	// A person removed from the report and added again is a new audience, so the
 	// dedupe key carries this write's generation. A retried request does not ring
-	// twice for a different reason: it re-reads the members, so nobody is new and
-	// no notification is attempted at all.
+	// twice for a different reason: the replace computes the added set under the
+	// report lock, so nobody is new and no notification is attempted at all.
 	reportName := common.FormatReport(workspaceID, message.ResourceID)
 	generationNano := time.Now().UTC().UnixNano()
 	for recipientID := range recipients {

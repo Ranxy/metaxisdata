@@ -63,26 +63,36 @@ func (s *Store) ListReportShares(ctx context.Context, reportID int64) ([]*Report
 }
 
 // ReplaceReportShares atomically replaces a report's member list and workspace
-// visibility. The report row's workspace_visible column is the single source
-// for "every signed-in member may read it".
-func (s *Store) ReplaceReportShares(ctx context.Context, reportID int64, members []string, workspaceVisible bool, createdByPrincipalID int32) error {
+// visibility, returning the members the write added. The report row's
+// workspace_visible column is the single source for "every signed-in member may
+// read it".
+//
+// The added set is computed inside the transaction, after the report row lock:
+// the caller notifies exactly those members, so two concurrent writes of the same
+// member cannot both announce it. A caller-side pre-read would see the old list
+// and ring twice.
+func (s *Store) ReplaceReportShares(ctx context.Context, reportID int64, members []string, workspaceVisible bool, createdByPrincipalID int32) ([]string, error) {
 	if reportID <= 0 {
-		return common.Errorf(common.Invalid, "a report id is required")
+		return nil, common.Errorf(common.Invalid, "a report id is required")
 	}
 	tx, err := s.GetDB().BeginTx(ctx, nil)
 	if err != nil {
-		return errors.Wrap(err, "failed to begin the share transaction")
+		return nil, errors.Wrap(err, "failed to begin the share transaction")
 	}
 	defer func() { _ = tx.Rollback() }()
 	var exists int64
 	if err := tx.QueryRowContext(ctx, `SELECT id FROM report WHERE id = $1 FOR UPDATE`, reportID).Scan(&exists); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return common.Errorf(common.NotFound, "the report does not exist")
+			return nil, common.Errorf(common.NotFound, "the report does not exist")
 		}
-		return errors.Wrap(err, "failed to lock the report")
+		return nil, errors.Wrap(err, "failed to lock the report")
+	}
+	existing, err := reportShareMembers(ctx, tx, reportID)
+	if err != nil {
+		return nil, err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM report_share WHERE report_id = $1`, reportID); err != nil {
-		return errors.Wrap(err, "failed to clear the report shares")
+		return nil, errors.Wrap(err, "failed to clear the report shares")
 	}
 	canonical := make([]string, 0, len(members))
 	seen := make(map[string]bool, len(members))
@@ -107,7 +117,7 @@ func (s *Store) ReplaceReportShares(ctx context.Context, reportID int64, members
 		}
 		email, err := common.GetGroupEmail(member)
 		if err != nil {
-			return common.Errorf(common.Invalid, "invalid share member %q", member)
+			return nil, common.Errorf(common.Invalid, "invalid share member %q", member)
 		}
 		groupEmails = append(groupEmails, email)
 	}
@@ -117,9 +127,9 @@ func (s *Store) ReplaceReportShares(ctx context.Context, reportID int64, members
 		if err := tx.QueryRowContext(ctx,
 			`SELECT email FROM user_group WHERE email = $1 FOR SHARE`, email).Scan(&lockedEmail); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
-				return fmt.Errorf("group %q: %w", email, ErrReportShareGroupGone)
+				return nil, fmt.Errorf("group %q: %w", email, ErrReportShareGroupGone)
 			}
-			return errors.Wrap(err, "failed to lock the shared group")
+			return nil, errors.Wrap(err, "failed to lock the shared group")
 		}
 	}
 	for _, member := range canonical {
@@ -130,17 +140,46 @@ func (s *Store) ReplaceReportShares(ctx context.Context, reportID int64, members
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO report_share (report_id, member, member_type, created_by_principal_id)
 			VALUES ($1, $2, $3, $4)`, reportID, member, memberType, nullInt32(createdByPrincipalID)); err != nil {
-			return errors.Wrap(err, "failed to add the report share")
+			return nil, errors.Wrap(err, "failed to add the report share")
 		}
 	}
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE report SET workspace_visible = $2 WHERE id = $1`, reportID, workspaceVisible); err != nil {
-		return errors.Wrap(err, "failed to update the report visibility")
+		return nil, errors.Wrap(err, "failed to update the report visibility")
+	}
+	added := make([]string, 0, len(canonical))
+	for _, member := range canonical {
+		if !existing[member] {
+			added = append(added, member)
+		}
 	}
 	if err := tx.Commit(); err != nil {
-		return errors.Wrap(err, "failed to commit the report shares")
+		return nil, errors.Wrap(err, "failed to commit the report shares")
 	}
-	return nil
+	return added, nil
+}
+
+// reportShareMembers reads a report's current member strings. It closes the rows
+// before returning so the caller can keep issuing statements on the same
+// transaction.
+func reportShareMembers(ctx context.Context, q Queryer, reportID int64) (map[string]bool, error) {
+	rows, err := q.QueryContext(ctx, `SELECT member FROM report_share WHERE report_id = $1`, reportID)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to read the report shares")
+	}
+	defer rows.Close()
+	members := make(map[string]bool)
+	for rows.Next() {
+		var member string
+		if err := rows.Scan(&member); err != nil {
+			return nil, errors.Wrap(err, "failed to scan the report share")
+		}
+		members[member] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, errors.Wrap(err, "failed to read the report shares")
+	}
+	return members, nil
 }
 
 // ListUserGroupEmails returns the groups a principal belongs to. It is the

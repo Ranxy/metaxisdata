@@ -128,8 +128,10 @@ type ReportServiceClient interface {
 	// Read a public link's exact bytes. Authorized by the token only, and bounded
 	// like the signed-in content RPC.
 	GetSharedReportContent(context.Context, *connect.Request[v1.GetSharedReportContentRequest]) (*connect.Response[v1.GetSharedReportContentResponse], error)
-	// List one report's comment threads: the roots in creation order, each with
-	// its replies. Reading needs only the report's own read rule.
+	// List one report's comment threads: newest root first, each with its replies
+	// in creation order; the page token continues after the last thread read, so a
+	// thread deleted between pages does not shift the next page. Reading needs only
+	// the report's own read rule.
 	ListReportComments(context.Context, *connect.Request[v1.ListReportCommentsRequest]) (*connect.Response[v1.ListReportCommentsResponse], error)
 	// Create one anchored comment or reply. The caller must be able to read the
 	// report and the report must have commenting switched on; the write is audited
@@ -401,8 +403,10 @@ type ReportServiceHandler interface {
 	// Read a public link's exact bytes. Authorized by the token only, and bounded
 	// like the signed-in content RPC.
 	GetSharedReportContent(context.Context, *connect.Request[v1.GetSharedReportContentRequest]) (*connect.Response[v1.GetSharedReportContentResponse], error)
-	// List one report's comment threads: the roots in creation order, each with
-	// its replies. Reading needs only the report's own read rule.
+	// List one report's comment threads: newest root first, each with its replies
+	// in creation order; the page token continues after the last thread read, so a
+	// thread deleted between pages does not shift the next page. Reading needs only
+	// the report's own read rule.
 	ListReportComments(context.Context, *connect.Request[v1.ListReportCommentsRequest]) (*connect.Response[v1.ListReportCommentsResponse], error)
 	// Create one anchored comment or reply. The caller must be able to read the
 	// report and the report must have commenting switched on; the write is audited

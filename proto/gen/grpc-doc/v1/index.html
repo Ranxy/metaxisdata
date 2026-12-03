@@ -14982,8 +14982,10 @@ like the signed-in content RPC.</p></td>
                 <td>ListReportComments</td>
                 <td><a href="#metaxisdata.v1.ListReportCommentsRequest">ListReportCommentsRequest</a></td>
                 <td><a href="#metaxisdata.v1.ListReportCommentsResponse">ListReportCommentsResponse</a></td>
-                <td><p>List one report&#39;s comment threads: the roots in creation order, each with
-its replies. Reading needs only the report&#39;s own read rule.</p></td>
+                <td><p>List one report&#39;s comment threads: newest root first, each with its replies
+in creation order; the page token continues after the last thread read, so a
+thread deleted between pages does not shift the next page. Reading needs only
+the report&#39;s own read rule.</p></td>
               </tr>
             
               <tr>

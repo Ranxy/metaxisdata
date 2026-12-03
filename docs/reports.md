@@ -68,7 +68,7 @@ A workspace administrator can set the quota to zero to fall back to the server d
 
 ## Saved quality reports
 
-On a target's quality page, **Save as report** renders the same document as **Export report** and stores it as a report you own. The saved report is shareable and annotatable like any other; saving the same document twice returns the same report instead of creating a duplicate, and deleting it and saving again writes a new copy.
+On a target's quality page, **Save as report** renders the same document as **Export report** and stores it as a report you own. The saved report is shareable and annotatable like any other. A repeat save of the same content on the same UTC day returns the report the first save wrote — it keeps its original generation time — while changed data or a later day writes a new report; deleting it and saving again also writes a new copy.
 
 ## Troubleshooting
 
@@ -77,7 +77,7 @@ On a target's quality page, **Save as report** renders the same document as **Ex
 | A report page says it does not exist | It was deleted, or you never had access. A shared report answers the same 404 to a caller who cannot read it, so access cannot be probed. |
 | A public link says it is not available | The link expired or was revoked, the report was deleted, the workspace switch was turned off, or the token is wrong — all answer the same not-found. |
 | A public link shows no sign-in prompt | The report has commenting turned off, so the public page does not offer to sign the reader in for a comment. |
-| An agent reports its daily report quota is spent | Its rolling-day count or byte budget is spent; wait for the window to roll, delete reports, or raise the quota. |
+| An agent reports its daily report quota is spent | Its rolling-day count or byte budget is spent. Deleting a report does not give the day back — the window counts every report the agent wrote in it — so wait for the window to roll or raise the quota. |
 | A public link cannot be created | The workspace switch is off, or the requested lifetime is beyond the deployment maximum (365 days). |
 | Commenting is unavailable | `comments_enabled` is off for the report, or you are reading through a public link (comments need a signed-in member). |
 | An HTML report was rejected at publish time | It contains a script, event handler, frame, form, base element or meta refresh; HTML reports must be static. |

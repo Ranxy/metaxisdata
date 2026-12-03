@@ -2,6 +2,8 @@ package v1
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"strings"
@@ -56,20 +58,46 @@ func (s *DataQualityService) ExportQualityReport(ctx context.Context, req *conne
 // target's own read permission is enforced by loadQualityTargetWorkspace, and the
 // export concurrency slot bounds the render either way.
 func (s *DataQualityService) RenderQualityReportDocument(ctx context.Context, parent, targetGUIDValue string, metaType v1pb.MetaType, trendDays int32, language string) ([]byte, error) {
+	document, _, err := s.renderQualityReport(ctx, parent, targetGUIDValue, metaType, trendDays, language)
+	return document, err
+}
+
+// RenderQualityReportForSave renders the document a saved report stores, plus
+// the stable fingerprint the save's dedupe key carries. A save renders through
+// the export path, so the stored bytes are the downloaded document; the
+// fingerprint hashes a normalised render instead, because the document embeds
+// its generation second and a retry a moment later must still converge on the
+// report the first save wrote.
+func (s *DataQualityService) RenderQualityReportForSave(ctx context.Context, parent, targetGUIDValue string, metaType v1pb.MetaType, trendDays int32, language string) ([]byte, string, error) {
+	document, report, err := s.renderQualityReport(ctx, parent, targetGUIDValue, metaType, trendDays, language)
+	if err != nil {
+		return nil, "", err
+	}
+	fingerprint, err := qualityReportFingerprint(language, report)
+	if err != nil {
+		return nil, "", err
+	}
+	return document, fingerprint, nil
+}
+
+// renderQualityReport assembles and renders one target's report, returning the
+// document and the model it came from: the save path needs the model to
+// fingerprint the content without reading the evidence a second time.
+func (s *DataQualityService) renderQualityReport(ctx context.Context, parent, targetGUIDValue string, metaType v1pb.MetaType, trendDays int32, language string) ([]byte, *qualityreport.Report, error) {
 	workspaceID, err := s.workspaceID(ctx, parent)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	targetGUID := strings.TrimSpace(targetGUIDValue)
 	if targetGUID == "" {
-		return nil, connectErrorInvalid("target_guid is required")
+		return nil, nil, connectErrorInvalid("target_guid is required")
 	}
 	// A report reads the same sample evidence a bulk export does, so it shares
 	// the export concurrency bound: an unbounded fan-out of renders would spend
 	// the metadata database's connections and the process's memory.
 	release, err := s.acquireExportSlot(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer release()
 	days := qualityReportTrendDays(trendDays)
@@ -82,11 +110,11 @@ func (s *DataQualityService) RenderQualityReportDocument(ctx context.Context, pa
 	workspace, err := s.loadQualityTargetWorkspace(ctx, targetGUID,
 		storepb.MetaType(metaType), 0, qualityTargetOpenIssueLimit)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	trend, err := s.store.QualityTargetExecutionTrend(ctx, targetGUID, windowStart)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	points := fillQualityTrend(windowStart, days, trend)
 
@@ -102,7 +130,7 @@ func (s *DataQualityService) RenderQualityReportDocument(ctx context.Context, pa
 		Limit:      &failedLimit,
 	})
 	if err != nil {
-		return nil, errors.Wrap(err, "failed to read the target's failed executions")
+		return nil, nil, errors.Wrap(err, "failed to read the target's failed executions")
 	}
 
 	// The impact section is anchored at the newest failure in the window: that is the
@@ -117,15 +145,15 @@ func (s *DataQualityService) RenderQualityReportDocument(ctx context.Context, pa
 	impact, err := s.qualityReportImpact(ctx, workspaceID,
 		store.MetaGUIDKey{GUID: workspace.targetGUID, ObjectType: workspace.metaType}, impactAnchor)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	report := buildQualityReport(workspace, points, failedExecutions, impact, windowStart, now, qualityReportGeneratedBy(ctx))
 	document, err := qualityreport.Render(language, report)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to render the quality report"))
+		return nil, nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to render the quality report"))
 	}
-	return []byte(document), nil
+	return []byte(document), report, nil
 }
 
 // qualityReportTrendDays clamps the requested window: zero (and a negative value)
@@ -165,6 +193,25 @@ func qualityReportGeneratedBy(ctx context.Context) string {
 		return user.Name
 	}
 	return common.FormatUserUID(user.ID)
+}
+
+// qualityReportFingerprint is the stable identity of a rendered report: the same
+// target, window, evidence and language produce the same fingerprint on the same
+// UTC day. It hashes a render with the attribution and the generation moment
+// blanked, because the document itself carries a second-resolution "Generated
+// at": a retry that renders one second later must still converge on the report
+// the first save wrote.
+func qualityReportFingerprint(language string, report *qualityreport.Report) (string, error) {
+	normalised := *report
+	normalised.GeneratedAt = time.Time{}
+	normalised.GeneratedBy = ""
+	normalised.WindowStart = report.WindowStart.UTC().Truncate(24 * time.Hour)
+	document, err := qualityreport.Render(language, &normalised)
+	if err != nil {
+		return "", connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to fingerprint the quality report"))
+	}
+	sum := sha256.Sum256([]byte(document))
+	return hex.EncodeToString(sum[:]), nil
 }
 
 // buildQualityReport maps the assembled store data onto the renderer's report.

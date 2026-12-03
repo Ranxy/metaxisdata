@@ -72,7 +72,10 @@ with a `v1:` encrypted `NotificationChannelSecret`), `notification_delivery` (`e
 cascading `channel_id`, state, attempts, `next_attempt_at` as both retry time and SENDING
 lease, `last_error`, payload, `quiet_deferred`, UNIQUE `(event_id, channel_id)`), and
 `notification_route` (payload JSONB). A new channel kind, config field or audience rule is
-a proto increment needing no migration; a new table does.
+a proto increment needing no migration; a new table does. A route's audience groups are
+binding references: the create/update locks every group it selects `FOR SHARE` and
+refuses one that no longer exists, and the guarded group delete counts the routes that
+select a group before deleting it, so a route can never point at a deleted group.
 
 ## Write path
 

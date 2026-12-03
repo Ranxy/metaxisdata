@@ -30,8 +30,9 @@ const FIXTURE = `<!doctype html>
     <h2>Findings</h2>
     <p id="target">Null rate on orders.customer_id fell to two percent.</p>
     <p>Freshness on the inventory feed is still outside the agreed window.</p>
+    <p><a href="#next-steps">Jump to next steps</a></p>
     <h2>Next steps</h2>
-    <p>Retire the legacy duplicate rule and re-run the profile tomorrow.</p>
+    <p id="next-steps">Retire the legacy duplicate rule and re-run the profile tomorrow.</p>
     <h2>Repeats</h2>
     <p id="duplicate-first">The same sentence appears twice in this report.</p>
     <p id="duplicate-second">The same sentence appears twice in this report.</p>

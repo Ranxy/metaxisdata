@@ -1495,8 +1495,10 @@ export declare const ReportService: GenService<{
     output: typeof GetSharedReportContentResponseSchema;
   },
   /**
-   * List one report's comment threads: the roots in creation order, each with
-   * its replies. Reading needs only the report's own read rule.
+   * List one report's comment threads: newest root first, each with its replies
+   * in creation order; the page token continues after the last thread read, so a
+   * thread deleted between pages does not shift the next page. Reading needs only
+   * the report's own read rule.
    *
    * @generated from rpc metaxisdata.v1.ReportService.ListReportComments
    */

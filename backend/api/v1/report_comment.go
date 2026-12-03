@@ -2,8 +2,10 @@ package v1
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,29 +39,24 @@ func (s *ReportService) ListReportComments(ctx context.Context, req *connect.Req
 	if err != nil {
 		return nil, err
 	}
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:        req.Msg.GetPageToken(),
-		limit:        int(req.Msg.GetPageSize()),
-		maximum:      reportCommentMaximumPageSize,
-		defaultLimit: reportCommentDefaultPageSize,
-	})
+	page, err := parseReportCommentPage(req.Msg.GetPageToken(), req.Msg.GetPageSize())
 	if err != nil {
 		return nil, err
 	}
-	comments, err := s.store.ListReportComments(ctx, message.ID, req.Msg.GetIncludeResolved(), offset.limit+1, offset.offset)
+	comments, err := s.store.ListReportComments(ctx, message.ID, req.Msg.GetIncludeResolved(), page.limit+1, page.before)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to list the report comments"))
 	}
-	roots, replies, more := splitCommentPage(comments, offset.limit)
+	roots, replies, more := splitCommentPage(comments, page.limit)
 	rootNames := make(map[int64]string, len(roots))
 	for _, root := range roots {
 		rootNames[root.ID] = common.FormatReportComment(workspaceID, message.ResourceID, root.ResourceID)
 	}
-	page := make([]*store.ReportCommentMessage, 0, len(roots)+len(replies))
-	page = append(page, roots...)
-	page = append(page, replies...)
-	authorIDs := make([]int, 0, len(page))
-	for _, comment := range page {
+	threads := make([]*store.ReportCommentMessage, 0, len(roots)+len(replies))
+	threads = append(threads, roots...)
+	threads = append(threads, replies...)
+	authorIDs := make([]int, 0, len(threads))
+	for _, comment := range threads {
 		if comment.AuthorPrincipalID > 0 {
 			authorIDs = append(authorIDs, int(comment.AuthorPrincipalID))
 		}
@@ -73,16 +70,13 @@ func (s *ReportService) ListReportComments(ctx context.Context, req *connect.Req
 		return nil, err
 	}
 	response := &v1pb.ListReportCommentsResponse{}
-	for _, comment := range page {
+	for _, comment := range threads {
 		response.Comments = append(response.Comments,
 			s.convertReportComment(ctx, workspaceID, message, comment, rootNames[comment.ParentID], admin, authorNames))
 	}
 	if more {
-		nextPageToken, err := offset.getNextPageToken()
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to marshal next page token"))
-		}
-		response.NextPageToken = nextPageToken
+		last := roots[len(roots)-1]
+		response.NextPageToken = encodeReportCommentCursor(store.ReportCommentCursor{CreatedAt: last.CreatedAt, ID: last.ID})
 	}
 	return connect.NewResponse(response), nil
 }
@@ -111,6 +105,60 @@ func splitCommentPage(comments []*store.ReportCommentMessage, limit int) (roots,
 		}
 	}
 	return roots, replies, more
+}
+
+// reportCommentPage is one requested page of a report's threads: its size and,
+// for a follow-up page, the keyset position the previous page ended at.
+type reportCommentPage struct {
+	limit  int
+	before *store.ReportCommentCursor
+}
+
+// parseReportCommentPage clamps the page size and decodes the opaque cursor. The
+// cursor names the last root of the previous page; a thread deleted between two
+// pages therefore cannot shift the window and skip the thread after it.
+func parseReportCommentPage(token string, requested int32) (reportCommentPage, error) {
+	page := reportCommentPage{limit: min(int(requested), reportCommentMaximumPageSize)}
+	if page.limit <= 0 {
+		page.limit = reportCommentDefaultPageSize
+	}
+	if token == "" {
+		return page, nil
+	}
+	cursor, err := decodeReportCommentCursor(token)
+	if err != nil {
+		return reportCommentPage{}, connect.NewError(connect.CodeInvalidArgument, errors.Wrap(err, "invalid page token"))
+	}
+	page.before = &cursor
+	return page, nil
+}
+
+// encodeReportCommentCursor packs a page position into the opaque token the
+// client echoes back. The token is not signed: it names no secret, and a forged
+// one can only move the caller's own window.
+func encodeReportCommentCursor(cursor store.ReportCommentCursor) string {
+	text := cursor.CreatedAt.UTC().Format(time.RFC3339Nano) + "|" + strconv.FormatInt(cursor.ID, 10)
+	return base64.RawURLEncoding.EncodeToString([]byte(text))
+}
+
+func decodeReportCommentCursor(token string) (store.ReportCommentCursor, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil {
+		return store.ReportCommentCursor{}, errors.Wrap(err, "failed to decode page token")
+	}
+	createdText, idText, ok := strings.Cut(string(raw), "|")
+	if !ok {
+		return store.ReportCommentCursor{}, errors.New("page token is not a comment cursor")
+	}
+	createdAt, err := time.Parse(time.RFC3339Nano, createdText)
+	if err != nil {
+		return store.ReportCommentCursor{}, errors.Wrap(err, "failed to read the page token's position")
+	}
+	id, err := strconv.ParseInt(idText, 10, 64)
+	if err != nil || id <= 0 {
+		return store.ReportCommentCursor{}, errors.New("page token names no comment")
+	}
+	return store.ReportCommentCursor{CreatedAt: createdAt.UTC(), ID: id}, nil
 }
 
 // CreateReportComment writes one thread root or one reply. A root must carry an

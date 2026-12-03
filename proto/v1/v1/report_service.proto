@@ -139,8 +139,10 @@ service ReportService {
     option (metaxisdata.v1.permission) = "metaxisdata.reports.read";
   }
 
-  // List one report's comment threads: the roots in creation order, each with
-  // its replies. Reading needs only the report's own read rule.
+  // List one report's comment threads: newest root first, each with its replies
+  // in creation order; the page token continues after the last thread read, so a
+  // thread deleted between pages does not shift the next page. Reading needs only
+  // the report's own read rule.
   rpc ListReportComments(ListReportCommentsRequest) returns (ListReportCommentsResponse) {
     option (google.api.http) = {get: "/v1/{parent=workspaces/*/reports/*}/comments"};
     option (google.api.method_signature) = "parent";

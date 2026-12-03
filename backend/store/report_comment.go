@@ -178,24 +178,42 @@ func (s *Store) GetReportCommentByID(ctx context.Context, commentID int64) (*Rep
 	return message, nil
 }
 
+// ReportCommentCursor is the keyset position of a comment page: the created_at
+// and id of the last thread root the previous page returned. Threads are ordered
+// newest first, so the next page asks for the roots strictly older than it.
+type ReportCommentCursor struct {
+	CreatedAt time.Time
+	ID        int64
+}
+
 // ListReportComments reads one page of thread roots plus every reply of those
 // roots. Roots are newest first -- the rail shows the latest discussion at the
 // top and a just-created thread is on the first page -- while each root's
 // replies stay in creation order. includeResolved lists closed threads too; a
 // deleted row is never listed.
-func (s *Store) ListReportComments(ctx context.Context, reportID int64, includeResolved bool, limit, offset int) ([]*ReportCommentMessage, error) {
+func (s *Store) ListReportComments(ctx context.Context, reportID int64, includeResolved bool, limit int, before *ReportCommentCursor) ([]*ReportCommentMessage, error) {
 	if reportID <= 0 {
 		return nil, nil
 	}
 	if limit <= 0 {
 		limit = 50
 	}
+	// The page position is the last root of the previous page, not an offset: a
+	// thread deleted between two pages would shift an offset and silently skip
+	// the thread after it.
+	var beforeCreatedAt *time.Time
+	var beforeID int64
+	if before != nil {
+		beforeCreatedAt = &before.CreatedAt
+		beforeID = before.ID
+	}
 	roots, err := s.scanReportComments(s.GetDB().QueryContext(ctx, `
 		SELECT `+reportCommentColumns+` FROM report_comment
 		WHERE report_id = $1 AND parent_id IS NULL AND deleted_at IS NULL
 			AND ($2 OR resolved_at IS NULL)
+			AND ($3::timestamptz IS NULL OR (created_at, id) < ($3::timestamptz, $4::bigint))
 		ORDER BY created_at DESC, id DESC
-		LIMIT $3 OFFSET $4`, reportID, includeResolved, limit, maxInt(offset, 0)))
+		LIMIT $5`, reportID, includeResolved, beforeCreatedAt, beforeID, limit))
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to list the report comment threads")
 	}
