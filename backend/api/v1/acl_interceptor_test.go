@@ -289,18 +289,24 @@ func TestEveryMethodIsPermissionGated(t *testing.T) {
 	}
 }
 
-// TestPublicMethodsThatAlsoDeclareAPermission pins the one annotation combination
+// TestPublicMethodsThatAlsoDeclareAPermission pins the annotation combination
 // the interceptor cannot honor. allow_without_credential short-circuits before the
 // permission check, so a permission beside it is catalog documentation at best and
 // a false assurance at worst: a reader sees a gated method that is actually
-// anonymous. Two reads carry both on purpose (their proto comments say so); they
-// are listed here so a third cannot join them by accident.
+// anonymous. Four reads carry both on purpose (their proto comments say so); they
+// are listed here so another cannot join them by accident.
 func TestPublicMethodsThatAlsoDeclareAPermission(t *testing.T) {
 	t.Parallel()
 
 	want := map[string]string{
 		"metaxisdata.v1.SettingService.GetWorkspaceProfileSetting":     permission.SettingsGet,
 		"metaxisdata.v1.IdentityProviderService.ListIdentityProviders": permission.IdentityProvidersList,
+		// The anonymous public-report reads. Their permission is catalog
+		// documentation only: allow_without_credential short-circuits the ACL
+		// check, and the token is the whole authorization. They are listed here so
+		// a third anonymous method cannot start claiming a permission by accident.
+		"metaxisdata.v1.ReportService.GetSharedReport":        permission.ReportsRead,
+		"metaxisdata.v1.ReportService.GetSharedReportContent": permission.ReportsRead,
 	}
 	got := map[string]string{}
 	protoregistry.GlobalFiles.RangeFiles(func(fd protoreflect.FileDescriptor) bool {

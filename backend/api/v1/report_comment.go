@@ -1,0 +1,500 @@
+package v1
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/pkg/errors"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/emptypb"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/Ranxy/metaxisdata/backend/common"
+	"github.com/Ranxy/metaxisdata/backend/common/log"
+	"github.com/Ranxy/metaxisdata/backend/component/notification"
+	"github.com/Ranxy/metaxisdata/backend/component/report"
+	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
+	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
+	"github.com/Ranxy/metaxisdata/backend/store"
+)
+
+// Comment read/write page sizes. A thread's roots are paged; a page's replies
+// always travel with it.
+const (
+	reportCommentDefaultPageSize = 50
+	reportCommentMaximumPageSize = 100
+)
+
+// ListReportComments reads one report's threads. Every caller who may read the
+// report may read its comments; per-comment actions are computed by the server,
+// never guessed by the client from authorship.
+func (s *ReportService) ListReportComments(ctx context.Context, req *connect.Request[v1pb.ListReportCommentsRequest]) (*connect.Response[v1pb.ListReportCommentsResponse], error) {
+	workspaceID, message, err := s.reportForRead(ctx, req.Msg.GetParent())
+	if err != nil {
+		return nil, err
+	}
+	offset, err := parseLimitAndOffset(&pageSize{
+		token:        req.Msg.GetPageToken(),
+		limit:        int(req.Msg.GetPageSize()),
+		maximum:      reportCommentMaximumPageSize,
+		defaultLimit: reportCommentDefaultPageSize,
+	})
+	if err != nil {
+		return nil, err
+	}
+	comments, err := s.store.ListReportComments(ctx, message.ID, req.Msg.GetIncludeResolved(), offset.limit+1, offset.offset)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to list the report comments"))
+	}
+	roots, replies := splitCommentPage(comments, offset.limit)
+	rootNames := make(map[int64]string, len(roots))
+	for _, root := range roots {
+		rootNames[root.ID] = common.FormatReportComment(workspaceID, message.ResourceID, root.ResourceID)
+	}
+	admin, err := s.callerIsReportAdmin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	response := &v1pb.ListReportCommentsResponse{}
+	for _, comment := range append(roots, replies...) {
+		response.Comments = append(response.Comments,
+			s.convertReportComment(ctx, workspaceID, message, comment, rootNames[comment.ParentID], admin))
+	}
+	if len(comments) > offset.limit {
+		nextPageToken, err := offset.getNextPageToken()
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to marshal next page token"))
+		}
+		response.NextPageToken = nextPageToken
+	}
+	return connect.NewResponse(response), nil
+}
+
+// splitCommentPage separates a page's roots from its replies. The store returns
+// at most limit+1 roots so a next page can be detected; the extra root and its
+// replies are dropped here.
+func splitCommentPage(comments []*store.ReportCommentMessage, limit int) (roots, replies []*store.ReportCommentMessage) {
+	allowed := make(map[int64]bool, limit)
+	for _, comment := range comments {
+		if comment.ParentID != 0 {
+			continue
+		}
+		if len(allowed) >= limit {
+			break
+		}
+		allowed[comment.ID] = true
+		roots = append(roots, comment)
+	}
+	for _, comment := range comments {
+		if comment.ParentID != 0 && allowed[comment.ParentID] {
+			replies = append(replies, comment)
+		}
+	}
+	return roots, replies
+}
+
+// CreateReportComment writes one thread root or one reply. A root must carry an
+// anchor the report's format understands; a reply inherits the thread's anchor.
+func (s *ReportService) CreateReportComment(ctx context.Context, req *connect.Request[v1pb.CreateReportCommentRequest]) (*connect.Response[v1pb.ReportComment], error) {
+	workspaceID, message, err := s.reportForRead(ctx, req.Msg.GetParent())
+	if err != nil {
+		return nil, err
+	}
+	if !message.CommentsEnabled {
+		return nil, connect.NewError(connect.CodeFailedPrecondition,
+			errors.New("comments are turned off for this report"))
+	}
+	authorID := int32(currentUserID(ctx))
+	if authorID <= 0 {
+		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("a comment needs a signed-in author"))
+	}
+	body, err := report.ValidateCommentBody(req.Msg.GetMessageBody())
+	if err != nil {
+		return nil, connectErrorInvalid("%s", err)
+	}
+	resourceID, err := common.RandomString(12)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to generate the comment id"))
+	}
+	input := &store.ReportCommentMessage{
+		ResourceID:        resourceID,
+		ReportID:          message.ID,
+		AuthorPrincipalID: authorID,
+		Body:              body,
+		ContentSHA256:     message.SHA256,
+	}
+	parentName := ""
+	if replyTo := strings.TrimSpace(req.Msg.GetReplyTo()); replyTo != "" {
+		root, err := s.commentForReport(ctx, message, replyTo)
+		if err != nil {
+			return nil, err
+		}
+		if root.ParentID != 0 {
+			return nil, connectErrorInvalid("a reply must answer a thread, not another reply")
+		}
+		input.ParentID = root.ID
+		parentName = common.FormatReportComment(workspaceID, message.ResourceID, root.ResourceID)
+	} else {
+		format, ok := report.FormatForContentType(message.ContentType)
+		if !ok || len(format.AnchorKinds) == 0 {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the report format cannot be annotated"))
+		}
+		anchor := req.Msg.GetAnchor()
+		if err := report.ValidateCommentAnchor(format, anchorFromV1(anchor)); err != nil {
+			return nil, connectErrorInvalid("%s", err)
+		}
+		input.AnchorKind = strings.TrimSpace(anchor.GetKind())
+		input.QuotedText = report.NormalizedAnchorQuote(anchor.GetQuote())
+		selector, err := protojson.Marshal(storeAnchorFromV1(anchor))
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to encode the comment anchor"))
+		}
+		input.AnchorSelector = selector
+	}
+	created, err := s.store.CreateReportComment(ctx, input)
+	if err != nil {
+		if common.ErrorCode(err) == common.NotFound {
+			return nil, commentNotFound(resourceID)
+		}
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to create the comment"))
+	}
+	admin, err := s.callerIsReportAdmin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	view := s.convertReportComment(ctx, workspaceID, message, created, parentName, admin)
+	s.notifyComment(ctx, workspaceID, message, created)
+	return connect.NewResponse(view), nil
+}
+
+// UpdateReportComment edits one's own comment inside the edit window.
+func (s *ReportService) UpdateReportComment(ctx context.Context, req *connect.Request[v1pb.UpdateReportCommentRequest]) (*connect.Response[v1pb.ReportComment], error) {
+	workspaceID, message, comment, err := s.commentForWrite(ctx, req.Msg.GetName())
+	if err != nil {
+		return nil, err
+	}
+	if int32(currentUserID(ctx)) != comment.AuthorPrincipalID {
+		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("only the author may edit a comment"))
+	}
+	if time.Since(comment.CreatedAt) > report.CommentEditWindow {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, report.ErrCommentEditWindow)
+	}
+	body, err := report.ValidateCommentBody(req.Msg.GetMessageBody())
+	if err != nil {
+		return nil, connectErrorInvalid("%s", err)
+	}
+	updated, err := s.store.UpdateReportCommentBody(ctx, comment.ID, body, time.Now().UTC())
+	if err != nil {
+		if common.ErrorCode(err) == common.NotFound {
+			return nil, commentNotFound(comment.ResourceID)
+		}
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to update the comment"))
+	}
+	admin, err := s.callerIsReportAdmin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	view := s.convertReportComment(ctx, workspaceID, message, updated, s.commentParentName(ctx, workspaceID, message, updated), admin)
+	return connect.NewResponse(view), nil
+}
+
+// DeleteReportComment soft-deletes a comment. Its author may always delete it;
+// the report's owner and administrators may delete any comment.
+func (s *ReportService) DeleteReportComment(ctx context.Context, req *connect.Request[v1pb.DeleteReportCommentRequest]) (*connect.Response[emptypb.Empty], error) {
+	_, message, comment, err := s.commentForWrite(ctx, req.Msg.GetName())
+	if err != nil {
+		return nil, err
+	}
+	admin, err := s.callerIsReportAdmin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if int32(currentUserID(ctx)) != comment.AuthorPrincipalID && !s.callerOwnsReport(ctx, message, admin) {
+		return nil, connect.NewError(connect.CodePermissionDenied,
+			errors.New("deleting another person's comment requires the report owner or an administrator"))
+	}
+	if err := s.store.DeleteReportComment(ctx, comment.ID, time.Now().UTC()); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to delete the comment"))
+	}
+	return connect.NewResponse(&emptypb.Empty{}), nil
+}
+
+// ResolveReportComment closes or reopens one thread. The thread's author, the
+// report's owner and administrators may decide; a reply's author may not.
+func (s *ReportService) ResolveReportComment(ctx context.Context, req *connect.Request[v1pb.ResolveReportCommentRequest]) (*connect.Response[v1pb.ReportComment], error) {
+	workspaceID, message, comment, err := s.commentForWrite(ctx, req.Msg.GetName())
+	if err != nil {
+		return nil, err
+	}
+	if comment.ParentID != 0 {
+		return nil, connectErrorInvalid("only a thread can be resolved")
+	}
+	admin, err := s.callerIsReportAdmin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	actorID := int32(currentUserID(ctx))
+	allowed := actorID == comment.AuthorPrincipalID || s.callerOwnsReport(ctx, message, admin)
+	if !allowed {
+		return nil, connect.NewError(connect.CodePermissionDenied,
+			errors.New("resolving a thread requires its author, the report owner or an administrator"))
+	}
+	resolved, err := s.store.ResolveReportComment(ctx, comment.ID, req.Msg.GetResolved(), actorID, time.Now().UTC())
+	if err != nil {
+		if common.ErrorCode(err) == common.NotFound {
+			return nil, commentNotFound(comment.ResourceID)
+		}
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to resolve the comment thread"))
+	}
+	view := s.convertReportComment(ctx, workspaceID, message, resolved, "", admin)
+	s.notifyReport(ctx, comment.AuthorPrincipalID,
+		fmt.Sprintf("report-comment-resolve:%s:%d:%t",
+			common.FormatReportComment(workspaceID, message.ResourceID, comment.ResourceID), actorID, req.Msg.GetResolved()),
+		storepb.ReportNotificationKind_REPORT_NOTIFICATION_KIND_RESOLVED,
+		workspaceID, message, view.GetName(), comment.QuotedText, req.Msg.GetResolved())
+	return connect.NewResponse(view), nil
+}
+
+// reportForRead resolves a report name and applies the object read rule. It is
+// the entry point of the comment surface: an unreadable report is NotFound.
+func (s *ReportService) reportForRead(ctx context.Context, name string) (string, *store.ReportMessage, error) {
+	workspaceID, message, err := s.reportResourceID(ctx, name)
+	if err != nil {
+		return "", nil, err
+	}
+	allowed, err := s.canViewReport(ctx, message)
+	if err != nil {
+		return "", nil, err
+	}
+	if !allowed {
+		return "", nil, reportNotFound(message.ResourceID)
+	}
+	return workspaceID, message, nil
+}
+
+// commentForWrite resolves a comment name and its report, applying the report's
+// own read rule so every comment write is gated by it.
+func (s *ReportService) commentForWrite(ctx context.Context, name string) (string, *store.ReportMessage, *store.ReportCommentMessage, error) {
+	workspaceID, reportResourceID, commentResourceID, err := common.ParseReportCommentName(name)
+	if err != nil {
+		return "", nil, nil, connectErrorInvalid("invalid comment name")
+	}
+	message, err := s.reports.Get(ctx, reportResourceID)
+	if err != nil {
+		return "", nil, nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the report"))
+	}
+	if message == nil || message.WorkspaceID != workspaceID || message.ReadyAt == nil || message.DeletedAt != nil {
+		return "", nil, nil, reportNotFound(reportResourceID)
+	}
+	allowed, err := s.canViewReport(ctx, message)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	if !allowed {
+		return "", nil, nil, reportNotFound(reportResourceID)
+	}
+	comment, err := s.store.GetReportCommentByResourceID(ctx, commentResourceID)
+	if err != nil {
+		return "", nil, nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the comment"))
+	}
+	if comment == nil || comment.ReportID != message.ID || comment.DeletedAt != nil {
+		return "", nil, nil, commentNotFound(commentResourceID)
+	}
+	return workspaceID, message, comment, nil
+}
+
+// commentForReport resolves a comment name against one known report; it is the
+// reply target's lookup.
+func (s *ReportService) commentForReport(ctx context.Context, message *store.ReportMessage, name string) (*store.ReportCommentMessage, error) {
+	workspaceID, reportResourceID, commentResourceID, err := common.ParseReportCommentName(name)
+	if err != nil || reportResourceID != message.ResourceID || workspaceID != message.WorkspaceID {
+		return nil, commentNotFound("")
+	}
+	comment, err := s.store.GetReportCommentByResourceID(ctx, commentResourceID)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the comment"))
+	}
+	if comment == nil || comment.ReportID != message.ID || comment.DeletedAt != nil {
+		return nil, commentNotFound(commentResourceID)
+	}
+	return comment, nil
+}
+
+// commentParentName renders a reply's thread name; a root has no parent.
+func (s *ReportService) commentParentName(ctx context.Context, workspaceID string, message *store.ReportMessage, comment *store.ReportCommentMessage) string {
+	if comment == nil || comment.ParentID <= 0 {
+		return ""
+	}
+	parent, err := s.store.GetReportCommentByID(ctx, comment.ParentID)
+	if err != nil || parent == nil {
+		return ""
+	}
+	return common.FormatReportComment(workspaceID, message.ResourceID, parent.ResourceID)
+}
+
+// callerOwnsReport answers whether the caller is the report's owner or an
+// administrator.
+func (*ReportService) callerOwnsReport(ctx context.Context, message *store.ReportMessage, admin bool) bool {
+	return admin || (message.OwnerPrincipalID > 0 && int32(currentUserID(ctx)) == message.OwnerPrincipalID)
+}
+
+// convertReportComment projects one stored comment. The parent name is the
+// thread the caller already resolved; a root passes an empty string.
+func (s *ReportService) convertReportComment(ctx context.Context, workspaceID string, message *store.ReportMessage, comment *store.ReportCommentMessage, parentName string, admin bool) *v1pb.ReportComment {
+	view := &v1pb.ReportComment{
+		Name:        common.FormatReportComment(workspaceID, message.ResourceID, comment.ResourceID),
+		Report:      common.FormatReport(workspaceID, message.ResourceID),
+		Parent:      parentName,
+		Author:      common.FormatUserUID(int(comment.AuthorPrincipalID)),
+		MessageBody: comment.Body,
+		QuotedText:  comment.QuotedText,
+		Resolved:    comment.ResolvedAt != nil,
+		CreateTime:  timestamppb.New(comment.CreatedAt),
+		UpdateTime:  timestamppb.New(comment.UpdatedAt),
+		Edited:      comment.UpdatedAt.Sub(comment.CreatedAt) > time.Millisecond,
+	}
+	if author, err := s.store.GetUserByID(ctx, int(comment.AuthorPrincipalID)); err == nil && author != nil {
+		view.AuthorDisplayName = author.Name
+	}
+	if comment.ParentID == 0 {
+		view.Anchor = commentAnchorToV1(comment)
+	}
+	view.ViewerPermissions = s.commentViewerPermissions(ctx, message, comment, admin)
+	return view
+}
+
+// commentViewerPermissions is the per-comment action answer: the client renders
+// the edit, delete and resolve affordances from it instead of guessing.
+func (*ReportService) commentViewerPermissions(ctx context.Context, message *store.ReportMessage, comment *store.ReportCommentMessage, admin bool) []string {
+	return commentPermissions(int32(currentUserID(ctx)), message, comment, admin, time.Now())
+}
+
+// commentPermissions is the pure mapping behind the per-comment action answer:
+// the short names comment, edit, delete and resolve, computed from the object
+// decision and the edit window.
+func commentPermissions(callerID int32, message *store.ReportMessage, comment *store.ReportCommentMessage, admin bool, now time.Time) []string {
+	owns := admin || (message.OwnerPrincipalID > 0 && callerID == message.OwnerPrincipalID)
+	author := callerID == comment.AuthorPrincipalID
+	permissions := make([]string, 0, 4)
+	if message.CommentsEnabled {
+		permissions = append(permissions, "comment")
+	}
+	if author && now.Sub(comment.CreatedAt) <= report.CommentEditWindow {
+		permissions = append(permissions, "edit")
+	}
+	if author || owns {
+		permissions = append(permissions, "delete")
+	}
+	if comment.ParentID == 0 && (author || owns) {
+		permissions = append(permissions, "resolve")
+	}
+	return permissions
+}
+
+// commentAnchorToV1 decodes the stored selector. A row whose selector cannot be
+// decoded still renders its kind and quote: the anchor is a convenience for
+// re-locating, not the identity of the comment.
+func commentAnchorToV1(comment *store.ReportCommentMessage) *v1pb.ReportAnchor {
+	if comment.AnchorKind == "" {
+		return nil
+	}
+	view := &v1pb.ReportAnchor{Kind: comment.AnchorKind, Quote: comment.QuotedText}
+	selector := &storepb.ReportAnchor{}
+	if len(comment.AnchorSelector) > 0 {
+		if err := common.ProtojsonUnmarshaler.Unmarshal(comment.AnchorSelector, selector); err == nil {
+			view.SectionId = selector.GetSectionId()
+			view.SectionLabel = selector.GetSectionLabel()
+			view.BlockIndex = selector.GetBlockIndex()
+			view.CharOffset = selector.GetCharOffset()
+			view.X = selector.GetX()
+			view.Y = selector.GetY()
+			view.Path = selector.GetPath()
+		}
+	}
+	return view
+}
+
+func anchorFromV1(anchor *v1pb.ReportAnchor) *report.Anchor {
+	if anchor == nil {
+		return nil
+	}
+	return &report.Anchor{
+		Kind:         anchor.GetKind(),
+		Quote:        anchor.GetQuote(),
+		SectionID:    anchor.GetSectionId(),
+		SectionLabel: anchor.GetSectionLabel(),
+		BlockIndex:   anchor.GetBlockIndex(),
+		CharOffset:   anchor.GetCharOffset(),
+		X:            anchor.GetX(),
+		Y:            anchor.GetY(),
+		Path:         anchor.GetPath(),
+	}
+}
+
+func storeAnchorFromV1(anchor *v1pb.ReportAnchor) *storepb.ReportAnchor {
+	if anchor == nil {
+		return &storepb.ReportAnchor{}
+	}
+	return &storepb.ReportAnchor{
+		X:            anchor.GetX(),
+		Y:            anchor.GetY(),
+		Path:         anchor.GetPath(),
+		SectionId:    anchor.GetSectionId(),
+		SectionLabel: anchor.GetSectionLabel(),
+		BlockIndex:   anchor.GetBlockIndex(),
+		CharOffset:   anchor.GetCharOffset(),
+	}
+}
+
+// notifyComment rings the thread's participants: the report's owner for a new
+// thread, the thread's author for a reply. It never rings the actor's own inbox.
+func (s *ReportService) notifyComment(ctx context.Context, workspaceID string, message *store.ReportMessage, comment *store.ReportCommentMessage) {
+	commentName := common.FormatReportComment(workspaceID, message.ResourceID, comment.ResourceID)
+	if comment.ParentID == 0 {
+		s.notifyReport(ctx, message.OwnerPrincipalID,
+			fmt.Sprintf("report-comment:%s:%d", commentName, message.OwnerPrincipalID),
+			storepb.ReportNotificationKind_REPORT_NOTIFICATION_KIND_COMMENTED,
+			workspaceID, message, commentName, comment.QuotedText, false)
+		return
+	}
+	parent, err := s.store.GetReportCommentByID(ctx, comment.ParentID)
+	if err != nil || parent == nil {
+		return
+	}
+	s.notifyReport(ctx, parent.AuthorPrincipalID,
+		fmt.Sprintf("report-comment:%s:%d", commentName, parent.AuthorPrincipalID),
+		storepb.ReportNotificationKind_REPORT_NOTIFICATION_KIND_REPLIED,
+		workspaceID, message, commentName, parent.QuotedText, false)
+}
+
+// notifyReport writes one report notification. It is a doorbell, so a failure is
+// logged and never rolled back into the write that produced it.
+func (s *ReportService) notifyReport(ctx context.Context, recipientID int32, dedupeKey string, kind storepb.ReportNotificationKind, workspaceID string, message *store.ReportMessage, commentName, quote string, resolved bool) {
+	if s.notifier == nil || recipientID <= 0 || recipientID == int32(currentUserID(ctx)) {
+		return
+	}
+	actorName := ""
+	if user, ok := GetUserFromContext(ctx); ok && user != nil {
+		actorName = user.Name
+	}
+	detail := &storepb.ReportDetail{
+		Report:           common.FormatReport(workspaceID, message.ResourceID),
+		ReportTitle:      message.Title,
+		ActorDisplayName: actorName,
+		Comment:          commentName,
+		QuotedText:       quote,
+		Resolved:         resolved,
+	}
+	if err := s.notifier.SendReport(ctx, recipientID, dedupeKey, notification.ReportMessage(kind, detail)); err != nil {
+		slog.Warn("failed to deliver a report notification",
+			slog.String("report", message.ResourceID), log.WithError(err))
+	}
+}
+
+func commentNotFound(resourceID string) error {
+	return connect.NewError(connect.CodeNotFound, errors.Errorf("comment %q not found", resourceID))
+}

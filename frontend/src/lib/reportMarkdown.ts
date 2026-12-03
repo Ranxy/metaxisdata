@@ -51,3 +51,257 @@ export function prepareReportMarkdown(content: string, title: string): string {
     })
     .join("\n");
 }
+
+/**
+ * Markdown anchoring: the rendered document is the source of truth.
+ *
+ * Headings get stable, source-order ids (`md-3-overview`), so a comment can name
+ * the section it lives in even though the markdown renderer owns the DOM. The
+ * quote is the second half of the anchor and is what a reader sees on the card;
+ * locating uses both, and falls back to the heading alone when the text moved.
+ */
+
+/** One heading of the rendered report, in document order. */
+export interface ReportOutlineItem {
+  id: string;
+  level: number;
+  /** The `§ 3 Overview` label the comment card shows. */
+  label: string;
+}
+
+/** The plain fields a markdown anchor carries; the proto wrapper is built by the caller. */
+export interface MarkdownAnchorFields {
+  sectionId: string;
+  sectionLabel: string;
+  quote: string;
+  blockIndex: number;
+  charOffset: number;
+}
+
+/** The selection's viewport rectangle, for positioning a floating affordance. */
+export interface MarkdownSelectionInfo {
+  anchor: MarkdownAnchorFields;
+  /** The selection's viewport box; undefined in an environment without layout. */
+  rect?: DOMRect;
+}
+
+const HEADING_SELECTOR = "h1, h2, h3, h4, h5, h6";
+const MAX_QUOTE = 500;
+
+function normalizeQuote(value: string): string {
+  return value.replace(/\s+/g, " ").trim().slice(0, MAX_QUOTE);
+}
+
+/** A range's viewport box; undefined where the platform has no layout (jsdom). */
+function rangeRect(range: Range): DOMRect | undefined {
+  return typeof range.getBoundingClientRect === "function"
+    ? range.getBoundingClientRect()
+    : undefined;
+}
+
+function slugify(text: string): string {
+  const slug = text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug === "" ? "section" : slug;
+}
+
+/**
+ * Assigns the report's headings their stable ids and returns the outline. It is
+ * idempotent: a re-render (the markdown panel re-renders on theme or i18n
+ * changes) finds the same ids because the order is the same.
+ */
+export function markdownOutline(root: HTMLElement): ReportOutlineItem[] {
+  const headings = Array.from(
+    root.querySelectorAll<HTMLElement>(HEADING_SELECTOR)
+  );
+  return headings.map((heading, index) => {
+    const label = `§ ${index + 1} ${heading.textContent?.trim() ?? ""}`.trim();
+    if (heading.id === "") {
+      heading.id = `md-${index + 1}-${slugify(heading.textContent ?? "")}`;
+    }
+    return {
+      id: heading.id,
+      level: Number(heading.tagName.slice(1)) || 1,
+      label,
+    };
+  });
+}
+
+/** The heading whose section contains `node`. */
+function headingBefore(root: HTMLElement, node: Node): HTMLElement | undefined {
+  const headings = Array.from(
+    root.querySelectorAll<HTMLElement>(HEADING_SELECTOR)
+  );
+  let current: HTMLElement | undefined;
+  for (const heading of headings) {
+    if (heading.contains(node)) {
+      return heading;
+    }
+    if (
+      (heading.compareDocumentPosition(node) &
+        Node.DOCUMENT_POSITION_FOLLOWING) !==
+      0
+    ) {
+      current = heading;
+      continue;
+    }
+    break;
+  }
+  return current;
+}
+
+/**
+ * Turns the current selection inside the rendered markdown into a markdown
+ * anchor, or undefined when there is nothing selected. The caller reads the
+ * selection so a component can debounce it itself.
+ */
+export function anchorForMarkdownSelection(
+  root: HTMLElement,
+  selection: Selection | null = typeof window === "undefined"
+    ? null
+    : window.getSelection()
+): MarkdownSelectionInfo | undefined {
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+    return undefined;
+  }
+  const range = selection.getRangeAt(0);
+  if (!root.contains(range.commonAncestorContainer)) {
+    return undefined;
+  }
+  const quote = normalizeQuote(selection.toString());
+  if (quote === "") {
+    return undefined;
+  }
+  const outline = markdownOutline(root);
+  const heading = headingBefore(root, range.startContainer);
+  const section =
+    heading === undefined
+      ? undefined
+      : outline.find((item) => item.id === heading.id);
+  return {
+    anchor: {
+      sectionId: section?.id ?? "",
+      sectionLabel: section?.label ?? "",
+      quote,
+      blockIndex: 0,
+      charOffset: 0,
+    },
+    rect: rangeRect(range),
+  };
+}
+
+/** Where a markdown anchor resolved. */
+export interface MarkdownLocateResult {
+  /** The section heading, when the anchor named one that still exists. */
+  heading?: HTMLElement;
+  /** The quote's viewport rectangle; undefined when the text could not be found. */
+  rect?: DOMRect;
+}
+
+/** The text nodes of the section that starts at `heading`. */
+function sectionTextNodes(heading: HTMLElement, root: HTMLElement): Text[] {
+  const nodes: Text[] = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let inSection = false;
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    const owner = (node as Text).parentElement?.closest(HEADING_SELECTOR);
+    if (owner !== null && owner !== undefined) {
+      if (owner === heading) {
+        inSection = true;
+        continue;
+      }
+      if (inSection) {
+        break;
+      }
+      continue;
+    }
+    if (inSection) {
+      nodes.push(node as Text);
+    }
+  }
+  return nodes;
+}
+
+/**
+ * Finds `quote` across the section's text nodes. The normalized haystack maps
+ * every character back to its node and offset, so a quote that crosses inline
+ * elements (`<strong>`, links) is still locatable.
+ */
+function quoteRange(
+  heading: HTMLElement,
+  root: HTMLElement,
+  quote: string
+): Range | undefined {
+  const needle = normalizeQuote(quote);
+  if (needle === "") {
+    return undefined;
+  }
+  let haystack = "";
+  const positions: Array<{ node: Text; offset: number }> = [];
+  for (const node of sectionTextNodes(heading, root)) {
+    const value = node.textContent ?? "";
+    for (let index = 0; index < value.length; index += 1) {
+      if (/\s/.test(value[index])) {
+        if (haystack !== "" && !haystack.endsWith(" ")) {
+          haystack += " ";
+          positions.push({ node, offset: index });
+        }
+        continue;
+      }
+      haystack += value[index];
+      positions.push({ node, offset: index });
+    }
+    if (haystack !== "" && !haystack.endsWith(" ")) {
+      haystack += " ";
+      positions.push({ node, offset: value.length });
+    }
+  }
+  const start = haystack.indexOf(needle);
+  if (start < 0) {
+    return undefined;
+  }
+  const first = positions[start];
+  const last =
+    positions[Math.min(start + needle.length - 1, positions.length - 1)];
+  if (first === undefined || last === undefined) {
+    return undefined;
+  }
+  const range = document.createRange();
+  range.setStart(first.node, Math.min(first.offset, first.node.length));
+  range.setEnd(last.node, Math.min(last.offset + 1, last.node.length));
+  return range;
+}
+
+/**
+ * Locates one markdown anchor: scroll the section heading into view and, when the
+ * quote can still be found in that section, return its box. A missing quote is
+ * not an error — the content is immutable, but a client's rendered DOM can
+ * differ — so the heading alone is still a useful destination.
+ */
+export function locateMarkdownAnchor(
+  root: HTMLElement,
+  anchor: { sectionId?: string; quote?: string }
+): MarkdownLocateResult {
+  const outline = markdownOutline(root);
+  const headings = Array.from(
+    root.querySelectorAll<HTMLElement>(HEADING_SELECTOR)
+  );
+  const heading =
+    anchor.sectionId === undefined
+      ? undefined
+      : headings.find(
+          (candidate, index) =>
+            candidate.id === anchor.sectionId ||
+            outline[index]?.id === anchor.sectionId
+        );
+  if (typeof heading?.scrollIntoView === "function") {
+    heading.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+  if (heading === undefined || anchor.quote === undefined) {
+    return { heading };
+  }
+  const range = quoteRange(heading, root, anchor.quote);
+  return { heading, rect: range === undefined ? undefined : rangeRect(range) };
+}

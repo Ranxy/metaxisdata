@@ -197,3 +197,34 @@ func (s *Store) ReportSharedWith(ctx context.Context, reportID int64, members []
 	}
 	return exists, nil
 }
+
+// ListGroupPrincipalIDs returns the principal ids of a group's current members.
+// It is the recipient expansion of a report share notification: the report
+// stores the group, so the people to notify are read at send time.
+func (s *Store) ListGroupPrincipalIDs(ctx context.Context, email string) ([]int32, error) {
+	if email == "" {
+		return nil, nil
+	}
+	rows, err := s.GetDB().QueryContext(ctx, `
+		SELECT member->>'member'
+		FROM user_group, jsonb_array_elements(payload->'members') AS member
+		WHERE email = $1 AND member->>'member' IS NOT NULL
+		ORDER BY 1`, email)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to list the group members")
+	}
+	defer rows.Close()
+	var ids []int32
+	for rows.Next() {
+		var member string
+		if err := rows.Scan(&member); err != nil {
+			return nil, errors.Wrap(err, "failed to scan the group member")
+		}
+		id, err := common.GetUserID(member)
+		if err != nil {
+			continue
+		}
+		ids = append(ids, int32(id))
+	}
+	return ids, rows.Err()
+}

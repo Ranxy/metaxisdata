@@ -597,6 +597,35 @@
 
         <Card>
           <CardHeader>
+            <CardTitle>{{ t("dataQualitySettings.reportLinksSection") }}</CardTitle>
+            <CardDescription>
+              {{ t("dataQualitySettings.reportLinksSectionDescription") }}
+            </CardDescription>
+          </CardHeader>
+          <CardContent class="space-y-5">
+            <div class="flex items-start gap-3">
+              <Checkbox
+                id="dq-setting-report-public-links"
+                :checked="form.reportPublicLinksEnabled"
+                :disabled="!canUpdate"
+                @update:checked="
+                  form.reportPublicLinksEnabled = $event === true
+                "
+              />
+              <div class="grid gap-1">
+                <Label for="dq-setting-report-public-links">
+                  {{ t("dataQualitySettings.reportPublicLinksEnabled") }}
+                </Label>
+                <p class="text-sm text-muted-foreground">
+                  {{ t("dataQualitySettings.reportPublicLinksEnabledHint") }}
+                </p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
             <CardTitle>{{ t("dataQualitySettings.usageSection") }}</CardTitle>
             <CardDescription>
               {{ t("dataQualitySettings.usageSectionDescription") }}

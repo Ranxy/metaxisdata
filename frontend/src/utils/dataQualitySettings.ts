@@ -120,6 +120,11 @@ export interface DataQualitySettingsForm {
    */
   checkTimeZone: string;
   weeklyDigest: WeeklyDigestForm;
+  /**
+   * Whether report owners may create anonymous public links. Off by default;
+   * turning it off makes every existing link stop working.
+   */
+  reportPublicLinksEnabled: boolean;
 }
 
 /** The form for a workspace's effective setting. */
@@ -154,6 +159,7 @@ export function settingsToForm(
     // A blank zone is UTC; the field shows that only as a placeholder so an
     // unconfigured workspace is not made to look explicitly configured.
     checkTimeZone: setting?.timeZone ?? "",
+    reportPublicLinksEnabled: setting?.reportPublicLinksEnabled ?? false,
     weeklyDigest: {
       enabled: digest?.enabled ?? DEFAULT_DIGEST.enabled,
       // An unset weekday is not a weekday; show the default the server resolves.
@@ -193,6 +199,7 @@ export function formToSetting(
     agentFileDailyFileLimit: inputToInt(form.agentFileDailyFileLimit) ?? 0,
     agentFileDailyByteLimit: mibInputToBytes(form.agentFileDailyMiB),
     sendSampleValuesToLlm: form.sendSampleValuesToLlm,
+    reportPublicLinksEnabled: form.reportPublicLinksEnabled,
     timeZone: form.checkTimeZone.trim(),
     // The whole `data_quality` field is written on save, so the digest has to be
     // part of the message even when this page did not touch it; otherwise the

@@ -71,6 +71,14 @@ describe("auth guard", () => {
     });
   });
 
+  it("lets a signed-out visitor open a public report link", async () => {
+    setAuth({ authenticated: false });
+
+    // The token in the path is the whole authorization; bouncing this to the
+    // login form would make a forwarded link unusable.
+    await expect(guard("/share/7fJt0Q-token")).resolves.toBeUndefined();
+  });
+
   it("lets a signed-in caller reach the page", async () => {
     setAuth();
 

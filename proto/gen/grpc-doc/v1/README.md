@@ -220,19 +220,36 @@
     - [ExplainSQLService](#metaxisdata-v1-ExplainSQLService)
   
 - [v1/report_service.proto](#v1_report_service-proto)
+    - [CreateReportCommentRequest](#metaxisdata-v1-CreateReportCommentRequest)
+    - [CreateReportShareLinkRequest](#metaxisdata-v1-CreateReportShareLinkRequest)
+    - [CreateReportShareLinkResponse](#metaxisdata-v1-CreateReportShareLinkResponse)
+    - [DeleteReportCommentRequest](#metaxisdata-v1-DeleteReportCommentRequest)
     - [GetReportContentRequest](#metaxisdata-v1-GetReportContentRequest)
     - [GetReportContentResponse](#metaxisdata-v1-GetReportContentResponse)
     - [GetReportRequest](#metaxisdata-v1-GetReportRequest)
+    - [GetSharedReportContentRequest](#metaxisdata-v1-GetSharedReportContentRequest)
+    - [GetSharedReportContentResponse](#metaxisdata-v1-GetSharedReportContentResponse)
+    - [GetSharedReportRequest](#metaxisdata-v1-GetSharedReportRequest)
+    - [ListReportCommentsRequest](#metaxisdata-v1-ListReportCommentsRequest)
+    - [ListReportCommentsResponse](#metaxisdata-v1-ListReportCommentsResponse)
     - [ListReportShareCandidatesRequest](#metaxisdata-v1-ListReportShareCandidatesRequest)
     - [ListReportShareCandidatesResponse](#metaxisdata-v1-ListReportShareCandidatesResponse)
     - [ListReportsRequest](#metaxisdata-v1-ListReportsRequest)
     - [ListReportsResponse](#metaxisdata-v1-ListReportsResponse)
     - [Report](#metaxisdata-v1-Report)
+    - [ReportAnchor](#metaxisdata-v1-ReportAnchor)
+    - [ReportComment](#metaxisdata-v1-ReportComment)
     - [ReportFormat](#metaxisdata-v1-ReportFormat)
     - [ReportShare](#metaxisdata-v1-ReportShare)
     - [ReportShareCandidate](#metaxisdata-v1-ReportShareCandidate)
+    - [ReportShareLink](#metaxisdata-v1-ReportShareLink)
     - [ReportSharing](#metaxisdata-v1-ReportSharing)
+    - [ResolveReportCommentRequest](#metaxisdata-v1-ResolveReportCommentRequest)
+    - [RevokeReportShareLinkRequest](#metaxisdata-v1-RevokeReportShareLinkRequest)
+    - [RevokeReportShareLinkResponse](#metaxisdata-v1-RevokeReportShareLinkResponse)
     - [SetReportSharingRequest](#metaxisdata-v1-SetReportSharingRequest)
+    - [SharedReport](#metaxisdata-v1-SharedReport)
+    - [UpdateReportCommentRequest](#metaxisdata-v1-UpdateReportCommentRequest)
   
     - [ReportListView](#metaxisdata-v1-ReportListView)
     - [ReportSource](#metaxisdata-v1-ReportSource)
@@ -727,6 +744,7 @@
     - [NotificationRouteMatch](#metaxisdata-v1-NotificationRouteMatch)
     - [OpenLineageDetail](#metaxisdata-v1-OpenLineageDetail)
     - [QualityAgentAskDetail](#metaxisdata-v1-QualityAgentAskDetail)
+    - [ReportDetail](#metaxisdata-v1-ReportDetail)
     - [RetryNotificationDeliveryRequest](#metaxisdata-v1-RetryNotificationDeliveryRequest)
     - [SchemaSyncDetail](#metaxisdata-v1-SchemaSyncDetail)
     - [SubscribeNotificationsRequest](#metaxisdata-v1-SubscribeNotificationsRequest)
@@ -745,6 +763,7 @@
     - [NotificationSeverity](#metaxisdata-v1-NotificationSeverity)
     - [NotificationType](#metaxisdata-v1-NotificationType)
     - [OpenLineageFailureKind](#metaxisdata-v1-OpenLineageFailureKind)
+    - [ReportNotificationKind](#metaxisdata-v1-ReportNotificationKind)
     - [SyncDatabaseState](#metaxisdata-v1-SyncDatabaseState)
     - [SyncTrigger](#metaxisdata-v1-SyncTrigger)
   
@@ -4296,6 +4315,71 @@ LIST, HASH (https://www.postgresql.org/docs/current/ddl-partitioning.html)
 
 
 
+<a name="metaxisdata-v1-CreateReportCommentRequest"></a>
+
+### CreateReportCommentRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| parent | [string](#string) |  | Format: workspaces/{workspace}/reports/{report} |
+| message_body | [string](#string) |  | The comment text, at most 10,000 characters. |
+| anchor | [ReportAnchor](#metaxisdata-v1-ReportAnchor) |  | Required on a thread root; omitted on a reply. |
+| reply_to | [string](#string) |  | Format: workspaces/{workspace}/reports/{report}/comments/{comment}; set to answer an existing thread. A reply to a reply is refused. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-CreateReportShareLinkRequest"></a>
+
+### CreateReportShareLinkRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| report | [string](#string) |  | Format: workspaces/{workspace}/reports/{report} |
+| expires_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When the link stops working; unset means it does not expire. The workspace settings may cap the accepted lifetime. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-CreateReportShareLinkResponse"></a>
+
+### CreateReportShareLinkResponse
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| token | [string](#string) |  | The public link token. It is returned exactly once and is redacted from the audit ledger by field name. |
+| report | [Report](#metaxisdata-v1-Report) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-DeleteReportCommentRequest"></a>
+
+### DeleteReportCommentRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/reports/{report}/comments/{comment} |
+
+
+
+
+
+
 <a name="metaxisdata-v1-GetReportContentRequest"></a>
 
 ### GetReportContentRequest
@@ -4338,6 +4422,86 @@ by the format&#39;s content limit, so one unary response is enough.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | Format: workspaces/{workspace}/reports/{report} |
+
+
+
+
+
+
+<a name="metaxisdata-v1-GetSharedReportContentRequest"></a>
+
+### GetSharedReportContentRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| token | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-GetSharedReportContentResponse"></a>
+
+### GetSharedReportContentResponse
+GetSharedReportContentResponse carries the linked report&#39;s exact bytes.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| content | [bytes](#bytes) |  |  |
+| content_type | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-GetSharedReportRequest"></a>
+
+### GetSharedReportRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| token | [string](#string) |  | The public link token. It is a POST-body field so it never reaches a URL. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListReportCommentsRequest"></a>
+
+### ListReportCommentsRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| parent | [string](#string) |  | Format: workspaces/{workspace}/reports/{report} |
+| page_size | [int32](#int32) |  |  |
+| page_token | [string](#string) |  |  |
+| include_resolved | [bool](#bool) |  | False lists only open threads; a resolved thread stays open in this list only when this is true. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListReportCommentsResponse"></a>
+
+### ListReportCommentsResponse
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| comments | [ReportComment](#metaxisdata-v1-ReportComment) | repeated | The roots of the page in creation order, each followed by its replies; a reply names its root through parent. |
+| next_page_token | [string](#string) |  |  |
 
 
 
@@ -4436,6 +4600,62 @@ Report is one durable document an agent published.
 | viewer_permissions | [string](#string) | repeated | What the caller may do with this report. Derived from the object decision, never from the workspace baseline. |
 | sharing | [ReportSharing](#metaxisdata-v1-ReportSharing) |  | Present only for the owner and administrators; another reader sees only shared_with_you. |
 | shared_with_you | [bool](#bool) |  | True when this report reached the caller through a share or workspace visibility rather than ownership. |
+| comments_enabled | [bool](#bool) |  | Whether new comments may be created on the report. Existing comments stay readable either way. |
+| comment_count | [int32](#int32) |  | How many comment threads and replies the report has, deleted ones excluded. |
+| unresolved_comment_count | [int32](#int32) |  | How many of the report&#39;s threads are still open. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ReportAnchor"></a>
+
+### ReportAnchor
+ReportAnchor is where one comment points in the report&#39;s content. The server
+validates the kind against the format registry and every field&#39;s size, but it
+never interprets a coordinate: the client codec owns selection and location.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| kind | [string](#string) |  | &#34;markdown&#34; or &#34;html&#34;, one of the format&#39;s registered anchor kinds. |
+| quote | [string](#string) |  | The normalized selected text, at most 500 characters. |
+| section_id | [string](#string) |  | markdown: the id of the heading whose section holds the quote. |
+| section_label | [string](#string) |  | markdown: the human label of that section, for example &#34;§ 2 Overview&#34;. |
+| block_index | [int32](#int32) |  | markdown: the ordinal of the selected block inside the section. |
+| char_offset | [int32](#int32) |  | markdown: a character offset inside that block, when the codec knows one. |
+| x | [double](#double) |  | html: the selection center in the report document&#39;s content coordinates. |
+| y | [double](#double) |  |  |
+| path | [string](#string) |  | html: an optional CSS path to the containing element. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ReportComment"></a>
+
+### ReportComment
+ReportComment is one anchored comment or one reply in a thread. A comment is
+immutable in its anchor: changing the anchor means writing a new comment.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/reports/{report}/comments/{comment} |
+| report | [string](#string) |  | Format: workspaces/{workspace}/reports/{report} |
+| parent | [string](#string) |  | Format: workspaces/{workspace}/reports/{report}/comments/{comment}; empty for a thread root. |
+| author | [string](#string) |  | Format: users/{id}; empty when the account no longer exists. |
+| author_display_name | [string](#string) |  |  |
+| message_body | [string](#string) |  | The comment text. The field name is the audit redaction contract: it must stay message_body so the permanent ledger never records what was said. |
+| anchor | [ReportAnchor](#metaxisdata-v1-ReportAnchor) |  | Where the comment points; empty on a reply, which inherits its thread&#39;s anchor. |
+| quoted_text | [string](#string) |  | A short excerpt of the anchored text, for a compact card. |
+| resolved | [bool](#bool) |  |  |
+| create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| update_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| edited | [bool](#bool) |  | True when the body was edited after it was written. |
+| viewer_permissions | [string](#string) | repeated | What the caller may do with this comment: a subset of comment, edit, delete and resolve. The client never guesses from the author or the owner. |
 
 
 
@@ -4454,6 +4674,8 @@ the report row: a new format is a registry entry, not a schema migration.
 | ----- | ---- | ----- | ----------- |
 | content_type | [string](#string) |  | The MIME content type as stored, for example &#34;text/markdown&#34;. |
 | viewer | [ReportViewer](#metaxisdata-v1-ReportViewer) |  | How a client should render it. |
+| anchor_kinds | [string](#string) | repeated | The anchor kinds this format&#39;s reader can create, for example &#34;markdown&#34; or &#34;html&#34;. Empty means the report is read-only. |
+| max_bytes | [int64](#int64) |  | The format&#39;s hard size ceiling, so a client can refuse a render before it fetches the bytes. |
 
 
 
@@ -4494,6 +4716,26 @@ ReportShareCandidate is one selectable member.
 
 
 
+<a name="metaxisdata-v1-ReportShareLink"></a>
+
+### ReportShareLink
+ReportShareLink is the state of a report&#39;s anonymous link. The token itself
+is never returned again after creation: this is what the owner sees.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| exists | [bool](#bool) |  | True while a link exists that is neither expired nor revoked. |
+| fingerprint | [string](#string) |  | A short fingerprint of the token, so an owner can tell links apart in the UI and an operator can match one in a ledger. It is not a token prefix. |
+| expires_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When the link stops working; unset means it does not expire. |
+| revoked | [bool](#bool) |  | True when the newest link was explicitly revoked. |
+| create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+
+
+
+
+
+
 <a name="metaxisdata-v1-ReportSharing"></a>
 
 ### ReportSharing
@@ -4505,6 +4747,54 @@ and administrators.
 | ----- | ---- | ----- | ----------- |
 | shares | [ReportShare](#metaxisdata-v1-ReportShare) | repeated |  |
 | workspace_visible | [bool](#bool) |  | True means every signed-in workspace member may read the report. |
+| link | [ReportShareLink](#metaxisdata-v1-ReportShareLink) |  | The anonymous public link&#39;s state, when the workspace allows one. |
+| public_links_enabled | [bool](#bool) |  | Whether the workspace has public links switched on. The settings page owns the switch; this is the owner-facing read of it. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ResolveReportCommentRequest"></a>
+
+### ResolveReportCommentRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/reports/{report}/comments/{comment} |
+| resolved | [bool](#bool) |  | True closes the thread; false reopens it. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-RevokeReportShareLinkRequest"></a>
+
+### RevokeReportShareLinkRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| report | [string](#string) |  | Format: workspaces/{workspace}/reports/{report} |
+
+
+
+
+
+
+<a name="metaxisdata-v1-RevokeReportShareLinkResponse"></a>
+
+### RevokeReportShareLinkResponse
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| report | [Report](#metaxisdata-v1-Report) |  |  |
 
 
 
@@ -4522,6 +4812,47 @@ and administrators.
 | report | [string](#string) |  | Format: workspaces/{workspace}/reports/{report} |
 | members | [string](#string) | repeated | The complete member list, replacing the current one. Each entry is a canonical users/{id} or groups/{email} string. |
 | workspace_visible | [bool](#bool) |  | True shares the report with every signed-in workspace member. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-SharedReport"></a>
+
+### SharedReport
+SharedReport is the anonymous projection of a report. It is a whitelist, not
+a Report: an anonymous reader never learns the resource id, the sharing graph,
+the content hash, the agent, or any owner identity beyond a display name.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| title | [string](#string) |  |  |
+| summary | [string](#string) |  |  |
+| format | [ReportFormat](#metaxisdata-v1-ReportFormat) |  |  |
+| size_bytes | [int64](#int64) |  |  |
+| owner_display_name | [string](#string) |  | The owner&#39;s display name; never an address or a principal id. |
+| create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| period_start | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| period_end | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| comments_enabled | [bool](#bool) |  | Whether signing in would let the reader comment. The page does not show the workspace&#39;s comments to an anonymous reader. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-UpdateReportCommentRequest"></a>
+
+### UpdateReportCommentRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/reports/{report}/comments/{comment} |
+| message_body | [string](#string) |  |  |
 
 
 
@@ -4596,6 +4927,15 @@ metadata read and every method is permission-gated by the reports family.
 | GetReportContent | [GetReportContentRequest](#metaxisdata-v1-GetReportContentRequest) | [GetReportContentResponse](#metaxisdata-v1-GetReportContentResponse) | Read one report&#39;s exact bytes. Only a READY, non-deleted report answers; the response is bounded by the format&#39;s content limit. |
 | SetReportSharing | [SetReportSharingRequest](#metaxisdata-v1-SetReportSharingRequest) | [Report](#metaxisdata-v1-Report) | Replace a report&#39;s sharing: the member list and the workspace-visible switch. The owner and administrators may share; the write is audited. |
 | ListReportShareCandidates | [ListReportShareCandidatesRequest](#metaxisdata-v1-ListReportShareCandidatesRequest) | [ListReportShareCandidatesResponse](#metaxisdata-v1-ListReportShareCandidatesResponse) | Search the members a report may be shared with. This is the owner-facing picker&#39;s directory read: it returns display names and canonical member strings, never credentials, and is bounded. |
+| CreateReportShareLink | [CreateReportShareLinkRequest](#metaxisdata-v1-CreateReportShareLinkRequest) | [CreateReportShareLinkResponse](#metaxisdata-v1-CreateReportShareLinkResponse) | Create or rotate the report&#39;s anonymous public link. The owner and administrators may create one, and only while the workspace allows public links; a second call rotates, so the previous token stops working. The token is returned once and is redacted from the audit ledger. |
+| RevokeReportShareLink | [RevokeReportShareLinkRequest](#metaxisdata-v1-RevokeReportShareLinkRequest) | [RevokeReportShareLinkResponse](#metaxisdata-v1-RevokeReportShareLinkResponse) | Revoke the report&#39;s public link. Revoking a link that does not exist is a no-op, so an owner cannot use this call to probe another report. |
+| GetSharedReport | [GetSharedReportRequest](#metaxisdata-v1-GetSharedReportRequest) | [SharedReport](#metaxisdata-v1-SharedReport) | Read a public link&#39;s report without a credential. The token travels in the POST body, never in a URL a proxy or access log would record. An invalid, expired or revoked token, a deleted report, and a workspace that has public links switched off all answer NotFound, so the caller learns nothing. |
+| GetSharedReportContent | [GetSharedReportContentRequest](#metaxisdata-v1-GetSharedReportContentRequest) | [GetSharedReportContentResponse](#metaxisdata-v1-GetSharedReportContentResponse) | Read a public link&#39;s exact bytes. Authorized by the token only, and bounded like the signed-in content RPC. |
+| ListReportComments | [ListReportCommentsRequest](#metaxisdata-v1-ListReportCommentsRequest) | [ListReportCommentsResponse](#metaxisdata-v1-ListReportCommentsResponse) | List one report&#39;s comment threads: the roots in creation order, each with its replies. Reading needs only the report&#39;s own read rule. |
+| CreateReportComment | [CreateReportCommentRequest](#metaxisdata-v1-CreateReportCommentRequest) | [ReportComment](#metaxisdata-v1-ReportComment) | Create one anchored comment or reply. The caller must be able to read the report and the report must have commenting switched on; the write is audited and its text is redacted from the ledger by field name. |
+| UpdateReportComment | [UpdateReportCommentRequest](#metaxisdata-v1-UpdateReportCommentRequest) | [ReportComment](#metaxisdata-v1-ReportComment) | Edit one&#39;s own comment inside the edit window. The body is audited and redacted, and an edited comment is marked as edited on every read. |
+| DeleteReportComment | [DeleteReportCommentRequest](#metaxisdata-v1-DeleteReportCommentRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | Delete one&#39;s own comment; the report&#39;s owner and administrators may delete any comment. The row is a tombstone, so a deleted thread stops being listed. |
+| ResolveReportComment | [ResolveReportCommentRequest](#metaxisdata-v1-ResolveReportCommentRequest) | [ReportComment](#metaxisdata-v1-ReportComment) | Resolve or reopen one thread. The thread&#39;s author, the report&#39;s owner and administrators may resolve it; a reply&#39;s author may not. |
 
  
 
@@ -4911,6 +5251,7 @@ DataQualitySetting configures the data quality subsystem for the workspace.
 | agent_file_max_uploads_per_wake | [int32](#int32) |  | How many files one wake may upload. Zero means the default (5); accepted range 0-20. |
 | agent_file_daily_file_limit | [int32](#int32) |  | How many files one agent may upload in a rolling day. Zero means the default (20); accepted range 0-500. |
 | agent_file_daily_byte_limit | [int64](#int64) |  | How many bytes one agent may upload in a rolling day. Zero means the default (128 MiB); accepted range 0 or 1 MiB-10 GiB. |
+| report_public_links_enabled | [bool](#bool) |  | Whether the workspace allows anonymous public links to reports. Off by default: a public link is readable by anyone holding it, so an administrator opts in deliberately. Turning it off makes every existing link answer NotFound without revoking it. |
 
 
 
@@ -13165,6 +13506,7 @@ Notification is one in-app message for one recipient.
 | openlineage | [OpenLineageDetail](#metaxisdata-v1-OpenLineageDetail) |  |  |
 | data_quality | [DataQualityDetail](#metaxisdata-v1-DataQualityDetail) |  |  |
 | quality_agent_ask | [QualityAgentAskDetail](#metaxisdata-v1-QualityAgentAskDetail) |  |  |
+| report | [ReportDetail](#metaxisdata-v1-ReportDetail) |  |  |
 
 
 
@@ -13363,6 +13705,28 @@ renders the prose; the server stores only identities and the bounded text.
 | request_count | [int32](#int32) |  | How many subagent requests this question covers. |
 | targets | [string](#string) | repeated | Display paths of the affected targets, bounded by the server. |
 | options | [string](#string) | repeated | Option labels the question offered, bounded by the server. Empty for a free-text question. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ReportDetail"></a>
+
+### ReportDetail
+ReportDetail reports one report activity. The client renders the sentence
+from the kind and these fields; the server stores no prose.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| kind | [ReportNotificationKind](#metaxisdata-v1-ReportNotificationKind) |  |  |
+| report | [string](#string) |  | Format: workspaces/{workspace}/reports/{report} |
+| report_title | [string](#string) |  |  |
+| actor_display_name | [string](#string) |  | The person whose action produced the notification, for display. |
+| comment | [string](#string) |  | Format: workspaces/{workspace}/reports/{report}/comments/{comment}; empty for a share. |
+| quoted_text | [string](#string) |  | A bounded excerpt of the anchored text. |
+| resolved | [bool](#bool) |  | True when the thread was resolved rather than reopened. |
 
 
 
@@ -13621,6 +13985,7 @@ message the notification carries.
 | NOTIFICATION_TYPE_DATA_QUALITY | 3 | A data quality rule opened, recovered, failed to execute, or failed in a storm that was merged into one summary. |
 | NOTIFICATION_TYPE_DATA_QUALITY_DIGEST | 4 | The workspace&#39;s scheduled data quality digest: one summary of the period&#39;s executions, problems and owners. It has no in-app copy; only the outbound channels subscribed to this type receive it. |
 | NOTIFICATION_TYPE_DATA_QUALITY_AGENT | 5 | A quality agent escalated a session or a proposal to its owner. |
+| NOTIFICATION_TYPE_REPORT | 6 | A report was shared with the recipient, or somebody commented on, replied to or resolved a comment on a report the recipient can read. |
 
 
 
@@ -13638,6 +14003,21 @@ OpenLineageFailureKind is why an OpenLineage request produced no lineage.
 | OPENLINEAGE_FAILURE_KIND_PERSIST_FAILED | 4 | The event could not be persisted. |
 | OPENLINEAGE_FAILURE_KIND_PROCESS_FAILED | 5 | The event was persisted but its lineage could not be derived. |
 | OPENLINEAGE_FAILURE_KIND_NAMESPACE_UNMAPPED | 6 | The dataset matched no registered instance and was stored as an external dataset, so any lineage naming it points at something the registry does not describe. Check the instance&#39;s data source host and port, or add a namespace mapping. |
+
+
+
+<a name="metaxisdata-v1-ReportNotificationKind"></a>
+
+### ReportNotificationKind
+ReportNotificationKind is the event a report notification reports.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| REPORT_NOTIFICATION_KIND_UNSPECIFIED | 0 |  |
+| REPORT_NOTIFICATION_KIND_SHARED | 1 | The report was shared with the recipient. |
+| REPORT_NOTIFICATION_KIND_COMMENTED | 2 | Somebody commented on a report the recipient owns or can manage. |
+| REPORT_NOTIFICATION_KIND_REPLIED | 3 | Somebody replied to the recipient&#39;s comment. |
+| REPORT_NOTIFICATION_KIND_RESOLVED | 4 | A thread the recipient took part in was resolved or reopened. |
 
 
 

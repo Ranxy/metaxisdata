@@ -30,6 +30,12 @@
         <Badge variant="outline">
           {{ t(reportSourceLabelKey(report.source)) }}
         </Badge>
+        <Badge
+          v-if="report.commentCount > 0"
+          variant="outline"
+        >
+          {{ t("report.comments.badge", { count: report.commentCount }) }}
+        </Badge>
       </template>
 
       <template
@@ -54,6 +60,15 @@
       </template>
 
       <template #actions>
+        <Button
+          v-if="canAnnotate"
+          variant="outline"
+          :aria-pressed="annotate"
+          @click="toggleAnnotate"
+        >
+          <MessageSquarePlus class="mr-2 h-4 w-4" />
+          {{ annotate ? t("report.comments.hide") : t("report.comments.annotate") }}
+        </Button>
         <Button
           v-if="canManageSharing"
           variant="outline"
@@ -119,56 +134,108 @@
       </template>
 
       <template v-if="report">
-        <div
-          v-if="isMarkdown"
-          class="mx-auto w-full max-w-4xl"
-        >
-          <Card>
-            <CardContent class="pt-6">
-              <AsyncMarkdown
-                mode="chat"
-                :content="displayContent"
-                :node-virtual="false"
-                :defer-nodes-until-visible="false"
-                :batch-rendering="false"
-                :fade="false"
-                html-policy="escape"
-                final
-              />
-            </CardContent>
-          </Card>
-        </div>
-
-        <!-- The report's own bytes in a sandboxed iframe; the viewer fetches the
-             content itself so a failed read can offer the download in place. -->
-        <HtmlReportViewer
-          v-else-if="isHtml"
-          :name="name"
-          :title="report.title"
-          class="min-h-0 flex-1"
-        />
-
-        <!-- A viewer this build does not know (or a format with no in-app
-             reader): never guess, offer the original bytes. -->
-        <div
-          v-else
-          class="mx-auto w-full max-w-4xl"
-        >
-          <EmptyState
-            :icon="Download"
-            :title="t('report.previewUnavailableTitle')"
-            :description="t('report.previewUnavailableDescription')"
+        <div class="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row">
+          <div
+            class="min-w-0 flex-1"
+            :class="{ 'flex min-h-0 flex-col': isHtml }"
           >
-            <Button
-              variant="outline"
-              size="sm"
-              :disabled="downloading"
-              @click="download"
+            <div
+              v-if="isMarkdown"
+              class="mx-auto w-full max-w-4xl"
             >
-              {{ t("report.download") }}
-            </Button>
-          </EmptyState>
+              <Card>
+                <CardContent
+                  ref="markdownContent"
+                  class="pt-6"
+                  @mouseup="onMarkdownSelection"
+                  @keyup="onMarkdownSelection"
+                >
+                  <AsyncMarkdown
+                    mode="chat"
+                    :content="displayContent"
+                    :node-virtual="false"
+                    :defer-nodes-until-visible="false"
+                    :batch-rendering="false"
+                    :fade="false"
+                    html-policy="escape"
+                    final
+                  />
+                </CardContent>
+              </Card>
+            </div>
+
+            <!-- The report's own bytes in a sandboxed iframe; the viewer fetches
+                 the content itself so a failed read can offer the download in
+                 place. Annotation mode only turns on the bridge's selection
+                 messages. -->
+            <HtmlReportViewer
+              v-else-if="isHtml"
+              :ref="bindHtmlViewer"
+              :title="report.title"
+              :cache-key="name"
+              :load-content="loadHtmlContent"
+              :annotate="annotate"
+              :highlight="htmlHighlight"
+              class="min-h-0 flex-1"
+              @selection="onHtmlSelection"
+              @selection-cleared="onHtmlSelectionCleared"
+            />
+
+            <!-- A viewer this build does not know (or a format with no in-app
+                 reader): never guess, offer the original bytes. -->
+            <div
+              v-else
+              class="mx-auto w-full max-w-4xl"
+            >
+              <EmptyState
+                :icon="Download"
+                :title="t('report.previewUnavailableTitle')"
+                :description="t('report.previewUnavailableDescription')"
+              >
+                <Button
+                  variant="outline"
+                  size="sm"
+                  :disabled="downloading"
+                  @click="download"
+                >
+                  {{ t("report.download") }}
+                </Button>
+              </EmptyState>
+            </div>
+          </div>
+
+          <ReportCommentsAside
+            v-if="annotate"
+            ref="commentsAside"
+            :comments="comments"
+            :loading="commentsLoading"
+            :error="commentsError"
+            :has-more="commentsNextToken !== ''"
+            :can-comment="canComment"
+            :pending-quote="pendingQuote"
+            :busy="commentBusy"
+            class="border-t pt-3 lg:w-80 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-4"
+            @create="createComment"
+            @reply="replyComment"
+            @edit="editComment"
+            @delete="deleteComment"
+            @resolve="resolveComment"
+            @locate="locateComment"
+            @load-more="loadMoreComments"
+            @filter-change="onFilterChange"
+            @cancel-pending="clearPendingSelection"
+          />
         </div>
+
+        <!-- A located markdown quote is highlighted in the page, not in the
+             rendered DOM: wrapping or replacing nodes would re-render the
+             report and lose the reader's place. -->
+        <div
+          v-if="markdownHighlight !== undefined"
+          class="pointer-events-none fixed z-20 rounded-sm bg-primary/20 ring-2 ring-primary/50"
+          :style="markdownHighlightStyle"
+          aria-hidden="true"
+        />
       </template>
     </PageState>
 
@@ -183,32 +250,61 @@
 </template>
 
 <script setup lang="ts">
+import { create } from "@bufbuild/protobuf";
 import { Code } from "@connectrpc/connect";
 import {
   ArrowLeft,
   Download,
   Loader2,
+  MessageSquarePlus,
   RefreshCcw,
   Share2,
 } from "lucide-vue-next";
-import { computed, onMounted, ref, watch } from "vue";
+import {
+  type ComponentPublicInstance,
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute } from "vue-router";
-import { getReport, getReportContent, type ReportContent } from "@/api/report";
+import {
+  createReportComment,
+  deleteReportComment,
+  getReport,
+  getReportContent,
+  listReportComments,
+  type ReportContent,
+  resolveReportComment,
+  updateReportComment,
+} from "@/api/report";
 import { AsyncMarkdown } from "@/components/common/AsyncMarkdown";
 import EmptyState from "@/components/common/EmptyState.vue";
 import PageState from "@/components/common/PageState.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import HtmlReportViewer from "@/components/report/HtmlReportViewer.vue";
+import ReportCommentsAside from "@/components/report/ReportCommentsAside.vue";
 import ReportShareDialog from "@/components/report/ReportShareDialog.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useErrorMessage } from "@/composables/useErrorHandler";
+import type { ReportHtmlRect } from "@/composables/useReportHtmlBridge";
 import { notify } from "@/lib/notify";
-import { prepareReportMarkdown } from "@/lib/reportMarkdown";
+import { anchorForHtmlSelection } from "@/lib/reportHtml";
+import {
+  anchorForMarkdownSelection,
+  locateMarkdownAnchor,
+  prepareReportMarkdown,
+} from "@/lib/reportMarkdown";
 import {
   type Report,
+  type ReportAnchor,
+  ReportAnchorSchema,
+  type ReportComment,
   ReportViewer,
 } from "@/types/proto-es/v1/report_service_pb";
 import { formatDateTime, formatRelativeTime } from "@/utils/datetime";
@@ -228,7 +324,18 @@ import {
  * markdown panel every other prose surface uses, and an HTML report renders in
  * the sandboxed iframe viewer. A viewer this build does not know falls back to
  * the original download.
+ *
+ * Annotation mode adds a selection→comment path and a comment rail. The anchor
+ * comes from the rendered document (markdown headings and their DOM text) or from
+ * the bridge's selection message (HTML); the page only assembles the proto and
+ * lets the server validate it.
  */
+
+/** What the HTML viewer exposes to the page in annotation mode. */
+interface HtmlViewerApi {
+  locate: (quote: string, nearY?: number) => Promise<ReportHtmlRect | null>;
+  scrollTo: (x: number, y: number) => void;
+}
 
 const { t, locale } = useI18n();
 const route = useRoute();
@@ -243,11 +350,28 @@ const error = ref("");
 const errorTitle = ref("");
 const notFound = ref(false);
 
+const annotate = ref(false);
+const comments = ref<ReportComment[]>([]);
+const commentsLoading = ref(false);
+const commentsError = ref("");
+const commentsNextToken = ref("");
+const includeResolved = ref(false);
+const pendingAnchor = ref<ReportAnchor>();
+const pendingQuote = ref<string>();
+const commentBusy = ref(false);
+const markdownHighlight = ref<DOMRect>();
+const htmlHighlight = ref<ReportHtmlRect>();
+
+const markdownContent = ref<ComponentPublicInstance | HTMLElement | null>(null);
+const commentsAside = ref<InstanceType<typeof ReportCommentsAside>>();
+const htmlViewer = ref<HtmlViewerApi>();
+
 /** The load that issued the current request; a stale response must not win. */
 let loadTicket = 0;
 
 /** The bytes already fetched for the preview, reused by a download. */
 let contentBytes: Uint8Array | undefined;
+let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 
 const name = computed(() =>
   reportName(
@@ -285,6 +409,50 @@ const canManageSharing = computed(() => {
   );
 });
 
+/** Only a format whose reader can produce an anchor offers annotation mode. */
+const canAnnotate = computed(
+  () => (report.value?.format?.anchorKinds ?? []).length > 0
+);
+
+/** The composer is offered only when the server says commenting is open. */
+const canComment = computed(
+  () => report.value !== undefined && reportViewerCan(report.value, "comment")
+);
+
+const markdownHighlightStyle = computed(() => {
+  const rect = markdownHighlight.value;
+  if (rect === undefined) {
+    return {};
+  }
+  return {
+    left: `${rect.left}px`,
+    top: `${rect.top}px`,
+    width: `${rect.width}px`,
+    height: `${rect.height}px`,
+  };
+});
+
+const markdownRoot = computed((): HTMLElement | undefined => {
+  const element = markdownContent.value;
+  if (element instanceof HTMLElement) {
+    return element;
+  }
+  return (element?.$el as HTMLElement | undefined) ?? undefined;
+});
+
+/** The viewer exposes its bridge API through a template ref callback. */
+function bindHtmlViewer(
+  element: Element | ComponentPublicInstance | null
+): void {
+  htmlViewer.value =
+    element === null ? undefined : (element as unknown as HtmlViewerApi);
+}
+
+/** The viewer fetches its own bytes through the signed-in content read. */
+function loadHtmlContent(signal?: AbortSignal) {
+  return getReportContent(name.value, signal);
+}
+
 async function load() {
   const ticket = ++loadTicket;
   isLoading.value = true;
@@ -295,6 +463,7 @@ async function load() {
   report.value = undefined;
   content.value = "";
   contentBytes = undefined;
+  resetAnnotationState();
 
   try {
     const loaded = await getReport(name.value);
@@ -317,6 +486,12 @@ async function load() {
       contentBytes = response.bytes;
       content.value = new TextDecoder().decode(response.bytes);
     }
+    // A notification deep-link opens the rail and locates the comment once the
+    // threads are loaded.
+    if (route.hash.startsWith("#comment-")) {
+      annotate.value = true;
+      await loadComments();
+    }
   } catch (e: unknown) {
     const code = errorCode(e);
     if (code === Code.NotFound) {
@@ -333,6 +508,320 @@ async function load() {
     if (ticket === loadTicket) {
       isLoading.value = false;
     }
+  }
+}
+
+function resetAnnotationState(): void {
+  annotate.value = false;
+  comments.value = [];
+  commentsError.value = "";
+  commentsNextToken.value = "";
+  includeResolved.value = false;
+  clearPendingSelection();
+  htmlHighlight.value = undefined;
+  markdownHighlight.value = undefined;
+  clearHighlightTimer();
+}
+
+function toggleAnnotate(): void {
+  annotate.value = !annotate.value;
+  if (annotate.value && comments.value.length === 0) {
+    void loadComments();
+  }
+}
+
+async function loadComments(reset = true): Promise<void> {
+  commentsLoading.value = true;
+  commentsError.value = "";
+  if (reset) {
+    commentsNextToken.value = "";
+    comments.value = [];
+  }
+  try {
+    const page = await listReportComments({
+      report: name.value,
+      includeResolved: includeResolved.value,
+      pageToken: reset ? "" : commentsNextToken.value,
+    });
+    comments.value = reset ? page.items : [...comments.value, ...page.items];
+    commentsNextToken.value = page.nextPageToken;
+    if (reset) {
+      void focusDeepLink();
+    }
+  } catch (e: unknown) {
+    commentsError.value = formatError(e, "report.comments.loadFailed");
+  } finally {
+    commentsLoading.value = false;
+  }
+}
+
+function loadMoreComments(): void {
+  if (commentsNextToken.value === "" || commentsLoading.value) {
+    return;
+  }
+  void loadComments(false);
+}
+
+function onFilterChange(resolved: boolean): void {
+  includeResolved.value = resolved;
+  void loadComments();
+}
+
+/** Set once the deep link's thread was known to be resolved. */
+let deepLinkRetried = false;
+
+/** Scroll to the comment a deep link names and locate its anchor. */
+async function focusDeepLink(): Promise<void> {
+  const id = route.hash.replace(/^#/, "");
+  if (!id.startsWith("comment-")) {
+    return;
+  }
+  const commentID = id.slice("comment-".length);
+  const target = comments.value.find((comment) =>
+    comment.name.endsWith(`/${commentID}`)
+  );
+  if (target === undefined) {
+    // A resolved thread is hidden by the open filter; the link was explicit, so
+    // widen the filter once instead of landing on nothing.
+    if (!includeResolved.value && !deepLinkRetried) {
+      deepLinkRetried = true;
+      includeResolved.value = true;
+      await loadComments();
+    }
+    return;
+  }
+  await nextTick();
+  document
+    .getElementById(id)
+    ?.scrollIntoView({ block: "center", behavior: "smooth" });
+  void locateComment(target);
+}
+
+function setPendingAnchor(anchor: ReportAnchor, quote: string): void {
+  if (pendingQuote.value === quote) {
+    return;
+  }
+  pendingAnchor.value = anchor;
+  pendingQuote.value = quote;
+}
+
+function clearPendingSelection(): void {
+  pendingAnchor.value = undefined;
+  pendingQuote.value = undefined;
+}
+
+/** Reads the markdown selection and turns it into a pending anchored comment. */
+function onMarkdownSelection(): void {
+  if (!annotate.value || !canComment.value) {
+    return;
+  }
+  const root = markdownRoot.value;
+  if (root === undefined) {
+    return;
+  }
+  const info = anchorForMarkdownSelection(root);
+  if (info === undefined) {
+    return;
+  }
+  const anchor = create(ReportAnchorSchema, {
+    kind: "markdown",
+    quote: info.anchor.quote,
+    sectionId: info.anchor.sectionId,
+    sectionLabel: info.anchor.sectionLabel,
+    blockIndex: info.anchor.blockIndex,
+    charOffset: info.anchor.charOffset,
+  });
+  setPendingAnchor(anchor, info.anchor.quote);
+}
+
+/** Reads the HTML bridge's selection and turns it into a pending comment. */
+function onHtmlSelection(selection: {
+  quote: string;
+  rect: ReportHtmlRect;
+}): void {
+  if (!annotate.value || !canComment.value) {
+    return;
+  }
+  const fields = anchorForHtmlSelection(selection.quote, selection.rect);
+  if (fields === undefined) {
+    return;
+  }
+  const anchor = create(ReportAnchorSchema, {
+    kind: "html",
+    quote: fields.quote,
+    x: fields.x,
+    y: fields.y,
+  });
+  setPendingAnchor(anchor, fields.quote);
+}
+
+function onHtmlSelectionCleared(): void {
+  // The selection collapsing is not a cancel: the reader may have clicked the
+  // composer. The pending anchor is cleared only by the composer's cancel.
+}
+
+async function createComment(body: string): Promise<void> {
+  const anchor = pendingAnchor.value;
+  if (anchor === undefined || commentBusy.value) {
+    return;
+  }
+  commentBusy.value = true;
+  commentsError.value = "";
+  try {
+    await createReportComment({
+      report: name.value,
+      messageBody: body,
+      anchor,
+    });
+    clearPendingSelection();
+    commentsAside.value?.resetComposer();
+    await loadComments();
+    notify.success(t("report.comments.created"));
+  } catch (e: unknown) {
+    commentsError.value = formatError(e, "report.comments.createFailed");
+  } finally {
+    commentBusy.value = false;
+  }
+}
+
+async function replyComment(body: string, replyTo: string): Promise<void> {
+  if (commentBusy.value) {
+    return;
+  }
+  commentBusy.value = true;
+  commentsError.value = "";
+  try {
+    await createReportComment({
+      report: name.value,
+      messageBody: body,
+      replyTo,
+    });
+    commentsAside.value?.resetComposer();
+    await loadComments();
+    notify.success(t("report.comments.created"));
+  } catch (e: unknown) {
+    commentsError.value = formatError(e, "report.comments.createFailed");
+  } finally {
+    commentBusy.value = false;
+  }
+}
+
+async function editComment(
+  comment: ReportComment,
+  body: string
+): Promise<void> {
+  if (commentBusy.value) {
+    return;
+  }
+  commentBusy.value = true;
+  try {
+    const updated = await updateReportComment(comment.name, body);
+    comments.value = comments.value.map((candidate) =>
+      candidate.name === updated.name ? updated : candidate
+    );
+    notify.success(t("report.comments.updated"));
+  } catch (e: unknown) {
+    commentsError.value = formatError(e, "report.comments.updateFailed");
+  } finally {
+    commentBusy.value = false;
+  }
+}
+
+async function deleteComment(comment: ReportComment): Promise<void> {
+  if (commentBusy.value) {
+    return;
+  }
+  commentBusy.value = true;
+  try {
+    await deleteReportComment(comment.name);
+    comments.value = comments.value.filter(
+      (candidate) =>
+        candidate.name !== comment.name && candidate.parent !== comment.name
+    );
+    notify.success(t("report.comments.deleted"));
+  } catch (e: unknown) {
+    commentsError.value = formatError(e, "report.comments.deleteFailed");
+  } finally {
+    commentBusy.value = false;
+  }
+}
+
+async function resolveComment(
+  comment: ReportComment,
+  resolved: boolean
+): Promise<void> {
+  if (commentBusy.value) {
+    return;
+  }
+  commentBusy.value = true;
+  try {
+    const updated = await resolveReportComment(comment.name, resolved);
+    comments.value = comments.value.map((candidate) =>
+      candidate.name === updated.name ? updated : candidate
+    );
+  } catch (e: unknown) {
+    commentsError.value = formatError(e, "report.comments.resolveFailed");
+  } finally {
+    commentBusy.value = false;
+  }
+}
+
+/** Locate a comment's anchor and highlight it in the reader. */
+async function locateComment(comment: ReportComment): Promise<void> {
+  const anchor = comment.anchor;
+  if (anchor === undefined || anchor.quote === "") {
+    return;
+  }
+  if (isMarkdown.value) {
+    const root = markdownRoot.value;
+    if (root === undefined) {
+      return;
+    }
+    const located = locateMarkdownAnchor(root, {
+      sectionId: anchor.sectionId,
+      quote: anchor.quote,
+    });
+    if (located.rect === undefined) {
+      notify.info(t("report.comments.anchorMissing"));
+      return;
+    }
+    showMarkdownHighlight(located.rect);
+    return;
+  }
+  if (isHtml.value) {
+    const viewer = htmlViewer.value;
+    if (viewer === undefined) {
+      return;
+    }
+    const located = await viewer.locate(
+      anchor.quote,
+      anchor.y > 0 ? anchor.y : undefined
+    );
+    if (located === null) {
+      notify.info(t("report.comments.anchorMissing"));
+      return;
+    }
+    viewer.scrollTo(located.x, Math.max(0, located.y - 80));
+    htmlHighlight.value = located;
+    clearHighlightTimer();
+    highlightTimer = setTimeout(() => {
+      htmlHighlight.value = undefined;
+    }, 4000);
+  }
+}
+
+function showMarkdownHighlight(rect: DOMRect): void {
+  markdownHighlight.value = rect;
+  clearHighlightTimer();
+  highlightTimer = setTimeout(() => {
+    markdownHighlight.value = undefined;
+  }, 4000);
+}
+
+function clearHighlightTimer(): void {
+  if (highlightTimer !== undefined) {
+    clearTimeout(highlightTimer);
+    highlightTimer = undefined;
   }
 }
 
@@ -383,4 +872,8 @@ function onSharingSaved(saved: Report) {
 }
 
 onMounted(() => void load());
+
+onBeforeUnmount(() => {
+  clearHighlightTimer();
+});
 </script>

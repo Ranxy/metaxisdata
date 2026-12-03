@@ -44,6 +44,9 @@ const (
 	// ReportPrefix is the collection segment of a report's resource name:
 	// workspaces/{workspace}/reports/{report}.
 	ReportPrefix = "reports/"
+	// ReportCommentPrefix is the collection segment of a report comment's name:
+	// workspaces/{workspace}/reports/{report}/comments/{comment}.
+	ReportCommentPrefix = "comments/"
 )
 
 // GetOpenLineageToken returns the last segment of an OpenLineage resource name.
@@ -271,6 +274,23 @@ func FormatQualityAgentFile(workspaceID, fileID string) string {
 // workspaces/{workspace}/reports/{report}.
 func FormatReport(workspaceID, reportID string) string {
 	return FormatWorkspace(workspaceID) + "/" + ReportPrefix + reportID
+}
+
+// FormatReportComment returns the resource name of one report comment:
+// workspaces/{workspace}/reports/{report}/comments/{comment}.
+func FormatReportComment(workspaceID, reportID, commentID string) string {
+	return FormatReport(workspaceID, reportID) + "/" + ReportCommentPrefix + commentID
+}
+
+// ParseReportCommentName splits a comment name into its workspace, report and
+// comment ids. It is the one parser for the three-level name, so a route change
+// cannot silently disagree with the API.
+func ParseReportCommentName(name string) (workspaceID, reportID, commentID string, err error) {
+	tokens, err := GetNameParentTokens(name, WorkspacePrefix, ReportPrefix, ReportCommentPrefix)
+	if err != nil {
+		return "", "", "", err
+	}
+	return tokens[0], tokens[1], tokens[2], nil
 }
 
 // GetNotificationID returns the notification ID from its resource name.

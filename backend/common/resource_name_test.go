@@ -123,3 +123,24 @@ func TestFormatReportAndParseItBack(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"ws-1", "RptAbc12345"}, tokens)
 }
+
+func TestFormatReportCommentAndParseItBack(t *testing.T) {
+	t.Parallel()
+
+	name := FormatReportComment("ws-1", "RptAbc12345", "CmtAbc12345")
+	require.Equal(t, "workspaces/ws-1/reports/RptAbc12345/comments/CmtAbc12345", name)
+	workspace, report, comment, err := ParseReportCommentName(name)
+	require.NoError(t, err)
+	require.Equal(t, "ws-1", workspace)
+	require.Equal(t, "RptAbc12345", report)
+	require.Equal(t, "CmtAbc12345", comment)
+
+	for _, invalid := range []string{
+		"workspaces/ws-1/reports/RptAbc12345",
+		"workspaces/ws-1/reports/RptAbc12345/comments/",
+		"workspaces/ws-1/comments/CmtAbc12345",
+	} {
+		_, _, _, err := ParseReportCommentName(invalid)
+		require.Errorf(t, err, "%q should be rejected", invalid)
+	}
+}

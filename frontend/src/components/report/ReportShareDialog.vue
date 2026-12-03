@@ -147,6 +147,181 @@
             :disabled="saving"
           />
         </div>
+        <!-- The public link is a separate capability from the member list: it
+             is anonymous, so it has its own switch and its own create/rotate/
+             revoke calls. Saving the member list never touches it. -->
+        <div class="space-y-3 rounded-md border p-3">
+          <div class="space-y-1">
+            <Label>{{ t("report.sharing.publicLink.title") }}</Label>
+            <p class="text-xs text-muted-foreground">
+              {{
+                publicLinksEnabled
+                  ? t("report.sharing.publicLink.description")
+                  : t("report.sharing.publicLink.disabled")
+              }}
+            </p>
+          </div>
+
+          <template v-if="publicLinksEnabled">
+            <!-- The token is shown once. After the dialog closes it cannot be
+                 recovered; the owner sees only the fingerprint. -->
+            <div
+              v-if="createdURL"
+              class="space-y-2"
+            >
+              <div class="flex gap-2">
+                <Input
+                  :model-value="createdURL"
+                  readonly
+                  :aria-label="t('report.sharing.publicLink.title')"
+                  @focus="selectCreatedURL"
+                />
+                <Button
+                  variant="outline"
+                  @click="copyCreatedURL"
+                >
+                  {{ t("report.sharing.publicLink.copy") }}
+                </Button>
+              </div>
+              <p class="text-xs text-muted-foreground">
+                {{ t("report.sharing.publicLink.shownOnce") }}
+              </p>
+            </div>
+
+            <div
+              v-else-if="liveLink"
+              class="space-y-2"
+            >
+              <p class="text-sm">
+                {{
+                  t("report.sharing.publicLink.active", {
+                    fingerprint: liveLink.fingerprint,
+                  })
+                }}
+              </p>
+              <p
+                v-if="liveLink.expiresAt"
+                class="text-xs text-muted-foreground"
+              >
+                {{
+                  t("report.sharing.publicLink.expiresAt", {
+                    time: formatDateTime(liveLink.expiresAt, locale),
+                  })
+                }}
+              </p>
+              <div class="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  :disabled="linkBusy"
+                  @click="confirmingRotate = true"
+                >
+                  {{ t("report.sharing.publicLink.rotate") }}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  :disabled="linkBusy"
+                  :aria-busy="linkBusy || undefined"
+                  @click="revokeLink"
+                >
+                  <Loader2
+                    v-if="linkBusy"
+                    class="mr-2 h-4 w-4 animate-spin"
+                  />
+                  {{ t("report.sharing.publicLink.revoke") }}
+                </Button>
+              </div>
+            </div>
+
+            <div
+              v-else
+              class="space-y-2"
+            >
+              <p
+                v-if="previousLink !== undefined"
+                class="text-xs text-muted-foreground"
+              >
+                {{
+                  t("report.sharing.publicLink.inactive", {
+                    fingerprint: previousLink.fingerprint,
+                  })
+                }}
+              </p>
+              <div class="flex flex-wrap items-end gap-2">
+                <div class="space-y-1">
+                  <Label for="report-share-link-expiry">
+                    {{ t("report.sharing.publicLink.expiryLabel") }}
+                  </Label>
+                  <Select v-model="expiry">
+                    <SelectTrigger
+                      id="report-share-link-expiry"
+                      class="w-40"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem
+                        v-for="option in expiryOptions"
+                        :key="option.value"
+                        :value="option.value"
+                      >
+                        {{ t(option.labelKey, { days: option.days ?? "" }) }}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <Button
+                  size="sm"
+                  :disabled="linkBusy"
+                  :aria-busy="linkBusy || undefined"
+                  @click="createLink"
+                >
+                  <Loader2
+                    v-if="linkBusy"
+                    class="mr-2 h-4 w-4 animate-spin"
+                  />
+                  {{ t("report.sharing.publicLink.create") }}
+                </Button>
+              </div>
+            </div>
+
+            <!-- Rotating invalidates the current link immediately, so it asks
+                 for a second click rather than turning one into the other. -->
+            <Alert v-if="confirmingRotate">
+              <AlertTriangle class="h-4 w-4" />
+              <AlertTitle>{{ t("report.sharing.publicLink.rotateTitle") }}</AlertTitle>
+              <AlertDescription class="space-y-2">
+                <p>{{ t("report.sharing.publicLink.rotateDescription") }}</p>
+                <div class="flex gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    :disabled="linkBusy"
+                    @click="confirmingRotate = false"
+                  >
+                    {{ t("common.cancel") }}
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    :disabled="linkBusy"
+                    @click="createLink"
+                  >
+                    {{ t("report.sharing.publicLink.rotateConfirm") }}
+                  </Button>
+                </div>
+              </AlertDescription>
+            </Alert>
+
+            <p
+              v-if="linkError"
+              class="text-sm text-destructive"
+            >
+              {{ linkError }}
+            </p>
+          </template>
+        </div>
       </div>
 
       <DialogFooter>
@@ -174,10 +349,16 @@
 </template>
 
 <script setup lang="ts">
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { AlertTriangle, Loader2, X } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { listReportShareCandidates, setReportSharing } from "@/api/report";
+import {
+  createReportShareLink,
+  listReportShareCandidates,
+  revokeReportShareLink,
+  setReportSharing,
+} from "@/api/report";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -191,14 +372,24 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useErrorMessage } from "@/composables/useErrorHandler";
 import { useDebounced } from "@/composables/useTimers";
+import { notify } from "@/lib/notify";
 import type {
   Report,
   ReportShare,
   ReportShareCandidate,
 } from "@/types/proto-es/v1/report_service_pb";
+import { formatDateTime } from "@/utils/datetime";
+import { publicReportPath } from "@/utils/report";
 
 /**
  * The owner's sharing editor for one report.
@@ -225,11 +416,16 @@ const emit = defineEmits<{
   saved: [report: Report];
 }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const { formatError } = useErrorMessage();
 
 const selected = ref<ShareMember[]>([]);
 const workspaceVisible = ref(false);
+const expiry = ref("never");
+const createdURL = ref("");
+const linkBusy = ref(false);
+const linkError = ref("");
+const confirmingRotate = ref(false);
 const query = ref("");
 const candidates = ref<ReportShareCandidate[]>([]);
 const searching = ref(false);
@@ -309,6 +505,98 @@ function removeMember(member: ShareMember) {
   );
 }
 
+/** The newest link, when the server returned sharing state at all. */
+const linkState = computed(() => props.report.sharing?.link);
+
+/** Whether the workspace switch allows a public link at all. */
+const publicLinksEnabled = computed(
+  () => props.report.sharing?.publicLinksEnabled ?? false
+);
+
+/** A link that currently opens the report. */
+const liveLink = computed(() =>
+  linkState.value?.exists === true ? linkState.value : undefined
+);
+
+/** A revoked or expired link the owner can still identify. */
+const previousLink = computed(() =>
+  linkState.value !== undefined && linkState.value.exists !== true
+    ? linkState.value
+    : undefined
+);
+
+const expiryOptions = [
+  { value: "never", labelKey: "report.sharing.publicLink.expiryNever" },
+  { value: "7", labelKey: "report.sharing.publicLink.expiryDays", days: 7 },
+  { value: "30", labelKey: "report.sharing.publicLink.expiryDays", days: 30 },
+  { value: "90", labelKey: "report.sharing.publicLink.expiryDays", days: 90 },
+];
+
+/** An owner-chosen lifetime in days; "never" creates a link without expiry. */
+function expiryTimestamp() {
+  const days = expiry.value === "never" ? 0 : Number(expiry.value);
+  if (days <= 0) {
+    return undefined;
+  }
+  return timestampFromDate(new Date(Date.now() + days * 24 * 60 * 60 * 1000));
+}
+
+async function createLink() {
+  if (linkBusy.value) {
+    return;
+  }
+  linkBusy.value = true;
+  linkError.value = "";
+  try {
+    const created = await createReportShareLink({
+      report: props.report.name,
+      expiresAt: expiryTimestamp(),
+    });
+    createdURL.value =
+      typeof window === "undefined"
+        ? created.token
+        : `${window.location.origin}${publicReportPath(created.token)}`;
+    confirmingRotate.value = false;
+    emit("saved", created.report);
+  } catch (e: unknown) {
+    linkError.value = formatError(e, "report.sharing.publicLink.createFailed");
+  } finally {
+    linkBusy.value = false;
+  }
+}
+
+async function revokeLink() {
+  if (linkBusy.value) {
+    return;
+  }
+  linkBusy.value = true;
+  linkError.value = "";
+  try {
+    const updated = await revokeReportShareLink(props.report.name);
+    createdURL.value = "";
+    emit("saved", updated);
+    notify.success(t("report.sharing.publicLink.revoked"));
+  } catch (e: unknown) {
+    linkError.value = formatError(e, "report.sharing.publicLink.revokeFailed");
+  } finally {
+    linkBusy.value = false;
+  }
+}
+
+async function copyCreatedURL() {
+  try {
+    await navigator.clipboard.writeText(createdURL.value);
+    notify.success(t("report.sharing.publicLink.copied"));
+  } catch {
+    notify.error(t("report.sharing.publicLink.copyFailed"));
+  }
+}
+
+/** Select the whole URL so a failed clipboard write is still copyable by hand. */
+function selectCreatedURL(event: FocusEvent) {
+  (event.target as HTMLInputElement | null)?.select();
+}
+
 function close() {
   emit("update:open", false);
 }
@@ -339,6 +627,11 @@ watch(
     searchError.value = "";
     error.value = "";
     saving.value = false;
+    expiry.value = "never";
+    createdURL.value = "";
+    linkBusy.value = false;
+    linkError.value = "";
+    confirmingRotate.value = false;
     void search("");
   },
   { immediate: true }

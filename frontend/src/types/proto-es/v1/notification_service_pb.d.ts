@@ -79,6 +79,12 @@ export declare type Notification = Message<"metaxisdata.v1.Notification"> & {
      */
     value: QualityAgentAskDetail;
     case: "qualityAgentAsk";
+  } | {
+    /**
+     * @generated from field: metaxisdata.v1.ReportDetail report = 11;
+     */
+    value: ReportDetail;
+    case: "report";
   } | { case: undefined; value?: undefined };
 };
 
@@ -1562,6 +1568,66 @@ export declare type DeleteNotificationRouteRequest = Message<"metaxisdata.v1.Del
 export declare const DeleteNotificationRouteRequestSchema: GenMessage<DeleteNotificationRouteRequest>;
 
 /**
+ * ReportDetail reports one report activity. The client renders the sentence
+ * from the kind and these fields; the server stores no prose.
+ *
+ * @generated from message metaxisdata.v1.ReportDetail
+ */
+export declare type ReportDetail = Message<"metaxisdata.v1.ReportDetail"> & {
+  /**
+   * @generated from field: metaxisdata.v1.ReportNotificationKind kind = 1;
+   */
+  kind: ReportNotificationKind;
+
+  /**
+   * Format: workspaces/{workspace}/reports/{report}
+   *
+   * @generated from field: string report = 2;
+   */
+  report: string;
+
+  /**
+   * @generated from field: string report_title = 3;
+   */
+  reportTitle: string;
+
+  /**
+   * The person whose action produced the notification, for display.
+   *
+   * @generated from field: string actor_display_name = 4;
+   */
+  actorDisplayName: string;
+
+  /**
+   * Format: workspaces/{workspace}/reports/{report}/comments/{comment}; empty
+   * for a share.
+   *
+   * @generated from field: string comment = 5;
+   */
+  comment: string;
+
+  /**
+   * A bounded excerpt of the anchored text.
+   *
+   * @generated from field: string quoted_text = 6;
+   */
+  quotedText: string;
+
+  /**
+   * True when the thread was resolved rather than reopened.
+   *
+   * @generated from field: bool resolved = 7;
+   */
+  resolved: boolean;
+};
+
+/**
+ * Describes the message metaxisdata.v1.ReportDetail.
+ * Use `create(ReportDetailSchema)` to create a new message.
+ */
+export declare const ReportDetailSchema: GenMessage<ReportDetail>;
+
+/**
  * NotificationType is what a notification is about. It selects which detail
  * message the notification carries.
  *
@@ -1611,6 +1677,14 @@ export enum NotificationType {
    * @generated from enum value: NOTIFICATION_TYPE_DATA_QUALITY_AGENT = 5;
    */
   DATA_QUALITY_AGENT = 5,
+
+  /**
+   * A report was shared with the recipient, or somebody commented on, replied
+   * to or resolved a comment on a report the recipient can read.
+   *
+   * @generated from enum value: NOTIFICATION_TYPE_REPORT = 6;
+   */
+  REPORT = 6,
 }
 
 /**
@@ -1931,6 +2005,51 @@ export enum NotificationDeliveryState {
  * Describes the enum metaxisdata.v1.NotificationDeliveryState.
  */
 export declare const NotificationDeliveryStateSchema: GenEnum<NotificationDeliveryState>;
+
+/**
+ * ReportNotificationKind is the event a report notification reports.
+ *
+ * @generated from enum metaxisdata.v1.ReportNotificationKind
+ */
+export enum ReportNotificationKind {
+  /**
+   * @generated from enum value: REPORT_NOTIFICATION_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The report was shared with the recipient.
+   *
+   * @generated from enum value: REPORT_NOTIFICATION_KIND_SHARED = 1;
+   */
+  SHARED = 1,
+
+  /**
+   * Somebody commented on a report the recipient owns or can manage.
+   *
+   * @generated from enum value: REPORT_NOTIFICATION_KIND_COMMENTED = 2;
+   */
+  COMMENTED = 2,
+
+  /**
+   * Somebody replied to the recipient's comment.
+   *
+   * @generated from enum value: REPORT_NOTIFICATION_KIND_REPLIED = 3;
+   */
+  REPLIED = 3,
+
+  /**
+   * A thread the recipient took part in was resolved or reopened.
+   *
+   * @generated from enum value: REPORT_NOTIFICATION_KIND_RESOLVED = 4;
+   */
+  RESOLVED = 4,
+}
+
+/**
+ * Describes the enum metaxisdata.v1.ReportNotificationKind.
+ */
+export declare const ReportNotificationKindSchema: GenEnum<ReportNotificationKind>;
 
 /**
  * NotificationService serves the caller's own in-app messages — the outcome of

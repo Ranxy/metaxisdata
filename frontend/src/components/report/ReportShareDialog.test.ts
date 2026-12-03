@@ -8,6 +8,7 @@ import {
   type Report,
   ReportSchema,
   ReportShareCandidateSchema,
+  ReportShareLinkSchema,
   ReportShareSchema,
   ReportSharingSchema,
 } from "@/types/proto-es/v1/report_service_pb";
@@ -16,12 +17,16 @@ import ReportShareDialog from "./ReportShareDialog.vue";
 const mocks = vi.hoisted(() => ({
   setReportSharing: vi.fn(),
   listReportShareCandidates: vi.fn(),
+  createReportShareLink: vi.fn(),
+  revokeReportShareLink: vi.fn(),
 }));
 
 vi.mock("@/api/report", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/report")>()),
   setReportSharing: mocks.setReportSharing,
   listReportShareCandidates: mocks.listReportShareCandidates,
+  createReportShareLink: mocks.createReportShareLink,
+  revokeReportShareLink: mocks.revokeReportShareLink,
 }));
 
 const REPORT_NAME = "workspaces/ws/reports/r1";
@@ -32,13 +37,27 @@ interface ShareFixture {
   displayName: string;
 }
 
-function report(shares: ShareFixture[] = [], workspaceVisible = false): Report {
+function report(
+  shares: ShareFixture[] = [],
+  workspaceVisible = false,
+  publicLinks: {
+    enabled: boolean;
+    link?: { exists: boolean; fingerprint: string };
+  } = {
+    enabled: false,
+  }
+): Report {
   return create(ReportSchema, {
     name: REPORT_NAME,
     title: "Weekly quality",
     sharing: create(ReportSharingSchema, {
       shares: shares.map((share) => create(ReportShareSchema, share)),
       workspaceVisible,
+      publicLinksEnabled: publicLinks.enabled,
+      link:
+        publicLinks.link === undefined
+          ? undefined
+          : create(ReportShareLinkSchema, publicLinks.link),
     }),
   });
 }
@@ -252,6 +271,71 @@ describe("ReportShareDialog", () => {
     expect(dialogText()).toContain("Sharing could not be saved.");
     expect(wrapper.emitted("saved")).toBeUndefined();
     expect(wrapper.emitted("update:open")).toBeUndefined();
+    wrapper.unmount();
+  });
+});
+
+// The public link is a separate capability from the member list: it is created,
+// shown exactly once, rotated and revoked through its own calls, and it hides
+// entirely while the workspace switch is off.
+describe("ReportShareDialog public link", () => {
+  it("explains that public links are off instead of offering one", async () => {
+    const wrapper = mountDialog(report());
+    await flushPromises();
+
+    expect(dialogText()).toContain("Public links are turned off");
+    expect(dialogButton("Create link")).toBeUndefined();
+    wrapper.unmount();
+  });
+
+  it("creates a link and shows the full URL exactly once", async () => {
+    const created = report([], false, {
+      enabled: true,
+      link: { exists: true, fingerprint: "abcdef" },
+    });
+    mocks.createReportShareLink.mockResolvedValue({
+      token: "7fJt0Q",
+      report: created,
+    });
+    const wrapper = mountDialog(report([], false, { enabled: true }));
+    await flushPromises();
+
+    dialogButton("Create link")?.click();
+    await flushPromises();
+
+    expect(mocks.createReportShareLink).toHaveBeenCalledWith({
+      report: REPORT_NAME,
+      expiresAt: undefined,
+    });
+    const url = document.body.querySelector<HTMLInputElement>(
+      '[role="dialog"] input[readonly]'
+    );
+    expect(url).not.toBeNull();
+    expect(url!.value).toContain("/share/7fJt0Q");
+    expect(dialogText()).toContain("shown only once");
+    expect(wrapper.emitted("saved")).toEqual([[created]]);
+    wrapper.unmount();
+  });
+
+  it("revokes the live link and returns the report's new state", async () => {
+    const revoked = report([], false, {
+      enabled: true,
+      link: { exists: false, fingerprint: "abcdef" },
+    });
+    mocks.revokeReportShareLink.mockResolvedValue(revoked);
+    const wrapper = mountDialog(
+      report([], false, {
+        enabled: true,
+        link: { exists: true, fingerprint: "abcdef" },
+      })
+    );
+    await flushPromises();
+
+    dialogButton("Revoke")?.click();
+    await flushPromises();
+
+    expect(mocks.revokeReportShareLink).toHaveBeenCalledWith(REPORT_NAME);
+    expect(wrapper.emitted("saved")).toEqual([[revoked]]);
     wrapper.unmount();
   });
 });

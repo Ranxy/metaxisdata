@@ -4,7 +4,7 @@
 
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
-import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import type { EmptySchema, Timestamp } from "@bufbuild/protobuf/wkt";
 
 /**
  * Describes the file v1/report_service.proto.
@@ -32,6 +32,22 @@ export declare type ReportFormat = Message<"metaxisdata.v1.ReportFormat"> & {
    * @generated from field: metaxisdata.v1.ReportViewer viewer = 2;
    */
   viewer: ReportViewer;
+
+  /**
+   * The anchor kinds this format's reader can create, for example "markdown"
+   * or "html". Empty means the report is read-only.
+   *
+   * @generated from field: repeated string anchor_kinds = 3;
+   */
+  anchorKinds: string[];
+
+  /**
+   * The format's hard size ceiling, so a client can refuse a render before it
+   * fetches the bytes.
+   *
+   * @generated from field: int64 max_bytes = 4;
+   */
+  maxBytes: bigint;
 };
 
 /**
@@ -149,6 +165,28 @@ export declare type Report = Message<"metaxisdata.v1.Report"> & {
    * @generated from field: bool shared_with_you = 16;
    */
   sharedWithYou: boolean;
+
+  /**
+   * Whether new comments may be created on the report. Existing comments stay
+   * readable either way.
+   *
+   * @generated from field: bool comments_enabled = 17;
+   */
+  commentsEnabled: boolean;
+
+  /**
+   * How many comment threads and replies the report has, deleted ones excluded.
+   *
+   * @generated from field: int32 comment_count = 18;
+   */
+  commentCount: number;
+
+  /**
+   * How many of the report's threads are still open.
+   *
+   * @generated from field: int32 unresolved_comment_count = 19;
+   */
+  unresolvedCommentCount: number;
 };
 
 /**
@@ -209,6 +247,21 @@ export declare type ReportSharing = Message<"metaxisdata.v1.ReportSharing"> & {
    * @generated from field: bool workspace_visible = 2;
    */
   workspaceVisible: boolean;
+
+  /**
+   * The anonymous public link's state, when the workspace allows one.
+   *
+   * @generated from field: metaxisdata.v1.ReportShareLink link = 3;
+   */
+  link?: ReportShareLink;
+
+  /**
+   * Whether the workspace has public links switched on. The settings page owns
+   * the switch; this is the owner-facing read of it.
+   *
+   * @generated from field: bool public_links_enabled = 4;
+   */
+  publicLinksEnabled: boolean;
 };
 
 /**
@@ -216,6 +269,54 @@ export declare type ReportSharing = Message<"metaxisdata.v1.ReportSharing"> & {
  * Use `create(ReportSharingSchema)` to create a new message.
  */
 export declare const ReportSharingSchema: GenMessage<ReportSharing>;
+
+/**
+ * ReportShareLink is the state of a report's anonymous link. The token itself
+ * is never returned again after creation: this is what the owner sees.
+ *
+ * @generated from message metaxisdata.v1.ReportShareLink
+ */
+export declare type ReportShareLink = Message<"metaxisdata.v1.ReportShareLink"> & {
+  /**
+   * True while a link exists that is neither expired nor revoked.
+   *
+   * @generated from field: bool exists = 1;
+   */
+  exists: boolean;
+
+  /**
+   * A short fingerprint of the token, so an owner can tell links apart in the
+   * UI and an operator can match one in a ledger. It is not a token prefix.
+   *
+   * @generated from field: string fingerprint = 2;
+   */
+  fingerprint: string;
+
+  /**
+   * When the link stops working; unset means it does not expire.
+   *
+   * @generated from field: google.protobuf.Timestamp expires_at = 3;
+   */
+  expiresAt?: Timestamp;
+
+  /**
+   * True when the newest link was explicitly revoked.
+   *
+   * @generated from field: bool revoked = 4;
+   */
+  revoked: boolean;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp create_time = 5;
+   */
+  createTime?: Timestamp;
+};
+
+/**
+ * Describes the message metaxisdata.v1.ReportShareLink.
+ * Use `create(ReportShareLinkSchema)` to create a new message.
+ */
+export declare const ReportShareLinkSchema: GenMessage<ReportShareLink>;
 
 /**
  * ReportShareCandidate is one selectable member.
@@ -244,6 +345,349 @@ export declare type ReportShareCandidate = Message<"metaxisdata.v1.ReportShareCa
  * Use `create(ReportShareCandidateSchema)` to create a new message.
  */
 export declare const ReportShareCandidateSchema: GenMessage<ReportShareCandidate>;
+
+/**
+ * ReportAnchor is where one comment points in the report's content. The server
+ * validates the kind against the format registry and every field's size, but it
+ * never interprets a coordinate: the client codec owns selection and location.
+ *
+ * @generated from message metaxisdata.v1.ReportAnchor
+ */
+export declare type ReportAnchor = Message<"metaxisdata.v1.ReportAnchor"> & {
+  /**
+   * "markdown" or "html", one of the format's registered anchor kinds.
+   *
+   * @generated from field: string kind = 1;
+   */
+  kind: string;
+
+  /**
+   * The normalized selected text, at most 500 characters.
+   *
+   * @generated from field: string quote = 2;
+   */
+  quote: string;
+
+  /**
+   * markdown: the id of the heading whose section holds the quote.
+   *
+   * @generated from field: string section_id = 3;
+   */
+  sectionId: string;
+
+  /**
+   * markdown: the human label of that section, for example "§ 2 Overview".
+   *
+   * @generated from field: string section_label = 4;
+   */
+  sectionLabel: string;
+
+  /**
+   * markdown: the ordinal of the selected block inside the section.
+   *
+   * @generated from field: int32 block_index = 5;
+   */
+  blockIndex: number;
+
+  /**
+   * markdown: a character offset inside that block, when the codec knows one.
+   *
+   * @generated from field: int32 char_offset = 6;
+   */
+  charOffset: number;
+
+  /**
+   * html: the selection center in the report document's content coordinates.
+   *
+   * @generated from field: double x = 7;
+   */
+  x: number;
+
+  /**
+   * @generated from field: double y = 8;
+   */
+  y: number;
+
+  /**
+   * html: an optional CSS path to the containing element.
+   *
+   * @generated from field: string path = 9;
+   */
+  path: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.ReportAnchor.
+ * Use `create(ReportAnchorSchema)` to create a new message.
+ */
+export declare const ReportAnchorSchema: GenMessage<ReportAnchor>;
+
+/**
+ * ReportComment is one anchored comment or one reply in a thread. A comment is
+ * immutable in its anchor: changing the anchor means writing a new comment.
+ *
+ * @generated from message metaxisdata.v1.ReportComment
+ */
+export declare type ReportComment = Message<"metaxisdata.v1.ReportComment"> & {
+  /**
+   * Format: workspaces/{workspace}/reports/{report}/comments/{comment}
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * Format: workspaces/{workspace}/reports/{report}
+   *
+   * @generated from field: string report = 2;
+   */
+  report: string;
+
+  /**
+   * Format: workspaces/{workspace}/reports/{report}/comments/{comment}; empty
+   * for a thread root.
+   *
+   * @generated from field: string parent = 3;
+   */
+  parent: string;
+
+  /**
+   * Format: users/{id}; empty when the account no longer exists.
+   *
+   * @generated from field: string author = 4;
+   */
+  author: string;
+
+  /**
+   * @generated from field: string author_display_name = 5;
+   */
+  authorDisplayName: string;
+
+  /**
+   * The comment text. The field name is the audit redaction contract: it must
+   * stay message_body so the permanent ledger never records what was said.
+   *
+   * @generated from field: string message_body = 6;
+   */
+  messageBody: string;
+
+  /**
+   * Where the comment points; empty on a reply, which inherits its thread's
+   * anchor.
+   *
+   * @generated from field: metaxisdata.v1.ReportAnchor anchor = 7;
+   */
+  anchor?: ReportAnchor;
+
+  /**
+   * A short excerpt of the anchored text, for a compact card.
+   *
+   * @generated from field: string quoted_text = 8;
+   */
+  quotedText: string;
+
+  /**
+   * @generated from field: bool resolved = 9;
+   */
+  resolved: boolean;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp create_time = 10;
+   */
+  createTime?: Timestamp;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp update_time = 11;
+   */
+  updateTime?: Timestamp;
+
+  /**
+   * True when the body was edited after it was written.
+   *
+   * @generated from field: bool edited = 12;
+   */
+  edited: boolean;
+
+  /**
+   * What the caller may do with this comment: a subset of comment, edit,
+   * delete and resolve. The client never guesses from the author or the owner.
+   *
+   * @generated from field: repeated string viewer_permissions = 13;
+   */
+  viewerPermissions: string[];
+};
+
+/**
+ * Describes the message metaxisdata.v1.ReportComment.
+ * Use `create(ReportCommentSchema)` to create a new message.
+ */
+export declare const ReportCommentSchema: GenMessage<ReportComment>;
+
+/**
+ * @generated from message metaxisdata.v1.ListReportCommentsRequest
+ */
+export declare type ListReportCommentsRequest = Message<"metaxisdata.v1.ListReportCommentsRequest"> & {
+  /**
+   * Format: workspaces/{workspace}/reports/{report}
+   *
+   * @generated from field: string parent = 1;
+   */
+  parent: string;
+
+  /**
+   * @generated from field: int32 page_size = 2;
+   */
+  pageSize: number;
+
+  /**
+   * @generated from field: string page_token = 3;
+   */
+  pageToken: string;
+
+  /**
+   * False lists only open threads; a resolved thread stays open in this list
+   * only when this is true.
+   *
+   * @generated from field: bool include_resolved = 4;
+   */
+  includeResolved: boolean;
+};
+
+/**
+ * Describes the message metaxisdata.v1.ListReportCommentsRequest.
+ * Use `create(ListReportCommentsRequestSchema)` to create a new message.
+ */
+export declare const ListReportCommentsRequestSchema: GenMessage<ListReportCommentsRequest>;
+
+/**
+ * @generated from message metaxisdata.v1.ListReportCommentsResponse
+ */
+export declare type ListReportCommentsResponse = Message<"metaxisdata.v1.ListReportCommentsResponse"> & {
+  /**
+   * The roots of the page in creation order, each followed by its replies; a
+   * reply names its root through parent.
+   *
+   * @generated from field: repeated metaxisdata.v1.ReportComment comments = 1;
+   */
+  comments: ReportComment[];
+
+  /**
+   * @generated from field: string next_page_token = 2;
+   */
+  nextPageToken: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.ListReportCommentsResponse.
+ * Use `create(ListReportCommentsResponseSchema)` to create a new message.
+ */
+export declare const ListReportCommentsResponseSchema: GenMessage<ListReportCommentsResponse>;
+
+/**
+ * @generated from message metaxisdata.v1.CreateReportCommentRequest
+ */
+export declare type CreateReportCommentRequest = Message<"metaxisdata.v1.CreateReportCommentRequest"> & {
+  /**
+   * Format: workspaces/{workspace}/reports/{report}
+   *
+   * @generated from field: string parent = 1;
+   */
+  parent: string;
+
+  /**
+   * The comment text, at most 10,000 characters.
+   *
+   * @generated from field: string message_body = 2;
+   */
+  messageBody: string;
+
+  /**
+   * Required on a thread root; omitted on a reply.
+   *
+   * @generated from field: metaxisdata.v1.ReportAnchor anchor = 3;
+   */
+  anchor?: ReportAnchor;
+
+  /**
+   * Format: workspaces/{workspace}/reports/{report}/comments/{comment}; set to
+   * answer an existing thread. A reply to a reply is refused.
+   *
+   * @generated from field: string reply_to = 4;
+   */
+  replyTo: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.CreateReportCommentRequest.
+ * Use `create(CreateReportCommentRequestSchema)` to create a new message.
+ */
+export declare const CreateReportCommentRequestSchema: GenMessage<CreateReportCommentRequest>;
+
+/**
+ * @generated from message metaxisdata.v1.UpdateReportCommentRequest
+ */
+export declare type UpdateReportCommentRequest = Message<"metaxisdata.v1.UpdateReportCommentRequest"> & {
+  /**
+   * Format: workspaces/{workspace}/reports/{report}/comments/{comment}
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string message_body = 2;
+   */
+  messageBody: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.UpdateReportCommentRequest.
+ * Use `create(UpdateReportCommentRequestSchema)` to create a new message.
+ */
+export declare const UpdateReportCommentRequestSchema: GenMessage<UpdateReportCommentRequest>;
+
+/**
+ * @generated from message metaxisdata.v1.DeleteReportCommentRequest
+ */
+export declare type DeleteReportCommentRequest = Message<"metaxisdata.v1.DeleteReportCommentRequest"> & {
+  /**
+   * Format: workspaces/{workspace}/reports/{report}/comments/{comment}
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.DeleteReportCommentRequest.
+ * Use `create(DeleteReportCommentRequestSchema)` to create a new message.
+ */
+export declare const DeleteReportCommentRequestSchema: GenMessage<DeleteReportCommentRequest>;
+
+/**
+ * @generated from message metaxisdata.v1.ResolveReportCommentRequest
+ */
+export declare type ResolveReportCommentRequest = Message<"metaxisdata.v1.ResolveReportCommentRequest"> & {
+  /**
+   * Format: workspaces/{workspace}/reports/{report}/comments/{comment}
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * True closes the thread; false reopens it.
+   *
+   * @generated from field: bool resolved = 2;
+   */
+  resolved: boolean;
+};
+
+/**
+ * Describes the message metaxisdata.v1.ResolveReportCommentRequest.
+ * Use `create(ResolveReportCommentRequestSchema)` to create a new message.
+ */
+export declare const ResolveReportCommentRequestSchema: GenMessage<ResolveReportCommentRequest>;
 
 /**
  * @generated from message metaxisdata.v1.GetReportRequest
@@ -382,6 +826,212 @@ export declare type GetReportContentResponse = Message<"metaxisdata.v1.GetReport
  * Use `create(GetReportContentResponseSchema)` to create a new message.
  */
 export declare const GetReportContentResponseSchema: GenMessage<GetReportContentResponse>;
+
+/**
+ * SharedReport is the anonymous projection of a report. It is a whitelist, not
+ * a Report: an anonymous reader never learns the resource id, the sharing graph,
+ * the content hash, the agent, or any owner identity beyond a display name.
+ *
+ * @generated from message metaxisdata.v1.SharedReport
+ */
+export declare type SharedReport = Message<"metaxisdata.v1.SharedReport"> & {
+  /**
+   * @generated from field: string title = 1;
+   */
+  title: string;
+
+  /**
+   * @generated from field: string summary = 2;
+   */
+  summary: string;
+
+  /**
+   * @generated from field: metaxisdata.v1.ReportFormat format = 3;
+   */
+  format?: ReportFormat;
+
+  /**
+   * @generated from field: int64 size_bytes = 4;
+   */
+  sizeBytes: bigint;
+
+  /**
+   * The owner's display name; never an address or a principal id.
+   *
+   * @generated from field: string owner_display_name = 5;
+   */
+  ownerDisplayName: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp create_time = 6;
+   */
+  createTime?: Timestamp;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp period_start = 7;
+   */
+  periodStart?: Timestamp;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp period_end = 8;
+   */
+  periodEnd?: Timestamp;
+
+  /**
+   * Whether signing in would let the reader comment. The page does not show the
+   * workspace's comments to an anonymous reader.
+   *
+   * @generated from field: bool comments_enabled = 9;
+   */
+  commentsEnabled: boolean;
+};
+
+/**
+ * Describes the message metaxisdata.v1.SharedReport.
+ * Use `create(SharedReportSchema)` to create a new message.
+ */
+export declare const SharedReportSchema: GenMessage<SharedReport>;
+
+/**
+ * @generated from message metaxisdata.v1.GetSharedReportRequest
+ */
+export declare type GetSharedReportRequest = Message<"metaxisdata.v1.GetSharedReportRequest"> & {
+  /**
+   * The public link token. It is a POST-body field so it never reaches a URL.
+   *
+   * @generated from field: string token = 1;
+   */
+  token: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.GetSharedReportRequest.
+ * Use `create(GetSharedReportRequestSchema)` to create a new message.
+ */
+export declare const GetSharedReportRequestSchema: GenMessage<GetSharedReportRequest>;
+
+/**
+ * @generated from message metaxisdata.v1.GetSharedReportContentRequest
+ */
+export declare type GetSharedReportContentRequest = Message<"metaxisdata.v1.GetSharedReportContentRequest"> & {
+  /**
+   * @generated from field: string token = 1;
+   */
+  token: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.GetSharedReportContentRequest.
+ * Use `create(GetSharedReportContentRequestSchema)` to create a new message.
+ */
+export declare const GetSharedReportContentRequestSchema: GenMessage<GetSharedReportContentRequest>;
+
+/**
+ * GetSharedReportContentResponse carries the linked report's exact bytes.
+ *
+ * @generated from message metaxisdata.v1.GetSharedReportContentResponse
+ */
+export declare type GetSharedReportContentResponse = Message<"metaxisdata.v1.GetSharedReportContentResponse"> & {
+  /**
+   * @generated from field: bytes content = 1;
+   */
+  content: Uint8Array;
+
+  /**
+   * @generated from field: string content_type = 2;
+   */
+  contentType: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.GetSharedReportContentResponse.
+ * Use `create(GetSharedReportContentResponseSchema)` to create a new message.
+ */
+export declare const GetSharedReportContentResponseSchema: GenMessage<GetSharedReportContentResponse>;
+
+/**
+ * @generated from message metaxisdata.v1.CreateReportShareLinkRequest
+ */
+export declare type CreateReportShareLinkRequest = Message<"metaxisdata.v1.CreateReportShareLinkRequest"> & {
+  /**
+   * Format: workspaces/{workspace}/reports/{report}
+   *
+   * @generated from field: string report = 1;
+   */
+  report: string;
+
+  /**
+   * When the link stops working; unset means it does not expire. The workspace
+   * settings may cap the accepted lifetime.
+   *
+   * @generated from field: google.protobuf.Timestamp expires_at = 2;
+   */
+  expiresAt?: Timestamp;
+};
+
+/**
+ * Describes the message metaxisdata.v1.CreateReportShareLinkRequest.
+ * Use `create(CreateReportShareLinkRequestSchema)` to create a new message.
+ */
+export declare const CreateReportShareLinkRequestSchema: GenMessage<CreateReportShareLinkRequest>;
+
+/**
+ * @generated from message metaxisdata.v1.CreateReportShareLinkResponse
+ */
+export declare type CreateReportShareLinkResponse = Message<"metaxisdata.v1.CreateReportShareLinkResponse"> & {
+  /**
+   * The public link token. It is returned exactly once and is redacted from the
+   * audit ledger by field name.
+   *
+   * @generated from field: string token = 1;
+   */
+  token: string;
+
+  /**
+   * @generated from field: metaxisdata.v1.Report report = 2;
+   */
+  report?: Report;
+};
+
+/**
+ * Describes the message metaxisdata.v1.CreateReportShareLinkResponse.
+ * Use `create(CreateReportShareLinkResponseSchema)` to create a new message.
+ */
+export declare const CreateReportShareLinkResponseSchema: GenMessage<CreateReportShareLinkResponse>;
+
+/**
+ * @generated from message metaxisdata.v1.RevokeReportShareLinkRequest
+ */
+export declare type RevokeReportShareLinkRequest = Message<"metaxisdata.v1.RevokeReportShareLinkRequest"> & {
+  /**
+   * Format: workspaces/{workspace}/reports/{report}
+   *
+   * @generated from field: string report = 1;
+   */
+  report: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.RevokeReportShareLinkRequest.
+ * Use `create(RevokeReportShareLinkRequestSchema)` to create a new message.
+ */
+export declare const RevokeReportShareLinkRequestSchema: GenMessage<RevokeReportShareLinkRequest>;
+
+/**
+ * @generated from message metaxisdata.v1.RevokeReportShareLinkResponse
+ */
+export declare type RevokeReportShareLinkResponse = Message<"metaxisdata.v1.RevokeReportShareLinkResponse"> & {
+  /**
+   * @generated from field: metaxisdata.v1.Report report = 1;
+   */
+  report?: Report;
+};
+
+/**
+ * Describes the message metaxisdata.v1.RevokeReportShareLinkResponse.
+ * Use `create(RevokeReportShareLinkResponseSchema)` to create a new message.
+ */
+export declare const RevokeReportShareLinkResponseSchema: GenMessage<RevokeReportShareLinkResponse>;
 
 /**
  * @generated from message metaxisdata.v1.SetReportSharingRequest
@@ -646,6 +1296,110 @@ export declare const ReportService: GenService<{
     methodKind: "unary";
     input: typeof ListReportShareCandidatesRequestSchema;
     output: typeof ListReportShareCandidatesResponseSchema;
+  },
+  /**
+   * Create or rotate the report's anonymous public link. The owner and
+   * administrators may create one, and only while the workspace allows public
+   * links; a second call rotates, so the previous token stops working. The
+   * token is returned once and is redacted from the audit ledger.
+   *
+   * @generated from rpc metaxisdata.v1.ReportService.CreateReportShareLink
+   */
+  createReportShareLink: {
+    methodKind: "unary";
+    input: typeof CreateReportShareLinkRequestSchema;
+    output: typeof CreateReportShareLinkResponseSchema;
+  },
+  /**
+   * Revoke the report's public link. Revoking a link that does not exist is a
+   * no-op, so an owner cannot use this call to probe another report.
+   *
+   * @generated from rpc metaxisdata.v1.ReportService.RevokeReportShareLink
+   */
+  revokeReportShareLink: {
+    methodKind: "unary";
+    input: typeof RevokeReportShareLinkRequestSchema;
+    output: typeof RevokeReportShareLinkResponseSchema;
+  },
+  /**
+   * Read a public link's report without a credential. The token travels in the
+   * POST body, never in a URL a proxy or access log would record. An invalid,
+   * expired or revoked token, a deleted report, and a workspace that has public
+   * links switched off all answer NotFound, so the caller learns nothing.
+   *
+   * @generated from rpc metaxisdata.v1.ReportService.GetSharedReport
+   */
+  getSharedReport: {
+    methodKind: "unary";
+    input: typeof GetSharedReportRequestSchema;
+    output: typeof SharedReportSchema;
+  },
+  /**
+   * Read a public link's exact bytes. Authorized by the token only, and bounded
+   * like the signed-in content RPC.
+   *
+   * @generated from rpc metaxisdata.v1.ReportService.GetSharedReportContent
+   */
+  getSharedReportContent: {
+    methodKind: "unary";
+    input: typeof GetSharedReportContentRequestSchema;
+    output: typeof GetSharedReportContentResponseSchema;
+  },
+  /**
+   * List one report's comment threads: the roots in creation order, each with
+   * its replies. Reading needs only the report's own read rule.
+   *
+   * @generated from rpc metaxisdata.v1.ReportService.ListReportComments
+   */
+  listReportComments: {
+    methodKind: "unary";
+    input: typeof ListReportCommentsRequestSchema;
+    output: typeof ListReportCommentsResponseSchema;
+  },
+  /**
+   * Create one anchored comment or reply. The caller must be able to read the
+   * report and the report must have commenting switched on; the write is audited
+   * and its text is redacted from the ledger by field name.
+   *
+   * @generated from rpc metaxisdata.v1.ReportService.CreateReportComment
+   */
+  createReportComment: {
+    methodKind: "unary";
+    input: typeof CreateReportCommentRequestSchema;
+    output: typeof ReportCommentSchema;
+  },
+  /**
+   * Edit one's own comment inside the edit window. The body is audited and
+   * redacted, and an edited comment is marked as edited on every read.
+   *
+   * @generated from rpc metaxisdata.v1.ReportService.UpdateReportComment
+   */
+  updateReportComment: {
+    methodKind: "unary";
+    input: typeof UpdateReportCommentRequestSchema;
+    output: typeof ReportCommentSchema;
+  },
+  /**
+   * Delete one's own comment; the report's owner and administrators may delete
+   * any comment. The row is a tombstone, so a deleted thread stops being listed.
+   *
+   * @generated from rpc metaxisdata.v1.ReportService.DeleteReportComment
+   */
+  deleteReportComment: {
+    methodKind: "unary";
+    input: typeof DeleteReportCommentRequestSchema;
+    output: typeof EmptySchema;
+  },
+  /**
+   * Resolve or reopen one thread. The thread's author, the report's owner and
+   * administrators may resolve it; a reply's author may not.
+   *
+   * @generated from rpc metaxisdata.v1.ReportService.ResolveReportComment
+   */
+  resolveReportComment: {
+    methodKind: "unary";
+    input: typeof ResolveReportCommentRequestSchema;
+    output: typeof ReportCommentSchema;
   },
 }>;
 

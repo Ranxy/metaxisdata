@@ -27,6 +27,7 @@ const (
 	testPrincipalMethodBudget     = 3000
 	testPrincipalGlobalBudget     = 30000
 	testLogoutRequestSourceBudget = 120
+	testReportShareSourceBudget   = 60
 )
 
 // anonymousAuditedMethods are the audited methods reachable without a credential.
@@ -336,4 +337,37 @@ func (*fakeStreamingConn) Send(any) error              { return nil }
 func (*fakeStreamingConn) ResponseHeader() http.Header { return http.Header{} }
 func (*fakeStreamingConn) ResponseTrailer() http.Header {
 	return http.Header{}
+}
+
+// TestThrottleInterceptorReportShareBudget pins the anonymous public-link reads
+// to a per-source budget on the Connect chain, so a caller cannot drive the
+// link lookup, the report read or the byte read once its address is spent.
+func TestThrottleInterceptorReportShareBudget(t *testing.T) {
+	t.Parallel()
+
+	interceptor := newTestThrottleInterceptor(t, nil)
+	now := time.Now()
+
+	err := allow(t, interceptor, testReportShareSourceBudget, v1connect.ReportServiceGetSharedReportProcedure, http.Header{}, "203.0.113.9:4040", now)
+	require.NoError(t, err)
+	err = allow(t, interceptor, 1, v1connect.ReportServiceGetSharedReportProcedure, http.Header{}, "203.0.113.9:4040", now)
+	requireResourceExhausted(t, err)
+	require.Equal(t, "60", connectErrorMeta(t, err).Get("Retry-After"),
+		"a refused public read tells the caller when to retry")
+
+	err = allow(t, interceptor, 1, v1connect.ReportServiceGetSharedReportContentProcedure, http.Header{}, "203.0.113.9:4040", now)
+	requireResourceExhausted(t, err)
+	require.Equal(t, "60", connectErrorMeta(t, err).Get("Retry-After"),
+		"the content read shares the same source budget")
+	err = allow(t, interceptor, 1, v1connect.ReportServiceGetSharedReportProcedure, http.Header{}, "203.0.113.10:4040", now)
+	require.NoError(t, err, "another source keeps its own budget")
+}
+
+// connectErrorMeta returns the error's response metadata so a test can check a
+// header such as Retry-After.
+func connectErrorMeta(t *testing.T, err error) http.Header {
+	t.Helper()
+	var connectErr *connect.Error
+	require.ErrorAs(t, err, &connectErr)
+	return connectErr.Meta()
 }

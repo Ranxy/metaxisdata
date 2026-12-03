@@ -541,6 +541,16 @@ const routes: RouteRecordRaw[] = [
     },
   },
   {
+    // A public report link is read without a session: the token in the path is
+    // the capability, so the guard must not bounce a signed-out visitor to the
+    // login form. The shell is the bare public layout, and the page itself only
+    // calls the two anonymous report reads.
+    path: "/share/:token",
+    name: "SharedReport",
+    component: () => import("@/pages/PublicReportPage.vue"),
+    meta: { requiresAuth: false, layout: "public", contentWidth: "full" },
+  },
+  {
     path: "/explain-sql",
     name: "ExplainSQL",
     component: () => import("@/pages/ExplainSQLPage.vue"),

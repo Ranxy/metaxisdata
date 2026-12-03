@@ -66,6 +66,14 @@ export const DYNAMIC_PREFIXES = [
   // The same helper falls back to the lifecycle labels, which the settings and list
   // pages still reference statically. Keeping the family exempt means a future
   // removal of those pages does not turn the dynamic fallback into an unused key.
+  // The comment card and the report notification sentences choose a key inside a
+  // ternary the checker cannot follow, so those six keys are named directly.
+  "report.comments.reopen",
+  "report.comments.resolve",
+  "notifications.reportResolvedTitle",
+  "notifications.reportResolvedMessage",
+  "notifications.reportReopenedTitle",
+  "notifications.reportReopenedMessage",
   "qualityAgents.state",
   // qualityAgentAskKindKey()/qualityAgentAskStatusKey() in src/utils/qualityAgent.ts
   // map an ask enum to its label key; agentSessionRoleKey() does the same for a

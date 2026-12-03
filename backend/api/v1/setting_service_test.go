@@ -1069,20 +1069,27 @@ func TestWorkspaceProfileUpdateReplacesTheWholeDataQualityMessage(t *testing.T) 
 		"a message-only update replaces the whole data_quality message; clients must round-trip the other switches")
 
 	roundTripped := &storepb.WorkspaceProfileSetting{DataQuality: &storepb.DataQualitySetting{
-		AgentRunnerEnabled:  true,
-		AgentSandboxEnabled: true,
+		AgentRunnerEnabled:       true,
+		AgentSandboxEnabled:      true,
+		ReportPublicLinksEnabled: true,
 	}}
 	require.NoError(t, applyWorkspaceProfileUpdate(roundTripped,
 		&v1pb.WorkspaceProfileSetting{DataQuality: &v1pb.DataQualitySetting{
-			AgentRunnerEnabled:  true,
-			AgentSandboxEnabled: true,
+			AgentRunnerEnabled:       true,
+			AgentSandboxEnabled:      true,
+			ReportPublicLinksEnabled: true,
 		}}, []string{"data_quality"}))
 	require.True(t, roundTripped.GetDataQuality().GetAgentRunnerEnabled())
 	require.True(t, roundTripped.GetDataQuality().GetAgentSandboxEnabled())
-	require.True(t, resolveDataQualitySetting(roundTripped).GetAgentSandboxEnabled())
+	require.True(t, roundTripped.GetDataQuality().GetReportPublicLinksEnabled())
+	require.True(t, resolveDataQualitySetting(roundTripped).GetReportPublicLinksEnabled())
 
-	normalized, err := normalizeDataQualitySetting(&v1pb.DataQualitySetting{AgentSandboxEnabled: true})
+	normalized, err := normalizeDataQualitySetting(&v1pb.DataQualitySetting{
+		AgentSandboxEnabled:      true,
+		ReportPublicLinksEnabled: true,
+	})
 	require.NoError(t, err)
 	require.True(t, normalized.GetAgentSandboxEnabled())
-	require.True(t, convertDataQualitySetting(normalized).GetAgentSandboxEnabled())
+	require.True(t, normalized.GetReportPublicLinksEnabled())
+	require.True(t, convertDataQualitySetting(normalized).GetReportPublicLinksEnabled())
 }

@@ -3,15 +3,22 @@ package v1
 import (
 	"context"
 	"encoding/hex"
+	"fmt"
+	"log/slog"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
+	"github.com/Ranxy/metaxisdata/backend/common/log"
 	"github.com/Ranxy/metaxisdata/backend/common/permission"
+	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
+	"github.com/Ranxy/metaxisdata/backend/component/notification"
 	"github.com/Ranxy/metaxisdata/backend/component/report"
+	"github.com/Ranxy/metaxisdata/backend/component/state"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/store"
@@ -22,14 +29,16 @@ import (
 // reports.manageAll. Sharing and annotations extend the access rule later; the
 // report row and the read contract already carry the fields they need.
 type ReportService struct {
-	store   *store.Store
-	reports *report.Service
-	iam     PermissionChecker
+	store    *store.Store
+	reports  *report.Service
+	iam      PermissionChecker
+	stateCfg *state.State
+	notifier *notification.Service
 }
 
 // NewReportService wires the report RPCs.
-func NewReportService(stores *store.Store, reports *report.Service, iam PermissionChecker) *ReportService {
-	return &ReportService{store: stores, reports: reports, iam: iam}
+func NewReportService(stores *store.Store, reports *report.Service, iam PermissionChecker, stateCfg *state.State, notifier *notification.Service) *ReportService {
+	return &ReportService{store: stores, reports: reports, iam: iam, stateCfg: stateCfg, notifier: notifier}
 }
 
 // GetReport reads one report's metadata. A caller who may not read it gets
@@ -46,7 +55,7 @@ func (s *ReportService) GetReport(ctx context.Context, req *connect.Request[v1pb
 	if !allowed {
 		return nil, reportNotFound(message.ResourceID)
 	}
-	view, err := s.convertReport(ctx, workspaceID, message, true)
+	view, err := s.convertReport(ctx, workspaceID, message)
 	if err != nil {
 		return nil, err
 	}
@@ -124,9 +133,13 @@ func (s *ReportService) ListReports(ctx context.Context, req *connect.Request[v1
 	if more {
 		reports = reports[:offset.limit]
 	}
+	counts, err := s.reportCommentCounts(ctx, reports)
+	if err != nil {
+		return nil, err
+	}
 	response := &v1pb.ListReportsResponse{}
 	for _, message := range reports {
-		view, err := s.convertReport(ctx, workspaceID, message, false)
+		view, err := s.convertReportWithCounts(ctx, workspaceID, message, false, counts[message.ID])
 		if err != nil {
 			return nil, err
 		}
@@ -306,19 +319,48 @@ func (s *ReportService) reportListingAgent(ctx context.Context, agentName string
 	return agent.ID, nil
 }
 
+// reportCommentCounts reads one page's comment counts in one query. A report
+// with no comments has no row in the map, which is the zero count.
+func (s *ReportService) reportCommentCounts(ctx context.Context, reports []*store.ReportMessage) (map[int64]store.ReportCommentCounts, error) {
+	ids := make([]int64, 0, len(reports))
+	for _, message := range reports {
+		if message != nil {
+			ids = append(ids, message.ID)
+		}
+	}
+	counts, err := s.store.CommentCountsForReports(ctx, ids)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to count the report comments"))
+	}
+	return counts, nil
+}
+
 // convertReport projects one row into the API message. The owner display name
 // is read for the list/card and is cheap (one indexed primary-key read per row
 // on a bounded page).
-func (s *ReportService) convertReport(ctx context.Context, workspaceID string, message *store.ReportMessage, withSharing bool) (*v1pb.Report, error) {
+func (s *ReportService) convertReport(ctx context.Context, workspaceID string, message *store.ReportMessage) (*v1pb.Report, error) {
+	counts, err := s.reportCommentCounts(ctx, []*store.ReportMessage{message})
+	if err != nil {
+		return nil, err
+	}
+	return s.convertReportWithCounts(ctx, workspaceID, message, true, counts[message.ID])
+}
+
+// convertReportWithCounts is convertReport with the comment counts the caller
+// already batched for a page.
+func (s *ReportService) convertReportWithCounts(ctx context.Context, workspaceID string, message *store.ReportMessage, withSharing bool, counts store.ReportCommentCounts) (*v1pb.Report, error) {
 	view := &v1pb.Report{
-		Name:       common.FormatReport(workspaceID, message.ResourceID),
-		Title:      message.Title,
-		Summary:    message.Summary,
-		Format:     &v1pb.ReportFormat{ContentType: message.ContentType, Viewer: reportViewerToV1(report.ViewerOf(message.ContentType))},
-		SizeBytes:  message.SizeBytes,
-		Sha256:     hex.EncodeToString(message.SHA256),
-		Source:     reportSourceToV1(message.Source),
-		CreateTime: timestamppb.New(message.CreatedAt),
+		Name:                   common.FormatReport(workspaceID, message.ResourceID),
+		Title:                  message.Title,
+		Summary:                message.Summary,
+		Format:                 reportFormatToV1(message.ContentType),
+		SizeBytes:              message.SizeBytes,
+		Sha256:                 hex.EncodeToString(message.SHA256),
+		Source:                 reportSourceToV1(message.Source),
+		CreateTime:             timestamppb.New(message.CreatedAt),
+		CommentsEnabled:        message.CommentsEnabled,
+		CommentCount:           counts.Total,
+		UnresolvedCommentCount: counts.Unresolved,
 	}
 	if message.AgentID > 0 {
 		if agent, err := s.store.GetQualityAgentByID(ctx, message.AgentID); err == nil && agent != nil {
@@ -341,24 +383,9 @@ func (s *ReportService) convertReport(ctx context.Context, workspaceID string, m
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case admin:
-		view.ViewerPermissions = []string{
-			string(permission.ReportsManageAll),
-			string(permission.ReportsManage),
-			string(permission.ReportsComment),
-			string(permission.ReportsRead),
-		}
-	case message.OwnerPrincipalID > 0 && int32(currentUserID(ctx)) == message.OwnerPrincipalID:
-		view.ViewerPermissions = []string{
-			string(permission.ReportsManage),
-			string(permission.ReportsComment),
-			string(permission.ReportsRead),
-		}
-	default:
-		view.ViewerPermissions = []string{string(permission.ReportsRead)}
-		view.SharedWithYou = true
-	}
+	view.ViewerPermissions = reportViewerPermissions(int32(currentUserID(ctx)), message, admin)
+	view.SharedWithYou = !admin &&
+		(message.OwnerPrincipalID <= 0 || int32(currentUserID(ctx)) != message.OwnerPrincipalID)
 	if withSharing && (admin || (message.OwnerPrincipalID > 0 && int32(currentUserID(ctx)) == message.OwnerPrincipalID)) {
 		sharing, err := s.reportSharing(ctx, message)
 		if err != nil {
@@ -369,8 +396,28 @@ func (s *ReportService) convertReport(ctx context.Context, workspaceID string, m
 	return view, nil
 }
 
+// reportViewerPermissions is the per-object action answer of one report. The
+// values are the short names the client compares (manageAll, manage, comment,
+// read); a client never derives them from a permission check.
+func reportViewerPermissions(callerID int32, message *store.ReportMessage, admin bool) []string {
+	permissions := make([]string, 0, 4)
+	switch {
+	case admin:
+		permissions = append(permissions, "manageAll", "manage")
+	case message.OwnerPrincipalID > 0 && callerID == message.OwnerPrincipalID:
+		permissions = append(permissions, "manage")
+	default:
+	}
+	if message.CommentsEnabled {
+		permissions = append(permissions, "comment")
+	}
+	return append(permissions, "read")
+}
+
 // reportSharing projects the member list for the owner/administrator. Display
-// names come from the same principal/group rows the picker reads.
+// names come from the same principal/group rows the picker reads. The public
+// link state and the workspace switch ride along so the share dialog can render
+// both blocks from one read.
 func (s *ReportService) reportSharing(ctx context.Context, message *store.ReportMessage) (*v1pb.ReportSharing, error) {
 	shares, err := s.store.ListReportShares(ctx, message.ID)
 	if err != nil {
@@ -395,7 +442,52 @@ func (s *ReportService) reportSharing(ctx context.Context, message *store.Report
 		}
 		sharing.Shares = append(sharing.Shares, view)
 	}
+	link, err := s.store.GetReportShareLink(ctx, message.ID)
+	if err != nil {
+		return nil, err
+	}
+	sharing.Link = reportShareLinkToV1(link, time.Now())
+	settings, err := dataquality.LoadSettings(ctx, s.store)
+	if err != nil {
+		return nil, err
+	}
+	sharing.PublicLinksEnabled = settings.ReportPublicLinksEnabled
 	return sharing, nil
+}
+
+// reportShareLinkToV1 projects the newest link row. Exists is the live answer:
+// an expired or revoked link is reported for the owner to see, but it no longer
+// opens the report.
+func reportShareLinkToV1(link *store.ReportShareLinkMessage, now time.Time) *v1pb.ReportShareLink {
+	if link == nil {
+		return nil
+	}
+	view := &v1pb.ReportShareLink{
+		Exists:      link.Active(now),
+		Fingerprint: link.TokenFingerprint,
+		Revoked:     link.RevokedAt != nil,
+		CreateTime:  timestamppb.New(link.CreatedAt),
+	}
+	if link.ExpiresAt != nil {
+		view.ExpiresAt = timestamppb.New(*link.ExpiresAt)
+	}
+	return view
+}
+
+// reportFormatToV1 projects the format registry's capability descriptor. The
+// client chooses its viewer and anchor codec from this, so a new format needs no
+// client-side content-type table.
+func reportFormatToV1(contentType string) *v1pb.ReportFormat {
+	format, ok := report.FormatForContentType(contentType)
+	if !ok {
+		return &v1pb.ReportFormat{ContentType: contentType, Viewer: v1pb.ReportViewer_REPORT_VIEWER_DOWNLOAD}
+	}
+	return &v1pb.ReportFormat{
+		ContentType: contentType,
+		Viewer:      reportViewerToV1(format.Viewer),
+		AnchorKinds: format.AnchorKinds,
+		MaxBytes:    format.MaxBytes,
+	}
 }
 
 func reportViewerToV1(viewer report.Viewer) v1pb.ReportViewer {
@@ -442,7 +534,7 @@ func convertReportSummariesToV1(workspaceID string, reports []*store.ReportMessa
 			Name:       common.FormatReport(workspaceID, message.ResourceID),
 			Title:      message.Title,
 			Summary:    message.Summary,
-			Format:     &v1pb.ReportFormat{ContentType: message.ContentType, Viewer: reportViewerToV1(report.ViewerOf(message.ContentType))},
+			Format:     reportFormatToV1(message.ContentType),
 			SizeBytes:  message.SizeBytes,
 			Sha256:     hex.EncodeToString(message.SHA256),
 			Source:     reportSourceToV1(message.Source),
@@ -496,6 +588,12 @@ func (s *ReportService) SetReportSharing(ctx context.Context, req *connect.Reque
 	if err != nil {
 		return nil, err
 	}
+	// Read the previous members before the replace so the people who are new to
+	// the report are the ones who get the doorbell.
+	previous, err := s.store.ListReportShares(ctx, message.ID)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the report shares"))
+	}
 	if err := s.store.ReplaceReportShares(ctx, message.ID, members, req.Msg.GetWorkspaceVisible(), int32(currentUserID(ctx))); err != nil {
 		if common.ErrorCode(err) == common.NotFound {
 			return nil, reportNotFound(message.ResourceID)
@@ -503,11 +601,57 @@ func (s *ReportService) SetReportSharing(ctx context.Context, req *connect.Reque
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to update the report sharing"))
 	}
 	message.WorkspaceVisible = req.Msg.GetWorkspaceVisible()
-	view, err := s.convertReport(ctx, workspaceID, message, true)
+	s.notifyNewShares(ctx, workspaceID, message, previous, members)
+	view, err := s.convertReport(ctx, workspaceID, message)
 	if err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(view), nil
+}
+
+// notifyNewShares rings the inbox of every member a sharing write adds. A group
+// is expanded at send time, so the people who are in it now are the ones told;
+// a self-share and a workspace-wide visibility notify nobody.
+func (s *ReportService) notifyNewShares(ctx context.Context, workspaceID string, message *store.ReportMessage, previous []*store.ReportShareMessage, members []string) {
+	existing := make(map[string]bool, len(previous))
+	for _, share := range previous {
+		existing[share.Member] = true
+	}
+	recipients := make(map[int32]bool)
+	for _, member := range members {
+		if existing[member] {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(member, common.UserNamePrefix):
+			id, err := common.GetUserID(member)
+			if err == nil && id > 0 {
+				recipients[int32(id)] = true
+			}
+		case strings.HasPrefix(member, common.GroupPrefix):
+			email, err := common.GetGroupEmail(member)
+			if err != nil {
+				continue
+			}
+			ids, err := s.store.ListGroupPrincipalIDs(ctx, email)
+			if err != nil {
+				slog.Warn("failed to expand a shared group for its notification",
+					slog.String("group", email), log.WithError(err))
+				continue
+			}
+			for _, id := range ids {
+				recipients[id] = true
+			}
+		default:
+		}
+	}
+	reportName := common.FormatReport(workspaceID, message.ResourceID)
+	for recipientID := range recipients {
+		s.notifyReport(ctx, recipientID,
+			fmt.Sprintf("report-share:%s:%d", reportName, recipientID),
+			storepb.ReportNotificationKind_REPORT_NOTIFICATION_KIND_SHARED,
+			workspaceID, message, "", "", false)
+	}
 }
 
 // ListReportShareCandidates searches the members a report can be shared with.
@@ -583,4 +727,205 @@ func (s *ReportService) validateReportShareMembers(ctx context.Context, members 
 		out = append(out, member)
 	}
 	return out, nil
+}
+
+// reportForManagement applies the write gate shared by the sharing and link
+// RPCs: a caller who may not see the report gets NotFound, a reader who is
+// neither its owner nor an administrator gets PermissionDenied.
+func (s *ReportService) reportForManagement(ctx context.Context, name string) (string, *store.ReportMessage, error) {
+	workspaceID, message, err := s.reportResourceID(ctx, name)
+	if err != nil {
+		return "", nil, err
+	}
+	visible, err := s.canViewReport(ctx, message)
+	if err != nil {
+		return "", nil, err
+	}
+	if !visible {
+		return "", nil, reportNotFound(message.ResourceID)
+	}
+	allowed, err := s.callerCanManageReport(ctx, message)
+	if err != nil {
+		return "", nil, err
+	}
+	if !allowed {
+		return "", nil, connect.NewError(connect.CodePermissionDenied,
+			errors.New("managing a report requires its owner or an administrator"))
+	}
+	return workspaceID, message, nil
+}
+
+// CreateReportShareLink mints the report's anonymous link. The workspace switch
+// is checked before anything is written; a second call rotates, which revokes
+// the previous token in the same transaction. The plaintext token is returned
+// once and is redacted from the ledger by its field name.
+func (s *ReportService) CreateReportShareLink(ctx context.Context, req *connect.Request[v1pb.CreateReportShareLinkRequest]) (*connect.Response[v1pb.CreateReportShareLinkResponse], error) {
+	workspaceID, message, err := s.reportForManagement(ctx, req.Msg.GetReport())
+	if err != nil {
+		return nil, err
+	}
+	settings, err := dataquality.LoadSettings(ctx, s.store)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the workspace settings"))
+	}
+	if !settings.ReportPublicLinksEnabled {
+		return nil, connect.NewError(connect.CodeFailedPrecondition,
+			errors.New("public report links are disabled in this workspace"))
+	}
+	expiresAt, err := shareLinkExpiry(req.Msg.GetExpiresAt(), time.Now())
+	if err != nil {
+		return nil, err
+	}
+	token, hash, fingerprint, err := report.NewShareLinkToken()
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	if _, err := s.store.ReplaceReportShareLink(ctx, message.ID, hash, fingerprint, int32(currentUserID(ctx)), expiresAt); err != nil {
+		if common.ErrorCode(err) == common.NotFound {
+			return nil, reportNotFound(message.ResourceID)
+		}
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to create the report share link"))
+	}
+	view, err := s.convertReport(ctx, workspaceID, message)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&v1pb.CreateReportShareLinkResponse{Token: token, Report: view}), nil
+}
+
+// RevokeReportShareLink revokes every live link of a report. Revoking when no
+// link is live is a no-op, and it still answers the current sharing state.
+func (s *ReportService) RevokeReportShareLink(ctx context.Context, req *connect.Request[v1pb.RevokeReportShareLinkRequest]) (*connect.Response[v1pb.RevokeReportShareLinkResponse], error) {
+	workspaceID, message, err := s.reportForManagement(ctx, req.Msg.GetReport())
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.store.RevokeReportShareLink(ctx, message.ID); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to revoke the report share link"))
+	}
+	view, err := s.convertReport(ctx, workspaceID, message)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&v1pb.RevokeReportShareLinkResponse{Report: view}), nil
+}
+
+// shareLinkExpiry validates an owner-requested expiration. No expiration means
+// an unexpiring link; an explicit one must be in the future and inside the
+// deployment's maximum lifetime.
+func shareLinkExpiry(value *timestamppb.Timestamp, now time.Time) (*time.Time, error) {
+	if value == nil {
+		return nil, nil
+	}
+	if err := value.CheckValid(); err != nil {
+		return nil, connectErrorInvalid("expires_at is not a valid timestamp")
+	}
+	expiresAt := value.AsTime()
+	if !expiresAt.After(now) {
+		return nil, connectErrorInvalid("expires_at must be in the future")
+	}
+	if expiresAt.Sub(now) > report.MaxShareLinkLifetime {
+		return nil, connectErrorInvalid("expires_at must be at most %d days from now", int(report.MaxShareLinkLifetime.Hours()/24))
+	}
+	return &expiresAt, nil
+}
+
+// GetSharedReport reads one public link's report metadata without a credential.
+// The answer is the SharedReport whitelist: no resource name, no sharing graph,
+// no content hash and no owner identity beyond a display name.
+func (s *ReportService) GetSharedReport(ctx context.Context, req *connect.Request[v1pb.GetSharedReportRequest]) (*connect.Response[v1pb.SharedReport], error) {
+	message, err := s.sharedReportFor(ctx, req.Msg.GetToken())
+	if err != nil {
+		return nil, err
+	}
+	view := &v1pb.SharedReport{
+		Title:           message.Title,
+		Summary:         message.Summary,
+		Format:          reportFormatToV1(message.ContentType),
+		SizeBytes:       message.SizeBytes,
+		CreateTime:      timestamppb.New(message.CreatedAt),
+		CommentsEnabled: message.CommentsEnabled,
+	}
+	if message.OwnerPrincipalID > 0 {
+		if owner, err := s.store.GetUserByID(ctx, int(message.OwnerPrincipalID)); err == nil && owner != nil {
+			view.OwnerDisplayName = owner.Name
+		}
+	}
+	if message.PeriodStart != nil {
+		view.PeriodStart = timestamppb.New(*message.PeriodStart)
+	}
+	if message.PeriodEnd != nil {
+		view.PeriodEnd = timestamppb.New(*message.PeriodEnd)
+	}
+	return connect.NewResponse(view), nil
+}
+
+// GetSharedReportContent reads one public link's exact bytes. It is the
+// anonymous counterpart of GetReportContent and answers the same NotFound for
+// every refused link.
+func (s *ReportService) GetSharedReportContent(ctx context.Context, req *connect.Request[v1pb.GetSharedReportContentRequest]) (*connect.Response[v1pb.GetSharedReportContentResponse], error) {
+	message, err := s.sharedReportFor(ctx, req.Msg.GetToken())
+	if err != nil {
+		return nil, err
+	}
+	content, err := s.reports.Content(ctx, message)
+	if err != nil {
+		if common.ErrorCode(err) == common.NotFound {
+			return nil, sharedReportNotFound()
+		}
+		return nil, connect.NewError(connect.CodeInternal, errors.New("the report bytes could not be read"))
+	}
+	return connect.NewResponse(&v1pb.GetSharedReportContentResponse{
+		Content:     content,
+		ContentType: message.ContentType,
+	}), nil
+}
+
+// sharedReportFor is the one anonymous gate: per-token budget, then the live
+// link, READY report and workspace switch. Every refusal is the same NotFound
+// so a caller cannot tell an unknown token from a revoked one.
+func (s *ReportService) sharedReportFor(ctx context.Context, token string) (*store.ReportMessage, error) {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return nil, sharedReportNotFound()
+	}
+	hash := report.ShareLinkTokenHash(token)
+	if s.stateCfg != nil && s.stateCfg.ReportShareTokenRequestLimiter != nil {
+		if !s.stateCfg.ReportShareTokenRequestLimiter.Allow(hex.EncodeToString(hash), time.Now()) {
+			return nil, connectThrottled()
+		}
+	}
+	link, err := s.store.GetReportShareLinkByTokenHash(ctx, hash)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to resolve the share link"))
+	}
+	if link == nil {
+		return nil, sharedReportNotFound()
+	}
+	message, err := s.store.GetReportByID(ctx, link.ReportID)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the shared report"))
+	}
+	settings, err := dataquality.LoadSettings(ctx, s.store)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the workspace settings"))
+	}
+	if !report.PublicLinkReachable(message, link, settings.ReportPublicLinksEnabled, time.Now()) {
+		return nil, sharedReportNotFound()
+	}
+	return message, nil
+}
+
+// sharedReportNotFound is the single refusal of the anonymous surface. It names
+// neither the token nor the report.
+func sharedReportNotFound() error {
+	return connect.NewError(connect.CodeNotFound, errors.New("the shared report was not found"))
+}
+
+// connectThrottled answers an exhausted anonymous budget. Retry-After matches
+// the fixed one-minute window every limiter counts over.
+func connectThrottled() error {
+	err := connect.NewError(connect.CodeResourceExhausted, errors.New("too many requests, try again later"))
+	err.Meta().Set("Retry-After", "60")
+	return err
 }

@@ -1,0 +1,23 @@
+syntax = "proto3";
+
+package metaxisdata.store;
+
+option go_package = "generated-go/store";
+
+// This file defines the JSONB payload of the report comment table. The API's
+// metaxisdata.v1.ReportAnchor is the client contract; this shape is what
+// protojson writes into report_comment.anchor_selector, and the comment row's
+// anchor_kind and quoted_text columns carry the other two anchor fields.
+message ReportAnchor {
+  // html: the selection center in the report document's content coordinates.
+  double x = 1;
+  double y = 2;
+  // html: an optional CSS path to the containing element.
+  string path = 3;
+  // markdown: the heading id whose section holds the quote.
+  string section_id = 4;
+  // markdown: the human label of that section.
+  string section_label = 5;
+  int32 block_index = 6;
+  int32 char_offset = 7;
+}

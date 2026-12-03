@@ -8,6 +8,8 @@ import {
   type OpenLineageDetail,
   OpenLineageFailureKind,
   type QualityAgentAskDetail,
+  type ReportDetail,
+  ReportNotificationKind,
   type SchemaSyncDetail,
   SyncTrigger,
 } from "@/types/proto-es/v1/notification_service_pb";
@@ -17,6 +19,11 @@ import {
   qualityAgentPath,
   qualityAgentRouteParams,
 } from "@/utils/qualityAgent";
+import {
+  reportCommentHref,
+  reportPath,
+  reportRouteParams,
+} from "@/utils/report";
 
 /**
  * Everything the UI needs to render one message, as i18n keys and parameters
@@ -275,6 +282,70 @@ function qualityAgentAskText(detail: QualityAgentAskDetail): NotificationText {
   };
 }
 
+/** The report's own page, or the comment's anchor on it. */
+function reportHref(detail: ReportDetail): string | undefined {
+  if (detail.comment !== "") {
+    return reportCommentHref(detail.report, detail.comment);
+  }
+  const params = reportRouteParams(detail.report);
+  return params === undefined
+    ? undefined
+    : reportPath(params.workspace, params.reportId);
+}
+
+/** One report activity: a share, a comment, a reply or a resolution. */
+function reportText(detail: ReportDetail): NotificationText {
+  const title = detail.reportTitle || detail.report;
+  const actor = detail.actorDisplayName || "-";
+  const href = reportHref(detail);
+  switch (detail.kind) {
+    case ReportNotificationKind.SHARED:
+      return {
+        titleKey: "notifications.reportSharedTitle",
+        titleParams: { title },
+        messageKey: "notifications.reportSharedMessage",
+        messageParams: { actor },
+        href,
+      };
+    case ReportNotificationKind.COMMENTED:
+      return {
+        titleKey: "notifications.reportCommentedTitle",
+        titleParams: { title },
+        messageKey: "notifications.reportCommentedMessage",
+        messageParams: { actor, quote: detail.quotedText },
+        href,
+      };
+    case ReportNotificationKind.REPLIED:
+      return {
+        titleKey: "notifications.reportRepliedTitle",
+        titleParams: { title },
+        messageKey: "notifications.reportRepliedMessage",
+        messageParams: { actor },
+        href,
+      };
+    case ReportNotificationKind.RESOLVED:
+      return {
+        titleKey: detail.resolved
+          ? "notifications.reportResolvedTitle"
+          : "notifications.reportReopenedTitle",
+        titleParams: { title },
+        messageKey: detail.resolved
+          ? "notifications.reportResolvedMessage"
+          : "notifications.reportReopenedMessage",
+        messageParams: { actor },
+        href,
+      };
+    default:
+      return {
+        titleKey: "notifications.reportUnknownTitle",
+        titleParams: { title },
+        messageKey: "notifications.reportUnknownMessage",
+        messageParams: {},
+        href,
+      };
+  }
+}
+
 /**
  * Describes one notification in the reader's language. A type or a detail this
  * build does not know degrades to a generic line instead of an empty row, so a
@@ -302,6 +373,11 @@ export function describeNotification(
     case NotificationType.DATA_QUALITY_AGENT:
       if (notification.detail.case === "qualityAgentAsk") {
         return qualityAgentAskText(notification.detail.value);
+      }
+      break;
+    case NotificationType.REPORT:
+      if (notification.detail.case === "report") {
+        return reportText(notification.detail.value);
       }
       break;
     default:

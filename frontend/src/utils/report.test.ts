@@ -4,6 +4,10 @@ import {
   ReportViewer,
 } from "@/types/proto-es/v1/report_service_pb";
 import {
+  publicReportPath,
+  reportCommentAnchorId,
+  reportCommentHref,
+  reportCommentViewerCan,
   reportFileName,
   reportFormatLabelKey,
   reportName,
@@ -126,5 +130,48 @@ describe("reportFileName", () => {
   it("falls back to a generic stem when the title carries no usable characters", () => {
     expect(reportFileName("   ", "text/plain")).toBe("report.txt");
     expect(reportFileName("///", "text/plain")).toBe("report.txt");
+  });
+});
+
+describe("publicReportPath", () => {
+  it("puts the token in one path segment so a share URL is copyable", () => {
+    expect(publicReportPath("7fJt0Q-token")).toBe("/share/7fJt0Q-token");
+  });
+
+  it("escapes a token that would otherwise change the path", () => {
+    expect(publicReportPath("a/b?c")).toBe("/share/a%2Fb%3Fc");
+  });
+});
+
+describe("report comment addressing", () => {
+  it("turns a comment name into its route hash", () => {
+    expect(reportCommentAnchorId("workspaces/ws/reports/r1/comments/c2")).toBe(
+      "comment-c2"
+    );
+    expect(reportCommentAnchorId("")).toBeUndefined();
+  });
+
+  it("builds a report page link with the comment anchor", () => {
+    expect(
+      reportCommentHref(
+        "workspaces/ws/reports/r1",
+        "workspaces/ws/reports/r1/comments/c2"
+      )
+    ).toBe("/reports/ws/r1#comment-c2");
+  });
+
+  it("refuses a name that is not a report or a comment", () => {
+    expect(
+      reportCommentHref("not-a-report", "workspaces/ws/reports/r1/comments/c2")
+    ).toBeUndefined();
+    expect(
+      reportCommentHref("workspaces/ws/reports/r1", "no-comment")
+    ).toBeUndefined();
+  });
+
+  it("answers per-comment actions from the server's list", () => {
+    const comment = { viewerPermissions: ["comment", "edit"] };
+    expect(reportCommentViewerCan(comment, "comment")).toBe(true);
+    expect(reportCommentViewerCan(comment, "delete")).toBe(false);
   });
 });

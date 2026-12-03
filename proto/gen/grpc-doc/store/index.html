@@ -1073,6 +1073,10 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.store.ReportDetail"><span class="badge">M</span>ReportDetail</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.store.SchemaSyncDetail"><span class="badge">M</span>SchemaSyncDetail</a>
                 </li>
               
@@ -1114,6 +1118,10 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.store.ReportNotificationKind"><span class="badge">E</span>ReportNotificationKind</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.store.SyncDatabaseState"><span class="badge">E</span>SyncDatabaseState</a>
                 </li>
               
@@ -1151,6 +1159,21 @@
                 <li>
                   <a href="#metaxisdata.store.Policy.Type"><span class="badge">E</span>Policy.Type</a>
                 </li>
+              
+              
+              
+            </ul>
+          </li>
+        
+          
+          <li>
+            <a href="#store%2freport.proto">store/report.proto</a>
+            <ul>
+              
+                <li>
+                  <a href="#metaxisdata.store.ReportAnchor"><span class="badge">M</span>ReportAnchor</a>
+                </li>
+              
               
               
               
@@ -12350,6 +12373,13 @@ to the event&#39;s suppression window. </p></td>
                   <td><p> </p></td>
                 </tr>
               
+                <tr>
+                  <td>report</td>
+                  <td><a href="#metaxisdata.store.ReportDetail">ReportDetail</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -12577,6 +12607,13 @@ signing secret for DingTalk and Feishu. Empty when the kind is unsigned. </p></t
                 <tr>
                   <td>data_quality_digest</td>
                   <td><a href="#metaxisdata.store.DataQualityDigestDetail">DataQualityDigestDetail</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>report</td>
+                  <td><a href="#metaxisdata.store.ReportDetail">ReportDetail</a></td>
                   <td></td>
                   <td><p> </p></td>
                 </tr>
@@ -12836,6 +12873,73 @@ an in-app audience; the digest has none and is not routed. </p></td>
                   <td>repeated</td>
                   <td><p>Option labels the question offered, bounded by the server. Empty for a
 free-text question. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.store.ReportDetail">ReportDetail</h3>
+        <p>ReportDetail reports one report activity. It carries identities and a bounded</p><p>excerpt only; the client renders the sentence.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>kind</td>
+                  <td><a href="#metaxisdata.store.ReportNotificationKind">ReportNotificationKind</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>report</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/reports/{report} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>report_title</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>actor_display_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The person whose action produced the notification, for display. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>comment</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/reports/{report}/comments/{comment}; empty
+for a share. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>quoted_text</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>A bounded excerpt of the anchored text, for the body line. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>resolved</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>True when the thread was resolved rather than reopened. </p></td>
                 </tr>
               
             </tbody>
@@ -13217,6 +13321,13 @@ the outbound channels subscribed to this type receive it.</p></td>
                 <td><p>A quality agent escalated a session or a proposal to its owner.</p></td>
               </tr>
             
+              <tr>
+                <td>NOTIFICATION_TYPE_REPORT</td>
+                <td>6</td>
+                <td><p>A report was shared with the recipient, or somebody commented on, replied
+to or resolved a comment on a report the recipient can read.</p></td>
+              </tr>
+            
           </tbody>
         </table>
       
@@ -13270,6 +13381,47 @@ the outbound channels subscribed to this type receive it.</p></td>
                 <td><p>The dataset matched no registered instance and was stored as an external
 dataset, so any lineage naming it points at something the registry does not
 describe.</p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.ReportNotificationKind">ReportNotificationKind</h3>
+        <p>ReportNotificationKind is the event a report notification reports.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>REPORT_NOTIFICATION_KIND_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>REPORT_NOTIFICATION_KIND_SHARED</td>
+                <td>1</td>
+                <td><p>The report was shared with the recipient.</p></td>
+              </tr>
+            
+              <tr>
+                <td>REPORT_NOTIFICATION_KIND_COMMENTED</td>
+                <td>2</td>
+                <td><p>Somebody commented on a report the recipient owns or can manage.</p></td>
+              </tr>
+            
+              <tr>
+                <td>REPORT_NOTIFICATION_KIND_REPLIED</td>
+                <td>3</td>
+                <td><p>Somebody replied to the recipient&#39;s comment.</p></td>
+              </tr>
+            
+              <tr>
+                <td>REPORT_NOTIFICATION_KIND_RESOLVED</td>
+                <td>4</td>
+                <td><p>A thread the recipient took part in was resolved or reopened.</p></td>
               </tr>
             
           </tbody>
@@ -13502,6 +13654,86 @@ A binding binds one or more members or groups to a single role. </p></td>
     
       
       <div class="file-heading">
+        <h2 id="store/report.proto">store/report.proto</h2><a href="#title">Top</a>
+      </div>
+      <p></p>
+
+      
+        <h3 id="metaxisdata.store.ReportAnchor">ReportAnchor</h3>
+        <p>This file defines the JSONB payload of the report comment table. The API's</p><p>metaxisdata.v1.ReportAnchor is the client contract; this shape is what</p><p>protojson writes into report_comment.anchor_selector, and the comment row's</p><p>anchor_kind and quoted_text columns carry the other two anchor fields.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>x</td>
+                  <td><a href="#double">double</a></td>
+                  <td></td>
+                  <td><p>html: the selection center in the report document&#39;s content coordinates. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>y</td>
+                  <td><a href="#double">double</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>path</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>html: an optional CSS path to the containing element. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>section_id</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>markdown: the heading id whose section holds the quote. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>section_label</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>markdown: the human label of that section. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>block_index</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>char_offset</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+
+      
+
+      
+
+      
+    
+      
+      <div class="file-heading">
         <h2 id="store/role.proto">store/role.proto</h2><a href="#title">Top</a>
       </div>
       <p></p>
@@ -13710,6 +13942,13 @@ Largest file one upload may store, bytes (default 4 MiB, range 64 KiB-4 MiB). </
                   <td><a href="#int64">int64</a></td>
                   <td></td>
                   <td><p>Bytes one agent may upload per rolling day (default 128 MiB, range 1 MiB-10 GiB). </p></td>
+                </tr>
+              
+                <tr>
+                  <td>report_public_links_enabled</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the workspace allows anonymous public links to reports (default off). </p></td>
                 </tr>
               
             </tbody>

@@ -394,3 +394,23 @@ func TestRenderDataQualityDigestOwnerWithoutDisplayName(t *testing.T) {
 	}), "", time.Now())
 	require.Contains(t, zh.Text, "主要负责人：9（未解决 2 · 失败规则 0）")
 }
+
+// A report notification renders its sentence and deep-links the comment's anchor;
+// a share links the report page itself.
+func TestRenderReportNotification(t *testing.T) {
+	t.Parallel()
+
+	event := &storepb.NotificationDeliveryEvent{
+		Type:   storepb.NotificationType_NOTIFICATION_TYPE_REPORT,
+		Detail: &storepb.NotificationDeliveryEvent_Report{Report: &storepb.ReportDetail{Report: "workspaces/ws/reports/r1", ReportTitle: "Weekly quality", ActorDisplayName: "Ada", QuotedText: "ten percent", Kind: storepb.ReportNotificationKind_REPORT_NOTIFICATION_KIND_COMMENTED}},
+	}
+	rendered := Render("en-US", event, "https://mx.example.com", time.Now())
+	require.Contains(t, rendered.Title, "New comment on Weekly quality")
+	require.Contains(t, rendered.Text, "Ada")
+	require.Equal(t, "https://mx.example.com/reports/ws/r1", rendered.Link)
+
+	event.Detail = &storepb.NotificationDeliveryEvent_Report{Report: &storepb.ReportDetail{Report: "workspaces/ws/reports/r1", ReportTitle: "Weekly quality", Comment: "workspaces/ws/reports/r1/comments/c1", Kind: storepb.ReportNotificationKind_REPORT_NOTIFICATION_KIND_REPLIED}}
+	rendered = Render("zh-CN", event, "https://mx.example.com", time.Now())
+	require.Contains(t, rendered.Title, "批注有新回复")
+	require.Equal(t, "https://mx.example.com/reports/ws/r1#comment-c1", rendered.Link)
+}

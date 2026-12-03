@@ -96,6 +96,27 @@ func TestMarshalAuditMessageRedactsTheDeviceLoginSecret(t *testing.T) {
 	require.Equal(t, "https://mx.example.com/device", raw["verificationUri"])
 }
 
+// CreateReportShareLink returns the public link token exactly once. The ledger
+// records the report it belongs to, never the credential: the field name token
+// is what the redactor matches.
+func TestMarshalAuditMessageRedactsTheReportShareLinkToken(t *testing.T) {
+	t.Parallel()
+
+	structured, raw := audit.MarshalAuditMessage(&v1pb.CreateReportShareLinkResponse{
+		Token: "7fJt0Q-public-token",
+		Report: &v1pb.Report{
+			Name:  "workspaces/ws/reports/abc",
+			Title: "Weekly quality",
+		},
+	})
+	require.NotNil(t, structured)
+	require.Equal(t, audit.RedactedValue, raw["token"])
+	require.NotContains(t, raw, "7fJt0Q-public-token")
+	report, ok := raw["report"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "workspaces/ws/reports/abc", report["name"])
+}
+
 func TestIsSensitiveAuditField(t *testing.T) {
 	t.Parallel()
 

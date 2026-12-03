@@ -80,6 +80,15 @@ type State struct {
 	// address, counted before the bearer check, so an unauthenticated probe is
 	// bounded even though it never becomes a tool call.
 	MCPSourceCallLimiter *WindowLimiter
+	// ReportShareRequestLimiter bounds anonymous public report reads per source
+	// address. A link is meant to be forwarded, so the budget is loose enough
+	// for a shared document read by a group, and tight enough that one caller
+	// cannot crawl the store through tokens it holds.
+	ReportShareRequestLimiter *WindowLimiter
+	// ReportShareTokenRequestLimiter bounds anonymous public report reads per
+	// token digest, so a leaked link cannot be used to drive unbounded work even
+	// from many addresses.
+	ReportShareTokenRequestLimiter *WindowLimiter
 }
 
 func New(m *metrics.Metrics) (*State, error) {
@@ -112,5 +121,7 @@ func New(m *metrics.Metrics) (*State, error) {
 		OAuthAuthorizationRequestStore: NewOAuthAuthorizationRequestStore(),
 		MCPCallLimiter:                 newMCPCallLimiter(),
 		MCPSourceCallLimiter:           newMCPSourceCallLimiter(),
+		ReportShareRequestLimiter:      newReportShareRequestLimiter(),
+		ReportShareTokenRequestLimiter: newReportShareTokenRequestLimiter(),
 	}, nil
 }

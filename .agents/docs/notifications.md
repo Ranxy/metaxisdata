@@ -20,6 +20,7 @@ inbox is always on, and outbound delivery never blocks or rolls back an inbox wr
 | OpenLineage ingestion | A refused request, or a namespace matching no instance | Administrators: API-key auth, no initiating user | `OpenLineageDetail` |
 | Data quality | Issue opened or recovered, execution failure, storm summary, watched target's schema change | Rule owner (administrators when none); failures and storms to administrators only | `DataQualityDetail` |
 | Quality agent | A lead question, a patrol report with failures or new issues, or drafts awaiting review | Agent owner, or administrators when none is set | `QualityAgentAskDetail` (`NOTIFICATION_TYPE_DATA_QUALITY_AGENT`) |
+| Report | A report was shared with a person or their group, or somebody commented on, replied to or resolved a thread on a report they own or commented in | The newly added share recipients (a group is expanded at send time); the report's owner for a new thread; the thread's author for a reply or a resolution | `ReportDetail` (`NOTIFICATION_TYPE_REPORT`) |
 
 A row stores `type + severity + structured detail`, never prose: the frontend renders it
 through i18n, so one row reads in either language and an older client degrades an unknown
@@ -38,6 +39,8 @@ inbox only advances the watermark, so the badge clears while every message stays
 | One message per sync operation, and a database's result within it is **its first result** | Retry does not rewrite the message; a transient failure therefore appears in it |
 | Permanent retention, no TTL | Capacity is a partitioning question, not cleanup |
 | A suppression window defaults to one hour (`NAMESPACE_UNMAPPED`: 24 hours) | One constant, adjustable only together with the database bucket |
+| A report notification carries identities and a bounded excerpt, never the comment body | The inbox is kept forever; the comment text stays in the comment's own row, and the client renders the sentence from the detail |
+| Report notifications are deduplicated by their target, not by a time bucket | A share, a comment, a reply and a resolution are each one event: `report-share:<report>:<recipient>`, `report-comment:<comment>:<recipient>`, `report-comment-resolve:<comment>:<recipient>:<state>`, so a retried request or a re-run cannot ring twice |
 | The first full sync after instance creation notifies, and OpenLineage 4xx refusals and unmapped namespaces both notify administrators | The message points cover every refusal branch plus the resolver |
 | Administrators cannot compose messages by hand | Every body renders from i18n; no free text in a permanent row |
 | The badge counts messages written after the inbox was last opened, not unread messages | The user asks "anything new", not "how many unclicked" |

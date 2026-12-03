@@ -52,6 +52,7 @@ function baseForm(
     agentFileDailyMiB: "",
     sendSampleValuesToLlm: false,
     checkTimeZone: "",
+    reportPublicLinksEnabled: false,
     weeklyDigest: {
       enabled: false,
       dayOfWeek: DayOfWeek.MONDAY,
@@ -112,6 +113,7 @@ describe("settingsToForm", () => {
       agentFileDailyMiB: "128",
       sendSampleValuesToLlm: true,
       checkTimeZone: "Asia/Shanghai",
+      reportPublicLinksEnabled: false,
       // No digest stored yet: show the schedule the server resolves instead.
       weeklyDigest: {
         enabled: false,

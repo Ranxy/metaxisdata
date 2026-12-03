@@ -1013,6 +1013,22 @@
             <ul>
               
                 <li>
+                  <a href="#metaxisdata.v1.CreateReportCommentRequest"><span class="badge">M</span>CreateReportCommentRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.CreateReportShareLinkRequest"><span class="badge">M</span>CreateReportShareLinkRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.CreateReportShareLinkResponse"><span class="badge">M</span>CreateReportShareLinkResponse</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.DeleteReportCommentRequest"><span class="badge">M</span>DeleteReportCommentRequest</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.GetReportContentRequest"><span class="badge">M</span>GetReportContentRequest</a>
                 </li>
               
@@ -1022,6 +1038,26 @@
               
                 <li>
                   <a href="#metaxisdata.v1.GetReportRequest"><span class="badge">M</span>GetReportRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.GetSharedReportContentRequest"><span class="badge">M</span>GetSharedReportContentRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.GetSharedReportContentResponse"><span class="badge">M</span>GetSharedReportContentResponse</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.GetSharedReportRequest"><span class="badge">M</span>GetSharedReportRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ListReportCommentsRequest"><span class="badge">M</span>ListReportCommentsRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ListReportCommentsResponse"><span class="badge">M</span>ListReportCommentsResponse</a>
                 </li>
               
                 <li>
@@ -1045,6 +1081,14 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.v1.ReportAnchor"><span class="badge">M</span>ReportAnchor</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ReportComment"><span class="badge">M</span>ReportComment</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.ReportFormat"><span class="badge">M</span>ReportFormat</a>
                 </li>
               
@@ -1057,11 +1101,35 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.v1.ReportShareLink"><span class="badge">M</span>ReportShareLink</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.ReportSharing"><span class="badge">M</span>ReportSharing</a>
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.v1.ResolveReportCommentRequest"><span class="badge">M</span>ResolveReportCommentRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.RevokeReportShareLinkRequest"><span class="badge">M</span>RevokeReportShareLinkRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.RevokeReportShareLinkResponse"><span class="badge">M</span>RevokeReportShareLinkResponse</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.SetReportSharingRequest"><span class="badge">M</span>SetReportSharingRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.SharedReport"><span class="badge">M</span>SharedReport</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.UpdateReportCommentRequest"><span class="badge">M</span>UpdateReportCommentRequest</a>
                 </li>
               
               
@@ -3004,6 +3072,10 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.v1.ReportDetail"><span class="badge">M</span>ReportDetail</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.RetryNotificationDeliveryRequest"><span class="badge">M</span>RetryNotificationDeliveryRequest</a>
                 </li>
               
@@ -3070,6 +3142,10 @@
               
                 <li>
                   <a href="#metaxisdata.v1.OpenLineageFailureKind"><span class="badge">E</span>OpenLineageFailureKind</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ReportNotificationKind"><span class="badge">E</span>ReportNotificationKind</a>
                 </li>
               
                 <li>
@@ -13205,6 +13281,140 @@ together with provider_name. </p></td>
       <p></p>
 
       
+        <h3 id="metaxisdata.v1.CreateReportCommentRequest">CreateReportCommentRequest</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>parent</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/reports/{report} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>message_body</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The comment text, at most 10,000 characters. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>anchor</td>
+                  <td><a href="#metaxisdata.v1.ReportAnchor">ReportAnchor</a></td>
+                  <td></td>
+                  <td><p>Required on a thread root; omitted on a reply. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>reply_to</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/reports/{report}/comments/{comment}; set to
+answer an existing thread. A reply to a reply is refused. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.CreateReportShareLinkRequest">CreateReportShareLinkRequest</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>report</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/reports/{report} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>expires_at</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p>When the link stops working; unset means it does not expire. The workspace
+settings may cap the accepted lifetime. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.CreateReportShareLinkResponse">CreateReportShareLinkResponse</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>token</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The public link token. It is returned exactly once and is redacted from the
+audit ledger by field name. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>report</td>
+                  <td><a href="#metaxisdata.v1.Report">Report</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.DeleteReportCommentRequest">DeleteReportCommentRequest</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/reports/{report}/comments/{comment} </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="metaxisdata.v1.GetReportContentRequest">GetReportContentRequest</h3>
         <p></p>
 
@@ -13282,6 +13492,163 @@ together with provider_name. </p></td>
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p>Format: workspaces/{workspace}/reports/{report} </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.GetSharedReportContentRequest">GetSharedReportContentRequest</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>token</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.GetSharedReportContentResponse">GetSharedReportContentResponse</h3>
+        <p>GetSharedReportContentResponse carries the linked report's exact bytes.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>content</td>
+                  <td><a href="#bytes">bytes</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>content_type</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.GetSharedReportRequest">GetSharedReportRequest</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>token</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The public link token. It is a POST-body field so it never reaches a URL. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ListReportCommentsRequest">ListReportCommentsRequest</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>parent</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/reports/{report} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>page_size</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>page_token</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>include_resolved</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>False lists only open threads; a resolved thread stays open in this list
+only when this is true. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ListReportCommentsResponse">ListReportCommentsResponse</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>comments</td>
+                  <td><a href="#metaxisdata.v1.ReportComment">ReportComment</a></td>
+                  <td>repeated</td>
+                  <td><p>The roots of the page in creation order, each followed by its replies; a
+reply names its root through parent. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>next_page_token</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
                 </tr>
               
             </tbody>
@@ -13570,6 +13937,220 @@ shared_with_you. </p></td>
 visibility rather than ownership. </p></td>
                 </tr>
               
+                <tr>
+                  <td>comments_enabled</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether new comments may be created on the report. Existing comments stay
+readable either way. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>comment_count</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>How many comment threads and replies the report has, deleted ones excluded. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>unresolved_comment_count</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>How many of the report&#39;s threads are still open. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ReportAnchor">ReportAnchor</h3>
+        <p>ReportAnchor is where one comment points in the report's content. The server</p><p>validates the kind against the format registry and every field's size, but it</p><p>never interprets a coordinate: the client codec owns selection and location.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>kind</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>&#34;markdown&#34; or &#34;html&#34;, one of the format&#39;s registered anchor kinds. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>quote</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The normalized selected text, at most 500 characters. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>section_id</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>markdown: the id of the heading whose section holds the quote. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>section_label</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>markdown: the human label of that section, for example &#34;§ 2 Overview&#34;. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>block_index</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>markdown: the ordinal of the selected block inside the section. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>char_offset</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>markdown: a character offset inside that block, when the codec knows one. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>x</td>
+                  <td><a href="#double">double</a></td>
+                  <td></td>
+                  <td><p>html: the selection center in the report document&#39;s content coordinates. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>y</td>
+                  <td><a href="#double">double</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>path</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>html: an optional CSS path to the containing element. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ReportComment">ReportComment</h3>
+        <p>ReportComment is one anchored comment or one reply in a thread. A comment is</p><p>immutable in its anchor: changing the anchor means writing a new comment.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/reports/{report}/comments/{comment} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>report</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/reports/{report} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>parent</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/reports/{report}/comments/{comment}; empty
+for a thread root. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>author</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: users/{id}; empty when the account no longer exists. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>author_display_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>message_body</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The comment text. The field name is the audit redaction contract: it must
+stay message_body so the permanent ledger never records what was said. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>anchor</td>
+                  <td><a href="#metaxisdata.v1.ReportAnchor">ReportAnchor</a></td>
+                  <td></td>
+                  <td><p>Where the comment points; empty on a reply, which inherits its thread&#39;s
+anchor. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>quoted_text</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>A short excerpt of the anchored text, for a compact card. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>resolved</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>create_time</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>update_time</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>edited</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>True when the body was edited after it was written. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>viewer_permissions</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>What the caller may do with this comment: a subset of comment, edit,
+delete and resolve. The client never guesses from the author or the owner. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -13599,6 +14180,22 @@ visibility rather than ownership. </p></td>
                   <td><a href="#metaxisdata.v1.ReportViewer">ReportViewer</a></td>
                   <td></td>
                   <td><p>How a client should render it. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>anchor_kinds</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p>The anchor kinds this format&#39;s reader can create, for example &#34;markdown&#34;
+or &#34;html&#34;. Empty means the report is read-only. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>max_bytes</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p>The format&#39;s hard size ceiling, so a client can refuse a render before it
+fetches the bytes. </p></td>
                 </tr>
               
             </tbody>
@@ -13684,6 +14281,59 @@ visibility rather than ownership. </p></td>
 
         
       
+        <h3 id="metaxisdata.v1.ReportShareLink">ReportShareLink</h3>
+        <p>ReportShareLink is the state of a report's anonymous link. The token itself</p><p>is never returned again after creation: this is what the owner sees.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>exists</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>True while a link exists that is neither expired nor revoked. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>fingerprint</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>A short fingerprint of the token, so an owner can tell links apart in the
+UI and an operator can match one in a ledger. It is not a token prefix. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>expires_at</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p>When the link stops working; unset means it does not expire. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>revoked</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>True when the newest link was explicitly revoked. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>create_time</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="metaxisdata.v1.ReportSharing">ReportSharing</h3>
         <p>ReportSharing is a report's sharing state. It is returned only to the owner</p><p>and administrators.</p>
 
@@ -13706,6 +14356,100 @@ visibility rather than ownership. </p></td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
                   <td><p>True means every signed-in workspace member may read the report. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>link</td>
+                  <td><a href="#metaxisdata.v1.ReportShareLink">ReportShareLink</a></td>
+                  <td></td>
+                  <td><p>The anonymous public link&#39;s state, when the workspace allows one. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>public_links_enabled</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the workspace has public links switched on. The settings page owns
+the switch; this is the owner-facing read of it. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ResolveReportCommentRequest">ResolveReportCommentRequest</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/reports/{report}/comments/{comment} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>resolved</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>True closes the thread; false reopens it. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.RevokeReportShareLinkRequest">RevokeReportShareLinkRequest</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>report</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/reports/{report} </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.RevokeReportShareLinkResponse">RevokeReportShareLinkResponse</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>report</td>
+                  <td><a href="#metaxisdata.v1.Report">Report</a></td>
+                  <td></td>
+                  <td><p> </p></td>
                 </tr>
               
             </tbody>
@@ -13745,6 +14489,118 @@ canonical users/{id} or groups/{email} string. </p></td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
                   <td><p>True shares the report with every signed-in workspace member. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.SharedReport">SharedReport</h3>
+        <p>SharedReport is the anonymous projection of a report. It is a whitelist, not</p><p>a Report: an anonymous reader never learns the resource id, the sharing graph,</p><p>the content hash, the agent, or any owner identity beyond a display name.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>title</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>summary</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>format</td>
+                  <td><a href="#metaxisdata.v1.ReportFormat">ReportFormat</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>size_bytes</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>owner_display_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The owner&#39;s display name; never an address or a principal id. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>create_time</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>period_start</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>period_end</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>comments_enabled</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether signing in would let the reader comment. The page does not show the
+workspace&#39;s comments to an anonymous reader. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.UpdateReportCommentRequest">UpdateReportCommentRequest</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/reports/{report}/comments/{comment} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>message_body</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
                 </tr>
               
             </tbody>
@@ -13921,6 +14777,83 @@ picker&#39;s directory read: it returns display names and canonical member
 strings, never credentials, and is bounded.</p></td>
               </tr>
             
+              <tr>
+                <td>CreateReportShareLink</td>
+                <td><a href="#metaxisdata.v1.CreateReportShareLinkRequest">CreateReportShareLinkRequest</a></td>
+                <td><a href="#metaxisdata.v1.CreateReportShareLinkResponse">CreateReportShareLinkResponse</a></td>
+                <td><p>Create or rotate the report&#39;s anonymous public link. The owner and
+administrators may create one, and only while the workspace allows public
+links; a second call rotates, so the previous token stops working. The
+token is returned once and is redacted from the audit ledger.</p></td>
+              </tr>
+            
+              <tr>
+                <td>RevokeReportShareLink</td>
+                <td><a href="#metaxisdata.v1.RevokeReportShareLinkRequest">RevokeReportShareLinkRequest</a></td>
+                <td><a href="#metaxisdata.v1.RevokeReportShareLinkResponse">RevokeReportShareLinkResponse</a></td>
+                <td><p>Revoke the report&#39;s public link. Revoking a link that does not exist is a
+no-op, so an owner cannot use this call to probe another report.</p></td>
+              </tr>
+            
+              <tr>
+                <td>GetSharedReport</td>
+                <td><a href="#metaxisdata.v1.GetSharedReportRequest">GetSharedReportRequest</a></td>
+                <td><a href="#metaxisdata.v1.SharedReport">SharedReport</a></td>
+                <td><p>Read a public link&#39;s report without a credential. The token travels in the
+POST body, never in a URL a proxy or access log would record. An invalid,
+expired or revoked token, a deleted report, and a workspace that has public
+links switched off all answer NotFound, so the caller learns nothing.</p></td>
+              </tr>
+            
+              <tr>
+                <td>GetSharedReportContent</td>
+                <td><a href="#metaxisdata.v1.GetSharedReportContentRequest">GetSharedReportContentRequest</a></td>
+                <td><a href="#metaxisdata.v1.GetSharedReportContentResponse">GetSharedReportContentResponse</a></td>
+                <td><p>Read a public link&#39;s exact bytes. Authorized by the token only, and bounded
+like the signed-in content RPC.</p></td>
+              </tr>
+            
+              <tr>
+                <td>ListReportComments</td>
+                <td><a href="#metaxisdata.v1.ListReportCommentsRequest">ListReportCommentsRequest</a></td>
+                <td><a href="#metaxisdata.v1.ListReportCommentsResponse">ListReportCommentsResponse</a></td>
+                <td><p>List one report&#39;s comment threads: the roots in creation order, each with
+its replies. Reading needs only the report&#39;s own read rule.</p></td>
+              </tr>
+            
+              <tr>
+                <td>CreateReportComment</td>
+                <td><a href="#metaxisdata.v1.CreateReportCommentRequest">CreateReportCommentRequest</a></td>
+                <td><a href="#metaxisdata.v1.ReportComment">ReportComment</a></td>
+                <td><p>Create one anchored comment or reply. The caller must be able to read the
+report and the report must have commenting switched on; the write is audited
+and its text is redacted from the ledger by field name.</p></td>
+              </tr>
+            
+              <tr>
+                <td>UpdateReportComment</td>
+                <td><a href="#metaxisdata.v1.UpdateReportCommentRequest">UpdateReportCommentRequest</a></td>
+                <td><a href="#metaxisdata.v1.ReportComment">ReportComment</a></td>
+                <td><p>Edit one&#39;s own comment inside the edit window. The body is audited and
+redacted, and an edited comment is marked as edited on every read.</p></td>
+              </tr>
+            
+              <tr>
+                <td>DeleteReportComment</td>
+                <td><a href="#metaxisdata.v1.DeleteReportCommentRequest">DeleteReportCommentRequest</a></td>
+                <td><a href="#google.protobuf.Empty">.google.protobuf.Empty</a></td>
+                <td><p>Delete one&#39;s own comment; the report&#39;s owner and administrators may delete
+any comment. The row is a tombstone, so a deleted thread stops being listed.</p></td>
+              </tr>
+            
+              <tr>
+                <td>ResolveReportComment</td>
+                <td><a href="#metaxisdata.v1.ResolveReportCommentRequest">ResolveReportCommentRequest</a></td>
+                <td><a href="#metaxisdata.v1.ReportComment">ReportComment</a></td>
+                <td><p>Resolve or reopen one thread. The thread&#39;s author, the report&#39;s owner and
+administrators may resolve it; a reply&#39;s author may not.</p></td>
+              </tr>
+            
           </tbody>
         </table>
 
@@ -13986,6 +14919,76 @@ strings, never credentials, and is bounded.</p></td>
                 <td>GET</td>
                 <td>/v1/{parent=workspaces/*}/reports:shareCandidates</td>
                 <td></td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>CreateReportShareLink</td>
+                <td>POST</td>
+                <td>/v1/{report=workspaces/*/reports/*}:createShareLink</td>
+                <td>*</td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>RevokeReportShareLink</td>
+                <td>POST</td>
+                <td>/v1/{report=workspaces/*/reports/*}:revokeShareLink</td>
+                <td>*</td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>ListReportComments</td>
+                <td>GET</td>
+                <td>/v1/{parent=workspaces/*/reports/*}/comments</td>
+                <td></td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>CreateReportComment</td>
+                <td>POST</td>
+                <td>/v1/{parent=workspaces/*/reports/*}/comments</td>
+                <td>*</td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>UpdateReportComment</td>
+                <td>PATCH</td>
+                <td>/v1/{name=workspaces/*/reports/*/comments/*}</td>
+                <td>*</td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>DeleteReportComment</td>
+                <td>DELETE</td>
+                <td>/v1/{name=workspaces/*/reports/*/comments/*}</td>
+                <td></td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>ResolveReportComment</td>
+                <td>POST</td>
+                <td>/v1/{name=workspaces/*/reports/*/comments/*}:resolve</td>
+                <td>*</td>
               </tr>
               
             
@@ -14889,6 +15892,16 @@ range 0-20. </p></td>
                   <td></td>
                   <td><p>How many bytes one agent may upload in a rolling day. Zero means the default
 (128 MiB); accepted range 0 or 1 MiB-10 GiB. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>report_public_links_enabled</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the workspace allows anonymous public links to reports. Off by
+default: a public link is readable by anyone holding it, so an
+administrator opts in deliberately. Turning it off makes every existing
+link answer NotFound without revoking it. </p></td>
                 </tr>
               
             </tbody>
@@ -38445,6 +39458,13 @@ to retrieve the subsequent page. </p></td>
                   <td><p> </p></td>
                 </tr>
               
+                <tr>
+                  <td>report</td>
+                  <td><a href="#metaxisdata.v1.ReportDetail">ReportDetail</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -39061,6 +40081,73 @@ free-text question. </p></td>
 
         
       
+        <h3 id="metaxisdata.v1.ReportDetail">ReportDetail</h3>
+        <p>ReportDetail reports one report activity. The client renders the sentence</p><p>from the kind and these fields; the server stores no prose.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>kind</td>
+                  <td><a href="#metaxisdata.v1.ReportNotificationKind">ReportNotificationKind</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>report</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/reports/{report} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>report_title</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>actor_display_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The person whose action produced the notification, for display. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>comment</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/reports/{report}/comments/{comment}; empty
+for a share. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>quoted_text</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>A bounded excerpt of the anchored text. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>resolved</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>True when the thread was resolved rather than reopened. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="metaxisdata.v1.RetryNotificationDeliveryRequest">RetryNotificationDeliveryRequest</h3>
         <p></p>
 
@@ -39627,6 +40714,13 @@ channels subscribed to this type receive it.</p></td>
                 <td><p>A quality agent escalated a session or a proposal to its owner.</p></td>
               </tr>
             
+              <tr>
+                <td>NOTIFICATION_TYPE_REPORT</td>
+                <td>6</td>
+                <td><p>A report was shared with the recipient, or somebody commented on, replied
+to or resolved a comment on a report the recipient can read.</p></td>
+              </tr>
+            
           </tbody>
         </table>
       
@@ -39681,6 +40775,47 @@ channels subscribed to this type receive it.</p></td>
 dataset, so any lineage naming it points at something the registry does not
 describe. Check the instance&#39;s data source host and port, or add a
 namespace mapping.</p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.v1.ReportNotificationKind">ReportNotificationKind</h3>
+        <p>ReportNotificationKind is the event a report notification reports.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>REPORT_NOTIFICATION_KIND_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>REPORT_NOTIFICATION_KIND_SHARED</td>
+                <td>1</td>
+                <td><p>The report was shared with the recipient.</p></td>
+              </tr>
+            
+              <tr>
+                <td>REPORT_NOTIFICATION_KIND_COMMENTED</td>
+                <td>2</td>
+                <td><p>Somebody commented on a report the recipient owns or can manage.</p></td>
+              </tr>
+            
+              <tr>
+                <td>REPORT_NOTIFICATION_KIND_REPLIED</td>
+                <td>3</td>
+                <td><p>Somebody replied to the recipient&#39;s comment.</p></td>
+              </tr>
+            
+              <tr>
+                <td>REPORT_NOTIFICATION_KIND_RESOLVED</td>
+                <td>4</td>
+                <td><p>A thread the recipient took part in was resolved or reopened.</p></td>
               </tr>
             
           </tbody>

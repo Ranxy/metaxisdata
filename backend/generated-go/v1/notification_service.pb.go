@@ -45,6 +45,9 @@ const (
 	NotificationType_NOTIFICATION_TYPE_DATA_QUALITY_DIGEST NotificationType = 4
 	// A quality agent escalated a session or a proposal to its owner.
 	NotificationType_NOTIFICATION_TYPE_DATA_QUALITY_AGENT NotificationType = 5
+	// A report was shared with the recipient, or somebody commented on, replied
+	// to or resolved a comment on a report the recipient can read.
+	NotificationType_NOTIFICATION_TYPE_REPORT NotificationType = 6
 )
 
 // Enum value maps for NotificationType.
@@ -56,6 +59,7 @@ var (
 		3: "NOTIFICATION_TYPE_DATA_QUALITY",
 		4: "NOTIFICATION_TYPE_DATA_QUALITY_DIGEST",
 		5: "NOTIFICATION_TYPE_DATA_QUALITY_AGENT",
+		6: "NOTIFICATION_TYPE_REPORT",
 	}
 	NotificationType_value = map[string]int32{
 		"NOTIFICATION_TYPE_UNSPECIFIED":         0,
@@ -64,6 +68,7 @@ var (
 		"NOTIFICATION_TYPE_DATA_QUALITY":        3,
 		"NOTIFICATION_TYPE_DATA_QUALITY_DIGEST": 4,
 		"NOTIFICATION_TYPE_DATA_QUALITY_AGENT":  5,
+		"NOTIFICATION_TYPE_REPORT":              6,
 	}
 )
 
@@ -518,6 +523,66 @@ func (NotificationDeliveryState) EnumDescriptor() ([]byte, []int) {
 	return file_v1_notification_service_proto_rawDescGZIP(), []int{7}
 }
 
+// ReportNotificationKind is the event a report notification reports.
+type ReportNotificationKind int32
+
+const (
+	ReportNotificationKind_REPORT_NOTIFICATION_KIND_UNSPECIFIED ReportNotificationKind = 0
+	// The report was shared with the recipient.
+	ReportNotificationKind_REPORT_NOTIFICATION_KIND_SHARED ReportNotificationKind = 1
+	// Somebody commented on a report the recipient owns or can manage.
+	ReportNotificationKind_REPORT_NOTIFICATION_KIND_COMMENTED ReportNotificationKind = 2
+	// Somebody replied to the recipient's comment.
+	ReportNotificationKind_REPORT_NOTIFICATION_KIND_REPLIED ReportNotificationKind = 3
+	// A thread the recipient took part in was resolved or reopened.
+	ReportNotificationKind_REPORT_NOTIFICATION_KIND_RESOLVED ReportNotificationKind = 4
+)
+
+// Enum value maps for ReportNotificationKind.
+var (
+	ReportNotificationKind_name = map[int32]string{
+		0: "REPORT_NOTIFICATION_KIND_UNSPECIFIED",
+		1: "REPORT_NOTIFICATION_KIND_SHARED",
+		2: "REPORT_NOTIFICATION_KIND_COMMENTED",
+		3: "REPORT_NOTIFICATION_KIND_REPLIED",
+		4: "REPORT_NOTIFICATION_KIND_RESOLVED",
+	}
+	ReportNotificationKind_value = map[string]int32{
+		"REPORT_NOTIFICATION_KIND_UNSPECIFIED": 0,
+		"REPORT_NOTIFICATION_KIND_SHARED":      1,
+		"REPORT_NOTIFICATION_KIND_COMMENTED":   2,
+		"REPORT_NOTIFICATION_KIND_REPLIED":     3,
+		"REPORT_NOTIFICATION_KIND_RESOLVED":    4,
+	}
+)
+
+func (x ReportNotificationKind) Enum() *ReportNotificationKind {
+	p := new(ReportNotificationKind)
+	*p = x
+	return p
+}
+
+func (x ReportNotificationKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ReportNotificationKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_v1_notification_service_proto_enumTypes[8].Descriptor()
+}
+
+func (ReportNotificationKind) Type() protoreflect.EnumType {
+	return &file_v1_notification_service_proto_enumTypes[8]
+}
+
+func (x ReportNotificationKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ReportNotificationKind.Descriptor instead.
+func (ReportNotificationKind) EnumDescriptor() ([]byte, []int) {
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{8}
+}
+
 // Notification is one in-app message for one recipient.
 type Notification struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -539,6 +604,7 @@ type Notification struct {
 	//	*Notification_Openlineage
 	//	*Notification_DataQuality
 	//	*Notification_QualityAgentAsk
+	//	*Notification_Report
 	Detail        isNotification_Detail `protobuf_oneof:"detail"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -652,6 +718,15 @@ func (x *Notification) GetQualityAgentAsk() *QualityAgentAskDetail {
 	return nil
 }
 
+func (x *Notification) GetReport() *ReportDetail {
+	if x != nil {
+		if x, ok := x.Detail.(*Notification_Report); ok {
+			return x.Report
+		}
+	}
+	return nil
+}
+
 type isNotification_Detail interface {
 	isNotification_Detail()
 }
@@ -672,6 +747,10 @@ type Notification_QualityAgentAsk struct {
 	QualityAgentAsk *QualityAgentAskDetail `protobuf:"bytes,10,opt,name=quality_agent_ask,json=qualityAgentAsk,proto3,oneof"`
 }
 
+type Notification_Report struct {
+	Report *ReportDetail `protobuf:"bytes,11,opt,name=report,proto3,oneof"`
+}
+
 func (*Notification_SchemaSync) isNotification_Detail() {}
 
 func (*Notification_Openlineage) isNotification_Detail() {}
@@ -679,6 +758,8 @@ func (*Notification_Openlineage) isNotification_Detail() {}
 func (*Notification_DataQuality) isNotification_Detail() {}
 
 func (*Notification_QualityAgentAsk) isNotification_Detail() {}
+
+func (*Notification_Report) isNotification_Detail() {}
 
 // SchemaSyncDetail reports one sync operation: the instance metadata step plus
 // every database that operation queued.
@@ -3665,11 +3746,111 @@ func (x *DeleteNotificationRouteRequest) GetName() string {
 	return ""
 }
 
+// ReportDetail reports one report activity. The client renders the sentence
+// from the kind and these fields; the server stores no prose.
+type ReportDetail struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Kind  ReportNotificationKind `protobuf:"varint,1,opt,name=kind,proto3,enum=metaxisdata.v1.ReportNotificationKind" json:"kind,omitempty"`
+	// Format: workspaces/{workspace}/reports/{report}
+	Report      string `protobuf:"bytes,2,opt,name=report,proto3" json:"report,omitempty"`
+	ReportTitle string `protobuf:"bytes,3,opt,name=report_title,json=reportTitle,proto3" json:"report_title,omitempty"`
+	// The person whose action produced the notification, for display.
+	ActorDisplayName string `protobuf:"bytes,4,opt,name=actor_display_name,json=actorDisplayName,proto3" json:"actor_display_name,omitempty"`
+	// Format: workspaces/{workspace}/reports/{report}/comments/{comment}; empty
+	// for a share.
+	Comment string `protobuf:"bytes,5,opt,name=comment,proto3" json:"comment,omitempty"`
+	// A bounded excerpt of the anchored text.
+	QuotedText string `protobuf:"bytes,6,opt,name=quoted_text,json=quotedText,proto3" json:"quoted_text,omitempty"`
+	// True when the thread was resolved rather than reopened.
+	Resolved      bool `protobuf:"varint,7,opt,name=resolved,proto3" json:"resolved,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportDetail) Reset() {
+	*x = ReportDetail{}
+	mi := &file_v1_notification_service_proto_msgTypes[46]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportDetail) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportDetail) ProtoMessage() {}
+
+func (x *ReportDetail) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_notification_service_proto_msgTypes[46]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportDetail.ProtoReflect.Descriptor instead.
+func (*ReportDetail) Descriptor() ([]byte, []int) {
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{46}
+}
+
+func (x *ReportDetail) GetKind() ReportNotificationKind {
+	if x != nil {
+		return x.Kind
+	}
+	return ReportNotificationKind_REPORT_NOTIFICATION_KIND_UNSPECIFIED
+}
+
+func (x *ReportDetail) GetReport() string {
+	if x != nil {
+		return x.Report
+	}
+	return ""
+}
+
+func (x *ReportDetail) GetReportTitle() string {
+	if x != nil {
+		return x.ReportTitle
+	}
+	return ""
+}
+
+func (x *ReportDetail) GetActorDisplayName() string {
+	if x != nil {
+		return x.ActorDisplayName
+	}
+	return ""
+}
+
+func (x *ReportDetail) GetComment() string {
+	if x != nil {
+		return x.Comment
+	}
+	return ""
+}
+
+func (x *ReportDetail) GetQuotedText() string {
+	if x != nil {
+		return x.QuotedText
+	}
+	return ""
+}
+
+func (x *ReportDetail) GetResolved() bool {
+	if x != nil {
+		return x.Resolved
+	}
+	return false
+}
+
 var File_v1_notification_service_proto protoreflect.FileDescriptor
 
 const file_v1_notification_service_proto_rawDesc = "" +
 	"\n" +
-	"\x1dv1/notification_service.proto\x12\x0emetaxisdata.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x17google/api/client.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x13v1/annotation.proto\x1a\x1dv1/data_quality_service.proto\"\xdc\x04\n" +
+	"\x1dv1/notification_service.proto\x12\x0emetaxisdata.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x17google/api/client.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x13v1/annotation.proto\x1a\x1dv1/data_quality_service.proto\"\x94\x05\n" +
 	"\fNotification\x12\x17\n" +
 	"\x04name\x18\x01 \x01(\tB\x03\xe0A\x03R\x04name\x12@\n" +
 	"\vcreate_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampB\x03\xe0A\x03R\n" +
@@ -3682,7 +3863,8 @@ const file_v1_notification_service_proto_rawDesc = "" +
 	"\vopenlineage\x18\a \x01(\v2!.metaxisdata.v1.OpenLineageDetailH\x00R\vopenlineage\x12F\n" +
 	"\fdata_quality\x18\b \x01(\v2!.metaxisdata.v1.DataQualityDetailH\x00R\vdataQuality\x12S\n" +
 	"\x11quality_agent_ask\x18\n" +
-	" \x01(\v2%.metaxisdata.v1.QualityAgentAskDetailH\x00R\x0fqualityAgentAskB\b\n" +
+	" \x01(\v2%.metaxisdata.v1.QualityAgentAskDetailH\x00R\x0fqualityAgentAsk\x126\n" +
+	"\x06report\x18\v \x01(\v2\x1c.metaxisdata.v1.ReportDetailH\x00R\x06reportB\b\n" +
 	"\x06detail\"\xec\x02\n" +
 	"\x10SchemaSyncDetail\x12\x1a\n" +
 	"\binstance\x18\x01 \x01(\tR\binstance\x12%\n" +
@@ -3908,14 +4090,24 @@ const file_v1_notification_service_proto_rawDesc = "" +
 	"\vupdate_mask\x18\x02 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
 	"updateMask\"9\n" +
 	"\x1eDeleteNotificationRouteRequest\x12\x17\n" +
-	"\x04name\x18\x01 \x01(\tB\x03\xe0A\x02R\x04name*\xf4\x01\n" +
+	"\x04name\x18\x01 \x01(\tB\x03\xe0A\x02R\x04name\"\x8a\x02\n" +
+	"\fReportDetail\x12:\n" +
+	"\x04kind\x18\x01 \x01(\x0e2&.metaxisdata.v1.ReportNotificationKindR\x04kind\x12\x16\n" +
+	"\x06report\x18\x02 \x01(\tR\x06report\x12!\n" +
+	"\freport_title\x18\x03 \x01(\tR\vreportTitle\x12,\n" +
+	"\x12actor_display_name\x18\x04 \x01(\tR\x10actorDisplayName\x12\x18\n" +
+	"\acomment\x18\x05 \x01(\tR\acomment\x12\x1f\n" +
+	"\vquoted_text\x18\x06 \x01(\tR\n" +
+	"quotedText\x12\x1a\n" +
+	"\bresolved\x18\a \x01(\bR\bresolved*\x92\x02\n" +
 	"\x10NotificationType\x12!\n" +
 	"\x1dNOTIFICATION_TYPE_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dNOTIFICATION_TYPE_SCHEMA_SYNC\x10\x01\x12!\n" +
 	"\x1dNOTIFICATION_TYPE_OPENLINEAGE\x10\x02\x12\"\n" +
 	"\x1eNOTIFICATION_TYPE_DATA_QUALITY\x10\x03\x12)\n" +
 	"%NOTIFICATION_TYPE_DATA_QUALITY_DIGEST\x10\x04\x12(\n" +
-	"$NOTIFICATION_TYPE_DATA_QUALITY_AGENT\x10\x05*\xa1\x01\n" +
+	"$NOTIFICATION_TYPE_DATA_QUALITY_AGENT\x10\x05\x12\x1c\n" +
+	"\x18NOTIFICATION_TYPE_REPORT\x10\x06*\xa1\x01\n" +
 	"\x14NotificationSeverity\x12%\n" +
 	"!NOTIFICATION_SEVERITY_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aNOTIFICATION_SEVERITY_INFO\x10\x01\x12!\n" +
@@ -3957,7 +4149,13 @@ const file_v1_notification_service_proto_rawDesc = "" +
 	"#NOTIFICATION_DELIVERY_STATE_PENDING\x10\x01\x12'\n" +
 	"#NOTIFICATION_DELIVERY_STATE_SENDING\x10\x02\x12$\n" +
 	" NOTIFICATION_DELIVERY_STATE_SENT\x10\x03\x12$\n" +
-	" NOTIFICATION_DELIVERY_STATE_DEAD\x10\x042\xa9\x1f\n" +
+	" NOTIFICATION_DELIVERY_STATE_DEAD\x10\x04*\xdc\x01\n" +
+	"\x16ReportNotificationKind\x12(\n" +
+	"$REPORT_NOTIFICATION_KIND_UNSPECIFIED\x10\x00\x12#\n" +
+	"\x1fREPORT_NOTIFICATION_KIND_SHARED\x10\x01\x12&\n" +
+	"\"REPORT_NOTIFICATION_KIND_COMMENTED\x10\x02\x12$\n" +
+	" REPORT_NOTIFICATION_KIND_REPLIED\x10\x03\x12%\n" +
+	"!REPORT_NOTIFICATION_KIND_RESOLVED\x10\x042\xa9\x1f\n" +
 	"\x13NotificationService\x12\xa2\x01\n" +
 	"\x11ListNotifications\x12(.metaxisdata.v1.ListNotificationsRequest\x1a).metaxisdata.v1.ListNotificationsResponse\"8\xdaA\x06parent\x82\xd3\xe4\x93\x02)\x12'/v1/{parent=workspaces/*}/notifications\x12\xc0\x01\n" +
 	"\x1aGetUnreadNotificationCount\x121.metaxisdata.v1.GetUnreadNotificationCountRequest\x1a2.metaxisdata.v1.GetUnreadNotificationCountResponse\";\x82\xd3\xe4\x93\x025\x123/v1/{parent=workspaces/*}/notifications:unreadCount\x12\x9a\x01\n" +
@@ -3992,8 +4190,8 @@ func file_v1_notification_service_proto_rawDescGZIP() []byte {
 	return file_v1_notification_service_proto_rawDescData
 }
 
-var file_v1_notification_service_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
-var file_v1_notification_service_proto_msgTypes = make([]protoimpl.MessageInfo, 46)
+var file_v1_notification_service_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
+var file_v1_notification_service_proto_msgTypes = make([]protoimpl.MessageInfo, 47)
 var file_v1_notification_service_proto_goTypes = []any{
 	(NotificationType)(0),                      // 0: metaxisdata.v1.NotificationType
 	(NotificationSeverity)(0),                  // 1: metaxisdata.v1.NotificationSeverity
@@ -4003,158 +4201,162 @@ var file_v1_notification_service_proto_goTypes = []any{
 	(DataQualityNotificationKind)(0),           // 5: metaxisdata.v1.DataQualityNotificationKind
 	(NotificationChannelKind)(0),               // 6: metaxisdata.v1.NotificationChannelKind
 	(NotificationDeliveryState)(0),             // 7: metaxisdata.v1.NotificationDeliveryState
-	(*Notification)(nil),                       // 8: metaxisdata.v1.Notification
-	(*SchemaSyncDetail)(nil),                   // 9: metaxisdata.v1.SchemaSyncDetail
-	(*SyncDatabaseResult)(nil),                 // 10: metaxisdata.v1.SyncDatabaseResult
-	(*OpenLineageDetail)(nil),                  // 11: metaxisdata.v1.OpenLineageDetail
-	(*QualityAgentAskDetail)(nil),              // 12: metaxisdata.v1.QualityAgentAskDetail
-	(*ListNotificationsRequest)(nil),           // 13: metaxisdata.v1.ListNotificationsRequest
-	(*ListNotificationsResponse)(nil),          // 14: metaxisdata.v1.ListNotificationsResponse
-	(*GetUnreadNotificationCountRequest)(nil),  // 15: metaxisdata.v1.GetUnreadNotificationCountRequest
-	(*GetUnreadNotificationCountResponse)(nil), // 16: metaxisdata.v1.GetUnreadNotificationCountResponse
-	(*MarkNotificationsSeenRequest)(nil),       // 17: metaxisdata.v1.MarkNotificationsSeenRequest
-	(*BatchMarkNotificationsReadRequest)(nil),  // 18: metaxisdata.v1.BatchMarkNotificationsReadRequest
-	(*MarkAllNotificationsReadRequest)(nil),    // 19: metaxisdata.v1.MarkAllNotificationsReadRequest
-	(*DeleteNotificationRequest)(nil),          // 20: metaxisdata.v1.DeleteNotificationRequest
-	(*SubscribeNotificationsRequest)(nil),      // 21: metaxisdata.v1.SubscribeNotificationsRequest
-	(*SubscribeNotificationsResponse)(nil),     // 22: metaxisdata.v1.SubscribeNotificationsResponse
-	(*NotificationEvent)(nil),                  // 23: metaxisdata.v1.NotificationEvent
-	(*KeepAlive)(nil),                          // 24: metaxisdata.v1.KeepAlive
-	(*DataQualityDetail)(nil),                  // 25: metaxisdata.v1.DataQualityDetail
-	(*NotificationChannel)(nil),                // 26: metaxisdata.v1.NotificationChannel
-	(*NotificationChannelConfig)(nil),          // 27: metaxisdata.v1.NotificationChannelConfig
-	(*WebhookChannelConfig)(nil),               // 28: metaxisdata.v1.WebhookChannelConfig
-	(*DingTalkChannelConfig)(nil),              // 29: metaxisdata.v1.DingTalkChannelConfig
-	(*WeComChannelConfig)(nil),                 // 30: metaxisdata.v1.WeComChannelConfig
-	(*FeishuChannelConfig)(nil),                // 31: metaxisdata.v1.FeishuChannelConfig
-	(*EmailChannelConfig)(nil),                 // 32: metaxisdata.v1.EmailChannelConfig
-	(*NotificationChannelSecret)(nil),          // 33: metaxisdata.v1.NotificationChannelSecret
-	(*NotificationDelivery)(nil),               // 34: metaxisdata.v1.NotificationDelivery
-	(*ListNotificationChannelsRequest)(nil),    // 35: metaxisdata.v1.ListNotificationChannelsRequest
-	(*ListNotificationChannelsResponse)(nil),   // 36: metaxisdata.v1.ListNotificationChannelsResponse
-	(*GetNotificationChannelRequest)(nil),      // 37: metaxisdata.v1.GetNotificationChannelRequest
-	(*CreateNotificationChannelRequest)(nil),   // 38: metaxisdata.v1.CreateNotificationChannelRequest
-	(*UpdateNotificationChannelRequest)(nil),   // 39: metaxisdata.v1.UpdateNotificationChannelRequest
-	(*DeleteNotificationChannelRequest)(nil),   // 40: metaxisdata.v1.DeleteNotificationChannelRequest
-	(*TestNotificationChannelRequest)(nil),     // 41: metaxisdata.v1.TestNotificationChannelRequest
-	(*TestNotificationChannelResponse)(nil),    // 42: metaxisdata.v1.TestNotificationChannelResponse
-	(*ListNotificationDeliveriesRequest)(nil),  // 43: metaxisdata.v1.ListNotificationDeliveriesRequest
-	(*ListNotificationDeliveriesResponse)(nil), // 44: metaxisdata.v1.ListNotificationDeliveriesResponse
-	(*RetryNotificationDeliveryRequest)(nil),   // 45: metaxisdata.v1.RetryNotificationDeliveryRequest
-	(*NotificationRoute)(nil),                  // 46: metaxisdata.v1.NotificationRoute
-	(*NotificationRouteMatch)(nil),             // 47: metaxisdata.v1.NotificationRouteMatch
-	(*ListNotificationRoutesRequest)(nil),      // 48: metaxisdata.v1.ListNotificationRoutesRequest
-	(*ListNotificationRoutesResponse)(nil),     // 49: metaxisdata.v1.ListNotificationRoutesResponse
-	(*GetNotificationRouteRequest)(nil),        // 50: metaxisdata.v1.GetNotificationRouteRequest
-	(*CreateNotificationRouteRequest)(nil),     // 51: metaxisdata.v1.CreateNotificationRouteRequest
-	(*UpdateNotificationRouteRequest)(nil),     // 52: metaxisdata.v1.UpdateNotificationRouteRequest
-	(*DeleteNotificationRouteRequest)(nil),     // 53: metaxisdata.v1.DeleteNotificationRouteRequest
-	(*timestamppb.Timestamp)(nil),              // 54: google.protobuf.Timestamp
-	(QualityStatus)(0),                         // 55: metaxisdata.v1.QualityStatus
-	(QualitySeverity)(0),                       // 56: metaxisdata.v1.QualitySeverity
-	(*fieldmaskpb.FieldMask)(nil),              // 57: google.protobuf.FieldMask
-	(*emptypb.Empty)(nil),                      // 58: google.protobuf.Empty
+	(ReportNotificationKind)(0),                // 8: metaxisdata.v1.ReportNotificationKind
+	(*Notification)(nil),                       // 9: metaxisdata.v1.Notification
+	(*SchemaSyncDetail)(nil),                   // 10: metaxisdata.v1.SchemaSyncDetail
+	(*SyncDatabaseResult)(nil),                 // 11: metaxisdata.v1.SyncDatabaseResult
+	(*OpenLineageDetail)(nil),                  // 12: metaxisdata.v1.OpenLineageDetail
+	(*QualityAgentAskDetail)(nil),              // 13: metaxisdata.v1.QualityAgentAskDetail
+	(*ListNotificationsRequest)(nil),           // 14: metaxisdata.v1.ListNotificationsRequest
+	(*ListNotificationsResponse)(nil),          // 15: metaxisdata.v1.ListNotificationsResponse
+	(*GetUnreadNotificationCountRequest)(nil),  // 16: metaxisdata.v1.GetUnreadNotificationCountRequest
+	(*GetUnreadNotificationCountResponse)(nil), // 17: metaxisdata.v1.GetUnreadNotificationCountResponse
+	(*MarkNotificationsSeenRequest)(nil),       // 18: metaxisdata.v1.MarkNotificationsSeenRequest
+	(*BatchMarkNotificationsReadRequest)(nil),  // 19: metaxisdata.v1.BatchMarkNotificationsReadRequest
+	(*MarkAllNotificationsReadRequest)(nil),    // 20: metaxisdata.v1.MarkAllNotificationsReadRequest
+	(*DeleteNotificationRequest)(nil),          // 21: metaxisdata.v1.DeleteNotificationRequest
+	(*SubscribeNotificationsRequest)(nil),      // 22: metaxisdata.v1.SubscribeNotificationsRequest
+	(*SubscribeNotificationsResponse)(nil),     // 23: metaxisdata.v1.SubscribeNotificationsResponse
+	(*NotificationEvent)(nil),                  // 24: metaxisdata.v1.NotificationEvent
+	(*KeepAlive)(nil),                          // 25: metaxisdata.v1.KeepAlive
+	(*DataQualityDetail)(nil),                  // 26: metaxisdata.v1.DataQualityDetail
+	(*NotificationChannel)(nil),                // 27: metaxisdata.v1.NotificationChannel
+	(*NotificationChannelConfig)(nil),          // 28: metaxisdata.v1.NotificationChannelConfig
+	(*WebhookChannelConfig)(nil),               // 29: metaxisdata.v1.WebhookChannelConfig
+	(*DingTalkChannelConfig)(nil),              // 30: metaxisdata.v1.DingTalkChannelConfig
+	(*WeComChannelConfig)(nil),                 // 31: metaxisdata.v1.WeComChannelConfig
+	(*FeishuChannelConfig)(nil),                // 32: metaxisdata.v1.FeishuChannelConfig
+	(*EmailChannelConfig)(nil),                 // 33: metaxisdata.v1.EmailChannelConfig
+	(*NotificationChannelSecret)(nil),          // 34: metaxisdata.v1.NotificationChannelSecret
+	(*NotificationDelivery)(nil),               // 35: metaxisdata.v1.NotificationDelivery
+	(*ListNotificationChannelsRequest)(nil),    // 36: metaxisdata.v1.ListNotificationChannelsRequest
+	(*ListNotificationChannelsResponse)(nil),   // 37: metaxisdata.v1.ListNotificationChannelsResponse
+	(*GetNotificationChannelRequest)(nil),      // 38: metaxisdata.v1.GetNotificationChannelRequest
+	(*CreateNotificationChannelRequest)(nil),   // 39: metaxisdata.v1.CreateNotificationChannelRequest
+	(*UpdateNotificationChannelRequest)(nil),   // 40: metaxisdata.v1.UpdateNotificationChannelRequest
+	(*DeleteNotificationChannelRequest)(nil),   // 41: metaxisdata.v1.DeleteNotificationChannelRequest
+	(*TestNotificationChannelRequest)(nil),     // 42: metaxisdata.v1.TestNotificationChannelRequest
+	(*TestNotificationChannelResponse)(nil),    // 43: metaxisdata.v1.TestNotificationChannelResponse
+	(*ListNotificationDeliveriesRequest)(nil),  // 44: metaxisdata.v1.ListNotificationDeliveriesRequest
+	(*ListNotificationDeliveriesResponse)(nil), // 45: metaxisdata.v1.ListNotificationDeliveriesResponse
+	(*RetryNotificationDeliveryRequest)(nil),   // 46: metaxisdata.v1.RetryNotificationDeliveryRequest
+	(*NotificationRoute)(nil),                  // 47: metaxisdata.v1.NotificationRoute
+	(*NotificationRouteMatch)(nil),             // 48: metaxisdata.v1.NotificationRouteMatch
+	(*ListNotificationRoutesRequest)(nil),      // 49: metaxisdata.v1.ListNotificationRoutesRequest
+	(*ListNotificationRoutesResponse)(nil),     // 50: metaxisdata.v1.ListNotificationRoutesResponse
+	(*GetNotificationRouteRequest)(nil),        // 51: metaxisdata.v1.GetNotificationRouteRequest
+	(*CreateNotificationRouteRequest)(nil),     // 52: metaxisdata.v1.CreateNotificationRouteRequest
+	(*UpdateNotificationRouteRequest)(nil),     // 53: metaxisdata.v1.UpdateNotificationRouteRequest
+	(*DeleteNotificationRouteRequest)(nil),     // 54: metaxisdata.v1.DeleteNotificationRouteRequest
+	(*ReportDetail)(nil),                       // 55: metaxisdata.v1.ReportDetail
+	(*timestamppb.Timestamp)(nil),              // 56: google.protobuf.Timestamp
+	(QualityStatus)(0),                         // 57: metaxisdata.v1.QualityStatus
+	(QualitySeverity)(0),                       // 58: metaxisdata.v1.QualitySeverity
+	(*fieldmaskpb.FieldMask)(nil),              // 59: google.protobuf.FieldMask
+	(*emptypb.Empty)(nil),                      // 60: google.protobuf.Empty
 }
 var file_v1_notification_service_proto_depIdxs = []int32{
-	54, // 0: metaxisdata.v1.Notification.create_time:type_name -> google.protobuf.Timestamp
+	56, // 0: metaxisdata.v1.Notification.create_time:type_name -> google.protobuf.Timestamp
 	0,  // 1: metaxisdata.v1.Notification.type:type_name -> metaxisdata.v1.NotificationType
 	1,  // 2: metaxisdata.v1.Notification.severity:type_name -> metaxisdata.v1.NotificationSeverity
-	54, // 3: metaxisdata.v1.Notification.read_time:type_name -> google.protobuf.Timestamp
-	9,  // 4: metaxisdata.v1.Notification.schema_sync:type_name -> metaxisdata.v1.SchemaSyncDetail
-	11, // 5: metaxisdata.v1.Notification.openlineage:type_name -> metaxisdata.v1.OpenLineageDetail
-	25, // 6: metaxisdata.v1.Notification.data_quality:type_name -> metaxisdata.v1.DataQualityDetail
-	12, // 7: metaxisdata.v1.Notification.quality_agent_ask:type_name -> metaxisdata.v1.QualityAgentAskDetail
-	2,  // 8: metaxisdata.v1.SchemaSyncDetail.trigger:type_name -> metaxisdata.v1.SyncTrigger
-	10, // 9: metaxisdata.v1.SchemaSyncDetail.databases:type_name -> metaxisdata.v1.SyncDatabaseResult
-	3,  // 10: metaxisdata.v1.SyncDatabaseResult.state:type_name -> metaxisdata.v1.SyncDatabaseState
-	4,  // 11: metaxisdata.v1.OpenLineageDetail.kind:type_name -> metaxisdata.v1.OpenLineageFailureKind
-	8,  // 12: metaxisdata.v1.ListNotificationsResponse.notifications:type_name -> metaxisdata.v1.Notification
-	23, // 13: metaxisdata.v1.SubscribeNotificationsResponse.notification:type_name -> metaxisdata.v1.NotificationEvent
-	24, // 14: metaxisdata.v1.SubscribeNotificationsResponse.keep_alive:type_name -> metaxisdata.v1.KeepAlive
-	8,  // 15: metaxisdata.v1.NotificationEvent.notification:type_name -> metaxisdata.v1.Notification
-	5,  // 16: metaxisdata.v1.DataQualityDetail.kind:type_name -> metaxisdata.v1.DataQualityNotificationKind
-	55, // 17: metaxisdata.v1.DataQualityDetail.from_status:type_name -> metaxisdata.v1.QualityStatus
-	55, // 18: metaxisdata.v1.DataQualityDetail.to_status:type_name -> metaxisdata.v1.QualityStatus
-	56, // 19: metaxisdata.v1.DataQualityDetail.severity:type_name -> metaxisdata.v1.QualitySeverity
-	6,  // 20: metaxisdata.v1.NotificationChannel.kind:type_name -> metaxisdata.v1.NotificationChannelKind
-	0,  // 21: metaxisdata.v1.NotificationChannel.event_types:type_name -> metaxisdata.v1.NotificationType
-	1,  // 22: metaxisdata.v1.NotificationChannel.min_severity:type_name -> metaxisdata.v1.NotificationSeverity
-	27, // 23: metaxisdata.v1.NotificationChannel.config:type_name -> metaxisdata.v1.NotificationChannelConfig
-	54, // 24: metaxisdata.v1.NotificationChannel.create_time:type_name -> google.protobuf.Timestamp
-	54, // 25: metaxisdata.v1.NotificationChannel.update_time:type_name -> google.protobuf.Timestamp
-	28, // 26: metaxisdata.v1.NotificationChannelConfig.webhook:type_name -> metaxisdata.v1.WebhookChannelConfig
-	29, // 27: metaxisdata.v1.NotificationChannelConfig.dingtalk:type_name -> metaxisdata.v1.DingTalkChannelConfig
-	30, // 28: metaxisdata.v1.NotificationChannelConfig.wecom:type_name -> metaxisdata.v1.WeComChannelConfig
-	31, // 29: metaxisdata.v1.NotificationChannelConfig.feishu:type_name -> metaxisdata.v1.FeishuChannelConfig
-	32, // 30: metaxisdata.v1.NotificationChannelConfig.email:type_name -> metaxisdata.v1.EmailChannelConfig
-	0,  // 31: metaxisdata.v1.NotificationDelivery.event_type:type_name -> metaxisdata.v1.NotificationType
-	1,  // 32: metaxisdata.v1.NotificationDelivery.severity:type_name -> metaxisdata.v1.NotificationSeverity
-	7,  // 33: metaxisdata.v1.NotificationDelivery.state:type_name -> metaxisdata.v1.NotificationDeliveryState
-	54, // 34: metaxisdata.v1.NotificationDelivery.create_time:type_name -> google.protobuf.Timestamp
-	54, // 35: metaxisdata.v1.NotificationDelivery.next_attempt_time:type_name -> google.protobuf.Timestamp
-	54, // 36: metaxisdata.v1.NotificationDelivery.sent_time:type_name -> google.protobuf.Timestamp
-	26, // 37: metaxisdata.v1.ListNotificationChannelsResponse.notification_channels:type_name -> metaxisdata.v1.NotificationChannel
-	26, // 38: metaxisdata.v1.CreateNotificationChannelRequest.channel:type_name -> metaxisdata.v1.NotificationChannel
-	33, // 39: metaxisdata.v1.CreateNotificationChannelRequest.secret:type_name -> metaxisdata.v1.NotificationChannelSecret
-	26, // 40: metaxisdata.v1.UpdateNotificationChannelRequest.channel:type_name -> metaxisdata.v1.NotificationChannel
-	33, // 41: metaxisdata.v1.UpdateNotificationChannelRequest.secret:type_name -> metaxisdata.v1.NotificationChannelSecret
-	57, // 42: metaxisdata.v1.UpdateNotificationChannelRequest.update_mask:type_name -> google.protobuf.FieldMask
-	7,  // 43: metaxisdata.v1.ListNotificationDeliveriesRequest.state:type_name -> metaxisdata.v1.NotificationDeliveryState
-	34, // 44: metaxisdata.v1.ListNotificationDeliveriesResponse.notification_deliveries:type_name -> metaxisdata.v1.NotificationDelivery
-	47, // 45: metaxisdata.v1.NotificationRoute.match:type_name -> metaxisdata.v1.NotificationRouteMatch
-	54, // 46: metaxisdata.v1.NotificationRoute.create_time:type_name -> google.protobuf.Timestamp
-	54, // 47: metaxisdata.v1.NotificationRoute.update_time:type_name -> google.protobuf.Timestamp
-	0,  // 48: metaxisdata.v1.NotificationRouteMatch.event_types:type_name -> metaxisdata.v1.NotificationType
-	1,  // 49: metaxisdata.v1.NotificationRouteMatch.min_severity:type_name -> metaxisdata.v1.NotificationSeverity
-	46, // 50: metaxisdata.v1.ListNotificationRoutesResponse.notification_routes:type_name -> metaxisdata.v1.NotificationRoute
-	46, // 51: metaxisdata.v1.CreateNotificationRouteRequest.route:type_name -> metaxisdata.v1.NotificationRoute
-	46, // 52: metaxisdata.v1.UpdateNotificationRouteRequest.route:type_name -> metaxisdata.v1.NotificationRoute
-	57, // 53: metaxisdata.v1.UpdateNotificationRouteRequest.update_mask:type_name -> google.protobuf.FieldMask
-	13, // 54: metaxisdata.v1.NotificationService.ListNotifications:input_type -> metaxisdata.v1.ListNotificationsRequest
-	15, // 55: metaxisdata.v1.NotificationService.GetUnreadNotificationCount:input_type -> metaxisdata.v1.GetUnreadNotificationCountRequest
-	17, // 56: metaxisdata.v1.NotificationService.MarkNotificationsSeen:input_type -> metaxisdata.v1.MarkNotificationsSeenRequest
-	18, // 57: metaxisdata.v1.NotificationService.BatchMarkNotificationsRead:input_type -> metaxisdata.v1.BatchMarkNotificationsReadRequest
-	19, // 58: metaxisdata.v1.NotificationService.MarkAllNotificationsRead:input_type -> metaxisdata.v1.MarkAllNotificationsReadRequest
-	20, // 59: metaxisdata.v1.NotificationService.DeleteNotification:input_type -> metaxisdata.v1.DeleteNotificationRequest
-	21, // 60: metaxisdata.v1.NotificationService.SubscribeNotifications:input_type -> metaxisdata.v1.SubscribeNotificationsRequest
-	35, // 61: metaxisdata.v1.NotificationService.ListNotificationChannels:input_type -> metaxisdata.v1.ListNotificationChannelsRequest
-	37, // 62: metaxisdata.v1.NotificationService.GetNotificationChannel:input_type -> metaxisdata.v1.GetNotificationChannelRequest
-	38, // 63: metaxisdata.v1.NotificationService.CreateNotificationChannel:input_type -> metaxisdata.v1.CreateNotificationChannelRequest
-	39, // 64: metaxisdata.v1.NotificationService.UpdateNotificationChannel:input_type -> metaxisdata.v1.UpdateNotificationChannelRequest
-	40, // 65: metaxisdata.v1.NotificationService.DeleteNotificationChannel:input_type -> metaxisdata.v1.DeleteNotificationChannelRequest
-	41, // 66: metaxisdata.v1.NotificationService.TestNotificationChannel:input_type -> metaxisdata.v1.TestNotificationChannelRequest
-	43, // 67: metaxisdata.v1.NotificationService.ListNotificationDeliveries:input_type -> metaxisdata.v1.ListNotificationDeliveriesRequest
-	45, // 68: metaxisdata.v1.NotificationService.RetryNotificationDelivery:input_type -> metaxisdata.v1.RetryNotificationDeliveryRequest
-	48, // 69: metaxisdata.v1.NotificationService.ListNotificationRoutes:input_type -> metaxisdata.v1.ListNotificationRoutesRequest
-	50, // 70: metaxisdata.v1.NotificationService.GetNotificationRoute:input_type -> metaxisdata.v1.GetNotificationRouteRequest
-	51, // 71: metaxisdata.v1.NotificationService.CreateNotificationRoute:input_type -> metaxisdata.v1.CreateNotificationRouteRequest
-	52, // 72: metaxisdata.v1.NotificationService.UpdateNotificationRoute:input_type -> metaxisdata.v1.UpdateNotificationRouteRequest
-	53, // 73: metaxisdata.v1.NotificationService.DeleteNotificationRoute:input_type -> metaxisdata.v1.DeleteNotificationRouteRequest
-	14, // 74: metaxisdata.v1.NotificationService.ListNotifications:output_type -> metaxisdata.v1.ListNotificationsResponse
-	16, // 75: metaxisdata.v1.NotificationService.GetUnreadNotificationCount:output_type -> metaxisdata.v1.GetUnreadNotificationCountResponse
-	58, // 76: metaxisdata.v1.NotificationService.MarkNotificationsSeen:output_type -> google.protobuf.Empty
-	58, // 77: metaxisdata.v1.NotificationService.BatchMarkNotificationsRead:output_type -> google.protobuf.Empty
-	58, // 78: metaxisdata.v1.NotificationService.MarkAllNotificationsRead:output_type -> google.protobuf.Empty
-	58, // 79: metaxisdata.v1.NotificationService.DeleteNotification:output_type -> google.protobuf.Empty
-	22, // 80: metaxisdata.v1.NotificationService.SubscribeNotifications:output_type -> metaxisdata.v1.SubscribeNotificationsResponse
-	36, // 81: metaxisdata.v1.NotificationService.ListNotificationChannels:output_type -> metaxisdata.v1.ListNotificationChannelsResponse
-	26, // 82: metaxisdata.v1.NotificationService.GetNotificationChannel:output_type -> metaxisdata.v1.NotificationChannel
-	26, // 83: metaxisdata.v1.NotificationService.CreateNotificationChannel:output_type -> metaxisdata.v1.NotificationChannel
-	26, // 84: metaxisdata.v1.NotificationService.UpdateNotificationChannel:output_type -> metaxisdata.v1.NotificationChannel
-	58, // 85: metaxisdata.v1.NotificationService.DeleteNotificationChannel:output_type -> google.protobuf.Empty
-	42, // 86: metaxisdata.v1.NotificationService.TestNotificationChannel:output_type -> metaxisdata.v1.TestNotificationChannelResponse
-	44, // 87: metaxisdata.v1.NotificationService.ListNotificationDeliveries:output_type -> metaxisdata.v1.ListNotificationDeliveriesResponse
-	34, // 88: metaxisdata.v1.NotificationService.RetryNotificationDelivery:output_type -> metaxisdata.v1.NotificationDelivery
-	49, // 89: metaxisdata.v1.NotificationService.ListNotificationRoutes:output_type -> metaxisdata.v1.ListNotificationRoutesResponse
-	46, // 90: metaxisdata.v1.NotificationService.GetNotificationRoute:output_type -> metaxisdata.v1.NotificationRoute
-	46, // 91: metaxisdata.v1.NotificationService.CreateNotificationRoute:output_type -> metaxisdata.v1.NotificationRoute
-	46, // 92: metaxisdata.v1.NotificationService.UpdateNotificationRoute:output_type -> metaxisdata.v1.NotificationRoute
-	58, // 93: metaxisdata.v1.NotificationService.DeleteNotificationRoute:output_type -> google.protobuf.Empty
-	74, // [74:94] is the sub-list for method output_type
-	54, // [54:74] is the sub-list for method input_type
-	54, // [54:54] is the sub-list for extension type_name
-	54, // [54:54] is the sub-list for extension extendee
-	0,  // [0:54] is the sub-list for field type_name
+	56, // 3: metaxisdata.v1.Notification.read_time:type_name -> google.protobuf.Timestamp
+	10, // 4: metaxisdata.v1.Notification.schema_sync:type_name -> metaxisdata.v1.SchemaSyncDetail
+	12, // 5: metaxisdata.v1.Notification.openlineage:type_name -> metaxisdata.v1.OpenLineageDetail
+	26, // 6: metaxisdata.v1.Notification.data_quality:type_name -> metaxisdata.v1.DataQualityDetail
+	13, // 7: metaxisdata.v1.Notification.quality_agent_ask:type_name -> metaxisdata.v1.QualityAgentAskDetail
+	55, // 8: metaxisdata.v1.Notification.report:type_name -> metaxisdata.v1.ReportDetail
+	2,  // 9: metaxisdata.v1.SchemaSyncDetail.trigger:type_name -> metaxisdata.v1.SyncTrigger
+	11, // 10: metaxisdata.v1.SchemaSyncDetail.databases:type_name -> metaxisdata.v1.SyncDatabaseResult
+	3,  // 11: metaxisdata.v1.SyncDatabaseResult.state:type_name -> metaxisdata.v1.SyncDatabaseState
+	4,  // 12: metaxisdata.v1.OpenLineageDetail.kind:type_name -> metaxisdata.v1.OpenLineageFailureKind
+	9,  // 13: metaxisdata.v1.ListNotificationsResponse.notifications:type_name -> metaxisdata.v1.Notification
+	24, // 14: metaxisdata.v1.SubscribeNotificationsResponse.notification:type_name -> metaxisdata.v1.NotificationEvent
+	25, // 15: metaxisdata.v1.SubscribeNotificationsResponse.keep_alive:type_name -> metaxisdata.v1.KeepAlive
+	9,  // 16: metaxisdata.v1.NotificationEvent.notification:type_name -> metaxisdata.v1.Notification
+	5,  // 17: metaxisdata.v1.DataQualityDetail.kind:type_name -> metaxisdata.v1.DataQualityNotificationKind
+	57, // 18: metaxisdata.v1.DataQualityDetail.from_status:type_name -> metaxisdata.v1.QualityStatus
+	57, // 19: metaxisdata.v1.DataQualityDetail.to_status:type_name -> metaxisdata.v1.QualityStatus
+	58, // 20: metaxisdata.v1.DataQualityDetail.severity:type_name -> metaxisdata.v1.QualitySeverity
+	6,  // 21: metaxisdata.v1.NotificationChannel.kind:type_name -> metaxisdata.v1.NotificationChannelKind
+	0,  // 22: metaxisdata.v1.NotificationChannel.event_types:type_name -> metaxisdata.v1.NotificationType
+	1,  // 23: metaxisdata.v1.NotificationChannel.min_severity:type_name -> metaxisdata.v1.NotificationSeverity
+	28, // 24: metaxisdata.v1.NotificationChannel.config:type_name -> metaxisdata.v1.NotificationChannelConfig
+	56, // 25: metaxisdata.v1.NotificationChannel.create_time:type_name -> google.protobuf.Timestamp
+	56, // 26: metaxisdata.v1.NotificationChannel.update_time:type_name -> google.protobuf.Timestamp
+	29, // 27: metaxisdata.v1.NotificationChannelConfig.webhook:type_name -> metaxisdata.v1.WebhookChannelConfig
+	30, // 28: metaxisdata.v1.NotificationChannelConfig.dingtalk:type_name -> metaxisdata.v1.DingTalkChannelConfig
+	31, // 29: metaxisdata.v1.NotificationChannelConfig.wecom:type_name -> metaxisdata.v1.WeComChannelConfig
+	32, // 30: metaxisdata.v1.NotificationChannelConfig.feishu:type_name -> metaxisdata.v1.FeishuChannelConfig
+	33, // 31: metaxisdata.v1.NotificationChannelConfig.email:type_name -> metaxisdata.v1.EmailChannelConfig
+	0,  // 32: metaxisdata.v1.NotificationDelivery.event_type:type_name -> metaxisdata.v1.NotificationType
+	1,  // 33: metaxisdata.v1.NotificationDelivery.severity:type_name -> metaxisdata.v1.NotificationSeverity
+	7,  // 34: metaxisdata.v1.NotificationDelivery.state:type_name -> metaxisdata.v1.NotificationDeliveryState
+	56, // 35: metaxisdata.v1.NotificationDelivery.create_time:type_name -> google.protobuf.Timestamp
+	56, // 36: metaxisdata.v1.NotificationDelivery.next_attempt_time:type_name -> google.protobuf.Timestamp
+	56, // 37: metaxisdata.v1.NotificationDelivery.sent_time:type_name -> google.protobuf.Timestamp
+	27, // 38: metaxisdata.v1.ListNotificationChannelsResponse.notification_channels:type_name -> metaxisdata.v1.NotificationChannel
+	27, // 39: metaxisdata.v1.CreateNotificationChannelRequest.channel:type_name -> metaxisdata.v1.NotificationChannel
+	34, // 40: metaxisdata.v1.CreateNotificationChannelRequest.secret:type_name -> metaxisdata.v1.NotificationChannelSecret
+	27, // 41: metaxisdata.v1.UpdateNotificationChannelRequest.channel:type_name -> metaxisdata.v1.NotificationChannel
+	34, // 42: metaxisdata.v1.UpdateNotificationChannelRequest.secret:type_name -> metaxisdata.v1.NotificationChannelSecret
+	59, // 43: metaxisdata.v1.UpdateNotificationChannelRequest.update_mask:type_name -> google.protobuf.FieldMask
+	7,  // 44: metaxisdata.v1.ListNotificationDeliveriesRequest.state:type_name -> metaxisdata.v1.NotificationDeliveryState
+	35, // 45: metaxisdata.v1.ListNotificationDeliveriesResponse.notification_deliveries:type_name -> metaxisdata.v1.NotificationDelivery
+	48, // 46: metaxisdata.v1.NotificationRoute.match:type_name -> metaxisdata.v1.NotificationRouteMatch
+	56, // 47: metaxisdata.v1.NotificationRoute.create_time:type_name -> google.protobuf.Timestamp
+	56, // 48: metaxisdata.v1.NotificationRoute.update_time:type_name -> google.protobuf.Timestamp
+	0,  // 49: metaxisdata.v1.NotificationRouteMatch.event_types:type_name -> metaxisdata.v1.NotificationType
+	1,  // 50: metaxisdata.v1.NotificationRouteMatch.min_severity:type_name -> metaxisdata.v1.NotificationSeverity
+	47, // 51: metaxisdata.v1.ListNotificationRoutesResponse.notification_routes:type_name -> metaxisdata.v1.NotificationRoute
+	47, // 52: metaxisdata.v1.CreateNotificationRouteRequest.route:type_name -> metaxisdata.v1.NotificationRoute
+	47, // 53: metaxisdata.v1.UpdateNotificationRouteRequest.route:type_name -> metaxisdata.v1.NotificationRoute
+	59, // 54: metaxisdata.v1.UpdateNotificationRouteRequest.update_mask:type_name -> google.protobuf.FieldMask
+	8,  // 55: metaxisdata.v1.ReportDetail.kind:type_name -> metaxisdata.v1.ReportNotificationKind
+	14, // 56: metaxisdata.v1.NotificationService.ListNotifications:input_type -> metaxisdata.v1.ListNotificationsRequest
+	16, // 57: metaxisdata.v1.NotificationService.GetUnreadNotificationCount:input_type -> metaxisdata.v1.GetUnreadNotificationCountRequest
+	18, // 58: metaxisdata.v1.NotificationService.MarkNotificationsSeen:input_type -> metaxisdata.v1.MarkNotificationsSeenRequest
+	19, // 59: metaxisdata.v1.NotificationService.BatchMarkNotificationsRead:input_type -> metaxisdata.v1.BatchMarkNotificationsReadRequest
+	20, // 60: metaxisdata.v1.NotificationService.MarkAllNotificationsRead:input_type -> metaxisdata.v1.MarkAllNotificationsReadRequest
+	21, // 61: metaxisdata.v1.NotificationService.DeleteNotification:input_type -> metaxisdata.v1.DeleteNotificationRequest
+	22, // 62: metaxisdata.v1.NotificationService.SubscribeNotifications:input_type -> metaxisdata.v1.SubscribeNotificationsRequest
+	36, // 63: metaxisdata.v1.NotificationService.ListNotificationChannels:input_type -> metaxisdata.v1.ListNotificationChannelsRequest
+	38, // 64: metaxisdata.v1.NotificationService.GetNotificationChannel:input_type -> metaxisdata.v1.GetNotificationChannelRequest
+	39, // 65: metaxisdata.v1.NotificationService.CreateNotificationChannel:input_type -> metaxisdata.v1.CreateNotificationChannelRequest
+	40, // 66: metaxisdata.v1.NotificationService.UpdateNotificationChannel:input_type -> metaxisdata.v1.UpdateNotificationChannelRequest
+	41, // 67: metaxisdata.v1.NotificationService.DeleteNotificationChannel:input_type -> metaxisdata.v1.DeleteNotificationChannelRequest
+	42, // 68: metaxisdata.v1.NotificationService.TestNotificationChannel:input_type -> metaxisdata.v1.TestNotificationChannelRequest
+	44, // 69: metaxisdata.v1.NotificationService.ListNotificationDeliveries:input_type -> metaxisdata.v1.ListNotificationDeliveriesRequest
+	46, // 70: metaxisdata.v1.NotificationService.RetryNotificationDelivery:input_type -> metaxisdata.v1.RetryNotificationDeliveryRequest
+	49, // 71: metaxisdata.v1.NotificationService.ListNotificationRoutes:input_type -> metaxisdata.v1.ListNotificationRoutesRequest
+	51, // 72: metaxisdata.v1.NotificationService.GetNotificationRoute:input_type -> metaxisdata.v1.GetNotificationRouteRequest
+	52, // 73: metaxisdata.v1.NotificationService.CreateNotificationRoute:input_type -> metaxisdata.v1.CreateNotificationRouteRequest
+	53, // 74: metaxisdata.v1.NotificationService.UpdateNotificationRoute:input_type -> metaxisdata.v1.UpdateNotificationRouteRequest
+	54, // 75: metaxisdata.v1.NotificationService.DeleteNotificationRoute:input_type -> metaxisdata.v1.DeleteNotificationRouteRequest
+	15, // 76: metaxisdata.v1.NotificationService.ListNotifications:output_type -> metaxisdata.v1.ListNotificationsResponse
+	17, // 77: metaxisdata.v1.NotificationService.GetUnreadNotificationCount:output_type -> metaxisdata.v1.GetUnreadNotificationCountResponse
+	60, // 78: metaxisdata.v1.NotificationService.MarkNotificationsSeen:output_type -> google.protobuf.Empty
+	60, // 79: metaxisdata.v1.NotificationService.BatchMarkNotificationsRead:output_type -> google.protobuf.Empty
+	60, // 80: metaxisdata.v1.NotificationService.MarkAllNotificationsRead:output_type -> google.protobuf.Empty
+	60, // 81: metaxisdata.v1.NotificationService.DeleteNotification:output_type -> google.protobuf.Empty
+	23, // 82: metaxisdata.v1.NotificationService.SubscribeNotifications:output_type -> metaxisdata.v1.SubscribeNotificationsResponse
+	37, // 83: metaxisdata.v1.NotificationService.ListNotificationChannels:output_type -> metaxisdata.v1.ListNotificationChannelsResponse
+	27, // 84: metaxisdata.v1.NotificationService.GetNotificationChannel:output_type -> metaxisdata.v1.NotificationChannel
+	27, // 85: metaxisdata.v1.NotificationService.CreateNotificationChannel:output_type -> metaxisdata.v1.NotificationChannel
+	27, // 86: metaxisdata.v1.NotificationService.UpdateNotificationChannel:output_type -> metaxisdata.v1.NotificationChannel
+	60, // 87: metaxisdata.v1.NotificationService.DeleteNotificationChannel:output_type -> google.protobuf.Empty
+	43, // 88: metaxisdata.v1.NotificationService.TestNotificationChannel:output_type -> metaxisdata.v1.TestNotificationChannelResponse
+	45, // 89: metaxisdata.v1.NotificationService.ListNotificationDeliveries:output_type -> metaxisdata.v1.ListNotificationDeliveriesResponse
+	35, // 90: metaxisdata.v1.NotificationService.RetryNotificationDelivery:output_type -> metaxisdata.v1.NotificationDelivery
+	50, // 91: metaxisdata.v1.NotificationService.ListNotificationRoutes:output_type -> metaxisdata.v1.ListNotificationRoutesResponse
+	47, // 92: metaxisdata.v1.NotificationService.GetNotificationRoute:output_type -> metaxisdata.v1.NotificationRoute
+	47, // 93: metaxisdata.v1.NotificationService.CreateNotificationRoute:output_type -> metaxisdata.v1.NotificationRoute
+	47, // 94: metaxisdata.v1.NotificationService.UpdateNotificationRoute:output_type -> metaxisdata.v1.NotificationRoute
+	60, // 95: metaxisdata.v1.NotificationService.DeleteNotificationRoute:output_type -> google.protobuf.Empty
+	76, // [76:96] is the sub-list for method output_type
+	56, // [56:76] is the sub-list for method input_type
+	56, // [56:56] is the sub-list for extension type_name
+	56, // [56:56] is the sub-list for extension extendee
+	0,  // [0:56] is the sub-list for field type_name
 }
 
 func init() { file_v1_notification_service_proto_init() }
@@ -4169,6 +4371,7 @@ func file_v1_notification_service_proto_init() {
 		(*Notification_Openlineage)(nil),
 		(*Notification_DataQuality)(nil),
 		(*Notification_QualityAgentAsk)(nil),
+		(*Notification_Report)(nil),
 	}
 	file_v1_notification_service_proto_msgTypes[14].OneofWrappers = []any{
 		(*SubscribeNotificationsResponse_Notification)(nil),
@@ -4187,8 +4390,8 @@ func file_v1_notification_service_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_notification_service_proto_rawDesc), len(file_v1_notification_service_proto_rawDesc)),
-			NumEnums:      8,
-			NumMessages:   46,
+			NumEnums:      9,
+			NumMessages:   47,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

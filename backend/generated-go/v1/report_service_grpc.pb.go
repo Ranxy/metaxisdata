@@ -11,6 +11,7 @@ import (
 	grpc "google.golang.org/grpc"
 	codes "google.golang.org/grpc/codes"
 	status "google.golang.org/grpc/status"
+	emptypb "google.golang.org/protobuf/types/known/emptypb"
 )
 
 // This is a compile-time assertion to ensure that this generated file
@@ -24,6 +25,15 @@ const (
 	ReportService_GetReportContent_FullMethodName          = "/metaxisdata.v1.ReportService/GetReportContent"
 	ReportService_SetReportSharing_FullMethodName          = "/metaxisdata.v1.ReportService/SetReportSharing"
 	ReportService_ListReportShareCandidates_FullMethodName = "/metaxisdata.v1.ReportService/ListReportShareCandidates"
+	ReportService_CreateReportShareLink_FullMethodName     = "/metaxisdata.v1.ReportService/CreateReportShareLink"
+	ReportService_RevokeReportShareLink_FullMethodName     = "/metaxisdata.v1.ReportService/RevokeReportShareLink"
+	ReportService_GetSharedReport_FullMethodName           = "/metaxisdata.v1.ReportService/GetSharedReport"
+	ReportService_GetSharedReportContent_FullMethodName    = "/metaxisdata.v1.ReportService/GetSharedReportContent"
+	ReportService_ListReportComments_FullMethodName        = "/metaxisdata.v1.ReportService/ListReportComments"
+	ReportService_CreateReportComment_FullMethodName       = "/metaxisdata.v1.ReportService/CreateReportComment"
+	ReportService_UpdateReportComment_FullMethodName       = "/metaxisdata.v1.ReportService/UpdateReportComment"
+	ReportService_DeleteReportComment_FullMethodName       = "/metaxisdata.v1.ReportService/DeleteReportComment"
+	ReportService_ResolveReportComment_FullMethodName      = "/metaxisdata.v1.ReportService/ResolveReportComment"
 )
 
 // ReportServiceClient is the client API for ReportService service.
@@ -54,6 +64,38 @@ type ReportServiceClient interface {
 	// picker's directory read: it returns display names and canonical member
 	// strings, never credentials, and is bounded.
 	ListReportShareCandidates(ctx context.Context, in *ListReportShareCandidatesRequest, opts ...grpc.CallOption) (*ListReportShareCandidatesResponse, error)
+	// Create or rotate the report's anonymous public link. The owner and
+	// administrators may create one, and only while the workspace allows public
+	// links; a second call rotates, so the previous token stops working. The
+	// token is returned once and is redacted from the audit ledger.
+	CreateReportShareLink(ctx context.Context, in *CreateReportShareLinkRequest, opts ...grpc.CallOption) (*CreateReportShareLinkResponse, error)
+	// Revoke the report's public link. Revoking a link that does not exist is a
+	// no-op, so an owner cannot use this call to probe another report.
+	RevokeReportShareLink(ctx context.Context, in *RevokeReportShareLinkRequest, opts ...grpc.CallOption) (*RevokeReportShareLinkResponse, error)
+	// Read a public link's report without a credential. The token travels in the
+	// POST body, never in a URL a proxy or access log would record. An invalid,
+	// expired or revoked token, a deleted report, and a workspace that has public
+	// links switched off all answer NotFound, so the caller learns nothing.
+	GetSharedReport(ctx context.Context, in *GetSharedReportRequest, opts ...grpc.CallOption) (*SharedReport, error)
+	// Read a public link's exact bytes. Authorized by the token only, and bounded
+	// like the signed-in content RPC.
+	GetSharedReportContent(ctx context.Context, in *GetSharedReportContentRequest, opts ...grpc.CallOption) (*GetSharedReportContentResponse, error)
+	// List one report's comment threads: the roots in creation order, each with
+	// its replies. Reading needs only the report's own read rule.
+	ListReportComments(ctx context.Context, in *ListReportCommentsRequest, opts ...grpc.CallOption) (*ListReportCommentsResponse, error)
+	// Create one anchored comment or reply. The caller must be able to read the
+	// report and the report must have commenting switched on; the write is audited
+	// and its text is redacted from the ledger by field name.
+	CreateReportComment(ctx context.Context, in *CreateReportCommentRequest, opts ...grpc.CallOption) (*ReportComment, error)
+	// Edit one's own comment inside the edit window. The body is audited and
+	// redacted, and an edited comment is marked as edited on every read.
+	UpdateReportComment(ctx context.Context, in *UpdateReportCommentRequest, opts ...grpc.CallOption) (*ReportComment, error)
+	// Delete one's own comment; the report's owner and administrators may delete
+	// any comment. The row is a tombstone, so a deleted thread stops being listed.
+	DeleteReportComment(ctx context.Context, in *DeleteReportCommentRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// Resolve or reopen one thread. The thread's author, the report's owner and
+	// administrators may resolve it; a reply's author may not.
+	ResolveReportComment(ctx context.Context, in *ResolveReportCommentRequest, opts ...grpc.CallOption) (*ReportComment, error)
 }
 
 type reportServiceClient struct {
@@ -114,6 +156,96 @@ func (c *reportServiceClient) ListReportShareCandidates(ctx context.Context, in 
 	return out, nil
 }
 
+func (c *reportServiceClient) CreateReportShareLink(ctx context.Context, in *CreateReportShareLinkRequest, opts ...grpc.CallOption) (*CreateReportShareLinkResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateReportShareLinkResponse)
+	err := c.cc.Invoke(ctx, ReportService_CreateReportShareLink_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *reportServiceClient) RevokeReportShareLink(ctx context.Context, in *RevokeReportShareLinkRequest, opts ...grpc.CallOption) (*RevokeReportShareLinkResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RevokeReportShareLinkResponse)
+	err := c.cc.Invoke(ctx, ReportService_RevokeReportShareLink_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *reportServiceClient) GetSharedReport(ctx context.Context, in *GetSharedReportRequest, opts ...grpc.CallOption) (*SharedReport, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SharedReport)
+	err := c.cc.Invoke(ctx, ReportService_GetSharedReport_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *reportServiceClient) GetSharedReportContent(ctx context.Context, in *GetSharedReportContentRequest, opts ...grpc.CallOption) (*GetSharedReportContentResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetSharedReportContentResponse)
+	err := c.cc.Invoke(ctx, ReportService_GetSharedReportContent_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *reportServiceClient) ListReportComments(ctx context.Context, in *ListReportCommentsRequest, opts ...grpc.CallOption) (*ListReportCommentsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListReportCommentsResponse)
+	err := c.cc.Invoke(ctx, ReportService_ListReportComments_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *reportServiceClient) CreateReportComment(ctx context.Context, in *CreateReportCommentRequest, opts ...grpc.CallOption) (*ReportComment, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReportComment)
+	err := c.cc.Invoke(ctx, ReportService_CreateReportComment_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *reportServiceClient) UpdateReportComment(ctx context.Context, in *UpdateReportCommentRequest, opts ...grpc.CallOption) (*ReportComment, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReportComment)
+	err := c.cc.Invoke(ctx, ReportService_UpdateReportComment_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *reportServiceClient) DeleteReportComment(ctx context.Context, in *DeleteReportCommentRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, ReportService_DeleteReportComment_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *reportServiceClient) ResolveReportComment(ctx context.Context, in *ResolveReportCommentRequest, opts ...grpc.CallOption) (*ReportComment, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReportComment)
+	err := c.cc.Invoke(ctx, ReportService_ResolveReportComment_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ReportServiceServer is the server API for ReportService service.
 // All implementations must embed UnimplementedReportServiceServer
 // for forward compatibility.
@@ -142,6 +274,38 @@ type ReportServiceServer interface {
 	// picker's directory read: it returns display names and canonical member
 	// strings, never credentials, and is bounded.
 	ListReportShareCandidates(context.Context, *ListReportShareCandidatesRequest) (*ListReportShareCandidatesResponse, error)
+	// Create or rotate the report's anonymous public link. The owner and
+	// administrators may create one, and only while the workspace allows public
+	// links; a second call rotates, so the previous token stops working. The
+	// token is returned once and is redacted from the audit ledger.
+	CreateReportShareLink(context.Context, *CreateReportShareLinkRequest) (*CreateReportShareLinkResponse, error)
+	// Revoke the report's public link. Revoking a link that does not exist is a
+	// no-op, so an owner cannot use this call to probe another report.
+	RevokeReportShareLink(context.Context, *RevokeReportShareLinkRequest) (*RevokeReportShareLinkResponse, error)
+	// Read a public link's report without a credential. The token travels in the
+	// POST body, never in a URL a proxy or access log would record. An invalid,
+	// expired or revoked token, a deleted report, and a workspace that has public
+	// links switched off all answer NotFound, so the caller learns nothing.
+	GetSharedReport(context.Context, *GetSharedReportRequest) (*SharedReport, error)
+	// Read a public link's exact bytes. Authorized by the token only, and bounded
+	// like the signed-in content RPC.
+	GetSharedReportContent(context.Context, *GetSharedReportContentRequest) (*GetSharedReportContentResponse, error)
+	// List one report's comment threads: the roots in creation order, each with
+	// its replies. Reading needs only the report's own read rule.
+	ListReportComments(context.Context, *ListReportCommentsRequest) (*ListReportCommentsResponse, error)
+	// Create one anchored comment or reply. The caller must be able to read the
+	// report and the report must have commenting switched on; the write is audited
+	// and its text is redacted from the ledger by field name.
+	CreateReportComment(context.Context, *CreateReportCommentRequest) (*ReportComment, error)
+	// Edit one's own comment inside the edit window. The body is audited and
+	// redacted, and an edited comment is marked as edited on every read.
+	UpdateReportComment(context.Context, *UpdateReportCommentRequest) (*ReportComment, error)
+	// Delete one's own comment; the report's owner and administrators may delete
+	// any comment. The row is a tombstone, so a deleted thread stops being listed.
+	DeleteReportComment(context.Context, *DeleteReportCommentRequest) (*emptypb.Empty, error)
+	// Resolve or reopen one thread. The thread's author, the report's owner and
+	// administrators may resolve it; a reply's author may not.
+	ResolveReportComment(context.Context, *ResolveReportCommentRequest) (*ReportComment, error)
 	mustEmbedUnimplementedReportServiceServer()
 }
 
@@ -166,6 +330,33 @@ func (UnimplementedReportServiceServer) SetReportSharing(context.Context, *SetRe
 }
 func (UnimplementedReportServiceServer) ListReportShareCandidates(context.Context, *ListReportShareCandidatesRequest) (*ListReportShareCandidatesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListReportShareCandidates not implemented")
+}
+func (UnimplementedReportServiceServer) CreateReportShareLink(context.Context, *CreateReportShareLinkRequest) (*CreateReportShareLinkResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateReportShareLink not implemented")
+}
+func (UnimplementedReportServiceServer) RevokeReportShareLink(context.Context, *RevokeReportShareLinkRequest) (*RevokeReportShareLinkResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RevokeReportShareLink not implemented")
+}
+func (UnimplementedReportServiceServer) GetSharedReport(context.Context, *GetSharedReportRequest) (*SharedReport, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetSharedReport not implemented")
+}
+func (UnimplementedReportServiceServer) GetSharedReportContent(context.Context, *GetSharedReportContentRequest) (*GetSharedReportContentResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetSharedReportContent not implemented")
+}
+func (UnimplementedReportServiceServer) ListReportComments(context.Context, *ListReportCommentsRequest) (*ListReportCommentsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListReportComments not implemented")
+}
+func (UnimplementedReportServiceServer) CreateReportComment(context.Context, *CreateReportCommentRequest) (*ReportComment, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateReportComment not implemented")
+}
+func (UnimplementedReportServiceServer) UpdateReportComment(context.Context, *UpdateReportCommentRequest) (*ReportComment, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateReportComment not implemented")
+}
+func (UnimplementedReportServiceServer) DeleteReportComment(context.Context, *DeleteReportCommentRequest) (*emptypb.Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteReportComment not implemented")
+}
+func (UnimplementedReportServiceServer) ResolveReportComment(context.Context, *ResolveReportCommentRequest) (*ReportComment, error) {
+	return nil, status.Error(codes.Unimplemented, "method ResolveReportComment not implemented")
 }
 func (UnimplementedReportServiceServer) mustEmbedUnimplementedReportServiceServer() {}
 func (UnimplementedReportServiceServer) testEmbeddedByValue()                       {}
@@ -278,6 +469,168 @@ func _ReportService_ListReportShareCandidates_Handler(srv interface{}, ctx conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ReportService_CreateReportShareLink_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateReportShareLinkRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReportServiceServer).CreateReportShareLink(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReportService_CreateReportShareLink_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReportServiceServer).CreateReportShareLink(ctx, req.(*CreateReportShareLinkRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ReportService_RevokeReportShareLink_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RevokeReportShareLinkRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReportServiceServer).RevokeReportShareLink(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReportService_RevokeReportShareLink_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReportServiceServer).RevokeReportShareLink(ctx, req.(*RevokeReportShareLinkRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ReportService_GetSharedReport_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetSharedReportRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReportServiceServer).GetSharedReport(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReportService_GetSharedReport_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReportServiceServer).GetSharedReport(ctx, req.(*GetSharedReportRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ReportService_GetSharedReportContent_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetSharedReportContentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReportServiceServer).GetSharedReportContent(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReportService_GetSharedReportContent_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReportServiceServer).GetSharedReportContent(ctx, req.(*GetSharedReportContentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ReportService_ListReportComments_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListReportCommentsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReportServiceServer).ListReportComments(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReportService_ListReportComments_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReportServiceServer).ListReportComments(ctx, req.(*ListReportCommentsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ReportService_CreateReportComment_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateReportCommentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReportServiceServer).CreateReportComment(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReportService_CreateReportComment_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReportServiceServer).CreateReportComment(ctx, req.(*CreateReportCommentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ReportService_UpdateReportComment_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateReportCommentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReportServiceServer).UpdateReportComment(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReportService_UpdateReportComment_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReportServiceServer).UpdateReportComment(ctx, req.(*UpdateReportCommentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ReportService_DeleteReportComment_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteReportCommentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReportServiceServer).DeleteReportComment(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReportService_DeleteReportComment_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReportServiceServer).DeleteReportComment(ctx, req.(*DeleteReportCommentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ReportService_ResolveReportComment_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResolveReportCommentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReportServiceServer).ResolveReportComment(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReportService_ResolveReportComment_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReportServiceServer).ResolveReportComment(ctx, req.(*ResolveReportCommentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ReportService_ServiceDesc is the grpc.ServiceDesc for ReportService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -304,6 +657,42 @@ var ReportService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListReportShareCandidates",
 			Handler:    _ReportService_ListReportShareCandidates_Handler,
+		},
+		{
+			MethodName: "CreateReportShareLink",
+			Handler:    _ReportService_CreateReportShareLink_Handler,
+		},
+		{
+			MethodName: "RevokeReportShareLink",
+			Handler:    _ReportService_RevokeReportShareLink_Handler,
+		},
+		{
+			MethodName: "GetSharedReport",
+			Handler:    _ReportService_GetSharedReport_Handler,
+		},
+		{
+			MethodName: "GetSharedReportContent",
+			Handler:    _ReportService_GetSharedReportContent_Handler,
+		},
+		{
+			MethodName: "ListReportComments",
+			Handler:    _ReportService_ListReportComments_Handler,
+		},
+		{
+			MethodName: "CreateReportComment",
+			Handler:    _ReportService_CreateReportComment_Handler,
+		},
+		{
+			MethodName: "UpdateReportComment",
+			Handler:    _ReportService_UpdateReportComment_Handler,
+		},
+		{
+			MethodName: "DeleteReportComment",
+			Handler:    _ReportService_DeleteReportComment_Handler,
+		},
+		{
+			MethodName: "ResolveReportComment",
+			Handler:    _ReportService_ResolveReportComment_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

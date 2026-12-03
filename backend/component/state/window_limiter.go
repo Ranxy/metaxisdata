@@ -87,6 +87,15 @@ const (
 	mcpSourceCallLimit  = 6000
 	mcpSourceCallGlobal = 60000
 
+	// A public report link is a forwarded document: a team opening one link is
+	// normal use, while a crawler enumerating tokens is not. The source budget
+	// bounds one address and the token budget bounds one leaked link, so neither
+	// dimension alone is the whole bound.
+	reportShareSourceLimit       = 60
+	reportShareSourceGlobalLimit = 300
+	reportShareTokenLimit        = 120
+	reportShareTokenGlobalLimit  = 600
+
 	// A signed-in caller may make this many ledger-writing calls a minute to one
 	// method, and the whole deployment this many across every covered method.
 	// Deliberately far above normal use (a bulk import is thousands of rows, not
@@ -145,6 +154,20 @@ func newMCPCallLimiter() *WindowLimiter {
 // or an invalid token.
 func newMCPSourceCallLimiter() *WindowLimiter {
 	return newWindowLimiter(mcpSourceCallLimit, mcpSourceCallGlobal)
+}
+
+// newReportShareRequestLimiter bounds anonymous public report reads per source
+// address. It sits on the Connect chain, so a refused request never reaches the
+// handler, the store or the report bytes.
+func newReportShareRequestLimiter() *WindowLimiter {
+	return newWindowLimiter(reportShareSourceLimit, reportShareSourceGlobalLimit)
+}
+
+// newReportShareTokenRequestLimiter bounds anonymous public report reads per
+// token digest. The key is a digest the server computed, not a caller string, so
+// it cannot be steered to evict other keys.
+func newReportShareTokenRequestLimiter() *WindowLimiter {
+	return newWindowLimiter(reportShareTokenLimit, reportShareTokenGlobalLimit)
 }
 
 // newLogoutRequestLimiter bounds anonymous Logout requests, each of which writes a
