@@ -64,6 +64,9 @@ type wakeControl struct {
 	// start. The upload tool and the attachment check both read it, so one wake
 	// never enforces two different settings.
 	fileLimits dataquality.AgentFileLimits
+	// reportLimits is the workspace's effective report publication quota for this
+	// wake, resolved the same way as fileLimits.
+	reportLimits dataquality.AgentReportLimits
 	// toolUsage records the model usage a tool call spent inside itself (the triage
 	// drafting call), keyed by tool call id. The engine writes it on the tool's
 	// transcript row so the wake's turns and a tool's nested calls share one ledger.
@@ -95,6 +98,22 @@ func (c *wakeControl) agentFileLimits() dataquality.AgentFileLimits {
 	}
 	if c.fileLimits.DailyBytes > 0 {
 		limits.DailyBytes = c.fileLimits.DailyBytes
+	}
+	return limits
+}
+
+// agentReportLimits returns the wake's resolved report quota, defaulting the
+// fields a zero control left unset.
+func (c *wakeControl) agentReportLimits() dataquality.AgentReportLimits {
+	limits := dataquality.DefaultAgentReportLimits()
+	if c == nil {
+		return limits
+	}
+	if c.reportLimits.DailyCount > 0 {
+		limits.DailyCount = c.reportLimits.DailyCount
+	}
+	if c.reportLimits.DailyBytes > 0 {
+		limits.DailyBytes = c.reportLimits.DailyBytes
 	}
 	return limits
 }

@@ -37,11 +37,30 @@ const (
 // evidence belongs to whoever may read the target, so the report deliberately
 // does not require the execution-read permission as well.
 func (s *DataQualityService) ExportQualityReport(ctx context.Context, req *connect.Request[v1pb.ExportQualityReportRequest]) (*connect.Response[v1pb.ExportQualityReportResponse], error) {
-	workspaceID, err := s.workspaceID(ctx, req.Msg.GetParent())
+	document, err := s.RenderQualityReportDocument(ctx, req.Msg.GetParent(), req.Msg.GetTargetGuid(), req.Msg.GetMetaType(), req.Msg.GetTrendDays(), req.Msg.GetLanguage())
 	if err != nil {
 		return nil, err
 	}
-	targetGUID := strings.TrimSpace(req.Msg.GetTargetGuid())
+	return connect.NewResponse(&v1pb.ExportQualityReportResponse{
+		FileName: qualityReportFileName(time.Now().UTC()),
+		// The document is html_content, not content: the audit layer stores
+		// response payloads and redacts this field by name, so a report carrying
+		// failed-sample-derived data never enters the permanent ledger.
+		HtmlContent: string(document),
+	}), nil
+}
+
+// RenderQualityReportDocument renders one target's self-contained HTML report.
+// Export returns it as a download; SaveQualityReport stores the same bytes as a
+// durable report, so the two surfaces cannot render different evidence. The
+// target's own read permission is enforced by loadQualityTargetWorkspace, and the
+// export concurrency slot bounds the render either way.
+func (s *DataQualityService) RenderQualityReportDocument(ctx context.Context, parent, targetGUIDValue string, metaType v1pb.MetaType, trendDays int32, language string) ([]byte, error) {
+	workspaceID, err := s.workspaceID(ctx, parent)
+	if err != nil {
+		return nil, err
+	}
+	targetGUID := strings.TrimSpace(targetGUIDValue)
 	if targetGUID == "" {
 		return nil, connectErrorInvalid("target_guid is required")
 	}
@@ -53,7 +72,7 @@ func (s *DataQualityService) ExportQualityReport(ctx context.Context, req *conne
 		return nil, err
 	}
 	defer release()
-	days := qualityReportTrendDays(req.Msg.GetTrendDays())
+	days := qualityReportTrendDays(trendDays)
 	now := time.Now().UTC()
 	windowStart := qualityReportWindowStart(now, days)
 
@@ -61,7 +80,7 @@ func (s *DataQualityService) ExportQualityReport(ctx context.Context, req *conne
 	// issues and schedule GetQualityTarget returns. History is not needed: the rule
 	// list shows each rule's last result, and the trend is a separate query.
 	workspace, err := s.loadQualityTargetWorkspace(ctx, targetGUID,
-		storepb.MetaType(req.Msg.GetMetaType()), 0, qualityTargetOpenIssueLimit)
+		storepb.MetaType(metaType), 0, qualityTargetOpenIssueLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -102,17 +121,11 @@ func (s *DataQualityService) ExportQualityReport(ctx context.Context, req *conne
 	}
 
 	report := buildQualityReport(workspace, points, failedExecutions, impact, windowStart, now, qualityReportGeneratedBy(ctx))
-	document, err := qualityreport.Render(req.Msg.GetLanguage(), report)
+	document, err := qualityreport.Render(language, report)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to render the quality report"))
 	}
-	return connect.NewResponse(&v1pb.ExportQualityReportResponse{
-		FileName: qualityReportFileName(now),
-		// The document is html_content, not content: the audit layer stores
-		// response payloads and redacts this field by name, so a report carrying
-		// failed-sample-derived data never enters the permanent ledger.
-		HtmlContent: document,
-	}), nil
+	return []byte(document), nil
 }
 
 // qualityReportTrendDays clamps the requested window: zero (and a negative value)

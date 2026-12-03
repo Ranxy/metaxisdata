@@ -149,6 +149,12 @@ func TestRegisteredInstruments(t *testing.T) {
 		// Outbound notifications.
 		"metaxisdata_notification_deliveries_attempted_total": {"outcome"},
 		"metaxisdata_notification_delivery_duration_seconds":  nil,
+		// Reports.
+		"metaxisdata_report_created_total":             {"source"},
+		"metaxisdata_report_shared_total":              {"scope"},
+		"metaxisdata_report_public_link_created_total": nil,
+		"metaxisdata_report_public_read_total":         {"result"},
+		"metaxisdata_report_content_read_total":        {"viewer"},
 	}
 
 	names := make([]string, 0, len(got))

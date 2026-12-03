@@ -83,6 +83,23 @@
           {{ t("dataQuality.workspace.runAll") }}
         </Button>
         <Button
+          v-if="canExportReport"
+          variant="outline"
+          :disabled="savingReport"
+          :title="t('dataQuality.workspace.saveAsReportHint')"
+          @click="saveReport"
+        >
+          <Loader2
+            v-if="savingReport"
+            class="mr-2 h-4 w-4 animate-spin"
+          />
+          <BookmarkPlus
+            v-else
+            class="mr-2 h-4 w-4"
+          />
+          {{ t("dataQuality.workspace.saveAsReport") }}
+        </Button>
+        <Button
           variant="outline"
           :disabled="!canExportReport"
           :title="t('dataQuality.workspace.exportReportHint')"
@@ -712,6 +729,7 @@
 <script setup lang="ts">
 import { create } from "@bufbuild/protobuf";
 import {
+  BookmarkPlus,
   ChevronRight,
   Clock,
   Download,
@@ -725,7 +743,7 @@ import {
 } from "lucide-vue-next";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink, useRoute } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import {
   acknowledgeQualityTargetSchema,
   exportQualityReport,
@@ -736,6 +754,7 @@ import {
   listQualitySuggestions,
   runQualityRules,
 } from "@/api/data-quality";
+import { saveQualityReport } from "@/api/report";
 import { getWorkspaceProfileSetting } from "@/api/setting";
 import EmptyState from "@/components/common/EmptyState.vue";
 import PageState from "@/components/common/PageState.vue";
@@ -820,6 +839,7 @@ import { formatDateTime, formatRelativeTime } from "@/utils/datetime";
 import { downloadBlob, fileTimestamp } from "@/utils/download";
 import { routeParamToGuid } from "@/utils/guid";
 import { parseMetaType } from "@/utils/metaType";
+import { reportRouteParams } from "@/utils/report";
 
 /**
  * One target's quality workspace: every rule on a table or view, read in the
@@ -840,6 +860,7 @@ const RULE_PAGE_SIZE = 1000;
 
 const { t, locale } = useI18n();
 const route = useRoute();
+const router = useRouter();
 const { formatError } = useErrorMessage();
 
 const targetGuid = computed(() => routeParamToGuid(route.params.targetGuid));
@@ -952,6 +973,7 @@ const runningAll = ref(false);
 const runningRule = ref("");
 /** One report download at a time; the server renders the whole document. */
 const reportRunning = ref(false);
+const savingReport = ref(false);
 /**
  * The report request needs the target's identity. Until the aggregate read
  * resolves, `effectiveMetaType` is only a guess (it falls back to TABLE), so the
@@ -1646,6 +1668,36 @@ async function exportReport() {
     );
   } finally {
     reportRunning.value = false;
+  }
+}
+
+/**
+ * Save the same rendered document as a durable report the owner can forward and
+ * annotate. The report is rendered by the server through the export path, so a
+ * saved report and a downloaded one are the same bytes.
+ */
+async function saveReport() {
+  if (savingReport.value) {
+    return;
+  }
+  savingReport.value = true;
+  try {
+    const report = await saveQualityReport({
+      targetGuid: targetGuid.value,
+      metaType: effectiveMetaType.value,
+      language: locale.value,
+    });
+    notify.success(t("dataQuality.workspace.reportSaved"));
+    const params = reportRouteParams(report.name);
+    await router.push(
+      params === undefined
+        ? { name: "Reports" }
+        : { name: "Report", params: { ...params } }
+    );
+  } catch (cause: unknown) {
+    notify.error(formatError(cause, "dataQuality.workspace.saveReportFailed"));
+  } finally {
+    savingReport.value = false;
   }
 }
 

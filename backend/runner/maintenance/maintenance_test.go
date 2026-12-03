@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Ranxy/metaxisdata/backend/component/filestore"
+	reportcomponent "github.com/Ranxy/metaxisdata/backend/component/report"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/metrics"
 	"github.com/Ranxy/metaxisdata/backend/store"
@@ -52,6 +53,13 @@ type fakeStore struct {
 	// order, when set, records the blob and row deletions of one pass in sequence.
 	order *[]string
 
+	// Legacy patrol reports and the agent each names; linked records the artifact
+	// each row was pointed at.
+	legacy     []*store.QualityAgentReportMessage
+	legacyErr  error
+	agents     map[int64]*store.QualityAgentMessage
+	linkedRows map[int64]string
+
 	// touched is closed by the first delete call, so a test can observe Run
 	// without sleeping.
 	touched chan struct{}
@@ -88,6 +96,36 @@ func (f *fakeStore) delete(ctx context.Context, name string, cutoff time.Time) (
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.deleted[name], f.errs[name]
+}
+
+func (f *fakeStore) DeleteStalePendingReports(ctx context.Context, before time.Time, _ int) (int64, error) {
+	return f.delete(ctx, "pending_reports", before)
+}
+
+func (f *fakeStore) DeleteReclaimedReports(ctx context.Context, before time.Time, _ int) (int64, error) {
+	return f.delete(ctx, "deleted_reports", before)
+}
+
+func (f *fakeStore) DeleteUndeliveredAgentReports(ctx context.Context, before time.Time, _ int) (int64, error) {
+	return f.delete(ctx, "undelivered_reports", before)
+}
+
+func (f *fakeStore) ListLegacyQualityAgentReports(_ context.Context, _ int) ([]*store.QualityAgentReportMessage, error) {
+	return f.legacy, f.legacyErr
+}
+
+func (f *fakeStore) GetQualityAgentByID(_ context.Context, agentID int64) (*store.QualityAgentMessage, error) {
+	return f.agents[agentID], nil
+}
+
+func (f *fakeStore) SetQualityAgentReportReportID(_ context.Context, reportRowID int64, resourceID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.linkedRows == nil {
+		f.linkedRows = make(map[int64]string)
+	}
+	f.linkedRows[reportRowID] = resourceID
+	return nil
 }
 
 func (f *fakeStore) DeleteExpiredExplainSQLCache(ctx context.Context, olderThan time.Time) (int64, error) {
@@ -759,4 +797,84 @@ func TestQualityAgentFileItemsAreSkippedWithoutARegistry(t *testing.T) {
 	require.NotContains(t, summary.failed, "file_blobs")
 	require.Equal(t, 0, stores.callCount("quality_agent_files"))
 	require.Equal(t, 0, stores.callCount("file_blobs"))
+}
+
+// fakeReportCreator records the artifacts the patrol backfill creates.
+type fakeReportCreator struct {
+	mu      sync.Mutex
+	created []*reportcomponent.CreateInput
+	err     error
+}
+
+func (f *fakeReportCreator) Create(_ context.Context, input *reportcomponent.CreateInput) (*store.ReportMessage, bool, error) {
+	if f.err != nil {
+		return nil, false, f.err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.created = append(f.created, input)
+	return &store.ReportMessage{ID: int64(len(f.created)), ResourceID: "RptBackfill"}, true, nil
+}
+
+// A legacy patrol report is backfilled to a durable artifact and its row is
+// pointed at it; the artifact is a SYSTEM report carrying the row's period and
+// body, and the backfill's idempotency key is per (agent, period).
+func TestBackfillPatrolReportsLinksLegacyRows(t *testing.T) {
+	t.Parallel()
+
+	owner := int32(7)
+	stores := newFakeStore()
+	stores.legacy = []*store.QualityAgentReportMessage{{
+		ID: 11, WorkspaceID: "ws", AgentID: 3, PeriodKey: "2026-11-30",
+		PeriodStart: passTime.Add(-24 * time.Hour), PeriodEnd: passTime,
+		BodyMarkdown: "# Patrol\n\nAll good.",
+	}}
+	stores.agents = map[int64]*store.QualityAgentMessage{3: {ID: 3, PrincipalID: 9, OwnerPrincipalID: &owner}}
+	creator := &fakeReportCreator{}
+	runner := newTestRunner(stores, &fakeRevalidator{})
+	runner.SetReportCreator(creator)
+
+	summary := runner.runOnce(context.Background())
+
+	require.Equal(t, int64(1), summary.counts["patrol_report_artifacts"])
+	require.Empty(t, summary.failed)
+	require.Len(t, creator.created, 1)
+	input := creator.created[0]
+	require.Equal(t, "ws", input.WorkspaceID)
+	require.Equal(t, int64(3), input.AgentID)
+	require.Equal(t, owner, input.OwnerPrincipalID)
+	require.Equal(t, reportcomponent.SourceSystem, input.Source)
+	require.Equal(t, "text/markdown", input.ContentType)
+	require.Equal(t, "# Patrol\n\nAll good.", string(input.Content))
+	require.Equal(t, "patrol-artifact:3:2026-11-30", input.IdempotencyKey)
+	require.Equal(t, "RptBackfill", stores.linkedRows[11])
+}
+
+// A failed backfill keeps the legacy row and is retried next pass; it is reported
+// as a failed item rather than silently succeeding.
+func TestBackfillPatrolReportsKeepsLegacyRowsOnFailure(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	stores.legacy = []*store.QualityAgentReportMessage{{ID: 11, WorkspaceID: "ws", AgentID: 3, PeriodKey: "2026-11-30", BodyMarkdown: "# Patrol"}}
+	creator := &fakeReportCreator{err: errors.New("database is down")}
+	runner := newTestRunner(stores, &fakeRevalidator{})
+	runner.SetReportCreator(creator)
+
+	summary := runner.runOnce(context.Background())
+
+	require.Contains(t, summary.failed, "patrol_report_artifacts")
+	require.NotContains(t, summary.counts, "patrol_report_artifacts")
+	require.Empty(t, stores.linkedRows, "a failed create links nothing")
+}
+
+// Without a wired creator the backfill is skipped, not run as a no-op item.
+func TestBackfillPatrolReportsWithoutACreatorIsSkipped(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	stores.legacy = []*store.QualityAgentReportMessage{{ID: 11, WorkspaceID: "ws", AgentID: 3, PeriodKey: "k", BodyMarkdown: "# p"}}
+	summary := newTestRunner(stores, &fakeRevalidator{}).runOnce(context.Background())
+	require.Zero(t, summary.counts["patrol_report_artifacts"])
+	require.Empty(t, summary.failed)
 }

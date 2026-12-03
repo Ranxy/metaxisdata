@@ -224,6 +224,7 @@
     - [CreateReportShareLinkRequest](#metaxisdata-v1-CreateReportShareLinkRequest)
     - [CreateReportShareLinkResponse](#metaxisdata-v1-CreateReportShareLinkResponse)
     - [DeleteReportCommentRequest](#metaxisdata-v1-DeleteReportCommentRequest)
+    - [DeleteReportRequest](#metaxisdata-v1-DeleteReportRequest)
     - [GetReportContentRequest](#metaxisdata-v1-GetReportContentRequest)
     - [GetReportContentResponse](#metaxisdata-v1-GetReportContentResponse)
     - [GetReportRequest](#metaxisdata-v1-GetReportRequest)
@@ -247,6 +248,7 @@
     - [ResolveReportCommentRequest](#metaxisdata-v1-ResolveReportCommentRequest)
     - [RevokeReportShareLinkRequest](#metaxisdata-v1-RevokeReportShareLinkRequest)
     - [RevokeReportShareLinkResponse](#metaxisdata-v1-RevokeReportShareLinkResponse)
+    - [SaveQualityReportRequest](#metaxisdata-v1-SaveQualityReportRequest)
     - [SetReportSharingRequest](#metaxisdata-v1-SetReportSharingRequest)
     - [SharedReport](#metaxisdata-v1-SharedReport)
     - [UpdateReportCommentRequest](#metaxisdata-v1-UpdateReportCommentRequest)
@@ -4380,6 +4382,21 @@ LIST, HASH (https://www.postgresql.org/docs/current/ddl-partitioning.html)
 
 
 
+<a name="metaxisdata-v1-DeleteReportRequest"></a>
+
+### DeleteReportRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/reports/{report} |
+
+
+
+
+
+
 <a name="metaxisdata-v1-GetReportContentRequest"></a>
 
 ### GetReportContentRequest
@@ -4603,6 +4620,7 @@ Report is one durable document an agent published.
 | comments_enabled | [bool](#bool) |  | Whether new comments may be created on the report. Existing comments stay readable either way. |
 | comment_count | [int32](#int32) |  | How many comment threads and replies the report has, deleted ones excluded. |
 | unresolved_comment_count | [int32](#int32) |  | How many of the report&#39;s threads are still open. |
+| deleted | [bool](#bool) |  | True for a deleted report projected into a conversation card as a tombstone. Every other read refuses a deleted report with NotFound. |
 
 
 
@@ -4801,6 +4819,27 @@ and administrators.
 
 
 
+<a name="metaxisdata-v1-SaveQualityReportRequest"></a>
+
+### SaveQualityReportRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| parent | [string](#string) |  | Format: workspaces/{workspace}. &#34;workspaces/-&#34; is the current workspace. |
+| target_guid | [string](#string) |  | The registry GUID of the target whose report is saved. |
+| meta_type | [MetaType](#metaxisdata-v1-MetaType) |  |  |
+| trend_days | [int32](#int32) |  | The trend window in days; zero means the export default (30), capped at the execution retention (90). |
+| title | [string](#string) |  | The report title; empty falls back to a generated one. |
+| language | [string](#string) |  | The language the document is rendered in, matching ExportQualityReport. |
+| expected_size_bytes | [int64](#int64) |  | The byte size the caller previewed. Nonzero means the save refuses a document that changed since the preview instead of silently storing a different one. |
+
+
+
+
+
+
 <a name="metaxisdata-v1-SetReportSharingRequest"></a>
 
 ### SetReportSharingRequest
@@ -4926,6 +4965,8 @@ metadata read and every method is permission-gated by the reports family.
 | ListReports | [ListReportsRequest](#metaxisdata-v1-ListReportsRequest) | [ListReportsResponse](#metaxisdata-v1-ListReportsResponse) | List reports the caller may read. Members see the reports they own; an administrator may list every report in the workspace. |
 | GetReportContent | [GetReportContentRequest](#metaxisdata-v1-GetReportContentRequest) | [GetReportContentResponse](#metaxisdata-v1-GetReportContentResponse) | Read one report&#39;s exact bytes. Only a READY, non-deleted report answers; the response is bounded by the format&#39;s content limit. |
 | SetReportSharing | [SetReportSharingRequest](#metaxisdata-v1-SetReportSharingRequest) | [Report](#metaxisdata-v1-Report) | Replace a report&#39;s sharing: the member list and the workspace-visible switch. The owner and administrators may share; the write is audited. |
+| DeleteReport | [DeleteReportRequest](#metaxisdata-v1-DeleteReportRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | Soft-delete one report: it disappears from every read and the conversation card becomes a tombstone. The owner and administrators may delete; sharing links stop working immediately and a maintenance pass reclaims the row and its bytes after a grace window. The write is audited. |
+| SaveQualityReport | [SaveQualityReportRequest](#metaxisdata-v1-SaveQualityReportRequest) | [Report](#metaxisdata-v1-Report) | Save one rendered quality report as a durable report, so a target&#39;s evidence can be forwarded and annotated like any other report. It reuses the export read (the target&#39;s own permission) and never changes what ExportQualityReport returns: a retried save deduplicates on the rendered content. The write is audited. |
 | ListReportShareCandidates | [ListReportShareCandidatesRequest](#metaxisdata-v1-ListReportShareCandidatesRequest) | [ListReportShareCandidatesResponse](#metaxisdata-v1-ListReportShareCandidatesResponse) | Search the members a report may be shared with. This is the owner-facing picker&#39;s directory read: it returns display names and canonical member strings, never credentials, and is bounded. |
 | CreateReportShareLink | [CreateReportShareLinkRequest](#metaxisdata-v1-CreateReportShareLinkRequest) | [CreateReportShareLinkResponse](#metaxisdata-v1-CreateReportShareLinkResponse) | Create or rotate the report&#39;s anonymous public link. The owner and administrators may create one, and only while the workspace allows public links; a second call rotates, so the previous token stops working. The token is returned once and is redacted from the audit ledger. |
 | RevokeReportShareLink | [RevokeReportShareLinkRequest](#metaxisdata-v1-RevokeReportShareLinkRequest) | [RevokeReportShareLinkResponse](#metaxisdata-v1-RevokeReportShareLinkResponse) | Revoke the report&#39;s public link. Revoking a link that does not exist is a no-op, so an owner cannot use this call to probe another report. |
@@ -5252,6 +5293,8 @@ DataQualitySetting configures the data quality subsystem for the workspace.
 | agent_file_daily_file_limit | [int32](#int32) |  | How many files one agent may upload in a rolling day. Zero means the default (20); accepted range 0-500. |
 | agent_file_daily_byte_limit | [int64](#int64) |  | How many bytes one agent may upload in a rolling day. Zero means the default (128 MiB); accepted range 0 or 1 MiB-10 GiB. |
 | report_public_links_enabled | [bool](#bool) |  | Whether the workspace allows anonymous public links to reports. Off by default: a public link is readable by anyone holding it, so an administrator opts in deliberately. Turning it off makes every existing link answer NotFound without revoking it. |
+| agent_report_daily_count | [int32](#int32) |  | How many reports one agent may publish in a rolling day. Zero means the server default (10); accepted range 0-50. A report is persisted forever, so this quota and explicit deletion are the only growth bounds. |
+| agent_report_daily_bytes | [int64](#int64) |  | How many report bytes one agent may publish in a rolling day. Zero means the default (32 MiB); accepted range 0 or 1 MiB-256 MiB. |
 
 
 

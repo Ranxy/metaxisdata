@@ -325,6 +325,9 @@ type Options struct {
 	// workspace tool set and the workspace prompt fragment, so the model never
 	// sees a capability the workspace administrator turned off.
 	SandboxEnabled bool
+	// ReportLimits is the workspace's agent report publication quota. Zero means
+	// the server defaults, resolved here for the same reason as FileLimits.
+	ReportLimits dataquality.AgentReportLimits
 	// FileLimits is the workspace's file delivery quota. Zero means the server
 	// default; Wake resolves it once and copies it into the wake control so every
 	// tool of the wake enforces the same numbers.
@@ -367,6 +370,9 @@ func (e *Engine) Wake(ctx context.Context, session *store.QualityAgentSessionMes
 	options.SandboxEnabled = options.SandboxEnabled && e.sandbox != nil
 	if options.FileLimits == (dataquality.AgentFileLimits{}) {
 		options.FileLimits = dataquality.DefaultAgentFileLimits()
+	}
+	if options.ReportLimits == (dataquality.AgentReportLimits{}) {
+		options.ReportLimits = dataquality.DefaultAgentReportLimits()
 	}
 	agent, err := e.store.GetQualityAgentByID(ctx, session.AgentID)
 	if err != nil {
@@ -623,7 +629,7 @@ func (e *Engine) modelWake(
 	)
 	// The control tools write this state; the wake applies it once, after the loop.
 	askedByOwner := ownerAsked(pending)
-	control := &wakeControl{wake: wake, ownerAsked: askedByOwner, fileLimits: options.FileLimits}
+	control := &wakeControl{wake: wake, ownerAsked: askedByOwner, fileLimits: options.FileLimits, reportLimits: options.ReportLimits}
 	set, err := e.toolSet(session, sessionAgent, control, options)
 	if err != nil {
 		return Outcome{}, err

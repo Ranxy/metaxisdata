@@ -189,6 +189,20 @@ const (
 	MinAgentFileDailyBytes int64 = 1 << 20
 	// MaxAgentFileDailyBytes is the hard ceiling of that budget.
 	MaxAgentFileDailyBytes int64 = 10 << 30
+
+	// The quality agent's report publication quota. Reports persist until an
+	// owner deletes one, so the rolling-day quota is the only automatic growth
+	// bound; a zero in the stored setting means the default, and an out-of-range
+	// value is clamped when read and refused when written.
+	DefaultAgentReportDailyCount = 10
+	// MaxAgentReportDailyCount is the hard ceiling of that count.
+	MaxAgentReportDailyCount = 50
+	// DefaultAgentReportDailyBytes is the rolling-day report byte budget.
+	DefaultAgentReportDailyBytes int64 = 32 << 20
+	// MinAgentReportDailyBytes is the smallest useful daily report budget.
+	MinAgentReportDailyBytes int64 = 1 << 20
+	// MaxAgentReportDailyBytes is the hard ceiling of that budget.
+	MaxAgentReportDailyBytes int64 = 256 << 20
 )
 
 // DigestSchedule is the resolved weekly digest schedule. Disabled means the
@@ -217,6 +231,22 @@ type AgentFileLimits struct {
 	// DailyFiles and DailyBytes bound one agent's rolling-day uploads.
 	DailyFiles int
 	DailyBytes int64
+}
+
+// AgentReportLimits is the resolved report publication quota of one agent: how
+// many reports and how many report bytes it may publish in a rolling day.
+type AgentReportLimits struct {
+	DailyCount int
+	DailyBytes int64
+}
+
+// DefaultAgentReportLimits returns the report quota of a workspace that never
+// saved it.
+func DefaultAgentReportLimits() AgentReportLimits {
+	return AgentReportLimits{
+		DailyCount: DefaultAgentReportDailyCount,
+		DailyBytes: DefaultAgentReportDailyBytes,
+	}
 }
 
 // DefaultAgentFileLimits returns the quotas of a workspace that never saved them.
@@ -266,6 +296,8 @@ type Settings struct {
 	// administrator opts in deliberately. Turning it off makes every existing
 	// link answer NotFound without revoking it.
 	ReportPublicLinksEnabled bool
+	// ReportLimits is the agent report publication quota. Always populated.
+	ReportLimits AgentReportLimits
 }
 
 // DefaultSettings returns the settings of a workspace that never saved any.
@@ -286,6 +318,7 @@ func DefaultSettings() Settings {
 		Digest:                   defaultDigestSchedule(),
 		TimeZone:                 DefaultTimeZone,
 		FileLimits:               DefaultAgentFileLimits(),
+		ReportLimits:             DefaultAgentReportLimits(),
 	}
 }
 
@@ -323,6 +356,12 @@ func SettingsFromProfile(profile *storepb.WorkspaceProfileSetting) Settings {
 	settings.AgentSandboxEnabled = dataQuality.GetAgentSandboxEnabled()
 	settings.FileLimits = agentFileLimitsFromStore(dataQuality)
 	settings.ReportPublicLinksEnabled = dataQuality.GetReportPublicLinksEnabled()
+	settings.ReportLimits = AgentReportLimits{
+		DailyCount: boundedLimit(int(dataQuality.GetAgentReportDailyCount()),
+			DefaultAgentReportDailyCount, MaxAgentReportDailyCount),
+		DailyBytes: boundedBytes(dataQuality.GetAgentReportDailyBytes(),
+			DefaultAgentReportDailyBytes, MinAgentReportDailyBytes, MaxAgentReportDailyBytes),
+	}
 	return settings
 }
 

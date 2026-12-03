@@ -50,7 +50,7 @@ model-supplied command.
 | Read window | 64 KiB / 2,000 lines; a single line is cut at 2,000 characters |
 | Search | 100 matches per call |
 | Listing | 200 entries per call |
-| Publish | 64 KiB of UTF-8 text per report |
+| Publish | 256 KiB of UTF-8 text per report (the same ceiling as one write) |
 | Upload | any bytes up to the workspace's 4 MiB single-file read limit; the workspace's file quota setting can only tighten it |
 
 The file tools take **relative paths only**. An absolute path, a path that escapes the root after cleaning, a NUL
@@ -95,10 +95,13 @@ the model.
 
 ## Publishing
 
-`publish_report` reads the file through the workspace's publish path (text, non-empty, at most 64 KiB) and appends
-one transcript row: `role=ASSISTANT`, `origin=MODEL`, `audience=OWNER`, `intent=REPORT`, sender `lead`. That is the
-same shape the owner conversation already renders. The row is idempotent by content hash (and by the attachment
-list), so a retried wake does not deliver twice.
+`publish_report` reads the file through the workspace's publish path (text, non-empty, at most 256 KiB), validates
+a Markdown or static-HTML format, creates the durable report artifact, and appends one transcript row:
+`role=ASSISTANT`, `origin=MODEL`, `audience=OWNER`, `intent=REPORT`, sender `lead`, with the report attached. The
+report outlives the conversation: it has its own URL, sharing and comments, and it is retained until an owner or an
+administrator deletes it (see [report-artifacts.md](report-artifacts.md)). The delivery row and the report are
+idempotent by the raw file's content hash (and by the attachment list), so a retried wake does not create or deliver
+twice; the agent report quota (a workspace setting) bounds the rolling-day publications.
 
 The tool sets the wake's owner-facing flag, so the model's closing sentence lands as an `INTERNAL` row: the owner
 reads the published report once, not the report plus a summary of it. A second publish in the same wake is
@@ -153,7 +156,7 @@ the profile does not apply to it. The token budget, compaction and context limit
 | Every model path is workspace-relative, cleaned, and opened beneath the workspace root; a symlink cannot escape it | `agentsandbox` path/symlink tests (Linux) |
 | Writes are atomic and quota-checked before they happen; a failed write leaves no half file and an over-quota write changes nothing | write/edit/quota tests |
 | Only the owner conversation gets the workspace tools, and only when both the workspace switch and the `workspace` capability (shown as *Sandbox workspace*) are on; the prompt follows the same gates | spec/composition tests + the tool-set filter test |
-| A report reaches the owner only through `publish_report`, which reads the finished file and appends one `OWNER` `REPORT` row; the closing assistant text stays internal and a wake publishes at most once | workspace wake tests |
+| A report reaches the owner only through `publish_report`, which reads the finished file, creates the durable artifact and appends one `OWNER` `REPORT` row that delivers it; the closing assistant text stays internal, a wake publishes at most once, and the delivery key is hex because its column is TEXT | workspace wake tests + report component tests |
 | A file reaches a person only when an `OWNER` assistant row attaches it; the append transaction re-checks same-session, READY and the audience, and the download RPC re-checks that the file is delivered; an uploaded-but-undelivered file answers NotFound to everyone and is reclaimed by the maintenance pass | store append tests + download integration tests + maintenance tests |
 | The upload copies bytes only from the session's workspace, through the same path/inode fence as every other read; the display name is sanitized and the content type is derived server-side, never trusted from the model | `agentsandbox` ReadForUpload tests + `agentrunner` file helper tests |
 | The reclaimer deletes a metadata row only after locking it and re-checking that no message delivers it, and removes the bytes afterwards; the orphan-blob sweep converges a crash between the two, and a delivery racing the pass either keeps its file or fails its own append | store reclaim tests + maintenance tests + the integration authorization scenario |
@@ -178,8 +181,9 @@ the profile does not apply to it. The token budget, compaction and context limit
   bytes.
 - Uploaded bytes live in the metadata database (PostgreSQL `file_blob`), so they are included in its backups and
   WAL. That is the price of a zero-extra-service deployment; a future S3 backend moves bytes out.
-- Published reports are ordinary transcript rows and are therefore retained as long as the transcript is; the
-  64 KiB cap bounds the growth.
+- Published reports are durable artifacts, retained until an owner or an administrator deletes one; the 256 KiB
+  per-report cap and the workspace's rolling-day report quota bound growth. A deleted report keeps a tombstone card
+  in the conversation, and its row and bytes are reclaimed by the maintenance pass after the grace window.
 
 ## Where to look
 

@@ -9112,6 +9112,38 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
+        delete:
+            tags:
+                - ReportService
+            description: |-
+                Soft-delete one report: it disappears from every read and the conversation
+                 card becomes a tombstone. The owner and administrators may delete; sharing
+                 links stop working immediately and a maintenance pass reclaims the row and its
+                 bytes after a grace window. The write is audited.
+            operationId: ReportService_DeleteReport
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: report
+                  in: path
+                  description: The report id.
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
     /v1/workspaces/{workspace}/reports/{report}/comments:
         get:
             tags:
@@ -9472,6 +9504,43 @@ paths:
                     application/json:
                         schema:
                             $ref: '#/components/schemas/SetReportSharingRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Report'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/reports:saveQualityReport:
+        post:
+            tags:
+                - ReportService
+            description: |-
+                Save one rendered quality report as a durable report, so a target's evidence
+                 can be forwarded and annotated like any other report. It reuses the export
+                 read (the target's own permission) and never changes what ExportQualityReport
+                 returns: a retried save deduplicates on the rendered content. The write is
+                 audited.
+            operationId: ReportService_SaveQualityReport
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/SaveQualityReportRequest'
                 required: true
             responses:
                 "200":
@@ -11414,6 +11483,13 @@ components:
                 reportPublicLinksEnabled:
                     type: boolean
                     description: Whether the workspace allows anonymous public links to reports (default off).
+                agentReportDailyCount:
+                    type: integer
+                    description: Reports one agent may publish per rolling day (default 10, range 1-50).
+                    format: int32
+                agentReportDailyBytes:
+                    type: string
+                    description: Report bytes one agent may publish per rolling day (default 32 MiB, range 1 MiB-256 MiB).
             description: |-
                 DataQualitySetting is the stored form of the data quality settings; it mirrors
                  metaxisdata.v1.DataQualitySetting.
@@ -19171,6 +19247,11 @@ components:
                     type: integer
                     description: How many of the report's threads are still open.
                     format: int32
+                deleted:
+                    type: boolean
+                    description: |-
+                        True for a deleted report projected into a conversation card as a tombstone.
+                         Every other read refuses a deleted report with NotFound.
             description: Report is one durable document an agent published.
         ReportAnchor:
             type: object
@@ -19565,6 +19646,57 @@ components:
                     description: |-
                         One execution per selected rule, planned and queued for the runner. All of
                          them are PENDING when the response is returned; poll GetQualityExecution.
+        SaveQualityReportRequest:
+            required:
+                - parent
+                - targetGuid
+            type: object
+            properties:
+                parent:
+                    type: string
+                    description: 'Format: workspaces/{workspace}. "workspaces/-" is the current workspace.'
+                targetGuid:
+                    type: string
+                    description: The registry GUID of the target whose report is saved.
+                metaType:
+                    enum:
+                        - UNSPECIFIED
+                        - INSTANCE
+                        - DATABASE
+                        - SCHEMA
+                        - TABLE
+                        - EXTERNAL_TABLE
+                        - EXTERNAL_DATASET
+                        - MANUAL_SQL
+                        - APPLICATION_SQL
+                        - VIEW
+                        - MATERIALIZED_VIEW
+                        - COLUMN
+                        - INDEX
+                        - FOREIGN_KEY
+                        - PROCEDURE
+                        - FUNCTION
+                        - SEQUENCE
+                        - OPENLINEAGE
+                    type: string
+                    format: enum
+                trendDays:
+                    type: integer
+                    description: |-
+                        The trend window in days; zero means the export default (30), capped at the
+                         execution retention (90).
+                    format: int32
+                title:
+                    type: string
+                    description: The report title; empty falls back to a generated one.
+                language:
+                    type: string
+                    description: The language the document is rendered in, matching ExportQualityReport.
+                expectedSizeBytes:
+                    type: string
+                    description: |-
+                        The byte size the caller previewed. Nonzero means the save refuses a document
+                         that changed since the preview instead of silently storing a different one.
         SchemaDriftColumn:
             type: object
             properties:

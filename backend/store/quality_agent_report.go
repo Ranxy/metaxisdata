@@ -375,3 +375,29 @@ func scanQualityAgentReport(scanner interface{ Scan(dest ...any) error }) (*Qual
 	}
 	return &message, nil
 }
+
+// ListLegacyQualityAgentReports reads patrol reports that predate the report
+// artifact. The maintenance pass backfills them a bounded batch at a time; a row
+// whose backfill fails stays here and keeps rendering as legacy markdown.
+func (s *Store) ListLegacyQualityAgentReports(ctx context.Context, limit int) ([]*QualityAgentReportMessage, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := s.GetDB().QueryContext(ctx, `
+		SELECT `+qualityAgentReportColumns+` FROM quality_agent_report
+		WHERE report_id IS NULL AND body_markdown <> ''
+		ORDER BY id LIMIT $1`, limit)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to list the legacy patrol reports")
+	}
+	defer rows.Close()
+	var reports []*QualityAgentReportMessage
+	for rows.Next() {
+		message, err := scanQualityAgentReport(rows)
+		if err != nil {
+			return nil, errors.Wrap(err, "failed to scan the legacy patrol report")
+		}
+		reports = append(reports, message)
+	}
+	return reports, rows.Err()
+}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/Ranxy/metaxisdata/backend/common/log"
 	"github.com/Ranxy/metaxisdata/backend/component/filestore"
+	reportcomponent "github.com/Ranxy/metaxisdata/backend/component/report"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/metrics"
 	"github.com/Ranxy/metaxisdata/backend/runner"
@@ -64,6 +65,20 @@ const (
 	// A finished drafting job is the record of one background AI run; it is kept
 	// for a quarter like the suggestions it queued, while a pending/running job is
 	// never pruned.
+
+	// Reports are persisted until an owner deletes one, so the maintenance pass is
+	// the reclaimer, not a retention policy. A deleted report keeps its tombstone
+	// for a grace window so a mistaken delete can be restored from a backup; a
+	// PENDING row only comes from a crash between the row write and the byte write;
+	// a READY agent report no message delivers comes from a crash before the owner
+	// row.
+	reportDeletedGrace     = 7 * 24 * time.Hour
+	reportPendingGrace     = time.Hour
+	reportUndeliveredGrace = 24 * time.Hour
+	// reportReclaimBatch bounds one pass' report reclamation; the next pass resumes.
+	reportReclaimBatch = 500
+	// patrolBackfillBatch bounds how many legacy patrol reports one pass converts.
+	patrolBackfillBatch = 100
 )
 
 // LineageRevalidator re-checks ingested lineage whose endpoints the metadata
@@ -100,6 +115,20 @@ type maintenanceStore interface {
 	ListQualityAgentFilesForPrune(ctx context.Context, pendingBefore, orphanBefore time.Time, limit int) ([]*store.QualityAgentFile, error)
 	ReclaimUnreferencedQualityAgentFile(ctx context.Context, id int64) (*store.QualityAgentFile, error)
 	DeleteOrphanFileBlobs(ctx context.Context, olderThan time.Time, backend string) (int64, error)
+	// Reports: reclaim rows past their grace and backfill legacy patrol artifacts.
+	DeleteStalePendingReports(ctx context.Context, before time.Time, limit int) (int64, error)
+	DeleteReclaimedReports(ctx context.Context, before time.Time, limit int) (int64, error)
+	DeleteUndeliveredAgentReports(ctx context.Context, before time.Time, limit int) (int64, error)
+	ListLegacyQualityAgentReports(ctx context.Context, limit int) ([]*store.QualityAgentReportMessage, error)
+	GetQualityAgentByID(ctx context.Context, agentID int64) (*store.QualityAgentMessage, error)
+	SetQualityAgentReportReportID(ctx context.Context, reportRowID int64, reportResourceID string) error
+}
+
+// reportArtifactCreator is the narrow create path the patrol backfill uses. The
+// report component implements it; the interface keeps the pass testable and
+// independent of the component's other reads.
+type reportArtifactCreator interface {
+	Create(ctx context.Context, input *reportcomponent.CreateInput) (*store.ReportMessage, bool, error)
 }
 
 // Runner prunes data with a retention window.
@@ -115,6 +144,9 @@ type Runner struct {
 	passTimeout time.Duration
 	// metrics records pass outcomes; a nil value disables instrumentation.
 	metrics *metrics.Metrics
+	// reports creates the durable artifact a legacy patrol report is backfilled to.
+	// Nil skips the backfill; the rows keep rendering as legacy markdown.
+	reports reportArtifactCreator
 	// fileStore resolves the storage backend a quality agent file row names. Nil
 	// skips both file items: without it no bytes can be removed, and deleting the
 	// metadata first would leave bytes nothing can ever address again.
@@ -305,6 +337,18 @@ func (r *Runner) runOnce(ctx context.Context) *passSummary {
 			},
 		},
 		{
+			// Report rows are invisible long before they are reclaimed: a deleted row
+			// is a tombstone, a PENDING row is a crash, and an undelivered agent row is
+			// a crash before the owner message. The bytes follow the row and are swept
+			// by file_blobs below.
+			name:    "reports",
+			failure: "Failed to reclaim the report rows",
+			success: "Reclaimed the report rows",
+			delete: func(ctx context.Context) (int64, error) {
+				return r.pruneReports(ctx, now)
+			},
+		},
+		{
 			// A metadata-row cascade does not reach file_blob, so bytes whose row is
 			// gone are swept separately; the PostgreSQL backend is the only one that
 			// can leave them.
@@ -351,6 +395,17 @@ func (r *Runner) runOnce(ctx context.Context) *passSummary {
 	// retention window in the workspace profile setting. The setting read is a step
 	// of its own: its failure skips only this retention item, never the items above.
 	r.pruneOpenLineageRuns(passCtx, now, summary)
+
+	// Legacy patrol reports become durable artifacts. This is not retention: a row
+	// whose backfill fails keeps rendering as markdown and is retried next pass.
+	pruneItem(passCtx, summary, maintenanceItem{
+		name:    "patrol_report_artifacts",
+		failure: "Failed to backfill the legacy patrol reports",
+		success: "Backfilled the legacy patrol reports",
+		delete: func(ctx context.Context) (int64, error) {
+			return r.backfillPatrolReports(ctx)
+		},
+	})
 
 	slog.Info("Maintenance pass finished",
 		slog.Duration("duration", r.now().Sub(started)),

@@ -24,6 +24,8 @@ const (
 	ReportService_ListReports_FullMethodName               = "/metaxisdata.v1.ReportService/ListReports"
 	ReportService_GetReportContent_FullMethodName          = "/metaxisdata.v1.ReportService/GetReportContent"
 	ReportService_SetReportSharing_FullMethodName          = "/metaxisdata.v1.ReportService/SetReportSharing"
+	ReportService_DeleteReport_FullMethodName              = "/metaxisdata.v1.ReportService/DeleteReport"
+	ReportService_SaveQualityReport_FullMethodName         = "/metaxisdata.v1.ReportService/SaveQualityReport"
 	ReportService_ListReportShareCandidates_FullMethodName = "/metaxisdata.v1.ReportService/ListReportShareCandidates"
 	ReportService_CreateReportShareLink_FullMethodName     = "/metaxisdata.v1.ReportService/CreateReportShareLink"
 	ReportService_RevokeReportShareLink_FullMethodName     = "/metaxisdata.v1.ReportService/RevokeReportShareLink"
@@ -60,6 +62,17 @@ type ReportServiceClient interface {
 	// Replace a report's sharing: the member list and the workspace-visible
 	// switch. The owner and administrators may share; the write is audited.
 	SetReportSharing(ctx context.Context, in *SetReportSharingRequest, opts ...grpc.CallOption) (*Report, error)
+	// Soft-delete one report: it disappears from every read and the conversation
+	// card becomes a tombstone. The owner and administrators may delete; sharing
+	// links stop working immediately and a maintenance pass reclaims the row and its
+	// bytes after a grace window. The write is audited.
+	DeleteReport(ctx context.Context, in *DeleteReportRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// Save one rendered quality report as a durable report, so a target's evidence
+	// can be forwarded and annotated like any other report. It reuses the export
+	// read (the target's own permission) and never changes what ExportQualityReport
+	// returns: a retried save deduplicates on the rendered content. The write is
+	// audited.
+	SaveQualityReport(ctx context.Context, in *SaveQualityReportRequest, opts ...grpc.CallOption) (*Report, error)
 	// Search the members a report may be shared with. This is the owner-facing
 	// picker's directory read: it returns display names and canonical member
 	// strings, never credentials, and is bounded.
@@ -140,6 +153,26 @@ func (c *reportServiceClient) SetReportSharing(ctx context.Context, in *SetRepor
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Report)
 	err := c.cc.Invoke(ctx, ReportService_SetReportSharing_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *reportServiceClient) DeleteReport(ctx context.Context, in *DeleteReportRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, ReportService_DeleteReport_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *reportServiceClient) SaveQualityReport(ctx context.Context, in *SaveQualityReportRequest, opts ...grpc.CallOption) (*Report, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Report)
+	err := c.cc.Invoke(ctx, ReportService_SaveQualityReport_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -270,6 +303,17 @@ type ReportServiceServer interface {
 	// Replace a report's sharing: the member list and the workspace-visible
 	// switch. The owner and administrators may share; the write is audited.
 	SetReportSharing(context.Context, *SetReportSharingRequest) (*Report, error)
+	// Soft-delete one report: it disappears from every read and the conversation
+	// card becomes a tombstone. The owner and administrators may delete; sharing
+	// links stop working immediately and a maintenance pass reclaims the row and its
+	// bytes after a grace window. The write is audited.
+	DeleteReport(context.Context, *DeleteReportRequest) (*emptypb.Empty, error)
+	// Save one rendered quality report as a durable report, so a target's evidence
+	// can be forwarded and annotated like any other report. It reuses the export
+	// read (the target's own permission) and never changes what ExportQualityReport
+	// returns: a retried save deduplicates on the rendered content. The write is
+	// audited.
+	SaveQualityReport(context.Context, *SaveQualityReportRequest) (*Report, error)
 	// Search the members a report may be shared with. This is the owner-facing
 	// picker's directory read: it returns display names and canonical member
 	// strings, never credentials, and is bounded.
@@ -327,6 +371,12 @@ func (UnimplementedReportServiceServer) GetReportContent(context.Context, *GetRe
 }
 func (UnimplementedReportServiceServer) SetReportSharing(context.Context, *SetReportSharingRequest) (*Report, error) {
 	return nil, status.Error(codes.Unimplemented, "method SetReportSharing not implemented")
+}
+func (UnimplementedReportServiceServer) DeleteReport(context.Context, *DeleteReportRequest) (*emptypb.Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteReport not implemented")
+}
+func (UnimplementedReportServiceServer) SaveQualityReport(context.Context, *SaveQualityReportRequest) (*Report, error) {
+	return nil, status.Error(codes.Unimplemented, "method SaveQualityReport not implemented")
 }
 func (UnimplementedReportServiceServer) ListReportShareCandidates(context.Context, *ListReportShareCandidatesRequest) (*ListReportShareCandidatesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListReportShareCandidates not implemented")
@@ -447,6 +497,42 @@ func _ReportService_SetReportSharing_Handler(srv interface{}, ctx context.Contex
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ReportServiceServer).SetReportSharing(ctx, req.(*SetReportSharingRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ReportService_DeleteReport_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteReportRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReportServiceServer).DeleteReport(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReportService_DeleteReport_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReportServiceServer).DeleteReport(ctx, req.(*DeleteReportRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ReportService_SaveQualityReport_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SaveQualityReportRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReportServiceServer).SaveQualityReport(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReportService_SaveQualityReport_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReportServiceServer).SaveQualityReport(ctx, req.(*SaveQualityReportRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -653,6 +739,14 @@ var ReportService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SetReportSharing",
 			Handler:    _ReportService_SetReportSharing_Handler,
+		},
+		{
+			MethodName: "DeleteReport",
+			Handler:    _ReportService_DeleteReport_Handler,
+		},
+		{
+			MethodName: "SaveQualityReport",
+			Handler:    _ReportService_SaveQualityReport_Handler,
 		},
 		{
 			MethodName: "ListReportShareCandidates",

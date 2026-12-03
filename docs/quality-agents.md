@@ -62,12 +62,15 @@ administrators can read them.
 Settings → Quality agents has one workspace-wide switch, **Pause all agents**. It starts paused; while it is on, no
 agent wakes, no report is generated and no failure event is delivered. Each agent also has its own state, so one can be
 paused without stopping the others. Under Settings → Data Quality, **Agent sandbox** (off by default) lets an agent with
-the *Sandbox workspace* capability draft a report in a private temporary workspace, publish the finished text into its
-conversation, and deliver files the workspace wrote; nothing in the workspace survives a restart, but an uploaded file
-does. Delivered files render as cards under the message and download the exact bytes on click; only the agent's owner
+the *Sandbox workspace* capability draft a report in a private temporary workspace, publish the finished text as a
+durable report, and deliver files the workspace wrote; nothing in the workspace survives a restart, but a published
+report and an uploaded file do. A published report has its own page, sharing and comments and persists until its owner
+or an administrator deletes it; its size is capped at 256 KiB and the workspace's report quota bounds how many reports
+and bytes one agent may publish per rolling day (default 10 reports / 32 MiB, at most 50 / 256 MiB, configured under
+Settings → Data Quality → Report links). Delivered files render as cards under the message and download the exact bytes on click; only the agent's owner
 and workspace administrators can fetch a delivered file, an undelivered upload is invisible and reclaimed after a day,
 and delivered bytes live in the metadata database (so backups include them) for as long as the transcript, which is not
-pruned. The five quotas sit with the same sandbox card: largest file, files per message, uploads per wake, files and
+pruned. Report bytes are stored the same way and persist until a report is deleted. The five quotas sit with the same sandbox card: largest file, files per message, uploads per wake, files and
 bytes per day (defaults 4 MiB, 5, 5, 20 and 128 MiB). They are validated on save: zero means the server default, an out-of-range value
 is refused, the per-file limit cannot exceed the sandbox's 4 MiB read limit, and lowering a quota never hides a delivered file.
 

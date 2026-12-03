@@ -1029,6 +1029,10 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.v1.DeleteReportRequest"><span class="badge">M</span>DeleteReportRequest</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.GetReportContentRequest"><span class="badge">M</span>GetReportContentRequest</a>
                 </li>
               
@@ -1118,6 +1122,10 @@
               
                 <li>
                   <a href="#metaxisdata.v1.RevokeReportShareLinkResponse"><span class="badge">M</span>RevokeReportShareLinkResponse</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.SaveQualityReportRequest"><span class="badge">M</span>SaveQualityReportRequest</a>
                 </li>
               
                 <li>
@@ -13415,6 +13423,30 @@ audit ledger by field name. </p></td>
 
         
       
+        <h3 id="metaxisdata.v1.DeleteReportRequest">DeleteReportRequest</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/reports/{report} </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="metaxisdata.v1.GetReportContentRequest">GetReportContentRequest</h3>
         <p></p>
 
@@ -13959,6 +13991,14 @@ readable either way. </p></td>
                   <td><p>How many of the report&#39;s threads are still open. </p></td>
                 </tr>
               
+                <tr>
+                  <td>deleted</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>True for a deleted report projected into a conversation card as a tombstone.
+Every other read refuses a deleted report with NotFound. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -14459,6 +14499,74 @@ the switch; this is the owner-facing read of it. </p></td>
 
         
       
+        <h3 id="metaxisdata.v1.SaveQualityReportRequest">SaveQualityReportRequest</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>parent</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}. &#34;workspaces/-&#34; is the current workspace. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>target_guid</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The registry GUID of the target whose report is saved. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>meta_type</td>
+                  <td><a href="#metaxisdata.v1.MetaType">MetaType</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>trend_days</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>The trend window in days; zero means the export default (30), capped at the
+execution retention (90). </p></td>
+                </tr>
+              
+                <tr>
+                  <td>title</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The report title; empty falls back to a generated one. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>language</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The language the document is rendered in, matching ExportQualityReport. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>expected_size_bytes</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p>The byte size the caller previewed. Nonzero means the save refuses a document
+that changed since the preview instead of silently storing a different one. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="metaxisdata.v1.SetReportSharingRequest">SetReportSharingRequest</h3>
         <p></p>
 
@@ -14769,6 +14877,27 @@ switch. The owner and administrators may share; the write is audited.</p></td>
               </tr>
             
               <tr>
+                <td>DeleteReport</td>
+                <td><a href="#metaxisdata.v1.DeleteReportRequest">DeleteReportRequest</a></td>
+                <td><a href="#google.protobuf.Empty">.google.protobuf.Empty</a></td>
+                <td><p>Soft-delete one report: it disappears from every read and the conversation
+card becomes a tombstone. The owner and administrators may delete; sharing
+links stop working immediately and a maintenance pass reclaims the row and its
+bytes after a grace window. The write is audited.</p></td>
+              </tr>
+            
+              <tr>
+                <td>SaveQualityReport</td>
+                <td><a href="#metaxisdata.v1.SaveQualityReportRequest">SaveQualityReportRequest</a></td>
+                <td><a href="#metaxisdata.v1.Report">Report</a></td>
+                <td><p>Save one rendered quality report as a durable report, so a target&#39;s evidence
+can be forwarded and annotated like any other report. It reuses the export
+read (the target&#39;s own permission) and never changes what ExportQualityReport
+returns: a retried save deduplicates on the rendered content. The write is
+audited.</p></td>
+              </tr>
+            
+              <tr>
                 <td>ListReportShareCandidates</td>
                 <td><a href="#metaxisdata.v1.ListReportShareCandidatesRequest">ListReportShareCandidatesRequest</a></td>
                 <td><a href="#metaxisdata.v1.ListReportShareCandidatesResponse">ListReportShareCandidatesResponse</a></td>
@@ -14908,6 +15037,26 @@ administrators may resolve it; a reply&#39;s author may not.</p></td>
                 <td>SetReportSharing</td>
                 <td>POST</td>
                 <td>/v1/{report=workspaces/*/reports/*}:setSharing</td>
+                <td>*</td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>DeleteReport</td>
+                <td>DELETE</td>
+                <td>/v1/{name=workspaces/*/reports/*}</td>
+                <td></td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>SaveQualityReport</td>
+                <td>POST</td>
+                <td>/v1/{parent=workspaces/*}/reports:saveQualityReport</td>
                 <td>*</td>
               </tr>
               
@@ -15902,6 +16051,23 @@ range 0-20. </p></td>
 default: a public link is readable by anyone holding it, so an
 administrator opts in deliberately. Turning it off makes every existing
 link answer NotFound without revoking it. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>agent_report_daily_count</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>How many reports one agent may publish in a rolling day. Zero means the
+server default (10); accepted range 0-50. A report is persisted forever, so
+this quota and explicit deletion are the only growth bounds. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>agent_report_daily_bytes</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p>How many report bytes one agent may publish in a rolling day. Zero means the
+default (32 MiB); accepted range 0 or 1 MiB-256 MiB. </p></td>
                 </tr>
               
             </tbody>

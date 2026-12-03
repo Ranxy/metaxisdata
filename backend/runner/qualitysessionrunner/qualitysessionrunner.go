@@ -355,6 +355,7 @@ func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMes
 	outcome, err := r.engine.Wake(wakeCtx, session, agentrunner.Options{
 		SandboxEnabled: settings.AgentSandboxEnabled,
 		FileLimits:     settings.FileLimits,
+		ReportLimits:   settings.ReportLimits,
 	})
 	if err != nil {
 		slog.Error("quality agent session wake failed",

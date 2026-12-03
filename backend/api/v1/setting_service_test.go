@@ -1072,17 +1072,26 @@ func TestWorkspaceProfileUpdateReplacesTheWholeDataQualityMessage(t *testing.T) 
 		AgentRunnerEnabled:       true,
 		AgentSandboxEnabled:      true,
 		ReportPublicLinksEnabled: true,
+		AgentReportDailyCount:    5,
+		AgentReportDailyBytes:    8 << 20,
 	}}
 	require.NoError(t, applyWorkspaceProfileUpdate(roundTripped,
 		&v1pb.WorkspaceProfileSetting{DataQuality: &v1pb.DataQualitySetting{
 			AgentRunnerEnabled:       true,
 			AgentSandboxEnabled:      true,
 			ReportPublicLinksEnabled: true,
+			AgentReportDailyCount:    5,
+			AgentReportDailyBytes:    8 << 20,
 		}}, []string{"data_quality"}))
 	require.True(t, roundTripped.GetDataQuality().GetAgentRunnerEnabled())
 	require.True(t, roundTripped.GetDataQuality().GetAgentSandboxEnabled())
 	require.True(t, roundTripped.GetDataQuality().GetReportPublicLinksEnabled())
-	require.True(t, resolveDataQualitySetting(roundTripped).GetReportPublicLinksEnabled())
+	require.Equal(t, int32(5), roundTripped.GetDataQuality().GetAgentReportDailyCount())
+	require.Equal(t, int64(8<<20), roundTripped.GetDataQuality().GetAgentReportDailyBytes())
+	resolved := resolveDataQualitySetting(roundTripped)
+	require.True(t, resolved.GetReportPublicLinksEnabled())
+	require.Equal(t, int32(5), resolved.GetAgentReportDailyCount())
+	require.Equal(t, int64(8<<20), resolved.GetAgentReportDailyBytes())
 
 	normalized, err := normalizeDataQualitySetting(&v1pb.DataQualitySetting{
 		AgentSandboxEnabled:      true,

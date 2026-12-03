@@ -1,9 +1,11 @@
 import { create } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import type { MetaType } from "@/types/proto-es/v1/database_service_pb";
 import {
   CreateReportCommentRequestSchema,
   CreateReportShareLinkRequestSchema,
   DeleteReportCommentRequestSchema,
+  DeleteReportRequestSchema,
   GetReportContentRequestSchema,
   GetReportRequestSchema,
   GetSharedReportContentRequestSchema,
@@ -18,6 +20,7 @@ import {
   type ReportShareCandidate,
   ResolveReportCommentRequestSchema,
   RevokeReportShareLinkRequestSchema,
+  SaveQualityReportRequestSchema,
   SetReportSharingRequestSchema,
   type SharedReport,
   UpdateReportCommentRequestSchema,
@@ -314,4 +317,49 @@ export async function resolveReportComment(
 ): Promise<ReportComment> {
   const request = create(ResolveReportCommentRequestSchema, { name, resolved });
   return await reportClient.resolveReportComment(request, { signal });
+}
+
+/** Soft-delete one report. Every read answers NotFound afterwards. */
+export async function deleteReport(
+  name: string,
+  signal?: AbortSignal
+): Promise<void> {
+  const request = create(DeleteReportRequestSchema, { name });
+  await reportClient.deleteReport(request, { signal });
+}
+
+/** The options for saving one target's quality report as a durable report. */
+export interface SaveQualityReportOptions {
+  /** Format: workspaces/{workspace}. */
+  parent?: string;
+  targetGuid: string;
+  metaType: MetaType;
+  trendDays?: number;
+  title?: string;
+  language?: string;
+  /** The size the caller previewed; a changed document is refused. */
+  expectedSizeBytes?: bigint;
+  signal?: AbortSignal;
+}
+
+/**
+ * Save a target's quality report. It renders through the same path the download
+ * uses, so the saved document is the exported one; a retried save of identical
+ * bytes returns the report already written.
+ */
+export async function saveQualityReport(
+  options: SaveQualityReportOptions
+): Promise<Report> {
+  const request = create(SaveQualityReportRequestSchema, {
+    parent: options.parent ?? WORKSPACE_PARENT,
+    targetGuid: options.targetGuid,
+    metaType: options.metaType,
+    trendDays: options.trendDays ?? 0,
+    title: options.title ?? "",
+    language: options.language ?? "",
+    expectedSizeBytes: options.expectedSizeBytes ?? 0n,
+  });
+  return await reportClient.saveQualityReport(request, {
+    signal: options.signal,
+  });
 }

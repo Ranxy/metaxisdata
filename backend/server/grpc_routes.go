@@ -213,7 +213,12 @@ func configureGrpcRouters(
 	oauthService := apiv1.NewOAuthService(stores, profile, stateCfg)
 	identityProviderService := apiv1.NewIdentityProviderService(stores)
 	connectedAppService := apiv1.NewConnectedAppService(stores, iamManager, stateCfg)
-	reportService := apiv1.NewReportService(stores, reportcomponent.NewService(stores, fileStore), iamManager, stateCfg, notifier)
+	reportComponent := reportcomponent.NewService(stores, fileStore)
+	reportComponent.SetMetrics(m)
+	reportService := apiv1.NewReportService(stores, reportComponent, iamManager, stateCfg, notifier, m)
+	// The quality export renderer is the one SaveQualityReport stores, so a saved
+	// report and a downloaded one cannot differ.
+	reportService.SetQualityReportSource(dataQualityService)
 
 	onPanic := func(_ context.Context, s connect.Spec, _ http.Header, p any) error {
 		stack := stacktrace.TakeStacktrace(20 /* n */, 5 /* skip */)

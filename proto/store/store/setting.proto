@@ -184,6 +184,10 @@ message DataQualitySetting {
   int64 agent_file_daily_byte_limit = 36;
   // Whether the workspace allows anonymous public links to reports (default off).
   bool report_public_links_enabled = 37;
+  // Reports one agent may publish per rolling day (default 10, range 1-50).
+  int32 agent_report_daily_count = 38;
+  // Report bytes one agent may publish per rolling day (default 32 MiB, range 1 MiB-256 MiB).
+  int64 agent_report_daily_bytes = 39;
 }
 
 // QualityDigestSetting is the stored form of the weekly data quality digest

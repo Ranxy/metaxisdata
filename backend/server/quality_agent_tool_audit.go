@@ -54,6 +54,15 @@ func (s agentToolAuditSink) RecordToolCall(ctx context.Context, entry tool.Audit
 	if payload := auditArgumentsOf(entry.Arguments); payload != nil {
 		row.Request = payload
 	}
+	if entry.Result != "" {
+		// The result is a bounded tool sentence (a created resource's name and a
+		// size), never file content: the ledger must name what the agent created.
+		if response, err := structpb.NewStruct(map[string]any{
+			"result": audit.BoundAuditString(entry.Result),
+		}); err == nil {
+			row.Response = response
+		}
+	}
 	if _, err := s.stores.CreateAuditLog(auditCtx, row); err != nil {
 		slog.Error("failed to persist an agent tool audit log", "error", err, "tool", entry.Tool)
 	}

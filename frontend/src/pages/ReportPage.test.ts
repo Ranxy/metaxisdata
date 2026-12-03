@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   createReportComment: vi.fn(),
   updateReportComment: vi.fn(),
   deleteReportComment: vi.fn(),
+  deleteReport: vi.fn(),
   resolveReportComment: vi.fn(),
 }));
 
@@ -35,6 +36,7 @@ vi.mock("@/api/report", async (importOriginal) => ({
   createReportComment: mocks.createReportComment,
   updateReportComment: mocks.updateReportComment,
   deleteReportComment: mocks.deleteReportComment,
+  deleteReport: mocks.deleteReport,
   resolveReportComment: mocks.resolveReportComment,
 }));
 
@@ -307,6 +309,35 @@ describe("ReportPage annotations", () => {
         }),
       })
     );
+    wrapper.unmount();
+  });
+});
+
+describe("ReportPage deletion", () => {
+  it("asks for confirmation and deletes a report the owner may manage", async () => {
+    mocks.getReport.mockResolvedValue(
+      report(ReportViewer.MARKDOWN, ["read", "comment", "manage"])
+    );
+    mocks.deleteReport.mockResolvedValue(undefined);
+    const wrapper = await mountPage();
+
+    const remove = wrapper
+      .findAll("button")
+      .find((button) => button.text().trim() === "Delete");
+    expect(remove).toBeDefined();
+    await remove?.trigger("click");
+    await flushPromises();
+
+    // The confirmation names the report and only then calls the server.
+    expect(document.body.textContent).toContain("Delete report?");
+    const confirm = [
+      ...document.body.querySelectorAll<HTMLElement>("[role='dialog'] button"),
+    ].find((button) => button.textContent?.trim() === "Delete");
+    expect(confirm).toBeDefined();
+    confirm?.click();
+    await flushPromises();
+
+    expect(mocks.deleteReport).toHaveBeenCalledWith("workspaces/ws/reports/r1");
     wrapper.unmount();
   });
 });

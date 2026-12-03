@@ -74,6 +74,7 @@ func auditTool(ctx context.Context, inv *Invocation, t Tool, call Call, result R
 		Principal: inv.Principal,
 		Workspace: inv.Workspace,
 		Arguments: call.Arguments,
+		Result:    result.Content,
 		Failure:   result.Error,
 		Duration:  time.Since(started),
 	})

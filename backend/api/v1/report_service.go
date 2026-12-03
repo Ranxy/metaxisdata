@@ -21,6 +21,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/component/state"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
+	"github.com/Ranxy/metaxisdata/backend/metrics"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -29,16 +30,18 @@ import (
 // reports.manageAll. Sharing and annotations extend the access rule later; the
 // report row and the read contract already carry the fields they need.
 type ReportService struct {
-	store    *store.Store
-	reports  *report.Service
-	iam      PermissionChecker
-	stateCfg *state.State
-	notifier *notification.Service
+	store          *store.Store
+	reports        *report.Service
+	iam            PermissionChecker
+	stateCfg       *state.State
+	notifier       *notification.Service
+	metrics        *metrics.Metrics
+	qualityReports QualityReportSource
 }
 
 // NewReportService wires the report RPCs.
-func NewReportService(stores *store.Store, reports *report.Service, iam PermissionChecker, stateCfg *state.State, notifier *notification.Service) *ReportService {
-	return &ReportService{store: stores, reports: reports, iam: iam, stateCfg: stateCfg, notifier: notifier}
+func NewReportService(stores *store.Store, reports *report.Service, iam PermissionChecker, stateCfg *state.State, notifier *notification.Service, m *metrics.Metrics) *ReportService {
+	return &ReportService{store: stores, reports: reports, iam: iam, stateCfg: stateCfg, notifier: notifier, metrics: m}
 }
 
 // GetReport reads one report's metadata. A caller who may not read it gets
@@ -176,6 +179,7 @@ func (s *ReportService) GetReportContent(ctx context.Context, req *connect.Reque
 		}
 		return nil, connect.NewError(connect.CodeInternal, errors.New("the report bytes could not be read"))
 	}
+	s.metrics.ObserveReportContentRead(reportViewerLabel(message.ContentType))
 	return connect.NewResponse(&v1pb.GetReportContentResponse{
 		Content:     content,
 		ContentType: message.ContentType,
@@ -539,6 +543,7 @@ func convertReportSummariesToV1(workspaceID string, reports []*store.ReportMessa
 			Sha256:     hex.EncodeToString(message.SHA256),
 			Source:     reportSourceToV1(message.Source),
 			CreateTime: timestamppb.New(message.CreatedAt),
+			Deleted:    message.DeletedAt != nil,
 		})
 	}
 	return out
@@ -601,6 +606,11 @@ func (s *ReportService) SetReportSharing(ctx context.Context, req *connect.Reque
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to update the report sharing"))
 	}
 	message.WorkspaceVisible = req.Msg.GetWorkspaceVisible()
+	scope := "member"
+	if message.WorkspaceVisible {
+		scope = "workspace"
+	}
+	s.metrics.ObserveReportShared(scope)
 	s.notifyNewShares(ctx, workspaceID, message, previous, members)
 	view, err := s.convertReport(ctx, workspaceID, message)
 	if err != nil {
@@ -786,6 +796,7 @@ func (s *ReportService) CreateReportShareLink(ctx context.Context, req *connect.
 		}
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to create the report share link"))
 	}
+	s.metrics.ObserveReportPublicLinkCreated()
 	view, err := s.convertReport(ctx, workspaceID, message)
 	if err != nil {
 		return nil, err
@@ -887,32 +898,40 @@ func (s *ReportService) GetSharedReportContent(ctx context.Context, req *connect
 func (s *ReportService) sharedReportFor(ctx context.Context, token string) (*store.ReportMessage, error) {
 	token = strings.TrimSpace(token)
 	if token == "" {
+		s.metrics.ObserveReportPublicRead("not-found")
 		return nil, sharedReportNotFound()
 	}
 	hash := report.ShareLinkTokenHash(token)
 	if s.stateCfg != nil && s.stateCfg.ReportShareTokenRequestLimiter != nil {
 		if !s.stateCfg.ReportShareTokenRequestLimiter.Allow(hex.EncodeToString(hash), time.Now()) {
+			s.metrics.ObserveReportPublicRead("throttled")
 			return nil, connectThrottled()
 		}
 	}
 	link, err := s.store.GetReportShareLinkByTokenHash(ctx, hash)
 	if err != nil {
+		s.metrics.ObserveReportPublicRead("error")
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to resolve the share link"))
 	}
 	if link == nil {
+		s.metrics.ObserveReportPublicRead("not-found")
 		return nil, sharedReportNotFound()
 	}
 	message, err := s.store.GetReportByID(ctx, link.ReportID)
 	if err != nil {
+		s.metrics.ObserveReportPublicRead("error")
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the shared report"))
 	}
 	settings, err := dataquality.LoadSettings(ctx, s.store)
 	if err != nil {
+		s.metrics.ObserveReportPublicRead("error")
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the workspace settings"))
 	}
 	if !report.PublicLinkReachable(message, link, settings.ReportPublicLinksEnabled, time.Now()) {
+		s.metrics.ObserveReportPublicRead("not-found")
 		return nil, sharedReportNotFound()
 	}
+	s.metrics.ObserveReportPublicRead("ok")
 	return message, nil
 }
 
@@ -928,4 +947,17 @@ func connectThrottled() error {
 	err := connect.NewError(connect.CodeResourceExhausted, errors.New("too many requests, try again later"))
 	err.Meta().Set("Retry-After", "60")
 	return err
+}
+
+// reportViewerLabel renders a stored content type as the metric label for the
+// content read; the label set is the viewer registry's, so it stays bounded.
+func reportViewerLabel(contentType string) string {
+	switch report.ViewerOf(contentType) {
+	case report.ViewerMarkdown:
+		return "markdown"
+	case report.ViewerHTML:
+		return "html"
+	default:
+		return "download"
+	}
 }

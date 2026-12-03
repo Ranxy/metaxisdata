@@ -78,6 +78,16 @@
           {{ t("report.share") }}
         </Button>
         <Button
+          v-if="canManageSharing"
+          variant="outline"
+          class="text-destructive hover:text-destructive"
+          :disabled="deleting"
+          @click="deleteOpen = true"
+        >
+          <Trash2 class="mr-2 h-4 w-4" />
+          {{ t("common.delete") }}
+        </Button>
+        <Button
           v-if="report"
           variant="outline"
           :disabled="downloading"
@@ -246,6 +256,15 @@
       @update:open="shareOpen = $event"
       @saved="onSharingSaved"
     />
+
+    <ConfirmDeleteDialog
+      v-model="deleteOpen"
+      :title="t('report.deleteTitle')"
+      :message="t('report.deleteMessage')"
+      :item-name="report?.title"
+      :loading="deleting"
+      @confirm="confirmDelete"
+    />
   </div>
 </template>
 
@@ -259,6 +278,7 @@ import {
   MessageSquarePlus,
   RefreshCcw,
   Share2,
+  Trash2,
 } from "lucide-vue-next";
 import {
   type ComponentPublicInstance,
@@ -270,9 +290,10 @@ import {
   watch,
 } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink, useRoute } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import {
   createReportComment,
+  deleteReport,
   deleteReportComment,
   getReport,
   getReportContent,
@@ -282,6 +303,7 @@ import {
   updateReportComment,
 } from "@/api/report";
 import { AsyncMarkdown } from "@/components/common/AsyncMarkdown";
+import ConfirmDeleteDialog from "@/components/common/ConfirmDeleteDialog.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import PageState from "@/components/common/PageState.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
@@ -339,6 +361,7 @@ interface HtmlViewerApi {
 
 const { t, locale } = useI18n();
 const route = useRoute();
+const router = useRouter();
 const { formatError } = useErrorMessage();
 
 const report = ref<Report>();
@@ -346,6 +369,8 @@ const content = ref("");
 const isLoading = ref(true);
 const downloading = ref(false);
 const shareOpen = ref(false);
+const deleteOpen = ref(false);
+const deleting = ref(false);
 const error = ref("");
 const errorTitle = ref("");
 const notFound = ref(false);
@@ -822,6 +847,24 @@ function clearHighlightTimer(): void {
   if (highlightTimer !== undefined) {
     clearTimeout(highlightTimer);
     highlightTimer = undefined;
+  }
+}
+
+/** Soft-delete the report and leave its page; the card in the chat becomes a tombstone. */
+async function confirmDelete(): Promise<void> {
+  if (report.value === undefined || deleting.value) {
+    return;
+  }
+  deleting.value = true;
+  try {
+    await deleteReport(report.value.name);
+    notify.success(t("report.deleted"));
+    deleteOpen.value = false;
+    await router.push({ name: "Reports" });
+  } catch (e: unknown) {
+    notify.error(formatError(e, "report.deleteFailed"));
+  } finally {
+    deleting.value = false;
   }
 }
 

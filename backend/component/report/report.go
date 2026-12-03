@@ -3,6 +3,7 @@ package report
 import (
 	"context"
 	"crypto/sha256"
+	"fmt"
 	"strings"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 
 	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/component/filestore"
+	"github.com/Ranxy/metaxisdata/backend/metrics"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -22,6 +24,13 @@ const (
 	SourceSystem Source = store.ReportSourceSystem
 	SourceUser   Source = store.ReportSourceUser
 )
+
+// AgentReportQuota is the agent's rolling-day publication budget. A nil quota
+// in CreateInput disables the check; the caller resolves the workspace settings.
+type AgentReportQuota struct {
+	DailyCount int
+	DailyBytes int64
+}
 
 // CreateInput is one durable report. The caller owns the authorization and the
 // provenance decision; this package owns the format, size and idempotency
@@ -40,17 +49,25 @@ type CreateInput struct {
 	PeriodStart          *time.Time
 	PeriodEnd            *time.Time
 	IdempotencyKey       string
+	// Quota bounds the agent's rolling-day publications; nil means unlimited.
+	Quota *AgentReportQuota
 }
 
 // Service stores and reads report artifacts.
 type Service struct {
 	store     *store.Store
 	fileStore *filestore.Registry
+	metrics   *metrics.Metrics
 }
 
 // NewService wires the report component.
 func NewService(stores *store.Store, fileStore *filestore.Registry) *Service {
 	return &Service{store: stores, fileStore: fileStore}
+}
+
+// SetMetrics wires the report counters. Nil records nothing.
+func (s *Service) SetMetrics(m *metrics.Metrics) {
+	s.metrics = m
 }
 
 // Create stores one report. A retried call with the same idempotency key
@@ -117,6 +134,17 @@ func (s *Service) Create(ctx context.Context, input *CreateInput) (*store.Report
 		}
 	}
 
+	if input.Quota != nil && input.Source == SourceAgent && input.AgentID > 0 {
+		count, bytes, err := s.store.CountAgentReportsSince(ctx, input.AgentID, time.Now().Add(-24*time.Hour))
+		if err != nil {
+			return nil, false, err
+		}
+		if count >= int64(input.Quota.DailyCount) || bytes+int64(len(input.Content)) > input.Quota.DailyBytes {
+			return nil, false, common.Errorf(common.SizeExceeded,
+				"the agent's daily report quota is spent (%d reports, %s of %s in the last day); try again tomorrow or split the report",
+				count, humanBytes(bytes), humanBytes(input.Quota.DailyBytes))
+		}
+	}
 	resourceID, err := common.RandomString(12)
 	if err != nil {
 		return nil, false, errors.Wrap(err, "failed to generate the report id")
@@ -158,6 +186,7 @@ func (s *Service) Create(ctx context.Context, input *CreateInput) (*store.Report
 		return nil, false, err
 	}
 	message.ReadyAt = ptrTime(time.Now())
+	s.metrics.ObserveReportCreated(string(input.Source))
 	return message, true, nil
 }
 
@@ -251,4 +280,18 @@ func titleFromContent(content []byte, contentType string) string {
 		}
 	}
 	return ""
+}
+
+// humanBytes renders a byte count for a model-facing quota message.
+func humanBytes(value int64) string {
+	switch {
+	case value >= 1<<30:
+		return fmt.Sprintf("%.1f GiB", float64(value)/(1<<30))
+	case value >= 1<<20:
+		return fmt.Sprintf("%.1f MiB", float64(value)/(1<<20))
+	case value >= 1<<10:
+		return fmt.Sprintf("%.1f KiB", float64(value)/(1<<10))
+	default:
+		return fmt.Sprintf("%d B", value)
+	}
 }

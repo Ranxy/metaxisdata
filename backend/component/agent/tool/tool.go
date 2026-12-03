@@ -158,6 +158,11 @@ type AuditEntry struct {
 	Workspace string
 	// Arguments is the raw argument JSON.
 	Arguments json.RawMessage
+	// Result is the model-facing result text of a successful call, bounded by
+	// the sink before it enters the permanent ledger. The ledger needs the created
+	// resource's identity (a report name, a run id) and never the prose the model
+	// wrote into a file.
+	Result string
 	// Failure is set when the call failed or was refused.
 	Failure *Error
 	// Duration is how long the call took.

@@ -5,6 +5,7 @@
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { EmptySchema, Timestamp } from "@bufbuild/protobuf/wkt";
+import type { MetaType } from "./database_service_pb";
 
 /**
  * Describes the file v1/report_service.proto.
@@ -187,6 +188,14 @@ export declare type Report = Message<"metaxisdata.v1.Report"> & {
    * @generated from field: int32 unresolved_comment_count = 19;
    */
   unresolvedCommentCount: number;
+
+  /**
+   * True for a deleted report projected into a conversation card as a tombstone.
+   * Every other read refuses a deleted report with NotFound.
+   *
+   * @generated from field: bool deleted = 20;
+   */
+  deleted: boolean;
 };
 
 /**
@@ -688,6 +697,84 @@ export declare type ResolveReportCommentRequest = Message<"metaxisdata.v1.Resolv
  * Use `create(ResolveReportCommentRequestSchema)` to create a new message.
  */
 export declare const ResolveReportCommentRequestSchema: GenMessage<ResolveReportCommentRequest>;
+
+/**
+ * @generated from message metaxisdata.v1.DeleteReportRequest
+ */
+export declare type DeleteReportRequest = Message<"metaxisdata.v1.DeleteReportRequest"> & {
+  /**
+   * Format: workspaces/{workspace}/reports/{report}
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.DeleteReportRequest.
+ * Use `create(DeleteReportRequestSchema)` to create a new message.
+ */
+export declare const DeleteReportRequestSchema: GenMessage<DeleteReportRequest>;
+
+/**
+ * @generated from message metaxisdata.v1.SaveQualityReportRequest
+ */
+export declare type SaveQualityReportRequest = Message<"metaxisdata.v1.SaveQualityReportRequest"> & {
+  /**
+   * Format: workspaces/{workspace}. "workspaces/-" is the current workspace.
+   *
+   * @generated from field: string parent = 1;
+   */
+  parent: string;
+
+  /**
+   * The registry GUID of the target whose report is saved.
+   *
+   * @generated from field: string target_guid = 2;
+   */
+  targetGuid: string;
+
+  /**
+   * @generated from field: metaxisdata.v1.MetaType meta_type = 3;
+   */
+  metaType: MetaType;
+
+  /**
+   * The trend window in days; zero means the export default (30), capped at the
+   * execution retention (90).
+   *
+   * @generated from field: int32 trend_days = 4;
+   */
+  trendDays: number;
+
+  /**
+   * The report title; empty falls back to a generated one.
+   *
+   * @generated from field: string title = 5;
+   */
+  title: string;
+
+  /**
+   * The language the document is rendered in, matching ExportQualityReport.
+   *
+   * @generated from field: string language = 6;
+   */
+  language: string;
+
+  /**
+   * The byte size the caller previewed. Nonzero means the save refuses a document
+   * that changed since the preview instead of silently storing a different one.
+   *
+   * @generated from field: int64 expected_size_bytes = 7;
+   */
+  expectedSizeBytes: bigint;
+};
+
+/**
+ * Describes the message metaxisdata.v1.SaveQualityReportRequest.
+ * Use `create(SaveQualityReportRequestSchema)` to create a new message.
+ */
+export declare const SaveQualityReportRequestSchema: GenMessage<SaveQualityReportRequest>;
 
 /**
  * @generated from message metaxisdata.v1.GetReportRequest
@@ -1283,6 +1370,33 @@ export declare const ReportService: GenService<{
   setReportSharing: {
     methodKind: "unary";
     input: typeof SetReportSharingRequestSchema;
+    output: typeof ReportSchema;
+  },
+  /**
+   * Soft-delete one report: it disappears from every read and the conversation
+   * card becomes a tombstone. The owner and administrators may delete; sharing
+   * links stop working immediately and a maintenance pass reclaims the row and its
+   * bytes after a grace window. The write is audited.
+   *
+   * @generated from rpc metaxisdata.v1.ReportService.DeleteReport
+   */
+  deleteReport: {
+    methodKind: "unary";
+    input: typeof DeleteReportRequestSchema;
+    output: typeof EmptySchema;
+  },
+  /**
+   * Save one rendered quality report as a durable report, so a target's evidence
+   * can be forwarded and annotated like any other report. It reuses the export
+   * read (the target's own permission) and never changes what ExportQualityReport
+   * returns: a retried save deduplicates on the rendered content. The write is
+   * audited.
+   *
+   * @generated from rpc metaxisdata.v1.ReportService.SaveQualityReport
+   */
+  saveQualityReport: {
+    methodKind: "unary";
+    input: typeof SaveQualityReportRequestSchema;
     output: typeof ReportSchema;
   },
   /**

@@ -1,0 +1,233 @@
+# Report artifacts — Reference
+
+> Maintenance reference for the durable report resource: `backend/component/report/`,
+> the report store and API handlers, the conversation card, the report pages, the
+> comment surface and the reclaim pass. Wire shapes live in
+> [report_service.proto](../../proto/v1/v1/report_service.proto); operator behavior is
+> [docs/reports.md](../../docs/reports.md).
+
+## What it is
+
+A **report** is one immutable document: a title, a format (content type), the exact
+bytes a producer wrote, an owner snapshot, and optionally the agent and conversation
+it came from. It is a first-class resource (`workspaces/{workspace}/reports/{report}`)
+because every product surface needs a stable identity: the conversation card, the
+report list, a shared link, a public link and a comment thread all address the same
+row.
+
+Producers:
+
+| Producer | Source | Notes |
+| --- | --- | --- |
+| `agentrunner`'s `publish_report` tool | `AGENT` | Reads a sandbox workspace file; one publish per wake; owner conversation gets the card |
+| `qualityagentrunner` patrol | `SYSTEM` | Renders the patrol markdown; `quality_agent_report.report_id` links the row |
+| `ReportService.SaveQualityReport` | `USER` | Stores the same document the quality export downloads; owner is the caller |
+| Legacy patrol backfill (maintenance) | `SYSTEM` | One-time conversion of patrol rows that predate the artifact |
+
+There is no public `CreateReport` RPC: a report enters through those paths only, so
+format validation, quotas and provenance live in the component rather than in one
+upload endpoint.
+
+## Data model invariants
+
+- A report row is **metadata only**; bytes live behind `filestore` under the same
+  `blob_store`/`blob_key`/`sha256` shape as delivered files. The key space is shared
+  and one physical blob belongs to one row (`idx_report_blob`).
+- Creation is **two-phase**: the row is written PENDING, the bytes are stored, then
+  `ready_at` is set. Every read requires `ready_at IS NOT NULL AND deleted_at IS NULL`;
+  a PENDING row is invisible to every reader and is reclaimed by maintenance.
+- **Content is immutable.** There is no revision table: a changed document is a new
+  report. `content_sha256` on comments exists so a future versioned report can say
+  which revision a comment targeted.
+- Idempotency is enforced by two partial unique indexes: `(session_id,
+  idempotency_key)` for an agent publish (a wake counter is per session, so the
+  session is part of the key) and `(workspace_id, idempotency_key)` for
+  SYSTEM/USER creates. A retried publish finds its artifact and finishes a PENDING
+  row's byte write instead of creating a second report.
+- A retried publish's idempotency key hashes the **raw workspace file bytes**, while
+  `report.sha256` hashes the **stored bytes**; Markdown owner-facing citation
+  normalization happens between the two, so the same raw file converges on the same
+  artifact even though the served text has normalized links.
+- Titles and summaries are bounded in the component (200 / 2,000 characters, rune-safe);
+  a Markdown title falls back to the first heading. A report's title is display data,
+  never a download filename.
+- `deleted_at` is a soft delete: reads answer NotFound, the conversation join keeps
+  the row so the card renders a tombstone, and the maintenance pass hard-deletes the
+  row past the grace window. Bytes are swept by the file-blob anti-join, never by a
+  second delete path.
+
+## Formats and viewers
+
+The format registry in `backend/component/report/format.go` is the single source of
+truth: content type, extensions, viewer kind, anchor kinds, hard size cap. The API
+projects it as `ReportFormat` (`viewer`, `anchor_kinds`, `max_bytes`), so the client
+chooses a component from that descriptor instead of keeping a content-type table.
+
+| Content type | Viewer | Anchor kind | Hard cap | Agent cap |
+| --- | --- | --- | --- | --- |
+| `text/markdown` | markdown | `markdown` | 1 MiB | 256 KiB |
+| `text/html` | html | `html` | 2 MiB | 256 KiB |
+| anything else | download | — | rejected at create | — |
+
+Adding a **same-viewer** format is a registry entry, a test, and (if it has a new
+anchor shape) a client codec. Adding a **new viewer** is a registry entry, a proto
+enum value, a frontend viewer and an anchor codec; the stored rows and tables do not
+change. A registered format is never removed: existing rows must stay readable.
+
+HTML reports are **static documents**. `component/report/static.go` parses the
+document and refuses `<script>`, event-handler attributes, `<iframe>/<object>/<embed>`,
+`<base>`, `<form>`, `<meta http-equiv=refresh>`, `javascript:` and `data:text/html`
+URLs. This is a product contract and an actionable publish error; the security
+boundary is the sandboxed `srcdoc` iframe plus the inherited CSP (see below).
+
+## Access model
+
+One function decides who may read a report: `report.CanView` (READY, not deleted,
+owner, administrator, workspace-visible, or shared directly/through a group). Every
+read path calls it: `GetReport`, `GetReportContent`, `ListReports` (through the SQL
+predicate), `ListReportComments`, comment writes and the anonymous projection.
+`reports.read` in the member baseline only makes the RPC callable; it is not the read
+gate.
+
+- **Management** is a second decision: owner or a caller holding `reports.manageAll`
+  (administrators hold it through `workspaceAdmin`). A private report answers 404 to
+  someone who cannot see it and 403 to a reader who is not its owner, so existence
+  cannot be probed.
+- `viewer_permissions` is the client's only source of per-report actions. The values
+  are the **short names** `manageAll`, `manage`, `comment`, `read`; the report page
+  compares them directly. Do not emit permission-catalog strings here — a mismatch
+  silently hides every action in the UI.
+- Per-comment actions are `comment`, `edit`, `delete`, `resolve`, computed by
+  `commentPermissions`: the edit window is 15 minutes from creation, resolution is a
+  thread-level action (not a reply), the report owner and administrators can delete
+  any comment and resolve any thread, and `comments_enabled=false` removes `comment`
+  without hiding existing threads.
+- The public link is a separate authorization: token digest lookup → report READY and
+  live → link active → workspace switch on. Every failure is one NotFound. The
+  anonymous projection (`SharedReport`) is a whitelist; it carries no resource name,
+  sharing graph, content hash or agent.
+
+## Sharing and public links
+
+- `report_share` stores canonical members (`users/{id}`, `groups/{email}`), and
+  workspace visibility is a boolean on the report row. Group membership is read live;
+  a share never materializes its members.
+- `SetReportSharing` is a replace: the complete member list plus the workspace switch.
+  It also rings the inbox of newly added members (a group is expanded at send time).
+- `report_share_link` keeps only the token digest and a display fingerprint. A create
+  or rotate revokes the previous live link in the same transaction; the plaintext
+  token is returned once and the audit ledger redacts it by field name.
+- The public page's shell is served with `Cache-Control: no-store`, `X-Robots-Tag:
+  noindex` and `Referrer-Policy: no-referrer`, and the request logger redacts the
+  token path segment. Anonymous reads are throttled twice: per source address on the
+  Connect chain and per token digest in the handler.
+- The login redirect that carries a public token back after sign-in is an accepted
+  residual risk (the token enters the login URL); see `docs/security-posture.md`.
+
+## Comments
+
+- `report_comment` stores a typed anchor: `anchor_kind` (validated against the
+  report's format), `anchor_selector` (protojson of `metaxisdata.store.ReportAnchor`),
+  `quoted_text`, and `content_sha256`. The server never interprets a coordinate; the
+  client codec creates, locates and highlights it.
+- Threads are two levels: a reply points at a root, and a reply to a reply is refused.
+  Deleting a root hides its replies because every read starts from live roots.
+- Reads are normal product reads and un-audited. The four writes are audited; the
+  request/response field is named `message_body` so the permanent ledger records the
+  action and never the prose. `message_body` is also the name a frontend form field
+  must use to stay inside the audit redaction rule.
+- Markdown anchors are derived from the rendered document: `lib/reportMarkdown.ts`
+  assigns stable heading ids (`md-<n>-<slug>`) and locates the quote inside that
+  section. HTML anchors come from the bridge's `full` mode (normalized quote plus
+  selection center), and highlighting is a parent-page overlay in content
+  coordinates — the sandboxed document is never modified.
+
+## Conversation card
+
+The owner conversation row that delivers a report has empty content and a join row in
+`quality_agent_message_report`; the transcript read projects the report metadata. The
+append transaction re-reads each report and refuses one that is not READY, deleted, in
+another workspace or published from another session. A deleted report stays in the
+projection as a tombstone (the read only requires READY); a reclaimed row cascades the
+join and the card disappears. Legacy `REPORT` rows with content and no join still
+render as markdown.
+
+## Lifecycle and reclamation
+
+- `DeleteReport` soft-deletes and revokes the public link. The conversation card
+  becomes a tombstone; every report read is NotFound.
+- The maintenance pass (`backend/runner/maintenance/report.go`) has one report item
+  that reclaims, in order: PENDING rows older than an hour (a crashed two-phase write),
+  soft-deleted rows older than seven days, and READY agent reports older than a day
+  that no message delivers (a crashed publish). The row goes first; its bytes become
+  orphans and the `file_blobs` sweep reclaims them on a later pass. Never reverse that
+  order: bytes must outlive the row.
+- A second item backfills legacy patrol reports a bounded batch at a time, creating
+  the artifact and writing `quality_agent_report.report_id`. A failed row keeps
+  rendering as legacy markdown and is retried next pass; the backfill never blocks
+  patrol generation.
+- Reports have no retention window. The only growth bounds are explicit deletion and
+  the agent report quota (rolling day, per agent): the component checks it after the
+  idempotency lookup and before the byte write, so a retried publish is not refused by
+  the quota its own first attempt spent. SYSTEM/USER reports (patrol, saved export) do
+  not spend it.
+
+## Frontend rendering and the bridge
+
+Markdown reports render with `AsyncMarkdown` (virtualization and batching explicitly
+off) after `prepareReportMarkdown` drops a duplicate title heading. HTML reports render
+in a `srcdoc` iframe with `sandbox="allow-scripts"` and no `src`: the report document
+has an opaque origin and cannot reach the page, cookies or storage.
+
+The only script the iframe runs is the app's own same-origin `report-bridge.js`, which
+the parent injects before the last safe `</body>` (`lib/reportDoc.ts` tracks comments,
+quoted attributes and raw-text elements) with a per-open nonce and a mode. The app's
+CSP is unchanged: the inherited `script-src 'self'` allows that one external asset and
+blocks anything inline the report might still contain. The parent treats every bridge
+message as untrusted data, validates source/origin/marker/nonce/epoch, and only opens
+`http`/`https`/`mailto` links itself. Read-only mode forwards no selections; annotation
+mode turns on selection, locate and scroll messages, and the parent draws the highlight
+overlay.
+
+**Do not add a content route or relax the CSP for reports.** An interactive HTML report
+would be a separate format with its own response and policy; the current format is
+static by design.
+
+## Testing and gates
+
+- `backend/component/report/*_test.go`: format registry and static-HTML rejection,
+  title/quote normalization, anchor validation, `CanView`, token generation and the
+  public-link reachability rule.
+- `backend/api/v1/report_service_test.go` and `report_comment`-adjacent tests: viewer
+  permission mapping (short names), comment page split, share-link expiry, source/
+  viewer mapping.
+- `backend/store/report*_test.go`: row scanning, public-link activity, comment page
+  semantics where the query shape is the invariant.
+- `backend/runner/maintenance/maintenance_test.go`: reclaim ordering, patrol backfill
+  link/failure/skip, and the pass' bounded batches.
+- Integration (`backend/test/integration/qualityagent`, `.../runner`): a real server
+  and PostgreSQL drive publish → card → read, sharing, public links, comments (two
+  users, notifications, audit redaction), quota, delete/tombstone/reclaim, and
+  save-a-quality-report.
+- Frontend: `lib/reportDoc`, `lib/reportMarkdown`, `lib/reportHtml`, the viewer,
+  comment rail/card, page and shared-dialog tests; `pnpm test:coverage` enforces the
+  lib/utils thresholds.
+- Gates: `gofmt`, `golangci-lint run --allow-parallel-runners`, `go test ./...`, build,
+  `make test-integration-migrator`; frontend `biome:check`, `lint`, `i18n`,
+  `type-check`, `test run`/`test:coverage`; `make check-docs`.
+
+## Where to look
+
+| Path | Owns |
+| --- | --- |
+| `backend/component/report/` | Registry, create/read service, static-HTML validation, token helpers, comment/format rules |
+| `backend/store/report.go`, `report_share.go`, `report_link.go`, `report_comment.go` | Rows, list predicates, share/link/comment queries, comment counts, reclaim queries |
+| `backend/api/v1/report_service.go`, `report_comment.go`, `report_save.go` | RPCs, object authorization, projections, notifications, metrics |
+| `backend/component/dataquality/agentrunner/workspace.go` | `publish_report` tool, result, quota and audit |
+| `backend/runner/maintenance/report.go` | Reclaim and patrol backfill pass |
+| `backend/server/echo_routes.go` | `/share/:token` shell headers and token log redaction |
+| `backend/runner/qualitysessionrunner/qualitysessionrunner.go` | Passes the resolved file/report quotas into a wake |
+| `frontend/src/pages/ReportPage.vue`, `ReportsPage.vue`, `PublicReportPage.vue`, `layouts/PublicLayout.vue` | Reading, list, public reading |
+| `frontend/src/components/report/` | Viewer, doc builder, comment rail/card, card, share dialog |
+| `frontend/src/lib/reportDoc.ts`, `reportMarkdown.ts`, `reportHtml.ts`, `public/report-bridge.js` | srcdoc injection and both anchor codecs |
+| `backend/migrator/migration/` | `0098` reports, `0099` shares, `0100` links, `0101` comments, `LATEST.sql` |
