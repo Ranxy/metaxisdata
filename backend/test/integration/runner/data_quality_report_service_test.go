@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -333,9 +334,30 @@ func withQualityReportTrendDays(request *v1pb.ExportQualityReportRequest, days i
 	return request
 }
 
+// qualityReportGeneratedAtPattern matches the document's generation moment. A
+// save renders its own document through the export path, so the stored bytes
+// carry the save's wall-clock second rather than the preview's; the generation
+// moment is not report content (the save's dedupe fingerprint blanks it), so a
+// comparison between two renders pins it instead of assuming they share a
+// second.
+var qualityReportGeneratedAtPattern = regexp.MustCompile(`(<dt>Generated at</dt><dd>)[^<]*(</dd>)`)
+
+// requireSameQualityReport asserts two renders of the same evidence are the same
+// document apart from their generation moment.
+func requireSameQualityReport(t *testing.T, want, got, message string) {
+	t.Helper()
+	pin := func(document string) string {
+		pinned := qualityReportGeneratedAtPattern.ReplaceAllString(document, "${1}<generated>${2}")
+		require.NotEqual(t, document, pinned, "%s: the report must carry its generation moment", message)
+		return pinned
+	}
+	require.Equal(t, pin(want), pin(got), message)
+}
+
 // A quality report can be saved as a durable report: the stored bytes are the
-// exported document, a repeat save deduplicates, a changed document is refused,
-// and the report is deletable like any other.
+// document the export renderer produces (the generation second aside), a repeat
+// save deduplicates, a changed document is refused, and the report is deletable
+// like any other.
 func TestDataQualitySaveReportRealServerIntegration(t *testing.T) {
 	fixture := setupQualityMySQLFixture(t, true)
 	rule := fixture.createRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_REGEX,
@@ -402,7 +424,7 @@ func TestDataQualitySaveReportRealServerIntegration(t *testing.T) {
 	content, err := reports.GetReportContent(fixture.ctx, withToken(fixture.env.AdminToken(),
 		&v1pb.GetReportContentRequest{Name: saved.GetName()}))
 	require.NoError(t, err)
-	require.Equal(t, document, string(content.Msg.GetContent()), "the saved bytes are the exported document")
+	requireSameQualityReport(t, document, string(content.Msg.GetContent()), "the saved bytes are the exported document")
 
 	// The dedupe key hashes stable content, not the rendered bytes, so a save a
 	// moment later still converges: the document embeds its generation second.
@@ -439,7 +461,7 @@ func TestDataQualitySaveReportRealServerIntegration(t *testing.T) {
 	resavedContent, err := reports.GetReportContent(fixture.ctx, withToken(fixture.env.AdminToken(),
 		&v1pb.GetReportContentRequest{Name: resaved.GetName()}))
 	require.NoError(t, err)
-	require.Equal(t, document, string(resavedContent.Msg.GetContent()))
+	requireSameQualityReport(t, document, string(resavedContent.Msg.GetContent()), "the resaved bytes are the exported document")
 	t.Cleanup(func() { hardDelete(resaved.GetName()) })
 
 	// A row soft-deleted without releasing its idempotency key still holds the key;
@@ -458,6 +480,6 @@ func TestDataQualitySaveReportRealServerIntegration(t *testing.T) {
 	repairedContent, err := reports.GetReportContent(fixture.ctx, withToken(fixture.env.AdminToken(),
 		&v1pb.GetReportContentRequest{Name: repaired.GetName()}))
 	require.NoError(t, err)
-	require.Equal(t, document, string(repairedContent.Msg.GetContent()))
+	requireSameQualityReport(t, document, string(repairedContent.Msg.GetContent()), "the repaired bytes are the exported document")
 	t.Cleanup(func() { hardDelete(repaired.GetName()) })
 }
