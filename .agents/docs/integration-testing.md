@@ -98,6 +98,9 @@ contract:
 - Assert the observable result: the object the API returns, the edge the graph draws, the
   error code, the row's visible state. Do not snapshot an internal encoding that can change
   without changing behavior.
+- A comparison between two independent renders pins the fields that carry render time
+  instead of assuming both happened in one second: the quality report embeds its generation
+  moment, and a save renders its own document.
 - A scenario is an order-independent unit. If it cannot be, it needs a fixed setup that
   owns the whole state, not a dependency on another scenario.
 - Cleanup is registered when the resource is created and is best-effort. A run killed
