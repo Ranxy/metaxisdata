@@ -3675,7 +3675,6 @@
     "teamPageHint": "Every target's subagent, with its state and latest activity.",
     "teamTitle": "Team",
     "thinking": "Thinking",
-    "thinkingHint": "The model reasoning for this turn. It is not part of the answer.",
     "toolArguments": "Arguments",
     "toolEmptyResult": "Empty result",
     "toolError": "Error",

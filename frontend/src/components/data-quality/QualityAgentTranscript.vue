@@ -185,9 +185,6 @@
               <ChevronDown class="h-4 w-4" />
             </CollapsibleTrigger>
             <CollapsibleContent class="border-t px-3 py-2">
-              <p class="mb-1 text-[11px] text-muted-foreground">
-                {{ t("qualityAgent.thinkingHint") }}
-              </p>
               <pre
                 class="max-h-64 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] text-muted-foreground"
               >{{ row.message.reasoning }}</pre>
