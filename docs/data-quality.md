@@ -516,7 +516,7 @@ never delivered are reclaimed after a day.
 | No notification for a failure | The issue was already open, the check is muted, or more than ten checks failed and one summary replaced them. |
 | A model action is unavailable | Model analysis is off, or the caller lacks `.suggest` / `.explain`. With the switch on but no enabled model, the action is still offered and the call fails with `FailedPrecondition`. |
 | An AI analysis is rejected as over quota | Today's AI usage shows the limit; raise the daily AI ceiling or concurrent LLM calls. The change applies without a restart. |
-| A model rejects the output budget | The model's **Max output tokens** exceeds the provider cap; after one retry at 4,096, lower the budget or use another model. |
+| A model rejects the output budget | The model's **Max output tokens** exceeds the provider cap; the server retries once at 4,096, so lower the budget or use another model. |
 | *Recommend checks* proposes nothing | No fresh profile, every supported check is already saved, or proposals were already decided; unsupported columns are reported as skipped. |
 | A recommended threshold looks wrong | The bound is the observation plus a fixed tolerance, a starting point to edit before saving; a range check legitimately fails past today's extremes. |
 | A segment check reports `NOT_EVALUATED` | No usable baseline, or the segment set was truncated; if the set exceeds 500, narrow the filter or group by coarser columns. |

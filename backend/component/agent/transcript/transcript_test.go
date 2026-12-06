@@ -48,6 +48,29 @@ func TestBuildConversationOrdersSystemCheckpointAndMessages(t *testing.T) {
 	require.Equal(t, "tool result", conversation[4].Content)
 }
 
+// A published report's delivery card is a stored assistant row with neither text
+// nor a tool call. It is for the reader, and a provider rejects a request that
+// carries a message with neither content nor calls: replaying one made every
+// later wake of the owner conversation fail with a 400.
+func TestBuildConversationDropsADeliveryCardThatCarriesNothing(t *testing.T) {
+	t.Parallel()
+
+	conversation := BuildConversation("", "", []Entry{
+		{Seq: 1, Role: RoleUser, Content: "publish the report"},
+		{Seq: 2, Role: RoleAssistant}, // the report card row
+		{Seq: 3, Role: RoleAssistant, Content: "published"},
+	})
+
+	require.Len(t, conversation, 2)
+	require.Equal(t, "publish the report", conversation[0].Content)
+	require.Equal(t, "assistant", conversation[1].Role)
+	require.Equal(t, "published", conversation[1].Content)
+	for _, message := range conversation {
+		require.False(t, message.Content == "" && len(message.ToolCalls) == 0,
+			"no message may carry neither text nor a tool call")
+	}
+}
+
 func TestRepairToolCallsClosesDanglingCallsAndDropsOrphans(t *testing.T) {
 	t.Parallel()
 

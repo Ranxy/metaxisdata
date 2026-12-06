@@ -23,7 +23,8 @@ const checkpointPreamble = "This is an automatically generated checkpoint conden
 
 // BuildConversation rebuilds the model input: the live system prompt, the rolling
 // compaction checkpoint (which replaces the entries it covers), then every entry
-// except engine notes and checkpoint markers. The result is repaired, so the
+// except reader-only rows (engine notes, checkpoint markers, and an assistant row
+// that carries neither text nor a tool call). The result is repaired, so the
 // provider always receives a legal tool-call sequence.
 func BuildConversation(system, checkpoint string, entries []Entry) []agent.Message {
 	conversation := make([]agent.Message, 0, len(entries)+2)
@@ -41,6 +42,12 @@ func BuildConversation(system, checkpoint string, entries []Entry) []agent.Messa
 		case RoleUser:
 			conversation = append(conversation, agent.Message{Role: "user", Content: entry.Content})
 		case RoleAssistant:
+			// A reader-only assistant row carries neither text nor a tool call. It
+			// exists for the reader, and a provider rejects a message with neither
+			// content nor calls, so it is not model context.
+			if entry.Content == "" && len(entry.ToolCalls) == 0 {
+				continue
+			}
 			conversation = append(conversation, agent.Message{
 				Role:      "assistant",
 				Content:   entry.Content,
