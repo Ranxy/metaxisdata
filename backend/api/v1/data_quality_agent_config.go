@@ -61,6 +61,7 @@ func (s *DataQualityService) UpdateQualityAgent(ctx context.Context, req *connec
 	if err != nil {
 		return nil, err
 	}
+	paths := req.Msg.GetUpdateMask().GetPaths()
 	if err := s.validateQualityAgentOwner(ctx, next.OwnerPrincipalID); err != nil {
 		return nil, err
 	}
@@ -79,7 +80,6 @@ func (s *DataQualityService) UpdateQualityAgent(ctx context.Context, req *connec
 	if err := s.store.ReplaceQualityAgentDatabases(ctx, agent.ID, nextDatabases); err != nil {
 		return nil, err
 	}
-	paths := req.Msg.GetUpdateMask().GetPaths()
 	updateName, updateDescription := len(paths) == 0, len(paths) == 0
 	for _, path := range paths {
 		switch path {

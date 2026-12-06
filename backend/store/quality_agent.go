@@ -271,7 +271,12 @@ func (s *Store) UpdateQualityAgentConfig(ctx context.Context, message *QualityAg
 	if err != nil {
 		return nil, err
 	}
-	updated, err := scanQualityAgent(s.GetDB().QueryRowContext(ctx, `
+	tx, err := s.GetDB().BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	updated, err := scanQualityAgent(tx.QueryRowContext(ctx, `
 		UPDATE quality_agent SET
 			owner_principal_id = $2,
 			capabilities = $3,
@@ -315,6 +320,26 @@ func (s *Store) UpdateQualityAgentConfig(ctx context.Context, message *QualityAg
 			return nil, common.Errorf(common.NotFound, "quality agent %d not found", message.ID)
 		}
 		return nil, errors.Wrap(err, "failed to update the quality agent config")
+	}
+	// An agent's reports follow its owner: a report published in the owner
+	// conversation is delivered to whoever reads that conversation now. Moving the
+	// reports in the same transaction as the owner write means no reader can see the
+	// new owner while a delivered card still opens a report the old owner holds, and
+	// a crash cannot leave the two behind. The target comes from the updated row, so
+	// concurrent owner writes serialize on this row and converge.
+	if updated.OwnerPrincipalID != nil {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE report
+			SET owner_principal_id = $2
+			WHERE agent_id = $1
+				AND source IN ($3, $4)
+				AND owner_principal_id IS DISTINCT FROM $2`,
+			updated.ID, *updated.OwnerPrincipalID, ReportSourceAgent, ReportSourceSystem); err != nil {
+			return nil, errors.Wrap(err, "failed to move the agent's reports to its owner")
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, errors.Wrap(err, "failed to commit the quality agent config")
 	}
 	s.bumpAuthorizationGeneration()
 	return updated, nil

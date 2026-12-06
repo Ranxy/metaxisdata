@@ -243,9 +243,12 @@
                           :content="message.content"
                           :final="true"
                         />
-                        <QualityAgentFileList
-                          v-if="message.attachments.length > 0"
-                          :files="message.attachments"
+                        <!-- A published report is a durable document, not message
+                             text: the card is the way into its own preview page. -->
+                        <QualityAgentDeliveredContent
+                          :reports="message.reports"
+                          :attachments="message.attachments"
+                          @open="openPublishedReport"
                         />
                       </div>
                     </div>
@@ -568,7 +571,7 @@
                       variant="outline"
                       size="sm"
                       class="mt-1"
-                      @click="openReport(report)"
+                      @click="openPatrolReport(report)"
                     >
                       {{ t("qualityAgent.reportView") }}
                     </Button>
@@ -811,8 +814,8 @@ import QualityAgentAnswerBubble from "@/components/data-quality/QualityAgentAnsw
 import QualityAgentAskCard from "@/components/data-quality/QualityAgentAskCard.vue";
 import QualityAgentBreadcrumb from "@/components/data-quality/QualityAgentBreadcrumb.vue";
 import QualityAgentCaseActivity from "@/components/data-quality/QualityAgentCaseActivity.vue";
+import QualityAgentDeliveredContent from "@/components/data-quality/QualityAgentDeliveredContent.vue";
 import QualityAgentDismissBubble from "@/components/data-quality/QualityAgentDismissBubble.vue";
-import QualityAgentFileList from "@/components/data-quality/QualityAgentFileList.vue";
 import QualityAgentSubagentList from "@/components/data-quality/QualityAgentSubagentList.vue";
 import QualityAgentTabs from "@/components/data-quality/QualityAgentTabs.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
@@ -871,6 +874,7 @@ import {
   QualityAgentSessionRole,
   QualityAgentState,
 } from "@/types/proto-es/v1/data_quality_service_pb";
+import type { Report } from "@/types/proto-es/v1/report_service_pb";
 import { formatDateTime, formatRelativeTime } from "@/utils/datetime";
 import {
   qualityAgentAskTargetGuid,
@@ -1149,9 +1153,11 @@ const visibleMessages = computed(() =>
     (message) =>
       (message.role === QualityAgentMessageRole.USER ||
         message.role === QualityAgentMessageRole.ASSISTANT) &&
-      // An assistant turn may deliver files with an empty body: the attachments
-      // are the message, so it must stay visible.
-      (message.content.trim() !== "" || message.attachments.length > 0)
+      // An assistant turn may deliver files or a published report with an empty
+      // body: the attachment or report is the message, so it must stay visible.
+      (message.content.trim() !== "" ||
+        message.attachments.length > 0 ||
+        message.reports.length > 0)
   )
 );
 const agentId = computed(() => String(route.params.agentId));
@@ -1707,13 +1713,18 @@ async function loadReports() {
  * A report with a durable artifact opens its own page; only a legacy row that
  * carries no report id still needs the inline markdown dialog.
  */
-function openReport(report: QualityAgentReport) {
+function openPatrolReport(report: QualityAgentReport) {
   if (report.report !== "") {
     void router.push(reportRoute(report.report));
     return;
   }
   selectedReport.value = report;
   reportOpen.value = true;
+}
+
+/** Open a durable report an owner-visible assistant row delivered. */
+function openPublishedReport(report: Report) {
+  void router.push(reportRoute(report.name));
 }
 
 /**
