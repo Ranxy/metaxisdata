@@ -294,8 +294,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { useMeasuredWidth } from "@/composables/useMeasuredWidth";
 import {
   type QualityRuleTrend,
   type QualityRuleTrendPoint,
@@ -390,9 +391,8 @@ const THRESHOLD_COLORS: Record<"fail" | "warn", string> = {
 };
 
 const container = ref<HTMLElement | null>(null);
-const chartWidth = ref(FALLBACK_WIDTH);
+const { width: chartWidth } = useMeasuredWidth(container, FALLBACK_WIDTH);
 const hovered = ref<number | null>(null);
-let observer: ResizeObserver | undefined;
 
 const hasPoints = computed(() => props.trend.points.length > 0);
 
@@ -551,13 +551,6 @@ function selectPoint(point: QualityRuleTrendPoint) {
   emit("select", point);
 }
 
-function measure() {
-  const width = container.value?.clientWidth ?? 0;
-  if (width > 0) {
-    chartWidth.value = width;
-  }
-}
-
 // A narrower window re-lays the points; the hovered slot may not exist any more.
 watch(
   () => props.trend.points,
@@ -565,18 +558,4 @@ watch(
     hovered.value = null;
   }
 );
-
-onMounted(() => {
-  measure();
-  if (container.value && typeof ResizeObserver !== "undefined") {
-    observer = new ResizeObserver(measure);
-    observer.observe(container.value);
-  }
-  window.addEventListener("resize", measure);
-});
-
-onBeforeUnmount(() => {
-  observer?.disconnect();
-  window.removeEventListener("resize", measure);
-});
 </script>

@@ -243,15 +243,9 @@
 </template>
 
 <script setup lang="ts">
-import {
-  computed,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  watch,
-} from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { useMeasuredWidth } from "@/composables/useMeasuredWidth";
 import type { QualityAgentUsageDay } from "@/types/proto-es/v1/data_quality_service_pb";
 import {
   formatAxisCount,
@@ -306,14 +300,13 @@ const MAX_DATE_LABELS = 3;
 
 const container = ref<HTMLElement | null>(null);
 const tooltipElement = ref<HTMLElement | null>(null);
-const chartWidth = ref(FALLBACK_WIDTH);
+const { width: chartWidth } = useMeasuredWidth(container, FALLBACK_WIDTH);
 const hoveredIndex = ref<number | null>(null);
 /** The panel's own size once painted; the constants are the first-frame guess. */
 const tooltipSize = ref<UsageTooltipSize>({
   width: USAGE_TOOLTIP_WIDTH,
   height: 0,
 });
-let observer: ResizeObserver | undefined;
 
 const geometry = computed(() =>
   buildUsageChartGeometry(props.days, { width: chartWidth.value })
@@ -371,13 +364,6 @@ function clearHover(index: number) {
   }
 }
 
-function measure() {
-  const width = container.value?.clientWidth ?? 0;
-  if (width > 0) {
-    chartWidth.value = width;
-  }
-}
-
 // A window switch replaces the bars; a stale index would point at another day.
 watch(
   () => props.days,
@@ -401,19 +387,5 @@ watch(hoveredIndex, async () => {
       height: element.offsetHeight || 0,
     };
   }
-});
-
-onMounted(() => {
-  measure();
-  if (container.value && typeof ResizeObserver !== "undefined") {
-    observer = new ResizeObserver(measure);
-    observer.observe(container.value);
-  }
-  window.addEventListener("resize", measure);
-});
-
-onBeforeUnmount(() => {
-  observer?.disconnect();
-  window.removeEventListener("resize", measure);
 });
 </script>
