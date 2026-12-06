@@ -107,45 +107,16 @@ func writeTrigger(out io.Writer, schema string, table string, trigger *storepb.T
 	return nil
 }
 
-func writeTriggerComment(out io.Writer, schema string, table string, trigger *storepb.TriggerMetadata) error {
-	if _, err := io.WriteString(out, `COMMENT ON TRIGGER "`); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, trigger.Name); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, `" ON "`); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, schema); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, `"."`); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, table); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, `" IS '`); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, escapeSingleQuote(trigger.Comment)); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, `';`); err != nil {
-		return err
-	}
-
-	_, err := io.WriteString(out, "\n\n")
+// writeCommentStatement emits one COMMENT statement followed by the blank line
+// the dump format uses between statements.
+func writeCommentStatement(out io.Writer, statement string) error {
+	_, err := io.WriteString(out, statement+"\n\n")
 	return err
+}
+
+func writeTriggerComment(out io.Writer, schema string, table string, trigger *storepb.TriggerMetadata) error {
+	return writeCommentStatement(out, fmt.Sprintf(`COMMENT ON TRIGGER "%s" ON "%s"."%s" IS '%s';`,
+		trigger.Name, schema, table, escapeSingleQuote(trigger.Comment)))
 }
 
 func escapeSingleQuote(s string) string {
@@ -191,36 +162,8 @@ func writeMaterializedView(out io.Writer, schema string, view *storepb.Materiali
 }
 
 func writeMaterializedViewComment(out io.Writer, schema string, view *storepb.MaterializedViewMetadata) error {
-	if _, err := io.WriteString(out, `COMMENT ON MATERIALIZED VIEW "`); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, schema); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, `"."`); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, view.Name); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, `" IS '`); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, escapeSingleQuote(view.Comment)); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, `';`); err != nil {
-		return err
-	}
-
-	_, err := io.WriteString(out, "\n\n")
-	return err
+	return writeCommentStatement(out, fmt.Sprintf(`COMMENT ON MATERIALIZED VIEW "%s"."%s" IS '%s';`,
+		schema, view.Name, escapeSingleQuote(view.Comment)))
 }
 
 func writeView(out io.Writer, schema string, view *storepb.ViewMetadata) error {
@@ -256,36 +199,8 @@ func writeView(out io.Writer, schema string, view *storepb.ViewMetadata) error {
 }
 
 func writeViewComment(out io.Writer, schema string, view *storepb.ViewMetadata) error {
-	if _, err := io.WriteString(out, `COMMENT ON VIEW "`); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, schema); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, `"."`); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, view.Name); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, `" IS '`); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, escapeSingleQuote(view.Comment)); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, `';`); err != nil {
-		return err
-	}
-
-	_, err := io.WriteString(out, "\n\n")
-	return err
+	return writeCommentStatement(out, fmt.Sprintf(`COMMENT ON VIEW "%s"."%s" IS '%s';`,
+		schema, view.Name, escapeSingleQuote(view.Comment)))
 }
 
 func writeRules(out io.Writer, _ string, _ string, rules []*storepb.RuleMetadata) error {
@@ -855,32 +770,8 @@ func writeIndexKeyList(out io.Writer, index *storepb.IndexMetadata) error {
 }
 
 func writeIndexComment(out io.Writer, schema string, index *storepb.IndexMetadata) error {
-	if _, err := io.WriteString(out, `COMMENT ON INDEX "`); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, schema); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, `"."`); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, index.Name); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, `" IS '`); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, escapeSingleQuote(index.Comment)); err != nil {
-		return err
-	}
-
-	_, err := io.WriteString(out, `';\n\n`)
-	return err
+	return writeCommentStatement(out, fmt.Sprintf(`COMMENT ON INDEX "%s"."%s" IS '%s';`,
+		schema, index.Name, escapeSingleQuote(index.Comment)))
 }
 
 func writePartitionUniqueKey(out io.Writer, schema string, partition *storepb.TablePartitionMetadata) error {
@@ -1008,96 +899,18 @@ func writePrimaryKey(out io.Writer, schema string, table string, index *storepb.
 }
 
 func writeConstraintComment(out io.Writer, schema string, table string, index *storepb.IndexMetadata) error {
-	if _, err := io.WriteString(out, `COMMENT ON CONSTRAINT "`); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, index.Name); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, `" ON "`); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, schema); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, `"."`); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, table); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, `" IS '`); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, escapeSingleQuote(index.Comment)); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, `';`); err != nil {
-		return err
-	}
-
-	_, err := io.WriteString(out, "\n\n")
-	return err
+	return writeCommentStatement(out, fmt.Sprintf(`COMMENT ON CONSTRAINT "%s" ON "%s"."%s" IS '%s';`,
+		index.Name, schema, table, escapeSingleQuote(index.Comment)))
 }
 
 func writeColumnComment(out io.Writer, schema string, table string, column *storepb.ColumnMetadata) error {
-	if _, err := io.WriteString(out, `COMMENT ON COLUMN "`); err != nil {
-		return err
-	}
-	if _, err := io.WriteString(out, schema); err != nil {
-		return err
-	}
-	if _, err := io.WriteString(out, `"."`); err != nil {
-		return err
-	}
-	if _, err := io.WriteString(out, table); err != nil {
-		return err
-	}
-	if _, err := io.WriteString(out, `"."`); err != nil {
-		return err
-	}
-	if _, err := io.WriteString(out, column.Name); err != nil {
-		return err
-	}
-	if _, err := io.WriteString(out, `" IS '`); err != nil {
-		return err
-	}
-	if _, err := io.WriteString(out, escapeSingleQuote(column.Comment)); err != nil {
-		return err
-	}
-	_, err := io.WriteString(out, "';\n\n")
-	return err
+	return writeCommentStatement(out, fmt.Sprintf(`COMMENT ON COLUMN "%s"."%s"."%s" IS '%s';`,
+		schema, table, column.Name, escapeSingleQuote(column.Comment)))
 }
 
 func writeTableComment(out io.Writer, schema string, table *storepb.TableMetadata) error {
-	if _, err := io.WriteString(out, `COMMENT ON TABLE "`); err != nil {
-		return err
-	}
-	if _, err := io.WriteString(out, schema); err != nil {
-		return err
-	}
-	if _, err := io.WriteString(out, `"."`); err != nil {
-		return err
-	}
-	if _, err := io.WriteString(out, table.Name); err != nil {
-		return err
-	}
-	if _, err := io.WriteString(out, `" IS '`); err != nil {
-		return err
-	}
-	if _, err := io.WriteString(out, escapeSingleQuote(table.Comment)); err != nil {
-		return err
-	}
-	_, err := io.WriteString(out, "';\n\n")
-	return err
+	return writeCommentStatement(out, fmt.Sprintf(`COMMENT ON TABLE "%s"."%s" IS '%s';`,
+		schema, table.Name, escapeSingleQuote(table.Comment)))
 }
 
 func writePartitionClause(out io.Writer, partition *storepb.TablePartitionMetadata) error {
@@ -1211,33 +1024,8 @@ func writeFunctionComment(out io.Writer, schema string, function *storepb.Functi
 	if isDefinitionProcedure(function.Definition) {
 		objectType = "PROCEDURE"
 	}
-
-	if _, err := io.WriteString(out, "COMMENT ON "+objectType+" \""); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, schema); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, `".`); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, function.Signature); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, ` IS '`); err != nil {
-		return err
-	}
-
-	if _, err := io.WriteString(out, escapeSingleQuote(function.Comment)); err != nil {
-		return err
-	}
-
-	_, err := io.WriteString(out, "';\n\n")
-	return err
+	return writeCommentStatement(out, fmt.Sprintf(`COMMENT ON %s "%s".%s IS '%s';`,
+		objectType, schema, function.Signature, escapeSingleQuote(function.Comment)))
 }
 
 // writeIndexInternal is the core index writing function with options for different modes
