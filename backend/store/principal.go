@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"strings"
 	"time"
 
@@ -15,19 +14,9 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
-	"github.com/Ranxy/metaxisdata/backend/common/log"
 
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 )
-
-// systemBotUser mirrors the seeded row in LATEST.sql. It is the fallback when
-// the row cannot be read, so the two must describe the same principal.
-var systemBotUser = &UserMessage{
-	ID:    common.SystemBotID,
-	Name:  "SYSTEM",
-	Email: "support@example.com",
-	Type:  storepb.PrincipalType_SYSTEM_BOT,
-}
 
 // FindUserMessage is the message for finding users.
 type FindUserMessage struct {
@@ -88,17 +77,6 @@ type UserStat struct {
 	Count   int
 }
 
-// isUniqueViolation reports whether err is a PostgreSQL unique-constraint
-// violation (SQLSTATE 23505), so callers can map it to a conflict instead of a
-// 500. Both error shapes are checked: the store talks to PostgreSQL through the
-// pgx stdlib driver, which returns *pgconn.PgError, while lib/pq types appear
-// through helper code that still uses the pq package.
-// IsDuplicateKey reports whether err is PostgreSQL's unique violation, exposed for
-// API layers that must map a duplicate to AlreadyExists.
-func IsDuplicateKey(err error) bool {
-	return isUniqueViolation(err)
-}
-
 func isUniqueViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
@@ -106,19 +84,6 @@ func isUniqueViolation(err error) bool {
 	}
 	var pqErr *pq.Error
 	return errors.As(err, &pqErr) && pqErr.Code == "23505"
-}
-
-// GetSystemBotUser gets the system bot.
-func (s *Store) GetSystemBotUser(ctx context.Context) *UserMessage {
-	user, err := s.GetUserByID(ctx, common.SystemBotID)
-	if err != nil {
-		slog.Error("failed to find system bot", slog.Int("id", common.SystemBotID), log.WithError(err))
-		return systemBotUser
-	}
-	if user == nil {
-		return systemBotUser
-	}
-	return user
 }
 
 // GetUserByID gets the user by ID.
@@ -273,18 +238,11 @@ func (s *Store) StatUsers(ctx context.Context) ([]*UserStat, error) {
 
 // ListUsers list users.
 func (s *Store) ListUsers(ctx context.Context, find *FindUserMessage) ([]*UserMessage, error) {
-	tx, err := s.GetDB().BeginTx(ctx, nil)
-	if err != nil {
+	if err := requireFind(find, "user"); err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
-
-	users, err := listUserImpl(ctx, tx, find)
+	users, err := listUserImpl(ctx, s.GetDB(), find)
 	if err != nil {
-		return nil, err
-	}
-
-	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 

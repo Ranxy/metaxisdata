@@ -384,8 +384,8 @@ func buildMetaRegistryWhereClause(tableName string, find *FindMetaRegistryResour
 }
 
 func (s *Store) ListSublevelMetaRegistryResource(ctx context.Context, find *FindSubLevelMetaRegistryResourceMessage) ([]*MetaRegistryResource, error) {
-	if find == nil {
-		return nil, errors.New("a sub-level meta registry filter is required")
+	if err := requireFind(find, "sub-level meta registry"); err != nil {
+		return nil, err
 	}
 	db := s.GetDB()
 

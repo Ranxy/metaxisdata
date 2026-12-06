@@ -185,8 +185,8 @@ func (s *Store) GetLLMProfile(ctx context.Context, find *FindLLMProfileMessage) 
 
 // ListLLMProfiles lists LLM provider profiles.
 func (s *Store) ListLLMProfiles(ctx context.Context, find *FindLLMProfileMessage) ([]*LLMProfileMessage, error) {
-	if find == nil {
-		return nil, errors.New("an LLM profile filter is required")
+	if err := requireFind(find, "LLM profile"); err != nil {
+		return nil, err
 	}
 	where := []string{"1 = 1"}
 	args := []any{}

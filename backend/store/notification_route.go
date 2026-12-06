@@ -41,12 +41,7 @@ type UpdateNotificationRouteMessage struct {
 	Payload    *storepb.NotificationRoute
 }
 
-// routeScanner is the row shape scanned from either a *sql.Row or *sql.Rows.
-type routeScanner interface {
-	Scan(dest ...any) error
-}
-
-func scanNotificationRoute(row routeScanner) (*NotificationRouteMessage, error) {
+func scanNotificationRoute(row rowScanner) (*NotificationRouteMessage, error) {
 	var (
 		message NotificationRouteMessage
 		payload []byte

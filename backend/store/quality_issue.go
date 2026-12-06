@@ -789,20 +789,6 @@ func (s *Store) ListQualityIssues(ctx context.Context, find *FindQualityIssueMes
 	return result, nil
 }
 
-// CountOpenQualityIssues counts the unresolved issues of the workspace. "Open" here is
-// status <> RESOLVED, the same definition the issue list's OpenOnly filter and the
-// partial unique index use; an acknowledged issue is still an open problem, only a
-// resolved one is closed.
-func (s *Store) CountOpenQualityIssues(ctx context.Context) (int, error) {
-	var count int
-	if err := s.GetDB().QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM quality_issue WHERE status <> $1
-	`, int16(storepb.QualityIssueStatus_QUALITY_ISSUE_STATUS_RESOLVED)).Scan(&count); err != nil {
-		return 0, errors.Wrap(err, "failed to count open quality issues")
-	}
-	return count, nil
-}
-
 // DeleteExpiredQualityIssues removes the resolved issues whose resolution is
 // older than cutoff. An unresolved issue is never pruned: it is the current
 // state of the rule, not history.

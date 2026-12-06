@@ -51,8 +51,8 @@ type FindInstanceMessage struct {
 
 // GetInstance gets an instance by the resource_id.
 func (s *Store) GetInstance(ctx context.Context, find *FindInstanceMessage) (*InstanceMessage, error) {
-	if find == nil {
-		return nil, errors.New("an instance filter is required")
+	if err := requireFind(find, "instance"); err != nil {
+		return nil, err
 	}
 	if find.ResourceID != nil {
 		if v, ok := s.instanceCache.Get(getInstanceCacheKey(*find.ResourceID)); ok && !s.cacheDisabled {
@@ -346,17 +346,6 @@ func (s *Store) listInstanceImpl(ctx context.Context, q Queryer, find *FindInsta
 	}
 
 	return instanceMessages, nil
-}
-
-var countActivateInstanceQuery = "SELECT COUNT(1) FROM instance WHERE (metadata ? 'activation') AND (metadata->>'activation')::boolean = TRUE AND deleted = FALSE"
-
-// GetActivatedInstanceCount gets the number of activated instances.
-func (s *Store) GetActivatedInstanceCount(ctx context.Context) (int, error) {
-	var count int
-	if err := s.GetDB().QueryRowContext(ctx, countActivateInstanceQuery).Scan(&count); err != nil {
-		return 0, err
-	}
-	return count, nil
 }
 
 func validateDataSources(metadata *storepb.Instance) error {

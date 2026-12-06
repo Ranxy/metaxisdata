@@ -298,9 +298,14 @@ func patchIamPolicyBindings(policy *storepb.IamPolicy, member string, roles []st
 }
 
 func (s *Store) getIamPolicy(ctx context.Context, find *FindPolicyMessage) (*IamPolicyMessage, error) {
+	if err := requireFind(find, "IAM policy"); err != nil {
+		return nil, err
+	}
 	pType := storepb.Policy_IAM
-	find.Type = &pType
-	policy, err := s.GetPolicy(ctx, find)
+	// GetPolicy is always asked for IAM here; the caller's filter stays its own.
+	filter := *find
+	filter.Type = &pType
+	policy, err := s.GetPolicy(ctx, &filter)
 	if err != nil {
 		return nil, err
 	}
@@ -344,6 +349,9 @@ type FindPolicyMessage struct {
 
 // GetPolicy gets a policy.
 func (s *Store) GetPolicy(ctx context.Context, find *FindPolicyMessage) (*PolicyMessage, error) {
+	if err := requireFind(find, "policy"); err != nil {
+		return nil, err
+	}
 	if find.ResourceType != nil && find.Resource != nil && find.Type != nil {
 		if v, ok := s.policyCache.Get(getPolicyCacheKey(*find.ResourceType, *find.Resource, *find.Type)); ok && !s.cacheDisabled {
 			return v, nil

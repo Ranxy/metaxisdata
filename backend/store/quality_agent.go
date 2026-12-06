@@ -503,7 +503,7 @@ func (s *Store) ListQualityAgentDatabasesByAgent(ctx context.Context) (map[int64
 }
 
 // scanQualityAgent reads one quality_agent row.
-func scanQualityAgent(scanner interface{ Scan(dest ...any) error }) (*QualityAgentMessage, error) {
+func scanQualityAgent(scanner rowScanner) (*QualityAgentMessage, error) {
 	var (
 		message          QualityAgentMessage
 		state            int16

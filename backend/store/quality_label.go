@@ -258,29 +258,6 @@ func (s *Store) UpsertColumnSemanticLabel(ctx context.Context, message *ColumnSe
 	return &stored, nil
 }
 
-// GetColumnSemanticLabel returns one column's label, or (nil, nil) when the
-// column has none.
-func (s *Store) GetColumnSemanticLabel(ctx context.Context, tableGUID string, tableType storepb.MetaType, columnName string) (*ColumnSemanticLabelMessage, error) {
-	if strings.TrimSpace(tableGUID) == "" || strings.TrimSpace(columnName) == "" {
-		return nil, common.Errorf(common.Invalid, "column semantic label table guid and column name are required")
-	}
-	list, err := s.ListColumnSemanticLabels(ctx, &FindColumnSemanticLabelMessage{
-		TableGUID:   &tableGUID,
-		TableType:   &tableType,
-		ColumnNames: []string{columnName},
-	})
-	if err != nil {
-		return nil, err
-	}
-	if len(list) == 0 {
-		return nil, nil
-	}
-	if len(list) > 1 {
-		return nil, common.Errorf(common.Internal, "found %d semantic labels for one column, expect 1", len(list))
-	}
-	return list[0], nil
-}
-
 // ListColumnSemanticLabels lists labels matching the filter, ordered by table and
 // column so a table's labels render in schema order.
 func (s *Store) ListColumnSemanticLabels(ctx context.Context, find *FindColumnSemanticLabelMessage) ([]*ColumnSemanticLabelMessage, error) {

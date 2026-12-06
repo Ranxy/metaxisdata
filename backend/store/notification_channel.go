@@ -55,12 +55,7 @@ type UpdateNotificationChannelMessage struct {
 	Secret *storepb.NotificationChannelSecret
 }
 
-// channelScanner is the row shape scanned from either a *sql.Row or *sql.Rows.
-type channelScanner interface {
-	Scan(dest ...any) error
-}
-
-func scanNotificationChannel(row channelScanner) (*NotificationChannelMessage, error) {
+func scanNotificationChannel(row rowScanner) (*NotificationChannelMessage, error) {
 	var (
 		message NotificationChannelMessage
 		payload []byte

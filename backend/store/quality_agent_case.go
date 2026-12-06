@@ -412,17 +412,6 @@ func (s *Store) UpdateQualityAgentCaseState(ctx context.Context, resourceID stri
 	return message, true, nil
 }
 
-// CountOpenQualityAgentCases counts one agent's unfinished work.
-func (s *Store) CountOpenQualityAgentCases(ctx context.Context, agentID int64) (int32, error) {
-	var count int32
-	if err := s.GetDB().QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM quality_agent_case WHERE agent_id = $1 AND state BETWEEN 1 AND 4`,
-		agentID).Scan(&count); err != nil {
-		return 0, errors.Wrap(err, "failed to count the open quality agent cases")
-	}
-	return count, nil
-}
-
 // ListOpenQualityAgentCasesByTarget lists one target's unfinished work, soonest first. A
 // target session reads this to render the work it resumes from.
 func (s *Store) ListOpenQualityAgentCasesByTarget(ctx context.Context, agentID int64, targetGUID string, limit int) ([]*QualityAgentCaseMessage, error) {

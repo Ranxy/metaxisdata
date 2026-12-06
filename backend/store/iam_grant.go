@@ -200,7 +200,7 @@ func buildIamGrantWhere(find *FindIamGrantMessage) ([]string, []any) {
 	return where, args
 }
 
-func scanIamGrant(scanner interface{ Scan(dest ...any) error }) (*IamGrantMessage, error) {
+func scanIamGrant(scanner rowScanner) (*IamGrantMessage, error) {
 	var (
 		grant     IamGrantMessage
 		createdBy sql.NullInt32

@@ -73,8 +73,8 @@ func (s *Store) GetNamespaceMapping(ctx context.Context, find *FindNamespaceMapp
 
 // ListNamespaceMapping returns namespace mappings matching the filter.
 func (s *Store) ListNamespaceMapping(ctx context.Context, find *FindNamespaceMappingMessage) ([]*NamespaceMappingMessage, error) {
-	if find == nil {
-		return nil, errors.New("a namespace mapping filter is required")
+	if err := requireFind(find, "namespace mapping"); err != nil {
+		return nil, err
 	}
 	where, args := []string{"TRUE"}, []any{}
 	if find.ID != nil {

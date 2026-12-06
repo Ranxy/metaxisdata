@@ -52,6 +52,11 @@ func TestListReadersRejectANilFilter(t *testing.T) {
 		{name: "namespace mapping", call: func() error { _, err := stores.ListNamespaceMapping(ctx, nil); return err }},
 		{name: "LLM profile", call: func() error { _, err := stores.ListLLMProfiles(ctx, nil); return err }},
 		{name: "instance", call: func() error { _, err := stores.GetInstance(ctx, nil); return err }},
+		{name: "user", call: func() error { _, err := stores.ListUsers(ctx, nil); return err }},
+		{name: "group", call: func() error { _, err := stores.ListGroups(ctx, nil); return err }},
+		{name: "policy", call: func() error { _, err := stores.GetPolicy(ctx, nil); return err }},
+		{name: "role", call: func() error { _, err := stores.ListRoles(ctx, nil); return err }},
+		{name: "database", call: func() error { _, err := stores.GetDatabase(ctx, nil); return err }},
 		{name: "sub-level meta registry", call: func() error { _, err := stores.ListSublevelMetaRegistryResource(ctx, nil); return err }},
 	}
 	for _, tc := range tests {

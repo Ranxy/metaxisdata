@@ -174,7 +174,7 @@ func (s *Store) ListQualityMemories(ctx context.Context, find *FindQualityMemory
 }
 
 // scanQualityMemory reads one quality_memory row.
-func scanQualityMemory(scanner interface{ Scan(dest ...any) error }) (*QualityMemoryMessage, error) {
+func scanQualityMemory(scanner rowScanner) (*QualityMemoryMessage, error) {
 	var (
 		message   QualityMemoryMessage
 		kind      int16

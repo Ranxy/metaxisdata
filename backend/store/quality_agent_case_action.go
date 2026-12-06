@@ -168,7 +168,7 @@ func (s *Store) ListQualityAgentCaseActions(ctx context.Context, find *FindQuali
 }
 
 // scanQualityAgentCaseAction maps one ledger row.
-func scanQualityAgentCaseAction(scanner interface{ Scan(dest ...any) error }) (*QualityAgentCaseActionMessage, error) {
+func scanQualityAgentCaseAction(scanner rowScanner) (*QualityAgentCaseActionMessage, error) {
 	var (
 		message     QualityAgentCaseActionMessage
 		caseID      sql.NullInt64

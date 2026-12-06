@@ -468,34 +468,6 @@ const admissibleQualityAgentEnrollmentsQuery = `
 		ORDER BY db_rank ASC, priority DESC, target_guid ASC
 		LIMIT $4`
 
-// ListAdmissibleQualityAgentEnrollments returns the next pending candidates, round
-// robin across databases: one database with a huge backlog cannot starve the others.
-func (s *Store) ListAdmissibleQualityAgentEnrollments(ctx context.Context, workspaceID string, agentID int64, limit int) ([]*QualityAgentEnrollmentMessage, error) {
-	if limit <= 0 {
-		limit = 1
-	}
-	rows, err := s.GetDB().QueryContext(ctx, admissibleQualityAgentEnrollmentsQuery,
-		workspaceID, agentID,
-		int16(storepb.QualityAgentEnrollmentState_QUALITY_AGENT_ENROLLMENT_STATE_PENDING),
-		limit)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to list the admissible enrollments")
-	}
-	defer rows.Close()
-	var enrollments []*QualityAgentEnrollmentMessage
-	for rows.Next() {
-		enrollment, err := scanQualityAgentEnrollment(rows)
-		if err != nil {
-			return nil, errors.Wrap(err, "failed to scan an admissible enrollment")
-		}
-		enrollments = append(enrollments, enrollment)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, errors.Wrap(err, "failed to iterate the admissible enrollments")
-	}
-	return enrollments, nil
-}
-
 // unmaterializedQualityAgentEnrollmentsQuery finds pending targets that have no live
 // session. A session is the target's fixed identity, so it is created once and then
 // reused; this query is what makes "every target has a subagent" converge.
@@ -710,19 +682,6 @@ func (s *Store) ListCoveredDormantQualityAgentEnrollments(ctx context.Context, w
 		return nil, errors.Wrap(err, "failed to iterate the covered dormant enrollments")
 	}
 	return enrollments, nil
-}
-
-// CountActiveQualityAgentEnrollments counts the queue's active set, the admission cap.
-func (s *Store) CountActiveQualityAgentEnrollments(ctx context.Context, workspaceID string, agentID int64) (int, error) {
-	var count int
-	if err := s.GetDB().QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM quality_agent_enrollment
-		WHERE workspace_id = $1 AND agent_id = $2 AND state = $3`,
-		workspaceID, agentID,
-		int16(storepb.QualityAgentEnrollmentState_QUALITY_AGENT_ENROLLMENT_STATE_ACTIVE)).Scan(&count); err != nil {
-		return 0, errors.Wrap(err, "failed to count the active enrollments")
-	}
-	return count, nil
 }
 
 // QualityAgentDatabaseEnrollmentSummary is one database's slice of the queue.
@@ -975,7 +934,7 @@ func (s *Store) RequeueQualityAgentEnrollments(ctx context.Context, resourceIDs 
 }
 
 // scanQualityAgentEnrollment scans one enrollment row.
-func scanQualityAgentEnrollment(scanner interface{ Scan(dest ...any) error }) (*QualityAgentEnrollmentMessage, error) {
+func scanQualityAgentEnrollment(scanner rowScanner) (*QualityAgentEnrollmentMessage, error) {
 	var (
 		enrollment    QualityAgentEnrollmentMessage
 		targetType    int16

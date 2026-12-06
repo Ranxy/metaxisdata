@@ -404,7 +404,7 @@ func (s *Store) ListQualityContractRevisions(ctx context.Context, contractID int
 }
 
 // scanQualityContract reads one quality_contract row.
-func scanQualityContract(scanner interface{ Scan(dest ...any) error }) (*QualityContractMessage, error) {
+func scanQualityContract(scanner rowScanner) (*QualityContractMessage, error) {
 	var (
 		message       QualityContractMessage
 		targetType    int16
@@ -449,7 +449,7 @@ func scanQualityContract(scanner interface{ Scan(dest ...any) error }) (*Quality
 }
 
 // scanQualityContractRevision reads one quality_contract_revision row.
-func scanQualityContractRevision(scanner interface{ Scan(dest ...any) error }) (*QualityContractRevisionMessage, error) {
+func scanQualityContractRevision(scanner rowScanner) (*QualityContractRevisionMessage, error) {
 	var (
 		message      QualityContractRevisionMessage
 		snapshotJSON []byte

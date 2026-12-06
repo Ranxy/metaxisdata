@@ -189,16 +189,10 @@ type UpdateQualityRuleMessage struct {
 	ExpectedRevision *int32
 }
 
-// qualityRuleScanner is the row shape scanned from either a *sql.Row or
-// *sql.Rows. It exists so the mapping is testable without a database.
-type qualityRuleScanner interface {
-	Scan(dest ...any) error
-}
-
 // scanQualityRule maps one quality_rule row to the message. The JSONB columns
 // are protojson payloads of the messages named in their column comments, and the
 // revision/state columns map straight onto the store enums.
-func scanQualityRule(row qualityRuleScanner) (*QualityRuleMessage, error) {
+func scanQualityRule(row rowScanner) (*QualityRuleMessage, error) {
 	var (
 		msg            QualityRuleMessage
 		targetPathJSON []byte
@@ -259,7 +253,7 @@ func scanQualityRule(row qualityRuleScanner) (*QualityRuleMessage, error) {
 }
 
 // scanQualityRuleRevision maps one quality_rule_revision row to the message.
-func scanQualityRuleRevision(row qualityRuleScanner) (*QualityRuleRevisionMessage, error) {
+func scanQualityRuleRevision(row rowScanner) (*QualityRuleRevisionMessage, error) {
 	var (
 		msg            QualityRuleRevisionMessage
 		targetPathJSON []byte

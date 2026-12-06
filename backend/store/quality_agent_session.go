@@ -1318,16 +1318,16 @@ func (s *Store) CountQualityAgentSessionWakesSince(ctx context.Context, workspac
 
 // scanQualityAgentSession reads one quality_agent_session row without the joined
 // last-activity column.
-func scanQualityAgentSession(scanner interface{ Scan(dest ...any) error }) (*QualityAgentSessionMessage, error) {
+func scanQualityAgentSession(scanner rowScanner) (*QualityAgentSessionMessage, error) {
 	return scanQualityAgentSessionFields(scanner, false)
 }
 
 // scanQualityAgentSessionRead reads one session row with its joined last-activity.
-func scanQualityAgentSessionRead(scanner interface{ Scan(dest ...any) error }) (*QualityAgentSessionMessage, error) {
+func scanQualityAgentSessionRead(scanner rowScanner) (*QualityAgentSessionMessage, error) {
 	return scanQualityAgentSessionFields(scanner, true)
 }
 
-func scanQualityAgentSessionFields(scanner interface{ Scan(dest ...any) error }, withLastActivity bool) (*QualityAgentSessionMessage, error) {
+func scanQualityAgentSessionFields(scanner rowScanner, withLastActivity bool) (*QualityAgentSessionMessage, error) {
 	var (
 		message      QualityAgentSessionMessage
 		targetType   int16
@@ -1398,7 +1398,7 @@ func scanQualityAgentSessionFields(scanner interface{ Scan(dest ...any) error },
 }
 
 // scanQualityAgentMessage reads one quality_agent_message row.
-func scanQualityAgentTranscript(scanner interface{ Scan(dest ...any) error }) (*QualityAgentTranscriptMessage, error) {
+func scanQualityAgentTranscript(scanner rowScanner) (*QualityAgentTranscriptMessage, error) {
 	var (
 		message   QualityAgentTranscriptMessage
 		role      int16
@@ -1489,19 +1489,6 @@ func (s *Store) CountQualityAgentSessionEventsSince(ctx context.Context, session
 	return count, nil
 }
 
-// CountQualityAgentSessionsCreatedSince counts the target sessions an agent created
-// since a time. The enrollment admission path uses it to bound new sessions per hour.
-func (s *Store) CountQualityAgentSessionsCreatedSince(ctx context.Context, workspaceID string, agentID int64, since time.Time) (int, error) {
-	var count int
-	if err := s.GetDB().QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM quality_agent_session
-		WHERE workspace_id = $1 AND agent_id = $2 AND role = 2 AND created_at > $3`,
-		workspaceID, agentID, since).Scan(&count); err != nil {
-		return 0, errors.Wrap(err, "failed to count the sessions created since")
-	}
-	return count, nil
-}
-
 // UpdateQualityAgentSessionMode switches a session between monitoring and triage. It
 // does not touch the wake schedule; the caller decides whether the change is due now.
 func (s *Store) UpdateQualityAgentSessionMode(ctx context.Context, resourceID string, mode storepb.QualityAgentSessionMode) (bool, error) {
@@ -1548,28 +1535,6 @@ func (s *Store) EnsureQualityAgentConversation(ctx context.Context, workspaceID 
 		return nil, errors.Wrap(err, "failed to create the agent conversation")
 	}
 	return s.GetQualityAgentConversation(ctx, agentID)
-}
-
-// AllocateSubagentName returns a stable, model-facing name for one target. Callers
-// persist it; the live-session unique index is the concurrency guard.
-func (s *Store) AllocateSubagentName(ctx context.Context, agentID int64, targetGUID string) (string, error) {
-	tx, err := s.GetDB().BeginTx(ctx, nil)
-	if err != nil {
-		return "", errors.Wrap(err, "failed to begin the name allocation transaction")
-	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`,
-		fmt.Sprintf("quality-agent-session-name:%d", agentID)); err != nil {
-		return "", errors.Wrap(err, "failed to serialize the subagent name allocation")
-	}
-	name, err := allocateSubagentNameTx(ctx, tx, agentID, targetGUID)
-	if err != nil {
-		return "", err
-	}
-	if err := tx.Commit(); err != nil {
-		return "", errors.Wrap(err, "failed to commit the name allocation")
-	}
-	return name, nil
 }
 
 // subagentNameBase derives a lower-case ASCII name from the target's object segment.

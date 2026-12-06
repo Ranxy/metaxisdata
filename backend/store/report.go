@@ -388,15 +388,11 @@ func (s *Store) SetQualityAgentReportReportID(ctx context.Context, reportRowID i
 	return nil
 }
 
-type reportScanner interface {
-	Scan(dest ...any) error
-}
-
-func scanReport(row reportScanner) (*ReportMessage, error) {
+func scanReport(row rowScanner) (*ReportMessage, error) {
 	return scanReportWithPrefix(row, nil)
 }
 
-func scanReportWithPrefix(row reportScanner, messageID *int64) (*ReportMessage, error) {
+func scanReportWithPrefix(row rowScanner, messageID *int64) (*ReportMessage, error) {
 	message := &ReportMessage{}
 	dest := []any{
 		&message.ID, &message.ResourceID, &message.WorkspaceID,

@@ -61,6 +61,9 @@ type FindDatabaseMessage struct {
 
 // GetDatabase gets a database.
 func (s *Store) GetDatabase(ctx context.Context, find *FindDatabaseMessage) (*DatabaseMessage, error) {
+	if err := requireFind(find, "database"); err != nil {
+		return nil, err
+	}
 	if find.InstanceID != nil && find.DatabaseName != nil {
 		if v, ok := s.databaseCache.Get(getDatabaseCacheKey(*find.InstanceID, *find.DatabaseName)); ok && !s.cacheDisabled {
 			return v, nil
@@ -144,58 +147,6 @@ func (*Store) createDatabaseDefaultImpl(ctx context.Context, txn *sql.Tx, instan
 		return 0, err
 	}
 	return databaseUID, nil
-}
-
-// UpsertDatabase upserts a database.
-func (s *Store) UpsertDatabase(ctx context.Context, create *DatabaseMessage) (*DatabaseMessage, error) {
-	metadataString, err := protojson.Marshal(create.Metadata)
-	if err != nil {
-		return nil, err
-	}
-
-	tx, err := s.GetDB().BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-
-	var environment *string
-	if create.EnvironmentID != "" {
-		environment = &create.EnvironmentID
-	}
-	query := `
-		INSERT INTO db (
-			instance,
-			environment,
-			name,
-			deleted,
-			metadata
-		)
-		VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (instance, name) DO UPDATE SET
-			environment = EXCLUDED.environment,
-			name = EXCLUDED.name,
-			metadata = EXCLUDED.metadata
-		RETURNING id`
-	var databaseUID int
-	if err := tx.QueryRowContext(ctx, query,
-		create.InstanceID,
-		environment,
-		create.DatabaseName,
-		create.Deleted,
-		metadataString,
-	).Scan(
-		&databaseUID,
-	); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-
-	// Invalidate and update the cache.
-	s.databaseCache.Remove(getDatabaseCacheKey(create.InstanceID, create.DatabaseName))
-	return s.GetDatabase(ctx, &FindDatabaseMessage{InstanceID: &create.InstanceID, DatabaseName: &create.DatabaseName, ShowDeleted: true})
 }
 
 // UpdateDatabase updates a database.

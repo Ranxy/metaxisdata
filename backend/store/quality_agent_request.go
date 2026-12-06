@@ -489,7 +489,7 @@ func (s *Store) ResolveQualityAgentRequestsForCase(ctx context.Context, agentID 
 	return affected, nil
 }
 
-func scanQualityAgentRequest(scanner interface{ Scan(dest ...any) error }) (*QualityAgentRequestMessage, error) {
+func scanQualityAgentRequest(scanner rowScanner) (*QualityAgentRequestMessage, error) {
 	var (
 		message    QualityAgentRequestMessage
 		targetType int16

@@ -50,14 +50,8 @@ func (m *QualityTargetScheduleMessage) Spec() schedule.Spec {
 	return schedule.Spec{Interval: m.ScheduleInterval, Cron: m.Cron, TimeZone: m.TimeZone}
 }
 
-// scheduleScanner is the row shape scanned from either a *sql.Row or *sql.Rows,
-// so the mapping is testable without a database.
-type scheduleScanner interface {
-	Scan(dest ...any) error
-}
-
 // scanQualityTargetSchedule maps one quality_target_schedule row to the message.
-func scanQualityTargetSchedule(row scheduleScanner) (*QualityTargetScheduleMessage, error) {
+func scanQualityTargetSchedule(row rowScanner) (*QualityTargetScheduleMessage, error) {
 	var (
 		msg             QualityTargetScheduleMessage
 		targetType      int16

@@ -428,8 +428,8 @@ func (s *Store) GetOpenLineageTask(ctx context.Context, find *FindOpenLineageTas
 
 // ListOpenLineageTask lists aggregated OpenLineage tasks/jobs matching the filter.
 func (s *Store) ListOpenLineageTask(ctx context.Context, find *FindOpenLineageTaskMessage) ([]*OpenLineageTaskMessage, error) {
-	if find == nil {
-		return nil, errors.New("an OpenLineage task filter is required")
+	if err := requireFind(find, "OpenLineage task"); err != nil {
+		return nil, err
 	}
 	where, args := []string{"TRUE"}, []any{}
 	if v := find.GUID; v != nil {

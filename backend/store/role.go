@@ -177,6 +177,9 @@ func (s *Store) GetRoleSnapshot(ctx context.Context, resourceID string) (*RoleMe
 // are consulted first; when listing all, predefined roles are appended to the
 // DB result.
 func (s *Store) ListRoles(ctx context.Context, find *FindRoleMessage) ([]*RoleMessage, error) {
+	if err := requireFind(find, "role"); err != nil {
+		return nil, err
+	}
 	if v := find.ResourceID; v != nil {
 		if role := GetPredefinedRole(*v); role != nil {
 			return []*RoleMessage{role}, nil

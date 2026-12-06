@@ -65,16 +65,10 @@ type UpdateQualityCodeTableMessage struct {
 	UpdatedBy   *int32
 }
 
-// qualityCodeTableScanner is the row shape scanned from either a *sql.Row or
-// *sql.Rows. It exists so the mapping is testable without a database.
-type qualityCodeTableScanner interface {
-	Scan(dest ...any) error
-}
-
 // scanQualityCodeTable maps one quality_code_table row to the message. The codes
 // column is a protojson payload of QualityCodeTableValues, so a row written by an
 // older build still reads.
-func scanQualityCodeTable(row qualityCodeTableScanner) (*QualityCodeTableMessage, error) {
+func scanQualityCodeTable(row rowScanner) (*QualityCodeTableMessage, error) {
 	var (
 		msg       QualityCodeTableMessage
 		codesJSON []byte
@@ -107,7 +101,7 @@ func scanQualityCodeTable(row qualityCodeTableScanner) (*QualityCodeTableMessage
 
 // scanQualityCodeTableSummary maps one quality_code_table list row: the same
 // columns without the codes payload, in qualityCodeTableSummaryColumns order.
-func scanQualityCodeTableSummary(row qualityCodeTableScanner) (*QualityCodeTableMessage, error) {
+func scanQualityCodeTableSummary(row rowScanner) (*QualityCodeTableMessage, error) {
 	var (
 		msg       QualityCodeTableMessage
 		createdBy sql.NullInt32

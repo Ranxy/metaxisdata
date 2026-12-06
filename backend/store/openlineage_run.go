@@ -440,8 +440,8 @@ func (s *Store) GetOpenLineageRun(ctx context.Context, find *FindOpenLineageRunM
 
 // ListOpenLineageRun lists persisted OpenLineage runs matching the filter.
 func (s *Store) ListOpenLineageRun(ctx context.Context, find *FindOpenLineageRunMessage) ([]*OpenLineageRunMessage, error) {
-	if find == nil {
-		return nil, errors.New("an OpenLineage run filter is required")
+	if err := requireFind(find, "OpenLineage run"); err != nil {
+		return nil, err
 	}
 	where, args := []string{"TRUE"}, []any{}
 	if v := find.GUID; v != nil {
