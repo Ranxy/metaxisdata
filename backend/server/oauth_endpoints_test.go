@@ -58,24 +58,21 @@ func TestOAuthEndpointMiddlewareIgnoresAnUntrustedForwardedHeader(t *testing.T) 
 	require.Len(t, store.visitors, 1, "every request lands in the resolved address's bucket")
 }
 
-// Each anonymous OAuth route carries its own per-address budget: sharing one
-// across the four would tighten the surface four-fold, which is the open I2
-// question in .agents/docs/security-open-items.md. One route's traffic therefore
-// does not spend another's budget.
-func TestOAuthEndpointsCarrySeparateBudgets(t *testing.T) {
+// The four anonymous OAuth routes share one per-address budget: the ceiling is
+// for the surface as a whole, so traffic through one route spends it for the
+// others instead of granting four independent buckets.
+func TestOAuthEndpointsShareOneBudget(t *testing.T) {
 	t.Parallel()
 
+	store := newFrozenRateLimiterStore(oauthEndpointRate, oauthEndpointBurst)
+	shared := oauthEndpointMiddlewareWithStore(store, nil)
 	e := echo.New()
-	e.GET(oauthTestRoute, oauthTestHandler, oauthEndpointMiddleware(nil))
-	e.GET("/oauth/token", oauthTestHandler, oauthEndpointMiddleware(nil))
+	e.GET(oauthTestRoute, oauthTestHandler, shared)
+	e.GET("/oauth/token", oauthTestHandler, shared)
 
-	limited := false
-	for i := 0; i < oauthEndpointBurst+2000; i++ {
-		if getOAuthTestRoute(e, oauthTestRoute, "") == http.StatusTooManyRequests {
-			limited = true
-			break
-		}
+	for i := 0; i < oauthEndpointBurst; i++ {
+		require.Equal(t, http.StatusOK, getOAuthTestRoute(e, oauthTestRoute, ""))
 	}
-	require.True(t, limited, "the exhausted route must be limited")
-	require.Equal(t, http.StatusOK, getOAuthTestRoute(e, "/oauth/token", ""), "another route keeps its own budget")
+	require.Equal(t, http.StatusTooManyRequests, getOAuthTestRoute(e, "/oauth/token", ""), "another route draws from the same bucket")
+	require.Len(t, store.visitors, 1, "both routes resolve to the same address bucket")
 }

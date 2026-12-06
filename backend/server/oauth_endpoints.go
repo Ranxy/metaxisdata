@@ -22,7 +22,9 @@ const (
 // endpoints (registration and the token exchange). They are plain Echo routes
 // and therefore skip the Connect interceptors, which is where the rest of the
 // API gets its protections: registration is anonymous by design, and the token
-// endpoint is a credential exchange, so both need a ceiling.
+// endpoint is a credential exchange, so both need a ceiling. One middleware
+// value is mounted on all four routes on purpose: the per-address budget covers
+// the whole anonymous OAuth surface, not each path separately.
 func oauthEndpointMiddleware(trustedProxies []string) echo.MiddlewareFunc {
 	store := newBoundedRateLimiterStore(oauthEndpointRate, oauthEndpointBurst)
 	return oauthEndpointMiddlewareWithStore(store, trustedProxies)

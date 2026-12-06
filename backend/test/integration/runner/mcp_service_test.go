@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"hash/fnv"
 	"io"
 	"net/http"
 	"net/url"
@@ -556,6 +557,7 @@ func rawRefreshStatus(client *http.Client, baseURL, resource, clientID, refreshT
 		return 0
 	}
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.Header.Set("X-Forwarded-For", oauthClientIP(refreshToken))
 	response, err := client.Do(request)
 	if err != nil {
 		return 0
@@ -635,6 +637,18 @@ func getJSON(t *testing.T, client *http.Client, url, token string) map[string]an
 
 // rawRequest sends one request and returns the status, the headers and the body
 // as text. It never follows a redirect, so the tests can assert on one.
+// oauthClientIP maps a value to a stable synthetic client address. The anonymous
+// OAuth budget is per client address, and the integration suite drives dozens of
+// protocol requests from one loopback peer, which the limiter cannot tell apart
+// from one abusive client. Each test case (and each refresh grant) therefore
+// presents its own address through the trusted loopback proxy.
+func oauthClientIP(key string) string {
+	sum := fnv.New32a()
+	_, _ = sum.Write([]byte(key))
+	n := sum.Sum32()
+	return "10.77." + strconv.Itoa(int(n>>8&0xff)) + "." + strconv.Itoa(int(n&0xfe)+1)
+}
+
 func rawRequest(t *testing.T, client *http.Client, method, url, token, accept, contentType, body string) (int, http.Header, string) {
 	t.Helper()
 
@@ -652,6 +666,9 @@ func rawRequest(t *testing.T, client *http.Client, method, url, token, accept, c
 	}
 	if token != "" {
 		request.Header.Set("Authorization", "Bearer "+token)
+	}
+	if strings.Contains(url, "/oauth/") {
+		request.Header.Set("X-Forwarded-For", oauthClientIP(t.Name()))
 	}
 	response, err := client.Do(request)
 	require.NoError(t, err)
