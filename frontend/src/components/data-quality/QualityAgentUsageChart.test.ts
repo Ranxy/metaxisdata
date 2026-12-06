@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { mount } from "@vue/test-utils";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { i18n } from "@/locales";
 import {
   type QualityAgentUsageDay,
   QualityAgentUsageDaySchema,
@@ -27,7 +28,7 @@ function day(
 
 const DAYS = [
   day("2026-11-27", 100, 200),
-  day("2026-11-28"),
+  day("2026-11-28", 0, 0, 4),
   day("2026-11-29", 500, 100),
 ];
 
@@ -37,10 +38,15 @@ const FALLBACK_WIDTH = 720;
 function mountChart(props: Record<string, unknown> = {}) {
   return mount(QualityAgentUsageChart, {
     props: { days: DAYS, ...props },
+    global: { plugins: [i18n] },
   });
 }
 
 describe("QualityAgentUsageChart", () => {
+  beforeEach(() => {
+    i18n.global.locale.value = "en-US";
+  });
+
   it("draws one bar per day at the computed geometry", () => {
     const wrapper = mountChart();
     const geometry = buildUsageChartGeometry(DAYS, { width: FALLBACK_WIDTH });
@@ -117,6 +123,46 @@ describe("QualityAgentUsageChart", () => {
       "11/28",
       "11/29",
     ]);
+  });
+
+  it("shows a hovered day's exact numbers, including its wakes", async () => {
+    const wrapper = mountChart({ todayLabel: "Today" });
+    const slots = wrapper.findAll("rect.usage-hover-slot");
+    expect(slots).toHaveLength(DAYS.length);
+
+    await slots[1]?.trigger("mouseenter");
+    const tooltip = wrapper.find(".usage-tooltip");
+    expect(tooltip.exists()).toBe(true);
+    expect(tooltip.text()).toContain("2026-11-28");
+    expect(tooltip.text()).toContain("Total");
+    expect(tooltip.text()).toContain("Wakes");
+    expect(tooltip.text()).toContain("4");
+    // The idle day still answers a hover: its tokens are genuinely zero.
+    expect(tooltip.text()).toContain("0");
+
+    await slots[2]?.trigger("mouseenter");
+    expect(wrapper.find(".usage-tooltip").text()).toContain("2026-11-29");
+    expect(wrapper.find(".usage-tooltip").text()).toContain("600");
+    expect(wrapper.find(".usage-tooltip").text()).toContain("Today");
+    // The hovered slot is shaded behind the bars.
+    const highlight = wrapper.find("rect.usage-hover-column");
+    expect(highlight.exists()).toBe(true);
+    expect(Number(highlight.attributes("x"))).toBeCloseTo(
+      buildUsageChartGeometry(DAYS, { width: FALLBACK_WIDTH }).bars[2].slotX
+    );
+
+    await wrapper.find("svg").trigger("mouseleave");
+    expect(wrapper.find(".usage-tooltip").exists()).toBe(false);
+    expect(wrapper.find("rect.usage-hover-column").exists()).toBe(false);
+  });
+
+  it("drops the tooltip when the window's days are replaced", async () => {
+    const wrapper = mountChart();
+    await wrapper.findAll("rect.usage-hover-slot")[2]?.trigger("mouseenter");
+    expect(wrapper.find(".usage-tooltip").exists()).toBe(true);
+
+    await wrapper.setProps({ days: [day("2026-11-20", 10, 10)] });
+    expect(wrapper.find(".usage-tooltip").exists()).toBe(false);
   });
 
   it("shows an empty state rather than an empty axis", () => {

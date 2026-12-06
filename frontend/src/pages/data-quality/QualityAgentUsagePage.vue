@@ -31,7 +31,6 @@
               })
             }}
           </span>
-          <span>{{ t("qualityAgent.usageProviderHint") }}</span>
         </p>
       </template>
       <template #actions>
@@ -262,6 +261,9 @@
                     />
                     {{ t("qualityAgent.usageSubagentTokens") }}
                   </span>
+                  <span class="ml-auto hidden sm:inline">
+                    {{ t("qualityAgent.usageChartHoverHint") }}
+                  </span>
                 </div>
                 <QualityAgentUsageChart
                   :days="usage.daily"
@@ -341,7 +343,7 @@
               </TableHeader>
               <TableBody>
                 <TableRow
-                  v-for="day in usage.daily"
+                  v-for="day in dailyRows"
                   :key="day.date"
                 >
                   <TableCell class="whitespace-nowrap">
@@ -594,6 +596,7 @@ import {
 } from "@/utils/qualityAgentSession";
 import {
   formatTokenCount,
+  usageDailyDescending,
   usageTimeZoneLabel,
   usageTodayDate,
   usageTodaySplit,
@@ -673,6 +676,11 @@ const hasTokenData = computed(() => {
   const current = usage.value;
   return current !== undefined && usageWindowTotal(current) > 0n;
 });
+
+/** The detail table lists the newest day first, unlike the chart's axis. */
+const dailyRows = computed(() =>
+  usage.value === undefined ? [] : usageDailyDescending(usage.value)
+);
 
 const today = computed(() => usage.value?.today);
 const todayDate = computed(() =>

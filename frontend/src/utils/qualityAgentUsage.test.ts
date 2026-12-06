@@ -11,6 +11,7 @@ import {
   buildUsageChartGeometry,
   formatTokenCount,
   hasUsageData,
+  usageDailyDescending,
   usageTimeZoneLabel,
   usageTodayDate,
   usageTodaySplit,
@@ -125,6 +126,27 @@ describe("window summary", () => {
     expect(usageTimeZoneLabel(" Asia/Shanghai ")).toBe("Asia/Shanghai");
     expect(usageTimeZoneLabel("")).toBe("UTC");
     expect(usageTimeZoneLabel("   ")).toBe("UTC");
+  });
+
+  it("lists the daily buckets newest first without reordering the source", () => {
+    const daily = [
+      day("2026-11-27", 1, 1),
+      day("2026-11-28", 0, 0),
+      day("2026-11-29", 1, 1),
+    ];
+    const window = usage(daily);
+    expect(usageDailyDescending(window).map((bucket) => bucket.date)).toEqual([
+      "2026-11-29",
+      "2026-11-28",
+      "2026-11-27",
+    ]);
+    // The chart still reads the server's array left-to-right.
+    expect(window.daily.map((bucket) => bucket.date)).toEqual([
+      "2026-11-27",
+      "2026-11-28",
+      "2026-11-29",
+    ]);
+    expect(usageDailyDescending(usage([]))).toEqual([]);
   });
 
   it("reads today's date from the last bucket, which the server guarantees", () => {

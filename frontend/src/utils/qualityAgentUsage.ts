@@ -79,6 +79,17 @@ export function usageTodayDate(usage: QualityAgentUsage): string {
   return usage.daily[usage.daily.length - 1]?.date ?? "";
 }
 
+/**
+ * The window's daily buckets newest first, for the page's detail table: the
+ * chart reads left to right in time, but the table is scanned for the most
+ * recent day, which is the row a reader looks for first.
+ */
+export function usageDailyDescending(
+  usage: QualityAgentUsage
+): QualityAgentUsageDay[] {
+  return [...usage.daily].sort((a, b) => b.date.localeCompare(a.date));
+}
+
 /** A token count as a full grouped integer, never abbreviated. */
 export function formatTokenCount(
   value: bigint | number,
