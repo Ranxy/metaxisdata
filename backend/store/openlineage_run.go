@@ -399,27 +399,10 @@ func upsertOpenLineageRunImpl(ctx context.Context, tx *sql.Tx, run *OpenLineageR
 }
 
 func (s *Store) upsertOpenLineageRunMetaRegistry(ctx context.Context, tx *sql.Tx, run *OpenLineageRunMessage) error {
-	storedMetadata := buildOpenLineageRunStoredMetadata(run)
-	metadataBytes, metaHash, err := CalcStoreMetaHash(storedMetadata)
-	if err != nil {
-		return errors.Wrap(err, "failed to calculate openlineage run metadata hash")
-	}
-
-	_, err = s.BatchCreateMetaRegistryResource(ctx, tx, []*CreateMetaRegistryResourceMessage{
-		{
-			MetaRegistryResource: MetaRegistryResource{
-				GUID:       run.GUID,
-				ObjectType: storepb.MetaType_OPENLINEAGE,
-				Metadata:   storedMetadata,
-				MetaHash:   metaHash,
-			},
-			MetadataBytes: metadataBytes,
-		},
-	})
-	if err != nil {
+	key := MetaGUIDKey{GUID: run.GUID, ObjectType: storepb.MetaType_OPENLINEAGE}
+	if err := s.mirrorMetaRegistryAt(ctx, tx, key, buildOpenLineageRunStoredMetadata(run), time.Now().UTC()); err != nil {
 		return errors.Wrap(err, "failed to mirror openlineage run into meta registry")
 	}
-
 	return nil
 }
 

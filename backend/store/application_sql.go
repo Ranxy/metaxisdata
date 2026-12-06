@@ -483,32 +483,15 @@ func buildApplicationSQLStoredMetadata(msg *ApplicationSQLMessage) *storepb.Stor
 }
 
 func (s *Store) upsertApplicationSQLMetaRegistryAt(ctx context.Context, tx *sql.Tx, msg *ApplicationSQLMessage, observedAt time.Time) error {
-	storedMetadata := buildApplicationSQLStoredMetadata(msg)
-	metadataBytes, metaHash, err := CalcStoreMetaHash(storedMetadata)
-	if err != nil {
-		return errors.Wrap(err, "failed to calculate the application SQL metadata hash")
-	}
-	_, err = s.BatchCreateMetaRegistryResourceAt(ctx, tx, []*CreateMetaRegistryResourceMessage{{
-		MetaRegistryResource: MetaRegistryResource{
-			GUID:       msg.GUID,
-			ObjectType: storepb.MetaType_APPLICATION_SQL,
-			Metadata:   storedMetadata,
-			MetaHash:   metaHash,
-		},
-		MetadataBytes: metadataBytes,
-	}}, observedAt)
-	if err != nil {
+	key := MetaGUIDKey{GUID: msg.GUID, ObjectType: storepb.MetaType_APPLICATION_SQL}
+	if err := s.mirrorMetaRegistryAt(ctx, tx, key, buildApplicationSQLStoredMetadata(msg), observedAt); err != nil {
 		return errors.Wrap(err, "failed to mirror the reported statement into the meta registry")
 	}
 	return nil
 }
 
 func (s *Store) deleteApplicationSQLMetaRegistryTx(ctx context.Context, tx *sql.Tx, guid string, observedAt time.Time) error {
-	list, err := s.listMetaRegistryResourceImpl(ctx, tx, &FindMetaRegistryResourceMessage{GUIDPrefix: &guid}, false)
-	if err != nil {
-		return errors.Wrap(err, "failed to list the application SQL meta registry entries")
-	}
-	if err := s.BatchDeleteMetaRegistryAt(ctx, tx, list, observedAt); err != nil {
+	if err := s.unmirrorMetaRegistrySubtree(ctx, tx, guid, observedAt); err != nil {
 		return errors.Wrap(err, "failed to delete the application SQL meta registry entry")
 	}
 	return nil

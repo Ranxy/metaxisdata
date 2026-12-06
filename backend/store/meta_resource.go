@@ -408,6 +408,26 @@ func (s *Store) ListSublevelMetaRegistryResource(ctx context.Context, find *Find
 	return list, nil
 }
 
+// mirrorMetaRegistryAt is the shared write path for the object kinds store
+// mirrors itself: the caller owns the object type, GUID and metadata, but the
+// serialized bytes, hash and history row are the same for every kind.
+func (s *Store) mirrorMetaRegistryAt(ctx context.Context, tx *sql.Tx, key MetaGUIDKey, meta *storepb.StoredMetadata, observedAt time.Time) error {
+	metadataBytes, metaHash, err := CalcStoreMetaHash(meta)
+	if err != nil {
+		return err
+	}
+	_, err = s.BatchCreateMetaRegistryResourceAt(ctx, tx, []*CreateMetaRegistryResourceMessage{{
+		MetaRegistryResource: MetaRegistryResource{
+			GUID:       key.GUID,
+			ObjectType: key.ObjectType,
+			Metadata:   meta,
+			MetaHash:   metaHash,
+		},
+		MetadataBytes: metadataBytes,
+	}}, observedAt)
+	return err
+}
+
 // BatchCreateMetaRegistryResource creates or updates the current meta registry snapshot.
 func (s *Store) BatchCreateMetaRegistryResource(ctx context.Context, tx *sql.Tx, creates []*CreateMetaRegistryResourceMessage) ([]*MetaRegistryResource, error) {
 	return s.BatchCreateMetaRegistryResourceAt(ctx, tx, creates, time.Now().UTC())
@@ -517,6 +537,21 @@ func (s *Store) InvalidateMetaRegistryCache(list []*MetaRegistryResource) {
 		}
 		s.metaRegistryGUIDCache.Remove(registry.GUIDKey())
 	}
+}
+
+// unmirrorMetaRegistrySubtree removes the current registry rows of the object at
+// guid and of everything below it in the GUID tree, closing their history at
+// observedAt. A mirrored object's descendants were mirrored with it, so removal
+// has to cover the whole subtree.
+func (s *Store) unmirrorMetaRegistrySubtree(ctx context.Context, tx *sql.Tx, guid string, observedAt time.Time) error {
+	list, err := s.listMetaRegistryResourceImpl(ctx, tx, &FindMetaRegistryResourceMessage{GUIDPrefix: &guid}, false)
+	if err != nil {
+		return errors.Wrap(err, "failed to list meta registry entries")
+	}
+	if err := s.BatchDeleteMetaRegistryAt(ctx, tx, list, observedAt); err != nil {
+		return errors.Wrap(err, "failed to delete meta registry entry")
+	}
+	return nil
 }
 
 // BatchDeleteMetaRegistry deletes current meta registry rows and closes their open history records.
