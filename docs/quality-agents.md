@@ -175,7 +175,7 @@ tool; a person's approval is recorded under its own origin but never spends it.
 - **Can object to or retract its own drafts.** A draft it distrusts is flagged and waits. A draft it judges wrong — a check the target
   cannot run, a misread intent — is withdrawn with its reason: no decider, no rejection, and a corrected draft may be proposed again.
 - **Runs on a write budget.** Each agent has two daily ceilings: writes to checks per day across its scope, and runs of one check
-  per day; zero means the server default (ten writes, three runs per check). At a ceiling the agent does not stall: proposing,
+  per day; zero means the server default (twenty writes, five runs per check). At a ceiling the agent does not stall: proposing,
   recording a fact and escalating still work, and the budgets reset the next day. Every write is recorded, so "what changed" is answerable.
 - **Tells you about a check once.** A check that runs without concluding is a **work item** the agent keeps across wakes — except
   an empty target, which is a fact and cannot be paused; the daily "no verdict" event only arrives when no work item already carries
@@ -215,8 +215,9 @@ the agent's owner (or by the approver when there is none), and MCP stays read-on
 
 ## Budgets, blocks and work sessions
 
-An agent that spends its hourly token or wake budget is **blocked** with `token-budget` or `wake-budget` and recovers at the hour
-boundary; the **Usage** view shows the same rolling-hour numbers, today's spend and the split. A target whose database
+A target session that spends the agent's hourly token or wake budget is **blocked** with `token-budget` or `wake-budget` and
+recovers at the hour boundary; the owner conversation is exempt from those two ceilings so the owner always keeps a channel, and it
+is bounded by the wake it is running. The **Usage** view shows the same rolling-hour numbers, today's spend and the split. A target whose database
 left the agent's scope is blocked with `out-of-scope`, and a target of a disabled agent with
 `agent-disabled`; both recover on their own once the cause is cleared. Other blocks need the owner. Blocked states appear in the
 agent's **Needs you** and **Team** surfaces. Its transcript is read-only for the owner; an administrator can resume a stuck
@@ -248,6 +249,7 @@ answers its asks. Model capacities themselves — context window and output budg
 | An agent is blocked with `token-budget` or `wake-budget` | It spent its hourly budget and recovers at the hour boundary; an administrator can raise the budget. The agent's **Usage** view shows the rolling-hour spend and the subagent ceiling. |
 | An agent's token usage is zero or below the provider's bill | The count covers this agent's provider-reported model calls only: a provider that reports no usage contributes nothing, a call that fails mid-stream may not be attributed, and the workspace's AI analyses are separate spend. A paused runtime or unavailable model also means no calls. |
 | An agent is blocked with `out-of-scope`, `agent-disabled` or `needs-human` | The scope changed, the agent was disabled, or the model reported the same blocker three times; fix the cause, then answer the pending ask. |
+| A wake failed and the agent tries again later | The provider call failed or the wake used its whole model-turn budget. A wake cut off by its turn budget resumes shortly, a provider failure waits ten minutes, and a streak of failures backs off up to an hour. The transcript's runner notes name the failure. |
 | The owner cannot talk to the agent | Only the owner may; administrators can read but not send. |
 | The agent seems quiet after an update | It is inside the ten-minute owner update window and has scheduled itself for when the window opens. An ask and an answer to your own question are not delayed. |
 | An agent's answer is a fixed scope summary | Model analysis is off under Settings → Data Quality, or the agent's provider profile or model is unavailable (deleted, or all its models disabled); turn the switch on, or restore it under Settings → LLM providers, then edit the agent. |

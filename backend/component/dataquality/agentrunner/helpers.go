@@ -18,6 +18,10 @@ const (
 	maintainWake = 24 * time.Hour
 	// retryWake re-runs a session whose wake failed transiently.
 	retryWake = 10 * time.Minute
+	// turnLimitContinuation re-wakes a wake cut off by its own turn budget: the
+	// investigation is mid-flight, so it resumes promptly instead of waiting out the
+	// transient retry cadence. The runner bounds a streak that never converges.
+	turnLimitContinuation = 30 * time.Second
 	// maxDeterministicEvents bounds how many pending events one no-model wake handles;
 	// the rest stay above the watermark and are picked up by the next wake.
 	maxDeterministicEvents = 10

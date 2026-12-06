@@ -74,12 +74,13 @@ const (
 	DefaultAgentRunnerTokensPerHour int64 = 100_000_000
 	// DefaultAgentRunnerWakesPerHour is the fallback hourly wake budget of one agent
 	// whose own budget does not say. It is shared by every target session the agent
-	// runs, and a wake is a model call: a dozen targets each concluding once an hour
-	// must fit, while a loop that wakes itself every minute must not.
-	DefaultAgentRunnerWakesPerHour = 60
+	// runs, and a wake is a model call: a fleet of targets each concluding once an hour
+	// must fit, while a session that wakes itself in a loop must not.
+	DefaultAgentRunnerWakesPerHour = 120
 	// DefaultAgentRunnerMaxConcurrentSessions is the fallback concurrent session
-	// budget of one agent whose own budget does not say.
-	DefaultAgentRunnerMaxConcurrentSessions = 2
+	// budget of one agent whose own budget does not say. It is how many wakes may think
+	// at once.
+	DefaultAgentRunnerMaxConcurrentSessions = 8
 	// MaxAgentRunnerConcurrentSessions is the hard concurrency ceiling.
 	MaxAgentRunnerConcurrentSessions = 16
 	// MaxAgentRunnerTokensPerHour is the hard ceiling of the hourly token budget.
@@ -113,7 +114,7 @@ const (
 	// DefaultAgentRunnerMaxTriageSessions is the fallback number of targets that may
 	// be triaged at once. Triage is a model call per uncovered target, so it is
 	// separate from the monitor existence, which is unbounded.
-	DefaultAgentRunnerMaxTriageSessions = 4
+	DefaultAgentRunnerMaxTriageSessions = 8
 	// MaxAgentRunnerMaxTriageSessions is the hard ceiling of that concurrency.
 	MaxAgentRunnerMaxTriageSessions = 32
 	// DefaultAgentRunnerMaxNewTriageSessionsPerHour is the fallback triage rate: ten
@@ -127,12 +128,12 @@ const (
 	// DefaultAgentRepairsPerDay is the fallback of an agent's daily write budget: how many
 	// definition or state writes it may make across its whole scope in one rolling day. It is the
 	// ceiling that stops "repair, freeze, reopen, repair" from looping on the agent's own.
-	DefaultAgentRepairsPerDay = 10
+	DefaultAgentRepairsPerDay = 20
 	// MaxAgentRepairsPerDay is the hard ceiling of that budget.
 	MaxAgentRepairsPerDay = 100
 	// DefaultAgentRunsPerRulePerDay is the fallback of the immediate-run budget: a run is the agent's
 	// diagnostic, so the ceiling is per check rather than per agent.
-	DefaultAgentRunsPerRulePerDay = 3
+	DefaultAgentRunsPerRulePerDay = 5
 	// MaxAgentRunsPerRulePerDay is the hard ceiling of that budget.
 	MaxAgentRunsPerRulePerDay = 100
 	// DefaultAgentRunnerDormantReviewDays is how long a triaged target sleeps

@@ -145,8 +145,10 @@ message that should deliver it, and upload each file once. The section is part o
 composed system prompt, so a configuration change rewrites the system row in place on the next wake, exactly like
 any other capability change.
 
-The capability buys eight extra model turns (`capabilityProfile.TurnBonus`); a target product gets none because
-the profile does not apply to it. The token budget, compaction and context limits are unchanged.
+The capability buys 24 extra model turns (`capabilityProfile.TurnBonus`) on top of the conversation
+product's 120-turn wake — the base every product runs — because a report is drafted and edited region by
+region, not answered in a handful of calls; a target product gets none because the profile does not apply to
+it. The token budget, compaction and context limits are unchanged.
 
 ## Invariants — what must not break
 

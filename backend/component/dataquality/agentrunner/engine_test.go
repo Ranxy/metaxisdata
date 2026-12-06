@@ -1461,10 +1461,93 @@ func TestWakeSkipsTheRetryWhenNothingCanBeCompacted(t *testing.T) {
 	outcome, err := engine.Wake(context.Background(), testSession(), Options{})
 	require.NoError(t, err)
 	require.Contains(t, outcome.Summary, "the model call failed")
+	require.True(t, outcome.Failed)
 	require.Equal(t, testSession().ProcessedSeq, outcome.ProcessedSeq,
 		"a failed model call must not consume the pending input")
+	require.NotNil(t, outcome.NextWakeAt)
+	require.WithinDuration(t, time.Now().Add(retryWake), *outcome.NextWakeAt, time.Minute,
+		"a transient failure waits out the retry cadence")
 	require.Equal(t, 1, calls, "a retry with nothing compacted would resend the same request")
 	require.Contains(t, engineContents(stores), "retry skipped")
+}
+
+// A wake cut off by its model-turn budget is a continuation, not a transient failure: it
+// leaves the pending input unconsumed so the retry still reads the request, and it comes
+// back promptly instead of waiting out the transient retry cadence.
+func TestWakeContinuesPromptlyWhenTheModelRunsOutOfTurns(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	now := time.Unix(10_000, 0).UTC()
+	chat := func(_ context.Context, _ agent.Config) <-chan agent.Event {
+		events := make(chan agent.Event, 1)
+		defer close(events)
+		events <- agent.Event{Type: agent.EventError,
+			Error: fmt.Errorf("LLM agent reached the maximum of 24 turns without producing a final answer: %w", agent.ErrMaxTurns)}
+		return events
+	}
+	engine := NewModelEngine(stores, chat, resolveToModel, nil)
+	engine.now = func() time.Time { return now }
+
+	outcome, err := engine.Wake(context.Background(), testSession(), Options{})
+	require.NoError(t, err)
+	require.True(t, outcome.Failed)
+	require.Equal(t, testSession().ProcessedSeq, outcome.ProcessedSeq,
+		"a cut-off wake must not consume the input it did not answer")
+	require.NotNil(t, outcome.NextWakeAt)
+	require.WithinDuration(t, now.Add(turnLimitContinuation), *outcome.NextWakeAt, time.Second)
+	require.Greater(t, outcome.WakeSeq, int64(0),
+		"the wake instruction's seq is what tells the runner which input arrived later")
+}
+
+// A model stream can close without a terminal event when the wake's context ends: the
+// loop's cancellation event is dropped with the request. That is not a finished wake —
+// reporting success would consume the input the model never answered.
+func TestWakeTreatsACancelledStreamAsFailed(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	chat := func(context.Context, agent.Config) <-chan agent.Event {
+		events := make(chan agent.Event)
+		close(events)
+		return events
+	}
+	engine := NewModelEngine(stores, chat, resolveToModel, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	outcome, err := engine.Wake(ctx, testSession(), Options{})
+	require.NoError(t, err)
+	require.True(t, outcome.Failed)
+	require.Equal(t, testSession().ProcessedSeq, outcome.ProcessedSeq,
+		"a cancelled wake must not consume the input")
+	require.NotNil(t, outcome.NextWakeAt)
+	require.WithinDuration(t, time.Now().Add(retryWake), *outcome.NextWakeAt, time.Minute,
+		"a cancellation is a transient failure")
+}
+
+// A wake cut by its own deadline is the same situation as a turn-limit cut: it is a
+// continuation, not a provider failure, so it resumes promptly with the work preserved.
+func TestWakeContinuesAfterItsDeadlineCutsTheStream(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	chat := func(context.Context, agent.Config) <-chan agent.Event {
+		events := make(chan agent.Event)
+		close(events)
+		return events
+	}
+	engine := NewModelEngine(stores, chat, resolveToModel, nil)
+	deadline := time.Now().Add(-time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
+
+	outcome, err := engine.Wake(ctx, testSession(), Options{})
+	require.NoError(t, err)
+	require.True(t, outcome.Failed)
+	require.Equal(t, testSession().ProcessedSeq, outcome.ProcessedSeq)
+	require.NotNil(t, outcome.NextWakeAt)
+	require.WithinDuration(t, time.Now().Add(turnLimitContinuation), *outcome.NextWakeAt, time.Minute)
 }
 
 // A turn stopped by the loop's own byte cap is the same condition as a provider

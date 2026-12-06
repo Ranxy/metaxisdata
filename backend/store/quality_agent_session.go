@@ -604,6 +604,37 @@ func (s *Store) UpdateQualityAgentSessionState(ctx context.Context, resourceID s
 	return message, true, nil
 }
 
+// clearQualityAgentSessionRetryableBlockQuery clears a retryable block without touching
+// the lease or the next wake: the wake that cleared it still owns the lease and
+// schedules the next look, so a state write here would leave the release with nothing to
+// release. Its shape is the invariant; the test pins it.
+const clearQualityAgentSessionRetryableBlockQuery = `
+		UPDATE quality_agent_session
+		SET state = $2, blocked_code = '', blocked_reason = '',
+			revision = revision + 1, updated_at = NOW()
+		WHERE resource_id = $1 AND revision = $3 AND state = $4 AND archived_at IS NULL
+		RETURNING ` + qualityAgentSessionColumns
+
+// ClearQualityAgentSessionRetryableBlock returns a session to ENABLED without touching
+// its lease or next wake. The wake that cleared the block still owns the lease and
+// schedules the next look itself, so this cannot go through
+// UpdateQualityAgentSessionState: a state write clears both columns, and the release
+// that follows would then have no lease to release and would silently schedule nothing.
+func (s *Store) ClearQualityAgentSessionRetryableBlock(ctx context.Context, resourceID string, expectedRevision int32) (*QualityAgentSessionMessage, bool, error) {
+	message, err := scanQualityAgentSession(s.GetDB().QueryRowContext(ctx, clearQualityAgentSessionRetryableBlockQuery,
+		resourceID,
+		int16(storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_ENABLED),
+		expectedRevision,
+		int16(storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_BLOCKED)))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, false, nil
+		}
+		return nil, false, errors.Wrap(err, "failed to clear the session block")
+	}
+	return message, true, nil
+}
+
 // MarkQualityAgentSessionManualResume records that a person resumed a blocked session. The next
 // budget check spends the marker to allow one wake; it is not a permanent exemption.
 func (s *Store) MarkQualityAgentSessionManualResume(ctx context.Context, resourceID string, at time.Time) error {

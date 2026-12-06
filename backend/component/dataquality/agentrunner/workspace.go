@@ -79,7 +79,12 @@ func workspaceProfile() capabilityProfile {
 			}
 			return workspaceToolSpecs()
 		},
-		TurnBonus: 8,
+		// A report is an investigation in prose: the model drafts the file, rereads it
+		// and edits it region by region, so the capability buys a monitoring wake's
+		// room rather than the handful of turns a question needs. A wake that still
+		// runs out continues in the next one; a report is not squeezed into a turn
+		// budget it cannot fit, and the draft it already wrote is never lost.
+		TurnBonus: 24,
 	}
 }
 
