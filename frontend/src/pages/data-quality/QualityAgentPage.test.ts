@@ -158,6 +158,21 @@ function sessionFixture() {
   });
 }
 
+/** A durable report as an owner conversation row delivers it. */
+function deliveredReportFixture() {
+  return create(ReportSchema, {
+    name: "workspaces/ws/reports/r1",
+    title: "Weekly quality report",
+    format: create(ReportFormatSchema, {
+      contentType: "text/markdown",
+      viewer: ReportViewer.MARKDOWN,
+    }),
+    sizeBytes: 4096n,
+    source: ReportSource.AGENT,
+    createTime: timestampFromDate(new Date("2026-12-01T00:00:00Z")),
+  });
+}
+
 async function mountPage() {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -730,17 +745,7 @@ describe("QualityAgentPage", () => {
   });
 
   it("shows a published report with no body and opens its preview page", async () => {
-    const report = create(ReportSchema, {
-      name: "workspaces/ws/reports/r1",
-      title: "Weekly quality report",
-      format: create(ReportFormatSchema, {
-        contentType: "text/markdown",
-        viewer: ReportViewer.MARKDOWN,
-      }),
-      sizeBytes: 4096n,
-      source: ReportSource.AGENT,
-      createTime: timestampFromDate(new Date("2026-12-01T00:00:00Z")),
-    });
+    const report = deliveredReportFixture();
     mocks.listQualityAgentConversationMessages.mockResolvedValue({
       qualityAgentConversationMessages: [
         create(QualityAgentSessionMessageSchema, {
@@ -770,6 +775,45 @@ describe("QualityAgentPage", () => {
     const route = activeRouter?.currentRoute.value;
     expect(route?.name).toBe("Report");
     expect(route?.params).toMatchObject({ workspace: "ws", reportId: "r1" });
+    wrapper.unmount();
+  });
+
+  it("shows the report card and the data files it delivers together", async () => {
+    mocks.listQualityAgentConversationMessages.mockResolvedValue({
+      qualityAgentConversationMessages: [
+        create(QualityAgentSessionMessageSchema, {
+          name: "workspaces/ws/qualityAgentSessions/s1/messages/6",
+          seq: 6n,
+          role: QualityAgentMessageRole.ASSISTANT,
+          intent: QualityAgentMessageIntent.REPORT,
+          content: "",
+          reports: [deliveredReportFixture()],
+          attachments: [
+            create(QualityAgentFileSchema, {
+              name: "workspaces/ws/qualityAgentFiles/f1",
+              displayName: "open-issues.csv",
+              contentType: "text/csv",
+              sizeBytes: 12_800n,
+            }),
+          ],
+        }),
+      ],
+    });
+
+    const wrapper = await mountPage();
+
+    // The real publish shape: the card delivers the report and the files stay a
+    // separate download list, so neither may hide the other.
+    expect(wrapper.text()).toContain("Weekly quality report");
+    expect(wrapper.text()).toContain("open-issues.csv");
+    expect(
+      wrapper
+        .find("button[aria-label='Open report Weekly quality report']")
+        .exists()
+    ).toBe(true);
+    expect(
+      wrapper.find("button[aria-label='Download open-issues.csv']").exists()
+    ).toBe(true);
     wrapper.unmount();
   });
 

@@ -68,7 +68,7 @@ func workspaceProfile() capabilityProfile {
 				"",
 				"Files to the owner:",
 				"- upload_workspace_file copies one workspace file into durable storage and returns a file id. Uploading alone shows the owner nothing.",
-				"- Attach the ids to the message that should deliver them: reply_owner for a message, publish_report for the report itself. A message carries at most the workspace's per-message file limit (5 unless an administrator changed it).",
+				"- Attach the ids to the message that should deliver them: reply_owner for a message, publish_report for the data files delivered with the report. A message carries at most the workspace's per-message file limit (5 unless an administrator changed it).",
 				"- Upload each file once, in the same wake you deliver it. A file you never attach is discarded after about a day, and its id cannot be recovered.",
 				"- A message may carry only files. Give every file a clear display name, and put the explanation in the message when there is one.",
 			}, "\n")}}
@@ -238,7 +238,7 @@ func publishReportSpec() toolSpec {
 			"path":    map[string]any{"type": "string", "description": "workspace-relative path of the final report"},
 			"title":   map[string]any{"type": "string", "description": "optional report title; the first heading or the file name is used when omitted"},
 			"summary": map[string]any{"type": "string", "description": "optional one-paragraph summary for the report list and card"},
-			"files":   deliverableFilesParameters("File ids returned by upload_workspace_file to deliver together with the report, in display order. The workspace's per-message limit applies (5 by default)."),
+			"files":   deliverableFilesParameters("File ids returned by upload_workspace_file to deliver with the report as supporting data, in display order; never the report file itself. The workspace's per-message limit applies (5 by default)."),
 		}, "required": []string{"path"}},
 		meta: publishReportMeta(),
 	}
