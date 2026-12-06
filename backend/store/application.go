@@ -91,13 +91,7 @@ func (s *Store) GetApplication(ctx context.Context, find *FindApplicationMessage
 	if err != nil {
 		return nil, err
 	}
-	if len(list) == 0 {
-		return nil, nil
-	}
-	if len(list) > 1 {
-		return nil, errors.Errorf("found %d applications with filter %+v, expect 1", len(list), find)
-	}
-	return list[0], nil
+	return oneOrNone(list, find, "applications")
 }
 
 // ListApplications lists applications matching the filter.

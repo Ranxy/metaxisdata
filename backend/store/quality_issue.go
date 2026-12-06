@@ -332,13 +332,7 @@ func (s *Store) GetQualityIssue(ctx context.Context, find *FindQualityIssueMessa
 	if err != nil {
 		return nil, err
 	}
-	if len(list) == 0 {
-		return nil, nil
-	}
-	if len(list) > 1 {
-		return nil, errors.Errorf("found %d quality issues with filter %+v, expect 1", len(list), find)
-	}
-	return list[0], nil
+	return oneOrNone(list, find, "quality issues")
 }
 
 // GetOpenQualityIssueForRule returns the rule's single unresolved issue, or nil when

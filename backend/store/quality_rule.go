@@ -659,13 +659,7 @@ func (s *Store) GetQualityRule(ctx context.Context, find *FindQualityRuleMessage
 	if err != nil {
 		return nil, err
 	}
-	if len(list) == 0 {
-		return nil, nil
-	}
-	if len(list) > 1 {
-		return nil, common.Errorf(common.Internal, "found %d quality rules with the same filter", len(list))
-	}
-	return list[0], nil
+	return oneOrNone(list, find, "quality rules")
 }
 
 // ListQualityRules lists quality rules matching the filter, newest first.

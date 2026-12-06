@@ -10,7 +10,6 @@ import (
 
 	"github.com/pkg/errors"
 
-	"github.com/Ranxy/metaxisdata/backend/common"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 )
 
@@ -402,13 +401,7 @@ func (s *Store) GetOpenLineageTask(ctx context.Context, find *FindOpenLineageTas
 	if err != nil {
 		return nil, err
 	}
-	if len(list) == 0 {
-		return nil, nil
-	}
-	if len(list) > 1 {
-		return nil, common.Errorf(common.Conflict, "found %d OpenLineage tasks with filter %+v, expect 1", len(list), find)
-	}
-	return list[0], nil
+	return oneOrNone(list, find, "OpenLineage tasks")
 }
 
 // ListOpenLineageTask lists aggregated OpenLineage tasks/jobs matching the filter.

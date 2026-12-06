@@ -274,13 +274,7 @@ func (s *Store) GetManualSQL(ctx context.Context, find *FindManualSQLMessage) (*
 	if err != nil {
 		return nil, err
 	}
-	if len(list) == 0 {
-		return nil, nil
-	}
-	if len(list) > 1 {
-		return nil, errors.Errorf("found %d manual SQL records with filter %+v, expect 1", len(list), find)
-	}
-	return list[0], nil
+	return oneOrNone(list, find, "manual SQL records")
 }
 
 // ListManualSQL lists manual SQL entries matching the filter.

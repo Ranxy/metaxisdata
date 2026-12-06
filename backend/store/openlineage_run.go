@@ -11,7 +11,6 @@ import (
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/Ranxy/metaxisdata/backend/common"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 )
 
@@ -412,13 +411,7 @@ func (s *Store) GetOpenLineageRun(ctx context.Context, find *FindOpenLineageRunM
 	if err != nil {
 		return nil, err
 	}
-	if len(list) == 0 {
-		return nil, nil
-	}
-	if len(list) > 1 {
-		return nil, common.Errorf(common.Conflict, "found %d OpenLineage runs with filter %+v, expect 1", len(list), find)
-	}
-	return list[0], nil
+	return oneOrNone(list, find, "OpenLineage runs")
 }
 
 // ListOpenLineageRun lists persisted OpenLineage runs matching the filter.

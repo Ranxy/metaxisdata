@@ -561,13 +561,7 @@ func (s *Store) GetQualitySuggestion(ctx context.Context, find *FindQualitySugge
 	if err != nil {
 		return nil, err
 	}
-	if len(list) == 0 {
-		return nil, nil
-	}
-	if len(list) > 1 {
-		return nil, common.Errorf(common.Internal, "found %d quality suggestions for one resource id, expect 1", len(list))
-	}
-	return list[0], nil
+	return oneOrNone(list, find, "quality suggestions")
 }
 
 // ListQualitySuggestions lists suggestions matching the filter, newest first.

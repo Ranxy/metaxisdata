@@ -7,8 +7,6 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
-
-	"github.com/Ranxy/metaxisdata/backend/common"
 )
 
 // ExternalDatasetMessage is the store representation of an external dataset.
@@ -95,13 +93,7 @@ func (s *Store) GetExternalDataset(ctx context.Context, find *FindExternalDatase
 	if err != nil {
 		return nil, err
 	}
-	if len(list) == 0 {
-		return nil, nil
-	}
-	if len(list) > 1 {
-		return nil, common.Errorf(common.Conflict, "found %d external datasets with filter %+v, expect 1", len(list), find)
-	}
-	return list[0], nil
+	return oneOrNone(list, find, "external datasets")
 }
 
 // ListExternalDataset returns external datasets matching the filter.

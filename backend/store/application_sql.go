@@ -335,13 +335,7 @@ func (s *Store) GetApplicationSQL(ctx context.Context, find *FindApplicationSQLM
 	if err != nil {
 		return nil, err
 	}
-	if len(list) == 0 {
-		return nil, nil
-	}
-	if len(list) > 1 {
-		return nil, errors.Errorf("found %d application SQL records with filter %+v, expect 1", len(list), find)
-	}
-	return list[0], nil
+	return oneOrNone(list, find, "application SQL records")
 }
 
 // ListApplicationSQLs lists reported statements. It is ordered by most recently seen,
