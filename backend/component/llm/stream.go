@@ -45,8 +45,8 @@ const (
 	// fallbackMaxOutputTokens is the output budget a provider is retried with when
 	// it rejects the configured/default model budget as too large. Several models
 	// cap output lower than the 32K server default (gpt-4-turbo accepts 4K) and
-	// report it only as a 400/422 naming the limit; one retry keeps those models
-	// usable.
+	// report it only as a 400/422 naming the limit (or with no body at all); one
+	// retry keeps those models usable.
 	fallbackMaxOutputTokens = 4096
 )
 
@@ -176,13 +176,17 @@ func Stream(ctx context.Context, request StreamRequest) <-chan StreamChunk {
 
 		// A model whose output cap is below the effective budget rejects the request
 		// with 400/422 before any streaming starts. Read that body once, bounded, and
-		// retry once with a conservative budget only when it names a limit: it is both
-		// the budget signal and the provider's explanation, and a rejection with
-		// another cause would fail again with the same body while the log blamed the
-		// budget for it.
-		var rejectedBody []byte
+		// retry once with a conservative budget only when it names a limit (or gives
+		// no body at all): it is both the budget signal and the provider's
+		// explanation, and a rejection with another cause would fail again with the
+		// same body while the log blamed the budget for it.
+		var (
+			rejectedBody     []byte
+			rejectedBodyRead bool
+		)
 		if resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnprocessableEntity {
 			rejectedBody, _ = io.ReadAll(io.LimitReader(resp.Body, 4096))
+			rejectedBodyRead = true
 			_ = resp.Body.Close()
 			if shouldRetryWithSmallerOutputBudget(resp.StatusCode, maxTokens, rejectedBody) {
 				slog.Warn("LLM provider rejected the output budget; retrying once with a smaller budget",
@@ -202,14 +206,14 @@ func Stream(ctx context.Context, request StreamRequest) <-chan StreamChunk {
 					return
 				}
 				// A second rejection explains itself with its own body.
-				rejectedBody = nil
+				rejectedBody, rejectedBodyRead = nil, false
 			}
 		}
 		defer resp.Body.Close()
 
 		if resp.StatusCode != http.StatusOK {
 			errBody := rejectedBody
-			if errBody == nil {
+			if !rejectedBodyRead {
 				errBody, _ = io.ReadAll(io.LimitReader(resp.Body, 4096))
 			}
 			// The body is the provider's, and may echo request details; keep it
@@ -271,8 +275,8 @@ func withOutputTokens(err error, budget int) error {
 
 // shouldRetryWithSmallerOutputBudget reports whether a provider response is the
 // signal to retry the same request once with a smaller output budget: only a
-// 400/422 whose body names a token limit qualifies, and never twice. A rejection
-// with another cause would fail again identically.
+// 400/422 whose body names a limit qualifies, and never twice. A rejection with
+// another cause would fail again identically.
 func shouldRetryWithSmallerOutputBudget(status int, budget int, body []byte) bool {
 	if budget <= fallbackMaxOutputTokens {
 		return false
@@ -283,20 +287,44 @@ func shouldRetryWithSmallerOutputBudget(status int, budget int, body []byte) boo
 	return bodySuggestsOutputBudget(body)
 }
 
+// budgetSubjects are what a size rejection is about: the output token budget or
+// the context window that contains it. budgetLimits turn the subject into a limit
+// complaint. A body must name one of each; a validation error that names a
+// different problem is surfaced instead of retried.
+var (
+	budgetSubjects = []string{"token", "budget", "output", "completion", "context"}
+	budgetLimits   = []string{"max", "limit", "length", "exceed", "too large", "too long", "too many", "at most", "range", "cap"}
+	// budgetNonSignals name a parameter the provider does not support at all, where
+	// another value cannot help; retrying would only repeat the invalid request.
+	budgetNonSignals = []string{"not supported", "unsupported", "unknown parameter", "unrecognized parameter"}
+)
+
 // bodySuggestsOutputBudget reports whether a rejected request's body names a token
-// limit, the words an OpenAI-compatible provider uses when it refuses an over-large
-// output budget or a request whose reserved output no longer fits the context
-// window. A status-only rejection is retried too: some gateways give no more than
-// the status, and one retry is the accommodation for them.
+// or context limit, the words an OpenAI-compatible provider uses when it refuses an
+// over-large output budget or a request whose reserved output no longer fits the
+// context window. A status-only rejection is retried too: some gateways give no more
+// than the status, and one retry is the accommodation for them.
 func bodySuggestsOutputBudget(body []byte) bool {
 	lowered := strings.ToLower(strings.TrimSpace(string(body)))
 	if lowered == "" {
 		return true
 	}
-	if !strings.Contains(lowered, "token") && !strings.Contains(lowered, "budget") {
+	for _, marker := range budgetNonSignals {
+		if strings.Contains(lowered, marker) {
+			return false
+		}
+	}
+	hasSubject := false
+	for _, marker := range budgetSubjects {
+		if strings.Contains(lowered, marker) {
+			hasSubject = true
+			break
+		}
+	}
+	if !hasSubject {
 		return false
 	}
-	for _, marker := range []string{"max", "limit", "exceed", "too large", "too many", "at most", "range", "cap"} {
+	for _, marker := range budgetLimits {
 		if strings.Contains(lowered, marker) {
 			return true
 		}

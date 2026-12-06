@@ -14,16 +14,15 @@ import (
 
 // retryProvider records the output budget of every request and answers with the
 // configured statuses in order (the last one repeats). A 200 answer streams the
-// fixed SSE body; a rejection carries errorBody, or no body at all when statusOnly
-// is set.
+// fixed SSE body; a rejection carries the body at the same index of errorBodies
+// (the last one repeats), or no body at all when that entry is empty.
 type retryProvider struct {
-	mu         sync.Mutex
-	statuses   []int
-	errorBody  string
-	statusOnly bool
-	sseBody    string
-	budgets    []int
-	requests   int
+	mu          sync.Mutex
+	statuses    []int
+	errorBodies []string
+	sseBody     string
+	budgets     []int
+	requests    int
 }
 
 func (p *retryProvider) handle(w http.ResponseWriter, r *http.Request) {
@@ -42,14 +41,15 @@ func (p *retryProvider) handle(w http.ResponseWriter, r *http.Request) {
 	p.mu.Unlock()
 
 	if status != http.StatusOK {
-		switch {
-		case p.statusOnly:
-			w.WriteHeader(status)
-		case p.errorBody != "":
-			http.Error(w, p.errorBody, status)
-		default:
-			http.Error(w, "the output budget is too large", status)
+		rejectionBody := "the output budget is too large"
+		if len(p.errorBodies) > 0 {
+			rejectionBody = p.errorBodies[min(p.requests-1, len(p.errorBodies)-1)]
 		}
+		if rejectionBody == "" {
+			w.WriteHeader(status)
+			return
+		}
+		http.Error(w, rejectionBody, status)
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -117,8 +117,8 @@ func TestStreamRawRetriesARejectionThatNamesTheContextLength(t *testing.T) {
 
 	provider := &retryProvider{
 		statuses: []int{http.StatusBadRequest, http.StatusOK},
-		errorBody: "This model's maximum context length is 8192 tokens. However, you requested " +
-			"12288 tokens (8192 in the messages, 4096 in the completion).",
+		errorBodies: []string{"This model's maximum context length is 8192 tokens. However, you requested " +
+			"12288 tokens (8192 in the messages, 4096 in the completion)."},
 		sseBody: retrySSEBody,
 	}
 	server := httptest.NewServer(http.HandlerFunc(provider.handle))
@@ -141,7 +141,11 @@ func TestStreamRawRetriesARejectionThatNamesTheContextLength(t *testing.T) {
 func TestStreamRawRetriesAStatusOnlyRejection(t *testing.T) {
 	t.Parallel()
 
-	provider := &retryProvider{statuses: []int{http.StatusBadRequest, http.StatusOK}, statusOnly: true, sseBody: retrySSEBody}
+	provider := &retryProvider{
+		statuses:    []int{http.StatusBadRequest, http.StatusOK},
+		errorBodies: []string{""},
+		sseBody:     retrySSEBody,
+	}
 	server := httptest.NewServer(http.HandlerFunc(provider.handle))
 	t.Cleanup(server.Close)
 
@@ -165,9 +169,9 @@ func TestStreamRawDoesNotRetryAValidationRejection(t *testing.T) {
 	t.Parallel()
 
 	provider := &retryProvider{
-		statuses:  []int{http.StatusBadRequest},
-		errorBody: `{"error":{"message":"invalid message content type: \u003cnil\u003e","type":"invalid_request_error"}}`,
-		sseBody:   retrySSEBody,
+		statuses:    []int{http.StatusBadRequest},
+		errorBodies: []string{`{"error":{"message":"invalid message content type: \u003cnil\u003e","type":"invalid_request_error"}}`},
+		sseBody:     retrySSEBody,
 	}
 	server := httptest.NewServer(http.HandlerFunc(provider.handle))
 	t.Cleanup(server.Close)
@@ -187,6 +191,91 @@ func TestStreamRawDoesNotRetryAValidationRejection(t *testing.T) {
 	requests, budgets := provider.snapshot()
 	require.Equal(t, 1, requests, "an invalid request is not resent")
 	require.Equal(t, []int{DefaultMaxOutputTokens}, budgets)
+}
+
+// A body that names the output limit without the literal word "token" is the same
+// signal: many gateways answer with an error code such as max_output_exceeded.
+func TestStreamRawRetriesARejectionThatNamesTheOutputLimit(t *testing.T) {
+	t.Parallel()
+
+	provider := &retryProvider{
+		statuses:    []int{http.StatusBadRequest, http.StatusOK},
+		errorBodies: []string{`{"error":{"code":"max_output_exceeded","message":"output size exceeds the model's supported length"}}`},
+		sseBody:     retrySSEBody,
+	}
+	server := httptest.NewServer(http.HandlerFunc(provider.handle))
+	t.Cleanup(server.Close)
+
+	cfg := StreamRequest{Provider: ResolvedConfig{
+		BaseURL: server.URL, ModelName: "test-model", APIKey: "key",
+		MaxOutputTokens: DefaultMaxOutputTokens,
+	}}
+	_, err := collectRawStream(t, Stream(context.Background(), streamRequestForTest(cfg, []Message{{Role: "user", Content: "hi"}})))
+	require.NoError(t, err)
+
+	requests, budgets := provider.snapshot()
+	require.Equal(t, 2, requests)
+	require.Equal(t, []int{DefaultMaxOutputTokens, fallbackMaxOutputTokens}, budgets)
+}
+
+// A parameter the model does not support cannot be fixed by another value, so it is
+// surfaced instead of retried even though the body names max_tokens.
+func TestStreamRawDoesNotRetryAnUnsupportedParameterRejection(t *testing.T) {
+	t.Parallel()
+
+	provider := &retryProvider{
+		statuses:    []int{http.StatusBadRequest},
+		errorBodies: []string{"Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead."},
+		sseBody:     retrySSEBody,
+	}
+	server := httptest.NewServer(http.HandlerFunc(provider.handle))
+	t.Cleanup(server.Close)
+
+	cfg := StreamRequest{Provider: ResolvedConfig{
+		BaseURL: server.URL, ModelName: "test-model", APIKey: "key",
+		MaxOutputTokens: DefaultMaxOutputTokens,
+	}}
+	_, err := collectRawStream(t, Stream(context.Background(), streamRequestForTest(cfg, []Message{{Role: "user", Content: "hi"}})))
+	var responseErr *ResponseError
+	require.ErrorAs(t, err, &responseErr)
+	require.Equal(t, FailureProviderStatus, responseErr.Code)
+
+	requests, _ := provider.snapshot()
+	require.Equal(t, 1, requests)
+}
+
+// The retried attempt is classified by its own body: a budget rejection followed by
+// a context-length rejection is an overflow, not a provider status, and the budget
+// reported is the one the second attempt carried.
+func TestStreamRawClassifiesTheRetriedAttemptsOwnBody(t *testing.T) {
+	t.Parallel()
+
+	provider := &retryProvider{
+		statuses: []int{http.StatusBadRequest, http.StatusBadRequest},
+		errorBodies: []string{
+			"max_tokens is too large: 131072. This model supports at most 4096 completion tokens.",
+			"This model's maximum context length is 8192 tokens. However, you requested 12288 tokens " +
+				"(8192 in the messages, 4096 in the completion).",
+		},
+		sseBody: retrySSEBody,
+	}
+	server := httptest.NewServer(http.HandlerFunc(provider.handle))
+	t.Cleanup(server.Close)
+
+	cfg := StreamRequest{Provider: ResolvedConfig{
+		BaseURL: server.URL, ModelName: "test-model", APIKey: "key",
+		MaxOutputTokens: DefaultMaxOutputTokens,
+	}}
+	_, err := collectRawStream(t, Stream(context.Background(), streamRequestForTest(cfg, []Message{{Role: "user", Content: "hi"}})))
+	var responseErr *ResponseError
+	require.ErrorAs(t, err, &responseErr)
+	require.Equal(t, FailureContextOverflow, responseErr.Code)
+	require.Equal(t, http.StatusBadRequest, responseErr.StatusCode)
+	require.Equal(t, fallbackMaxOutputTokens, responseErr.OutputTokens)
+
+	requests, budgets := provider.snapshot()
+	require.Equal(t, 2, requests)
+	require.Equal(t, []int{DefaultMaxOutputTokens, fallbackMaxOutputTokens}, budgets)
 }
 
 // A second failure is surfaced with the second status.
