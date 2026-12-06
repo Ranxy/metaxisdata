@@ -2,7 +2,6 @@ package dataquality
 
 import (
 	"encoding/json"
-	"fmt"
 	"strings"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
@@ -489,36 +488,6 @@ func AnswerTextFor(question *storepb.QualityAgentAskQuestion, answer *storepb.Qu
 		return "skipped"
 	}
 	return strings.Join(values, ", ")
-}
-
-// AnswerText renders the owner's choices as one human-readable sentence, used as
-// the request's resolution and as the model-facing text beside the envelope.
-func AnswerText(questions []*storepb.QualityAgentAskQuestion, answers []*storepb.QualityAgentAskAnswer) string {
-	items := make(map[string]*storepb.QualityAgentAskAnswer, len(answers))
-	for _, answer := range answers {
-		items[strings.TrimSpace(answer.Id)] = answer
-	}
-	parts := make([]string, 0, len(questions))
-	for _, question := range questions {
-		answer := items[strings.TrimSpace(question.Id)]
-		if answer == nil {
-			continue
-		}
-		values := append([]string(nil), answer.Selected...)
-		if answer.Custom != "" {
-			values = append(values, answer.Custom)
-		}
-		text := strings.Join(values, ", ")
-		if text == "" {
-			text = "skipped"
-		}
-		if len(questions) == 1 {
-			parts = append(parts, text)
-			continue
-		}
-		parts = append(parts, fmt.Sprintf("%s: %s", question.Question, text))
-	}
-	return strings.Join(parts, "; ")
 }
 
 func answerQuestions(questions []*storepb.QualityAgentAskQuestion) []AnswerQuestion {

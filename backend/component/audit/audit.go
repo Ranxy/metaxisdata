@@ -322,16 +322,10 @@ func ResolveActor(ctx context.Context, requestMap, responseMap map[string]any) s
 	if user, ok := ctx.Value(common.UserContextKey).(*store.UserMessage); ok && user != nil {
 		return common.FormatUserUID(user.ID)
 	}
-	for _, candidate := range []string{
-		GetNestedString(responseMap, "user", "name"),
-		GetNestedString(requestMap, "user", "name"),
-		GetNestedString(requestMap, "email"),
-		GetNestedString(responseMap, "user", "email"),
-	} {
-		if candidate != "" {
-			return candidate
-		}
-	}
+	// An anonymous request supplies every field it carries, so a name read from
+	// it is the caller's claim, not attribution. The ledger keeps the source
+	// address and the request detail; the actor column stays empty instead of
+	// recording text the attacker chose.
 	return ""
 }
 

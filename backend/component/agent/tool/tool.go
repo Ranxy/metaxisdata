@@ -15,7 +15,6 @@ package tool
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"strings"
 	"time"
@@ -279,19 +278,6 @@ func (e *Error) ModelContent() string {
 // NewError builds a tool error.
 func NewError(code ErrorCode, message string) *Error {
 	return &Error{Code: code, Message: message}
-}
-
-// ErrorOf normalizes any error into a structured tool error. A plain error is an
-// internal failure whose message is kept, because the model may still act on it.
-func ErrorOf(err error) *Error {
-	if err == nil {
-		return nil
-	}
-	var toolErr *Error
-	if errors.As(err, &toolErr) {
-		return toolErr
-	}
-	return &Error{Code: CodeInternal, Message: err.Error()}
 }
 
 // Schema is the model-facing declaration of one tool.

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/Ranxy/metaxisdata/backend/api/auth"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -34,34 +35,34 @@ func TestCSRFProtectionMiddleware(t *testing.T) {
 		wantStatus int
 	}{
 		{"cross-site fetch is rejected", http.MethodPost,
-			map[string]string{"Cookie": "access-token=x", "Sec-Fetch-Site": "cross-site"}, http.StatusForbidden},
+			map[string]string{"Cookie": auth.AccessTokenCookieName + "=x", "Sec-Fetch-Site": "cross-site"}, http.StatusForbidden},
 		{"same-origin fetch passes", http.MethodPost,
-			map[string]string{"Cookie": "access-token=x", "Sec-Fetch-Site": "same-origin"}, http.StatusOK},
+			map[string]string{"Cookie": auth.AccessTokenCookieName + "=x", "Sec-Fetch-Site": "same-origin"}, http.StatusOK},
 		{"same-site fetch passes", http.MethodPost,
-			map[string]string{"Cookie": "access-token=x", "Sec-Fetch-Site": "same-site"}, http.StatusOK},
+			map[string]string{"Cookie": auth.AccessTokenCookieName + "=x", "Sec-Fetch-Site": "same-site"}, http.StatusOK},
 		{"direct navigation passes", http.MethodPost,
-			map[string]string{"Cookie": "access-token=x", "Sec-Fetch-Site": "none"}, http.StatusOK},
+			map[string]string{"Cookie": auth.AccessTokenCookieName + "=x", "Sec-Fetch-Site": "none"}, http.StatusOK},
 		{"cross-site origin is rejected", http.MethodPost,
-			map[string]string{"Cookie": "access-token=x", "Origin": "https://evil.example.com"}, http.StatusForbidden},
+			map[string]string{"Cookie": auth.AccessTokenCookieName + "=x", "Origin": "https://evil.example.com"}, http.StatusForbidden},
 		{"allowlisted origin passes", http.MethodPost,
-			map[string]string{"Cookie": "access-token=x", "Origin": "http://localhost:3000"}, http.StatusOK},
+			map[string]string{"Cookie": auth.AccessTokenCookieName + "=x", "Origin": "http://localhost:3000"}, http.StatusOK},
 		{"same-host origin passes without an allowlist entry", http.MethodPost,
-			map[string]string{"Cookie": "access-token=x", "Origin": "http://example.com"}, http.StatusOK},
+			map[string]string{"Cookie": auth.AccessTokenCookieName + "=x", "Origin": "http://example.com"}, http.StatusOK},
 		// "null" is the opaque origin of sandboxed iframes and data: URLs.
 		{"opaque origin is rejected", http.MethodPost,
-			map[string]string{"Cookie": "access-token=x", "Origin": "null"}, http.StatusForbidden},
+			map[string]string{"Cookie": auth.AccessTokenCookieName + "=x", "Origin": "null"}, http.StatusForbidden},
 		{"cross-site referer is rejected", http.MethodPost,
-			map[string]string{"Cookie": "access-token=x", "Referer": "https://evil.example.com/form"}, http.StatusForbidden},
+			map[string]string{"Cookie": auth.AccessTokenCookieName + "=x", "Referer": "https://evil.example.com/form"}, http.StatusForbidden},
 		{"read is never blocked", http.MethodGet,
-			map[string]string{"Cookie": "access-token=x", "Sec-Fetch-Site": "cross-site"}, http.StatusOK},
+			map[string]string{"Cookie": auth.AccessTokenCookieName + "=x", "Sec-Fetch-Site": "cross-site"}, http.StatusOK},
 		{"a bearer token is exempt", http.MethodPost,
-			map[string]string{"Cookie": "access-token=x", "Authorization": "Bearer t", "Sec-Fetch-Site": "cross-site"}, http.StatusOK},
+			map[string]string{"Cookie": auth.AccessTokenCookieName + "=x", "Authorization": "Bearer t", "Sec-Fetch-Site": "cross-site"}, http.StatusOK},
 		{"no session cookie is exempt", http.MethodPost,
 			map[string]string{"Sec-Fetch-Site": "cross-site"}, http.StatusOK},
 		// A non-browser client sends neither Origin nor Referer and cannot be a
 		// CSRF vector; bearer tokens are checked separately.
 		{"a non-browser client with no origin passes", http.MethodPost,
-			map[string]string{"Cookie": "access-token=x"}, http.StatusOK},
+			map[string]string{"Cookie": auth.AccessTokenCookieName + "=x"}, http.StatusOK},
 	}
 
 	e := csrfTestServer()

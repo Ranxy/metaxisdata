@@ -105,8 +105,10 @@ func checkLLMRedirect(req *http.Request, via []*http.Request) error {
 	if first.URL.Scheme == "https" && req.URL.Scheme != "https" {
 		return errors.Errorf("refusing to follow a redirect from https to %s", req.URL.Scheme)
 	}
-	if !strings.EqualFold(req.URL.Hostname(), first.URL.Hostname()) {
-		return errors.Errorf("refusing to follow a redirect to another host %q", req.URL.Hostname())
+	// Host (not Hostname) includes the port: another port on the same machine
+	// is another service, and the key must not follow the redirect there.
+	if !strings.EqualFold(req.URL.Host, first.URL.Host) {
+		return errors.Errorf("refusing to follow a redirect to another host %q", req.URL.Host)
 	}
 	return nil
 }

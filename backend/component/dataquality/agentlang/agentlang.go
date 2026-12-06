@@ -116,16 +116,6 @@ func BlockedQuestion(lang, reason string) string {
 	return "The session is blocked: " + reason
 }
 
-// CaseRevisionTitle is the localized headline of a proposal that asks for one concrete value on
-// one existing check. It is a different thing from a queue of drafts, though both are pending
-// decisions: here the check exists, and one of its values is the owner's to set.
-func CaseRevisionTitle(lang string) string {
-	if IsChinese(lang) {
-		return "有一条检查需要你改一个值"
-	}
-	return "One check needs a value only you can set"
-}
-
 // CaseRevision is one proposed change to one check, as the owner reads it. Every value is shown
 // verbatim: these are config values, and a person compares the two strings the check would store.
 type CaseRevision struct {

@@ -241,7 +241,7 @@ func TestLLMRedirectStaysOnTheSameHost(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "same host", initial: "https://api.example.com/v1/chat", target: "https://api.example.com/v1/chat/2"},
-		{name: "same host different port", initial: "https://api.example.com/v1", target: "https://api.example.com:8443/v1"},
+		{name: "same host different port", initial: "https://api.example.com/v1", target: "https://api.example.com:8443/v1", wantErr: true},
 		{name: "another host", initial: "https://api.example.com/v1", target: "https://evil.example.net/collect", wantErr: true},
 		{name: "https downgrade", initial: "https://api.example.com/v1", target: "http://api.example.com/v1", wantErr: true},
 	}
