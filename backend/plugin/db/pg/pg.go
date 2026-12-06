@@ -239,20 +239,3 @@ func (d *Driver) getVersion(ctx context.Context) (string, error) {
 	major, minor, patch := versionNum/1_00_00, (versionNum/100)%100, versionNum%100
 	return fmt.Sprintf("%d.%d.%d", major, minor, patch), nil
 }
-
-// GetCurrentDatabaseOwner gets the role of the current database.
-func (d *Driver) GetCurrentDatabaseOwner(ctx context.Context) (string, error) {
-	const query = `
-		SELECT
-			u.rolname
-		FROM
-			pg_roles AS u JOIN pg_database AS d ON (d.datdba = u.oid)
-		WHERE
-			d.datname = current_database();
-		`
-	var owner string
-	if err := d.db.QueryRowContext(ctx, query).Scan(&owner); err != nil {
-		return "", err
-	}
-	return owner, nil
-}

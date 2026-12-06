@@ -30,8 +30,6 @@ type Dialect interface {
 	LengthExpr(column string) string
 	// LimitClause renders a row limit for a SELECT.
 	LimitClause(n int) string
-	// NormalizeBool renders a boolean literal for the engine.
-	NormalizeBool(value bool) string
 	// BoundedRelation renders a from-operand that reads at most maxRows rows of the
 	// relation the filter selects. The filter moves inside the derived relation:
 	// bounding the table first and filtering afterwards would sample the wrong rows
@@ -99,13 +97,6 @@ func (mysqlDialect) LengthExpr(column string) string {
 
 func (mysqlDialect) LimitClause(n int) string { return fmt.Sprintf("LIMIT %d", n) }
 
-func (mysqlDialect) NormalizeBool(value bool) string {
-	if value {
-		return "TRUE"
-	}
-	return "FALSE"
-}
-
 // postgresDialect is PostgreSQL, with double-quoted identifiers, $n placeholders,
 // `~` for regular expressions and LIMIT.
 type postgresDialect struct{}
@@ -132,13 +123,6 @@ func (postgresDialect) SupportsRegex() bool { return true }
 func (postgresDialect) LengthExpr(column string) string { return "CHAR_LENGTH(" + column + ")" }
 
 func (postgresDialect) LimitClause(n int) string { return fmt.Sprintf("LIMIT %d", n) }
-
-func (postgresDialect) NormalizeBool(value bool) string {
-	if value {
-		return "TRUE"
-	}
-	return "FALSE"
-}
 
 // mssqlDialect is T-SQL: [bracketed] identifiers, @pN placeholders and TOP/OFFSET
 // FETCH for limits. It has no regular-expression operator, so regex rules are
@@ -170,14 +154,6 @@ func (mssqlDialect) LengthExpr(column string) string { return "LEN(" + column + 
 // result. The clause itself stays a suffix.
 func (mssqlDialect) LimitClause(n int) string {
 	return fmt.Sprintf("OFFSET 0 ROWS FETCH NEXT %d ROWS ONLY", n)
-}
-
-func (mssqlDialect) NormalizeBool(value bool) string {
-	// T-SQL has no boolean literal in expressions; 1/0 is what a predicate yields.
-	if value {
-		return "1"
-	}
-	return "0"
 }
 
 // formatSamplePercent renders a sampling percentage without an exponent so every
