@@ -64,23 +64,22 @@ A gap is **structured data**, not a sentence: `model.Diagnostic{Category, Subjec
 
 There is one boundary: **a parse failure clears lineage, an unmodelled clause only records a gap**. The first means "the text cannot be trusted"; the second means "coverage is incomplete, but the edges found are trustworthy". A failed catalog query belongs to the second: it degrades to `DiagnosticCatalogUnavailable` and the wildcard fallback, and analysis continues.
 
-## The MySQL family's single source of truth
+## The generated analyzer families
 
-TiDB and MariaDB have **no traversal of their own**. The text below the sentinel in `mysql/analyzer.go` is the only editable copy; the generator writes it byte for byte into the two siblings' `analyzer_body_gen.go`.
+Two dialect families have **no traversal of their own**; each consumes a body generated from its canonical sibling. The editable text is only what sits below the family sentinel; the generator writes it byte for byte into the sibling's `*_body_gen.go`.
 
-| File | Role |
-| --- | --- |
-| `backend/plugin/lineage/mysql/analyzer.go` | the only source of truth: header + `// == MYSQL-FAMILY SHARED BODY ==` sentinel + body (`//go:generate go run ./gen`) |
-| `backend/plugin/lineage/tidb/analyzer_body_gen.go`, `backend/plugin/lineage/mariadb/analyzer_body_gen.go` | generated bodies, `DO NOT EDIT` |
-| `backend/plugin/lineage/tidb/dialect.go`, `backend/plugin/lineage/mariadb/dialect.go` | hand-written dialect headers: package doc, omni imports, the four marker constants, `Registration()` and the two hooks (`valuesQueryPrimary`, `rowAliasNames`) |
-| `backend/plugin/lineage/mysql/gen/generate.go` | the generator's pure functions: `Sentinel`, `dialects`, `Split`, `Generate`, `Render`, `checkSeam` |
-| `backend/plugin/lineage/mysql/gen/main.go`, `generate_test.go` | the IO shell (including `-check`), plus `TestGeneratedBodiesAreFresh`, `TestGeneratedBodiesCopyTheSourceVerbatim`, `TestSplitRejectsMalformedSource`, `TestSeamSelfCheck` |
+| Family | Source of truth | Generated into | Generator |
+| --- | --- | --- | --- |
+| MySQL | `mysql/analyzer.go` below `// == MYSQL-FAMILY SHARED BODY ==` | `tidb/analyzer_body_gen.go`, `mariadb/analyzer_body_gen.go` | `mysql/gen/` |
+| Doris | `doris/{analyzer,expr,predicate,rawsql,tokenname,viewbody}.go` below `// == DORIS-FAMILY SHARED BODY ==` | `starrocks/*_body_gen.go` | `doris/gen/` |
+
+The per-dialect seam is hand-written in a `dialect.go` beside the generated body: the MySQL family's four marker constants and two hooks (`valuesQueryPrimary`, `rowAliasNames`), and the Doris family's thirteen hooks (root scope, parse recovery, grouped query, insert/update/delete target shapes, CTAS names, table-reference dispatch, column-source collection, grouping keys, query rewrite). The seam is checked **in both directions** (`seamIdentifiers` + `checkSeam`): a body that references a hook the header does not declare fails generation, and a header that declares one the body no longer uses fails too. A new variation point therefore changes the body and every header in its family together.
 
 Which layer to edit:
 
-- **Traversal behavior** → only below the sentinel in `mysql/analyzer.go`, then `go generate ./backend/plugin/lineage/mysql` (see [backend/plugin/lineage/AGENTS.md](../../backend/plugin/lineage/AGENTS.md)).
-- **Dialect facts** → only `dialect.go`: the four marker constants (`resultTableName`, `deletionFieldName`, `wildcardColumn`, `fileSourceMarker`) and the two hooks.
-- The seam is checked **in both directions** (`seamIdentifiers` + `checkSeam`): a body that references a hook the dialect header does not declare fails generation, and a header that declares one the body no longer uses fails too. A new variation point therefore means changing the body and both headers together.
+- **Traversal behavior** → only below the sentinel in the source package, then `go generate ./backend/plugin/lineage/<family>` (see [backend/plugin/lineage/AGENTS.md](../../backend/plugin/lineage/AGENTS.md)).
+- **Dialect facts** → only that dialect's `dialect.go` and any dialect-only file outside the shared body (StarRocks and Doris keep their LATERAL/VARIANT/outfile concerns in separate files).
+- The generators' tests (`TestGeneratedBodiesAreFresh`, `TestGeneratedBodiesCopyTheSourceVerbatim`, `TestSeamSelfCheck`) fail when a generated file drifts or a seam is unused; the generated files themselves are never edited.
 
 MariaDB has one shared-corpus parser gap: the MySQL 8.0.19 upsert row alias, which hard-fails in production and is recorded in `knownParserGaps` in `mariadb/analyze_test.go`.
 
@@ -100,7 +99,7 @@ The decisive distinction: **"not read explicitly" is not "not handled"**. Expres
 
 1. **A dialect analyzes exactly one statement** (`AnalyzeRelationFunc`); script splitting lives only in the root package, and no scope is shared across statements.
 2. **The registry is a compile-time value**: `engines.Registrations()` + `NewAnalyzer(...)`; do not restore `init()` self-registration, `RegisterAnalyzeRelation`, package-level mutable variables or a lineage blank import. A duplicate engine is an assembly error and panics.
-3. **Everything below the sentinel in `mysql/analyzer.go` is the only editable family body**; never hand-edit `analyzer_body_gen.go`. Regenerate after every edit; `TestGeneratedBodiesAreFresh` fails with the command.
+3. **Everything below a family sentinel is the only editable family body** (`mysql/analyzer.go` for the MySQL family, the six `doris/*.go` bodies for the Doris family); never hand-edit a `*_body_gen.go`. Regenerate after every edit; `TestGeneratedBodiesAreFresh` fails with the command.
 4. **Parse failure = clear lineage; unmodelled = keep lineage + gap.** Never turn a gap into a silent drop, and never into a hard failure.
 5. **A gap is data, not a sentence**: always through `model.Diagnostic`, mapped to the proto enum by the API and rendered with the same wording by the CLI; `error_message` stores the same rendered text.
 6. **Lineage is cleared only by a parse failure, an emptied definition or object deletion.** An unregistered engine is an explicit skip (record `markAnalyzed`) and is not a failure.
@@ -121,7 +120,7 @@ The decisive distinction: **"not read explicitly" is not "not handled"**. Expres
 | API / proto / CLI | `backend/api/v1/lineage_service_analyze.go`, `proto/v1/v1/lineage_service.proto`, `cli/cmd/lineage.go` | `go test ./cli/cmd/ -run TestDiagnosticTextMatchesTheAnalyzersWording`; `cd proto && buf lint` |
 | Runner | `backend/runner/lineageanalyzer/` (`analyzer.go`, `queue.go`, `analyze.go`, `persist.go`, `build_sql.go`, `classify.go`) | `go test ./backend/runner/lineageanalyzer/` |
 | Store, schema, cleanup | `backend/store/column_lineage.go`, `backend/store/meta_resource.go`, `backend/migrator/migration/LATEST.sql`; `SyncDatabaseSchema` calls `DeleteColumnLineageByMetaGUIDs` | `go test ./backend/store/`, `go test ./backend/runner/schemasync/` (a schema change needs an incremental migration too) |
-| MySQL-family generation | `backend/plugin/lineage/mysql/analyzer.go` + `mysql/gen/` | `go generate ./backend/plugin/lineage/mysql`; `go test ./backend/plugin/lineage/mysql/gen/` |
+| Family generation | `backend/plugin/lineage/{mysql,doris}/` sources + their `gen/` | `go generate ./backend/plugin/lineage/mysql`; `go generate ./backend/plugin/lineage/doris`; `go test ./backend/plugin/lineage/{mysql,doris}/gen/` |
 | Corpus and shared-mechanism guard | `backend/plugin/lineage/{mysql,tidb,mariadb,postgresql,starrocks,doris,mssql}/testdata/analyze/`, `backend/plugin/lineage/shared_analysis_test.go` | `go test ./backend/plugin/lineage/...`; `go test ./backend/plugin/lineage/ -run TestSharedAnalysisStaysShared` |
 | End to end | `backend/test/integration/runner/` (including an MSSQL identifier-case case that registers an instance and a registry row by hand, with no real SQL Server) | `make test-integration` (real PostgreSQL + MySQL) |
 

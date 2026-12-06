@@ -1,0 +1,215 @@
+// Package starrocks provides direct lineage analysis for StarRocks queries.
+//
+// This implementation is built on github.com/bytebase/omni's StarRocks parser
+// and typed AST. Its traversal has no copy of its own: every declaration below
+// the DORIS-FAMILY SHARED BODY sentinel in backend/plugin/lineage/doris is
+// generated into this package's *_body_gen.go files by
+// `go generate ./backend/plugin/lineage/doris`. This file holds the StarRocks
+// side of each variation point, which the generator checks against every shared
+// body, so the two dialects cannot drift apart.
+//
+// omni's StarRocks AST differs structurally from its Doris AST: a parenthesized
+// query is ParenSelect, a table-valued function is its own TableFunctionRef
+// node, a WITH clause can stand before UPDATE or DELETE, and CTAS declares a
+// name-only column list. Those differences are what this header expresses.
+//
+// Doris has an analyzer of its own in backend/plugin/lineage/doris, so neither
+// engine is read with the other's grammar.
+//
+// A statement kind the analyzer cannot model yet (MERGE) is reported as a gap
+// beside the edges the other statements produced, so a coverage gap never
+// discards real lineage.
+package starrocks
+
+import (
+	"github.com/pkg/errors"
+
+	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
+	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/model"
+	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/scope"
+
+	nodes "github.com/bytebase/omni/starrocks/ast"
+)
+
+// registeredEngine is the engine this package's analyzer claims.
+const registeredEngine = storepb.Engine_STARROCKS
+
+// newRootScope creates the scope every analysis starts from.
+func newRootScope() *scope.Scope {
+	return scope.NewScope(nil)
+}
+
+// recoverParseError reports the error an unparseable statement keeps. StarRocks
+// statements are analyzed as written: no rewrite recovers one omni's grammar
+// rejects.
+func (*Analyzer) recoverParseError(err error) (*nodes.File, error) {
+	return nil, errors.Wrap(err, "failed to parse StarRocks SQL")
+}
+
+// groupedQuery unwraps the node StarRocks uses to group a query expression, so
+// the traversal can treat a grouped query like the query it holds.
+func groupedQuery(node nodes.Node) (nodes.Node, bool) {
+	paren, ok := node.(*nodes.ParenSelect)
+	if !ok {
+		return nil, false
+	}
+	return paren.Sel, true
+}
+
+// insertTargetColumns returns the target columns an INSERT writes. INSERT ... BY
+// NAME matches the source column names to the target's; without the target's
+// catalog metadata the source alias is the closest available approximation, so
+// the positional list is dropped.
+func insertTargetColumns(stmt *nodes.InsertStmt) []string {
+	if stmt.ByName {
+		return nil
+	}
+	return stmt.Columns
+}
+
+// updateWithClause returns a leading WITH clause of an UPDATE, which StarRocks
+// parses onto the statement itself.
+func updateWithClause(stmt *nodes.UpdateStmt) *nodes.WithClause {
+	return stmt.With
+}
+
+// deleteWithClause is updateWithClause for DELETE.
+func deleteWithClause(stmt *nodes.DeleteStmt) *nodes.WithClause {
+	return stmt.With
+}
+
+// ctasColumnNames returns the declared column names of CREATE TABLE ... AS
+// SELECT. The StarRocks grammar declares them by name only, so the statement
+// holds them directly.
+func ctasColumnNames(stmt *nodes.CreateTableStmt) []string {
+	return stmt.CTASColumns
+}
+
+// processTableRef registers one FROM table reference.
+func (a *Analyzer) processTableRef(ref *nodes.TableRef) {
+	a.processSingleTableRef(ref)
+}
+
+// processOtherTableExpr handles a FROM relation that is neither a TableRef nor a
+// JoinClause. StarRocks models a table-valued function as its own
+// TableFunctionRef node; an inline table references no physical table.
+func (a *Analyzer) processOtherTableExpr(te nodes.Node) {
+	switch t := te.(type) {
+	case *nodes.TableFunctionRef:
+		a.processTableFunction(t)
+	default:
+		// Inline tables reference no physical table.
+	}
+}
+
+// processTableFunction registers a table function in FROM as a query-local
+// relation. The function names no stored relation, but it builds its rows from its
+// arguments, so the columns the call reads are the source of its columns:
+// `SELECT * FROM t, unnest(t.arr) AS u(a)` reports `t.arr`, which used to be
+// dropped with the whole function.
+func (a *Analyzer) processTableFunction(fn *nodes.TableFunctionRef) {
+	if fn == nil || fn.Call == nil {
+		return
+	}
+	alias := fn.Alias
+	if alias == "" {
+		// An unaliased function is addressed by its own name.
+		alias = funcCallName(fn.Call)
+		if alias == "" {
+			return
+		}
+	}
+	sp := a.currentScope()
+	columns := fn.ColumnAliases
+	if len(columns) == 0 {
+		// A table function with no column list exposes the column its own name
+		// gives it, which is how `SELECT u.unnest FROM t, unnest(t.arr) u` reads.
+		columns = []string{funcCallName(fn.Call)}
+	}
+	var sources []scope.ColumnRef
+	for _, argument := range fn.Call.Args {
+		sources = append(sources, collectColumns(argument)...)
+	}
+	lineage := make([]model.ColumnRelation, 0, len(columns)*len(sources))
+	for _, column := range columns {
+		for _, ref := range sources {
+			resolutions, err := sp.ResolveColumnRefs(ref)
+			if err != nil {
+				a.diagnostics.Unresolved("a table function argument", ref)
+				continue
+			}
+			for _, res := range resolutions {
+				if a.flattenTempSourceLineage(sp, res.Relation, res.Ref.Column, alias, column, nil, &lineage) {
+					continue
+				}
+				lineage = append(lineage, scope.NewLineageEdge(
+					res.Ref.Schema, res.Ref.Table, res.Ref.Column,
+					"", alias, column,
+					nil,
+					true, // the table function is not a stored object
+				))
+			}
+		}
+	}
+
+	tableRef := &scope.TableRef{
+		Table:      alias,
+		Alias:      alias,
+		IsSubquery: true,
+		Lineage:    lineage,
+	}
+	scope.AttachTempColumnLookup(tableRef, columns)
+	sp.AddTable(tableRef)
+}
+
+// collectColumns recursively collects column references from an expression.
+func collectColumns(expr nodes.Node) []scope.ColumnRef {
+	columns := make([]scope.ColumnRef, 0)
+	if expr == nil {
+		return columns
+	}
+	nodes.Inspect(expr, func(n nodes.Node) bool {
+		cr, ok := n.(*nodes.ColumnRef)
+		if !ok {
+			return true
+		}
+		if ref, ok := columnRefFromObjectName(cr.Name); ok {
+			columns = append(columns, ref)
+		}
+		return true
+	})
+	return columns
+}
+
+// collectColumnSources resolves the columns an expression wrote. StarRocks has
+// no dotted-path reading, so every reference is the column it names.
+func (*Analyzer) collectColumnSources(expr nodes.Node, _ *scope.Scope) []columnSource {
+	refs := collectColumns(expr)
+	sources := make([]columnSource, 0, len(refs))
+	for _, ref := range refs {
+		sources = append(sources, columnSource{ref: ref})
+	}
+	return sources
+}
+
+// groupByKeys renders the GROUP BY items of a query specification in source
+// order, the way this analyzer renders PARTITION BY and ORDER BY. A positional
+// key stays "1" and an alias stays the alias, because that is what the query
+// wrote. GROUP BY ... WITH ROLLUP has no representation here; the flag is not
+// part of a key list.
+func (a *Analyzer) groupByKeys(items []nodes.Node) []string {
+	if len(items) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(items))
+	for _, item := range items {
+		keys = append(keys, a.exprTextOf(item))
+	}
+	return keys
+}
+
+// rewriteQuery reports that no rewrite applies: StarRocks statements are
+// analyzed as written.
+func rewriteQuery(_ string) (string, string, []textEdit, bool) {
+	return "", "", nil, false
+}

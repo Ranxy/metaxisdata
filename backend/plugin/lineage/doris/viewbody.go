@@ -3,8 +3,10 @@ package doris
 import (
 	"strings"
 
-	dorisparser "github.com/bytebase/omni/doris/parser"
+	"github.com/bytebase/omni/doris/parser"
 )
+
+// == DORIS-FAMILY SHARED BODY ==
 
 // viewDDL is a CREATE/ALTER VIEW or CREATE MATERIALIZED VIEW statement whose
 // query body omni's grammar cannot parse in place, split into the pieces the
@@ -26,23 +28,22 @@ type viewDDL struct {
 // target and query body. It reports false for anything that is not a
 // CREATE/ALTER VIEW or CREATE MATERIALIZED VIEW statement.
 func extractViewDDL(sql string) (*viewDDL, bool) {
-	tokens, lexErrs := dorisparser.Tokenize(sql)
+	tokens, lexErrs := parser.Tokenize(sql)
 	if len(lexErrs) > 0 || len(tokens) == 0 {
 		return nil, false
 	}
 	// Only a statement that opens with CREATE or ALTER has the header this
-	// fallback understands. LATERAL VIEW puts the word VIEW inside an ordinary
-	// SELECT, INSERT, UPDATE or DELETE, so without this gate a statement that
-	// merely mentions a view — and failed to parse for its own reason — would be
-	// reported as a broken view query instead.
+	// fallback understands. A statement that merely mentions a view in passing —
+	// and failed to parse for its own reason — must not be reported as a broken
+	// view query instead.
 	if !opensViewDDL(tokens) {
 		return nil, false
 	}
-	asKind, ok := dorisparser.KeywordToken("AS")
+	asKind, ok := parser.KeywordToken("AS")
 	if !ok {
 		return nil, false
 	}
-	viewKind, ok := dorisparser.KeywordToken("VIEW")
+	viewKind, ok := parser.KeywordToken("VIEW")
 	if !ok {
 		return nil, false
 	}
@@ -90,11 +91,10 @@ func extractViewDDL(sql string) (*viewDDL, bool) {
 		columns = columnListTokens(tokens[i:asIndex])
 	} else {
 		// With no column list, an identifier between the name and AS belongs to a
-		// clause this fallback does not model — `REFRESH ASYNC START(...)`, where
-		// ASYNC is an identifier rather than half of a two-word keyword, or
-		// `DEFINER = 'u'`. Reading it as another name part is how the target became
-		// `mv.ASYNC`, so the fallback refuses and the caller keeps the original
-		// parse error.
+		// clause this fallback does not model — a refresh mode whose word is an
+		// identifier rather than half of a two-word keyword, or `DEFINER = 'u'`.
+		// Reading it as another name part is how the target became `mv.ASYNC`, so
+		// the fallback refuses and the caller keeps the original parse error.
 		for ; i < asIndex; i++ {
 			if isIdentifierToken(tokens[i]) {
 				return nil, false
@@ -116,9 +116,9 @@ func extractViewDDL(sql string) (*viewDDL, bool) {
 
 // opensViewDDL reports whether the statement opens with CREATE or ALTER, the two
 // forms whose header a view definition can start with.
-func opensViewDDL(tokens []dorisparser.Token) bool {
-	create, createOK := dorisparser.KeywordToken("CREATE")
-	alter, alterOK := dorisparser.KeywordToken("ALTER")
+func opensViewDDL(tokens []parser.Token) bool {
+	create, createOK := parser.KeywordToken("CREATE")
+	alter, alterOK := parser.KeywordToken("ALTER")
 	if !createOK || !alterOK {
 		return false
 	}
@@ -130,7 +130,7 @@ func opensViewDDL(tokens []dorisparser.Token) bool {
 // keywords, and none of them can be a name. Only a dot may separate two segments,
 // so `db1.v` is one name while `v DEFINER` is a name followed by a clause this
 // fallback does not model. It returns the index the caller resumes from.
-func viewNameParts(tokens []dorisparser.Token, from, limit int) ([]string, int) {
+func viewNameParts(tokens []parser.Token, from, limit int) ([]string, int) {
 	i := from
 	for i < limit && isViewPrologueKeyword(tokens[i]) {
 		i++
@@ -149,9 +149,9 @@ func viewNameParts(tokens []dorisparser.Token, from, limit int) ([]string, int) 
 
 // isViewPrologueKeyword reports whether t is one of the keywords `IF NOT EXISTS`,
 // which may sit between VIEW and the name.
-func isViewPrologueKeyword(t dorisparser.Token) bool {
+func isViewPrologueKeyword(t parser.Token) bool {
 	for _, name := range []string{"IF", "NOT", "EXISTS"} {
-		if kind, ok := dorisparser.KeywordToken(name); ok && t.Kind == kind {
+		if kind, ok := parser.KeywordToken(name); ok && t.Kind == kind {
 			return true
 		}
 	}
@@ -159,7 +159,7 @@ func isViewPrologueKeyword(t dorisparser.Token) bool {
 }
 
 // columnListTokens collects the top-level column names of a view column list.
-func columnListTokens(tokens []dorisparser.Token) []string {
+func columnListTokens(tokens []parser.Token) []string {
 	out := make([]string, 0)
 	depth := 0
 	for _, t := range tokens {
@@ -184,8 +184,8 @@ func columnListTokens(tokens []dorisparser.Token) []string {
 // isIdentifierToken reports whether t is a bare or backtick-quoted identifier.
 // omni exports no identifier TokenKind, so the token's name is the only public
 // discriminator.
-func isIdentifierToken(t dorisparser.Token) bool {
-	switch dorisparser.TokenName(t.Kind) {
+func isIdentifierToken(t parser.Token) bool {
+	switch parser.TokenName(t.Kind) {
 	case "IDENT", "QUOTED_IDENT":
 		return true
 	default:
