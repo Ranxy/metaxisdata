@@ -85,8 +85,8 @@ An administrator creates an agent with:
 
 - **Owner** — the person the agent works for. The owner is the only person who can talk to it; the owner and
 administrators can read its home, team, reports, drafts and asks, but administrators cannot hold a conversation with it.
-Reassigning the owner also moves the reports the agent published to the new owner, so the cards in its conversation keep
-opening.
+Reassigning the owner also moves the reports it produced to the new owner, so the cards in its conversation keep
+opening; the previous owner loses access to them with the agent.
 - **Language** — English or Simplified Chinese, or *follow the owner*. The agent writes owner-visible answers, reports
 and escalations in this language; table names, column names and other identifiers stay unchanged. Raw work-session
 internals remain English.

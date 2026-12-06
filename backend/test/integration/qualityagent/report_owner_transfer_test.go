@@ -81,7 +81,8 @@ func TestQualityAgentReportsMoveWithTheAgentOwner(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		background := context.Background()
-		_, _ = testEnv.Store.GetDB().ExecContext(background, `DELETE FROM report WHERE agent_id = $1`, agent.ID)
+		_, _ = testEnv.Store.GetDB().ExecContext(background, `DELETE FROM report
+			WHERE agent_id = $1 OR idempotency_key LIKE 'it-owner-transfer-%'`, agent.ID)
 		_, _ = testEnv.Store.GetDB().ExecContext(background, `DELETE FROM quality_agent WHERE id = $1`, agent.ID)
 		_, _ = testEnv.Store.GetDB().ExecContext(background, `UPDATE principal SET deleted = TRUE WHERE id = $1`, agent.PrincipalID)
 	})
@@ -117,6 +118,31 @@ func TestQualityAgentReportsMoveWithTheAgentOwner(t *testing.T) {
 		IdempotencyKey:       fmt.Sprintf("it-owner-transfer-%d", sequenceNano),
 	})
 	require.NoError(t, err)
+	// The other two producers: the patrol runner's SYSTEM artifact follows the agent,
+	// a person's saved USER report belongs to the person and must not.
+	patrolArtifact, _, err := artifacts.Create(ctx, &reportcomponent.CreateInput{
+		WorkspaceID:          workspaceID,
+		OwnerPrincipalID:     oldOwnerID,
+		CreatedByPrincipalID: int32(agent.PrincipalID),
+		AgentID:              agent.ID,
+		Source:               reportcomponent.SourceSystem,
+		Title:                "Patrol report",
+		ContentType:          "text/markdown",
+		Content:              []byte("# Patrol\n\none fact\n"),
+		IdempotencyKey:       fmt.Sprintf("it-owner-transfer-patrol-%d", sequenceNano),
+	})
+	require.NoError(t, err)
+	userArtifact, _, err := artifacts.Create(ctx, &reportcomponent.CreateInput{
+		WorkspaceID:          workspaceID,
+		OwnerPrincipalID:     oldOwnerID,
+		CreatedByPrincipalID: oldOwnerID,
+		Source:               reportcomponent.SourceUser,
+		Title:                "Saved quality report",
+		ContentType:          "text/markdown",
+		Content:              []byte("# Saved\n\none fact\n"),
+		IdempotencyKey:       fmt.Sprintf("it-owner-transfer-user-%d", sequenceNano),
+	})
+	require.NoError(t, err)
 	_, err = testEnv.Store.AppendQualityAgentTranscriptMessage(ctx, &store.QualityAgentTranscriptMessage{
 		SessionID:      conversation.ID,
 		WorkspaceID:    workspaceID,
@@ -148,6 +174,12 @@ func TestQualityAgentReportsMoveWithTheAgentOwner(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, stored)
 	require.Equal(t, newOwnerID, stored.OwnerPrincipalID, "the report must move with the agent")
+	patrolStored, err := testEnv.Store.GetReportByResourceID(ctx, patrolArtifact.ResourceID)
+	require.NoError(t, err)
+	require.Equal(t, newOwnerID, patrolStored.OwnerPrincipalID, "a patrol artifact moves with the agent too")
+	userStored, err := testEnv.Store.GetReportByResourceID(ctx, userArtifact.ResourceID)
+	require.NoError(t, err)
+	require.Equal(t, oldOwnerID, userStored.OwnerPrincipalID, "a person's saved report does not follow the agent")
 	_, err = reports.GetReport(ctx, withToken(newOwnerToken, &v1pb.GetReportRequest{Name: reportName}))
 	require.NoError(t, err, "the new owner must be able to open the transferred card")
 	_, err = reports.GetReport(ctx, withToken(oldOwnerToken, &v1pb.GetReportRequest{Name: reportName}))

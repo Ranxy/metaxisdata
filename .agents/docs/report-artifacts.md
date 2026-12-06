@@ -114,13 +114,14 @@ matrix (owner, direct share, group share, workspace-visible, deleted, another me
 own) pins it so a widened predicate cannot pass unnoticed.
 
 - **Agent reports follow their agent's owner.** `publish_report` sets the owner
-  to the agent's owner at publish time; when an administrator reassigns the agent
-  (`UpdateQualityAgent` with `owner` in the mask), that write moves every report
-  the agent produced (`source` AGENT/SYSTEM with its `agent_id`) to the new owner
-  in the same request. The conversation is read by the current owner, so a card
-  that kept the old owner would open a report the reader cannot see. A retried
-  update repeats the move, so a run interrupted between the two writes repairs
-  itself.
+  to the agent's owner at publish time; every `UpdateQualityAgentConfig` write
+  keeps the agent's reports (`source` AGENT/SYSTEM with its `agent_id`) on the
+  owner of the row it just wrote, in that row's transaction. The conversation is
+  read by the current owner, so a card that kept the old owner would open a report
+  the reader cannot see; the previous owner loses those reports with the agent.
+  Taking the target from the updated row rather than the request makes concurrent
+  owner writes converge, and the shared transaction means a crash cannot leave the
+  agent and its reports on different owners.
 - **Management** is a second decision: owner or a caller holding `reports.manageAll`
   (administrators hold it through `workspaceAdmin`). A private report answers 404 to
   someone who cannot see it and 403 to a reader who is not its owner, so existence
