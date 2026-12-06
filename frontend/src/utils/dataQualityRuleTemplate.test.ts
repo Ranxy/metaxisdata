@@ -23,7 +23,7 @@ import {
   templateTitle,
   templateToCatalogueItem,
 } from "@/utils/dataQualityRuleTemplate";
-import { RULE_TEMPLATES } from "@/utils/dataQualityTemplate";
+import { RULE_TEMPLATE_GROUPS } from "@/utils/dataQualityTemplate";
 
 function standardTemplate() {
   return create(QualityRuleTemplateSchema, {
@@ -152,7 +152,7 @@ describe("templateTitle and templateDescription", () => {
   });
 
   it("falls back to the i18n keys of a built-in", () => {
-    const builtIn = RULE_TEMPLATES[0];
+    const builtIn = RULE_TEMPLATE_GROUPS.flatMap((group) => group.templates)[0];
     if (!builtIn) {
       throw new Error("expected a built-in template");
     }

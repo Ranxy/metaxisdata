@@ -148,11 +148,6 @@ export const RULE_TEMPLATE_GROUPS: RuleTemplateGroup[] = [
   },
 ];
 
-/** Every built-in template, flattened across the groups. */
-export const RULE_TEMPLATES: RuleTemplate[] = RULE_TEMPLATE_GROUPS.flatMap(
-  (group) => group.templates
-);
-
 /**
  * The form a template prefills: the check type's own defaults with the
  * template's fields written over them. It is a form edit, not a save.

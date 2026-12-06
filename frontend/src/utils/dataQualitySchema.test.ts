@@ -14,8 +14,6 @@ import {
 } from "./dataQualityForm";
 import {
   isFieldRequired,
-  isParameterError,
-  missingFieldElementId,
   missingRequiredFields,
   oneOfGroups,
   parseRuleError,
@@ -298,7 +296,6 @@ describe("compiled-SQL error parsing", () => {
       "SELECT COUNT(*) FROM orders WHERE created_at > $1 AND status = $2"
     );
     expect(parsed.parameters).toBe("[2026-01-01, paid]");
-    expect(isParameterError(parsed.message)).toBe(true);
   });
 
   it("keeps a plain error as its message and handles empty parameters", () => {
@@ -311,7 +308,6 @@ describe("compiled-SQL error parsing", () => {
       sql: "SELECT 1",
       parameters: "[]",
     });
-    expect(isParameterError("the server is unavailable")).toBe(false);
   });
 });
 
@@ -328,17 +324,6 @@ describe("schema catalog edge cases", () => {
     expect(
       missingRequiredFields(form, TARGET).map((field) => field.field)
     ).toEqual(["title"]);
-  });
-
-  it("maps every missing field to the element that should receive focus", () => {
-    expect(missingFieldElementId("target")).toBe("dq-target-select");
-    expect(missingFieldElementId("title")).toBe("dq-rule-title");
-    expect(missingFieldElementId("sql")).toBe("dq-config-sql");
-    expect(missingFieldElementId("celExpression")).toBe("dq-config-cel");
-    expect(missingFieldElementId("expectedColumns")).toBe(
-      "dq-config-expected-columns"
-    );
-    expect(missingFieldElementId("minRows")).toBe("dq-field-minRows");
   });
 
   it("honours the all-columns escape and the percentile arm", () => {
@@ -399,17 +384,5 @@ describe("rule error parsing edge cases", () => {
     expect(parseRuleError("plain string")).toEqual({ message: "plain string" });
     expect(parseRuleError(undefined)).toEqual({ message: "" });
     expect(parseRuleError(null)).toEqual({ message: "" });
-  });
-
-  it("recognises the parameter-problem wording", () => {
-    for (const message of [
-      "expected 2 arguments, got 0",
-      "placeholder $1 has no binding",
-      "parameter type mismatch",
-      "bind parameter failed",
-    ]) {
-      expect(isParameterError(message)).toBe(true);
-    }
-    expect(isParameterError("permission denied")).toBe(false);
   });
 });

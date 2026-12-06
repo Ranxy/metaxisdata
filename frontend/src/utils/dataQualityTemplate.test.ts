@@ -12,10 +12,11 @@ import {
 } from "@/utils/dataQualityForm";
 import {
   RULE_TEMPLATE_GROUPS,
-  RULE_TEMPLATES,
   type RuleTemplate,
   templateForm,
 } from "./dataQualityTemplate";
+
+const RULE_TEMPLATES = RULE_TEMPLATE_GROUPS.flatMap((group) => group.templates);
 
 const STANDARD_TEMPLATES = RULE_TEMPLATES.filter(
   (template) => template.ruleType === QualityRuleType.STANDARD_CODE
@@ -48,9 +49,6 @@ describe("rule template catalog", () => {
     }
     const ids = RULE_TEMPLATES.map((template) => template.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(new Set(RULE_TEMPLATES)).toEqual(
-      new Set(RULE_TEMPLATE_GROUPS.flatMap((group) => group.templates))
-    );
     for (const template of RULE_TEMPLATES) {
       expect(template.titleKey).toMatch(
         /^dataQuality\.ruleTemplate\..+\.title$/

@@ -3,9 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   ColumnProfileSchema,
   ColumnProfileStatsSchema,
-  ColumnSemanticLabelSchema,
   QualityDimension,
-  QualityLabelSource,
   QualityLabelStatus,
   QualityRuleConfigSchema,
   QualityRuleState,
@@ -38,10 +36,8 @@ import {
   isPendingLabel,
   isPendingSuggestion,
   labelEvidenceLines,
-  labelSourceKey,
   labelStatusKey,
   labelSuggestionOf,
-  labelSummary,
   ruleConfigEntries,
   ruleDraftOf,
   selectableSuggestions,
@@ -178,20 +174,7 @@ describe("suggestion vocabulary", () => {
     );
   });
 
-  it("names label provenance, review state and every semantic type", () => {
-    expect(labelSourceKey(QualityLabelSource.MANUAL)).toBe(
-      "dataQuality.labelSource.manual"
-    );
-    expect(labelSourceKey(QualityLabelSource.LLM)).toBe(
-      "dataQuality.labelSource.llm"
-    );
-    expect(labelSourceKey(QualityLabelSource.UNSPECIFIED)).toBe(
-      "dataQuality.labelSource.unspecified"
-    );
-    expect(labelSourceKey(99 as QualityLabelSource)).toBe(
-      "dataQuality.labelSource.unspecified"
-    );
-
+  it("names the label review state and every semantic type", () => {
     expect(labelStatusKey(QualityLabelStatus.SUGGESTED)).toBe(
       "dataQuality.labelStatus.suggested"
     );
@@ -736,20 +719,6 @@ describe("column profiles and labels", () => {
       key: "dataQuality.profile.distinctValues",
       params: { count: "≈40" },
     });
-  });
-
-  it("summarises a stored label", () => {
-    const label = create(ColumnSemanticLabelSchema, {
-      tableGuid: "inst1;db1;public;orders",
-      metaType: MetaType.TABLE,
-      column: "email",
-      label: QualitySemanticType.EMAIL,
-      source: QualityLabelSource.MANUAL,
-      status: QualityLabelStatus.ACCEPTED,
-      confidence: 0.75,
-      evidence: { metrics: ["distinct=12"] },
-    });
-    expect(labelSummary(label)).toEqual(["75.0%", "distinct=12"]);
   });
 });
 

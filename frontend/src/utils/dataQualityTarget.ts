@@ -2,22 +2,19 @@
 //
 // The server hands the directory one `QualityTargetSummary` per target, and the
 // workspace reads a target's rules back as one list. These helpers keep the
-// pages about layout: a summary is named, searched and sorted from its own
-// fields, and rules become dataset-level, cross-column or per-column sections.
-// Nothing here fetches or renders.
+// pages about layout: a summary is named from its own fields, and rules become
+// dataset-level, cross-column or per-column sections. Nothing here fetches or
+// renders.
 
-import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import {
   type QualityIssue,
   QualityIssueStatus,
   type QualityRule,
   type QualityRuleConfig,
   QualityRuleState,
-  QualityStatus,
   type QualitySuggestion,
   QualitySuggestionKind,
   QualitySuggestionStatus,
-  QualityTargetOrder,
   type QualityTargetSummary,
 } from "@/types/proto-es/v1/data_quality_service_pb";
 import {
@@ -147,29 +144,6 @@ function isUnresolved(issue: QualityIssue): boolean {
   return issue.status !== RESOLVED_ISSUE;
 }
 
-/** How bad a status is, for picking the worst latest result. */
-function statusRank(status: QualityStatus): number {
-  switch (status) {
-    case QualityStatus.ERROR:
-      return 6;
-    case QualityStatus.FAIL:
-      return 5;
-    case QualityStatus.WARN:
-      return 4;
-    case QualityStatus.PASS:
-      return 3;
-    // NOT_EVALUATED means the check ran but had nothing to judge; SKIPPED means
-    // it was deliberately not run. They are different outcomes, so they rank
-    // separately here exactly as the server's aggregate does.
-    case QualityStatus.NOT_EVALUATED:
-      return 2;
-    case QualityStatus.SKIPPED:
-      return 1;
-    default:
-      return 0;
-  }
-}
-
 /** Rules of a target, excluding the archived ones a directory would hide. */
 function liveRules(rules: readonly QualityRule[]): QualityRule[] {
   return rules.filter((rule) => rule.state !== QualityRuleState.ARCHIVED);
@@ -211,96 +185,8 @@ export function targetFullPath(summary: QualityTargetSummary): string {
     : fromPath;
 }
 
-/** Whether a target matches a free-text search over its path and GUID. */
-export function targetMatchesSearch(
-  summary: QualityTargetSummary,
-  query: string
-): boolean {
-  const term = query.trim().toLowerCase();
-  if (!term) {
-    return true;
-  }
-  const guid = summaryGuid(summary);
-  const path = summary.target?.path;
-  const fallback = suggestionTargetPath(guid);
-  const haystack = [
-    path?.instance || fallback.instance,
-    path?.database || fallback.database,
-    path?.schema || fallback.schema,
-    path?.object || fallback.object,
-    guid,
-  ]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
-  return haystack.includes(term);
-}
-
 function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
-}
-
-/** How a run time orders against another; never-run sorts after every run. */
-function compareRunTime(a: Timestamp | undefined, b: Timestamp | undefined) {
-  if (!a && !b) {
-    return 0;
-  }
-  if (!a) {
-    return 1;
-  }
-  if (!b) {
-    return -1;
-  }
-  const aSeconds = a.seconds ?? 0n;
-  const bSeconds = b.seconds ?? 0n;
-  if (aSeconds !== bSeconds) {
-    return aSeconds > bSeconds ? -1 : 1;
-  }
-  return (b.nanos ?? 0) - (a.nanos ?? 0);
-}
-
-/**
- * Sort summaries for the directory. Attention ranks the worst latest result
- * first (ERROR outranks FAIL: a check that could not run needs attention more
- * than one whose data failed), then open issues and pending drafts. Every order
- * falls back to the name and then the GUID, so ties stay stable across loads.
- */
-export function sortQualityTargets(
-  summaries: readonly QualityTargetSummary[],
-  order: QualityTargetOrder
-): QualityTargetSummary[] {
-  const sorted = [...summaries];
-  sorted.sort((a, b) => {
-    switch (order) {
-      case QualityTargetOrder.NAME:
-        return (
-          compareText(targetDisplayName(a), targetDisplayName(b)) ||
-          compareText(summaryGuid(a), summaryGuid(b))
-        );
-      case QualityTargetOrder.RULE_COUNT:
-        return (
-          b.ruleCount - a.ruleCount ||
-          compareText(targetDisplayName(a), targetDisplayName(b)) ||
-          compareText(summaryGuid(a), summaryGuid(b))
-        );
-      case QualityTargetOrder.LAST_RUN:
-        return (
-          compareRunTime(a.lastRunTime, b.lastRunTime) ||
-          compareText(targetDisplayName(a), targetDisplayName(b)) ||
-          compareText(summaryGuid(a), summaryGuid(b))
-        );
-      case QualityTargetOrder.ATTENTION:
-      default:
-        return (
-          statusRank(b.worstStatus) - statusRank(a.worstStatus) ||
-          b.openIssueCount - a.openIssueCount ||
-          b.pendingDraftCount - a.pendingDraftCount ||
-          compareText(targetDisplayName(a), targetDisplayName(b)) ||
-          compareText(summaryGuid(a), summaryGuid(b))
-        );
-    }
-  });
-  return sorted;
 }
 
 /**
