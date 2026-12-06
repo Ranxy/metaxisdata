@@ -281,6 +281,72 @@ func TestRunLoopEnforcesConversationBudgetOnToolArguments(t *testing.T) {
 	require.Contains(t, events[0].Error.Error(), "exceeded")
 }
 
+// A tool that produces nothing must not leave an empty tool message: the provider
+// rejects a message with no content, and the conversation is resent on every turn.
+// The loop tells the model the tool returned nothing instead.
+func TestRunLoopFillsAnEmptyToolResultWithAnExplanation(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		results []llm.ToolResult
+	}{
+		{name: "no results", results: nil},
+		{name: "an empty result", results: []llm.ToolResult{{Content: "  "}}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			capture := &capturedRequest{}
+			var mu sync.Mutex
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				calls++
+				callNumber := calls
+				mu.Unlock()
+				capture.record(r)
+				w.Header().Set("Content-Type", "text/event-stream")
+				if callNumber == 1 {
+					_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"lookup\",\"arguments\":\"{}\"}}]}}]}\n")
+					_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n")
+					_, _ = io.WriteString(w, "data: [DONE]\n")
+					return
+				}
+				_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n")
+				_, _ = io.WriteString(w, "data: [DONE]\n")
+			}))
+			t.Cleanup(server.Close)
+
+			events := collectEvents(t, RunLoop(context.Background(), Config{
+				Provider: llm.ResolvedConfig{BaseURL: server.URL, ModelName: "test-model", APIKey: "key"},
+				MaxTurns: 3,
+				Tools:    []llm.ToolDef{{Type: "function"}},
+				Executor: func(llm.ToolCall) ([]llm.ToolResult, error) { return test.results, nil },
+			}))
+			for _, evt := range events {
+				require.NotEqual(t, EventError, evt.Type)
+			}
+
+			var request struct {
+				Messages []llm.Message `json:"messages"`
+			}
+			require.NoError(t, json.Unmarshal(capture.snapshot(t), &request))
+			var toolMessages int
+			for _, message := range request.Messages {
+				if message.Role != "tool" {
+					continue
+				}
+				toolMessages++
+				require.Equal(t, emptyToolResult, message.Content,
+					"an empty tool message is not legal model input")
+			}
+			require.Equal(t, 1, toolMessages, "the second turn must carry the tool result")
+		})
+	}
+}
+
 // capturedRequest records the last request body a fake provider received, so a
 // test can assert what the loop actually sent.
 type capturedRequest struct {

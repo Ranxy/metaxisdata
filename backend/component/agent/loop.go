@@ -33,6 +33,11 @@ const (
 // failing the turn.
 var ErrConversationTooLarge = errors.New("the conversation no longer fits one request")
 
+// emptyToolResult is what the model reads when a tool produced no content. An empty
+// tool message is illegal model input — the provider rejects a message with no
+// content — and it tells the model nothing either.
+const emptyToolResult = "the tool returned no result"
+
 // IsConversationTooLarge reports whether err is the loop's own conversation byte cap.
 func IsConversationTooLarge(err error) bool {
 	return errors.Is(err, ErrConversationTooLarge)
@@ -363,14 +368,16 @@ func runToolBatch(cfg Config, batch []llm.ToolCall) []toolOutcome {
 
 // executeOne runs one tool call and normalizes its failure into the content the
 // model reads. A structured tool failure renders its hint, candidates and retry
-// signal; a plain error renders its message.
+// signal; a plain error renders its message. A tool that produced no content is
+// reported as such, because an empty tool message is a provider-rejected message
+// with no content.
 func executeOne(cfg Config, call llm.ToolCall) toolOutcome {
 	results, err := cfg.Executor(call)
 	if err != nil {
 		return toolOutcome{content: "error: " + failureContent(err), err: err}
 	}
-	if len(results) == 0 {
-		return toolOutcome{}
+	if len(results) == 0 || strings.TrimSpace(results[0].Content) == "" {
+		return toolOutcome{content: emptyToolResult}
 	}
 	return toolOutcome{content: results[0].Content}
 }
