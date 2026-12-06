@@ -243,6 +243,14 @@
                           :content="message.content"
                           :final="true"
                         />
+                        <!-- A published report is a durable document, not message
+                             text: the card is the way into its own preview page. -->
+                        <ReportCard
+                          v-for="report in message.reports"
+                          :key="report.name"
+                          :report="report"
+                          @open="openPublishedReport"
+                        />
                         <QualityAgentFileList
                           v-if="message.attachments.length > 0"
                           :files="message.attachments"
@@ -816,6 +824,7 @@ import QualityAgentFileList from "@/components/data-quality/QualityAgentFileList
 import QualityAgentSubagentList from "@/components/data-quality/QualityAgentSubagentList.vue";
 import QualityAgentTabs from "@/components/data-quality/QualityAgentTabs.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
+import ReportCard from "@/components/report/ReportCard.vue";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -871,6 +880,7 @@ import {
   QualityAgentSessionRole,
   QualityAgentState,
 } from "@/types/proto-es/v1/data_quality_service_pb";
+import type { Report } from "@/types/proto-es/v1/report_service_pb";
 import { formatDateTime, formatRelativeTime } from "@/utils/datetime";
 import {
   qualityAgentAskTargetGuid,
@@ -1149,9 +1159,11 @@ const visibleMessages = computed(() =>
     (message) =>
       (message.role === QualityAgentMessageRole.USER ||
         message.role === QualityAgentMessageRole.ASSISTANT) &&
-      // An assistant turn may deliver files with an empty body: the attachments
-      // are the message, so it must stay visible.
-      (message.content.trim() !== "" || message.attachments.length > 0)
+      // An assistant turn may deliver files or a published report with an empty
+      // body: the attachment or report is the message, so it must stay visible.
+      (message.content.trim() !== "" ||
+        message.attachments.length > 0 ||
+        message.reports.length > 0)
   )
 );
 const agentId = computed(() => String(route.params.agentId));
@@ -1714,6 +1726,11 @@ function openReport(report: QualityAgentReport) {
   }
   selectedReport.value = report;
   reportOpen.value = true;
+}
+
+/** Open a durable report an owner-visible assistant row delivered. */
+function openPublishedReport(report: Report) {
+  void router.push(reportRoute(report.name));
 }
 
 /**

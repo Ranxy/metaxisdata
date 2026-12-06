@@ -31,6 +31,12 @@ import {
   QualityAgentSessionState,
   QualityTargetSchema,
 } from "@/types/proto-es/v1/data_quality_service_pb";
+import {
+  ReportFormatSchema,
+  ReportSchema,
+  ReportSource,
+  ReportViewer,
+} from "@/types/proto-es/v1/report_service_pb";
 import { UserSchema } from "@/types/proto-es/v1/user_service_pb";
 import { formatDateTime } from "@/utils/datetime";
 import QualityAgentPage from "./QualityAgentPage.vue";
@@ -720,6 +726,50 @@ describe("QualityAgentPage", () => {
       `[aria-label="${i18n.global.t("qualityAgent.conversationTitle")}"]`
     );
     expect(conversation.findAll(".markdown")).toHaveLength(0);
+    wrapper.unmount();
+  });
+
+  it("shows a published report with no body and opens its preview page", async () => {
+    const report = create(ReportSchema, {
+      name: "workspaces/ws/reports/r1",
+      title: "Weekly quality report",
+      format: create(ReportFormatSchema, {
+        contentType: "text/markdown",
+        viewer: ReportViewer.MARKDOWN,
+      }),
+      sizeBytes: 4096n,
+      source: ReportSource.AGENT,
+      createTime: timestampFromDate(new Date("2026-12-01T00:00:00Z")),
+    });
+    mocks.listQualityAgentConversationMessages.mockResolvedValue({
+      qualityAgentConversationMessages: [
+        create(QualityAgentSessionMessageSchema, {
+          name: "workspaces/ws/qualityAgentSessions/s1/messages/5",
+          seq: 5n,
+          role: QualityAgentMessageRole.ASSISTANT,
+          intent: QualityAgentMessageIntent.REPORT,
+          content: "",
+          reports: [report],
+        }),
+      ],
+    });
+
+    const wrapper = await mountPage();
+
+    // The report body lives in the artifact, not the message: a report-only row
+    // with no attachments must stay visible, and the card is the way into it.
+    expect(wrapper.text()).toContain("Weekly quality report");
+    expect(wrapper.text()).toContain("4.0 KB");
+    const card = wrapper.find(
+      "button[aria-label='Open report Weekly quality report']"
+    );
+    expect(card.exists()).toBe(true);
+    await card.trigger("click");
+    await flushPromises();
+
+    const route = activeRouter?.currentRoute.value;
+    expect(route?.name).toBe("Report");
+    expect(route?.params).toMatchObject({ workspace: "ws", reportId: "r1" });
     wrapper.unmount();
   });
 
