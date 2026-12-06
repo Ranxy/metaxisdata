@@ -350,15 +350,11 @@ func (s *Store) GetPolicy(ctx context.Context, find *FindPolicyMessage) (*Policy
 		}
 	}
 
-	tx, err := s.GetDB().BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-
-	// We will always return the resource regardless of its deleted state.
-	find.ShowAll = true
-	policies, err := s.listPolicyImpl(ctx, tx, find)
+	// A single statement needs no transaction, and the filter is copied so the
+	// caller's value is not rewritten: ShowAll is GetPolicy's own concern.
+	filter := *find
+	filter.ShowAll = true
+	policies, err := s.listPolicyImpl(ctx, s.GetDB(), &filter)
 	if err != nil {
 		return nil, err
 	}
@@ -370,13 +366,9 @@ func (s *Store) GetPolicy(ctx context.Context, find *FindPolicyMessage) (*Policy
 		return nil, nil
 	}
 	if len(policies) > 1 {
-		return nil, &common.Error{Code: common.Conflict, Err: errors.Errorf("found %d policies with filter %+v, expect 1", len(policies), find)}
+		return nil, &common.Error{Code: common.Conflict, Err: errors.Errorf("found %d policies with filter %+v, expect 1", len(policies), &filter)}
 	}
 	policy := policies[0]
-
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
 
 	s.policyCache.Add(getPolicyCacheKey(policy.ResourceType, policy.Resource, policy.Type), policy)
 

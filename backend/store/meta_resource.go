@@ -384,13 +384,19 @@ func buildMetaRegistryWhereClause(tableName string, find *FindMetaRegistryResour
 }
 
 func (s *Store) ListSublevelMetaRegistryResource(ctx context.Context, find *FindSubLevelMetaRegistryResourceMessage) ([]*MetaRegistryResource, error) {
+	if find == nil {
+		return nil, errors.New("a sub-level meta registry filter is required")
+	}
 	db := s.GetDB()
 
-	if find.LimitPreObjectType == 0 {
-		find.LimitPreObjectType = common.DefaultMetaSubLevelLimit
+	// The default is applied to a copy: the caller's filter is an input, and a
+	// reused filter must not come back carrying the store's default.
+	filter := *find
+	if filter.LimitPreObjectType == 0 {
+		filter.LimitPreObjectType = common.DefaultMetaSubLevelLimit
 	}
 
-	list, err := s.listSublevelMetaRegistryResourceImpl(ctx, db, find.ParentGUID, find.ObjectType, find.LimitPreObjectType, find.OffsetPreObjectType)
+	list, err := s.listSublevelMetaRegistryResourceImpl(ctx, db, filter.ParentGUID, filter.ObjectType, filter.LimitPreObjectType, filter.OffsetPreObjectType)
 	if err != nil {
 		return nil, err
 	}

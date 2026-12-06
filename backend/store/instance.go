@@ -51,24 +51,30 @@ type FindInstanceMessage struct {
 
 // GetInstance gets an instance by the resource_id.
 func (s *Store) GetInstance(ctx context.Context, find *FindInstanceMessage) (*InstanceMessage, error) {
+	if find == nil {
+		return nil, errors.New("an instance filter is required")
+	}
 	if find.ResourceID != nil {
 		if v, ok := s.instanceCache.Get(getInstanceCacheKey(*find.ResourceID)); ok && !s.cacheDisabled {
 			return v, nil
 		}
 	}
 
+	// The copy keeps GetInstance's ShowDeleted concern out of the caller's
+	// filter; a caller that reuses the value must not inherit it.
+	filter := *find
 	// We will always return the resource regardless of its deleted state.
-	find.ShowDeleted = true
+	filter.ShowDeleted = true
 
-	instances, err := s.ListInstances(ctx, find)
+	instances, err := s.ListInstances(ctx, &filter)
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to list instances with find instance message %+v", find)
+		return nil, errors.Wrapf(err, "failed to list instances with find instance message %+v", &filter)
 	}
 	if len(instances) == 0 {
 		return nil, nil
 	}
 	if len(instances) > 1 {
-		return nil, errors.Errorf("find %d instances with find instance message %+v, expected 1", len(instances), find)
+		return nil, errors.Errorf("find %d instances with find instance message %+v, expected 1", len(instances), &filter)
 	}
 
 	instance := instances[0]
@@ -265,7 +271,7 @@ func (s *Store) listInstanceImpl(ctx context.Context, q Queryer, find *FindInsta
 	if filter := find.Filter; filter != nil {
 		where = append(where, filter.Where)
 		args = append(args, filter.Args...)
-		if hasHostPortFilter(filter.Where) {
+		if filter.NeedsDataSourcesJoin {
 			joinDSQuery = "CROSS JOIN jsonb_array_elements(instance.metadata -> 'dataSources') AS ds"
 		}
 	}
@@ -340,10 +346,6 @@ func (s *Store) listInstanceImpl(ctx context.Context, q Queryer, find *FindInsta
 	}
 
 	return instanceMessages, nil
-}
-
-func hasHostPortFilter(where string) bool {
-	return strings.Contains(where, "ds ->> 'host'") || strings.Contains(where, "ds ->> 'port'")
 }
 
 var countActivateInstanceQuery = "SELECT COUNT(1) FROM instance WHERE (metadata ? 'activation') AND (metadata->>'activation')::boolean = TRUE AND deleted = FALSE"

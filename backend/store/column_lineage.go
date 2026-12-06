@@ -284,6 +284,9 @@ func (s *Store) FindColumnLineageWithContradictedColumnClaim(ctx context.Context
 }
 
 func (s *Store) ListColumnLineage(ctx context.Context, find *FindColumnLineageMessage) ([]*ColumnLineage, error) {
+	if find == nil {
+		return nil, errors.New("a column lineage filter is required")
+	}
 	where, args := []string{"TRUE"}, []any{}
 
 	if v := find.MetaGUID; v != nil {

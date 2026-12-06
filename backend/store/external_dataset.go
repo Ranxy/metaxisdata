@@ -106,6 +106,9 @@ func (s *Store) GetExternalDataset(ctx context.Context, find *FindExternalDatase
 
 // ListExternalDataset returns external datasets matching the filter.
 func (s *Store) ListExternalDataset(ctx context.Context, find *FindExternalDatasetMessage) ([]*ExternalDatasetMessage, error) {
+	if find == nil {
+		return nil, errors.New("an external dataset filter is required")
+	}
 	where, args := []string{"TRUE"}, []any{}
 	if find.GUID != nil {
 		where, args = append(where, fmt.Sprintf("guid = $%d", len(args)+1)), append(args, *find.GUID)

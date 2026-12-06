@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -27,6 +28,36 @@ func TestClampMaxOpenConns(t *testing.T) {
 			t.Parallel()
 			// 0 would be interpreted by database/sql as "unlimited".
 			require.Equal(t, tt.want, clampMaxOpenConns(tt.maxConns, tt.reservedConns))
+		})
+	}
+}
+
+// Every reader that builds a WHERE clause from its filter dereferences it. A
+// nil filter used to panic deep inside the builder; one explicit policy keeps
+// the failure a caller error instead of a crash.
+func TestListReadersRejectANilFilter(t *testing.T) {
+	t.Parallel()
+
+	stores := &Store{}
+	ctx := context.Background()
+
+	tests := []struct {
+		name string
+		call func() error
+	}{
+		{name: "column lineage", call: func() error { _, err := stores.ListColumnLineage(ctx, nil); return err }},
+		{name: "OpenLineage run", call: func() error { _, err := stores.ListOpenLineageRun(ctx, nil); return err }},
+		{name: "OpenLineage task", call: func() error { _, err := stores.ListOpenLineageTask(ctx, nil); return err }},
+		{name: "external dataset", call: func() error { _, err := stores.ListExternalDataset(ctx, nil); return err }},
+		{name: "namespace mapping", call: func() error { _, err := stores.ListNamespaceMapping(ctx, nil); return err }},
+		{name: "LLM profile", call: func() error { _, err := stores.ListLLMProfiles(ctx, nil); return err }},
+		{name: "instance", call: func() error { _, err := stores.GetInstance(ctx, nil); return err }},
+		{name: "sub-level meta registry", call: func() error { _, err := stores.ListSublevelMetaRegistryResource(ctx, nil); return err }},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Error(t, tc.call())
 		})
 	}
 }
