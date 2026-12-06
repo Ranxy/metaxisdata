@@ -87,6 +87,12 @@ export interface MarkdownSelectionInfo {
 
 const HEADING_SELECTOR = "h1, h2, h3, h4, h5, h6";
 const MAX_QUOTE = 500;
+/** How long a locate waits for the lazy renderer's first commit. */
+const MARKDOWN_PAINT_TIMEOUT_MS = 2000;
+/** How long a locate waits for the renderer's asynchronous layout to settle. */
+const LAYOUT_SETTLE_TIMEOUT_MS = 600;
+/** How long the rendered document must keep its size before the wait ends. */
+const LAYOUT_SETTLE_STABLE_MS = 100;
 
 function normalizeQuote(value: string): string {
   return value.replace(/\s+/g, " ").trim().slice(0, MAX_QUOTE);
@@ -126,6 +132,73 @@ export function markdownOutline(root: HTMLElement): ReportOutlineItem[] {
       level: Number(heading.tagName.slice(1)) || 1,
       label,
     };
+  });
+}
+
+/**
+ * Resolves once the rendered document has text to anchor against, or false after
+ * `timeoutMs`. The markdown panel is a lazy chunk, and it can paint its first
+ * commit after its chunk promise has already resolved; a locate that ran before
+ * that paint would otherwise report the quote missing on a cold first load.
+ */
+export function waitForMarkdownPaint(
+  root: HTMLElement,
+  timeoutMs = MARKDOWN_PAINT_TIMEOUT_MS
+): Promise<boolean> {
+  const painted = (): boolean => (root.textContent ?? "").trim() !== "";
+  if (painted()) {
+    return Promise.resolve(true);
+  }
+  return new Promise((resolve) => {
+    const observer = new MutationObserver(() => {
+      if (!painted()) {
+        return;
+      }
+      observer.disconnect();
+      clearTimeout(timer);
+      resolve(true);
+    });
+    const timer = setTimeout(() => {
+      observer.disconnect();
+      resolve(false);
+    }, timeoutMs);
+    observer.observe(root, { childList: true, subtree: true });
+  });
+}
+
+/**
+ * Resolves once `element` stops resizing, or after `timeoutMs`. The lazy
+ * renderer measures its tables asynchronously, so the document keeps growing for
+ * a moment after its first paint; scrolling to a range before that settles
+ * leaves the quote below the viewport once the growth lands.
+ */
+export function waitForLayoutSettle(
+  element: HTMLElement,
+  timeoutMs = LAYOUT_SETTLE_TIMEOUT_MS,
+  stableMs = LAYOUT_SETTLE_STABLE_MS
+): Promise<void> {
+  if (typeof ResizeObserver === "undefined") {
+    // Without a layout engine there is nothing to wait for.
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    let stableTimer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (): void => {
+      observer.disconnect();
+      clearTimeout(capTimer);
+      if (stableTimer !== undefined) {
+        clearTimeout(stableTimer);
+      }
+      resolve();
+    };
+    const observer = new ResizeObserver(() => {
+      if (stableTimer !== undefined) {
+        clearTimeout(stableTimer);
+      }
+      stableTimer = setTimeout(finish, stableMs);
+    });
+    const capTimer = setTimeout(finish, timeoutMs);
+    observer.observe(element);
   });
 }
 

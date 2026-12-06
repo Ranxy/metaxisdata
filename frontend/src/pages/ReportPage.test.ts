@@ -5,6 +5,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
+import { preloadMarkdown } from "@/components/common/AsyncMarkdown";
 import { notify } from "@/lib/notify";
 import { i18n } from "@/locales";
 import {
@@ -59,6 +60,8 @@ vi.mock("@/api/report", async (importOriginal) => ({
 const markdownMocks = vi.hoisted(() => ({
   autoRender: true,
   release: undefined as (() => void) | undefined,
+  /** How long the stub takes to paint after its chunk resolves. */
+  paintDelayMs: 0,
 }));
 
 const downloadMocks = vi.hoisted(() => ({ downloadBlob: vi.fn() }));
@@ -99,6 +102,11 @@ vi.mock("@/components/common/AsyncMarkdown", async () => {
           await new Promise<void>((resolve) => {
             markdownMocks.release = resolve;
           });
+          if (markdownMocks.paintDelayMs > 0) {
+            await new Promise<void>((resolve) => {
+              setTimeout(resolve, markdownMocks.paintDelayMs);
+            });
+          }
           shown.value = true;
         });
         const rendered = computed(() =>
@@ -207,6 +215,7 @@ beforeEach(() => {
   desktopViewport = true;
   markdownMocks.autoRender = true;
   markdownMocks.release = undefined;
+  markdownMocks.paintDelayMs = 0;
   installMatchMedia();
   Element.prototype.scrollIntoView = scrollIntoView;
   mocks.listReportShareCandidates.mockResolvedValue([]);
@@ -645,7 +654,7 @@ describe("ReportPage annotations", () => {
     wrapper.unmount();
   });
 
-  it("shows the markdown outline in annotation mode and scrolls to a heading", async () => {
+  it("shows the markdown outline without entering annotation mode", async () => {
     mocks.getReport.mockResolvedValue(
       report(ReportViewer.MARKDOWN, ["read", "comment"])
     );
@@ -658,13 +667,8 @@ describe("ReportPage annotations", () => {
     });
     const wrapper = await mountPage();
 
-    const annotate = wrapper
-      .findAll("button")
-      .find((button) => button.text().trim() === "Annotate");
-    await annotate?.trigger("click");
-    await flushPromises();
-    await nextTick();
-
+    // Reading a long report is the outline's job; it does not wait for the
+    // reader to open the comment rail.
     const outline = wrapper.get("nav");
     expect(outline.attributes("aria-label")).toBe("Report outline");
     expect(outline.findAll("button").map((button) => button.text())).toEqual([
@@ -674,6 +678,34 @@ describe("ReportPage annotations", () => {
 
     await outline.findAll("button")[1].trigger("click");
     expect(scrollIntoView).toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it("fills the outline when the lazy markdown renderer paints", async () => {
+    markdownMocks.autoRender = false;
+    mocks.getReport.mockResolvedValue(report(ReportViewer.MARKDOWN, ["read"]));
+    mocks.getReportContent.mockResolvedValue({
+      bytes: new TextEncoder().encode(
+        "# Weekly quality\n\n## Overview\n\nAll good.\n\n### Details\n\nSome detail."
+      ),
+      contentType: "text/markdown",
+      sha256: "abc",
+    });
+    const wrapper = await mountPage();
+
+    // The renderer is a lazy chunk: the first paint has no headings yet, and the
+    // outline must arrive when it does instead of waiting for another interaction.
+    expect(wrapper.find("nav").exists()).toBe(false);
+    await preloadMarkdown();
+    await nextTick();
+    await flushPromises();
+
+    expect(
+      wrapper
+        .get("nav")
+        .findAll("button")
+        .map((button) => button.text())
+    ).toEqual(["§ 1 Overview", "§ 2 Details"]);
     wrapper.unmount();
   });
 
@@ -876,7 +908,7 @@ describe("ReportPage reader stability", () => {
     wrapper.unmount();
   });
 
-  it("measures the markdown quote after the reader's scroll settles", async () => {
+  it("keeps the markdown highlight on the quote while the reader scrolls", async () => {
     mocks.getReport.mockResolvedValue(
       report(ReportViewer.MARKDOWN, ["read", "comment"])
     );
@@ -891,34 +923,135 @@ describe("ReportPage reader stability", () => {
       items: [storedComment("r1", "c1", "Nice", "All good.", "md-1-overview")],
       nextPageToken: "",
     });
-    // The page's scroller is the layout's <main>, not the window, so the settle
-    // probe has to watch the located range: the smooth scroll animates it downward.
-    const rangeTop = { value: 20 };
-    const restoreRect = stubRangeRect(() => rangeTop.value);
-    Element.prototype.scrollIntoView = () => {
-      setTimeout(() => {
-        rangeTop.value = 480;
-      }, 80);
-    };
+    // The quote and the reading column ride the page's one scroller, so a scroll
+    // shifts both their viewport positions by the same amount.
+    const page = { rangeTop: 480, columnTop: 100 };
+    const restoreRect = stubRangeRect(() => page.rangeTop);
     try {
       const wrapper = await mountPage();
       await headingButton(wrapper, "Annotate")?.trigger("click");
       await flushPromises();
+      const quoteButton = () =>
+        wrapper
+          .findAll("button")
+          .find(
+            (button) => button.attributes("title") === "Go to the quoted text"
+          );
+      await quoteButton()?.trigger("click");
+      await flushPromises();
 
-      const quote = wrapper
-        .findAll("button")
-        .find(
-          (button) => button.attributes("title") === "Go to the quoted text"
-        );
-      await quote?.trigger("click");
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      await nextTick();
+      const column = wrapper.get("[data-markdown-highlight]").element
+        .parentElement as HTMLElement;
+      column.getBoundingClientRect = () =>
+        ({
+          left: 0,
+          top: page.columnTop,
+          width: 800,
+          height: 400,
+          right: 800,
+          bottom: page.columnTop + 400,
+          x: 0,
+          y: page.columnTop,
+          toJSON: () => ({}),
+        }) as DOMRect;
 
-      const overlay = wrapper.get("[data-markdown-highlight]");
-      expect(overlay.attributes("style")).toContain("top: 480px");
+      // The overlay is placed inside the reading column, not at a viewport
+      // position, so its offset is the distance to the column.
+      await quoteButton()?.trigger("click");
+      await flushPromises();
+      expect(
+        wrapper.get("[data-markdown-highlight]").attributes("style")
+      ).toContain("top: 380px");
+
+      // Scrolling moved the quote and the column together; the overlay stays on
+      // the quote instead of being left behind.
+      page.rangeTop = 780;
+      page.columnTop = 400;
+      await quoteButton()?.trigger("click");
+      await flushPromises();
+      expect(
+        wrapper.get("[data-markdown-highlight]").attributes("style")
+      ).toContain("top: 380px");
       wrapper.unmount();
     } finally {
       restoreRect();
+    }
+  });
+
+  it("re-measures the markdown highlight when the rendered document reflows", async () => {
+    mocks.getReport.mockResolvedValue(
+      report(ReportViewer.MARKDOWN, ["read", "comment"])
+    );
+    mocks.getReportContent.mockResolvedValue({
+      bytes: new TextEncoder().encode(
+        "# Weekly quality\n\n## Overview\n\nAll good."
+      ),
+      contentType: "text/markdown",
+      sha256: "abc",
+    });
+    mocks.listReportComments.mockResolvedValue({
+      items: [storedComment("r1", "c1", "Nice", "All good.", "md-1-overview")],
+      nextPageToken: "",
+    });
+    const page = { rangeTop: 480, columnTop: 100 };
+    const restoreRect = stubRangeRect(() => page.rangeTop);
+    const resizeCallbacks: Array<() => void> = [];
+    // jsdom has no layout engine; the fake lets the case move the quote and then
+    // report the resize the browser would report after the renderer settles.
+    const original = globalThis.ResizeObserver;
+    class FakeResizeObserver {
+      constructor(callback: () => void) {
+        resizeCallbacks.push(callback);
+      }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    globalThis.ResizeObserver =
+      FakeResizeObserver as unknown as typeof ResizeObserver;
+    try {
+      const wrapper = await mountPage();
+      await headingButton(wrapper, "Annotate")?.trigger("click");
+      await flushPromises();
+      const quoteButton = () =>
+        wrapper
+          .findAll("button")
+          .find(
+            (button) => button.attributes("title") === "Go to the quoted text"
+          );
+      await quoteButton()?.trigger("click");
+      await flushPromises();
+
+      const overlay = wrapper.get("[data-markdown-highlight]");
+      const column = overlay.element.parentElement as HTMLElement;
+      column.getBoundingClientRect = () =>
+        ({
+          left: 0,
+          top: page.columnTop,
+          width: 800,
+          height: 400,
+          right: 800,
+          bottom: page.columnTop + 400,
+          x: 0,
+          y: page.columnTop,
+          toJSON: () => ({}),
+        }) as DOMRect;
+
+      // The tables above the quote grew as the renderer measured them, pushing
+      // the quote 300px further down inside the column.
+      page.rangeTop = 780;
+      for (const callback of resizeCallbacks) {
+        callback();
+      }
+      await nextTick();
+
+      expect(
+        wrapper.get("[data-markdown-highlight]").attributes("style")
+      ).toContain("top: 680px");
+      wrapper.unmount();
+    } finally {
+      restoreRect();
+      globalThis.ResizeObserver = original;
     }
   });
 
@@ -943,6 +1076,42 @@ describe("ReportPage reader stability", () => {
     try {
       const wrapper = await mountPage("/reports/ws/r1#comment-c1");
       await new Promise((resolve) => setTimeout(resolve, 300));
+      await flushPromises();
+
+      expect(info).not.toHaveBeenCalled();
+      expect(wrapper.find("[data-markdown-highlight]").exists()).toBe(true);
+      wrapper.unmount();
+    } finally {
+      restoreRect();
+      info.mockRestore();
+    }
+  });
+
+  it("waits for the renderer's first paint before calling a deep-linked quote missing", async () => {
+    markdownMocks.autoRender = false;
+    // The real panel can commit its first paint a moment after its chunk
+    // resolves; a retry one tick after the chunk therefore still meets an empty
+    // document. This is what a cold first load after a deploy looks like.
+    markdownMocks.paintDelayMs = 50;
+    mocks.getReport.mockResolvedValue(
+      report(ReportViewer.MARKDOWN, ["read", "comment"])
+    );
+    mocks.getReportContent.mockResolvedValue({
+      bytes: new TextEncoder().encode(
+        "# Weekly quality\n\n## Overview\n\nAll good."
+      ),
+      contentType: "text/markdown",
+      sha256: "abc",
+    });
+    mocks.listReportComments.mockResolvedValue({
+      items: [storedComment("r1", "c1", "Nice", "All good.")],
+      nextPageToken: "",
+    });
+    const restoreRect = stubRangeRect(() => 20);
+    const info = vi.spyOn(notify, "info");
+    try {
+      const wrapper = await mountPage("/reports/ws/r1#comment-c1");
+      await new Promise((resolve) => setTimeout(resolve, 400));
       await flushPromises();
 
       expect(info).not.toHaveBeenCalled();

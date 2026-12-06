@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   anchorForMarkdownSelection,
   locateMarkdownAnchor,
   markdownOutline,
   prepareReportMarkdown,
+  waitForLayoutSettle,
+  waitForMarkdownPaint,
 } from "./reportMarkdown";
 
 describe("prepareReportMarkdown", () => {
@@ -496,5 +498,114 @@ describe("locateMarkdownAnchor", () => {
     const located = locateMarkdownAnchor(root, { quote: "   " });
     expect(located.range).toBeUndefined();
     root.remove();
+  });
+});
+
+describe("waitForMarkdownPaint", () => {
+  it("resolves at once when the rendered document already has text", async () => {
+    const root = document.createElement("div");
+    root.textContent = "All good.";
+
+    await expect(waitForMarkdownPaint(root)).resolves.toBe(true);
+  });
+
+  it("resolves when the lazy renderer paints after the wait starts", async () => {
+    const root = document.createElement("div");
+    const painted = waitForMarkdownPaint(root);
+    const paragraph = document.createElement("p");
+    paragraph.textContent = "All good.";
+    root.append(paragraph);
+
+    await expect(painted).resolves.toBe(true);
+  });
+
+  it("gives up when nothing paints before the timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      const root = document.createElement("div");
+      const painted = waitForMarkdownPaint(root, 50);
+      vi.advanceTimersByTime(60);
+
+      await expect(painted).resolves.toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("waitForLayoutSettle", () => {
+  it("resolves at once where the platform has no resize observer", async () => {
+    const element = document.createElement("div");
+
+    await expect(waitForLayoutSettle(element)).resolves.toBeUndefined();
+  });
+
+  it("resolves once the rendered document stops resizing", async () => {
+    vi.useFakeTimers();
+    const callbacks: Array<() => void> = [];
+    const original = globalThis.ResizeObserver;
+    class FakeResizeObserver {
+      constructor(callback: () => void) {
+        callbacks.push(callback);
+      }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    globalThis.ResizeObserver =
+      FakeResizeObserver as unknown as typeof ResizeObserver;
+    try {
+      const element = document.createElement("div");
+      let settled = false;
+      const pending = waitForLayoutSettle(element, 500, 50).then(() => {
+        settled = true;
+      });
+      const notify = (): void => callbacks[0]?.();
+      notify();
+      await vi.advanceTimersByTimeAsync(30);
+      expect(settled).toBe(false);
+      notify();
+      await vi.advanceTimersByTimeAsync(40);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(20);
+      expect(settled).toBe(true);
+      await pending;
+    } finally {
+      globalThis.ResizeObserver = original;
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives up when the document keeps resizing", async () => {
+    vi.useFakeTimers();
+    const callbacks: Array<() => void> = [];
+    const original = globalThis.ResizeObserver;
+    class FakeResizeObserver {
+      constructor(callback: () => void) {
+        callbacks.push(callback);
+      }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    globalThis.ResizeObserver =
+      FakeResizeObserver as unknown as typeof ResizeObserver;
+    try {
+      const element = document.createElement("div");
+      let settled = false;
+      const pending = waitForLayoutSettle(element, 100, 50).then(() => {
+        settled = true;
+      });
+      callbacks[0]?.();
+      for (let index = 0; index < 5; index += 1) {
+        await vi.advanceTimersByTimeAsync(20);
+        callbacks[0]?.();
+      }
+      expect(settled).toBe(true);
+      await pending;
+    } finally {
+      globalThis.ResizeObserver = original;
+      vi.useRealTimers();
+    }
   });
 });

@@ -145,12 +145,13 @@
 
       <template v-if="report">
         <div class="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row">
-          <!-- The outline only exists in annotation mode; the reading column
-               keeps its own max width on every other surface. -->
+          <!-- The outline belongs to reading a markdown report, not to
+               annotation: a long report is navigable whether or not the
+               comment rail is open. -->
           <ReportOutline
-            v-if="annotate && isMarkdown"
+            v-if="isMarkdown"
             :items="outline"
-            class="hidden w-56 shrink-0 xl:sticky xl:top-4 xl:block xl:self-start"
+            class="hidden w-56 shrink-0 xl:sticky xl:top-4 xl:block xl:max-h-[calc(100dvh-2rem)] xl:overflow-y-auto xl:self-start"
             @select="scrollToOutline"
           />
 
@@ -160,7 +161,8 @@
           >
             <div
               v-if="isMarkdown"
-              class="mx-auto w-full max-w-4xl"
+              ref="markdownFrame"
+              class="relative mx-auto w-full max-w-4xl"
             >
               <Card>
                 <CardContent
@@ -181,6 +183,19 @@
                   />
                 </CardContent>
               </Card>
+
+              <!-- A located markdown quote is highlighted in the page, not in
+                   the rendered DOM: wrapping or replacing nodes would re-render
+                   the report and lose the reader's place. The overlay is
+                   positioned inside the reading column, so it scrolls with the
+                   text it marks instead of staying at a viewport position. -->
+              <div
+                v-if="markdownHighlight !== undefined"
+                data-markdown-highlight
+                class="pointer-events-none absolute z-10 rounded-sm bg-primary/20 ring-2 ring-primary/50"
+                :style="markdownHighlightStyle"
+                aria-hidden="true"
+              />
             </div>
 
             <!-- The report's own bytes in a sandboxed iframe; the viewer fetches
@@ -281,17 +296,6 @@
             class="h-4 w-4"
           />
         </Button>
-
-        <!-- A located markdown quote is highlighted in the page, not in the
-             rendered DOM: wrapping or replacing nodes would re-render the
-             report and lose the reader's place. -->
-        <div
-          v-if="markdownHighlight !== undefined"
-          data-markdown-highlight
-          class="pointer-events-none fixed z-20 rounded-sm bg-primary/20 ring-2 ring-primary/50"
-          :style="markdownHighlightStyle"
-          aria-hidden="true"
-        />
       </template>
     </PageState>
 
@@ -386,6 +390,8 @@ import {
   markdownOutline,
   prepareReportMarkdown,
   type ReportOutlineItem,
+  waitForLayoutSettle,
+  waitForMarkdownPaint,
 } from "@/lib/reportMarkdown";
 import {
   type Report,
@@ -430,6 +436,14 @@ interface HtmlViewerApi {
   scrollTo: (x: number, y: number) => void;
 }
 
+/** A rectangle in the reading column's own coordinates. */
+interface MarkdownHighlightBox {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -462,10 +476,15 @@ const includeResolved = ref(false);
 const pendingAnchor = ref<ReportAnchor>();
 const pendingQuote = ref<string>();
 const commentBusy = ref(false);
-const markdownHighlight = ref<DOMRect>();
+/** The located markdown quote's box in the reading column's own coordinates. */
+const markdownHighlight = ref<MarkdownHighlightBox>();
 const htmlHighlight = ref<ReportHtmlRect>();
+/** The located quote, kept while the highlight shows so a reflow can re-measure it. */
+let markdownHighlightRange: Range | undefined;
+let markdownHighlightObserver: ResizeObserver | undefined;
 
 const markdownContent = ref<ComponentPublicInstance | HTMLElement | null>(null);
+const markdownFrame = ref<HTMLElement | null>(null);
 const commentsAside = ref<InstanceType<typeof ReportCommentsAside>>();
 const htmlViewer = ref<HtmlViewerApi>();
 
@@ -477,8 +496,6 @@ let commentsTicket = 0;
 /** The report whose first comment page is already loaded, for the lazy load. */
 let commentsReport = "";
 
-/** Smooth scrolling can outlast the measurement; this is the fallback cap. */
-const SCROLL_SETTLE_TIMEOUT_MS = 600;
 /** Selection changes arrive in a burst while a touch drag grows a range. */
 const SELECTION_DEBOUNCE_MS = 150;
 /**
@@ -493,21 +510,6 @@ let selectionTimer: ReturnType<typeof setTimeout> | undefined;
 /** The bytes already fetched for the preview, reused by a download. */
 let contentBytes: Uint8Array | undefined;
 let highlightTimer: ReturnType<typeof setTimeout> | undefined;
-/** The range-settle probe of an in-flight locate; cleared on unmount. */
-let scrollSettleTimer: ReturnType<typeof setTimeout> | undefined;
-let scrollSettlePoller: ReturnType<typeof setInterval> | undefined;
-
-/** Stops the settle probe. The promise it belongs to simply never resolves. */
-function cancelScrollSettle(): void {
-  if (scrollSettleTimer !== undefined) {
-    clearTimeout(scrollSettleTimer);
-    scrollSettleTimer = undefined;
-  }
-  if (scrollSettlePoller !== undefined) {
-    clearInterval(scrollSettlePoller);
-    scrollSettlePoller = undefined;
-  }
-}
 
 const name = computed(() =>
   reportName(
@@ -588,17 +590,31 @@ const outline = ref<ReportOutlineItem[]>([]);
 
 /**
  * The outline is derived from the rendered document, not the markdown source,
- * so it waits one tick for the panel to paint. Recomputing on annotate covers a
- * report whose markdown chunk finished loading after the content watcher ran.
+ * so it waits one tick for the panel to paint. The markdown renderer is a lazy
+ * chunk, so the headings can still arrive after that first paint: observing the
+ * column is what makes the outline appear without the reader doing something
+ * that forces a recompute.
  */
-async function refreshOutline(): Promise<void> {
-  await nextTick();
-  const root = markdownRoot.value;
-  outline.value =
-    isMarkdown.value && root !== undefined ? markdownOutline(root) : [];
+let outlineObserver: MutationObserver | undefined;
+
+function observeOutline(root: HTMLElement | undefined): void {
+  outlineObserver?.disconnect();
+  outlineObserver = undefined;
+  if (root === undefined) {
+    return;
+  }
+  outlineObserver = new MutationObserver(() => void refreshOutline());
+  outlineObserver.observe(root, { childList: true, subtree: true });
 }
 
-watch([displayContent, report, annotate], () => void refreshOutline(), {
+async function refreshOutline(): Promise<void> {
+  await nextTick();
+  const root = isMarkdown.value ? markdownRoot.value : undefined;
+  outline.value = root === undefined ? [] : markdownOutline(root);
+  observeOutline(root);
+}
+
+watch([displayContent, report], () => void refreshOutline(), {
   flush: "post",
 });
 
@@ -755,7 +771,7 @@ function resetAnnotationState(): void {
   focusedHash = "";
   clearPendingSelection();
   htmlHighlight.value = undefined;
-  markdownHighlight.value = undefined;
+  clearMarkdownHighlight();
   clearHighlightTimer();
 }
 
@@ -1213,46 +1229,32 @@ async function resolveComment(
 }
 
 /**
- * Resolves once the located range stops moving. `scrollIntoView` animates that
- * range, and the highlight is a fixed overlay measured from the viewport, so
- * measuring before the animation finishes puts the highlight where the text used
- * to be. The probe watches the range itself: the page's only scroller is the
- * layout's `<main>`, whose scroll position is not `window.scrollY`.
+ * The located quote's box in the reading column's own coordinates. Measuring
+ * against the column, not the viewport, is what keeps the overlay on the text
+ * while the reader scrolls: the quote and the column move together. The scroll
+ * that located the quote can still be animating; its offset cancels out either
+ * way.
  */
-function waitForRangeSettle(
-  range: Range,
-  timeoutMs = SCROLL_SETTLE_TIMEOUT_MS
-): Promise<void> {
-  return new Promise((resolve) => {
-    // A second locate replaces the first probe: the newest highlight wins and no
-    // timer outlives the component.
-    cancelScrollSettle();
-    const finish = (): void => {
-      cancelScrollSettle();
-      resolve();
-    };
-    if (typeof range.getBoundingClientRect !== "function") {
-      // Without layout there is nothing to wait for; measure once.
-      finish();
-      return;
-    }
-    let last = Number.NaN;
-    let stable = 0;
-    const markSettled = (): void => {
-      const top = range.getBoundingClientRect().top;
-      if (top !== last) {
-        last = top;
-        stable = 0;
-        return;
-      }
-      stable += 1;
-      if (stable >= 2) {
-        finish();
-      }
-    };
-    scrollSettleTimer = setTimeout(finish, timeoutMs);
-    scrollSettlePoller = setInterval(markSettled, 50);
-  });
+function markdownHighlightBox(range: Range): MarkdownHighlightBox | undefined {
+  const frame = markdownFrame.value;
+  if (frame === null || typeof range.getBoundingClientRect !== "function") {
+    return undefined;
+  }
+  const rect = range.getBoundingClientRect();
+  if (rect.width === 0 && rect.height === 0) {
+    // The range's nodes were replaced by a re-render: there is nothing left to
+    // mark, and a zero-size box would sit in the column's top-left corner.
+    return undefined;
+  }
+  const base = frame.getBoundingClientRect();
+  // An absolutely positioned child is placed from the column's padding box,
+  // which starts inside its border; `clientLeft`/`clientTop` are that border.
+  return {
+    left: rect.left - base.left - frame.clientLeft,
+    top: rect.top - base.top - frame.clientTop,
+    width: rect.width,
+    height: rect.height,
+  };
 }
 
 /** Locate a comment's anchor and highlight it in the reader. */
@@ -1274,18 +1276,22 @@ async function locateComment(comment: ReportComment): Promise<void> {
     let located = locateMarkdownAnchor(root, target);
     if (located.range === undefined) {
       // The renderer is a lazy chunk: a deep link can locate before its first
-      // paint. Waiting for the chunk and retrying once is what makes a cold-open
-      // notification land instead of reporting the quote missing.
+      // paint. Waiting for the chunk and for that first paint is what keeps a
+      // cold-open notification from reporting the quote missing.
       await preloadMarkdown();
       await nextTick();
+      await waitForMarkdownPaint(root);
+      // The renderer measures its tables asynchronously, so the document keeps
+      // growing for a moment after the paint; locating before it settles would
+      // scroll to where the quote used to be.
+      await waitForLayoutSettle(root);
       located = locateMarkdownAnchor(root, target);
     }
     if (located.range === undefined) {
       notify.info(t("report.comments.anchorMissing"));
       return;
     }
-    await waitForRangeSettle(located.range);
-    showMarkdownHighlight(located.range.getBoundingClientRect());
+    showMarkdownHighlight(located.range);
     return;
   }
   if (isHtml.value) {
@@ -1317,11 +1323,48 @@ async function locateComment(comment: ReportComment): Promise<void> {
   }
 }
 
-function showMarkdownHighlight(rect: DOMRect): void {
-  markdownHighlight.value = rect;
+/** Stops re-measuring the shown highlight; the highlight itself is untouched. */
+function stopTrackingMarkdownHighlight(): void {
+  markdownHighlightObserver?.disconnect();
+  markdownHighlightObserver = undefined;
+  markdownHighlightRange = undefined;
+}
+
+function clearMarkdownHighlight(): void {
+  stopTrackingMarkdownHighlight();
+  markdownHighlight.value = undefined;
+}
+
+/** Shows the located quote's highlight and keeps it on the text while it shows. */
+function showMarkdownHighlight(range: Range): void {
+  stopTrackingMarkdownHighlight();
+  markdownHighlight.value = markdownHighlightBox(range);
+  if (markdownHighlight.value === undefined) {
+    return;
+  }
+  markdownHighlightRange = range;
+  // The rendered document settles after its first paint (the renderer measures
+  // its tables asynchronously), so a later reflow would move the quote out from
+  // under an absolutely positioned box; re-measure whenever the column resizes.
+  const frame = markdownFrame.value;
+  if (frame !== null && typeof ResizeObserver !== "undefined") {
+    markdownHighlightObserver = new ResizeObserver(() => {
+      const current = markdownHighlightRange;
+      if (current === undefined) {
+        return;
+      }
+      const box = markdownHighlightBox(current);
+      if (box === undefined) {
+        clearMarkdownHighlight();
+        return;
+      }
+      markdownHighlight.value = box;
+    });
+    markdownHighlightObserver.observe(frame);
+  }
   clearHighlightTimer();
   highlightTimer = setTimeout(() => {
-    markdownHighlight.value = undefined;
+    clearMarkdownHighlight();
   }, 4000);
 }
 
@@ -1451,7 +1494,9 @@ onMounted(() => void load());
 
 onBeforeUnmount(() => {
   clearHighlightTimer();
-  cancelScrollSettle();
+  stopTrackingMarkdownHighlight();
+  outlineObserver?.disconnect();
+  outlineObserver = undefined;
   if (typeof document !== "undefined") {
     document.removeEventListener("selectionchange", onSelectionChange);
   }
