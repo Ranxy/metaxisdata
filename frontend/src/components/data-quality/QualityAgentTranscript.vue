@@ -201,15 +201,10 @@
           />
           <!-- A report is a durable document, not message text: the card is the
                way into its own page, and the message body stays as delivered. -->
-          <ReportCard
-            v-for="report in row.message.reports"
-            :key="report.name"
-            :report="report"
+          <QualityAgentDeliveredContent
+            :reports="row.message.reports"
+            :attachments="row.message.attachments"
             @open="openReport"
-          />
-          <QualityAgentFileList
-            v-if="row.message.attachments.length > 0"
-            :files="row.message.attachments"
           />
           <QualityAgentToolCall
             v-for="call in row.message.toolCalls"
@@ -261,9 +256,8 @@ import { type ComponentPublicInstance, computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRouter } from "vue-router";
 import { AsyncMarkdown } from "@/components/common/AsyncMarkdown";
-import QualityAgentFileList from "@/components/data-quality/QualityAgentFileList.vue";
+import QualityAgentDeliveredContent from "@/components/data-quality/QualityAgentDeliveredContent.vue";
 import QualityAgentToolCall from "@/components/data-quality/QualityAgentToolCall.vue";
-import ReportCard from "@/components/report/ReportCard.vue";
 import { Badge } from "@/components/ui/badge";
 import {
   Collapsible,

@@ -245,15 +245,10 @@
                         />
                         <!-- A published report is a durable document, not message
                              text: the card is the way into its own preview page. -->
-                        <ReportCard
-                          v-for="report in message.reports"
-                          :key="report.name"
-                          :report="report"
+                        <QualityAgentDeliveredContent
+                          :reports="message.reports"
+                          :attachments="message.attachments"
                           @open="openPublishedReport"
-                        />
-                        <QualityAgentFileList
-                          v-if="message.attachments.length > 0"
-                          :files="message.attachments"
                         />
                       </div>
                     </div>
@@ -576,7 +571,7 @@
                       variant="outline"
                       size="sm"
                       class="mt-1"
-                      @click="openReport(report)"
+                      @click="openPatrolReport(report)"
                     >
                       {{ t("qualityAgent.reportView") }}
                     </Button>
@@ -819,12 +814,11 @@ import QualityAgentAnswerBubble from "@/components/data-quality/QualityAgentAnsw
 import QualityAgentAskCard from "@/components/data-quality/QualityAgentAskCard.vue";
 import QualityAgentBreadcrumb from "@/components/data-quality/QualityAgentBreadcrumb.vue";
 import QualityAgentCaseActivity from "@/components/data-quality/QualityAgentCaseActivity.vue";
+import QualityAgentDeliveredContent from "@/components/data-quality/QualityAgentDeliveredContent.vue";
 import QualityAgentDismissBubble from "@/components/data-quality/QualityAgentDismissBubble.vue";
-import QualityAgentFileList from "@/components/data-quality/QualityAgentFileList.vue";
 import QualityAgentSubagentList from "@/components/data-quality/QualityAgentSubagentList.vue";
 import QualityAgentTabs from "@/components/data-quality/QualityAgentTabs.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
-import ReportCard from "@/components/report/ReportCard.vue";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -1719,7 +1713,7 @@ async function loadReports() {
  * A report with a durable artifact opens its own page; only a legacy row that
  * carries no report id still needs the inline markdown dialog.
  */
-function openReport(report: QualityAgentReport) {
+function openPatrolReport(report: QualityAgentReport) {
   if (report.report !== "") {
     void router.push(reportRoute(report.report));
     return;
