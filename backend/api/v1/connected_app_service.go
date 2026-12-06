@@ -82,9 +82,9 @@ func (s *ConnectedAppService) ListConnectedApps(ctx context.Context, req *connec
 	if err != nil {
 		return nil, err
 	}
-	canReadUsers, err := s.iam.CheckPermission(ctx, permission.UsersGet, caller)
+	canReadUsers, err := s.callerCanReadUsers(ctx, caller)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check the users read permission"))
+		return nil, err
 	}
 
 	grants, err := s.stores.ListConnectedApps(ctx, &store.FindOAuthGrantMessage{
@@ -159,11 +159,22 @@ func (s *ConnectedAppService) RevokeConnectedApp(ctx context.Context, req *conne
 		// answering NotFound would report the write as failed.
 		revoked = connectedAppRevokedSnapshot(grant, now)
 	}
-	canReadUsers, err := s.iam.CheckPermission(ctx, permission.UsersGet, caller)
+	canReadUsers, err := s.callerCanReadUsers(ctx, caller)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check the users read permission"))
+		return nil, err
 	}
 	return connect.NewResponse(convertConnectedApp(revoked, now, s.currentMCPResource(ctx), canReadUsers || revoked.UserID == caller.ID)), nil
+}
+
+// callerCanReadUsers reports whether the caller may see a connection's owner
+// email. Both the list and the revoke response derive it, and an IAM failure is
+// an internal error rather than a denial.
+func (s *ConnectedAppService) callerCanReadUsers(ctx context.Context, caller *store.UserMessage) (bool, error) {
+	canRead, err := s.iam.CheckPermission(ctx, permission.UsersGet, caller)
+	if err != nil {
+		return false, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check the users read permission"))
+	}
+	return canRead, nil
 }
 
 // currentMCPResource returns the deployment's MCP resource identifier, or an

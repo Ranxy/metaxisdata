@@ -101,7 +101,7 @@ func (s *RoleService) UpdateRole(ctx context.Context, request *connect.Request[v
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	if store.IsPredefinedRole(roleID) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("role %q is predefined and read-only", roleID))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("role %q is predefined and read-only", roleID))
 	}
 	if request.Msg.GetUpdateMask() == nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("update_mask must be set"))
@@ -143,7 +143,7 @@ func (s *RoleService) DeleteRole(ctx context.Context, request *connect.Request[v
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	if store.IsPredefinedRole(roleID) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("role %q is predefined and read-only", roleID))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("role %q is predefined and read-only", roleID))
 	}
 	role, err := s.store.GetRole(ctx, &store.FindRoleMessage{ResourceID: &roleID})
 	if err != nil {
