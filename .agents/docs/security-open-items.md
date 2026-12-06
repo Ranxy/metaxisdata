@@ -23,7 +23,6 @@ Deliberate trade-offs that look like bugs are not listed here — open signup, t
 
 | `backend/runner/maintenance/report.go` — `backfillPatrolReports` | a patrol row keeps `body_markdown` forever and `quality_agent_report.report_id` is `ON DELETE SET NULL`, so a reclaimed patrol artifact is rebuilt from the deleted markdown and reappears as a live SYSTEM report | a report a user deleted for good comes back (and the copy doubles patrol storage) | clear `body_markdown` when the backfill links the artifact, or write a tombstone the backfill respects |
 | `backend/store/report.go` — `DeleteUndeliveredSystemReports` | the reclaimer anti-joins the delivery and patrol tables only, so a crash-window SYSTEM report that was already shared, publicly linked or commented on is hard-deleted with its shares/comments | a reader can hold a link or thread to a report the reclaimer removes; the row is not deleted by a person | add `NOT EXISTS` anti-joins on `report_share`, `report_share_link` and `report_comment`, or require the row to be unowned |
-| `backend/store/policy.go` — `PatchWorkspaceIamPolicy` | the bootstrap policy writer upserts bindings without the group/role `FOR SHARE` locks the current writers take; only `allUsers` reaches it today | a future caller naming a group reopens the group-delete race for that path | take the same locks when a member is a group, or keep the writer unreachable for groups |
 
 ## Re-checking an item
 
