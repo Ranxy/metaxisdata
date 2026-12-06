@@ -97,11 +97,7 @@ func (s *DatabaseService) ListManualSQLs(ctx context.Context, req *connect.Reque
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrap(err, "invalid parent"))
 	}
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:   req.Msg.GetPageToken(),
-		limit:   int(req.Msg.GetPageSize()),
-		maximum: 1000,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), 1000, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -151,11 +147,7 @@ func (s *DatabaseService) SearchManualSQL(ctx context.Context, req *connect.Requ
 	if query == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("query is required"))
 	}
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:   req.Msg.GetPageToken(),
-		limit:   int(req.Msg.GetPageSize()),
-		maximum: 1000,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), 1000, 0)
 	if err != nil {
 		return nil, err
 	}

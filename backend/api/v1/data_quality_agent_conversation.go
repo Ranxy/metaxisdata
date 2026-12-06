@@ -527,12 +527,7 @@ func (s *DataQualityService) ListQualityAgentConversationMessages(ctx context.Co
 	if (afterSeq > 0 || beforeSeq > 0) && req.Msg.GetPageToken() != "" {
 		return nil, connectErrorInvalid("page_token cannot be combined with after_seq or before_seq")
 	}
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:        req.Msg.GetPageToken(),
-		limit:        int(req.Msg.GetPageSize()),
-		maximum:      qualityListMaximum,
-		defaultLimit: qualityDefaultPageSize,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), qualityListMaximum, qualityDefaultPageSize)
 	if err != nil {
 		return nil, err
 	}

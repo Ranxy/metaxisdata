@@ -278,11 +278,7 @@ func (s *DataQualityService) ListQualityContractRevisions(ctx context.Context, r
 	if targetGUID == "" {
 		return nil, connectErrorInvalid("target_guid is required")
 	}
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:   req.Msg.GetPageToken(),
-		limit:   int(req.Msg.GetPageSize()),
-		maximum: qualityListMaximum,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), qualityListMaximum, 0)
 	if err != nil {
 		return nil, err
 	}

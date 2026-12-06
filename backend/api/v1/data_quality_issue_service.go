@@ -45,12 +45,7 @@ func (s *DataQualityService) ListQualityIssues(ctx context.Context, req *connect
 	if err != nil {
 		return nil, err
 	}
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:        req.Msg.GetPageToken(),
-		limit:        int(req.Msg.GetPageSize()),
-		maximum:      qualityListMaximum,
-		defaultLimit: qualityDefaultPageSize,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), qualityListMaximum, qualityDefaultPageSize)
 	if err != nil {
 		return nil, err
 	}
@@ -397,12 +392,7 @@ func (s *DataQualityService) ListQualitySuggestions(ctx context.Context, req *co
 	if err != nil {
 		return nil, err
 	}
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:        req.Msg.GetPageToken(),
-		limit:        int(req.Msg.GetPageSize()),
-		maximum:      qualityListMaximum,
-		defaultLimit: qualityDefaultPageSize,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), qualityListMaximum, qualityDefaultPageSize)
 	if err != nil {
 		return nil, err
 	}

@@ -69,12 +69,7 @@ func (s *DataQualityService) ListQualityAgentSessions(ctx context.Context, req *
 	if err != nil {
 		return nil, err
 	}
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:        req.Msg.GetPageToken(),
-		limit:        int(req.Msg.GetPageSize()),
-		maximum:      qualityListMaximum,
-		defaultLimit: qualityDefaultPageSize,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), qualityListMaximum, qualityDefaultPageSize)
 	if err != nil {
 		return nil, err
 	}
@@ -235,12 +230,7 @@ func (s *DataQualityService) ListQualityAgentSessionMessages(ctx context.Context
 	if (afterSeq > 0 || beforeSeq > 0) && req.Msg.GetPageToken() != "" {
 		return nil, connectErrorInvalid("page_token cannot be combined with after_seq or before_seq")
 	}
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:        req.Msg.GetPageToken(),
-		limit:        int(req.Msg.GetPageSize()),
-		maximum:      qualityListMaximum,
-		defaultLimit: qualityDefaultPageSize,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), qualityListMaximum, qualityDefaultPageSize)
 	if err != nil {
 		return nil, err
 	}

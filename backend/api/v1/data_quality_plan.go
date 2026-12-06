@@ -98,12 +98,7 @@ func (s *DataQualityService) ListQualityPlans(ctx context.Context, req *connect.
 	if err != nil {
 		return nil, err
 	}
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:        req.Msg.GetPageToken(),
-		limit:        int(req.Msg.GetPageSize()),
-		maximum:      200,
-		defaultLimit: 50,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), 200, 50)
 	if err != nil {
 		return nil, err
 	}
@@ -131,12 +126,7 @@ func (s *DataQualityService) ListQualityCoverageGaps(ctx context.Context, req *c
 	}
 	gaps := qualityCoverageGapsFromPlans(plans)
 
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:        req.Msg.GetPageToken(),
-		limit:        int(req.Msg.GetPageSize()),
-		maximum:      200,
-		defaultLimit: 50,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), 200, 50)
 	if err != nil {
 		return nil, err
 	}

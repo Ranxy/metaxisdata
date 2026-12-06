@@ -46,11 +46,7 @@ func (s *RoleService) GetRole(ctx context.Context, request *connect.Request[v1pb
 }
 
 func (s *RoleService) ListRoles(ctx context.Context, request *connect.Request[v1pb.ListRolesRequest]) (*connect.Response[v1pb.ListRolesResponse], error) {
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:   request.Msg.GetPageToken(),
-		limit:   int(request.Msg.GetPageSize()),
-		maximum: 1000,
-	})
+	offset, err := parsePage(request.Msg.GetPageToken(), request.Msg.GetPageSize(), 1000, 0)
 	if err != nil {
 		return nil, err
 	}

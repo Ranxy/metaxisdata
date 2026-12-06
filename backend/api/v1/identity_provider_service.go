@@ -53,12 +53,7 @@ func (s *IdentityProviderService) GetIdentityProvider(ctx context.Context, req *
 // the login page can render the SSO targets before a session exists; the client
 // secret is never part of the answer.
 func (s *IdentityProviderService) ListIdentityProviders(ctx context.Context, req *connect.Request[v1pb.ListIdentityProvidersRequest]) (*connect.Response[v1pb.ListIdentityProvidersResponse], error) {
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:        req.Msg.GetPageToken(),
-		limit:        int(req.Msg.GetPageSize()),
-		maximum:      1000,
-		defaultLimit: defaultSettingsPageSize,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), 1000, defaultSettingsPageSize)
 	if err != nil {
 		return nil, err
 	}
@@ -257,12 +252,7 @@ func (s *IdentityProviderService) ListIdentityProviderBindings(ctx context.Conte
 		find.PrincipalID = &userID
 	}
 
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:        req.Msg.GetPageToken(),
-		limit:        int(req.Msg.GetPageSize()),
-		maximum:      1000,
-		defaultLimit: defaultSettingsPageSize,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), 1000, defaultSettingsPageSize)
 	if err != nil {
 		return nil, err
 	}

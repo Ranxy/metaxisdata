@@ -61,12 +61,7 @@ func (s *ConnectedAppService) ListConnectedApps(ctx context.Context, req *connec
 		return nil, err
 	}
 
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:        req.Msg.GetPageToken(),
-		limit:        int(req.Msg.GetPageSize()),
-		maximum:      1000,
-		defaultLimit: connectedAppDefaultPageSize,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), 1000, connectedAppDefaultPageSize)
 	if err != nil {
 		return nil, err
 	}

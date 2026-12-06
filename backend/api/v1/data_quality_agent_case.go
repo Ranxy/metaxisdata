@@ -35,10 +35,7 @@ func (s *DataQualityService) ListQualityAgentCases(ctx context.Context, req *con
 	if err != nil {
 		return nil, err
 	}
-	offset, err := parseLimitAndOffset(&pageSize{
-		token: req.Msg.GetPageToken(), limit: int(req.Msg.GetPageSize()),
-		maximum: maxQualityAgentCasePageLimit, defaultLimit: qualityAgentCasePageLimit,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), maxQualityAgentCasePageLimit, qualityAgentCasePageLimit)
 	if err != nil {
 		return nil, err
 	}

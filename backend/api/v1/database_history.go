@@ -32,11 +32,7 @@ func (s *DatabaseService) ListMetadataHistory(ctx context.Context, req *connect.
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("meta_type is required"))
 	}
 
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:   req.Msg.GetPageToken(),
-		limit:   int(req.Msg.GetPageSize()),
-		maximum: 1000,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), 1000, 0)
 	if err != nil {
 		return nil, err
 	}

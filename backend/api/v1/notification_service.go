@@ -86,14 +86,9 @@ func (s *NotificationService) ListNotifications(ctx context.Context, req *connec
 		return nil, err
 	}
 
-	offset, err := parseLimitAndOffset(&pageSize{
-		token: req.Msg.GetPageToken(),
-		limit: int(req.Msg.GetPageSize()),
-		// One page of an inbox is small; the cap keeps a single read from
-		// materializing a year of messages.
-		maximum:      1000,
-		defaultLimit: defaultNotificationPageSize,
-	})
+	// One page of an inbox is small; the cap keeps a single read from
+	// materializing a year of messages.
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), 1000, defaultNotificationPageSize)
 	if err != nil {
 		return nil, err
 	}
