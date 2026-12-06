@@ -296,10 +296,10 @@ func (s *Store) listInstanceImpl(ctx context.Context, q Queryer, find *FindInsta
 		WHERE %s
 		ORDER BY resource_id`, joinDSQuery, strings.Join(where, " AND "))
 	if v := find.Limit; v != nil {
-		query += fmt.Sprintf(" LIMIT %d", *v)
+		query += fmt.Sprintf(" LIMIT %d", max(*v, 0))
 	}
 	if v := find.Offset; v != nil {
-		query += fmt.Sprintf(" OFFSET %d", *v)
+		query += fmt.Sprintf(" OFFSET %d", max(*v, 0))
 	}
 
 	// Resolve the cipher once for the whole page: the per-row lookup took the

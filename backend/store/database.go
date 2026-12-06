@@ -300,10 +300,10 @@ func buildListDatabaseQuery(find *FindDatabaseMessage) (string, []any) {
 		WHERE %s
 		ORDER BY db.instance, db.name`, strings.Join(where, " AND "))
 	if v := find.Limit; v != nil {
-		query += fmt.Sprintf(" LIMIT %d", *v)
+		query += fmt.Sprintf(" LIMIT %d", max(*v, 0))
 	}
 	if v := find.Offset; v != nil {
-		query += fmt.Sprintf(" OFFSET %d", *v)
+		query += fmt.Sprintf(" OFFSET %d", max(*v, 0))
 	}
 
 	return query, args

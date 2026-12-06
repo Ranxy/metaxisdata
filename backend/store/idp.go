@@ -174,10 +174,10 @@ func (s *Store) listIdentityProvidersImpl(ctx context.Context, q Queryer, find *
 		FROM idp
 		WHERE ` + strings.Join(where, " AND ") + ` ORDER BY id ASC`
 	if find.Limit != nil {
-		query += fmt.Sprintf(" LIMIT %d", *find.Limit)
+		query += fmt.Sprintf(" LIMIT %d", max(*find.Limit, 0))
 	}
 	if find.Offset != nil {
-		query += fmt.Sprintf(" OFFSET %d", *find.Offset)
+		query += fmt.Sprintf(" OFFSET %d", max(*find.Offset, 0))
 	}
 	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {

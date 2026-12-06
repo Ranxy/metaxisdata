@@ -204,10 +204,10 @@ func (s *Store) ListIdentityProviderBindings(ctx context.Context, find *FindIden
 		WHERE ` + strings.Join(where, " AND ") + `
 		ORDER BY binding.idp_resource_id ASC, binding.created_at ASC`
 	if find.Limit != nil {
-		query += fmt.Sprintf(" LIMIT %d", *find.Limit)
+		query += fmt.Sprintf(" LIMIT %d", max(*find.Limit, 0))
 	}
 	if find.Offset != nil {
-		query += fmt.Sprintf(" OFFSET %d", *find.Offset)
+		query += fmt.Sprintf(" OFFSET %d", max(*find.Offset, 0))
 	}
 	rows, err := s.GetDB().QueryContext(ctx, query, args...)
 	if err != nil {
