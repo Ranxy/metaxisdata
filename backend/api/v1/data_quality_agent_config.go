@@ -61,6 +61,7 @@ func (s *DataQualityService) UpdateQualityAgent(ctx context.Context, req *connec
 	if err != nil {
 		return nil, err
 	}
+	paths := req.Msg.GetUpdateMask().GetPaths()
 	if err := s.validateQualityAgentOwner(ctx, next.OwnerPrincipalID); err != nil {
 		return nil, err
 	}
@@ -76,10 +77,20 @@ func (s *DataQualityService) UpdateQualityAgent(ctx context.Context, req *connec
 	if err != nil {
 		return nil, err
 	}
+	// A report is delivered to the agent's owner, so its cards belong to the person
+	// reading the agent's conversation. An owner change moves the agent's reports
+	// with it; otherwise every card in the transferred history would open a report
+	// the new owner may not read. Running it whenever the field is in the mask (not
+	// only when the value changed) makes a retried request repair a transfer that
+	// failed after the agent row was written.
+	if updated.OwnerPrincipalID != nil && ownerFieldUpdated(paths) {
+		if err := s.store.ReassignQualityAgentReports(ctx, agent.ID, *updated.OwnerPrincipalID); err != nil {
+			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to move the agent's reports to its new owner"))
+		}
+	}
 	if err := s.store.ReplaceQualityAgentDatabases(ctx, agent.ID, nextDatabases); err != nil {
 		return nil, err
 	}
-	paths := req.Msg.GetUpdateMask().GetPaths()
 	updateName, updateDescription := len(paths) == 0, len(paths) == 0
 	for _, path := range paths {
 		switch path {
@@ -422,6 +433,20 @@ func applyQualityAgentUpdate(patch *v1pb.QualityAgent, current *store.QualityAge
 	}
 	config.ID = current.ID
 	return config, nextDatabases, nil
+}
+
+// ownerFieldUpdated reports whether the update mask may have changed the agent's
+// owner. An empty mask replaces every field, so it counts.
+func ownerFieldUpdated(paths []string) bool {
+	if len(paths) == 0 {
+		return true
+	}
+	for _, path := range paths {
+		if path == "owner" {
+			return true
+		}
+	}
+	return false
 }
 
 // qualityAgentOwnerOrAdmin is the caller check shared by the owner-manageable

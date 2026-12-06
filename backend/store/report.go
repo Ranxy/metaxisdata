@@ -388,6 +388,27 @@ func (s *Store) SetQualityAgentReportReportID(ctx context.Context, reportRowID i
 	return nil
 }
 
+// ReassignQualityAgentReports moves every report an agent produced to the person
+// who owns the agent now. A report published in the agent's owner conversation
+// is owned by that conversation's owner, so handing the agent to someone else
+// must move the delivered cards with it; otherwise every card in the old
+// history opens a report the new owner may not read.
+func (s *Store) ReassignQualityAgentReports(ctx context.Context, agentID int64, ownerPrincipalID int32) error {
+	if agentID <= 0 || ownerPrincipalID <= 0 {
+		return common.Errorf(common.Invalid, "an agent id and an owner principal are required")
+	}
+	if _, err := s.GetDB().ExecContext(ctx, `
+		UPDATE report
+		SET owner_principal_id = $2
+		WHERE agent_id = $1
+			AND source IN ($3, $4)
+			AND owner_principal_id IS DISTINCT FROM $2`,
+		agentID, ownerPrincipalID, ReportSourceAgent, ReportSourceSystem); err != nil {
+		return errors.Wrap(err, "failed to move the agent's reports to its new owner")
+	}
+	return nil
+}
+
 type reportScanner interface {
 	Scan(dest ...any) error
 }

@@ -9,7 +9,7 @@
 ## What it is
 
 A **report** is one immutable document: a title, a format (content type), the exact
-bytes a producer wrote, an owner snapshot, and optionally the agent and conversation
+bytes a producer wrote, an owner, and optionally the agent and conversation
 it came from. It is a first-class resource (`workspaces/{workspace}/reports/{report}`)
 because every product surface needs a stable identity: the conversation card, the
 report list, a shared link, a public link and a comment thread all address the same
@@ -113,6 +113,14 @@ The SQL predicate is the list-path implementation of the same rule, and an integ
 matrix (owner, direct share, group share, workspace-visible, deleted, another member's
 own) pins it so a widened predicate cannot pass unnoticed.
 
+- **Agent reports follow their agent's owner.** `publish_report` sets the owner
+  to the agent's owner at publish time; when an administrator reassigns the agent
+  (`UpdateQualityAgent` with `owner` in the mask), that write moves every report
+  the agent produced (`source` AGENT/SYSTEM with its `agent_id`) to the new owner
+  in the same request. The conversation is read by the current owner, so a card
+  that kept the old owner would open a report the reader cannot see. A retried
+  update repeats the move, so a run interrupted between the two writes repairs
+  itself.
 - **Management** is a second decision: owner or a caller holding `reports.manageAll`
   (administrators hold it through `workspaceAdmin`). A private report answers 404 to
   someone who cannot see it and 403 to a reader who is not its owner, so existence
