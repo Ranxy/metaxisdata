@@ -390,6 +390,8 @@ import {
   markdownOutline,
   prepareReportMarkdown,
   type ReportOutlineItem,
+  waitForLayoutSettle,
+  waitForMarkdownPaint,
 } from "@/lib/reportMarkdown";
 import {
   type Report,
@@ -477,6 +479,9 @@ const commentBusy = ref(false);
 /** The located markdown quote's box in the reading column's own coordinates. */
 const markdownHighlight = ref<MarkdownHighlightBox>();
 const htmlHighlight = ref<ReportHtmlRect>();
+/** The located quote, kept while the highlight shows so a reflow can re-measure it. */
+let markdownHighlightRange: Range | undefined;
+let markdownHighlightObserver: ResizeObserver | undefined;
 
 const markdownContent = ref<ComponentPublicInstance | HTMLElement | null>(null);
 const markdownFrame = ref<HTMLElement | null>(null);
@@ -766,7 +771,7 @@ function resetAnnotationState(): void {
   focusedHash = "";
   clearPendingSelection();
   htmlHighlight.value = undefined;
-  markdownHighlight.value = undefined;
+  clearMarkdownHighlight();
   clearHighlightTimer();
 }
 
@@ -1236,6 +1241,11 @@ function markdownHighlightBox(range: Range): MarkdownHighlightBox | undefined {
     return undefined;
   }
   const rect = range.getBoundingClientRect();
+  if (rect.width === 0 && rect.height === 0) {
+    // The range's nodes were replaced by a re-render: there is nothing left to
+    // mark, and a zero-size box would sit in the column's top-left corner.
+    return undefined;
+  }
   const base = frame.getBoundingClientRect();
   // An absolutely positioned child is placed from the column's padding box,
   // which starts inside its border; `clientLeft`/`clientTop` are that border.
@@ -1266,20 +1276,22 @@ async function locateComment(comment: ReportComment): Promise<void> {
     let located = locateMarkdownAnchor(root, target);
     if (located.range === undefined) {
       // The renderer is a lazy chunk: a deep link can locate before its first
-      // paint. Waiting for the chunk and retrying once is what makes a cold-open
-      // notification land instead of reporting the quote missing.
+      // paint. Waiting for the chunk and for that first paint is what keeps a
+      // cold-open notification from reporting the quote missing.
       await preloadMarkdown();
       await nextTick();
+      await waitForMarkdownPaint(root);
+      // The renderer measures its tables asynchronously, so the document keeps
+      // growing for a moment after the paint; locating before it settles would
+      // scroll to where the quote used to be.
+      await waitForLayoutSettle(root);
       located = locateMarkdownAnchor(root, target);
     }
     if (located.range === undefined) {
       notify.info(t("report.comments.anchorMissing"));
       return;
     }
-    const box = markdownHighlightBox(located.range);
-    if (box !== undefined) {
-      showMarkdownHighlight(box);
-    }
+    showMarkdownHighlight(located.range);
     return;
   }
   if (isHtml.value) {
@@ -1311,11 +1323,48 @@ async function locateComment(comment: ReportComment): Promise<void> {
   }
 }
 
-function showMarkdownHighlight(box: MarkdownHighlightBox): void {
-  markdownHighlight.value = box;
+/** Stops re-measuring the shown highlight; the highlight itself is untouched. */
+function stopTrackingMarkdownHighlight(): void {
+  markdownHighlightObserver?.disconnect();
+  markdownHighlightObserver = undefined;
+  markdownHighlightRange = undefined;
+}
+
+function clearMarkdownHighlight(): void {
+  stopTrackingMarkdownHighlight();
+  markdownHighlight.value = undefined;
+}
+
+/** Shows the located quote's highlight and keeps it on the text while it shows. */
+function showMarkdownHighlight(range: Range): void {
+  stopTrackingMarkdownHighlight();
+  markdownHighlight.value = markdownHighlightBox(range);
+  if (markdownHighlight.value === undefined) {
+    return;
+  }
+  markdownHighlightRange = range;
+  // The rendered document settles after its first paint (the renderer measures
+  // its tables asynchronously), so a later reflow would move the quote out from
+  // under an absolutely positioned box; re-measure whenever the column resizes.
+  const frame = markdownFrame.value;
+  if (frame !== null && typeof ResizeObserver !== "undefined") {
+    markdownHighlightObserver = new ResizeObserver(() => {
+      const current = markdownHighlightRange;
+      if (current === undefined) {
+        return;
+      }
+      const box = markdownHighlightBox(current);
+      if (box === undefined) {
+        clearMarkdownHighlight();
+        return;
+      }
+      markdownHighlight.value = box;
+    });
+    markdownHighlightObserver.observe(frame);
+  }
   clearHighlightTimer();
   highlightTimer = setTimeout(() => {
-    markdownHighlight.value = undefined;
+    clearMarkdownHighlight();
   }, 4000);
 }
 
@@ -1445,6 +1494,7 @@ onMounted(() => void load());
 
 onBeforeUnmount(() => {
   clearHighlightTimer();
+  stopTrackingMarkdownHighlight();
   outlineObserver?.disconnect();
   outlineObserver = undefined;
   if (typeof document !== "undefined") {
