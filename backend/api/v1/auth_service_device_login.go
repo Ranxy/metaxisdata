@@ -151,7 +151,7 @@ func (s *AuthService) ExchangeDeviceLogin(ctx context.Context, req *connect.Requ
 
 	// Both lifetimes are resolved once and reused, so the reported remaining
 	// lifetimes cannot drift from the ones the credentials were minted with.
-	tokenDuration := auth.GetTokenDuration(ctx, s.store)
+	tokenDuration := auth.GetTokenDuration()
 	refreshDuration := auth.GetRefreshTokenDuration(ctx, s.store)
 	user, accessToken, refreshToken, err := s.issueDeviceLoginToken(ctx, login, tokenDuration, refreshDuration)
 	if err != nil {

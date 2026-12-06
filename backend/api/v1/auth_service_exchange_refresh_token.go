@@ -40,7 +40,7 @@ func (s *AuthService) ExchangeRefreshToken(ctx context.Context, req *connect.Req
 		}
 	}
 
-	tokenDuration := auth.GetTokenDuration(ctx, s.store)
+	tokenDuration := auth.GetTokenDuration()
 	accessToken, err := auth.GenerateCLIAccessToken(user.Name, user.ID, oauth.CLIClientID, grantID, s.profile.Mode, s.secret, tokenDuration)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to generate an access token"))

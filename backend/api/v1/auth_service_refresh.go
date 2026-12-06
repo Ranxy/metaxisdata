@@ -96,7 +96,7 @@ func (s *AuthService) Refresh(ctx context.Context, req *connect.Request[v1pb.Ref
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.Errorf("the session predates the last password change"))
 	}
 
-	accessToken, err := auth.GenerateAccessToken(user.Name, user.ID, s.profile.Mode, s.secret, auth.GetTokenDuration(ctx, s.store))
+	accessToken, err := auth.GenerateAccessToken(user.Name, user.ID, s.profile.Mode, s.secret, auth.GetTokenDuration())
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to generate an access token"))
 	}
