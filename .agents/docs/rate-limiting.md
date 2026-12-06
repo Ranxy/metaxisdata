@@ -45,7 +45,7 @@ Every budget above counts **calls**. What grows permanently is **rows**, and the
 | `column_lineage` (OpenLineage edges) | the edges one event derives | the ingestion buckets | yes — the prune deletes them with their run |
 | `external_dataset` | 1 per distinct referenced dataset | the ingestion buckets | never (no delete path) |
 | `manual_sql_tag` / `_attribute` | 1 per tag / attribute, capped at 100 each | the cap plus the 4 MiB body | with the entry |
-| `oauth_client` | 1 row + 1 audit row (each up to ~20 KiB) | one per-address bucket, 600/min | never (no caller of `DeleteOAuthClient`) |
+| `oauth_client` | 1 row + 1 audit row (each up to ~20 KiB) | one per-address bucket, 600/min | never (no registration-delete entry point) |
 | `revoked_token` | 1 per logout | 300/min plus the token's 7-day life | yes, by the maintenance prune |
 | `oauth_refresh_token` (one connected app per authorization) | 1 per authorization exchange / device login; rotation and revocation UPDATE the row in place, they never append | the authorization exchange bucket; CLI rows mint inside `ExchangeDeviceLogin`, which can only follow an anonymous budgeted `CreateDeviceLogin` plus the signed-in `ApproveDeviceLogin`; `RevokeConnectedApp` is audited and therefore principal-budgeted; `last_tool_call_at` is a conditional UPDATE at most once per 5 minutes per grant | yes — 7 days after `expires_at` |
 | `web_refresh_token` | 1 per login / refresh (DELETE + INSERT) | the login/refresh buckets | yes, after 30 days |

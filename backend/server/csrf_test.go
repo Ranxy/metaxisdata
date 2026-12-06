@@ -1,7 +1,6 @@
 package server
 
 import (
-	"github.com/Ranxy/metaxisdata/backend/api/auth"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -9,6 +8,7 @@ import (
 	"github.com/labstack/echo/v4"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Ranxy/metaxisdata/backend/api/auth"
 	"github.com/Ranxy/metaxisdata/backend/config"
 )
 

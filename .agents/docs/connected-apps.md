@@ -83,10 +83,10 @@ The row carries `created_at` (first issuance), `expires_at` (sliding 30 days), `
 
 | Residual | Status and destination |
 | --- | --- |
-| `oauth_refresh_token.client_id` has no foreign key; wiring up `DeleteOAuthClient` would leave orphan grants | Open engineering debt, [backend-open-items.md](backend-open-items.md) |
+| `oauth_refresh_token.client_id` has no foreign key, so a future registration delete would leave orphan grants | Open engineering debt, [backend-open-items.md](backend-open-items.md) |
 | Revocation does not clear pending in-process authorization requests | Accepted: a new consent creates a new connection, and a pending request needs the user's own approval |
 | `Logout`'s audit row does not name the target client; the MCP tool ledger has no client/grant attribution | Open attribution debt, [backend-open-items.md](backend-open-items.md) |
-| `oauth_client.last_used_at` is written but never read; `ListOAuthClients` / `DeleteOAuthClient` have no callers; registrations have no total cap | Open, [security-open-items.md](security-open-items.md); Connected apps manages authorizations, not registrations |
+| `oauth_client.last_used_at` is written but never read; registrations have no total cap | Open, [security-open-items.md](security-open-items.md); Connected apps manages authorizations, not registrations |
 | No concurrent "revoke vs rotate" race test | The suites cover concurrent refresh (exactly one winner) and revoke-then-401 separately; the race test is optional hardening |
 | A revoked grant row remains about 37 days after revocation | Accepted: `expires_at` stops at the last rotation plus 30 days; permanent history is the audit ledger |
 | Re-running `mxd auth login` does not revoke the previous CLI session | Accepted: the old row stays visible and revocable, and the login does not decide for the user whether to cut another machine off |

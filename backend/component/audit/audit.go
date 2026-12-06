@@ -318,7 +318,7 @@ func ResolveResource(requestMap, responseMap map[string]any) string {
 	return ""
 }
 
-func ResolveActor(ctx context.Context, requestMap, responseMap map[string]any) string {
+func ResolveActor(ctx context.Context, _ map[string]any, _ map[string]any) string {
 	if user, ok := ctx.Value(common.UserContextKey).(*store.UserMessage); ok && user != nil {
 		return common.FormatUserUID(user.ID)
 	}
