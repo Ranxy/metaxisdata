@@ -14,13 +14,16 @@ import (
 
 // retryProvider records the output budget of every request and answers with the
 // configured statuses in order (the last one repeats). A 200 answer streams the
-// fixed SSE body.
+// fixed SSE body; a rejection carries errorBody, or no body at all when statusOnly
+// is set.
 type retryProvider struct {
-	mu       sync.Mutex
-	statuses []int
-	sseBody  string
-	budgets  []int
-	requests int
+	mu         sync.Mutex
+	statuses   []int
+	errorBody  string
+	statusOnly bool
+	sseBody    string
+	budgets    []int
+	requests   int
 }
 
 func (p *retryProvider) handle(w http.ResponseWriter, r *http.Request) {
@@ -39,7 +42,14 @@ func (p *retryProvider) handle(w http.ResponseWriter, r *http.Request) {
 	p.mu.Unlock()
 
 	if status != http.StatusOK {
-		http.Error(w, "the output budget is too large", status)
+		switch {
+		case p.statusOnly:
+			w.WriteHeader(status)
+		case p.errorBody != "":
+			http.Error(w, p.errorBody, status)
+		default:
+			http.Error(w, "the output budget is too large", status)
+		}
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -98,6 +108,85 @@ func TestStreamRawRetriesARejectedOutputBudget(t *testing.T) {
 			require.Equal(t, []int{DefaultMaxOutputTokens, fallbackMaxOutputTokens}, budgets)
 		})
 	}
+}
+
+// A rejection that names the context length is the same reservation problem: the
+// provider counted the output budget inside its window, so a smaller one may fit.
+func TestStreamRawRetriesARejectionThatNamesTheContextLength(t *testing.T) {
+	t.Parallel()
+
+	provider := &retryProvider{
+		statuses: []int{http.StatusBadRequest, http.StatusOK},
+		errorBody: "This model's maximum context length is 8192 tokens. However, you requested " +
+			"12288 tokens (8192 in the messages, 4096 in the completion).",
+		sseBody: retrySSEBody,
+	}
+	server := httptest.NewServer(http.HandlerFunc(provider.handle))
+	t.Cleanup(server.Close)
+
+	cfg := StreamRequest{Provider: ResolvedConfig{
+		BaseURL: server.URL, ModelName: "test-model", APIKey: "key",
+		MaxOutputTokens: DefaultMaxOutputTokens,
+	}}
+	_, err := collectRawStream(t, Stream(context.Background(), streamRequestForTest(cfg, []Message{{Role: "user", Content: "hi"}})))
+	require.NoError(t, err)
+
+	requests, budgets := provider.snapshot()
+	require.Equal(t, 2, requests)
+	require.Equal(t, []int{DefaultMaxOutputTokens, fallbackMaxOutputTokens}, budgets)
+}
+
+// A status-only rejection is retried: some gateways give no more than the status,
+// and one retry at the fallback is the accommodation for them.
+func TestStreamRawRetriesAStatusOnlyRejection(t *testing.T) {
+	t.Parallel()
+
+	provider := &retryProvider{statuses: []int{http.StatusBadRequest, http.StatusOK}, statusOnly: true, sseBody: retrySSEBody}
+	server := httptest.NewServer(http.HandlerFunc(provider.handle))
+	t.Cleanup(server.Close)
+
+	cfg := StreamRequest{Provider: ResolvedConfig{
+		BaseURL: server.URL, ModelName: "test-model", APIKey: "key",
+		MaxOutputTokens: DefaultMaxOutputTokens,
+	}}
+	_, err := collectRawStream(t, Stream(context.Background(), streamRequestForTest(cfg, []Message{{Role: "user", Content: "hi"}})))
+	require.NoError(t, err)
+
+	requests, _ := provider.snapshot()
+	require.Equal(t, 2, requests)
+}
+
+// A 400 that names another problem is not the budget signal: the same invalid
+// request would fail again, so it is surfaced with its own status instead of being
+// retried and logged as a budget rejection. This was the diagnostic for a message
+// with neither content nor tool calls: it reported "rejected the output budget"
+// twice while the provider had said "invalid message content type: <nil>".
+func TestStreamRawDoesNotRetryAValidationRejection(t *testing.T) {
+	t.Parallel()
+
+	provider := &retryProvider{
+		statuses:  []int{http.StatusBadRequest},
+		errorBody: `{"error":{"message":"invalid message content type: \u003cnil\u003e","type":"invalid_request_error"}}`,
+		sseBody:   retrySSEBody,
+	}
+	server := httptest.NewServer(http.HandlerFunc(provider.handle))
+	t.Cleanup(server.Close)
+
+	cfg := StreamRequest{Provider: ResolvedConfig{
+		BaseURL: server.URL, ModelName: "test-model", APIKey: "key",
+		MaxOutputTokens: DefaultMaxOutputTokens,
+	}}
+	_, err := collectRawStream(t, Stream(context.Background(), streamRequestForTest(cfg, []Message{{Role: "user", Content: "hi"}})))
+	var responseErr *ResponseError
+	require.ErrorAs(t, err, &responseErr)
+	require.Equal(t, FailureProviderStatus, responseErr.Code)
+	require.Equal(t, http.StatusBadRequest, responseErr.StatusCode)
+	require.Equal(t, DefaultMaxOutputTokens, responseErr.OutputTokens,
+		"no retry happened, so the configured budget was the one sent")
+
+	requests, budgets := provider.snapshot()
+	require.Equal(t, 1, requests, "an invalid request is not resent")
+	require.Equal(t, []int{DefaultMaxOutputTokens}, budgets)
 }
 
 // A second failure is surfaced with the second status.

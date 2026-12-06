@@ -45,7 +45,8 @@ const (
 	// fallbackMaxOutputTokens is the output budget a provider is retried with when
 	// it rejects the configured/default model budget as too large. Several models
 	// cap output lower than the 32K server default (gpt-4-turbo accepts 4K) and
-	// give only a 400/422 as the signal; one retry keeps those models usable.
+	// report it only as a 400/422 naming the limit; one retry keeps those models
+	// usable.
 	fallbackMaxOutputTokens = 4096
 )
 
@@ -174,36 +175,43 @@ func Stream(ctx context.Context, request StreamRequest) <-chan StreamChunk {
 		}
 
 		// A model whose output cap is below the effective budget rejects the request
-		// with 400/422 before any streaming starts. Retry once with a conservative
-		// budget so an over-large model/default does not break the call; a second
-		// failure is surfaced with its own status.
-		if shouldRetryWithSmallerOutputBudget(resp.StatusCode, maxTokens) {
-			// The rejected attempt's body is the provider's explanation of which limit
-			// it refused. Read it bounded before closing, and log it only for this
-			// retried attempt: a final failure keeps the ERROR log below.
-			rejectedBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		// with 400/422 before any streaming starts. Read that body once, bounded, and
+		// retry once with a conservative budget only when it names a limit: it is both
+		// the budget signal and the provider's explanation, and a rejection with
+		// another cause would fail again with the same body while the log blamed the
+		// budget for it.
+		var rejectedBody []byte
+		if resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnprocessableEntity {
+			rejectedBody, _ = io.ReadAll(io.LimitReader(resp.Body, 4096))
 			_ = resp.Body.Close()
-			slog.Warn("LLM provider rejected the output budget; retrying once with a smaller budget",
-				"status", resp.StatusCode,
-				"max_tokens", fallbackMaxOutputTokens,
-				"original_max_tokens", maxTokens,
-				"body", string(rejectedBody))
-			maxTokens = fallbackMaxOutputTokens
-			reqBytes, httpReq, err = buildRequest(maxTokens)
-			if err != nil {
-				sendStreamChunk(ctx, ch, StreamChunk{Error: err})
-				return
-			}
-			resp, err = llmHTTPClient.Do(httpReq)
-			if err != nil {
-				sendStreamChunk(ctx, ch, StreamChunk{Error: &ResponseError{Code: FailureProviderRequest, Err: errors.Wrap(err, "LLM request failed")}})
-				return
+			if shouldRetryWithSmallerOutputBudget(resp.StatusCode, maxTokens, rejectedBody) {
+				slog.Warn("LLM provider rejected the output budget; retrying once with a smaller budget",
+					"status", resp.StatusCode,
+					"max_tokens", fallbackMaxOutputTokens,
+					"original_max_tokens", maxTokens,
+					"body", string(rejectedBody))
+				maxTokens = fallbackMaxOutputTokens
+				reqBytes, httpReq, err = buildRequest(maxTokens)
+				if err != nil {
+					sendStreamChunk(ctx, ch, StreamChunk{Error: err})
+					return
+				}
+				resp, err = llmHTTPClient.Do(httpReq)
+				if err != nil {
+					sendStreamChunk(ctx, ch, StreamChunk{Error: &ResponseError{Code: FailureProviderRequest, Err: errors.Wrap(err, "LLM request failed")}})
+					return
+				}
+				// A second rejection explains itself with its own body.
+				rejectedBody = nil
 			}
 		}
 		defer resp.Body.Close()
 
 		if resp.StatusCode != http.StatusOK {
-			errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+			errBody := rejectedBody
+			if errBody == nil {
+				errBody, _ = io.ReadAll(io.LimitReader(resp.Body, 4096))
+			}
 			// The body is the provider's, and may echo request details; keep it
 			// in the server log and return only the status to the caller.
 			slog.Error("LLM provider returned a non-OK status", "status", resp.StatusCode, "body", string(errBody))
@@ -263,12 +271,37 @@ func withOutputTokens(err error, budget int) error {
 
 // shouldRetryWithSmallerOutputBudget reports whether a provider response is the
 // signal to retry the same request once with a smaller output budget: only a
-// 400/422 rejection of an over-large budget qualifies, and never twice.
-func shouldRetryWithSmallerOutputBudget(status int, budget int) bool {
+// 400/422 whose body names a token limit qualifies, and never twice. A rejection
+// with another cause would fail again identically.
+func shouldRetryWithSmallerOutputBudget(status int, budget int, body []byte) bool {
 	if budget <= fallbackMaxOutputTokens {
 		return false
 	}
-	return status == http.StatusBadRequest || status == http.StatusUnprocessableEntity
+	if status != http.StatusBadRequest && status != http.StatusUnprocessableEntity {
+		return false
+	}
+	return bodySuggestsOutputBudget(body)
+}
+
+// bodySuggestsOutputBudget reports whether a rejected request's body names a token
+// limit, the words an OpenAI-compatible provider uses when it refuses an over-large
+// output budget or a request whose reserved output no longer fits the context
+// window. A status-only rejection is retried too: some gateways give no more than
+// the status, and one retry is the accommodation for them.
+func bodySuggestsOutputBudget(body []byte) bool {
+	lowered := strings.ToLower(strings.TrimSpace(string(body)))
+	if lowered == "" {
+		return true
+	}
+	if !strings.Contains(lowered, "token") && !strings.Contains(lowered, "budget") {
+		return false
+	}
+	for _, marker := range []string{"max", "limit", "exceed", "too large", "too many", "at most", "range", "cap"} {
+		if strings.Contains(lowered, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // parseStream decodes an OpenAI-compatible response as it is read. It handles the
