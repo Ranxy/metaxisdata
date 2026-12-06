@@ -16,7 +16,7 @@ The same report appears as a card in the quality agent's conversation; clicking 
 
 The reading page shows the title, format, owner, creation time and comment count. Markdown reports render as prose; HTML reports render in a sandboxed viewer. **HTML reports are static documents**: they may use inline CSS and SVG (charts are usually inline SVG), but no scripts, forms, frames or external assets. That restriction is what lets the app render an agent-written document safely inside its own page; a report that needs interactivity has to be a different format (not available yet).
 
-In annotation mode a Markdown report also shows its **outline**: the list of its headings, so a long report is navigable without scrolling. On a narrow screen the comment rail opens as a sheet from the bottom of the page rather than as a side panel.
+A Markdown report shows its **outline** on a wide screen: the list of its headings, so a long report is navigable without scrolling. The outline belongs to reading the report, so it is there whether or not annotation mode is on. Annotating opens the comment rail beside the document on a wide screen; on a narrow screen that rail is a sheet from the bottom of the page instead of a side panel.
 
 **Download** saves the original bytes under the report's title and format extension. The download and the on-screen document are the same bytes.
 
@@ -42,7 +42,7 @@ A public link lets **anyone holding it** read the report without signing in. It 
 
 ## Comments
 
-The **Annotate** action opens the comment rail (a side panel on a wide screen, a sheet from the bottom on a narrow one). Select text in a Markdown or HTML report, write the comment, and send it; the comment stores the selected text and its location, so reopening the report can find it again. The rail lists the newest threads first and keeps a just-sent comment in place instead of reloading to the top of the list. Clicking a comment scrolls to the quoted text and highlights it; clicking an outline entry scrolls to that heading. A notification link opens the thread it names even when that thread is older than the first page of the rail.
+The **Annotate** action opens the comment rail (a side panel on a wide screen, a sheet from the bottom on a narrow one). Select text in a Markdown or HTML report, write the comment, and send it; the comment stores the selected text and its location, so reopening the report can find it again. The rail lists the newest threads first and keeps a just-sent comment in place instead of reloading to the top of the list. Clicking a comment scrolls to the quoted text and highlights it; the highlight sits on the text and scrolls with it. Clicking an outline entry scrolls to that heading. A notification link opens the thread it names even when that thread is older than the first page of the rail.
 
 - Comments form threads: one root comment plus replies (two levels). A thread holds at most 50 replies; start a new thread when it is full.
 - The author can edit a comment for 15 minutes; after that the comment stays readable but frozen.

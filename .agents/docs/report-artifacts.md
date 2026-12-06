@@ -221,8 +221,10 @@ own) pins it so a widened predicate cannot pass unnoticed.
   try/catch and only accepts an element that still contains the quote), so a
   repeated quote resolves to the element the reader selected; the text search with
   the selection center is the fallback. The parent bounds and character-filters
-  the path before forwarding it, and highlighting is a parent-page overlay in
-  content coordinates — the sandboxed document is never modified.
+  the path before forwarding it. A located markdown quote is highlighted by an
+  overlay positioned inside the reading column (document coordinates), so the box
+  scrolls with the text; the HTML highlight is a parent-page overlay in content
+  coordinates. The sandboxed document is never modified.
 
 ## Conversation card
 
@@ -273,16 +275,7 @@ off) after `prepareReportMarkdown` drops a duplicate title heading. HTML reports
 in a `srcdoc` iframe with `sandbox="allow-scripts"` and no `src`: the report document
 has an opaque origin and cannot reach the page, cookies or storage.
 
-Annotation mode is a reading mode, not a separate page: a Markdown report shows its
-outline (`ReportOutline`, fed by `markdownOutline` from the rendered headings; the ids
-it scrolls to are the same ones a comment anchor names), and the comment rail sits
-beside the document on wide screens. Below `lg` that rail is a bottom `Sheet` instead
-of a stacked panel, opened when annotation starts; closing it (X, overlay or Esc)
-dismisses the list but keeps annotation on, so the report stays selectable and a
-floating action reopens it. Both placements render the same `ReportCommentsAside`, so
-the thread list, filter and composer have one implementation. The public page is
-read-only and shows no comments: its sign-in action is the promise that a member can
-open the report and comment on it.
+A Markdown report shows its outline (`ReportOutline`, fed by `markdownOutline` from the rendered headings; the ids it scrolls to are the same ones a comment anchor names) whether or not annotation is on, and it follows the lazy renderer: the observer in `ReportPage` recomputes it when the headings actually paint. Annotation mode is a reading mode, not a separate page: it adds the comment rail beside the document on wide screens. Below `lg` that rail is a bottom `Sheet` instead of a stacked panel, opened when annotation starts; closing it (X, overlay or Esc) dismisses the list but keeps annotation on, so the report stays selectable and a floating action reopens it. Both placements render the same `ReportCommentsAside`, so the thread list, filter and composer have one implementation. The public page is read-only and shows no comments: its sign-in action is the promise that a member can open the report and comment on it.
 
 The only script the iframe runs is the app's own same-origin `report-bridge.js`, which
 the parent injects before the last safe `</body>` (`lib/reportDoc.ts` tracks comments,
