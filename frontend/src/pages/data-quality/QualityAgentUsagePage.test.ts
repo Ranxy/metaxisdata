@@ -268,9 +268,15 @@ describe("QualityAgentUsagePage", () => {
     expect(wrapper.text()).toContain("Today's tokens");
     expect(wrapper.text()).toContain("3,000");
     expect(wrapper.text()).toContain("Asia/Shanghai");
+    // The description already says the totals are provider-reported; the header
+    // meta repeats it no longer.
     expect(wrapper.text()).toContain(
+      "Totals are provider-reported, so they are a lower bound rather than a bill."
+    );
+    expect(wrapper.text()).not.toContain(
       "Provider-reported; a lower bound, not a bill."
     );
+    expect(wrapper.text()).toContain("Hover a column for that day's numbers.");
     expect(wrapper.text()).toContain("Daily breakdown");
     expect(wrapper.text()).toContain(YESTERDAY);
     expect(wrapper.text()).toContain("Window total: 4,500 tokens");
@@ -293,6 +299,17 @@ describe("QualityAgentUsagePage", () => {
     ).toBeUndefined();
     expect(sessionRows[1]?.text()).toContain("orders-watch");
     expect(sessionRows[1]?.text()).toContain("public.orders");
+    wrapper.unmount();
+  });
+
+  it("lists the daily breakdown newest first", async () => {
+    const wrapper = await mountPage();
+
+    const dailyTable = wrapper.findAll("table")[0];
+    const rows = dailyTable?.findAll("tbody tr") ?? [];
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.text()).toContain(TODAY);
+    expect(rows[1]?.text()).toContain(YESTERDAY);
     wrapper.unmount();
   });
 
