@@ -495,21 +495,36 @@ func (s *Store) DeleteUndeliveredAgentReports(ctx context.Context, before time.T
 // reader can reach. It is deliberately SYSTEM-only: a USER report is somebody's
 // explicit save and stays until they delete it, and AGENT reports have their own
 // reclaimer.
+// deleteUndeliveredSystemReportsQuery reclaims only a report no reader can
+// reach. Besides the two delivery links, a share, a public link and a comment
+// all make the row reachable: deleting one would take a link or thread a person
+// holds with it, so those columns are part of the anti-join.
+const deleteUndeliveredSystemReportsQuery = `
+	DELETE FROM report WHERE id IN (
+		SELECT report.id FROM report
+		WHERE report.source = $1 AND report.ready_at IS NOT NULL
+			AND report.deleted_at IS NULL AND report.created_at < $2
+			AND NOT EXISTS (
+				SELECT 1 FROM quality_agent_message_report j WHERE j.report_id = report.id
+			)
+			AND NOT EXISTS (
+				SELECT 1 FROM quality_agent_report r WHERE r.report_id = report.id
+			)
+			AND NOT EXISTS (
+				SELECT 1 FROM report_share s WHERE s.report_id = report.id
+			)
+			AND NOT EXISTS (
+				SELECT 1 FROM report_share_link l WHERE l.report_id = report.id
+			)
+			AND NOT EXISTS (
+				SELECT 1 FROM report_comment c WHERE c.report_id = report.id
+			)
+		LIMIT $3
+	)`
+
 func (s *Store) DeleteUndeliveredSystemReports(ctx context.Context, before time.Time, limit int) (int64, error) {
 	limit = boundedBatch(limit)
-	result, err := s.GetDB().ExecContext(ctx, `
-		DELETE FROM report WHERE id IN (
-			SELECT report.id FROM report
-			WHERE report.source = $1 AND report.ready_at IS NOT NULL
-				AND report.deleted_at IS NULL AND report.created_at < $2
-				AND NOT EXISTS (
-					SELECT 1 FROM quality_agent_message_report j WHERE j.report_id = report.id
-				)
-				AND NOT EXISTS (
-					SELECT 1 FROM quality_agent_report r WHERE r.report_id = report.id
-				)
-			LIMIT $3
-		)`, ReportSourceSystem, before, limit)
+	result, err := s.GetDB().ExecContext(ctx, deleteUndeliveredSystemReportsQuery, ReportSourceSystem, before, limit)
 	if err != nil {
 		return 0, errors.Wrap(err, "failed to reclaim the undelivered system reports")
 	}
