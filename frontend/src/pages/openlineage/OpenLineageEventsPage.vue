@@ -180,10 +180,7 @@ import { Eye, Files } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
-import {
-  listOpenLineageFilterOptions,
-  listOpenLineageRuns,
-} from "@/api/openlineage";
+import { listOpenLineageRuns } from "@/api/openlineage";
 import type {
   ActiveFilter,
   FilterCategory,
@@ -209,9 +206,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useErrorHandler } from "@/composables/useErrorHandler";
+import { useOpenLineageFacets } from "@/composables/useOpenLineageFacets";
 import { usePagedFetch } from "@/composables/usePagedFetch";
 import type {
-  ListOpenLineageFilterOptionsResponse,
   OpenLineageFilterOption,
   OpenLineageRun,
 } from "@/types/proto-es/v1/openlineage_service_pb";
@@ -220,6 +217,7 @@ import {
   openLineageStatusKey,
   openLineageStatusVariant,
 } from "@/utils/openlineageStatus";
+import { filtersToQuery } from "@/utils/queryFilters";
 
 const { t, locale } = useI18n();
 const route = useRoute();
@@ -228,8 +226,8 @@ const { handleError } = useErrorHandler();
 
 const pageSize = ref(50);
 const lineageOnly = ref(route.query.lineageOnly !== "false");
-const facets = ref<ListOpenLineageFilterOptionsResponse | null>(null);
 const searchBar = ref<InstanceType<typeof AdvancedSearchBar> | null>(null);
+const { facets, loadFacets } = useOpenLineageFacets();
 
 /**
  * The job list links here with `search` and `namespace` already set, and a
@@ -257,24 +255,6 @@ function filterValue(type: string): string {
   return (
     activeFilters.value.find((filter) => filter.type === type)?.value ?? ""
   );
-}
-
-// The filter menus read their values from the server: the table takes one page
-// at a time, so a menu built from the rows on screen would offer only the
-// namespaces that happen to be on that page. The summary cards read the same
-// answer, so it is fetched once and kept.
-async function loadFacets(): Promise<ListOpenLineageFilterOptionsResponse | null> {
-  if (!facets.value) {
-    try {
-      facets.value = await listOpenLineageFilterOptions();
-    } catch (error) {
-      // The menus and the summary cards are an enhancement; a failure must not
-      // take the table down with it. Nothing is cached, so the next menu open
-      // retries.
-      handleError(error);
-    }
-  }
-  return facets.value;
 }
 
 function asFilterOptions(values: OpenLineageFilterOption[]) {
@@ -338,25 +318,10 @@ const namespaceCount = computed(() =>
 
 function handleFiltersUpdate(filters: ActiveFilter[]) {
   activeFilters.value = filters;
-  const nextQuery: Record<string, string> = {};
-
-  if (route.query.from && typeof route.query.from === "string") {
-    nextQuery.from = route.query.from;
-  }
-  const nameFilter = filters.find((filter) => filter.type === "name");
-  if (nameFilter?.value) {
-    nextQuery.search = nameFilter.value;
-  }
-  const namespaceFilter = filters.find((filter) => filter.type === "namespace");
-  if (namespaceFilter?.value) {
-    nextQuery.namespace = namespaceFilter.value;
-  }
-  const eventTypeFilter = filters.find((filter) => filter.type === "eventType");
-  if (eventTypeFilter?.value) {
-    nextQuery.eventType = eventTypeFilter.value;
-  }
-
-  router.replace({ query: nextQuery });
+  // `from` is the page's own navigation context, not a filter the bar owns.
+  const base: Record<string, string> =
+    typeof route.query.from === "string" ? { from: route.query.from } : {};
+  router.replace({ query: filtersToQuery(filters, base) });
   void reset();
 }
 

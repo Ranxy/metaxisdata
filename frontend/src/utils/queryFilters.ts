@@ -65,3 +65,21 @@ export function sameQuery(next: Query, current: Query): boolean {
     (key) => queryString(next[key]) === queryString(current[key])
   );
 }
+
+/**
+ * The filter list as URL parameters. The search box writes `search`; every other
+ * filter type uses its own name. Empty values are omitted, so clearing a filter
+ * removes its parameter.
+ */
+export function filtersToQuery(
+  filters: readonly { type: string; value: string }[],
+  base: Record<string, string> = {}
+): Record<string, string> {
+  const query: Record<string, string> = { ...base };
+  for (const filter of filters) {
+    if (filter.value) {
+      query[filter.type === "name" ? "search" : filter.type] = filter.value;
+    }
+  }
+  return query;
+}
