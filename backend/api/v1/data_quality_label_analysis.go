@@ -10,7 +10,6 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
-	"github.com/Ranxy/metaxisdata/backend/common/permission"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	"github.com/Ranxy/metaxisdata/backend/component/llm"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
@@ -59,44 +58,13 @@ func (s *DataQualityService) SuggestColumnLabels(ctx context.Context, req *conne
 	if req == nil {
 		return nil, connectErrorInvalid("a request is required")
 	}
-	workspaceID, err := s.workspaceID(ctx, req.Msg.GetParent())
+	target, err := s.resolveQualityAnalysisTarget(ctx, req.Msg.GetParent(), req.Msg.GetTableGuid(),
+		storepb.MetaType(req.Msg.GetMetaType()), req.Msg.GetColumns(), "label", "labeled")
 	if err != nil {
 		return nil, err
 	}
-	guid := strings.TrimSpace(req.Msg.GetTableGuid())
-	if guid == "" {
-		return nil, connectErrorInvalid("table_guid is required")
-	}
-	metaType := storepb.MetaType(req.Msg.GetMetaType())
-	if metaType == storepb.MetaType_UNSPECIFIED {
-		return nil, connectErrorInvalid("meta_type is required")
-	}
-	if err := s.requireQualityTargetPermission(ctx, permission.DataQualitySuggest, guid); err != nil {
-		return nil, err
-	}
-	settings, err := dataquality.LoadSettings(ctx, s.store)
-	if err != nil {
-		return nil, errLoadQualitySettings(err)
-	}
-	resolution, err := dataquality.ResolveTarget(ctx, s.store, guid, metaType)
-	if err != nil {
-		return nil, err
-	}
-	requestedColumns := trimmedQualityColumns(req.Msg.GetColumns())
-	if len(requestedColumns) == 0 {
-		requestedColumns = resolution.Target.ColumnNames()
-	}
-	if len(requestedColumns) == 0 {
-		return nil, connectErrorInvalid("the target has no columns to label")
-	}
-	if len(requestedColumns) > settings.MaxColumnsPerAnalysis {
-		return nil, connectErrorInvalid("at most %d columns may be labeled at once", settings.MaxColumnsPerAnalysis)
-	}
-	for _, column := range requestedColumns {
-		if _, ok := resolution.Target.Column(column); !ok {
-			return nil, connectErrorInvalid("column %q does not exist on the target", column)
-		}
-	}
+	workspaceID, guid, metaType := target.WorkspaceID, target.GUID, target.MetaType
+	settings, resolution, requestedColumns := target.Settings, target.Resolution, target.Columns
 	// The evidence and rationale are written in the request's language; an empty or
 	// unsupported tag falls back to English.
 	language := dataquality.NormalizePromptLanguage(req.Msg.GetLanguage())

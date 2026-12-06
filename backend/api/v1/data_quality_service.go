@@ -699,6 +699,70 @@ func (s *DataQualityService) acquireQualityConnection(ctx context.Context, insta
 }
 
 // trimmedQualityColumns trims and de-duplicates a column list, preserving order.
+// qualityAnalysisTarget is the validated input both LLM analysis passes start
+// from: the workspace, the resolved target metadata, the settings and the
+// columns to analyze.
+type qualityAnalysisTarget struct {
+	WorkspaceID string
+	GUID        string
+	MetaType    storepb.MetaType
+	Settings    dataquality.Settings
+	Resolution  *dataquality.Resolution
+	Columns     []string
+}
+
+// resolveQualityAnalysisTarget runs the prologue the label and recommendation
+// passes share: parse the parent and target, authorize the pass, load the
+// settings, resolve the metadata and validate the requested columns. pass names
+// the analysis in the error text and verb is its past participle.
+func (s *DataQualityService) resolveQualityAnalysisTarget(ctx context.Context, parent, tableGUID string, metaType storepb.MetaType, requested []string, pass, verb string) (*qualityAnalysisTarget, error) {
+	workspaceID, err := s.workspaceID(ctx, parent)
+	if err != nil {
+		return nil, err
+	}
+	guid := strings.TrimSpace(tableGUID)
+	if guid == "" {
+		return nil, connectErrorInvalid("table_guid is required")
+	}
+	if metaType == storepb.MetaType_UNSPECIFIED {
+		return nil, connectErrorInvalid("meta_type is required")
+	}
+	if err := s.requireQualityTargetPermission(ctx, permission.DataQualitySuggest, guid); err != nil {
+		return nil, err
+	}
+	settings, err := dataquality.LoadSettings(ctx, s.store)
+	if err != nil {
+		return nil, errLoadQualitySettings(err)
+	}
+	resolution, err := dataquality.ResolveTarget(ctx, s.store, guid, metaType)
+	if err != nil {
+		return nil, err
+	}
+	columns := trimmedQualityColumns(requested)
+	if len(columns) == 0 {
+		columns = resolution.Target.ColumnNames()
+	}
+	if len(columns) == 0 {
+		return nil, connectErrorInvalid("the target has no columns to %s", pass)
+	}
+	if len(columns) > settings.MaxColumnsPerAnalysis {
+		return nil, connectErrorInvalid("at most %d columns may be %s at once", settings.MaxColumnsPerAnalysis, verb)
+	}
+	for _, column := range columns {
+		if _, ok := resolution.Target.Column(column); !ok {
+			return nil, connectErrorInvalid("column %q does not exist on the target", column)
+		}
+	}
+	return &qualityAnalysisTarget{
+		WorkspaceID: workspaceID,
+		GUID:        guid,
+		MetaType:    metaType,
+		Settings:    settings,
+		Resolution:  resolution,
+		Columns:     columns,
+	}, nil
+}
+
 func trimmedQualityColumns(columns []string) []string {
 	seen := make(map[string]struct{}, len(columns))
 	trimmed := make([]string, 0, len(columns))

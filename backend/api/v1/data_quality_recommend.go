@@ -3,14 +3,12 @@ package v1
 import (
 	"context"
 	"log/slog"
-	"strings"
 	"time"
 
 	"connectrpc.com/connect"
 	"github.com/pkg/errors"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
-	"github.com/Ranxy/metaxisdata/backend/common/permission"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
@@ -37,44 +35,13 @@ func (s *DataQualityService) RecommendQualityChecks(ctx context.Context, req *co
 	if req == nil {
 		return nil, connectErrorInvalid("a request is required")
 	}
-	workspaceID, err := s.workspaceID(ctx, req.Msg.GetParent())
+	target, err := s.resolveQualityAnalysisTarget(ctx, req.Msg.GetParent(), req.Msg.GetTableGuid(),
+		storepb.MetaType(req.Msg.GetMetaType()), req.Msg.GetColumns(), "recommend checks for", "analyzed")
 	if err != nil {
 		return nil, err
 	}
-	guid := strings.TrimSpace(req.Msg.GetTableGuid())
-	if guid == "" {
-		return nil, connectErrorInvalid("table_guid is required")
-	}
-	metaType := storepb.MetaType(req.Msg.GetMetaType())
-	if metaType == storepb.MetaType_UNSPECIFIED {
-		return nil, connectErrorInvalid("meta_type is required")
-	}
-	if err := s.requireQualityTargetPermission(ctx, permission.DataQualitySuggest, guid); err != nil {
-		return nil, err
-	}
-	settings, err := dataquality.LoadSettings(ctx, s.store)
-	if err != nil {
-		return nil, errLoadQualitySettings(err)
-	}
-	resolution, err := dataquality.ResolveTarget(ctx, s.store, guid, metaType)
-	if err != nil {
-		return nil, err
-	}
-	requestedColumns := trimmedQualityColumns(req.Msg.GetColumns())
-	if len(requestedColumns) == 0 {
-		requestedColumns = resolution.Target.ColumnNames()
-	}
-	if len(requestedColumns) == 0 {
-		return nil, connectErrorInvalid("the target has no columns to recommend checks for")
-	}
-	if len(requestedColumns) > settings.MaxColumnsPerAnalysis {
-		return nil, connectErrorInvalid("at most %d columns may be analyzed at once", settings.MaxColumnsPerAnalysis)
-	}
-	for _, column := range requestedColumns {
-		if _, ok := resolution.Target.Column(column); !ok {
-			return nil, connectErrorInvalid("column %q does not exist on the target", column)
-		}
-	}
+	workspaceID, guid, metaType := target.WorkspaceID, target.GUID, target.MetaType
+	resolution, requestedColumns := target.Resolution, target.Columns
 
 	// The profile is the evidence. Reading it through the shared helper gives the same
 	// freshness bound and the same actionable error as the label pass.
