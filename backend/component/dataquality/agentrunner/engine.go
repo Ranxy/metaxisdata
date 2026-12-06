@@ -348,6 +348,11 @@ type Outcome struct {
 	// ProcessedSeq is the largest message seq this wake consumed. A newer message
 	// (an event that arrived mid-wake) triggers an immediate follow-up wake.
 	ProcessedSeq int64
+	// Failed reports that the wake did not finish: its model call failed, so the
+	// pending input is still unconsumed. The runner schedules the retry, and it must
+	// not read that unconsumed input as newly arrived work and wake the session again
+	// at once.
+	Failed bool
 	// adoptionUsed reports that the model called the owner-requested adoption tool,
 	// so the wake must not also run the automatic adoption pass.
 	adoptionUsed bool
@@ -799,15 +804,24 @@ func (e *Engine) modelWake(
 			summary = "the model call failed: " + truncateRunes(failure.Error.Error(), 200)
 		}
 		e.recordEngine(ctx, session, wake, turn, summary)
-		// Do not advance the watermark on a failed model call: the pending request or
-		// event was never actually read by a model, and marking it consumed would leave
-		// it waiting until some unrelated message wakes the session again.
-		return Outcome{
-			NextWakeAt:   ptrTime(e.now().Add(retryWake)),
+		// Do not advance the watermark on a failed model call: the request or event was
+		// never answered, and marking it consumed would lose it until some unrelated
+		// message wakes the session. The runner retries on a failure backoff; it must not
+		// treat the unconsumed input as new work and wake the session again immediately.
+		outcome := Outcome{
+			Failed:       true,
 			ProcessedSeq: session.ProcessedSeq,
 			EngineState:  state,
 			Summary:      summary,
-		}, nil
+		}
+		if agent.IsMaxTurns(failure.Error) {
+			// The model was mid-investigation, not unreachable: the same conversation
+			// resumes promptly. A streak that never converges is the runner's to bound.
+			outcome.NextWakeAt = ptrTime(e.now().Add(turnLimitContinuation))
+		} else {
+			outcome.NextWakeAt = ptrTime(e.now().Add(retryWake))
+		}
+		return outcome, nil
 	}
 
 	e.rearmDeferredOwnerUpdate(ctx, session, control, deferredDue, hadDeferred)

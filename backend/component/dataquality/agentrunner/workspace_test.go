@@ -154,7 +154,7 @@ func TestWorkspaceCompositionFollowsCapabilityProductAndSwitch(t *testing.T) {
 	require.NotContains(t, toolSpecNames(toolsFor(triageSpec(), agent)), "upload_workspace_file")
 	require.NotContains(t, renderSystemPrompt(monitorSpec(), agent, "en-US", true), "Workspace and reports:")
 
-	require.Equal(t, conversationProduct.MaxTurns+8, maxTurnsFor(conversationProduct, agent, true))
+	require.Equal(t, conversationProduct.MaxTurns+24, maxTurnsFor(conversationProduct, agent, true))
 	require.Equal(t, conversationProduct.MaxTurns, maxTurnsFor(conversationProduct, agent, false),
 		"a switched-off workspace buys no turns")
 	require.Equal(t, monitorProduct.MaxTurns, maxTurnsFor(monitorSpec(), agent, true),

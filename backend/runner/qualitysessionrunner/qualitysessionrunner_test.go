@@ -359,6 +359,59 @@ func TestHostSchedulesTheNextWake(t *testing.T) {
 	}
 }
 
+// A failed wake is not new work: the request it could not answer is still pending, but
+// the runner must not read that as newly arrived and wake the session again at once.
+// It retries on the cadence the engine asked for, even with a case and pending input due.
+func TestHostRetriesAFailedWakeOnItsOwnCadence(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(10_000, 0).UTC()
+	continuation := now.Add(30 * time.Second)
+	stores := &fakeStore{pendingInputSeq: 9, caseAction: ptrTime(now.Add(-time.Hour))}
+	engine := &fakeEngine{outcome: agentrunner.Outcome{Failed: true, NextWakeAt: &continuation}}
+	runner := testRunner(stores, engine)
+
+	runner.host(context.Background(), testSession(), dataquality.Settings{})
+
+	require.Equal(t, 1, engine.called)
+	require.Empty(t, stores.states, "a failed wake is not parked")
+	require.Len(t, stores.releasedWakes, 1)
+	require.WithinDuration(t, continuation, *stores.releasedWakes[0], time.Second)
+}
+
+// A streak of failed wakes resumes on the engine's cadence three times, then backs off
+// from the retry cadence to the ceiling, so a wake that never converges cannot spend a
+// whole turn budget every half minute. A wake that completes ends the streak.
+func TestHostBacksOffAStreakOfFailedWakes(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(10_000, 0).UTC()
+	continuation := now.Add(30 * time.Second)
+	stores := &fakeStore{}
+	engine := &fakeEngine{outcome: agentrunner.Outcome{Failed: true, NextWakeAt: &continuation}}
+	runner := testRunner(stores, engine)
+
+	host := func() time.Time {
+		runner.host(context.Background(), testSession(), dataquality.Settings{})
+		return *stores.releasedWakes[len(stores.releasedWakes)-1]
+	}
+	for round := 1; round <= wakeFailureStreak; round++ {
+		require.WithinDuration(t, continuation, host(), time.Second,
+			"a cut-off investigation resumes on the engine's cadence")
+	}
+	require.WithinDuration(t, now.Add(retryWake), host(), time.Second)
+	require.WithinDuration(t, now.Add(2*retryWake), host(), time.Second)
+	require.WithinDuration(t, now.Add(4*retryWake), host(), time.Second)
+	require.WithinDuration(t, now.Add(wakeFailureCeiling), host(), time.Second)
+
+	engine.outcome = agentrunner.Outcome{ProcessedSeq: 5}
+	require.WithinDuration(t,
+		now.Add(time.Duration(dataquality.DefaultAgentRunnerIdleWakeSeconds)*time.Second), host(), time.Second)
+
+	engine.outcome = agentrunner.Outcome{Failed: true, NextWakeAt: &continuation}
+	require.WithinDuration(t, continuation, host(), time.Second, "a completed wake ends the streak")
+}
+
 // A case is due work: the next wake is the soonest of the engine's answer and the agent's
 // open case, with a floor so a past-due case cannot make the three-second tick spin.
 func TestHostSchedulesTheNextWakeFromAnOpenCase(t *testing.T) {

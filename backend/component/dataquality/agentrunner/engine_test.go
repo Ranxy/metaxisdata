@@ -1461,10 +1461,41 @@ func TestWakeSkipsTheRetryWhenNothingCanBeCompacted(t *testing.T) {
 	outcome, err := engine.Wake(context.Background(), testSession(), Options{})
 	require.NoError(t, err)
 	require.Contains(t, outcome.Summary, "the model call failed")
+	require.True(t, outcome.Failed)
 	require.Equal(t, testSession().ProcessedSeq, outcome.ProcessedSeq,
 		"a failed model call must not consume the pending input")
+	require.NotNil(t, outcome.NextWakeAt)
+	require.WithinDuration(t, time.Now().Add(retryWake), *outcome.NextWakeAt, time.Minute,
+		"a transient failure waits out the retry cadence")
 	require.Equal(t, 1, calls, "a retry with nothing compacted would resend the same request")
 	require.Contains(t, engineContents(stores), "retry skipped")
+}
+
+// A wake cut off by its model-turn budget is a continuation, not a transient failure: it
+// leaves the pending input unconsumed so the retry still reads the request, and it comes
+// back promptly instead of waiting out the transient retry cadence.
+func TestWakeContinuesPromptlyWhenTheModelRunsOutOfTurns(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	now := time.Unix(10_000, 0).UTC()
+	chat := func(_ context.Context, _ agent.Config) <-chan agent.Event {
+		events := make(chan agent.Event, 1)
+		defer close(events)
+		events <- agent.Event{Type: agent.EventError,
+			Error: fmt.Errorf("LLM agent reached the maximum of 24 turns without producing a final answer: %w", agent.ErrMaxTurns)}
+		return events
+	}
+	engine := NewModelEngine(stores, chat, resolveToModel, nil)
+	engine.now = func() time.Time { return now }
+
+	outcome, err := engine.Wake(context.Background(), testSession(), Options{})
+	require.NoError(t, err)
+	require.True(t, outcome.Failed)
+	require.Equal(t, testSession().ProcessedSeq, outcome.ProcessedSeq,
+		"a cut-off wake must not consume the input it did not answer")
+	require.NotNil(t, outcome.NextWakeAt)
+	require.WithinDuration(t, now.Add(turnLimitContinuation), *outcome.NextWakeAt, time.Second)
 }
 
 // A turn stopped by the loop's own byte cap is the same condition as a provider

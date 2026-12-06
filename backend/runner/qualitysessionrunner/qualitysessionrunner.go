@@ -53,6 +53,16 @@ const (
 	// caseWakeFloor is the soonest a due case may wake a session, so a past-due case cannot
 	// make the three-second tick spin.
 	caseWakeFloor = time.Minute
+	// wakeFailureStreak is how many consecutive failed wakes resume on the engine's own
+	// cadence before the runner backs off. A wake cut off at its turn limit continues the
+	// same investigation; a streak that never converges must not spend a wake's whole
+	// budget that often.
+	wakeFailureStreak = 3
+	// wakeFailureCeiling caps the exponential backoff of a session that keeps failing.
+	wakeFailureCeiling = time.Hour
+	// wakeFailureTTL forgets a failure streak that has not retried for a day, so the
+	// process-local counter stays bounded by the sessions that failed in the last day.
+	wakeFailureTTL = 24 * time.Hour
 	// unattendedCaseDelay is how far a wake pushes a case it looked at and did not advance. It is an
 	// hour because the case's own evidence only changes when the check runs again, which is the
 	// target's cadence at the fastest.
@@ -115,6 +125,11 @@ type Runner struct {
 	// session of the batch park at once.
 	agentSlotsMu sync.Mutex
 	agentSlots   map[int64]int
+	// failures counts consecutive failed wakes per session resource. Scheduling a
+	// failure's next look is the runner's policy, not the engine's: the engine only
+	// reports that the wake failed.
+	failureMu sync.Mutex
+	failures  map[string]wakeFailure
 	// blocked tells the target's lead that a session parked for a person. Nil keeps
 	// the runner usable without a lead (tests, embedded use).
 	blocked BlockedSink
@@ -172,6 +187,64 @@ func (r *Runner) releaseAgentSlot(agentID int64) {
 	r.agentSlots[agentID]--
 }
 
+// wakeFailure is one session's consecutive failed wakes.
+type wakeFailure struct {
+	rounds int32
+	at     time.Time
+}
+
+// recordWakeFailure counts one more consecutive failed wake of a session and reports
+// the streak length.
+func (r *Runner) recordWakeFailure(resourceID string) int32 {
+	r.failureMu.Lock()
+	defer r.failureMu.Unlock()
+	if r.failures == nil {
+		r.failures = map[string]wakeFailure{}
+	}
+	failure := r.failures[resourceID]
+	failure.rounds++
+	failure.at = r.now()
+	r.failures[resourceID] = failure
+	return failure.rounds
+}
+
+// clearWakeFailure ends a session's failure streak after a wake that did not fail.
+func (r *Runner) clearWakeFailure(resourceID string) {
+	r.failureMu.Lock()
+	defer r.failureMu.Unlock()
+	delete(r.failures, resourceID)
+}
+
+// pruneWakeFailures forgets streaks that have gone quiet for a day: a session that
+// stopped retrying must not keep an entry in the scheduler's memory forever.
+func (r *Runner) pruneWakeFailures(now time.Time) {
+	r.failureMu.Lock()
+	defer r.failureMu.Unlock()
+	for resourceID, failure := range r.failures {
+		if now.Sub(failure.at) > wakeFailureTTL {
+			delete(r.failures, resourceID)
+		}
+	}
+}
+
+// wakeFailureBackoff is how long a session's failure streak waits before its next try.
+// The first streak resumes on the cadence the engine asked for; past it the delay
+// doubles from the retry cadence up to the ceiling, so a task that never converges
+// cannot spend a wake every half minute. Zero means "use the engine's own cadence".
+func wakeFailureBackoff(rounds int32) time.Duration {
+	if rounds <= wakeFailureStreak {
+		return 0
+	}
+	delay := retryWake
+	for round := int32(wakeFailureStreak + 1); round < rounds; round++ {
+		if delay >= wakeFailureCeiling/2 {
+			return wakeFailureCeiling
+		}
+		delay *= 2
+	}
+	return delay
+}
+
 // Name identifies the runner in logs.
 func (*Runner) Name() string {
 	return "qualitysession"
@@ -196,6 +269,7 @@ func (r *Runner) Run(ctx context.Context) {
 // workspace allows the runner and the worker pool has room.
 func (r *Runner) runOnce(ctx context.Context) {
 	now := r.now()
+	r.pruneWakeFailures(now)
 	if !r.swept {
 		r.swept = true
 		if reset, err := r.store.ResetStaleQualityAgentSessionLeases(ctx, now, restartLimit); err != nil {
@@ -377,8 +451,8 @@ func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMes
 		return
 	}
 	// A retryable budget or infrastructure block buys one deferral, not a permanent
-	// state: the wake just ran successfully, so the session is healthy again. Without
-	// this clear, a blocked session stays BLOCKED even after the window reopens, and
+	// state: the wake just ran, so the session is healthy again. Without this clear, a
+	// blocked session stays BLOCKED even after the window reopens, and
 	// AdvanceQualityAgentSessionWake (which requires ENABLED) can no longer pull it
 	// forward for a new event.
 	if !outcome.Blocked && session.State == storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_BLOCKED &&
@@ -392,6 +466,34 @@ func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMes
 				slog.String("session", session.ResourceID))
 		}
 	}
+	if outcome.Failed {
+		// A failed wake is not new work. Retry on the failure backoff below instead of
+		// letting the read at the end of this function treat the still-unconsumed
+		// request as newly arrived: that is what turned one owner message into a chain
+		// of identical wakes, each spending a whole turn budget on the same request.
+		rounds := r.recordWakeFailure(session.ResourceID)
+		retry := outcome.NextWakeAt
+		if backoff := wakeFailureBackoff(rounds); backoff > 0 {
+			at := r.now().Add(backoff)
+			if retry == nil || retry.Before(at) {
+				retry = &at
+			}
+		}
+		if retry == nil {
+			retry = ptrTime(r.now().Add(retryWake))
+		}
+		slog.Warn("quality agent wake failed; retrying",
+			slog.String("session", session.ResourceID),
+			slog.Int("round", int(rounds)),
+			slog.Time("next_wake_at", retry.UTC()),
+			slog.String("reason", outcome.Summary))
+		if _, err := r.store.ReleaseQualityAgentSessionLease(ctx, session.ResourceID, retry); err != nil {
+			slog.Error("failed to release a failed quality agent session",
+				slog.String("session", session.ResourceID), log.WithError(err))
+		}
+		return
+	}
+	r.clearWakeFailure(session.ResourceID)
 	if outcome.TriageComplete {
 		// The triage analysis is done: park the queue row until its review. The session
 		// stays as the target's conversation and wakes again only when something new

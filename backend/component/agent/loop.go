@@ -38,6 +38,16 @@ func IsConversationTooLarge(err error) bool {
 	return errors.Is(err, ErrConversationTooLarge)
 }
 
+// ErrMaxTurns is the cause of the turn-limit error: the loop used its whole model
+// budget without an answer. A caller that treats a cut-off investigation as
+// continuable reads this, instead of matching the wrapped message.
+var ErrMaxTurns = errors.New("the model-turn budget is spent")
+
+// IsMaxTurns reports whether err is the loop's own model-turn limit.
+func IsMaxTurns(err error) bool {
+	return errors.Is(err, ErrMaxTurns)
+}
+
 // conversationBudget tracks the size of the conversation in memory.
 type conversationBudget struct {
 	limit int
@@ -255,7 +265,7 @@ func run(ctx context.Context, cfg Config, ch chan<- Event) {
 	// and must not be presented or cached as final.
 	sendEvent(ctx, ch, Event{
 		Type:  EventError,
-		Error: errors.Errorf("LLM agent reached the maximum of %d turns without producing a final answer", maxTurns),
+		Error: errors.Wrapf(ErrMaxTurns, "LLM agent reached the maximum of %d turns without producing a final answer", maxTurns),
 	})
 }
 
