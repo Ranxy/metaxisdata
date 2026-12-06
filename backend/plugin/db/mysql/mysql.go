@@ -128,7 +128,9 @@ func (d *Driver) getMySQLConnection(ctx context.Context, connCfg db.ConnectionCo
 			return "", err
 		}
 		d.sshClient = sshClient
-		protocol = "mysql-tcp-" + uuid.NewString()[:8]
+		// The full UUID keeps concurrent tunnels from colliding: the driver
+		// overwrites an existing registration under the same name.
+		protocol = "mysql-tcp-" + uuid.NewString()
 		d.dialProtocol = protocol
 		// Now we register the dialer with the ssh connection as a parameter.
 		// The dial context is the driver's own, so a cancelled statement also

@@ -87,6 +87,28 @@ var llmHTTPClient = &http.Client{
 		ExpectContinueTimeout: 1 * time.Second,
 		ResponseHeaderTimeout: llmResponseHeaderTimeout,
 	},
+	CheckRedirect: checkLLMRedirect,
+}
+
+// checkLLMRedirect keeps the Authorization header from following a redirect to
+// another host. Go drops it for a different registrable domain, but a
+// subdomain redirect would still forward it, and the profile's key is a bearer
+// credential. A same-host https downgrade is refused for the same reason.
+func checkLLMRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.Errorf("stopped after 10 redirects")
+	}
+	if len(via) == 0 {
+		return nil
+	}
+	first := via[0]
+	if first.URL.Scheme == "https" && req.URL.Scheme != "https" {
+		return errors.Errorf("refusing to follow a redirect from https to %s", req.URL.Scheme)
+	}
+	if !strings.EqualFold(req.URL.Hostname(), first.URL.Hostname()) {
+		return errors.Errorf("refusing to follow a redirect to another host %q", req.URL.Hostname())
+	}
+	return nil
 }
 
 // sendStreamChunk delivers chunk, or gives up when ctx is cancelled.

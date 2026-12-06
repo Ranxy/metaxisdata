@@ -228,7 +228,7 @@ func IsSensitiveAuditField(key string) bool {
 	case "code", "authorization", "authorizationcode", "authorization_code", "cookie", "idpcontext",
 		// These are bare field names of credential-bearing messages, so a
 		// substring match would not catch them.
-		"key", "sslkey", "sslcert", "sshprivatekey",
+		"key", "sslkey", "sslcert", "sslca", "ssl_ca", "sshprivatekey",
 		// A chat or generic webhook endpoint usually carries its own token in the
 		// URL, so the URL is the credential even though the field name does not
 		// say so. It is the endpoint field of a notification channel secret, the
