@@ -283,16 +283,22 @@ func TestRunLoopEnforcesConversationBudgetOnToolArguments(t *testing.T) {
 
 // A tool that produces nothing must not leave an empty tool message: the provider
 // rejects a message with no content, and the conversation is resent on every turn.
-// The loop tells the model the tool returned nothing instead.
-func TestRunLoopFillsAnEmptyToolResultWithAnExplanation(t *testing.T) {
+// The loop tells the model the tool returned nothing instead, and a real result or a
+// failure still reaches the model unchanged.
+func TestRunLoopNormalizesTheToolResultTheModelReads(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
-		results []llm.ToolResult
+		name          string
+		results       []llm.ToolResult
+		err           error
+		wantContent   string
+		wantToolError string
 	}{
-		{name: "no results", results: nil},
-		{name: "an empty result", results: []llm.ToolResult{{Content: "  "}}},
+		{name: "no results", results: nil, wantContent: "the tool returned no result"},
+		{name: "a whitespace-only result", results: []llm.ToolResult{{Content: " \n "}}, wantContent: "the tool returned no result"},
+		{name: "a real result passes through", results: []llm.ToolResult{{Content: "the real result"}}, wantContent: "the real result"},
+		{name: "a failure renders its message", err: errors.New("something broke"), wantContent: "error: something broke", wantToolError: "something broke"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -323,11 +329,20 @@ func TestRunLoopFillsAnEmptyToolResultWithAnExplanation(t *testing.T) {
 				Provider: llm.ResolvedConfig{BaseURL: server.URL, ModelName: "test-model", APIKey: "key"},
 				MaxTurns: 3,
 				Tools:    []llm.ToolDef{{Type: "function"}},
-				Executor: func(llm.ToolCall) ([]llm.ToolResult, error) { return test.results, nil },
+				Executor: func(llm.ToolCall) ([]llm.ToolResult, error) { return test.results, test.err },
 			}))
+
+			var toolEvents int
 			for _, evt := range events {
-				require.NotEqual(t, EventError, evt.Type)
+				require.NotEqual(t, EventError, evt.Type, "a tool result never ends the wake")
+				if evt.Type != EventToolEnd {
+					continue
+				}
+				toolEvents++
+				require.Equal(t, test.wantContent, evt.ToolResult)
+				require.Equal(t, test.wantToolError, evt.ToolError)
 			}
+			require.Equal(t, 1, toolEvents)
 
 			var request struct {
 				Messages []llm.Message `json:"messages"`
@@ -339,7 +354,7 @@ func TestRunLoopFillsAnEmptyToolResultWithAnExplanation(t *testing.T) {
 					continue
 				}
 				toolMessages++
-				require.Equal(t, emptyToolResult, message.Content,
+				require.Equal(t, test.wantContent, message.Content,
 					"an empty tool message is not legal model input")
 			}
 			require.Equal(t, 1, toolMessages, "the second turn must carry the tool result")
