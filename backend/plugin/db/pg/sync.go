@@ -97,96 +97,96 @@ func (d *Driver) SyncDBSchema(ctx context.Context) (metadata *storepb.DatabaseSc
 
 	// We set the search path to empty before the column sync.
 	// The reason is that we can get the expression with default schema name.
-	if err := setTxSearchPath(txn, ""); err != nil {
+	if err := setTxSearchPath(ctx, txn, ""); err != nil {
 		return nil, errors.Wrapf(err, "failed to set search path")
 	}
 
-	extensionDepend, err := getExtensionDepend(txn)
+	extensionDepend, err := getExtensionDepend(ctx, txn)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get extension dependencies from database %q", d.databaseName)
 	}
-	schemas, schemaOwners, schemaComments, skipDumps, err := getSchemas(txn, extensionDepend)
+	schemas, schemaOwners, schemaComments, skipDumps, err := getSchemas(ctx, txn, extensionDepend)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get schemas from database %q", d.databaseName)
 	}
-	columnMap, err := getTableColumns(txn)
+	columnMap, err := getTableColumns(ctx, txn)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get columns from database %q", d.databaseName)
 	}
-	materializedViewColumnMap, err := getMaterializedViewColumns(txn)
+	materializedViewColumnMap, err := getMaterializedViewColumns(ctx, txn)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get materialized view columns from database %q", d.databaseName)
 	}
 	var indexInheritanceMap map[db.IndexKey]*db.IndexKey
 	if isAtLeastPG10 {
-		indexInheritanceMap, err = getIndexInheritance(txn)
+		indexInheritanceMap, err = getIndexInheritance(ctx, txn)
 		if err != nil {
 			return nil, errors.Wrapf(err, "failed to get index inheritance from database %q", d.databaseName)
 		}
 	}
-	indexMap, err := getIndexes(txn, indexInheritanceMap)
+	indexMap, err := getIndexes(ctx, txn, indexInheritanceMap)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get indexes from database %q", d.databaseName)
 	}
-	triggerMap, err := getTriggers(txn, extensionDepend)
+	triggerMap, err := getTriggers(ctx, txn, extensionDepend)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get triggers from database %q", d.databaseName)
 	}
-	checksMap, err := getChecks(txn)
+	checksMap, err := getChecks(ctx, txn)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get checks from database %q", d.databaseName)
 	}
-	excludesMap, err := getExcludeConstraints(txn)
+	excludesMap, err := getExcludeConstraints(ctx, txn)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get exclude constraints from database %q", d.databaseName)
 	}
-	tableMap, externalTableMap, tableOidMap, err := getTables(txn, isAtLeastPG10, columnMap, indexMap, triggerMap, checksMap, excludesMap, extensionDepend)
+	tableMap, externalTableMap, tableOidMap, err := getTables(ctx, txn, isAtLeastPG10, columnMap, indexMap, triggerMap, checksMap, excludesMap, extensionDepend)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get tables from database %q", d.databaseName)
 	}
 	var tablePartitionMap map[db.TableKey][]*storepb.TablePartitionMetadata
 	if isAtLeastPG10 {
-		tablePartitionMap, err = getTablePartitions(txn, indexMap, checksMap, excludesMap)
+		tablePartitionMap, err = getTablePartitions(ctx, txn, indexMap, checksMap, excludesMap)
 		if err != nil {
 			return nil, errors.Wrapf(err, "failed to get table partitions from database %q", d.databaseName)
 		}
 	}
-	viewMap, viewOidMap, err := getViews(txn, columnMap, triggerMap, extensionDepend)
+	viewMap, viewOidMap, err := getViews(ctx, txn, columnMap, triggerMap, extensionDepend)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get views from database %q", d.databaseName)
 	}
-	ruleMap, err := getRules(txn)
+	ruleMap, err := getRules(ctx, txn)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get rules from database %q", d.databaseName)
 	}
-	materializedViewMap, materializedViewOidMap, err := getMaterializedViews(txn, materializedViewColumnMap, indexMap, extensionDepend)
+	materializedViewMap, materializedViewOidMap, err := getMaterializedViews(ctx, txn, materializedViewColumnMap, indexMap, extensionDepend)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get materialized views from database %q", d.databaseName)
 	}
-	functionDependencyTables, err := getFunctionDependencyTables(txn)
+	functionDependencyTables, err := getFunctionDependencyTables(ctx, txn)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get function dependency tables from database %q", d.databaseName)
 	}
-	functionMap, err := getFunctions(txn, functionDependencyTables, tableOidMap, viewOidMap, materializedViewOidMap, extensionDepend)
+	functionMap, err := getFunctions(ctx, txn, functionDependencyTables, tableOidMap, viewOidMap, materializedViewOidMap, extensionDepend)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get functions from database %q", d.databaseName)
 	}
-	sequenceMap, err := getSequences(txn, tableOidMap, extensionDepend)
+	sequenceMap, err := getSequences(ctx, txn, tableOidMap, extensionDepend)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get sequences from database %q", d.databaseName)
 	}
 
-	extensions, err := getExtensions(txn)
+	extensions, err := getExtensions(ctx, txn)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get extensions from database %q", d.databaseName)
 	}
 
-	enumTypes, err := getEnumTypes(txn, extensionDepend)
+	enumTypes, err := getEnumTypes(ctx, txn, extensionDepend)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get enum types from database %q", d.databaseName)
 	}
 
-	eventTriggers, err := getEventTriggers(txn, extensionDepend)
+	eventTriggers, err := getEventTriggers(ctx, txn, extensionDepend)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get event triggers from database %q", d.databaseName)
 	}
@@ -252,9 +252,9 @@ WHERE
 	deptype = 'e'
 `
 
-func getExtensionDepend(txn *sql.Tx) (map[int]bool, error) {
+func getExtensionDepend(ctx context.Context, txn *sql.Tx) (map[int]bool, error) {
 	extensionDepend := make(map[int]bool)
-	rows, err := txn.Query(listExtensionDependQuery)
+	rows, err := txn.QueryContext(ctx, listExtensionDependQuery)
 	if err != nil {
 		return nil, err
 	}
@@ -283,9 +283,9 @@ SELECT nsp.nspname, rel.relname, con.conname, pg_get_constraintdef(con.oid, true
         AND nsp.nspname NOT LIKE 'pg_toast%%'
         ORDER BY nsp.nspname, rel.relname, con.conname`, SystemSchemaWhereClause)
 
-func getChecks(txn *sql.Tx) (map[db.TableKey][]*storepb.CheckConstraintMetadata, error) {
+func getChecks(ctx context.Context, txn *sql.Tx) (map[db.TableKey][]*storepb.CheckConstraintMetadata, error) {
 	checksMap := make(map[db.TableKey][]*storepb.CheckConstraintMetadata)
-	rows, err := txn.Query(listCheckQuery)
+	rows, err := txn.QueryContext(ctx, listCheckQuery)
 	if err != nil {
 		return nil, err
 	}
@@ -317,9 +317,9 @@ SELECT nsp.nspname, rel.relname, con.conname, pg_get_constraintdef(con.oid, true
         AND nsp.nspname NOT LIKE 'pg_temp%%'
         AND nsp.nspname NOT LIKE 'pg_toast%%'`, SystemSchemaWhereClause)
 
-func getExcludeConstraints(txn *sql.Tx) (map[db.TableKey][]*storepb.ExcludeConstraintMetadata, error) {
+func getExcludeConstraints(ctx context.Context, txn *sql.Tx) (map[db.TableKey][]*storepb.ExcludeConstraintMetadata, error) {
 	excludesMap := make(map[db.TableKey][]*storepb.ExcludeConstraintMetadata)
-	rows, err := txn.Query(listExcludeConstraintsQuery)
+	rows, err := txn.QueryContext(ctx, listExcludeConstraintsQuery)
 	if err != nil {
 		return nil, err
 	}
@@ -364,9 +364,9 @@ WHERE
 	AND c.conparentid = 0
 ORDER BY fk_schema, fk_table, fk_name;`, SystemSchemaWhereClause)
 
-func getForeignKeys(txn *sql.Tx) (map[db.TableKey][]*storepb.ForeignKeyMetadata, error) {
+func getForeignKeys(ctx context.Context, txn *sql.Tx) (map[db.TableKey][]*storepb.ForeignKeyMetadata, error) {
 	foreignKeysMap := make(map[db.TableKey][]*storepb.ForeignKeyMetadata)
-	rows, err := txn.Query(listForeignKeyQuery)
+	rows, err := txn.QueryContext(ctx, listForeignKeyQuery)
 	if err != nil {
 		return nil, err
 	}
@@ -492,8 +492,8 @@ WHERE nspname NOT IN (%s)
 ORDER BY nspname;
 `, SystemSchemaWhereClause)
 
-func getSchemas(txn *sql.Tx, extensionDepend map[int]bool) ([]string, []string, []string, []bool, error) {
-	rows, err := txn.Query(listSchemaQuery)
+func getSchemas(ctx context.Context, txn *sql.Tx, extensionDepend map[int]bool) ([]string, []string, []string, []bool, error) {
+	rows, err := txn.QueryContext(ctx, listSchemaQuery)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -556,6 +556,7 @@ func getListTableQuery(isAtLeastPG10 bool) string {
 
 // getTables gets all tables of a database.
 func getTables(
+	ctx context.Context,
 	txn *sql.Tx,
 	isAtLeastPG10 bool,
 	columnMap map[db.TableKey][]*storepb.ColumnMetadata,
@@ -565,11 +566,11 @@ func getTables(
 	excludesMap map[db.TableKey][]*storepb.ExcludeConstraintMetadata,
 	extensionDepend map[int]bool,
 ) (map[string][]*storepb.TableMetadata, map[string][]*storepb.ExternalTableMetadata, map[int]*db.TableKeyWithColumns, error) {
-	foreignKeysMap, err := getForeignKeys(txn)
+	foreignKeysMap, err := getForeignKeys(ctx, txn)
 	if err != nil {
 		return nil, nil, nil, errors.Wrapf(err, "failed to get foreign keys")
 	}
-	foreignTablesMap, err := getForeignTables(txn, columnMap)
+	foreignTablesMap, err := getForeignTables(ctx, txn, columnMap)
 	if err != nil {
 		return nil, nil, nil, errors.Wrapf(err, "failed to get foreign tables")
 	}
@@ -577,7 +578,7 @@ func getTables(
 	tableMap := make(map[string][]*storepb.TableMetadata)
 	tableOidMap := make(map[int]*db.TableKeyWithColumns)
 	query := getListTableQuery(isAtLeastPG10)
-	rows, err := txn.Query(query)
+	rows, err := txn.QueryContext(ctx, query)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -618,9 +619,9 @@ func getTables(
 	return tableMap, foreignTablesMap, tableOidMap, nil
 }
 
-func getForeignTables(txn *sql.Tx, columnMap map[db.TableKey][]*storepb.ColumnMetadata) (map[string][]*storepb.ExternalTableMetadata, error) {
+func getForeignTables(ctx context.Context, txn *sql.Tx, columnMap map[db.TableKey][]*storepb.ColumnMetadata) (map[string][]*storepb.ExternalTableMetadata, error) {
 	query := getListForeignTableQuery()
-	rows, err := txn.Query(query)
+	rows, err := txn.QueryContext(ctx, query)
 	if err != nil {
 		// Experimental feature, log error and return.
 		slog.Error("failed to query foreign table: %v", log.WithError(err))
@@ -681,9 +682,9 @@ WHERE
 	AND n.nspname NOT LIKE 'pg_toast%%'
 ORDER BY c.oid;`, SystemSchemaWhereClause)
 
-func getTablePartitions(txn *sql.Tx, indexMap map[db.TableKey][]*storepb.IndexMetadata, checksMap map[db.TableKey][]*storepb.CheckConstraintMetadata, excludesMap map[db.TableKey][]*storepb.ExcludeConstraintMetadata) (map[db.TableKey][]*storepb.TablePartitionMetadata, error) {
+func getTablePartitions(ctx context.Context, txn *sql.Tx, indexMap map[db.TableKey][]*storepb.IndexMetadata, checksMap map[db.TableKey][]*storepb.CheckConstraintMetadata, excludesMap map[db.TableKey][]*storepb.ExcludeConstraintMetadata) (map[db.TableKey][]*storepb.TablePartitionMetadata, error) {
 	result := make(map[db.TableKey][]*storepb.TablePartitionMetadata)
-	rows, err := txn.Query(listTablePartitionQuery)
+	rows, err := txn.QueryContext(ctx, listTablePartitionQuery)
 	if err != nil {
 		return nil, err
 	}
@@ -741,9 +742,9 @@ FROM
 WHERE (cp.relkind = 'i' or cp.relkind = 'I') and (cc.relkind = 'i' or cc.relkind = 'I')
 `
 
-func getIndexInheritance(txn *sql.Tx) (map[db.IndexKey]*db.IndexKey, error) {
+func getIndexInheritance(ctx context.Context, txn *sql.Tx) (map[db.IndexKey]*db.IndexKey, error) {
 	result := make(map[db.IndexKey]*db.IndexKey)
-	rows, err := txn.Query(listIndexInheritanceQuery)
+	rows, err := txn.QueryContext(ctx, listIndexInheritanceQuery)
 	if err != nil {
 		return nil, err
 	}
@@ -765,10 +766,10 @@ func getIndexInheritance(txn *sql.Tx) (map[db.IndexKey]*db.IndexKey, error) {
 	return result, nil
 }
 
-func setTxSearchPath(txn *sql.Tx, searchPath string) error {
+func setTxSearchPath(ctx context.Context, txn *sql.Tx, searchPath string) error {
 	// The new value of the search_path will only apply during the current transaction.
 	const setSearchPathQuery = `SELECT pg_catalog.set_config('search_path', $1, true);`
-	if _, err := txn.Exec(setSearchPathQuery, searchPath); err != nil {
+	if _, err := txn.ExecContext(ctx, setSearchPathQuery, searchPath); err != nil {
 		return err
 	}
 	return nil
@@ -799,9 +800,9 @@ WHERE cols.table_schema NOT IN (%s)
 ORDER BY cols.table_schema, cols.table_name, cols.ordinal_position;`, SystemSchemaWhereClause)
 
 // getTableColumns gets the columns of a table.
-func getTableColumns(txn *sql.Tx) (map[db.TableKey][]*storepb.ColumnMetadata, error) {
+func getTableColumns(ctx context.Context, txn *sql.Tx) (map[db.TableKey][]*storepb.ColumnMetadata, error) {
 	columnsMap := make(map[db.TableKey][]*storepb.ColumnMetadata)
-	rows, err := txn.Query(listColumnQuery)
+	rows, err := txn.QueryContext(ctx, listColumnQuery)
 	if err != nil {
 		return nil, err
 	}
@@ -919,9 +920,9 @@ WHERE c.relkind = 'm'
 ORDER BY n.nspname, c.relname, a.attnum;`, SystemSchemaWhereClause)
 
 // getMaterializedViewColumns gets the output columns of every materialized view.
-func getMaterializedViewColumns(txn *sql.Tx) (map[db.TableKey][]*storepb.ColumnMetadata, error) {
+func getMaterializedViewColumns(ctx context.Context, txn *sql.Tx) (map[db.TableKey][]*storepb.ColumnMetadata, error) {
 	columnsMap := make(map[db.TableKey][]*storepb.ColumnMetadata)
-	rows, err := txn.Query(listMaterializedViewColumnQuery)
+	rows, err := txn.QueryContext(ctx, listMaterializedViewColumnQuery)
 	if err != nil {
 		return nil, err
 	}
@@ -954,11 +955,11 @@ WHERE schemaname NOT IN (%s)
   AND schemaname NOT LIKE 'pg_toast%%'
 ORDER BY schemaname, matviewname;`, SystemSchemaWhereClause)
 
-func getMaterializedViews(txn *sql.Tx, columnMap map[db.TableKey][]*storepb.ColumnMetadata, indexMap map[db.TableKey][]*storepb.IndexMetadata, extensionDepend map[int]bool) (map[string][]*storepb.MaterializedViewMetadata, map[int]*db.TableKey, error) {
+func getMaterializedViews(ctx context.Context, txn *sql.Tx, columnMap map[db.TableKey][]*storepb.ColumnMetadata, indexMap map[db.TableKey][]*storepb.IndexMetadata, extensionDepend map[int]bool) (map[string][]*storepb.MaterializedViewMetadata, map[int]*db.TableKey, error) {
 	matviewMap := make(map[string][]*storepb.MaterializedViewMetadata)
 	materializedViewOidMap := make(map[int]*db.TableKey)
 
-	rows, err := txn.Query(listMaterializedViewQuery)
+	rows, err := txn.QueryContext(ctx, listMaterializedViewQuery)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1000,7 +1001,7 @@ func getMaterializedViews(txn *sql.Tx, columnMap map[db.TableKey][]*storepb.Colu
 
 	for schemaName, list := range matviewMap {
 		for _, matview := range list {
-			dependencies, err := getViewDependencies(txn, schemaName, matview.Name)
+			dependencies, err := getViewDependencies(ctx, txn, schemaName, matview.Name)
 			if err != nil {
 				return nil, nil, errors.Wrapf(err, "failed to get materialized view %q dependencies", matview.Name)
 			}
@@ -1021,11 +1022,11 @@ WHERE schemaname NOT IN (%s)
 ORDER BY schemaname, viewname;`, SystemSchemaWhereClause)
 
 // getViews gets all views of a database.
-func getViews(txn *sql.Tx, columnMap map[db.TableKey][]*storepb.ColumnMetadata, triggerMap map[db.TableKey][]*storepb.TriggerMetadata, extensionDepend map[int]bool) (map[string][]*storepb.ViewMetadata, map[int]*db.TableKey, error) {
+func getViews(ctx context.Context, txn *sql.Tx, columnMap map[db.TableKey][]*storepb.ColumnMetadata, triggerMap map[db.TableKey][]*storepb.TriggerMetadata, extensionDepend map[int]bool) (map[string][]*storepb.ViewMetadata, map[int]*db.TableKey, error) {
 	viewMap := make(map[string][]*storepb.ViewMetadata)
 	viewOidMap := make(map[int]*db.TableKey)
 
-	rows, err := txn.Query(listViewQuery)
+	rows, err := txn.QueryContext(ctx, listViewQuery)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1067,7 +1068,7 @@ func getViews(txn *sql.Tx, columnMap map[db.TableKey][]*storepb.ColumnMetadata, 
 
 	for schemaName, list := range viewMap {
 		for _, view := range list {
-			dependencies, err := getViewDependencies(txn, schemaName, view.Name)
+			dependencies, err := getViewDependencies(ctx, txn, schemaName, view.Name)
 			if err != nil {
 				return nil, nil, errors.Wrapf(err, "failed to get view %q dependencies", view.Name)
 			}
@@ -1103,10 +1104,10 @@ const viewDependenciesQuery = `
 	`
 
 // getViewDependencies gets the dependencies of a view.
-func getViewDependencies(txn *sql.Tx, schemaName, viewName string) ([]*storepb.DependencyColumn, error) {
+func getViewDependencies(ctx context.Context, txn *sql.Tx, schemaName, viewName string) ([]*storepb.DependencyColumn, error) {
 	var result []*storepb.DependencyColumn
 
-	rows, err := txn.Query(viewDependenciesQuery, schemaName, viewName)
+	rows, err := txn.QueryContext(ctx, viewDependenciesQuery, schemaName, viewName)
 	if err != nil {
 		return nil, err
 	}
@@ -1125,7 +1126,7 @@ func getViewDependencies(txn *sql.Tx, schemaName, viewName string) ([]*storepb.D
 }
 
 // getRules gets all rules for tables and views in a database.
-func getRules(txn *sql.Tx) (map[db.TableKey][]*storepb.RuleMetadata, error) {
+func getRules(ctx context.Context, txn *sql.Tx) (map[db.TableKey][]*storepb.RuleMetadata, error) {
 	ruleMap := make(map[db.TableKey][]*storepb.RuleMetadata)
 
 	// Use CTE to avoid calling pg_get_ruledef multiple times per row.
@@ -1174,7 +1175,7 @@ func getRules(txn *sql.Tx) (map[db.TableKey][]*storepb.RuleMetadata, error) {
 		FROM rule_data
 		ORDER BY schema_name, table_name, rule_name;`
 
-	rows, err := txn.Query(query)
+	rows, err := txn.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -1219,7 +1220,7 @@ func getRules(txn *sql.Tx) (map[db.TableKey][]*storepb.RuleMetadata, error) {
 }
 
 // getExtensions gets all extensions of a database.
-func getExtensions(txn *sql.Tx) ([]*storepb.ExtensionMetadata, error) {
+func getExtensions(ctx context.Context, txn *sql.Tx) ([]*storepb.ExtensionMetadata, error) {
 	var extensions []*storepb.ExtensionMetadata
 
 	query := `
@@ -1229,7 +1230,7 @@ func getExtensions(txn *sql.Tx) ([]*storepb.ExtensionMetadata, error) {
 		LEFT JOIN pg_catalog.pg_description c ON c.objoid = e.oid AND c.classoid = 'pg_catalog.pg_extension'::pg_catalog.regclass
 		WHERE n.nspname != 'pg_catalog'
 		ORDER BY e.extname;`
-	rows, err := txn.Query(query)
+	rows, err := txn.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -1252,7 +1253,7 @@ func getExtensions(txn *sql.Tx) ([]*storepb.ExtensionMetadata, error) {
 	return extensions, nil
 }
 
-func getEnumTypes(txn *sql.Tx, extensionDepend map[int]bool) (map[string][]*storepb.EnumTypeMetadata, error) {
+func getEnumTypes(ctx context.Context, txn *sql.Tx, extensionDepend map[int]bool) (map[string][]*storepb.EnumTypeMetadata, error) {
 	query := `
 	SELECT
 		pt.oid,
@@ -1267,7 +1268,7 @@ func getEnumTypes(txn *sql.Tx, extensionDepend map[int]bool) (map[string][]*stor
 	  AND pn.nspname NOT LIKE 'pg_temp%%'
 	  AND pn.nspname NOT LIKE 'pg_toast%%'
 	ORDER BY pn.nspname, pt.typname, pe.enumsortorder;`
-	rows, err := txn.Query(fmt.Sprintf(query, SystemSchemaWhereClause))
+	rows, err := txn.QueryContext(ctx, fmt.Sprintf(query, SystemSchemaWhereClause))
 	if err != nil {
 		return nil, err
 	}
@@ -1325,8 +1326,8 @@ func getEnumTypes(txn *sql.Tx, extensionDepend map[int]bool) (map[string][]*stor
 }
 
 // getSequences gets all sequences of a database.
-func getSequences(txn *sql.Tx, tableOidMap map[int]*db.TableKeyWithColumns, extensionDepend map[int]bool) (map[string][]*storepb.SequenceMetadata, error) {
-	sequenceOwnerMap, err := getSequenceOwners(txn)
+func getSequences(ctx context.Context, txn *sql.Tx, tableOidMap map[int]*db.TableKeyWithColumns, extensionDepend map[int]bool) (map[string][]*storepb.SequenceMetadata, error) {
+	sequenceOwnerMap, err := getSequenceOwners(ctx, txn)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get sequence owners")
 	}
@@ -1351,7 +1352,7 @@ func getSequences(txn *sql.Tx, tableOidMap map[int]*db.TableKeyWithColumns, exte
 	  AND schemaname NOT LIKE 'pg_temp%%%%'
 	  AND schemaname NOT LIKE 'pg_toast%%%%'
 	ORDER BY schemaname, sequencename;`, SystemSchemaWhereClause)
-	rows, err := txn.Query(query)
+	rows, err := txn.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -1416,7 +1417,7 @@ type ColumnOidKey struct {
 	ColumnID int
 }
 
-func getSequenceOwners(txn *sql.Tx) (map[int]ColumnOidKey, error) {
+func getSequenceOwners(ctx context.Context, txn *sql.Tx) (map[int]ColumnOidKey, error) {
 	query := `
 	SELECT
 		c.oid,
@@ -1430,7 +1431,7 @@ func getSequenceOwners(txn *sql.Tx) (map[int]ColumnOidKey, error) {
                 d.refclassid = 'pg_class'::regclass AND d.deptype IN ('a', 'i'))
 	WHERE refobjid is NOT NULL and refobjsubid is NOT NULL;`
 
-	rows, err := txn.Query(query)
+	rows, err := txn.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -1449,7 +1450,7 @@ func getSequenceOwners(txn *sql.Tx) (map[int]ColumnOidKey, error) {
 	return sequenceOwnerMap, nil
 }
 
-func getTriggers(txn *sql.Tx, extensionDepend map[int]bool) (map[db.TableKey][]*storepb.TriggerMetadata, error) {
+func getTriggers(ctx context.Context, txn *sql.Tx, extensionDepend map[int]bool) (map[db.TableKey][]*storepb.TriggerMetadata, error) {
 	query := `
 	SELECT
 		pt.oid,
@@ -1462,7 +1463,7 @@ func getTriggers(txn *sql.Tx, extensionDepend map[int]bool) (map[db.TableKey][]*
 		LEFT JOIN pg_class as pc ON pc.oid = pt.tgrelid
 		LEFT JOIN pg_namespace as pn ON pn.oid = pc.relnamespace
 	WHERE pn.nspname NOT IN (%s) AND pt.tgisinternal = false;`
-	rows, err := txn.Query(fmt.Sprintf(query, SystemSchemaWhereClause))
+	rows, err := txn.QueryContext(ctx, fmt.Sprintf(query, SystemSchemaWhereClause))
 	if err != nil {
 		return nil, err
 	}
@@ -1493,7 +1494,7 @@ func getTriggers(txn *sql.Tx, extensionDepend map[int]bool) (map[db.TableKey][]*
 	return triggersMap, nil
 }
 
-func getEventTriggers(txn *sql.Tx, extensionDepend map[int]bool) ([]*storepb.EventTriggerMetadata, error) {
+func getEventTriggers(ctx context.Context, txn *sql.Tx, extensionDepend map[int]bool) ([]*storepb.EventTriggerMetadata, error) {
 	query := `
 	SELECT
 		et.oid,
@@ -1509,7 +1510,7 @@ func getEventTriggers(txn *sql.Tx, extensionDepend map[int]bool) ([]*storepb.Eve
 	JOIN pg_namespace n ON p.pronamespace = n.oid
 	ORDER BY et.evtname;`
 
-	rows, err := txn.Query(query)
+	rows, err := txn.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -1670,10 +1671,10 @@ func parseIndexOptions(optionsStr string, keyCount int) ([]bool, []bool) {
 }
 
 // getIndexes gets all indices of a database.
-func getIndexes(txn *sql.Tx, indexInheritanceMap map[db.IndexKey]*db.IndexKey) (map[db.TableKey][]*storepb.IndexMetadata, error) {
+func getIndexes(ctx context.Context, txn *sql.Tx, indexInheritanceMap map[db.IndexKey]*db.IndexKey) (map[db.TableKey][]*storepb.IndexMetadata, error) {
 	indexMap := make(map[db.TableKey][]*storepb.IndexMetadata)
 
-	rows, err := txn.Query(listIndexQuery)
+	rows, err := txn.QueryContext(ctx, listIndexQuery)
 	if err != nil {
 		return nil, err
 	}
@@ -1764,10 +1765,10 @@ where n.nspname not in (%s)
   AND pt.typrelid IS NOT NULL
 `, SystemSchemaWhereClause)
 
-func getFunctionDependencyTables(txn *sql.Tx) (map[int][]int, error) {
+func getFunctionDependencyTables(ctx context.Context, txn *sql.Tx) (map[int][]int, error) {
 	dependencyTableMap := make(map[int][]int)
 
-	rows, err := txn.Query(listFunctionDependencyTablesQuery)
+	rows, err := txn.QueryContext(ctx, listFunctionDependencyTablesQuery)
 	if err != nil {
 		return nil, err
 	}
@@ -1807,6 +1808,7 @@ order by function_schema, function_name;`, SystemSchemaWhereClause)
 
 // getFunctions gets all functions of a database.
 func getFunctions(
+	ctx context.Context,
 	txn *sql.Tx,
 	functionDependencyTables map[int][]int,
 	tableOidMap map[int]*db.TableKeyWithColumns,
@@ -1815,7 +1817,7 @@ func getFunctions(
 ) (map[string][]*storepb.FunctionMetadata, error) {
 	functionMap := make(map[string][]*storepb.FunctionMetadata)
 
-	rows, err := txn.Query(listFunctionQuery)
+	rows, err := txn.QueryContext(ctx, listFunctionQuery)
 	if err != nil {
 		return nil, err
 	}

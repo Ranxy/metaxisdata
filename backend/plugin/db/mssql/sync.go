@@ -76,35 +76,35 @@ func (d *Driver) SyncDBSchema(ctx context.Context) (*storepb.DatabaseSchemaMetad
 	}
 	defer txn.Rollback()
 
-	schemaNames, err := getSchemas(txn)
+	schemaNames, err := getSchemas(ctx, txn)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get schemas from database %q", d.databaseName)
 	}
-	columnMap, err := getTableColumns(txn, schemaNames)
+	columnMap, err := getTableColumns(ctx, txn, schemaNames)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get table columns from database %q", d.databaseName)
 	}
-	tableMap, err := getTables(txn, schemaNames, columnMap)
+	tableMap, err := getTables(ctx, txn, schemaNames, columnMap)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get tables from database %q", d.databaseName)
 	}
-	viewMap, err := getViews(txn, columnMap)
+	viewMap, err := getViews(ctx, txn, columnMap)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get views from database %q", d.databaseName)
 	}
-	sequenceMap, err := getSequences(txn)
+	sequenceMap, err := getSequences(ctx, txn)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get sequences from database %q", d.databaseName)
 	}
-	functionMap, err := getFunctions(txn)
+	functionMap, err := getFunctions(ctx, txn)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get functions from database %q", d.databaseName)
 	}
-	procedureMap, err := getProcedures(txn)
+	procedureMap, err := getProcedures(ctx, txn)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get procedures from database %q", d.databaseName)
 	}
-	tableTriggers, viewTriggers, err := getTriggers(txn)
+	tableTriggers, viewTriggers, err := getTriggers(ctx, txn)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get triggers from database %q", d.databaseName)
 	}
@@ -182,11 +182,11 @@ func (d *Driver) databaseExists(ctx context.Context) (bool, error) {
 	return count > 0, nil
 }
 
-func getSchemas(txn *sql.Tx) ([]string, error) {
+func getSchemas(ctx context.Context, txn *sql.Tx) ([]string, error) {
 	query := `
 		SELECT schema_name FROM INFORMATION_SCHEMA.SCHEMATA
 		WHERE schema_name NOT IN ('db_owner', 'db_accessadmin', 'db_backupoperator', 'db_datareader', 'db_datawriter', 'db_ddladmin', 'db_denydatareader', 'db_denydatawriter', 'db_securityadmin', 'guest', 'INFORMATION_SCHEMA', 'sys');`
-	rows, err := txn.Query(query)
+	rows, err := txn.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -208,18 +208,18 @@ func getSchemas(txn *sql.Tx) ([]string, error) {
 }
 
 // getTables gets all tables of a database.
-func getTables(txn *sql.Tx, schemas []string, columnMap map[db.TableKey][]*storepb.ColumnMetadata) (map[string][]*storepb.TableMetadata, error) {
-	indexMap, err := getKeyAndIndexes(txn, schemas)
+func getTables(ctx context.Context, txn *sql.Tx, schemas []string, columnMap map[db.TableKey][]*storepb.ColumnMetadata) (map[string][]*storepb.TableMetadata, error) {
+	indexMap, err := getKeyAndIndexes(ctx, txn, schemas)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get indices")
 	}
 
-	fkMap, err := getForeignKeys(txn, schemas)
+	fkMap, err := getForeignKeys(ctx, txn, schemas)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get foreign keys")
 	}
 
-	checkMap, err := getChecks(txn, schemas)
+	checkMap, err := getChecks(ctx, txn, schemas)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get checks")
 	}
@@ -234,7 +234,7 @@ func getTables(txn *sql.Tx, schemas []string, columnMap map[db.TableKey][]*store
 		FROM sys.all_objects o
 		INNER JOIN sys.schemas s ON s.schema_id = o.schema_id
 		WHERE o.type = 'U'`
-	objectRows, err := txn.Query(objectQuery)
+	objectRows, err := txn.QueryContext(ctx, objectQuery)
 	if err == nil {
 		defer objectRows.Close()
 		for objectRows.Next() {
@@ -255,7 +255,7 @@ func getTables(txn *sql.Tx, schemas []string, columnMap map[db.TableKey][]*store
 		SELECT major_id, value
 		FROM sys.extended_properties
 		WHERE name = 'MS_Description' AND minor_id = 0 AND class = 1`
-	commentsRows, err := txn.Query(commentsQuery)
+	commentsRows, err := txn.QueryContext(ctx, commentsQuery)
 	if err == nil {
 		defer commentsRows.Close()
 		for commentsRows.Next() {
@@ -283,7 +283,7 @@ func getTables(txn *sql.Tx, schemas []string, columnMap map[db.TableKey][]*store
 		FROM sys.dm_db_partition_stats
 		WHERE index_id < 2
 		GROUP BY object_id`
-	rowCountRows, err := txn.Query(rowCountQuery)
+	rowCountRows, err := txn.QueryContext(ctx, rowCountQuery)
 	if err == nil {
 		defer rowCountRows.Close()
 		for rowCountRows.Next() {
@@ -307,7 +307,7 @@ func getTables(txn *sql.Tx, schemas []string, columnMap map[db.TableKey][]*store
 			t.name
 		FROM sys.tables t
 		ORDER BY SCHEMA_NAME(t.schema_id), t.name ASC`
-	rows, err := txn.Query(query)
+	rows, err := txn.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -344,7 +344,7 @@ func getTables(txn *sql.Tx, schemas []string, columnMap map[db.TableKey][]*store
 	return tableMap, nil
 }
 
-func getChecks(txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.CheckConstraintMetadata, error) {
+func getChecks(ctx context.Context, txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.CheckConstraintMetadata, error) {
 	checkMap := make(map[db.TableKey][]*storepb.CheckConstraintMetadata)
 
 	// Get object schema mapping first
@@ -355,7 +355,7 @@ func getChecks(txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.CheckC
 	INNER JOIN sys.schemas s ON s.schema_id = o.schema_id
 	WHERE s.name in (%s) AND o.type IN ('U')
 	`, quoteList(schemas))
-	objectRows, err := txn.Query(objectQuery)
+	objectRows, err := txn.QueryContext(ctx, objectQuery)
 	if err != nil {
 		return nil, util.FormatErrorWithQuery(err, objectQuery)
 	}
@@ -380,7 +380,7 @@ func getChecks(txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.CheckC
 	FROM sys.check_constraints ch
 	ORDER BY ch.parent_object_id, ch.object_id`
 
-	rows, err := txn.Query(dumpCheckConstraintSQL)
+	rows, err := txn.QueryContext(ctx, dumpCheckConstraintSQL)
 	if err != nil {
 		return nil, util.FormatErrorWithQuery(err, dumpCheckConstraintSQL)
 	}
@@ -427,7 +427,7 @@ func referentialAction(action int) string {
 	}
 }
 
-func getForeignKeys(txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.ForeignKeyMetadata, error) {
+func getForeignKeys(ctx context.Context, txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.ForeignKeyMetadata, error) {
 	fkMap := make(map[db.TableKey]map[string]*storepb.ForeignKeyMetadata)
 
 	dumpForeignKeySQL := fmt.Sprintf(`
@@ -451,7 +451,7 @@ func getForeignKeys(txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.F
 	ORDER BY s.name ASC, o.object_id ASC, fk.object_id ASC, fkc.constraint_column_id ASC
 	`, quoteList(schemas))
 
-	rows, err := txn.Query(dumpForeignKeySQL)
+	rows, err := txn.QueryContext(ctx, dumpForeignKeySQL)
 	if err != nil {
 		return nil, err
 	}
@@ -524,7 +524,7 @@ func quoteList(schemas []string) string {
 }
 
 // getTableColumns gets the columns of a table.
-func getTableColumns(txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.ColumnMetadata, error) {
+func getTableColumns(ctx context.Context, txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.ColumnMetadata, error) {
 	columnsMap := make(map[db.TableKey][]*storepb.ColumnMetadata)
 
 	// Get column comments separately
@@ -536,7 +536,7 @@ func getTableColumns(txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.
 		CAST(p.[value] AS nvarchar(4000)) AS comment
 	FROM sys.extended_properties p
 	WHERE p.class = 1 AND p.name = 'MS_Description' AND p.minor_id > 0`
-	commentsRows, err := txn.Query(commentsQuery)
+	commentsRows, err := txn.QueryContext(ctx, commentsQuery)
 	if err == nil {
 		defer commentsRows.Close()
 		for commentsRows.Next() {
@@ -565,7 +565,7 @@ func getTableColumns(txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.
 	FROM sys.objects so
 	INNER JOIN sys.default_constraints dc ON dc.object_id = so.object_id
 	WHERE so.type = 'D'`
-	defaultsRows, err := txn.Query(defaultsQuery)
+	defaultsRows, err := txn.QueryContext(ctx, defaultsQuery)
 	if err == nil {
 		defer defaultsRows.Close()
 		for defaultsRows.Next() {
@@ -614,7 +614,7 @@ func getTableColumns(txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.
 	ORDER BY s.name ASC, c.object_id ASC, c.column_id ASC
 	`, quoteList(schemas))
 
-	rows, err := txn.Query(getColumnSQL)
+	rows, err := txn.QueryContext(ctx, getColumnSQL)
 	if err != nil {
 		return nil, err
 	}
@@ -771,7 +771,7 @@ func getColumnType(definition, typeName sql.NullString, isComputed, isPersisted 
 	return buf.String(), nil
 }
 
-func getIndexes(txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.IndexMetadata, error) {
+func getIndexes(ctx context.Context, txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.IndexMetadata, error) {
 	// MSSQL doesn't support function-based indexes.
 	indexMap := make(map[db.TableKey]map[string]*storepb.IndexMetadata)
 
@@ -784,7 +784,7 @@ func getIndexes(txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.Index
 		CAST(ep.value AS NVARCHAR(MAX)) AS comment
 	FROM sys.extended_properties ep
 	WHERE ep.class = 7 AND ep.name = 'MS_Description' AND ep.minor_id > 0`
-	commentsRows, err := txn.Query(commentsQuery)
+	commentsRows, err := txn.QueryContext(ctx, commentsQuery)
 	if err == nil {
 		defer commentsRows.Close()
 		for commentsRows.Next() {
@@ -822,7 +822,7 @@ func getIndexes(txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.Index
 		AND s.name in (%s) AND o.type IN ('U', 'S', 'V')
 	ORDER BY s.name, o.name, i.index_id, ic.key_ordinal
 	`, quoteList(schemas))
-	rows, err := txn.Query(query)
+	rows, err := txn.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -906,7 +906,7 @@ func getIndexes(txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.Index
 	// Get spatial indexes separately
 	// If sys.spatial_indexes doesn't exist (e.g., SQL Server Express), this will fail
 	// In that case, we'll just use the spatial indexes found by the regular index query
-	spatialIndexes, err := getSpatialIndexes(txn, schemas)
+	spatialIndexes, err := getSpatialIndexes(ctx, txn, schemas)
 	if err != nil {
 		// Ignore error - spatial indexes might have been found by regular index query
 		spatialIndexes = make(map[db.TableKey][]*storepb.IndexMetadata)
@@ -937,7 +937,7 @@ func getIndexes(txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.Index
 	return tableIndexes, nil
 }
 
-func getSpatialIndexes(txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.IndexMetadata, error) {
+func getSpatialIndexes(ctx context.Context, txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.IndexMetadata, error) {
 	indexMap := make(map[db.TableKey]map[string]*storepb.IndexMetadata)
 
 	// Get spatial index comments separately
@@ -950,7 +950,7 @@ func getSpatialIndexes(txn *sql.Tx, schemas []string) (map[db.TableKey][]*storep
 	FROM sys.extended_properties ep
 	WHERE ep.class = 7 AND ep.name = 'MS_Description' AND ep.minor_id > 0
 		AND ep.major_id IN (SELECT object_id FROM sys.spatial_indexes)`
-	commentsRows, err := txn.Query(commentsQuery)
+	commentsRows, err := txn.QueryContext(ctx, commentsQuery)
 	if err == nil {
 		defer commentsRows.Close()
 		for commentsRows.Next() {
@@ -988,7 +988,7 @@ func getSpatialIndexes(txn *sql.Tx, schemas []string) (map[db.TableKey][]*storep
 		COALESCE(level_4_grid_desc, ''),
 		COALESCE(cells_per_object, 0)
 	FROM sys.spatial_index_tessellations`
-	tessRows, err := txn.Query(tessellationQuery)
+	tessRows, err := txn.QueryContext(ctx, tessellationQuery)
 	if err == nil {
 		defer tessRows.Close()
 		for tessRows.Next() {
@@ -1045,7 +1045,7 @@ func getSpatialIndexes(txn *sql.Tx, schemas []string) (map[db.TableKey][]*storep
 	ORDER BY s.name, o.name, i.name, ic.key_ordinal
 	`, quoteList(schemas))
 
-	rows, err := txn.Query(query)
+	rows, err := txn.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -1200,7 +1200,7 @@ func getSpatialIndexes(txn *sql.Tx, schemas []string) (map[db.TableKey][]*storep
 	// This is a best-effort attempt to retrieve MAXDOP, SORT_IN_TEMPDB, and ONLINE options
 	if len(tableIndexes) > 0 {
 		// Try to enhance spatial indexes with additional properties
-		if err := enhanceSpatialIndexesWithXMLPlan(txn, tableIndexes); err != nil {
+		if err := enhanceSpatialIndexesWithXMLPlan(ctx, txn, tableIndexes); err != nil {
 			return nil, errors.Wrap(err, "failed to enhance spatial indexes")
 		}
 	}
@@ -1210,7 +1210,7 @@ func getSpatialIndexes(txn *sql.Tx, schemas []string) (map[db.TableKey][]*storep
 
 // enhanceSpatialIndexesWithXMLPlan attempts to extract additional spatial index options
 // that are not available in system tables but might be visible in execution plans
-func enhanceSpatialIndexesWithXMLPlan(txn *sql.Tx, spatialIndexes map[db.TableKey][]*storepb.IndexMetadata) error {
+func enhanceSpatialIndexesWithXMLPlan(ctx context.Context, txn *sql.Tx, spatialIndexes map[db.TableKey][]*storepb.IndexMetadata) error {
 	// This is a best-effort function, so we ignore errors
 	// Collect all spatial indexes that need enhancement
 	type indexKey struct {
@@ -1253,7 +1253,7 @@ func enhanceSpatialIndexesWithXMLPlan(txn *sql.Tx, spatialIndexes map[db.TableKe
 	WHERE i.type = 4 -- SPATIAL index type
 	`
 
-	rows, err := txn.Query(query)
+	rows, err := txn.QueryContext(ctx, query)
 	if err != nil {
 		return errors.Wrap(err, "failed to query spatial index properties")
 	}
@@ -1294,7 +1294,7 @@ func enhanceSpatialIndexesWithXMLPlan(txn *sql.Tx, spatialIndexes map[db.TableKe
 	return nil
 }
 
-func getKeys(txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.IndexMetadata, error) {
+func getKeys(ctx context.Context, txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.IndexMetadata, error) {
 	indexMap := make(map[db.TableKey]map[string]*storepb.IndexMetadata)
 	dumpKeySQL := fmt.Sprintf(`
 	SELECT
@@ -1318,7 +1318,7 @@ func getKeys(txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.IndexMet
 	ORDER BY s.name ASC, i.name ASC, ic.key_ordinal ASC
 	`, quoteList(schemas))
 
-	rows, err := txn.Query(dumpKeySQL)
+	rows, err := txn.QueryContext(ctx, dumpKeySQL)
 	if err != nil {
 		return nil, util.FormatErrorWithQuery(err, dumpKeySQL)
 	}
@@ -1391,12 +1391,12 @@ func getKeys(txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.IndexMet
 }
 
 // getIndexes gets all indices of a database.
-func getKeyAndIndexes(txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.IndexMetadata, error) {
-	keys, err := getKeys(txn, schemas)
+func getKeyAndIndexes(ctx context.Context, txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb.IndexMetadata, error) {
+	keys, err := getKeys(ctx, txn, schemas)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get keys")
 	}
-	indexes, err := getIndexes(txn, schemas)
+	indexes, err := getIndexes(ctx, txn, schemas)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get indexes")
 	}
@@ -1407,7 +1407,7 @@ func getKeyAndIndexes(txn *sql.Tx, schemas []string) (map[db.TableKey][]*storepb
 }
 
 // getViews gets all views of a database.
-func getViews(txn *sql.Tx, columnMap map[db.TableKey][]*storepb.ColumnMetadata) (map[string][]*storepb.ViewMetadata, error) {
+func getViews(ctx context.Context, txn *sql.Tx, columnMap map[db.TableKey][]*storepb.ColumnMetadata) (map[string][]*storepb.ViewMetadata, error) {
 	viewMap := make(map[string][]*storepb.ViewMetadata)
 
 	// Collect the objects each view references. The migration DDL renderer uses
@@ -1421,7 +1421,7 @@ func getViews(txn *sql.Tx, columnMap map[db.TableKey][]*storepb.ColumnMetadata) 
 		d.referenced_entity_name
 	FROM sys.sql_expression_dependencies d
 	WHERE d.referenced_id IS NOT NULL`
-	dependencyRows, err := txn.Query(dependenciesQuery)
+	dependencyRows, err := txn.QueryContext(ctx, dependenciesQuery)
 	if err != nil {
 		return nil, util.FormatErrorWithQuery(err, dependenciesQuery)
 	}
@@ -1457,7 +1457,7 @@ func getViews(txn *sql.Tx, columnMap map[db.TableKey][]*storepb.ColumnMetadata) 
 	FROM sys.extended_properties ep
 	WHERE ep.minor_id = 0 AND ep.class = 1 AND ep.name = 'MS_Description'
 		AND ep.major_id IN (SELECT object_id FROM sys.views)`
-	commentsRows, err := txn.Query(commentsQuery)
+	commentsRows, err := txn.QueryContext(ctx, commentsQuery)
 	if err == nil {
 		defer commentsRows.Close()
 		for commentsRows.Next() {
@@ -1485,7 +1485,7 @@ func getViews(txn *sql.Tx, columnMap map[db.TableKey][]*storepb.ColumnMetadata) 
 		FROM sys.views v
 		INNER JOIN sys.sql_modules m ON v.object_id = m.object_id
 		ORDER BY schema_name, view_name;`
-	rows, err := txn.Query(query)
+	rows, err := txn.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -1555,7 +1555,7 @@ func sortedDependencyColumns(dependencies map[string]*storepb.DependencyColumn) 
 	return result
 }
 
-func getTriggers(txn *sql.Tx) (map[db.TableKey][]*storepb.TriggerMetadata, map[db.TableKey][]*storepb.TriggerMetadata, error) {
+func getTriggers(ctx context.Context, txn *sql.Tx) (map[db.TableKey][]*storepb.TriggerMetadata, map[db.TableKey][]*storepb.TriggerMetadata, error) {
 	// Get trigger comments separately
 	triggerCommentsMap := make(map[int]string)
 	commentsQuery := `
@@ -1565,7 +1565,7 @@ func getTriggers(txn *sql.Tx) (map[db.TableKey][]*storepb.TriggerMetadata, map[d
 	FROM sys.extended_properties ep
 	WHERE ep.minor_id = 0 AND ep.class = 1 AND ep.name = 'MS_Description'
 		AND ep.major_id IN (SELECT object_id FROM sys.triggers WHERE is_disabled = 0 AND is_ms_shipped = 0)`
-	commentsRows, err := txn.Query(commentsQuery)
+	commentsRows, err := txn.QueryContext(ctx, commentsQuery)
 	if err == nil {
 		defer commentsRows.Close()
 		for commentsRows.Next() {
@@ -1613,7 +1613,7 @@ ORDER BY st.name;
 `
 	tableTriggers := make(map[db.TableKey][]*storepb.TriggerMetadata)
 	viewTriggers := make(map[db.TableKey][]*storepb.TriggerMetadata)
-	rows, err := txn.Query(query)
+	rows, err := txn.QueryContext(ctx, query)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1655,7 +1655,7 @@ ORDER BY st.name;
 }
 
 // getSequences gets all sequences of a database.
-func getSequences(txn *sql.Tx) (map[string][]*storepb.SequenceMetadata, error) {
+func getSequences(ctx context.Context, txn *sql.Tx) (map[string][]*storepb.SequenceMetadata, error) {
 	query := `
 	SELECT
 		s.name,
@@ -1673,7 +1673,7 @@ func getSequences(txn *sql.Tx) (map[string][]*storepb.SequenceMetadata, error) {
 		AND ep.class = 1 
 		AND ep.name = 'MS_Description'
 	ORDER BY s.name, seq.name;`
-	rows, err := txn.Query(query)
+	rows, err := txn.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -1699,7 +1699,7 @@ func getSequences(txn *sql.Tx) (map[string][]*storepb.SequenceMetadata, error) {
 	return sequenceMap, nil
 }
 
-func getProcedures(txn *sql.Tx) (map[string][]*storepb.ProcedureMetadata, error) {
+func getProcedures(ctx context.Context, txn *sql.Tx) (map[string][]*storepb.ProcedureMetadata, error) {
 	procedureMap := make(map[string][]*storepb.ProcedureMetadata)
 
 	query := `
@@ -1720,7 +1720,7 @@ func getProcedures(txn *sql.Tx) (map[string][]*storepb.ProcedureMetadata, error)
 				AND name = 'microsoft_database_tools_support'
 		) IS NULL
 	ORDER BY schema_name, procedure_name;`
-	rows, err := txn.Query(query)
+	rows, err := txn.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -1752,7 +1752,7 @@ func getProcedures(txn *sql.Tx) (map[string][]*storepb.ProcedureMetadata, error)
 	return procedureMap, nil
 }
 
-func getFunctions(txn *sql.Tx) (map[string][]*storepb.FunctionMetadata, error) {
+func getFunctions(ctx context.Context, txn *sql.Tx) (map[string][]*storepb.FunctionMetadata, error) {
 	funcMap := make(map[string][]*storepb.FunctionMetadata)
 
 	// The CAST(...) = 0 means the function is not a system function.
@@ -1779,7 +1779,7 @@ func getFunctions(txn *sql.Tx) (map[string][]*storepb.FunctionMetadata, error) {
 				AND name = 'microsoft_database_tools_support'
 		) IS NULL
 	ORDER BY schema_name, func_name;`
-	rows, err := txn.Query(query)
+	rows, err := txn.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
