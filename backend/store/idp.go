@@ -200,7 +200,7 @@ func (s *Store) listIdentityProvidersImpl(ctx context.Context, q Queryer, find *
 			return nil, err
 		}
 		identityProviderMessage.Type = convertIdentityProviderType(identityProviderType)
-		config, err := s.convertIdentityProviderConfigString(identityProviderMessage.Type, identityProviderConfig)
+		config, err := s.convertIdentityProviderConfigString(identityProviderMessage.Type, identityProviderMessage.ResourceID, identityProviderConfig)
 		if err != nil {
 			if !skipUnreadable {
 				return nil, errors.Wrapf(err, "failed to read the config of identity provider %q", identityProviderMessage.ResourceID)
@@ -222,7 +222,7 @@ func (s *Store) listIdentityProvidersImpl(ctx context.Context, q Queryer, find *
 // CreateIdentityProvider creates an identity provider. The caller supplies the
 // client secret in the clear; it is encrypted before it reaches the database.
 func (s *Store) CreateIdentityProvider(ctx context.Context, create *IdentityProviderMessage) (*IdentityProviderMessage, error) {
-	config, err := s.encryptIdentityProviderConfig(create.Config)
+	config, err := s.encryptIdentityProviderConfig(create.ResourceID, create.Config)
 	if err != nil {
 		return nil, err
 	}
@@ -273,7 +273,7 @@ func (s *Store) UpdateIdentityProvider(ctx context.Context, patch *UpdateIdentit
 		set = append(set, fmt.Sprintf("domain = $%d", len(args)))
 	}
 	if v := patch.Config; v != nil {
-		config, err := s.encryptIdentityProviderConfig(v)
+		config, err := s.encryptIdentityProviderConfig(patch.ResourceID, v)
 		if err != nil {
 			return nil, err
 		}
@@ -323,7 +323,7 @@ func (s *Store) UpdateIdentityProvider(ctx context.Context, patch *UpdateIdentit
 
 	// The RETURNING row carries the ciphertext; decrypt it so the response is
 	// shaped like a read.
-	config, err := s.convertIdentityProviderConfigString(convertIdentityProviderType(idpType), configString)
+	config, err := s.convertIdentityProviderConfigString(convertIdentityProviderType(idpType), resourceID, configString)
 	if err != nil {
 		return nil, err
 	}
@@ -368,7 +368,7 @@ func (s *Store) DeleteIdentityProvider(ctx context.Context, resourceID string) e
 // encryptIdentityProviderConfig returns a copy of config whose client secret is
 // encrypted. An empty secret stays empty, and a config with no OAuth2 half is
 // returned unchanged.
-func (s *Store) encryptIdentityProviderConfig(config *storepb.IdentityProviderConfig) (*storepb.IdentityProviderConfig, error) {
+func (s *Store) encryptIdentityProviderConfig(resourceID string, config *storepb.IdentityProviderConfig) (*storepb.IdentityProviderConfig, error) {
 	if config == nil || config.GetOauth2Config() == nil || !idpCredentialIsSet(config) {
 		return config, nil
 	}
@@ -387,13 +387,19 @@ func (s *Store) encryptIdentityProviderConfig(config *storepb.IdentityProviderCo
 		if plaintext == "" {
 			continue
 		}
-		sealed, err := cipher.Encrypt(plaintext)
+		sealed, err := cipher.EncryptWithAAD(plaintext, identityProviderCredentialAAD(resourceID, field.name))
 		if err != nil {
 			return nil, errors.Wrapf(err, "failed to encrypt the %s of the identity provider", field.name)
 		}
 		field.set(encrypted, sealed)
 	}
 	return encrypted, nil
+}
+
+// identityProviderCredentialAAD binds one sealed credential to its provider row
+// and field.
+func identityProviderCredentialAAD(resourceID, fieldName string) string {
+	return "identityProvider/" + resourceID + "/" + fieldName
 }
 
 // decryptIdentityProviderConfig returns a copy of config whose client secret is
@@ -404,7 +410,7 @@ func (s *Store) encryptIdentityProviderConfig(config *storepb.IdentityProviderCo
 // sign in through, and handing the stored bytes to the provider as if they were
 // the credential would turn a key mistake into an authentication failure that
 // looks like a wrong secret.
-func (s *Store) decryptIdentityProviderConfig(config *storepb.IdentityProviderConfig) (*storepb.IdentityProviderConfig, error) {
+func (s *Store) decryptIdentityProviderConfig(resourceID string, config *storepb.IdentityProviderConfig) (*storepb.IdentityProviderConfig, error) {
 	if config == nil || config.GetOauth2Config() == nil || !idpCredentialIsSet(config) {
 		return config, nil
 	}
@@ -421,7 +427,7 @@ func (s *Store) decryptIdentityProviderConfig(config *storepb.IdentityProviderCo
 		if ciphertext == "" {
 			continue
 		}
-		plaintext, err := cipher.Decrypt(ciphertext)
+		plaintext, err := cipher.DecryptWithAAD(ciphertext, identityProviderCredentialAAD(resourceID, field.name))
 		if err != nil {
 			return nil, errors.Wrapf(err, "the %s is not readable with this deployment's data key; re-create the identity provider through the admin API", field.name)
 		}
@@ -458,7 +464,7 @@ func identityProviderTypeString(identityProviderType storepb.IdentityProviderTyp
 // `OAuth2IdentityProviderConfig` instead, as this once did, drops every field as
 // unknown under `DiscardUnknown` and yields an empty config: reads succeed and
 // the login then fails with a mapping that is silently blank.
-func (s *Store) convertIdentityProviderConfigString(identityProviderType storepb.IdentityProviderType, config string) (*storepb.IdentityProviderConfig, error) {
+func (s *Store) convertIdentityProviderConfigString(identityProviderType storepb.IdentityProviderType, resourceID, config string) (*storepb.IdentityProviderConfig, error) {
 	if identityProviderType != storepb.IdentityProviderType_OAUTH2 {
 		// Unknown identity provider types have no configuration to decode. The
 		// type check constraint keeps them out of the table.
@@ -474,5 +480,5 @@ func (s *Store) convertIdentityProviderConfigString(identityProviderType storepb
 	if formattedConfig.GetOauth2Config() == nil {
 		return nil, errors.New("the stored config of an OAUTH2 identity provider carries no oauth2Config")
 	}
-	return s.decryptIdentityProviderConfig(&formattedConfig)
+	return s.decryptIdentityProviderConfig(resourceID, &formattedConfig)
 }

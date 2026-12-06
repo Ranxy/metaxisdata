@@ -33,7 +33,7 @@ func TestDecryptInstanceFailsOnAnUnauthenticatedCredential(t *testing.T) {
 			Id:                 "admin",
 			PasswordCiphertext: stored,
 		}}}
-		err := decryptInstance(instance, cipher)
+		err := decryptInstance("inst-1", instance, cipher)
 		require.Error(t, err, name)
 		require.Contains(t, err.Error(), "password", name)
 		require.Contains(t, err.Error(), "admin", name)
@@ -41,7 +41,7 @@ func TestDecryptInstanceFailsOnAnUnauthenticatedCredential(t *testing.T) {
 
 	// An empty credential is the "not set" state, not a value to decrypt.
 	instance := &storepb.Instance{DataSources: []*storepb.DataSource{{Id: "admin"}}}
-	require.NoError(t, decryptInstance(instance, cipher))
+	require.NoError(t, decryptInstance("inst-1", instance, cipher))
 	require.Empty(t, instance.GetDataSources()[0].GetPassword())
 }
 
@@ -60,21 +60,21 @@ func TestEncryptInstanceStoresOnlyTheCiphertext(t *testing.T) {
 		SslCa:         "-----BEGIN CERTIFICATE-----",
 		SshPrivateKey: "-----BEGIN OPENSSH PRIVATE KEY-----",
 	}}}
-	stored, err := s.encryptInstance(instance)
+	stored, err := s.encryptInstance("inst-1", instance)
 	require.NoError(t, err)
 
 	ds := stored.GetDataSources()[0]
 	require.Empty(t, ds.GetPassword())
 	require.Empty(t, ds.GetSslCa())
 	require.Empty(t, ds.GetSshPrivateKey())
-	require.True(t, strings.HasPrefix(ds.GetPasswordCiphertext(), "v1:"))
-	require.True(t, strings.HasPrefix(ds.GetSslCaCiphertext(), "v1:"))
-	require.True(t, strings.HasPrefix(ds.GetSshPrivateKeyCiphertext(), "v1:"))
+	require.True(t, strings.HasPrefix(ds.GetPasswordCiphertext(), "v2:"))
+	require.True(t, strings.HasPrefix(ds.GetSslCaCiphertext(), "v2:"))
+	require.True(t, strings.HasPrefix(ds.GetSshPrivateKeyCiphertext(), "v2:"))
 
 	// The caller's instance is untouched, and the ciphertext round-trips.
 	require.Equal(t, "hunter2", instance.GetDataSources()[0].GetPassword())
 	back := &storepb.Instance{DataSources: []*storepb.DataSource{{Id: "admin", PasswordCiphertext: ds.GetPasswordCiphertext()}}}
-	require.NoError(t, decryptInstance(back, cipher))
+	require.NoError(t, decryptInstance("inst-1", back, cipher))
 	require.Equal(t, "hunter2", back.GetDataSources()[0].GetPassword())
 }
 
@@ -84,7 +84,7 @@ func TestEncryptInstanceWithoutACipherFails(t *testing.T) {
 	t.Parallel()
 
 	s := &Store{}
-	_, err := s.encryptInstance(&storepb.Instance{DataSources: []*storepb.DataSource{{Id: "admin", Password: "hunter2"}}})
+	_, err := s.encryptInstance("inst-1", &storepb.Instance{DataSources: []*storepb.DataSource{{Id: "admin", Password: "hunter2"}}})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "not configured")
 }
@@ -216,12 +216,12 @@ func TestApplyInstanceMetadataUpdatesKeepsFieldsItDoesNotName(t *testing.T) {
 			Password: "hunter2",
 		}},
 	}
-	encrypted, err := encryptInstanceMetadata(stored, cipher)
+	encrypted, err := encryptInstanceMetadata("inst-1", stored, cipher)
 	require.NoError(t, err)
 	raw, err := protojson.Marshal(encrypted)
 	require.NoError(t, err)
 
-	patched, err := applyInstanceMetadataUpdates(raw, cipher, []func(*storepb.Instance){
+	patched, err := applyInstanceMetadataUpdates(raw, cipher, "inst-1", []func(*storepb.Instance){
 		func(metadata *storepb.Instance) {
 			metadata.LastSyncTime = lastSyncAt
 			metadata.Version = "8.0.36"
@@ -232,7 +232,7 @@ func TestApplyInstanceMetadataUpdatesKeepsFieldsItDoesNotName(t *testing.T) {
 
 	got := &storepb.Instance{}
 	require.NoError(t, common.ProtojsonUnmarshaler.Unmarshal(patched, got))
-	require.NoError(t, decryptInstance(got, cipher))
+	require.NoError(t, decryptInstance("inst-1", got, cipher))
 	require.Equal(t, "prod orders", got.GetTitle())
 	require.True(t, got.GetActivation())
 	require.Equal(t, "8.0.36", got.GetVersion())
@@ -281,13 +281,13 @@ func TestApplyInstanceMetadataUpdatesKeepsTheSyncFields(t *testing.T) {
 			Password: "hunter2",
 		}},
 	}
-	encrypted, err := encryptInstanceMetadata(stored, cipher)
+	encrypted, err := encryptInstanceMetadata("inst-1", stored, cipher)
 	require.NoError(t, err)
 	raw, err := protojson.Marshal(encrypted)
 	require.NoError(t, err)
 
 	// What UpdateInstance passes for an update_mask of ["title", "activation"].
-	patched, err := applyInstanceMetadataUpdates(raw, cipher, []func(*storepb.Instance){
+	patched, err := applyInstanceMetadataUpdates(raw, cipher, "inst-1", []func(*storepb.Instance){
 		func(metadata *storepb.Instance) { metadata.Title = "renamed" },
 		func(metadata *storepb.Instance) { metadata.Activation = true },
 	})
@@ -295,11 +295,42 @@ func TestApplyInstanceMetadataUpdatesKeepsTheSyncFields(t *testing.T) {
 
 	got := &storepb.Instance{}
 	require.NoError(t, common.ProtojsonUnmarshaler.Unmarshal(patched, got))
-	require.NoError(t, decryptInstance(got, cipher))
+	require.NoError(t, decryptInstance("inst-1", got, cipher))
 	require.Equal(t, "renamed", got.GetTitle())
 	require.True(t, got.GetActivation())
 	require.Equal(t, lastSyncAt.AsTime(), got.GetLastSyncTime().AsTime(), "the sync time must survive an API patch")
 	require.Equal(t, "8.0.36", got.GetVersion())
 	require.Equal(t, int32(1), got.GetMysqlLowerCaseTableNames())
 	require.Equal(t, "hunter2", got.GetDataSources()[0].GetPassword())
+}
+
+// A ciphertext is bound to the instance, data source and field it was written
+// for. Database write access can move a value between rows; that must fail
+// authentication instead of handing one instance's credential to another.
+func TestDecryptInstanceRejectsACiphertextMovedToAnotherRow(t *testing.T) {
+	t.Parallel()
+
+	cipher := newTestCipher(t)
+	stored, err := encryptInstanceMetadata("inst-1", &storepb.Instance{DataSources: []*storepb.DataSource{{
+		Id:       "admin",
+		Password: "hunter2",
+	}}}, cipher)
+	require.NoError(t, err)
+
+	// The same metadata under another resource id, and under another data source
+	// id, must not open.
+	require.Error(t, decryptInstance("inst-2", stored, cipher))
+
+	movedDataSource := &storepb.Instance{DataSources: []*storepb.DataSource{{
+		Id:                 "readonly",
+		PasswordCiphertext: stored.GetDataSources()[0].GetPasswordCiphertext(),
+	}}}
+	require.Error(t, decryptInstance("inst-1", movedDataSource, cipher))
+
+	// A field swap is the same attack one level down.
+	movedField := &storepb.Instance{DataSources: []*storepb.DataSource{{
+		Id:              "admin",
+		SslCaCiphertext: stored.GetDataSources()[0].GetPasswordCiphertext(),
+	}}}
+	require.Error(t, decryptInstance("inst-1", movedField, cipher))
 }

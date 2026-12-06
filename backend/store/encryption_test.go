@@ -300,12 +300,18 @@ func TestCheckCipherAgainstCandidates(t *testing.T) {
 
 	require.NoError(t, checkCipherAgainstCandidates(cipher, nil))
 
-	good := wrapKey(t, key, []byte("a credential"))
-	require.NoError(t, checkCipherAgainstCandidates(cipher, []string{good}))
-	require.NoError(t, checkCipherAgainstCandidates(cipher, []string{"v1:not-really", good}),
+	good := credentialCandidate{ciphertext: wrapKey(t, key, []byte("a credential"))}
+	require.NoError(t, checkCipherAgainstCandidates(cipher, []credentialCandidate{good}))
+	require.NoError(t, checkCipherAgainstCandidates(cipher, []credentialCandidate{{ciphertext: "v1:not-really"}, good}),
 		"a damaged row beside a readable one must not block startup")
 
-	err := checkCipherAgainstCandidates(cipher, []string{wrapKey(t, newTestKey(t), []byte("another deployment"))})
+	bound, err := cipher.EncryptWithAAD("a credential", "instance/inst-1/admin/password")
+	require.NoError(t, err)
+	require.NoError(t, checkCipherAgainstCandidates(cipher, []credentialCandidate{{ciphertext: bound, aad: "instance/inst-1/admin/password"}}))
+	require.Error(t, checkCipherAgainstCandidates(cipher, []credentialCandidate{{ciphertext: bound, aad: "instance/inst-2/admin/password"}}),
+		"a ciphertext bound to another row proves nothing")
+
+	err = checkCipherAgainstCandidates(cipher, []credentialCandidate{{ciphertext: wrapKey(t, newTestKey(t), []byte("another deployment"))}})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "does not belong to this deployment")
 }
