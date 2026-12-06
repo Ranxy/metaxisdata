@@ -628,7 +628,7 @@ var (
 		Feature:  "dq_agent",
 		Prompt:   conversationPrompt(),
 		Tools:    conversationToolSpecs(),
-		MaxTurns: 16,
+		MaxTurns: modelMaxTurns,
 	}
 	// monitorProduct is the long-lived monitoring product: one target, woken by
 	// events, questions and a daily cadence.

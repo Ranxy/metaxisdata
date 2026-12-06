@@ -359,6 +359,14 @@ func TestHostSchedulesTheNextWake(t *testing.T) {
 	}
 }
 
+// A wake must be bounded inside the claim lease: a deadline past the lease would let a
+// second claim run the same session while the first wake is still writing its transcript.
+func TestWakeDeadlineFitsInsideTheClaimLease(t *testing.T) {
+	t.Parallel()
+
+	require.Less(t, wakeDeadline, claimLease)
+}
+
 // A failed wake is not new work: the request it could not answer is still pending, but
 // the runner must not read that as newly arrived and wake the session again at once.
 // It retries on the cadence the engine asked for, even with a case and pending input due.

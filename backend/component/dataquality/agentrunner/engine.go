@@ -37,12 +37,12 @@ import (
 )
 
 const (
-	// modelMaxTurns bounds one wake's LLM calls. It is deliberately generous while the product is
-	// being brought up: a wake that inspects three checks and acts on two needs more than a handful of
-	// turns, and a model that runs out mid-investigation leaves the work half done. The conversation
-	// is bounded by compaction and by the wake deadline, so this is the last line of defence against a
-	// runaway loop, not a cost control.
-	modelMaxTurns = 40
+	// modelMaxTurns bounds one wake's LLM calls. A wake that investigates a batch of checks
+	// and writes what it concluded needs room: a report or a triage pass is drafted over
+	// dozens of turns, and a model cut off mid-investigation leaves the work half done. The
+	// conversation is bounded by compaction and by the wake deadline, so this is the last
+	// line of defence against a runaway loop, not a cost control.
+	modelMaxTurns = 120
 	// blockedThreshold is how many consecutive wakes must report the same blocker
 	// before the session parks for a person.
 	blockedThreshold = 3

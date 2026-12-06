@@ -12,9 +12,9 @@ import (
 )
 
 // triageMaxTurns bounds one triage wake's LLM calls. Triage reads context, drafts
-// checks and records a conclusion, so it needs a few more turns than a monitor wake; like
-// modelMaxTurns it is a runaway guard rather than a cost control while the product is brought up.
-const triageMaxTurns = 40
+// checks and records a conclusion, so it needs the room of a full investigation; like
+// modelMaxTurns it is a runaway guard rather than a cost control.
+const triageMaxTurns = 120
 
 // The triage capabilities and their data shapes live in the shared quality tool
 // package; these aliases keep the product's wiring and tests reading them.

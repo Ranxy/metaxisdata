@@ -26,13 +26,14 @@ const (
 	tickInterval = 3 * time.Second
 	// claimLease protects one claimed session from another claim before a crash can be
 	// assumed. A wake is bounded well inside it.
-	claimLease = 15 * time.Minute
+	claimLease = 30 * time.Minute
 	// heartbeatInterval keeps a running session's activity fresh independently of what
 	// the wake is waiting on. The API marks a leased session stale after two minutes,
 	// which is eight missed beats.
 	heartbeatInterval = 15 * time.Second
-	// wakeDeadline bounds one wake.
-	wakeDeadline = 10 * time.Minute
+	// wakeDeadline bounds one wake. It must admit a full model-turn budget at a provider's
+	// pace, plus the tool calls those turns make.
+	wakeDeadline = 20 * time.Minute
 	// retryWake is how soon a transient failure is retried.
 	retryWake = 10 * time.Minute
 	// concurrencyRetryWake is how soon a session skipped because its agent is at
