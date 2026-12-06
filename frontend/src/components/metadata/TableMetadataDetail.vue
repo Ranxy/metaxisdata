@@ -234,8 +234,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useDataQualityPermissions } from "@/composables/useDataQualityPermissions";
 import type { QualitySignalState } from "@/composables/useQualitySignals";
-import { useAuthStore } from "@/store/modules/auth";
 import { Engine } from "@/types/proto-es/v1/common_pb";
 import type { QualityTargetSummary } from "@/types/proto-es/v1/data_quality_service_pb";
 import {
@@ -263,7 +263,7 @@ const props = withDefaults(
 );
 
 const { t } = useI18n();
-const authStore = useAuthStore();
+const { canListRules } = useDataQualityPermissions();
 
 type DetailTab =
   | "quality"
@@ -278,9 +278,6 @@ type DetailTab =
 const activeTab = ref<DetailTab>("columns");
 
 /** The quality tab exists only for a caller who can read the rule catalog. */
-function hasQualityPermission(): boolean {
-  return authStore.hasPermission("metaxisdata.dataQuality.rules.list");
-}
 const columnRowRefs = new Map<string, Element>();
 
 const selectedColumnName = computed(
@@ -303,7 +300,7 @@ const tabs = computed(() => {
       count: props.table.indexes.length,
     },
   ];
-  if (props.guid && hasQualityPermission()) {
+  if (props.guid && canListRules.value) {
     list.push({
       value: "quality",
       label: t("dataQuality.asset.tab"),

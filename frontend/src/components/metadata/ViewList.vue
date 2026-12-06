@@ -88,6 +88,7 @@ import {
   type ViewMetadata,
 } from "@/types/proto-es/v1/database_service_pb";
 import { qualitySignalKey } from "@/utils/dataQualitySignal";
+import { truncateDefinition } from "@/utils/format";
 import ExpandableText from "./ExpandableText.vue";
 
 const props = withDefaults(
@@ -123,10 +124,4 @@ const viewRows = computed(() => {
 const hasComment = computed(() =>
   viewRows.value.some((row) => row.value.comment !== "")
 );
-
-function truncateDefinition(def: string): string {
-  if (!def) return "-";
-  const maxLength = 100;
-  return def.length > maxLength ? `${def.slice(0, maxLength)}...` : def;
-}
 </script>

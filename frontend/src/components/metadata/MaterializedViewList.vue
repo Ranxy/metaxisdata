@@ -88,6 +88,7 @@ import {
   type StoredMetadata,
 } from "@/types/proto-es/v1/database_service_pb";
 import { qualitySignalKey } from "@/utils/dataQualitySignal";
+import { truncateDefinition } from "@/utils/format";
 import ExpandableText from "./ExpandableText.vue";
 
 const props = withDefaults(
@@ -128,10 +129,4 @@ const rows = computed(() => {
 const hasComment = computed(() =>
   rows.value.some((row) => row.value.comment !== "")
 );
-
-function truncateDefinition(def: string): string {
-  if (!def) return "-";
-  const maxLength = 100;
-  return def.length > maxLength ? `${def.slice(0, maxLength)}...` : def;
-}
 </script>

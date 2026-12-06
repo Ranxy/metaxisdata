@@ -16,3 +16,14 @@ export function formatBytes(bytes: bigint | number): string {
   }
   return `${size.toFixed(1)} ${units[unitIndex]}`;
 }
+
+/** A one-line SQL definition preview for the metadata lists. */
+export function truncateDefinition(definition: string): string {
+  const maxLength = 100;
+  if (!definition) {
+    return "-";
+  }
+  return definition.length > maxLength
+    ? `${definition.slice(0, maxLength)}...`
+    : definition;
+}

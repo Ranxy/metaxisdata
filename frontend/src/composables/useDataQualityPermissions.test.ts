@@ -20,6 +20,7 @@ describe("useDataQualityPermissions", () => {
   it("grants each check from its own catalog identifier", () => {
     const can = grant([
       "metaxisdata.dataQuality.rules.get",
+      "metaxisdata.dataQuality.rules.list",
       "metaxisdata.dataQuality.rules.run",
       "metaxisdata.dataQuality.rules.create",
       "metaxisdata.dataQuality.rules.update",
@@ -36,6 +37,7 @@ describe("useDataQualityPermissions", () => {
     ]);
 
     expect(can.canViewRule.value).toBe(true);
+    expect(can.canListRules.value).toBe(true);
     expect(can.canRun.value).toBe(true);
     expect(can.canCreate.value).toBe(true);
     expect(can.canUpdate.value).toBe(true);
@@ -54,6 +56,7 @@ describe("useDataQualityPermissions", () => {
   it("denies everything the caller does not hold", () => {
     const can = grant(["metaxisdata.dataQuality.rules.list"]);
 
+    expect(can.canListRules.value).toBe(true);
     expect(can.canRun.value).toBe(false);
     expect(can.canCreate.value).toBe(false);
     expect(can.canPublish.value).toBe(false);
@@ -65,6 +68,7 @@ describe("useDataQualityPermissions", () => {
       [keyof ReturnType<typeof useDataQualityPermissions>, string]
     > = [
       ["canViewRule", "metaxisdata.dataQuality.rules.get"],
+      ["canListRules", "metaxisdata.dataQuality.rules.list"],
       ["canRun", "metaxisdata.dataQuality.rules.run"],
       ["canCreate", "metaxisdata.dataQuality.rules.create"],
       ["canUpdate", "metaxisdata.dataQuality.rules.update"],
