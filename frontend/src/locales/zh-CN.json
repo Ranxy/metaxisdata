@@ -3693,7 +3693,7 @@
     "usageAgentPaused": "该 Agent 已暂停；已记录的用量仍可查看，但不会启动新的唤醒。",
     "usageBudgetHint": "拦截子 Agent 的滚动小时上限；主 Agent 不受 token 保留额限制。",
     "usageChartAria": "最近 {days} 天的每日 token 用量。",
-    "usageChartHoverHint": "悬停柱状图查看当日具体数字。",
+    "usageChartHoverHint": "悬停某一天的柱子查看当日数字。",
     "usageDailyAverage": "日均：{average}",
     "usageDailyDescription": "与图表相同的每日数字；第一行是今天，尚未完整。",
     "usageDailyTitle": "每日明细",

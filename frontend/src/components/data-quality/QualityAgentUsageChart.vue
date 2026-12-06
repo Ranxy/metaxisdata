@@ -61,6 +61,21 @@
         aria-hidden="true"
       />
 
+      <!-- A day that recorded no spend keeps a mark on the baseline: an empty
+           slot and a missing day would otherwise look the same. -->
+      <rect
+        v-for="bar in zeroBars"
+        :key="`zero-${bar.date}`"
+        class="usage-zero-stub"
+        :x="bar.x"
+        :y="geometry.baseline - 2"
+        :width="bar.width"
+        :height="2"
+        rx="1"
+        style="fill: hsl(var(--muted-foreground) / 0.3)"
+        aria-hidden="true"
+      />
+
       <!-- One column per day: lead tokens at the bottom, subagent tokens above
            it. A day with no spend keeps its slot as two zero-height bars. -->
       <g
@@ -149,13 +164,17 @@
         pointer-events="all"
         aria-hidden="true"
         @mouseenter="hoveredIndex = index"
+        @mouseleave="clearHover(index)"
       />
     </svg>
 
     <!-- The exact numbers behind the hovered column. Pointer-events-none: the
-         reader keeps moving along the SVG, and the panel must not steal that. -->
+         reader keeps moving along the SVG, and the panel must not steal that.
+         The date stays ISO, matching the daily table these values are read
+         against. -->
     <div
       v-if="hoveredBar && hoveredDay"
+      ref="tooltipElement"
       class="usage-tooltip pointer-events-none absolute z-10 w-52 rounded-lg border border-border/70 bg-popover px-3 py-1.5 text-xs text-popover-foreground shadow-e3"
       :style="tooltipStyle"
       aria-hidden="true"
@@ -174,7 +193,7 @@
           <dt class="text-muted-foreground">
             {{ t("qualityAgent.usageTotalTokens") }}
           </dt>
-          <dd class="font-medium tabular-nums">
+          <dd class="font-medium tabular-nums whitespace-nowrap">
             {{ formatTokenCount(hoveredDay.totalTokens, activeLocale) }}
           </dd>
         </div>
@@ -186,7 +205,7 @@
             />
             {{ t("qualityAgent.usageLeadTokens") }}
           </dt>
-          <dd class="tabular-nums">
+          <dd class="tabular-nums whitespace-nowrap">
             {{ formatTokenCount(hoveredDay.leadTokens, activeLocale) }}
           </dd>
         </div>
@@ -198,7 +217,7 @@
             />
             {{ t("qualityAgent.usageSubagentTokens") }}
           </dt>
-          <dd class="tabular-nums">
+          <dd class="tabular-nums whitespace-nowrap">
             {{ formatTokenCount(hoveredDay.subagentTokens, activeLocale) }}
           </dd>
         </div>
@@ -207,13 +226,13 @@
         >
           <span>
             {{ t("qualityAgent.sessionWakes") }}
-            <span class="tabular-nums text-foreground">{{
+            <span class="tabular-nums whitespace-nowrap text-foreground">{{
               formatNumber(hoveredDay.wakes)
             }}</span>
           </span>
           <span>
             {{ t("qualityAgent.usageActiveSessions") }}
-            <span class="tabular-nums text-foreground">{{
+            <span class="tabular-nums whitespace-nowrap text-foreground">{{
               formatNumber(hoveredDay.activeSessions)
             }}</span>
           </span>
@@ -224,7 +243,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from "vue";
 import { useI18n } from "vue-i18n";
 import type { QualityAgentUsageDay } from "@/types/proto-es/v1/data_quality_service_pb";
 import {
@@ -236,6 +262,10 @@ import { formatNumber } from "@/utils/format";
 import {
   buildUsageChartGeometry,
   formatTokenCount,
+  USAGE_TOOLTIP_FALLBACK_HEIGHT,
+  USAGE_TOOLTIP_WIDTH,
+  type UsageTooltipSize,
+  usageTooltipPlacement,
 } from "@/utils/qualityAgentUsage";
 
 /**
@@ -273,18 +303,16 @@ const activeLocale = computed(() => props.locale ?? i18nLocale.value);
 const FALLBACK_WIDTH = 720;
 /** How many date labels the axis may print, as on the overview chart. */
 const MAX_DATE_LABELS = 3;
-/** Keep in step with `w-52` (13rem) in the tooltip's class list. */
-const TOOLTIP_WIDTH = 208;
-/** Roughly the panel's height; it is pointer-events-none, so only the position
- * needs to be right on the first painted frame. Kept compact so it fits above
- * a short bar instead of covering it. */
-const TOOLTIP_HEIGHT = 116;
-const TOOLTIP_EDGE = 8;
-const TOOLTIP_GAP = 12;
 
 const container = ref<HTMLElement | null>(null);
+const tooltipElement = ref<HTMLElement | null>(null);
 const chartWidth = ref(FALLBACK_WIDTH);
 const hoveredIndex = ref<number | null>(null);
+/** The panel's own size once painted; the constants are the first-frame guess. */
+const tooltipSize = ref<UsageTooltipSize>({
+  width: USAGE_TOOLTIP_WIDTH,
+  height: 0,
+});
 let observer: ResizeObserver | undefined;
 
 const geometry = computed(() =>
@@ -303,6 +331,11 @@ const hoveredDay = computed(() =>
   hoveredIndex.value === null ? undefined : props.days[hoveredIndex.value]
 );
 
+/** Days with a recorded zero spend; they keep a baseline mark instead of a bar. */
+const zeroBars = computed(() =>
+  geometry.value.bars.filter((bar) => bar.total === 0 && !bar.isToday)
+);
+
 const dateLabels = computed(() => {
   const chart = geometry.value;
   return trendDateLabels(chart.dates, MAX_DATE_LABELS).map((date) => {
@@ -315,32 +348,28 @@ const dateLabels = computed(() => {
   });
 });
 
-/** Above the hovered column when it fits, below it otherwise, always inside the card. */
 const tooltipStyle = computed(() => {
-  const entry = hoveredBar.value;
-  if (!entry) {
+  const bar = hoveredBar.value;
+  if (!bar) {
     return {};
   }
-  const chart = geometry.value;
-  const center = entry.slotX + entry.slotWidth / 2;
-  const left = Math.min(
-    Math.max(center, TOOLTIP_WIDTH / 2 + TOOLTIP_EDGE),
-    chart.width - TOOLTIP_WIDTH / 2 - TOOLTIP_EDGE
-  );
-  const top = chart.baseline - entry.leadHeight - entry.subagentHeight;
-  if (top - TOOLTIP_HEIGHT - TOOLTIP_GAP >= 0) {
-    return {
-      left: `${left}px`,
-      top: `${top - TOOLTIP_GAP}px`,
-      transform: "translate(-50%, -100%)",
-    };
-  }
+  const placement = usageTooltipPlacement(bar, geometry.value, {
+    width: tooltipSize.value.width || USAGE_TOOLTIP_WIDTH,
+    height: tooltipSize.value.height || USAGE_TOOLTIP_FALLBACK_HEIGHT,
+  });
   return {
-    left: `${left}px`,
-    top: `${Math.min(top + TOOLTIP_GAP, chart.height - TOOLTIP_HEIGHT)}px`,
-    transform: "translate(-50%, 0)",
+    left: `${placement.left}px`,
+    top: `${placement.top}px`,
+    transform: placement.transform,
   };
 });
+
+/** A slot's own leave clears the panel, so the x-axis strip cannot keep it. */
+function clearHover(index: number) {
+  if (hoveredIndex.value === index) {
+    hoveredIndex.value = null;
+  }
+}
 
 function measure() {
   const width = container.value?.clientWidth ?? 0;
@@ -356,6 +385,23 @@ watch(
     hoveredIndex.value = null;
   }
 );
+
+// The panel's row count is fixed, but its line box is the browser's: measure it
+// once painted so "does it fit above the bar" is answered by its real height.
+watch(hoveredIndex, async () => {
+  tooltipSize.value = { width: USAGE_TOOLTIP_WIDTH, height: 0 };
+  if (hoveredIndex.value === null) {
+    return;
+  }
+  await nextTick();
+  const element = tooltipElement.value;
+  if (element) {
+    tooltipSize.value = {
+      width: element.offsetWidth || USAGE_TOOLTIP_WIDTH,
+      height: element.offsetHeight || 0,
+    };
+  }
+});
 
 onMounted(() => {
   measure();

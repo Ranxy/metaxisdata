@@ -11,10 +11,12 @@ import {
   buildUsageChartGeometry,
   formatTokenCount,
   hasUsageData,
+  USAGE_TOOLTIP_WIDTH,
   usageDailyDescending,
   usageTimeZoneLabel,
   usageTodayDate,
   usageTodaySplit,
+  usageTooltipPlacement,
   usageWindowTotal,
 } from "./qualityAgentUsage";
 
@@ -181,6 +183,9 @@ describe("usage chart geometry", () => {
     expect(bar.date).toBe("2026-11-29");
     expect(bar.total).toBe(200);
     expect(bar.isToday).toBe(true);
+    expect(bar.top).toBeCloseTo(
+      geometry.baseline - bar.leadHeight - bar.subagentHeight
+    );
     expect(bar.width).toBe(72);
     expect(bar.x).toBeCloseTo(44 + (664 - 72) / 2);
     // 200 tokens round to a 0..200 axis, so each role is exactly half the plot.
@@ -252,5 +257,83 @@ describe("usage chart geometry", () => {
     expect(geometry.bars[0].width).toBe(20);
     expect(geometry.maxValue).toBe(400);
     expect(geometry.ticks.map((tick) => tick.value)).toEqual([0, 200, 400]);
+  });
+});
+
+describe("usage tooltip placement", () => {
+  const threeDays = [
+    day("2026-11-27", 100, 200),
+    day("2026-11-28", 0, 0),
+    day("2026-11-29", 500, 100),
+  ];
+  const chartOf = (days: QualityAgentUsageDay[], width?: number) =>
+    buildUsageChartGeometry(days, width === undefined ? {} : { width });
+  /** The panel's default first-frame size, before the browser measures it. */
+  const size = { width: 208, height: 112 };
+
+  it("sits above a bar whose top leaves room for the whole panel", () => {
+    const chart = chartOf(threeDays);
+    const idle = chart.bars[1];
+    const placement = usageTooltipPlacement(idle, chart, size);
+    expect(placement.left).toBeCloseTo(idle.slotX + idle.slotWidth / 2);
+    expect(placement.top).toBeCloseTo(chart.baseline - 10);
+    expect(placement.transform).toBe("translate(-50%, -100%)");
+  });
+
+  it("moves beside a tall bar rather than covering it", () => {
+    const chart = chartOf(threeDays);
+    const tall = chart.bars[2];
+    // The tallest bar leaves no room on its right, but plenty on its left.
+    const placement = usageTooltipPlacement(tall, chart, size);
+    expect(placement.left).toBeCloseTo(tall.slotX - 8);
+    expect(placement.top).toBe(0);
+    expect(placement.transform).toBe("translateX(-100%)");
+  });
+
+  it("opens to the right of a bar near the left edge", () => {
+    const chart = chartOf(threeDays);
+    const first = chart.bars[0];
+    const placement = usageTooltipPlacement(first, chart, size);
+    expect(placement.left).toBeCloseTo(first.slotX + first.slotWidth + 8);
+    expect(placement.left).toBeGreaterThan(chart.paddingLeft);
+    expect(placement.transform).toBe("translateX(0)");
+  });
+
+  it("clamps an above-bar panel inside the plot instead of over the axis", () => {
+    const days = Array.from({ length: 30 }, (_, index) =>
+      day(`2026-11-${String(index + 1).padStart(2, "0")}`, 0, 0)
+    );
+    const chart = chartOf(days);
+    const first = usageTooltipPlacement(chart.bars[0], chart, size);
+    expect(first.left).toBeCloseTo(chart.paddingLeft + size.width / 2 + 4);
+    expect(first.left - size.width / 2).toBeGreaterThanOrEqual(
+      chart.paddingLeft
+    );
+    const last = usageTooltipPlacement(chart.bars[29], chart, size);
+    const plotRight = chart.width - chart.paddingRight;
+    expect(last.left + size.width / 2).toBeLessThanOrEqual(plotRight);
+  });
+
+  it("pins the panel inside a drawing too narrow to hold it", () => {
+    const chart = chartOf(threeDays, 200);
+    const placement = usageTooltipPlacement(chart.bars[0], chart, size);
+    // The horizontal clamp would invert its bounds at this width; the panel is
+    // pinned to the plot's top-left corner instead of leaving the card.
+    expect(placement.left).toBe(chart.paddingLeft + 4);
+    expect(placement.top).toBe(0);
+    expect(placement.transform).toBe("translateX(0)");
+  });
+
+  it("honours the measured panel size once the browser reports it", () => {
+    const chart = chartOf(threeDays);
+    const first = chart.bars[0];
+    // A 200px-tall panel no longer fits above the 93px bar, so it flips beside it.
+    const placement = usageTooltipPlacement(first, chart, {
+      width: USAGE_TOOLTIP_WIDTH,
+      height: 200,
+    });
+    expect(placement.left).toBeCloseTo(first.slotX + first.slotWidth + 8);
+    expect(placement.top).toBeCloseTo(Math.max(first.top - 100, 0));
+    expect(placement.transform).toBe("translateX(0)");
   });
 });
