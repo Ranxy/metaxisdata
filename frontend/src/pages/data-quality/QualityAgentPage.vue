@@ -184,9 +184,19 @@
                         </span>
                         <span class="h-px flex-1 bg-primary/40" />
                       </div>
-                      <span class="text-[11px] text-muted-foreground">
-                        {{ message.role === QualityAgentMessageRole.USER ? t("qualityAgent.you") : t("qualityAgent.agentReply") }}
-                      </span>
+                      <div class="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                        <span>
+                          {{ message.role === QualityAgentMessageRole.USER ? t("qualityAgent.you") : t("qualityAgent.agentReply") }}
+                        </span>
+                        <!-- A chat spans days, so the row says when the message was
+                             sent; the exact stamp stays in the hover title. -->
+                        <span
+                          v-if="message.createTime"
+                          :title="formatDateTime(message.createTime, locale)"
+                        >
+                          · {{ formatRelativeTime(message.createTime, locale) }}
+                        </span>
+                      </div>
                       <div
                         v-if="message.role === QualityAgentMessageRole.USER"
                         class="max-w-[85%]"
