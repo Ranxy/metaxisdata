@@ -24,6 +24,9 @@ import type { Report } from "@/types/proto-es/v1/report_service_pb";
  * What an owner-visible assistant row delivers besides its text: the durable
  * reports it published and the files it attached. The cards open a report page;
  * the host decides where that goes.
+ *
+ * Multi-root on purpose: the host's spacing utilities apply to the rendered
+ * cards exactly as they did inline, so a host must not pass `class` or `style`.
  */
 defineProps<{
   reports: Report[];
