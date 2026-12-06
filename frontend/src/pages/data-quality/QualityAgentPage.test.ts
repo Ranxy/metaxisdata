@@ -1,4 +1,5 @@
 import { create } from "@bufbuild/protobuf";
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -31,6 +32,7 @@ import {
   QualityTargetSchema,
 } from "@/types/proto-es/v1/data_quality_service_pb";
 import { UserSchema } from "@/types/proto-es/v1/user_service_pb";
+import { formatDateTime } from "@/utils/datetime";
 import QualityAgentPage from "./QualityAgentPage.vue";
 
 const mocks = vi.hoisted(() => ({
@@ -743,6 +745,51 @@ describe("QualityAgentPage", () => {
     expect(wrapper.text()).toContain(
       i18n.global.t("qualityAgent.conversationEmpty")
     );
+    wrapper.unmount();
+  });
+
+  it("shows when each conversation message was sent", async () => {
+    const sentAt = new Date("2026-11-07T10:00:00Z");
+    // Pin "now" five minutes after the send so the visible stamp is deterministic;
+    // the rendering reads Date.now once, then the spy is lifted for later cases.
+    const now = vi
+      .spyOn(Date, "now")
+      .mockReturnValue(sentAt.getTime() + 5 * 60 * 1000);
+    mocks.listQualityAgentConversationMessages.mockResolvedValue({
+      qualityAgentConversationMessages: [
+        create(QualityAgentSessionMessageSchema, {
+          name: "workspaces/ws/qualityAgentSessions/s1/messages/1",
+          seq: 1n,
+          role: QualityAgentMessageRole.USER,
+          content: "How are the orders?",
+          createTime: timestampFromDate(sentAt),
+        }),
+        create(QualityAgentSessionMessageSchema, {
+          name: "workspaces/ws/qualityAgentSessions/s1/messages/2",
+          seq: 2n,
+          role: QualityAgentMessageRole.ASSISTANT,
+          content: "All good this morning.",
+          createTime: timestampFromDate(sentAt),
+        }),
+      ],
+    });
+
+    const wrapper = await mountPage();
+    now.mockRestore();
+
+    const conversation = wrapper.find(
+      `[aria-label="${i18n.global.t("qualityAgent.conversationTitle")}"]`
+    );
+    // Both sides of the chat carry their send time; the hover title is the exact
+    // stamp, so the visible relative time never has to be arithmetic.
+    const stamps = conversation.findAll('[title*="2026"]');
+    expect(stamps).toHaveLength(2);
+    for (const stamp of stamps) {
+      expect(stamp.text()).toContain("5 minutes ago");
+      expect(stamp.attributes("title")).toBe(
+        formatDateTime(timestampFromDate(sentAt), "en-US")
+      );
+    }
     wrapper.unmount();
   });
 
