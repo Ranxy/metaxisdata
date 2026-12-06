@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -342,4 +343,19 @@ func TestLatestQualityAgentOwnerChatMessageQueryPinsTheChatRows(t *testing.T) {
 	}
 	requirePlaceholdersMatchArgs(t, latestQualityAgentOwnerChatMessageQuery,
 		[]any{int64(1), int16(2), int16(1), int16(5), int16(1), int16(3), int16(4)})
+}
+
+// The retryable-block clear runs before the lease release, so it must not touch the
+// lease or the next wake: a state write there would leave the release with no row to
+// update and the failed wake's retry (or the next idle look) would never be scheduled.
+func TestClearRetryableBlockQueryKeepsTheLease(t *testing.T) {
+	t.Parallel()
+
+	require.Contains(t, clearQualityAgentSessionRetryableBlockQuery, "blocked_code = ''")
+	setClause, _, found := strings.Cut(clearQualityAgentSessionRetryableBlockQuery, "RETURNING")
+	require.True(t, found)
+	require.NotContains(t, setClause, "lease_until")
+	require.NotContains(t, setClause, "next_wake_at")
+	requirePlaceholdersMatchArgs(t, clearQualityAgentSessionRetryableBlockQuery,
+		[]any{"session-1", int16(1), int32(2), int16(3)})
 }

@@ -82,6 +82,7 @@ func TestRunLoopEnforcesMaxTurns(t *testing.T) {
 	}
 	require.Equal(t, 3, turns)
 	require.ErrorContains(t, lastErr, "maximum of 3 turns")
+	require.True(t, IsMaxTurns(lastErr), "the turn limit must be identifiable, not only legible")
 }
 
 // The conversation the loop keeps is capped: every turn resends it, so one

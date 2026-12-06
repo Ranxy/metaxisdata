@@ -81,8 +81,8 @@ func TestSpecsDifferOnlyInDeclaration(t *testing.T) {
 
 	// The base tool set is the same for both target products, and the coverage tools follow the
 	// capability rather than the mode: a monitor wake that discovers its check cannot express
-	// the intent must be able to draft the one that can. What differs is the prompt and the
-	// turn budget.
+	// the intent must be able to draft the one that can. What differs is the prompt; the turn
+	// budgets start equal and stay separate constants so the two products can diverge.
 	require.Equal(t, specNames(monitor.Tools), specNames(triage.Tools))
 	require.Contains(t, specNames(monitor.Tools), "record_asset_fact", "a target session records its observations")
 	all := capabilityTestAgent(agentcapability.Suggest, agentcapability.Adopt, agentcapability.Patrol)

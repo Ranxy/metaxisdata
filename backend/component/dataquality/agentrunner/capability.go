@@ -28,8 +28,8 @@ type capabilityProfile struct {
 	Tools func(spec *Spec) []toolSpec
 	// TurnBonus raises the product's model-turn budget while this capability is
 	// selected. Drafting and publishing a report costs turns that a pure question
-	// wake does not, so the workspace capability buys room without raising the
-	// budget of every conversation.
+	// wake does not, so the workspace capability adds headroom on top of the
+	// conversation product's base budget.
 	TurnBonus int
 }
 

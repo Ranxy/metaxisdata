@@ -16,16 +16,19 @@ import (
 
 // fakeStore is the in-memory slice of the store the runner tests need.
 type fakeStore struct {
-	agent                *store.QualityAgentMessage
-	claimed              []*store.QualityAgentSessionMessage
-	tokensSpent          int64
-	wakesSpent           int64
-	pendingInputSeq      int64
-	progress             []*store.QualityAgentSessionWakeResult
-	states               []storepb.QualityAgentSessionState
-	blockedCodes         []string
-	nextWakes            []*time.Time
-	releasedWakes        []*time.Time
+	agent           *store.QualityAgentMessage
+	claimed         []*store.QualityAgentSessionMessage
+	tokensSpent     int64
+	wakesSpent      int64
+	pendingInputSeq int64
+	progress        []*store.QualityAgentSessionWakeResult
+	states          []storepb.QualityAgentSessionState
+	blockedCodes    []string
+	nextWakes       []*time.Time
+	releasedWakes   []*time.Time
+	// leaseCleared models the store's state write, which nulls the lease; a release
+	// afterwards matches no row.
+	leaseCleared         bool
 	claimedLimit         int
 	databases            []string
 	caseAction           *time.Time
@@ -112,10 +115,23 @@ func (f *fakeStore) UpdateQualityAgentSessionState(_ context.Context, _ string, 
 	f.states = append(f.states, state)
 	f.blockedCodes = append(f.blockedCodes, code)
 	f.nextWakes = append(f.nextWakes, nextWake)
+	// A state write clears the lease in the SQL; model that so a release afterwards is
+	// the no-op it would be in the store.
+	f.leaseCleared = true
+	return &store.QualityAgentSessionMessage{ResourceID: "session-1"}, true, nil
+}
+
+// ClearQualityAgentSessionRetryableBlock returns a blocked session to ENABLED without
+// touching its lease, which is what lets the following release schedule the next wake.
+func (f *fakeStore) ClearQualityAgentSessionRetryableBlock(_ context.Context, _ string, _ int32) (*store.QualityAgentSessionMessage, bool, error) {
+	f.states = append(f.states, storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_ENABLED)
 	return &store.QualityAgentSessionMessage{ResourceID: "session-1"}, true, nil
 }
 
 func (f *fakeStore) ReleaseQualityAgentSessionLease(_ context.Context, _ string, nextWake *time.Time) (bool, error) {
+	if f.leaseCleared {
+		return false, nil
+	}
 	f.releasedWakes = append(f.releasedWakes, nextWake)
 	return true, nil
 }
@@ -149,8 +165,11 @@ func (*fakeStore) ClearQualityAgentSessionManualResume(context.Context, string) 
 	return nil
 }
 
-func (f *fakeStore) MaxQualityAgentInputSeqAfter(context.Context, int64, int64) (int64, error) {
-	return f.pendingInputSeq, nil
+func (f *fakeStore) MaxQualityAgentInputSeqAfter(_ context.Context, _ int64, afterSeq int64) (int64, error) {
+	if f.pendingInputSeq > afterSeq {
+		return f.pendingInputSeq, nil
+	}
+	return 0, nil
 }
 
 func (f *fakeStore) GetQualityAgentEnrollmentByTarget(context.Context, string, int64, string) (*store.QualityAgentEnrollmentMessage, error) {
@@ -375,14 +394,54 @@ func TestHostRetriesAFailedWakeOnItsOwnCadence(t *testing.T) {
 
 	now := time.Unix(10_000, 0).UTC()
 	continuation := now.Add(30 * time.Second)
+	// The pending input (9) sits below the wake instruction (10): the wake saw it and did
+	// not answer it, which is exactly what must not re-wake the session.
 	stores := &fakeStore{pendingInputSeq: 9, caseAction: ptrTime(now.Add(-time.Hour))}
-	engine := &fakeEngine{outcome: agentrunner.Outcome{Failed: true, NextWakeAt: &continuation}}
+	engine := &fakeEngine{outcome: agentrunner.Outcome{Failed: true, WakeSeq: 10, NextWakeAt: &continuation}}
 	runner := testRunner(stores, engine)
 
 	runner.host(context.Background(), testSession(), dataquality.Settings{})
 
 	require.Equal(t, 1, engine.called)
 	require.Empty(t, stores.states, "a failed wake is not parked")
+	require.Len(t, stores.releasedWakes, 1)
+	require.WithinDuration(t, continuation, *stores.releasedWakes[0], time.Second)
+}
+
+// Input that arrived while a failed wake was running is new work: it wakes the session
+// immediately instead of waiting out the backoff the failure earned.
+func TestHostWakesImmediatelyForInputThatArrivedDuringAFailedWake(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(10_000, 0).UTC()
+	continuation := now.Add(30 * time.Second)
+	stores := &fakeStore{pendingInputSeq: 12}
+	engine := &fakeEngine{outcome: agentrunner.Outcome{Failed: true, WakeSeq: 10, NextWakeAt: &continuation}}
+	runner := testRunner(stores, engine)
+
+	runner.host(context.Background(), testSession(), dataquality.Settings{})
+
+	require.Len(t, stores.releasedWakes, 1)
+	require.WithinDuration(t, now, *stores.releasedWakes[0], time.Second)
+}
+
+// The retryable-block clear must not consume the lease: the release that follows is what
+// schedules the failed wake's retry, and a state write would leave it with no lease.
+func TestHostSchedulesTheRetryAfterClearingARetryableBlock(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(10_000, 0).UTC()
+	continuation := now.Add(30 * time.Second)
+	stores := &fakeStore{}
+	engine := &fakeEngine{outcome: agentrunner.Outcome{Failed: true, NextWakeAt: &continuation}}
+	runner := testRunner(stores, engine)
+	session := testSession()
+	session.State = storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_BLOCKED
+	session.BlockedCode = "token-budget"
+
+	runner.host(context.Background(), session, dataquality.Settings{})
+
+	require.Contains(t, stores.states, storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_ENABLED)
 	require.Len(t, stores.releasedWakes, 1)
 	require.WithinDuration(t, continuation, *stores.releasedWakes[0], time.Second)
 }

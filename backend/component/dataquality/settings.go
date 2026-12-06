@@ -79,7 +79,7 @@ const (
 	DefaultAgentRunnerWakesPerHour = 120
 	// DefaultAgentRunnerMaxConcurrentSessions is the fallback concurrent session
 	// budget of one agent whose own budget does not say. It is how many wakes may think
-	// at once; the hourly token budget is what bounds their total spend.
+	// at once.
 	DefaultAgentRunnerMaxConcurrentSessions = 8
 	// MaxAgentRunnerConcurrentSessions is the hard concurrency ceiling.
 	MaxAgentRunnerConcurrentSessions = 16

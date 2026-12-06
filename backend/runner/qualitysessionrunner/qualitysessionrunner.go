@@ -89,6 +89,7 @@ type SessionStore interface {
 	HeartbeatQualityAgentSessionActivity(ctx context.Context, resourceID string, at, leaseUntil time.Time) (bool, error)
 	RecordQualityAgentReview(ctx context.Context, resourceID string, reviewedAt, nextWakeAt time.Time) (bool, error)
 	UpdateQualityAgentSessionState(ctx context.Context, resourceID string, expectedRevision int32, state storepb.QualityAgentSessionState, blockedCode, blockedReason string, nextWakeAt *time.Time) (*store.QualityAgentSessionMessage, bool, error)
+	ClearQualityAgentSessionRetryableBlock(ctx context.Context, resourceID string, expectedRevision int32) (*store.QualityAgentSessionMessage, bool, error)
 	ReleaseQualityAgentSessionLease(ctx context.Context, resourceID string, nextWakeAt *time.Time) (bool, error)
 	SumQualityAgentSessionTokensSince(ctx context.Context, workspaceID string, agentID int64, since time.Time) (int64, error)
 	SumQualityAgentSubagentTokensSince(ctx context.Context, workspaceID string, agentID int64, since time.Time) (int64, error)
@@ -455,11 +456,11 @@ func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMes
 	// state: the wake just ran, so the session is healthy again. Without this clear, a
 	// blocked session stays BLOCKED even after the window reopens, and
 	// AdvanceQualityAgentSessionWake (which requires ENABLED) can no longer pull it
-	// forward for a new event.
+	// forward for a new event. The clear leaves the lease and the next wake alone: the
+	// release below owns both, and a state write would leave the release with no lease.
 	if !outcome.Blocked && session.State == storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_BLOCKED &&
 		store.QualityAgentSessionBlockedCodeRetryable(session.BlockedCode) {
-		if _, applied, stateErr := r.store.UpdateQualityAgentSessionState(ctx, progress.ResourceID, progress.Revision,
-			storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_ENABLED, "", "", nil); stateErr != nil {
+		if _, applied, stateErr := r.store.ClearQualityAgentSessionRetryableBlock(ctx, progress.ResourceID, progress.Revision); stateErr != nil {
 			slog.Warn("failed to clear a retryable session block",
 				slog.String("session", session.ResourceID), log.WithError(stateErr))
 		} else if !applied {
@@ -482,6 +483,18 @@ func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMes
 		}
 		if retry == nil {
 			retry = ptrTime(r.now().Add(retryWake))
+		}
+		// A request or event above the wake instruction arrived while this wake ran: it is
+		// genuinely new work and must not wait out the backoff the failure earned. The
+		// read is anchored on the instruction's seq, not on the watermark the engine left
+		// unchanged, so the request the wake failed to answer is still not mistaken for it.
+		if outcome.WakeSeq > 0 {
+			if pendingSeq, seqErr := r.store.MaxQualityAgentInputSeqAfter(ctx, session.ID, outcome.WakeSeq); seqErr != nil {
+				slog.Warn("failed to read the inputs that arrived during a failed wake",
+					slog.String("session", session.ResourceID), log.WithError(seqErr))
+			} else if pendingSeq > 0 {
+				retry = ptrTime(r.now())
+			}
 		}
 		slog.Warn("quality agent wake failed; retrying",
 			slog.String("session", session.ResourceID),

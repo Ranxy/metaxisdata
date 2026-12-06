@@ -175,7 +175,7 @@ tool; a person's approval is recorded under its own origin but never spends it.
 - **Can object to or retract its own drafts.** A draft it distrusts is flagged and waits. A draft it judges wrong — a check the target
   cannot run, a misread intent — is withdrawn with its reason: no decider, no rejection, and a corrected draft may be proposed again.
 - **Runs on a write budget.** Each agent has two daily ceilings: writes to checks per day across its scope, and runs of one check
-  per day; zero means the server default (ten writes, three runs per check). At a ceiling the agent does not stall: proposing,
+  per day; zero means the server default (twenty writes, five runs per check). At a ceiling the agent does not stall: proposing,
   recording a fact and escalating still work, and the budgets reset the next day. Every write is recorded, so "what changed" is answerable.
 - **Tells you about a check once.** A check that runs without concluding is a **work item** the agent keeps across wakes — except
   an empty target, which is a fact and cannot be paused; the daily "no verdict" event only arrives when no work item already carries
@@ -215,8 +215,9 @@ the agent's owner (or by the approver when there is none), and MCP stays read-on
 
 ## Budgets, blocks and work sessions
 
-An agent that spends its hourly token or wake budget is **blocked** with `token-budget` or `wake-budget` and recovers at the hour
-boundary; the **Usage** view shows the same rolling-hour numbers, today's spend and the split. A target whose database
+A target session that spends the agent's hourly token or wake budget is **blocked** with `token-budget` or `wake-budget` and
+recovers at the hour boundary; the owner conversation is exempt from those two ceilings so the owner always keeps a channel, and it
+is bounded by the wake it is running. The **Usage** view shows the same rolling-hour numbers, today's spend and the split. A target whose database
 left the agent's scope is blocked with `out-of-scope`, and a target of a disabled agent with
 `agent-disabled`; both recover on their own once the cause is cleared. Other blocks need the owner. Blocked states appear in the
 agent's **Needs you** and **Team** surfaces. Its transcript is read-only for the owner; an administrator can resume a stuck

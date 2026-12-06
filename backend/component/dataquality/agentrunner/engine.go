@@ -353,6 +353,10 @@ type Outcome struct {
 	// not read that unconsumed input as newly arrived work and wake the session again
 	// at once.
 	Failed bool
+	// WakeSeq is the seq of this wake's instruction row: the transcript watermark of
+	// what the wake was shown. Input above it arrived while the wake ran, so a failed
+	// wake's retry must not mistake it for the request that failed.
+	WakeSeq int64
 	// adoptionUsed reports that the model called the owner-requested adoption tool,
 	// so the wake must not also run the automatic adoption pass.
 	adoptionUsed bool
@@ -409,7 +413,7 @@ func (e *Engine) Wake(ctx context.Context, session *store.QualityAgentSessionMes
 		// once that earlier statements about its abilities may be stale.
 		instruction = configurationChangeNotice(agent) + "\n\n" + instruction
 	}
-	_, err = e.appendMessage(ctx, session, &store.QualityAgentTranscriptMessage{
+	wakeRow, err := e.appendMessage(ctx, session, &store.QualityAgentTranscriptMessage{
 		Wake:           wake,
 		Role:           storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
 		Origin:         storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_WAKE,
@@ -422,6 +426,11 @@ func (e *Engine) Wake(ctx context.Context, session *store.QualityAgentSessionMes
 	outcome, err := e.runWake(ctx, session, agent, wake, system, pending, wakeStartedAt, options)
 	if err != nil {
 		return Outcome{}, err
+	}
+	// The instruction row is the watermark of what this wake was shown: anything above
+	// it arrived while the wake ran, which a failure retry must not treat as already read.
+	if wakeRow != nil {
+		outcome.WakeSeq = wakeRow.Seq
 	}
 	// A case is due work, not background: without this the session would sleep until its
 	// idle cadence and the case would wait a day. The runner merges it again at release,
@@ -662,6 +671,7 @@ func (e *Engine) modelWake(
 			ParallelSafe:         set.IsParallelSafe,
 			MaxParallelToolCalls: e.maxParallelReads,
 		}
+		ended := false
 		for event := range e.chat(ctx, chatConfig) {
 			switch event.Type {
 			case agent.EventTurnStart:
@@ -757,8 +767,20 @@ func (e *Engine) modelWake(
 			case agent.EventError:
 				err := event.Error
 				return &agent.Event{Type: agent.EventError, Error: err}
+			case agent.EventEnd:
+				ended = true
 			default:
 			}
+		}
+		if !ended {
+			// The loop can close its stream without a terminal event when the wake's
+			// context ended mid-turn: its cancellation event is dropped with the
+			// cancelled request. Reporting that as a finished wake would consume the
+			// input the model never answered, so it fails instead.
+			if err := ctx.Err(); err != nil {
+				return &agent.Event{Type: agent.EventError, Error: err}
+			}
+			return &agent.Event{Type: agent.EventError, Error: errors.New("the model stream ended without a final answer")}
 		}
 		return nil
 	}
@@ -814,9 +836,11 @@ func (e *Engine) modelWake(
 			EngineState:  state,
 			Summary:      summary,
 		}
-		if agent.IsMaxTurns(failure.Error) {
+		if agent.IsMaxTurns(failure.Error) || errors.Is(failure.Error, context.DeadlineExceeded) {
 			// The model was mid-investigation, not unreachable: the same conversation
 			// resumes promptly. A streak that never converges is the runner's to bound.
+			// A wake cut by its own deadline belongs here too: the work is preserved and
+			// a ten-minute transient-failure wait would only stall it.
 			outcome.NextWakeAt = ptrTime(e.now().Add(turnLimitContinuation))
 		} else {
 			outcome.NextWakeAt = ptrTime(e.now().Add(retryWake))
