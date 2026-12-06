@@ -30,11 +30,7 @@ const (
 // they could not read was the reason this read exists. Scoping by agent keeps it from
 // becoming a second way to enumerate the workspace's review queue.
 func (s *DataQualityService) ListQualityAgentDrafts(ctx context.Context, req *connect.Request[v1pb.ListQualityAgentDraftsRequest]) (*connect.Response[v1pb.ListQualityAgentDraftsResponse], error) {
-	workspaceID, resourceID, err := s.qualityAgentResourceID(ctx, req.Msg.GetParent())
-	if err != nil {
-		return nil, err
-	}
-	agent, err := s.qualityAgentConversationAccess(ctx, resourceID, false)
+	workspaceID, agent, err := s.qualityAgentForRequest(ctx, req.Msg.GetParent(), false)
 	if err != nil {
 		return nil, err
 	}

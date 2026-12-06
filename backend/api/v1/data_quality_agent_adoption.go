@@ -40,11 +40,7 @@ const (
 // the configuration. An owner may turn it off or return it to PAUSED; ACTIVE stays
 // an administrator decision.
 func (s *DataQualityService) SetQualityAgentAdoption(ctx context.Context, req *connect.Request[v1pb.SetQualityAgentAdoptionRequest]) (*connect.Response[v1pb.QualityAgent], error) {
-	workspaceID, resourceID, err := s.qualityAgentResourceID(ctx, req.Msg.GetName())
-	if err != nil {
-		return nil, err
-	}
-	agent, err := s.qualityAgentConversationAccess(ctx, resourceID, false)
+	workspaceID, agent, err := s.qualityAgentForRequest(ctx, req.Msg.GetName(), false)
 	if err != nil {
 		return nil, err
 	}
@@ -780,11 +776,7 @@ func (s *DataQualityService) AdoptQualitySuggestionsForOwner(ctx context.Context
 // switch, scope and daily ceiling are not consulted. Rule validation still runs, and
 // a target GUID narrows the approval to one target.
 func (s *DataQualityService) AdoptQualityAgentPendingSuggestions(ctx context.Context, req *connect.Request[v1pb.AdoptQualityAgentPendingSuggestionsRequest]) (*connect.Response[v1pb.AdoptQualityAgentPendingSuggestionsResponse], error) {
-	workspaceID, resourceID, err := s.qualityAgentResourceID(ctx, req.Msg.GetName())
-	if err != nil {
-		return nil, err
-	}
-	agent, err := s.qualityAgentConversationAccess(ctx, resourceID, false)
+	workspaceID, agent, err := s.qualityAgentForRequest(ctx, req.Msg.GetName(), false)
 	if err != nil {
 		return nil, err
 	}

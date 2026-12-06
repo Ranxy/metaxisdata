@@ -26,11 +26,7 @@ const (
 // administrators may read it: it is the record behind the write budget, and the answer to "what has
 // this agent changed" that does not require reading a transcript.
 func (s *DataQualityService) ListQualityAgentCaseActions(ctx context.Context, req *connect.Request[v1pb.ListQualityAgentCaseActionsRequest]) (*connect.Response[v1pb.ListQualityAgentCaseActionsResponse], error) {
-	workspaceID, resourceID, err := s.qualityAgentResourceID(ctx, req.Msg.GetParent())
-	if err != nil {
-		return nil, err
-	}
-	agent, err := s.qualityAgentConversationAccess(ctx, resourceID, false)
+	workspaceID, agent, err := s.qualityAgentForRequest(ctx, req.Msg.GetParent(), false)
 	if err != nil {
 		return nil, err
 	}

@@ -31,11 +31,7 @@ const (
 // so neither a model nor the UI has to infer which question a sentence belongs to. A
 // message without reply_to is ordinary conversation and closes no ask.
 func (s *DataQualityService) SendQualityAgentMessage(ctx context.Context, req *connect.Request[v1pb.SendQualityAgentMessageRequest]) (*connect.Response[v1pb.QualityAgentSessionMessage], error) {
-	workspaceID, resourceID, err := s.qualityAgentResourceID(ctx, req.Msg.GetName())
-	if err != nil {
-		return nil, err
-	}
-	agent, err := s.qualityAgentConversationAccess(ctx, resourceID, true)
+	workspaceID, agent, err := s.qualityAgentForRequest(ctx, req.Msg.GetName(), true)
 	if err != nil {
 		return nil, err
 	}
@@ -501,11 +497,7 @@ func (s *DataQualityService) qualityAgentAskForReply(ctx context.Context, worksp
 // therefore carries no next_page_token, and the client keeps asking with the oldest
 // loaded seq for as long as the page comes back full.
 func (s *DataQualityService) ListQualityAgentConversationMessages(ctx context.Context, req *connect.Request[v1pb.ListQualityAgentConversationMessagesRequest]) (*connect.Response[v1pb.ListQualityAgentConversationMessagesResponse], error) {
-	workspaceID, resourceID, err := s.qualityAgentResourceID(ctx, req.Msg.GetParent())
-	if err != nil {
-		return nil, err
-	}
-	agent, err := s.qualityAgentConversationAccess(ctx, resourceID, false)
+	workspaceID, agent, err := s.qualityAgentForRequest(ctx, req.Msg.GetParent(), false)
 	if err != nil {
 		return nil, err
 	}
@@ -592,6 +584,21 @@ func (s *DataQualityService) ListQualityAgentConversationMessages(ctx context.Co
 		response.QualityAgentConversationMessages = append(response.QualityAgentConversationMessages, converted)
 	}
 	return connect.NewResponse(response), nil
+}
+
+// qualityAgentForRequest resolves the agent named by a parent/name field and
+// enforces the access rule. Every agent-scoped RPC starts with this pair; doing
+// it in one place keeps a handler from skipping the second step.
+func (s *DataQualityService) qualityAgentForRequest(ctx context.Context, name string, requireOwner bool) (string, *store.QualityAgentMessage, error) {
+	workspaceID, resourceID, err := s.qualityAgentResourceID(ctx, name)
+	if err != nil {
+		return "", nil, err
+	}
+	agent, err := s.qualityAgentConversationAccess(ctx, resourceID, requireOwner)
+	if err != nil {
+		return "", nil, err
+	}
+	return workspaceID, agent, nil
 }
 
 // qualityAgentConversationAccess loads the agent and enforces the owner/admin
