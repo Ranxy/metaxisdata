@@ -3675,7 +3675,6 @@
     "teamPageHint": "每个目标的子 Agent，以及它的状态和最近活动。",
     "teamTitle": "团队",
     "thinking": "思考过程",
-    "thinkingHint": "模型本轮的思考内容，不属于最终回答。",
     "toolArguments": "参数",
     "toolEmptyResult": "空结果",
     "toolError": "错误",
