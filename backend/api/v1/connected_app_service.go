@@ -154,7 +154,10 @@ func (s *ConnectedAppService) RevokeConnectedApp(ctx context.Context, req *conne
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to reload the connected app"))
 	}
 	if revoked == nil {
-		return nil, connectedAppNotFound(id)
+		// Maintenance prunes rows by expires_at, so the row can disappear between
+		// the revocation and this read. The revocation is already in effect;
+		// answering NotFound would report the write as failed.
+		revoked = connectedAppRevokedSnapshot(grant, now)
 	}
 	canReadUsers, err := s.iam.CheckPermission(ctx, permission.UsersGet, caller)
 	if err != nil {
@@ -182,6 +185,20 @@ func connectedAppNotFound(id int64) error {
 // convertConnectedApp maps a stored grant onto the display message. includeEmail
 // is false when the caller may neither read users nor is the connection's own
 // user: reading connected apps does not grant reading account data.
+// connectedAppRevokedSnapshot marks the pre-revocation read revoked, for the
+// window in which maintenance prunes a row between the revoke write and the
+// reload. A repeated revocation keeps the first revoker's timestamp, so an
+// already-revoked snapshot is returned unchanged.
+func connectedAppRevokedSnapshot(grant *store.OAuthGrant, revokedAt time.Time) *store.OAuthGrant {
+	if grant.RevokedAt != nil {
+		return grant
+	}
+	snapshot := *grant
+	at := revokedAt.UTC()
+	snapshot.RevokedAt = &at
+	return &snapshot
+}
+
 func convertConnectedApp(grant *store.OAuthGrant, now time.Time, currentResource string, includeEmail bool) *v1pb.ConnectedApp {
 	app := &v1pb.ConnectedApp{
 		Name:          common.ConnectedAppNamePrefix + strconv.FormatInt(grant.ID, 10),

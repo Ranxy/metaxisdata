@@ -334,3 +334,23 @@ func connectCode(t *testing.T, err error) connect.Code {
 	require.ErrorAs(t, err, &connectErr)
 	return connectErr.Code()
 }
+
+// A pruned row between the revoke write and the reload must not turn a
+// successful revocation into NotFound: the fallback answers with the
+// pre-revocation snapshot marked revoked.
+func TestConnectedAppRevokedSnapshotFillsThePruneWindow(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 8, 1, 12, 0, 0, 0, time.Local)
+	original := &store.OAuthGrant{ID: 3}
+
+	revoked := connectedAppRevokedSnapshot(original, now)
+	require.Nil(t, original.RevokedAt, "the fallback must not mutate the caller's snapshot")
+	require.NotNil(t, revoked.RevokedAt)
+	require.Equal(t, now.UTC(), *revoked.RevokedAt)
+	require.Equal(t, v1pb.ConnectedApp_REVOKED, connectedAppState(revoked, now, ""))
+
+	first := now.Add(-time.Hour)
+	already := &store.OAuthGrant{ID: 4, RevokedAt: &first}
+	require.Same(t, already, connectedAppRevokedSnapshot(already, now), "a repeated revoke keeps the first revoker's timestamp")
+}
