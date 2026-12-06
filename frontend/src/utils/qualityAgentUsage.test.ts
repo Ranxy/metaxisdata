@@ -149,6 +149,12 @@ describe("window summary", () => {
       "2026-11-29",
     ]);
     expect(usageDailyDescending(usage([]))).toEqual([]);
+    // Equal dates are not expected, but the comparator stays total and stable.
+    expect(
+      usageDailyDescending(
+        usage([day("2026-11-27", 1, 0), day("2026-11-27", 2, 0)])
+      ).map((bucket) => bucket.date)
+    ).toEqual(["2026-11-27", "2026-11-27"]);
   });
 
   it("reads today's date from the last bucket, which the server guarantees", () => {
@@ -322,6 +328,28 @@ describe("usage tooltip placement", () => {
     expect(placement.left).toBe(chart.paddingLeft + 4);
     expect(placement.top).toBe(0);
     expect(placement.transform).toBe("translateX(0)");
+  });
+
+  it("pins the panel over the plot when neither side has room", () => {
+    // A single tall bar owns the whole plot: no room above it and no column to
+    // move beside, but the drawing itself is wide enough for the panel.
+    const chart = chartOf([day("2026-11-29", 500, 100)], 300);
+    const placement = usageTooltipPlacement(chart.bars[0], chart, size);
+    expect(placement.top).toBe(0);
+    expect(placement.transform).toBe("translate(-50%, 0)");
+    expect(placement.left).toBeCloseTo(chart.paddingLeft + chart.plotWidth / 2);
+  });
+
+  it("falls back to the default size when the measured one is empty", () => {
+    const chart = chartOf(threeDays);
+    const idle = chart.bars[1];
+    expect(usageTooltipPlacement(idle, chart, { width: 0, height: 0 })).toEqual(
+      usageTooltipPlacement(idle, chart, size)
+    );
+    // The helper is usable without an explicit size at all.
+    expect(usageTooltipPlacement(idle, chart)).toEqual(
+      usageTooltipPlacement(idle, chart, size)
+    );
   });
 
   it("honours the measured panel size once the browser reports it", () => {
