@@ -211,7 +211,7 @@ CREATE TABLE IF NOT EXISTS public.manual_sql_summary (
 
 	// Deliberately mixed-case and unquoted: PostgreSQL folds these to
 	// public.manual_sql_summary / public.users, and the analyzer must emit the
-	// folded names so the source GUID resolves to the registry (PG-FU-3).
+	// folded names so the source GUID resolves to the registry.
 	manual := env.CreateManualSQL(ctx, t, databaseName, "sync-active-users", &v1pb.ManualSQL{
 		Title:   "Sync Active Users",
 		SqlText: "INSERT INTO Public.Manual_SQL_Summary (User_ID, User_Name) SELECT ID, Name FROM Public.Users",

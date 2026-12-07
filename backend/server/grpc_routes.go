@@ -436,7 +436,7 @@ func configureGrpcRouters(
 	// /v1/*. Unlike OpenLineage ingestion it carries no rate limit, which is a recorded
 	// decision rather than an oversight: a report deduplicates into rows counted by
 	// distinct statement, so the storage it can add is bounded by what the application
-	// contains. See .agents/docs/application-sql-ingestion.md, decision D6.
+	// contains. See docs/security-posture.md.
 	appSQLHandler := apiv1.NewApplicationSQLHandler(stores, lineageAnalyzer, schemaSync)
 	appSQLHandler.RegisterRoutes(e.Group("/api/v1/applicationSql"))
 

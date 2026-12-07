@@ -8,13 +8,11 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/model"
 )
 
-// TestUnquotedIdentifiersMatchRegistryCase pins PG-FU-3: PostgreSQL folds
-// unquoted identifiers to lower case and preserves quoted ones, which is exactly
-// how pg_catalog — and therefore the metadata registry — stores them. The runner
-// derives a lineage source GUID from the analyzer's names, and GetMetaRegistry
-// matches GUIDs exactly, so this alignment is what lets a source node resolve.
-//
-// See .agents/docs/lineage-semantics.md (PG-FU-3).
+// TestUnquotedIdentifiersMatchRegistryCase pins what makes a source node
+// resolve: PostgreSQL folds unquoted identifiers to lower case and preserves
+// quoted ones, which is exactly how pg_catalog — and therefore the metadata
+// registry — stores them. The runner derives a lineage source GUID from the
+// analyzer's names, and GetMetaRegistry matches GUIDs exactly.
 func TestUnquotedIdentifiersMatchRegistryCase(t *testing.T) {
 	const instance, database = "inst-1", "appdb"
 

@@ -137,7 +137,7 @@ func TestAnUnexplainableVARIANTBaseIsAGap(t *testing.T) {
 //
 // That the reference answers nothing is the pre-existing silence of a query-local
 // relation no source explains, not a gap: the shared tracers report nothing, and only
-// MSSQL asks first (see lineage-semantics.md open item 4). The exclusion is keyed on
+// MSSQL asks first. The exclusion is keyed on
 // where a relation comes from rather than on how good its list is, so it also covers a
 // LATERAL VIEW generator whose `AS` list *is* the statement's own words: its column
 // outside that list stays silent too, because a list that can be wrong must never be
@@ -197,8 +197,7 @@ func TestAQueryLocalRelationIsNotVerified(t *testing.T) {
 // keeps the fallback a single relation has always had, which exists precisely so that
 // stale metadata does not drop a column that does (`TestScope_ResolveColumn_
 // SingleTableKeepsFallback`). The two spellings therefore answer differently, side by
-// side in one statement; the decision and its cost are recorded in
-// .agents/docs/lineage-semantics.md.
+// side in one statement; this test pins the decision and its cost.
 func TestTheRegistryAnswersForAQualifiedColumn(t *testing.T) {
 	t.Parallel()
 

@@ -507,7 +507,7 @@ func TestApplicationSQLReportRejectsAMalformedBodyShape(t *testing.T) {
 	}
 }
 
-// TestApplicationSQLReportDorisGate pins the consequence recorded as E14 in
+// TestApplicationSQLReportDorisGate pins the consequence recorded in
 // .agents/docs/backend-open-items.md. sqlsanitize rewrites every integer literal
 // to `?` regardless of where it sits, and the ingest gate is the analyzer, so a
 // Doris statement whose integer is a type length or a TABLESAMPLE size no longer

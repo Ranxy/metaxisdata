@@ -65,8 +65,8 @@ func TestIsExpressionDerived(t *testing.T) {
 	}
 }
 
-// TestClassifyExpression pins the structural classification, including the
-// decisions from .agents/docs/lineage-semantics.md.
+// TestClassifyExpression pins the structural classification and the decisions
+// behind it.
 func TestClassifyExpression(t *testing.T) {
 	cases := []struct {
 		expr        string

@@ -23,8 +23,8 @@ var mutatingMethodPrefixes = []string{"Create", "Update", "Delete", "Set", "Revo
 var unauditedMutatingMethods = map[string]string{
 	"metaxisdata.v1.AuthService.CreateSSOState":                     "a pre-login flow that keeps process-local pending state; nothing durable is written",
 	"metaxisdata.v1.UserService.BatchGetUsers":                      "a read whose Batch prefix is not a write",
-	"metaxisdata.v1.NotificationService.BatchMarkNotificationsRead": "a self-service inbox operation scoped to the caller, not an administrative action (see .agents/docs/notifications.md)",
-	"metaxisdata.v1.NotificationService.DeleteNotification":         "a self-service inbox operation scoped to the caller, not an administrative action (see .agents/docs/notifications.md)",
+	"metaxisdata.v1.NotificationService.BatchMarkNotificationsRead": "a self-service inbox operation scoped to the caller, not an administrative action",
+	"metaxisdata.v1.NotificationService.DeleteNotification":         "a self-service inbox operation scoped to the caller, not an administrative action",
 }
 
 // TestMutatingMethodsAreAudited walks the protobuf registry instead of a list,

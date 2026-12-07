@@ -22,8 +22,7 @@ import (
 // the graph would show nothing about them, so the target is read from the statement itself.
 //
 // The table-level edge carries no columns and no transformations, which is the shape the
-// OpenLineage table-level path already stores. See
-// .agents/docs/application-sql-ingestion.md, "Classification and the table-level edge".
+// OpenLineage table-level path already stores.
 func (a *Analyzer) classifyApplicationSQL(
 	ctx context.Context,
 	ac catalog.AnalysisContext,

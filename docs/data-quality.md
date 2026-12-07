@@ -531,8 +531,6 @@ never delivered are reclaimed after a day.
 
 - [quality-agents.md](quality-agents.md) — the built-in agent runtime: enabling it, creating an agent, what it does, its budgets and
 troubleshooting.
-- [.agents/docs/data-quality.md](../.agents/docs/data-quality.md) — maintenance reference for contributors: contracts, decisions,
-failure modes, and where the code and tests live.
 - [notifications.md](notifications.md) — the inbox, outbound channels and the delivery body.
 - [mcp.md](mcp.md) — the read-only MCP surface, including the eight quality tools.
 - [security-posture.md](security-posture.md) — the deliberate single-tenant and process-local decisions this feature inherits.

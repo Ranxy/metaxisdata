@@ -2,7 +2,7 @@
 
 This directory contains the backend integration test harnesses and runner-level end-to-end scenarios. The runner suites carry the `integration` build tag, start the real server and run against real PostgreSQL + MySQL; the separate `engine/` suite adds the other supported engines one at a time. The `env/` and `dockerutil/` unit tests are hermetic.
 
-The contracts behind the harness and the rules a new scenario must follow are in [.agents/docs/integration-testing.md](../../../.agents/docs/integration-testing.md); this README covers how to run the suite.
+This README covers how to run the suite.
 
 ## Execution modes
 

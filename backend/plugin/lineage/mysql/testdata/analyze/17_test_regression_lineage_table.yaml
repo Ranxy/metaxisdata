@@ -1,7 +1,6 @@
 name: TestRegressionLineage_Table
-# Regression cases for the defects tracked in
-# .agents/docs/lineage-semantics.md. Edges are compared exactly, so an
-# unexpected extra edge fails the case.
+# Regression cases for the lineage defects this package fixes. Edges are
+# compared exactly, so an unexpected extra edge fails the case.
 cases:
     - name: aliased star without catalog
       sql: SELECT * FROM employees e JOIN departments d ON e.id = d.department_id

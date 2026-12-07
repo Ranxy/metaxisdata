@@ -19,7 +19,7 @@ import (
 // reconciles the same answer through the normal identity-keyed upsert, so the
 // queue outcome is unchanged while the spend is not duplicated.
 //
-// The deployment is single-replica (see .agents/docs/data-quality.md), so an
+// The deployment is single-replica (see docs/security-posture.md), so an
 // in-process group is sufficient. A leader that loses its context does not poison
 // a live follower: the follower retries and becomes the leader.
 type analysisGroup struct {
