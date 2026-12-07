@@ -1175,15 +1175,11 @@ describe("data quality vocabulary catalogs", () => {
     }
   });
 
-  it("defines the rule-type select's group labels and filter copy in both locales", () => {
+  it("defines the rule-type filter copy in both locales", () => {
     const keys = [
       "dataQuality.filterRuleType",
       "dataQuality.allRuleTypes",
       "dataQuality.editor.ruleTypeViewHint",
-      "dataQuality.ruleTypeGroup.count",
-      "dataQuality.ruleTypeGroup.value",
-      "dataQuality.ruleTypeGroup.aggregate",
-      "dataQuality.ruleTypeGroup.structure",
     ];
     for (const key of keys) {
       for (const [locale, catalog] of Object.entries(CATALOGS)) {

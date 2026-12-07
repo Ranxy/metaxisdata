@@ -105,7 +105,6 @@ export const DYNAMIC_PREFIXES = [
   // The editor's vocabulary helpers and its validation messages: the key is
   // chosen by a helper in src/utils/dataQuality.ts or returned by
   // validateRuleForm, so the checker cannot follow it either.
-  "dataQuality.thresholdMetric",
   "dataQuality.emptyBehavior",
   "dataQuality.comparisonOperator",
   "dataQuality.filterOperator",
@@ -126,12 +125,9 @@ export const DYNAMIC_PREFIXES = [
   // qualityStandardCodeKey() in src/utils/dataQuality.ts maps the standard a
   // standard-code check validates to its label key.
   "dataQuality.codeStandard",
-  "dataQuality.labelSource",
   "dataQuality.labelStatus",
   // Error copy and availability reasons returned by src/utils/dataQualityLlm.ts.
   "dataQuality.llm.errors.",
-  "dataQuality.llm.disabledHint",
-  "dataQuality.llm.noPermission",
   // Falls back to the editor's static hint by template literal.
   "dataQuality.editor.llmImportHint",
   "dataQuality.profile",

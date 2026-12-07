@@ -94,6 +94,15 @@ describe("error copy", () => {
     expect(connectErrorCode("boom")).toBe(Code.Unknown);
   });
 
+  it("reports no code when the error cannot be converted", () => {
+    const unconvertible = {
+      toString() {
+        throw new Error("cannot stringify");
+      },
+    };
+    expect(connectErrorCode(unconvertible)).toBeUndefined();
+  });
+
   it("classifies the failures a person can act on", () => {
     expect(
       explainErrorMessageKey(
@@ -135,6 +144,11 @@ describe("error copy", () => {
     ).toBe("dataQuality.llm.errors.invalidOutput");
     expect(
       explainErrorMessageKey(new ConnectError("oops", Code.Internal))
+    ).toBe("dataQuality.llm.errors.generic");
+    // A status the copy has no specific sentence for is still a failure a person
+    // can read; it must not disappear.
+    expect(
+      explainErrorMessageKey(new ConnectError("cancelled", Code.Canceled))
     ).toBe("dataQuality.llm.errors.generic");
     expect(explainErrorMessageKey(new Error("boom"))).toBe(
       "dataQuality.llm.errors.generic"

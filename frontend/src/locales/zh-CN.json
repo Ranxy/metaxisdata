@@ -1006,11 +1006,6 @@
     "issuesDescription": "检查失败背后持续存在的问题，从发现它的执行到处理完成。",
     "issuesTitle": "质量问题",
     "knowledge": {},
-    "labelSource": {
-      "llm": "LLM",
-      "manual": "人工",
-      "unspecified": "未指定"
-    },
     "labelStatus": {
       "accepted": "已接受",
       "rejected": "已拒绝",
@@ -1021,7 +1016,6 @@
     "lastSeen": "最近发现",
     "llm": {
       "cached": "来自缓存",
-      "disabledHint": "该工作区未开启 LLM 分析。请在「设置 → 数据质量」中开启。",
       "draft": {
         "openButton": "用 AI 起草"
       },
@@ -1040,7 +1034,6 @@
         "description": "解释这次失败的原因",
         "title": "用 AI 解释"
       },
-      "noPermission": "你没有使用 AI 分析的权限。",
       "regenerate": "重新生成",
       "thinking": "思考中…",
       "thinkingProcess": "思考过程"
@@ -1292,12 +1285,6 @@
       "stringLength": "检查文本字段的长度是否在上下限之间。",
       "unique": "检查字段值是否唯一；默认忽略 NULL。",
       "uniqueCombination": "检查一组字段的组合值是否唯一；默认忽略 NULL。"
-    },
-    "ruleTypeGroup": {
-      "aggregate": "聚合与对账",
-      "count": "数量与时效",
-      "structure": "结构与自定义",
-      "value": "取值与关系"
     },
     "runNow": "立即执行",
     "sampleAmbiguous": "\"\"",
@@ -1607,8 +1594,7 @@
     "thresholdLessThan": "< {value}",
     "thresholdMetric": {
       "count": "失败行数",
-      "percent": "行占比",
-      "unspecified": "未指定"
+      "percent": "行占比"
     },
     "thresholdOutside": "超出 [{lower}, {upper}]",
     "thresholdValue": "{value}",

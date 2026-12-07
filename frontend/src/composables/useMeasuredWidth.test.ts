@@ -87,5 +87,11 @@ describe("useMeasuredWidth", () => {
 
     wrapper.unmount();
     expect(disconnect).toHaveBeenCalledOnce();
+
+    // The window listener is gone too: a resize after unmount must not write to
+    // a state nobody owns.
+    setWidth(1200);
+    window.dispatchEvent(new Event("resize"));
+    expect(measured.width.value).toBe(900);
   });
 });

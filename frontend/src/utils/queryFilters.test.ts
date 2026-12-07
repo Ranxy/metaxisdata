@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   enumFilterValue,
   enumFromFilter,
+  filtersToQuery,
   queryString,
   readFlag,
   sameQuery,
@@ -68,5 +69,33 @@ describe("sameQuery", () => {
     );
     expect(sameQuery({ a: "1" }, { a: "2" })).toBe(false);
     expect(sameQuery({ a: "1" }, { a: "1", b: "2" })).toBe(false);
+  });
+});
+
+describe("filtersToQuery", () => {
+  it("writes the search box as search and keeps every other type's name", () => {
+    expect(
+      filtersToQuery([
+        { type: "name", value: "orders" },
+        { type: "namespace", value: "db" },
+        { type: "eventType", value: "COMPLETE" },
+      ])
+    ).toEqual({ search: "orders", namespace: "db", eventType: "COMPLETE" });
+  });
+
+  it("omits a filter whose value is empty", () => {
+    expect(
+      filtersToQuery([
+        { type: "name", value: "" },
+        { type: "namespace", value: "db" },
+      ])
+    ).toEqual({ namespace: "db" });
+  });
+
+  it("keeps the caller's base parameters, such as a navigation context", () => {
+    expect(
+      filtersToQuery([{ type: "name", value: "orders" }], { from: "/runs" })
+    ).toEqual({ from: "/runs", search: "orders" });
+    expect(filtersToQuery([], { from: "/runs" })).toEqual({ from: "/runs" });
   });
 });
