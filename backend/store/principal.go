@@ -77,6 +77,9 @@ type UserStat struct {
 	Count   int
 }
 
+// isUniqueViolation reports whether err is PostgreSQL's unique violation. The
+// driver can surface it as pgx's *pgconn.PgError or lib/pq's *pq.Error depending
+// on which pool produced it, and both carry SQLSTATE 23505.
 func isUniqueViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {

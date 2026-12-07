@@ -454,20 +454,6 @@ func (s *Store) GetQualityAgentEnrollmentByTarget(ctx context.Context, workspace
 	return enrollment, nil
 }
 
-// admissibleQualityAgentEnrollmentsQuery is the admission read: pending rows, ranked
-// round robin by database so one large database cannot starve the others. Keeping it in
-// one constant lets the store test pin the predicate.
-const admissibleQualityAgentEnrollmentsQuery = `
-		SELECT ` + qualityAgentEnrollmentColumns + ` FROM (
-			SELECT *, ROW_NUMBER() OVER (
-				PARTITION BY database_ref ORDER BY priority DESC, target_guid ASC
-			) AS db_rank
-			FROM quality_agent_enrollment
-			WHERE workspace_id = $1 AND agent_id = $2 AND state = $3
-		) ranked
-		ORDER BY db_rank ASC, priority DESC, target_guid ASC
-		LIMIT $4`
-
 // unmaterializedQualityAgentEnrollmentsQuery finds pending targets that have no live
 // session. A session is the target's fixed identity, so it is created once and then
 // reused; this query is what makes "every target has a subagent" converge.
