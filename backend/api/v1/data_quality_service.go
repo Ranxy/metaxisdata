@@ -698,7 +698,6 @@ func (s *DataQualityService) acquireQualityConnection(ctx context.Context, insta
 	return release, nil
 }
 
-// trimmedQualityColumns trims and de-duplicates a column list, preserving order.
 // qualityAnalysisTarget is the validated input both LLM analysis passes start
 // from: the workspace, the resolved target metadata, the settings and the
 // columns to analyze.
@@ -763,6 +762,7 @@ func (s *DataQualityService) resolveQualityAnalysisTarget(ctx context.Context, p
 	}, nil
 }
 
+// trimmedQualityColumns trims and de-duplicates a column list, preserving order.
 func trimmedQualityColumns(columns []string) []string {
 	seen := make(map[string]struct{}, len(columns))
 	trimmed := make([]string, 0, len(columns))
