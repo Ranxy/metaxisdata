@@ -26,11 +26,7 @@ const (
 // administrators may read it: it is the record behind the write budget, and the answer to "what has
 // this agent changed" that does not require reading a transcript.
 func (s *DataQualityService) ListQualityAgentCaseActions(ctx context.Context, req *connect.Request[v1pb.ListQualityAgentCaseActionsRequest]) (*connect.Response[v1pb.ListQualityAgentCaseActionsResponse], error) {
-	workspaceID, resourceID, err := s.qualityAgentResourceID(ctx, req.Msg.GetParent())
-	if err != nil {
-		return nil, err
-	}
-	agent, err := s.qualityAgentConversationAccess(ctx, resourceID, false)
+	workspaceID, agent, err := s.qualityAgentForRequest(ctx, req.Msg.GetParent(), false)
 	if err != nil {
 		return nil, err
 	}
@@ -38,10 +34,7 @@ func (s *DataQualityService) ListQualityAgentCaseActions(ctx context.Context, re
 	if err != nil {
 		return nil, err
 	}
-	offset, err := parseLimitAndOffset(&pageSize{
-		token: req.Msg.GetPageToken(), limit: int(req.Msg.GetPageSize()),
-		maximum: maxQualityAgentCaseActionPageLimit, defaultLimit: qualityAgentCaseActionPageLimit,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), maxQualityAgentCaseActionPageLimit, qualityAgentCaseActionPageLimit)
 	if err != nil {
 		return nil, err
 	}

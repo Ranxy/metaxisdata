@@ -61,12 +61,7 @@ func (s *ConnectedAppService) ListConnectedApps(ctx context.Context, req *connec
 		return nil, err
 	}
 
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:        req.Msg.GetPageToken(),
-		limit:        int(req.Msg.GetPageSize()),
-		maximum:      1000,
-		defaultLimit: connectedAppDefaultPageSize,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), 1000, connectedAppDefaultPageSize)
 	if err != nil {
 		return nil, err
 	}
@@ -82,9 +77,9 @@ func (s *ConnectedAppService) ListConnectedApps(ctx context.Context, req *connec
 	if err != nil {
 		return nil, err
 	}
-	canReadUsers, err := s.iam.CheckPermission(ctx, permission.UsersGet, caller)
+	canReadUsers, err := s.callerCanReadUsers(ctx, caller)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check the users read permission"))
+		return nil, err
 	}
 
 	grants, err := s.stores.ListConnectedApps(ctx, &store.FindOAuthGrantMessage{
@@ -154,13 +149,27 @@ func (s *ConnectedAppService) RevokeConnectedApp(ctx context.Context, req *conne
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to reload the connected app"))
 	}
 	if revoked == nil {
-		return nil, connectedAppNotFound(id)
+		// Maintenance prunes rows by expires_at, so the row can disappear between
+		// the revocation and this read. The revocation is already in effect;
+		// answering NotFound would report the write as failed.
+		revoked = connectedAppRevokedSnapshot(grant, now)
 	}
-	canReadUsers, err := s.iam.CheckPermission(ctx, permission.UsersGet, caller)
+	canReadUsers, err := s.callerCanReadUsers(ctx, caller)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check the users read permission"))
+		return nil, err
 	}
 	return connect.NewResponse(convertConnectedApp(revoked, now, s.currentMCPResource(ctx), canReadUsers || revoked.UserID == caller.ID)), nil
+}
+
+// callerCanReadUsers reports whether the caller may see a connection's owner
+// email. Both the list and the revoke response derive it, and an IAM failure is
+// an internal error rather than a denial.
+func (s *ConnectedAppService) callerCanReadUsers(ctx context.Context, caller *store.UserMessage) (bool, error) {
+	canRead, err := s.iam.CheckPermission(ctx, permission.UsersGet, caller)
+	if err != nil {
+		return false, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check the users read permission"))
+	}
+	return canRead, nil
 }
 
 // currentMCPResource returns the deployment's MCP resource identifier, or an
@@ -182,6 +191,20 @@ func connectedAppNotFound(id int64) error {
 // convertConnectedApp maps a stored grant onto the display message. includeEmail
 // is false when the caller may neither read users nor is the connection's own
 // user: reading connected apps does not grant reading account data.
+// connectedAppRevokedSnapshot marks the pre-revocation read revoked, for the
+// window in which maintenance prunes a row between the revoke write and the
+// reload. A repeated revocation keeps the first revoker's timestamp, so an
+// already-revoked snapshot is returned unchanged.
+func connectedAppRevokedSnapshot(grant *store.OAuthGrant, revokedAt time.Time) *store.OAuthGrant {
+	if grant.RevokedAt != nil {
+		return grant
+	}
+	snapshot := *grant
+	at := revokedAt.UTC()
+	snapshot.RevokedAt = &at
+	return &snapshot
+}
+
 func convertConnectedApp(grant *store.OAuthGrant, now time.Time, currentResource string, includeEmail bool) *v1pb.ConnectedApp {
 	app := &v1pb.ConnectedApp{
 		Name:          common.ConnectedAppNamePrefix + strconv.FormatInt(grant.ID, 10),

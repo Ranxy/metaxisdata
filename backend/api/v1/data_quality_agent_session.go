@@ -29,21 +29,9 @@ const (
 // debug switch is on. Reads are product reads and are not audited; resuming a
 // stuck session is the audited administrator action.
 func (s *DataQualityService) GetQualityAgentSession(ctx context.Context, req *connect.Request[v1pb.GetQualityAgentSessionRequest]) (*connect.Response[v1pb.QualityAgentSession], error) {
-	workspaceID, resourceID, err := s.qualityAgentSessionResourceID(ctx, req.Msg.GetName())
+	workspaceID, session, err := s.readableQualityAgentSession(ctx, req.Msg.GetName())
 	if err != nil {
 		return nil, err
-	}
-	session, err := s.fetchQualityAgentSession(ctx, resourceID)
-	if err != nil {
-		return nil, err
-	}
-	allowed, err := s.callerCanReadQualityAgentThread(ctx, session)
-	if err != nil {
-		return nil, err
-	}
-	if !allowed {
-		return nil, connect.NewError(connect.CodeNotFound,
-			errors.Errorf("quality agent session %q not found", resourceID))
 	}
 	return connect.NewResponse(s.convertQualityAgentSession(ctx, workspaceID, session)), nil
 }
@@ -69,12 +57,7 @@ func (s *DataQualityService) ListQualityAgentSessions(ctx context.Context, req *
 	if err != nil {
 		return nil, err
 	}
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:        req.Msg.GetPageToken(),
-		limit:        int(req.Msg.GetPageSize()),
-		maximum:      qualityListMaximum,
-		defaultLimit: qualityDefaultPageSize,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), qualityListMaximum, qualityDefaultPageSize)
 	if err != nil {
 		return nil, err
 	}
@@ -205,21 +188,9 @@ func (s *DataQualityService) ResumeQualityAgentSession(ctx context.Context, req 
 }
 
 func (s *DataQualityService) ListQualityAgentSessionMessages(ctx context.Context, req *connect.Request[v1pb.ListQualityAgentSessionMessagesRequest]) (*connect.Response[v1pb.ListQualityAgentSessionMessagesResponse], error) {
-	workspaceID, resourceID, err := s.qualityAgentSessionResourceID(ctx, req.Msg.GetParent())
+	workspaceID, session, err := s.readableQualityAgentSession(ctx, req.Msg.GetParent())
 	if err != nil {
 		return nil, err
-	}
-	session, err := s.fetchQualityAgentSession(ctx, resourceID)
-	if err != nil {
-		return nil, err
-	}
-	allowed, err := s.callerCanReadQualityAgentThread(ctx, session)
-	if err != nil {
-		return nil, err
-	}
-	if !allowed {
-		return nil, connect.NewError(connect.CodeNotFound,
-			errors.Errorf("quality agent session %q not found", resourceID))
 	}
 	afterSeq := req.Msg.GetAfterSeq()
 	beforeSeq := req.Msg.GetBeforeSeq()
@@ -235,12 +206,7 @@ func (s *DataQualityService) ListQualityAgentSessionMessages(ctx context.Context
 	if (afterSeq > 0 || beforeSeq > 0) && req.Msg.GetPageToken() != "" {
 		return nil, connectErrorInvalid("page_token cannot be combined with after_seq or before_seq")
 	}
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:        req.Msg.GetPageToken(),
-		limit:        int(req.Msg.GetPageSize()),
-		maximum:      qualityListMaximum,
-		defaultLimit: qualityDefaultPageSize,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), qualityListMaximum, qualityDefaultPageSize)
 	if err != nil {
 		return nil, err
 	}
@@ -330,6 +296,29 @@ func (s *DataQualityService) qualityAgentSessionResourceID(ctx context.Context, 
 		return "", "", err
 	}
 	return workspace, tokens[1], nil
+}
+
+// readableQualityAgentSession resolves a session name, loads the row and
+// enforces the read rule. An unauthorized caller gets NotFound so the response
+// does not disclose that the thread exists.
+func (s *DataQualityService) readableQualityAgentSession(ctx context.Context, name string) (string, *store.QualityAgentSessionMessage, error) {
+	workspaceID, resourceID, err := s.qualityAgentSessionResourceID(ctx, name)
+	if err != nil {
+		return "", nil, err
+	}
+	session, err := s.fetchQualityAgentSession(ctx, resourceID)
+	if err != nil {
+		return "", nil, err
+	}
+	allowed, err := s.callerCanReadQualityAgentThread(ctx, session)
+	if err != nil {
+		return "", nil, err
+	}
+	if !allowed {
+		return "", nil, connect.NewError(connect.CodeNotFound,
+			errors.Errorf("quality agent session %q not found", resourceID))
+	}
+	return workspaceID, session, nil
 }
 
 func (s *DataQualityService) fetchQualityAgentSession(ctx context.Context, resourceID string) (*store.QualityAgentSessionMessage, error) {

@@ -83,12 +83,7 @@ func (s *DataQualityService) ListQualityTargets(ctx context.Context, req *connec
 		}
 		targets = orderQualityTargetSelection(targets, selection)
 	} else {
-		offset, err := parseLimitAndOffset(&pageSize{
-			token:        req.Msg.GetPageToken(),
-			limit:        int(req.Msg.GetPageSize()),
-			maximum:      qualityListMaximum,
-			defaultLimit: qualityDefaultPageSize,
-		})
+		offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), qualityListMaximum, qualityDefaultPageSize)
 		if err != nil {
 			return nil, err
 		}

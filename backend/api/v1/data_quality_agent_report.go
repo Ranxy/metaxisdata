@@ -17,11 +17,7 @@ const qualityAgentReportPrefix = "qualityAgentReports/"
 // ListQualityAgentReports lists one agent's reports, newest period first. The
 // owner and administrators may read.
 func (s *DataQualityService) ListQualityAgentReports(ctx context.Context, req *connect.Request[v1pb.ListQualityAgentReportsRequest]) (*connect.Response[v1pb.ListQualityAgentReportsResponse], error) {
-	workspaceID, resourceID, err := s.qualityAgentResourceID(ctx, req.Msg.GetParent())
-	if err != nil {
-		return nil, err
-	}
-	agent, err := s.qualityAgentConversationAccess(ctx, resourceID, false)
+	workspaceID, agent, err := s.qualityAgentForRequest(ctx, req.Msg.GetParent(), false)
 	if err != nil {
 		return nil, err
 	}

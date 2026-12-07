@@ -23,11 +23,7 @@ const (
 // case is the agent's own to-do, and the point of showing it is that a person can see what the
 // agent could not settle, which a table only the agent reads cannot provide.
 func (s *DataQualityService) ListQualityAgentCases(ctx context.Context, req *connect.Request[v1pb.ListQualityAgentCasesRequest]) (*connect.Response[v1pb.ListQualityAgentCasesResponse], error) {
-	workspaceID, resourceID, err := s.qualityAgentResourceID(ctx, req.Msg.GetParent())
-	if err != nil {
-		return nil, err
-	}
-	agent, err := s.qualityAgentConversationAccess(ctx, resourceID, false)
+	workspaceID, agent, err := s.qualityAgentForRequest(ctx, req.Msg.GetParent(), false)
 	if err != nil {
 		return nil, err
 	}
@@ -35,10 +31,7 @@ func (s *DataQualityService) ListQualityAgentCases(ctx context.Context, req *con
 	if err != nil {
 		return nil, err
 	}
-	offset, err := parseLimitAndOffset(&pageSize{
-		token: req.Msg.GetPageToken(), limit: int(req.Msg.GetPageSize()),
-		maximum: maxQualityAgentCasePageLimit, defaultLimit: qualityAgentCasePageLimit,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), maxQualityAgentCasePageLimit, qualityAgentCasePageLimit)
 	if err != nil {
 		return nil, err
 	}

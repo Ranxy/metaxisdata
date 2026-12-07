@@ -298,7 +298,7 @@ func (s *Server) writeGrantResponse(w http.ResponseWriter, r *http.Request, endp
 	recordAuditActor(r, grant.user.Email)
 	recordAuditDetail(r, map[string]any{"clientId": grant.clientID, "resource": endpoints.Resource, "connectedAppId": grantID})
 
-	duration := auth.GetTokenDuration(r.Context(), s.config.Stores)
+	duration := auth.GetTokenDuration()
 	scope := grantedScope(grant.scopes)
 	accessToken, err := auth.GenerateMCPAccessToken(grant.user.Name, grant.user.ID, grant.clientID, grantID, endpoints.Resource, scope, s.config.Secret, duration)
 	if err != nil {

@@ -48,7 +48,7 @@ func GetTokenCookie(ctx context.Context, stores *store.Store, token string) *htt
 		}
 	}
 	secure, sameSite := cookieSecurity(ctx, stores)
-	tokenDuration := GetTokenDuration(ctx, stores)
+	tokenDuration := GetTokenDuration()
 	return &http.Cookie{
 		Name:  AccessTokenCookieName,
 		Value: token,
@@ -88,9 +88,10 @@ func cookieSecurityForExternalURL(externalURL string) (bool, http.SameSite) {
 	return false, http.SameSiteLaxMode
 }
 
-func GetTokenDuration(_ context.Context, _ *store.Store) time.Duration {
-	tokenDuration := DefaultTokenDuration
-	// maybe we can add a setting for token duration in the future
-
-	return tokenDuration
+// GetTokenDuration returns the access-token lifetime. It is a compile-time
+// constant: a per-workspace override is a product decision, and threading
+// unused context and store arguments through every issuance path made the
+// signature lie about where the value comes from.
+func GetTokenDuration() time.Duration {
+	return DefaultTokenDuration
 }

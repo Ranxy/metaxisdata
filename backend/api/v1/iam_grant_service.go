@@ -31,12 +31,7 @@ const (
 
 // ListIamGrants lists the scoped grants, optionally narrowed to one resource.
 func (s *IamService) ListIamGrants(ctx context.Context, req *connect.Request[v1pb.ListIamGrantsRequest]) (*connect.Response[v1pb.ListIamGrantsResponse], error) {
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:        req.Msg.GetPageToken(),
-		limit:        int(req.Msg.GetPageSize()),
-		maximum:      iamGrantMaximumPageSize,
-		defaultLimit: iamGrantDefaultPageSize,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), iamGrantMaximumPageSize, iamGrantDefaultPageSize)
 	if err != nil {
 		return nil, err
 	}

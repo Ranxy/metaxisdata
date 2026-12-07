@@ -69,12 +69,7 @@ func syncDatabaseError(name string, err error) error {
 }
 
 func (s *DatabaseService) ListDatabases(ctx context.Context, req *connect.Request[v1pb.ListDatabasesRequest]) (*connect.Response[v1pb.ListDatabasesResponse], error) {
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:        req.Msg.PageToken,
-		limit:        int(req.Msg.PageSize),
-		maximum:      1000,
-		defaultLimit: defaultPageLimit,
-	})
+	offset, err := parsePage(req.Msg.PageToken, req.Msg.PageSize, 1000, defaultPageLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -186,12 +181,7 @@ func (s *DatabaseService) ListMetadata(ctx context.Context, req *connect.Request
 		parentType = storepb.MetaType_INSTANCE
 	}
 
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:        req.Msg.PageToken,
-		limit:        int(req.Msg.PageSize),
-		maximum:      1000,
-		defaultLimit: defaultPageLimit,
-	})
+	offset, err := parsePage(req.Msg.PageToken, req.Msg.PageSize, 1000, defaultPageLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -320,12 +310,7 @@ func (s *DatabaseService) SearchMetadata(ctx context.Context, req *connect.Reque
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("search_str is required"))
 	}
 
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:        req.Msg.GetPageToken(),
-		limit:        int(req.Msg.GetPageSize()),
-		maximum:      1000,
-		defaultLimit: defaultSearchPageSize,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), 1000, defaultSearchPageSize)
 	if err != nil {
 		return nil, err
 	}

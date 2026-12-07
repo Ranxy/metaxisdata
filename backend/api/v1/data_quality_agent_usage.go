@@ -26,11 +26,7 @@ const qualityAgentUsageSessionLimit = 200
 // day's most expensive sessions. The owner and administrators may read; it is a
 // product read, so it is not audited.
 func (s *DataQualityService) GetQualityAgentUsage(ctx context.Context, req *connect.Request[v1pb.GetQualityAgentUsageRequest]) (*connect.Response[v1pb.QualityAgentUsage], error) {
-	workspaceID, resourceID, err := s.qualityAgentResourceID(ctx, req.Msg.GetName())
-	if err != nil {
-		return nil, err
-	}
-	agent, err := s.qualityAgentConversationAccess(ctx, resourceID, false)
+	workspaceID, agent, err := s.qualityAgentForRequest(ctx, req.Msg.GetName(), false)
 	if err != nil {
 		return nil, err
 	}

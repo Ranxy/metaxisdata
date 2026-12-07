@@ -30,22 +30,23 @@ func NewGroupService(stores *store.Store) *GroupService {
 }
 
 func (s *GroupService) GetGroup(ctx context.Context, request *connect.Request[v1pb.GetGroupRequest]) (*connect.Response[v1pb.Group], error) {
-	group, err := s.store.GetGroupByName(ctx, request.Msg.GetName())
+	name := request.Msg.GetName()
+	email, err := common.GetGroupEmail(name)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
+	group, err := s.store.GetGroup(ctx, email)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get group"))
+	}
 	if group == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("group %q not found", request.Msg.GetName()))
+		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("group %q not found", name))
 	}
 	return connect.NewResponse(convertToV1Group(group)), nil
 }
 
 func (s *GroupService) ListGroups(ctx context.Context, request *connect.Request[v1pb.ListGroupsRequest]) (*connect.Response[v1pb.ListGroupsResponse], error) {
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:   request.Msg.GetPageToken(),
-		limit:   int(request.Msg.GetPageSize()),
-		maximum: 1000,
-	})
+	offset, err := parsePage(request.Msg.GetPageToken(), request.Msg.GetPageSize(), 1000, 0)
 	if err != nil {
 		return nil, err
 	}

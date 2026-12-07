@@ -55,11 +55,7 @@ func (s *ApplicationService) CreateApplication(ctx context.Context, req *connect
 }
 
 func (s *ApplicationService) ListApplications(ctx context.Context, req *connect.Request[v1pb.ListApplicationsRequest]) (*connect.Response[v1pb.ListApplicationsResponse], error) {
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:   req.Msg.GetPageToken(),
-		limit:   int(req.Msg.GetPageSize()),
-		maximum: 1000,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), 1000, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -146,12 +142,7 @@ func (s *ApplicationService) ListApplicationAPIKeys(ctx context.Context, req *co
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:        req.Msg.GetPageToken(),
-		limit:        int(req.Msg.GetPageSize()),
-		maximum:      1000,
-		defaultLimit: defaultSettingsPageSize,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), 1000, defaultSettingsPageSize)
 	if err != nil {
 		return nil, err
 	}
@@ -187,11 +178,7 @@ func (s *ApplicationService) ListApplicationSQLs(ctx context.Context, req *conne
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrap(err, "invalid parent"))
 	}
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:   req.Msg.GetPageToken(),
-		limit:   int(req.Msg.GetPageSize()),
-		maximum: 1000,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), 1000, 0)
 	if err != nil {
 		return nil, err
 	}

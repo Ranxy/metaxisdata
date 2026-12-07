@@ -235,6 +235,18 @@ func parseLimitAndOffset(size *pageSize) (*pageOffset, error) {
 	return offset, nil
 }
 
+// parsePage applies the shared page-token rules to one list request. It is the
+// compact form of parseLimitAndOffset for a handler that pages the request's own
+// page_size/page_token under a fixed cap and documented default.
+func parsePage(token string, limit int32, maximum, defaultLimit int) (*pageOffset, error) {
+	return parseLimitAndOffset(&pageSize{
+		token:        token,
+		limit:        int(limit),
+		maximum:      maximum,
+		defaultLimit: defaultLimit,
+	})
+}
+
 // getDatabaseMessage retrieves a database by parsing the database resource name.
 // This is a common utility function to avoid code duplication across services.
 func getDatabaseMessage(ctx context.Context, s *store.Store, databaseResourceName string) (*store.DatabaseMessage, error) {

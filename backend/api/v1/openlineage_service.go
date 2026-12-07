@@ -28,11 +28,7 @@ func NewOpenLineageService(s *store.Store) *OpenLineageService {
 }
 
 func (s *OpenLineageService) ListOpenLineageTasks(ctx context.Context, req *connect.Request[v1pb.ListOpenLineageTasksRequest]) (*connect.Response[v1pb.ListOpenLineageTasksResponse], error) {
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:   req.Msg.GetPageToken(),
-		limit:   int(req.Msg.GetPageSize()),
-		maximum: 1000,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), 1000, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -97,11 +93,7 @@ func (s *OpenLineageService) GetOpenLineageTask(ctx context.Context, req *connec
 }
 
 func (s *OpenLineageService) ListOpenLineageRuns(ctx context.Context, req *connect.Request[v1pb.ListOpenLineageRunsRequest]) (*connect.Response[v1pb.ListOpenLineageRunsResponse], error) {
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:   req.Msg.GetPageToken(),
-		limit:   int(req.Msg.GetPageSize()),
-		maximum: 1000,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), 1000, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -195,12 +187,7 @@ func (s *OpenLineageService) CreateNamespaceMapping(ctx context.Context, req *co
 }
 
 func (s *OpenLineageService) ListNamespaceMappings(ctx context.Context, req *connect.Request[v1pb.ListNamespaceMappingsRequest]) (*connect.Response[v1pb.ListNamespaceMappingsResponse], error) {
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:        req.Msg.GetPageToken(),
-		limit:        int(req.Msg.GetPageSize()),
-		maximum:      1000,
-		defaultLimit: defaultSettingsPageSize,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), 1000, defaultSettingsPageSize)
 	if err != nil {
 		return nil, err
 	}
@@ -288,12 +275,7 @@ func (s *OpenLineageService) CreateAPIKey(ctx context.Context, req *connect.Requ
 }
 
 func (s *OpenLineageService) ListAPIKeys(ctx context.Context, req *connect.Request[v1pb.ListAPIKeysRequest]) (*connect.Response[v1pb.ListAPIKeysResponse], error) {
-	offset, err := parseLimitAndOffset(&pageSize{
-		token:        req.Msg.GetPageToken(),
-		limit:        int(req.Msg.GetPageSize()),
-		maximum:      1000,
-		defaultLimit: defaultSettingsPageSize,
-	})
+	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), 1000, defaultSettingsPageSize)
 	if err != nil {
 		return nil, err
 	}
