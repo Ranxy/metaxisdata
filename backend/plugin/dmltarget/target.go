@@ -222,9 +222,10 @@ func starrocksTargets(sql string) ([]model.ObjectIdentifier, error) {
 }
 
 // starrocksIdentifier takes the last two parts of a name, which is the rule the
-// StarRocks analyzer already applies (backend/plugin/lineage/starrocks/expr.go:42): the
-// qualifier is a database, and a three-part name's catalog is dropped because the
-// registry has no catalog dimension.
+// StarRocks analyzer applies through the shared Doris-family body
+// (backend/plugin/lineage/doris/expr.go): the qualifier is a database, and a
+// three-part name's catalog is dropped because the registry has no catalog
+// dimension.
 func starrocksIdentifier(name *srast.ObjectName) model.ObjectIdentifier {
 	if name == nil || len(name.Parts) == 0 {
 		return model.ObjectIdentifier{}

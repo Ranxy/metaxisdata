@@ -403,7 +403,8 @@ engines' own rules, which is why it is recorded here rather than worked around.
   `Message`/`Position`/`End`; the new `ParseErrors` slice type carries `Unwrap()` and
   renders a multi-error message as `first (and N more)`. This was the only API break in
   the packages this repo imports: the three call sites
-  (`backend/plugin/lineage/starrocks/analyzer.go`, `rawsql.go`,
+  (`backend/plugin/lineage/doris/analyzer.go`, `rawsql.go` (generated into
+  `backend/plugin/lineage/starrocks/*_body_gen.go`),
   `backend/plugin/dmltarget/target.go`) and one test moved to the single-`error` shape, so
   a StarRocks parse failure now surfaces the parser's first message rather than
   `&errs[0]`.
@@ -721,6 +722,6 @@ pg and mariadb parsers — but nothing in this repository reaches their `TokenNa
 two dialects above carry the workaround.
 
 **This repository works around it** rather than patching upstream: `doris/tokenname.go` and
-`starrocks/tokenname.go` call `TokenName` once at package initialization, so the table is
+`starrocks/tokenname_body_gen.go` (generated from `doris/tokenname.go`) call `TokenName` once at package initialization, so the table is
 built before any analysis runs and every later call is a read. Either file can go when the
 upstream table is built by `init` or guarded by a `sync.Once`.

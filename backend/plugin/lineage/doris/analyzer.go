@@ -6,8 +6,9 @@
 // into backend/plugin/lineage/starrocks/*_body_gen.go by
 // `go generate ./backend/plugin/lineage/doris`. Edit the shared traversal here,
 // never in a generated copy; the variation points it leaves to a dialect are
-// the header hooks in dialect.go, whose declarations the generator checks
-// against every shared body.
+// the header hooks declared in dialect.go and implemented by this package's
+// dialect-only files, and the generator checks the declarations against every
+// shared body.
 //
 // omni's Doris AST is a sibling of its StarRocks AST, and most of the traversal
 // is identical, but the two grammars differ where it matters to this analyzer —
