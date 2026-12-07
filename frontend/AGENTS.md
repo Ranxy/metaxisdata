@@ -75,7 +75,7 @@ Vitest with jsdom (`vitest.config.mts`), colocated with source as `*.test.ts(x)`
 
 ## Conventions
 
-- Layout and information-architecture invariants — no desktop top bar, one scroll container, the width policy, and the lineage canvas' visual encoding — are in [.agents/docs/frontend-ui.md](../.agents/docs/frontend-ui.md). Do not break the skeleton; `pnpm --dir frontend audit:ui` catches the measurable regressions.
+- Layout and information-architecture invariants — no desktop top bar, one scroll container, the width policy, and the lineage canvas' visual encoding — live in the code and its tests. Do not break the shell skeleton; `pnpm --dir frontend audit:ui` catches the measurable regressions.
 - Prefer shared shadcn-vue primitives from `src/components/ui/` over hand-rolled markup.
 - Call the API through the ConnectRPC clients in `src/api/client.ts`, not ad-hoc fetch.
 - `src/types/proto-es/` is buf output — regenerate with `cd proto && buf generate`, never hand-edit.

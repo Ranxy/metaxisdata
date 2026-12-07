@@ -6,9 +6,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestExtractViewDDL pins the workaround for omni's CREATE VIEW grammar gap
-// (finding F2): a body the parser rejects is split off the statement so it can
-// be parsed as a top-level query.
+// TestExtractViewDDL pins the workaround for omni's CREATE VIEW grammar gap: a
+// body the parser rejects is split off the statement so it can be parsed as a
+// top-level query.
 func TestExtractViewDDL(t *testing.T) {
 	t.Parallel()
 

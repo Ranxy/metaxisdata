@@ -7,14 +7,13 @@
 // every query body — a derived table, an expression subquery, a CTE — arrives typed,
 // so there is no raw text to re-parse the way StarRocks has to.
 //
-// Three upstream AST facts shape the traversal and are recorded in
-// .agents/docs/lineage-dialects.md: `SelectStmt.All` doubles as SELECT ALL, so it means
-// "keeps duplicates" only when Op is set; a scalar subquery, an aliased table
-// reference and every declared name list carry no end offset; and two keywords are
-// read as aliases (`FROM t1 NATURAL JOIN t2`, `MERGE INTO tgt USING src`), which is
-// why relationAlias confirms an alias against the source text. No issue, patch or
-// report is filed against the upstream module; see
-// .agents/docs/omni-upstream-defects.md.
+// Three upstream AST facts shape the traversal: `SelectStmt.All` doubles as
+// SELECT ALL, so it means "keeps duplicates" only when Op is set; a scalar
+// subquery, an aliased table reference and every declared name list carry no end
+// offset; and two keywords are read as aliases (`FROM t1 NATURAL JOIN t2`,
+// `MERGE INTO tgt USING src`), which is why relationAlias confirms an alias
+// against the source text. No issue, patch or report is filed against the
+// upstream module; see .agents/docs/omni-upstream-defects.md.
 //
 // A statement kind the analyzer cannot represent is reported as a structured gap
 // beside the edges it did find, so a coverage gap never reads as "no lineage" and

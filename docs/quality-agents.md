@@ -263,4 +263,3 @@ answers its asks. Model capacities themselves — context window and output budg
 - [data-quality.md](data-quality.md) — the check engine: writing and scheduling checks, statuses, issues, exports and reports.
 - [mcp.md](mcp.md) — the read-only MCP surface, including the quality tools external consumers use.
 - [security-posture.md](security-posture.md) — the deliberate decisions behind agent reads, adoptions and delivered files.
-- [.agents/docs/quality-agent.md](../.agents/docs/quality-agent.md) — the maintenance reference for the agent runtime.

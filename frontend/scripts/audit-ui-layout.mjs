@@ -2,9 +2,8 @@
 /**
  * Layout regression audit.
  *
- * Measures the content-first criteria from `.agents/docs/frontend-ui.md`
- * against a running dev server, so a later change cannot quietly push the page
- * chrome back up. It reports, per route:
+ * Measures the content-first layout criteria against a running dev server, so a
+ * later change cannot quietly push the page chrome back up. It reports, per route:
  *
  *   - firstDataRowY / pct   how much of the viewport is spent before the first
  *                           row of real data

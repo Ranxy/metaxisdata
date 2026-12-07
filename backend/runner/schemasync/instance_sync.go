@@ -124,7 +124,7 @@ func (s *Syncer) acquireInstanceConnection(instance *store.InstanceMessage) (fun
 	if !ok {
 		// The checker keeps the database queued and retries on a later tick, so it
 		// must not hold a slot waiting. A queued data-quality run owns the next free
-		// slot; see .agents/docs/instance-connections.md.
+		// slot.
 		return nil, errors.Wrapf(state.ErrInstanceConnectionLimit, "instance %q already has all of its outstanding connections", instance.ResourceID)
 	}
 	return release, nil

@@ -6,9 +6,9 @@
 // traversal varies by. Edit the traversal in the MySQL file and run
 // `go generate ./backend/plugin/lineage/mysql`.
 //
-// Known gaps and their intended resolution are tracked in
-// .agents/docs/lineage-semantics.md; defects in omni itself are recorded
-// in .agents/docs/omni-upstream-defects.md.
+// A statement kind the analyzer cannot represent is reported as a structured
+// gap beside the edges it did find. Defects in omni itself are recorded in
+// .agents/docs/omni-upstream-defects.md.
 package mariadb
 
 import (

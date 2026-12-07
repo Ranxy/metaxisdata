@@ -35,7 +35,7 @@ const GENERATED_PREFIXES = ["proto/gen/"];
 const EMBEDDED_ASSETS = ["backend/mcp/guide.md", "cli/skill/SKILL.md"];
 
 // Exempt from the content rules, but not from links or index coverage: the pinned-dependency
-// defect ledger. Its length tracks upstream defects rather than our prose, and ~29 code
+// defect ledger. Its length tracks upstream defects rather than our prose, and 28 code
 // comments cite its sections, so it is frozen pending a pass of its own.
 const FROZEN = new Set([".agents/docs/omni-upstream-defects.md"]);
 

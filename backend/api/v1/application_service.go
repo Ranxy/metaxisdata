@@ -17,7 +17,7 @@ import (
 )
 
 // ApplicationService manages the applications that report their SQL and the statements they
-// have reported. See .agents/docs/application-sql-ingestion.md.
+// have reported. See docs/application-sql-reporting.md.
 type ApplicationService struct {
 	store *store.Store
 }

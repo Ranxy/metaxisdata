@@ -1,15 +1,14 @@
 // Package postgresql provides direct lineage analysis for PostgreSQL queries.
 //
 // This implementation is built on github.com/bytebase/omni's PostgreSQL parser
-// and typed AST (see .agents/docs/lineage-analyzer.md). It replaced
+// and typed AST. It replaced
 // the legacy ANTLR implementation, which was parity-verified against this one
 // over the golden corpus and then removed.
 //
-// Expression classification is structural (see
-// .agents/docs/lineage-semantics.md), and the analysis mechanism
-// this package shares with the other dialects lives in
-// backend/plugin/lineage/algorithm (see .agents/docs/lineage-semantics.md for
-// what a Transformation does and does not express).
+// Expression classification is structural, and the analysis mechanism
+// this package shares with the other dialects — including what a
+// Transformation does and does not express — lives in
+// backend/plugin/lineage/algorithm.
 package postgresql
 
 import (

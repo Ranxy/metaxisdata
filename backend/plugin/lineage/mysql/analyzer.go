@@ -4,9 +4,9 @@
 // typed AST. It replaces the legacy ANTLR implementation, which was
 // parity-verified against it over the golden corpus and then removed.
 //
-// Known gaps and their intended resolution are tracked in
-// .agents/docs/lineage-semantics.md; defects in omni itself are recorded
-// in .agents/docs/omni-upstream-defects.md.
+// A statement kind the analyzer cannot represent is reported as a structured
+// gap beside the edges it did find. Defects in omni itself are recorded in
+// .agents/docs/omni-upstream-defects.md.
 package mysql
 
 //go:generate go run ./gen

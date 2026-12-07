@@ -35,8 +35,8 @@ type State struct {
 	// traffic evict connection entries.
 	GrantRevocationCache *RevocationCache
 	// instanceConnections hands out the per-instance connection budget to every
-	// path that opens a driver against a target database. See
-	// .agents/docs/instance-connections.md.
+	// path that opens a driver against a target database; a path that dials
+	// without acquiring here escapes the instance's limit.
 	instanceConnections *connectionGovernor
 	// LoginLimiter throttles failed password logins per account and per source.
 	LoginLimiter *LoginLimiter

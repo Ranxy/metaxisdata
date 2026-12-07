@@ -187,13 +187,12 @@ func stringList(list *pgast.List) []string {
 }
 
 // ---------------------------------------------------------------------------
-// Structural expression classification (PG-FU-1)
+// Structural expression classification
 //
 // The governing (top-level) node decides everything. PostgreSQL does not
 // materialise parentheses as nodes, so an operation can never be wrapped in a
 // non-operation node and the top-level switch is decisive. Classification is a
-// pure function of the AST; no source text is scanned (see
-// .agents/docs/lineage-semantics.md).
+// pure function of the AST; no source text is scanned.
 // ---------------------------------------------------------------------------
 
 // isExpressionDerived reports whether a target expression derives from its

@@ -240,8 +240,7 @@ func statementLabel(text string) string {
 // observation, rolled up, and mirrored into the meta registry. Statements are mirrored whether
 // or not they turn out to be writes: the mirror is what makes an object addressable by GUID —
 // GetMetadata, history and Explain SQL all read it — while the graph node set is derived from
-// lineage edges, which only a write gets. See .agents/docs/application-sql-ingestion.md,
-// "Data model".
+// lineage edges, which only a write gets.
 //
 // The result says which statements this report created, so the caller queues analysis for the
 // new text alone instead of re-analyzing every statement the application replays.

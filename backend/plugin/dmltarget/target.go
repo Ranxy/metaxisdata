@@ -6,8 +6,7 @@
 // relation in any dialect — `INSERT INTO t (a, b) VALUES (?, ?)`, or a `DELETE` that
 // references no column. Nothing in the analysis then names the table being written, so
 // the statement can neither be classified as a write nor drawn with an edge to its
-// target. See .agents/docs/application-sql-ingestion.md, "Classification and the table-level
-// edge".
+// target.
 //
 // The caller is expected to ask only because the analysis came back empty. That
 // population is narrow: an UPDATE answers with `t.* -> t.a` even for a constant
@@ -111,7 +110,7 @@ func mysqlIdentifiers(exprs []mysqlnodes.TableExpr) []model.ObjectIdentifier {
 }
 
 // mysqlIdentifier maps a qualifier to the database, which is what it means in the MySQL
-// family (lineage-semantics.md, "Cross-dialect naming and edge rules").
+// family: TiDB, MariaDB and MySQL all read a dotted prefix as a database.
 func mysqlIdentifier(ref *mysqlnodes.TableRef) model.ObjectIdentifier {
 	if ref == nil {
 		return model.ObjectIdentifier{}
