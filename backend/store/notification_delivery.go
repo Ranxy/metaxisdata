@@ -112,12 +112,7 @@ func (s *Store) CreateNotificationDeliveries(ctx context.Context, creates []*Cre
 	return nil
 }
 
-// deliveryScanner is the row shape scanned from either a *sql.Row or *sql.Rows.
-type deliveryScanner interface {
-	Scan(dest ...any) error
-}
-
-func scanNotificationDelivery(row deliveryScanner) (*NotificationDeliveryMessage, error) {
+func scanNotificationDelivery(row rowScanner) (*NotificationDeliveryMessage, error) {
 	var (
 		message NotificationDeliveryMessage
 		state   int16

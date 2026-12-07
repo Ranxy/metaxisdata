@@ -117,20 +117,6 @@ func (s *Store) GetSetting(ctx context.Context, name storepb.SettingName) (*Sett
 	return settings[0], nil
 }
 
-// ListSetting returns a list of settings.
-func (s *Store) ListSetting(ctx context.Context, find *FindSettingMessage) ([]*SettingMessage, error) {
-	db := s.GetDB()
-	settings, err := listSettingImpl(ctx, db, find)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to list setting")
-	}
-
-	for _, setting := range settings {
-		s.settingCache.Add(setting.Name, setting)
-	}
-	return settings, nil
-}
-
 // UpsertSetting upserts the setting by name.
 func (s *Store) UpsertSetting(ctx context.Context, update *SetSettingMessage) (*SettingMessage, error) {
 	fields := []string{"name", "value"}

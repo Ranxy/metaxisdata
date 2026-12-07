@@ -102,43 +102,6 @@ func (s *Store) GetOAuthClient(ctx context.Context, clientID string) (*OAuthClie
 	return oauthClientFromScan(storedClientID, clientName, redirects, authMethod, createdTime, lastUsedTime)
 }
 
-// ListOAuthClients returns every registration, oldest first.
-func (s *Store) ListOAuthClients(ctx context.Context) ([]*OAuthClient, error) {
-	rows, err := s.GetDB().QueryContext(ctx, `
-		SELECT `+oauthClientColumns+`
-		FROM oauth_client
-		ORDER BY id ASC
-	`)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to query OAuth clients")
-	}
-	defer rows.Close()
-
-	var clients []*OAuthClient
-	for rows.Next() {
-		var (
-			clientID     string
-			clientName   string
-			redirects    []byte
-			authMethod   string
-			createdTime  time.Time
-			lastUsedTime *time.Time
-		)
-		if err := rows.Scan(&clientID, &clientName, &redirects, &authMethod, &createdTime, &lastUsedTime); err != nil {
-			return nil, errors.Wrap(err, "failed to scan OAuth client")
-		}
-		client, err := oauthClientFromScan(clientID, clientName, redirects, authMethod, createdTime, lastUsedTime)
-		if err != nil {
-			return nil, err
-		}
-		clients = append(clients, client)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, errors.Wrap(err, "rows iteration error")
-	}
-	return clients, nil
-}
-
 // TouchOAuthClient stamps last_used_time with NOW(). A client that no longer
 // exists is reported as NotFound rather than silently ignored.
 func (s *Store) TouchOAuthClient(ctx context.Context, clientID string) error {
@@ -147,25 +110,6 @@ func (s *Store) TouchOAuthClient(ctx context.Context, clientID string) error {
 	`, clientID)
 	if err != nil {
 		return errors.Wrap(err, "failed to touch OAuth client")
-	}
-	n, err := result.RowsAffected()
-	if err != nil {
-		return errors.Wrap(err, "failed to get rows affected")
-	}
-	if n == 0 {
-		return common.Errorf(common.NotFound, "OAuth client %q not found", clientID)
-	}
-	return nil
-}
-
-// DeleteOAuthClient removes a registration. The row is deleted rather than
-// revoked: a client_id is an opaque registration token with no history to keep.
-func (s *Store) DeleteOAuthClient(ctx context.Context, clientID string) error {
-	result, err := s.GetDB().ExecContext(ctx, `
-		DELETE FROM oauth_client WHERE client_id = $1
-	`, clientID)
-	if err != nil {
-		return errors.Wrap(err, "failed to delete OAuth client")
 	}
 	n, err := result.RowsAffected()
 	if err != nil {

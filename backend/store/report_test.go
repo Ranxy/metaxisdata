@@ -44,3 +44,27 @@ func TestScanReportRoundTripsTheColumns(t *testing.T) {
 	require.True(t, message.CreatedAt.Equal(created))
 	require.Nil(t, message.DeletedAt)
 }
+
+// The reclaimers hard-delete unreachable reports. Workspace-wide visibility and
+// a share, public link or comment each make a report reachable by someone, so the
+// anti-join set is the invariant: dropping one branch turns a reader's link or
+// thread into a 404, and dropping workspace_visible deletes a report every member
+// can still open.
+func TestUndeliveredReportReclaimersSkipReachableRows(t *testing.T) {
+	t.Parallel()
+
+	for name, query := range map[string]string{
+		"system": deleteUndeliveredSystemReportsQuery,
+		"agent":  deleteUndeliveredAgentReportsQuery,
+	} {
+		require.Contains(t, query, "NOT report.workspace_visible", "the %s reclaimer must skip a workspace-visible report", name)
+		for _, table := range []string{"report_share", "report_share_link", "report_comment"} {
+			require.Contains(t, query, "SELECT 1 FROM "+table, "the %s reclaimer must skip a report referenced by %s", name, table)
+		}
+	}
+	// The system reclaimer also skips the two delivery links.
+	for _, table := range []string{"quality_agent_message_report", "quality_agent_report"} {
+		require.Contains(t, deleteUndeliveredSystemReportsQuery, "SELECT 1 FROM "+table)
+	}
+	require.Contains(t, deleteUndeliveredAgentReportsQuery, "SELECT 1 FROM quality_agent_message_report")
+}

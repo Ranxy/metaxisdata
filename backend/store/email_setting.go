@@ -29,13 +29,13 @@ func (s *Store) GetEmailSetting(ctx context.Context) (*EmailSettingMessage, erro
 	return &EmailSettingMessage{Setting: setting, HasPassword: hasPassword}, nil
 }
 
-// GetEmailSettingForDelivery reads the workspace email setting with its password
-// decrypted, for the code that sends mail. A nil setting means email delivery is
-// not configured.
 // emailPasswordAAD binds the SMTP password to the one workspace email setting
 // row it belongs to.
 const emailPasswordAAD = "emailSetting/smtpPassword"
 
+// GetEmailSettingForDelivery reads the workspace email setting with its password
+// decrypted, for the code that sends mail. A nil setting means email delivery is
+// not configured.
 func (s *Store) GetEmailSettingForDelivery(ctx context.Context) (*storepb.EmailSetting, error) {
 	setting, err := s.getEmailSettingPayload(ctx)
 	if err != nil || setting == nil {

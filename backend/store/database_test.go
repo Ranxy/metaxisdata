@@ -109,3 +109,18 @@ func TestBuildListDatabaseQueryNumbersFilterPlaceholdersAroundItsOwnArgs(t *test
 	require.Equal(t, []any{"ignored", "instance_1", false, false}, args)
 	requirePlaceholdersMatchArgs(t, query, args)
 }
+
+// A negative LIMIT or OFFSET is rejected by PostgreSQL with SQLSTATE 2201W,
+// which surfaces as an internal error instead of a page. The query builder
+// clamps it: the store never emits a negative bound.
+func TestBuildListDatabaseQueryClampsNegativePageBounds(t *testing.T) {
+	t.Parallel()
+
+	query, _ := buildListDatabaseQuery(&FindDatabaseMessage{
+		Limit:  ptr(-1),
+		Offset: ptr(-5),
+	})
+	require.Contains(t, query, "LIMIT 0")
+	require.Contains(t, query, "OFFSET 0")
+	require.NotContains(t, query, "LIMIT -1")
+}

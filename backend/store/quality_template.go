@@ -50,7 +50,7 @@ type FindQualityRuleTemplateMessage struct {
 // scanQualityRuleTemplate maps one quality_rule_template row to the message. The
 // config column is the protojson payload of QualityRuleConfig, named in the
 // column's SQL comment.
-func scanQualityRuleTemplate(row qualityRuleScanner) (*QualityRuleTemplateMessage, error) {
+func scanQualityRuleTemplate(row rowScanner) (*QualityRuleTemplateMessage, error) {
 	var (
 		msg        QualityRuleTemplateMessage
 		configJSON []byte

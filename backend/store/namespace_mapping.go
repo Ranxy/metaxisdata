@@ -62,17 +62,14 @@ func (s *Store) GetNamespaceMapping(ctx context.Context, find *FindNamespaceMapp
 	if err != nil {
 		return nil, err
 	}
-	if len(list) == 0 {
-		return nil, nil
-	}
-	if len(list) > 1 {
-		return nil, common.Errorf(common.Conflict, "found %d namespace mappings with filter %+v, expect 1", len(list), find)
-	}
-	return list[0], nil
+	return oneOrNone(list, find, "namespace mappings")
 }
 
 // ListNamespaceMapping returns namespace mappings matching the filter.
 func (s *Store) ListNamespaceMapping(ctx context.Context, find *FindNamespaceMappingMessage) ([]*NamespaceMappingMessage, error) {
+	if err := requireFind(find, "namespace mapping"); err != nil {
+		return nil, err
+	}
 	where, args := []string{"TRUE"}, []any{}
 	if find.ID != nil {
 		where, args = append(where, fmt.Sprintf("id = $%d", len(args)+1)), append(args, *find.ID)
@@ -87,10 +84,10 @@ func (s *Store) ListNamespaceMapping(ctx context.Context, find *FindNamespaceMap
 		WHERE ` + strings.Join(where, " AND ") + `
 		ORDER BY id ASC`
 	if find.Limit != nil {
-		query += fmt.Sprintf(" LIMIT %d", *find.Limit)
+		query += fmt.Sprintf(" LIMIT %d", max(*find.Limit, 0))
 	}
 	if find.Offset != nil {
-		query += fmt.Sprintf(" OFFSET %d", *find.Offset)
+		query += fmt.Sprintf(" OFFSET %d", max(*find.Offset, 0))
 	}
 	rows, err := s.GetDB().QueryContext(ctx, query, args...)
 	if err != nil {

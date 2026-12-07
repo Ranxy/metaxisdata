@@ -388,15 +388,11 @@ func (s *Store) SetQualityAgentReportReportID(ctx context.Context, reportRowID i
 	return nil
 }
 
-type reportScanner interface {
-	Scan(dest ...any) error
-}
-
-func scanReport(row reportScanner) (*ReportMessage, error) {
+func scanReport(row rowScanner) (*ReportMessage, error) {
 	return scanReportWithPrefix(row, nil)
 }
 
-func scanReportWithPrefix(row reportScanner, messageID *int64) (*ReportMessage, error) {
+func scanReportWithPrefix(row rowScanner, messageID *int64) (*ReportMessage, error) {
 	message := &ReportMessage{}
 	dest := []any{
 		&message.ID, &message.ResourceID, &message.WorkspaceID,
@@ -467,21 +463,23 @@ func (s *Store) DeleteReclaimedReports(ctx context.Context, before time.Time, li
 	return result.RowsAffected()
 }
 
-// DeleteUndeliveredAgentReports reclaims agent reports whose message append never
-// happened. A publish writes the report before the owner row, so a crash between
-// the two leaves a READY artifact no conversation points at.
+// deleteUndeliveredAgentReportsQuery reclaims an agent report whose message
+// append never happened: a publish writes the report before the owner row, so a
+// crash between the two leaves a READY artifact no conversation points at.
+const deleteUndeliveredAgentReportsQuery = `
+	DELETE FROM report WHERE id IN (
+		SELECT report.id FROM report
+		WHERE report.source = $1 AND report.ready_at IS NOT NULL
+			AND report.deleted_at IS NULL AND report.created_at < $2
+			AND NOT EXISTS (
+				SELECT 1 FROM quality_agent_message_report j WHERE j.report_id = report.id
+			)` + reportReachabilityPredicate + `
+		LIMIT $3
+	)`
+
 func (s *Store) DeleteUndeliveredAgentReports(ctx context.Context, before time.Time, limit int) (int64, error) {
 	limit = boundedBatch(limit)
-	result, err := s.GetDB().ExecContext(ctx, `
-		DELETE FROM report WHERE id IN (
-			SELECT report.id FROM report
-			WHERE report.source = $1 AND report.ready_at IS NOT NULL
-				AND report.deleted_at IS NULL AND report.created_at < $2
-				AND NOT EXISTS (
-					SELECT 1 FROM quality_agent_message_report j WHERE j.report_id = report.id
-				)
-			LIMIT $3
-		)`, ReportSourceAgent, before, limit)
+	result, err := s.GetDB().ExecContext(ctx, deleteUndeliveredAgentReportsQuery, ReportSourceAgent, before, limit)
 	if err != nil {
 		return 0, errors.Wrap(err, "failed to reclaim the undelivered agent reports")
 	}
@@ -495,21 +493,42 @@ func (s *Store) DeleteUndeliveredAgentReports(ctx context.Context, before time.T
 // reader can reach. It is deliberately SYSTEM-only: a USER report is somebody's
 // explicit save and stays until they delete it, and AGENT reports have their own
 // reclaimer.
+// reportReachabilityPredicate keeps a reclaimer from hard-deleting a report a
+// person can still reach. Workspace-wide visibility is stored on the report row
+// (the member rows are not written for it), and a share, a public link or a
+// comment thread is held by someone; deleting the row would break their access.
+const reportReachabilityPredicate = `
+			AND NOT report.workspace_visible
+			AND NOT EXISTS (
+				SELECT 1 FROM report_share s WHERE s.report_id = report.id
+			)
+			AND NOT EXISTS (
+				SELECT 1 FROM report_share_link l WHERE l.report_id = report.id
+			)
+			AND NOT EXISTS (
+				SELECT 1 FROM report_comment c WHERE c.report_id = report.id
+			)`
+
+// deleteUndeliveredSystemReportsQuery reclaims only a report no reader can
+// reach: one never linked to a patrol row or a conversation message, and never
+// shared, publicly linked or commented on.
+const deleteUndeliveredSystemReportsQuery = `
+	DELETE FROM report WHERE id IN (
+		SELECT report.id FROM report
+		WHERE report.source = $1 AND report.ready_at IS NOT NULL
+			AND report.deleted_at IS NULL AND report.created_at < $2
+			AND NOT EXISTS (
+				SELECT 1 FROM quality_agent_message_report j WHERE j.report_id = report.id
+			)
+			AND NOT EXISTS (
+				SELECT 1 FROM quality_agent_report r WHERE r.report_id = report.id
+			)` + reportReachabilityPredicate + `
+		LIMIT $3
+	)`
+
 func (s *Store) DeleteUndeliveredSystemReports(ctx context.Context, before time.Time, limit int) (int64, error) {
 	limit = boundedBatch(limit)
-	result, err := s.GetDB().ExecContext(ctx, `
-		DELETE FROM report WHERE id IN (
-			SELECT report.id FROM report
-			WHERE report.source = $1 AND report.ready_at IS NOT NULL
-				AND report.deleted_at IS NULL AND report.created_at < $2
-				AND NOT EXISTS (
-					SELECT 1 FROM quality_agent_message_report j WHERE j.report_id = report.id
-				)
-				AND NOT EXISTS (
-					SELECT 1 FROM quality_agent_report r WHERE r.report_id = report.id
-				)
-			LIMIT $3
-		)`, ReportSourceSystem, before, limit)
+	result, err := s.GetDB().ExecContext(ctx, deleteUndeliveredSystemReportsQuery, ReportSourceSystem, before, limit)
 	if err != nil {
 		return 0, errors.Wrap(err, "failed to reclaim the undelivered system reports")
 	}

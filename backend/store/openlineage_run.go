@@ -11,7 +11,6 @@ import (
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/Ranxy/metaxisdata/backend/common"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 )
 
@@ -399,27 +398,10 @@ func upsertOpenLineageRunImpl(ctx context.Context, tx *sql.Tx, run *OpenLineageR
 }
 
 func (s *Store) upsertOpenLineageRunMetaRegistry(ctx context.Context, tx *sql.Tx, run *OpenLineageRunMessage) error {
-	storedMetadata := buildOpenLineageRunStoredMetadata(run)
-	metadataBytes, metaHash, err := CalcStoreMetaHash(storedMetadata)
-	if err != nil {
-		return errors.Wrap(err, "failed to calculate openlineage run metadata hash")
-	}
-
-	_, err = s.BatchCreateMetaRegistryResource(ctx, tx, []*CreateMetaRegistryResourceMessage{
-		{
-			MetaRegistryResource: MetaRegistryResource{
-				GUID:       run.GUID,
-				ObjectType: storepb.MetaType_OPENLINEAGE,
-				Metadata:   storedMetadata,
-				MetaHash:   metaHash,
-			},
-			MetadataBytes: metadataBytes,
-		},
-	})
-	if err != nil {
+	key := MetaGUIDKey{GUID: run.GUID, ObjectType: storepb.MetaType_OPENLINEAGE}
+	if err := s.mirrorMetaRegistryAt(ctx, tx, key, buildOpenLineageRunStoredMetadata(run), time.Now().UTC()); err != nil {
 		return errors.Wrap(err, "failed to mirror openlineage run into meta registry")
 	}
-
 	return nil
 }
 
@@ -429,17 +411,14 @@ func (s *Store) GetOpenLineageRun(ctx context.Context, find *FindOpenLineageRunM
 	if err != nil {
 		return nil, err
 	}
-	if len(list) == 0 {
-		return nil, nil
-	}
-	if len(list) > 1 {
-		return nil, common.Errorf(common.Conflict, "found %d OpenLineage runs with filter %+v, expect 1", len(list), find)
-	}
-	return list[0], nil
+	return oneOrNone(list, find, "OpenLineage runs")
 }
 
 // ListOpenLineageRun lists persisted OpenLineage runs matching the filter.
 func (s *Store) ListOpenLineageRun(ctx context.Context, find *FindOpenLineageRunMessage) ([]*OpenLineageRunMessage, error) {
+	if err := requireFind(find, "OpenLineage run"); err != nil {
+		return nil, err
+	}
 	where, args := []string{"TRUE"}, []any{}
 	if v := find.GUID; v != nil {
 		where, args = append(where, fmt.Sprintf("guid = $%d", len(args)+1)), append(args, *v)

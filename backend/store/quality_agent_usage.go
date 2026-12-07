@@ -195,7 +195,7 @@ func (s *Store) CountQualityAgentParkedSessions(ctx context.Context, workspaceID
 
 // scanQualityAgentUsageSession reads one row of the usage session query: the session
 // columns in the order of qualityAgentUsageSessionColumns, then the day's spend.
-func scanQualityAgentUsageSession(scanner interface{ Scan(dest ...any) error }) (*QualityAgentUsageSessionRow, error) {
+func scanQualityAgentUsageSession(scanner rowScanner) (*QualityAgentUsageSessionRow, error) {
 	var (
 		row          QualityAgentUsageSessionRow
 		message      QualityAgentSessionMessage

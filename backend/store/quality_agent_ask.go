@@ -515,7 +515,7 @@ func (s *Store) ResolveQualityAgentAsk(ctx context.Context, resourceID string, s
 	return affected > 0, nil
 }
 
-func scanQualityAgentAsk(scanner interface{ Scan(dest ...any) error }) (*QualityAgentAskMessage, error) {
+func scanQualityAgentAsk(scanner rowScanner) (*QualityAgentAskMessage, error) {
 	var (
 		message      QualityAgentAskMessage
 		kind         int16

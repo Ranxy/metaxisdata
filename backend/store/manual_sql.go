@@ -274,13 +274,7 @@ func (s *Store) GetManualSQL(ctx context.Context, find *FindManualSQLMessage) (*
 	if err != nil {
 		return nil, err
 	}
-	if len(list) == 0 {
-		return nil, nil
-	}
-	if len(list) > 1 {
-		return nil, errors.Errorf("found %d manual SQL records with filter %+v, expect 1", len(list), find)
-	}
-	return list[0], nil
+	return oneOrNone(list, find, "manual SQL records")
 }
 
 // ListManualSQL lists manual SQL entries matching the filter.
@@ -767,32 +761,15 @@ func replaceManualSQLAttributes(ctx context.Context, tx *sql.Tx, manualSQLID int
 }
 
 func (s *Store) upsertManualSQLMetaRegistryAt(ctx context.Context, tx *sql.Tx, msg *ManualSQLMessage, observedAt time.Time) error {
-	storedMetadata := buildManualSQLStoredMetadata(msg)
-	metadataBytes, metaHash, err := CalcStoreMetaHash(storedMetadata)
-	if err != nil {
-		return errors.Wrap(err, "failed to calculate manual SQL metadata hash")
-	}
-	_, err = s.BatchCreateMetaRegistryResourceAt(ctx, tx, []*CreateMetaRegistryResourceMessage{{
-		MetaRegistryResource: MetaRegistryResource{
-			GUID:       msg.GUID,
-			ObjectType: storepb.MetaType_MANUAL_SQL,
-			Metadata:   storedMetadata,
-			MetaHash:   metaHash,
-		},
-		MetadataBytes: metadataBytes,
-	}}, observedAt)
-	if err != nil {
+	key := MetaGUIDKey{GUID: msg.GUID, ObjectType: storepb.MetaType_MANUAL_SQL}
+	if err := s.mirrorMetaRegistryAt(ctx, tx, key, buildManualSQLStoredMetadata(msg), observedAt); err != nil {
 		return errors.Wrap(err, "failed to mirror manual SQL into meta registry")
 	}
 	return nil
 }
 
 func (s *Store) deleteManualSQLMetaRegistryTx(ctx context.Context, tx *sql.Tx, guid string, observedAt time.Time) error {
-	list, err := s.listMetaRegistryResourceImpl(ctx, tx, &FindMetaRegistryResourceMessage{GUIDPrefix: &guid}, false)
-	if err != nil {
-		return errors.Wrap(err, "failed to list manual SQL meta registry entries")
-	}
-	if err := s.BatchDeleteMetaRegistryAt(ctx, tx, list, observedAt); err != nil {
+	if err := s.unmirrorMetaRegistrySubtree(ctx, tx, guid, observedAt); err != nil {
 		return errors.Wrap(err, "failed to delete manual SQL meta registry entry")
 	}
 	return nil

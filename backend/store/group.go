@@ -44,19 +44,10 @@ func (s *Store) GetGroup(ctx context.Context, email string) (*GroupMessage, erro
 		return v, nil
 	}
 
-	tx, err := s.GetDB().BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-
-	groups, err := s.listGroupImpl(ctx, tx, &FindGroupMessage{
+	groups, err := s.listGroupImpl(ctx, s.GetDB(), &FindGroupMessage{
 		Email: &email,
 	})
 	if err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 
@@ -70,17 +61,11 @@ func (s *Store) GetGroup(ctx context.Context, email string) (*GroupMessage, erro
 
 // ListGroups list all groups.
 func (s *Store) ListGroups(ctx context.Context, find *FindGroupMessage) ([]*GroupMessage, error) {
-	tx, err := s.GetDB().BeginTx(ctx, nil)
-	if err != nil {
+	if err := requireFind(find, "group"); err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
-
-	groups, err := s.listGroupImpl(ctx, tx, find)
+	groups, err := s.listGroupImpl(ctx, s.GetDB(), find)
 	if err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 

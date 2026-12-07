@@ -29,11 +29,16 @@ type filterField struct {
 	matches func(args *filterArgs, variable, pattern string) (string, error)
 	// in renders `variable in [...]` (negate false) and `!(variable in [...])`.
 	in func(args *filterArgs, variable string, values []string, negate bool) (string, error)
+	// needsDataSourcesJoin marks a predicate that reads the instance metadata's
+	// dataSources array. The instance list must join it, and the query builder
+	// must learn that from the translator rather than from the SQL text.
+	needsDataSourcesJoin bool
 }
 
 // filterArgs accumulates the positional arguments of a translated filter.
 type filterArgs struct {
-	args []any
+	args                 []any
+	needsDataSourcesJoin bool
 }
 
 // add records a value and returns its placeholder.
@@ -99,6 +104,7 @@ func translateFilter(filter string, fields map[string]filterField) (*store.ListR
 			if !ok || field.matches == nil {
 				return "", invalidFilter("%q does not support the %q operator", variable, celoverloads.Matches)
 			}
+			args.needsDataSourcesJoin = args.needsDataSourcesJoin || field.needsDataSourcesJoin
 			return field.matches(args, variable, pattern)
 		case celoperators.In:
 			return walkIn(expr, args, fields, false)
@@ -117,7 +123,7 @@ func translateFilter(filter string, fields map[string]filterField) (*store.ListR
 	if err != nil {
 		return nil, err
 	}
-	return &store.ListResourceFilter{Args: args.args, Where: "(" + where + ")"}, nil
+	return &store.ListResourceFilter{Args: args.args, Where: "(" + where + ")", NeedsDataSourcesJoin: args.needsDataSourcesJoin}, nil
 }
 
 func walkCompare(expr celast.Expr, args *filterArgs, fields map[string]filterField, op OperatorType) (string, error) {
@@ -129,6 +135,7 @@ func walkCompare(expr celast.Expr, args *filterArgs, fields map[string]filterFie
 	if !ok || field.compare == nil {
 		return "", invalidFilter("unsupported filter variable %q", variable)
 	}
+	args.needsDataSourcesJoin = args.needsDataSourcesJoin || field.needsDataSourcesJoin
 	return field.compare(args, variable, op, value)
 }
 
@@ -141,6 +148,7 @@ func walkIn(expr celast.Expr, args *filterArgs, fields map[string]filterField, n
 	if !ok || field.in == nil {
 		return "", invalidFilter("%q does not support the %q operator", variable, celoperators.In)
 	}
+	args.needsDataSourcesJoin = args.needsDataSourcesJoin || field.needsDataSourcesJoin
 	values, err := filterStringList(variable, value)
 	if err != nil {
 		return "", err
@@ -186,6 +194,15 @@ func likeField(column string, foldMatches bool) filterField {
 		}
 		return fmt.Sprintf("%s LIKE %s", column, args.add(likePattern(pattern))), nil
 	}
+	return field
+}
+
+// dataSourceField is a likeField over the joined dataSources array. The marker
+// survives into ListResourceFilter so the store joins the array only when a
+// predicate actually reads it.
+func dataSourceField(column string) filterField {
+	field := likeField(column, false)
+	field.needsDataSourcesJoin = true
 	return field
 }
 
@@ -296,8 +313,8 @@ func parseListInstanceFilter(filter string) (*store.ListResourceFilter, error) {
 	return translateFilter(filter, map[string]filterField{
 		"name":        likeField("instance.metadata->>'title'", true),
 		"resource_id": likeField("instance.resource_id", true),
-		"host":        likeField("ds ->> 'host'", false),
-		"port":        likeField("ds ->> 'port'", false),
+		"host":        dataSourceField("ds ->> 'host'"),
+		"port":        dataSourceField("ds ->> 'port'"),
 		"environment": resourceField("instance.environment", common.GetEnvironmentID),
 		"state":       enumField("instance.deleted", deletedFilterValue, false),
 		"engine":      enumField("instance.metadata->>'engine'", engineFilterValue, true),

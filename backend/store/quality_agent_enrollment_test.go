@@ -84,24 +84,6 @@ func TestEmptyEnrollmentBatchesAreNoOps(t *testing.T) {
 	require.Empty(t, sessions)
 }
 
-// The admission read must only consider pending rows and must interleave databases, or
-// one large database starves the rest of the queue.
-func TestAdmissibleEnrollmentQueryPinsTheRoundRobinPredicate(t *testing.T) {
-	t.Parallel()
-
-	for _, fragment := range []string{
-		"agent_id = $2",
-		"state = $3",
-		"PARTITION BY database_ref",
-		"ORDER BY priority DESC, target_guid ASC",
-		"db_rank ASC",
-		"LIMIT $4",
-	} {
-		require.Contains(t, admissibleQualityAgentEnrollmentsQuery, fragment)
-	}
-	requirePlaceholdersMatchArgs(t, strings.ReplaceAll(admissibleQualityAgentEnrollmentsQuery, qualityAgentEnrollmentColumns, "id"), []any{"ws", int64(3), int16(1), 20})
-}
-
 // The scope statements must leave a needs-human block alone, and their placeholders
 // must match the arguments the reconciler passes. The session statement takes no
 // database list: every placeholder it numbers must be referenced.

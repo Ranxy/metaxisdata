@@ -51,24 +51,30 @@ type FindInstanceMessage struct {
 
 // GetInstance gets an instance by the resource_id.
 func (s *Store) GetInstance(ctx context.Context, find *FindInstanceMessage) (*InstanceMessage, error) {
+	if err := requireFind(find, "instance"); err != nil {
+		return nil, err
+	}
 	if find.ResourceID != nil {
 		if v, ok := s.instanceCache.Get(getInstanceCacheKey(*find.ResourceID)); ok && !s.cacheDisabled {
 			return v, nil
 		}
 	}
 
+	// The copy keeps GetInstance's ShowDeleted concern out of the caller's
+	// filter; a caller that reuses the value must not inherit it.
+	filter := *find
 	// We will always return the resource regardless of its deleted state.
-	find.ShowDeleted = true
+	filter.ShowDeleted = true
 
-	instances, err := s.ListInstances(ctx, find)
+	instances, err := s.ListInstances(ctx, &filter)
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to list instances with find instance message %+v", find)
+		return nil, errors.Wrapf(err, "failed to list instances with find instance message %+v", &filter)
 	}
 	if len(instances) == 0 {
 		return nil, nil
 	}
 	if len(instances) > 1 {
-		return nil, errors.Errorf("find %d instances with find instance message %+v, expected 1", len(instances), find)
+		return nil, errors.Errorf("find %d instances with find instance message %+v, expected 1", len(instances), &filter)
 	}
 
 	instance := instances[0]
@@ -265,7 +271,7 @@ func (s *Store) listInstanceImpl(ctx context.Context, q Queryer, find *FindInsta
 	if filter := find.Filter; filter != nil {
 		where = append(where, filter.Where)
 		args = append(args, filter.Args...)
-		if hasHostPortFilter(filter.Where) {
+		if filter.NeedsDataSourcesJoin {
 			joinDSQuery = "CROSS JOIN jsonb_array_elements(instance.metadata -> 'dataSources') AS ds"
 		}
 	}
@@ -290,10 +296,10 @@ func (s *Store) listInstanceImpl(ctx context.Context, q Queryer, find *FindInsta
 		WHERE %s
 		ORDER BY resource_id`, joinDSQuery, strings.Join(where, " AND "))
 	if v := find.Limit; v != nil {
-		query += fmt.Sprintf(" LIMIT %d", *v)
+		query += fmt.Sprintf(" LIMIT %d", max(*v, 0))
 	}
 	if v := find.Offset; v != nil {
-		query += fmt.Sprintf(" OFFSET %d", *v)
+		query += fmt.Sprintf(" OFFSET %d", max(*v, 0))
 	}
 
 	// Resolve the cipher once for the whole page: the per-row lookup took the
@@ -340,21 +346,6 @@ func (s *Store) listInstanceImpl(ctx context.Context, q Queryer, find *FindInsta
 	}
 
 	return instanceMessages, nil
-}
-
-func hasHostPortFilter(where string) bool {
-	return strings.Contains(where, "ds ->> 'host'") || strings.Contains(where, "ds ->> 'port'")
-}
-
-var countActivateInstanceQuery = "SELECT COUNT(1) FROM instance WHERE (metadata ? 'activation') AND (metadata->>'activation')::boolean = TRUE AND deleted = FALSE"
-
-// GetActivatedInstanceCount gets the number of activated instances.
-func (s *Store) GetActivatedInstanceCount(ctx context.Context) (int, error) {
-	var count int
-	if err := s.GetDB().QueryRowContext(ctx, countActivateInstanceQuery).Scan(&count); err != nil {
-		return 0, err
-	}
-	return count, nil
 }
 
 func validateDataSources(metadata *storepb.Instance) error {

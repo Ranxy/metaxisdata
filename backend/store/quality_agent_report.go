@@ -350,7 +350,7 @@ func (s *Store) BuildQualityAgentReportSnapshot(ctx context.Context, agentID int
 	return snapshot, nil
 }
 
-func scanQualityAgentReport(scanner interface{ Scan(dest ...any) error }) (*QualityAgentReportMessage, error) {
+func scanQualityAgentReport(scanner rowScanner) (*QualityAgentReportMessage, error) {
 	var (
 		message     QualityAgentReportMessage
 		periodKind  int16

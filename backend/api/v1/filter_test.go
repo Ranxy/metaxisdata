@@ -90,3 +90,35 @@ func TestEngineFilterBindsTheEnumName(t *testing.T) {
 	_, err = parseListInstanceFilter(`engine == "MONGODB"`)
 	require.Error(t, err, "an engine the product no longer supports is rejected")
 }
+
+// The instance list joins the dataSources array only when the predicate reads
+// it. That decision used to be a substring match over the generated SQL; the
+// translator now reports it, so renaming the filter field cannot silently drop
+// the join.
+func TestInstanceFilterReportsTheDataSourcesJoin(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		filter   string
+		wantJoin bool
+	}{
+		{name: "name reads only the instance row", filter: `name == "prod"`},
+		{name: "host reads the dataSources array", filter: `host == "db.example.com"`, wantJoin: true},
+		{name: "port reads the dataSources array", filter: `port == "3306"`, wantJoin: true},
+		{name: "a data source field on the right side of || still joins", filter: `name == "prod" || host == "db.example.com"`, wantJoin: true},
+		{name: "no filter needs no join", filter: ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			filter, err := parseListInstanceFilter(tc.filter)
+			require.NoError(t, err)
+			if filter == nil {
+				require.False(t, tc.wantJoin)
+				return
+			}
+			require.Equal(t, tc.wantJoin, filter.NeedsDataSourcesJoin)
+		})
+	}
+}

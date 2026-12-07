@@ -85,7 +85,7 @@ func setQualityAgentFileReadyAt(file *QualityAgentFile, readyAt sql.NullTime) {
 }
 
 // scanQualityAgentFile reads one quality_agent_file row.
-func scanQualityAgentFile(scanner interface{ Scan(dest ...any) error }) (*QualityAgentFile, error) {
+func scanQualityAgentFile(scanner rowScanner) (*QualityAgentFile, error) {
 	var (
 		file    QualityAgentFile
 		readyAt sql.NullTime
@@ -99,7 +99,7 @@ func scanQualityAgentFile(scanner interface{ Scan(dest ...any) error }) (*Qualit
 
 // scanQualityAgentMessageAttachment reads one row of the attachment read: the
 // message id followed by the file projection.
-func scanQualityAgentMessageAttachment(scanner interface{ Scan(dest ...any) error }) (int64, *QualityAgentFile, error) {
+func scanQualityAgentMessageAttachment(scanner rowScanner) (int64, *QualityAgentFile, error) {
 	var (
 		messageID int64
 		file      QualityAgentFile

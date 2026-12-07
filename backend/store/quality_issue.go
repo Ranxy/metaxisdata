@@ -332,13 +332,7 @@ func (s *Store) GetQualityIssue(ctx context.Context, find *FindQualityIssueMessa
 	if err != nil {
 		return nil, err
 	}
-	if len(list) == 0 {
-		return nil, nil
-	}
-	if len(list) > 1 {
-		return nil, errors.Errorf("found %d quality issues with filter %+v, expect 1", len(list), find)
-	}
-	return list[0], nil
+	return oneOrNone(list, find, "quality issues")
 }
 
 // GetOpenQualityIssueForRule returns the rule's single unresolved issue, or nil when
@@ -787,20 +781,6 @@ func (s *Store) ListQualityIssues(ctx context.Context, find *FindQualityIssueMes
 		return nil, errors.Wrap(err, "rows iteration error for quality issues")
 	}
 	return result, nil
-}
-
-// CountOpenQualityIssues counts the unresolved issues of the workspace. "Open" here is
-// status <> RESOLVED, the same definition the issue list's OpenOnly filter and the
-// partial unique index use; an acknowledged issue is still an open problem, only a
-// resolved one is closed.
-func (s *Store) CountOpenQualityIssues(ctx context.Context) (int, error) {
-	var count int
-	if err := s.GetDB().QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM quality_issue WHERE status <> $1
-	`, int16(storepb.QualityIssueStatus_QUALITY_ISSUE_STATUS_RESOLVED)).Scan(&count); err != nil {
-		return 0, errors.Wrap(err, "failed to count open quality issues")
-	}
-	return count, nil
 }
 
 // DeleteExpiredQualityIssues removes the resolved issues whose resolution is

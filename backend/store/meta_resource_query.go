@@ -43,10 +43,10 @@ func (*Store) listMetaRegistryResourceImpl(ctx context.Context, q Queryer, find 
 
 	query = fmt.Sprintf(query, strings.Join(where, " AND "))
 	if v := find.Limit; v != nil {
-		query += fmt.Sprintf(" LIMIT %d", *v)
+		query += fmt.Sprintf(" LIMIT %d", max(*v, 0))
 	}
 	if v := find.Offset; v != nil {
-		query += fmt.Sprintf(" OFFSET %d", *v)
+		query += fmt.Sprintf(" OFFSET %d", max(*v, 0))
 	}
 
 	var metaRegistryMessages []*MetaRegistryResource
@@ -104,10 +104,10 @@ func (*Store) listMetaRegistryResourceHistoryImpl(ctx context.Context, q Queryer
 
 	query = fmt.Sprintf(query, strings.Join(where, " AND "))
 	if v := find.Limit; v != nil {
-		query += fmt.Sprintf(" LIMIT %d", *v)
+		query += fmt.Sprintf(" LIMIT %d", max(*v, 0))
 	}
 	if v := find.Offset; v != nil {
-		query += fmt.Sprintf(" OFFSET %d", *v)
+		query += fmt.Sprintf(" OFFSET %d", max(*v, 0))
 	}
 
 	var metaRegistryMessages []*MetaRegistryResource
@@ -180,10 +180,10 @@ func (*Store) listMetaRegistryHistoryImpl(ctx context.Context, q Queryer, find *
 	}
 	query = fmt.Sprintf(query, strings.Join(where, " AND "), order)
 	if v := find.Limit; v != nil {
-		query += fmt.Sprintf(" LIMIT %d", *v)
+		query += fmt.Sprintf(" LIMIT %d", max(*v, 0))
 	}
 	if v := find.Offset; v != nil {
-		query += fmt.Sprintf(" OFFSET %d", *v)
+		query += fmt.Sprintf(" OFFSET %d", max(*v, 0))
 	}
 
 	rows, err := q.QueryContext(ctx, query, args...)

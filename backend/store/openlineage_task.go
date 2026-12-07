@@ -10,7 +10,6 @@ import (
 
 	"github.com/pkg/errors"
 
-	"github.com/Ranxy/metaxisdata/backend/common"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 )
 
@@ -389,25 +388,10 @@ func buildOpenLineageTaskAggregate(ctx context.Context, tx *sql.Tx, taskGUID str
 }
 
 func (s *Store) upsertOpenLineageTaskMetaRegistry(ctx context.Context, tx *sql.Tx, task *OpenLineageTaskMessage) error {
-	storedMetadata := buildOpenLineageTaskStoredMetadata(task)
-	metadataBytes, metaHash, err := CalcStoreMetaHash(storedMetadata)
-	if err != nil {
-		return errors.Wrap(err, "failed to calculate openlineage task metadata hash")
-	}
-
-	_, err = s.BatchCreateMetaRegistryResource(ctx, tx, []*CreateMetaRegistryResourceMessage{{
-		MetaRegistryResource: MetaRegistryResource{
-			GUID:       task.GUID,
-			ObjectType: storepb.MetaType_OPENLINEAGE,
-			Metadata:   storedMetadata,
-			MetaHash:   metaHash,
-		},
-		MetadataBytes: metadataBytes,
-	}})
-	if err != nil {
+	key := MetaGUIDKey{GUID: task.GUID, ObjectType: storepb.MetaType_OPENLINEAGE}
+	if err := s.mirrorMetaRegistryAt(ctx, tx, key, buildOpenLineageTaskStoredMetadata(task), time.Now().UTC()); err != nil {
 		return errors.Wrap(err, "failed to mirror openlineage task into meta registry")
 	}
-
 	return nil
 }
 
@@ -417,17 +401,14 @@ func (s *Store) GetOpenLineageTask(ctx context.Context, find *FindOpenLineageTas
 	if err != nil {
 		return nil, err
 	}
-	if len(list) == 0 {
-		return nil, nil
-	}
-	if len(list) > 1 {
-		return nil, common.Errorf(common.Conflict, "found %d OpenLineage tasks with filter %+v, expect 1", len(list), find)
-	}
-	return list[0], nil
+	return oneOrNone(list, find, "OpenLineage tasks")
 }
 
 // ListOpenLineageTask lists aggregated OpenLineage tasks/jobs matching the filter.
 func (s *Store) ListOpenLineageTask(ctx context.Context, find *FindOpenLineageTaskMessage) ([]*OpenLineageTaskMessage, error) {
+	if err := requireFind(find, "OpenLineage task"); err != nil {
+		return nil, err
+	}
 	where, args := []string{"TRUE"}, []any{}
 	if v := find.GUID; v != nil {
 		where, args = append(where, fmt.Sprintf("task.guid = $%d", len(args)+1)), append(args, *v)
