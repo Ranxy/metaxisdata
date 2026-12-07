@@ -2,12 +2,15 @@
 // database: the instance and data source credentials, and the LLM provider API
 // keys.
 //
-// The data key is a random 32-byte AES-256 key. A ciphertext is the prefix
-// "v1:" followed by the standard base64 of a fresh 12-byte nonce, the encrypted
-// bytes and the 16-byte GCM tag. Because every value gets its own nonce, equal
-// plaintexts never produce equal ciphertexts, and because the tag authenticates
-// the whole value, decrypting with the wrong key or reading an edited value
-// fails instead of returning garbage.
+// The data key is a random 32-byte AES-256 key. A ciphertext is a version prefix
+// followed by the standard base64 of a fresh 12-byte nonce, the encrypted bytes
+// and the 16-byte GCM tag: "v2:" for a value bound to its row and field through
+// the additional authenticated data, "v1:" for the older unbound layout that is
+// still opened so an upgrade does not strand existing rows. Because every value
+// gets its own nonce, equal plaintexts never produce equal ciphertexts, and
+// because the tag authenticates the whole value (and the additional data, for
+// v2), decrypting with the wrong key, reading an edited value or moving a v2
+// value to another row fails instead of returning garbage.
 package crypto
 
 import (

@@ -21,6 +21,8 @@ Deliberate trade-offs that look like bugs are not listed here — open signup, t
 | `backend/runner/maintenance/report.go` — `backfillPatrolReports` | a patrol row keeps `body_markdown` forever and `quality_agent_report.report_id` is `ON DELETE SET NULL`, so a reclaimed patrol artifact is rebuilt from the deleted markdown and reappears as a live SYSTEM report | a report a user deleted for good comes back (and the copy doubles patrol storage) | clear `body_markdown` when the backfill links the artifact, or write a tombstone the backfill respects |
 | `backend/store/report.go` — `DeleteUndeliveredSystemReports` | the reclaimer anti-joins the delivery and patrol tables only, so a crash-window SYSTEM report that was already shared, publicly linked or commented on is hard-deleted with its shares/comments | a reader can hold a link or thread to a report the reclaimer removes; the row is not deleted by a person | add `NOT EXISTS` anti-joins on `report_share`, `report_share_link` and `report_comment`, or require the row to be unowned |
 
+| `backend/store/encryption.go` — `DecryptWithAAD` v1 fallback | a credential written before the AAD format is still opened with no additional data and nothing rewrites it | database write access can still move an un-rewritten row's ciphertext into another row; new writes are bound | re-encrypt on read or backfill the legacy rows, or keep the fallback until a rewrite ships |
+
 ## Re-checking an item
 
 Re-read the named symbol and all of its callers before treating a row as current. Fixing a finding either deletes its row (a real fix) or moves the accepted trade-off into [docs/security-posture.md](../../docs/security-posture.md) (a deliberate decision); do not leave the fixed row here.

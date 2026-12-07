@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
+	"github.com/Ranxy/metaxisdata/backend/common/crypto"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/store"
 	integrationenv "github.com/Ranxy/metaxisdata/backend/test/integration/env"
@@ -31,8 +32,10 @@ func TestStoredInstanceCredentialsAreEncryptedRealServerIntegration(t *testing.T
 	}()
 
 	adminCiphertext := storedCredentialCiphertext(t, env, instanceID)
-	require.True(t, strings.HasPrefix(adminCiphertext, "v1:"),
+	require.True(t, crypto.IsCiphertext(adminCiphertext),
 		"the admin password must be stored encrypted, got %q", adminCiphertext)
+	require.True(t, strings.HasPrefix(adminCiphertext, crypto.AADPrefix),
+		"a credential written now must be bound to its row, got %q", adminCiphertext)
 
 	// The row holds no plaintext credential of its own: protojson omits an empty
 	// field, so the only password in it is the ciphertext.
