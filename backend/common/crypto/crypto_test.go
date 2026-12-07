@@ -166,3 +166,52 @@ func TestParseKeys(t *testing.T) {
 	_, err = ParseKeys(first + ",oops")
 	require.Error(t, err)
 }
+
+// A v2 ciphertext is bound to the row and field it was sealed for: opening it
+// with other additional data must fail, and the unbound reader must not open it
+// without the binding at all.
+func TestEncryptWithAADBindsTheCiphertext(t *testing.T) {
+	t.Parallel()
+
+	c := newTestCipher(t)
+	sealed, err := c.EncryptWithAAD("hunter2", "instance/inst-1/admin/password")
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(sealed, AADPrefix))
+	require.NotContains(t, sealed, "hunter2")
+
+	plaintext, err := c.DecryptWithAAD(sealed, "instance/inst-1/admin/password")
+	require.NoError(t, err)
+	require.Equal(t, "hunter2", plaintext)
+
+	_, err = c.DecryptWithAAD(sealed, "instance/inst-2/admin/password")
+	require.Error(t, err, "another row must not open the value")
+	_, err = c.Decrypt(sealed)
+	require.Error(t, err, "the unbound reader must not strip the binding")
+
+	empty, err := c.EncryptWithAAD("", "instance/inst-1/admin/password")
+	require.NoError(t, err)
+	require.Empty(t, empty)
+}
+
+// A v1 value written before the binding existed stays readable through the
+// bound reader, so an upgrade does not strand stored credentials.
+func TestDecryptWithAADReadsLegacyUnboundValues(t *testing.T) {
+	t.Parallel()
+
+	c := newTestCipher(t)
+	legacy, err := c.Encrypt("hunter2")
+	require.NoError(t, err)
+
+	plaintext, err := c.DecryptWithAAD(legacy, "instance/inst-1/admin/password")
+	require.NoError(t, err)
+	require.Equal(t, "hunter2", plaintext)
+	require.True(t, IsCiphertext(legacy))
+	require.True(t, IsCiphertext(sealedForTest(t, c)))
+}
+
+func sealedForTest(t *testing.T, c *Cipher) string {
+	t.Helper()
+	sealed, err := c.EncryptWithAAD("hunter2", "row/field")
+	require.NoError(t, err)
+	return sealed
+}

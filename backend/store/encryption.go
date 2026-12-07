@@ -142,20 +142,31 @@ func (s *Store) verifyCipher(ctx context.Context, cipher *crypto.Cipher) error {
 	return checkCipherAgainstCandidates(cipher, candidates)
 }
 
+// credentialCandidate is one stored ciphertext with the additional data it was
+// bound to, so the startup check can prove the key without knowing the row.
+type credentialCandidate struct {
+	ciphertext string
+	aad        string
+}
+
 // storedCredentialCiphertexts samples the credentials the database already holds.
 // The query looks for the ciphertext fields' JSON key rather than unmarshalling
-// every row, so it stays a bounded read.
-func (s *Store) storedCredentialCiphertexts(ctx context.Context) ([]string, error) {
-	var ciphertexts []string
+// every row, so it stays a bounded read. The row identity is selected beside the
+// metadata because a v2 ciphertext only opens with the AAD it was sealed with.
+func (s *Store) storedCredentialCiphertexts(ctx context.Context) ([]credentialCandidate, error) {
+	var candidates []credentialCandidate
 	instanceRows, err := s.GetDB().QueryContext(ctx,
-		`SELECT metadata FROM instance WHERE metadata::text LIKE '%Ciphertext%' LIMIT $1`, credentialSampleSize)
+		`SELECT resource_id, metadata FROM instance WHERE metadata::text LIKE '%Ciphertext%' LIMIT $1`, credentialSampleSize)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to read stored instance credentials")
 	}
 	defer instanceRows.Close()
 	for instanceRows.Next() {
-		var metadata []byte
-		if err := instanceRows.Scan(&metadata); err != nil {
+		var (
+			resourceID string
+			metadata   []byte
+		)
+		if err := instanceRows.Scan(&resourceID, &metadata); err != nil {
 			return nil, errors.Wrap(err, "failed to scan stored instance metadata")
 		}
 		instance := &storepb.Instance{}
@@ -167,7 +178,10 @@ func (s *Store) storedCredentialCiphertexts(ctx context.Context) ([]string, erro
 		for _, ds := range instance.GetDataSources() {
 			for _, field := range credentialFields(ds) {
 				if *field.ciphertext != "" {
-					ciphertexts = append(ciphertexts, *field.ciphertext)
+					candidates = append(candidates, credentialCandidate{
+						ciphertext: *field.ciphertext,
+						aad:        instanceCredentialAAD(resourceID, ds.GetId(), field.name),
+					})
 				}
 			}
 		}
@@ -177,14 +191,17 @@ func (s *Store) storedCredentialCiphertexts(ctx context.Context) ([]string, erro
 	}
 
 	profileRows, err := s.GetDB().QueryContext(ctx,
-		`SELECT metadata FROM llm_provider_profile WHERE metadata::text LIKE '%apiKeyCiphertext%' LIMIT $1`, credentialSampleSize)
+		`SELECT resource_id, metadata FROM llm_provider_profile WHERE metadata::text LIKE '%apiKeyCiphertext%' LIMIT $1`, credentialSampleSize)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to read stored LLM API keys")
 	}
 	defer profileRows.Close()
 	for profileRows.Next() {
-		var metadata []byte
-		if err := profileRows.Scan(&metadata); err != nil {
+		var (
+			resourceID string
+			metadata   []byte
+		)
+		if err := profileRows.Scan(&resourceID, &metadata); err != nil {
 			return nil, errors.Wrap(err, "failed to scan a stored LLM profile")
 		}
 		profile := &storepb.LlmProviderProfile{}
@@ -192,13 +209,16 @@ func (s *Store) storedCredentialCiphertexts(ctx context.Context) ([]string, erro
 			continue
 		}
 		if profile.GetApiKeyCiphertext() != "" {
-			ciphertexts = append(ciphertexts, profile.GetApiKeyCiphertext())
+			candidates = append(candidates, credentialCandidate{
+				ciphertext: profile.GetApiKeyCiphertext(),
+				aad:        llmProfileAPIKeyAAD(resourceID),
+			})
 		}
 	}
 	if err := profileRows.Err(); err != nil {
 		return nil, errors.Wrap(err, "failed to read stored LLM API keys")
 	}
-	return ciphertexts, nil
+	return candidates, nil
 }
 
 // checkCipherAgainstCandidates decides whether a data key belongs to this
@@ -206,12 +226,12 @@ func (s *Store) storedCredentialCiphertexts(ctx context.Context) ([]string, erro
 // it can open proves it. Requiring every candidate to open would turn a single
 // damaged row into a startup outage, which is the running server's per-row problem
 // rather than the key's.
-func checkCipherAgainstCandidates(cipher *crypto.Cipher, candidates []string) error {
+func checkCipherAgainstCandidates(cipher *crypto.Cipher, candidates []credentialCandidate) error {
 	if len(candidates) == 0 {
 		return nil
 	}
 	for _, candidate := range candidates {
-		if _, err := cipher.Decrypt(candidate); err == nil {
+		if _, err := cipher.DecryptWithAAD(candidate.ciphertext, candidate.aad); err == nil {
 			return nil
 		}
 	}

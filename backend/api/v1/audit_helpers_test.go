@@ -86,10 +86,12 @@ func TestResolveActorPrefersTheAuthenticatedUser(t *testing.T) {
 	t.Parallel()
 
 	require.Equal(t, "", audit.ResolveActor(context.Background(), nil, nil))
-	require.Equal(t, "users/7", audit.ResolveActor(context.Background(), map[string]any{
+	// An anonymous request controls these fields, so they must not become the
+	// ledger's actor; the source address and the request detail carry the facts.
+	require.Equal(t, "", audit.ResolveActor(context.Background(), map[string]any{
 		"user": map[string]any{"name": "users/7"},
 	}, nil))
-	require.Equal(t, "c@example.com", audit.ResolveActor(context.Background(), map[string]any{
+	require.Equal(t, "", audit.ResolveActor(context.Background(), map[string]any{
 		"email": "c@example.com",
 	}, nil))
 

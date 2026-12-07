@@ -7,6 +7,7 @@ import (
 
 	"github.com/labstack/echo/v4"
 
+	"github.com/Ranxy/metaxisdata/backend/api/auth"
 	"github.com/Ranxy/metaxisdata/backend/config"
 )
 
@@ -41,16 +42,12 @@ func csrfProtectionMiddleware(profile *config.Profile) echo.MiddlewareFunc {
 }
 
 func hasSessionCookie(req *http.Request) bool {
-	if _, err := req.Cookie(accessTokenCookieName); err == nil {
+	if _, err := req.Cookie(auth.AccessTokenCookieName); err == nil {
 		return true
 	}
 	// The cookie may not be parsed yet, so fall back to the raw header.
-	return strings.Contains(req.Header.Get("Cookie"), accessTokenCookieName+"=")
+	return strings.Contains(req.Header.Get("Cookie"), auth.AccessTokenCookieName+"=")
 }
-
-// accessTokenCookieName mirrors auth.AccessTokenCookieName. It is duplicated to
-// keep this middleware free of a dependency cycle on the auth package.
-const accessTokenCookieName = "access-token"
 
 // isTrustedRequestOrigin decides whether a browser request originated from this
 // site. Modern browsers send Sec-Fetch-Site; older ones send Origin (for

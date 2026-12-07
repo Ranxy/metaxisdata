@@ -45,10 +45,16 @@ type UpdateLLMProfileMessage struct {
 	Models     []*storepb.LlmProviderModel
 }
 
+// llmProfileAPIKeyAAD binds the API key ciphertext to its profile, so a copied
+// ciphertext is not a working key on another profile.
+func llmProfileAPIKeyAAD(resourceID string) string {
+	return "llmProfile/" + resourceID + "/apiKey"
+}
+
 // encryptLLMProfileKey replaces the profile's stored API key with the ciphertext
 // of plaintext, so nothing but the ciphertext is marshalled into the row.
-func encryptLLMProfileKey(meta *storepb.LlmProviderProfile, plaintext string, cipher *crypto.Cipher) error {
-	ciphertext, err := cipher.Encrypt(plaintext)
+func encryptLLMProfileKey(meta *storepb.LlmProviderProfile, resourceID, plaintext string, cipher *crypto.Cipher) error {
+	ciphertext, err := cipher.EncryptWithAAD(plaintext, llmProfileAPIKeyAAD(resourceID))
 	if err != nil {
 		return errors.Wrap(err, "failed to encrypt the LLM provider API key")
 	}
@@ -67,7 +73,7 @@ func (s *Store) CreateLLMProfile(ctx context.Context, resourceID string, meta *s
 	if !ok {
 		return nil, errors.New("failed to clone LLM profile")
 	}
-	if err := encryptLLMProfileKey(cloned, apiKey, cipher); err != nil {
+	if err := encryptLLMProfileKey(cloned, resourceID, apiKey, cipher); err != nil {
 		return nil, err
 	}
 
@@ -135,7 +141,7 @@ func (s *Store) UpdateLLMProfile(ctx context.Context, update *UpdateLLMProfileMe
 	if !ok {
 		return nil, errors.New("failed to clone LLM profile")
 	}
-	if err := encryptLLMProfileKey(cloned, apiKey, cipher); err != nil {
+	if err := encryptLLMProfileKey(cloned, update.ResourceID, apiKey, cipher); err != nil {
 		return nil, err
 	}
 
@@ -234,7 +240,7 @@ func (s *Store) ListLLMProfiles(ctx context.Context, find *FindLLMProfileMessage
 		if err := common.ProtojsonUnmarshaler.Unmarshal(metadata, meta); err != nil {
 			return nil, errors.Wrap(err, "failed to unmarshal LLM profile")
 		}
-		apiKey, err := cipher.Decrypt(meta.ApiKeyCiphertext)
+		apiKey, err := cipher.DecryptWithAAD(meta.ApiKeyCiphertext, llmProfileAPIKeyAAD(resourceID))
 		if err != nil {
 			return nil, errors.Wrapf(err, "failed to decrypt the API key of LLM profile %s", resourceID)
 		}

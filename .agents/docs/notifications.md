@@ -68,7 +68,7 @@ counts come from one statement (`COUNT(*)` plus `COUNT(*) FILTER (created_at > w
 so `unseen <= unread` is constructed; two statements would take two snapshots.
 
 Outbound storage: `notification_channel` (payload JSONB plus a write-only `secret` TEXT
-with a `v1:` encrypted `NotificationChannelSecret`), `notification_delivery` (`event_id`,
+with an AES-256-GCM `NotificationChannelSecret` ciphertext bound to its channel row), `notification_delivery` (`event_id`,
 cascading `channel_id`, state, attempts, `next_attempt_at` as both retry time and SENDING
 lease, `last_error`, payload, `quiet_deferred`, UNIQUE `(event_id, channel_id)`), and
 `notification_route` (payload JSONB). A new channel kind, config field or audience rule is
@@ -281,7 +281,7 @@ lease. `event_id` is random per Send call and shared by the event's inbox rows; 
 
 | Decision | Why |
 | --- | --- |
-| A channel is workspace-level; credentials are write-only and `v1:` AES-256-GCM encrypted, and channel management reuses `settings.get`/`settings.update` with writes audited and test sends not | Outbound capability belongs to the workspace and the permission catalog does not grow; a test changes nothing |
+| A channel is workspace-level; credentials are write-only and AES-256-GCM encrypted (bound to the channel row), and channel management reuses `settings.get`/`settings.update` with writes audited and test sends not | Outbound capability belongs to the workspace and the permission catalog does not grow; a test changes nothing |
 | Subscription filtering is per channel: `event_types` (empty = every type that existed when it was configured) and `min_severity` | An empty list must never silently select a later periodic type |
 | Asynchronous outbox plus a dispatcher (2-second tick, 20 claims, 4 concurrent posts, 5-minute lease); backoff 1m/5m/15m/1h/6h, then DEAD; manual retry resets attempts; EMAIL and HTTP kinds share the path | A producer never fails on a channel problem; an expired lease is reclaimable, and there is no second delivery path |
 | Render at send time (channel language, empty = `en-US`); the row stores a structured event and audience user ids, never names or addresses | A template fix applies to queued deliveries; addresses resolve at send time |

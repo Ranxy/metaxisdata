@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
+	"github.com/Ranxy/metaxisdata/backend/common/crypto"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/generated-go/v1/v1connect"
 	integrationenv "github.com/Ranxy/metaxisdata/backend/test/integration/env"
@@ -145,8 +146,8 @@ func TestIdentityProviderAdminSurfaceRealServerIntegration(t *testing.T) {
 	storedAfterCreate := storedIdentityProviderConfig(ctx, t, env, idpResourceID)
 
 	t.Run("the stored secret is a ciphertext", func(t *testing.T) {
-		require.Contains(t, storedAfterCreate, "v1:",
-			"the client secret was not encrypted before it reached the row")
+		require.Contains(t, storedAfterCreate, crypto.AADPrefix,
+			"the client secret was not encrypted and bound to the row before it reached the row")
 		require.NotContains(t, storedAfterCreate, "admin-surface-secret",
 			"the client secret is in the row in the clear")
 	})
@@ -225,8 +226,8 @@ func TestIdentityProviderAdminSurfaceRealServerIntegration(t *testing.T) {
 		}))
 		require.NoError(t, err)
 
-		require.Contains(t, storedIdentityProviderConfig(ctx, t, env, idpResourceID), "v1:",
-			"the config update left no ciphertext behind")
+		require.Contains(t, storedIdentityProviderConfig(ctx, t, env, idpResourceID), crypto.AADPrefix,
+			"the config update left no bound ciphertext behind")
 
 		// And the secret the server presents is still the original one.
 		_, err = loginViaIntegrationIdentityProvider(ctx, t, authClient, idpResourceID)
@@ -250,7 +251,7 @@ func TestIdentityProviderAdminSurfaceRealServerIntegration(t *testing.T) {
 
 		stored := storedIdentityProviderConfig(ctx, t, env, idpResourceID)
 		require.NotEqual(t, before, stored, "the config was not rewritten")
-		require.Contains(t, stored, "v1:")
+		require.Contains(t, stored, crypto.AADPrefix)
 		require.NotContains(t, stored, "replacement-secret",
 			"the replacement secret reached the row in the clear")
 

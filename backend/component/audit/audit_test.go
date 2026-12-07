@@ -52,7 +52,7 @@ func TestSensitiveAuditFieldsAreRedacted(t *testing.T) {
 		"codeVerifier", "code_verifier",
 		"clientSecret", "client_secret",
 		"authorizationCode", "authorizationcode", "authorization_code",
-		"deviceCode", "password",
+		"deviceCode", "password", "sslca", "ssl_ca",
 		"requestBody", "request_body", "responseBody", "response_body",
 		"htmlContent", "html_content",
 		"messageBody", "message_body", "answers",

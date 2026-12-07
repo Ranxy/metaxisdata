@@ -22,7 +22,7 @@ const notificationChannelResourceIDLength = 12
 const notificationChannelColumns = `id, resource_id, payload, (secret <> '') AS has_secret, created_at, updated_at`
 
 const (
-	notificationChannelSecretQuery = `SELECT secret FROM notification_channel WHERE id = $1`
+	notificationChannelSecretQuery = `SELECT resource_id, secret FROM notification_channel WHERE id = $1`
 	deleteNotificationChannelQuery = `DELETE FROM notification_channel WHERE resource_id = $1`
 )
 
@@ -85,14 +85,13 @@ func (s *Store) CreateNotificationChannel(ctx context.Context, create *CreateNot
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to marshal the notification channel")
 	}
-	secret, err := s.encryptNotificationChannelSecret(create.Secret)
-	if err != nil {
-		return nil, err
-	}
-
 	resourceID, err := common.RandomResourceID(notificationChannelResourceIDLength)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to generate a notification channel resource id")
+	}
+	secret, err := s.encryptNotificationChannelSecret(resourceID, create.Secret)
+	if err != nil {
+		return nil, err
 	}
 
 	message, err := scanNotificationChannel(s.GetDB().QueryRowContext(ctx, `
@@ -165,7 +164,7 @@ func (s *Store) UpdateNotificationChannel(ctx context.Context, update *UpdateNot
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to marshal the notification channel")
 	}
-	secret, err := s.encryptNotificationChannelSecret(update.Secret)
+	secret, err := s.encryptNotificationChannelSecret(update.ResourceID, update.Secret)
 	if err != nil {
 		return nil, err
 	}
@@ -206,8 +205,11 @@ func (s *Store) GetNotificationChannelSecret(ctx context.Context, channelID int6
 	if channelID <= 0 {
 		return nil, common.Errorf(common.Invalid, "a notification channel id is required")
 	}
-	var encrypted string
-	if err := s.GetDB().QueryRowContext(ctx, notificationChannelSecretQuery, channelID).Scan(&encrypted); err != nil {
+	var (
+		resourceID string
+		encrypted  string
+	)
+	if err := s.GetDB().QueryRowContext(ctx, notificationChannelSecretQuery, channelID).Scan(&resourceID, &encrypted); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
@@ -220,7 +222,7 @@ func (s *Store) GetNotificationChannelSecret(ctx context.Context, channelID int6
 	if err != nil {
 		return nil, err
 	}
-	plaintext, err := cipher.Decrypt(encrypted)
+	plaintext, err := cipher.DecryptWithAAD(encrypted, notificationChannelSecretAAD(resourceID))
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to decrypt the notification channel secret")
 	}
@@ -259,9 +261,14 @@ func unmarshalNotificationChannelSecret(plaintext string) (*storepb.Notification
 	return secret, nil
 }
 
+// notificationChannelSecretAAD binds the sealed credential to its channel row.
+func notificationChannelSecretAAD(resourceID string) string {
+	return "notificationChannel/" + resourceID + "/secret"
+}
+
 // encryptNotificationChannelSecret seals the credential. An empty secret is
 // stored as the empty string so the update path can tell "keep" from "replace".
-func (s *Store) encryptNotificationChannelSecret(secret *storepb.NotificationChannelSecret) (string, error) {
+func (s *Store) encryptNotificationChannelSecret(resourceID string, secret *storepb.NotificationChannelSecret) (string, error) {
 	if secret == nil || (secret.GetEndpoint() == "" && secret.GetSigningSecret() == "") {
 		return "", nil
 	}
@@ -273,7 +280,7 @@ func (s *Store) encryptNotificationChannelSecret(secret *storepb.NotificationCha
 	if err != nil {
 		return "", err
 	}
-	encrypted, err := cipher.Encrypt(string(raw))
+	encrypted, err := cipher.EncryptWithAAD(string(raw), notificationChannelSecretAAD(resourceID))
 	if err != nil {
 		return "", errors.Wrap(err, "failed to encrypt the notification channel secret")
 	}

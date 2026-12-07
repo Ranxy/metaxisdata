@@ -228,7 +228,7 @@ func IsSensitiveAuditField(key string) bool {
 	case "code", "authorization", "authorizationcode", "authorization_code", "cookie", "idpcontext",
 		// These are bare field names of credential-bearing messages, so a
 		// substring match would not catch them.
-		"key", "sslkey", "sslcert", "sshprivatekey",
+		"key", "sslkey", "sslcert", "sslca", "ssl_ca", "sshprivatekey",
 		// A chat or generic webhook endpoint usually carries its own token in the
 		// URL, so the URL is the credential even though the field name does not
 		// say so. It is the endpoint field of a notification channel secret, the
@@ -318,20 +318,14 @@ func ResolveResource(requestMap, responseMap map[string]any) string {
 	return ""
 }
 
-func ResolveActor(ctx context.Context, requestMap, responseMap map[string]any) string {
+func ResolveActor(ctx context.Context, _ map[string]any, _ map[string]any) string {
 	if user, ok := ctx.Value(common.UserContextKey).(*store.UserMessage); ok && user != nil {
 		return common.FormatUserUID(user.ID)
 	}
-	for _, candidate := range []string{
-		GetNestedString(responseMap, "user", "name"),
-		GetNestedString(requestMap, "user", "name"),
-		GetNestedString(requestMap, "email"),
-		GetNestedString(responseMap, "user", "email"),
-	} {
-		if candidate != "" {
-			return candidate
-		}
-	}
+	// An anonymous request supplies every field it carries, so a name read from
+	// it is the caller's claim, not attribution. The ledger keeps the source
+	// address and the request detail; the actor column stays empty instead of
+	// recording text the attacker chose.
 	return ""
 }
 

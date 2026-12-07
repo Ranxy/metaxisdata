@@ -32,6 +32,10 @@ func (s *Store) GetEmailSetting(ctx context.Context) (*EmailSettingMessage, erro
 // GetEmailSettingForDelivery reads the workspace email setting with its password
 // decrypted, for the code that sends mail. A nil setting means email delivery is
 // not configured.
+// emailPasswordAAD binds the SMTP password to the one workspace email setting
+// row it belongs to.
+const emailPasswordAAD = "emailSetting/smtpPassword"
+
 func (s *Store) GetEmailSettingForDelivery(ctx context.Context) (*storepb.EmailSetting, error) {
 	setting, err := s.getEmailSettingPayload(ctx)
 	if err != nil || setting == nil {
@@ -48,7 +52,7 @@ func (s *Store) GetEmailSettingForDelivery(ctx context.Context) (*storepb.EmailS
 	if err != nil {
 		return nil, err
 	}
-	plaintext, err := cipher.Decrypt(encrypted)
+	plaintext, err := cipher.DecryptWithAAD(encrypted, emailPasswordAAD)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to decrypt the email password")
 	}
@@ -72,7 +76,7 @@ func (s *Store) SetEmailSetting(ctx context.Context, setting *storepb.EmailSetti
 		if err != nil {
 			return err
 		}
-		encrypted, err := cipher.Encrypt(*password)
+		encrypted, err := cipher.EncryptWithAAD(*password, emailPasswordAAD)
 		if err != nil {
 			return errors.Wrap(err, "failed to encrypt the email password")
 		}

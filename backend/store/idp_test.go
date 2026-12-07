@@ -34,14 +34,14 @@ func TestIdentityProviderSecretIsEncryptedAtRest(t *testing.T) {
 	s.SetCipher(newTestCipher(t))
 
 	config := oauth2IdentityProviderConfig("s3cr3t")
-	encrypted, err := s.encryptIdentityProviderConfig(config)
+	encrypted, err := s.encryptIdentityProviderConfig("idp-1", config)
 	require.NoError(t, err)
 	require.True(t, crypto.IsCiphertext(encrypted.GetOauth2Config().GetClientSecret()),
 		"the stored client secret is not a ciphertext")
 	require.Equal(t, "s3cr3t", config.GetOauth2Config().GetClientSecret(),
 		"encryption mutated the caller's message")
 
-	decrypted, err := s.decryptIdentityProviderConfig(encrypted)
+	decrypted, err := s.decryptIdentityProviderConfig("idp-1", encrypted)
 	require.NoError(t, err)
 	require.Equal(t, "s3cr3t", decrypted.GetOauth2Config().GetClientSecret())
 	require.Equal(t, "client-id", decrypted.GetOauth2Config().GetClientId(),
@@ -61,11 +61,11 @@ func TestIdentityProviderConfigWithNothingToEncryptIsPassedThrough(t *testing.T)
 	t.Run("empty secret", func(t *testing.T) {
 		t.Parallel()
 
-		encrypted, err := s.encryptIdentityProviderConfig(oauth2IdentityProviderConfig(""))
+		encrypted, err := s.encryptIdentityProviderConfig("idp-1", oauth2IdentityProviderConfig(""))
 		require.NoError(t, err)
 		require.Empty(t, encrypted.GetOauth2Config().GetClientSecret())
 
-		decrypted, err := s.decryptIdentityProviderConfig(oauth2IdentityProviderConfig(""))
+		decrypted, err := s.decryptIdentityProviderConfig("idp-1", oauth2IdentityProviderConfig(""))
 		require.NoError(t, err)
 		require.Empty(t, decrypted.GetOauth2Config().GetClientSecret())
 	})
@@ -74,11 +74,11 @@ func TestIdentityProviderConfigWithNothingToEncryptIsPassedThrough(t *testing.T)
 		t.Parallel()
 
 		config := &storepb.IdentityProviderConfig{}
-		encrypted, err := s.encryptIdentityProviderConfig(config)
+		encrypted, err := s.encryptIdentityProviderConfig("idp-1", config)
 		require.NoError(t, err)
 		require.Nil(t, encrypted.GetOauth2Config())
 
-		decrypted, err := s.decryptIdentityProviderConfig(config)
+		decrypted, err := s.decryptIdentityProviderConfig("idp-1", config)
 		require.NoError(t, err)
 		require.Nil(t, decrypted.GetOauth2Config())
 	})
@@ -94,14 +94,14 @@ func TestIdentityProviderSecretReadFailsClosed(t *testing.T) {
 		t.Parallel()
 		s := &Store{}
 		s.SetCipher(newTestCipher(t))
-		_, err := s.decryptIdentityProviderConfig(oauth2IdentityProviderConfig("plaintext-secret"))
+		_, err := s.decryptIdentityProviderConfig("idp-1", oauth2IdentityProviderConfig("plaintext-secret"))
 		require.Error(t, err)
 	})
 
 	t.Run("no cipher installed", func(t *testing.T) {
 		t.Parallel()
 		s := &Store{}
-		_, err := s.decryptIdentityProviderConfig(oauth2IdentityProviderConfig("v1:whatever"))
+		_, err := s.decryptIdentityProviderConfig("idp-1", oauth2IdentityProviderConfig("v1:whatever"))
 		require.Error(t, err)
 	})
 }
@@ -182,7 +182,7 @@ func TestIdentityProviderConfigRoundTripsThroughTheColumn(t *testing.T) {
 		Groups:      "groups",
 	}
 
-	encrypted, err := s.encryptIdentityProviderConfig(config)
+	encrypted, err := s.encryptIdentityProviderConfig("idp-1", config)
 	require.NoError(t, err)
 	// Exactly what the write path puts in the column.
 	stored, err := protojson.Marshal(encrypted)
@@ -190,7 +190,7 @@ func TestIdentityProviderConfigRoundTripsThroughTheColumn(t *testing.T) {
 	require.Contains(t, string(stored), "oauth2Config",
 		"the column no longer holds the outer IdentityProviderConfig")
 
-	decoded, err := s.convertIdentityProviderConfigString(storepb.IdentityProviderType_OAUTH2, string(stored))
+	decoded, err := s.convertIdentityProviderConfigString(storepb.IdentityProviderType_OAUTH2, "idp-1", string(stored))
 	require.NoError(t, err)
 	oauth2Config := decoded.GetOauth2Config()
 	require.NotNil(t, oauth2Config)
@@ -219,11 +219,11 @@ func TestIdentityProviderConfigRejectsARowItCannotServe(t *testing.T) {
 		// which shape a row is.
 		`{"clientId":"client","clientSecret":"v1:whatever","fieldMapping":{"identifier":"email","subject":"sub"}}`,
 	} {
-		_, err := s.convertIdentityProviderConfigString(storepb.IdentityProviderType_OAUTH2, stored)
+		_, err := s.convertIdentityProviderConfigString(storepb.IdentityProviderType_OAUTH2, "idp-1", stored)
 		require.Error(t, err, "stored config %s was accepted", stored)
 	}
 
-	decoded, err := s.convertIdentityProviderConfigString(storepb.IdentityProviderType_IDENTITY_PROVIDER_TYPE_UNSPECIFIED, "{}")
+	decoded, err := s.convertIdentityProviderConfigString(storepb.IdentityProviderType_IDENTITY_PROVIDER_TYPE_UNSPECIFIED, "idp-1", "{}")
 	require.NoError(t, err)
 	require.Nil(t, decoded)
 }

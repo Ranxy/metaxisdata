@@ -208,6 +208,13 @@ func (s *Store) patchWorkspaceIamPolicyImpl(ctx context.Context, txn *sql.Tx, pa
 		return err
 	}
 
+	// The resulting policy may bind a group, exactly like a whole-policy Set, so
+	// the same shared locks serialize this write against a group delete. Today
+	// no caller passes a group member, but the guard must not depend on that.
+	if err := lockPolicyGroups(ctx, txn, workspaceIamPolicy); err != nil {
+		return err
+	}
+
 	policyPayload, err := protojson.Marshal(workspaceIamPolicy)
 	if err != nil {
 		return err

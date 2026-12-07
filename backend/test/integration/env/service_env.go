@@ -957,7 +957,11 @@ func startServerProcess(ctx context.Context, pgURL string) (*serverProcess, erro
 			return nil, err
 		}
 
-		cmd := exec.CommandContext(ctx, binaryPath, "--port", strconv.Itoa(port), "--agent-workspace-root", workspaceRoot)
+		// The harness drives the anonymous OAuth endpoints as many different clients
+		// from one loopback address; trusting the loopback peer lets each test case
+		// present its own X-Forwarded-For address to the per-address budgets.
+		cmd := exec.CommandContext(ctx, binaryPath, "--port", strconv.Itoa(port),
+			"--agent-workspace-root", workspaceRoot, "--trusted-proxies", "127.0.0.1,::1")
 		cmd.Dir = root
 		cmd.Env = append(os.Environ(), "PG_URL="+pgURL)
 		cmd.Stdout = logs

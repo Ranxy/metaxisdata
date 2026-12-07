@@ -114,7 +114,7 @@ func (s *Store) CreateInstance(ctx context.Context, instanceCreate *InstanceMess
 	}
 	defer tx.Rollback()
 
-	redacted, err := s.encryptInstance(instanceCreate.Metadata)
+	redacted, err := s.encryptInstance(instanceCreate.ResourceID, instanceCreate.Metadata)
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +173,7 @@ func (s *Store) UpdateInstance(ctx context.Context, patch *UpdateInstanceMessage
 		set, args = append(set, fmt.Sprintf(`deleted = $%d`, len(args)+1)), append(args, *v)
 	}
 	if v := patch.Metadata; v != nil {
-		redacted, err := s.encryptInstance(v)
+		redacted, err := s.encryptInstance(patch.ResourceID, v)
 		if err != nil {
 			return nil, err
 		}
@@ -231,24 +231,24 @@ func (s *Store) patchInstanceMetadata(ctx context.Context, tx *sql.Tx, resourceI
 	if err != nil {
 		return nil, err
 	}
-	return applyInstanceMetadataUpdates(raw, cipher, updates)
+	return applyInstanceMetadataUpdates(raw, cipher, resourceID, updates)
 }
 
 // applyInstanceMetadataUpdates decrypts stored metadata, applies the updates and
 // re-encrypts the result. It is the pure part of the patch path, kept separate so
 // the merge semantics can be tested without a database.
-func applyInstanceMetadataUpdates(raw []byte, cipher *crypto.Cipher, updates []func(*storepb.Instance)) ([]byte, error) {
+func applyInstanceMetadataUpdates(raw []byte, cipher *crypto.Cipher, resourceID string, updates []func(*storepb.Instance)) ([]byte, error) {
 	metadata := &storepb.Instance{}
 	if err := common.ProtojsonUnmarshaler.Unmarshal(raw, metadata); err != nil {
 		return nil, errors.Wrap(err, "failed to unmarshal the stored instance metadata")
 	}
-	if err := decryptInstance(metadata, cipher); err != nil {
+	if err := decryptInstance(resourceID, metadata, cipher); err != nil {
 		return nil, errors.Wrap(err, "failed to decrypt the stored instance credentials")
 	}
 	for _, update := range updates {
 		update(metadata)
 	}
-	redacted, err := encryptInstanceMetadata(metadata, cipher)
+	redacted, err := encryptInstanceMetadata(resourceID, metadata, cipher)
 	if err != nil {
 		return nil, err
 	}
@@ -329,7 +329,7 @@ func (s *Store) listInstanceImpl(ctx context.Context, q Queryer, find *FindInsta
 		if err := common.ProtojsonUnmarshaler.Unmarshal(metadata, instanceMetadata); err != nil {
 			return nil, err
 		}
-		if err := decryptInstance(instanceMetadata, cipher); err != nil {
+		if err := decryptInstance(instanceMessage.ResourceID, instanceMetadata, cipher); err != nil {
 			return nil, errors.Wrapf(err, "failed to decrypt the credentials of instance %s", instanceMessage.ResourceID)
 		}
 		instanceMessage.Metadata = instanceMetadata
@@ -389,24 +389,24 @@ func IsObjectCaseSensitive(instance *InstanceMessage) bool {
 
 // encryptInstance returns a clone with every credential field replaced by its
 // ciphertext and the plaintext cleared.
-func (s *Store) encryptInstance(instance *storepb.Instance) (*storepb.Instance, error) {
+func (s *Store) encryptInstance(resourceID string, instance *storepb.Instance) (*storepb.Instance, error) {
 	cipher, err := s.credentialCipher()
 	if err != nil {
 		return nil, err
 	}
-	return encryptInstanceMetadata(instance, cipher)
+	return encryptInstanceMetadata(resourceID, instance, cipher)
 }
 
 // encryptInstanceMetadata is encryptInstance with the cipher resolved by the
 // caller, so a transaction that already resolved it can reuse it.
-func encryptInstanceMetadata(instance *storepb.Instance, cipher *crypto.Cipher) (*storepb.Instance, error) {
+func encryptInstanceMetadata(resourceID string, instance *storepb.Instance, cipher *crypto.Cipher) (*storepb.Instance, error) {
 	redacted, ok := proto.Clone(instance).(*storepb.Instance)
 	if !ok {
 		return nil, errors.Errorf("failed to clone instance")
 	}
 	for _, ds := range redacted.GetDataSources() {
 		for _, field := range credentialFields(ds) {
-			encrypted, err := cipher.Encrypt(*field.plaintext)
+			encrypted, err := cipher.EncryptWithAAD(*field.plaintext, instanceCredentialAAD(resourceID, ds.GetId(), field.name))
 			if err != nil {
 				return nil, errors.Wrapf(err, "failed to encrypt the %s of data source %s", field.name, ds.GetId())
 			}
@@ -419,10 +419,10 @@ func encryptInstanceMetadata(instance *storepb.Instance, cipher *crypto.Cipher) 
 
 // decryptInstance decrypts every credential field of an instance in place with
 // the cipher the caller resolved once for the whole page.
-func decryptInstance(instance *storepb.Instance, cipher *crypto.Cipher) error {
+func decryptInstance(resourceID string, instance *storepb.Instance, cipher *crypto.Cipher) error {
 	for _, ds := range instance.GetDataSources() {
 		for _, field := range credentialFields(ds) {
-			plaintext, err := cipher.Decrypt(*field.ciphertext)
+			plaintext, err := cipher.DecryptWithAAD(*field.ciphertext, instanceCredentialAAD(resourceID, ds.GetId(), field.name))
 			if err != nil {
 				return errors.Wrapf(err, "failed to decrypt the %s of data source %s", field.name, ds.GetId())
 			}
@@ -430,6 +430,13 @@ func decryptInstance(instance *storepb.Instance, cipher *crypto.Cipher) error {
 		}
 	}
 	return nil
+}
+
+// instanceCredentialAAD binds one credential ciphertext to the row, data source
+// and field it belongs to. Copying the value into another row or field is then a
+// decryption error, not a credential handed to the wrong connection.
+func instanceCredentialAAD(resourceID, dataSourceID, fieldName string) string {
+	return "instance/" + resourceID + "/" + dataSourceID + "/" + fieldName
 }
 
 // credentialField pairs a plaintext data source field with the ciphertext field

@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -220,4 +221,47 @@ func TestParseNonStreamingCompletionEmitsReasoning(t *testing.T) {
 	}
 	require.Equal(t, "answer", content)
 	require.Equal(t, "thought", reasoning)
+}
+
+// The profile's API key rides on the Authorization header, so a redirect may
+// not hand it to a different host, and an https endpoint may not be downgraded.
+func TestLLMRedirectStaysOnTheSameHost(t *testing.T) {
+	t.Parallel()
+
+	newRequest := func(raw string) *http.Request {
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, raw, http.NoBody)
+		require.NoError(t, err)
+		return req
+	}
+
+	tests := []struct {
+		name    string
+		initial string
+		target  string
+		wantErr bool
+	}{
+		{name: "same host", initial: "https://api.example.com/v1/chat", target: "https://api.example.com/v1/chat/2"},
+		{name: "same host different port", initial: "https://api.example.com/v1", target: "https://api.example.com:8443/v1", wantErr: true},
+		{name: "default https port spelled explicitly", initial: "https://api.example.com/v1", target: "https://api.example.com:443/v1"},
+		{name: "default https port omitted", initial: "https://api.example.com:443/v1", target: "https://api.example.com/v1"},
+		{name: "another host", initial: "https://api.example.com/v1", target: "https://evil.example.net/collect", wantErr: true},
+		{name: "https downgrade", initial: "https://api.example.com/v1", target: "http://api.example.com/v1", wantErr: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := checkLLMRedirect(newRequest(tc.target), []*http.Request{newRequest(tc.initial)})
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+
+	via := make([]*http.Request, 10)
+	for i := range via {
+		via[i] = newRequest("https://api.example.com/v1")
+	}
+	require.Error(t, checkLLMRedirect(newRequest("https://api.example.com/v1"), via), "expected the redirect cap to stop the chain")
 }
