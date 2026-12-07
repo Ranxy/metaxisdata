@@ -216,9 +216,3 @@ func parseVersion(version string) (string, string, error) {
 	}
 	return "", "", errors.Errorf("failed to parse version %q", version)
 }
-
-func (d *Driver) StopConnectionByID(id string) error {
-	// We cannot use placeholder parameter because TiDB doesn't accept it.
-	_, err := d.db.Exec(fmt.Sprintf("KILL QUERY %s", id))
-	return err
-}

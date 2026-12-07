@@ -9,15 +9,20 @@ Table- and column-level lineage analyzers. The root [AGENTS.md](../../../AGENTS.
 - A partial analysis reports structured `model.Diagnostic` gaps beside the edges it did find. Do not turn a gap into a silent drop or a hard failure — downstream callers rely on diagnostics to distinguish "no lineage" from "could not analyze".
 - A scope option belongs to the dialect whose engine justifies it, never to everyone: `scope.SetFoldNames` (identifier case) and `scope.SetVerifyQualifiedColumns` (a qualified column is answered from the catalog) are set on a dialect's root scope and inherited by its child scopes. The second asks only relations the catalog describes — a query-local relation's column list is the analyzer's own account of what the query exposes, so it is never the ground for a gap. Turning an option on for a dialect that cannot support it drops real lineage — see [.agents/docs/lineage-semantics.md](../../../.agents/docs/lineage-semantics.md).
 
-## Generated MySQL-Family Analyzers
+## Generated Analyzer Families
 
-TiDB and MariaDB have no traversal of their own. The shared body lives only in `mysql/analyzer.go` below the `// == MYSQL-FAMILY SHARED BODY ==` sentinel, and `tidb/analyzer_body_gen.go` and `mariadb/analyzer_body_gen.go` are generated from it.
+Two families share one traversal each, and the shared body is generated, not copied:
 
-- Edit the shared body in `mysql/analyzer.go`; never hand-edit the generated `analyzer_body_gen.go` files.
-- After editing below the sentinel, regenerate:
+- **MySQL family** — TiDB and MariaDB. The body below the `// == MYSQL-FAMILY SHARED BODY ==` sentinel in `mysql/analyzer.go` is written into `tidb/analyzer_body_gen.go` and `mariadb/analyzer_body_gen.go`.
+- **Doris family** — StarRocks. Doris is the superset; the bodies below the `// == DORIS-FAMILY SHARED BODY ==` sentinel in `doris/{analyzer,expr,predicate,rawsql,tokenname,viewbody}.go` are written into the matching `starrocks/*_body_gen.go` files, and `starrocks/dialect.go` supplies the seam.
+
+- Edit the shared body in the source package (`mysql/analyzer.go`, or the Doris file whose concern changes); never hand-edit a `*_body_gen.go` file.
+- The seam is checked in both directions: generation fails when a body names a hook the dialect header does not declare, and when a header declares one the body no longer uses. A new variation point changes the body and both dialect headers together.
+- After editing a body below its sentinel, regenerate that family:
 
 ```bash
 go generate ./backend/plugin/lineage/mysql
+go generate ./backend/plugin/lineage/doris
 ```
 
 ## Design Docs

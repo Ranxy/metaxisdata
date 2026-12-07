@@ -1,10 +1,17 @@
 // Package doris provides direct lineage analysis for Apache Doris queries.
 //
 // This implementation is built on github.com/bytebase/omni's Doris parser and
-// typed AST. It is a port of backend/plugin/lineage/starrocks rather than a
-// dialect copy: omni's Doris AST is a sibling of its StarRocks AST, and most of
-// the traversal is identical, but the two grammars differ where it matters to
-// this analyzer —
+// typed AST. Its traversal is shared with the StarRocks analyzer: everything
+// below the sentinel in this file and its five siblings is copied byte for byte
+// into backend/plugin/lineage/starrocks/*_body_gen.go by
+// `go generate ./backend/plugin/lineage/doris`. Edit the shared traversal here,
+// never in a generated copy; the variation points it leaves to a dialect are
+// the header hooks declared in dialect.go and implemented by this package's
+// dialect-only files, and the generator checks the declarations against every
+// shared body.
+//
+// omni's Doris AST is a sibling of its StarRocks AST, and most of the traversal
+// is identical, but the two grammars differ where it matters to this analyzer —
 //
 //   - a parenthesized query is GroupedQuery{Query}, not ParenSelect{Sel};
 //   - a table-valued function is TableRef.Func, not TableFunctionRef;
@@ -18,6 +25,8 @@
 // discards real lineage.
 package doris
 
+//go:generate go run ./gen
+
 import (
 	"context"
 	"fmt"
@@ -25,7 +34,6 @@ import (
 
 	"github.com/pkg/errors"
 
-	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage"
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/algorithm"
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/catalog"
@@ -33,8 +41,15 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/scope"
 
 	nodes "github.com/bytebase/omni/doris/ast"
-	dorisparser "github.com/bytebase/omni/doris/parser"
+	"github.com/bytebase/omni/doris/parser"
 )
+
+// The line below separates this dialect's header from the traversal the Doris
+// family shares. Everything from it onward is copied byte for byte into the
+// StarRocks package's generated bodies by `go generate
+// ./backend/plugin/lineage/doris`; the identifiers the body takes back out of
+// the header are listed in gen/generate.go.
+// == DORIS-FAMILY SHARED BODY ==
 
 // Special table/column markers shared with the other analyzers.
 const (
@@ -44,33 +59,7 @@ const (
 	fileSourceMarker  = model.FileSourceName
 )
 
-// Registration binds Doris to the analyzer this package provides. The process
-// assembles the registered engines where it is built, so this package does not
-// register itself into package state.
-func Registration() lineage.EngineRegistration {
-	return lineage.EngineRegistration{
-		Engine:  storepb.Engine_DORIS,
-		Analyze: Analyze,
-		Split:   SplitStatements,
-	}
-}
-
-// SplitStatements splits a script into its individual statements, dropping the
-// ones that carry no SQL. The caller feeds them to Analyze one at a time: this
-// analyzer is defined for exactly one statement.
-func SplitStatements(sql string) []string {
-	segments := dorisparser.Split(sql)
-	statements := make([]string, 0, len(segments))
-	for _, segment := range segments {
-		if segment.Empty() {
-			continue
-		}
-		statements = append(statements, segment.Text)
-	}
-	return statements
-}
-
-// Analyzer performs direct lineage analysis on one Doris statement.
+// Analyzer performs direct lineage analysis on one statement.
 type Analyzer struct {
 	ctx context.Context
 	sql string
@@ -109,30 +98,50 @@ type Analyzer struct {
 	influences *algorithm.Influences
 }
 
-// Analyze parses a single Doris statement and returns its column relations.
+// Analyze parses a single statement and returns its column relations.
 func Analyze(ctx context.Context, sql string, cat catalog.Provide) ([]model.ColumnRelation, error) {
 	return NewAnalyzer(ctx, sql, cat).AnalyzeRelations()
 }
 
-// NewAnalyzer creates a Doris lineage analyzer for a single statement.
+// SplitStatements splits a script into its individual statements, dropping the
+// ones that carry no SQL. The caller feeds them to Analyze one at a time: this
+// analyzer is defined for exactly one statement.
+func SplitStatements(sql string) []string {
+	segments := parser.Split(sql)
+	statements := make([]string, 0, len(segments))
+	for _, segment := range segments {
+		if segment.Empty() {
+			continue
+		}
+		statements = append(statements, segment.Text)
+	}
+	return statements
+}
+
+// NewAnalyzer creates a lineage analyzer for a single statement.
 func NewAnalyzer(ctx context.Context, sql string, catalogProvide catalog.Provide) *Analyzer {
 	diagnostics := algorithm.NewDiagnostics()
-	// Doris answers a qualified reference from the catalog the way it answers an
-	// unqualified one: `SELECT ev2.nope FROM ev2` is `Unknown column 'nope' in
-	// 'ev2'`, not a column read. Every scope this analyzer creates inherits the
-	// rule, and a relation the catalog cannot describe keeps the lenient reading.
-	root := scope.NewScope(nil)
-	root.SetVerifyQualifiedColumns(true)
 	return &Analyzer{
 		ctx:         ctx,
 		sql:         sql,
 		sources:     []source{newSource(sql)},
-		scopeStack:  []*scope.Scope{root},
+		scopeStack:  []*scope.Scope{newRootScope()},
 		edges:       algorithm.NewEdgeSet(),
 		errors:      make([]string, 0),
 		catalog:     catalog.NewCache(catalogProvide),
 		influences:  algorithm.NewInfluences(diagnostics),
 		diagnostics: diagnostics,
+	}
+}
+
+// Registration binds this package's engine to the analyzer it provides. The
+// process assembles the registered engines where it is built, so this package
+// does not register itself into package state.
+func Registration() lineage.EngineRegistration {
+	return lineage.EngineRegistration{
+		Engine:  registeredEngine,
+		Analyze: Analyze,
+		Split:   SplitStatements,
 	}
 }
 
@@ -143,11 +152,11 @@ func NewAnalyzer(ctx context.Context, sql string, catalogProvide catalog.Provide
 // exactly one statement; the caller splits a script and analyzes it statement by
 // statement.
 func (a *Analyzer) AnalyzeRelations() ([]model.ColumnRelation, error) {
-	if segments := dorisparser.Split(a.sql); len(segments) != 1 {
+	if segments := parser.Split(a.sql); len(segments) != 1 {
 		return nil, errors.Errorf("expected exactly 1 statement, got %d", len(segments))
 	}
 
-	file, err := dorisparser.Parse(a.sql)
+	file, err := parser.Parse(a.sql)
 	if err != nil {
 		// omni's CREATE VIEW grammar accepts only a plain SELECT body (finding
 		// F2). A WITH / set-operation / parenthesized body is analyzed from the
@@ -156,19 +165,12 @@ func (a *Analyzer) AnalyzeRelations() ([]model.ColumnRelation, error) {
 			a.processViewDDL(ddl)
 			return a.partialOrComplete()
 		}
-		// The shapes omni's grammar rejects while the engine runs them are analyzed from
-		// a rewritten statement. The analyzer reconstructs expression text from its own
-		// source, so the rewritten text becomes that source before anything is read, and
-		// a statement that still does not parse keeps its original failure.
-		text, original, edits, ok := rewriteQuery(a.sql)
-		if !ok {
-			return nil, errors.Wrap(err, "failed to parse Doris SQL")
+		// The dialect may recover the statement by rewriting it, and reports the
+		// failure it keeps when it cannot.
+		file, err = a.recoverParseError(err)
+		if err != nil {
+			return nil, err
 		}
-		reparsed, parseErr := dorisparser.Parse(text)
-		if parseErr != nil {
-			return nil, errors.Wrap(err, "failed to parse Doris SQL")
-		}
-		a.sql, a.sources, file = text, []source{newRewrittenSource(text, original, edits)}, reparsed
 	}
 	if file == nil || len(file.Stmts) != 1 {
 		return nil, errors.New("expected exactly 1 statement")
@@ -195,13 +197,15 @@ func (a *Analyzer) partialOrComplete() ([]model.ColumnRelation, error) {
 
 // dispatch routes a parsed statement to its analyzer.
 func (a *Analyzer) dispatch(stmt nodes.Node) {
+	if query, ok := groupedQuery(stmt); ok {
+		a.processQueryNode(query)
+		return
+	}
 	switch s := stmt.(type) {
 	case *nodes.SelectStmt:
 		a.processSelectStatement(s)
 	case *nodes.SetOpStmt:
 		a.processSetOperation(s)
-	case *nodes.GroupedQuery:
-		a.processQueryNode(s.Query)
 	case *nodes.CreateViewStmt:
 		a.processDDLTarget(s.Name, viewColumnNames(s.Columns), s.Query)
 	case *nodes.AlterViewStmt:
@@ -252,13 +256,15 @@ func (a *Analyzer) processSelectStatement(stmt *nodes.SelectStmt) {
 // and parenthesized queries as their own nodes rather than as fields of
 // SelectStmt.
 func (a *Analyzer) processQueryNode(node nodes.Node) {
+	if query, ok := groupedQuery(node); ok {
+		a.processQueryNode(query)
+		return
+	}
 	switch n := node.(type) {
 	case *nodes.SelectStmt:
 		a.processSelectStatement(n)
 	case *nodes.SetOpStmt:
 		a.processSetOperation(n)
-	case *nodes.GroupedQuery:
-		a.processQueryNode(n.Query)
 	default:
 		// A query expression this analyzer does not model is a gap rather than a
 		// failure: the rest of the statement may still have resolvable lineage.
@@ -287,9 +293,8 @@ func (a *Analyzer) processQuerySpecification(stmt *nodes.SelectStmt) {
 	// DISTINCT, so its window's partition and order columns decide which rows the
 	// query emits without their values reaching any output column. It is a
 	// predicate like WHERE, and it used to be dropped whole. A select-list alias is
-	// resolved the way HAVING resolves one: Doris accepts both the window-function
-	// form and the alias form here, and the alias's own sources are a truer answer
-	// than the single-relation fallback's invented column.
+	// resolved the way HAVING resolves one, and the alias's own sources are a truer
+	// answer than the single-relation fallback's invented column.
 	if stmt.Qualify != nil {
 		a.collectPredicates(stmt.Qualify, sp, model.NewFilterTransformation(a.exprTextOf(stmt.Qualify)), true)
 	}
@@ -314,138 +319,13 @@ func (a *Analyzer) processFromClause(from []nodes.Node) {
 func (a *Analyzer) processTableExpr(te nodes.Node) {
 	switch t := te.(type) {
 	case *nodes.TableRef:
-		// Doris models a table-valued function as a TableRef whose Func is set;
-		// its name is a function, not a stored relation, so registering it as a
-		// base table would invent an object the registry can never hold.
-		if t.Func != nil {
-			a.processTableFunction(t.Func, t.Alias)
-		} else {
-			a.processSingleTableRef(t)
-		}
-		// The generators run against the relation's own columns, so they are
-		// registered after it.
-		a.processLateralViews(t)
+		a.processTableRef(t)
 	case *nodes.JoinClause:
 		a.processTableExpr(t.Left)
 		a.processTableExpr(t.Right)
 	default:
-		// A relation shape the grammar does not produce in a FROM clause is
-		// ignored, as in the other analyzers.
+		a.processOtherTableExpr(te)
 	}
-}
-
-// processTableFunction registers a table-valued function in FROM as a query-local
-// relation. The function names no stored relation, but it builds its rows from its
-// arguments, so the columns the call reads are the source of its columns:
-// `SELECT * FROM numbers("number" = "10")` reports nothing it can resolve, while a
-// call written with a column argument reports it.
-func (a *Analyzer) processTableFunction(call *nodes.FuncCallExpr, alias string) {
-	name := funcCallName(call)
-	if name == "" {
-		return
-	}
-	if alias == "" {
-		// An unaliased function is addressed by its own name.
-		alias = name
-	}
-	a.addGeneratedRelation(call, alias, []string{tableFunctionColumn(call, name)}, "a table function argument")
-}
-
-// tableFunctionColumn names the column a FROM table function exposes. Doris gives
-// such a function no column list, and its arguments are named — `numbers("number"
-// = "2")` — where the engine names the exposed column after the argument's key:
-// `SELECT u.number …` works on 4.1.4 and `u.numbers` is `Unknown column 'numbers'
-// in 'u'`, checked against the live engine.
-//
-// Everything else keeps the function's own name as a placeholder, because the
-// schema of a table function this analysis cannot read is exactly unknown: an
-// argument list that is positional or several-deep names nothing, and the engine
-// itself restricts these arguments to literals, so a FROM table function carries
-// no column lineage on a statement Doris accepts. Only the LATERAL VIEW form,
-// which declares its columns, reads a column argument.
-func tableFunctionColumn(call *nodes.FuncCallExpr, name string) string {
-	if len(call.Args) != 1 {
-		return name
-	}
-	argument, ok := call.Args[0].(*nodes.BinaryExpr)
-	if !ok || argument.Op != nodes.BinEq {
-		return name
-	}
-	key, ok := argument.Left.(*nodes.Literal)
-	if !ok || key.Kind != nodes.LitString || key.Value == "" {
-		return name
-	}
-	return key.Value
-}
-
-// processLateralViews registers every LATERAL VIEW generator of a table reference
-// as a query-local relation. The engine requires both a table alias and an AS
-// column list, and a chain of generators is applied left to right, so a later
-// generator can read the columns an earlier one declared.
-//
-// `FROM t LATERAL VIEW explode(t.arr) u AS elem` therefore reports `t.arr` as the
-// source of `u.elem`, and the relation it declares is what a reference like
-// `u.elem` resolves against.
-func (a *Analyzer) processLateralViews(ref *nodes.TableRef) {
-	for _, view := range ref.LateralViews {
-		if view == nil || view.TableAlias == "" || len(view.Columns) == 0 {
-			continue
-		}
-		a.addGeneratedRelation(view.Func, view.TableAlias, view.Columns, "a LATERAL VIEW generator argument")
-	}
-}
-
-// addGeneratedRelation registers a query-local relation whose columns are derived
-// from the arguments of a generator call: every declared column traces back to
-// every column the call reads, and the relation carries that lineage so a
-// reference to it is answered rather than reported as an unknown name.
-//
-// A generator with no resolvable argument — a literal-only call — contributes no
-// edge: it produces rows from nothing this analysis can name.
-func (a *Analyzer) addGeneratedRelation(call *nodes.FuncCallExpr, alias string, columns []string, subject string) {
-	if call == nil {
-		return
-	}
-	sp := a.currentScope()
-	var sources []scope.ColumnRef
-	for _, argument := range call.Args {
-		sources = append(sources, a.collectColumnRefs(argument, sp)...)
-		// The collector does not descend into a subquery, which omni keeps as
-		// raw text, so a generator over one would silently read nothing. The
-		// select list resolves an expression subquery the same way: the subquery's
-		// own sources are what the value it yields comes from.
-		sources = append(sources, a.expressionSubquerySources(argument, sp)...)
-	}
-	lineage := make([]model.ColumnRelation, 0, len(columns)*len(sources))
-	for _, column := range columns {
-		for _, ref := range sources {
-			resolutions, err := sp.ResolveColumnRefs(ref)
-			if err != nil {
-				a.diagnostics.Unresolved(subject, ref)
-				continue
-			}
-			for _, res := range resolutions {
-				if a.flattenTempSourceLineage(sp, res.Relation, res.Ref.Column, alias, column, nil, &lineage) {
-					continue
-				}
-				lineage = append(lineage, scope.NewLineageEdge(
-					res.Ref.Schema, res.Ref.Table, res.Ref.Column,
-					"", alias, column,
-					nil,
-					true, // the generator is not a stored object
-				))
-			}
-		}
-	}
-
-	tableRef := &scope.TableRef{
-		Table:      alias,
-		Alias:      alias,
-		IsSubquery: true,
-		Lineage:    lineage,
-	}
-	scope.AttachTempColumnLookup(tableRef, columns)
-	sp.AddTable(tableRef)
 }
 
 // processSingleTableRef adds a base table reference to the current scope.
@@ -591,8 +471,8 @@ func (a *Analyzer) processDerivedTable(ref *nodes.TableRef) {
 // analyzeRawQueryScope parses and analyzes a query body that omni exposes only
 // as text (a derived table, a view or CTAS body or an expression subquery) in a fresh
 // scope and source. It returns nil, after recording the failure, when the body does
-// not parse. A body one of the rewrites applies to is analyzed from the rewritten text,
-// which becomes the source its expression text is read from.
+// not parse. A body a rewrite applies to is analyzed from the rewritten text, which
+// becomes the source its expression text is read from.
 func (a *Analyzer) analyzeRawQueryScope(raw string, what string) *scope.Scope {
 	query, src, err := parseQueryBody(raw)
 	a.pushSource(src)
@@ -740,32 +620,12 @@ func viewColumnNames(cols []*nodes.ViewColumn) []string {
 	return out
 }
 
-// ctasColumnNames extracts the declared column names of a CREATE TABLE ... AS
-// SELECT. Doris has no name-only column list for CTAS — every declared column
-// carries a type (`CREATE TABLE t (a INT) AS SELECT ...`) — so the names come off
-// the typed definitions. An undeclared list is nil, which leaves the query's own
-// output aliases to name the columns.
-func ctasColumnNames(stmt *nodes.CreateTableStmt) []string {
-	if stmt == nil || len(stmt.Columns) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(stmt.Columns))
-	for _, c := range stmt.Columns {
-		if c != nil && c.Name != "" {
-			out = append(out, c.Name)
-		}
-	}
-	return out
-}
-
 // ---------------------------------------------------------------------------
 // INSERT / UPDATE / DELETE
 // ---------------------------------------------------------------------------
 
 // processInsertStatement processes INSERT [OVERWRITE] INTO ... SELECT. The VALUES
-// form carries only literals, so it has no lineage. Doris has no INSERT ... BY
-// NAME, so the target column list is always positional when the statement writes
-// it.
+// form carries only literals, so it has no lineage.
 func (a *Analyzer) processInsertStatement(stmt *nodes.InsertStmt) {
 	if stmt == nil || stmt.Target == nil {
 		return
@@ -775,7 +635,7 @@ func (a *Analyzer) processInsertStatement(stmt *nodes.InsertStmt) {
 		return
 	}
 
-	targetColumns := stmt.Columns
+	targetColumns := insertTargetColumns(stmt)
 
 	if stmt.Query != nil {
 		a.inTargetContext = true
@@ -826,6 +686,9 @@ func (a *Analyzer) processUpdateStatement(stmt *nodes.UpdateStmt) {
 	if !ok {
 		return
 	}
+	if with := updateWithClause(stmt); with != nil {
+		a.processCTEs(with)
+	}
 	a.addBaseTable(stmt.Target, stmt.TargetAlias)
 	for _, te := range stmt.From {
 		a.processTableExpr(te)
@@ -836,10 +699,10 @@ func (a *Analyzer) processUpdateStatement(stmt *nodes.UpdateStmt) {
 // processUpdateList processes the SET clause of an UPDATE. Every assignment
 // writes a column of the updated table, so the target table comes from the
 // statement rather than from the scope — resolving the name would pick whichever
-// relation the FROM clause introduced. Doris accepts a qualified SET target
-// (`UPDATE t SET t.a = …`, or `x.a` under an alias), but the qualifier is only a
-// reference to the updated table, so it is used to check the column belongs to a
-// relation in scope and never to name the target.
+// relation the FROM clause introduced. A qualifier on the assigned column, where
+// the grammar accepts one, is only a reference to the updated table: it is used
+// to check that the column belongs to a relation in scope and never to name the
+// target.
 func (a *Analyzer) processUpdateList(assignments []*nodes.Assignment, targetSchema, targetTable string) {
 	sp := a.currentScope()
 	isTemp := targetTable == resultTableName
@@ -911,6 +774,9 @@ func (a *Analyzer) processUpdateList(assignments []*nodes.Assignment, targetSche
 func (a *Analyzer) processDeleteStatement(stmt *nodes.DeleteStmt) {
 	if stmt == nil || stmt.Target == nil {
 		return
+	}
+	if with := deleteWithClause(stmt); with != nil {
+		a.processCTEs(with)
 	}
 	for _, te := range stmt.Using {
 		a.processTableExpr(te)
@@ -1122,8 +988,8 @@ func (a *Analyzer) outputColumnFor(expr nodes.Node, alias string, aliased bool, 
 	}
 	if !aliased && alias == "" {
 		if hasPath {
-			// Doris names the column after the path as the statement wrote it:
-			// `SELECT v.user.name` yields a column called `v.user.name`, not `name`.
+			// A subcolumn path names the column after the path as the statement
+			// wrote it: `SELECT v.user.name` yields `v.user.name`, not `name`.
 			alias = normalizeExpressionText(exprText)
 		} else {
 			alias = inferredColumnAlias(expr, exprText)
@@ -1412,15 +1278,14 @@ type setOpArm struct {
 // flattenSetOpArms flattens a set-operation tree into its leaf SELECTs in order,
 // so every arm of every set operation contributes lineage.
 func flattenSetOpArms(node nodes.Node, chain []model.Transformation) []setOpArm {
+	if query, ok := groupedQuery(node); ok {
+		// A grouped query is a scope boundary rather than a clause holder, so the
+		// arms below it are flattened as usual.
+		return flattenSetOpArms(query, chain)
+	}
 	switch n := node.(type) {
 	case *nodes.SelectStmt:
 		return []setOpArm{{stmt: n, chain: chain}}
-	case *nodes.GroupedQuery:
-		// Doris wraps a query when a second trailing clause group has to stay on
-		// its own node, and when a parenthesized group carries a WITH clause:
-		// GroupedQuery is a scope boundary rather than a clause holder, so the
-		// arms below it are flattened as usual.
-		return flattenSetOpArms(n.Query, chain)
 	case *nodes.SetOpStmt:
 		inner := chain
 		if transform, ok := setOpTransformation(n.Op, n.All); ok {
@@ -1484,7 +1349,7 @@ func (a *Analyzer) processSetOpArm(arm *nodes.SelectStmt) {
 	a.inSetOpArm = previous
 }
 
-// setOpTransformation maps a Doris set operator to its transformation.
+// setOpTransformation maps a set operator to its transformation.
 func setOpTransformation(setOp nodes.SetOperator, all bool) (model.Transformation, bool) {
 	switch setOp {
 	case nodes.SetUnion:

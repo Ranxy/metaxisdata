@@ -53,7 +53,7 @@ Every dialect corpus compares its expectations exactly (`subset` is not used any
 
 ### What the engine forces
 
-- omni's Doris AST is a sibling of the StarRocks AST, not the same grammar. A parenthesized query or a repeated `ORDER BY`/`LIMIT` group is `GroupedQuery{Query}` where StarRocks has `ParenSelect{Sel}`; a table-valued function is `TableRef.Func` where StarRocks has a `TableFunctionRef`; `TableRef.LateralViews` exists only here; `InsertStmt` has no `ByName`, `CreateTableStmt` no `CTASColumns`, and `UpdateStmt`/`DeleteStmt` no `With`. The traversal is therefore a port of the StarRocks one with those deltas (package comment in `analyzer.go`).
+- omni's Doris AST is a sibling of the StarRocks AST, not the same grammar. A parenthesized query or a repeated `ORDER BY`/`LIMIT` group is `GroupedQuery{Query}` where StarRocks has `ParenSelect{Sel}`; a table-valued function is `TableRef.Func` where StarRocks has a `TableFunctionRef`; `TableRef.LateralViews` exists only here; `InsertStmt` has no `ByName`, `CreateTableStmt` no `CTASColumns`, and `UpdateStmt`/`DeleteStmt` no `With`. The two analyzers are one generated family: Doris is the source of truth, the body below the `// == DORIS-FAMILY SHARED BODY ==` sentinel is written into `starrocks/*_body_gen.go`, and those AST deltas are the hooks in `doris/dialect.go` / `starrocks/dialect.go` (see [lineage-analyzer.md](lineage-analyzer.md)).
 - Doris stores a view or materialized-view body with every column fully qualified by catalog and database: `internal`.`db`.`t`.`c`. The registry has no catalog dimension, so the leading segment is dropped and the relation is read in the same database (`columnRefFromObjectName`, `tableRefFromObjectName`); the end-to-end chain reads the stored definitions back this way.
 - An async materialized view is not a kind of its own in `information_schema.tables` — Doris reports it as `BASE TABLE` — and its body is reachable only through `mv_infos("database"=?)`'s `QuerySql`, which is a bare query body. The runner therefore always wraps it as `CREATE MATERIALIZED VIEW <name> AS <body>`, unlike StarRocks, whose stored definition is the whole statement (`getMaterializedViews` in `backend/plugin/db/starrocks/sync.go`, `buildSQL` in `backend/runner/lineageanalyzer/build_sql.go`).
 - An object is addressed by a meta GUID with one segment per identifier part, `instance;database;schema;name`, and a part the engine lacks is an empty segment. Doris has no schema, so its edges must read `<instance>;<database>;;<name>`; a producer that writes a schema segment shifts every part and lands on a GUID no schema sync registered. The end-to-end Doris hop is the check for this: its gate forbids an edge with a schema segment.
@@ -131,8 +131,9 @@ Every dialect corpus compares its expectations exactly (`subset` is not used any
 | Concern | Code |
 | --- | --- |
 | Registration and assembly | `backend/plugin/lineage/engines/` |
-| StarRocks dialect | `backend/plugin/lineage/starrocks/{analyzer,expr,predicate,rawsql,viewbody,tokenname}.go` |
-| Doris dialect | `backend/plugin/lineage/doris/{analyzer,expr,predicate,rawsql,viewbody,lateral,mixedpath,outfile,withdml,tokenname}.go` |
+| StarRocks dialect | generated `backend/plugin/lineage/starrocks/*_body_gen.go`; seam in `starrocks/dialect.go`; StarRocks-only tests and corpus |
+| Doris dialect (Doris-family source) | `backend/plugin/lineage/doris/{analyzer,expr,predicate,rawsql,viewbody,tokenname}.go` shared bodies, plus `lateral.go`, `mixedpath.go`, `outfile.go`, `withdml.go`, `generator.go`, `grouping.go`, `variant.go` |
+| Doris-family generator | `backend/plugin/lineage/doris/gen/` (`go generate ./backend/plugin/lineage/doris`) |
 | MSSQL dialect | `backend/plugin/lineage/mssql/{analyzer,expr,predicate,split}.go` |
 | Shared scope, catalog and edge algorithms | `backend/plugin/lineage/{scope,catalog,algorithm}/` |
 | Materialized-view definitions and SQL wrapping | `backend/plugin/db/starrocks/sync.go`, `backend/runner/lineageanalyzer/build_sql.go` |

@@ -10,6 +10,8 @@ import (
 	nodes "github.com/bytebase/omni/doris/ast"
 )
 
+// == DORIS-FAMILY SHARED BODY ==
+
 // collectJoinPredicates records the columns a join condition depends on. ON is
 // recorded from its expression; USING names the shared column, which is a join
 // key of every relation the two sides introduce. NATURAL JOIN is not recorded,

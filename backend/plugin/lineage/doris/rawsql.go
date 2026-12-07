@@ -6,8 +6,10 @@ import (
 	"github.com/pkg/errors"
 
 	nodes "github.com/bytebase/omni/doris/ast"
-	dorisparser "github.com/bytebase/omni/doris/parser"
+	"github.com/bytebase/omni/doris/parser"
 )
+
+// == DORIS-FAMILY SHARED BODY ==
 
 // source is one nesting level's SQL text together with the tokens needed to
 // rebuild expression text with inter-token whitespace removed.
@@ -17,13 +19,13 @@ import (
 // stack instead of remapping offsets into the outer statement.
 type source struct {
 	text   string
-	tokens []dorisparser.Token
+	tokens []parser.Token
 	// original, originalTokens and edits are set when the text was rewritten by
 	// replacement. An expression is then named the way the statement wrote it, which is
 	// what the engine does: it names a column after the text the query holds, so a
 	// rewritten spelling would put a name in the registry that the engine never reports.
 	original       string
-	originalTokens []dorisparser.Token
+	originalTokens []parser.Token
 	edits          []textEdit
 }
 
@@ -59,7 +61,7 @@ func originalOffset(edits []textEdit, offset int) (int, bool) {
 // ignored here because the parser has already validated the statement before
 // any analysis runs.
 func newSource(text string) source {
-	tokens, _ := dorisparser.Tokenize(text)
+	tokens, _ := parser.Tokenize(text)
 	return source{text: text, tokens: tokens}
 }
 
@@ -69,7 +71,7 @@ func newRewrittenSource(text, original string, edits []textEdit) source {
 	src := newSource(text)
 	src.original = original
 	if len(edits) > 0 {
-		src.originalTokens, _ = dorisparser.Tokenize(original)
+		src.originalTokens, _ = parser.Tokenize(original)
 		src.edits = edits
 	}
 	return src
@@ -102,7 +104,7 @@ func (a *Analyzer) popSource() {
 // CTAS, expression subqueries). The returned node's Loc values are relative to
 // raw, so the caller must have pushed a matching source.
 func parseRawQuery(raw string) (nodes.Node, error) {
-	file, err := dorisparser.Parse(raw)
+	file, err := parser.Parse(raw)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to parse raw query")
 	}
@@ -122,39 +124,6 @@ func parseQueryBody(raw string) (nodes.Node, source, error) {
 	}
 	query, err := parseRawQuery(raw)
 	return query, newSource(raw), err
-}
-
-// rewriteQuery applies each rewrite for a shape omni's grammar rejects while the engine
-// runs it, and reports the text to parse, the text that was written, and the edits that
-// map one onto the other — empty when a rewrite only moved or dropped whole regions,
-// which changes no expression's own text. The rewrites preserve what the statement means
-// — a derived table read once becomes a CTE read once, a result sink carries no lineage —
-// so applying one to a statement that failed for some other reason only helps when the
-// rewritten text parses at all.
-func rewriteQuery(sql string) (string, string, []textEdit, bool) {
-	original, edits := sql, []textEdit(nil)
-	for _, rewrite := range []func(string) (string, bool){rewriteLateralOverDerivedTable, stripIntoOutfile, rewriteWithBeforeDML} {
-		if next, ok := rewrite(sql); ok {
-			sql = next
-		}
-	}
-	// A rewrite that reorders or replaces text has to run before this one: the edits below
-	// are offsets into the text as it stands here, and the original they point at is this
-	// text, so the spelling rewrite has to be the last thing that moves anything.
-	//
-	// Rewriting a spelling into another one is the case that keeps the original text: it is
-	// the only rewrite that changes what an expression says.
-	if text, from, rewritten, ok := rewriteMixedVariantPaths(sql); ok {
-		original, edits, sql = from, rewritten, text
-	}
-	if sql == original {
-		return "", "", nil, false
-	}
-	file, err := dorisparser.Parse(sql)
-	if err != nil || file == nil || len(file.Stmts) != 1 {
-		return "", "", nil, false
-	}
-	return sql, original, edits, true
 }
 
 // exprText reconstructs an expression's source text with inter-token whitespace
