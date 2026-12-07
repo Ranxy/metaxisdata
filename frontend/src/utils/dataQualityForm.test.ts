@@ -66,9 +66,7 @@ import {
   ON_EMPTY_IRRELEVANT_RULE_TYPES,
   parseValueList,
   percentSamplingSupported,
-  RULE_TYPE_GROUPS,
   RULE_TYPES_BY_META_TYPE,
-  resolveExpectedColumnNullability,
   ruleToForm,
   ruleTypeForConfigCase,
   SAMPLEABLE_RULE_TYPES,
@@ -352,7 +350,7 @@ describe("rule type catalogs", () => {
     }
   });
 
-  it("suggests a dimension for every type and groups each type once", () => {
+  it("suggests a dimension for every type", () => {
     for (const ruleType of EDITABLE_RULE_TYPES) {
       expect(suggestedDimension(ruleType)).not.toBe(
         QualityDimension.UNSPECIFIED
@@ -361,12 +359,6 @@ describe("rule type catalogs", () => {
     expect(suggestedDimension(99 as QualityRuleType)).toBe(
       QualityDimension.UNSPECIFIED
     );
-    const grouped = RULE_TYPE_GROUPS.flatMap((group) => group.types);
-    expect(grouped).toHaveLength(EDITABLE_RULE_TYPES.length);
-    expect(new Set(grouped)).toEqual(new Set(EDITABLE_RULE_TYPES));
-    for (const group of RULE_TYPE_GROUPS) {
-      expect(group.key.startsWith("dataQuality.ruleTypeGroup.")).toBe(true);
-    }
   });
 
   it("limits the offered types by target MetaType", () => {
@@ -1082,29 +1074,6 @@ describe("schema drift nullability", () => {
     const back = ruleToForm(rule);
     expect(back.config.expectedColumns?.[0]?.nullable).toBeUndefined();
     expect(back.config.expectedColumns?.[1]?.nullable).toBe(true);
-  });
-
-  it("resolves unset rows from the target and leaves unknown columns alone", () => {
-    const targetColumns = [
-      { name: "id", type: "bigint", nullable: false },
-      { name: "email", type: "text", nullable: true },
-    ];
-    const resolved = resolveExpectedColumnNullability(
-      [
-        { name: "id", type: "bigint" },
-        { name: "email", type: "text", nullable: false },
-        { name: "gone", type: "text" },
-      ],
-      targetColumns
-    );
-    expect(resolved?.[0]?.nullable).toBe(false);
-    // An explicit snapshot bit wins over the live column.
-    expect(resolved?.[1]?.nullable).toBe(false);
-    // A column the target no longer has stays unjudged.
-    expect(resolved?.[2]?.nullable).toBeUndefined();
-    expect(
-      resolveExpectedColumnNullability(undefined, targetColumns)
-    ).toBeUndefined();
   });
 });
 

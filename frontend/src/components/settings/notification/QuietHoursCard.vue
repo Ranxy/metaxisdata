@@ -1,0 +1,498 @@
+<template>
+    <Card>
+      <CardHeader class="flex flex-row flex-wrap items-start justify-between gap-3 border-b">
+        <div class="space-y-1">
+          <CardTitle class="text-base">
+            {{ t("notificationSettings.quietHours") }}
+          </CardTitle>
+          <CardDescription>
+            {{ t("notificationSettings.quietHoursDescription") }}
+          </CardDescription>
+        </div>
+        <Button
+          size="sm"
+          :disabled="!canUpdate || quietHoursLoading || quietHoursSaving"
+          @click="saveQuietHours"
+        >
+          <Loader2
+            v-if="quietHoursSaving"
+            class="mr-1.5 h-4 w-4 animate-spin"
+          />
+          {{ t("common.save") }}
+        </Button>
+      </CardHeader>
+      <CardContent class="pt-4">
+        <p
+          v-if="!canGetSettings"
+          class="px-4 py-6 text-center text-sm text-muted-foreground"
+        >
+          {{ t("notificationSettings.quietHoursReadOnly") }}
+        </p>
+        <PageState
+          v-else
+          :loading="quietHoursLoading"
+        >
+          <div class="space-y-5">
+            <div class="space-y-1.5">
+              <label class="flex items-center gap-2 text-sm">
+                <Checkbox
+                  :checked="quietHoursForm.enabled"
+                  :disabled="!canUpdate"
+                  @update:checked="onQuietHoursEnabledChange"
+                />
+                <span>{{ t("notificationSettings.quietHoursEnabled") }}</span>
+              </label>
+              <p
+                v-if="!quietHoursForm.enabled"
+                class="text-sm text-muted-foreground"
+              >
+                {{ t("notificationSettings.quietHoursOffHint") }}
+              </p>
+            </div>
+
+            <div class="max-w-sm space-y-2.5">
+              <Label>{{ t("notificationSettings.quietHoursTimezone") }}</Label>
+              <Select
+                :model-value="quietHoursForm.timezone"
+                :disabled="quietHoursDisabled"
+                @update:model-value="onQuietHoursTimezoneChange"
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem
+                    v-for="zone in timezoneOptions"
+                    :key="zone"
+                    :value="zone"
+                  >
+                    {{ zone }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+              <p class="text-xs text-muted-foreground">
+                {{ t("notificationSettings.quietHoursTimezoneHint") }}
+              </p>
+            </div>
+
+            <div class="space-y-3">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div class="space-y-1">
+                  <p class="text-sm font-medium">
+                    {{ t("notificationSettings.quietWindows") }}
+                  </p>
+                  <p class="text-xs text-muted-foreground">
+                    {{ t("notificationSettings.quietWindowsHint") }}
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  :disabled="quietHoursDisabled"
+                  @click="addQuietWindow"
+                >
+                  <Plus class="mr-1.5 h-4 w-4" />
+                  {{ t("notificationSettings.addQuietWindow") }}
+                </Button>
+              </div>
+              <p
+                v-if="quietHoursForm.windows.length === 0"
+                class="text-sm text-muted-foreground"
+              >
+                {{ t("notificationSettings.noQuietWindows") }}
+              </p>
+              <div
+                v-for="(window, index) in quietHoursForm.windows"
+                :key="index"
+                class="rounded-md border p-3"
+              >
+                <div class="flex flex-wrap items-end gap-3">
+                  <div class="min-w-56 flex-1 space-y-1.5">
+                    <Label class="text-xs">
+                      {{ t("notificationSettings.quietWindowDays") }}
+                    </Label>
+                    <div class="flex flex-wrap gap-x-3 gap-y-1.5">
+                      <label
+                        v-for="day in dayOptions"
+                        :key="day.value"
+                        class="flex items-center gap-1.5 text-xs"
+                      >
+                        <Checkbox
+                          :checked="window.days.includes(day.value)"
+                          :disabled="quietHoursDisabled"
+                          @update:checked="(value: boolean | 'indeterminate') => toggleQuietWindowDay(window, day.value, value === true)"
+                        />
+                        <span>{{ day.label }}</span>
+                      </label>
+                    </div>
+                  </div>
+                  <div class="w-32">
+                    <FormField
+                      v-model="window.start"
+                      type="time"
+                      :label="t('notificationSettings.quietWindowStart')"
+                      :disabled="quietHoursDisabled"
+                    />
+                  </div>
+                  <div class="w-32">
+                    <FormField
+                      v-model="window.end"
+                      type="time"
+                      :label="t('notificationSettings.quietWindowEnd')"
+                      :disabled="quietHoursDisabled"
+                    />
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    class="text-destructive"
+                    :disabled="quietHoursDisabled"
+                    @click="removeQuietWindow(index)"
+                  >
+                    {{ t("common.delete") }}
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            <div class="space-y-3">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div class="space-y-1">
+                  <p class="text-sm font-medium">
+                    {{ t("notificationSettings.maintenanceWindows") }}
+                  </p>
+                  <p class="text-xs text-muted-foreground">
+                    {{ t("notificationSettings.maintenanceWindowsHint") }}
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  :disabled="quietHoursDisabled"
+                  @click="addMaintenanceWindow"
+                >
+                  <Plus class="mr-1.5 h-4 w-4" />
+                  {{ t("notificationSettings.addMaintenanceWindow") }}
+                </Button>
+              </div>
+              <p
+                v-if="quietHoursForm.maintenanceWindows.length === 0"
+                class="text-sm text-muted-foreground"
+              >
+                {{ t("notificationSettings.noMaintenanceWindows") }}
+              </p>
+              <div
+                v-for="(window, index) in quietHoursForm.maintenanceWindows"
+                :key="index"
+                class="rounded-md border p-3"
+              >
+                <div class="flex flex-wrap items-end gap-3">
+                  <div class="min-w-56 flex-1">
+                    <FormField
+                      v-model="window.start"
+                      type="datetime-local"
+                      :label="t('notificationSettings.maintenanceWindowStart')"
+                      :disabled="quietHoursDisabled"
+                    />
+                  </div>
+                  <div class="min-w-56 flex-1">
+                    <FormField
+                      v-model="window.end"
+                      type="datetime-local"
+                      :label="t('notificationSettings.maintenanceWindowEnd')"
+                      :disabled="quietHoursDisabled"
+                    />
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    class="text-destructive"
+                    :disabled="quietHoursDisabled"
+                    @click="removeMaintenanceWindow(index)"
+                  >
+                    {{ t("common.delete") }}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </PageState>
+      </CardContent>
+    </Card>
+</template>
+
+<script setup lang="ts">
+import { create } from "@bufbuild/protobuf";
+import { Loader2, Plus } from "lucide-vue-next";
+import { computed, onMounted, reactive, ref } from "vue";
+import { useI18n } from "vue-i18n";
+import { getQuietHoursSetting, updateQuietHoursSetting } from "@/api/setting";
+import PageState from "@/components/common/PageState.vue";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import FormField from "@/components/ui/form-field/FormField.vue";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { useErrorHandler } from "@/composables/useErrorHandler";
+import { notify } from "@/lib/notify";
+import {
+  DayOfWeek,
+  type MaintenanceWindow,
+  MaintenanceWindowSchema,
+  type QuietHoursSetting,
+  QuietHoursSettingSchema,
+  type QuietWindow,
+  QuietWindowSchema,
+} from "@/types/proto-es/v1/setting_service_pb";
+import {
+  fromLocalDateTimeInput,
+  HHMM_RE,
+  toLocalDateTimeInput,
+} from "@/utils/scheduleWindow";
+
+/**
+ * The quiet hours card: the timezone and the recurring or maintenance windows
+ * that hold deliveries. The schedule is its own resource, so the card loads and
+ * saves it; the page only hands it the caller's permissions.
+ */
+const props = defineProps<{
+  canUpdate: boolean;
+  canGetSettings: boolean;
+}>();
+
+const { t } = useI18n();
+const { formatError } = useErrorHandler();
+
+// ---- Workspace quiet hours -------------------------------------------------
+
+const browserTimezone = (() => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+})();
+
+// A short curated list; the browser zone and any stored zone are added to it.
+const QUIET_HOURS_TIMEZONES = [
+  "UTC",
+  "Asia/Shanghai",
+  "Asia/Tokyo",
+  "Asia/Singapore",
+  "Asia/Kolkata",
+  "Europe/London",
+  "Europe/Berlin",
+  "Europe/Paris",
+  "America/New_York",
+  "America/Chicago",
+  "America/Denver",
+  "America/Los_Angeles",
+  "Australia/Sydney",
+];
+
+interface QuietWindowForm {
+  days: DayOfWeek[];
+  start: string;
+  end: string;
+}
+
+interface MaintenanceWindowForm {
+  start: string;
+  end: string;
+}
+
+interface QuietHoursFormState {
+  enabled: boolean;
+  timezone: string;
+  windows: QuietWindowForm[];
+  maintenanceWindows: MaintenanceWindowForm[];
+}
+
+const quietHoursLoading = ref(false);
+const quietHoursSaving = ref(false);
+const quietHoursForm = reactive<QuietHoursFormState>({
+  enabled: false,
+  timezone: browserTimezone,
+  windows: [],
+  maintenanceWindows: [],
+});
+
+const quietHoursDisabled = computed(
+  () => !props.canUpdate || !quietHoursForm.enabled
+);
+
+const timezoneOptions = computed(() => {
+  const options = [...QUIET_HOURS_TIMEZONES];
+  for (const zone of [browserTimezone, quietHoursForm.timezone]) {
+    if (zone && !options.includes(zone)) {
+      options.unshift(zone);
+    }
+  }
+  return options;
+});
+
+const dayOptions = computed(() => [
+  { value: DayOfWeek.MONDAY, label: t("notificationSettings.dayMonday") },
+  { value: DayOfWeek.TUESDAY, label: t("notificationSettings.dayTuesday") },
+  { value: DayOfWeek.WEDNESDAY, label: t("notificationSettings.dayWednesday") },
+  { value: DayOfWeek.THURSDAY, label: t("notificationSettings.dayThursday") },
+  { value: DayOfWeek.FRIDAY, label: t("notificationSettings.dayFriday") },
+  { value: DayOfWeek.SATURDAY, label: t("notificationSettings.daySaturday") },
+  { value: DayOfWeek.SUNDAY, label: t("notificationSettings.daySunday") },
+]);
+
+async function loadQuietHours() {
+  if (!props.canGetSettings) {
+    return;
+  }
+  quietHoursLoading.value = true;
+  try {
+    const setting = await getQuietHoursSetting();
+    quietHoursForm.enabled = setting.enabled;
+    quietHoursForm.timezone = setting.timezone || browserTimezone;
+    quietHoursForm.windows = setting.windows.map((window) => ({
+      days: [...window.days],
+      start: window.start,
+      end: window.end,
+    }));
+    quietHoursForm.maintenanceWindows = setting.maintenanceWindows.map(
+      (window) => ({
+        start: toLocalDateTimeInput(window.start),
+        end: toLocalDateTimeInput(window.end),
+      })
+    );
+  } catch (error) {
+    notify.error(formatError(error));
+  } finally {
+    quietHoursLoading.value = false;
+  }
+}
+
+function onQuietHoursEnabledChange(value: boolean | "indeterminate") {
+  quietHoursForm.enabled = value === true;
+}
+
+function onQuietHoursTimezoneChange(value: unknown) {
+  quietHoursForm.timezone = String(value);
+}
+
+function addQuietWindow() {
+  quietHoursForm.windows.push({ days: [], start: "", end: "" });
+}
+
+function removeQuietWindow(index: number) {
+  quietHoursForm.windows.splice(index, 1);
+}
+
+function toggleQuietWindowDay(
+  window: QuietWindowForm,
+  day: DayOfWeek,
+  checked: boolean
+) {
+  if (checked) {
+    if (!window.days.includes(day)) {
+      window.days.push(day);
+    }
+    return;
+  }
+  window.days = window.days.filter((item) => item !== day);
+}
+
+function addMaintenanceWindow() {
+  quietHoursForm.maintenanceWindows.push({ start: "", end: "" });
+}
+
+function removeMaintenanceWindow(index: number) {
+  quietHoursForm.maintenanceWindows.splice(index, 1);
+}
+
+/**
+ * The schedule to write, or null when the form is invalid (a toast says why).
+ * A completely blank editor row is skipped instead of blocking the save.
+ */
+function buildQuietHoursSetting(): QuietHoursSetting | null {
+  const enabled = quietHoursForm.enabled;
+  const timezone = quietHoursForm.timezone.trim();
+  if (enabled && timezone === "") {
+    notify.error(t("notificationSettings.quietHoursTimezoneRequired"));
+    return null;
+  }
+  const windows: QuietWindow[] = [];
+  for (const window of quietHoursForm.windows) {
+    const start = window.start.trim();
+    const end = window.end.trim();
+    if (window.days.length === 0 && !start && !end) {
+      continue;
+    }
+    if (
+      window.days.length === 0 ||
+      !HHMM_RE.test(start) ||
+      !HHMM_RE.test(end) ||
+      start === end
+    ) {
+      notify.error(t("notificationSettings.quietWindowInvalid"));
+      return null;
+    }
+    windows.push(create(QuietWindowSchema, { days: window.days, start, end }));
+  }
+  const maintenanceWindows: MaintenanceWindow[] = [];
+  for (const window of quietHoursForm.maintenanceWindows) {
+    const start = fromLocalDateTimeInput(window.start.trim());
+    const end = fromLocalDateTimeInput(window.end.trim());
+    if (!start && !end) {
+      continue;
+    }
+    if (!start || !end || start.seconds >= end.seconds) {
+      notify.error(t("notificationSettings.maintenanceWindowInvalid"));
+      return null;
+    }
+    maintenanceWindows.push(create(MaintenanceWindowSchema, { start, end }));
+  }
+  if (enabled && windows.length === 0 && maintenanceWindows.length === 0) {
+    notify.error(t("notificationSettings.quietHoursNeedWindow"));
+    return null;
+  }
+  return create(QuietHoursSettingSchema, {
+    enabled,
+    timezone,
+    windows,
+    maintenanceWindows,
+  });
+}
+
+async function saveQuietHours() {
+  if (!props.canUpdate) {
+    return;
+  }
+  const setting = buildQuietHoursSetting();
+  if (!setting) {
+    return;
+  }
+  quietHoursSaving.value = true;
+  try {
+    await updateQuietHoursSetting(setting);
+    notify.success(t("notificationSettings.quietHoursSaved"));
+    await loadQuietHours();
+  } catch (error) {
+    notify.error(formatError(error));
+  } finally {
+    quietHoursSaving.value = false;
+  }
+}
+onMounted(async () => {
+  await loadQuietHours();
+});
+</script>

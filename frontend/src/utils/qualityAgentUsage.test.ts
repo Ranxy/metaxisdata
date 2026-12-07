@@ -10,7 +10,6 @@ import {
 import {
   buildUsageChartGeometry,
   formatTokenCount,
-  hasUsageData,
   USAGE_TOOLTIP_WIDTH,
   usageDailyDescending,
   usageTimeZoneLabel,
@@ -78,17 +77,6 @@ describe("token formatting", () => {
 });
 
 describe("window summary", () => {
-  it("sees data only when a day spent tokens or woke", () => {
-    expect(hasUsageData(usage([]))).toBe(false);
-    // Filled, but nothing happened: an idle zero bucket is not data.
-    expect(hasUsageData(usage([day("2026-11-27", 0, 0)]))).toBe(false);
-    expect(hasUsageData(usage([day("2026-11-27", 0, 0, 2)]))).toBe(true);
-    expect(hasUsageData(usage([day("2026-11-27", 1, 0)]))).toBe(true);
-    // The server repeats today in the totals; a spend there is data even when the
-    // daily array came back empty or partial.
-    expect(hasUsageData(usage([], { today: totals(10, 0) }))).toBe(true);
-  });
-
   it("sums the daily buckets as bigint", () => {
     const window = usage([
       day("2026-11-27", 100, 200),

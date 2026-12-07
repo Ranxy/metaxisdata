@@ -18,6 +18,7 @@ export function useDataQualityPermissions() {
 
   return {
     canViewRule: check("metaxisdata.dataQuality.rules.get"),
+    canListRules: check("metaxisdata.dataQuality.rules.list"),
     canRun: check("metaxisdata.dataQuality.rules.run"),
     canCreate: check("metaxisdata.dataQuality.rules.create"),
     canUpdate: check("metaxisdata.dataQuality.rules.update"),

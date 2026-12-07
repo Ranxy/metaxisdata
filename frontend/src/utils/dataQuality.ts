@@ -21,7 +21,6 @@ import {
   QualityStandardCode,
   QualityStatus,
   type QualityTarget,
-  QualityThresholdMetric,
   type QualityThresholds,
 } from "@/types/proto-es/v1/data_quality_service_pb";
 import { MetaType } from "@/types/proto-es/v1/database_service_pb";
@@ -515,20 +514,6 @@ export function qualityResolutionReasonKey(
 
 // ---- editor vocabulary ----
 
-/** The label key for how a count rule's threshold is measured. */
-export function qualityThresholdMetricKey(
-  metric: QualityThresholdMetric
-): string {
-  switch (metric) {
-    case QualityThresholdMetric.COUNT:
-      return "dataQuality.thresholdMetric.count";
-    case QualityThresholdMetric.PERCENT:
-      return "dataQuality.thresholdMetric.percent";
-    default:
-      return "dataQuality.thresholdMetric.unspecified";
-  }
-}
-
 /** The label key for what a rule does when its query returns nothing to judge. */
 export function qualityEmptyBehaviorKey(
   behavior: QualityEmptyBehavior
@@ -883,12 +868,6 @@ export function formatSeconds(seconds: number): string {
   const hours = Math.floor(whole / 3600);
   const minutes = Math.floor((whole % 3600) / 60);
   return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`;
-}
-
-/** A protobuf Duration as a compact duration, or "-" when unset. */
-export function formatDuration(duration: Duration | undefined): string {
-  const seconds = secondsOf(duration);
-  return seconds === undefined ? "-" : formatSeconds(seconds);
 }
 
 /**

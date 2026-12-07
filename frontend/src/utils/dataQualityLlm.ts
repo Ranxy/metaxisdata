@@ -1,23 +1,13 @@
 import { Code, ConnectError } from "@connectrpc/connect";
-import type {
-  ExplainQualityExecutionResponse,
-  QualitySuggestion,
-} from "@/types/proto-es/v1/data_quality_service_pb";
+import type { ExplainQualityExecutionResponse } from "@/types/proto-es/v1/data_quality_service_pb";
 import type {
   ExplainSQLMetadata,
   ExplainSQLProgress,
 } from "@/types/proto-es/v1/explain_sql_service_pb";
-import { qualityRuleTypeKey } from "@/utils/dataQuality";
-import {
-  formatConfidence,
-  ruleDraftOf,
-  suggestionToEditorPrefill,
-} from "@/utils/dataQualitySuggestion";
 
 /**
- * The LLM surfaces' pure layer: folding the explanation stream, deciding whether
- * an entry point is usable, classifying server errors into copy, and the short
- * form of a suggested draft shown in the drafting workbench.
+ * The LLM surfaces' pure layer: folding the explanation stream and classifying
+ * server errors into copy.
  */
 
 // ---- explanation stream ----
@@ -70,38 +60,6 @@ export function explanationComplete(state: QualityExplanationState): boolean {
   return state.done;
 }
 
-/** There is something to render, final or still streaming. */
-export function hasExplanationContent(state: QualityExplanationState): boolean {
-  return state.content.trim() !== "";
-}
-
-// ---- availability ----
-
-export interface LlmFeatureAvailability {
-  available: boolean;
-  /** Set when unavailable: the key explaining why. */
-  reasonKey?: string;
-}
-
-/**
- * An LLM entry point needs both the workspace switch and the caller's
- * permission. The switch alone is not enough: a reader without `suggest` must
- * not queue drafts, and a permission without the switch would call a subsystem
- * the workspace turned off.
- */
-export function llmFeatureAvailability(
-  enabled: boolean,
-  permitted: boolean
-): LlmFeatureAvailability {
-  if (!enabled) {
-    return { available: false, reasonKey: "dataQuality.llm.disabledHint" };
-  }
-  if (!permitted) {
-    return { available: false, reasonKey: "dataQuality.llm.noPermission" };
-  }
-  return { available: true };
-}
-
 // ---- error copy ----
 
 /** The Connect code behind an unknown error, if it is one. */
@@ -148,30 +106,4 @@ export function explainErrorMessageKey(error: unknown): string {
     default:
       return "dataQuality.llm.errors.generic";
   }
-}
-
-// ---- suggested draft display ----
-
-export interface DraftSuggestionSummary {
-  title: string;
-  typeKey: string;
-  confidence: string;
-  rationale: string;
-}
-
-/** The short form of a suggested draft for the drafting workbench's result list. */
-export function draftSuggestionSummary(
-  suggestion: QualitySuggestion
-): DraftSuggestionSummary | undefined {
-  const draft = ruleDraftOf(suggestion);
-  if (!draft) {
-    return undefined;
-  }
-  const prefill = suggestionToEditorPrefill(suggestion);
-  return {
-    title: draft.title || suggestion.name.split("/").pop() || "",
-    typeKey: prefill ? qualityRuleTypeKey(prefill.ruleType) : "",
-    confidence: formatConfidence(draft.confidence),
-    rationale: draft.rationale,
-  };
 }

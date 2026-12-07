@@ -1006,11 +1006,6 @@
     "issuesDescription": "Persistent problems behind check failures, from the execution that found them to the fix.",
     "issuesTitle": "Quality issues",
     "knowledge": {},
-    "labelSource": {
-      "llm": "LLM",
-      "manual": "Manual",
-      "unspecified": "Unspecified"
-    },
     "labelStatus": {
       "accepted": "Accepted",
       "rejected": "Rejected",
@@ -1021,7 +1016,6 @@
     "lastSeen": "Last seen",
     "llm": {
       "cached": "Cached",
-      "disabledHint": "LLM analysis is off for this workspace. Turn it on in Settings → Data Quality.",
       "draft": {
         "openButton": "Draft with AI"
       },
@@ -1040,7 +1034,6 @@
         "description": "Why this result failed",
         "title": "Explain with AI"
       },
-      "noPermission": "You do not have permission to use AI analysis.",
       "regenerate": "Regenerate",
       "thinking": "Thinking…",
       "thinkingProcess": "Thinking process"
@@ -1292,12 +1285,6 @@
       "stringLength": "Checks that a text column's length stays between the bounds.",
       "unique": "Checks that a column's values are unique; NULLs are ignored by default.",
       "uniqueCombination": "Checks that a combination of columns is unique; NULLs are ignored by default."
-    },
-    "ruleTypeGroup": {
-      "aggregate": "Aggregates and reconciliation",
-      "count": "Quantity and timeliness",
-      "structure": "Structure and custom",
-      "value": "Values and relations"
     },
     "runNow": "Run now",
     "sampleAmbiguous": "\"\"",
@@ -1607,8 +1594,7 @@
     "thresholdLessThan": "< {value}",
     "thresholdMetric": {
       "count": "Failing rows",
-      "percent": "Percent of rows",
-      "unspecified": "Unspecified"
+      "percent": "Percent of rows"
     },
     "thresholdOutside": "outside [{lower}, {upper}]",
     "thresholdValue": "{value}",

@@ -243,17 +243,9 @@
 </template>
 
 <script setup lang="ts">
-import {
-  computed,
-  getCurrentInstance,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  useId,
-  watch,
-} from "vue";
+import { computed, getCurrentInstance, nextTick, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { useMeasuredWidth } from "@/composables/useMeasuredWidth";
 import {
   buildTrendGeometry,
   type ChartBar,
@@ -339,10 +331,9 @@ const TOOLTIP_ROW_HEIGHT = 20;
 
 const container = ref<HTMLElement | null>(null);
 const tooltipElement = ref<HTMLElement | null>(null);
-const chartWidth = ref(FALLBACK_WIDTH);
+const { width: chartWidth } = useMeasuredWidth(container, FALLBACK_WIDTH);
 const hovered = ref<number | null>(null);
 const tooltipSize = ref({ width: TOOLTIP_WIDTH, height: 0 });
-let observer: ResizeObserver | undefined;
 
 const geometry = computed(() =>
   buildTrendGeometry(props.days, { width: chartWidth.value })
@@ -508,13 +499,6 @@ function segmentBoundaries(bar: ChartBar): number[] {
   return bar.segments.slice(0, -1).map((segment) => segment.y);
 }
 
-function measure() {
-  const width = container.value?.clientWidth ?? 0;
-  if (width > 0) {
-    chartWidth.value = width;
-  }
-}
-
 // A narrower window re-lays the bars; the hovered column may not exist any more.
 watch(
   () => props.days,
@@ -538,19 +522,5 @@ watch(hovered, async () => {
       height: element.offsetHeight || 0,
     };
   }
-});
-
-onMounted(() => {
-  measure();
-  if (container.value && typeof ResizeObserver !== "undefined") {
-    observer = new ResizeObserver(measure);
-    observer.observe(container.value);
-  }
-  window.addEventListener("resize", measure);
-});
-
-onBeforeUnmount(() => {
-  observer?.disconnect();
-  window.removeEventListener("resize", measure);
 });
 </script>

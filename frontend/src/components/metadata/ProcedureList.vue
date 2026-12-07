@@ -70,6 +70,7 @@ import type {
   ProcedureMetadata,
   StoredMetadata,
 } from "@/types/proto-es/v1/database_service_pb";
+import { truncateDefinition } from "@/utils/format";
 import ExpandableText from "./ExpandableText.vue";
 
 const props = defineProps<{ items: StoredMetadata[] }>();
@@ -94,10 +95,4 @@ const rows = computed(() => {
 const hasComment = computed(() =>
   rows.value.some((row) => row.value.comment !== "")
 );
-
-function truncateDefinition(def: string): string {
-  if (!def) return "-";
-  const maxLength = 100;
-  return def.length > maxLength ? `${def.slice(0, maxLength)}...` : def;
-}
 </script>

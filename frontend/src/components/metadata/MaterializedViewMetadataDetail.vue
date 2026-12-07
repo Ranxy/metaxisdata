@@ -88,8 +88,8 @@ import MetadataHistorySection from "@/components/metadata/MetadataHistorySection
 import MetadataTabGroup from "@/components/metadata/MetadataTabGroup.vue";
 import TableLineageSection from "@/components/metadata/TableLineageSection.vue";
 import { Button } from "@/components/ui/button";
+import { useDataQualityPermissions } from "@/composables/useDataQualityPermissions";
 import type { QualitySignalState } from "@/composables/useQualitySignals";
-import { useAuthStore } from "@/store/modules/auth";
 import type { QualityTargetSummary } from "@/types/proto-es/v1/data_quality_service_pb";
 import {
   type MaterializedViewMetadata,
@@ -111,16 +111,13 @@ const props = withDefaults(
 );
 
 const { t } = useI18n();
-const authStore = useAuthStore();
+const { canListRules } = useDataQualityPermissions();
 
 type DetailTab = "details" | "quality" | "history";
 
 const activeTab = ref<DetailTab>("details");
 
 /** The quality tab exists only for a caller who can read the rule catalog. */
-function hasQualityPermission(): boolean {
-  return authStore.hasPermission("metaxisdata.dataQuality.rules.list");
-}
 
 const tabs = computed(() => {
   const list: Array<{ value: DetailTab; label: string }> = [
@@ -129,7 +126,7 @@ const tabs = computed(() => {
       label: t("metadataBrowser.materializedViewDetail"),
     },
   ];
-  if (props.guid && hasQualityPermission()) {
+  if (props.guid && canListRules.value) {
     list.push({ value: "quality", label: t("dataQuality.asset.tab") });
   }
   list.push({ value: "history", label: t("metadataBrowser.historyTitle") });

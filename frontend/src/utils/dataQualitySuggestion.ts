@@ -2,9 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import {
   type ColumnProfile,
   type ColumnProfileStats,
-  type ColumnSemanticLabel,
   QualityDimension,
-  QualityLabelSource,
   QualityLabelStatus,
   type QualityRule,
   type QualityRuleDraftConfig,
@@ -259,18 +257,6 @@ export function suggestionSummaryReason(
     };
   }
   return { key: "dataQuality.suggestionSummary.emptyGeneric", count: 0 };
-}
-
-/** The label key for where a column's accepted label came from. */
-export function labelSourceKey(source: QualityLabelSource): string {
-  switch (source) {
-    case QualityLabelSource.MANUAL:
-      return "dataQuality.labelSource.manual";
-    case QualityLabelSource.LLM:
-      return "dataQuality.labelSource.llm";
-    default:
-      return "dataQuality.labelSource.unspecified";
-  }
 }
 
 /** The label key for a label's review state. */
@@ -914,16 +900,4 @@ function profileStatsHighlights(
     },
   });
   return highlights;
-}
-
-/** A stored label's one-line summary for the column rows. */
-export function labelSummary(label: ColumnSemanticLabel): string[] {
-  const parts = [];
-  if (label.confidence > 0) {
-    parts.push(formatConfidence(label.confidence));
-  }
-  for (const metric of label.evidence?.metrics ?? []) {
-    parts.push(metric);
-  }
-  return parts;
 }

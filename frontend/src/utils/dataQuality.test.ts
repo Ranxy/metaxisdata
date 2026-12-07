@@ -25,7 +25,6 @@ import {
   QualityStatus,
   QualityTargetPathSchema,
   QualityTargetSchema,
-  QualityThresholdMetric,
   QualityThresholdsSchema,
 } from "@/types/proto-es/v1/data_quality_service_pb";
 import { MetaType } from "@/types/proto-es/v1/database_service_pb";
@@ -33,7 +32,6 @@ import { qualityRuleViewerCan } from "@/utils/dataQuality";
 import {
   describeThreshold,
   executionDurationSeconds,
-  formatDuration,
   formatObservedValue,
   formatRowCount,
   formatScheduleInterval,
@@ -67,7 +65,6 @@ import {
   qualityStatusVariant,
   qualityTargetMetadataRoute,
   qualityTargetWorkspaceRoute,
-  qualityThresholdMetricKey,
   targetScopeLabel,
 } from "./dataQuality";
 
@@ -799,21 +796,6 @@ describe("number and value formatting", () => {
     expect(formatSeconds(7_200)).toBe("2h");
   });
 
-  it("renders a protobuf duration", () => {
-    expect(formatDuration(undefined)).toBe("-");
-    expect(
-      formatDuration(create(DurationSchema, { seconds: 5n, nanos: 0 }))
-    ).toBe("5 s");
-    expect(
-      formatDuration(
-        create(DurationSchema, { seconds: 0n, nanos: 500_000_000 })
-      )
-    ).toBe("500 ms");
-    expect(
-      formatDuration(create(DurationSchema, { seconds: 0n, nanos: 0 }))
-    ).toBe("-");
-  });
-
   it("renders a schedule interval in clock notation", () => {
     expect(formatScheduleInterval(undefined)).toBe("-");
     expect(
@@ -938,20 +920,7 @@ describe("issue vocabulary", () => {
 });
 
 describe("editor vocabulary", () => {
-  it("names every threshold metric, empty behaviour and comparison operator", () => {
-    expect(qualityThresholdMetricKey(QualityThresholdMetric.COUNT)).toBe(
-      "dataQuality.thresholdMetric.count"
-    );
-    expect(qualityThresholdMetricKey(QualityThresholdMetric.PERCENT)).toBe(
-      "dataQuality.thresholdMetric.percent"
-    );
-    expect(qualityThresholdMetricKey(QualityThresholdMetric.UNSPECIFIED)).toBe(
-      "dataQuality.thresholdMetric.unspecified"
-    );
-    expect(qualityThresholdMetricKey(99 as QualityThresholdMetric)).toBe(
-      "dataQuality.thresholdMetric.unspecified"
-    );
-
+  it("names every empty behaviour and comparison operator", () => {
     expect(qualityEmptyBehaviorKey(QualityEmptyBehavior.PASS)).toBe(
       "dataQuality.emptyBehavior.pass"
     );
@@ -1096,9 +1065,6 @@ describe("data quality vocabulary catalogs", () => {
     for (const reason of enumValues(QualityResolutionReason)) {
       keys.push(qualityResolutionReasonKey(reason));
     }
-    for (const metric of enumValues(QualityThresholdMetric)) {
-      keys.push(qualityThresholdMetricKey(metric));
-    }
     for (const behavior of enumValues(QualityEmptyBehavior)) {
       keys.push(qualityEmptyBehaviorKey(behavior));
     }
@@ -1209,15 +1175,11 @@ describe("data quality vocabulary catalogs", () => {
     }
   });
 
-  it("defines the rule-type select's group labels and filter copy in both locales", () => {
+  it("defines the rule-type filter copy in both locales", () => {
     const keys = [
       "dataQuality.filterRuleType",
       "dataQuality.allRuleTypes",
       "dataQuality.editor.ruleTypeViewHint",
-      "dataQuality.ruleTypeGroup.count",
-      "dataQuality.ruleTypeGroup.value",
-      "dataQuality.ruleTypeGroup.aggregate",
-      "dataQuality.ruleTypeGroup.structure",
     ];
     for (const key of keys) {
       for (const [locale, catalog] of Object.entries(CATALOGS)) {

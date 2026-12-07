@@ -1,5 +1,4 @@
 import { create } from "@bufbuild/protobuf";
-import { TimestampSchema } from "@bufbuild/protobuf/wkt";
 import { describe, expect, it } from "vitest";
 import {
   AcceptedValuesConfigSchema,
@@ -21,7 +20,6 @@ import {
   QualitySuggestionSchema,
   QualitySuggestionSource,
   QualitySuggestionStatus,
-  QualityTargetOrder,
   QualityTargetPathSchema,
   QualityTargetSchema,
   type QualityTargetSummary,
@@ -44,10 +42,8 @@ import {
   ruleColumn,
   ruleSectionKey,
   scopeFromQuery,
-  sortQualityTargets,
   targetDisplayName,
   targetFullPath,
-  targetMatchesSearch,
   targetScope,
   unresolvedIssuesByRule,
   writeScopeToQuery,
@@ -210,7 +206,6 @@ function summary(
     openIssueCount?: number;
     pendingDraftCount?: number;
     worstStatus?: QualityStatus;
-    lastRunTime?: ReturnType<typeof create<typeof TimestampSchema>>;
     schemaChanged?: boolean;
   } = {}
 ): QualityTargetSummary {
@@ -237,15 +232,8 @@ function summary(
     openIssueCount: options.openIssueCount ?? 0,
     pendingDraftCount: options.pendingDraftCount ?? 0,
     worstStatus: options.worstStatus ?? QualityStatus.UNSPECIFIED,
-    lastRunTime: options.lastRunTime,
     schemaChanged: options.schemaChanged ?? false,
   });
-}
-
-function guids(
-  summaries: readonly QualityTargetSummary[]
-): Array<string | undefined> {
-  return summaries.map((item) => item.target?.metaGuid);
 }
 
 describe("ruleColumn / isCrossColumnRule / ruleSectionKey", () => {
@@ -566,170 +554,6 @@ describe("target labels", () => {
       noPath: true,
     });
     expect(targetScope(row)).toBe("instance-1 · shop");
-  });
-});
-
-describe("targetMatchesSearch", () => {
-  const row = summary({
-    object: "orders",
-    guid: "instance-1;shop;public;orders",
-  });
-
-  it("matches the object, the path and the GUID", () => {
-    expect(targetMatchesSearch(row, "")).toBe(true);
-    expect(targetMatchesSearch(row, "ORDER")).toBe(true);
-    expect(targetMatchesSearch(row, "public")).toBe(true);
-    expect(targetMatchesSearch(row, "instance-1")).toBe(true);
-    expect(targetMatchesSearch(row, "customers")).toBe(false);
-  });
-
-  it("matches through the GUID's path when the snapshot is missing", () => {
-    const noTarget = summary({
-      noPath: true,
-      guid: "instance-1;shop;public;orders",
-    });
-    expect(targetMatchesSearch(noTarget, "orders")).toBe(true);
-    expect(targetMatchesSearch(noTarget, "customers")).toBe(false);
-  });
-
-  it("does not match a bare summary against a real term", () => {
-    expect(
-      targetMatchesSearch(summary({ noTarget: true, guid: "" }), "orders")
-    ).toBe(false);
-  });
-});
-
-describe("sortQualityTargets", () => {
-  function run(
-    guid: string,
-    object: string,
-    extra: Parameters<typeof summary>[0] = {}
-  ) {
-    return summary({ guid, object, ...extra });
-  }
-
-  it("orders by attention: error, fail, warn, pass, skipped, never run", () => {
-    const rows = [
-      run("g-never", "target-never"),
-      run("g-skipped", "target-skipped", {
-        worstStatus: QualityStatus.SKIPPED,
-      }),
-      run("g-not-evaluated", "target-not-evaluated", {
-        worstStatus: QualityStatus.NOT_EVALUATED,
-      }),
-      run("g-pass", "target-pass", { worstStatus: QualityStatus.PASS }),
-      run("g-warn", "target-warn", { worstStatus: QualityStatus.WARN }),
-      run("g-fail", "target-fail", { worstStatus: QualityStatus.FAIL }),
-      run("g-error", "target-error", { worstStatus: QualityStatus.ERROR }),
-    ];
-
-    expect(
-      guids(sortQualityTargets(rows, QualityTargetOrder.ATTENTION))
-    ).toEqual([
-      "g-error",
-      "g-fail",
-      "g-warn",
-      "g-pass",
-      "g-not-evaluated",
-      "g-skipped",
-      "g-never",
-    ]);
-  });
-
-  it("breaks attention ties by open issues, then drafts, then name", () => {
-    const rows = [
-      run("g-beta", "beta", { worstStatus: QualityStatus.FAIL }),
-      run("g-alpha", "alpha", { worstStatus: QualityStatus.FAIL }),
-      run("g-issues", "gamma", {
-        worstStatus: QualityStatus.FAIL,
-        openIssueCount: 2,
-      }),
-      run("g-issue", "delta", {
-        worstStatus: QualityStatus.FAIL,
-        openIssueCount: 1,
-      }),
-      run("g-draft", "epsilon", {
-        worstStatus: QualityStatus.FAIL,
-        pendingDraftCount: 1,
-      }),
-    ];
-
-    expect(
-      guids(sortQualityTargets(rows, QualityTargetOrder.ATTENTION))
-    ).toEqual(["g-issues", "g-issue", "g-draft", "g-alpha", "g-beta"]);
-  });
-
-  it("orders by name and falls back to the GUID for equal names", () => {
-    const rows = [
-      run("x;db;public;orders", "orders"),
-      run("a;db;public;orders", "orders"),
-      run("g-buses", "buses"),
-      run("g-customers", "customers"),
-    ];
-
-    expect(guids(sortQualityTargets(rows, QualityTargetOrder.NAME))).toEqual([
-      "g-buses",
-      "g-customers",
-      "a;db;public;orders",
-      "x;db;public;orders",
-    ]);
-  });
-
-  it("orders by rule count, most rules first", () => {
-    const rows = [
-      run("g-one", "one", { ruleCount: 1 }),
-      run("g-three", "three", { ruleCount: 3 }),
-      run("g-two", "two", { ruleCount: 2 }),
-    ];
-
-    expect(
-      guids(sortQualityTargets(rows, QualityTargetOrder.RULE_COUNT))
-    ).toEqual(["g-three", "g-two", "g-one"]);
-  });
-
-  it("orders by last run, newest first, with never-run targets last", () => {
-    const time = (seconds: bigint, nanos = 0) =>
-      create(TimestampSchema, { seconds, nanos });
-    const rows = [
-      run("g-old", "old", { lastRunTime: time(100n) }),
-      run("g-new", "new", { lastRunTime: time(200n) }),
-      run("g-late", "late", { lastRunTime: time(100n, 500) }),
-      run("g-never", "never"),
-      run("g-never-b", "never-b"),
-    ];
-
-    expect(
-      guids(sortQualityTargets(rows, QualityTargetOrder.LAST_RUN))
-    ).toEqual(["g-new", "g-late", "g-old", "g-never", "g-never-b"]);
-  });
-
-  it("treats an unspecified order as attention", () => {
-    const rows = [
-      run("g-pass", "pass", { worstStatus: QualityStatus.PASS }),
-      run("g-fail", "fail", { worstStatus: QualityStatus.FAIL }),
-    ];
-
-    expect(
-      guids(sortQualityTargets(rows, QualityTargetOrder.UNSPECIFIED))
-    ).toEqual(["g-fail", "g-pass"]);
-  });
-
-  it("keeps duplicate rows stable when every key ties", () => {
-    const rows = [
-      run("g-same", "same", { worstStatus: QualityStatus.PASS }),
-      run("g-same", "same", { worstStatus: QualityStatus.PASS }),
-    ];
-
-    expect(
-      guids(sortQualityTargets(rows, QualityTargetOrder.ATTENTION))
-    ).toEqual(["g-same", "g-same"]);
-    expect(guids(sortQualityTargets(rows, QualityTargetOrder.NAME))).toEqual([
-      "g-same",
-      "g-same",
-    ]);
-    expect(
-      guids(sortQualityTargets(rows, QualityTargetOrder.LAST_RUN))
-    ).toEqual(["g-same", "g-same"]);
   });
 });
 

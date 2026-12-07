@@ -167,51 +167,8 @@ import { type ListPage, listAll } from "./list";
  */
 const WORKSPACE_PARENT = "workspaces/-";
 
-/** The resource-name segment a quality rule's id occupies. */
-const RULE_SEGMENT = "qualityRules";
-
-/** Format: workspaces/{workspace}/qualityRules/{quality_rule}. */
-export function qualityRuleName(id: string): string {
-  return `${WORKSPACE_PARENT}/${RULE_SEGMENT}/${id}`;
-}
-
 /** The id part of a quality rule's resource name; the name itself if it has none. */
 export function qualityRuleID(name: string): string {
-  return name.slice(name.lastIndexOf("/") + 1);
-}
-
-/** The resource-name segment a quality execution's id occupies. */
-const EXECUTION_SEGMENT = "qualityExecutions";
-
-/** Format: workspaces/{workspace}/qualityExecutions/{quality_execution}. */
-export function qualityExecutionName(id: string): string {
-  return `${WORKSPACE_PARENT}/${EXECUTION_SEGMENT}/${id}`;
-}
-
-/** The id part of a quality execution's resource name; the name itself if it has none. */
-/** The resource-name segment a quality run's id occupies. */
-const RUN_SEGMENT = "qualityRuns";
-
-/** Format: workspaces/{workspace}/qualityRuns/{quality_run}. */
-export function qualityRunName(id: string): string {
-  return `${WORKSPACE_PARENT}/${RUN_SEGMENT}/${id}`;
-}
-
-/** The id part of a quality run's resource name; the name itself if it has none. */
-export function qualityRunID(name: string): string {
-  return name.slice(name.lastIndexOf("/") + 1);
-}
-
-/** The resource-name segment a quality issue's id occupies. */
-const ISSUE_SEGMENT = "qualityIssues";
-
-/** Format: workspaces/{workspace}/qualityIssues/{quality_issue}. */
-export function qualityIssueName(id: string): string {
-  return `${WORKSPACE_PARENT}/${ISSUE_SEGMENT}/${id}`;
-}
-
-/** The id part of a quality issue's resource name; the name itself if it has none. */
-export function qualityIssueID(name: string): string {
   return name.slice(name.lastIndexOf("/") + 1);
 }
 
@@ -973,15 +930,6 @@ export async function listQualityIssues(options: {
     items: response.qualityIssues,
     nextPageToken: response.nextPageToken,
   };
-}
-
-/** Every issue the caller can see, walking the cursor pages. */
-export async function listAllQualityIssues(
-  options: { pageSize?: number } = {}
-): Promise<QualityIssue[]> {
-  return await listAll((pageToken) =>
-    listQualityIssues({ pageSize: options.pageSize ?? 1000, pageToken })
-  );
 }
 
 /** Read one issue by its full resource name. */

@@ -1,25 +1,14 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, expect, it } from "vitest";
-import {
-  ExplainQualityExecutionResponseSchema,
-  QualityRuleConfigSchema,
-  QualitySuggestionKind,
-  QualitySuggestionSchema,
-  QualityTargetSchema,
-  RowCountConfigSchema,
-} from "@/types/proto-es/v1/data_quality_service_pb";
-import { MetaType } from "@/types/proto-es/v1/database_service_pb";
+import { ExplainQualityExecutionResponseSchema } from "@/types/proto-es/v1/data_quality_service_pb";
 import { ExplainSQLProgressSchema } from "@/types/proto-es/v1/explain_sql_service_pb";
 import {
   applyExplanationChunk,
   connectErrorCode,
-  draftSuggestionSummary,
   emptyExplanationState,
   explainErrorMessageKey,
   explanationComplete,
-  hasExplanationContent,
-  llmFeatureAvailability,
 } from "./dataQualityLlm";
 
 function contentChunk(value: string) {
@@ -60,7 +49,6 @@ describe("explanation stream", () => {
       done: false,
     });
     expect(explanationComplete(state)).toBe(false);
-    expect(hasExplanationContent(state)).toBe(false);
   });
 
   it("folds content, tool boundaries and the final metadata frame", () => {
@@ -84,37 +72,16 @@ describe("explanation stream", () => {
       fromCache: true,
     });
     expect(explanationComplete(state)).toBe(true);
-    expect(hasExplanationContent(state)).toBe(true);
   });
 
-  it("ignores unknown frames and whitespace-only content", () => {
+  it("ignores an unknown frame", () => {
     const state = emptyExplanationState();
     applyExplanationChunk(
       state,
       create(ExplainQualityExecutionResponseSchema, {})
     );
-    applyExplanationChunk(state, contentChunk("   "));
-    expect(state.content).toBe("   ");
-    expect(hasExplanationContent(state)).toBe(false);
+    expect(state.content).toBe("");
     expect(state.done).toBe(false);
-  });
-});
-
-describe("LLM availability", () => {
-  it("needs both the workspace switch and the permission", () => {
-    expect(llmFeatureAvailability(true, true)).toEqual({ available: true });
-    expect(llmFeatureAvailability(false, true)).toEqual({
-      available: false,
-      reasonKey: "dataQuality.llm.disabledHint",
-    });
-    expect(llmFeatureAvailability(true, false)).toEqual({
-      available: false,
-      reasonKey: "dataQuality.llm.noPermission",
-    });
-    expect(llmFeatureAvailability(false, false)).toEqual({
-      available: false,
-      reasonKey: "dataQuality.llm.disabledHint",
-    });
   });
 });
 
@@ -125,6 +92,15 @@ describe("error copy", () => {
     ).toBe(Code.FailedPrecondition);
     expect(connectErrorCode(new Error("boom"))).toBe(Code.Unknown);
     expect(connectErrorCode("boom")).toBe(Code.Unknown);
+  });
+
+  it("reports no code when the error cannot be converted", () => {
+    const unconvertible = {
+      toString() {
+        throw new Error("cannot stringify");
+      },
+    };
+    expect(connectErrorCode(unconvertible)).toBeUndefined();
   });
 
   it("classifies the failures a person can act on", () => {
@@ -169,54 +145,16 @@ describe("error copy", () => {
     expect(
       explainErrorMessageKey(new ConnectError("oops", Code.Internal))
     ).toBe("dataQuality.llm.errors.generic");
+    // A status the copy has no specific sentence for is still a failure a person
+    // can read; it must not disappear.
+    expect(
+      explainErrorMessageKey(new ConnectError("cancelled", Code.Canceled))
+    ).toBe("dataQuality.llm.errors.generic");
     expect(explainErrorMessageKey(new Error("boom"))).toBe(
       "dataQuality.llm.errors.generic"
     );
     expect(explainErrorMessageKey(undefined)).toBe(
       "dataQuality.llm.errors.generic"
     );
-  });
-});
-
-describe("draft suggestion summary", () => {
-  it("summarises a rule draft and ignores label suggestions", () => {
-    const suggestion = create(QualitySuggestionSchema, {
-      name: "workspaces/ws/qualitySuggestions/s1",
-      kind: QualitySuggestionKind.RULE_DRAFT,
-      target: create(QualityTargetSchema, {
-        metaGuid: "inst1;db1;public;orders",
-        metaType: MetaType.TABLE,
-      }),
-      payload: {
-        payload: {
-          case: "rule",
-          value: {
-            title: "Orders should have rows",
-            rationale: "Fact table.",
-            severity: 2,
-            confidence: 0.8,
-            config: create(QualityRuleConfigSchema, {
-              config: {
-                case: "rowCount",
-                value: create(RowCountConfigSchema, { minRows: 1n }),
-              },
-            }),
-          },
-        },
-      },
-    });
-    expect(draftSuggestionSummary(suggestion)).toEqual({
-      title: "Orders should have rows",
-      typeKey: "dataQuality.ruleType.rowCount",
-      confidence: "80.0%",
-      rationale: "Fact table.",
-    });
-    expect(
-      draftSuggestionSummary(
-        create(QualitySuggestionSchema, {
-          kind: QualitySuggestionKind.LABEL,
-        })
-      )
-    ).toBeUndefined();
   });
 });

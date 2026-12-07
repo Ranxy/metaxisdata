@@ -49,23 +49,6 @@ export interface RuleFieldSchema {
   fields: RuleFieldSpec[];
 }
 
-export interface CommonFieldSpec {
-  /** "target" or "title" — not a config field. */
-  field: string;
-  labelKey: string;
-  required: true;
-}
-
-/** Fields every rule needs, whatever its type. */
-export const COMMON_REQUIRED_FIELDS: CommonFieldSpec[] = [
-  {
-    field: "target",
-    labelKey: "dataQuality.editor.targetTitle",
-    required: true,
-  },
-  { field: "title", labelKey: "dataQuality.editor.title", required: true },
-];
-
 /** The config fields of one rule type. */
 export const RULE_SCHEMAS: Record<number, RuleFieldSchema> = {
   [QualityRuleType.ROW_COUNT]: {
@@ -732,28 +715,6 @@ export function missingRequiredFields(
   return missing;
 }
 
-/** The first DOM id to focus for a missing top-level field. */
-export function missingFieldElementId(field: string): string {
-  if (field === "target") {
-    return "dq-target-select";
-  }
-  if (field === "title") {
-    return "dq-rule-title";
-  }
-  // The long-form fields keep their original ids (the editor tests and the
-  // browser focus path agree on them).
-  if (field === "sql") {
-    return "dq-config-sql";
-  }
-  if (field === "celExpression") {
-    return "dq-config-cel";
-  }
-  if (field === "expectedColumns") {
-    return "dq-config-expected-columns";
-  }
-  return `dq-field-${field}`;
-}
-
 // ---- compiled-SQL errors ----
 
 export interface ParsedRuleError {
@@ -784,11 +745,4 @@ export function parseRuleError(error: unknown): ParsedRuleError {
     sql: match[1]?.trim(),
     parameters: match[2]?.trim(),
   };
-}
-
-/** Whether the message smells like a bound-parameter problem. */
-export function isParameterError(message: string): boolean {
-  return /argument|parameter|placeholder|bind|type mismatch|expected \d+/i.test(
-    message
-  );
 }

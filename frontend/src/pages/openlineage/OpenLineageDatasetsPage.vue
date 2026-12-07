@@ -195,10 +195,7 @@ import {
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
-import {
-  listOpenLineageDatasets,
-  listOpenLineageFilterOptions,
-} from "@/api/openlineage";
+import { listOpenLineageDatasets } from "@/api/openlineage";
 import type {
   ActiveFilter,
   FilterCategory,
@@ -231,15 +228,16 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useErrorHandler } from "@/composables/useErrorHandler";
+import { useOpenLineageFacets } from "@/composables/useOpenLineageFacets";
 import { usePagedFetch } from "@/composables/usePagedFetch";
 import {
-  type ListOpenLineageFilterOptionsResponse,
   type OpenLineageDatasetResource,
   OpenLineageDatasetScope,
   type OpenLineageFilterOption,
 } from "@/types/proto-es/v1/openlineage_service_pb";
 import { formatDateTime } from "@/utils/datetime";
 import { guidToRouteParams } from "@/utils/guid";
+import { filtersToQuery } from "@/utils/queryFilters";
 
 const { t, locale } = useI18n();
 const route = useRoute();
@@ -250,8 +248,8 @@ const pageSize = ref(50);
 const columnLineageOnly = ref(route.query.columnLineageOnly === "true");
 const selectedDataset = ref<OpenLineageDatasetResource | null>(null);
 const isDetailDrawerOpen = ref(false);
-const facets = ref<ListOpenLineageFilterOptionsResponse | null>(null);
 const searchBar = ref<InstanceType<typeof AdvancedSearchBar> | null>(null);
+const { loadFacets } = useOpenLineageFacets();
 
 /**
  * A reload or a shared link carries whatever the filters last wrote. Reading
@@ -295,19 +293,6 @@ function scopeValue(): OpenLineageDatasetScope {
 
 // The server owns the dataset aggregate, so the filter menus ask it for the
 // values instead of reading them off the page of rows on screen.
-async function loadFacets(): Promise<ListOpenLineageFilterOptionsResponse | null> {
-  if (!facets.value) {
-    try {
-      facets.value = await listOpenLineageFilterOptions();
-    } catch (error) {
-      // The menus and the summary cards are an enhancement; a failure must not
-      // take the table down with it. Nothing is cached, so the next menu open
-      // retries.
-      handleError(error);
-    }
-  }
-  return facets.value;
-}
 
 function asFilterOptions(values: OpenLineageFilterOption[]) {
   return values.map((value) => ({ value: value.value, label: value.value }));
@@ -384,32 +369,7 @@ const columnLineageDatasetCount = computed(
 
 function handleFiltersUpdate(filters: ActiveFilter[]) {
   activeFilters.value = filters;
-  const nextQuery: Record<string, string> = {};
-
-  const nameFilter = filters.find((filter) => filter.type === "name");
-  if (nameFilter?.value) {
-    nextQuery.search = nameFilter.value;
-  }
-  const namespaceFilter = filters.find((filter) => filter.type === "namespace");
-  if (namespaceFilter?.value) {
-    nextQuery.namespace = namespaceFilter.value;
-  }
-  const integrationFilter = filters.find(
-    (filter) => filter.type === "integration"
-  );
-  if (integrationFilter?.value) {
-    nextQuery.integration = integrationFilter.value;
-  }
-  const sourceFilter = filters.find((filter) => filter.type === "source");
-  if (sourceFilter?.value) {
-    nextQuery.source = sourceFilter.value;
-  }
-  const scopeFilter = filters.find((filter) => filter.type === "scope");
-  if (scopeFilter?.value) {
-    nextQuery.scope = scopeFilter.value;
-  }
-
-  router.replace({ query: nextQuery });
+  router.replace({ query: filtersToQuery(filters) });
   void reset();
 }
 

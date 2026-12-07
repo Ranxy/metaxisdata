@@ -205,56 +205,6 @@ export const THRESHOLD_METRIC_RULE_TYPES: QualityRuleType[] = [
   QualityRuleType.SEGMENT_CHECK,
 ];
 
-/** One section of the rule-type select: an i18n group key and its types. */
-export interface RuleTypeGroup {
-  key: string;
-  types: QualityRuleType[];
-}
-
-/**
- * The editable rule types by family, in the order the editor lists them. Each
- * type appears in exactly one group.
- */
-export const RULE_TYPE_GROUPS: RuleTypeGroup[] = [
-  {
-    key: "dataQuality.ruleTypeGroup.count",
-    types: [
-      QualityRuleType.ROW_COUNT,
-      QualityRuleType.ROW_COUNT_CHANGE,
-      QualityRuleType.NULL_PERCENT,
-      QualityRuleType.GROUP_CHECK,
-      QualityRuleType.SEGMENT_CHECK,
-      QualityRuleType.FRESHNESS,
-    ],
-  },
-  {
-    key: "dataQuality.ruleTypeGroup.value",
-    types: [
-      QualityRuleType.UNIQUE,
-      QualityRuleType.UNIQUE_COMBINATION,
-      QualityRuleType.ACCEPTED_VALUES,
-      QualityRuleType.RANGE,
-      QualityRuleType.REGEX,
-      QualityRuleType.STRING_LENGTH,
-      QualityRuleType.CROSS_COLUMN,
-      QualityRuleType.REFERENTIAL_INTEGRITY,
-      QualityRuleType.STANDARD_CODE,
-    ],
-  },
-  {
-    key: "dataQuality.ruleTypeGroup.aggregate",
-    types: [QualityRuleType.AGGREGATE, QualityRuleType.CROSS_TABLE],
-  },
-  {
-    key: "dataQuality.ruleTypeGroup.structure",
-    types: [
-      QualityRuleType.SCHEMA_DRIFT,
-      QualityRuleType.CUSTOM_SQL,
-      QualityRuleType.CEL_EXPRESSION,
-    ],
-  },
-];
-
 /**
  * Views and materialized views have no separate registry column rows, so only
  * table-level rules run against them. Mirrors
@@ -1026,32 +976,6 @@ export function columnsForConfig(form: RuleFormState): string[] {
     default:
       return [];
   }
-}
-
-/**
- * Fills in an expected column's nullability from the target's current columns,
- * by exact column name. A row whose nullability is already explicit is left
- * alone; an unmatched name keeps it unset, so the rule does not judge a column
- * it cannot see. The editor runs this after loading a rule so a save writes
- * explicit values instead of a snapshot that re-judges as drift.
- */
-export function resolveExpectedColumnNullability(
-  expectedColumns: SchemaDriftColumnForm[] | undefined,
-  targetColumns: readonly TargetColumnDetail[]
-): SchemaDriftColumnForm[] | undefined {
-  if (expectedColumns === undefined) {
-    return undefined;
-  }
-  const byName = new Map(
-    targetColumns.map((column) => [column.name, column.nullable])
-  );
-  return expectedColumns.map((column) => {
-    if (column.nullable !== undefined) {
-      return column;
-    }
-    const nullable = byName.get(column.name);
-    return nullable === undefined ? column : { ...column, nullable };
-  });
 }
 
 // ---- form → proto ----
