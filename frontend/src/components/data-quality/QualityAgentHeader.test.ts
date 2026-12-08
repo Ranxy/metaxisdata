@@ -2,11 +2,13 @@ import { create } from "@bufbuild/protobuf";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { h } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import { i18n } from "@/locales";
 import { useAuthStore } from "@/store/modules/auth";
 import { UserSchema } from "@/types/proto-es/v1/user_service_pb";
+import QualityAgentBreadcrumb from "./QualityAgentBreadcrumb.vue";
 import QualityAgentHeader from "./QualityAgentHeader.vue";
 
 const mocks = vi.hoisted(() => ({ getDebugConfig: vi.fn() }));
@@ -14,18 +16,21 @@ const mocks = vi.hoisted(() => ({ getDebugConfig: vi.fn() }));
 vi.mock("@/api/setting", () => ({ getDebugConfig: mocks.getDebugConfig }));
 
 const Dummy = { template: "<div />" };
+/** What the header's callers may fill in; one of them passes its own trail. */
+type HeaderSlots = NonNullable<Parameters<typeof mount>[1]>["slots"];
 const AGENT = "workspaces/ws-1/qualityAgents/agent-1";
 let pinia = createPinia();
 
 /**
  * The header's contract is about position, not copy: the trail, the heading and
- * the view strip always render in that order, so the strip cannot move when a
- * view is swapped. The assertions below therefore compare DOM order rather than
- * matching localized strings.
+ * the view strip share one row, so the strip cannot move when a view is
+ * swapped, and only a view's own explanation may take a line below it. The
+ * assertions below compare DOM position rather than matching localized strings.
  */
 async function mountHeader(
   active: "conversation" | "sessions" | "usage" | "drafts" | "debug" = "usage",
-  props: { hint?: string; title?: string } = {}
+  props: { hint?: string; title?: string } = {},
+  slots: HeaderSlots = {}
 ) {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -62,6 +67,7 @@ async function mountHeader(
   await router.isReady();
   const wrapper = mount(QualityAgentHeader, {
     props: { agentName: AGENT, agentLabel: "rece", active, ...props },
+    slots,
     global: { plugins: [router, i18n, pinia] },
   });
   await flushPromises();
@@ -90,23 +96,32 @@ beforeEach(() => {
 });
 
 describe("QualityAgentHeader", () => {
-  it("renders the trail, the agent heading and the view strip in one fixed order", async () => {
+  it("keeps the trail, the agent heading and the view strip on one row", async () => {
     const wrapper = await mountHeader("usage", { hint: "Token usage." });
 
     // The heading reads as the agent, with the view announced after it so the
     // page outline still says which view this is.
-    const headingText = wrapper.get("h1");
-    expect(headingText.text()).toContain("rece");
-    expect(headingText.get(".sr-only").text()).toContain("Usage");
+    const heading = wrapper.get("h1");
+    expect(heading.text()).toContain("rece");
+    expect(heading.get(".sr-only").text()).toContain("Usage");
 
     const [trail, strip] = wrapper.findAll("nav").map((nav) => nav.element);
-    const heading = wrapper.get("h1").element;
-    const hint = wrapper.get("p").element;
     expect(trail).toBeDefined();
     expect(strip).toBeDefined();
-    expect(follows(heading, trail as Element)).toBe(true);
-    expect(follows(strip as Element, heading)).toBe(true);
-    expect(follows(hint, strip as Element)).toBe(true);
+
+    // One row, not the trail row plus the title row plus the strip row it used
+    // to take: a layout that gives the trail or the strip its own line fails
+    // every assertion below.
+    const row = wrapper.get("header > div").element;
+    expect(row.contains(trail as Element)).toBe(true);
+    expect(row.contains(strip as Element)).toBe(true);
+    expect(follows(heading.element, trail as Element)).toBe(true);
+    expect(follows(strip as Element, heading.element)).toBe(true);
+
+    // The view's explanation is a sentence under the row, not a third row of
+    // chrome above the content.
+    const hint = wrapper.get("header > p");
+    expect(follows(hint.element, row)).toBe(true);
 
     // The active view is announced on the strip, not in the heading.
     const current = wrapper.get('a[aria-current="page"]');
@@ -116,16 +131,38 @@ describe("QualityAgentHeader", () => {
     wrapper.unmount();
   });
 
-  it("keeps the agent as the heading while a view opens one record", async () => {
-    const wrapper = await mountHeader("sessions", {
-      hint: "stock-alert · public.stock_alert",
-      title: "stock-alert",
-    });
+  it("names only the levels above the heading, so the agent is not said twice", async () => {
+    const wrapper = await mountHeader("usage");
+    const trail = wrapper.findAll("nav")[0];
+    expect(trail?.text()).toBe("Quality agents");
+    expect(trail?.text()).not.toContain("rece");
+    wrapper.unmount();
+  });
+
+  it("heads a page that opens one record with the record, under the agent's trail", async () => {
+    const wrapper = await mountHeader(
+      "sessions",
+      { hint: "public.stock_alert · read only", title: "stock-alert" },
+      {
+        breadcrumb: h(QualityAgentBreadcrumb, {
+          agentName: AGENT,
+          agentLabel: "rece",
+          variant: "session",
+        }),
+      }
+    );
 
     // `title` is the override for that page; without it the agent stays the
     // heading, which is what keeps the strip under an agent-level identity.
     expect(wrapper.get("h1").text()).toContain("stock-alert");
-    expect(wrapper.get("p").text()).toContain("stock-alert");
+    expect(wrapper.get("header > p").text()).toContain("public.stock_alert");
+
+    // The trail now ends at the team the record belongs to: the record itself
+    // is the heading, so repeating it as a crumb would say it twice.
+    const trail = wrapper.findAll("nav")[0];
+    expect(trail?.text()).toContain("rece");
+    expect(trail?.text()).toContain("Team");
+    expect(trail?.text()).not.toContain("stock-alert");
     wrapper.unmount();
 
     const fallback = await mountHeader("sessions");

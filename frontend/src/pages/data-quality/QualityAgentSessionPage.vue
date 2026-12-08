@@ -1,11 +1,13 @@
 <template>
   <div class="flex h-full min-h-0 flex-col gap-3">
     <!-- The identity block and tab strip every agent view carries. This page
-         opens one subagent, so its trail and heading replace the agent's. -->
+         opens one subagent, so the record, not the agent, is the heading; its
+         trail names the agent and the team it belongs to. -->
     <QualityAgentHeader
       :agent-name="agentName"
       :agent-label="agentLabel"
       active="sessions"
+      :title="pageTitle"
       :hint="sessionHint"
     >
       <template #breadcrumb>
@@ -13,7 +15,6 @@
           :agent-name="agentName"
           :agent-label="agentLabel"
           variant="session"
-          :session-label="session ? agentSessionTargetName(session) : ''"
         />
       </template>
       <template #status>
@@ -372,7 +373,6 @@ import {
   agentSessionModeVariant,
   agentSessionStateKey,
   agentSessionStateVariant,
-  agentSessionTargetName,
   agentSessionTargetPath,
   lastTranscriptSeq,
   mergeTranscriptMessages,
@@ -483,8 +483,8 @@ const agentLabel = computed(() => agent.value?.displayName || agentId.value);
 const sessionsRoute = computed(() =>
   qualityAgentSessionsRoute(agentName.value)
 );
-// What this page is and who can act on it: the record's name, then the read-only
-// rule, as readable text under the view strip (a tooltip is hover-only).
+// What this page is and who can act on it: the record's target path, then the
+// read-only rule. The record's own name is the heading, so it is not repeated.
 const sessionHint = computed(() => {
   const current = session.value;
   if (!current) {
@@ -496,9 +496,7 @@ const sessionHint = computed(() => {
       : t("qualityAgent.subagentBanner", {
           agent: agentLabel.value,
         });
-  return [pageTitle.value, agentSessionTargetPath(current), readOnly].join(
-    " · "
-  );
+  return [agentSessionTargetPath(current), readOnly].join(" · ");
 });
 
 const canManage = computed(() =>
