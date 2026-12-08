@@ -8907,6 +8907,14 @@ export declare type QualityAgentAsk = Message<"metaxisdata.v1.QualityAgentAsk"> 
    * @generated from field: repeated metaxisdata.v1.QualityAgentAnswer answers = 18;
    */
   answers: QualityAgentAnswer[];
+
+  /**
+   * The checks the ask's requests name, resolved from their work items so the owner can open the
+   * check a question is about instead of reading a resource name in the prose.
+   *
+   * @generated from field: repeated metaxisdata.v1.QualityAgentCheckRef check_refs = 19;
+   */
+  checkRefs: QualityAgentCheckRef[];
 };
 
 /**
@@ -9128,6 +9136,47 @@ export declare type QualityAgentFieldPatch = Message<"metaxisdata.v1.QualityAgen
 export declare const QualityAgentFieldPatchSchema: GenMessage<QualityAgentFieldPatch>;
 
 /**
+ * QualityAgentCheckRef is the readable identity of one check an owner-facing row is about: a work
+ * item, one write, or a question. The rows store the check's numeric row id, so the service resolves
+ * it here and no reader is handed an internal id.
+ *
+ * @generated from message metaxisdata.v1.QualityAgentCheckRef
+ */
+export declare type QualityAgentCheckRef = Message<"metaxisdata.v1.QualityAgentCheckRef"> & {
+  /**
+   * The public citation number an owner writes as #3501.
+   *
+   * @generated from field: int64 number = 1;
+   */
+  number: bigint;
+
+  /**
+   * @generated from field: string title = 2;
+   */
+  title: string;
+
+  /**
+   * Format: workspaces/{workspace}/qualityRules/{quality_rule}
+   *
+   * @generated from field: string rule = 3;
+   */
+  rule: string;
+
+  /**
+   * Where the check's target lived when the check was saved.
+   *
+   * @generated from field: metaxisdata.v1.QualityTargetPath path = 4;
+   */
+  path?: QualityTargetPath;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityAgentCheckRef.
+ * Use `create(QualityAgentCheckRefSchema)` to create a new message.
+ */
+export declare const QualityAgentCheckRefSchema: GenMessage<QualityAgentCheckRef>;
+
+/**
  * QualityAgentCase is one durable work item: a check the agent could not settle by itself, the
  * failure class that explains why, and the state the next wake resumes from. It is not the issue
  * ledger — a FAIL is a conclusion about the data and becomes an issue, while a check that cannot
@@ -9156,7 +9205,7 @@ export declare type QualityAgentCase = Message<"metaxisdata.v1.QualityAgentCase"
   target?: QualityTarget;
 
   /**
-   * Format: qualityRules/{rule}; empty for a target-level case.
+   * Format: workspaces/{workspace}/qualityRules/{quality_rule}; empty for a target-level case.
    *
    * @generated from field: string check = 4;
    */
@@ -9232,6 +9281,11 @@ export declare type QualityAgentCase = Message<"metaxisdata.v1.QualityAgentCase"
    * @generated from field: google.protobuf.Timestamp update_time = 15;
    */
   updateTime?: Timestamp;
+
+  /**
+   * @generated from field: metaxisdata.v1.QualityAgentCheckRef check_ref = 16;
+   */
+  checkRef?: QualityAgentCheckRef;
 };
 
 /**
@@ -9330,7 +9384,8 @@ export declare type QualityAgentCaseAction = Message<"metaxisdata.v1.QualityAgen
   case: string;
 
   /**
-   * Format: qualityRules/{rule}; empty when the check has since been hard-deleted.
+   * Format: workspaces/{workspace}/qualityRules/{quality_rule}; empty when the check has since
+   * been hard-deleted.
    *
    * @generated from field: string check = 4;
    */
@@ -9373,14 +9428,7 @@ export declare type QualityAgentCaseAction = Message<"metaxisdata.v1.QualityAgen
   execution: string;
 
   /**
-   * The failure class the verb acted on, e.g. CONFIG_VALUE_INVALID.
-   *
-   * @generated from field: string class = 11;
-   */
-  class: string;
-
-  /**
-   * The action's own note: the requested control action, or the field the run diagnosed.
+   * The action's own note; only a CONTROL carries one (the requested control action).
    *
    * @generated from field: string reason = 12;
    */
@@ -9390,6 +9438,11 @@ export declare type QualityAgentCaseAction = Message<"metaxisdata.v1.QualityAgen
    * @generated from field: google.protobuf.Timestamp create_time = 13;
    */
   createTime?: Timestamp;
+
+  /**
+   * @generated from field: metaxisdata.v1.QualityAgentCheckRef check_ref = 14;
+   */
+  checkRef?: QualityAgentCheckRef;
 };
 
 /**

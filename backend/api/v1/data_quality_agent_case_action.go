@@ -52,11 +52,30 @@ func (s *DataQualityService) ListQualityAgentCaseActions(ctx context.Context, re
 		return nil, err
 	}
 	response := &v1pb.ListQualityAgentCaseActionsResponse{NextPageToken: nextPageToken}
+	checkRefs := s.qualityAgentCheckRefs(ctx, workspaceID, qualityAgentCaseActionRuleIDs(page))
 	for _, action := range page {
+		var checkRef *v1pb.QualityAgentCheckRef
+		if action.RuleID != nil {
+			checkRef = checkRefs[*action.RuleID]
+		}
 		response.QualityAgentCaseActions = append(response.QualityAgentCaseActions,
-			convertQualityAgentCaseActionToV1(workspaceID, agent.ResourceID, action))
+			convertQualityAgentCaseActionToV1(workspaceID, agent.ResourceID, action, checkRef))
 	}
 	return connect.NewResponse(response), nil
+}
+
+// qualityAgentCaseActionRuleIDs collects the distinct checks a page of writes names.
+func qualityAgentCaseActionRuleIDs(actions []*store.QualityAgentCaseActionMessage) []int64 {
+	ids := make([]int64, 0, len(actions))
+	seen := make(map[int64]bool, len(actions))
+	for _, action := range actions {
+		if action == nil || action.RuleID == nil || seen[*action.RuleID] {
+			continue
+		}
+		seen[*action.RuleID] = true
+		ids = append(ids, *action.RuleID)
+	}
+	return ids
 }
 
 // caseActionCaseFilter resolves the optional work-item filter. A case that is not this agent's is
@@ -90,9 +109,9 @@ func caseResourceID(name string) string {
 	return trimmed
 }
 
-// convertQualityAgentCaseActionToV1 renders one ledger row. The check and the execution are named by
-// their resource ids so the activity view links to them without a second read.
-func convertQualityAgentCaseActionToV1(workspaceID, agentResourceID string, action *store.QualityAgentCaseActionMessage) *v1pb.QualityAgentCaseAction {
+// convertQualityAgentCaseActionToV1 renders one ledger row. The check and the run are named by the
+// resource names the caller resolved, so a timeline never prints a row id.
+func convertQualityAgentCaseActionToV1(workspaceID, agentResourceID string, action *store.QualityAgentCaseActionMessage, checkRef *v1pb.QualityAgentCheckRef) *v1pb.QualityAgentCaseAction {
 	if action == nil {
 		return nil
 	}
@@ -104,18 +123,18 @@ func convertQualityAgentCaseActionToV1(workspaceID, agentResourceID string, acti
 		Field:        action.Field,
 		FromRevision: action.FromRevision,
 		ToRevision:   action.ToRevision,
-		Class:        action.Reason,
 		Reason:       action.Reason,
 		CreateTime:   timestamppb.New(action.CreatedAt),
 	}
 	if action.CaseID != nil {
 		view.Case = common.FormatWorkspace(workspaceID) + "/qualityAgentCases/" + strconv.FormatInt(*action.CaseID, 10)
 	}
-	if action.RuleID != nil {
-		view.Check = "qualityRules/" + strconv.FormatInt(*action.RuleID, 10)
+	if checkRef != nil {
+		view.Check = checkRef.GetRule()
+		view.CheckRef = checkRef
 	}
 	if action.ExecutionID != nil {
-		view.Execution = "qualityExecutions/" + strconv.FormatInt(*action.ExecutionID, 10)
+		view.Execution = qualityAgentExecutionName(workspaceID, *action.ExecutionID)
 	}
 	return view
 }

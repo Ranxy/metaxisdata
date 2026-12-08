@@ -1898,6 +1898,10 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.v1.QualityAgentCheckRef"><span class="badge">M</span>QualityAgentCheckRef</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.QualityAgentFieldPatch"><span class="badge">M</span>QualityAgentFieldPatch</a>
                 </li>
               
@@ -23348,6 +23352,14 @@ the question was written into. </p></td>
                   <td><p>The owner&#39;s structured answers; empty until the ask is answered. </p></td>
                 </tr>
               
+                <tr>
+                  <td>check_refs</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentCheckRef">QualityAgentCheckRef</a></td>
+                  <td>repeated</td>
+                  <td><p>The checks the ask&#39;s requests name, resolved from their work items so the owner can open the
+check a question is about instead of reading a resource name in the prose. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -23479,7 +23491,7 @@ diagnostic, so the ceiling is per check rather than per agent. </p></td>
                   <td>check</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>Format: qualityRules/{rule}; empty for a target-level case. </p></td>
+                  <td><p>Format: workspaces/{workspace}/qualityRules/{quality_rule}; empty for a target-level case. </p></td>
                 </tr>
               
                 <tr>
@@ -23561,6 +23573,13 @@ sleeping until the session&#39;s idle cadence. </p></td>
                   <td><p> </p></td>
                 </tr>
               
+                <tr>
+                  <td>check_ref</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentCheckRef">QualityAgentCheckRef</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -23604,7 +23623,8 @@ belonged to no work item (an owner-requested run). </p></td>
                   <td>check</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>Format: qualityRules/{rule}; empty when the check has since been hard-deleted. </p></td>
+                  <td><p>Format: workspaces/{workspace}/qualityRules/{quality_rule}; empty when the check has since
+been hard-deleted. </p></td>
                 </tr>
               
                 <tr>
@@ -23650,17 +23670,10 @@ belonged to no work item (an owner-requested run). </p></td>
                 </tr>
               
                 <tr>
-                  <td>class</td>
-                  <td><a href="#string">string</a></td>
-                  <td></td>
-                  <td><p>The failure class the verb acted on, e.g. CONFIG_VALUE_INVALID. </p></td>
-                </tr>
-              
-                <tr>
                   <td>reason</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The action&#39;s own note: the requested control action, or the field the run diagnosed. </p></td>
+                  <td><p>The action&#39;s own note; only a CONTROL carries one (the requested control action). </p></td>
                 </tr>
               
                 <tr>
@@ -23668,6 +23681,58 @@ belonged to no work item (an owner-requested run). </p></td>
                   <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
                   <td></td>
                   <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>check_ref</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentCheckRef">QualityAgentCheckRef</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.QualityAgentCheckRef">QualityAgentCheckRef</h3>
+        <p>QualityAgentCheckRef is the readable identity of one check an owner-facing row is about: a work</p><p>item, one write, or a question. The rows store the check's numeric row id, so the service resolves</p><p>it here and no reader is handed an internal id.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>number</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p>The public citation number an owner writes as #3501. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>title</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>rule</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityRules/{quality_rule} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>path</td>
+                  <td><a href="#metaxisdata.v1.QualityTargetPath">QualityTargetPath</a></td>
+                  <td></td>
+                  <td><p>Where the check&#39;s target lived when the check was saved. </p></td>
                 </tr>
               
             </tbody>

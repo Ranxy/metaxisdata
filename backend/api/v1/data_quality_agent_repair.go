@@ -360,14 +360,6 @@ func plannedExecutionID(name string) *int64 {
 	return nil
 }
 
-// ledgerClass is the failure class a ledger row records, which is why the write was made at all.
-func ledgerClass(diagnosis *dataquality.Diagnosis) string {
-	if diagnosis == nil {
-		return ""
-	}
-	return string(diagnosis.Class)
-}
-
 // caseActionLedger builds the ledger row every verb shares: who acted, on which check, in which
 // target, for which case.
 func caseActionLedger(openCase *store.QualityAgentCaseMessage, agent *store.QualityAgentMessage, rule *store.QualityRuleMessage) *store.QualityAgentCaseActionMessage {
@@ -630,7 +622,6 @@ func (s *DataQualityService) ReviseAgentField(ctx context.Context, agentPrincipa
 	entry.Action = store.QualityAgentCaseActionRevise
 	entry.Field = field
 	entry.ToRevision = updated.Revision
-	entry.Reason = ledgerClass(diagnosis)
 	// The repair is only a repair once a run proves it. The run is planned before the case moves, so
 	// the next batch verifies it; when planning fails the case still moves, because the check's next
 	// scheduled run verifies it just the same.
@@ -822,7 +813,6 @@ func (s *DataQualityService) ProposeAgentRevision(ctx context.Context, agentPrin
 	entry := caseActionLedger(openCase, agent, rule)
 	entry.Action = store.QualityAgentCaseActionPropose
 	entry.Field = field
-	entry.Reason = ledgerClass(diagnosis)
 	s.recordAgentCaseAction(ctx, entry)
 	reason := "the agent proposed " + field + " = " + value + "; a person decides whether to apply it"
 	_, applied, caseErr := s.store.UpdateQualityAgentCaseState(ctx, openCase.ResourceID,

@@ -58,10 +58,14 @@ func TestConvertCoordinationRowsNamesTheirRelations(t *testing.T) {
 		CreatedAt:             now,
 		UpdatedAt:             now,
 	}, map[int64]string{conversation: "lead4"}, []*store.QualityAgentRequestMessage{
-		{TargetGUID: "inst;db;;orders", TargetType: storepb.MetaType_TABLE},
-		{TargetGUID: "inst;db;;orders", TargetType: storepb.MetaType_TABLE},
-		{TargetGUID: "inst;db;;users", TargetType: storepb.MetaType_TABLE},
-	})
+		{TargetGUID: "inst;db;;orders", TargetType: storepb.MetaType_TABLE, CaseResourceID: "c1"},
+		{TargetGUID: "inst;db;;orders", TargetType: storepb.MetaType_TABLE, CaseResourceID: "c1"},
+		{TargetGUID: "inst;db;;users", TargetType: storepb.MetaType_TABLE, CaseResourceID: "c2"},
+	}, []*v1pb.QualityAgentCheckRef{{
+		Number: 3501,
+		Title:  "performed_at must be recent and not in the future",
+		Rule:   "workspaces/ws/qualityRules/r460",
+	}})
 	require.Equal(t, "workspaces/ws/qualityAgentAsks/a1", ask.GetName())
 	require.Equal(t, "workspaces/ws/qualityAgents/agent1", ask.GetAgent())
 	require.Equal(t, "workspaces/ws/qualityAgentSessions/lead4", ask.GetConversation())
@@ -73,6 +77,9 @@ func TestConvertCoordinationRowsNamesTheirRelations(t *testing.T) {
 	require.Len(t, ask.GetTargets(), 3, "the ask's own target is added before the requests")
 	require.Equal(t, "audit", ask.GetTargets()[0].GetPath().GetObject())
 	require.Equal(t, "orders", ask.GetTargets()[1].GetPath().GetObject())
+	require.Len(t, ask.GetCheckRefs(), 1, "the checks the ask's requests name travel with it")
+	require.EqualValues(t, 3501, ask.GetCheckRefs()[0].GetNumber())
+	require.Equal(t, "workspaces/ws/qualityRules/r460", ask.GetCheckRefs()[0].GetRule())
 
 	request := convertQualityAgentRequestToV1("ws", "agent1", &store.QualityAgentRequestMessage{
 		ResourceID:      "r1",

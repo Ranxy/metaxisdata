@@ -276,6 +276,9 @@ type FindQualityAgentCaseMessage struct {
 	// TargetGUID scopes the list to one target, which is how a decision card is rebuilt from the
 	// work items still open on it.
 	TargetGUID *string
+	// ResourceIDs reads several work items by resource id; a request names its case that way, and
+	// resolving a page of requests would otherwise be one read per row.
+	ResourceIDs []string
 	// States restricts the lifecycle; an empty slice lists every state, closed ones included.
 	States []QualityAgentCaseState
 	Limit  int
@@ -357,6 +360,10 @@ func (s *Store) ListQualityAgentCases(ctx context.Context, find *FindQualityAgen
 	if find.TargetGUID != nil {
 		args = append(args, *find.TargetGUID)
 		where += " AND target_guid = $" + strconv.Itoa(len(args))
+	}
+	if len(find.ResourceIDs) > 0 {
+		args = append(args, pq.Array(find.ResourceIDs))
+		where += " AND resource_id = ANY($" + strconv.Itoa(len(args)) + ")"
 	}
 	if len(find.States) > 0 {
 		states := make([]int16, 0, len(find.States))
