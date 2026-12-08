@@ -22,8 +22,9 @@
       />
 
       <div class="shrink-0">
-        <AuditLogsDateRangePicker
+        <DateRangePicker
           v-model="dateRange"
+          :label="t('auditLogs.created')"
           @apply="refreshLogs"
         />
       </div>
@@ -275,12 +276,12 @@ import { useI18n } from "vue-i18n";
 import { listAuditLogs } from "@/api/audit";
 import { listAll } from "@/api/list";
 import { batchGetUsers, listAllUsers } from "@/api/user";
-import AuditLogsDateRangePicker from "@/components/audit/AuditLogsDateRangePicker.vue";
 import AdvancedSearchBar, {
   type ActiveFilter,
   type FilterCategory,
   type FilterOption,
 } from "@/components/common/AdvancedSearchBar.vue";
+import DateRangePicker from "@/components/common/DateRangePicker.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import PageState from "@/components/common/PageState.vue";
 import TablePager from "@/components/common/TablePager.vue";

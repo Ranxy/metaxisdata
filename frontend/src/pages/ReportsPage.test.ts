@@ -1,8 +1,10 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { CalendarDate } from "@internationalized/date";
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
+import DateRangePicker from "@/components/common/DateRangePicker.vue";
 import { Badge } from "@/components/ui/badge";
 import { i18n } from "@/locales";
 import { QualityAgentSchema } from "@/types/proto-es/v1/data_quality_service_pb";
@@ -13,6 +15,7 @@ import {
   ReportSource,
   ReportViewer,
 } from "@/types/proto-es/v1/report_service_pb";
+import { dateRangeBound } from "@/utils/dateRange";
 import ReportsPage from "./ReportsPage.vue";
 
 const mocks = vi.hoisted(() => ({
@@ -167,6 +170,50 @@ describe("ReportsPage", () => {
     expect(wrapper.text()).toContain(
       "Reports an agent publishes for you appear here."
     );
+    wrapper.unmount();
+  });
+  it("queries the create time window the reader applies, and says the window is why it is empty", async () => {
+    const wrapper = await mountPage();
+    mocks.listReports.mockClear();
+    mocks.listReports.mockResolvedValue({ items: [], nextPageToken: "" });
+
+    const range = {
+      start: new CalendarDate(2026, 11, 1),
+      end: new CalendarDate(2026, 11, 7),
+    };
+    wrapper.findComponent(DateRangePicker).vm.$emit("update:modelValue", range);
+    await flushPromises();
+
+    const options = mocks.listReports.mock.lastCall?.[0];
+    expect(options?.startTime).toEqual(
+      timestampFromDate(new Date(dateRangeBound(range.start, "start")))
+    );
+    expect(options?.endTime).toEqual(
+      timestampFromDate(new Date(dateRangeBound(range.end, "end")))
+    );
+    expect(wrapper.text()).toContain("No reports in this range");
+    wrapper.unmount();
+  });
+
+  it("drops the window when the reader clears the range", async () => {
+    const wrapper = await mountPage();
+    const picker = wrapper.findComponent(DateRangePicker);
+    picker.vm.$emit("update:modelValue", {
+      start: new CalendarDate(2026, 11, 1),
+      end: new CalendarDate(2026, 11, 7),
+    });
+    await flushPromises();
+    mocks.listReports.mockClear();
+
+    picker.vm.$emit("update:modelValue", {
+      start: undefined,
+      end: undefined,
+    });
+    await flushPromises();
+
+    const options = mocks.listReports.mock.lastCall?.[0];
+    expect(options?.startTime).toBeUndefined();
+    expect(options?.endTime).toBeUndefined();
     wrapper.unmount();
   });
 });

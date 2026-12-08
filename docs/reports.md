@@ -10,6 +10,8 @@ A **report** is a durable document: a title, a format and the exact bytes a qual
 - **Shared with me** — reports another person shared with you directly, with a group you belong to, or with the whole workspace.
 - **By agent** — one agent's reports, including its scheduled patrol reports.
 
+The list is ordered newest first and can be narrowed to the window in which a report was created: one day, or a range of days. The window applies to all three views, and an empty result says the window is why.
+
 The same report appears as a card in the quality agent's conversation; clicking the card opens the same page.
 
 ## Reading a report

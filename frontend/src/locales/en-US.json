@@ -76,8 +76,6 @@
   },
   "auditLogs": {
     "actions": "Actions",
-    "applyDateRange": "Apply range",
-    "clearDateRange": "Clear range",
     "created": "Created",
     "detailDescription": "The request, response and service data recorded for this call.",
     "detailTitle": "Audit Log Details",
@@ -164,8 +162,6 @@
     "response": "Response",
     "scopeWorkspace": "Workspace",
     "searchPlaceholder": "Search by event name...",
-    "selectDateRange": "Select date range",
-    "selectDateRangeHint": "Choose a start and end date from the calendar",
     "serviceData": "Service Data",
     "severity": "Severity",
     "severityError": "Error",
@@ -201,6 +197,12 @@
     "copied": "Copied!",
     "copy": "Copy",
     "create": "Create",
+    "dateRange": {
+      "apply": "Apply range",
+      "clear": "Clear range",
+      "hint": "Choose a start and end date from the calendar",
+      "placeholder": "Select date range"
+    },
     "delete": "Delete",
     "details": "Details",
     "edit": "Edit",
@@ -3904,8 +3906,12 @@
     "emptyAgentTitle": "No reports from this agent",
     "emptyOwnedDescription": "Reports an agent publishes for you appear here.",
     "emptyOwnedTitle": "No reports yet",
+    "emptyRangeDescription": "Widen the date range, or clear it to see every report.",
+    "emptyRangeTitle": "No reports in this range",
     "emptySharedDescription": "Reports another member or the whole workspace shares with you appear here.",
     "emptySharedTitle": "Nothing shared with you yet",
+    "filterCreated": "Created",
+    "filterCreatedHint": "Pick the day or the window the reports were created in",
     "format": {
       "download": "Download",
       "html": "HTML",
