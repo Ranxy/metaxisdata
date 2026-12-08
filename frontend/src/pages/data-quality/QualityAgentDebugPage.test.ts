@@ -272,8 +272,12 @@ describe("QualityAgentDebugPage", () => {
     expect(text).toContain("Thinking");
     expect(text).toContain("I will inspect the orders.");
     expect(text).toContain("list_issues");
-    // The rail names the run and the switch rather than the product copy.
-    expect(text).toContain("Lead agent debug view");
+    // The page header carries the identity and the switch; the rail holds the
+    // facts and the transcript, not a second title.
+    const heading = wrapper.get("h1");
+    expect(heading.text()).toContain("Quality agent");
+    expect(heading.get(".sr-only").text()).toContain("Debug");
+    expect(text).toContain("Debug mode on");
     expect(text).toContain("Lead session");
     expect(text).toContain("test-model");
   });

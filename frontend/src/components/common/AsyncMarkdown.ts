@@ -1,4 +1,12 @@
-import { type Component, defineAsyncComponent, defineComponent, h } from "vue";
+import {
+  type Component,
+  defineAsyncComponent,
+  defineComponent,
+  h,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+} from "vue";
 import { useI18n } from "vue-i18n";
 
 /** A quiet placeholder while the renderer's chunk downloads. */
@@ -92,11 +100,74 @@ async function buildMarkdownRenderer(): Promise<Component> {
       content: { type: String, default: "" },
       final: { type: Boolean, default: false },
       mode: { type: String, default: undefined },
+      // Opt-in: a reply is content inside a page that already has its own
+      // heading, so its headings move one level down. A document surface (a
+      // report body) prepares its own levels and must not be shifted again.
+      demoteHeadings: { type: Boolean, default: false },
     },
     setup(props, { attrs }) {
+      const root = ref<{ $el?: Element } | null>(null);
+      let observer: MutationObserver | null = null;
+
+      // markstream-vue renders, for every column boundary of every table, a
+      // transparent 8x44 `<button class="table-node__resize-handle"
+      // aria-label="Resize columns N and N+1">` that only appears on hover and
+      // only responds to pointer events. It is a mouse affordance, but it is
+      // focusable: a transcript with a few tables put dozens of invisible stops
+      // between the page and the composer (measured: 39 stops, composer 149th
+      // of 165). The renderer offers no switch for it and the handles are its
+      // own DOM, so the subtree it produced is marked as decoration instead —
+      // by class name, which a bump could rename; `tableFocus.test.ts` renders
+      // a real table so the rename fails a test rather than silently returning
+      // the stops.
+      // In a chat bubble the reply is content inside the page, not the page: a
+      // report that starts with "# Heading" would otherwise contribute a second
+      // h1 and a flat outline to the screen. `aria-level` shifts the announced
+      // level one step down while the element keeps its size and its heading
+      // semantics, so the reply is still navigable by heading.
+      const demoteHeadings = (element: Element) => {
+        for (const heading of element.querySelectorAll(
+          "h1, h2, h3, h4, h5, h6"
+        )) {
+          const level = Number(heading.tagName.slice(1));
+          heading.setAttribute("role", "heading");
+          heading.setAttribute("aria-level", String(Math.min(level + 1, 6)));
+        }
+      };
+
+      const decorateRenderedTree = () => {
+        const element = root.value?.$el;
+        if (!(element instanceof Element)) {
+          return;
+        }
+        for (const handle of element.querySelectorAll(
+          "button.table-node__resize-handle"
+        )) {
+          handle.setAttribute("tabindex", "-1");
+          handle.setAttribute("aria-hidden", "true");
+        }
+        if (props.demoteHeadings) {
+          demoteHeadings(element);
+        }
+      };
+
+      onMounted(() => {
+        decorateRenderedTree();
+        const element = root.value?.$el;
+        if (!(element instanceof Element)) {
+          return;
+        }
+        observer = new MutationObserver(decorateRenderedTree);
+        // Attribute changes are not observed, so the marking below cannot
+        // re-trigger the observer.
+        observer.observe(element, { childList: true, subtree: true });
+      });
+      onBeforeUnmount(() => observer?.disconnect());
+
       return () =>
         h(markdown.default, {
           ...attrs,
+          ref: root,
           content: props.content,
           final: props.final,
           mode: props.mode,

@@ -19,6 +19,7 @@
       <AsyncMarkdown
         v-if="question.header"
         mode="chat"
+            demote-headings
         :content="question.question"
         :final="true"
         class="text-sm"
@@ -26,6 +27,7 @@
       <AsyncMarkdown
         v-else
         mode="chat"
+            demote-headings
         :content="question.question"
         :final="true"
         class="text-xs text-muted-foreground"
@@ -44,6 +46,7 @@
           v-for="value in valuesFor(question.id)"
           :key="value"
           variant="secondary"
+          class="max-w-full whitespace-normal break-words text-left"
         >
           {{ value }}
         </Badge>

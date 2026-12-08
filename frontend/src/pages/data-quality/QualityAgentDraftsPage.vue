@@ -1,16 +1,11 @@
 <template>
-  <div class="space-y-4">
-    <PageHeader
-      :title="t('qualityAgent.draftsTitle')"
-      :description="t('qualityAgent.draftsHint')"
+  <div class="mx-auto w-full max-w-[1400px] space-y-4">
+    <QualityAgentHeader
+      :agent-name="agentName"
+      :agent-label="agent?.displayName || agentId"
+      active="drafts"
+      :hint="t('qualityAgent.draftsHint')"
     >
-      <template #breadcrumb>
-        <QualityAgentBreadcrumb
-          :agent-name="agentName"
-          :agent-label="agent?.displayName || agentId"
-          variant="drafts"
-        />
-      </template>
       <template #actions>
         <Button
           variant="outline"
@@ -38,12 +33,7 @@
           }}
         </Button>
       </template>
-    </PageHeader>
-
-    <QualityAgentTabs
-      :agent-name="agentName"
-      active="drafts"
-    />
+    </QualityAgentHeader>
 
     <Alert
       v-if="agentError"
@@ -385,11 +375,9 @@ import {
 import EmptyState from "@/components/common/EmptyState.vue";
 import PageState from "@/components/common/PageState.vue";
 import TablePager from "@/components/common/TablePager.vue";
-import QualityAgentBreadcrumb from "@/components/data-quality/QualityAgentBreadcrumb.vue";
-import QualityAgentTabs from "@/components/data-quality/QualityAgentTabs.vue";
+import QualityAgentHeader from "@/components/data-quality/QualityAgentHeader.vue";
 import QualityReferenceNumber from "@/components/data-quality/QualityReferenceNumber.vue";
 import SuggestionDetailDrawer from "@/components/data-quality/SuggestionDetailDrawer.vue";
-import PageHeader from "@/components/layout/PageHeader.vue";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

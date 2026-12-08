@@ -408,8 +408,13 @@ describe("QualityAgentUsagePage", () => {
     wrapper.unmount();
   });
 
-  it("marks the Usage tab current and names it in the breadcrumb", async () => {
+  it("keeps the agent as the page title and marks the Usage tab current", async () => {
     const wrapper = await mountPage();
+
+    // The view is named by the strip alone: keeping the heading on the agent is
+    // what lets the strip sit at the same place on every view.
+    expect(wrapper.find("h1").text()).toContain("Quality agent");
+    expect(wrapper.find("h1 .sr-only").text()).toContain("Usage");
 
     const tab = wrapper
       .findAll("a")
@@ -420,8 +425,8 @@ describe("QualityAgentUsagePage", () => {
     expect(tab?.attributes("aria-current")).toBe("page");
 
     const breadcrumb = wrapper.find("nav").text();
-    expect(breadcrumb).toContain("Usage");
-    expect(breadcrumb).not.toContain("Team");
+    expect(breadcrumb).toContain("Quality agent");
+    expect(breadcrumb).not.toContain("Usage");
     wrapper.unmount();
   });
 
@@ -433,7 +438,9 @@ describe("QualityAgentUsagePage", () => {
 
     expect(wrapper.text()).toContain("This agent is paused");
     expect(wrapper.text()).toContain("3,000");
-    expect(wrapper.text()).toContain("Paused");
+    // The header carries the agent's phase, not a second lifecycle word: the
+    // paused notice below says what the state means.
+    expect(wrapper.find("header").text()).not.toContain("Paused");
     wrapper.unmount();
   });
 

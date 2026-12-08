@@ -1,37 +1,22 @@
 <template>
-  <div class="space-y-4">
-    <PageHeader
-      :title="t('qualityAgent.tabUsage')"
-      :description="t('qualityAgent.usageDescription')"
+  <div class="mx-auto w-full max-w-[1400px] space-y-4">
+    <QualityAgentHeader
+      :agent-name="agentName"
+      :agent-label="agent?.displayName || agentId"
+      active="usage"
+      :hint="t('qualityAgent.usageDescription')"
     >
-      <template #breadcrumb>
-        <QualityAgentBreadcrumb
-          :agent-name="agentName"
-          :agent-label="agent?.displayName || agentId"
-          variant="usage"
-        />
-      </template>
-      <template #title-extra>
-        <Badge
-          v-if="agent"
-          :variant="agentStatus.variant"
-        >
-          {{ t(agentStatus.labelKey) }}
-        </Badge>
-      </template>
       <template #meta>
-        <p
+        <span
           v-if="usage"
-          class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
+          class="hidden text-xs text-muted-foreground lg:inline"
         >
-          <span>
-            {{
-              t("qualityAgent.usageTimeZone", {
-                zone: usageTimeZoneLabel(usage.timeZone),
-              })
-            }}
-          </span>
-        </p>
+          {{
+            t("qualityAgent.usageTimeZone", {
+              zone: usageTimeZoneLabel(usage.timeZone),
+            })
+          }}
+        </span>
       </template>
       <template #actions>
         <div
@@ -69,12 +54,7 @@
           {{ t("common.refresh") }}
         </Button>
       </template>
-    </PageHeader>
-
-    <QualityAgentTabs
-      :agent-name="agentName"
-      active="usage"
-    />
+    </QualityAgentHeader>
 
     <Alert
       v-if="agentError"
@@ -115,24 +95,12 @@
 
       <template v-if="usage">
         <div class="space-y-4">
-          <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+          <div class="grid gap-4 sm:grid-cols-3">
             <StatCard
               :label="t('qualityAgent.usageTodayTotal')"
               :value="formatTokenCount(today?.totalTokens ?? 0n, locale)"
-              :hint="todayDate"
+              :hint="`${todayDate} · ${t('qualityAgent.usageTodaySplit', { lead: leadShare, subagent: subagentShare })}`"
               :icon="Coins"
-            />
-            <StatCard
-              :label="t('qualityAgent.usageLeadTokens')"
-              :value="formatTokenCount(today?.leadTokens ?? 0n, locale)"
-              :hint="t('qualityAgent.usageSplitShare', { percent: leadShare })"
-              :icon="Bot"
-            />
-            <StatCard
-              :label="t('qualityAgent.usageSubagentTokens')"
-              :value="formatTokenCount(today?.subagentTokens ?? 0n, locale)"
-              :hint="t('qualityAgent.usageSplitShare', { percent: subagentShare })"
-              :icon="Users"
             />
             <StatCard
               :label="t('qualityAgent.usageTodayWakes')"
@@ -146,108 +114,125 @@
             />
           </div>
 
-          <div class="grid gap-4 lg:grid-cols-2">
-            <Card>
-              <CardHeader class="border-b">
-                <div class="space-y-1">
-                  <CardTitle class="text-base">
+          <!-- One card, four columns. The live lease and this hour's budget
+               answer the same question — what the runtime is doing right now —
+               and as two separate cards each held one number and a line of
+               prose in half a page of empty card. -->
+          <Card>
+            <CardHeader class="border-b">
+              <div class="space-y-1">
+                <CardTitle class="text-base">
+                  {{ t("qualityAgent.usageRuntimeTitle") }}
+                </CardTitle>
+                <CardDescription>
+                  {{ t("qualityAgent.usageRuntimeHint") }}
+                </CardDescription>
+              </div>
+            </CardHeader>
+            <CardContent class="grid gap-6 pt-4 lg:grid-cols-2">
+              <section class="space-y-3">
+                <div class="space-y-0.5">
+                  <h3 class="text-sm font-medium">
                     {{ t("qualityAgent.usageRightNow") }}
-                  </CardTitle>
-                  <CardDescription>
+                  </h3>
+                  <p class="text-xs text-muted-foreground">
                     {{ t("qualityAgent.usageRightNowHint") }}
-                  </CardDescription>
-                </div>
-              </CardHeader>
-              <CardContent class="grid grid-cols-2 gap-4 pt-4">
-                <div>
-                  <p class="text-xs font-medium text-muted-foreground">
-                    {{ t("qualityAgent.usageRunningSessions") }}
-                  </p>
-                  <p class="mt-1 text-2xl font-semibold tabular-nums">
-                    {{ formatNumber(live?.runningSessions ?? 0) }}
                   </p>
                 </div>
-                <div>
-                  <p class="text-xs font-medium text-muted-foreground">
-                    {{ t("qualityAgent.usageParkedSessions") }}
-                  </p>
-                  <p class="mt-1 text-2xl font-semibold tabular-nums">
-                    {{ formatNumber(live?.blockedSessions ?? 0) }}
-                  </p>
-                  <p class="mt-1 text-[11px] leading-snug text-muted-foreground">
-                    {{ t("qualityAgent.usageParkedHint") }}
-                  </p>
+                <div class="grid grid-cols-2 gap-4">
+                  <div>
+                    <p class="text-xs font-medium text-muted-foreground">
+                      {{ t("qualityAgent.usageRunningSessions") }}
+                    </p>
+                    <p class="mt-1 text-[1.75rem] leading-9 font-semibold tabular-nums">
+                      {{ formatNumber(live?.runningSessions ?? 0) }}
+                    </p>
+                    <p class="text-[11px] leading-snug text-muted-foreground">
+                      {{ t("qualityAgent.usageRunningHint") }}
+                    </p>
+                  </div>
+                  <div>
+                    <p class="text-xs font-medium text-muted-foreground">
+                      {{ t("qualityAgent.usageParkedSessions") }}
+                    </p>
+                    <p class="mt-1 text-[1.75rem] leading-9 font-semibold tabular-nums">
+                      {{ formatNumber(live?.blockedSessions ?? 0) }}
+                    </p>
+                    <p class="text-[11px] leading-snug text-muted-foreground">
+                      {{ t("qualityAgent.usageParkedHint") }}
+                    </p>
+                  </div>
                 </div>
-              </CardContent>
-            </Card>
+              </section>
 
-            <Card>
-              <CardHeader class="border-b">
-                <div class="space-y-1">
-                  <CardTitle class="text-base">
+              <section class="space-y-3 lg:border-l lg:pl-6">
+                <div class="space-y-0.5">
+                  <h3 class="text-sm font-medium">
                     {{ t("qualityAgent.usageBudgets") }}
-                  </CardTitle>
-                  <CardDescription>
+                  </h3>
+                  <p class="text-xs text-muted-foreground">
                     {{ t("qualityAgent.usageBudgetHint") }}
-                  </CardDescription>
+                  </p>
                 </div>
-              </CardHeader>
-              <CardContent
-                v-if="budget"
-                class="space-y-3 pt-4"
-              >
-                <div class="flex items-baseline justify-between gap-3">
-                  <span class="text-sm text-muted-foreground">
-                    {{ t("qualityAgent.usageSubagentTokens") }}
-                  </span>
-                  <span class="text-sm font-medium tabular-nums">
+                <!-- Label/value rows: a rolling-day budget label is too long
+                     for a stat cell, and rows never overflow the card. -->
+                <div
+                  v-if="budget"
+                  class="space-y-3"
+                >
+                  <div class="flex items-baseline justify-between gap-3">
+                    <span class="text-sm text-muted-foreground">
+                      {{ t("qualityAgent.usageSubagentTokens") }}
+                    </span>
+                    <span class="text-sm font-medium tabular-nums">
+                      {{
+                        t("qualityAgent.usageRatio", {
+                          used: formatTokenCount(budget.subagentTokensLastHour, locale),
+                          limit: formatTokenCount(budget.subagentTokenLimit, locale),
+                        })
+                      }}
+                    </span>
+                  </div>
+                  <div class="flex items-baseline justify-between gap-3">
+                    <span class="text-sm text-muted-foreground">
+                      {{ t("qualityAgent.usageSubagentWakes") }}
+                    </span>
+                    <span class="text-sm font-medium tabular-nums">
+                      {{
+                        t("qualityAgent.usageRatio", {
+                          used: formatNumber(budget.wakesLastHour),
+                          limit: formatNumber(budget.wakesPerHour),
+                        })
+                      }}
+                    </span>
+                  </div>
+                  <div class="flex items-baseline justify-between gap-3">
+                    <span class="text-sm text-muted-foreground">
+                      {{ t("qualityAgent.usageWrites") }}
+                    </span>
+                    <span class="text-sm font-medium tabular-nums">
+                      {{
+                        t("qualityAgent.usageRatio", {
+                          used: formatNumber(budget.writesLastDay),
+                          limit: formatNumber(budget.writesPerDay),
+                        })
+                      }}
+                    </span>
+                  </div>
+                  <p class="text-[11px] leading-snug text-muted-foreground">
+                    {{ t("qualityAgent.usageWritesHint") }}
+                  </p>
+                  <p class="text-[11px] leading-snug text-muted-foreground">
                     {{
-                      t("qualityAgent.usageRatio", {
-                        used: formatTokenCount(budget.subagentTokensLastHour, locale),
-                        limit: formatTokenCount(budget.subagentTokenLimit, locale),
+                      t("qualityAgent.usageRetryAt", {
+                        time: budget.retryAt ? formatTime(budget.retryAt, locale) : "-",
                       })
                     }}
-                  </span>
+                  </p>
                 </div>
-                <div class="flex items-baseline justify-between gap-3">
-                  <span class="text-sm text-muted-foreground">
-                    {{ t("qualityAgent.usageSubagentWakes") }}
-                  </span>
-                  <span class="text-sm font-medium tabular-nums">
-                    {{
-                      t("qualityAgent.usageRatio", {
-                        used: formatNumber(budget.wakesLastHour),
-                        limit: formatNumber(budget.wakesPerHour),
-                      })
-                    }}
-                  </span>
-                </div>
-                <div class="flex items-baseline justify-between gap-3">
-                  <span class="text-sm text-muted-foreground">
-                    {{ t("qualityAgent.usageWrites") }}
-                  </span>
-                  <span class="text-sm font-medium tabular-nums">
-                    {{
-                      t("qualityAgent.usageRatio", {
-                        used: formatNumber(budget.writesLastDay),
-                        limit: formatNumber(budget.writesPerDay),
-                      })
-                    }}
-                  </span>
-                </div>
-                <p class="text-xs text-muted-foreground">
-                  {{ t("qualityAgent.usageWritesHint") }}
-                </p>
-                <p class="text-xs text-muted-foreground">
-                  {{
-                    t("qualityAgent.usageRetryAt", {
-                      time: budget.retryAt ? formatTime(budget.retryAt, locale) : "-",
-                    })
-                  }}
-                </p>
-              </CardContent>
-            </Card>
-          </div>
+              </section>
+            </CardContent>
+          </Card>
 
           <Card>
             <CardHeader class="border-b">
@@ -540,11 +525,9 @@
 import {
   Activity,
   AlertTriangle,
-  Bot,
   ChartNoAxesColumn,
   Coins,
   RefreshCcw,
-  Users,
   Zap,
 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
@@ -554,10 +537,8 @@ import { getQualityAgent, getQualityAgentUsage } from "@/api/data-quality";
 import EmptyState from "@/components/common/EmptyState.vue";
 import PageState from "@/components/common/PageState.vue";
 import StatCard from "@/components/common/StatCard.vue";
-import QualityAgentBreadcrumb from "@/components/data-quality/QualityAgentBreadcrumb.vue";
-import QualityAgentTabs from "@/components/data-quality/QualityAgentTabs.vue";
+import QualityAgentHeader from "@/components/data-quality/QualityAgentHeader.vue";
 import QualityAgentUsageChart from "@/components/data-quality/QualityAgentUsageChart.vue";
-import PageHeader from "@/components/layout/PageHeader.vue";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -601,7 +582,6 @@ import {
   qualityAgentSessionRoute,
   qualityAgentSessionsRoute,
 } from "@/utils/qualityAgent";
-import { qualityAgentStatus } from "@/utils/qualityAgentActivity";
 import {
   agentSessionDisplayName,
   agentSessionHeartbeat,
@@ -719,10 +699,6 @@ const leadShare = computed(() => Math.round(split.value.lead * 100));
 // independently can print "1% + 100% of today".
 const subagentShare = computed(() =>
   split.value.lead > 0 || split.value.subagent > 0 ? 100 - leadShare.value : 0
-);
-
-const agentStatus = computed(() =>
-  qualityAgentStatus({ state: agent.value?.state, activity: undefined })
 );
 
 interface UsageWindowSummary {

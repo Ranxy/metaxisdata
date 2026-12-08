@@ -1,18 +1,40 @@
 <template>
   <div class="flex h-full min-h-0 flex-col gap-3">
-    <!-- Navigation strip only: identity, actions and run state live in the rail,
-         so the transcript keeps the height it used to lose to a page header. -->
-    <div class="flex shrink-0 flex-wrap items-center justify-between gap-2">
-      <QualityAgentBreadcrumb
-        :agent-name="agentName"
-        :agent-label="agentLabel"
-        variant="debug"
-      />
-      <QualityAgentTabs
-        :agent-name="agentName"
-        active="debug"
-      />
-    </div>
+    <!-- The same identity block and tab strip the product views carry; the
+         transcript's run state stays in the rail so the pane keeps its height. -->
+    <QualityAgentHeader
+      :agent-name="agentName"
+      :agent-label="agentLabel"
+      active="debug"
+    >
+      <template #status>
+        <template v-if="session">
+          <Badge variant="secondary">
+            {{ t("qualityAgent.roleLead") }}
+          </Badge>
+          <Badge :variant="agentSessionStateVariant(session.state)">
+            {{ t(agentSessionStateKey(session.state)) }}
+          </Badge>
+          <Badge variant="outline">
+            {{ t("qualityAgent.debugSwitchOn") }}
+          </Badge>
+        </template>
+      </template>
+      <template #actions>
+        <Button
+          variant="outline"
+          size="sm"
+          :disabled="isLoading"
+          @click="reload"
+        >
+          <RefreshCcw
+            class="mr-2 h-4 w-4"
+            :class="{ 'animate-spin': isLoading }"
+          />
+          {{ t("common.refresh") }}
+        </Button>
+      </template>
+    </QualityAgentHeader>
 
     <PageState :loading="!debugLoaded">
       <!-- The developer view is gated by the runtime debug switch and is
@@ -95,45 +117,11 @@
             v-else
             class="flex min-h-0 flex-1 flex-col gap-4 xl:flex-row"
           >
-            <!-- The rail is first in the DOM so the heading precedes the
-                 transcript; below xl it stacks above the pane. -->
+            <!-- The rail carries the run state and the identifiers; below xl
+                 it stacks above the pane. -->
             <aside
               class="order-1 flex shrink-0 flex-col gap-3 xl:order-2 xl:w-80 xl:self-start xl:max-h-full xl:overflow-y-auto"
             >
-              <PageHeader
-                :title="t('qualityAgent.debugTitle')"
-                :description="agentLabel"
-                variant="rail"
-              >
-                <template #title-extra>
-                  <Badge variant="secondary">
-                    {{ t("qualityAgent.roleLead") }}
-                  </Badge>
-                  <Badge
-                    :variant="agentSessionStateVariant(session.state)"
-                  >
-                    {{ t(agentSessionStateKey(session.state)) }}
-                  </Badge>
-                  <Badge variant="outline">
-                    {{ t("qualityAgent.debugSwitchOn") }}
-                  </Badge>
-                </template>
-                <template #actions>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    :disabled="isLoading"
-                    @click="reload"
-                  >
-                    <RefreshCcw
-                      class="mr-2 h-4 w-4"
-                      :class="{ 'animate-spin': isLoading }"
-                    />
-                    {{ t("common.refresh") }}
-                  </Button>
-                </template>
-              </PageHeader>
-
               <!-- At xl the run state is a card in the rail; below it the rail
                    stacks above the transcript, so it folds into one disclosure
                    instead of eating the pane's height. -->
@@ -376,11 +364,9 @@ import {
 } from "@/api/data-quality";
 import { preloadMarkdown } from "@/components/common/AsyncMarkdown";
 import PageState from "@/components/common/PageState.vue";
-import QualityAgentBreadcrumb from "@/components/data-quality/QualityAgentBreadcrumb.vue";
+import QualityAgentHeader from "@/components/data-quality/QualityAgentHeader.vue";
 import QualityAgentRunState from "@/components/data-quality/QualityAgentRunState.vue";
-import QualityAgentTabs from "@/components/data-quality/QualityAgentTabs.vue";
 import QualityAgentTranscript from "@/components/data-quality/QualityAgentTranscript.vue";
-import PageHeader from "@/components/layout/PageHeader.vue";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

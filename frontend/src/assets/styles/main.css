@@ -98,19 +98,19 @@
     --card-foreground: 220 15% 96%;
     --popover: 224 16% 7.5%;
     --popover-foreground: 220 15% 96%;
-    --primary: 217 91% 62%;
-    --primary-foreground: 0 0% 100%;
-    --primary-hover: 217 91% 68%;
+    --primary: 217 91% 66%;
+    --primary-foreground: 224 30% 8%;
+    --primary-hover: 217 91% 72%;
     --primary-subtle: 221 70% 16%;
     --primary-subtle-foreground: 217 91% 78%;
     --secondary: 222 14% 15%;
     --secondary-foreground: 220 15% 96%;
-    --muted: 222 14% 14%;
+    --muted: 222 14% 18%;
     --muted-foreground: 220 10% 66%;
-    --accent: 222 14% 16%;
+    --accent: 222 14% 21%;
     --accent-foreground: 220 15% 96%;
-    --destructive: 0 62.8% 38%;
-    --destructive-foreground: 0 0% 98%;
+    --destructive: 0 80% 68%;
+    --destructive-foreground: 0 0% 9%;
     --danger: 0 80% 68%;
     --danger-subtle: 0 60% 15%;
     --success: 152 60% 52%;
@@ -122,8 +122,8 @@
     --info: 199 90% 60%;
     --info-subtle: 199 70% 13%;
     --info-foreground: 0 0% 9%;
-    --border: 222 14% 16.5%;
-    --input: 222 14% 19%;
+    --border: 222 14% 22%;
+    --input: 222 14% 26%;
     --ring: 217 91% 66%;
     --shadow-e1:
       inset 0 1px 0 rgb(255 255 255 / 0.04), 0 2px 6px rgb(0 0 0 / 0.45);
@@ -175,6 +175,14 @@
     outline: 2px solid hsl(var(--ring));
     outline-offset: 2px;
     border-radius: calc(var(--radius) - 4px);
+  }
+  /* A browser's default placeholder is the field colour at about half opacity,
+     which measured 3.3:1 on the light theme. Every field uses the muted token
+     instead, so the hint stays readable without competing with a real value. */
+  input::placeholder,
+  textarea::placeholder {
+    color: hsl(var(--muted-foreground));
+    opacity: 1;
   }
 }
 

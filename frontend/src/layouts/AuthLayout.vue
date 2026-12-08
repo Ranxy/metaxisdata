@@ -3,7 +3,7 @@
     <!-- Brand panel. It exists only where there is room for it: below `lg` the
          header carries the same mark, so the form keeps the full width. -->
     <aside
-      class="relative hidden overflow-hidden bg-gradient-to-br from-primary to-primary-hover text-primary-foreground lg:flex lg:flex-col lg:p-12"
+      class="relative hidden overflow-hidden bg-gradient-to-br from-primary to-primary-hover text-white lg:flex lg:flex-col lg:p-12"
     >
       <!-- Decorative layers: two soft glows and a masked grid give the flat
            brand fill depth without introducing a second colour. The dark-mode
@@ -13,8 +13,8 @@
         aria-hidden="true"
         class="pointer-events-none absolute inset-0"
       >
-        <div class="absolute -left-24 -top-32 h-[26rem] w-[26rem] rounded-full bg-primary-foreground/15 blur-3xl" />
-        <div class="absolute -bottom-40 -right-24 h-[30rem] w-[30rem] rounded-full bg-primary-foreground/10 blur-3xl" />
+        <div class="absolute -left-24 -top-32 h-[26rem] w-[26rem] rounded-full bg-white/15 blur-3xl" />
+        <div class="absolute -bottom-40 -right-24 h-[30rem] w-[30rem] rounded-full bg-white/10 blur-3xl" />
         <div class="auth-grid absolute inset-0" />
         <div class="absolute inset-0 hidden bg-black/40 dark:block" />
       </div>
@@ -25,7 +25,7 @@
       <div class="relative mx-auto flex w-full max-w-md flex-1 flex-col">
         <div class="flex items-center gap-3">
           <span
-            class="grid h-10 w-10 place-items-center rounded-xl bg-primary-foreground text-lg font-extrabold text-primary shadow-e2"
+            class="grid h-10 w-10 place-items-center rounded-xl bg-white text-lg font-extrabold text-primary shadow-e2"
           >
             M
           </span>
@@ -41,7 +41,7 @@
           <ul class="mt-10 space-y-5">
             <li class="flex items-start gap-3.5">
               <span
-                class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary-foreground/15"
+                class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white/15"
               >
                 <Database class="h-4 w-4" />
               </span>
@@ -51,7 +51,7 @@
             </li>
             <li class="flex items-start gap-3.5">
               <span
-                class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary-foreground/15"
+                class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white/15"
               >
                 <GitBranch class="h-4 w-4" />
               </span>
@@ -61,7 +61,7 @@
             </li>
             <li class="flex items-start gap-3.5">
               <span
-                class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary-foreground/15"
+                class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white/15"
               >
                 <ShieldCheck class="h-4 w-4" />
               </span>

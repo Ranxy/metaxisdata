@@ -1,22 +1,12 @@
 <template>
   <div class="flex min-h-0 flex-col gap-3 xl:h-full">
-    <div class="flex shrink-0 flex-wrap items-center justify-between gap-2">
-      <QualityAgentBreadcrumb
-        :agent-name="agentName"
-        :agent-label="agent?.displayName || agentId"
-        variant="home"
-      />
-      <QualityAgentTabs
-        :agent-name="agentName"
-        active="conversation"
-      />
-    </div>
-
-    <PageHeader
-      :title="agent?.displayName || t('qualityAgents.title')"
-      :description="agent?.description || ''"
+    <QualityAgentHeader
+      :agent-name="agentName"
+      :agent-label="agent?.displayName || agentId"
+      active="conversation"
+      :hint="agent?.description || ''"
     >
-      <template #title-extra>
+      <template #status>
         <QualityAgentActivityBadge
           v-if="agent"
           :label="t(status.labelKey)"
@@ -27,13 +17,17 @@
         />
       </template>
       <template #meta>
-        <p
-          v-if="statusDetail || backgroundLabel"
-          class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
-        >
-          <span v-if="statusDetail">{{ statusDetail }}</span>
-          <span v-if="backgroundLabel">{{ backgroundLabel }}</span>
-        </p>
+        <!-- Inline with the title so the strip below never moves while the
+             runtime's own detail text changes length between polls. -->
+        <span
+          v-if="statusDetail"
+          class="hidden max-w-md truncate align-bottom text-xs text-muted-foreground lg:inline-block"
+          :title="statusDetail"
+        >{{ statusDetail }}</span>
+        <span
+          v-if="backgroundLabel"
+          class="hidden text-xs text-muted-foreground lg:inline"
+        >{{ backgroundLabel }}</span>
       </template>
       <template #actions>
         <Button
@@ -62,7 +56,7 @@
           {{ t("qualityAgents.start") }}
         </Button>
       </template>
-    </PageHeader>
+    </QualityAgentHeader>
 
     <Alert
       v-if="error"
@@ -84,14 +78,15 @@
         </div>
         <div
           v-else
-          class="flex min-h-0 flex-1 flex-col gap-4 xl:flex-row"
+          class="flex min-h-0 flex-1 flex-col gap-4 xl:flex-row xl:justify-center"
         >
-          <Card class="flex h-[32rem] min-h-0 flex-col overflow-hidden xl:h-auto xl:min-h-[24rem] xl:flex-1">
+          <Card class="flex h-[min(70vh,44rem)] min-h-0 flex-col overflow-hidden xl:h-auto xl:max-w-[54rem] xl:min-w-0 xl:flex-1">
             <CardContent class="flex min-h-0 flex-1 flex-col p-0">
               <div class="relative flex min-h-0 flex-1 flex-col">
                 <div
                   :ref="bindScroller"
-                  class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-3 [scrollbar-gutter:stable]"
+                  class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[max(1rem,calc((100%_-_52rem)/2))] pt-4 pb-3 [scrollbar-gutter:stable]"
+                  :class="!pinned && visibleMessages.length > 0 ? 'pb-12' : ''"
                   tabindex="0"
                   role="region"
                   :aria-label="t('qualityAgent.conversationTitle')"
@@ -218,7 +213,7 @@
                       </div>
                       <div
                         v-else
-                        class="max-w-[85%] space-y-1 rounded-lg bg-muted px-3 py-2 text-sm"
+                        class="max-w-full space-y-1 rounded-lg bg-muted px-3 py-2 text-sm"
                       >
                         <div
                           v-if="askForQuestionMessage(message)"
@@ -240,6 +235,7 @@
                         <AsyncMarkdown
                           v-if="message.content"
                           mode="chat"
+            demote-headings
                           :content="message.content"
                           :final="true"
                         />
@@ -293,7 +289,7 @@
 
               <div
                 v-if="canChat"
-                class="space-y-2 border-t p-4"
+                class="space-y-2 border-t [padding:1rem_max(1rem,calc((100%_-_52rem)/2))]"
               >
                 <div
                   v-if="openAsks.length > 0"
@@ -359,6 +355,7 @@
                   v-model="composer"
                   rows="3"
                   class="w-full resize-none rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  :aria-label="t('qualityAgent.composerLabel')"
                   :placeholder="replyAsk ? t('qualityAgent.replyToPlaceholder') : t('qualityAgent.messagePlaceholder')"
                   :disabled="sending"
                   @keydown.enter.exact.prevent="onComposerEnter"
@@ -394,34 +391,45 @@
             </CardContent>
           </Card>
 
-          <aside class="flex min-h-0 flex-col gap-3 xl:w-[380px] xl:shrink-0 xl:overflow-y-auto xl:pr-1">
+          <aside class="grid items-start gap-3 md:grid-cols-2 xl:flex xl:min-h-0 xl:w-[280px] xl:shrink-0 xl:flex-col xl:items-stretch xl:overflow-y-auto 2xl:w-[340px]">
             <div
               ref="asksAnchor"
               class="shrink-0 scroll-mt-3"
             >
               <Card>
                 <CardHeader
-                  class="border-b"
-                  :class="openAsks.length > 0 ? 'bg-warning-subtle/30' : ''"
+                  v-if="openAsks.length > 0"
+                  class="border-b bg-warning-subtle/30"
                 >
                   <div class="flex flex-wrap items-center gap-2">
                     <CardTitle class="text-base">{{ t("qualityAgent.railNeedsYou") }}</CardTitle>
-                    <Badge
-                      v-if="openAsks.length > 0"
-                      variant="warning"
-                    >
+                    <Badge variant="warning">
                       {{ openAsks.length }}
                     </Badge>
                   </div>
                   <CardDescription>{{ t("qualityAgent.asksHint") }}</CardDescription>
                 </CardHeader>
-                <CardContent class="space-y-2 pt-4">
-                  <p
-                    v-if="openAsks.length === 0"
-                    class="text-sm text-muted-foreground"
-                  >
+                <div
+                  v-else
+                  class="flex flex-wrap items-baseline gap-2 px-6 pt-6 pb-2"
+                >
+                  <CardTitle class="text-base">{{ t("qualityAgent.railNeedsYou") }}</CardTitle>
+                  <p class="text-sm text-muted-foreground">
                     {{ t("qualityAgent.asksEmpty") }}
                   </p>
+                </div>
+                <!-- With nothing open the body still exists only when there is
+                     something in it: history, a next page, or an unread ask. -->
+                <CardContent
+                  v-if="
+                    openAsks.length > 0 ||
+                    historyAsks.length > 0 ||
+                    asksNextToken !== '' ||
+                    asks.length > 0
+                  "
+                  class="space-y-2"
+                  :class="openAsks.length > 0 ? 'pt-4' : 'pt-2'"
+                >
                   <QualityAgentAskCard
                     v-for="ask in openAsks"
                     :id="askAnchorID(ask)"
@@ -491,14 +499,20 @@
                 class="grid grid-cols-3 gap-1 border-b p-2"
               >
                 <Button
-                  v-for="tab in railTabs"
+                  v-for="(tab, index) in railTabs"
+                  :id="railTabID(tab.id)"
                   :key="tab.id"
                   role="tab"
                   size="sm"
                   class="min-w-0 gap-1 px-2"
                   :variant="activeTab === tab.id ? 'secondary' : 'ghost'"
                   :aria-selected="activeTab === tab.id"
+                  :aria-controls="
+                    activeTab === tab.id ? railPanelID(tab.id) : undefined
+                  "
+                  :tabindex="activeTab === tab.id ? 0 : -1"
                   @click="activeTab = tab.id"
+                  @keydown="onRailTabKeydown($event, index)"
                 >
                   <span class="truncate">
                     {{ tab.count > 0 ? `${t(tab.label)} ${tab.count}` : t(tab.label) }}
@@ -508,7 +522,9 @@
               <CardContent class="p-3">
                 <div
                   v-if="activeTab === 'team'"
+                  :id="railPanelID('team')"
                   role="tabpanel"
+                  :aria-labelledby="railTabID('team')"
                   class="space-y-2"
                 >
                   <p class="text-xs text-muted-foreground">
@@ -526,7 +542,7 @@
                     </Button>
                   </div>
                   <QualityAgentSubagentList
-                    :sessions="sessions"
+                    :sessions="sessions.slice(0, RAIL_ROSTER_LIMIT)"
                     :loading="sessionsLoading"
                     :error="sessionsError"
                     :session-route="sessionRoute"
@@ -535,7 +551,9 @@
 
                 <div
                   v-else-if="activeTab === 'reports'"
+                  :id="railPanelID('reports')"
                   role="tabpanel"
+                  :aria-labelledby="railTabID('reports')"
                   class="space-y-2"
                 >
                   <p class="text-xs text-muted-foreground">
@@ -577,7 +595,9 @@
 
                 <div
                   v-else-if="activeTab === 'cases'"
+                  :id="railPanelID('cases')"
                   role="tabpanel"
+                  :aria-labelledby="railTabID('cases')"
                   class="space-y-2"
                 >
                   <p class="text-xs text-muted-foreground">
@@ -794,6 +814,7 @@
         <AsyncMarkdown
           v-if="selectedReport?.bodyMarkdown"
           mode="chat"
+            demote-headings
           :content="selectedReport.bodyMarkdown"
           :final="true"
         />
@@ -842,14 +863,12 @@ import PageState from "@/components/common/PageState.vue";
 import QualityAgentActivityBadge from "@/components/data-quality/QualityAgentActivityBadge.vue";
 import QualityAgentAnswerBubble from "@/components/data-quality/QualityAgentAnswerBubble.vue";
 import QualityAgentAskCard from "@/components/data-quality/QualityAgentAskCard.vue";
-import QualityAgentBreadcrumb from "@/components/data-quality/QualityAgentBreadcrumb.vue";
 import QualityAgentCaseStory from "@/components/data-quality/QualityAgentCaseStory.vue";
 import QualityAgentDeliveredContent from "@/components/data-quality/QualityAgentDeliveredContent.vue";
 import QualityAgentDismissBubble from "@/components/data-quality/QualityAgentDismissBubble.vue";
+import QualityAgentHeader from "@/components/data-quality/QualityAgentHeader.vue";
 import QualityAgentSubagentList from "@/components/data-quality/QualityAgentSubagentList.vue";
-import QualityAgentTabs from "@/components/data-quality/QualityAgentTabs.vue";
 import QualityReferenceNumber from "@/components/data-quality/QualityReferenceNumber.vue";
-import PageHeader from "@/components/layout/PageHeader.vue";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -1117,7 +1136,40 @@ function openReplyAskCard() {
   }
 }
 type RailTabID = "team" | "reports" | "cases";
+// The rail previews the roster; the Team view is where the whole list lives.
+const RAIL_ROSTER_LIMIT = 5;
 const activeTab = ref<RailTabID>("team");
+const railTabID = (id: RailTabID) => `rail-tab-${id}`;
+const railPanelID = (id: RailTabID) => `rail-panel-${id}`;
+// The strip declares tab roles, so it owes the keyboard contract: one stop for
+// the strip, arrows/Home/End to move between tabs.
+function onRailTabKeydown(event: KeyboardEvent, index: number) {
+  const count = railTabs.value.length;
+  const previous = (index - 1 + count) % count;
+  const following = (index + 1) % count;
+  const target =
+    event.key === "Home"
+      ? 0
+      : event.key === "End"
+        ? count - 1
+        : event.key === "ArrowRight" || event.key === "ArrowDown"
+          ? following
+          : event.key === "ArrowLeft" || event.key === "ArrowUp"
+            ? previous
+            : -1;
+  if (target < 0) {
+    return;
+  }
+  event.preventDefault();
+  const nextTab = railTabs.value[target];
+  if (!nextTab) {
+    return;
+  }
+  activeTab.value = nextTab.id;
+  void nextTick(() => {
+    document.getElementById(railTabID(nextTab.id))?.focus();
+  });
+}
 const railTabs = computed<
   Array<{ id: RailTabID; label: string; count: number }>
 >(() => [

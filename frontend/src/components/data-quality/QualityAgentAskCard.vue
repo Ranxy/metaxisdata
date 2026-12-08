@@ -37,6 +37,7 @@
         >
           <AsyncMarkdown
             mode="chat"
+            demote-headings
             :content="question.question"
             :final="true"
           />

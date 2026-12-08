@@ -21,8 +21,8 @@ browser, or after its storage was cleared, it opens on the newest reply and that
 replies after the line until you catch up, loads older history when you scroll to the top, and **Jump to latest** returns
 you with the number of replies that arrived meanwhile. Where you stopped is remembered in this browser, so the same
 browser reopens the conversation at your place. Its header shows the main
-agent's phase — **Thinking**, **Running tools**, **Reviewing**, **Starting**, **Idle** or **Unresponsive** — and a count
-of background targets; **Runtime off** and **Blocked** say why it cannot work.
+agent's phase — **Thinking**, **Running tools**, **Reviewing**, **Starting**, **Idle** or **Unresponsive** — and, where the
+header has room for a second line, a count of background targets; **Runtime off** and **Blocked** say why it cannot work.
 - **Drafts** (`/data-quality/agents/{workspace}/{id}/drafts`) lists the check drafts the subagents proposed, grouped by target and
 opening on pending, with the decided history; a pending draft approves alone, a target as one block, and the whole queue in one request (up to 200 at a time).
 - **Team** (`/data-quality/agents/{workspace}/{id}/subagents`) lists the agent's fixed subagents, one per target it watches.
