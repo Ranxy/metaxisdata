@@ -58,10 +58,14 @@ func TestConvertCoordinationRowsNamesTheirRelations(t *testing.T) {
 		CreatedAt:             now,
 		UpdatedAt:             now,
 	}, map[int64]string{conversation: "lead4"}, []*store.QualityAgentRequestMessage{
-		{TargetGUID: "inst;db;;orders", TargetType: storepb.MetaType_TABLE},
-		{TargetGUID: "inst;db;;orders", TargetType: storepb.MetaType_TABLE},
-		{TargetGUID: "inst;db;;users", TargetType: storepb.MetaType_TABLE},
-	})
+		{TargetGUID: "inst;db;;orders", TargetType: storepb.MetaType_TABLE, CaseResourceID: "c1"},
+		{TargetGUID: "inst;db;;orders", TargetType: storepb.MetaType_TABLE, CaseResourceID: "c1"},
+		{TargetGUID: "inst;db;;users", TargetType: storepb.MetaType_TABLE, CaseResourceID: "c2"},
+	}, []*v1pb.QualityAgentCheckRef{{
+		Number: 3501,
+		Title:  "performed_at must be recent and not in the future",
+		Rule:   "workspaces/ws/qualityRules/r460",
+	}})
 	require.Equal(t, "workspaces/ws/qualityAgentAsks/a1", ask.GetName())
 	require.Equal(t, "workspaces/ws/qualityAgents/agent1", ask.GetAgent())
 	require.Equal(t, "workspaces/ws/qualityAgentSessions/lead4", ask.GetConversation())
@@ -73,6 +77,9 @@ func TestConvertCoordinationRowsNamesTheirRelations(t *testing.T) {
 	require.Len(t, ask.GetTargets(), 3, "the ask's own target is added before the requests")
 	require.Equal(t, "audit", ask.GetTargets()[0].GetPath().GetObject())
 	require.Equal(t, "orders", ask.GetTargets()[1].GetPath().GetObject())
+	require.Len(t, ask.GetCheckRefs(), 1, "the checks the ask's requests name travel with it")
+	require.EqualValues(t, 3501, ask.GetCheckRefs()[0].GetNumber())
+	require.Equal(t, "workspaces/ws/qualityRules/r460", ask.GetCheckRefs()[0].GetRule())
 
 	request := convertQualityAgentRequestToV1("ws", "agent1", &store.QualityAgentRequestMessage{
 		ResourceID:      "r1",
@@ -97,4 +104,29 @@ func TestConvertCoordinationRowsNamesTheirRelations(t *testing.T) {
 	require.Equal(t, v1pb.QualityAgentRequestKind_QUALITY_AGENT_REQUEST_KIND_PROPOSAL, request.GetKind())
 	require.Equal(t, v1pb.QualityAgentRequestStatus_QUALITY_AGENT_REQUEST_STATUS_FORWARDED, request.GetStatus())
 	require.Equal(t, timestamppb.New(now).AsTime(), request.GetCreateTime().AsTime())
+}
+
+// An ask names the checks its requests are about. The mapping is a two-hop join the page cannot see:
+// a repeated request for one work item is one check, a request with no work item names none, and a
+// case that has since gone resolves to nothing. Each must land where it belongs, or a question
+// silently loses or duplicates the check it is asking about.
+func TestQualityAgentAskedRuleIDsFollowsTheRequestChain(t *testing.T) {
+	t.Parallel()
+
+	first, second := int64(11), int64(12)
+	asks := []*store.QualityAgentAskMessage{{ID: first}, {ID: second}}
+	coverage := map[int64][]*store.QualityAgentRequestMessage{
+		first: {
+			{CaseResourceID: "c1"},
+			{CaseResourceID: "c1"},
+			{CaseResourceID: "c-gone"},
+			{CaseResourceID: ""},
+			{CaseResourceID: "c2"},
+		},
+		second: {{CaseResourceID: "c2"}},
+	}
+	require.Equal(t, map[int64][]int64{
+		first:  {460, 453},
+		second: {453},
+	}, qualityAgentAskedRuleIDs(asks, coverage, map[string]int64{"c1": 460, "c2": 453}))
 }

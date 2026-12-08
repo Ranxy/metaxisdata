@@ -343,7 +343,7 @@ describe("QualityAgentUsagePage", () => {
     expect(wrapper.text()).toContain("No token usage yet");
     expect(wrapper.text()).toContain("workspace runtime is on");
     expect(wrapper.text()).toContain("Today's tokens");
-    expect(wrapper.text()).toContain("This hour");
+    expect(wrapper.text()).toContain("Budgets");
     expect(wrapper.find('[data-testid="usage-chart"]').exists()).toBe(false);
     expect(wrapper.findAll("table")).toHaveLength(0);
     wrapper.unmount();

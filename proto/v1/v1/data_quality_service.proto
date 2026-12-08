@@ -4264,6 +4264,11 @@ message QualityAgentUsageBudget {
   // When a budget-blocked session retries. The window is rolling, so spend frees
   // up continuously; this is the retry instant, not a reset of the counters.
   google.protobuf.Timestamp retry_at = 7;
+  // The rolling-day write budget: a repair or a control action spends it, a run, a
+  // proposal or an escalation does not. writes_last_day is what the agent spent in
+  // the last 24 hours.
+  int32 writes_per_day = 8;
+  int32 writes_last_day = 9;
 }
 
 // QualityAgentUsageSession is one session's share of today's spend.
@@ -4573,6 +4578,9 @@ message QualityAgentAsk {
   repeated QualityAgentQuestion questions = 17;
   // The owner's structured answers; empty until the ask is answered.
   repeated QualityAgentAnswer answers = 18;
+  // The checks the ask's requests name, resolved from their work items so the owner can open the
+  // check a question is about instead of reading a resource name in the prose.
+  repeated QualityAgentCheckRef check_refs = 19;
 }
 
 message ListQualityAgentRequestsRequest {
@@ -4646,6 +4654,19 @@ message QualityAgentFieldPatch {
   string rationale = 5;
 }
 
+// QualityAgentCheckRef is the readable identity of one check an owner-facing row is about: a work
+// item, one write, or a question. The rows store the check's numeric row id, so the service resolves
+// it here and no reader is handed an internal id.
+message QualityAgentCheckRef {
+  // The public citation number an owner writes as #3501.
+  int64 number = 1;
+  string title = 2;
+  // Format: workspaces/{workspace}/qualityRules/{quality_rule}
+  string rule = 3 [(google.api.resource_reference) = {type: "metaxisdata/QualityRule"}];
+  // Where the check's target lived when the check was saved.
+  QualityTargetPath path = 4;
+}
+
 // QualityAgentCaseState is where one work item stands. The last three are terminal and release
 // the case's subject, so a later occurrence opens a new case instead of staying invisible.
 enum QualityAgentCaseState {
@@ -4674,7 +4695,7 @@ message QualityAgentCase {
   // Format: workspaces/{workspace}/qualityAgents/{quality_agent}
   string agent = 2;
   QualityTarget target = 3;
-  // Format: qualityRules/{rule}; empty for a target-level case.
+  // Format: workspaces/{workspace}/qualityRules/{quality_rule}; empty for a target-level case.
   string check = 4;
   // The failure class this case is about (store FailureClass); empty until diagnosed.
   string class = 5;
@@ -4692,10 +4713,12 @@ message QualityAgentCase {
   // When the next look is due: a case waiting for a verification run names the instant instead of
   // sleeping until the session's idle cadence.
   google.protobuf.Timestamp next_action_at = 12;
-  // Format: qualityExecutions/{execution}; the run the case was opened on.
+  // Format: workspaces/{workspace}/qualityExecutions/{quality_execution}; the run the case was
+  // opened on.
   string execution = 13;
   google.protobuf.Timestamp create_time = 14;
   google.protobuf.Timestamp update_time = 15;
+  QualityAgentCheckRef check_ref = 16;
 }
 
 message ListQualityAgentCasesRequest {
@@ -4728,7 +4751,7 @@ enum QualityAgentCaseActionKind {
 }
 
 // QualityAgentCaseAction is one write an agent made to one check: what it did, to which field, from
-// which definition revision to which, which execution it planned, and why. Only applied writes are
+// which definition revision to which, and which execution it planned. Only applied writes are
 // recorded — a refused write is a metric, not a spent budget.
 message QualityAgentCaseAction {
   // Format: workspaces/{workspace}/qualityAgentCaseActions/{quality_agent_case_action}
@@ -4738,7 +4761,8 @@ message QualityAgentCaseAction {
   // Format: workspaces/{workspace}/qualityAgentCases/{quality_agent_case}; empty when the write
   // belonged to no work item (an owner-requested run).
   string case = 3;
-  // Format: qualityRules/{rule}; empty when the check has since been hard-deleted.
+  // Format: workspaces/{workspace}/qualityRules/{quality_rule}; empty when the check has since
+  // been hard-deleted.
   string check = 4;
   QualityTarget target = 5;
   QualityAgentCaseActionKind action = 6;
@@ -4747,13 +4771,16 @@ message QualityAgentCaseAction {
   // The definition revisions the write produced; equal for an action that wrote no definition.
   int32 from_revision = 8;
   int32 to_revision = 9;
-  // Format: qualityExecutions/{execution}; the run the write planned, when it planned one.
+  // Format: workspaces/{workspace}/qualityExecutions/{quality_execution}; the run the write
+  // planned, when it planned one.
   string execution = 10;
-  // The failure class the verb acted on, e.g. CONFIG_VALUE_INVALID.
-  string class = 11;
-  // The action's own note: the requested control action, or the field the run diagnosed.
+  // Removed: it duplicated reason, and the class belongs to the work item, which shows it once.
+  reserved 11;
+  reserved "class";
+  // The action's own note; only a CONTROL carries one (the requested control action).
   string reason = 12;
   google.protobuf.Timestamp create_time = 13;
+  QualityAgentCheckRef check_ref = 14;
 }
 
 message ListQualityAgentCaseActionsRequest {
@@ -4762,8 +4789,9 @@ message ListQualityAgentCaseActionsRequest {
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference) = {type: "metaxisdata/QualityAgent"}
   ];
-  // Format: workspaces/{workspace}/qualityAgentCases/{quality_agent_case}. Empty lists every write
-  // the agent made, which is the activity view; a case lists that work item's history.
+  // Format: workspaces/{workspace}/qualityAgentCases/{quality_agent_case}. Emitting it narrows the
+  // read to one work item's timeline; leaving it empty lists every write the agent made, which no
+  // product screen shows any more.
   string case = 2 [(google.api.resource_reference) = {type: "metaxisdata/QualityAgentCase"}];
   // The maximum number of actions to return. If unspecified, at most 50 are returned. The maximum
   // value is 200; values above 200 are coerced to 200.

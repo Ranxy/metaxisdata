@@ -82,6 +82,9 @@ export const DYNAMIC_PREFIXES = [
   "qualityAgent.askStatus",
   "qualityAgent.role",
   "qualityAgent.rail",
+  // qualityAgentCaseStateKey() in src/utils/qualityAgent.ts maps a work-item state
+  // to its label key; the checker cannot follow the returned key.
+  "qualityAgent.caseState",
   // dataQuality.* — src/utils/dataQuality.ts maps an enum to its label key, and
   // describeThreshold returns the comparison key; the checker cannot follow a
   // key a helper returns. The vocabulary test there asserts both catalogs.

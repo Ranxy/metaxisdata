@@ -445,6 +445,7 @@
     - [QualityAgentBudget](#metaxisdata-v1-QualityAgentBudget)
     - [QualityAgentCase](#metaxisdata-v1-QualityAgentCase)
     - [QualityAgentCaseAction](#metaxisdata-v1-QualityAgentCaseAction)
+    - [QualityAgentCheckRef](#metaxisdata-v1-QualityAgentCheckRef)
     - [QualityAgentFieldPatch](#metaxisdata-v1-QualityAgentFieldPatch)
     - [QualityAgentFile](#metaxisdata-v1-QualityAgentFile)
     - [QualityAgentQuestion](#metaxisdata-v1-QualityAgentQuestion)
@@ -7110,7 +7111,7 @@ GroupCheckConfig bounds the row count of each group a set of columns forms.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | parent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{quality_agent} |
-| case | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentCases/{quality_agent_case}. Empty lists every write the agent made, which is the activity view; a case lists that work item&#39;s history. |
+| case | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentCases/{quality_agent_case}. Emitting it narrows the read to one work item&#39;s timeline; leaving it empty lists every write the agent made, which no product screen shows any more. |
 | page_size | [int32](#int32) |  | The maximum number of actions to return. If unspecified, at most 50 are returned. The maximum value is 200; values above 200 are coerced to 200. |
 | page_token | [string](#string) |  |  |
 
@@ -8151,6 +8152,7 @@ requests through their ask link.
 | request_count | [int32](#int32) |  | How many requests the answer covers. |
 | questions | [QualityAgentQuestion](#metaxisdata-v1-QualityAgentQuestion) | repeated | The structured questions. A legacy ask has none and falls back to question. |
 | answers | [QualityAgentAnswer](#metaxisdata-v1-QualityAgentAnswer) | repeated | The owner&#39;s structured answers; empty until the ask is answered. |
+| check_refs | [QualityAgentCheckRef](#metaxisdata-v1-QualityAgentCheckRef) | repeated | The checks the ask&#39;s requests name, resolved from their work items so the owner can open the check a question is about instead of reading a resource name in the prose. |
 
 
 
@@ -8196,7 +8198,7 @@ produce a verdict becomes a case.
 | name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentCases/{quality_agent_case} |
 | agent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{quality_agent} |
 | target | [QualityTarget](#metaxisdata-v1-QualityTarget) |  |  |
-| check | [string](#string) |  | Format: qualityRules/{rule}; empty for a target-level case. |
+| check | [string](#string) |  | Format: workspaces/{workspace}/qualityRules/{quality_rule}; empty for a target-level case. |
 | class | [string](#string) |  | The failure class this case is about (store FailureClass); empty until diagnosed. |
 | state | [QualityAgentCaseState](#metaxisdata-v1-QualityAgentCaseState) |  |  |
 | attempts | [int32](#int32) |  | Attempts is how many repairs have been spent on this case, and max_attempts is the budget; reaching it freezes the case. |
@@ -8205,9 +8207,10 @@ produce a verdict becomes a case.
 | summary | [string](#string) |  | One sentence naming the check and explaining the failure, for a person reading the board. |
 | resolution | [string](#string) |  | How the case ended, empty while it is open. |
 | next_action_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When the next look is due: a case waiting for a verification run names the instant instead of sleeping until the session&#39;s idle cadence. |
-| execution | [string](#string) |  | Format: qualityExecutions/{execution}; the run the case was opened on. |
+| execution | [string](#string) |  | Format: workspaces/{workspace}/qualityExecutions/{quality_execution}; the run the case was opened on. |
 | create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | update_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| check_ref | [QualityAgentCheckRef](#metaxisdata-v1-QualityAgentCheckRef) |  |  |
 
 
 
@@ -8218,7 +8221,7 @@ produce a verdict becomes a case.
 
 ### QualityAgentCaseAction
 QualityAgentCaseAction is one write an agent made to one check: what it did, to which field, from
-which definition revision to which, which execution it planned, and why. Only applied writes are
+which definition revision to which, and which execution it planned. Only applied writes are
 recorded — a refused write is a metric, not a spent budget.
 
 
@@ -8227,16 +8230,36 @@ recorded — a refused write is a metric, not a spent budget.
 | name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentCaseActions/{quality_agent_case_action} |
 | agent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{quality_agent} |
 | case | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentCases/{quality_agent_case}; empty when the write belonged to no work item (an owner-requested run). |
-| check | [string](#string) |  | Format: qualityRules/{rule}; empty when the check has since been hard-deleted. |
+| check | [string](#string) |  | Format: workspaces/{workspace}/qualityRules/{quality_rule}; empty when the check has since been hard-deleted. |
 | target | [QualityTarget](#metaxisdata-v1-QualityTarget) |  |  |
 | action | [QualityAgentCaseActionKind](#metaxisdata-v1-QualityAgentCaseActionKind) |  |  |
 | field | [string](#string) |  | The config field a REVISE or PROPOSE named, in dotted form. |
 | from_revision | [int32](#int32) |  | The definition revisions the write produced; equal for an action that wrote no definition. |
 | to_revision | [int32](#int32) |  |  |
-| execution | [string](#string) |  | Format: qualityExecutions/{execution}; the run the write planned, when it planned one. |
-| class | [string](#string) |  | The failure class the verb acted on, e.g. CONFIG_VALUE_INVALID. |
-| reason | [string](#string) |  | The action&#39;s own note: the requested control action, or the field the run diagnosed. |
+| execution | [string](#string) |  | Format: workspaces/{workspace}/qualityExecutions/{quality_execution}; the run the write planned, when it planned one. |
+| reason | [string](#string) |  | The action&#39;s own note; only a CONTROL carries one (the requested control action). |
 | create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| check_ref | [QualityAgentCheckRef](#metaxisdata-v1-QualityAgentCheckRef) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-QualityAgentCheckRef"></a>
+
+### QualityAgentCheckRef
+QualityAgentCheckRef is the readable identity of one check an owner-facing row is about: a work
+item, one write, or a question. The rows store the check&#39;s numeric row id, so the service resolves
+it here and no reader is handed an internal id.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| number | [int64](#int64) |  | The public citation number an owner writes as #3501. |
+| title | [string](#string) |  |  |
+| rule | [string](#string) |  | Format: workspaces/{workspace}/qualityRules/{quality_rule} |
+| path | [QualityTargetPath](#metaxisdata-v1-QualityTargetPath) |  | Where the check&#39;s target lived when the check was saved. |
 
 
 
@@ -8575,6 +8598,8 @@ default) and reports the numbers that actually block a subagent.
 | wakes_per_hour | [int32](#int32) |  |  |
 | wakes_last_hour | [int32](#int32) |  | Subagent wakes only: the budget counts those, not the lead&#39;s. |
 | retry_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When a budget-blocked session retries. The window is rolling, so spend frees up continuously; this is the retry instant, not a reset of the counters. |
+| writes_per_day | [int32](#int32) |  | The rolling-day write budget: a repair or a control action spends it, a run, a proposal or an escalation does not. writes_last_day is what the agent spent in the last 24 hours. |
+| writes_last_day | [int32](#int32) |  |  |
 
 
 

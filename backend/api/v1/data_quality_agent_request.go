@@ -2,6 +2,7 @@ package v1
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -9,6 +10,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
+	"github.com/Ranxy/metaxisdata/backend/common/log"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/store"
@@ -124,9 +126,10 @@ func (s *DataQualityService) ListQualityAgentAsks(ctx context.Context, req *conn
 	}
 	conversations := s.qualityAgentSessionNames(ctx, workspaceID, qualityAgentAskConversationIDs(asks))
 	coverage := s.qualityAgentAskCoverage(ctx, asks)
+	checkRefs := s.qualityAgentAskCheckRefs(ctx, workspaceID, agent.ID, asks, coverage)
 	for _, ask := range asks {
 		response.QualityAgentAsks = append(response.QualityAgentAsks,
-			convertQualityAgentAskToV1(workspaceID, agent.ResourceID, ask, conversations, coverage[ask.ID]))
+			convertQualityAgentAskToV1(workspaceID, agent.ResourceID, ask, conversations, coverage[ask.ID], checkRefs[ask.ID]))
 	}
 	return connect.NewResponse(response), nil
 }
@@ -150,7 +153,9 @@ func (s *DataQualityService) GetQualityAgentAsk(ctx context.Context, req *connec
 	}
 	conversations := s.qualityAgentSessionNames(ctx, workspaceID, qualityAgentAskConversationIDs([]*store.QualityAgentAskMessage{ask}))
 	coverage := s.qualityAgentAskCoverage(ctx, []*store.QualityAgentAskMessage{ask})
-	return connect.NewResponse(convertQualityAgentAskToV1(workspaceID, agent.ResourceID, ask, conversations, coverage[ask.ID])), nil
+	checkRefs := s.qualityAgentAskCheckRefs(ctx, workspaceID, agent.ID,
+		[]*store.QualityAgentAskMessage{ask}, coverage)
+	return connect.NewResponse(convertQualityAgentAskToV1(workspaceID, agent.ResourceID, ask, conversations, coverage[ask.ID], checkRefs[ask.ID])), nil
 }
 
 // qualityAgentRequestParent resolves the list parent to its agent and proves the
@@ -373,7 +378,7 @@ func convertQualityAgentRequestToV1(workspaceID, agentResourceID string, request
 	return converted
 }
 
-func convertQualityAgentAskToV1(workspaceID, agentResourceID string, ask *store.QualityAgentAskMessage, conversations map[int64]string, requests []*store.QualityAgentRequestMessage) *v1pb.QualityAgentAsk {
+func convertQualityAgentAskToV1(workspaceID, agentResourceID string, ask *store.QualityAgentAskMessage, conversations map[int64]string, requests []*store.QualityAgentRequestMessage, checkRefs []*v1pb.QualityAgentCheckRef) *v1pb.QualityAgentAsk {
 	if ask == nil {
 		return nil
 	}
@@ -392,6 +397,7 @@ func convertQualityAgentAskToV1(workspaceID, agentResourceID string, ask *store.
 		RequestCount:     int32(len(requests)),
 		Questions:        convertQualityAgentQuestionsToV1(ask.Questions),
 		Answers:          convertQualityAgentAnswersToV1(ask.Answers),
+		CheckRefs:        checkRefs,
 	}
 	seenTargets := map[string]bool{}
 	if ask.TargetGUID != "" {
@@ -426,6 +432,75 @@ func qualityAgentCaseName(workspaceID, resourceID string) string {
 		return ""
 	}
 	return common.FormatWorkspace(workspaceID) + "/qualityAgentCases/" + resourceID
+}
+
+// qualityAgentAskCheckRefs resolves the checks a page of asks is about. The chain is the ask's
+// requests, each naming a work item, and the work item's check; both hops are batch reads, so a page
+// of questions costs two statements instead of one per request. An ask whose requests name no work
+// item (a question the lead asked on its own) has no refs, which is the honest answer.
+func (s *DataQualityService) qualityAgentAskCheckRefs(ctx context.Context, workspaceID string, agentID int64, asks []*store.QualityAgentAskMessage, coverage map[int64][]*store.QualityAgentRequestMessage) map[int64][]*v1pb.QualityAgentCheckRef {
+	refs := make(map[int64][]*v1pb.QualityAgentCheckRef, len(asks))
+	caseResourceIDs := make([]string, 0, len(asks))
+	seenCase := make(map[string]bool, len(asks))
+	for _, ask := range asks {
+		for _, request := range coverage[ask.ID] {
+			if request.CaseResourceID == "" || seenCase[request.CaseResourceID] {
+				continue
+			}
+			seenCase[request.CaseResourceID] = true
+			caseResourceIDs = append(caseResourceIDs, request.CaseResourceID)
+		}
+	}
+	if len(caseResourceIDs) == 0 {
+		return refs
+	}
+	cases, err := s.store.ListQualityAgentCases(ctx, &store.FindQualityAgentCaseMessage{
+		AgentID:     &agentID,
+		ResourceIDs: caseResourceIDs,
+		Limit:       len(caseResourceIDs),
+	})
+	if err != nil {
+		slog.Warn("failed to resolve the work items behind asks", log.WithError(err))
+		return refs
+	}
+	ruleIDByCase := make(map[string]int64, len(cases))
+	ruleIDs := make([]int64, 0, len(cases))
+	for _, openCase := range cases {
+		if openCase == nil || openCase.RuleID == nil {
+			continue
+		}
+		ruleIDByCase[openCase.ResourceID] = *openCase.RuleID
+		ruleIDs = append(ruleIDs, *openCase.RuleID)
+	}
+	checkRefs := s.qualityAgentCheckRefs(ctx, workspaceID, ruleIDs)
+	for askID, askedRuleIDs := range qualityAgentAskedRuleIDs(asks, coverage, ruleIDByCase) {
+		for _, ruleID := range askedRuleIDs {
+			if checkRef, ok := checkRefs[ruleID]; ok {
+				refs[askID] = append(refs[askID], checkRef)
+			}
+		}
+	}
+	return refs
+}
+
+// qualityAgentAskedRuleIDs maps each ask to the checks its requests name, in request order and
+// without duplicates. It is pure so the two-hop join (ask -> request -> case -> rule) is testable
+// without a database: a broken hop silently drops the check from the question instead of failing
+// the read, which is exactly the kind of defect a page-level test cannot see.
+func qualityAgentAskedRuleIDs(asks []*store.QualityAgentAskMessage, coverage map[int64][]*store.QualityAgentRequestMessage, ruleIDByCase map[string]int64) map[int64][]int64 {
+	ids := make(map[int64][]int64, len(asks))
+	for _, ask := range asks {
+		seen := make(map[int64]bool, 1)
+		for _, request := range coverage[ask.ID] {
+			ruleID, ok := ruleIDByCase[request.CaseResourceID]
+			if !ok || seen[ruleID] {
+				continue
+			}
+			seen[ruleID] = true
+			ids[ask.ID] = append(ids[ask.ID], ruleID)
+		}
+	}
+	return ids
 }
 
 // qualityAgentAskNames maps the ask ids named by a request page to their resource ids

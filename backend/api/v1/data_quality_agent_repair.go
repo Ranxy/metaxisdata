@@ -296,16 +296,22 @@ func agentWriteBudget(agent *store.QualityAgentMessage) agentpolicy.WriteBudget 
 	}
 }
 
+// agentRepairBudgetActions is what the rolling-day write budget counts. The enforcement and the
+// Usage readout must count the same kinds, or the page promises a ceiling the agent does not obey.
+func agentRepairBudgetActions() []store.QualityAgentCaseActionKind {
+	return []store.QualityAgentCaseActionKind{
+		store.QualityAgentCaseActionRevise, store.QualityAgentCaseActionControl,
+	}
+}
+
 // requireAgentRepairBudget refuses one more write to a check once the agent has spent its rolling
 // day. The ceiling exists because a terminal case releases its subject: without it,
 // "repair, freeze, reopen, repair" would loop on the agent's own and nothing would page anyone.
 func (s *DataQualityService) requireAgentRepairBudget(ctx context.Context, agent *store.QualityAgentMessage) error {
 	spent, err := s.store.CountQualityAgentCaseActions(ctx, &store.FindQualityAgentCaseActionMessage{
 		AgentID: agent.ID,
-		Actions: []store.QualityAgentCaseActionKind{
-			store.QualityAgentCaseActionRevise, store.QualityAgentCaseActionControl,
-		},
-		Since: time.Now().UTC().Add(-agentBudgetWindow),
+		Actions: agentRepairBudgetActions(),
+		Since:   time.Now().UTC().Add(-agentBudgetWindow),
 	})
 	if err != nil {
 		return errors.Wrap(err, "failed to read the agent's write budget")
@@ -358,14 +364,6 @@ func plannedExecutionID(name string) *int64 {
 		return &id
 	}
 	return nil
-}
-
-// ledgerClass is the failure class a ledger row records, which is why the write was made at all.
-func ledgerClass(diagnosis *dataquality.Diagnosis) string {
-	if diagnosis == nil {
-		return ""
-	}
-	return string(diagnosis.Class)
 }
 
 // caseActionLedger builds the ledger row every verb shares: who acted, on which check, in which
@@ -630,7 +628,6 @@ func (s *DataQualityService) ReviseAgentField(ctx context.Context, agentPrincipa
 	entry.Action = store.QualityAgentCaseActionRevise
 	entry.Field = field
 	entry.ToRevision = updated.Revision
-	entry.Reason = ledgerClass(diagnosis)
 	// The repair is only a repair once a run proves it. The run is planned before the case moves, so
 	// the next batch verifies it; when planning fails the case still moves, because the check's next
 	// scheduled run verifies it just the same.
@@ -822,7 +819,6 @@ func (s *DataQualityService) ProposeAgentRevision(ctx context.Context, agentPrin
 	entry := caseActionLedger(openCase, agent, rule)
 	entry.Action = store.QualityAgentCaseActionPropose
 	entry.Field = field
-	entry.Reason = ledgerClass(diagnosis)
 	s.recordAgentCaseAction(ctx, entry)
 	reason := "the agent proposed " + field + " = " + value + "; a person decides whether to apply it"
 	_, applied, caseErr := s.store.UpdateQualityAgentCaseState(ctx, openCase.ResourceID,

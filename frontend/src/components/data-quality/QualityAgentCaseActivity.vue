@@ -16,7 +16,7 @@
       v-else-if="actions.length === 0"
       class="text-sm text-muted-foreground"
     >
-      {{ emptyText }}
+      {{ t("qualityAgent.activity.caseEmpty") }}
     </p>
     <ul
       v-else
@@ -32,14 +32,8 @@
             {{ t(actionKindKey(action.action)) }}
           </Badge>
           <span
-            v-if="action.check"
-            class="font-mono text-xs"
-          >
-            {{ checkName(action.check) }}
-          </span>
-          <span
             v-if="action.field"
-            class="font-mono text-xs text-muted-foreground"
+            class="font-mono text-xs"
           >
             {{ action.field }}
           </span>
@@ -50,12 +44,6 @@
             {{ revisionText(action) }}
           </span>
           <span
-            v-if="action.class"
-            class="text-xs uppercase text-muted-foreground"
-          >
-            {{ action.class }}
-          </span>
-          <span
             class="ml-auto text-xs text-muted-foreground"
             :title="formatDateTime(action.createTime, locale)"
           >
@@ -63,19 +51,12 @@
           </span>
         </div>
         <div
-          v-if="action.reason || action.execution"
-          class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
+          v-if="action.execution"
+          class="mt-1 text-xs"
         >
-          <span
-            v-if="action.reason"
-            class="wrap-anywhere"
-          >
-            {{ action.reason }}
-          </span>
           <RouterLink
-            v-if="action.execution"
             :to="executionRoute(action.execution)"
-            class="hover:underline"
+            class="text-primary hover:underline"
           >
             {{ t("qualityAgent.activity.openExecution") }}
           </RouterLink>
@@ -95,7 +76,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 import { listQualityAgentCaseActions } from "@/api/data-quality";
@@ -110,10 +91,8 @@ import { formatDateTime, formatRelativeTime } from "@/utils/datetime";
 
 const props = defineProps<{
   agentName: string;
-  /** Narrow the history to one work item; omitted reads the agent's whole activity. */
-  caseName?: string;
-  /** The sentence an empty list shows, so a case view and the activity view can differ. */
-  empty?: string;
+  /** The work item whose history this is; the ledger row carries nothing else to show. */
+  caseName: string;
 }>();
 
 const { t, locale } = useI18n();
@@ -122,9 +101,6 @@ const actions = ref<QualityAgentCaseAction[]>([]);
 const nextPageToken = ref("");
 const loading = ref(false);
 const error = ref("");
-const emptyText = computed(
-  () => props.empty ?? t("qualityAgent.activity.empty")
-);
 
 /** actionKindKey names one kind of write for a person. */
 function actionKindKey(kind: QualityAgentCaseActionKind): string {
@@ -156,21 +132,14 @@ function actionVariant(
   }
 }
 
-/** checkName is the rule's resource id, which is what the ledger row stores. */
-function checkName(check: string): string {
-  const index = check.lastIndexOf("/");
-  return index >= 0 ? check.slice(index + 1) : check;
-}
-
-/** revisionText shows the definition movement, and says nothing when there was none. */
+/**
+ * revisionText shows the definition movement. A write that produced no definition reports both
+ * revisions as the revision it acted on, so there is no movement to print; the row's own kind is
+ * what says it did not change the definition.
+ */
 function revisionText(action: QualityAgentCaseAction): string {
-  if (action.toRevision === 0) {
-    return "";
-  }
   if (action.fromRevision === action.toRevision) {
-    return t("qualityAgent.activity.revision", {
-      revision: action.toRevision,
-    });
+    return "";
   }
   return t("qualityAgent.activity.revisionChange", {
     from: action.fromRevision,
@@ -178,7 +147,7 @@ function revisionText(action: QualityAgentCaseAction): string {
   });
 }
 
-/** executionRoute opens one execution's detail page from its resource name. */
+/** executionRoute opens one run's detail page from its resource name. */
 function executionRoute(name: string) {
   return {
     name: "DataQualityExecutionDetail",

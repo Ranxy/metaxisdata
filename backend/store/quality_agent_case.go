@@ -276,6 +276,9 @@ type FindQualityAgentCaseMessage struct {
 	// TargetGUID scopes the list to one target, which is how a decision card is rebuilt from the
 	// work items still open on it.
 	TargetGUID *string
+	// ResourceIDs reads several work items by resource id; a request names its case that way, and
+	// resolving a page of requests would otherwise be one read per row.
+	ResourceIDs []string
 	// States restricts the lifecycle; an empty slice lists every state, closed ones included.
 	States []QualityAgentCaseState
 	Limit  int
@@ -352,20 +355,7 @@ func (s *Store) ListQualityAgentCases(ctx context.Context, find *FindQualityAgen
 	if limit <= 0 {
 		limit = 50
 	}
-	where := "agent_id = $1"
-	args := []any{*find.AgentID}
-	if find.TargetGUID != nil {
-		args = append(args, *find.TargetGUID)
-		where += " AND target_guid = $" + strconv.Itoa(len(args))
-	}
-	if len(find.States) > 0 {
-		states := make([]int16, 0, len(find.States))
-		for _, state := range find.States {
-			states = append(states, int16(state))
-		}
-		args = append(args, pq.Array(states))
-		where += " AND state = ANY($" + strconv.Itoa(len(args)) + ")"
-	}
+	where, args := qualityAgentCaseWhere(find)
 	args = append(args, limit, find.Offset)
 	rows, err := s.GetDB().QueryContext(ctx,
 		`SELECT `+qualityAgentCaseColumns+` FROM quality_agent_case
@@ -389,6 +379,32 @@ func (s *Store) ListQualityAgentCases(ctx context.Context, find *FindQualityAgen
 		return nil, errors.Wrap(err, "failed to list the quality agent cases")
 	}
 	return cases, nil
+}
+
+// qualityAgentCaseWhere renders the predicates a case read applies, in the order it applies them.
+// It is pure so the scoping predicates stay unit-testable without a database: a filter that
+// silently lists another agent's case is the defect this shape prevents, and the placeholder
+// numbering is what a caller appends paging to. The caller has already required an agent id.
+func qualityAgentCaseWhere(find *FindQualityAgentCaseMessage) (string, []any) {
+	where := "agent_id = $1"
+	args := []any{*find.AgentID}
+	if find.TargetGUID != nil {
+		args = append(args, *find.TargetGUID)
+		where += " AND target_guid = $" + strconv.Itoa(len(args))
+	}
+	if len(find.ResourceIDs) > 0 {
+		args = append(args, pq.Array(find.ResourceIDs))
+		where += " AND resource_id = ANY($" + strconv.Itoa(len(args)) + ")"
+	}
+	if len(find.States) > 0 {
+		states := make([]int16, 0, len(find.States))
+		for _, state := range find.States {
+			states = append(states, int16(state))
+		}
+		args = append(args, pq.Array(states))
+		where += " AND state = ANY($" + strconv.Itoa(len(args)) + ")"
+	}
+	return where, args
 }
 
 // UpdateQualityAgentCaseState moves one case and stamps the action it waits for next.

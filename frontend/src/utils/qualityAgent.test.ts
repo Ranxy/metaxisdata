@@ -1,10 +1,13 @@
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
+import enUS from "@/locales/en-US.json";
+import zhCN from "@/locales/zh-CN.json";
 import {
   type QualityAgentAsk,
   QualityAgentAskKind,
   QualityAgentAskSchema,
   QualityAgentAskStatus,
+  QualityAgentCaseState,
   QualityTargetSchema,
 } from "@/types/proto-es/v1/data_quality_service_pb";
 import {
@@ -12,6 +15,8 @@ import {
   qualityAgentAskKindKey,
   qualityAgentAskStatusKey,
   qualityAgentAskTargetGuid,
+  qualityAgentCaseStateKey,
+  qualityAgentCaseStateVariant,
   qualityAgentDebugRoute,
   qualityAgentDraftsRoute,
   qualityAgentName,
@@ -220,5 +225,88 @@ describe("quality agent ask target", () => {
       ],
     });
     expect(qualityAgentAskTargetGuid(many)).toBe("");
+  });
+});
+
+describe("quality agent work-item state helpers", () => {
+  it("names every lifecycle state", () => {
+    expect(qualityAgentCaseStateKey(QualityAgentCaseState.OPEN)).toBe(
+      "qualityAgent.caseState.open"
+    );
+    expect(qualityAgentCaseStateKey(QualityAgentCaseState.DIAGNOSED)).toBe(
+      "qualityAgent.caseState.diagnosed"
+    );
+    expect(qualityAgentCaseStateKey(QualityAgentCaseState.ACTED)).toBe(
+      "qualityAgent.caseState.acted"
+    );
+    expect(
+      qualityAgentCaseStateKey(QualityAgentCaseState.AWAITING_VERIFICATION)
+    ).toBe("qualityAgent.caseState.awaitingVerification");
+    expect(qualityAgentCaseStateKey(QualityAgentCaseState.RESOLVED)).toBe(
+      "qualityAgent.caseState.resolved"
+    );
+    expect(qualityAgentCaseStateKey(QualityAgentCaseState.FROZEN)).toBe(
+      "qualityAgent.caseState.frozen"
+    );
+    expect(qualityAgentCaseStateKey(QualityAgentCaseState.ESCALATED)).toBe(
+      "qualityAgent.caseState.escalated"
+    );
+    expect(qualityAgentCaseStateKey(QualityAgentCaseState.UNSPECIFIED)).toBe(
+      "qualityAgent.caseState.unspecified"
+    );
+  });
+
+  it("warns on an escalated or frozen item and closes a settled one", () => {
+    expect(qualityAgentCaseStateVariant(QualityAgentCaseState.ESCALATED)).toBe(
+      "warning"
+    );
+    expect(qualityAgentCaseStateVariant(QualityAgentCaseState.FROZEN)).toBe(
+      "warning"
+    );
+    expect(qualityAgentCaseStateVariant(QualityAgentCaseState.RESOLVED)).toBe(
+      "success"
+    );
+    expect(qualityAgentCaseStateVariant(QualityAgentCaseState.OPEN)).toBe(
+      "neutral"
+    );
+    expect(
+      qualityAgentCaseStateVariant(QualityAgentCaseState.UNSPECIFIED)
+    ).toBe("neutral");
+  });
+});
+
+/** The string a dotted i18n key resolves to, or undefined when the catalog has no such key. */
+function catalogValue(catalog: unknown, key: string): unknown {
+  return key.split(".").reduce<unknown>((node, part) => {
+    if (typeof node !== "object" || node === null) {
+      return undefined;
+    }
+    return (node as Record<string, unknown>)[part];
+  }, catalog);
+}
+
+// The state helper's keys are exempt from the unused-key check because the checker cannot follow a
+// key a helper returns. That exemption would also hide a typo, so the catalog itself is asserted.
+describe("quality agent work-item state catalog", () => {
+  it("has every key the state helper returns, in both locales", () => {
+    const states = [
+      QualityAgentCaseState.OPEN,
+      QualityAgentCaseState.DIAGNOSED,
+      QualityAgentCaseState.ACTED,
+      QualityAgentCaseState.AWAITING_VERIFICATION,
+      QualityAgentCaseState.RESOLVED,
+      QualityAgentCaseState.FROZEN,
+      QualityAgentCaseState.ESCALATED,
+      QualityAgentCaseState.UNSPECIFIED,
+    ];
+    for (const state of states) {
+      const key = qualityAgentCaseStateKey(state);
+      expect(catalogValue(enUS, key), `en-US ${key}`).toEqual(
+        expect.any(String)
+      );
+      expect(catalogValue(zhCN, key), `zh-CN ${key}`).toEqual(
+        expect.any(String)
+      );
+    }
   });
 });

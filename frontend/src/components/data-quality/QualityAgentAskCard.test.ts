@@ -8,6 +8,7 @@ import {
   QualityAgentAskKind,
   QualityAgentAskSchema,
   QualityAgentAskStatus,
+  QualityAgentCheckRefSchema,
   QualityAgentQuestionOptionSchema,
   QualityAgentQuestionSchema,
   QualityTargetPathSchema,
@@ -398,5 +399,43 @@ describe("QualityAgentAskCard", () => {
     await toggle?.trigger("click");
     expect(wrapper.find(".max-h-40").exists()).toBe(false);
     expect(wrapper.text()).toContain("Show less");
+  });
+});
+
+describe("QualityAgentAskCard check references", () => {
+  it("names the check an ask is about and links it", async () => {
+    const ask = create(QualityAgentAskSchema, {
+      name: "workspaces/ws/qualityAgentAsks/a1",
+      title: "A paused check needs a decision",
+      question: "Resume it?",
+      checkRefs: [
+        create(QualityAgentCheckRefSchema, {
+          number: 3501n,
+          title: "performed_at must be recent and not in the future",
+          rule: "workspaces/ws/qualityRules/r460",
+        }),
+      ],
+    });
+    const wrapper = mount(QualityAgentAskCard, {
+      props: { ask, canReply: false, canApprove: false, busy: false },
+      global: {
+        plugins: [i18n],
+        stubs: {
+          RouterLink: {
+            name: "RouterLink",
+            props: ["to"],
+            template: "<a><slot /></a>",
+          },
+        },
+      },
+    });
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.text()).toContain("#3501");
+    expect(wrapper.text()).toContain("performed_at must be recent");
+    expect(wrapper.findComponent({ name: "RouterLink" }).props("to")).toEqual({
+      name: "DataQualityRuleRedirect",
+      params: { ruleId: ["workspaces", "ws", "qualityRules", "r460"] },
+    });
   });
 });

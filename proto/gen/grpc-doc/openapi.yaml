@@ -5768,8 +5768,9 @@ paths:
                 - name: case
                   in: query
                   description: |-
-                    Format: workspaces/{workspace}/qualityAgentCases/{quality_agent_case}. Empty lists every write
-                     the agent made, which is the activity view; a case lists that work item's history.
+                    Format: workspaces/{workspace}/qualityAgentCases/{quality_agent_case}. Emitting it narrows the
+                     read to one work item's timeline; leaving it empty lists every write the agent made, which no
+                     product screen shows any more.
                   schema:
                     type: string
                 - name: pageSize
@@ -15576,6 +15577,13 @@ components:
                     items:
                         $ref: '#/components/schemas/QualityAgentAnswer'
                     description: The owner's structured answers; empty until the ask is answered.
+                checkRefs:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/QualityAgentCheckRef'
+                    description: |-
+                        The checks the ask's requests name, resolved from their work items so the owner can open the
+                         check a question is about instead of reading a resource name in the prose.
             description: |-
                 QualityAgentAsk is one owner-facing question from the lead. It can cover several
                  requests through their ask link.
@@ -15671,7 +15679,7 @@ components:
                     $ref: '#/components/schemas/QualityTarget'
                 check:
                     type: string
-                    description: 'Format: qualityRules/{rule}; empty for a target-level case.'
+                    description: 'Format: workspaces/{workspace}/qualityRules/{quality_rule}; empty for a target-level case.'
                 class:
                     type: string
                     description: The failure class this case is about (store FailureClass); empty until diagnosed.
@@ -15713,13 +15721,17 @@ components:
                     format: date-time
                 execution:
                     type: string
-                    description: 'Format: qualityExecutions/{execution}; the run the case was opened on.'
+                    description: |-
+                        Format: workspaces/{workspace}/qualityExecutions/{quality_execution}; the run the case was
+                         opened on.
                 createTime:
                     type: string
                     format: date-time
                 updateTime:
                     type: string
                     format: date-time
+                checkRef:
+                    $ref: '#/components/schemas/QualityAgentCheckRef'
             description: |-
                 QualityAgentCase is one durable work item: a check the agent could not settle by itself, the
                  failure class that explains why, and the state the next wake resumes from. It is not the issue
@@ -15741,7 +15753,9 @@ components:
                          belonged to no work item (an owner-requested run).
                 check:
                     type: string
-                    description: 'Format: qualityRules/{rule}; empty when the check has since been hard-deleted.'
+                    description: |-
+                        Format: workspaces/{workspace}/qualityRules/{quality_rule}; empty when the check has since
+                         been hard-deleted.
                 target:
                     $ref: '#/components/schemas/QualityTarget'
                 action:
@@ -15765,20 +15779,40 @@ components:
                     format: int32
                 execution:
                     type: string
-                    description: 'Format: qualityExecutions/{execution}; the run the write planned, when it planned one.'
-                class:
-                    type: string
-                    description: The failure class the verb acted on, e.g. CONFIG_VALUE_INVALID.
+                    description: |-
+                        Format: workspaces/{workspace}/qualityExecutions/{quality_execution}; the run the write
+                         planned, when it planned one.
                 reason:
                     type: string
-                    description: 'The action''s own note: the requested control action, or the field the run diagnosed.'
+                    description: The action's own note; only a CONTROL carries one (the requested control action).
                 createTime:
                     type: string
                     format: date-time
+                checkRef:
+                    $ref: '#/components/schemas/QualityAgentCheckRef'
             description: |-
                 QualityAgentCaseAction is one write an agent made to one check: what it did, to which field, from
-                 which definition revision to which, which execution it planned, and why. Only applied writes are
+                 which definition revision to which, and which execution it planned. Only applied writes are
                  recorded — a refused write is a metric, not a spent budget.
+        QualityAgentCheckRef:
+            type: object
+            properties:
+                number:
+                    type: string
+                    description: 'The public citation number an owner writes as #3501.'
+                title:
+                    type: string
+                rule:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityRules/{quality_rule}'
+                path:
+                    allOf:
+                        - $ref: '#/components/schemas/QualityTargetPath'
+                    description: Where the check's target lived when the check was saved.
+            description: |-
+                QualityAgentCheckRef is the readable identity of one check an owner-facing row is about: a work
+                 item, one write, or a question. The rows store the check's numeric row id, so the service resolves
+                 it here and no reader is handed an internal id.
         QualityAgentFieldPatch:
             type: object
             properties:
@@ -16453,6 +16487,16 @@ components:
                         When a budget-blocked session retries. The window is rolling, so spend frees
                          up continuously; this is the retry instant, not a reset of the counters.
                     format: date-time
+                writesPerDay:
+                    type: integer
+                    description: |-
+                        The rolling-day write budget: a repair or a control action spends it, a run, a
+                         proposal or an escalation does not. writes_last_day is what the agent spent in
+                         the last 24 hours.
+                    format: int32
+                writesLastDay:
+                    type: integer
+                    format: int32
             description: |-
                 QualityAgentUsageBudget resolves the configured budgets (zero means the server
                  default) and reports the numbers that actually block a subagent.

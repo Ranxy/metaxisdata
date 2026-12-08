@@ -488,23 +488,20 @@
               <div
                 role="tablist"
                 :aria-label="t('qualityAgent.railTabsLabel')"
-                class="grid grid-cols-2 gap-1 border-b p-2"
+                class="grid grid-cols-3 gap-1 border-b p-2"
               >
                 <Button
                   v-for="tab in railTabs"
                   :key="tab.id"
                   role="tab"
                   size="sm"
+                  class="min-w-0 gap-1 px-2"
                   :variant="activeTab === tab.id ? 'secondary' : 'ghost'"
                   :aria-selected="activeTab === tab.id"
                   @click="activeTab = tab.id"
                 >
-                  {{ t(tab.label) }}
-                  <span
-                    v-if="tab.count > 0"
-                    class="ml-1 text-xs tabular-nums text-muted-foreground"
-                  >
-                    {{ tab.count }}
+                  <span class="truncate">
+                    {{ tab.count > 0 ? `${t(tab.label)} ${tab.count}` : t(tab.label) }}
                   </span>
                 </Button>
               </div>
@@ -586,11 +583,31 @@
                   <p class="text-xs text-muted-foreground">
                     {{ t("qualityAgent.casesHint") }}
                   </p>
+                  <Select
+                    :model-value="caseFilter"
+                    @update:model-value="setCaseFilter"
+                  >
+                    <SelectTrigger
+                      class="h-7 w-auto min-w-36 text-xs"
+                      :aria-label="t('qualityAgent.casesFilterLabel')"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem
+                        v-for="option in caseFilterOptions"
+                        :key="option.value"
+                        :value="option.value"
+                      >
+                        {{ option.label }}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
                   <p
                     v-if="cases.length === 0"
                     class="text-sm text-muted-foreground"
                   >
-                    {{ t("qualityAgent.casesEmpty") }}
+                    {{ casesEmptyText }}
                   </p>
                   <ul
                     v-else
@@ -602,44 +619,58 @@
                       class="rounded-md border px-3 py-2"
                     >
                       <div class="flex flex-wrap items-center gap-2">
-                        <Badge>{{ qualityAgentCaseStateLabel(workItem.state) }}</Badge>
+                        <QualityReferenceNumber :number="Number(workItem.checkRef?.number ?? 0)" />
+                        <Badge :variant="qualityAgentCaseStateVariant(workItem.state)">
+                          {{ t(qualityAgentCaseStateKey(workItem.state)) }}
+                        </Badge>
                         <span
                           v-if="workItem.class"
                           class="text-xs uppercase text-muted-foreground"
                         >
                           {{ workItem.class }}
                         </span>
-                        <span class="text-xs text-muted-foreground">
+                        <span
+                          class="ml-auto text-xs text-muted-foreground"
+                          :title="formatDateTime(workItem.updateTime, locale)"
+                        >
+                          {{ formatRelativeTime(workItem.updateTime, locale) }}
+                        </span>
+                      </div>
+                      <p class="mt-1 text-sm">
+                        {{ workItem.summary }}
+                      </p>
+                      <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <span>
                           {{ t("qualityAgent.caseAttempts", {
                             attempts: workItem.attempts,
                             max: workItem.maxAttempts,
                           }) }}
                         </span>
+                        <span>{{ targetScopeLabel(workItem.target?.path) }}</span>
                         <Button
                           variant="ghost"
                           size="sm"
                           class="ml-auto h-7 px-2 text-xs"
-                          @click="openCaseHistory(workItem)"
+                          @click="openCaseDetail(workItem)"
                         >
-                          {{ t("qualityAgent.activity.caseHistory") }}
+                          {{ t("qualityAgent.caseOpenDetail") }}
                         </Button>
                       </div>
-                      <p class="mt-1 text-sm">
-                        {{ workItem.summary }}
-                      </p>
                     </li>
                   </ul>
-                </div>
-
-                <div
-                  v-else
-                  role="tabpanel"
-                  class="space-y-2"
-                >
-                  <p class="text-xs text-muted-foreground">
-                    {{ t("qualityAgent.activity.hint") }}
-                  </p>
-                  <QualityAgentCaseActivity :agent-name="agentName" />
+                  <div
+                    v-if="casesNextToken !== ''"
+                    class="flex justify-center"
+                  >
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      :disabled="casesLoading"
+                      @click="loadMoreCases"
+                    >
+                      {{ casesLoading ? t("common.loading") : t("common.loadMore") }}
+                    </Button>
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -737,18 +768,17 @@
     </div>
 
     <Dialog
-      :open="caseHistoryOpen"
-      @update:open="caseHistoryOpen = $event"
+      :open="caseDetailOpen"
+      @update:open="caseDetailOpen = $event"
     >
       <DialogContent class="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{{ t("qualityAgent.activity.caseHistoryTitle") }}</DialogTitle>
+          <DialogTitle>{{ t("qualityAgent.caseDetailTitle") }}</DialogTitle>
         </DialogHeader>
-        <QualityAgentCaseActivity
-          v-if="caseHistoryCase"
+        <QualityAgentCaseStory
+          v-if="caseDetailCase"
           :agent-name="agentName"
-          :case-name="caseHistoryCase.name"
-          :empty="t('qualityAgent.activity.caseHistoryEmpty')"
+          :open-case="caseDetailCase"
         />
       </DialogContent>
     </Dialog>
@@ -813,11 +843,12 @@ import QualityAgentActivityBadge from "@/components/data-quality/QualityAgentAct
 import QualityAgentAnswerBubble from "@/components/data-quality/QualityAgentAnswerBubble.vue";
 import QualityAgentAskCard from "@/components/data-quality/QualityAgentAskCard.vue";
 import QualityAgentBreadcrumb from "@/components/data-quality/QualityAgentBreadcrumb.vue";
-import QualityAgentCaseActivity from "@/components/data-quality/QualityAgentCaseActivity.vue";
+import QualityAgentCaseStory from "@/components/data-quality/QualityAgentCaseStory.vue";
 import QualityAgentDeliveredContent from "@/components/data-quality/QualityAgentDeliveredContent.vue";
 import QualityAgentDismissBubble from "@/components/data-quality/QualityAgentDismissBubble.vue";
 import QualityAgentSubagentList from "@/components/data-quality/QualityAgentSubagentList.vue";
 import QualityAgentTabs from "@/components/data-quality/QualityAgentTabs.vue";
+import QualityReferenceNumber from "@/components/data-quality/QualityReferenceNumber.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -875,9 +906,12 @@ import {
   QualityAgentState,
 } from "@/types/proto-es/v1/data_quality_service_pb";
 import type { Report } from "@/types/proto-es/v1/report_service_pb";
+import { targetScopeLabel } from "@/utils/dataQuality";
 import { formatDateTime, formatRelativeTime } from "@/utils/datetime";
 import {
   qualityAgentAskTargetGuid,
+  qualityAgentCaseStateKey,
+  qualityAgentCaseStateVariant,
   qualityAgentDraftsRoute,
   qualityAgentName,
   qualityAgentSessionRoute,
@@ -1082,7 +1116,7 @@ function openReplyAskCard() {
     scrollToAsk(ask);
   }
 }
-type RailTabID = "team" | "reports" | "cases" | "activity";
+type RailTabID = "team" | "reports" | "cases";
 const activeTab = ref<RailTabID>("team");
 const railTabs = computed<
   Array<{ id: RailTabID; label: string; count: number }>
@@ -1094,11 +1128,10 @@ const railTabs = computed<
     count: reports.value.length,
   },
   { id: "cases", label: "qualityAgent.railCases", count: cases.value.length },
-  { id: "activity", label: "qualityAgent.railActivity", count: 0 },
 ]);
 const cases = ref<QualityAgentCase[]>([]);
-const caseHistoryOpen = ref(false);
-const caseHistoryCase = ref<QualityAgentCase>();
+const caseDetailOpen = ref(false);
+const caseDetailCase = ref<QualityAgentCase>();
 const reports = ref<QualityAgentReport[]>([]);
 const reportOpen = ref(false);
 const selectedReport = ref<QualityAgentReport>();
@@ -1559,50 +1592,102 @@ async function loadMoreAsks() {
   }
 }
 
-/** openCaseHistory shows what the agent did to one work item's check. */
-function openCaseHistory(workItem: QualityAgentCase) {
-  caseHistoryCase.value = workItem;
-  caseHistoryOpen.value = true;
-}
-
-/** The agent's open work items: what it is carrying right now. */
-async function loadCases() {
-  try {
-    cases.value = await listQualityAgentCases(agentName.value, [
-      QualityAgentCaseState.OPEN,
-      QualityAgentCaseState.DIAGNOSED,
-      QualityAgentCaseState.ACTED,
-      QualityAgentCaseState.AWAITING_VERIFICATION,
-    ]);
-  } catch {
-    cases.value = [];
-  }
+/** openCaseDetail shows one work item's story: what it is, and what the agent did. */
+function openCaseDetail(workItem: QualityAgentCase) {
+  caseDetailCase.value = workItem;
+  caseDetailOpen.value = true;
 }
 
 /**
- * qualityAgentCaseStateLabel renders one work-item state. The keys are spelled out rather than
- * built from the enum value: the i18n checker must see every one of them, and a new state is a
- * product decision, not a translation the build should guess.
+ * The board's one filter. A work item is only interesting while it is work, so the board opens on
+ * the unfinished states; a settled, escalated or frozen item is reached by asking for it.
  */
-function qualityAgentCaseStateLabel(state: QualityAgentCaseState): string {
-  switch (state) {
-    case QualityAgentCaseState.OPEN:
-      return t("qualityAgent.caseState.open");
-    case QualityAgentCaseState.DIAGNOSED:
-      return t("qualityAgent.caseState.diagnosed");
-    case QualityAgentCaseState.ACTED:
-      return t("qualityAgent.caseState.acted");
-    case QualityAgentCaseState.AWAITING_VERIFICATION:
-      return t("qualityAgent.caseState.awaitingVerification");
-    case QualityAgentCaseState.RESOLVED:
-      return t("qualityAgent.caseState.resolved");
-    case QualityAgentCaseState.FROZEN:
-      return t("qualityAgent.caseState.frozen");
-    case QualityAgentCaseState.ESCALATED:
-      return t("qualityAgent.caseState.escalated");
-    default:
-      return t("qualityAgent.caseState.unspecified");
+type CaseFilter = "unclosed" | "escalated" | "frozen" | "closed" | "all";
+const caseFilter = ref<CaseFilter>("unclosed");
+const caseFilterOptions = computed(() => [
+  { value: "unclosed", label: t("qualityAgent.casesFilterUnclosed") },
+  { value: "escalated", label: t("qualityAgent.casesFilterEscalated") },
+  { value: "frozen", label: t("qualityAgent.casesFilterFrozen") },
+  { value: "closed", label: t("qualityAgent.casesFilterClosed") },
+  { value: "all", label: t("qualityAgent.casesFilterAll") },
+]);
+const casesEmptyText = computed(() =>
+  caseFilter.value === "unclosed"
+    ? t("qualityAgent.casesEmptyOpen")
+    : t("qualityAgent.casesEmpty")
+);
+const caseFilterStates: Record<CaseFilter, QualityAgentCaseState[]> = {
+  unclosed: [
+    QualityAgentCaseState.OPEN,
+    QualityAgentCaseState.DIAGNOSED,
+    QualityAgentCaseState.ACTED,
+    QualityAgentCaseState.AWAITING_VERIFICATION,
+  ],
+  escalated: [QualityAgentCaseState.ESCALATED],
+  frozen: [QualityAgentCaseState.FROZEN],
+  closed: [QualityAgentCaseState.RESOLVED],
+  all: [],
+};
+
+const caseFilterValues: CaseFilter[] = [
+  "unclosed",
+  "escalated",
+  "frozen",
+  "closed",
+  "all",
+];
+
+function setCaseFilter(value: unknown) {
+  if (
+    typeof value !== "string" ||
+    !caseFilterValues.includes(value as CaseFilter)
+  ) {
+    return;
   }
+  caseFilter.value = value as CaseFilter;
+  void loadCases();
+}
+
+/**
+ * The board's reads. A filter changes faster than a page arrives, so an older answer must never
+ * overwrite a newer one: the ticket is what keeps the filter and the rows describing one view.
+ */
+let casesRequest = 0;
+const casesLoading = ref(false);
+const casesNextToken = ref("");
+
+async function loadCases(reset = true) {
+  const request = ++casesRequest;
+  const pageToken = reset ? "" : casesNextToken.value;
+  if (reset) {
+    casesNextToken.value = "";
+  }
+  casesLoading.value = true;
+  try {
+    const page = await listQualityAgentCases(
+      agentName.value,
+      caseFilterStates[caseFilter.value],
+      { pageToken }
+    );
+    if (request !== casesRequest) {
+      return;
+    }
+    cases.value = reset ? page.cases : [...cases.value, ...page.cases];
+    casesNextToken.value = page.nextPageToken;
+  } catch {
+    if (request === casesRequest) {
+      cases.value = [];
+      casesNextToken.value = "";
+    }
+  } finally {
+    if (request === casesRequest) {
+      casesLoading.value = false;
+    }
+  }
+}
+
+function loadMoreCases() {
+  void loadCases(false);
 }
 
 /** Whether a message is the structured answer to an ask, not ordinary chat. */

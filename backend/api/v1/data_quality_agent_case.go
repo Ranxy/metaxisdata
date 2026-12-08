@@ -2,12 +2,14 @@ package v1
 
 import (
 	"context"
+	"log/slog"
 	"strconv"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
+	"github.com/Ranxy/metaxisdata/backend/common/log"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
@@ -50,12 +52,65 @@ func (s *DataQualityService) ListQualityAgentCases(ctx context.Context, req *con
 	if err != nil {
 		return nil, err
 	}
+	checkRefs := s.qualityAgentCheckRefs(ctx, workspaceID, qualityAgentCaseRuleIDs(page))
 	response := &v1pb.ListQualityAgentCasesResponse{NextPageToken: nextPageToken}
 	for _, openCase := range page {
+		var checkRef *v1pb.QualityAgentCheckRef
+		if openCase.RuleID != nil {
+			checkRef = checkRefs[*openCase.RuleID]
+		}
 		response.QualityAgentCases = append(response.QualityAgentCases,
-			convertQualityAgentCaseToV1(workspaceID, agent.ResourceID, openCase))
+			convertQualityAgentCaseToV1(workspaceID, agent.ResourceID, openCase, checkRef))
 	}
 	return connect.NewResponse(response), nil
+}
+
+// qualityAgentCaseRuleIDs collects the distinct checks a page of work items names.
+func qualityAgentCaseRuleIDs(cases []*store.QualityAgentCaseMessage) []int64 {
+	ids := make([]int64, 0, len(cases))
+	seen := make(map[int64]bool, len(cases))
+	for _, openCase := range cases {
+		if openCase == nil || openCase.RuleID == nil || seen[*openCase.RuleID] {
+			continue
+		}
+		seen[*openCase.RuleID] = true
+		ids = append(ids, *openCase.RuleID)
+	}
+	return ids
+}
+
+// qualityAgentCheckRefs resolves the checks a page of agent rows names, in one read. The rows store
+// a check's row id, so this is the projection that keeps an internal id off an owner-facing screen;
+// a check deleted since leaves its row without a readable identity rather than failing the read.
+func (s *DataQualityService) qualityAgentCheckRefs(ctx context.Context, workspaceID string, ruleIDs []int64) map[int64]*v1pb.QualityAgentCheckRef {
+	refs := make(map[int64]*v1pb.QualityAgentCheckRef, len(ruleIDs))
+	if len(ruleIDs) == 0 {
+		return refs
+	}
+	rules, err := s.store.ListQualityRulesByIDs(ctx, ruleIDs)
+	if err != nil {
+		slog.Warn("failed to resolve the checks behind agent rows",
+			slog.Int("checks", len(ruleIDs)), log.WithError(err))
+		return refs
+	}
+	for _, rule := range rules {
+		if rule == nil {
+			continue
+		}
+		refs[rule.ID] = &v1pb.QualityAgentCheckRef{
+			Number: rule.Number,
+			Title:  rule.Title,
+			Rule:   common.FormatWorkspace(workspaceID) + "/qualityRules/" + rule.ResourceID,
+			Path:   convertQualityTargetPathToV1(rule.TargetPath),
+		}
+	}
+	return refs
+}
+
+// qualityAgentExecutionName renders one run's canonical resource name. A run's resource id is its
+// row id, but the name a Get resolves still carries the workspace prefix.
+func qualityAgentExecutionName(workspaceID string, executionID int64) string {
+	return common.FormatWorkspace(workspaceID) + "/qualityExecutions/" + strconv.FormatInt(executionID, 10)
 }
 
 // qualityAgentCaseStates maps the requested states onto the stored lifecycle. An unknown value is
@@ -91,9 +146,9 @@ func qualityAgentCaseStates(states []v1pb.QualityAgentCaseState) ([]store.Qualit
 	return converted, nil
 }
 
-// convertQualityAgentCaseToV1 renders one work item. The check is named by its resource id and the
-// summary carries the prose, so the board needs no second read per row.
-func convertQualityAgentCaseToV1(workspaceID, agentResourceID string, openCase *store.QualityAgentCaseMessage) *v1pb.QualityAgentCase {
+// convertQualityAgentCaseToV1 renders one work item. The check arrives as the readable ref the
+// caller resolved, so a board never prints the check's row id.
+func convertQualityAgentCaseToV1(workspaceID, agentResourceID string, openCase *store.QualityAgentCaseMessage, checkRef *v1pb.QualityAgentCheckRef) *v1pb.QualityAgentCase {
 	if openCase == nil {
 		return nil
 	}
@@ -111,21 +166,17 @@ func convertQualityAgentCaseToV1(workspaceID, agentResourceID string, openCase *
 		CreateTime:  timestamppb.New(openCase.CreatedAt),
 		UpdateTime:  timestamppb.New(openCase.UpdatedAt),
 	}
-	if openCase.RuleID != nil {
-		view.Check = "qualityRules/" + resourceIDOf(*openCase.RuleID)
+	if checkRef != nil {
+		view.Check = checkRef.GetRule()
+		view.CheckRef = checkRef
 	}
 	if openCase.ExecutionID != nil {
-		view.Execution = "qualityExecutions/" + resourceIDOf(*openCase.ExecutionID)
+		view.Execution = qualityAgentExecutionName(workspaceID, *openCase.ExecutionID)
 	}
 	if openCase.NextActionAt != nil {
 		view.NextActionAt = timestamppb.New(*openCase.NextActionAt)
 	}
 	return view
-}
-
-// resourceIDOf renders a stored id as the resource name's last segment.
-func resourceIDOf(id int64) string {
-	return strconv.FormatInt(id, 10)
 }
 
 // qualityAgentCaseStateToV1 maps the stored lifecycle onto the wire.

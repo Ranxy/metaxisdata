@@ -15,6 +15,9 @@ import {
   QualityAgentAskKind,
   QualityAgentAskSchema,
   QualityAgentAskStatus,
+  QualityAgentCaseSchema,
+  QualityAgentCaseState,
+  QualityAgentCheckRefSchema,
   QualityAgentFileSchema,
   QualityAgentMessageIntent,
   QualityAgentMessageOrigin,
@@ -29,6 +32,7 @@ import {
   QualityAgentSessionRole,
   QualityAgentSessionSchema,
   QualityAgentSessionState,
+  QualityTargetPathSchema,
   QualityTargetSchema,
 } from "@/types/proto-es/v1/data_quality_service_pb";
 import {
@@ -173,6 +177,37 @@ function deliveredReportFixture() {
   });
 }
 
+/** One escalated work item, as the board read returns it. */
+function caseFixture() {
+  return create(QualityAgentCaseSchema, {
+    name: "workspaces/ws/qualityAgentCases/c35",
+    target: create(QualityTargetSchema, {
+      metaGuid: "inst;db;;orders",
+      path: create(QualityTargetPathSchema, {
+        instance: "inst",
+        database: "db",
+        schema: "public",
+        object: "orders",
+      }),
+    }),
+    checkRef: create(QualityAgentCheckRefSchema, {
+      number: 3501n,
+      title: "performed_at must be recent and not in the future",
+      rule: "workspaces/ws/qualityRules/r460",
+    }),
+    class: "CONFIG_UNSUPPORTED",
+    state: QualityAgentCaseState.ESCALATED,
+    attempts: 0,
+    maxAttempts: 2,
+    summary:
+      'check "performed_at must be recent and not in the future" (#3501): the check asks for something the target cannot do',
+    resolution:
+      "the agent paused the check because it cannot run; a person decides whether to resume, archive or replace it",
+    createTime: timestampFromDate(new Date("2026-11-26T10:26:00Z")),
+    updateTime: timestampFromDate(new Date("2026-11-26T12:01:00Z")),
+  });
+}
+
 async function mountPage() {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -201,6 +236,16 @@ async function mountPage() {
       {
         path: "/data-quality/agents/:workspace/:agentId/usage",
         name: "QualityAgentUsage",
+        component: Dummy,
+      },
+      {
+        path: "/data-quality/rules/:ruleId+",
+        name: "DataQualityRuleRedirect",
+        component: Dummy,
+      },
+      {
+        path: "/data-quality/executions/:executionId+",
+        name: "DataQualityExecutionDetail",
         component: Dummy,
       },
       { path: "/reports", name: "Reports", component: Dummy },
@@ -317,7 +362,10 @@ describe("QualityAgentPage", () => {
       asks: [askFixture()],
       nextPageToken: "",
     });
-    mocks.listQualityAgentCases.mockResolvedValue([]);
+    mocks.listQualityAgentCases.mockResolvedValue({
+      cases: [],
+      nextPageToken: "",
+    });
     mocks.sendQualityAgentMessage.mockResolvedValue({});
     mocks.listQualityAgentSessionsPage.mockResolvedValue({
       sessions: [sessionFixture()],
@@ -644,14 +692,13 @@ describe("QualityAgentPage", () => {
     wrapper.unmount();
   });
 
-  it("switches the rail between team, reports, work items and activity", async () => {
+  it("switches the rail between team, reports and work items", async () => {
     const wrapper = await mountPage();
     const tabs = wrapper.findAll('[role="tab"]');
     expect(tabs.map((tab) => tab.text())).toEqual([
       "Team 1",
       "Reports",
       "Work items",
-      "Activity",
     ]);
     expect(wrapper.text()).toContain("Keep the check?");
 
@@ -662,10 +709,81 @@ describe("QualityAgentPage", () => {
     expect(wrapper.text()).toContain("No reports yet.");
 
     await tabs[2].trigger("click");
-    expect(wrapper.text()).toContain("No open work item");
+    expect(wrapper.text()).toContain("No unfinished work item");
+    wrapper.unmount();
+  });
 
-    await tabs[3].trigger("click");
-    expect(wrapper.text()).toContain("Every write the agent made");
+  it("boards a work item by its check number and opens its story", async () => {
+    mocks.listQualityAgentCases.mockResolvedValue({
+      cases: [caseFixture()],
+      nextPageToken: "",
+    });
+
+    const wrapper = await mountPage();
+    await wrapper.findAll('[role="tab"]')[2].trigger("click");
+
+    expect(wrapper.text()).toContain("#3501");
+    expect(wrapper.text()).toContain("Escalated");
+    expect(wrapper.text()).toContain("CONFIG_UNSUPPORTED");
+
+    const details = wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Details");
+    await details?.trigger("click");
+    await flushPromises();
+
+    // The story dialog is teleported, so its own element holds the evidence: the
+    // diagnosis, the outcome and the actions already taken.
+    const dialog = document.querySelector('[role="dialog"]')?.textContent ?? "";
+    expect(dialog).toContain("performed_at must be recent");
+    expect(dialog).toContain(
+      "the agent paused the check because it cannot run"
+    );
+    expect(dialog).toContain("Open the check");
+    wrapper.unmount();
+  });
+
+  it("asks for the state the work-item filter names", async () => {
+    const wrapper = await mountPage();
+    await wrapper.findAll('[role="tab"]')[2].trigger("click");
+
+    expect(mocks.listQualityAgentCases).toHaveBeenLastCalledWith(
+      "workspaces/ws/qualityAgents/agent-1",
+      [
+        QualityAgentCaseState.OPEN,
+        QualityAgentCaseState.DIAGNOSED,
+        QualityAgentCaseState.ACTED,
+        QualityAgentCaseState.AWAITING_VERIFICATION,
+      ],
+      { pageToken: "" }
+    );
+
+    const select = wrapper
+      .findAllComponents(Select)
+      .find((candidate) => candidate.props("modelValue") === "unclosed");
+    await select?.vm.$emit("update:modelValue", "escalated");
+    await flushPromises();
+
+    expect(mocks.listQualityAgentCases).toHaveBeenLastCalledWith(
+      "workspaces/ws/qualityAgents/agent-1",
+      [QualityAgentCaseState.ESCALATED],
+      { pageToken: "" }
+    );
+    wrapper.unmount();
+  });
+
+  it("says the filter is empty rather than claiming the agent is idle", async () => {
+    const wrapper = await mountPage();
+    await wrapper.findAll('[role="tab"]')[2].trigger("click");
+
+    const select = wrapper
+      .findAllComponents(Select)
+      .find((candidate) => candidate.props("modelValue") === "unclosed");
+    await select?.vm.$emit("update:modelValue", "escalated");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("No work item in this state.");
+    expect(wrapper.text()).not.toContain("No unfinished work item");
     wrapper.unmount();
   });
 
