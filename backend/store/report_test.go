@@ -68,3 +68,35 @@ func TestUndeliveredReportReclaimersSkipReachableRows(t *testing.T) {
 	}
 	require.Contains(t, deleteUndeliveredAgentReportsQuery, "SELECT 1 FROM quality_agent_message_report")
 }
+
+// The list's created_at window carries the caller's date filter. Dropping either
+// predicate answers the whole workspace when the caller asked for one day, and a
+// closed end (`created_at <= $11`) returns the boundary report in both adjacent
+// days, so the window stays half-open and the column stays created_at — the same
+// column the list is ordered by.
+func TestListReportsQueryBoundsCreatedAtHalfOpen(t *testing.T) {
+	t.Parallel()
+
+	require.Contains(t, listReportsQuery, "($10::timestamptz IS NULL OR created_at >= $10)")
+	require.Contains(t, listReportsQuery, "($11::timestamptz IS NULL OR created_at < $11)")
+	require.Contains(t, listReportsQuery, "ORDER BY created_at DESC, id DESC")
+}
+
+// The query guard above cannot see the argument binding, and the two window
+// bounds are not interchangeable: binding them the other way round answers the
+// complement of the window the caller asked for, with no error anywhere.
+func TestListReportsArgsBindTheWindowLast(t *testing.T) {
+	t.Parallel()
+
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
+	args := listReportsArgs(&FindReportMessage{
+		WorkspaceID: "ws",
+		StartAt:     &start,
+		EndAt:       &end,
+	}, 51)
+
+	require.Len(t, args, 11)
+	require.Same(t, &start, args[9], "the window start binds $10")
+	require.Same(t, &end, args[10], "the window end binds $11")
+}

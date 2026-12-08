@@ -1644,7 +1644,11 @@ type ListReportsRequest struct {
 	// REPORT_LIST_VIEW_AGENT.
 	Agent string `protobuf:"bytes,5,opt,name=agent,proto3" json:"agent,omitempty"`
 	// A case-insensitive title search, optional.
-	Search        string `protobuf:"bytes,6,opt,name=search,proto3" json:"search,omitempty"`
+	Search string `protobuf:"bytes,6,opt,name=search,proto3" json:"search,omitempty"`
+	// Only reports created at or after this time.
+	StartTime *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
+	// Only reports created before this time.
+	EndTime       *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=end_time,json=endTime,proto3" json:"end_time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1719,6 +1723,20 @@ func (x *ListReportsRequest) GetSearch() string {
 		return x.Search
 	}
 	return ""
+}
+
+func (x *ListReportsRequest) GetStartTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StartTime
+	}
+	return nil
+}
+
+func (x *ListReportsRequest) GetEndTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.EndTime
+	}
+	return nil
 }
 
 type ListReportsResponse struct {
@@ -2631,7 +2649,7 @@ const file_v1_report_service_proto_rawDesc = "" +
 	"\x13expected_size_bytes\x18\a \x01(\x03R\x11expectedSizeBytes\"B\n" +
 	"\x10GetReportRequest\x12.\n" +
 	"\x04name\x18\x01 \x01(\tB\x1a\xe0A\x02\xfaA\x14\n" +
-	"\x12metaxisdata/ReportR\x04name\"\xee\x01\n" +
+	"\x12metaxisdata/ReportR\x04name\"\xe0\x02\n" +
 	"\x12ListReportsRequest\x12\x1b\n" +
 	"\x06parent\x18\x01 \x01(\tB\x03\xe0A\x02R\x06parent\x12\x1b\n" +
 	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x1d\n" +
@@ -2640,7 +2658,10 @@ const file_v1_report_service_proto_rawDesc = "" +
 	"\x04view\x18\x04 \x01(\x0e2\x1e.metaxisdata.v1.ReportListViewR\x04view\x123\n" +
 	"\x05agent\x18\x05 \x01(\tB\x1d\xfaA\x1a\n" +
 	"\x18metaxisdata/QualityAgentR\x05agent\x12\x16\n" +
-	"\x06search\x18\x06 \x01(\tR\x06search\"o\n" +
+	"\x06search\x18\x06 \x01(\tR\x06search\x129\n" +
+	"\n" +
+	"start_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x125\n" +
+	"\bend_time\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\aendTime\"o\n" +
 	"\x13ListReportsResponse\x120\n" +
 	"\areports\x18\x01 \x03(\v2\x16.metaxisdata.v1.ReportR\areports\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"I\n" +
@@ -2811,52 +2832,54 @@ var file_v1_report_service_proto_depIdxs = []int32{
 	10, // 17: metaxisdata.v1.CreateReportCommentRequest.anchor:type_name -> metaxisdata.v1.ReportAnchor
 	37, // 18: metaxisdata.v1.SaveQualityReportRequest.meta_type:type_name -> metaxisdata.v1.MetaType
 	3,  // 19: metaxisdata.v1.ListReportsRequest.view:type_name -> metaxisdata.v1.ReportListView
-	5,  // 20: metaxisdata.v1.ListReportsResponse.reports:type_name -> metaxisdata.v1.Report
-	4,  // 21: metaxisdata.v1.SharedReport.format:type_name -> metaxisdata.v1.ReportFormat
-	36, // 22: metaxisdata.v1.SharedReport.create_time:type_name -> google.protobuf.Timestamp
-	36, // 23: metaxisdata.v1.SharedReport.period_start:type_name -> google.protobuf.Timestamp
-	36, // 24: metaxisdata.v1.SharedReport.period_end:type_name -> google.protobuf.Timestamp
-	36, // 25: metaxisdata.v1.CreateReportShareLinkRequest.expires_at:type_name -> google.protobuf.Timestamp
-	5,  // 26: metaxisdata.v1.CreateReportShareLinkResponse.report:type_name -> metaxisdata.v1.Report
-	5,  // 27: metaxisdata.v1.RevokeReportShareLinkResponse.report:type_name -> metaxisdata.v1.Report
-	9,  // 28: metaxisdata.v1.ListReportShareCandidatesResponse.candidates:type_name -> metaxisdata.v1.ReportShareCandidate
-	20, // 29: metaxisdata.v1.ReportService.GetReport:input_type -> metaxisdata.v1.GetReportRequest
-	21, // 30: metaxisdata.v1.ReportService.ListReports:input_type -> metaxisdata.v1.ListReportsRequest
-	23, // 31: metaxisdata.v1.ReportService.GetReportContent:input_type -> metaxisdata.v1.GetReportContentRequest
-	33, // 32: metaxisdata.v1.ReportService.SetReportSharing:input_type -> metaxisdata.v1.SetReportSharingRequest
-	18, // 33: metaxisdata.v1.ReportService.DeleteReport:input_type -> metaxisdata.v1.DeleteReportRequest
-	19, // 34: metaxisdata.v1.ReportService.SaveQualityReport:input_type -> metaxisdata.v1.SaveQualityReportRequest
-	34, // 35: metaxisdata.v1.ReportService.ListReportShareCandidates:input_type -> metaxisdata.v1.ListReportShareCandidatesRequest
-	29, // 36: metaxisdata.v1.ReportService.CreateReportShareLink:input_type -> metaxisdata.v1.CreateReportShareLinkRequest
-	31, // 37: metaxisdata.v1.ReportService.RevokeReportShareLink:input_type -> metaxisdata.v1.RevokeReportShareLinkRequest
-	26, // 38: metaxisdata.v1.ReportService.GetSharedReport:input_type -> metaxisdata.v1.GetSharedReportRequest
-	27, // 39: metaxisdata.v1.ReportService.GetSharedReportContent:input_type -> metaxisdata.v1.GetSharedReportContentRequest
-	12, // 40: metaxisdata.v1.ReportService.ListReportComments:input_type -> metaxisdata.v1.ListReportCommentsRequest
-	14, // 41: metaxisdata.v1.ReportService.CreateReportComment:input_type -> metaxisdata.v1.CreateReportCommentRequest
-	15, // 42: metaxisdata.v1.ReportService.UpdateReportComment:input_type -> metaxisdata.v1.UpdateReportCommentRequest
-	16, // 43: metaxisdata.v1.ReportService.DeleteReportComment:input_type -> metaxisdata.v1.DeleteReportCommentRequest
-	17, // 44: metaxisdata.v1.ReportService.ResolveReportComment:input_type -> metaxisdata.v1.ResolveReportCommentRequest
-	5,  // 45: metaxisdata.v1.ReportService.GetReport:output_type -> metaxisdata.v1.Report
-	22, // 46: metaxisdata.v1.ReportService.ListReports:output_type -> metaxisdata.v1.ListReportsResponse
-	24, // 47: metaxisdata.v1.ReportService.GetReportContent:output_type -> metaxisdata.v1.GetReportContentResponse
-	5,  // 48: metaxisdata.v1.ReportService.SetReportSharing:output_type -> metaxisdata.v1.Report
-	38, // 49: metaxisdata.v1.ReportService.DeleteReport:output_type -> google.protobuf.Empty
-	5,  // 50: metaxisdata.v1.ReportService.SaveQualityReport:output_type -> metaxisdata.v1.Report
-	35, // 51: metaxisdata.v1.ReportService.ListReportShareCandidates:output_type -> metaxisdata.v1.ListReportShareCandidatesResponse
-	30, // 52: metaxisdata.v1.ReportService.CreateReportShareLink:output_type -> metaxisdata.v1.CreateReportShareLinkResponse
-	32, // 53: metaxisdata.v1.ReportService.RevokeReportShareLink:output_type -> metaxisdata.v1.RevokeReportShareLinkResponse
-	25, // 54: metaxisdata.v1.ReportService.GetSharedReport:output_type -> metaxisdata.v1.SharedReport
-	28, // 55: metaxisdata.v1.ReportService.GetSharedReportContent:output_type -> metaxisdata.v1.GetSharedReportContentResponse
-	13, // 56: metaxisdata.v1.ReportService.ListReportComments:output_type -> metaxisdata.v1.ListReportCommentsResponse
-	11, // 57: metaxisdata.v1.ReportService.CreateReportComment:output_type -> metaxisdata.v1.ReportComment
-	11, // 58: metaxisdata.v1.ReportService.UpdateReportComment:output_type -> metaxisdata.v1.ReportComment
-	38, // 59: metaxisdata.v1.ReportService.DeleteReportComment:output_type -> google.protobuf.Empty
-	11, // 60: metaxisdata.v1.ReportService.ResolveReportComment:output_type -> metaxisdata.v1.ReportComment
-	45, // [45:61] is the sub-list for method output_type
-	29, // [29:45] is the sub-list for method input_type
-	29, // [29:29] is the sub-list for extension type_name
-	29, // [29:29] is the sub-list for extension extendee
-	0,  // [0:29] is the sub-list for field type_name
+	36, // 20: metaxisdata.v1.ListReportsRequest.start_time:type_name -> google.protobuf.Timestamp
+	36, // 21: metaxisdata.v1.ListReportsRequest.end_time:type_name -> google.protobuf.Timestamp
+	5,  // 22: metaxisdata.v1.ListReportsResponse.reports:type_name -> metaxisdata.v1.Report
+	4,  // 23: metaxisdata.v1.SharedReport.format:type_name -> metaxisdata.v1.ReportFormat
+	36, // 24: metaxisdata.v1.SharedReport.create_time:type_name -> google.protobuf.Timestamp
+	36, // 25: metaxisdata.v1.SharedReport.period_start:type_name -> google.protobuf.Timestamp
+	36, // 26: metaxisdata.v1.SharedReport.period_end:type_name -> google.protobuf.Timestamp
+	36, // 27: metaxisdata.v1.CreateReportShareLinkRequest.expires_at:type_name -> google.protobuf.Timestamp
+	5,  // 28: metaxisdata.v1.CreateReportShareLinkResponse.report:type_name -> metaxisdata.v1.Report
+	5,  // 29: metaxisdata.v1.RevokeReportShareLinkResponse.report:type_name -> metaxisdata.v1.Report
+	9,  // 30: metaxisdata.v1.ListReportShareCandidatesResponse.candidates:type_name -> metaxisdata.v1.ReportShareCandidate
+	20, // 31: metaxisdata.v1.ReportService.GetReport:input_type -> metaxisdata.v1.GetReportRequest
+	21, // 32: metaxisdata.v1.ReportService.ListReports:input_type -> metaxisdata.v1.ListReportsRequest
+	23, // 33: metaxisdata.v1.ReportService.GetReportContent:input_type -> metaxisdata.v1.GetReportContentRequest
+	33, // 34: metaxisdata.v1.ReportService.SetReportSharing:input_type -> metaxisdata.v1.SetReportSharingRequest
+	18, // 35: metaxisdata.v1.ReportService.DeleteReport:input_type -> metaxisdata.v1.DeleteReportRequest
+	19, // 36: metaxisdata.v1.ReportService.SaveQualityReport:input_type -> metaxisdata.v1.SaveQualityReportRequest
+	34, // 37: metaxisdata.v1.ReportService.ListReportShareCandidates:input_type -> metaxisdata.v1.ListReportShareCandidatesRequest
+	29, // 38: metaxisdata.v1.ReportService.CreateReportShareLink:input_type -> metaxisdata.v1.CreateReportShareLinkRequest
+	31, // 39: metaxisdata.v1.ReportService.RevokeReportShareLink:input_type -> metaxisdata.v1.RevokeReportShareLinkRequest
+	26, // 40: metaxisdata.v1.ReportService.GetSharedReport:input_type -> metaxisdata.v1.GetSharedReportRequest
+	27, // 41: metaxisdata.v1.ReportService.GetSharedReportContent:input_type -> metaxisdata.v1.GetSharedReportContentRequest
+	12, // 42: metaxisdata.v1.ReportService.ListReportComments:input_type -> metaxisdata.v1.ListReportCommentsRequest
+	14, // 43: metaxisdata.v1.ReportService.CreateReportComment:input_type -> metaxisdata.v1.CreateReportCommentRequest
+	15, // 44: metaxisdata.v1.ReportService.UpdateReportComment:input_type -> metaxisdata.v1.UpdateReportCommentRequest
+	16, // 45: metaxisdata.v1.ReportService.DeleteReportComment:input_type -> metaxisdata.v1.DeleteReportCommentRequest
+	17, // 46: metaxisdata.v1.ReportService.ResolveReportComment:input_type -> metaxisdata.v1.ResolveReportCommentRequest
+	5,  // 47: metaxisdata.v1.ReportService.GetReport:output_type -> metaxisdata.v1.Report
+	22, // 48: metaxisdata.v1.ReportService.ListReports:output_type -> metaxisdata.v1.ListReportsResponse
+	24, // 49: metaxisdata.v1.ReportService.GetReportContent:output_type -> metaxisdata.v1.GetReportContentResponse
+	5,  // 50: metaxisdata.v1.ReportService.SetReportSharing:output_type -> metaxisdata.v1.Report
+	38, // 51: metaxisdata.v1.ReportService.DeleteReport:output_type -> google.protobuf.Empty
+	5,  // 52: metaxisdata.v1.ReportService.SaveQualityReport:output_type -> metaxisdata.v1.Report
+	35, // 53: metaxisdata.v1.ReportService.ListReportShareCandidates:output_type -> metaxisdata.v1.ListReportShareCandidatesResponse
+	30, // 54: metaxisdata.v1.ReportService.CreateReportShareLink:output_type -> metaxisdata.v1.CreateReportShareLinkResponse
+	32, // 55: metaxisdata.v1.ReportService.RevokeReportShareLink:output_type -> metaxisdata.v1.RevokeReportShareLinkResponse
+	25, // 56: metaxisdata.v1.ReportService.GetSharedReport:output_type -> metaxisdata.v1.SharedReport
+	28, // 57: metaxisdata.v1.ReportService.GetSharedReportContent:output_type -> metaxisdata.v1.GetSharedReportContentResponse
+	13, // 58: metaxisdata.v1.ReportService.ListReportComments:output_type -> metaxisdata.v1.ListReportCommentsResponse
+	11, // 59: metaxisdata.v1.ReportService.CreateReportComment:output_type -> metaxisdata.v1.ReportComment
+	11, // 60: metaxisdata.v1.ReportService.UpdateReportComment:output_type -> metaxisdata.v1.ReportComment
+	38, // 61: metaxisdata.v1.ReportService.DeleteReportComment:output_type -> google.protobuf.Empty
+	11, // 62: metaxisdata.v1.ReportService.ResolveReportComment:output_type -> metaxisdata.v1.ReportComment
+	47, // [47:63] is the sub-list for method output_type
+	31, // [31:47] is the sub-list for method input_type
+	31, // [31:31] is the sub-list for extension type_name
+	31, // [31:31] is the sub-list for extension extendee
+	0,  // [0:31] is the sub-list for field type_name
 }
 
 func init() { file_v1_report_service_proto_init() }

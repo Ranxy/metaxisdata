@@ -72,6 +72,14 @@
             </SelectContent>
           </Select>
         </div>
+
+        <div class="ml-auto">
+          <DateRangePicker
+            v-model="dateRange"
+            :label="t('report.filterCreated')"
+            :hint="t('report.filterCreatedHint')"
+          />
+        </div>
       </div>
 
       <PageState
@@ -121,12 +129,15 @@
 </template>
 
 <script setup lang="ts">
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { FileText, RefreshCcw } from "lucide-vue-next";
-import { computed, onMounted, ref, watch } from "vue";
+import type { DateRange } from "radix-vue";
+import { computed, onMounted, ref, shallowRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import { listQualityAgents } from "@/api/data-quality";
 import { listReports } from "@/api/report";
+import DateRangePicker from "@/components/common/DateRangePicker.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import PageState from "@/components/common/PageState.vue";
 import TablePager from "@/components/common/TablePager.vue";
@@ -149,13 +160,18 @@ import {
   type Report,
   ReportListView,
 } from "@/types/proto-es/v1/report_service_pb";
+import {
+  dateRangeBound,
+  dateRangeEndExclusive,
+  emptyDateRange,
+} from "@/utils/dateRange";
 import { reportRoute } from "@/utils/report";
 
 /**
  * The report directory: the durable documents agents publish, listed by owner or
- * filtered to one agent. A row opens the report's own page; nothing is rendered
- * inline here, because a report is evidence a reader returns to, not a preview in
- * a list.
+ * filtered to one agent and to the window they were published in. A row opens the
+ * report's own page; nothing is rendered inline here, because a report is evidence
+ * a reader returns to, not a preview in a list.
  */
 
 type ReportTab = "owned" | "shared" | "agent";
@@ -172,6 +188,7 @@ const tabs: Array<{ value: ReportTab; labelKey: string }> = [
 const activeTab = ref<ReportTab>("owned");
 const agents = ref<QualityAgent[]>([]);
 const selectedAgent = ref("");
+const dateRange = shallowRef<DateRange>(emptyDateRange());
 const pageSize = ref(50);
 const error = ref("");
 
@@ -200,6 +217,7 @@ const {
             ? ReportListView.SHARED
             : ReportListView.AGENT,
       agent: activeTab.value === "agent" ? selectedAgent.value : "",
+      ...createTimeWindow(),
       pageSize: pageSize.value,
       pageToken,
       signal,
@@ -210,9 +228,48 @@ const {
   },
 });
 
+/**
+ * The applied range as the request's create_time window. An unset side stays
+ * open, and the end is the next day's local midnight because the server compares
+ * `created_at < end`.
+ */
+function createTimeWindow() {
+  const start = dateRangeBound(dateRange.value.start, "start");
+  const end = dateRangeEndExclusive(dateRange.value.end);
+  return {
+    startTime: start ? timestampFromDate(new Date(start)) : undefined,
+    endTime: end ? timestampFromDate(new Date(end)) : undefined,
+  };
+}
+
+// Filtering happens on the server, so an empty list needs to say whether nothing
+// exists or nothing matched the window.
+const hasDateRange = computed(
+  () =>
+    dateRangeBound(dateRange.value.start, "start") !== "" ||
+    dateRangeBound(dateRange.value.end, "end") !== ""
+);
+
 const emptyState = computed(() => {
   if (reports.value.length > 0) {
     return undefined;
+  }
+  if (activeTab.value === "agent" && selectedAgent.value === "") {
+    return agents.value.length === 0
+      ? {
+          title: t("report.noAgentsTitle"),
+          description: t("report.noAgentsDescription"),
+        }
+      : {
+          title: t("report.emptyAgentTitle"),
+          description: t("report.emptyAgentDescription"),
+        };
+  }
+  if (hasDateRange.value) {
+    return {
+      title: t("report.emptyRangeTitle"),
+      description: t("report.emptyRangeDescription"),
+    };
   }
   if (activeTab.value === "owned") {
     return {
@@ -226,12 +283,8 @@ const emptyState = computed(() => {
       description: t("report.emptySharedDescription"),
     };
   }
-  if (agents.value.length === 0) {
-    return {
-      title: t("report.noAgentsTitle"),
-      description: t("report.noAgentsDescription"),
-    };
-  }
+  // The remaining case is the agent view that did select its agent, so the empty
+  // list is that agent's own.
   return {
     title: t("report.emptyAgentTitle"),
     description: t("report.emptyAgentDescription"),
@@ -261,6 +314,7 @@ watch([activeTab, selectedAgent], () => {
   void resetPage();
 });
 
+watch(dateRange, () => void resetPage());
 watch(pageSize, () => void resetPage());
 
 function refreshAll() {

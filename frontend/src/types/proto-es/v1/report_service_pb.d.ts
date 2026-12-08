@@ -836,6 +836,20 @@ export declare type ListReportsRequest = Message<"metaxisdata.v1.ListReportsRequ
    * @generated from field: string search = 6;
    */
   search: string;
+
+  /**
+   * Only reports created at or after this time.
+   *
+   * @generated from field: google.protobuf.Timestamp start_time = 7;
+   */
+  startTime?: Timestamp;
+
+  /**
+   * Only reports created before this time.
+   *
+   * @generated from field: google.protobuf.Timestamp end_time = 8;
+   */
+  endTime?: Timestamp;
 };
 
 /**

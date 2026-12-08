@@ -1,9 +1,13 @@
 <template>
   <Popover v-model:open="open">
     <PopoverTrigger as-child>
+      <!-- The dimension the range filters belongs in the accessible name: the
+           trigger otherwise only reads "Select date range", and a reader cannot
+           see what it narrows until the popover opens. -->
       <Button
         variant="outline"
-        class="min-h-11 min-w-[18rem] justify-between gap-3 px-3 text-left font-normal shadow-sm"
+        class="min-h-9 min-w-[14rem] justify-between gap-3 px-3 text-left font-normal shadow-sm"
+        :aria-label="`${label}: ${chip || placeholderText}`"
       >
         <span class="flex min-w-0 items-center gap-2">
           <CalendarRange class="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -11,20 +15,20 @@
             class="truncate"
             :class="chip ? 'text-foreground' : 'text-muted-foreground'"
           >
-            {{ chip || t("auditLogs.selectDateRange") }}
+            {{ chip || placeholderText }}
           </span>
         </span>
       </Button>
     </PopoverTrigger>
     <PopoverContent
       align="end"
-      class="w-auto p-0"
+      class="max-h-[var(--radix-popper-available-height)] w-auto overflow-y-auto p-0"
     >
       <div class="space-y-4 p-4">
         <div class="space-y-1">
-          <div class="text-sm font-medium">{{ t("auditLogs.created") }}</div>
+          <div class="text-sm font-medium">{{ label }}</div>
           <div class="text-xs text-muted-foreground">
-            {{ draftChip || t("auditLogs.selectDateRangeHint") }}
+            {{ draftChip || hintText }}
           </div>
         </div>
 
@@ -95,7 +99,7 @@
             size="sm"
             @click="draft = emptyDateRange()"
           >
-            {{ t("auditLogs.clearDateRange") }}
+            {{ t("common.dateRange.clear") }}
           </Button>
           <div class="flex items-center gap-2">
             <Button
@@ -109,7 +113,7 @@
               size="sm"
               @click="apply"
             >
-              {{ t("auditLogs.applyDateRange") }}
+              {{ t("common.dateRange.apply") }}
             </Button>
           </div>
         </div>
@@ -150,9 +154,18 @@ import {
   isSameDateRange,
 } from "@/utils/dateRange";
 
+/**
+ * One calendar range filter. The caller owns the applied range and what it
+ * filters; the picker only keeps its own draft until Apply, so an abandoned
+ * selection never re-queries the list.
+ */
 const props = defineProps<{
   /** The applied range. The picker keeps its edits in a draft until Apply. */
   modelValue: DateRange;
+  /** What the range selects, for example "Created". */
+  label: string;
+  /** The hint under the label while no draft range is picked. */
+  hint?: string;
 }>();
 
 const emit = defineEmits<{
@@ -166,6 +179,9 @@ const open = ref(false);
 // shallowRef: Vue's deep unwrap rewrites the calendar classes into structural
 // look-alikes that radix's own DateRange rejects.
 const draft = shallowRef<DateRange>(cloneDateRange(props.modelValue));
+
+const placeholderText = computed(() => t("common.dateRange.placeholder"));
+const hintText = computed(() => props.hint ?? t("common.dateRange.hint"));
 
 const chip = computed(() =>
   formatDateRangeChip(props.modelValue, locale.value)

@@ -51,6 +51,10 @@ export interface ReportListOptions {
   pageToken?: string;
   /** A case-insensitive title search. */
   search?: string;
+  /** Only reports created at or after this instant. */
+  startTime?: Timestamp;
+  /** Only reports created before this instant; omitted leaves the range open. */
+  endTime?: Timestamp;
   signal?: AbortSignal;
 }
 
@@ -65,6 +69,8 @@ export async function listReports(
     view: options.view ?? ReportListView.UNSPECIFIED,
     agent: options.agent ?? "",
     search: options.search ?? "",
+    startTime: options.startTime,
+    endTime: options.endTime,
   });
   const response = await reportClient.listReports(request, {
     signal: options.signal,

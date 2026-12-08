@@ -54,6 +54,26 @@ export function dateRangeBound(
   return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString();
 }
 
+/**
+ * An RFC 3339 instant for a range's exclusive end bound: local midnight of the
+ * day after `value`. A filter that compares `< end` needs this rather than the
+ * last millisecond of the day, which would drop a record stamped inside it.
+ */
+export function dateRangeEndExclusive(value: DateLike): string {
+  const date = dateString(value);
+  if (!date) {
+    return "";
+  }
+  const parsed = new Date(`${date}T00:00:00.000`);
+  if (Number.isNaN(parsed.getTime())) {
+    return "";
+  }
+  // Calendar arithmetic, not +86_400_000: a DST change makes a local day 23 or
+  // 25 hours long.
+  parsed.setDate(parsed.getDate() + 1);
+  return parsed.toISOString();
+}
+
 /** The pill text for a range: "a - b", ">= a", "<= b" or nothing. */
 export function formatDateRangeChip(
   value: DateRangeLike,

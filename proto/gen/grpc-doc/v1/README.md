@@ -4572,6 +4572,8 @@ GetSharedReportContentResponse carries the linked report&#39;s exact bytes.
 | view | [ReportListView](#metaxisdata-v1-ReportListView) |  | UNSPECIFIED behaves as OWNED for a member and ALL for an administrator. |
 | agent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent}; required for REPORT_LIST_VIEW_AGENT. |
 | search | [string](#string) |  | A case-insensitive title search, optional. |
+| start_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | Only reports created at or after this time. |
+| end_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | Only reports created before this time. |
 
 
 
