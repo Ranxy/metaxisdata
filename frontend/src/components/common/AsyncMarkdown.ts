@@ -116,7 +116,20 @@ async function buildMarkdownRenderer(): Promise<Component> {
       // by class name, which a bump could rename; `tableFocus.test.ts` renders
       // a real table so the rename fails a test rather than silently returning
       // the stops.
-      const hideTableResizeHandles = () => {
+      // In a chat bubble the reply is content inside the page, not the page: a
+      // report that starts with "# Heading" would otherwise contribute a second
+      // h1 and a flat outline to the screen. `aria-level` shifts the announced
+      // level one step down while the element keeps its size and its heading
+      // semantics, so the reply is still navigable by heading.
+      const demoteHeadings = (element: Element) => {
+        for (const heading of element.querySelectorAll("h1, h2, h3, h4, h5")) {
+          const level = Number(heading.tagName.slice(1));
+          heading.setAttribute("role", "heading");
+          heading.setAttribute("aria-level", String(level + 1));
+        }
+      };
+
+      const decorateRenderedTree = () => {
         const element = root.value?.$el;
         if (!(element instanceof Element)) {
           return;
@@ -127,15 +140,20 @@ async function buildMarkdownRenderer(): Promise<Component> {
           handle.setAttribute("tabindex", "-1");
           handle.setAttribute("aria-hidden", "true");
         }
+        if (props.mode === "chat") {
+          demoteHeadings(element);
+        }
       };
 
       onMounted(() => {
-        hideTableResizeHandles();
+        decorateRenderedTree();
         const element = root.value?.$el;
         if (!(element instanceof Element)) {
           return;
         }
-        observer = new MutationObserver(hideTableResizeHandles);
+        observer = new MutationObserver(decorateRenderedTree);
+        // Attribute changes are not observed, so the marking below cannot
+        // re-trigger the observer.
         observer.observe(element, { childList: true, subtree: true });
       });
       onBeforeUnmount(() => observer?.disconnect());

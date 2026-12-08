@@ -397,27 +397,30 @@
             >
               <Card>
                 <CardHeader
-                  class="border-b"
-                  :class="openAsks.length > 0 ? 'bg-warning-subtle/30' : ''"
+                  v-if="openAsks.length > 0"
+                  class="border-b bg-warning-subtle/30"
                 >
                   <div class="flex flex-wrap items-center gap-2">
                     <CardTitle class="text-base">{{ t("qualityAgent.railNeedsYou") }}</CardTitle>
-                    <Badge
-                      v-if="openAsks.length > 0"
-                      variant="warning"
-                    >
+                    <Badge variant="warning">
                       {{ openAsks.length }}
                     </Badge>
                   </div>
                   <CardDescription>{{ t("qualityAgent.asksHint") }}</CardDescription>
                 </CardHeader>
-                <CardContent class="space-y-2 pt-4">
-                  <p
-                    v-if="openAsks.length === 0"
-                    class="text-sm text-muted-foreground"
-                  >
+                <div
+                  v-else
+                  class="flex flex-wrap items-baseline gap-2 px-4 pt-4"
+                >
+                  <CardTitle class="text-base">{{ t("qualityAgent.railNeedsYou") }}</CardTitle>
+                  <p class="text-sm text-muted-foreground">
                     {{ t("qualityAgent.asksEmpty") }}
                   </p>
+                </div>
+                <CardContent
+                  class="space-y-2"
+                  :class="openAsks.length > 0 ? 'pt-4' : 'pt-3'"
+                >
                   <QualityAgentAskCard
                     v-for="ask in openAsks"
                     :id="askAnchorID(ask)"

@@ -28,7 +28,14 @@
           <Badge :variant="agentSessionModeVariant(session.mode)">
             {{ t(agentSessionModeKey(session.mode)) }}
           </Badge>
-          <Badge variant="secondary">
+          <Badge
+            variant="secondary"
+            :title="
+              session.role === QualityAgentSessionRole.LEAD
+                ? t('qualityAgent.leadSessionBanner')
+                : t('qualityAgent.subagentBanner', { agent: agentLabel })
+            "
+          >
             {{ t("qualityAgent.subagentReadOnly") }}
           </Badge>
           <Badge
@@ -102,20 +109,6 @@
     >
       <AlertTriangle class="h-4 w-4" />
       <AlertDescription>{{ error }}</AlertDescription>
-    </Alert>
-
-    <Alert
-      v-if="session"
-      class="shrink-0"
-    >
-      <Info class="h-4 w-4" />
-      <AlertDescription>
-        {{
-          session.role === QualityAgentSessionRole.LEAD
-            ? t("qualityAgent.leadSessionBanner")
-            : t("qualityAgent.subagentBanner", { agent: agentLabel })
-        }}
-      </AlertDescription>
     </Alert>
 
     <PageState
@@ -325,7 +318,6 @@ import {
   ArrowDown,
   ArrowLeft,
   ChevronDown,
-  Info,
   Loader2,
   RefreshCcw,
   Target,

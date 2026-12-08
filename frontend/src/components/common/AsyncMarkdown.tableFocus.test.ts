@@ -1,5 +1,5 @@
 import { mount } from "@vue/test-utils";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, nextTick } from "vue";
 
 // The renderer is replaced by a component that emits the part of its DOM this
@@ -14,6 +14,8 @@ vi.mock("markstream-vue", () => ({
   default: defineComponent({
     setup: () => () =>
       h("div", { class: "markstream-vue" }, [
+        h("h1", "Quality report"),
+        h("h2", "Findings"),
         h("table", [
           h("thead", [h("tr", [h("th", "target"), h("th", "rules")])]),
           h("tbody", [h("tr", [h("td", "orders"), h("td", "4")])]),
@@ -32,17 +34,23 @@ vi.mock("markstream-vue/index.css", () => ({}));
 
 const { AsyncMarkdown } = await import("./AsyncMarkdown");
 
-function mountMarkdown() {
+function mountMarkdown(mode: string | undefined = "chat") {
   const Host = defineComponent({
     setup: () => () =>
       h(AsyncMarkdown, {
         content: "| target | rules |\n| --- | --- |\n| orders | 4 |",
-        mode: "chat",
+        mode,
         final: true,
       }),
   });
   return mount(Host, { attachTo: document.body });
 }
+
+beforeEach(() => {
+  state.handles = 1;
+  // Each case mounts into the document, so start from an empty one.
+  document.body.innerHTML = "";
+});
 
 const handles = () =>
   Array.from(
@@ -86,4 +94,40 @@ describe("AsyncMarkdown table handles", () => {
 
     wrapper.unmount();
   });
+});
+
+describe("AsyncMarkdown headings in a chat bubble", () => {
+  it("moves reply headings one level down so the page keeps its own outline", async () => {
+    const wrapper = mountMarkdown("chat");
+    const heading = await vi.waitFor(
+      () => {
+        const found = document.querySelector<HTMLElement>(".markstream-vue h1");
+        expect(found?.getAttribute("aria-level")).toBe("2");
+        return found as HTMLElement;
+      },
+      { timeout: 5_000 }
+    );
+
+    // The tag keeps its size and its heading role; only the level moves.
+    expect(heading.tagName).toBe("H1");
+    expect(heading.getAttribute("role")).toBe("heading");
+    const second = document.querySelector(".markstream-vue h2");
+    expect(second?.getAttribute("aria-level")).toBe("3");
+    wrapper.unmount();
+  });
+
+  it("leaves a standalone markdown surface at its authored levels", async () => {
+    // A report surface, not a chat bubble: it keeps the authored levels.
+    const wrapper = mountMarkdown("document");
+    await expect
+      .poll(
+        () =>
+          document
+            .querySelector(".markstream-vue h1")
+            ?.getAttribute("aria-level") ?? null,
+        { timeout: 5_000 }
+      )
+      .toBe(null);
+    wrapper.unmount();
+  }, 20_000);
 });

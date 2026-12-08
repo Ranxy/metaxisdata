@@ -1,5 +1,5 @@
 <template>
-  <div class="space-y-4">
+  <div class="mx-auto w-full max-w-[100rem] space-y-4">
     <QualityAgentHeader
       :agent-name="agentName"
       :agent-label="agent?.displayName || agentId"
