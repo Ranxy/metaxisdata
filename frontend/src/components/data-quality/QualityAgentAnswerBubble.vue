@@ -44,6 +44,7 @@
           v-for="value in valuesFor(question.id)"
           :key="value"
           variant="secondary"
+          class="max-w-full whitespace-normal break-words text-left"
         >
           {{ value }}
         </Badge>

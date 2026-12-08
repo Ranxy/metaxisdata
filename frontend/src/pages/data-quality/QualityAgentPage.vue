@@ -4,6 +4,7 @@
       :agent-name="agentName"
       :agent-label="agent?.displayName || agentId"
       active="conversation"
+      :hint="agent?.description || ''"
     >
       <template #status>
         <QualityAgentActivityBadge
@@ -85,6 +86,7 @@
                 <div
                   :ref="bindScroller"
                   class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[max(1rem,calc((100%_-_52rem)/2))] pt-4 pb-3 [scrollbar-gutter:stable]"
+                  :class="!pinned && visibleMessages.length > 0 ? 'pb-12' : ''"
                   tabindex="0"
                   role="region"
                   :aria-label="t('qualityAgent.conversationTitle')"
@@ -352,6 +354,7 @@
                   v-model="composer"
                   rows="3"
                   class="w-full resize-none rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  :aria-label="t('qualityAgent.composerLabel')"
                   :placeholder="replyAsk ? t('qualityAgent.replyToPlaceholder') : t('qualityAgent.messagePlaceholder')"
                   :disabled="sending"
                   @keydown.enter.exact.prevent="onComposerEnter"
@@ -484,14 +487,18 @@
                 class="grid grid-cols-3 gap-1 border-b p-2"
               >
                 <Button
-                  v-for="tab in railTabs"
+                  v-for="(tab, index) in railTabs"
+                  :id="railTabID(tab.id)"
                   :key="tab.id"
                   role="tab"
                   size="sm"
                   class="min-w-0 gap-1 px-2"
                   :variant="activeTab === tab.id ? 'secondary' : 'ghost'"
                   :aria-selected="activeTab === tab.id"
+                  :aria-controls="railPanelID(tab.id)"
+                  :tabindex="activeTab === tab.id ? 0 : -1"
                   @click="activeTab = tab.id"
+                  @keydown="onRailTabKeydown($event, index)"
                 >
                   <span class="truncate">
                     {{ tab.count > 0 ? `${t(tab.label)} ${tab.count}` : t(tab.label) }}
@@ -501,7 +508,9 @@
               <CardContent class="p-3">
                 <div
                   v-if="activeTab === 'team'"
+                  :id="railPanelID('team')"
                   role="tabpanel"
+                  :aria-labelledby="railTabID('team')"
                   class="space-y-2"
                 >
                   <p class="text-xs text-muted-foreground">
@@ -519,7 +528,7 @@
                     </Button>
                   </div>
                   <QualityAgentSubagentList
-                    :sessions="sessions"
+                    :sessions="sessions.slice(0, RAIL_ROSTER_LIMIT)"
                     :loading="sessionsLoading"
                     :error="sessionsError"
                     :session-route="sessionRoute"
@@ -528,7 +537,9 @@
 
                 <div
                   v-else-if="activeTab === 'reports'"
+                  :id="railPanelID('reports')"
                   role="tabpanel"
+                  :aria-labelledby="railTabID('reports')"
                   class="space-y-2"
                 >
                   <p class="text-xs text-muted-foreground">
@@ -570,7 +581,9 @@
 
                 <div
                   v-else-if="activeTab === 'cases'"
+                  :id="railPanelID('cases')"
                   role="tabpanel"
+                  :aria-labelledby="railTabID('cases')"
                   class="space-y-2"
                 >
                   <p class="text-xs text-muted-foreground">
@@ -1108,7 +1121,38 @@ function openReplyAskCard() {
   }
 }
 type RailTabID = "team" | "reports" | "cases";
+// The rail previews the roster; the Team view is where the whole list lives.
+const RAIL_ROSTER_LIMIT = 5;
 const activeTab = ref<RailTabID>("team");
+const railTabID = (id: RailTabID) => `rail-tab-${id}`;
+const railPanelID = (id: RailTabID) => `rail-panel-${id}`;
+// The strip declares tab roles, so it owes the keyboard contract: one stop for
+// the strip, arrows/Home/End to move between tabs.
+function onRailTabKeydown(event: KeyboardEvent, index: number) {
+  const count = railTabs.value.length;
+  const target =
+    event.key === "Home"
+      ? 0
+      : event.key === "End"
+        ? count - 1
+        : event.key === "ArrowRight"
+          ? (index + 1) % count
+          : event.key === "ArrowLeft"
+            ? (index - 1 + count) % count
+            : -1;
+  if (target < 0) {
+    return;
+  }
+  event.preventDefault();
+  const next = railTabs.value[target];
+  if (!next) {
+    return;
+  }
+  activeTab.value = next.id;
+  void nextTick(() => {
+    document.getElementById(railTabID(next.id))?.focus();
+  });
+}
 const railTabs = computed<
   Array<{ id: RailTabID; label: string; count: number }>
 >(() => [

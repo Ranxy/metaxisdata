@@ -5,7 +5,7 @@
   >
     <RouterLink
       :to="{ name: 'QualityAgents' }"
-      class="transition-colors hover:text-foreground"
+      class="inline-flex items-center py-0.5 transition-colors hover:text-foreground"
     >
       {{ t("qualityAgent.breadcrumbAgents") }}
     </RouterLink>
@@ -13,7 +13,7 @@
     <RouterLink
       v-if="variant !== 'home'"
       :to="agentRoute"
-      class="transition-colors hover:text-foreground"
+      class="inline-flex items-center py-0.5 transition-colors hover:text-foreground"
     >
       {{ agentLabel }}
     </RouterLink>

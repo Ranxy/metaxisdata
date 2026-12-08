@@ -1,4 +1,12 @@
-import { type Component, defineAsyncComponent, defineComponent, h } from "vue";
+import {
+  type Component,
+  defineAsyncComponent,
+  defineComponent,
+  h,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+} from "vue";
 import { useI18n } from "vue-i18n";
 
 /** A quiet placeholder while the renderer's chunk downloads. */
@@ -94,9 +102,43 @@ async function buildMarkdownRenderer(): Promise<Component> {
       mode: { type: String, default: undefined },
     },
     setup(props, { attrs }) {
+      const root = ref<{ $el?: Element } | null>(null);
+      let observer: MutationObserver | null = null;
+
+      // The renderer draws a per-column drag handle into every table as a bare
+      // 8x44 button with no text. Those handles are a pointer affordance, but
+      // they stay in the tab order, so a transcript of tables puts dozens of
+      // invisible stops between the page and the composer below it. The
+      // renderer exposes no switch for them (see AsyncMarkdown's note), so the
+      // rendered subtree is marked as decoration instead.
+      const hideTableResizeHandles = () => {
+        const element = root.value?.$el;
+        if (!(element instanceof Element)) {
+          return;
+        }
+        for (const handle of element.querySelectorAll(
+          "button.table-node__resize-handle"
+        )) {
+          handle.setAttribute("tabindex", "-1");
+          handle.setAttribute("aria-hidden", "true");
+        }
+      };
+
+      onMounted(() => {
+        hideTableResizeHandles();
+        const element = root.value?.$el;
+        if (!(element instanceof Element)) {
+          return;
+        }
+        observer = new MutationObserver(hideTableResizeHandles);
+        observer.observe(element, { childList: true, subtree: true });
+      });
+      onBeforeUnmount(() => observer?.disconnect());
+
       return () =>
         h(markdown.default, {
           ...attrs,
+          ref: root,
           content: props.content,
           final: props.final,
           mode: props.mode,

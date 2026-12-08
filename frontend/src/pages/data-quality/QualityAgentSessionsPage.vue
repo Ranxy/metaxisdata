@@ -149,16 +149,19 @@
             {{ t("qualityAgent.sessionsEmptyHint") }}
           </p>
         </div>
-        <Table v-else>
+        <Table
+          v-else
+          :aria-label="t('qualityAgent.teamTableLabel')"
+        >
           <TableHeader>
             <TableRow>
-              <TableHead>{{ t("qualityAgent.subagentName") }}</TableHead>
-              <TableHead class="hidden md:table-cell">{{ t("qualityAgent.sessionMode") }}</TableHead>
-              <TableHead>{{ t("qualityAgent.sessionState") }}</TableHead>
-              <TableHead class="hidden lg:table-cell">{{ t("qualityAgent.sessionLastActivity") }}</TableHead>
-              <TableHead class="hidden lg:table-cell">{{ t("qualityAgent.sessionNextWake") }}</TableHead>
-              <TableHead class="hidden xl:table-cell">{{ t("qualityAgent.sessionWakes") }}</TableHead>
-              <TableHead class="text-right">{{ t("common.actions") }}</TableHead>
+              <TableHead scope="col">{{ t("qualityAgent.subagentName") }}</TableHead>
+              <TableHead scope="col" class="hidden md:table-cell">{{ t("qualityAgent.sessionMode") }}</TableHead>
+              <TableHead scope="col">{{ t("qualityAgent.sessionState") }}</TableHead>
+              <TableHead scope="col" class="hidden xl:table-cell">{{ t("qualityAgent.sessionLastActivity") }}</TableHead>
+              <TableHead scope="col" class="hidden xl:table-cell">{{ t("qualityAgent.sessionNextWake") }}</TableHead>
+              <TableHead scope="col" class="hidden xl:table-cell">{{ t("qualityAgent.sessionWakes") }}</TableHead>
+              <TableHead scope="col" class="text-right">{{ t("common.actions") }}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -166,10 +169,10 @@
               v-for="session in sessions"
               :key="session.name"
             >
-              <TableCell class="max-w-[24rem]">
+              <TableCell class="max-w-[24rem] min-w-0">
                 <RouterLink
                   :to="sessionRoute(session)"
-                  class="font-medium hover:underline"
+                  class="block truncate font-medium hover:underline"
                 >
                   {{ agentSessionDisplayName(session, t("qualityAgent.roleLead")) }}
                 </RouterLink>
@@ -203,7 +206,7 @@
                   </Badge>
                 </div>
               </TableCell>
-              <TableCell class="hidden text-xs text-muted-foreground lg:table-cell">
+              <TableCell class="hidden text-xs whitespace-nowrap text-muted-foreground xl:table-cell">
                 <span
                   v-if="session.lastActivityTime"
                   :title="formatDateTime(session.lastActivityTime, locale)"
@@ -212,7 +215,7 @@
                 </span>
                 <span v-else>-</span>
               </TableCell>
-              <TableCell class="hidden text-xs text-muted-foreground lg:table-cell">
+              <TableCell class="hidden text-xs whitespace-nowrap text-muted-foreground xl:table-cell">
                 <span
                   v-if="session.nextWakeTime"
                   :title="formatDateTime(session.nextWakeTime, locale)"
@@ -230,7 +233,10 @@
                   size="sm"
                   as-child
                 >
-                  <RouterLink :to="sessionRoute(session)">
+                  <RouterLink
+                    :to="sessionRoute(session)"
+                    :aria-label="t('qualityAgent.openSessionNamed', { name: agentSessionDisplayName(session, t('qualityAgent.roleLead')) })"
+                  >
                     {{ t("qualityAgent.openSession") }}
                   </RouterLink>
                 </Button>

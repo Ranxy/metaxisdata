@@ -787,6 +787,41 @@ describe("QualityAgentPage", () => {
     wrapper.unmount();
   });
 
+  it("moves the rail selection with the arrow keys, Home and End", async () => {
+    const wrapper = await mountPage();
+    const tabs = () => wrapper.findAll('[role="tab"]');
+
+    // A roving tabindex gives the strip a single Tab stop.
+    expect(tabs().map((tab) => tab.attributes("tabindex"))).toEqual([
+      "0",
+      "-1",
+      "-1",
+    ]);
+
+    // The strip is drawn as a 2x2 grid, so both axes move along the same order.
+    await tabs()[0].trigger("keydown", { key: "ArrowRight" });
+    expect(tabs()[1].attributes("aria-selected")).toBe("true");
+    expect(wrapper.text()).toContain("No reports yet.");
+
+    await tabs()[1].trigger("keydown", { key: "ArrowDown" });
+    expect(tabs()[2].attributes("aria-selected")).toBe("true");
+
+    // #402 retired the activity ledger, so the rail ends at the work items.
+    await tabs()[0].trigger("keydown", { key: "End" });
+    expect(tabs()[2].attributes("aria-selected")).toBe("true");
+
+    await tabs()[2].trigger("keydown", { key: "Home" });
+    expect(tabs()[0].attributes("aria-selected")).toBe("true");
+
+    // The panel is the one the selected tab points at.
+    expect(tabs()[0].attributes("aria-controls")).toBe(
+      wrapper.get('[role="tabpanel"]').attributes("id")
+    );
+    expect(tabs()[1].attributes("aria-controls")).toBeUndefined();
+    expect(tabs()[2].attributes("aria-controls")).toBeUndefined();
+    wrapper.unmount();
+  });
+
   it("opens a durable report's page from the reports rail", async () => {
     mocks.listQualityAgentReports.mockResolvedValue([
       create(QualityAgentReportSchema, {

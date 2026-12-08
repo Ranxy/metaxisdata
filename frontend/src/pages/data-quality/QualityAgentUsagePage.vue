@@ -103,7 +103,7 @@
 
       <template v-if="usage">
         <div class="space-y-4">
-          <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
             <StatCard
               :label="t('qualityAgent.usageTodayTotal')"
               :value="formatTokenCount(today?.totalTokens ?? 0n, locale)"
