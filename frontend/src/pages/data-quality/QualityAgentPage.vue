@@ -495,16 +495,13 @@
                   :key="tab.id"
                   role="tab"
                   size="sm"
+                  class="min-w-0 gap-1 px-2"
                   :variant="activeTab === tab.id ? 'secondary' : 'ghost'"
                   :aria-selected="activeTab === tab.id"
                   @click="activeTab = tab.id"
                 >
-                  {{ t(tab.label) }}
-                  <span
-                    v-if="tab.count > 0"
-                    class="ml-1 text-xs tabular-nums text-muted-foreground"
-                  >
-                    {{ tab.count }}
+                  <span class="truncate">
+                    {{ tab.count > 0 ? `${t(tab.label)} ${tab.count}` : t(tab.label) }}
                   </span>
                 </Button>
               </div>
@@ -579,7 +576,7 @@
                 </div>
 
                 <div
-                  v-else
+                  v-else-if="activeTab === 'cases'"
                   role="tabpanel"
                   class="space-y-2"
                 >
@@ -661,6 +658,19 @@
                       </div>
                     </li>
                   </ul>
+                  <div
+                    v-if="casesNextToken !== ''"
+                    class="flex justify-center"
+                  >
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      :disabled="casesLoading"
+                      @click="loadMoreCases"
+                    >
+                      {{ casesLoading ? t("common.loading") : t("common.loadMore") }}
+                    </Button>
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -1619,21 +1629,65 @@ const caseFilterStates: Record<CaseFilter, QualityAgentCaseState[]> = {
   all: [],
 };
 
-function setCaseFilter(value: string) {
+const caseFilterValues: CaseFilter[] = [
+  "unclosed",
+  "escalated",
+  "frozen",
+  "closed",
+  "all",
+];
+
+function setCaseFilter(value: unknown) {
+  if (
+    typeof value !== "string" ||
+    !caseFilterValues.includes(value as CaseFilter)
+  ) {
+    return;
+  }
   caseFilter.value = value as CaseFilter;
   void loadCases();
 }
 
-/** The agent's work items under the current filter. */
-async function loadCases() {
-  try {
-    cases.value = await listQualityAgentCases(
-      agentName.value,
-      caseFilterStates[caseFilter.value]
-    );
-  } catch {
-    cases.value = [];
+/**
+ * The board's reads. A filter changes faster than a page arrives, so an older answer must never
+ * overwrite a newer one: the ticket is what keeps the filter and the rows describing one view.
+ */
+let casesRequest = 0;
+const casesLoading = ref(false);
+const casesNextToken = ref("");
+
+async function loadCases(reset = true) {
+  const request = ++casesRequest;
+  const pageToken = reset ? "" : casesNextToken.value;
+  if (reset) {
+    casesNextToken.value = "";
   }
+  casesLoading.value = true;
+  try {
+    const page = await listQualityAgentCases(
+      agentName.value,
+      caseFilterStates[caseFilter.value],
+      { pageToken }
+    );
+    if (request !== casesRequest) {
+      return;
+    }
+    cases.value = reset ? page.cases : [...cases.value, ...page.cases];
+    casesNextToken.value = page.nextPageToken;
+  } catch {
+    if (request === casesRequest) {
+      cases.value = [];
+      casesNextToken.value = "";
+    }
+  } finally {
+    if (request === casesRequest) {
+      casesLoading.value = false;
+    }
+  }
+}
+
+function loadMoreCases() {
+  void loadCases(false);
 }
 
 /** Whether a message is the structured answer to an ask, not ordinary chat. */

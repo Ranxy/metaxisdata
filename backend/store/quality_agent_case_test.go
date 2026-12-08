@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
@@ -100,4 +101,37 @@ func TestQualityAgentCaseStateLabels(t *testing.T) {
 	}
 	require.Empty(t, QualityAgentCaseStateUnspecified.Name())
 	require.False(t, QualityAgentCaseStateUnspecified.Terminal())
+}
+
+// The case read is scoped by its predicates, and a caller appends paging to the numbering this
+// builder produces. A filter that lists another agent's case, or a placeholder that collides with
+// the caller's LIMIT, is a silent wrong answer rather than an error, so the shape is pinned here.
+func TestQualityAgentCaseWhereScopesToTheAgentAndNumbersItsPredicates(t *testing.T) {
+	t.Parallel()
+
+	agentID := int64(7)
+	target := "inst;app;public;orders"
+	where, args := qualityAgentCaseWhere(&FindQualityAgentCaseMessage{
+		AgentID:     &agentID,
+		TargetGUID:  &target,
+		ResourceIDs: []string{"c1", "c2"},
+		States:      []QualityAgentCaseState{QualityAgentCaseStateOpen, QualityAgentCaseStateFrozen},
+	})
+	require.Equal(t,
+		"agent_id = $1 AND target_guid = $2 AND resource_id = ANY($3) AND state = ANY($4)", where)
+	require.Len(t, args, 4)
+	require.Equal(t, agentID, args[0])
+	require.Equal(t, target, args[1])
+	require.Equal(t, pq.Array([]string{"c1", "c2"}), args[2])
+	require.Equal(t, pq.Array([]int16{1, 6}), args[3])
+}
+
+// An unset filter adds no predicate: the agent scope is the only one a list must always carry.
+func TestQualityAgentCaseWhereAddsNoPredicateForAnUnsetFilter(t *testing.T) {
+	t.Parallel()
+
+	agentID := int64(7)
+	where, args := qualityAgentCaseWhere(&FindQualityAgentCaseMessage{AgentID: &agentID})
+	require.Equal(t, "agent_id = $1", where)
+	require.Equal(t, []any{agentID}, args)
 }

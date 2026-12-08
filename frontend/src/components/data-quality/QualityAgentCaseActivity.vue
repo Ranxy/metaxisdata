@@ -16,7 +16,7 @@
       v-else-if="actions.length === 0"
       class="text-sm text-muted-foreground"
     >
-      {{ emptyText }}
+      {{ t("qualityAgent.activity.caseEmpty") }}
     </p>
     <ul
       v-else
@@ -76,7 +76,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 import { listQualityAgentCaseActions } from "@/api/data-quality";
@@ -93,8 +93,6 @@ const props = defineProps<{
   agentName: string;
   /** The work item whose history this is; the ledger row carries nothing else to show. */
   caseName: string;
-  /** The sentence an empty list shows. */
-  empty?: string;
 }>();
 
 const { t, locale } = useI18n();
@@ -103,9 +101,6 @@ const actions = ref<QualityAgentCaseAction[]>([]);
 const nextPageToken = ref("");
 const loading = ref(false);
 const error = ref("");
-const emptyText = computed(
-  () => props.empty ?? t("qualityAgent.activity.empty")
-);
 
 /** actionKindKey names one kind of write for a person. */
 function actionKindKey(kind: QualityAgentCaseActionKind): string {

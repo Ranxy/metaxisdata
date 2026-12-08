@@ -118,7 +118,8 @@ const qualityAgentCaseActionColumns = `id, case_id, agent_id, target_guid, targe
 	created_at`
 
 // FindQualityAgentCaseActionList narrows the ledger read: one agent, optionally one work item, one
-// page. The activity view pages through everything the agent did; a case view pages one history.
+// page. A case pages one work item's timeline; an empty case lists everything the agent did, which
+// is a caller's read rather than a product screen.
 type FindQualityAgentCaseActionList struct {
 	AgentID int64
 	// CaseID narrows the list to one work item's writes.

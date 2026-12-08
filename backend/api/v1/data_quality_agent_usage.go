@@ -131,10 +131,8 @@ func (s *DataQualityService) qualityAgentUsageLive(ctx context.Context, workspac
 	}
 	writes, err := s.store.CountQualityAgentCaseActions(ctx, &store.FindQualityAgentCaseActionMessage{
 		AgentID: agent.ID,
-		Actions: []store.QualityAgentCaseActionKind{
-			store.QualityAgentCaseActionRevise, store.QualityAgentCaseActionControl,
-		},
-		Since: now.Add(-agentBudgetWindow),
+		Actions: agentRepairBudgetActions(),
+		Since:   now.Add(-agentBudgetWindow),
 	})
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the agent's write spend"))

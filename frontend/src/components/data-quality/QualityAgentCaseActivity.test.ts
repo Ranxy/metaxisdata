@@ -16,7 +16,7 @@ vi.mock("@/api/data-quality", () => ({
     listQualityAgentCaseActions(...args),
 }));
 
-function action(overrides: Record<string, unknown> = {}) {
+function action(overrides: Partial<Parameters<typeof create>[1]> = {}) {
   return create(QualityAgentCaseActionSchema, {
     name: "workspaces/ws/qualityAgentCaseActions/1",
     agent: "workspaces/ws/qualityAgents/a1",
@@ -118,7 +118,7 @@ describe("QualityAgentCaseActivity", () => {
     const wrapper = mountActivity();
     await flushPromises();
 
-    expect(wrapper.text()).toContain("has not written to any check");
+    expect(wrapper.text()).toContain("still being diagnosed");
   });
 
   it("walks to the next page and appends instead of replacing", async () => {

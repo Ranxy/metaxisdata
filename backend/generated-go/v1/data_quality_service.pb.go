@@ -19871,7 +19871,8 @@ type QualityAgentCase struct {
 	// When the next look is due: a case waiting for a verification run names the instant instead of
 	// sleeping until the session's idle cadence.
 	NextActionAt *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=next_action_at,json=nextActionAt,proto3" json:"next_action_at,omitempty"`
-	// Format: qualityExecutions/{execution}; the run the case was opened on.
+	// Format: workspaces/{workspace}/qualityExecutions/{quality_execution}; the run the case was
+	// opened on.
 	Execution     string                 `protobuf:"bytes,13,opt,name=execution,proto3" json:"execution,omitempty"`
 	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
 	UpdateTime    *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
@@ -20147,7 +20148,7 @@ func (x *ListQualityAgentCasesResponse) GetNextPageToken() string {
 }
 
 // QualityAgentCaseAction is one write an agent made to one check: what it did, to which field, from
-// which definition revision to which, which execution it planned, and why. Only applied writes are
+// which definition revision to which, and which execution it planned. Only applied writes are
 // recorded — a refused write is a metric, not a spent budget.
 type QualityAgentCaseAction struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -20168,7 +20169,8 @@ type QualityAgentCaseAction struct {
 	// The definition revisions the write produced; equal for an action that wrote no definition.
 	FromRevision int32 `protobuf:"varint,8,opt,name=from_revision,json=fromRevision,proto3" json:"from_revision,omitempty"`
 	ToRevision   int32 `protobuf:"varint,9,opt,name=to_revision,json=toRevision,proto3" json:"to_revision,omitempty"`
-	// Format: qualityExecutions/{execution}; the run the write planned, when it planned one.
+	// Format: workspaces/{workspace}/qualityExecutions/{quality_execution}; the run the write
+	// planned, when it planned one.
 	Execution string `protobuf:"bytes,10,opt,name=execution,proto3" json:"execution,omitempty"`
 	// The action's own note; only a CONTROL carries one (the requested control action).
 	Reason        string                 `protobuf:"bytes,12,opt,name=reason,proto3" json:"reason,omitempty"`
@@ -20303,8 +20305,9 @@ type ListQualityAgentCaseActionsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Format: workspaces/{workspace}/qualityAgents/{quality_agent}
 	Parent string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
-	// Format: workspaces/{workspace}/qualityAgentCases/{quality_agent_case}. Empty lists every write
-	// the agent made, which is the activity view; a case lists that work item's history.
+	// Format: workspaces/{workspace}/qualityAgentCases/{quality_agent_case}. Emitting it narrows the
+	// read to one work item's timeline; leaving it empty lists every write the agent made, which no
+	// product screen shows any more.
 	Case string `protobuf:"bytes,2,opt,name=case,proto3" json:"case,omitempty"`
 	// The maximum number of actions to return. If unspecified, at most 50 are returned. The maximum
 	// value is 200; values above 200 are coerced to 200.
@@ -26486,11 +26489,12 @@ const file_v1_data_quality_service_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value\x12#\n" +
 	"\rbase_revision\x18\x03 \x01(\x05R\fbaseRevision\x12\x16\n" +
 	"\x06effect\x18\x04 \x01(\tR\x06effect\x12\x1c\n" +
-	"\trationale\x18\x05 \x01(\tR\trationale\"\x8f\x01\n" +
+	"\trationale\x18\x05 \x01(\tR\trationale\"\xad\x01\n" +
 	"\x14QualityAgentCheckRef\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\x03R\x06number\x12\x14\n" +
-	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
-	"\x04rule\x18\x03 \x01(\tR\x04rule\x125\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x120\n" +
+	"\x04rule\x18\x03 \x01(\tB\x1c\xfaA\x19\n" +
+	"\x17metaxisdata/QualityRuleR\x04rule\x125\n" +
 	"\x04path\x18\x04 \x01(\v2!.metaxisdata.v1.QualityTargetPathR\x04path\"\xea\x05\n" +
 	"\x10QualityAgentCase\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +

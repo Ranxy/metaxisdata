@@ -211,10 +211,11 @@
         v-for="check in ask.checkRefs"
         :key="check.rule"
         :to="checkRoute(check.rule)"
-        class="rounded-full border px-2 py-0.5 text-xs hover:bg-muted/60"
+        class="flex max-w-full min-w-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs hover:bg-muted/60"
+        :title="check.title"
       >
-        <span class="font-mono text-muted-foreground">#{{ check.number }}</span>
-        {{ check.title }}
+        <QualityReferenceNumber :number="check.number" />
+        <span class="truncate">{{ check.title }}</span>
       </RouterLink>
     </div>
     <p
@@ -286,6 +287,7 @@ import { computed, reactive, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 import { AsyncMarkdown } from "@/components/common/AsyncMarkdown";
+import QualityReferenceNumber from "@/components/data-quality/QualityReferenceNumber.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {

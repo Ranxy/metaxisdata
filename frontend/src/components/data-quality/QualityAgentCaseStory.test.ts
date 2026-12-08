@@ -95,6 +95,14 @@ describe("QualityAgentCaseStory", () => {
     expect(text).toContain("test-pg-1 · gug");
     expect(text).toContain("public.product_audit_log");
     expect(text).toContain("Open the check");
+
+    // The timeline is the story: it must read this work item, not every write the agent made.
+    expect(listQualityAgentCaseActions).toHaveBeenCalledWith(
+      "workspaces/ws/qualityAgents/a1",
+      expect.objectContaining({
+        caseName: "workspaces/ws/qualityAgentCases/c35",
+      })
+    );
   });
 
   it("opens the check it names and the run it planned", async () => {
@@ -142,7 +150,7 @@ describe("QualityAgentCaseStory", () => {
     expect(text).toContain("this work item is still in progress");
     // The check is gone, so there is no citation chip and nothing to open; the header
     // falls back to the neutral title instead of inventing an identity.
-    expect(text).toContain("Work item");
+    expect(text).toContain("Check unavailable");
     expect(text).not.toContain("Open the check");
     expect(wrapper.findAllComponents({ name: "RouterLink" })).toHaveLength(0);
   });

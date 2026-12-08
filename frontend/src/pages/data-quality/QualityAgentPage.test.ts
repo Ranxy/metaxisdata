@@ -362,7 +362,10 @@ describe("QualityAgentPage", () => {
       asks: [askFixture()],
       nextPageToken: "",
     });
-    mocks.listQualityAgentCases.mockResolvedValue([]);
+    mocks.listQualityAgentCases.mockResolvedValue({
+      cases: [],
+      nextPageToken: "",
+    });
     mocks.sendQualityAgentMessage.mockResolvedValue({});
     mocks.listQualityAgentSessionsPage.mockResolvedValue({
       sessions: [sessionFixture()],
@@ -711,7 +714,10 @@ describe("QualityAgentPage", () => {
   });
 
   it("boards a work item by its check number and opens its story", async () => {
-    mocks.listQualityAgentCases.mockResolvedValue([caseFixture()]);
+    mocks.listQualityAgentCases.mockResolvedValue({
+      cases: [caseFixture()],
+      nextPageToken: "",
+    });
 
     const wrapper = await mountPage();
     await wrapper.findAll('[role="tab"]')[2].trigger("click");
@@ -726,9 +732,9 @@ describe("QualityAgentPage", () => {
     await details?.trigger("click");
     await flushPromises();
 
-    // The story dialog is teleported, so the document holds the evidence: the
+    // The story dialog is teleported, so its own element holds the evidence: the
     // diagnosis, the outcome and the actions already taken.
-    const dialog = document.body.textContent ?? "";
+    const dialog = document.querySelector('[role="dialog"]')?.textContent ?? "";
     expect(dialog).toContain("performed_at must be recent");
     expect(dialog).toContain(
       "the agent paused the check because it cannot run"
@@ -748,7 +754,8 @@ describe("QualityAgentPage", () => {
         QualityAgentCaseState.DIAGNOSED,
         QualityAgentCaseState.ACTED,
         QualityAgentCaseState.AWAITING_VERIFICATION,
-      ]
+      ],
+      { pageToken: "" }
     );
 
     const select = wrapper
@@ -759,8 +766,24 @@ describe("QualityAgentPage", () => {
 
     expect(mocks.listQualityAgentCases).toHaveBeenLastCalledWith(
       "workspaces/ws/qualityAgents/agent-1",
-      [QualityAgentCaseState.ESCALATED]
+      [QualityAgentCaseState.ESCALATED],
+      { pageToken: "" }
     );
+    wrapper.unmount();
+  });
+
+  it("says the filter is empty rather than claiming the agent is idle", async () => {
+    const wrapper = await mountPage();
+    await wrapper.findAll('[role="tab"]')[2].trigger("click");
+
+    const select = wrapper
+      .findAllComponents(Select)
+      .find((candidate) => candidate.props("modelValue") === "unclosed");
+    await select?.vm.$emit("update:modelValue", "escalated");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("No work item in this state.");
+    expect(wrapper.text()).not.toContain("No unfinished work item");
     wrapper.unmount();
   });
 

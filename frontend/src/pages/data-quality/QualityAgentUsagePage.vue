@@ -185,7 +185,7 @@
               <CardHeader class="border-b">
                 <div class="space-y-1">
                   <CardTitle class="text-base">
-                    {{ t("qualityAgent.usageThisHour") }}
+                    {{ t("qualityAgent.usageBudgets") }}
                   </CardTitle>
                   <CardDescription>
                     {{ t("qualityAgent.usageBudgetHint") }}

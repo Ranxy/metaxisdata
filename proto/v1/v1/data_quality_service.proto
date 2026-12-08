@@ -4662,7 +4662,7 @@ message QualityAgentCheckRef {
   int64 number = 1;
   string title = 2;
   // Format: workspaces/{workspace}/qualityRules/{quality_rule}
-  string rule = 3;
+  string rule = 3 [(google.api.resource_reference) = {type: "metaxisdata/QualityRule"}];
   // Where the check's target lived when the check was saved.
   QualityTargetPath path = 4;
 }
@@ -4713,7 +4713,8 @@ message QualityAgentCase {
   // When the next look is due: a case waiting for a verification run names the instant instead of
   // sleeping until the session's idle cadence.
   google.protobuf.Timestamp next_action_at = 12;
-  // Format: qualityExecutions/{execution}; the run the case was opened on.
+  // Format: workspaces/{workspace}/qualityExecutions/{quality_execution}; the run the case was
+  // opened on.
   string execution = 13;
   google.protobuf.Timestamp create_time = 14;
   google.protobuf.Timestamp update_time = 15;
@@ -4750,7 +4751,7 @@ enum QualityAgentCaseActionKind {
 }
 
 // QualityAgentCaseAction is one write an agent made to one check: what it did, to which field, from
-// which definition revision to which, which execution it planned, and why. Only applied writes are
+// which definition revision to which, and which execution it planned. Only applied writes are
 // recorded — a refused write is a metric, not a spent budget.
 message QualityAgentCaseAction {
   // Format: workspaces/{workspace}/qualityAgentCaseActions/{quality_agent_case_action}
@@ -4770,7 +4771,8 @@ message QualityAgentCaseAction {
   // The definition revisions the write produced; equal for an action that wrote no definition.
   int32 from_revision = 8;
   int32 to_revision = 9;
-  // Format: qualityExecutions/{execution}; the run the write planned, when it planned one.
+  // Format: workspaces/{workspace}/qualityExecutions/{quality_execution}; the run the write
+  // planned, when it planned one.
   string execution = 10;
   // Removed: it duplicated reason, and the class belongs to the work item, which shows it once.
   reserved 11;
@@ -4787,8 +4789,9 @@ message ListQualityAgentCaseActionsRequest {
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference) = {type: "metaxisdata/QualityAgent"}
   ];
-  // Format: workspaces/{workspace}/qualityAgentCases/{quality_agent_case}. Empty lists every write
-  // the agent made, which is the activity view; a case lists that work item's history.
+  // Format: workspaces/{workspace}/qualityAgentCases/{quality_agent_case}. Emitting it narrows the
+  // read to one work item's timeline; leaving it empty lists every write the agent made, which no
+  // product screen shows any more.
   string case = 2 [(google.api.resource_reference) = {type: "metaxisdata/QualityAgentCase"}];
   // The maximum number of actions to return. If unspecified, at most 50 are returned. The maximum
   // value is 200; values above 200 are coerced to 200.

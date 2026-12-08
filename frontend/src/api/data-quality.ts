@@ -1761,23 +1761,27 @@ export async function getQualityAgentAsk(
 }
 
 /**
- * One agent's work items: the checks it could not settle by itself. Empty states lists every
- * state; the board asks for the open ones and lets the server order them.
+ * One page of an agent's work items: the checks it could not settle by itself. Empty states lists
+ * every state; the board asks for the states its filter names and lets the server order them.
  */
 export async function listQualityAgentCases(
   agentName: string,
   states: QualityAgentCaseState[] = [],
-  signal?: AbortSignal
-): Promise<QualityAgentCase[]> {
+  options: { pageToken?: string; signal?: AbortSignal } = {}
+): Promise<{ cases: QualityAgentCase[]; nextPageToken: string }> {
   const request = create(ListQualityAgentCasesRequestSchema, {
     parent: agentName,
     states,
     pageSize: 50,
+    pageToken: options.pageToken ?? "",
   });
   const response = await dataQualityClient.listQualityAgentCases(request, {
-    signal,
+    signal: options.signal,
   });
-  return response.qualityAgentCases;
+  return {
+    cases: response.qualityAgentCases,
+    nextPageToken: response.nextPageToken,
+  };
 }
 
 /**
@@ -1818,18 +1822,19 @@ export async function listQualityAgentDrafts(
 export async function listQualityAgentCaseActions(
   agentName: string,
   options: {
-    caseName?: string;
+    /** The work item whose timeline this is; the agent-wide read has no product screen. */
+    caseName: string;
     pageToken?: string;
     pageSize?: number;
     signal?: AbortSignal;
-  } = {}
+  }
 ): Promise<{
   actions: QualityAgentCaseAction[];
   nextPageToken: string;
 }> {
   const request = create(ListQualityAgentCaseActionsRequestSchema, {
     parent: agentName,
-    case: options.caseName ?? "",
+    case: options.caseName,
     pageSize: options.pageSize ?? 50,
     pageToken: options.pageToken ?? "",
   });

@@ -105,3 +105,28 @@ func TestConvertCoordinationRowsNamesTheirRelations(t *testing.T) {
 	require.Equal(t, v1pb.QualityAgentRequestStatus_QUALITY_AGENT_REQUEST_STATUS_FORWARDED, request.GetStatus())
 	require.Equal(t, timestamppb.New(now).AsTime(), request.GetCreateTime().AsTime())
 }
+
+// An ask names the checks its requests are about. The mapping is a two-hop join the page cannot see:
+// a repeated request for one work item is one check, a request with no work item names none, and a
+// case that has since gone resolves to nothing. Each must land where it belongs, or a question
+// silently loses or duplicates the check it is asking about.
+func TestQualityAgentAskedRuleIDsFollowsTheRequestChain(t *testing.T) {
+	t.Parallel()
+
+	first, second := int64(11), int64(12)
+	asks := []*store.QualityAgentAskMessage{{ID: first}, {ID: second}}
+	coverage := map[int64][]*store.QualityAgentRequestMessage{
+		first: {
+			{CaseResourceID: "c1"},
+			{CaseResourceID: "c1"},
+			{CaseResourceID: "c-gone"},
+			{CaseResourceID: ""},
+			{CaseResourceID: "c2"},
+		},
+		second: {{CaseResourceID: "c2"}},
+	}
+	require.Equal(t, map[int64][]int64{
+		first:  {460, 453},
+		second: {453},
+	}, qualityAgentAskedRuleIDs(asks, coverage, map[string]int64{"c1": 460, "c2": 453}))
+}

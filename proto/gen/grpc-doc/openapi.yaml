@@ -5768,8 +5768,9 @@ paths:
                 - name: case
                   in: query
                   description: |-
-                    Format: workspaces/{workspace}/qualityAgentCases/{quality_agent_case}. Empty lists every write
-                     the agent made, which is the activity view; a case lists that work item's history.
+                    Format: workspaces/{workspace}/qualityAgentCases/{quality_agent_case}. Emitting it narrows the
+                     read to one work item's timeline; leaving it empty lists every write the agent made, which no
+                     product screen shows any more.
                   schema:
                     type: string
                 - name: pageSize
@@ -15720,7 +15721,9 @@ components:
                     format: date-time
                 execution:
                     type: string
-                    description: 'Format: qualityExecutions/{execution}; the run the case was opened on.'
+                    description: |-
+                        Format: workspaces/{workspace}/qualityExecutions/{quality_execution}; the run the case was
+                         opened on.
                 createTime:
                     type: string
                     format: date-time
@@ -15776,7 +15779,9 @@ components:
                     format: int32
                 execution:
                     type: string
-                    description: 'Format: qualityExecutions/{execution}; the run the write planned, when it planned one.'
+                    description: |-
+                        Format: workspaces/{workspace}/qualityExecutions/{quality_execution}; the run the write
+                         planned, when it planned one.
                 reason:
                     type: string
                     description: The action's own note; only a CONTROL carries one (the requested control action).
@@ -15787,7 +15792,7 @@ components:
                     $ref: '#/components/schemas/QualityAgentCheckRef'
             description: |-
                 QualityAgentCaseAction is one write an agent made to one check: what it did, to which field, from
-                 which definition revision to which, which execution it planned, and why. Only applied writes are
+                 which definition revision to which, and which execution it planned. Only applied writes are
                  recorded — a refused write is a metric, not a spent budget.
         QualityAgentCheckRef:
             type: object

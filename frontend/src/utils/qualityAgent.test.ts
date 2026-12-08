@@ -1,5 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
+import enUS from "@/locales/en-US.json";
+import zhCN from "@/locales/zh-CN.json";
 import {
   type QualityAgentAsk,
   QualityAgentAskKind,
@@ -270,5 +272,41 @@ describe("quality agent work-item state helpers", () => {
     expect(
       qualityAgentCaseStateVariant(QualityAgentCaseState.UNSPECIFIED)
     ).toBe("neutral");
+  });
+});
+
+/** The string a dotted i18n key resolves to, or undefined when the catalog has no such key. */
+function catalogValue(catalog: unknown, key: string): unknown {
+  return key.split(".").reduce<unknown>((node, part) => {
+    if (typeof node !== "object" || node === null) {
+      return undefined;
+    }
+    return (node as Record<string, unknown>)[part];
+  }, catalog);
+}
+
+// The state helper's keys are exempt from the unused-key check because the checker cannot follow a
+// key a helper returns. That exemption would also hide a typo, so the catalog itself is asserted.
+describe("quality agent work-item state catalog", () => {
+  it("has every key the state helper returns, in both locales", () => {
+    const states = [
+      QualityAgentCaseState.OPEN,
+      QualityAgentCaseState.DIAGNOSED,
+      QualityAgentCaseState.ACTED,
+      QualityAgentCaseState.AWAITING_VERIFICATION,
+      QualityAgentCaseState.RESOLVED,
+      QualityAgentCaseState.FROZEN,
+      QualityAgentCaseState.ESCALATED,
+      QualityAgentCaseState.UNSPECIFIED,
+    ];
+    for (const state of states) {
+      const key = qualityAgentCaseStateKey(state);
+      expect(catalogValue(enUS, key), `en-US ${key}`).toEqual(
+        expect.any(String)
+      );
+      expect(catalogValue(zhCN, key), `zh-CN ${key}`).toEqual(
+        expect.any(String)
+      );
+    }
   });
 });

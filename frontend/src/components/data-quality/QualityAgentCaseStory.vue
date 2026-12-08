@@ -58,7 +58,6 @@
       <QualityAgentCaseActivity
         :agent-name="agentName"
         :case-name="openCase.name"
-        :empty="t('qualityAgent.activity.empty')"
       />
     </section>
 
@@ -111,7 +110,7 @@ const checkNumber = computed(() =>
   Number(props.openCase.checkRef?.number ?? 0)
 );
 const checkTitle = computed(
-  () => props.openCase.checkRef?.title || t("qualityAgent.caseDetailTitle")
+  () => props.openCase.checkRef?.title || t("qualityAgent.caseCheckFallback")
 );
 const targetPath = computed(
   () =>

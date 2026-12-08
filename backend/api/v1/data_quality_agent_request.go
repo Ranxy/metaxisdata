@@ -473,22 +473,34 @@ func (s *DataQualityService) qualityAgentAskCheckRefs(ctx context.Context, works
 		ruleIDs = append(ruleIDs, *openCase.RuleID)
 	}
 	checkRefs := s.qualityAgentCheckRefs(ctx, workspaceID, ruleIDs)
-	for _, ask := range asks {
-		seenRule := make(map[int64]bool, 1)
-		for _, request := range coverage[ask.ID] {
-			ruleID, ok := ruleIDByCase[request.CaseResourceID]
-			if !ok || seenRule[ruleID] {
-				continue
+	for askID, askedRuleIDs := range qualityAgentAskedRuleIDs(asks, coverage, ruleIDByCase) {
+		for _, ruleID := range askedRuleIDs {
+			if checkRef, ok := checkRefs[ruleID]; ok {
+				refs[askID] = append(refs[askID], checkRef)
 			}
-			checkRef, ok := checkRefs[ruleID]
-			if !ok {
-				continue
-			}
-			seenRule[ruleID] = true
-			refs[ask.ID] = append(refs[ask.ID], checkRef)
 		}
 	}
 	return refs
+}
+
+// qualityAgentAskedRuleIDs maps each ask to the checks its requests name, in request order and
+// without duplicates. It is pure so the two-hop join (ask -> request -> case -> rule) is testable
+// without a database: a broken hop silently drops the check from the question instead of failing
+// the read, which is exactly the kind of defect a page-level test cannot see.
+func qualityAgentAskedRuleIDs(asks []*store.QualityAgentAskMessage, coverage map[int64][]*store.QualityAgentRequestMessage, ruleIDByCase map[string]int64) map[int64][]int64 {
+	ids := make(map[int64][]int64, len(asks))
+	for _, ask := range asks {
+		seen := make(map[int64]bool, 1)
+		for _, request := range coverage[ask.ID] {
+			ruleID, ok := ruleIDByCase[request.CaseResourceID]
+			if !ok || seen[ruleID] {
+				continue
+			}
+			seen[ruleID] = true
+			ids[ask.ID] = append(ids[ask.ID], ruleID)
+		}
+	}
+	return ids
 }
 
 // qualityAgentAskNames maps the ask ids named by a request page to their resource ids

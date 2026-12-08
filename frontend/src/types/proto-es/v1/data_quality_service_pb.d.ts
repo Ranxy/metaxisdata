@@ -9280,7 +9280,8 @@ export declare type QualityAgentCase = Message<"metaxisdata.v1.QualityAgentCase"
   nextActionAt?: Timestamp;
 
   /**
-   * Format: qualityExecutions/{execution}; the run the case was opened on.
+   * Format: workspaces/{workspace}/qualityExecutions/{quality_execution}; the run the case was
+   * opened on.
    *
    * @generated from field: string execution = 13;
    */
@@ -9369,7 +9370,7 @@ export declare const ListQualityAgentCasesResponseSchema: GenMessage<ListQuality
 
 /**
  * QualityAgentCaseAction is one write an agent made to one check: what it did, to which field, from
- * which definition revision to which, which execution it planned, and why. Only applied writes are
+ * which definition revision to which, and which execution it planned. Only applied writes are
  * recorded — a refused write is a metric, not a spent budget.
  *
  * @generated from message metaxisdata.v1.QualityAgentCaseAction
@@ -9435,7 +9436,8 @@ export declare type QualityAgentCaseAction = Message<"metaxisdata.v1.QualityAgen
   toRevision: number;
 
   /**
-   * Format: qualityExecutions/{execution}; the run the write planned, when it planned one.
+   * Format: workspaces/{workspace}/qualityExecutions/{quality_execution}; the run the write
+   * planned, when it planned one.
    *
    * @generated from field: string execution = 10;
    */
@@ -9477,8 +9479,9 @@ export declare type ListQualityAgentCaseActionsRequest = Message<"metaxisdata.v1
   parent: string;
 
   /**
-   * Format: workspaces/{workspace}/qualityAgentCases/{quality_agent_case}. Empty lists every write
-   * the agent made, which is the activity view; a case lists that work item's history.
+   * Format: workspaces/{workspace}/qualityAgentCases/{quality_agent_case}. Emitting it narrows the
+   * read to one work item's timeline; leaving it empty lists every write the agent made, which no
+   * product screen shows any more.
    *
    * @generated from field: string case = 2;
    */

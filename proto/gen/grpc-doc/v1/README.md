@@ -7111,7 +7111,7 @@ GroupCheckConfig bounds the row count of each group a set of columns forms.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | parent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{quality_agent} |
-| case | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentCases/{quality_agent_case}. Empty lists every write the agent made, which is the activity view; a case lists that work item&#39;s history. |
+| case | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentCases/{quality_agent_case}. Emitting it narrows the read to one work item&#39;s timeline; leaving it empty lists every write the agent made, which no product screen shows any more. |
 | page_size | [int32](#int32) |  | The maximum number of actions to return. If unspecified, at most 50 are returned. The maximum value is 200; values above 200 are coerced to 200. |
 | page_token | [string](#string) |  |  |
 
@@ -8207,7 +8207,7 @@ produce a verdict becomes a case.
 | summary | [string](#string) |  | One sentence naming the check and explaining the failure, for a person reading the board. |
 | resolution | [string](#string) |  | How the case ended, empty while it is open. |
 | next_action_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When the next look is due: a case waiting for a verification run names the instant instead of sleeping until the session&#39;s idle cadence. |
-| execution | [string](#string) |  | Format: qualityExecutions/{execution}; the run the case was opened on. |
+| execution | [string](#string) |  | Format: workspaces/{workspace}/qualityExecutions/{quality_execution}; the run the case was opened on. |
 | create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | update_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | check_ref | [QualityAgentCheckRef](#metaxisdata-v1-QualityAgentCheckRef) |  |  |
@@ -8221,7 +8221,7 @@ produce a verdict becomes a case.
 
 ### QualityAgentCaseAction
 QualityAgentCaseAction is one write an agent made to one check: what it did, to which field, from
-which definition revision to which, which execution it planned, and why. Only applied writes are
+which definition revision to which, and which execution it planned. Only applied writes are
 recorded — a refused write is a metric, not a spent budget.
 
 
@@ -8236,7 +8236,7 @@ recorded — a refused write is a metric, not a spent budget.
 | field | [string](#string) |  | The config field a REVISE or PROPOSE named, in dotted form. |
 | from_revision | [int32](#int32) |  | The definition revisions the write produced; equal for an action that wrote no definition. |
 | to_revision | [int32](#int32) |  |  |
-| execution | [string](#string) |  | Format: qualityExecutions/{execution}; the run the write planned, when it planned one. |
+| execution | [string](#string) |  | Format: workspaces/{workspace}/qualityExecutions/{quality_execution}; the run the write planned, when it planned one. |
 | reason | [string](#string) |  | The action&#39;s own note; only a CONTROL carries one (the requested control action). |
 | create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | check_ref | [QualityAgentCheckRef](#metaxisdata-v1-QualityAgentCheckRef) |  |  |

@@ -178,23 +178,25 @@ tool; a person's approval is recorded under its own origin but never spends it.
   cannot run, a misread intent — is withdrawn with its reason: no decider, no rejection, and a corrected draft may be proposed again.
 - **Runs on a write budget.** Each agent has two daily ceilings: writes to checks per day across its scope, and runs of one check
   per day; zero means the server default (twenty writes, five runs per check). At a ceiling the agent does not stall: proposing,
-  recording a fact and escalating still work, and the budgets reset the next day. Every write is recorded, so "what changed" is answerable.
+  recording a fact and escalating still work, and the window rolls, so spend frees up continuously. Every write is recorded, so
+  "what changed" is answerable.
 - **Tells you about a check once.** A check that runs without concluding is a **work item** the agent keeps across wakes — except
   an empty target, which is a fact and cannot be paused; the daily "no verdict" event only arrives when no work item already carries
   that check. A `FAIL` is a finding in the problem ledger, not a work item: the agent reports it, and the checks, runs and drafts it
   names, by title and target with a link; a `WARN` alone opens no issue but keeps an existing FAIL issue alive. A case is opened
   only by the server when a check cannot conclude, so no one can create one by hand.
-- **Keeps monitoring until a person decides otherwise.** An empty target, or a check with no baseline, is a fact rather than a work
-  item: the check stays enabled and keeps running, the server settles any work item about it, and no question is raised. Monitoring
-  ends by a person's decision — pausing or archiving the checks, or narrowing the agent's scope — never by the agent silencing a
-  check it cannot judge.
+- **Keeps monitoring an empty target.** An empty target is a fact rather than a work item: the check stays enabled and keeps
+  running, the server settles any work item about it, and no question is raised. Monitoring ends by a person's decision — pausing or
+  archiving the checks, or narrowing the agent's scope — never by the agent silencing a check it cannot judge. A check with no
+  baseline is not this case: it is work the agent may repair, propose or escalate like any other.
 - **Escalates one question, not a whole target.** When the agent cannot settle a work item it hands that item to you — the case
   becomes escalated and you get an ask — and keeps working on everything else. A session stops only on the runtime or a scope condition
   (a spent budget, a transient error, an out-of-scope target or a disabled agent), not on a target's work.
 - **Keeps a readable record.** Every work item on the agent's home opens into its own story: the check it is about (citation number,
   title and target), the diagnosis, each write the agent made — the field, the revision it produced and the run it planned — and how
-  the item ended. The board opens on the unfinished items, and escalated, frozen and settled ones are one filter away. Those same
-  rows are the record the daily write budget counts, and the **Usage** view shows the rolling-day spend against that ceiling.
+  the item ended. The board opens on the unfinished items, and escalated, frozen and settled ones are one filter away. The repair and
+  control rows are what the rolling-day write budget counts, and the **Usage** view shows that spend against the ceiling. Every tool
+  call the agent makes is also audited, in the deployment's audit log, which an administrator can read.
 - **Can be held back, check by check.** Each row in the checks list has a lock: locking a check tells the agent it may read the
   check and propose changes but never write it, and unlocking hands it back. Pinning a single field (for example only
   `range.min`) is the same metadata, set through the API. A lock is recorded in the audit log, changes no definition, and is the

@@ -296,16 +296,22 @@ func agentWriteBudget(agent *store.QualityAgentMessage) agentpolicy.WriteBudget 
 	}
 }
 
+// agentRepairBudgetActions is what the rolling-day write budget counts. The enforcement and the
+// Usage readout must count the same kinds, or the page promises a ceiling the agent does not obey.
+func agentRepairBudgetActions() []store.QualityAgentCaseActionKind {
+	return []store.QualityAgentCaseActionKind{
+		store.QualityAgentCaseActionRevise, store.QualityAgentCaseActionControl,
+	}
+}
+
 // requireAgentRepairBudget refuses one more write to a check once the agent has spent its rolling
 // day. The ceiling exists because a terminal case releases its subject: without it,
 // "repair, freeze, reopen, repair" would loop on the agent's own and nothing would page anyone.
 func (s *DataQualityService) requireAgentRepairBudget(ctx context.Context, agent *store.QualityAgentMessage) error {
 	spent, err := s.store.CountQualityAgentCaseActions(ctx, &store.FindQualityAgentCaseActionMessage{
 		AgentID: agent.ID,
-		Actions: []store.QualityAgentCaseActionKind{
-			store.QualityAgentCaseActionRevise, store.QualityAgentCaseActionControl,
-		},
-		Since: time.Now().UTC().Add(-agentBudgetWindow),
+		Actions: agentRepairBudgetActions(),
+		Since:   time.Now().UTC().Add(-agentBudgetWindow),
 	})
 	if err != nil {
 		return errors.Wrap(err, "failed to read the agent's write budget")

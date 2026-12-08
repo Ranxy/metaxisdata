@@ -89,7 +89,8 @@ func (s *DataQualityService) qualityAgentCheckRefs(ctx context.Context, workspac
 	}
 	rules, err := s.store.ListQualityRulesByIDs(ctx, ruleIDs)
 	if err != nil {
-		slog.Warn("failed to resolve the checks behind agent rows", log.WithError(err))
+		slog.Warn("failed to resolve the checks behind agent rows",
+			slog.Int("checks", len(ruleIDs)), log.WithError(err))
 		return refs
 	}
 	for _, rule := range rules {

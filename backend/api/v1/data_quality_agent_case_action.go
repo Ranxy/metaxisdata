@@ -15,10 +15,10 @@ import (
 )
 
 const (
-	// qualityAgentCaseActionPageLimit is the default page the activity view reads.
+	// qualityAgentCaseActionPageLimit is the default page a work item's timeline reads.
 	qualityAgentCaseActionPageLimit = 50
 	// maxQualityAgentCaseActionPageLimit bounds one page: the ledger is a reading surface and the
-	// activity view walks it forward.
+	// timeline walks it forward.
 	maxQualityAgentCaseActionPageLimit = 200
 )
 
