@@ -100,6 +100,10 @@ async function buildMarkdownRenderer(): Promise<Component> {
       content: { type: String, default: "" },
       final: { type: Boolean, default: false },
       mode: { type: String, default: undefined },
+      // Opt-in: a reply is content inside a page that already has its own
+      // heading, so its headings move one level down. A document surface (a
+      // report body) prepares its own levels and must not be shifted again.
+      demoteHeadings: { type: Boolean, default: false },
     },
     setup(props, { attrs }) {
       const root = ref<{ $el?: Element } | null>(null);
@@ -122,10 +126,12 @@ async function buildMarkdownRenderer(): Promise<Component> {
       // level one step down while the element keeps its size and its heading
       // semantics, so the reply is still navigable by heading.
       const demoteHeadings = (element: Element) => {
-        for (const heading of element.querySelectorAll("h1, h2, h3, h4, h5")) {
+        for (const heading of element.querySelectorAll(
+          "h1, h2, h3, h4, h5, h6"
+        )) {
           const level = Number(heading.tagName.slice(1));
           heading.setAttribute("role", "heading");
-          heading.setAttribute("aria-level", String(level + 1));
+          heading.setAttribute("aria-level", String(Math.min(level + 1, 6)));
         }
       };
 
@@ -140,7 +146,7 @@ async function buildMarkdownRenderer(): Promise<Component> {
           handle.setAttribute("tabindex", "-1");
           handle.setAttribute("aria-hidden", "true");
         }
-        if (props.mode === "chat") {
+        if (props.demoteHeadings) {
           demoteHeadings(element);
         }
       };

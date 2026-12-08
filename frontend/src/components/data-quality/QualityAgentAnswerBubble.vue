@@ -19,6 +19,7 @@
       <AsyncMarkdown
         v-if="question.header"
         mode="chat"
+            demote-headings
         :content="question.question"
         :final="true"
         class="text-sm"
@@ -26,6 +27,7 @@
       <AsyncMarkdown
         v-else
         mode="chat"
+            demote-headings
         :content="question.question"
         :final="true"
         class="text-xs text-muted-foreground"

@@ -32,8 +32,8 @@ const toastClasses = {
   // per type on the icon slot.
   //
   // Each token is tuned per theme to read on the card surface: `danger` is the
-  // lighter red, while `--destructive` is deep enough in dark mode to disappear
-  // as an icon colour.
+  // semantic text tone, while `--destructive` is the fill colour whose own
+  // foreground label is drawn on it, so an icon takes the former.
   success: "[&_[data-icon]]:text-success!",
   error: "[&_[data-icon]]:text-danger!",
   warning: "[&_[data-icon]]:text-warning!",

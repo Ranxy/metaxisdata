@@ -16,7 +16,7 @@
       >
         <button
           type="button"
-          class="block w-full truncate rounded px-1 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
+          class="block w-full truncate rounded px-1 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           :style="{ paddingLeft: `${indentOf(item.level)}px` }"
           :title="item.label"
           @click="emit('select', item.id)"

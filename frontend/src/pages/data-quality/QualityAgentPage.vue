@@ -235,6 +235,7 @@
                         <AsyncMarkdown
                           v-if="message.content"
                           mode="chat"
+            demote-headings
                           :content="message.content"
                           :final="true"
                         />
@@ -410,16 +411,24 @@
                 </CardHeader>
                 <div
                   v-else
-                  class="flex flex-wrap items-baseline gap-2 px-4 pt-4"
+                  class="flex flex-wrap items-baseline gap-2 px-6 pt-6 pb-2"
                 >
                   <CardTitle class="text-base">{{ t("qualityAgent.railNeedsYou") }}</CardTitle>
                   <p class="text-sm text-muted-foreground">
                     {{ t("qualityAgent.asksEmpty") }}
                   </p>
                 </div>
+                <!-- With nothing open the body still exists only when there is
+                     something in it: history, a next page, or an unread ask. -->
                 <CardContent
+                  v-if="
+                    openAsks.length > 0 ||
+                    historyAsks.length > 0 ||
+                    asksNextToken !== '' ||
+                    asks.length > 0
+                  "
                   class="space-y-2"
-                  :class="openAsks.length > 0 ? 'pt-4' : 'pt-3'"
+                  :class="openAsks.length > 0 ? 'pt-4' : 'pt-2'"
                 >
                   <QualityAgentAskCard
                     v-for="ask in openAsks"
@@ -805,6 +814,7 @@
         <AsyncMarkdown
           v-if="selectedReport?.bodyMarkdown"
           mode="chat"
+            demote-headings
           :content="selectedReport.bodyMarkdown"
           :final="true"
         />

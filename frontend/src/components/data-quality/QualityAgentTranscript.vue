@@ -193,6 +193,7 @@
           <AsyncMarkdown
             v-if="row.message.content"
             mode="chat"
+            demote-headings
             :content="row.message.content"
             final
           />

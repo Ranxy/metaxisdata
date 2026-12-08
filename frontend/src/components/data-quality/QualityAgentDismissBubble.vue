@@ -20,6 +20,7 @@
            dismissal shows the same, not the link syntax. -->
       <AsyncMarkdown
         mode="chat"
+            demote-headings
         :content="question.question"
         :final="true"
       />

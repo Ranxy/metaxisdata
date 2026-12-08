@@ -443,7 +443,7 @@ watch(searchQuery, () => {
   <div class="space-y-3">
     <!-- Main Search Bar -->
     <div
-      class="flex min-h-9 w-full min-w-0 flex-wrap items-center gap-2 rounded-md border border-input bg-background px-2.5 py-1.5 text-sm transition-colors hover:border-ring focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/20"
+      class="flex min-h-9 w-full min-w-0 flex-wrap items-center gap-2 rounded-md border border-input bg-background px-2.5 py-1.5 text-sm transition-colors hover:border-ring focus-within:border-ring focus-within:ring-2 focus-within:ring-ring"
     >
       <!-- Active Filter Pills -->
       <Badge

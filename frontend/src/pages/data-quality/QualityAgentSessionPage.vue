@@ -6,11 +6,7 @@
       :agent-name="agentName"
       :agent-label="agentLabel"
       active="sessions"
-      :hint="
-        session
-          ? `${pageTitle} · ${agentSessionTargetPath(session)}`
-          : ''
-      "
+      :hint="sessionHint"
     >
       <template #breadcrumb>
         <QualityAgentBreadcrumb
@@ -28,14 +24,7 @@
           <Badge :variant="agentSessionModeVariant(session.mode)">
             {{ t(agentSessionModeKey(session.mode)) }}
           </Badge>
-          <Badge
-            variant="secondary"
-            :title="
-              session.role === QualityAgentSessionRole.LEAD
-                ? t('qualityAgent.leadSessionBanner')
-                : t('qualityAgent.subagentBanner', { agent: agentLabel })
-            "
-          >
+          <Badge variant="secondary">
             {{ t("qualityAgent.subagentReadOnly") }}
           </Badge>
           <Badge
@@ -494,6 +483,23 @@ const agentLabel = computed(() => agent.value?.displayName || agentId.value);
 const sessionsRoute = computed(() =>
   qualityAgentSessionsRoute(agentName.value)
 );
+// What this page is and who can act on it: the record's name, then the read-only
+// rule, as readable text under the view strip (a tooltip is hover-only).
+const sessionHint = computed(() => {
+  const current = session.value;
+  if (!current) {
+    return "";
+  }
+  const readOnly =
+    current.role === QualityAgentSessionRole.LEAD
+      ? t("qualityAgent.leadSessionBanner")
+      : t("qualityAgent.subagentBanner", {
+          agent: agentLabel.value,
+        });
+  return [pageTitle.value, agentSessionTargetPath(current), readOnly].join(
+    " · "
+  );
+});
 
 const canManage = computed(() =>
   authStore.hasPermission("metaxisdata.dataQuality.agents.manage")

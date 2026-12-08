@@ -2,7 +2,7 @@
   <RouterLink
     v-if="visible && to"
     :to="to"
-    class="inline-flex rounded-full focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-offset-1 focus-visible:outline-none"
+    class="inline-flex rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:outline-none"
     :title="tooltipText"
     :aria-label="tooltipText"
   >

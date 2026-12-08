@@ -16,6 +16,7 @@ vi.mock("markstream-vue", () => ({
       h("div", { class: "markstream-vue" }, [
         h("h1", "Quality report"),
         h("h2", "Findings"),
+        h("h6", "Appendix"),
         h("table", [
           h("thead", [h("tr", [h("th", "target"), h("th", "rules")])]),
           h("tbody", [h("tr", [h("td", "orders"), h("td", "4")])]),
@@ -34,12 +35,15 @@ vi.mock("markstream-vue/index.css", () => ({}));
 
 const { AsyncMarkdown } = await import("./AsyncMarkdown");
 
-function mountMarkdown(mode: string | undefined = "chat") {
+function mountMarkdown(
+  props: { mode?: string; demoteHeadings?: boolean } = {}
+) {
   const Host = defineComponent({
     setup: () => () =>
       h(AsyncMarkdown, {
         content: "| target | rules |\n| --- | --- |\n| orders | 4 |",
-        mode,
+        mode: "chat",
+        ...props,
         final: true,
       }),
   });
@@ -97,35 +101,41 @@ describe("AsyncMarkdown table handles", () => {
 });
 
 describe("AsyncMarkdown headings in a chat bubble", () => {
-  it("moves reply headings one level down so the page keeps its own outline", async () => {
-    const wrapper = mountMarkdown("chat");
+  it("moves reply headings one level down when the surface asks for it", async () => {
+    const wrapper = mountMarkdown({ demoteHeadings: true });
     const heading = await vi.waitFor(
       () => {
         const found = document.querySelector<HTMLElement>(".markstream-vue h1");
         expect(found?.getAttribute("aria-level")).toBe("2");
         return found as HTMLElement;
       },
-      { timeout: 5_000 }
+      { timeout: 3_000 }
     );
 
     // The tag keeps its size and its heading role; only the level moves.
     expect(heading.tagName).toBe("H1");
     expect(heading.getAttribute("role")).toBe("heading");
-    const second = document.querySelector(".markstream-vue h2");
-    expect(second?.getAttribute("aria-level")).toBe("3");
+    expect(
+      document.querySelector(".markstream-vue h2")?.getAttribute("aria-level")
+    ).toBe("3");
+    // The deepest heading cannot go past level 6.
+    expect(
+      document.querySelector(".markstream-vue h6")?.getAttribute("aria-level")
+    ).toBe("6");
     wrapper.unmount();
-  });
+  }, 20_000);
 
-  it("leaves a standalone markdown surface at its authored levels", async () => {
-    // A report surface, not a chat bubble: it keeps the authored levels.
-    const wrapper = mountMarkdown("document");
+  it("leaves a document surface at the levels it prepared itself", async () => {
+    // A report body is demoted by `prepareReportMarkdown` before it reaches the
+    // renderer, so the renderer must not shift it again.
+    const wrapper = mountMarkdown();
     await expect
       .poll(
         () =>
           document
             .querySelector(".markstream-vue h1")
             ?.getAttribute("aria-level") ?? null,
-        { timeout: 5_000 }
+        { timeout: 3_000 }
       )
       .toBe(null);
     wrapper.unmount();
