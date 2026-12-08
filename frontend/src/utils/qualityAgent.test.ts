@@ -5,6 +5,7 @@ import {
   QualityAgentAskKind,
   QualityAgentAskSchema,
   QualityAgentAskStatus,
+  QualityAgentCaseState,
   QualityTargetSchema,
 } from "@/types/proto-es/v1/data_quality_service_pb";
 import {
@@ -12,6 +13,8 @@ import {
   qualityAgentAskKindKey,
   qualityAgentAskStatusKey,
   qualityAgentAskTargetGuid,
+  qualityAgentCaseStateKey,
+  qualityAgentCaseStateVariant,
   qualityAgentDebugRoute,
   qualityAgentDraftsRoute,
   qualityAgentName,
@@ -220,5 +223,52 @@ describe("quality agent ask target", () => {
       ],
     });
     expect(qualityAgentAskTargetGuid(many)).toBe("");
+  });
+});
+
+describe("quality agent work-item state helpers", () => {
+  it("names every lifecycle state", () => {
+    expect(qualityAgentCaseStateKey(QualityAgentCaseState.OPEN)).toBe(
+      "qualityAgent.caseState.open"
+    );
+    expect(qualityAgentCaseStateKey(QualityAgentCaseState.DIAGNOSED)).toBe(
+      "qualityAgent.caseState.diagnosed"
+    );
+    expect(qualityAgentCaseStateKey(QualityAgentCaseState.ACTED)).toBe(
+      "qualityAgent.caseState.acted"
+    );
+    expect(
+      qualityAgentCaseStateKey(QualityAgentCaseState.AWAITING_VERIFICATION)
+    ).toBe("qualityAgent.caseState.awaitingVerification");
+    expect(qualityAgentCaseStateKey(QualityAgentCaseState.RESOLVED)).toBe(
+      "qualityAgent.caseState.resolved"
+    );
+    expect(qualityAgentCaseStateKey(QualityAgentCaseState.FROZEN)).toBe(
+      "qualityAgent.caseState.frozen"
+    );
+    expect(qualityAgentCaseStateKey(QualityAgentCaseState.ESCALATED)).toBe(
+      "qualityAgent.caseState.escalated"
+    );
+    expect(qualityAgentCaseStateKey(QualityAgentCaseState.UNSPECIFIED)).toBe(
+      "qualityAgent.caseState.unspecified"
+    );
+  });
+
+  it("warns on an escalated or frozen item and closes a settled one", () => {
+    expect(qualityAgentCaseStateVariant(QualityAgentCaseState.ESCALATED)).toBe(
+      "warning"
+    );
+    expect(qualityAgentCaseStateVariant(QualityAgentCaseState.FROZEN)).toBe(
+      "warning"
+    );
+    expect(qualityAgentCaseStateVariant(QualityAgentCaseState.RESOLVED)).toBe(
+      "success"
+    );
+    expect(qualityAgentCaseStateVariant(QualityAgentCaseState.OPEN)).toBe(
+      "neutral"
+    );
+    expect(
+      qualityAgentCaseStateVariant(QualityAgentCaseState.UNSPECIFIED)
+    ).toBe("neutral");
   });
 });

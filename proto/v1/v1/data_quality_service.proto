@@ -4264,6 +4264,11 @@ message QualityAgentUsageBudget {
   // When a budget-blocked session retries. The window is rolling, so spend frees
   // up continuously; this is the retry instant, not a reset of the counters.
   google.protobuf.Timestamp retry_at = 7;
+  // The rolling-day write budget: a repair or a control action spends it, a run, a
+  // proposal or an escalation does not. writes_last_day is what the agent spent in
+  // the last 24 hours.
+  int32 writes_per_day = 8;
+  int32 writes_last_day = 9;
 }
 
 // QualityAgentUsageSession is one session's share of today's spend.

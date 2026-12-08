@@ -184,13 +184,17 @@ tool; a person's approval is recorded under its own origin but never spends it.
   that check. A `FAIL` is a finding in the problem ledger, not a work item: the agent reports it, and the checks, runs and drafts it
   names, by title and target with a link; a `WARN` alone opens no issue but keeps an existing FAIL issue alive. A case is opened
   only by the server when a check cannot conclude, so no one can create one by hand.
+- **Keeps monitoring until a person decides otherwise.** An empty target, or a check with no baseline, is a fact rather than a work
+  item: the check stays enabled and keeps running, the server settles any work item about it, and no question is raised. Monitoring
+  ends by a person's decision — pausing or archiving the checks, or narrowing the agent's scope — never by the agent silencing a
+  check it cannot judge.
 - **Escalates one question, not a whole target.** When the agent cannot settle a work item it hands that item to you — the case
   becomes escalated and you get an ask — and keeps working on everything else. A session stops only on the runtime or a scope condition
   (a spent budget, a transient error, an out-of-scope target or a disabled agent), not on a target's work.
-- **Keeps a readable record.** The agent's home has an **Activity** list of every write it made — which check, which field, from
-  which revision to which, the failure class and when — newest first, and each work item has a **History** dialog with just its own
-  writes. An execution the write planned is one click away. This is the record the daily write budget counts, so "what did it change"
-  and "how much is left" never disagree.
+- **Keeps a readable record.** Every work item on the agent's home opens into its own story: the check it is about (citation number,
+  title and target), the diagnosis, each write the agent made — the field, the revision it produced and the run it planned — and how
+  the item ended. The board opens on the unfinished items, and escalated, frozen and settled ones are one filter away. Those same
+  rows are the record the daily write budget counts, and the **Usage** view shows the rolling-day spend against that ceiling.
 - **Can be held back, check by check.** Each row in the checks list has a lock: locking a check tells the agent it may read the
   check and propose changes but never write it, and unlocking hands it back. Pinning a single field (for example only
   `range.min`) is the same metadata, set through the API. A lock is recorded in the audit log, changes no definition, and is the

@@ -222,6 +222,22 @@
                     }}
                   </span>
                 </div>
+                <div class="flex items-baseline justify-between gap-3">
+                  <span class="text-sm text-muted-foreground">
+                    {{ t("qualityAgent.usageWrites") }}
+                  </span>
+                  <span class="text-sm font-medium tabular-nums">
+                    {{
+                      t("qualityAgent.usageRatio", {
+                        used: formatNumber(budget.writesLastDay),
+                        limit: formatNumber(budget.writesPerDay),
+                      })
+                    }}
+                  </span>
+                </div>
+                <p class="text-xs text-muted-foreground">
+                  {{ t("qualityAgent.usageWritesHint") }}
+                </p>
                 <p class="text-xs text-muted-foreground">
                   {{
                     t("qualityAgent.usageRetryAt", {

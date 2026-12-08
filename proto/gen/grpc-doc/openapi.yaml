@@ -16482,6 +16482,16 @@ components:
                         When a budget-blocked session retries. The window is rolling, so spend frees
                          up continuously; this is the retry instant, not a reset of the counters.
                     format: date-time
+                writesPerDay:
+                    type: integer
+                    description: |-
+                        The rolling-day write budget: a repair or a control action spends it, a run, a
+                         proposal or an escalation does not. writes_last_day is what the agent spent in
+                         the last 24 hours.
+                    format: int32
+                writesLastDay:
+                    type: integer
+                    format: int32
             description: |-
                 QualityAgentUsageBudget resolves the configured budgets (zero means the server
                  default) and reports the numbers that actually block a subagent.

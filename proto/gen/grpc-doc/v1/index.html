@@ -24936,6 +24936,22 @@ from the reserve, so it can still answer the owner. </p></td>
 up continuously; this is the retry instant, not a reset of the counters. </p></td>
                 </tr>
               
+                <tr>
+                  <td>writes_per_day</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>The rolling-day write budget: a repair or a control action spends it, a run, a
+proposal or an escalation does not. writes_last_day is what the agent spent in
+the last 24 hours. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>writes_last_day</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
             </tbody>
           </table>
 

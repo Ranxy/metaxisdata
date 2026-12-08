@@ -129,6 +129,16 @@ func (s *DataQualityService) qualityAgentUsageLive(ctx context.Context, workspac
 	if wakesPerHour <= 0 {
 		wakesPerHour = int32(dataquality.DefaultAgentRunnerWakesPerHour)
 	}
+	writes, err := s.store.CountQualityAgentCaseActions(ctx, &store.FindQualityAgentCaseActionMessage{
+		AgentID: agent.ID,
+		Actions: []store.QualityAgentCaseActionKind{
+			store.QualityAgentCaseActionRevise, store.QualityAgentCaseActionControl,
+		},
+		Since: now.Add(-agentBudgetWindow),
+	})
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the agent's write spend"))
+	}
 	return &v1pb.QualityAgentUsageLive{
 		RunningSessions: running,
 		BlockedSessions: parked,
@@ -139,6 +149,8 @@ func (s *DataQualityService) qualityAgentUsageLive(ctx context.Context, workspac
 			WakesPerHour:           wakesPerHour,
 			WakesLastHour:          int32(wakes),
 			RetryAt:                timestamppb.New(now.Truncate(time.Hour).Add(time.Hour)),
+			WritesPerDay:           agentWriteBudget(agent).Effective().RepairsPerDay,
+			WritesLastDay:          writes,
 		},
 	}, nil
 }

@@ -8598,6 +8598,8 @@ default) and reports the numbers that actually block a subagent.
 | wakes_per_hour | [int32](#int32) |  |  |
 | wakes_last_hour | [int32](#int32) |  | Subagent wakes only: the budget counts those, not the lead&#39;s. |
 | retry_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When a budget-blocked session retries. The window is rolling, so spend frees up continuously; this is the retry instant, not a reset of the counters. |
+| writes_per_day | [int32](#int32) |  | The rolling-day write budget: a repair or a control action spends it, a run, a proposal or an escalation does not. writes_last_day is what the agent spent in the last 24 hours. |
+| writes_last_day | [int32](#int32) |  |  |
 
 
 

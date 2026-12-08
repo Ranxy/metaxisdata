@@ -2,7 +2,9 @@ import {
   type QualityAgentAsk,
   QualityAgentAskKind,
   QualityAgentAskStatus,
+  QualityAgentCaseState,
 } from "@/types/proto-es/v1/data_quality_service_pb";
+import type { QualityBadgeVariant } from "./dataQuality";
 
 /**
  * Resource-name and route helpers for quality agents. A single-resource RPC needs
@@ -194,4 +196,44 @@ export function qualityAgentAskTargetGuid(ask: QualityAgentAsk): string {
     return "";
   }
   return ask.targets[0]?.metaGuid ?? "";
+}
+
+/**
+ * qualityAgentCaseStateKey names one work-item state. The work-item board and the
+ * work-item story both render it, so the mapping lives here rather than in one page.
+ */
+export function qualityAgentCaseStateKey(state: QualityAgentCaseState): string {
+  switch (state) {
+    case QualityAgentCaseState.OPEN:
+      return "qualityAgent.caseState.open";
+    case QualityAgentCaseState.DIAGNOSED:
+      return "qualityAgent.caseState.diagnosed";
+    case QualityAgentCaseState.ACTED:
+      return "qualityAgent.caseState.acted";
+    case QualityAgentCaseState.AWAITING_VERIFICATION:
+      return "qualityAgent.caseState.awaitingVerification";
+    case QualityAgentCaseState.RESOLVED:
+      return "qualityAgent.caseState.resolved";
+    case QualityAgentCaseState.FROZEN:
+      return "qualityAgent.caseState.frozen";
+    case QualityAgentCaseState.ESCALATED:
+      return "qualityAgent.caseState.escalated";
+    default:
+      return "qualityAgent.caseState.unspecified";
+  }
+}
+
+/** qualityAgentCaseStateVariant is the pill colour of one work-item state. */
+export function qualityAgentCaseStateVariant(
+  state: QualityAgentCaseState
+): QualityBadgeVariant {
+  switch (state) {
+    case QualityAgentCaseState.ESCALATED:
+    case QualityAgentCaseState.FROZEN:
+      return "warning";
+    case QualityAgentCaseState.RESOLVED:
+      return "success";
+    default:
+      return "neutral";
+  }
 }

@@ -203,6 +203,20 @@
         {{ t("qualityAgent.askRequestCount", { count: ask.requestCount }) }}
       </span>
     </div>
+    <div
+      v-if="ask.checkRefs.length > 0"
+      class="mt-1.5 flex flex-wrap items-center gap-1"
+    >
+      <RouterLink
+        v-for="check in ask.checkRefs"
+        :key="check.rule"
+        :to="checkRoute(check.rule)"
+        class="rounded-full border px-2 py-0.5 text-xs hover:bg-muted/60"
+      >
+        <span class="font-mono text-muted-foreground">#{{ check.number }}</span>
+        {{ check.title }}
+      </RouterLink>
+    </div>
     <p
       v-if="ask.answeredBy"
       class="mt-2 text-xs text-muted-foreground"
@@ -270,6 +284,7 @@
 import { create } from "@bufbuild/protobuf";
 import { computed, reactive, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { RouterLink } from "vue-router";
 import { AsyncMarkdown } from "@/components/common/AsyncMarkdown";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -324,6 +339,14 @@ const questions = computed<QualityAgentQuestion[]>(() => {
     }),
   ];
 });
+
+/** A check reference opens the target workspace with that check selected. */
+function checkRoute(rule: string) {
+  return {
+    name: "DataQualityRuleRedirect",
+    params: { ruleId: rule.split("/") },
+  };
+}
 
 function isSelected(question: QualityAgentQuestion, label: string): boolean {
   if (!isOpen.value) {

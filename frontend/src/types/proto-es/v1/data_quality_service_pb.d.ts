@@ -8126,6 +8126,20 @@ export declare type QualityAgentUsageBudget = Message<"metaxisdata.v1.QualityAge
    * @generated from field: google.protobuf.Timestamp retry_at = 7;
    */
   retryAt?: Timestamp;
+
+  /**
+   * The rolling-day write budget: a repair or a control action spends it, a run, a
+   * proposal or an escalation does not. writes_last_day is what the agent spent in
+   * the last 24 hours.
+   *
+   * @generated from field: int32 writes_per_day = 8;
+   */
+  writesPerDay: number;
+
+  /**
+   * @generated from field: int32 writes_last_day = 9;
+   */
+  writesLastDay: number;
 };
 
 /**

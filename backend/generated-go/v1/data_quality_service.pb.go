@@ -17906,7 +17906,12 @@ type QualityAgentUsageBudget struct {
 	WakesLastHour int32 `protobuf:"varint,6,opt,name=wakes_last_hour,json=wakesLastHour,proto3" json:"wakes_last_hour,omitempty"`
 	// When a budget-blocked session retries. The window is rolling, so spend frees
 	// up continuously; this is the retry instant, not a reset of the counters.
-	RetryAt       *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=retry_at,json=retryAt,proto3" json:"retry_at,omitempty"`
+	RetryAt *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=retry_at,json=retryAt,proto3" json:"retry_at,omitempty"`
+	// The rolling-day write budget: a repair or a control action spends it, a run, a
+	// proposal or an escalation does not. writes_last_day is what the agent spent in
+	// the last 24 hours.
+	WritesPerDay  int32 `protobuf:"varint,8,opt,name=writes_per_day,json=writesPerDay,proto3" json:"writes_per_day,omitempty"`
+	WritesLastDay int32 `protobuf:"varint,9,opt,name=writes_last_day,json=writesLastDay,proto3" json:"writes_last_day,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -17981,6 +17986,20 @@ func (x *QualityAgentUsageBudget) GetRetryAt() *timestamppb.Timestamp {
 		return x.RetryAt
 	}
 	return nil
+}
+
+func (x *QualityAgentUsageBudget) GetWritesPerDay() int32 {
+	if x != nil {
+		return x.WritesPerDay
+	}
+	return 0
+}
+
+func (x *QualityAgentUsageBudget) GetWritesLastDay() int32 {
+	if x != nil {
+		return x.WritesLastDay
+	}
+	return 0
 }
 
 // QualityAgentUsageSession is one session's share of today's spend.
@@ -26278,14 +26297,16 @@ const file_v1_data_quality_service_proto_rawDesc = "" +
 	"\x15QualityAgentUsageLive\x12)\n" +
 	"\x10running_sessions\x18\x01 \x01(\x05R\x0frunningSessions\x12)\n" +
 	"\x10blocked_sessions\x18\x02 \x01(\x05R\x0fblockedSessions\x12?\n" +
-	"\x06budget\x18\x03 \x01(\v2'.metaxisdata.v1.QualityAgentUsageBudgetR\x06budget\"\xcb\x02\n" +
+	"\x06budget\x18\x03 \x01(\v2'.metaxisdata.v1.QualityAgentUsageBudgetR\x06budget\"\x99\x03\n" +
 	"\x17QualityAgentUsageBudget\x12&\n" +
 	"\x0ftokens_per_hour\x18\x01 \x01(\x03R\rtokensPerHour\x120\n" +
 	"\x14subagent_token_limit\x18\x02 \x01(\x03R\x12subagentTokenLimit\x129\n" +
 	"\x19subagent_tokens_last_hour\x18\x04 \x01(\x03R\x16subagentTokensLastHour\x12$\n" +
 	"\x0ewakes_per_hour\x18\x05 \x01(\x05R\fwakesPerHour\x12&\n" +
 	"\x0fwakes_last_hour\x18\x06 \x01(\x05R\rwakesLastHour\x125\n" +
-	"\bretry_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\aretryAtJ\x04\b\x03\x10\x04R\x10tokens_last_hour\"\xfe\x03\n" +
+	"\bretry_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\aretryAt\x12$\n" +
+	"\x0ewrites_per_day\x18\b \x01(\x05R\fwritesPerDay\x12&\n" +
+	"\x0fwrites_last_day\x18\t \x01(\x05R\rwritesLastDayJ\x04\b\x03\x10\x04R\x10tokens_last_hour\"\xfe\x03\n" +
 	"\x18QualityAgentUsageSession\x12>\n" +
 	"\asession\x18\x01 \x01(\tB$\xfaA!\n" +
 	"\x1fmetaxisdata/QualityAgentSessionR\asession\x125\n" +

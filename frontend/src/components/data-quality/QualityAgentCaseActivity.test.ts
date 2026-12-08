@@ -16,27 +16,37 @@ vi.mock("@/api/data-quality", () => ({
     listQualityAgentCaseActions(...args),
 }));
 
-function action(overrides: Partial<Parameters<typeof create>[1]> = {}) {
+function action(overrides: Record<string, unknown> = {}) {
   return create(QualityAgentCaseActionSchema, {
     name: "workspaces/ws/qualityAgentCaseActions/1",
     agent: "workspaces/ws/qualityAgents/a1",
     case: "workspaces/ws/qualityAgentCases/c9",
-    check: "qualityRules/460",
+    check: "workspaces/ws/qualityRules/r460",
     action: QualityAgentCaseActionKind.REVISE,
     field: "range.min",
     fromRevision: 3,
     toRevision: 4,
-    class: "CONFIG_VALUE_INVALID",
-    reason: "CONFIG_VALUE_INVALID",
     createTime: timestampFromDate(new Date("2026-11-20T10:00:00Z")),
     ...overrides,
   } as never);
 }
 
-function mountActivity(props: { caseName?: string } = {}) {
+function mountActivity() {
   return mount(QualityAgentCaseActivity, {
-    props: { agentName: "workspaces/ws/qualityAgents/a1", ...props },
-    global: { plugins: [i18n] },
+    props: {
+      agentName: "workspaces/ws/qualityAgents/a1",
+      caseName: "workspaces/ws/qualityAgentCases/c9",
+    },
+    global: {
+      plugins: [i18n],
+      stubs: {
+        RouterLink: {
+          name: "RouterLink",
+          props: ["to"],
+          template: "<a><slot /></a>",
+        },
+      },
+    },
   });
 }
 
@@ -45,15 +55,18 @@ describe("QualityAgentCaseActivity", () => {
     listQualityAgentCaseActions.mockReset();
   });
 
-  it("lists a write with its field, revision move and the case filter it was given", async () => {
+  it("shows a repair's field, its revision move and the run it planned", async () => {
     listQualityAgentCaseActions.mockResolvedValue({
-      actions: [action()],
+      actions: [
+        action({
+          execution: "workspaces/ws/qualityExecutions/7",
+          reason: "",
+        }),
+      ],
       nextPageToken: "",
     });
 
-    const wrapper = mountActivity({
-      caseName: "workspaces/ws/qualityAgentCases/c9",
-    });
+    const wrapper = mountActivity();
     await flushPromises();
 
     expect(listQualityAgentCaseActions).toHaveBeenCalledWith(
@@ -65,11 +78,38 @@ describe("QualityAgentCaseActivity", () => {
     const text = wrapper.text();
     expect(text).toContain("range.min");
     expect(text).toContain("revision 3 → 4");
-    expect(text).toContain("CONFIG_VALUE_INVALID");
-    expect(wrapper.text()).toContain("460");
+    expect(text).toContain("Open the run");
+    expect(wrapper.findComponent({ name: "RouterLink" }).props("to")).toEqual({
+      name: "DataQualityExecutionDetail",
+      params: {
+        executionId: ["workspaces", "ws", "qualityExecutions", "7"],
+      },
+    });
   });
 
-  it("says so when the agent has not written anything yet", async () => {
+  it("says nothing about a revision when the write changed no definition", async () => {
+    listQualityAgentCaseActions.mockResolvedValue({
+      actions: [
+        action({
+          action: QualityAgentCaseActionKind.CONTROL,
+          field: "",
+          fromRevision: 1,
+          toRevision: 1,
+          reason: "PAUSE",
+        }),
+      ],
+      nextPageToken: "",
+    });
+
+    const wrapper = mountActivity();
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("Pause");
+    expect(wrapper.text()).not.toContain("revision");
+    expect(wrapper.text()).not.toContain("PAUSE");
+  });
+
+  it("says so when the work item has no write yet", async () => {
     listQualityAgentCaseActions.mockResolvedValue({
       actions: [],
       nextPageToken: "",
