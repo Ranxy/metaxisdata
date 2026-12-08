@@ -4,7 +4,10 @@
          list, the title names the agent, the tab strip switches the view. A tab
          never renames the page, which is what used to move the strip sideways
          and down as the reader moved between views. -->
-    <PageHeader :title="title || agentLabel">
+    <PageHeader
+      :title="title || agentLabel"
+      :heading-suffix="viewLabel"
+    >
       <template #breadcrumb>
         <slot name="breadcrumb">
           <QualityAgentBreadcrumb
@@ -46,12 +49,22 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from "vue";
+import { useI18n } from "vue-i18n";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import QualityAgentBreadcrumb from "./QualityAgentBreadcrumb.vue";
 import type { QualityAgentTab } from "./QualityAgentTabs.vue";
 import QualityAgentTabs from "./QualityAgentTabs.vue";
 
-withDefaults(
+const VIEW_LABEL_KEY: Record<QualityAgentTab, string> = {
+  conversation: "qualityAgent.tabConversation",
+  sessions: "qualityAgent.tabSessions",
+  usage: "qualityAgent.tabUsage",
+  drafts: "qualityAgent.tabDrafts",
+  debug: "qualityAgent.tabDebug",
+};
+
+const props = withDefaults(
   defineProps<{
     agentName: string;
     agentLabel: string;
@@ -63,4 +76,9 @@ withDefaults(
   }>(),
   { title: "", hint: "" }
 );
+
+// The visible heading stays the agent's name on every view; the view's own name
+// is announced after it so the page outline still says which view this is.
+const { t } = useI18n();
+const viewLabel = computed(() => t(VIEW_LABEL_KEY[props.active]));
 </script>

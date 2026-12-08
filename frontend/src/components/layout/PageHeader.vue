@@ -12,7 +12,11 @@
         </p>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h1 class="truncate text-2xl font-semibold tracking-tight">
-            {{ title }}
+            {{ title }}<!--
+            --><span
+              v-if="headingSuffix"
+              class="sr-only"
+            > — {{ headingSuffix }}</span>
           </h1>
           <slot name="title-extra" />
         </div>
@@ -46,5 +50,11 @@ defineProps<{
   description?: string;
   /** A short overline naming the product area, e.g. "OpenLineage". */
   eyebrow?: string;
+  /**
+   * Announced after the title but not shown: a workbench keeps the same visible
+   * heading across its views, and this is what tells a screen reader which view
+   * the outline is on.
+   */
+  headingSuffix?: string;
 }>();
 </script>

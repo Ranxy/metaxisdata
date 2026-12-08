@@ -93,8 +93,11 @@ describe("QualityAgentHeader", () => {
   it("renders the trail, the agent heading and the view strip in one fixed order", async () => {
     const wrapper = await mountHeader("usage", { hint: "Token usage." });
 
-    // The heading is the agent on every view; only the strip names the view.
-    expect(wrapper.get("h1").text()).toBe("rece");
+    // The heading reads as the agent, with the view announced after it so the
+    // page outline still says which view this is.
+    const headingText = wrapper.get("h1");
+    expect(headingText.text()).toContain("rece");
+    expect(headingText.get(".sr-only").text()).toContain("Usage");
 
     const [trail, strip] = wrapper.findAll("nav").map((nav) => nav.element);
     const heading = wrapper.get("h1").element;
@@ -121,12 +124,13 @@ describe("QualityAgentHeader", () => {
 
     // `title` is the override for that page; without it the agent stays the
     // heading, which is what keeps the strip under an agent-level identity.
-    expect(wrapper.get("h1").text()).toBe("stock-alert");
+    expect(wrapper.get("h1").text()).toContain("stock-alert");
     expect(wrapper.get("p").text()).toContain("stock-alert");
     wrapper.unmount();
 
     const fallback = await mountHeader("sessions");
-    expect(fallback.get("h1").text()).toBe("rece");
+    expect(fallback.get("h1").text()).toContain("rece");
+    expect(fallback.get("h1").get(".sr-only").text()).toContain("Team");
     fallback.unmount();
   });
 });

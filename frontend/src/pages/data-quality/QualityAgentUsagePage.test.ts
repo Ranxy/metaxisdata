@@ -413,7 +413,8 @@ describe("QualityAgentUsagePage", () => {
 
     // The view is named by the strip alone: keeping the heading on the agent is
     // what lets the strip sit at the same place on every view.
-    expect(wrapper.find("h1").text()).toBe("Quality agent");
+    expect(wrapper.find("h1").text()).toContain("Quality agent");
+    expect(wrapper.find("h1 .sr-only").text()).toContain("Usage");
 
     const tab = wrapper
       .findAll("a")
