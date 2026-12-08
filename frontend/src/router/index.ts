@@ -5,7 +5,7 @@ import {
   type RouteRecordRaw,
 } from "vue-router";
 import type { Permission } from "@/lib/permissions";
-import { isKnownSpaRouteName, resolveSignInTarget } from "@/lib/signInRedirect";
+import { resolveSignInTarget, signInRouteFacts } from "@/lib/signInRedirect";
 import { useAuthStore } from "@/store/modules/auth";
 
 declare module "vue-router" {
@@ -785,7 +785,7 @@ export const authGuard: NavigationGuard = async (to) => {
     // MCP client hands out) has to reach its target once the session is found.
     const target = resolveSignInTarget(
       typeof to.query.redirect === "string" ? to.query.redirect : undefined,
-      (path) => isKnownSpaRouteName(router.resolve(path).name)
+      (path) => signInRouteFacts(router.resolve(path))
     );
     if (target.kind === "server") {
       // A server route — the MCP client's /oauth/authorize is the one that
@@ -797,15 +797,11 @@ export const authGuard: NavigationGuard = async (to) => {
     }
     if (target.kind === "spa") {
       const resolved = router.resolve(target.path);
-      // A redirect that names the form itself would loop the two branches of
-      // this guard, so the default page is the only sane answer to it.
-      if (resolved.name !== "Login") {
-        return {
-          path: resolved.path,
-          query: resolved.query,
-          hash: resolved.hash,
-        };
-      }
+      return {
+        path: resolved.path,
+        query: resolved.query,
+        hash: resolved.hash,
+      };
     }
     return { name: "Home" };
   }

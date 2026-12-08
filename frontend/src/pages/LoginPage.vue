@@ -496,7 +496,7 @@ import { useErrorHandler } from "@/composables/useErrorHandler";
 import { useSSOLogin } from "@/composables/useSSOLogin";
 import { useOneShot } from "@/composables/useTimers";
 import { notify } from "@/lib/notify";
-import { isKnownSpaRouteName, resolveSignInTarget } from "@/lib/signInRedirect";
+import { resolveSignInTarget, signInRouteFacts } from "@/lib/signInRedirect";
 import { useAuthStore } from "@/store/modules/auth";
 import {
   type IdentityProvider,
@@ -638,14 +638,12 @@ async function handleLogin() {
       return;
     }
 
-    // Redirect to the original destination or home. The server sends a signed-out
-    // user here with the path it was asked for, and that path may not be an SPA
-    // route at all: the MCP client's /oauth/authorize is the one that matters, and
-    // the router would answer NotFound instead of resuming the authorization.
-    // `matched.length` cannot tell the two apart — the catch-all route matches
-    // everything — so the decision is made on whether a real route has that name.
+    // Redirect to the original destination or the workspace default. The server
+    // sends a signed-out user here with the path it was asked for, and that path
+    // may name an in-app route, a server route, or a page that needs no session
+    // at all — `resolveSignInTarget` is the one place that decides which.
     const target = resolveSignInTarget(redirectTarget(), (path) =>
-      isKnownSpaRouteName(router.resolve(path).name)
+      signInRouteFacts(router.resolve(path))
     );
     if (target.kind === "server") {
       // `replace` keeps the login form out of the history: with the session
@@ -687,8 +685,14 @@ async function handleResetPassword() {
       return;
     }
 
-    const redirect = redirectTarget();
-    router.push(redirect ?? { name: "Home" });
+    const target = resolveSignInTarget(redirectTarget(), (path) =>
+      signInRouteFacts(router.resolve(path))
+    );
+    if (target.kind === "server") {
+      window.location.replace(target.path);
+      return;
+    }
+    router.push(target.kind === "spa" ? target.path : { name: "Home" });
   } catch (error) {
     errorMessage.value = formatError(error, "resetPassword.failed");
     console.error("Password reset error:", error);

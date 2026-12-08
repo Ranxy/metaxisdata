@@ -104,6 +104,18 @@ describe("auth guard", () => {
     });
   });
 
+  // A public report link is the redirect the old header sign-in carried. The
+  // page reads the same to a signed-in caller, so landing there would undo the
+  // sign-in — and, when the caller is already on it, the router drops the whole
+  // navigation as a duplicate and clicking appears to do nothing at all.
+  it("never lands a signed-in caller on a page that needs no session", async () => {
+    setAuth();
+
+    const target = await guard("/login?redirect=/share/7fJt0Q-token");
+
+    expect(target).toEqual({ name: "Home" });
+  });
+
   it("keeps the target's own query string", async () => {
     setAuth();
 

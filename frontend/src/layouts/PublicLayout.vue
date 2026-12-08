@@ -2,7 +2,8 @@
   <div class="flex min-h-dvh flex-col bg-background text-foreground">
     <!-- A public report link is opened by someone who may have no account and no
          session: no sidebar, no header menu, no request that needs auth. The one
-         navigation affordance is signing in to read the report in the workspace. -->
+         navigation affordance is the workspace sign-in; where it lands is the
+         script's business, not the shell's. -->
     <header
       class="flex shrink-0 items-center gap-3 border-b border-border/70 px-4 py-3 sm:px-6"
     >
@@ -61,7 +62,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink, useRoute } from "vue-router";
+import { RouterLink } from "vue-router";
 import { Button } from "@/components/ui/button";
 import { BRAND_NAME } from "@/lib/brand";
 import type { AppLocale } from "@/locales";
@@ -74,7 +75,6 @@ import { useAppStore } from "@/store/modules/app";
  */
 
 const { t } = useI18n();
-const route = useRoute();
 const appStore = useAppStore();
 
 const locales: Array<{ value: AppLocale; label: string }> = [
@@ -84,11 +84,11 @@ const locales: Array<{ value: AppLocale; label: string }> = [
 
 const currentLocale = computed(() => appStore.locale);
 
-// Signing in returns the reader to the same link, which then opens inside the
-// workspace (where commenting and sharing live). The token rides in the login
-// URL for that round trip; docs/security-posture.md records that residual risk.
-const signInTarget = computed(() => ({
-  name: "Login",
-  query: { redirect: route.fullPath },
-}));
+// The generic workspace sign-in, deliberately without a `redirect` back to this
+// link. The token is the whole authorization, so a signed-in reader lands on the
+// same read-only copy either way: honouring that round trip sent them straight
+// back to a page still offering to sign them in, which is why the button looked
+// dead once a session existed. It also keeps the token out of the login URL and
+// its request log.
+const signInTarget = { name: "Login" };
 </script>

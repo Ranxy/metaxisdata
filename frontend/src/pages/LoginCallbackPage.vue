@@ -85,7 +85,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useErrorHandler } from "@/composables/useErrorHandler";
 import { notify } from "@/lib/notify";
 import { consumeSSOState } from "@/lib/oauth";
-import { isKnownSpaRouteName, resolveSignInTarget } from "@/lib/signInRedirect";
+import { resolveSignInTarget, signInRouteFacts } from "@/lib/signInRedirect";
 import { useAuthStore } from "@/store/modules/auth";
 import type { IdentityProviderUserInfo } from "@/types/proto-es/v1/identity_provider_service_pb";
 
@@ -175,11 +175,8 @@ async function exchange(code: string, state: string) {
       // password attempt looks like a stolen account.
       notify.warning(t("login.passwordInvalidated"));
     }
-    const target = resolveSignInTarget(
-      record.redirect,
-      // The router's catch-all answers every unknown path, so only a real match
-      // counts as an in-app route.
-      (path) => isKnownSpaRouteName(router.resolve(path).name)
+    const target = resolveSignInTarget(record.redirect, (path) =>
+      signInRouteFacts(router.resolve(path))
     );
     if (target.kind === "server") {
       // A server route has to be loaded from the server. The one that matters is
