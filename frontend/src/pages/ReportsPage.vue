@@ -160,7 +160,11 @@ import {
   type Report,
   ReportListView,
 } from "@/types/proto-es/v1/report_service_pb";
-import { dateRangeBound, emptyDateRange } from "@/utils/dateRange";
+import {
+  dateRangeBound,
+  dateRangeEndExclusive,
+  emptyDateRange,
+} from "@/utils/dateRange";
 import { reportRoute } from "@/utils/report";
 
 /**
@@ -213,8 +217,7 @@ const {
             ? ReportListView.SHARED
             : ReportListView.AGENT,
       agent: activeTab.value === "agent" ? selectedAgent.value : "",
-      startTime: createTimeBound("start"),
-      endTime: createTimeBound("end"),
+      ...createTimeWindow(),
       pageSize: pageSize.value,
       pageToken,
       signal,
@@ -225,10 +228,18 @@ const {
   },
 });
 
-/** The applied range as the request's create_time bounds; an unset side stays open. */
-function createTimeBound(bound: "start" | "end") {
-  const instant = dateRangeBound(dateRange.value[bound], bound);
-  return instant ? timestampFromDate(new Date(instant)) : undefined;
+/**
+ * The applied range as the request's create_time window. An unset side stays
+ * open, and the end is the next day's local midnight because the server compares
+ * `created_at < end`.
+ */
+function createTimeWindow() {
+  const start = dateRangeBound(dateRange.value.start, "start");
+  const end = dateRangeEndExclusive(dateRange.value.end);
+  return {
+    startTime: start ? timestampFromDate(new Date(start)) : undefined,
+    endTime: end ? timestampFromDate(new Date(end)) : undefined,
+  };
 }
 
 // Filtering happens on the server, so an empty list needs to say whether nothing
@@ -242,6 +253,17 @@ const hasDateRange = computed(
 const emptyState = computed(() => {
   if (reports.value.length > 0) {
     return undefined;
+  }
+  if (activeTab.value === "agent" && selectedAgent.value === "") {
+    return agents.value.length === 0
+      ? {
+          title: t("report.noAgentsTitle"),
+          description: t("report.noAgentsDescription"),
+        }
+      : {
+          title: t("report.emptyAgentTitle"),
+          description: t("report.emptyAgentDescription"),
+        };
   }
   if (hasDateRange.value) {
     return {
@@ -261,12 +283,8 @@ const emptyState = computed(() => {
       description: t("report.emptySharedDescription"),
     };
   }
-  if (agents.value.length === 0) {
-    return {
-      title: t("report.noAgentsTitle"),
-      description: t("report.noAgentsDescription"),
-    };
-  }
+  // The remaining case is the agent view that did select its agent, so the empty
+  // list is that agent's own.
   return {
     title: t("report.emptyAgentTitle"),
     description: t("report.emptyAgentDescription"),

@@ -1,9 +1,13 @@
 <template>
   <Popover v-model:open="open">
     <PopoverTrigger as-child>
+      <!-- The dimension the range filters belongs in the accessible name: the
+           trigger otherwise only reads "Select date range", and a reader cannot
+           see what it narrows until the popover opens. -->
       <Button
         variant="outline"
         class="min-h-9 min-w-[14rem] justify-between gap-3 px-3 text-left font-normal shadow-sm"
+        :aria-label="`${label}: ${chip || placeholderText}`"
       >
         <span class="flex min-w-0 items-center gap-2">
           <CalendarRange class="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -18,7 +22,7 @@
     </PopoverTrigger>
     <PopoverContent
       align="end"
-      class="w-auto p-0"
+      class="max-h-[var(--radix-popper-available-height)] w-auto overflow-y-auto p-0"
     >
       <div class="space-y-4 p-4">
         <div class="space-y-1">
@@ -160,8 +164,6 @@ const props = defineProps<{
   modelValue: DateRange;
   /** What the range selects, for example "Created". */
   label: string;
-  /** The trigger's text while no range is applied. */
-  placeholder?: string;
   /** The hint under the label while no draft range is picked. */
   hint?: string;
 }>();
@@ -178,9 +180,7 @@ const open = ref(false);
 // look-alikes that radix's own DateRange rejects.
 const draft = shallowRef<DateRange>(cloneDateRange(props.modelValue));
 
-const placeholderText = computed(
-  () => props.placeholder ?? t("common.dateRange.placeholder")
-);
+const placeholderText = computed(() => t("common.dateRange.placeholder"));
 const hintText = computed(() => props.hint ?? t("common.dateRange.hint"));
 
 const chip = computed(() =>

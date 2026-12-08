@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   cloneDateRange,
   dateRangeBound,
+  dateRangeEndExclusive,
   defaultDateRange,
   emptyDateRange,
   formatDateRangeChip,
@@ -50,6 +51,15 @@ describe("date range helpers", () => {
       new Date("2026-09-01T23:59:59.999").toISOString()
     );
     expect(dateRangeBound(undefined, "start")).toBe("");
+  });
+
+  it("turns a day into the exclusive end bound of an open-ended filter", () => {
+    // A filter comparing `< end` must exclude the next day, not the last
+    // millisecond of this one; the two differ for a record stamped inside it.
+    expect(dateRangeEndExclusive(day("2026-09-01"))).toBe(
+      new Date("2026-09-02T00:00:00.000").toISOString()
+    );
+    expect(dateRangeEndExclusive(undefined)).toBe("");
   });
 
   it("labels a full, half-open and empty range", () => {

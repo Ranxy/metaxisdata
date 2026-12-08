@@ -15,7 +15,7 @@ import {
   ReportSource,
   ReportViewer,
 } from "@/types/proto-es/v1/report_service_pb";
-import { dateRangeBound } from "@/utils/dateRange";
+import { dateRangeBound, dateRangeEndExclusive } from "@/utils/dateRange";
 import ReportsPage from "./ReportsPage.vue";
 
 const mocks = vi.hoisted(() => ({
@@ -188,8 +188,13 @@ describe("ReportsPage", () => {
     expect(options?.startTime).toEqual(
       timestampFromDate(new Date(dateRangeBound(range.start, "start")))
     );
+    // The server compares `created_at < end`, so the end is the next day's
+    // midnight rather than the selected day's last millisecond.
     expect(options?.endTime).toEqual(
-      timestampFromDate(new Date(dateRangeBound(range.end, "end")))
+      timestampFromDate(new Date(dateRangeEndExclusive(range.end)))
+    );
+    expect(wrapper.findComponent(DateRangePicker).props("label")).toBe(
+      "Created"
     );
     expect(wrapper.text()).toContain("No reports in this range");
     wrapper.unmount();

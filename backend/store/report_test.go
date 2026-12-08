@@ -81,3 +81,22 @@ func TestListReportsQueryBoundsCreatedAtHalfOpen(t *testing.T) {
 	require.Contains(t, listReportsQuery, "($11::timestamptz IS NULL OR created_at < $11)")
 	require.Contains(t, listReportsQuery, "ORDER BY created_at DESC, id DESC")
 }
+
+// The query guard above cannot see the argument binding, and the two window
+// bounds are not interchangeable: binding them the other way round answers the
+// complement of the window the caller asked for, with no error anywhere.
+func TestListReportsArgsBindTheWindowLast(t *testing.T) {
+	t.Parallel()
+
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
+	args := listReportsArgs(&FindReportMessage{
+		WorkspaceID: "ws",
+		StartAt:     &start,
+		EndAt:       &end,
+	}, 51)
+
+	require.Len(t, args, 11)
+	require.Same(t, &start, args[9], "the window start binds $10")
+	require.Same(t, &end, args[10], "the window end binds $11")
+}

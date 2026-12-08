@@ -294,7 +294,7 @@ type FindReportMessage struct {
 	All bool
 	// Search is a case-insensitive title match.
 	Search string
-	// StartAt and EndAt bound created_at, the instant the report was published,
+	// StartAt and EndAt bound created_at, the instant the report row was created,
 	// as the half-open interval [StartAt, EndAt). A nil bound leaves that side
 	// unbounded, so "one day" is that day's start and the next day's start.
 	StartAt *time.Time
@@ -329,6 +329,18 @@ const listReportsQuery = `
 		ORDER BY created_at DESC, id DESC
 		LIMIT $8 OFFSET $9`
 
+// listReportsArgs binds listReportsQuery's parameters. The window is bound last,
+// and its two bounds are not interchangeable: swapping them answers the
+// complement of the window the caller asked for. The query guard cannot see the
+// binding, so TestListReportsArgsBindTheWindowLast pins it.
+func listReportsArgs(find *FindReportMessage, limit int) []any {
+	return []any{
+		find.WorkspaceID, find.All, find.SharedOnly, pq.Array(find.SharedWith),
+		find.OwnerPrincipalID, find.AgentID, find.Search, limit, maxInt(find.Offset, 0),
+		find.StartAt, find.EndAt,
+	}
+}
+
 // ListReports returns READY, non-deleted reports newest first.
 func (s *Store) ListReports(ctx context.Context, find *FindReportMessage) ([]*ReportMessage, error) {
 	if find == nil || find.WorkspaceID == "" {
@@ -338,10 +350,7 @@ func (s *Store) ListReports(ctx context.Context, find *FindReportMessage) ([]*Re
 	if limit <= 0 {
 		limit = 50
 	}
-	rows, err := s.GetDB().QueryContext(ctx, listReportsQuery,
-		find.WorkspaceID, find.All, find.SharedOnly, pq.Array(find.SharedWith),
-		find.OwnerPrincipalID, find.AgentID, find.Search, limit, maxInt(find.Offset, 0),
-		find.StartAt, find.EndAt)
+	rows, err := s.GetDB().QueryContext(ctx, listReportsQuery, listReportsArgs(find, limit)...)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to list reports")
 	}

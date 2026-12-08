@@ -80,12 +80,16 @@ func (s *ReportService) ListReports(ctx context.Context, req *connect.Request[v1
 	if err != nil {
 		return nil, err
 	}
+	startAt, endAt, err := reportListWindow(req.Msg.GetStartTime(), req.Msg.GetEndTime())
+	if err != nil {
+		return nil, err
+	}
 	find := &store.FindReportMessage{
 		WorkspaceID: workspaceID,
 		SharedWith:  []string{},
 		Search:      strings.TrimSpace(req.Msg.GetSearch()),
-		StartAt:     reportListTimeBound(req.Msg.GetStartTime()),
-		EndAt:       reportListTimeBound(req.Msg.GetEndTime()),
+		StartAt:     startAt,
+		EndAt:       endAt,
 		Limit:       offset.limit + 1,
 		Offset:      offset.offset,
 	}
@@ -159,14 +163,37 @@ func (s *ReportService) ListReports(ctx context.Context, req *connect.Request[v1
 	return connect.NewResponse(response), nil
 }
 
-// reportListTimeBound maps an optional create_time bound onto the store's
-// created_at window. An unset bound is nil, which leaves that side open.
-func reportListTimeBound(bound *timestamppb.Timestamp) *time.Time {
+// reportListWindow maps the request's optional create_time bounds onto the
+// store's created_at window, the half-open interval [start, end). An unset bound
+// leaves that side open. A timestamp outside the calendar PostgreSQL can store
+// or an inverted window is the caller's error, not an empty answer.
+func reportListWindow(start, end *timestamppb.Timestamp) (*time.Time, *time.Time, error) {
+	startAt, err := reportListTimeBound("start_time", start)
+	if err != nil {
+		return nil, nil, err
+	}
+	endAt, err := reportListTimeBound("end_time", end)
+	if err != nil {
+		return nil, nil, err
+	}
+	if startAt != nil && endAt != nil && startAt.After(*endAt) {
+		return nil, nil, connectErrorInvalid("start_time must not be after end_time")
+	}
+	return startAt, endAt, nil
+}
+
+// reportListTimeBound reads one bound. AsTime is best-effort, so a timestamp
+// outside 0001-9999 is refused here rather than reaching the timestamp column
+// and failing the read as an internal error.
+func reportListTimeBound(field string, bound *timestamppb.Timestamp) (*time.Time, error) {
 	if bound == nil {
-		return nil
+		return nil, nil
+	}
+	if err := bound.CheckValid(); err != nil {
+		return nil, connectErrorInvalid("%s is not a valid timestamp", field)
 	}
 	at := bound.AsTime()
-	return &at
+	return &at, nil
 }
 
 // GetReportContent returns one report's exact bytes. The read re-checks access

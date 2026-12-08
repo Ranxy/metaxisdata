@@ -174,17 +174,45 @@ func TestQualityExportDeduplicationIsPerOwner(t *testing.T) {
 }
 
 // The create_time bounds are optional, and an unset one must leave that side of
-// the window open. Mapping an unset end onto a zero time silently answers no
-// reports at all, because `created_at < year 1` never holds.
-func TestReportListBoundsAreOptional(t *testing.T) {
+// the window open: mapping an unset end onto a zero time silently answers no
+// reports at all, because `created_at < year 1` never holds. A bound outside the
+// calendar the timestamp column stores, and an inverted window, are the caller's
+// error — answering them with an internal error or an empty list both mislead.
+func TestReportListWindow(t *testing.T) {
 	t.Parallel()
 
-	require.Nil(t, reportListTimeBound(nil))
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
 
-	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-	bound := reportListTimeBound(timestamppb.New(at))
-	require.NotNil(t, bound)
-	require.True(t, bound.Equal(at))
+	t.Run("unset bounds leave the window open", func(t *testing.T) {
+		t.Parallel()
+		startAt, endAt, err := reportListWindow(nil, nil)
+		require.NoError(t, err)
+		require.Nil(t, startAt)
+		require.Nil(t, endAt)
+	})
+
+	t.Run("one bound leaves the other side open", func(t *testing.T) {
+		t.Parallel()
+		startAt, endAt, err := reportListWindow(timestamppb.New(start), nil)
+		require.NoError(t, err)
+		require.True(t, startAt.Equal(start))
+		require.Nil(t, endAt)
+	})
+
+	t.Run("an out-of-range timestamp is invalid, not internal", func(t *testing.T) {
+		t.Parallel()
+		_, _, err := reportListWindow(&timestamppb.Timestamp{Seconds: 253402300800000}, nil)
+		require.Error(t, err)
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	})
+
+	t.Run("an inverted window is invalid, not empty", func(t *testing.T) {
+		t.Parallel()
+		_, _, err := reportListWindow(timestamppb.New(end), timestamppb.New(start))
+		require.Error(t, err)
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	})
 }
 
 // A leaked public link is bounded by its own token digest, not only by the
