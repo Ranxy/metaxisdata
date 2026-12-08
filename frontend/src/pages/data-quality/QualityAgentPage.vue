@@ -1,5 +1,9 @@
 <template>
-  <div class="flex min-h-0 flex-col gap-3 xl:h-full">
+  <!-- The capped reading column the section's other agent views use: the
+       transcript and the rail share its full width instead of centering a
+       fixed pair inside an uncapped page, which left a wide empty gutter on
+       both sides on a large screen. -->
+  <div class="mx-auto flex min-h-0 w-full max-w-[1400px] flex-col gap-3 xl:h-full">
     <QualityAgentHeader
       :agent-name="agentName"
       :agent-label="agent?.displayName || agentId"
@@ -17,16 +21,19 @@
         />
       </template>
       <template #meta>
-        <!-- Inline with the title so the strip below never moves while the
-             runtime's own detail text changes length between polls. -->
+        <!-- Inline with the title, and only from xl up: the row already holds
+             the trail, the heading, the status, the strip and the action, so the
+             runtime's own detail text is the first thing a narrower window can
+             drop before the strip has to wrap to a second line. It is also the
+             part that changes length between polls. -->
         <span
           v-if="statusDetail"
-          class="hidden max-w-md truncate align-bottom text-xs text-muted-foreground lg:inline-block"
+          class="hidden max-w-md truncate align-bottom text-xs text-muted-foreground xl:inline-block"
           :title="statusDetail"
         >{{ statusDetail }}</span>
         <span
           v-if="backgroundLabel"
-          class="hidden text-xs text-muted-foreground lg:inline"
+          class="hidden text-xs text-muted-foreground xl:inline"
         >{{ backgroundLabel }}</span>
       </template>
       <template #actions>
@@ -78,9 +85,9 @@
         </div>
         <div
           v-else
-          class="flex min-h-0 flex-1 flex-col gap-4 xl:flex-row xl:justify-center"
+          class="flex min-h-0 flex-1 flex-col gap-4 xl:flex-row"
         >
-          <Card class="flex h-[min(70vh,44rem)] min-h-0 flex-col overflow-hidden xl:h-auto xl:max-w-[54rem] xl:min-w-0 xl:flex-1">
+          <Card class="flex h-[min(70vh,44rem)] min-h-0 flex-col overflow-hidden xl:h-auto xl:min-w-0 xl:flex-1">
             <CardContent class="flex min-h-0 flex-1 flex-col p-0">
               <div class="relative flex min-h-0 flex-1 flex-col">
                 <div
