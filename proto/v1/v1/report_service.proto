@@ -523,6 +523,10 @@ message ListReportsRequest {
   string agent = 5 [(google.api.resource_reference) = {type: "metaxisdata/QualityAgent"}];
   // A case-insensitive title search, optional.
   string search = 6;
+  // Only reports created at or after this time.
+  google.protobuf.Timestamp start_time = 7;
+  // Only reports created before this time.
+  google.protobuf.Timestamp end_time = 8;
 }
 
 message ListReportsResponse {

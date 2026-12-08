@@ -84,6 +84,8 @@ func (s *ReportService) ListReports(ctx context.Context, req *connect.Request[v1
 		WorkspaceID: workspaceID,
 		SharedWith:  []string{},
 		Search:      strings.TrimSpace(req.Msg.GetSearch()),
+		StartAt:     reportListTimeBound(req.Msg.GetStartTime()),
+		EndAt:       reportListTimeBound(req.Msg.GetEndTime()),
 		Limit:       offset.limit + 1,
 		Offset:      offset.offset,
 	}
@@ -155,6 +157,16 @@ func (s *ReportService) ListReports(ctx context.Context, req *connect.Request[v1
 		response.NextPageToken = nextPageToken
 	}
 	return connect.NewResponse(response), nil
+}
+
+// reportListTimeBound maps an optional create_time bound onto the store's
+// created_at window. An unset bound is nil, which leaves that side open.
+func reportListTimeBound(bound *timestamppb.Timestamp) *time.Time {
+	if bound == nil {
+		return nil
+	}
+	at := bound.AsTime()
+	return &at
 }
 
 // GetReportContent returns one report's exact bytes. The read re-checks access

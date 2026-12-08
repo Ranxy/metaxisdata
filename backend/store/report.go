@@ -294,21 +294,20 @@ type FindReportMessage struct {
 	All bool
 	// Search is a case-insensitive title match.
 	Search string
-	Limit  int
-	Offset int
+	// StartAt and EndAt bound created_at, the instant the report was published,
+	// as the half-open interval [StartAt, EndAt). A nil bound leaves that side
+	// unbounded, so "one day" is that day's start and the next day's start.
+	StartAt *time.Time
+	EndAt   *time.Time
+	Limit   int
+	Offset  int
 }
 
-// ListReports returns READY, non-deleted reports newest first.
-func (s *Store) ListReports(ctx context.Context, find *FindReportMessage) ([]*ReportMessage, error) {
-	if find == nil || find.WorkspaceID == "" {
-		return nil, common.Errorf(common.Invalid, "a workspace is required")
-	}
-	limit := find.Limit
-	if limit <= 0 {
-		limit = 50
-	}
-	rows, err := s.GetDB().QueryContext(ctx, `
-		SELECT `+reportColumns+` FROM report
+// listReportsQuery lists the READY, live reports a caller may read, newest
+// first. The last two parameters are the optional created_at window; passing
+// NULL for either leaves that side of the window open.
+const listReportsQuery = `
+		SELECT ` + reportColumns + ` FROM report
 		WHERE workspace_id = $1
 			AND ready_at IS NOT NULL AND deleted_at IS NULL
 			AND (
@@ -325,10 +324,24 @@ func (s *Store) ListReports(ctx context.Context, find *FindReportMessage) ([]*Re
 			)
 			AND ($6 = 0 OR agent_id = $6)
 			AND ($7 = '' OR title ILIKE '%' || $7 || '%')
+			AND ($10::timestamptz IS NULL OR created_at >= $10)
+			AND ($11::timestamptz IS NULL OR created_at < $11)
 		ORDER BY created_at DESC, id DESC
-		LIMIT $8 OFFSET $9`,
+		LIMIT $8 OFFSET $9`
+
+// ListReports returns READY, non-deleted reports newest first.
+func (s *Store) ListReports(ctx context.Context, find *FindReportMessage) ([]*ReportMessage, error) {
+	if find == nil || find.WorkspaceID == "" {
+		return nil, common.Errorf(common.Invalid, "a workspace is required")
+	}
+	limit := find.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := s.GetDB().QueryContext(ctx, listReportsQuery,
 		find.WorkspaceID, find.All, find.SharedOnly, pq.Array(find.SharedWith),
-		find.OwnerPrincipalID, find.AgentID, find.Search, limit, maxInt(find.Offset, 0))
+		find.OwnerPrincipalID, find.AgentID, find.Search, limit, maxInt(find.Offset, 0),
+		find.StartAt, find.EndAt)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to list reports")
 	}

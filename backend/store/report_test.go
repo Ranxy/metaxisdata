@@ -68,3 +68,16 @@ func TestUndeliveredReportReclaimersSkipReachableRows(t *testing.T) {
 	}
 	require.Contains(t, deleteUndeliveredAgentReportsQuery, "SELECT 1 FROM quality_agent_message_report")
 }
+
+// The list's created_at window carries the caller's date filter. Dropping either
+// predicate answers the whole workspace when the caller asked for one day, and a
+// closed end (`created_at <= $11`) returns the boundary report in both adjacent
+// days, so the window stays half-open and the column stays created_at — the same
+// column the list is ordered by.
+func TestListReportsQueryBoundsCreatedAtHalfOpen(t *testing.T) {
+	t.Parallel()
+
+	require.Contains(t, listReportsQuery, "($10::timestamptz IS NULL OR created_at >= $10)")
+	require.Contains(t, listReportsQuery, "($11::timestamptz IS NULL OR created_at < $11)")
+	require.Contains(t, listReportsQuery, "ORDER BY created_at DESC, id DESC")
+}

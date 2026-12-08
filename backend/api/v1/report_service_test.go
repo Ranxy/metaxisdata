@@ -173,6 +173,20 @@ func TestQualityExportDeduplicationIsPerOwner(t *testing.T) {
 		"changed content is another report")
 }
 
+// The create_time bounds are optional, and an unset one must leave that side of
+// the window open. Mapping an unset end onto a zero time silently answers no
+// reports at all, because `created_at < year 1` never holds.
+func TestReportListBoundsAreOptional(t *testing.T) {
+	t.Parallel()
+
+	require.Nil(t, reportListTimeBound(nil))
+
+	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	bound := reportListTimeBound(timestamppb.New(at))
+	require.NotNil(t, bound)
+	require.True(t, bound.Equal(at))
+}
+
 // A leaked public link is bounded by its own token digest, not only by the
 // caller's address: reads of one link share one bucket while another link keeps
 // its own. A service without the state (a unit test, a process without the

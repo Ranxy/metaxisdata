@@ -9065,6 +9065,18 @@ paths:
                   description: A case-insensitive title search, optional.
                   schema:
                     type: string
+                - name: startTime
+                  in: query
+                  description: Only reports created at or after this time.
+                  schema:
+                    type: string
+                    format: date-time
+                - name: endTime
+                  in: query
+                  description: Only reports created before this time.
+                  schema:
+                    type: string
+                    format: date-time
             responses:
                 "200":
                     description: OK
