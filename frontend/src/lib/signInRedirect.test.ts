@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   isKnownSpaRouteName,
   resolveSignInTarget,
+  type SignInRoute,
   sanitizeRedirect,
+  signInRouteFacts,
 } from "@/lib/signInRedirect";
 
 describe("sanitizeRedirect", () => {
@@ -49,24 +51,62 @@ describe("isKnownSpaRouteName", () => {
   });
 });
 
+describe("signInRouteFacts", () => {
+  it("reads a route the session is needed for", () => {
+    expect(
+      signInRouteFacts({ name: "MetadataDetail", meta: { requiresAuth: true } })
+    ).toEqual({ known: true, needsSession: true });
+  });
+
+  // The guard treats an undeclared flag as needing the session, so a redirect
+  // has to agree: otherwise the two disagree about which pages are public.
+  it("treats a route that never declared the flag as needing the session", () => {
+    expect(signInRouteFacts({ name: "MetadataDetail", meta: {} })).toEqual({
+      known: true,
+      needsSession: true,
+    });
+  });
+
+  it("recognises a page a signed-out visitor can open", () => {
+    expect(
+      signInRouteFacts({ name: "SharedReport", meta: { requiresAuth: false } })
+    ).toEqual({ known: true, needsSession: false });
+  });
+
+  it("does not count the catch-all as a route", () => {
+    expect(
+      signInRouteFacts({ name: "NotFound", meta: { requiresAuth: false } })
+    ).toEqual({ known: false, needsSession: false });
+  });
+});
+
 describe("resolveSignInTarget", () => {
-  const spaOnly = (path: string) => path.startsWith("/settings");
+  const known = (routes: Record<string, SignInRoute>) => {
+    return (path: string): SignInRoute =>
+      routes[path] ?? { known: false, needsSession: true };
+  };
+
+  const appRoutes = known({
+    "/settings/users": { known: true, needsSession: true },
+    "/share/7fJt0Q-token": { known: true, needsSession: false },
+    "/login": { known: true, needsSession: false },
+  });
 
   it("falls back to home for a redirect the URL parser would reinterpret", () => {
-    expect(resolveSignInTarget("/\t/evil.example.com/", spaOnly)).toEqual({
+    expect(resolveSignInTarget("/\t/evil.example.com/", appRoutes)).toEqual({
       kind: "home",
     });
   });
 
   it("falls back to home when there is no redirect", () => {
-    expect(resolveSignInTarget(undefined, spaOnly)).toEqual({ kind: "home" });
-    expect(resolveSignInTarget("https://evil.example.com/", spaOnly)).toEqual({
-      kind: "home",
-    });
+    expect(resolveSignInTarget(undefined, appRoutes)).toEqual({ kind: "home" });
+    expect(resolveSignInTarget("https://evil.example.com/", appRoutes)).toEqual(
+      { kind: "home" }
+    );
   });
 
-  it("navigates inside the app for a route the router owns", () => {
-    expect(resolveSignInTarget("/settings/users", spaOnly)).toEqual({
+  it("navigates inside the app for a route the session is needed for", () => {
+    expect(resolveSignInTarget("/settings/users", appRoutes)).toEqual({
       kind: "spa",
       path: "/settings/users",
     });
@@ -76,10 +116,23 @@ describe("resolveSignInTarget", () => {
   // and the router's catch-all would otherwise swallow it and show a 404.
   it("loads a path the router does not own from the server", () => {
     expect(
-      resolveSignInTarget("/oauth/authorize?client_id=abc&state=xyz", spaOnly)
+      resolveSignInTarget("/oauth/authorize?client_id=abc&state=xyz", appRoutes)
     ).toEqual({
       kind: "server",
       path: "/oauth/authorize?client_id=abc&state=xyz",
     });
+  });
+
+  // The reported bug: the public link renders the same read-only copy to a
+  // signed-in reader, so honouring it looked like the sign-in did nothing.
+  it("lands a public page's own link on the workspace default", () => {
+    expect(resolveSignInTarget("/share/7fJt0Q-token", appRoutes)).toEqual({
+      kind: "home",
+    });
+  });
+
+  // A redirect naming the form itself would loop the guard's two branches.
+  it("lands a redirect naming the login form on the workspace default", () => {
+    expect(resolveSignInTarget("/login", appRoutes)).toEqual({ kind: "home" });
   });
 });

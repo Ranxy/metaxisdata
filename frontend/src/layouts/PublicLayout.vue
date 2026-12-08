@@ -2,7 +2,8 @@
   <div class="flex min-h-dvh flex-col bg-background text-foreground">
     <!-- A public report link is opened by someone who may have no account and no
          session: no sidebar, no header menu, no request that needs auth. The one
-         navigation affordance is signing in to read the report in the workspace. -->
+         navigation affordance is the workspace sign-in; where it lands is the
+         script's business, not the shell's. -->
     <header
       class="flex shrink-0 items-center gap-3 border-b border-border/70 px-4 py-3 sm:px-6"
     >

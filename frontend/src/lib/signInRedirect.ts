@@ -53,27 +53,60 @@ export type SignInTarget =
   | { kind: "server"; path: string };
 
 /**
- * Decides between an in-app navigation and a full page load.
+ * The router facts a redirect target is judged on.
  *
- * `isKnownSpaPath` answers whether the router owns a real route for the path,
- * and the answer cannot come from `router.resolve(...).matched.length`: this app
- * registers a catch-all `/:pathMatch(.*)*`, so that is never zero and every
- * unknown path would be treated as an SPA route.
+ * `signInRouteFacts` reads both off `router.resolve` so that every consumer —
+ * the guard, the password form, the SSO callback — derives them the same way.
+ */
+export interface SignInRoute {
+  /** The router owns a real route for the path, not just its catch-all. */
+  known: boolean;
+  /**
+   * The route needs a session. Only an explicit `requiresAuth: false` says
+   * otherwise: a route that never declared the flag is treated as needing one,
+   * which is how the guard itself treats it.
+   */
+  needsSession: boolean;
+}
+
+export function signInRouteFacts(resolved: {
+  name: string | symbol | null | undefined;
+  meta: Record<string, unknown>;
+}): SignInRoute {
+  return {
+    known: isKnownSpaRouteName(resolved.name),
+    needsSession: resolved.meta.requiresAuth !== false,
+  };
+}
+
+/**
+ * Decides where a sign-in lands.
  *
- * The case that matters is the MCP client's browser sign-in, which bounces a
- * signed-out user through `/login?redirect=%2Foauth%2Fauthorize%3F...`. That is a
- * server route, and loading it from the server is what resumes the authorization;
+ * `describeTarget` answers what the router knows about the path, and "known"
+ * cannot come from `matched.length`: this app registers a catch-all, so that is
+ * never zero and every unknown path would be taken for an SPA route. The case
+ * that matters is the MCP client's browser sign-in, which bounces a signed-out
+ * user through `/login?redirect=%2Foauth%2Fauthorize%3F...`. That is a server
+ * route, and loading it from the server is what resumes the authorization;
  * handing it to the router lands the user on the 404 page instead.
+ *
+ * A page the session is not needed for is never a landing. The public report
+ * link is the one that matters — it renders the same read-only copy to a
+ * signed-in reader, so honouring it looks like the sign-in did nothing — and
+ * saying so here is also what keeps a redirect naming the login form itself
+ * from looping the guard.
  */
 export function resolveSignInTarget(
   redirect: string | null | undefined,
-  isKnownSpaPath: (path: string) => boolean
+  describeTarget: (path: string) => SignInRoute
 ): SignInTarget {
   const path = sanitizeRedirect(redirect);
   if (!path) {
     return { kind: "home" };
   }
-  return isKnownSpaPath(path)
-    ? { kind: "spa", path }
-    : { kind: "server", path };
+  const target = describeTarget(path);
+  if (!target.known) {
+    return { kind: "server", path };
+  }
+  return target.needsSession ? { kind: "spa", path } : { kind: "home" };
 }
