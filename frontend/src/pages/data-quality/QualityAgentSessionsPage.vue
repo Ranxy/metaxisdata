@@ -1,16 +1,11 @@
 <template>
   <div class="space-y-4">
-    <PageHeader
-      :title="t('qualityAgent.teamTitle')"
-      :description="t('qualityAgent.teamPageHint')"
+    <QualityAgentHeader
+      :agent-name="agentName"
+      :agent-label="agent?.displayName || agentId"
+      active="sessions"
+      :hint="t('qualityAgent.teamPageHint')"
     >
-      <template #breadcrumb>
-        <QualityAgentBreadcrumb
-          :agent-name="agentName"
-          :agent-label="agent?.displayName || agentId"
-          variant="sessions"
-        />
-      </template>
       <template #actions>
         <Button
           variant="outline"
@@ -25,12 +20,7 @@
           {{ t("common.refresh") }}
         </Button>
       </template>
-    </PageHeader>
-
-    <QualityAgentTabs
-      :agent-name="agentName"
-      active="sessions"
-    />
+    </QualityAgentHeader>
 
     <Alert
       v-if="agentError"
@@ -285,9 +275,7 @@ import {
   listQualityAgentSessionsPage,
 } from "@/api/data-quality";
 import PageState from "@/components/common/PageState.vue";
-import QualityAgentBreadcrumb from "@/components/data-quality/QualityAgentBreadcrumb.vue";
-import QualityAgentTabs from "@/components/data-quality/QualityAgentTabs.vue";
-import PageHeader from "@/components/layout/PageHeader.vue";
+import QualityAgentHeader from "@/components/data-quality/QualityAgentHeader.vue";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

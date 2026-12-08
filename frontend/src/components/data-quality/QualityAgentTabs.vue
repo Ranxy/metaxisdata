@@ -1,7 +1,9 @@
 <template>
-  <div
-    class="inline-flex items-center gap-0.5 rounded-lg bg-muted p-0.5"
-    role="group"
+  <!-- A real navigation landmark: each tab is a route, so the strip is a set of
+       links whose current one carries `aria-current`, not a tablist that would
+       promise in-page panels it does not own. -->
+  <nav
+    class="inline-flex max-w-full self-start flex-wrap items-center gap-0.5 rounded-lg bg-muted p-0.5"
     :aria-label="t('qualityAgent.tabsLabel')"
   >
     <RouterLink
@@ -18,13 +20,23 @@
     >
       {{ tab.label }}
     </RouterLink>
-  </div>
+  </nav>
 </template>
+
+<script lang="ts">
+/** The product views of one agent, in the order the strip renders them. */
+export type QualityAgentTab =
+  | "conversation"
+  | "sessions"
+  | "usage"
+  | "drafts"
+  | "debug";
+</script>
 
 <script setup lang="ts">
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink } from "vue-router";
+import { RouterLink, type RouteLocationRaw } from "vue-router";
 import { useDebugMode } from "@/composables/useDebugMode";
 import { useAuthStore } from "@/store/modules/auth";
 import {
@@ -42,7 +54,7 @@ import {
  * debug switch is on: it is a developer surface, not a product tab. */
 const props = defineProps<{
   agentName: string;
-  active: "conversation" | "sessions" | "usage" | "drafts" | "debug";
+  active: QualityAgentTab;
 }>();
 
 const { t } = useI18n();
@@ -59,24 +71,24 @@ const canReadDebugView = computed(
 );
 
 const tabs = computed(() => {
-  const rows = [
+  const rows: { value: QualityAgentTab; label: string; to: RouteLocationRaw }[] = [
     {
-      value: "conversation",
+      value: "conversation" as const,
       label: t("qualityAgent.tabConversation"),
       to: qualityAgentRoute(props.agentName),
     },
     {
-      value: "sessions",
+      value: "sessions" as const,
       label: t("qualityAgent.tabSessions"),
       to: qualityAgentSessionsRoute(props.agentName),
     },
     {
-      value: "usage",
+      value: "usage" as const,
       label: t("qualityAgent.tabUsage"),
       to: qualityAgentUsageRoute(props.agentName),
     },
     {
-      value: "drafts",
+      value: "drafts" as const,
       label: t("qualityAgent.tabDrafts"),
       to: qualityAgentDraftsRoute(props.agentName),
     },

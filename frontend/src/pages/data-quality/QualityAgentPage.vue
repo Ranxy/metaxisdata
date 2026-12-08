@@ -1,22 +1,11 @@
 <template>
-  <div class="flex min-h-0 flex-col gap-3 xl:h-full">
-    <div class="flex shrink-0 flex-wrap items-center justify-between gap-2">
-      <QualityAgentBreadcrumb
-        :agent-name="agentName"
-        :agent-label="agent?.displayName || agentId"
-        variant="home"
-      />
-      <QualityAgentTabs
-        :agent-name="agentName"
-        active="conversation"
-      />
-    </div>
-
-    <PageHeader
-      :title="agent?.displayName || t('qualityAgents.title')"
-      :description="agent?.description || ''"
+  <div class="flex min-h-0 flex-col gap-3 2xl:h-full">
+    <QualityAgentHeader
+      :agent-name="agentName"
+      :agent-label="agent?.displayName || agentId"
+      active="conversation"
     >
-      <template #title-extra>
+      <template #status>
         <QualityAgentActivityBadge
           v-if="agent"
           :label="t(status.labelKey)"
@@ -27,20 +16,24 @@
         />
       </template>
       <template #meta>
-        <p
-          v-if="statusDetail || backgroundLabel"
-          class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
-        >
-          <span v-if="statusDetail">{{ statusDetail }}</span>
-          <span v-if="backgroundLabel">{{ backgroundLabel }}</span>
-        </p>
+        <!-- Inline with the title so the strip below never moves while the
+             runtime's own detail text changes length between polls. -->
+        <span
+          v-if="statusDetail"
+          class="hidden max-w-md truncate align-bottom text-xs text-muted-foreground lg:inline-block"
+          :title="statusDetail"
+        >{{ statusDetail }}</span>
+        <span
+          v-if="backgroundLabel"
+          class="hidden text-xs text-muted-foreground lg:inline"
+        >{{ backgroundLabel }}</span>
       </template>
       <template #actions>
         <Button
           v-if="needsYouCount > 0"
           variant="outline"
           size="sm"
-          class="xl:hidden"
+          class="2xl:hidden"
           @click="scrollToAsks"
         >
           {{ t("qualityAgent.needsYouCount", { count: needsYouCount }) }}
@@ -62,7 +55,7 @@
           {{ t("qualityAgents.start") }}
         </Button>
       </template>
-    </PageHeader>
+    </QualityAgentHeader>
 
     <Alert
       v-if="error"
@@ -84,14 +77,14 @@
         </div>
         <div
           v-else
-          class="flex min-h-0 flex-1 flex-col gap-4 xl:flex-row"
+          class="flex min-h-0 flex-1 flex-col gap-4 2xl:flex-row"
         >
-          <Card class="flex h-[32rem] min-h-0 flex-col overflow-hidden xl:h-auto xl:min-h-[24rem] xl:flex-1">
+          <Card class="flex h-[min(70vh,44rem)] min-h-[24rem] flex-col overflow-hidden 2xl:h-auto 2xl:flex-1">
             <CardContent class="flex min-h-0 flex-1 flex-col p-0">
               <div class="relative flex min-h-0 flex-1 flex-col">
                 <div
                   :ref="bindScroller"
-                  class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-3 [scrollbar-gutter:stable]"
+                  class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[max(1rem,calc((100%_-_52rem)/2))] pt-4 pb-3 [scrollbar-gutter:stable]"
                   tabindex="0"
                   role="region"
                   :aria-label="t('qualityAgent.conversationTitle')"
@@ -293,7 +286,7 @@
 
               <div
                 v-if="canChat"
-                class="space-y-2 border-t p-4"
+                class="space-y-2 border-t [padding:1rem_max(1rem,calc((100%_-_52rem)/2))]"
               >
                 <div
                   v-if="openAsks.length > 0"
@@ -394,7 +387,7 @@
             </CardContent>
           </Card>
 
-          <aside class="flex min-h-0 flex-col gap-3 xl:w-[380px] xl:shrink-0 xl:overflow-y-auto xl:pr-1">
+          <aside class="grid items-start gap-3 md:grid-cols-2 2xl:flex 2xl:min-h-0 2xl:w-[340px] 2xl:shrink-0 2xl:flex-col 2xl:overflow-y-auto 2xl:pr-1">
             <div
               ref="asksAnchor"
               class="shrink-0 scroll-mt-3"
@@ -842,14 +835,12 @@ import PageState from "@/components/common/PageState.vue";
 import QualityAgentActivityBadge from "@/components/data-quality/QualityAgentActivityBadge.vue";
 import QualityAgentAnswerBubble from "@/components/data-quality/QualityAgentAnswerBubble.vue";
 import QualityAgentAskCard from "@/components/data-quality/QualityAgentAskCard.vue";
-import QualityAgentBreadcrumb from "@/components/data-quality/QualityAgentBreadcrumb.vue";
 import QualityAgentCaseStory from "@/components/data-quality/QualityAgentCaseStory.vue";
 import QualityAgentDeliveredContent from "@/components/data-quality/QualityAgentDeliveredContent.vue";
 import QualityAgentDismissBubble from "@/components/data-quality/QualityAgentDismissBubble.vue";
+import QualityAgentHeader from "@/components/data-quality/QualityAgentHeader.vue";
 import QualityAgentSubagentList from "@/components/data-quality/QualityAgentSubagentList.vue";
-import QualityAgentTabs from "@/components/data-quality/QualityAgentTabs.vue";
 import QualityReferenceNumber from "@/components/data-quality/QualityReferenceNumber.vue";
-import PageHeader from "@/components/layout/PageHeader.vue";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

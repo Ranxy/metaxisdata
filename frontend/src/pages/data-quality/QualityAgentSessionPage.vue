@@ -1,19 +1,86 @@
 <template>
   <div class="flex h-full min-h-0 flex-col gap-3">
-    <!-- Navigation strip only: the target identity lives in the rail, so the
-         transcript pane keeps the height it used to lose to a page header. -->
-    <div class="flex shrink-0 flex-wrap items-center justify-between gap-2">
-      <QualityAgentBreadcrumb
-        :agent-name="agentName"
-        :agent-label="agentLabel"
-        variant="session"
-        :session-label="session ? agentSessionTargetName(session) : ''"
-      />
-      <QualityAgentTabs
-        :agent-name="agentName"
-        active="sessions"
-      />
-    </div>
+    <!-- The identity block and tab strip every agent view carries. This page
+         opens one subagent, so its trail and heading replace the agent's. -->
+    <QualityAgentHeader
+      :agent-name="agentName"
+      :agent-label="agentLabel"
+      active="sessions"
+      :title="pageTitle"
+      :hint="session ? agentSessionTargetPath(session) : ''"
+    >
+      <template #breadcrumb>
+        <QualityAgentBreadcrumb
+          :agent-name="agentName"
+          :agent-label="agentLabel"
+          variant="session"
+          :session-label="session ? agentSessionTargetName(session) : ''"
+        />
+      </template>
+      <template #status>
+        <template v-if="session">
+          <Badge :variant="agentSessionStateVariant(session.state)">
+            {{ t(agentSessionStateKey(session.state)) }}
+          </Badge>
+          <Badge :variant="agentSessionModeVariant(session.mode)">
+            {{ t(agentSessionModeKey(session.mode)) }}
+          </Badge>
+          <Badge variant="secondary">
+            {{ t("qualityAgent.subagentReadOnly") }}
+          </Badge>
+          <Badge
+            v-if="heartbeat.running"
+            variant="info"
+          >
+            {{ t("qualityAgent.sessionRunning") }}
+          </Badge>
+          <Badge
+            v-if="heartbeat.stale"
+            variant="warning"
+            :title="t('qualityAgent.sessionStaleHint')"
+          >
+            {{ t("qualityAgent.sessionStale") }}
+          </Badge>
+        </template>
+      </template>
+      <template #actions>
+        <Button
+          v-if="session && targetRoute"
+          variant="outline"
+          size="sm"
+          as-child
+        >
+          <RouterLink :to="targetRoute">
+            <Target class="mr-2 h-4 w-4" />
+            {{ t("qualityAgent.openTarget") }}
+          </RouterLink>
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          :disabled="isLoading"
+          @click="reload"
+        >
+          <RefreshCcw
+            class="mr-2 h-4 w-4"
+            :class="{ 'animate-spin': isLoading }"
+          />
+          {{ t("common.refresh") }}
+        </Button>
+        <Button
+          v-if="session && canManage && session.state === QualityAgentSessionState.BLOCKED"
+          size="sm"
+          :disabled="resuming"
+          @click="resume"
+        >
+          <Loader2
+            v-if="resuming"
+            class="mr-2 h-4 w-4 animate-spin"
+          />
+          {{ t("qualityAgent.resumeSession") }}
+        </Button>
+      </template>
+    </QualityAgentHeader>
 
     <Alert
       v-if="error"
@@ -57,80 +124,12 @@
         v-if="session"
         class="flex min-h-0 flex-1 flex-col gap-4 xl:flex-row"
       >
-        <!-- The rail carries the page identity and the run state. It is first in
-             the DOM so the heading precedes the transcript; below xl it sits
-             above the pane, at xl it moves to its right. -->
+        <!-- The rail carries the run state. It is first in the DOM so the
+             transcript's controls follow it; below xl it sits above the pane,
+             at xl it moves to its right. -->
         <aside class="order-1 flex shrink-0 flex-col gap-3 xl:order-2 xl:w-80 xl:self-start xl:max-h-full xl:overflow-y-auto">
-          <PageHeader
-            :title="pageTitle"
-            :description="agentSessionTargetPath(session)"
-            variant="rail"
-          >
-            <template #title-extra>
-              <Badge :variant="agentSessionStateVariant(session.state)">
-                {{ t(agentSessionStateKey(session.state)) }}
-              </Badge>
-              <Badge :variant="agentSessionModeVariant(session.mode)">
-                {{ t(agentSessionModeKey(session.mode)) }}
-              </Badge>
-              <Badge variant="secondary">
-                {{ t("qualityAgent.subagentReadOnly") }}
-              </Badge>
-              <Badge
-                v-if="heartbeat.running"
-                variant="info"
-              >
-                {{ t("qualityAgent.sessionRunning") }}
-              </Badge>
-              <Badge
-                v-if="heartbeat.stale"
-                variant="warning"
-                :title="t('qualityAgent.sessionStaleHint')"
-              >
-                {{ t("qualityAgent.sessionStale") }}
-              </Badge>
-            </template>
-            <template #actions>
-              <Button
-                v-if="targetRoute"
-                variant="outline"
-                size="sm"
-                as-child
-              >
-                <RouterLink :to="targetRoute">
-                  <Target class="mr-2 h-4 w-4" />
-                  {{ t("qualityAgent.openTarget") }}
-                </RouterLink>
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                :disabled="isLoading"
-                @click="reload"
-              >
-                <RefreshCcw
-                  class="mr-2 h-4 w-4"
-                  :class="{ 'animate-spin': isLoading }"
-                />
-                {{ t("common.refresh") }}
-              </Button>
-              <Button
-                v-if="canManage && session.state === QualityAgentSessionState.BLOCKED"
-                size="sm"
-                :disabled="resuming"
-                @click="resume"
-              >
-                <Loader2
-                  v-if="resuming"
-                  class="mr-2 h-4 w-4 animate-spin"
-                />
-                {{ t("qualityAgent.resumeSession") }}
-              </Button>
-            </template>
-          </PageHeader>
-
           <!-- Below xl the run state is a disclosure in the rail; at xl it is the
-               card under the identity. -->
+               card beside the transcript. -->
           <Collapsible class="rounded-lg border border-border/70 bg-card shadow-e1 xl:hidden">
             <CollapsibleTrigger
               class="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm hover:bg-accent/40"
@@ -336,10 +335,9 @@ import {
 import { preloadMarkdown } from "@/components/common/AsyncMarkdown";
 import PageState from "@/components/common/PageState.vue";
 import QualityAgentBreadcrumb from "@/components/data-quality/QualityAgentBreadcrumb.vue";
+import QualityAgentHeader from "@/components/data-quality/QualityAgentHeader.vue";
 import QualityAgentRunState from "@/components/data-quality/QualityAgentRunState.vue";
-import QualityAgentTabs from "@/components/data-quality/QualityAgentTabs.vue";
 import QualityAgentTranscript from "@/components/data-quality/QualityAgentTranscript.vue";
-import PageHeader from "@/components/layout/PageHeader.vue";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

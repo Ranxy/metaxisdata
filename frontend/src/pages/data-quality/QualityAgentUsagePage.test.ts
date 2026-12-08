@@ -408,8 +408,12 @@ describe("QualityAgentUsagePage", () => {
     wrapper.unmount();
   });
 
-  it("marks the Usage tab current and names it in the breadcrumb", async () => {
+  it("keeps the agent as the page title and marks the Usage tab current", async () => {
     const wrapper = await mountPage();
+
+    // The view is named by the strip alone: keeping the heading on the agent is
+    // what lets the strip sit at the same place on every view.
+    expect(wrapper.find("h1").text()).toBe("Quality agent");
 
     const tab = wrapper
       .findAll("a")
@@ -420,8 +424,8 @@ describe("QualityAgentUsagePage", () => {
     expect(tab?.attributes("aria-current")).toBe("page");
 
     const breadcrumb = wrapper.find("nav").text();
-    expect(breadcrumb).toContain("Usage");
-    expect(breadcrumb).not.toContain("Team");
+    expect(breadcrumb).toContain("Quality agent");
+    expect(breadcrumb).not.toContain("Usage");
     wrapper.unmount();
   });
 
