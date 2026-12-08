@@ -798,8 +798,11 @@ export const authGuard: NavigationGuard = async (to) => {
     if (target.kind === "spa") {
       const resolved = router.resolve(target.path);
       // A redirect that names the form itself would loop the two branches of
-      // this guard, so the default page is the only sane answer to it.
-      if (resolved.name !== "Login") {
+      // this guard, so the default page is the only sane answer to it. Neither
+      // is a page the session is not needed for: a public report link shows a
+      // signed-in reader the same read-only copy, so honouring that redirect
+      // would undo the sign-in and leave the button looking dead.
+      if (resolved.name !== "Login" && resolved.meta.requiresAuth !== false) {
         return {
           path: resolved.path,
           query: resolved.query,

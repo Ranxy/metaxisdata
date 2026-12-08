@@ -104,6 +104,18 @@ describe("auth guard", () => {
     });
   });
 
+  // The reported bug: the public page's own sign-in affordance asked for a
+  // redirect back to that same link, which a signed-in visitor was already on,
+  // so the router dropped the whole navigation as a duplicate and clicking did
+  // nothing at all.
+  it("never sends a signed-in caller back to a page that needs no session", async () => {
+    setAuth();
+
+    const target = await guard("/login?redirect=/share/7fJt0Q-token");
+
+    expect(target).toEqual({ name: "Home" });
+  });
+
   it("keeps the target's own query string", async () => {
     setAuth();
 
