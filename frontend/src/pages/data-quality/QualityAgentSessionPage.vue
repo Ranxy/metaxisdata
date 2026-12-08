@@ -6,8 +6,11 @@
       :agent-name="agentName"
       :agent-label="agentLabel"
       active="sessions"
-      :title="pageTitle"
-      :hint="session ? agentSessionTargetPath(session) : ''"
+      :hint="
+        session
+          ? `${pageTitle} · ${agentSessionTargetPath(session)}`
+          : ''
+      "
     >
       <template #breadcrumb>
         <QualityAgentBreadcrumb
@@ -44,6 +47,16 @@
         </template>
       </template>
       <template #actions>
+        <Button
+          variant="ghost"
+          size="sm"
+          as-child
+        >
+          <RouterLink :to="sessionsRoute">
+            <ArrowLeft class="mr-1 h-4 w-4" />
+            {{ t("qualityAgent.backToTeam") }}
+          </RouterLink>
+        </Button>
         <Button
           v-if="session && targetRoute"
           variant="outline"
@@ -310,6 +323,7 @@
 import {
   AlertTriangle,
   ArrowDown,
+  ArrowLeft,
   ChevronDown,
   Info,
   Loader2,
@@ -368,6 +382,7 @@ import { guidToRouteParams } from "@/utils/guid";
 import {
   qualityAgentName,
   qualityAgentSessionName,
+  qualityAgentSessionsRoute,
 } from "@/utils/qualityAgent";
 import {
   agentSessionDisplayName,
@@ -484,6 +499,9 @@ const unread = computed(() => transcriptUnread(rows.value, readSeq.value));
 const unreadCount = computed(() => (pinned.value ? 0 : unread.value.count));
 
 const agentLabel = computed(() => agent.value?.displayName || agentId.value);
+const sessionsRoute = computed(() =>
+  qualityAgentSessionsRoute(agentName.value)
+);
 
 const canManage = computed(() =>
   authStore.hasPermission("metaxisdata.dataQuality.agents.manage")

@@ -149,10 +149,10 @@
             {{ t("qualityAgent.sessionsEmptyHint") }}
           </p>
         </div>
-        <Table
-          v-else
-          :aria-label="t('qualityAgent.teamTableLabel')"
-        >
+        <Table v-else>
+          <caption class="sr-only">
+            {{ t("qualityAgent.teamTableLabel") }}
+          </caption>
           <TableHeader>
             <TableRow>
               <TableHead scope="col">{{ t("qualityAgent.subagentName") }}</TableHead>

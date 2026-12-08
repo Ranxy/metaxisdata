@@ -6,14 +6,6 @@
       active="usage"
       :hint="t('qualityAgent.usageDescription')"
     >
-      <template #status>
-        <Badge
-          v-if="agent"
-          :variant="agentStatus.variant"
-        >
-          {{ t(agentStatus.labelKey) }}
-        </Badge>
-      </template>
       <template #meta>
         <span
           v-if="usage"
@@ -103,24 +95,12 @@
 
       <template v-if="usage">
         <div class="space-y-4">
-          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+          <div class="grid gap-4 sm:grid-cols-3">
             <StatCard
               :label="t('qualityAgent.usageTodayTotal')"
               :value="formatTokenCount(today?.totalTokens ?? 0n, locale)"
-              :hint="todayDate"
+              :hint="`${todayDate} · ${t('qualityAgent.usageTodaySplit', { lead: leadShare, subagent: subagentShare })}`"
               :icon="Coins"
-            />
-            <StatCard
-              :label="t('qualityAgent.usageLeadTokens')"
-              :value="formatTokenCount(today?.leadTokens ?? 0n, locale)"
-              :hint="t('qualityAgent.usageSplitShare', { percent: leadShare })"
-              :icon="Bot"
-            />
-            <StatCard
-              :label="t('qualityAgent.usageSubagentTokens')"
-              :value="formatTokenCount(today?.subagentTokens ?? 0n, locale)"
-              :hint="t('qualityAgent.usageSplitShare', { percent: subagentShare })"
-              :icon="Users"
             />
             <StatCard
               :label="t('qualityAgent.usageTodayWakes')"
@@ -545,11 +525,9 @@
 import {
   Activity,
   AlertTriangle,
-  Bot,
   ChartNoAxesColumn,
   Coins,
   RefreshCcw,
-  Users,
   Zap,
 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
@@ -604,7 +582,6 @@ import {
   qualityAgentSessionRoute,
   qualityAgentSessionsRoute,
 } from "@/utils/qualityAgent";
-import { qualityAgentStatus } from "@/utils/qualityAgentActivity";
 import {
   agentSessionDisplayName,
   agentSessionHeartbeat,
@@ -722,10 +699,6 @@ const leadShare = computed(() => Math.round(split.value.lead * 100));
 // independently can print "1% + 100% of today".
 const subagentShare = computed(() =>
   split.value.lead > 0 || split.value.subagent > 0 ? 100 - leadShare.value : 0
-);
-
-const agentStatus = computed(() =>
-  qualityAgentStatus({ state: agent.value?.state, activity: undefined })
 );
 
 interface UsageWindowSummary {

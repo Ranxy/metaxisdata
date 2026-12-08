@@ -1,5 +1,5 @@
 <template>
-  <div class="flex min-h-0 flex-col gap-3 2xl:h-full">
+  <div class="flex min-h-0 flex-col gap-3 xl:h-full">
     <QualityAgentHeader
       :agent-name="agentName"
       :agent-label="agent?.displayName || agentId"
@@ -34,7 +34,7 @@
           v-if="needsYouCount > 0"
           variant="outline"
           size="sm"
-          class="2xl:hidden"
+          class="xl:hidden"
           @click="scrollToAsks"
         >
           {{ t("qualityAgent.needsYouCount", { count: needsYouCount }) }}
@@ -78,9 +78,9 @@
         </div>
         <div
           v-else
-          class="flex min-h-0 flex-1 flex-col gap-4 2xl:flex-row"
+          class="flex min-h-0 flex-1 flex-col gap-4 xl:flex-row xl:justify-center"
         >
-          <Card class="flex h-[min(70vh,44rem)] min-h-[24rem] flex-col overflow-hidden 2xl:h-auto 2xl:flex-1">
+          <Card class="flex h-[min(70vh,44rem)] min-h-0 flex-col overflow-hidden xl:h-auto xl:max-w-[54rem] xl:min-w-0 xl:flex-1">
             <CardContent class="flex min-h-0 flex-1 flex-col p-0">
               <div class="relative flex min-h-0 flex-1 flex-col">
                 <div
@@ -213,7 +213,7 @@
                       </div>
                       <div
                         v-else
-                        class="max-w-[85%] space-y-1 rounded-lg bg-muted px-3 py-2 text-sm"
+                        class="max-w-full space-y-1 rounded-lg bg-muted px-3 py-2 text-sm"
                       >
                         <div
                           v-if="askForQuestionMessage(message)"
@@ -390,7 +390,7 @@
             </CardContent>
           </Card>
 
-          <aside class="grid items-start gap-3 md:grid-cols-2 2xl:flex 2xl:min-h-0 2xl:w-[340px] 2xl:shrink-0 2xl:flex-col 2xl:overflow-y-auto 2xl:pr-1">
+          <aside class="grid items-start gap-3 md:grid-cols-2 xl:flex xl:min-h-0 xl:w-[280px] xl:shrink-0 xl:flex-col xl:items-stretch xl:overflow-y-auto 2xl:w-[340px]">
             <div
               ref="asksAnchor"
               class="shrink-0 scroll-mt-3"
@@ -495,7 +495,9 @@
                   class="min-w-0 gap-1 px-2"
                   :variant="activeTab === tab.id ? 'secondary' : 'ghost'"
                   :aria-selected="activeTab === tab.id"
-                  :aria-controls="railPanelID(tab.id)"
+                  :aria-controls="
+                    activeTab === tab.id ? railPanelID(tab.id) : undefined
+                  "
                   :tabindex="activeTab === tab.id ? 0 : -1"
                   @click="activeTab = tab.id"
                   @keydown="onRailTabKeydown($event, index)"
@@ -1130,27 +1132,29 @@ const railPanelID = (id: RailTabID) => `rail-panel-${id}`;
 // the strip, arrows/Home/End to move between tabs.
 function onRailTabKeydown(event: KeyboardEvent, index: number) {
   const count = railTabs.value.length;
+  const previous = (index - 1 + count) % count;
+  const following = (index + 1) % count;
   const target =
     event.key === "Home"
       ? 0
       : event.key === "End"
         ? count - 1
-        : event.key === "ArrowRight"
-          ? (index + 1) % count
-          : event.key === "ArrowLeft"
-            ? (index - 1 + count) % count
+        : event.key === "ArrowRight" || event.key === "ArrowDown"
+          ? following
+          : event.key === "ArrowLeft" || event.key === "ArrowUp"
+            ? previous
             : -1;
   if (target < 0) {
     return;
   }
   event.preventDefault();
-  const next = railTabs.value[target];
-  if (!next) {
+  const nextTab = railTabs.value[target];
+  if (!nextTab) {
     return;
   }
-  activeTab.value = next.id;
+  activeTab.value = nextTab.id;
   void nextTick(() => {
-    document.getElementById(railTabID(next.id))?.focus();
+    document.getElementById(railTabID(nextTab.id))?.focus();
   });
 }
 const railTabs = computed<

@@ -105,12 +105,17 @@ async function buildMarkdownRenderer(): Promise<Component> {
       const root = ref<{ $el?: Element } | null>(null);
       let observer: MutationObserver | null = null;
 
-      // The renderer draws a per-column drag handle into every table as a bare
-      // 8x44 button with no text. Those handles are a pointer affordance, but
-      // they stay in the tab order, so a transcript of tables puts dozens of
-      // invisible stops between the page and the composer below it. The
-      // renderer exposes no switch for them (see AsyncMarkdown's note), so the
-      // rendered subtree is marked as decoration instead.
+      // markstream-vue renders, for every column boundary of every table, a
+      // transparent 8x44 `<button class="table-node__resize-handle"
+      // aria-label="Resize columns N and N+1">` that only appears on hover and
+      // only responds to pointer events. It is a mouse affordance, but it is
+      // focusable: a transcript with a few tables put dozens of invisible stops
+      // between the page and the composer (measured: 39 stops, composer 149th
+      // of 165). The renderer offers no switch for it and the handles are its
+      // own DOM, so the subtree it produced is marked as decoration instead —
+      // by class name, which a bump could rename; `tableFocus.test.ts` renders
+      // a real table so the rename fails a test rather than silently returning
+      // the stops.
       const hideTableResizeHandles = () => {
         const element = root.value?.$el;
         if (!(element instanceof Element)) {

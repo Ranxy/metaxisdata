@@ -17,9 +17,15 @@ const Dummy = { template: "<div />" };
 const AGENT = "workspaces/ws-1/qualityAgents/agent-1";
 let pinia = createPinia();
 
+/**
+ * The header's contract is about position, not copy: the trail, the heading and
+ * the view strip always render in that order, so the strip cannot move when a
+ * view is swapped. The assertions below therefore compare DOM order rather than
+ * matching localized strings.
+ */
 async function mountHeader(
   active: "conversation" | "sessions" | "usage" | "drafts" | "debug" = "usage",
-  hint = ""
+  props: { hint?: string; title?: string } = {}
 ) {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -55,11 +61,20 @@ async function mountHeader(
   await router.push("/data-quality/agents/ws-1/agent-1");
   await router.isReady();
   const wrapper = mount(QualityAgentHeader, {
-    props: { agentName: AGENT, agentLabel: "rece", active, hint },
+    props: { agentName: AGENT, agentLabel: "rece", active, ...props },
     global: { plugins: [router, i18n, pinia] },
   });
   await flushPromises();
   return wrapper;
+}
+
+/** True when `later` is rendered after `earlier` in document order. */
+function follows(later: Element, earlier: Element): boolean {
+  return (
+    (earlier.compareDocumentPosition(later) &
+      Node.DOCUMENT_POSITION_FOLLOWING) !==
+    0
+  );
 }
 
 beforeEach(() => {
@@ -75,38 +90,43 @@ beforeEach(() => {
 });
 
 describe("QualityAgentHeader", () => {
-  it("names the agent, not the view, and keeps the strip in one fixed slot", async () => {
-    const wrapper = await mountHeader("usage", "Token usage for this agent.");
+  it("renders the trail, the agent heading and the view strip in one fixed order", async () => {
+    const wrapper = await mountHeader("usage", { hint: "Token usage." });
 
     // The heading is the agent on every view; only the strip names the view.
     expect(wrapper.get("h1").text()).toBe("rece");
 
-    // Trail, heading, strip, hint — the order that makes the strip's position
-    // independent of which view is open.
-    const html = wrapper.html();
-    const trail = html.indexOf('aria-label="Breadcrumb"');
-    const heading = html.indexOf("<h1");
-    const strip = html.indexOf('aria-label="Agent views"');
-    const hint = html.indexOf("Token usage for this agent.");
-    expect(trail).toBeGreaterThanOrEqual(0);
-    expect(heading).toBeGreaterThan(trail);
-    expect(strip).toBeGreaterThan(heading);
-    expect(hint).toBeGreaterThan(strip);
+    const [trail, strip] = wrapper.findAll("nav").map((nav) => nav.element);
+    const heading = wrapper.get("h1").element;
+    const hint = wrapper.get("p").element;
+    expect(trail).toBeDefined();
+    expect(strip).toBeDefined();
+    expect(follows(heading, trail as Element)).toBe(true);
+    expect(follows(strip as Element, heading)).toBe(true);
+    expect(follows(hint, strip as Element)).toBe(true);
 
-    // The active view is announced on the strip.
+    // The active view is announced on the strip, not in the heading.
     const current = wrapper.get('a[aria-current="page"]');
-    expect(current.text()).toBe("Usage");
     expect(current.attributes("href")).toBe(
       "/data-quality/agents/ws-1/agent-1/usage"
     );
     wrapper.unmount();
   });
 
-  it("lets a view open one record without moving the strip", async () => {
-    const wrapper = await mountHeader("sessions");
-    expect(wrapper.get("h1").text()).toBe("rece");
-    // The trail ends at the agent, not at the view.
-    expect(wrapper.find("nav").text()).toContain("rece");
+  it("keeps the agent as the heading while a view opens one record", async () => {
+    const wrapper = await mountHeader("sessions", {
+      hint: "stock-alert · public.stock_alert",
+      title: "stock-alert",
+    });
+
+    // `title` is the override for that page; without it the agent stays the
+    // heading, which is what keeps the strip under an agent-level identity.
+    expect(wrapper.get("h1").text()).toBe("stock-alert");
+    expect(wrapper.get("p").text()).toContain("stock-alert");
     wrapper.unmount();
+
+    const fallback = await mountHeader("sessions");
+    expect(fallback.get("h1").text()).toBe("rece");
+    fallback.unmount();
   });
 });

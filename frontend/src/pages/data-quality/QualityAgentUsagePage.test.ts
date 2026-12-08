@@ -437,7 +437,9 @@ describe("QualityAgentUsagePage", () => {
 
     expect(wrapper.text()).toContain("This agent is paused");
     expect(wrapper.text()).toContain("3,000");
-    expect(wrapper.text()).toContain("Paused");
+    // The header carries the agent's phase, not a second lifecycle word: the
+    // paused notice below says what the state means.
+    expect(wrapper.find("header").text()).not.toContain("Paused");
     wrapper.unmount();
   });
 
