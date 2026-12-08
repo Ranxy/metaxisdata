@@ -3,7 +3,7 @@
        links whose current one carries `aria-current`, not a tablist that would
        promise in-page panels it does not own. -->
   <nav
-    class="inline-flex max-w-full self-start flex-wrap items-center gap-0.5 rounded-lg bg-muted p-0.5"
+    class="inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-muted p-0.5"
     :aria-label="t('qualityAgent.tabsLabel')"
   >
     <RouterLink

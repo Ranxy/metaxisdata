@@ -1,65 +1,34 @@
 <template>
+  <!-- The levels above the current page, and nothing else: the page itself is
+       the <h1> immediately after this trail, so naming it again here would say
+       the agent twice in one row. It reads as a trail, not a banner: the header
+       keeps it on the heading's line. -->
   <nav
-    class="flex flex-wrap items-center gap-1 text-sm text-muted-foreground"
+    class="flex min-w-0 items-center gap-1 text-sm text-muted-foreground"
     :aria-label="t('qualityAgent.breadcrumbLabel')"
   >
     <RouterLink
       :to="{ name: 'QualityAgents' }"
-      class="inline-flex items-center py-0.5 transition-colors hover:text-foreground"
+      class="shrink-0 transition-colors hover:text-foreground"
     >
       {{ t("qualityAgent.breadcrumbAgents") }}
     </RouterLink>
-    <ChevronRight class="h-3.5 w-3.5 shrink-0" />
-    <RouterLink
-      v-if="variant !== 'home'"
-      :to="agentRoute"
-      class="inline-flex items-center py-0.5 transition-colors hover:text-foreground"
-    >
-      {{ agentLabel }}
-    </RouterLink>
-    <span
-      v-else
-      class="text-foreground"
-    >
-      {{ agentLabel }}
-    </span>
-    <template v-if="variant !== 'home'">
+    <template v-if="variant === 'session'">
       <ChevronRight class="h-3.5 w-3.5 shrink-0" />
       <RouterLink
-        v-if="variant === 'session'"
+        :to="agentRoute"
+        class="min-w-0 truncate transition-colors hover:text-foreground"
+        :title="agentLabel"
+      >
+        {{ agentLabel }}
+      </RouterLink>
+      <ChevronRight class="h-3.5 w-3.5 shrink-0" />
+      <RouterLink
         :to="sessionsRoute"
-        class="transition-colors hover:text-foreground"
+        class="shrink-0 transition-colors hover:text-foreground"
       >
         {{ t("qualityAgent.tabSessions") }}
       </RouterLink>
-      <span
-        v-else-if="variant === 'drafts'"
-        class="text-foreground"
-      >
-        {{ t("qualityAgent.tabDrafts") }}
-      </span>
-      <span
-        v-else-if="variant === 'usage'"
-        class="text-foreground"
-      >
-        {{ t("qualityAgent.tabUsage") }}
-      </span>
-      <span
-        v-else-if="variant === 'debug'"
-        class="text-foreground"
-      >
-        {{ t("qualityAgent.tabDebug") }}
-      </span>
-      <span
-        v-else
-        class="text-foreground"
-      >
-        {{ t("qualityAgent.tabSessions") }}
-      </span>
-    </template>
-    <template v-if="variant === 'session' && sessionLabel">
-      <ChevronRight class="h-3.5 w-3.5 shrink-0" />
-      <span class="truncate text-foreground">{{ sessionLabel }}</span>
     </template>
   </nav>
 </template>
@@ -75,16 +44,17 @@ import {
 } from "@/utils/qualityAgent";
 
 /**
- * The agent-level location trail. The agent home, the work-session list, a
- * session detail and the developer debug view all sit under the same agent, so
- * the breadcrumb names that agent instead of leaving the reader to infer it from
- * the page body.
+ * The agent-level trail above the current page. The agent home, the work-session
+ * list, a session detail and the developer debug view all sit under the same
+ * agent, so the trail names those levels instead of leaving the reader to infer
+ * them from the page body. The current level is the page heading the header
+ * renders next to the trail, never a crumb of its own.
  */
 const props = defineProps<{
   agentName: string;
   agentLabel: string;
-  variant: "home" | "sessions" | "session" | "usage" | "drafts" | "debug";
-  sessionLabel?: string;
+  /** `session` adds the agent and its team between the list and the heading. */
+  variant: "home" | "session";
 }>();
 
 const { t } = useI18n();
