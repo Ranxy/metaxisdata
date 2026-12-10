@@ -61,8 +61,9 @@ func (a *Analyzer) recoverParseError(err error) (*nodes.File, error) {
 // back: each one either drops a clause whole, which the traversal reports as a gap, or
 // respells a token the parser then reads as the node it was. StarRocks answers this
 // hook for a star's `EXCEPT (...)` list, which its grammar refuses while its AST has a
-// field for the list.
-func adoptRewriteDetail(_ nodes.Node, _ string, _ []textEdit) bool {
+// field for the list; it reads the list out of the text, so the hook is handed the text
+// this parse was given.
+func adoptRewriteDetail(_ nodes.Node, _ string) bool {
 	return true
 }
 

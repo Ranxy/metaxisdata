@@ -141,7 +141,7 @@ func (a *Analyzer) recoverRewritten(text, original string, edits []textEdit) (*n
 	if err != nil {
 		return nil, false
 	}
-	if !adoptRewriteDetail(file, original, edits) {
+	if !adoptRewriteDetail(file, text) {
 		return nil, false
 	}
 	a.sql = text
@@ -155,13 +155,24 @@ func (a *Analyzer) recoverRewritten(text, original string, edits []textEdit) (*n
 // unanalysed.
 func (a *Analyzer) parseQueryBody(raw string) (nodes.Node, source, error) {
 	if text, original, edits, gaps, ok := rewriteQuery(raw); ok {
-		if query, err := parseRawQuery(text); err == nil && adoptRewriteDetail(query, original, edits) {
+		if query, err := parseRawQuery(text); err == nil && adoptRewriteDetail(query, text) {
 			a.recordGaps(gaps)
 			return query, newRewrittenSource(text, original, edits), nil
 		}
 	}
 	query, err := parseRawQuery(raw)
-	return query, newSource(raw), err
+	if err != nil {
+		return query, newSource(raw), err
+	}
+	// A body that is a region of a statement a rewrite has already run on parses as it
+	// stands, because each detail the rewrite could not express is a comment there. That
+	// detail is put back here, where the node it belongs to finally is in a tree.
+	if src := a.currentSource(); src != nil && len(src.edits) > 0 {
+		if !adoptRewriteDetail(query, raw) {
+			return query, newSource(raw), errors.New("a rewritten query body did not take its detail back")
+		}
+	}
+	return query, newSource(raw), nil
 }
 
 // exprText reconstructs an expression's source text with inter-token whitespace

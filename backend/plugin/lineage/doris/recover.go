@@ -41,13 +41,23 @@ type replacement struct {
 }
 
 // applyReplacements rewrites sql and reports the edits that map an offset in the
-// result back to the text it stands for.
-func applyReplacements(sql string, reps []replacement) (string, []textEdit) {
+// result back to the text it stands for. It reports false for ranges that overlap
+// without nesting, because there is no single text those regions stand for.
+//
+// A range inside a range an earlier one replaces is dropped: its text is not in the
+// result at all, which is what a rewrite of a region another rewrite removes means.
+func applyReplacements(sql string, reps []replacement) (string, []textEdit, bool) {
 	slices.SortFunc(reps, func(a, b replacement) int { return a.start - b.start })
 	var b strings.Builder
 	edits := make([]textEdit, 0, len(reps))
 	prev := 0
 	for _, r := range reps {
+		if r.start < prev {
+			if r.end <= prev {
+				continue
+			}
+			return "", nil, false
+		}
 		_, _ = b.WriteString(sql[prev:r.start])
 		start := b.Len()
 		_, _ = b.WriteString(r.text)
@@ -60,7 +70,7 @@ func applyReplacements(sql string, reps []replacement) (string, []textEdit) {
 		prev = r.end
 	}
 	_, _ = b.WriteString(sql[prev:])
-	return b.String(), edits
+	return b.String(), edits, true
 }
 
 // rewriteQuery applies every rewrite that fits, and reports the statement to parse,
@@ -91,8 +101,8 @@ func rewriteQuery(sql string) (string, string, []textEdit, []gap, bool) {
 	if len(reps) == 0 {
 		return "", "", nil, nil, false
 	}
-	text, edits := applyReplacements(sql, reps)
-	if text == sql {
+	text, edits, ok := applyReplacements(sql, reps)
+	if !ok || text == sql {
 		return "", "", nil, nil, false
 	}
 	return text, sql, edits, gaps, true
@@ -218,6 +228,7 @@ func rewriteRecursiveCTE(sql string, tokens []parser.Token) ([]replacement, []ga
 		var gaps []gap
 		// The arm joined to the anchor by UNION ALL is the recursive one.
 		depth := 0
+	scan:
 		for i := open + 1; i < bodyEnd; i++ {
 			switch {
 			case isPunct(sql, tokens[i], "("):
@@ -231,6 +242,10 @@ func rewriteRecursiveCTE(sql string, tokens []parser.Token) ([]replacement, []ga
 						subject: "a recursive CTE's recursive arm",
 						detail:  "Doris runs a recursive CTE, which the pinned grammar cannot read; the anchor term's sources are recorded and the arm that recurses is not",
 					})
+					// Everything after this UNION ALL is inside the arm dropped above, so no
+					// later arm is left to look at: dropping it twice would ask the text for
+					// two ranges over one region.
+					break scan
 				}
 			default:
 			}

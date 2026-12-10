@@ -404,11 +404,10 @@ cases:
           transformations:
             - operation: PROJECT
               expression: ev.v.user.name
-    # A result sink omni's Doris grammar rejects at INTO. The engine accepts the
-    # clause (it fails later, on the export policy) and the sink carries no column
-    # lineage, so the projection is the statement's lineage — the same edges the
-    # StarRocks analyzer reports for it. The clause is stripped before the statement
-    # is re-parsed; a statement that still does not parse keeps its hard failure.
+    # A result sink. The engine accepts the clause and fails later, on the export
+    # policy, and the sink carries no column lineage, so the projection is the
+    # statement's lineage — the same edges the StarRocks analyzer reports for it. The
+    # pinned grammar reads the clause, so nothing has to be stripped for it.
     - name: an INTO OUTFILE sink leaves the projection's lineage alone
       sql: SELECT k AS n FROM t INTO OUTFILE 'file:///tmp/export.csv'
       expected_edges:
@@ -427,11 +426,9 @@ cases:
           to_field: n
           relation_type: direct
           is_temp: true
-    # LATERAL VIEW on a derived table: omni stops at LATERAL, the engine runs the
-    # statement (checked on 4.1.4, which returns the same rows under the same column
-    # names as the rewritten form). The derived table is hoisted into a CTE of the
-    # same name before the statement is re-parsed, so the generator's column and the
-    # derived table's own output both reach the result.
+    # LATERAL VIEW on a derived table. The engine runs the statement (checked on
+    # 4.1.4), and the pinned grammar reads it as written, so the generator's column and
+    # the derived table's own output both reach the result with no rewrite.
     - name: a LATERAL VIEW on a derived table keeps its lineage
       sql: SELECT * FROM (SELECT v FROM ev) d LATERAL VIEW explode(d.v) u AS tag
       catalog:
@@ -453,9 +450,8 @@ cases:
           to_field: tag
           relation_type: direct
           is_temp: true
-    # The same body inside a view, which reaches the rewrite through the view-body
-    # fallback: the definition does not parse as a whole, so its query is extracted and
-    # analyzed on its own.
+    # The same body inside a view, whose definition the analyzer extracts and analyzes on
+    # its own.
     - name: a view body with a LATERAL VIEW on a derived table keeps its lineage
       sql: CREATE VIEW vw AS SELECT * FROM (SELECT v FROM ev) d LATERAL VIEW explode(d.v) u AS tag
       catalog:
@@ -573,8 +569,7 @@ cases:
               expression: "v['user'].name"
     # The pinned grammar parses a field of an array element, so the statement is analyzed
     # as the subcolumn read it writes: the source is the array column and the output is
-    # named after the path. The previous pin refused it, which the mixed-spelling rewrite
-    # deliberately left alone.
+    # named after the path. The previous pin refused it.
     - name: a field of an array element is read as a path
       sql: SELECT a[1].b FROM t
       expected_edges:

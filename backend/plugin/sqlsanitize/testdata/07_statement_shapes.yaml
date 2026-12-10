@@ -28,6 +28,24 @@ cases:
     canonical: SELECT a FROM t QUALIFY ROW_NUMBER ( ) OVER ( PARTITION BY t . b ) = ?
     analyzable: SELECT a FROM t QUALIFY ROW_NUMBER() OVER (PARTITION BY t.b) = 0
 
+  # Every other comparison is ordinary syntax, and the engine takes each side of a
+  # PROPERTIES entry as a string: a number there is a statement neither the grammar nor
+  # the engine accepts. Only the QUALIFY clause above makes its comparison's operand an
+  # integer.
+  - name: a properties entry whose comparison holds a string
+    engine: starrocks
+    sql: ALTER TABLE t SET ("replication_num" = "3")
+    text: ALTER TABLE t SET (? = ?)
+    canonical: ALTER TABLE t SET ( ? = ? )
+    analyzable: ALTER TABLE t SET ('?' = '?')
+
+  - name: a create table with properties
+    engine: starrocks
+    sql: CREATE TABLE t (a INT) PROPERTIES ("replication_num" = "3")
+    text: CREATE TABLE t (a INT) PROPERTIES (? = ?)
+    canonical: CREATE TABLE t ( a INT ) PROPERTIES ( ? = ? )
+    analyzable: CREATE TABLE t (a INT) PROPERTIES ('?' = '?')
+
   - name: a window function
     sql: SELECT a, ROW_NUMBER() OVER (PARTITION BY b ORDER BY 1) FROM t
     text: SELECT a, ROW_NUMBER() OVER (PARTITION BY b ORDER BY ?) FROM t

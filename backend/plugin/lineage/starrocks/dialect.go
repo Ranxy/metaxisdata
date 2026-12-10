@@ -57,11 +57,10 @@ func (a *Analyzer) recoverParseError(err error) (*nodes.File, error) {
 	return file, nil
 }
 
-// rewriteQuery cuts every `EXCEPT (...)` list a star carries out of the statement, so
-// the rest parses. What the cut leaves behind is reattached by adoptRewriteDetail, so
-// nothing is reported as unmodelled; a list whose columns cannot be read refuses the
-// whole rewrite, because a statement recovered only in part would answer a different
-// question.
+// rewriteQuery replaces every `EXCEPT (...)` list a star carries with a comment that
+// holds it, so the rest parses. What the comment holds is put back by
+// adoptRewriteDetail; a list whose columns cannot be read refuses the whole rewrite,
+// because a statement recovered only in part would answer a different question.
 //
 //nolint:unparam // the seam's shape is the family's, and this dialect's rewrite drops nothing.
 func rewriteQuery(sql string) (string, string, []textEdit, []gap, bool) {
@@ -74,18 +73,22 @@ func rewriteQuery(sql string) (string, string, []textEdit, []gap, bool) {
 		return "", "", nil, nil, false
 	}
 	var b strings.Builder
-	b.Grow(len(sql))
+	b.Grow(len(sql) + 24*len(lists))
 	edits := make([]textEdit, 0, len(lists))
 	previous := 0
 	for _, list := range lists {
-		if _, ok := starExceptColumns(sql[list.start:list.end]); !ok {
+		names, ok := starExceptColumns(sql[list.start:list.end])
+		if !ok {
 			return "", "", nil, nil, false
 		}
 		_, _ = b.WriteString(sql[previous:list.start])
-		// The list occupies no bytes of the rewritten text, so it stands as a cut at
-		// the offset the star ends at.
+		start := b.Len()
+		_, _ = b.WriteString(" ")
+		_, _ = b.WriteString(starExceptMarker)
+		_, _ = b.WriteString(encodeStarExcept(names))
+		_, _ = b.WriteString("*/")
 		edits = append(edits, textEdit{
-			rewrittenStart: b.Len(),
+			rewrittenStart: start,
 			rewrittenEnd:   b.Len(),
 			originalStart:  list.start,
 			originalEnd:    list.end,
@@ -96,37 +99,29 @@ func rewriteQuery(sql string) (string, string, []textEdit, []gap, bool) {
 	return b.String(), sql, edits, nil, true
 }
 
-// adoptRewriteDetail puts each cut-out `EXCEPT (...)` list back on the star it belongs
-// to. A list directly follows its star, so the star item ends exactly where the cut
-// starts. A star read without its list would expand over the columns the query
-// excludes, so a list that finds no star refuses the statement.
-func adoptRewriteDetail(node nodes.Node, original string, edits []textEdit) bool {
-	if len(edits) == 0 {
-		return true
-	}
-	stars := make(map[int]*nodes.SelectItem, len(edits))
-	for _, edit := range edits {
-		stars[edit.rewrittenStart] = nil
-	}
+// adoptRewriteDetail puts the columns a rewritten list holds back on its star. The
+// marker stands where the list stood, directly after the star, so the star is found by
+// what follows it in the text being parsed rather than by an offset in this tree: a
+// query body omni exposes only as text is parsed again from the rewritten statement,
+// and the marker reaches that parse with the text.
+//
+// A marker this tree does not hold a star for belongs to such a body and is answered
+// there. The alternative — refusing the statement — would cost a view body its whole
+// lineage, and a marker that no parse ever answers cannot suppress a column, because
+// no star is expanded from text that is never read.
+func adoptRewriteDetail(node nodes.Node, text string) bool {
 	nodes.Inspect(node, func(n nodes.Node) bool {
-		if item, ok := n.(*nodes.SelectItem); ok && item.Star {
-			if _, wanted := stars[item.Loc.End]; wanted {
-				stars[item.Loc.End] = item
-			}
+		item, ok := n.(*nodes.SelectItem)
+		if !ok || !item.Star {
+			return true
 		}
-		return true
-	})
-	for _, edit := range edits {
-		item := stars[edit.rewrittenStart]
-		if item == nil {
-			return false
-		}
-		columns, ok := starExceptColumns(original[edit.originalStart:edit.originalEnd])
+		columns, ok := starExclusionAfter(text, item.Loc.End)
 		if !ok {
-			return false
+			return true
 		}
 		item.ExceptColumns = columns
-	}
+		return true
+	})
 	return true
 }
 

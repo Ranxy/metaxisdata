@@ -49,7 +49,8 @@ previous pin happened to read.
 ## What the upgrade made readable
 
 The families that matter to lineage, by engine. Everything here was a parse failure
-before, and every one has a case that asserts its edges.
+before. The shapes that carry lineage have a case asserting their edges; a DDL or
+`EXPLAIN` form no analyzer reads has none, because nothing but a future bump depends on it.
 
 - **PostgreSQL** — a parenthesised query as an INSERT source (`INSERT INTO t ((SELECT 1)
   UNION (SELECT 2))`), `ANY`/`ALL`/`SOME` over an array expression or a subquery,
