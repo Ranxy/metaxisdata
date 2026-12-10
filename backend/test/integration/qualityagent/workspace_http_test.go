@@ -70,19 +70,28 @@ func TestQualityAgentHTTPServerWorkspaceReport(t *testing.T) {
 	require.Empty(t, published.GetToolCalls())
 	conversationSession, err := f.env.Store.EnsureQualityAgentConversation(f.ctx, f.workspaceID, f.agent.ID)
 	require.NoError(t, err)
-	messages, err := f.env.Store.ListQualityAgentTranscriptMessages(f.ctx, &store.FindQualityAgentTranscriptMessage{
-		SessionID: conversationSession.ID,
-		Limit:     200,
-	})
-	require.NoError(t, err)
+	// The card is committed when the publish tool returns; the sentence belongs to
+	// the model turn that follows it, so its row trails the card the owner sees and
+	// the read has to wait for the wake to finish writing it.
 	var closing *store.QualityAgentTranscriptMessage
-	for _, message := range messages {
-		if message.Role == storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT &&
-			message.Content == "published" {
-			closing = message
+	require.Eventually(t, func() bool {
+		closing = nil
+		messages, err := f.env.Store.ListQualityAgentTranscriptMessages(f.ctx, &store.FindQualityAgentTranscriptMessage{
+			SessionID: conversationSession.ID,
+			Limit:     200,
+		})
+		if err != nil {
+			return false
 		}
-	}
-	require.NotNil(t, closing, "the model's closing sentence is recorded")
+		for _, message := range messages {
+			if message.Role == storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT &&
+				message.Content == "published" {
+				closing = message
+			}
+		}
+		return closing != nil
+	}, 60*time.Second, 100*time.Millisecond,
+		"the model's closing sentence is never recorded: %s", f.env.ServerLogs())
 	require.Equal(t, storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL, closing.Audience,
 		"the closing sentence stays internal once the report was published")
 }
