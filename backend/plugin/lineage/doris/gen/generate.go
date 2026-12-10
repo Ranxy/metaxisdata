@@ -111,6 +111,7 @@ var seamIdentifiers = []string{
 	"groupByKeys",
 	"withRecursive",
 	"dialectBinaryOperatorName",
+	"rewriteQuery",
 }
 
 // Output is one generated file, at a path relative to the working directory.
