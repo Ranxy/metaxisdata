@@ -24,12 +24,18 @@ var (
 // "clear column_lineage_version" step is needed.
 //
 // Version 1 was the first value to ship. Version 2 comes with the omni pin that
-// moved the SQL grammar under every analyzer: StarRocks stops parsing the
-// `* EXCEPT` select list, TiDB accepts an unterminated `/*!` and reports no edges
-// for it, a MySQL-family dialect and TiDB disagree about `SOUNDS LIKE`, and the
-// Doris recovery rewrites no longer apply to `WITH RECURSIVE`. Those definitions
-// analyze differently now, sometimes not at all, so what version 1 stored has to
-// be recomputed rather than kept.
+// moved the SQL grammar under every analyzer. What it reads differently, measured
+// against the engines each grammar targets: a parenthesised T-SQL view body parses
+// where it did not, which is the only output change the end-to-end chain shows (a
+// view that stored a failure now stores its columns); StarRocks stops reading
+// `* EXCEPT`; and Doris stops reading a recursive CTE, `QUALIFY` over a window, a
+// table-valued function in FROM, and the `insert()` string function — every one of
+// them a statement the pinned Doris 4.1.4 runs. Statements the engines themselves
+// refuse became parse failures too (TiDB's `SOUNDS LIKE`, MariaDB's `VALUES ROW(…)`),
+// which loses no valid SQL but does change what was stored. Those definitions
+// analyze differently now, sometimes not at all, so what version 1 stored has to be
+// recomputed rather than kept. The per-engine detail is in
+// .agents/docs/omni-grammar-support.md.
 const AnalyzerVersion = "2"
 
 // UnsupportedStatementError reports a *partial* analysis: SQL that parsed but

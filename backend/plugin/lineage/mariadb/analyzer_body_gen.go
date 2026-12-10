@@ -105,11 +105,13 @@ func NewAnalyzer(ctx context.Context, sql string, catalogProvide catalog.Provide
 
 // parseStatement parses the one statement this analyzer is defined for.
 //
-// It recovers from a panic in the dialect's parser. omni's MariaDB and TiDB lexers panic on a
-// `/*!` executable comment that never closes — they splice the comment's inner text with an
-// offset computed past the end of the input — where MySQL's own lexer reports the same input
-// as an unterminated comment. A panic is not a failure a caller can see, and this analyzer
-// promises a hard failure for a statement it cannot parse, so it is turned into one here.
+// It recovers from a panic in the dialect's parser. The guard is defensive now rather
+// than a live path: the previous pin's MariaDB and TiDB lexers panicked on a `/*!`
+// executable comment that never closes, splicing the comment's inner text with an
+// offset computed past the end of the input, and the pinned lexers read every one of
+// those inputs. The guard stays because a panic is not a failure a caller can see and
+// this analyzer promises a hard failure for a statement it cannot parse, so it is the
+// only thing between a future lexer defect and a killed process.
 // See .agents/docs/omni-upstream-defects.md.
 func parseStatement(sql string) (list *nodes.List, err error) {
 	defer func() {

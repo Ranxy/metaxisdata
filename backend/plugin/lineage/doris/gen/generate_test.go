@@ -141,9 +141,9 @@ func TestSeamSelfCheck(t *testing.T) {
 		t.Fatalf("checkSeam on a complete header: %v", err)
 	}
 
-	delete(referenced, "rewriteQuery")
+	delete(referenced, "groupedQuery")
 	err = checkSeam(dir, referenced)
-	if err == nil || !strings.Contains(err.Error(), "no longer use rewriteQuery") {
+	if err == nil || !strings.Contains(err.Error(), "no longer use groupedQuery") {
 		t.Fatalf("checkSeam error = %v, want one naming the unused hook", err)
 	}
 }

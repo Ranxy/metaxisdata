@@ -30,12 +30,19 @@ func newRootScope() *scope.Scope {
 	return root
 }
 
-// recoverParseError tries the rewrites for the shapes omni's grammar rejects
-// while the engine runs them, and reports the failure the statement keeps when
-// none applies. The analyzer reconstructs expression text from its own source,
-// so the rewritten text becomes that source before anything is read.
+// recoverParseError tries the one rewrite the pinned grammar still needs, and
+// reports the failure the statement keeps when it does not apply.
+//
+// Every shape the engine runs that an earlier grammar refused for its own sake —
+// LATERAL VIEW over a derived table, SELECT ... INTO OUTFILE, a mixed VARIANT
+// path, and every view-body form — is now read as written, so their rewrites are
+// gone. What remains is the WITH clause standing before INSERT, UPDATE or DELETE,
+// which the grammar still reads only after the statement it belongs to. A clause
+// the statement reads none of can be dropped, so a statement that failed for an
+// unrelated reason keeps the lineage it would otherwise lose — an `insert(...)`
+// call the grammar takes for a statement keyword, for one.
 func (a *Analyzer) recoverParseError(err error) (*nodes.File, error) {
-	text, original, edits, ok := rewriteQuery(a.sql)
+	text, ok := rewriteWithBeforeDML(a.sql)
 	if !ok {
 		return nil, errors.Wrap(err, "failed to parse Doris SQL")
 	}
@@ -43,8 +50,10 @@ func (a *Analyzer) recoverParseError(err error) (*nodes.File, error) {
 	if parseErr != nil {
 		return nil, errors.Wrap(err, "failed to parse Doris SQL")
 	}
+	// The analyzer reconstructs expression text from its own source, so the
+	// rewritten text becomes that source before anything is read.
 	a.sql = text
-	a.sources = []source{newRewrittenSource(text, original, edits)}
+	a.sources = []source{newSource(text)}
 	return reparsed, nil
 }
 
@@ -178,37 +187,4 @@ func dialectBinaryOperatorName(op nodes.BinaryOp) (string, bool) {
 		return "LOGICAL_XOR", true
 	}
 	return "", false
-}
-
-// rewriteQuery applies each rewrite for a shape omni's grammar rejects while the engine
-// runs it, and reports the text to parse, the text that was written, and the edits that
-// map one onto the other — empty when a rewrite only moved or dropped whole regions,
-// which changes no expression's own text. The rewrites preserve what the statement means
-// — a derived table read once becomes a CTE read once, a result sink carries no lineage —
-// so applying one to a statement that failed for some other reason only helps when the
-// rewritten text parses at all.
-func rewriteQuery(sql string) (string, string, []textEdit, bool) {
-	original, edits := sql, []textEdit(nil)
-	for _, rewrite := range []func(string) (string, bool){rewriteLateralOverDerivedTable, stripIntoOutfile, rewriteWithBeforeDML} {
-		if next, ok := rewrite(sql); ok {
-			sql = next
-		}
-	}
-	// A rewrite that reorders or replaces text has to run before this one: the edits below
-	// are offsets into the text as it stands here, and the original they point at is this
-	// text, so the spelling rewrite has to be the last thing that moves anything.
-	//
-	// Rewriting a spelling into another one is the case that keeps the original text: it is
-	// the only rewrite that changes what an expression says.
-	if text, from, rewritten, ok := rewriteMixedVariantPaths(sql); ok {
-		original, edits, sql = from, rewritten, text
-	}
-	if sql == original {
-		return "", "", nil, false
-	}
-	file, err := parser.Parse(sql)
-	if err != nil || file == nil || len(file.Stmts) != 1 {
-		return "", "", nil, false
-	}
-	return sql, original, edits, true
 }

@@ -116,8 +116,16 @@ func (a *Analyzer) processOtherTableExpr(te nodes.Node) {
 }
 
 // processOtherStatement handles the statement kinds only one grammar models.
-// StarRocks models none of them: its AST has neither COPY INTO nor MERGE INTO.
-func (*Analyzer) processOtherStatement(nodes.Node) {}
+// StarRocks models one of them: SUBMIT TASK wraps the statement that actually
+// writes — an INSERT, a CTAS or a CACHE SELECT — and the engine runs it on the
+// declared schedule, so the wrapped statement is what carries the lineage; the
+// task's own clauses say when it runs, not what it writes. Its AST has neither
+// COPY INTO nor MERGE INTO.
+func (a *Analyzer) processOtherStatement(stmt nodes.Node) {
+	if task, ok := stmt.(*nodes.SubmitTaskStmt); ok && task.Statement != nil {
+		a.dispatch(task.Statement)
+	}
+}
 
 // withRecursive reports whether a WITH clause is recursive. The StarRocks AST
 // carries no such flag, and its grammar accepts no recursive CTE, so a WITH clause
@@ -245,10 +253,4 @@ func (a *Analyzer) groupByKeys(items []nodes.Node) []string {
 		keys = append(keys, a.exprTextOf(item))
 	}
 	return keys
-}
-
-// rewriteQuery reports that no rewrite applies: StarRocks statements are
-// analyzed as written.
-func rewriteQuery(_ string) (string, string, []textEdit, bool) {
-	return "", "", nil, false
 }
