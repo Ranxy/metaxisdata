@@ -312,6 +312,20 @@ cases:
           relation_type: direct
           is_temp: false
 
+    # RETURNING WITH (...) keeps the clause's OLD/NEW options beside its target
+    # list, and the statement returns the list: the options change the names the
+    # list may use, not what it exposes. A clause read through its options, or
+    # taken for an absent one, would expose nothing and drop this lineage.
+    - name: returning options do not hide the clause's target list
+      sql: "WITH ins AS (INSERT INTO t (id, a) VALUES (1, 2) RETURNING WITH (OLD AS o) id) SELECT id FROM ins"
+      expected_edges:
+        - from_table: t
+          from_field: "id"
+          to_table: __result__
+          to_field: "id"
+          relation_type: direct
+          is_temp: true
+
     # The relations an update or a delete reads from are its own, not a nested
     # query's, so its RETURNING list may name them (verified on 16.15). A scope
     # that refused them would drop this lineage.

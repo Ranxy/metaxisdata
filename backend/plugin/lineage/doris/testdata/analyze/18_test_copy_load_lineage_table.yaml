@@ -1,7 +1,16 @@
 name: TestCopyLoadLineage_Table
 cases:
+    # The pinned grammar's COPY INTO takes a stage reference (@stage), not a URI
+    # literal, so the spelling an application writes is a hard parse failure; before the
+    # bump it was analyzed as a whole-file read.
     - name: COPY INTO a table
       sql: COPY INTO t1 FROM 's3://bucket/data'
+      expect_error: true
+      error_contains: "syntax error at or near s3://bucket/data"
+    # The stage spelling the pinned grammar reads; the source is a stage either way, so
+    # the file remains the whole source of the table.
+    - name: COPY INTO a table from a stage
+      sql: COPY INTO t1 FROM @stage
       expected_edges:
         - from_table: __file__
           from_field: '*'
@@ -18,8 +27,15 @@ cases:
           to_field: '*'
           relation_type: direct
           is_temp: false
+    # The pinned LOAD grammar names its column list as a bare parenthesized list after
+    # the data-description clauses, so the COLUMNS (a, b) spelling is a hard parse
+    # failure; the per-column lineage it asserted moves to the case below.
     - name: LOAD with a column list
       sql: LOAD LABEL l1 (DATA INFILE('s3://bucket/f.csv') INTO TABLE t1 COLUMNS (a, b))
+      expect_error: true
+      error_contains: "syntax error at or near ("
+    - name: LOAD with a column list after the data description
+      sql: LOAD LABEL l1 (DATA INFILE('s3://bucket/f.csv') INTO TABLE t1 (a, b))
       expected_edges:
         - from_table: __file__
           from_field: col1
@@ -33,13 +49,9 @@ cases:
           to_field: b
           relation_type: direct
           is_temp: false
+    # The pinned LOAD grammar takes an unqualified target, so a database-qualified one
+    # is a hard parse failure; before the bump the qualified target was read.
     - name: LOAD into a database-qualified table
       sql: LOAD LABEL l1 (DATA INFILE('s3://bucket/f.csv') INTO TABLE db1.t1 COLUMNS (a))
-      expected_edges:
-        - from_table: __file__
-          from_field: col1
-          to_database: db1
-          to_table: t1
-          to_field: a
-          relation_type: direct
-          is_temp: false
+      expect_error: true
+      error_contains: "syntax error at or near ."

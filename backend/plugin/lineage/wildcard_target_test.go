@@ -159,9 +159,13 @@ func TestAWildcardOverAQueryLocalRelationFillsItsDeclaredTargetList(t *testing.T
 			// The exclusion sits between two kept columns, so the entries after it have to
 			// shift: reading the relation's own list instead of its outputs would name
 			// `name` for the second target, which the engine never writes.
+			//
+			// Doris only: StarRocks has no EXCEPT list after a star — `selectItem` in
+			// StarRocks.g4 has none, and the pinned 3.4.10 refuses it — so there is no
+			// StarRocks statement of this shape to analyze.
 			name: "an EXCEPT list over a query-local relation",
 			sql: forDialects("INSERT INTO dst2 (k, full_name) SELECT * EXCEPT (name) FROM (SELECT k, name, x FROM src) d",
-				storepb.Engine_DORIS, storepb.Engine_STARROCKS),
+				storepb.Engine_DORIS),
 			want: []string{"src.k -> dst2.k", "src.x -> dst2.full_name"},
 		},
 	}
@@ -222,7 +226,10 @@ func TestAQueryLocalWildcardKeepsItsOwnExposure(t *testing.T) {
 	requireEdgesOfStatement(t, analyzer, storepb.Engine_MYSQL,
 		"INSERT INTO dst (k, name) SELECT * FROM (SELECT * FROM undescribed) d",
 		[]string{"undescribed.* -> dst.k"})
+	// The wildcard is qualified so that it may follow another select item: MySQL
+	// answers 1064 for a bare `*` that is not the list's first item (omni cites
+	// sql_yacc.yy's select_item_list), and a qualified `d.*` parses anywhere.
 	requireEdgesOfStatement(t, analyzer, storepb.Engine_MYSQL,
-		"INSERT INTO dst3 (x, k, name) SELECT name AS x, * FROM (SELECT * FROM undescribed) d",
+		"INSERT INTO dst3 (x, k, name) SELECT name AS x, d.* FROM (SELECT * FROM undescribed) d",
 		[]string{"undescribed.* -> dst3.k", "undescribed.* -> dst3.x"})
 }

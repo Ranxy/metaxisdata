@@ -2,7 +2,7 @@
 // MariaDB packages.
 //
 // The three analyzers differ only in their header: the package clause, the omni
-// AST and parser import paths, the engine they register and two dialect hooks.
+// AST and parser import paths, the engine they register and the dialect hooks.
 // The traversal below the sentinel in ../analyzer.go is identical, so it is
 // kept in that one file and copied from it, instead of being maintained three
 // times and checked for drift after the fact. Run

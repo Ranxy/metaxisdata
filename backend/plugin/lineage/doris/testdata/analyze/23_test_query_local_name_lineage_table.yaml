@@ -163,17 +163,13 @@ cases:
           to_field: elem
           relation_type: direct
           is_temp: true
-    # Doris gives a table-valued function in FROM no column list, so it exposes
-    # the column its own name gives it; the alias still resolves it.
+    # The pinned grammar takes a FROM table function's arguments as property items, so a
+    # column argument is a hard parse failure; before the bump the relation exposed the
+    # column the function's own name gives it.
     - name: a table-valued function keeps its output name
       sql: SELECT u.unnest FROM t, unnest(t.arr) AS u
-      expected_edges:
-        - from_table: t
-          from_field: arr
-          to_table: __result__
-          to_field: unnest
-          relation_type: direct
-          is_temp: true
+      expect_error: true
+      error_contains: "syntax error at or near ."
     # A literal-only generator builds rows from nothing this analysis can name,
     # so the wildcard over it reports no lineage at all — and reports no gap
     # either, because there is no source it failed to resolve.

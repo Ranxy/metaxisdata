@@ -165,6 +165,8 @@ cases:
           transformations:
             - operation: JOIN
               condition: USING(dept_id)
+    # The pinned grammar has no NATURAL join, so the statement is a hard parse failure;
+    # before the bump the coalesced column was read from both relations.
     - name: a coalesced NATURAL JOIN column comes from both sides
       sql: SELECT id FROM a NATURAL JOIN b
       catalog:
@@ -175,19 +177,8 @@ cases:
             b:
                 - id
                 - y
-      expected_edges:
-        - from_table: a
-          from_field: id
-          to_table: __result__
-          to_field: id
-          relation_type: direct
-          is_temp: true
-        - from_table: b
-          from_field: id
-          to_table: __result__
-          to_field: id
-          relation_type: direct
-          is_temp: true
+      expect_error: true
+      error_contains: "syntax error at or near NATURAL"
     - name: a CTE body keeps both owners of a coalesced column
       sql: WITH c AS (SELECT dept_id FROM employees e JOIN departments d USING (dept_id)) SELECT dept_id FROM c
       catalog:

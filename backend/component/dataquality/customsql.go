@@ -94,6 +94,15 @@ func validateMySQLCustomSQL(statement string) (err error) {
 	if !ok {
 		return invalidConfig("custom SQL must be a single SELECT or WITH ... SELECT, got %s", mysqlStatementName(list.Items[0]))
 	}
+	// A bare TABLE or VALUES statement is a query primary: this pin parses it into a
+	// SelectStmt carrying it, where the previous one returned a statement node of its
+	// own. The contract accepts a SELECT list, so both stay refused.
+	if selectStmt.TableSource != nil {
+		return invalidConfig("custom SQL must be a single SELECT or WITH ... SELECT, got TABLE")
+	}
+	if selectStmt.ValuesSource != nil {
+		return invalidConfig("custom SQL must be a single SELECT or WITH ... SELECT, got VALUES")
+	}
 	if selectStmt.Into != nil {
 		return invalidConfig("custom SQL must not write its result: SELECT ... INTO is not allowed")
 	}
@@ -314,8 +323,6 @@ func mysqlStatementName(node mysqlast.Node) string {
 		return "DELETE"
 	case *mysqlast.CreateTableStmt, *mysqlast.CreateViewStmt, *mysqlast.DropTableStmt:
 		return "DDL"
-	case *mysqlast.TableStmt:
-		return "TABLE"
 	case *mysqlast.CallStmt:
 		return "CALL"
 	default:

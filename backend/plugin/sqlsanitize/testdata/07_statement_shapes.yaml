@@ -18,6 +18,16 @@ cases:
     text: WITH recent AS (SELECT id FROM orders WHERE created_at > ?) SELECT * FROM recent
     canonical: WITH recent AS ( SELECT id FROM orders WHERE created_at > ? ) SELECT * FROM recent
 
+  # StarRocks models QUALIFY as `selectItem comparisonOperator INTEGER_VALUE`, so the
+  # literal its comparison holds is an integer and the placeholder there is analyzable as
+  # one.
+  - name: a qualify clause in starrocks
+    engine: starrocks
+    sql: SELECT a FROM t QUALIFY ROW_NUMBER() OVER (PARTITION BY t.b) = 1
+    text: SELECT a FROM t QUALIFY ROW_NUMBER() OVER (PARTITION BY t.b) = ?
+    canonical: SELECT a FROM t QUALIFY ROW_NUMBER ( ) OVER ( PARTITION BY t . b ) = ?
+    analyzable: SELECT a FROM t QUALIFY ROW_NUMBER() OVER (PARTITION BY t.b) = 0
+
   - name: a window function
     sql: SELECT a, ROW_NUMBER() OVER (PARTITION BY b ORDER BY 1) FROM t
     text: SELECT a, ROW_NUMBER() OVER (PARTITION BY b ORDER BY ?) FROM t

@@ -2,7 +2,7 @@
 //
 // The traversal in analyzer_body_gen.go is generated from the MySQL analyzer in
 // backend/plugin/lineage/mysql; this file holds what is TiDB's own — the omni
-// parser it is built on, the engine it registers and the two hooks the shared
+// parser it is built on, the engine it registers and the hooks the shared
 // traversal varies by. Edit the traversal in the MySQL file and run
 // `go generate ./backend/plugin/lineage/mysql`.
 //
@@ -38,12 +38,40 @@ func Registration() lineage.EngineRegistration {
 	}
 }
 
-// valuesQueryPrimary returns the VALUES query primary of a select statement. This
-// dialect's AST has no field for the form — omni models a VALUES row set only as a
-// standalone statement here — so a `VALUES` primary in a derived table or a set
-// operation stays unrepresentable. See .agents/docs/omni-upstream-defects.md.
-func valuesQueryPrimary(*nodes.SelectStmt) *nodes.ValuesStmt {
-	return nil
+// insertCTEs, updateCTEs and deleteCTEs return the WITH clause a DML statement
+// carries. This dialect's AST holds one on each of them, where MySQL's parser
+// drops the clause and MariaDB's rejects the statement.
+func insertCTEs(stmt *nodes.InsertStmt) []*nodes.CommonTableExpr {
+	return stmt.CTEs
+}
+
+func updateCTEs(stmt *nodes.UpdateStmt) []*nodes.CommonTableExpr {
+	return stmt.CTEs
+}
+
+func deleteCTEs(stmt *nodes.DeleteStmt) []*nodes.CommonTableExpr {
+	return stmt.CTEs
+}
+
+// valuesQueryPrimary returns the VALUES query primary of a select statement
+// (`SELECT * FROM (VALUES ROW(1)) v`), or nil when the statement has none. This
+// dialect's AST models the form as a field of SelectStmt.
+func valuesQueryPrimary(stmt *nodes.SelectStmt) *nodes.ValuesStmt {
+	return stmt.ValuesSource
+}
+
+// groupByExpressions returns the GROUP BY items of a query specification as
+// expressions. This dialect shares ORDER BY's item type, whose expression is
+// .Expr; the direction it carries is not part of a grouping key.
+func groupByExpressions(stmt *nodes.SelectStmt) []nodes.ExprNode {
+	exprs := make([]nodes.ExprNode, 0, len(stmt.GroupBy))
+	for _, item := range stmt.GroupBy {
+		if item == nil {
+			continue
+		}
+		exprs = append(exprs, item.Expr)
+	}
+	return exprs
 }
 
 // rowAliasNames returns the row alias an INSERT's VALUES row declares together
@@ -52,4 +80,25 @@ func valuesQueryPrimary(*nodes.SelectStmt) *nodes.ValuesStmt {
 // the statement declares none.
 func rowAliasNames(stmt *nodes.InsertStmt) (string, []string) {
 	return stmt.RowAlias, stmt.ColAliases
+}
+
+// jsonTableSource reports that TiDB's AST has no JSON_TABLE table expression, so
+// the shared traversal has nothing to register for one. TiDB v8.5.5 has no such
+// form either, so the parser cannot produce a statement that reaches this hook.
+func jsonTableSource(nodes.TableExpr) (string, []string, nodes.ExprNode, bool) {
+	return "", nil, nil, false
+}
+
+// dialectBinaryOperatorName maps the binary operators this dialect's AST can
+// represent and the shared switch does not name: TiDB has the two JSON operators
+// but no SOUNDS LIKE.
+func dialectBinaryOperatorName(op nodes.BinaryOp) (string, bool) {
+	switch op {
+	case nodes.BinOpJsonExtract:
+		return "JSON_EXTRACT", true
+	case nodes.BinOpJsonUnquote:
+		return "JSON_UNQUOTE", true
+	default:
+		return "", false
+	}
 }

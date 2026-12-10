@@ -63,7 +63,7 @@ func TestTargetsCoversEveryZeroRelationWrite(t *testing.T) {
 		{"mssql three part name", storepb.Engine_MSSQL, "INSERT INTO db1.dbo.t (a) VALUES (1)", "db1.dbo.t", false},
 		{"mssql constant select", storepb.Engine_MSSQL, "INSERT INTO t (a) SELECT 1", "t", false},
 		{"mssql default values", storepb.Engine_MSSQL, "INSERT INTO t DEFAULT VALUES", "t", false},
-		{"mssql merge insert of a constant", storepb.Engine_MSSQL, "MERGE INTO tgt USING src ON src.id = 1 WHEN NOT MATCHED THEN INSERT (a) VALUES (1)", "tgt", false},
+		{"mssql merge insert of a constant", storepb.Engine_MSSQL, "MERGE INTO tgt USING src ON src.id = 1 WHEN NOT MATCHED THEN INSERT (a) VALUES (1);", "tgt", false},
 		{"mssql select into a constant", storepb.Engine_MSSQL, "SELECT 1 AS x INTO t2", "t2", false},
 		{"mssql select into a qualified table", storepb.Engine_MSSQL, "SELECT 1 INTO db1.dbo.t2", "db1.dbo.t2", false},
 		{"mssql bare delete", storepb.Engine_MSSQL, "DELETE FROM t", "t", false},
@@ -108,7 +108,7 @@ func TestTargetsIsOnlyAskedWhenTheAnalysisIsEmpty(t *testing.T) {
 		{"doris delete by column", storepb.Engine_DORIS, "DELETE FROM t WHERE a = 1"},
 		{"mssql update", storepb.Engine_MSSQL, "UPDATE t SET a = 1 WHERE b = 2"},
 		{"mssql delete by column", storepb.Engine_MSSQL, "DELETE FROM t WHERE a = 1"},
-		{"mssql merge update", storepb.Engine_MSSQL, "MERGE INTO tgt AS t USING src AS s ON t.id = s.id WHEN MATCHED THEN UPDATE SET t.a = 1"},
+		{"mssql merge update", storepb.Engine_MSSQL, "MERGE INTO tgt AS t USING src AS s ON t.id = s.id WHEN MATCHED THEN UPDATE SET t.a = 1;"},
 		{"mssql bulk insert", storepb.Engine_MSSQL, "BULK INSERT t FROM 'file.csv' WITH (FIELDTERMINATOR = ',')"},
 		{"mssql select into", storepb.Engine_MSSQL, "SELECT a INTO t2 FROM t1"},
 	}

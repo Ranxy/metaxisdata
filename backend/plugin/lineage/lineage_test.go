@@ -96,40 +96,25 @@ func TestScriptStatementsDoNotShareScope(t *testing.T) {
 }
 
 // TestUnmodelledStatementIsAGapBesideTheOthers pins the error taxonomy the
-// engines now share: a statement shape an analyzer does not model is a gap beside
-// the edges the other statements produced, never a failure that discards them.
-// StarRocks used to fail the whole script on a MERGE while PostgreSQL reported
-// the same gap, which made "the runner keeps the lineage and records the gap" or
-// "the runner clears the lineage" depend on the engine.
+// engines share: a statement shape an analyzer does not model is a gap beside the
+// edges the other statements produced, never a failure that discards them.
+//
+// PostgreSQL is where this can be pinned: the pinned grammar models MERGE and the
+// analyzer reports the shape as a gap. StarRocks has no MERGE statement to report
+// any more — the pinned grammar has no rule for one and the pinned 3.4.10 server
+// rejects it — so a MERGE fails a StarRocks script at the parser, which is pinned
+// in the starrocks package and recorded in .agents/docs/omni-upstream-defects.md.
 func TestUnmodelledStatementIsAGapBesideTheOthers(t *testing.T) {
 	t.Parallel()
 
-	for _, tc := range []struct {
-		engine storepb.Engine
-		merge  string
-	}{
-		{
-			engine: storepb.Engine_POSTGRES,
-			merge:  "MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN UPDATE SET a = s.a",
-		},
-		{
-			engine: storepb.Engine_STARROCKS,
-			merge:  "MERGE INTO t1 USING t2 ON t1.id = t2.id WHEN MATCHED THEN UPDATE SET t1.name = t2.tag",
-		},
-	} {
-		t.Run(tc.engine.String(), func(t *testing.T) {
-			t.Parallel()
+	relations, err := analyzer.Analyze(context.Background(), storepb.Engine_POSTGRES,
+		"SELECT a FROM t1; MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN UPDATE SET a = s.a")
 
-			relations, err := analyzer.Analyze(context.Background(), tc.engine,
-				"SELECT a FROM t1; "+tc.merge)
-
-			var unsupported *lineage.UnsupportedStatementError
-			require.ErrorAs(t, err, &unsupported, "a MERGE has to be reported, not silently skipped")
-			require.Contains(t, unsupported.Error(), "MERGE")
-			require.True(t, hasScriptEdge(relations, "t1", "a", model.ResultTableName, "a"),
-				"the other statement's edge must survive: %s", testutil.FormatRelations(relations))
-		})
-	}
+	var unsupported *lineage.UnsupportedStatementError
+	require.ErrorAs(t, err, &unsupported, "a MERGE has to be reported, not silently skipped")
+	require.Contains(t, unsupported.Error(), "MERGE")
+	require.True(t, hasScriptEdge(relations, "t1", "a", model.ResultTableName, "a"),
+		"the other statement's edge must survive: %s", testutil.FormatRelations(relations))
 }
 
 // TestScriptParseErrorFailsWhole pins that a script whose text does not parse

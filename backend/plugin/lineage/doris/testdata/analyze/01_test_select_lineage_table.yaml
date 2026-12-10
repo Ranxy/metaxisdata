@@ -1,5 +1,14 @@
 name: TestSelectLineage_Table
 cases:
+    - name: a stray trailing separator still analyzes the one statement
+      sql: SELECT users.id FROM users;;
+      expected_edges:
+        - from_table: users
+          from_field: id
+          to_table: __result__
+          to_field: id
+          relation_type: direct
+          is_temp: true
     - name: simple select with qualified columns
       sql: SELECT users.id, users.name FROM users
       expected_edges:

@@ -154,13 +154,12 @@ func (a *Analyzer) AnalyzeRelations() ([]model.ColumnRelation, error) {
 
 	switch stmt := list.Items[0].(type) {
 	case *nodes.SelectStmt:
+		// A SELECT, a TABLE statement, a VALUES statement, a set operation and a
+		// parenthesized query all arrive here; processSelectStatement routes each
+		// query primary to its own traversal.
 		a.processSelectStatement(stmt)
-	case *nodes.TableStmt:
-		a.processTableStmt(stmt)
-	case *nodes.ValuesStmt:
-		a.processValuesStatement(stmt)
 	case *nodes.InsertStmt:
-		if !a.skipLeadingWith("INSERT") {
+		if a.processLeadingWith("INSERT", insertCTEs(stmt)) {
 			a.processInsertStatement(stmt)
 		}
 	case *nodes.CreateTableStmt:
@@ -170,11 +169,11 @@ func (a *Analyzer) AnalyzeRelations() ([]model.ColumnRelation, error) {
 	case *nodes.AlterViewStmt:
 		a.processAlterView(stmt)
 	case *nodes.UpdateStmt:
-		if !a.skipLeadingWith("UPDATE") {
+		if a.processLeadingWith("UPDATE", updateCTEs(stmt)) {
 			a.processUpdateStatement(stmt)
 		}
 	case *nodes.DeleteStmt:
-		if !a.skipLeadingWith("DELETE") {
+		if a.processLeadingWith("DELETE", deleteCTEs(stmt)) {
 			a.processDeleteStatement(stmt)
 		}
 	case *nodes.LoadDataStmt:
@@ -194,19 +193,24 @@ func (a *Analyzer) AnalyzeRelations() ([]model.ColumnRelation, error) {
 	return a.edges.Edges(), nil
 }
 
-// skipLeadingWith reports whether a DML statement is prefixed with a WITH clause,
-// and records the gap when it is. omni parses such statements but its
-// InsertStmt/UpdateStmt/DeleteStmt carry no CTEs, so the WITH clause is dropped and
-// the CTE name would be treated as a real table — a wrong edge is worse than a
-// reported gap, so the statement is not analyzed. The note is what keeps the skip
-// from reading as "this statement has no lineage" (see .agents/docs/omni-upstream-defects.md).
-func (a *Analyzer) skipLeadingWith(statement string) bool {
+// processLeadingWith processes the WITH clause a DML statement carries, and
+// reports whether the statement can be analyzed. A dialect whose AST holds the
+// clause is analyzed normally. One whose AST does not has had the clause dropped by
+// its parser, and the CTE name would then be treated as a real table — a wrong edge
+// is worse than a reported gap, so such a statement is not analyzed. The note is
+// what keeps the skip from reading as "this statement has no lineage" (see
+// .agents/docs/omni-upstream-defects.md).
+func (a *Analyzer) processLeadingWith(statement string, ctes []*nodes.CommonTableExpr) bool {
+	if len(ctes) > 0 {
+		a.processCTEs(ctes)
+		return true
+	}
 	if !hasLeadingWith(a.sql) {
-		return false
+		return true
 	}
 	a.diagnostics.NotModelled("WITH before "+statement,
 		"the parser drops the CTE, so its sources cannot be resolved")
-	return true
+	return false
 }
 
 // hasLeadingWith reports whether sql starts with a WITH clause, skipping leading
@@ -408,6 +412,12 @@ func (a *Analyzer) processQuerySpecification(stmt *nodes.SelectStmt) {
 		a.generateEdges(sp)
 		return
 	}
+	if stmt.TableSource != nil {
+		// A TABLE query primary (`TABLE t`, and `INSERT INTO d (a) TABLE s`) is a
+		// whole-table select, so its output is the table's every column.
+		a.processTableStmt(stmt.TableSource)
+		return
+	}
 	previousWindows := a.namedWindows
 	a.namedWindows = namedWindowsOf(stmt.WindowClause)
 	defer func() { a.namedWindows = previousWindows }()
@@ -416,7 +426,7 @@ func (a *Analyzer) processQuerySpecification(stmt *nodes.SelectStmt) {
 	// value reaching any output column, so it is recorded as an influence on the
 	// statement's target rows rather than on a column.
 	a.collectPredicates(stmt.Where, sp, model.NewFilterTransformation(a.exprTextOf(stmt.Where)), false)
-	a.processSelectItemList(stmt.TargetList, sp, a.groupByKeys(stmt.GroupBy))
+	a.processSelectItemList(stmt.TargetList, sp, a.groupByKeys(stmt))
 	// HAVING is the one clause that may name a select-list alias, so it resolves
 	// one before falling back to the scope.
 	a.collectPredicates(stmt.Having, sp, model.NewFilterTransformation(a.exprTextOf(stmt.Having)), true)
@@ -428,7 +438,8 @@ func (a *Analyzer) processQuerySpecification(stmt *nodes.SelectStmt) {
 // stays "1" and an alias stays the alias, because that is what the query wrote.
 // GROUP BY ... WITH ROLLUP has no representation here; the flag is not part of a
 // key list.
-func (a *Analyzer) groupByKeys(items []nodes.ExprNode) []string {
+func (a *Analyzer) groupByKeys(stmt *nodes.SelectStmt) []string {
+	items := groupByExpressions(stmt)
 	if len(items) == 0 {
 		return nil
 	}
@@ -717,31 +728,31 @@ func (a *Analyzer) processTableExpr(te nodes.TableExpr) {
 		a.processTableExpr(t.Right)
 	case *nodes.SubqueryExpr:
 		a.processDerivedTable(t)
-	case *nodes.JsonTableExpr:
-		a.processJSONTable(t)
 	default:
-		// Function-in-FROM and other table expressions carry no lineage.
+		// A table function is a variation point: the dialect whose parser
+		// produces a JSON_TABLE reports its columns here, and function-in-FROM
+		// and every other table expression carry no lineage.
+		a.processJSONTable(t)
 	}
 }
 
-// processJsonTable registers JSON_TABLE in FROM as a query-local relation. Its
+// processJSONTable registers JSON_TABLE in FROM as a query-local relation. Its
 // columns are the ones the COLUMNS clause declares and every value is extracted
 // from the JSON document expression, so the columns that expression reads are the
 // source of each of them: `SELECT * FROM t, JSON_TABLE(t.doc, '$[*]' COLUMNS (x
 // INT PATH '$.x')) jt` reports `t.doc`.
-func (a *Analyzer) processJSONTable(jt *nodes.JsonTableExpr) {
-	if jt == nil {
+func (a *Analyzer) processJSONTable(te nodes.TableExpr) {
+	alias, columns, doc, isJSONTable := jsonTableSource(te)
+	if !isJSONTable {
 		return
 	}
-	alias := jt.Alias
 	if alias == "" {
 		alias = "json_table"
 	}
 	sp := a.currentScope()
-	columns := jsonTableColumnNames(jt.Columns)
 	var sources []scope.ColumnRef
-	if jt.Expr != nil {
-		sources = a.collectExprColumns(jt.Expr, sp)
+	if doc != nil {
+		sources = a.collectExprColumns(doc, sp)
 	}
 	lineage := make([]model.ColumnRelation, 0, len(columns)*len(sources))
 	for _, column := range columns {
@@ -773,20 +784,6 @@ func (a *Analyzer) processJSONTable(jt *nodes.JsonTableExpr) {
 	}
 	scope.AttachTempColumnLookup(tableRef, columns)
 	sp.AddTable(tableRef)
-}
-
-// jsonTableColumnNames collects the names a COLUMNS clause declares, including the
-// ones a NESTED PATH contributes.
-func jsonTableColumnNames(columns []*nodes.JsonTableColumn) []string {
-	out := make([]string, 0, len(columns))
-	for _, col := range columns {
-		if col == nil || col.Name == "" {
-			continue
-		}
-		out = append(out, col.Name)
-		out = append(out, jsonTableColumnNames(col.NestedCols)...)
-	}
-	return out
 }
 
 // processSingleTableRef adds a base table or CTE reference to the current scope.
@@ -1119,21 +1116,12 @@ func (a *Analyzer) processInsertStatement(stmt *nodes.InsertStmt) {
 
 	switch {
 	case stmt.Select != nil:
+		// INSERT ... SELECT, INSERT ... (query), and INSERT ... TABLE t, which the
+		// parser hands over as a select whose TableSource is the table.
 		previous := a.realTarget
 		a.realTarget = true
 		a.processSelectStatement(stmt.Select)
 		a.realTarget = previous
-	case stmt.TableSource != nil && stmt.TableSource.Table != nil:
-		// INSERT ... TABLE t is INSERT ... SELECT * FROM t.
-		tr := stmt.TableSource.Table
-		alias := tr.Alias
-		if alias == "" {
-			alias = tr.Name
-		}
-		tableRef := &scope.TableRef{Schema: tr.Schema, Table: tr.Name, Alias: alias}
-		a.attachColumnLookup(tableRef)
-		a.currentScope().AddTable(tableRef)
-		a.processStar(a.currentScope())
 	case len(stmt.Values) > 0:
 		// A VALUES row can hold a subquery, and what it selects is a source of the
 		// column it is written into. Each row derives the same columns, so they
@@ -1155,17 +1143,6 @@ func (a *Analyzer) processInsertStatement(stmt *nodes.InsertStmt) {
 	if !stmt.IsReplace && len(stmt.OnDuplicateKey) > 0 {
 		a.processInsertUpdateList(stmt, targetSchema, targetTable, targetColumns)
 	}
-}
-
-// processValuesStatement processes a standalone VALUES statement. Its rows are the
-// statement's output, so a value that reads a subquery becomes lineage of the
-// column that row produces.
-func (a *Analyzer) processValuesStatement(stmt *nodes.ValuesStmt) {
-	if stmt == nil {
-		return
-	}
-	a.processValuesRows(stmt.Rows)
-	a.generateEdges(a.currentScope())
 }
 
 // processSetList records what each assignment of an `INSERT ... SET` writes, the
@@ -2008,14 +1985,8 @@ func binaryOperatorName(op nodes.BinaryOp) (string, bool) {
 		return "NULL_SAFE_EQUALS", true
 	case nodes.BinOpAssign:
 		return "ASSIGN", true
-	case nodes.BinOpJsonExtract:
-		return "JSON_EXTRACT", true
-	case nodes.BinOpJsonUnquote:
-		return "JSON_UNQUOTE", true
-	case nodes.BinOpSoundsLike:
-		return "SOUNDS_LIKE", true
 	default:
-		return "", false
+		return dialectBinaryOperatorName(op)
 	}
 }
 
@@ -2178,15 +2149,17 @@ func columnNames(refs []*nodes.ColumnRef) []string {
 	return out
 }
 
-// loadDataTargetColumns extracts LOAD DATA target columns. omni surfaces user
-// variables (`@name`) as ColumnRefs in the target list; they are not table
-// columns, so they are filtered out.
-func loadDataTargetColumns(refs []*nodes.ColumnRef) []string {
-	out := make([]string, 0, len(refs))
-	for _, r := range refs {
-		if r != nil && r.Column != "" && !strings.HasPrefix(r.Column, "@") {
-			out = append(out, r.Column)
+// loadDataTargetColumns extracts LOAD DATA target columns. A target list entry is
+// a column reference or a user variable (`@name`), and a user variable is not a
+// table column, so only the references are kept.
+func loadDataTargetColumns(entries []nodes.ExprNode) []string {
+	out := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		ref, ok := entry.(*nodes.ColumnRef)
+		if !ok || ref == nil || ref.Column == "" {
+			continue
 		}
+		out = append(out, ref.Column)
 	}
 	return out
 }

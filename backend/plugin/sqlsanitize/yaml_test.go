@@ -420,13 +420,13 @@ func requireTokenizedOutput(t *testing.T, where string, engine storepb.Engine, t
 	cursor := 0
 	for _, s := range spans {
 		gap := text[cursor:s.loc]
-		require.Equalf(t, "", strings.TrimSpace(stripComments(engine, gap)),
-			"%s: %q is not a token, a comment or whitespace", where, gap)
+		_, ok := stripComments(engine, gap)
+		require.Truef(t, ok, "%s: %q is not a token, a comment or whitespace", where, gap)
 		cursor = s.end
 	}
 	tail := text[cursor:]
-	require.Equalf(t, "", strings.TrimSpace(stripComments(engine, tail)),
-		"%s: %q follows the last token", where, tail)
+	_, ok := stripComments(engine, tail)
+	require.Truef(t, ok, "%s: %q follows the last token", where, tail)
 }
 
 func oneLine(s string) string {

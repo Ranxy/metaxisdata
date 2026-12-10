@@ -31,14 +31,18 @@ cases:
     text: SELECT a FROM t WHERE b = ?
     canonical: SELECT a FROM t WHERE b = ?
 
-  - name: a hash comment in the mysql family
-    engine: [mysql, starrocks, doris]
+  # `#` is a line comment in MySQL alone: StarRocks has no rule for it and drops the byte
+  # the way its server does, so the word after it is a token and the gap between them holds
+  # a byte no rule of this package classified; Doris reports it as a lex error. Both are
+  # refused, in 08_refusals.yaml.
+  - name: a hash comment in mysql
+    engine: mysql
     sql: "SELECT a # hash\nFROM t"
     text: "SELECT a \nFROM t"
     canonical: SELECT a FROM t
 
-  - name: a hash comment at the end of the statement
-    engine: [mysql, starrocks, doris]
+  - name: a hash comment at the end of the statement in mysql
+    engine: mysql
     sql: "SELECT a FROM t # hidden"
     text: SELECT a FROM t
     canonical: SELECT a FROM t
@@ -80,13 +84,21 @@ cases:
     text: SELECT ? */ AS c
     canonical: SELECT ? * / AS c
 
-  # StarRocks and Doris end a block comment at the first `*/` too, but read the outer close as
-  # one token, so its canonical form keeps the pair together.
-  - name: a nested block comment in starrocks and doris
-    engine: [starrocks, doris]
+  # StarRocks ends a block comment at the first `*/` and reads the outer close as one
+  # token, so its canonical form keeps the pair together.
+  - name: a nested block comment in starrocks
+    engine: starrocks
     sql: SELECT 1 /* a /* b */ */ AS c
     text: SELECT ? */ AS c
     canonical: SELECT ? */ AS c
+
+  # Doris nests a block comment — BRACKETED_COMMENT closes each `/*` with its own `*/` —
+  # so the whole spelling is one comment and only the spaces around it survive.
+  - name: a nested block comment in doris
+    engine: doris
+    sql: SELECT 1 /* a /* b */ */ AS c
+    text: SELECT ?   AS c
+    canonical: SELECT ? AS c
 
   - name: an optimizer hint is a comment in the mysql family and postgres
     engine: [mysql, postgres]
@@ -109,6 +121,9 @@ cases:
     text: SELECT /*+ SET_VAR(query_timeout=?) */ a FROM t
     canonical: SELECT /*+ SET_VAR ( query_timeout = ? ) */ a FROM t
 
+  # A MySQL executable comment's body is code, and the lexer now hands back its tokens in
+  # place; the `/*!` opener and the `*/` closer are not tokens, so no rule here can rebuild
+  # the statement and it is refused rather than stored with one of the two dropped.
   - name: a mysql executable comment is refused
     engine: mysql
     sql: SELECT /*! STRAIGHT_JOIN */ a FROM t

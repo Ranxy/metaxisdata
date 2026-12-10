@@ -94,10 +94,17 @@ cases:
     text: SELECT ? AS n
     canonical: SELECT ? AS n
 
-  # The tokenizer splits `1_000` after the first digit in the MySQL family, StarRocks and
-  # Doris, and keeps it as one token in PostgreSQL, so the two stored forms differ.
-  - name: a digit separator in the mysql family
-    engine: [mysql, starrocks, doris]
+  # The MySQL family and StarRocks read `1_000` as one DIGIT_IDENTIFIER — a name, not a
+  # number — so nothing is rewritten there. Doris still splits it after the first digit,
+  # and PostgreSQL keeps one numeric literal.
+  - name: a digit separator in the mysql family and starrocks
+    engine: [mysql, starrocks]
+    sql: SELECT 1_000 AS n
+    text: SELECT 1_000 AS n
+    canonical: SELECT 1_000 AS n
+
+  - name: a digit separator in doris
+    engine: doris
     sql: SELECT 1_000 AS n
     text: SELECT ?_000 AS n
     canonical: SELECT ? _000 AS n
@@ -169,10 +176,13 @@ cases:
     text: SELECT a FROM t WHERE b = ? AND c = ?
     canonical: SELECT a FROM t WHERE b = ? AND c = ?
 
+  # LIMIT and OFFSET take an integer, so the placeholders there are analyzable as numbers
+  # rather than as string literals.
   - name: a limit and an offset
     sql: SELECT a FROM t LIMIT 10 OFFSET 20
     text: SELECT a FROM t LIMIT ? OFFSET ?
     canonical: SELECT a FROM t LIMIT ? OFFSET ?
+    analyzable: SELECT a FROM t LIMIT 0 OFFSET 0
 
   - name: the mysql comma limit form
     engine: [mysql, starrocks, doris]

@@ -130,14 +130,19 @@ func BenchmarkSanitizeLayers(b *testing.B) {
 			spans := tokenSpans(engine, shape.sql)
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
-				if text := strings.TrimSpace(rewriteLiterals(engine, shape.sql, spans)); text == "" {
+				raw, ok := rewriteLiterals(engine, shape.sql, spans)
+				if text := strings.TrimSpace(raw); !ok || text == "" {
 					b.Fatal("no text")
 				}
 			}
 		})
 		b.Run(shape.name+"/canonical", func(b *testing.B) {
 			spans := tokenSpans(engine, shape.sql)
-			text := strings.TrimSpace(rewriteLiterals(engine, shape.sql, spans))
+			raw, ok := rewriteLiterals(engine, shape.sql, spans)
+			if !ok {
+				b.Fatal("unclassifiable gap")
+			}
+			text := strings.TrimSpace(raw)
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
 				if canonical := canonicalForm(engine, text); canonical == "" {
@@ -147,7 +152,11 @@ func BenchmarkSanitizeLayers(b *testing.B) {
 		})
 		b.Run(shape.name+"/analyzable", func(b *testing.B) {
 			spans := tokenSpans(engine, shape.sql)
-			text := strings.TrimSpace(rewriteLiterals(engine, shape.sql, spans))
+			raw, ok := rewriteLiterals(engine, shape.sql, spans)
+			if !ok {
+				b.Fatal("unclassifiable gap")
+			}
+			text := strings.TrimSpace(raw)
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
 				if analyzable := Analyzable(engine, text); analyzable == "" {

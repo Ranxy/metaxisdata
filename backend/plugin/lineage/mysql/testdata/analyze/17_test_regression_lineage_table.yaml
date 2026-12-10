@@ -644,19 +644,30 @@ cases:
             - operation: FUNCTION
               function_name: COVER
 
-    - name: unknown window function is a window
-      sql: SELECT my_udf(x) OVER () AS a FROM t
+    # The OVER clause, not the function's name, is what makes a call a window: no
+    # aggregate is involved. omni's parsers now reject `OVER` on a function that is
+    # neither a dedicated window function nor an aggregate, as MySQL's grammar does
+    # (sql_yacc.yy), so the unknown-function spelling above is unreachable rather
+    # than untested and the case below pins the strictness instead.
+    - name: an OVER clause makes a call a window
+      sql: SELECT ROW_NUMBER() OVER (PARTITION BY y) AS rn FROM t
       expected_edges:
         - from_table: t
-          from_field: x
+          from_field: y
           to_table: __result__
-          to_field: a
+          to_field: rn
           relation_type: indirect
           has_transform: true
           is_temp: true
           transformations:
             - operation: WINDOW
-              function_name: MY_UDF
+              function_name: ROW_NUMBER
+              partition_by: [y]
+
+    - name: OVER on a function that is not a window function is a parse failure
+      sql: SELECT my_udf(x) OVER () AS a FROM t
+      expect_error: true
+      error_contains: 'syntax error at or near "OVER"'
 
     - name: windowed aggregate is a window with clauses
       sql: SELECT SUM(x) OVER (PARTITION BY y ORDER BY z) AS s FROM t

@@ -6,7 +6,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/Ranxy/metaxisdata/backend/plugin/lineage"
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/scope"
 
 	nodes "github.com/bytebase/omni/starrocks/ast"
@@ -106,20 +105,18 @@ func TestInferredColumnAlias(t *testing.T) {
 	}
 }
 
-// TestUnmodelledStatementsAreGaps pins that a statement shape this phase does not
-// handle yet is reported as a gap beside the edges, never as a wrong result and
-// never as a silent empty one. Narrow this list as the corresponding phases land.
-func TestUnmodelledStatementsAreGaps(t *testing.T) {
+// TestMergeIntoIsNotInTheGrammar pins that MERGE INTO is a hard parse failure on the
+// pinned StarRocks grammar, which has no MERGE rule at all. It used to be analyzed as
+// a coverage gap beside the edges the other statements produced; there is no AST to
+// report a gap from now, so the statement fails whole and says so.
+func TestMergeIntoIsNotInTheGrammar(t *testing.T) {
 	t.Parallel()
 
 	for _, sql := range []string{
 		"MERGE INTO t1 USING t2 ON t1.id = t2.id WHEN MATCHED THEN UPDATE SET t1.name = t2.tag",
 	} {
 		relations, err := analyzeSQL(sql, nil)
-
-		var unsupported *lineage.UnsupportedStatementError
-		require.ErrorAs(t, err, &unsupported, "expected a reported gap for %q", sql)
-		require.Contains(t, unsupported.Error(), "not modelled")
+		require.ErrorContains(t, err, "unknown or unsupported statement starting with MERGE", "sql=%q", sql)
 		require.Empty(t, relations, "expected no edges for %q", sql)
 	}
 }

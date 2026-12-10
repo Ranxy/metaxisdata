@@ -27,7 +27,7 @@ func rewriteWithBeforeDML(sql string) (string, bool) {
 	}
 	kinds := make(map[string]int, 12)
 	for _, name := range []string{
-		"WITH", "RECURSIVE", "INSERT", "UPDATE", "DELETE", "SELECT", "VALUES", "PARTITION", "LABEL",
+		"WITH", "INSERT", "UPDATE", "DELETE", "SELECT", "VALUES", "PARTITION", "LABEL",
 	} {
 		kind, ok := dorisparser.KeywordToken(name)
 		if !ok {
@@ -149,9 +149,11 @@ func cteNames(tokens []dorisparser.Token, kinds map[string]int) ([]string, bool)
 			expectName = true
 			continue
 		}
-		// `WITH RECURSIVE name AS ( … )` names its CTE after the keyword, and every other
-		// token between a name and the next comma belongs to that name's own definition.
-		if !expectName || t.Kind == kinds["RECURSIVE"] {
+		// `WITH RECURSIVE name AS ( … )` names its CTE after the keyword. The pinned
+		// lexer has no RECURSIVE token, so the word arrives as an identifier — the same
+		// way a CTE named `recursive` would, which this skips and then rejects on the
+		// `AS` that follows, leaving the statement its parse error.
+		if !expectName || strings.EqualFold(t.Str, "RECURSIVE") {
 			continue
 		}
 		if !isIdentifierToken(t) {

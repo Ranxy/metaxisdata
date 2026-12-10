@@ -278,8 +278,6 @@ func binaryOperatorName(op nodes.BinaryOp) (string, bool) {
 		return "LOGICAL_AND", true
 	case nodes.BinOr:
 		return "LOGICAL_OR", true
-	case nodes.BinXor:
-		return "LOGICAL_XOR", true
 	case nodes.BinBitAnd:
 		return "BIT_AND", true
 	case nodes.BinBitOr:
@@ -291,7 +289,8 @@ func binaryOperatorName(op nodes.BinaryOp) (string, bool) {
 	case nodes.BinShiftRight:
 		return "SHIFT_RIGHT", true
 	default:
-		return "", false
+		// An operator only one grammar models is the dialect header's to name.
+		return dialectBinaryOperatorName(op)
 	}
 }
 

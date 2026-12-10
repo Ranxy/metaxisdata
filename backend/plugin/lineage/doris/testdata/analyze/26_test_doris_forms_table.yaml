@@ -571,12 +571,23 @@ cases:
           transformations:
             - operation: PROJECT
               expression: "v['user'].name"
-    # The other side of the rule: a field of an array element is not a subcolumn, so the
-    # statement keeps its hard failure rather than being rewritten into a path that does
-    # not mean it.
-    - name: a field of an array element is not rewritten
+    # The pinned grammar parses a field of an array element, so the statement is analyzed
+    # as the subcolumn read it writes: the source is the array column and the output is
+    # named after the path. The previous pin refused it, which the mixed-spelling rewrite
+    # deliberately left alone.
+    - name: a field of an array element is read as a path
       sql: SELECT a[1].b FROM t
-      expect_error: true
+      expected_edges:
+        - from_table: t
+          from_field: a
+          to_table: __result__
+          to_field: a[1].b
+          relation_type: indirect
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: PROJECT
+              expression: a[1].b
     # A WITH clause before INSERT, UPDATE or DELETE: the engine runs all three (checked on
     # 4.1.4, each read back from the table) while omni stops at the statement keyword. The
     # clause moves in front of the query an INSERT writes, where omni does read it; before
@@ -622,11 +633,23 @@ cases:
           transformations:
             - operation: DELETE
               condition: k=1
-    # The other side of the rule: a clause the UPDATE really reads has nowhere to go, so
-    # the statement keeps its hard failure rather than being analyzed as something else.
-    - name: a WITH clause an UPDATE reads keeps its hard failure
+    # The pinned grammar parses the clause onto the UPDATE, so it is declared rather than
+    # dropped: the statement is analyzed, and its assignment is the only reader the
+    # traversal models — no UPDATE's WHERE is modelled — so the clause it reads there
+    # leaves no edge of its own.
+    - name: a WITH clause an UPDATE reads keeps its assignment edge
       sql: WITH c AS (SELECT max(k) AS m FROM ev2) UPDATE t2 SET name = 'a' WHERE k = (SELECT m FROM c)
-      expect_error: true
+      expected_edges:
+        - from_table: t2
+          from_field: '*'
+          to_table: t2
+          to_field: name
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: PROJECT
+              expression: '''a'''
     - name: a WITH clause before a partitioned INSERT keeps its lineage
       sql: WITH c AS (SELECT k FROM ev2) INSERT INTO t2 PARTITION (p1) (k) SELECT k FROM c
       catalog:
@@ -641,10 +664,19 @@ cases:
           to_field: k
           relation_type: direct
           is_temp: false
-    # A clause the statement reads through a name that lexes as a keyword: the engine runs it
-    # (`WITH `type` AS (…) UPDATE u2 SET b = (SELECT k FROM type)` really writes the row), so
-    # the clause cannot be dropped — the statement keeps its hard failure instead of answering
-    # with an edge from a table it never named.
-    - name: a WITH clause read by a keyword spelling keeps its hard failure
+    # The pinned grammar parses the clause onto the UPDATE and the clause really reads the
+    # keyword-spelled CTE, so the statement is analyzed from the AST instead of keeping the
+    # parse failure it used to.
+    - name: a WITH clause read by a keyword spelling is analyzed
       sql: WITH `type` AS (SELECT k FROM ev2) UPDATE u2 SET b = (SELECT k FROM type) WHERE k = 1
-      expect_error: true
+      expected_edges:
+        - from_table: ev2
+          from_field: k
+          to_table: u2
+          to_field: b
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: PROJECT
+              expression: (SELECTkFROMtype)

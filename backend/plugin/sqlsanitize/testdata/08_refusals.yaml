@@ -58,9 +58,24 @@ cases:
     sql: SELECT `unterminated
     expect_error: true
 
+  # StarRocks drops a character no rule of its lexer names instead of reporting it, as the
+  # pinned server does, so a bare backslash reaches the sanitizer as a byte between two
+  # tokens that is neither whitespace nor a comment; Doris still reports it as a lex error.
   - name: a bare backslash in starrocks and doris
     engine: [starrocks, doris]
     sql: SELECT \ FROM t
+    expect_error: true
+
+  # `#` is no comment in either dialect. StarRocks drops it and tokenizes the word after it,
+  # leaving an unclassifiable byte in the gap; Doris reports the character itself.
+  - name: a hash comment in starrocks and doris
+    engine: [starrocks, doris]
+    sql: "SELECT a # hash\nFROM t"
+    expect_error: true
+
+  - name: a hash comment at the end of the statement in starrocks and doris
+    engine: [starrocks, doris]
+    sql: "SELECT a FROM t # hidden"
     expect_error: true
 
   - name: an unterminated block comment in starrocks and doris
@@ -68,8 +83,10 @@ cases:
     sql: SELECT 1 /* unterminated
     expect_error: true
 
-  # A versioned executable comment is code, not a comment, and the MySQL lexer cannot walk
-  # its body: the tail after the last token is what refuses this one.
+  # A versioned executable comment is code, not a comment: the MySQL lexer reads its body in
+  # place now, but the `/*!40101` opener and the `*/` closer are not tokens, so the gaps that
+  # hold them cannot be reproduced and the statement is refused rather than stored with one
+  # of the two lost.
   - name: a mysql versioned comment
     engine: mysql
     sql: SELECT /*!40101 SET @a=1 */ a FROM t

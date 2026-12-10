@@ -64,15 +64,27 @@ func insertTargetColumns(stmt *nodes.InsertStmt) []string {
 	return stmt.Columns
 }
 
-// updateWithClause returns a leading WITH clause of an UPDATE. Doris models a
-// WITH clause before UPDATE only through the text rewrite in recoverParseError,
-// so the AST carries none.
-func updateWithClause(*nodes.UpdateStmt) *nodes.WithClause {
-	return nil
+// insertWithClause returns a leading WITH clause of an INSERT, which Doris models
+// on the statement itself.
+func insertWithClause(stmt *nodes.InsertStmt) *nodes.WithClause {
+	return stmt.With
+}
+
+// updateWithClause returns a leading WITH clause of an UPDATE, which Doris models
+// on the statement itself.
+func updateWithClause(stmt *nodes.UpdateStmt) *nodes.WithClause {
+	return stmt.With
 }
 
 // deleteWithClause is updateWithClause for DELETE.
-func deleteWithClause(*nodes.DeleteStmt) *nodes.WithClause {
+func deleteWithClause(stmt *nodes.DeleteStmt) *nodes.WithClause {
+	return stmt.With
+}
+
+// setOpWithClause returns a leading WITH clause of a set operation. Doris attaches
+// the clause to the left arm, which processSelectStatement reads, so the operation
+// itself carries none.
+func setOpWithClause(*nodes.SetOpStmt) *nodes.WithClause {
 	return nil
 }
 
@@ -101,7 +113,7 @@ func (a *Analyzer) processTableRef(ref *nodes.TableRef) {
 	if ref.Func != nil {
 		// The name is a function, not a stored relation: registering it as a base
 		// table would invent an object the registry can never hold.
-		a.processTableFunction(ref.Func, ref.Alias)
+		a.processTableFunction(ref)
 	} else {
 		a.processSingleTableRef(ref)
 	}
@@ -114,6 +126,58 @@ func (a *Analyzer) processTableRef(ref *nodes.TableRef) {
 // JoinClause. Doris models every relation shape this analyzer reads as one of
 // those two, so nothing else is a relation.
 func (*Analyzer) processOtherTableExpr(_ nodes.Node) {}
+
+// processOtherStatement handles the statement kinds only this grammar models.
+// COPY INTO describes no shape for the staged files, so the whole file is the
+// source. MERGE carries column lineage this analyzer does not model yet, and a gap
+// is reported instead of failing the statement, so the edges of the statements
+// around it survive — which is what the PostgreSQL analyzer does for the same
+// statement.
+func (a *Analyzer) processOtherStatement(stmt nodes.Node) {
+	switch s := stmt.(type) {
+	case *nodes.CopyIntoStmt:
+		a.processCopyInto(s)
+	case *nodes.MergeStmt:
+		a.diagnostics.NotModelled("MERGE", "")
+	default:
+		// Every other statement kind carries no lineage, which the shared body's
+		// dispatch already decided before calling this hook.
+	}
+}
+
+// processCopyInto processes COPY INTO <table> FROM <stage>. The staged files'
+// shape is not described by the statement, so the whole file is the source.
+func (a *Analyzer) processCopyInto(stmt *nodes.CopyIntoStmt) {
+	if stmt == nil || stmt.Target == nil {
+		return
+	}
+	schema, table, ok := tableRefFromObjectName(stmt.Target)
+	if !ok {
+		return
+	}
+	isTemp := table == resultTableName
+	a.addRelation(scope.NewLineageEdge(
+		"", fileSourceMarker, wildcardColumn,
+		schema, table, wildcardColumn,
+		nil,
+		isTemp,
+	))
+}
+
+// withRecursive reports whether a WITH clause is recursive. Doris models the flag
+// on the clause, and it is what makes a reference to the CTE's own name inside its
+// body a self-reference rather than a same-named base table.
+func withRecursive(with *nodes.WithClause) bool {
+	return with.Recursive
+}
+
+// dialectBinaryOperatorName maps the binary operators only this grammar models.
+func dialectBinaryOperatorName(op nodes.BinaryOp) (string, bool) {
+	if op == nodes.BinXor {
+		return "LOGICAL_XOR", true
+	}
+	return "", false
+}
 
 // rewriteQuery applies each rewrite for a shape omni's grammar rejects while the engine
 // runs it, and reports the text to parse, the text that was written, and the edits that

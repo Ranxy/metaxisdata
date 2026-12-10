@@ -171,6 +171,8 @@ cases:
           transformations:
             - operation: JOIN
               condition: USING(dept_id)
+    # The pinned grammar has no NATURAL join, so the statement is a hard parse failure;
+    # before the bump the coalesced column was read and no influence was recorded.
     - name: a natural join records no influence
       sql: SELECT id FROM a NATURAL JOIN b
       catalog:
@@ -181,19 +183,8 @@ cases:
             b:
                 - id
                 - y
-      expected_edges:
-        - from_table: a
-          from_field: id
-          to_table: __result__
-          to_field: id
-          relation_type: direct
-          is_temp: true
-        - from_table: b
-          from_field: id
-          to_table: __result__
-          to_field: id
-          relation_type: direct
-          is_temp: true
+      expect_error: true
+      error_contains: "syntax error at or near NATURAL"
     - name: a predicate over a derived table is attributed to its base table
       sql: CREATE VIEW v AS SELECT d.a FROM (SELECT a, b FROM t) d WHERE d.b > 0
       expected_edges:
@@ -424,61 +415,18 @@ cases:
           to_field: total
           relation_type: direct
           is_temp: true
-    # QUALIFY filters the rows a window function produces, after HAVING and before
-    # DISTINCT, so it decides which rows the statement emits the same way WHERE
-    # does. The clause was not read at all, which dropped its window's columns.
+    # QUALIFY is not in the pinned grammar, so the statement is a hard parse failure;
+    # before the bump the clause was recorded as a FILTER influence.
     - name: a qualify predicate influences the rows the statement produces
       sql: SELECT a FROM t QUALIFY ROW_NUMBER() OVER (PARTITION BY t.b) = 1
-      expected_edges:
-        - from_table: t
-          from_field: a
-          to_table: __result__
-          to_field: a
-          relation_type: direct
-          is_temp: true
-        - from_table: t
-          from_field: b
-          to_table: __result__
-          to_field: ""
-          relation_type: indirect
-          is_temp: true
-          transformations:
-            - operation: FILTER
-              condition: ROW_NUMBER()OVER(PARTITIONBYt.b)=1
-    # QUALIFY may name a select-list alias, which is why it resolves one the way
-    # HAVING does: the filtering column is the alias's own sources. StarRocks itself
-    # rejects the alias form (verified on 4.1), so this only decides how an invalid
-    # statement is read; the alternative is the single-relation fallback, which
-    # would record an influence on a column of the table that may not exist.
+      expect_error: true
+      error_contains: "syntax error at or near ROW_NUMBER"
+    # QUALIFY is not in the pinned grammar, so the statement is a hard parse failure;
+    # before the bump the clause resolved the select-list alias it names.
     - name: a qualify predicate resolves a select-list alias
       sql: SELECT t.a, ROW_NUMBER() OVER (PARTITION BY t.b) AS rn FROM t QUALIFY rn = 1
-      expected_edges:
-        - from_table: t
-          from_field: a
-          to_table: __result__
-          to_field: a
-          relation_type: direct
-          is_temp: true
-        - from_table: t
-          from_field: b
-          to_table: __result__
-          to_field: rn
-          relation_type: indirect
-          has_transform: true
-          is_temp: true
-          transformations:
-            - operation: WINDOW
-              function_name: ROW_NUMBER
-              partition_by: [t.b]
-        - from_table: t
-          from_field: b
-          to_table: __result__
-          to_field: ""
-          relation_type: indirect
-          is_temp: true
-          transformations:
-            - operation: FILTER
-              condition: rn=1
+      expect_error: true
+      error_contains: "syntax error at or near rn"
     # A join condition that reads a column the generator declared is an influence
     # whose source flattens through the relation the generator declared, next to
     # the wildcard expansion of both relations.

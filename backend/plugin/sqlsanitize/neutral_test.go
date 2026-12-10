@@ -12,89 +12,96 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/plugin/sqlsanitize"
 )
 
-// TestNeutralLiteralIsTheOnlySubstituteThatParsesEverywhere pins why the package
-// substitutes a *string* literal rather than something type-agnostic.
+// TestEveryPlaceholderPositionGetsWhatItsGrammarTakes pins the substitute Analyzable puts
+// in each literal position the corpus does not reach, and records what that position refuses.
 //
-// Each shape below is a position the corpus does not reach, and the table records
-// whether NULL and 0 can stand in there. Both are rejected in most of them; the MySQL
-// family's parser has no placeholder production at all, so a placeholder cannot simply be
-// left in place either. A string literal is the only substitute that clears every
-// position, which is what collapsed the dialect-specific derivation the design first
-// proposed into one rule.
-func TestNeutralLiteralIsTheOnlySubstituteThatParsesEverywhere(t *testing.T) {
+// A string literal is what those positions take, except an integer operand: the MySQL
+// family, Doris and StarRocks take only an integer after LIMIT or OFFSET — MySQL answers
+// `LIMIT '5'` with a 1064 — so a placeholder there becomes 0. The string stays everywhere
+// else because MySQL's LOAD DATA and JSON_TABLE PATH, PostgreSQL's COPY source and INTERVAL
+// want one; NULL, 0 and PostgreSQL's own $n are refused in most of them, and $n fails in
+// COPY and INTERVAL too, which is what retired the per-dialect derivation the design first
+// proposed.
+//
+// Two positions of the original table are gone: StarRocks has no COPY statement at all on
+// the pinned parser, whose own TestCopyIntoRejected records the engine answering `COPY INTO
+// t FROM @stage` with a syntax error at COPY, and Doris's COPY takes a stage (`FROM @s3`),
+// never a literal. Neither is a position a substitute could fill.
+func TestEveryPlaceholderPositionGetsWhatItsGrammarTakes(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
 		name       string
 		engine     storepb.Engine
 		sql        string // `?` marks where one placeholder sits
+		substitute string // what Analyzable must put there
 		nullParses bool
 		zeroParses bool
 		// dollarParses records whether PostgreSQL's own $n fits. It is only meaningful
-		// for PostgreSQL cases, and it is what decided the design against a per-dialect
-		// derivation: $n works in ordinary DML but not in COPY or INTERVAL.
+		// for PostgreSQL cases.
 		dollarParses bool
 	}{
 		{
 			name: "mysql load data", engine: storepb.Engine_MYSQL,
 			sql:        "LOAD DATA INFILE ? INTO TABLE employees FIELDS TERMINATED BY ? (id, name)",
+			substitute: "'?'",
 			nullParses: false, zeroParses: false,
 		},
 		{
 			name: "mysql json_table path", engine: storepb.Engine_MYSQL,
 			sql:        "SELECT * FROM t, JSON_TABLE(t.doc, ? COLUMNS (x INT PATH ?)) AS jt",
+			substitute: "'?'",
 			nullParses: false, zeroParses: false,
 		},
 		{
 			name: "mysql insert", engine: storepb.Engine_MYSQL,
 			sql:        "INSERT INTO t (a, b) VALUES (?, ?)",
+			substitute: "'?'",
 			nullParses: true, zeroParses: true,
 		},
 		{
+			// `limit_option` is an identifier, a parameter marker or an integer, so a
+			// string does not fit here even though it fits every other position.
 			name: "mysql limit", engine: storepb.Engine_MYSQL,
 			sql:        "SELECT a FROM t LIMIT ?",
-			nullParses: true, zeroParses: true,
+			substitute: "0",
+			nullParses: false, zeroParses: true,
 		},
 		{
-			// PostgreSQL's COPY takes NULL but not 0, the one place the two differ.
 			name: "postgres copy", engine: storepb.Engine_POSTGRES,
 			sql:        "COPY employees (id, name) FROM ?",
-			nullParses: true, zeroParses: false, dollarParses: false,
+			substitute: "'?'",
+			nullParses: false, zeroParses: false, dollarParses: false,
 		},
 		{
 			name: "postgres interval", engine: storepb.Engine_POSTGRES,
 			sql:        "DELETE FROM users WHERE status = ? AND last_login < NOW() - INTERVAL ?",
+			substitute: "'?'",
 			nullParses: false, zeroParses: false, dollarParses: false,
 		},
 		{
 			name: "postgres limit", engine: storepb.Engine_POSTGRES,
 			sql:        "SELECT a FROM t LIMIT ?",
+			substitute: "0",
 			nullParses: true, zeroParses: true, dollarParses: true,
-		},
-		{
-			name: "starrocks copy into", engine: storepb.Engine_STARROCKS,
-			sql:        "COPY INTO t1 FROM ?",
-			nullParses: false, zeroParses: false,
 		},
 		{
 			name: "starrocks insert", engine: storepb.Engine_STARROCKS,
 			sql:        "INSERT INTO t (a, b) VALUES (?, ?)",
+			substitute: "'?'",
 			nullParses: true, zeroParses: true,
-		},
-		{
-			name: "doris copy into", engine: storepb.Engine_DORIS,
-			sql:        "COPY INTO t1 FROM ?",
-			nullParses: false, zeroParses: false,
 		},
 		{
 			name: "doris insert", engine: storepb.Engine_DORIS,
 			sql:        "INSERT INTO t (a, b) VALUES (?, ?)",
+			substitute: "'?'",
 			nullParses: true, zeroParses: true,
 		},
 		{
 			name: "doris limit", engine: storepb.Engine_DORIS,
 			sql:        "SELECT a FROM t LIMIT ?",
-			nullParses: true, zeroParses: true,
+			substitute: "0",
+			nullParses: false, zeroParses: true,
 		},
 	}
 
@@ -103,8 +110,10 @@ func TestNeutralLiteralIsTheOnlySubstituteThatParsesEverywhere(t *testing.T) {
 			t.Parallel()
 
 			// What the package produces must parse, everywhere, with no exceptions.
-			_, err := corpusAnalyzer.Analyze(context.Background(), c.engine,
-				sqlsanitize.Analyzable(c.engine, c.sql))
+			analyzable := sqlsanitize.Analyzable(c.engine, c.sql)
+			require.Equal(t, strings.ReplaceAll(c.sql, "?", c.substitute), analyzable,
+				"the substitute for %s", c.sql)
+			_, err := corpusAnalyzer.Analyze(context.Background(), c.engine, analyzable)
 			require.NoError(t, err, "the package's own substitution must parse")
 
 			require.Equal(t, c.nullParses, parses(c.engine, strings.ReplaceAll(c.sql, "?", "NULL")),
