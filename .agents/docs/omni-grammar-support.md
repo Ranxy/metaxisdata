@@ -137,6 +137,20 @@ found by probing; the ones marked *fixed* changed with this work.
 - **A parenthesised materialized-view body with a `DISTRIBUTED BY … BUCKETS` header**
   (Doris) — still refused, so `extractViewDDL` stays as its only reader, and it refuses
   the whole statement when an identifier stands between the name and `AS`.
+- **A bare function alias** (PostgreSQL) — `SELECT u AS v FROM docs d, unnest(d.arr) AS u`
+  emits `docs.u -> __result__.v`, a source column the table does not have. The alias names
+  *both* the relation and its column, and the analyzer reads the name against the base
+  table instead of the function's own relation, so the edge is fabricated rather than
+  missing — the one wrong answer in this list.
+- **A range function's column definition list** (PostgreSQL) —
+  `json_to_record(d.j) AS r(a int)`, `ROWS FROM (…)` and `json_each(d.j) AS e` all answer
+  `ok` with no edges and no diagnostic, because `RangeFunction.Coldeflist` is not read and
+  a two-element `ROWS FROM` item is not resolved to a relation.
+- **`DELETE … WHERE EXISTS`** (PostgreSQL) — the correlated columns live in the subquery's
+  `WHERE`, where `IN (subquery)` is read and `EXISTS (subquery)` is not, so the statement
+  answers `ok` with no edges at all.
+- **A routine or `DO` body** (PostgreSQL) — the same silent empty answer the MySQL family
+  and MSSQL give; MSSQL at least reports the routine body as a gap.
 
 ## Re-measuring
 

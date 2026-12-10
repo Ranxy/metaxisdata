@@ -66,7 +66,7 @@ const (
 	// instead (see processAssignments).
 	excludedRelationName = "excluded"
 	// fileSourceName is the source marker a data-loading statement's edges carry,
-	// shared with the MySQL family and StarRocks so `COPY`, `LOAD DATA` and
+	// shared with the MySQL family and the Doris family so `COPY`, `LOAD DATA` and
 	// `COPY INTO` name their file the same way.
 	fileSourceName = model.FileSourceName
 )
@@ -197,7 +197,8 @@ func (a *Analyzer) processStmt(node pgast.Node) {
 	case *pgast.MergeStmt:
 		// MERGE carries column lineage this analyzer does not model yet. Recording
 		// it as a gap keeps it from being read as a statement with none, which is
-		// what the StarRocks analyzer does for the same statement.
+		// what the Doris analyzer does for the same statement. StarRocks has no
+		// MERGE in its grammar at all, so there it is a parse failure instead.
 		a.diagnostics.NotModelled("MERGE", "")
 	default:
 		// Statement kinds that carry no lineage are ignored, as in the MySQL
@@ -206,7 +207,7 @@ func (a *Analyzer) processStmt(node pgast.Node) {
 }
 
 // processCopyStmt processes COPY. `COPY <table> FROM ...` loads a file into a
-// table, the shape MySQL's LOAD DATA and StarRocks' COPY INTO record as a file
+// table, the shape MySQL's LOAD DATA and Doris' COPY INTO record as a file
 // source; `COPY ... TO` reads a table or a query out, which is not lineage. The
 // file's columns are positional, so a declared column list maps them one by one
 // and no list means the whole table.
