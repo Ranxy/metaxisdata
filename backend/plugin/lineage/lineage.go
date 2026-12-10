@@ -22,7 +22,15 @@ var (
 // version stored per object and re-analyzes every mismatch, so a deployment that
 // carries such a change refreshes lineage by itself; no manual backfill or
 // "clear column_lineage_version" step is needed.
-const AnalyzerVersion = "1"
+//
+// Version 1 was the first value to ship. Version 2 comes with the omni pin that
+// moved the SQL grammar under every analyzer: StarRocks stops parsing the
+// `* EXCEPT` select list, TiDB accepts an unterminated `/*!` and reports no edges
+// for it, a MySQL-family dialect and TiDB disagree about `SOUNDS LIKE`, and the
+// Doris recovery rewrites no longer apply to `WITH RECURSIVE`. Those definitions
+// analyze differently now, sometimes not at all, so what version 1 stored has to
+// be recomputed rather than kept.
+const AnalyzerVersion = "2"
 
 // UnsupportedStatementError reports a *partial* analysis: SQL that parsed but
 // contains something the analyzer could not represent — a statement shape it does

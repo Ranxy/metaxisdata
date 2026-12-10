@@ -62,11 +62,11 @@ GO
 -- (`t WITH (NOLOCK) x` and `t AS x (NOLOCK)`) are not creatable on this server, so
 -- they cannot appear as objects here.
 
--- A parenthesised view body: legal in T-SQL, and the shape the pinned parser is
--- documented not to read. The statement fails whole, so the runner records the
--- parse error on the version row and stores no lineage for this view - which is
--- the point: a definition nobody can read must not be indistinguishable from a
--- definition that has no lineage.
+-- A parenthesised view body: legal in T-SQL, and a shape a reader can refuse. It is
+-- the fixture for "a definition that cannot be read must not look like a definition
+-- with no lineage": the analyzer reads this one, and section 22 pins the three
+-- columns it resolves, so a reader that starts refusing the body turns that case red
+-- instead of leaving behind a view that merely has less lineage.
 CREATE OR ALTER VIEW e2e_ads.v_parenthesised AS
 (
     SELECT region,
