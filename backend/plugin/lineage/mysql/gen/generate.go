@@ -76,7 +76,7 @@ var importGroups = [][]importSpec{
 }
 
 // seamIdentifiers are the names the shared body takes from the per-dialect
-// header: the four marker constants and the two hooks. Generation checks them in
+// header: the four marker constants and the hooks. Generation checks them in
 // both directions, so a variation point that nobody hooked out fails here rather
 // than somewhere in a 2,300-line generated file.
 var seamIdentifiers = []string{
@@ -84,8 +84,14 @@ var seamIdentifiers = []string{
 	"deletionFieldName",
 	"wildcardColumn",
 	"fileSourceMarker",
+	"insertCTEs",
+	"updateCTEs",
+	"deleteCTEs",
 	"valuesQueryPrimary",
+	"groupByExpressions",
 	"rowAliasNames",
+	"jsonTableSource",
+	"dialectBinaryOperatorName",
 }
 
 // Output is one generated file, at a path relative to the working directory.

@@ -23,41 +23,6 @@ import (
 type source struct {
 	text   string
 	tokens []parser.Token
-	// original, originalTokens and edits are set when the text was rewritten by
-	// replacement. An expression is then named the way the statement wrote it, which is
-	// what the engine does: it names a column after the text the query holds, so a
-	// rewritten spelling would put a name in the registry that the engine never reports.
-	original       string
-	originalTokens []parser.Token
-	edits          []textEdit
-}
-
-// textEdit is one replaced region of a rewritten source: the rewritten text
-// [rewrittenStart, rewrittenEnd) stands for the original text [originalStart,
-// originalEnd). Everything outside the regions is identical, so an offset outside them
-// maps by the length difference accumulated before it.
-type textEdit struct {
-	rewrittenStart int
-	rewrittenEnd   int
-	originalStart  int
-	originalEnd    int
-}
-
-// originalOffset maps an offset in a rewritten source back to the text it stands for. It
-// reports false when the offset falls strictly inside a replaced region, where no
-// boundary of the original answers to it; the caller then keeps the rewritten text.
-func originalOffset(edits []textEdit, offset int) (int, bool) {
-	shift := 0
-	for _, e := range edits {
-		if offset <= e.rewrittenStart {
-			return offset - shift, true
-		}
-		if offset < e.rewrittenEnd {
-			return 0, false
-		}
-		shift += (e.rewrittenEnd - e.rewrittenStart) - (e.originalEnd - e.originalStart)
-	}
-	return offset - shift, true
 }
 
 // newSource tokenizes text for expression reconstruction. Lex errors are
@@ -66,18 +31,6 @@ func originalOffset(edits []textEdit, offset int) (int, bool) {
 func newSource(text string) source {
 	tokens, _ := parser.Tokenize(text)
 	return source{text: text, tokens: tokens}
-}
-
-// newRewrittenSource is newSource for text a rewrite produced, keeping the text it was
-// written from so an expression is named as the statement wrote it.
-func newRewrittenSource(text, original string, edits []textEdit) source {
-	src := newSource(text)
-	src.original = original
-	if len(edits) > 0 {
-		src.originalTokens, _ = parser.Tokenize(original)
-		src.edits = edits
-	}
-	return src
 }
 
 // currentSource returns the source being analyzed, or nil when the stack is
@@ -117,14 +70,9 @@ func parseRawQuery(raw string) (nodes.Node, error) {
 	return file.Stmts[0], nil
 }
 
-// parseQueryBody parses a query body and reports the source its expressions have to be
-// read from, which is not raw when a rewrite applied.
+// parseQueryBody parses a query body and reports the source its expressions are read
+// from.
 func parseQueryBody(raw string) (nodes.Node, source, error) {
-	if text, original, edits, ok := rewriteQuery(raw); ok {
-		if query, err := parseRawQuery(text); err == nil {
-			return query, newRewrittenSource(text, original, edits), nil
-		}
-	}
 	query, err := parseRawQuery(raw)
 	return query, newSource(raw), err
 }
@@ -132,22 +80,13 @@ func parseQueryBody(raw string) (nodes.Node, source, error) {
 // exprText reconstructs an expression's source text with inter-token whitespace
 // removed, matching the MySQL analyzer's normalization. Slicing by token keeps
 // whitespace inside string literals intact. loc is interpreted against the
-// current source, and against the text the statement wrote when that source is a
-// rewritten one: the engine names a column after the text the query holds, so a
-// rewritten spelling must not become a name of its own.
+// current source.
 func (a *Analyzer) exprText(loc nodes.Loc) string {
 	src := a.currentSource()
 	if src == nil {
 		return ""
 	}
 	text, tokens := src.text, src.tokens
-	if len(src.edits) > 0 && loc.IsValid() {
-		start, startOK := originalOffset(src.edits, loc.Start)
-		end, endOK := originalOffset(src.edits, loc.End)
-		if startOK && endOK && start <= end && end <= len(src.original) {
-			text, tokens, loc = src.original, src.originalTokens, nodes.Loc{Start: start, End: end}
-		}
-	}
 	if !loc.IsValid() || loc.Start >= loc.End || loc.End > len(text) {
 		return ""
 	}

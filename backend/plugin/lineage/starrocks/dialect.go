@@ -16,9 +16,8 @@
 // Doris has an analyzer of its own in backend/plugin/lineage/doris, so neither
 // engine is read with the other's grammar.
 //
-// A statement kind the analyzer cannot model yet (MERGE) is reported as a gap
-// beside the edges the other statements produced, so a coverage gap never
-// discards real lineage.
+// The StarRocks grammar models neither COPY INTO nor MERGE INTO, so a statement
+// of either kind is a parse failure rather than a reported coverage gap.
 package starrocks
 
 import (
@@ -67,6 +66,14 @@ func insertTargetColumns(stmt *nodes.InsertStmt) []string {
 	return stmt.Columns
 }
 
+// insertWithClause returns a leading WITH clause of an INSERT. StarRocks has no
+// such field: a leading `WITH … INSERT` is a syntax error, and the form that does
+// parse puts the clause on the query the INSERT writes, which the traversal already
+// reads.
+func insertWithClause(*nodes.InsertStmt) *nodes.WithClause {
+	return nil
+}
+
 // updateWithClause returns a leading WITH clause of an UPDATE, which StarRocks
 // parses onto the statement itself.
 func updateWithClause(stmt *nodes.UpdateStmt) *nodes.WithClause {
@@ -75,6 +82,12 @@ func updateWithClause(stmt *nodes.UpdateStmt) *nodes.WithClause {
 
 // deleteWithClause is updateWithClause for DELETE.
 func deleteWithClause(stmt *nodes.DeleteStmt) *nodes.WithClause {
+	return stmt.With
+}
+
+// setOpWithClause returns a leading WITH clause of a set operation, which StarRocks
+// scopes over the whole operation including its right arm.
+func setOpWithClause(stmt *nodes.SetOpStmt) *nodes.WithClause {
 	return stmt.With
 }
 
@@ -99,6 +112,40 @@ func (a *Analyzer) processOtherTableExpr(te nodes.Node) {
 		a.processTableFunction(t)
 	default:
 		// Inline tables reference no physical table.
+	}
+}
+
+// processOtherStatement handles the statement kinds only one grammar models.
+// StarRocks models one of them: SUBMIT TASK wraps the statement that actually
+// writes — an INSERT, a CTAS or a CACHE SELECT — and the engine runs it on the
+// declared schedule, so the wrapped statement is what carries the lineage; the
+// task's own clauses say when it runs, not what it writes. Its AST has neither
+// COPY INTO nor MERGE INTO.
+func (a *Analyzer) processOtherStatement(stmt nodes.Node) {
+	if task, ok := stmt.(*nodes.SubmitTaskStmt); ok && task.Statement != nil {
+		a.dispatch(task.Statement)
+	}
+}
+
+// withRecursive reports whether a WITH clause is recursive. The StarRocks AST
+// carries no such flag, and its grammar accepts no recursive CTE, so a WITH clause
+// is never recursive here.
+func withRecursive(*nodes.WithClause) bool {
+	return false
+}
+
+// dialectBinaryOperatorName maps the binary operators only this grammar models.
+// The JSON arrow is recorded under the MySQL family's name for `->`, and the
+// logical shift under the plain right shift's; the recorded expression text keeps
+// the two spellings apart.
+func dialectBinaryOperatorName(op nodes.BinaryOp) (string, bool) {
+	switch op {
+	case nodes.BinJSONArrow:
+		return "JSON_EXTRACT", true
+	case nodes.BinShiftRightLogical:
+		return "SHIFT_RIGHT", true
+	default:
+		return "", false
 	}
 }
 
@@ -206,10 +253,4 @@ func (a *Analyzer) groupByKeys(items []nodes.Node) []string {
 		keys = append(keys, a.exprTextOf(item))
 	}
 	return keys
-}
-
-// rewriteQuery reports that no rewrite applies: StarRocks statements are
-// analyzed as written.
-func rewriteQuery(_ string) (string, string, []textEdit, bool) {
-	return "", "", nil, false
 }

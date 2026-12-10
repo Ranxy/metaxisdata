@@ -53,13 +53,8 @@ cases:
           to_field: full_name
           relation_type: direct
           is_temp: false
-    # `* EXCEPT (…)` applies to a query-local relation too, and the exclusion shifts the
-    # entries after it: reading the relation's own list would name `name` for the second
-    # target, which the engine never writes. StarRocks 4.1 and Doris 4.1.4 both reject a
-    # statement whose exclusion list leaves no column at all ("EXCLUDE clause removes all
-    # columns from query scope" / "All slots in * EXCEPT clause are excepted") and a target
-    # list that does not match the surviving outputs ("insert into cols should be
-    # corresponding to the query output").
+    # The pinned StarRocks grammar's select item has no EXCEPT list, so the statement is a
+    # hard parse failure; before the bump the omitted column shifted the target list.
     - name: an EXCEPT list over a derived table shifts the columns after it
       catalog:
         tables:
@@ -71,17 +66,5 @@ cases:
                 - k
                 - full_name
       sql: INSERT INTO dst2 (k, full_name) SELECT * EXCEPT (name) FROM (SELECT k, name, x FROM src) d
-      expected_edges:
-        - from_table: src
-          from_field: k
-          to_table: dst2
-          to_field: k
-          relation_type: direct
-          has_transform: false
-          is_temp: false
-        - from_table: src
-          from_field: x
-          to_table: dst2
-          to_field: full_name
-          relation_type: direct
-          is_temp: false
+      expect_error: true
+      error_contains: "syntax error at or near name"

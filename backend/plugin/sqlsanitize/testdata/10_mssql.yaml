@@ -142,6 +142,6 @@ cases:
   # `$action` is the pseudo-column an OUTPUT clause reads, not money.
   - name: the output pseudo column
     engine: mssql
-    sql: MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE OUTPUT $action
-    text: MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE OUTPUT $action
-    canonical: MERGE INTO t USING s ON t . id = s . id WHEN MATCHED THEN DELETE OUTPUT $action
+    sql: MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE OUTPUT $action;
+    text: MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE OUTPUT $action;
+    canonical: MERGE INTO t USING s ON t . id = s . id WHEN MATCHED THEN DELETE OUTPUT $action ;

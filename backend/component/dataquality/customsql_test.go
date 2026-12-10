@@ -131,6 +131,7 @@ func TestValidateCustomSQLRejectsDialectSpecificWrites(t *testing.T) {
 		{storepb.Engine_TIDB, "SELECT * FROM orders FOR UPDATE", "locking SELECT"},
 		{storepb.Engine_MYSQL, "EXPLAIN SELECT 1", "EXPLAIN"},
 		{storepb.Engine_MYSQL, "TABLE orders", "TABLE statement"},
+		{storepb.Engine_MYSQL, "VALUES ROW(1)", "VALUES statement"},
 		{storepb.Engine_MYSQL, "CALL refresh_orders()", "procedure call"},
 		{storepb.Engine_POSTGRES, "SELECT * INTO newtab FROM orders", "SELECT INTO"},
 		{storepb.Engine_POSTGRES, "SELECT * FROM orders FOR UPDATE", "locking SELECT"},

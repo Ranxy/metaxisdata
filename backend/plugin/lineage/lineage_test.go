@@ -96,11 +96,13 @@ func TestScriptStatementsDoNotShareScope(t *testing.T) {
 }
 
 // TestUnmodelledStatementIsAGapBesideTheOthers pins the error taxonomy the
-// engines now share: a statement shape an analyzer does not model is a gap beside
-// the edges the other statements produced, never a failure that discards them.
-// StarRocks used to fail the whole script on a MERGE while PostgreSQL reported
-// the same gap, which made "the runner keeps the lineage and records the gap" or
-// "the runner clears the lineage" depend on the engine.
+// engines share: a statement shape an analyzer does not model is a gap beside the
+// edges the other statements produced, never a failure that discards them.
+//
+// Both engines below model MERGE and report it as a gap. StarRocks is deliberately
+// absent: its pinned grammar has no MERGE rule, so a MERGE fails a StarRocks script
+// at the parser instead — pinned in the starrocks package and recorded in
+// .agents/docs/omni-upstream-defects.md.
 func TestUnmodelledStatementIsAGapBesideTheOthers(t *testing.T) {
 	t.Parallel()
 
@@ -113,7 +115,7 @@ func TestUnmodelledStatementIsAGapBesideTheOthers(t *testing.T) {
 			merge:  "MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN UPDATE SET a = s.a",
 		},
 		{
-			engine: storepb.Engine_STARROCKS,
+			engine: storepb.Engine_DORIS,
 			merge:  "MERGE INTO t1 USING t2 ON t1.id = t2.id WHEN MATCHED THEN UPDATE SET t1.name = t2.tag",
 		},
 	} {

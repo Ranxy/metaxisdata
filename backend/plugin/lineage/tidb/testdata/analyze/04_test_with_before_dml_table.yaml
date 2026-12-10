@@ -1,0 +1,54 @@
+name: TestWithBeforeDmlLineage_Table
+# TiDB's AST holds the WITH clause on a DML statement, where the MySQL parser drops
+# it and the MariaDB parser rejects the statement. These cases keep the recovered
+# lineage from regressing back into the reported gap the shared corpus asserts for
+# the dialects that cannot model the clause.
+cases:
+    - name: a WITH clause ahead of INSERT is analyzed, not skipped
+      sql: WITH c AS (SELECT id FROM a) INSERT INTO d (id) SELECT id FROM c
+      expected_edges:
+        - from_table: a
+          from_field: id
+          to_table: d
+          to_field: id
+          relation_type: direct
+          is_temp: false
+
+    - name: a WITH clause ahead of UPDATE is analyzed, not skipped
+      sql: WITH c AS (SELECT id FROM a) UPDATE d SET x = (SELECT id FROM c)
+      expected_edges:
+        - from_table: a
+          from_field: id
+          to_table: d
+          to_field: x
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: PROJECT
+
+    # The condition reads the CTE's column and the target's own, so both are
+    # sources of the rows the statement deletes.
+    - name: a WITH clause ahead of DELETE is analyzed, not skipped
+      sql: WITH c AS (SELECT id FROM a) DELETE FROM dst WHERE id IN (SELECT id FROM c)
+      expected_edges:
+        - from_table: dst
+          from_field: id
+          to_table: dst
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: "idIN(SELECTidFROMc)"
+        - from_table: a
+          from_field: id
+          to_table: dst
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: "idIN(SELECTidFROMc)"

@@ -1,0 +1,29 @@
+name: TestTaskStatement_Table
+cases:
+    - name: a task that submits an INSERT carries the INSERT's lineage
+      sql: SUBMIT TASK AS INSERT INTO u (a, b) SELECT a, b FROM t
+      expected_edges:
+        - from_table: t
+          from_field: a
+          to_table: u
+          to_field: a
+          relation_type: direct
+          is_temp: false
+        - from_table: t
+          from_field: b
+          to_table: u
+          to_field: b
+          relation_type: direct
+          is_temp: false
+    - name: a task that submits a CTAS carries the CTAS's lineage
+      sql: SUBMIT TASK named_task AS CREATE TABLE t2 AS SELECT a FROM t
+      expected_edges:
+        - from_table: t
+          from_field: a
+          to_table: t2
+          to_field: a
+          relation_type: direct
+          is_temp: false
+    - name: a task that submits a CACHE SELECT carries no lineage
+      sql: SUBMIT TASK AS CACHE SELECT a FROM t
+      expected_edges: []

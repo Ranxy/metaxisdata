@@ -292,13 +292,19 @@ WHERE (source_guid LIKE 'ms-sql-1%' OR target_guid LIKE 'ms-sql-1%')
 ORDER BY 1, 2;
 
 \echo ''
-\echo '=== 22. an unparseable definition keeps no half a graph, and a routine is analysed at all'
--- The first number must be 0: the view whose body the parser rejects is recorded as
--- a failure with no edges, not as a view with partial lineage. The second must be 0
--- too: a procedure and a function are registry objects, but not ones the analyzer
--- reads, so no analysis row exists for them either way.
+\echo '=== 22. a parenthesised view body is read, and a routine is analysed at all'
+-- The three numbers pin the boundary between "no lineage" and "could not read
+-- this". A parenthesised view body is legal T-SQL and the analyzer resolves three
+-- columns from it, so a recorded failure for this view means a reader refused a
+-- definition the engine accepts, and zero edges beside zero failures would mean a
+-- view that silently lost its lineage — both turn the case red. The third number
+-- stays 0: a procedure and a function are registry objects, but not ones the
+-- analyzer reads, so no analysis row exists for them either way.
 SELECT (SELECT count(*) FROM column_lineage
-        WHERE meta_guid = 'ms-sql-1;e2e;e2e_ads;v_parenthesised') AS edges_from_the_unparseable_view,
+        WHERE meta_guid = 'ms-sql-1;e2e;e2e_ads;v_parenthesised') AS edges_from_the_parenthesised_view,
+       (SELECT count(*) FROM column_lineage_version
+        WHERE meta_guid = 'ms-sql-1;e2e;e2e_ads;v_parenthesised'
+          AND error_message IS NOT NULL) AS failures_recorded_for_it,
        (SELECT count(*) FROM column_lineage_version
         WHERE meta_guid IN ('ms-sql-1;e2e;e2e_ads;usp_refresh_kpi',
                             'ms-sql-1;e2e;e2e_dwd;fn_region_net')) AS analysis_rows_for_routines;

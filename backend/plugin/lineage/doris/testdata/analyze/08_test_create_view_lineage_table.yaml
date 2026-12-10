@@ -154,65 +154,12 @@ cases:
           to_field: b
           relation_type: direct
           is_temp: false
-    # QUALIFY filters the rows the window function produces, so its window's
-    # columns influence which rows the view emits. The clause was not read at all.
+    # QUALIFY is not in the pinned grammar, so a view body that carries it is a hard
+    # parse failure; before the bump the clause was analyzed as a row filter.
     - name: CREATE VIEW with a window function and QUALIFY
       sql: CREATE VIEW v AS SELECT id, ROW_NUMBER() OVER (PARTITION BY tag ORDER BY id) AS rn FROM events QUALIFY rn = 1
-      expected_edges:
-        - from_table: events
-          from_field: id
-          to_table: v
-          to_field: id
-          relation_type: direct
-          is_temp: false
-        - from_table: events
-          from_field: tag
-          to_table: v
-          to_field: rn
-          relation_type: indirect
-          has_transform: true
-          is_temp: false
-          transformations:
-            - operation: WINDOW
-              function_name: ROW_NUMBER
-              expression: ROW_NUMBER()OVER(PARTITIONBYtagORDERBYid)
-              partition_by:
-                - tag
-              order_by:
-                - id
-        - from_table: events
-          from_field: id
-          to_table: v
-          to_field: rn
-          relation_type: indirect
-          has_transform: true
-          is_temp: false
-          transformations:
-            - operation: WINDOW
-              function_name: ROW_NUMBER
-              expression: ROW_NUMBER()OVER(PARTITIONBYtagORDERBYid)
-              partition_by:
-                - tag
-              order_by:
-                - id
-        - from_table: events
-          from_field: tag
-          to_table: v
-          to_field: ""
-          relation_type: indirect
-          is_temp: false
-          transformations:
-            - operation: FILTER
-              condition: rn=1
-        - from_table: events
-          from_field: id
-          to_table: v
-          to_field: ""
-          relation_type: indirect
-          is_temp: false
-          transformations:
-            - operation: FILTER
-              condition: rn=1
+      expect_error: true
+      error_contains: "syntax error at or near rn"
     - name: CREATE VIEW over a cross-database source
       sql: CREATE VIEW v AS SELECT raw.id, raw.name FROM raw_data.users raw
       expected_edges:

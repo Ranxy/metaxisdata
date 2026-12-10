@@ -106,36 +106,35 @@ func TestLateralViewGeneratorLineage(t *testing.T) {
 
 // TestTableValuedFunctionLineage pins the second Doris shape a generator takes: a
 // table-valued function in FROM. Doris gives it no column list, so it exposes the
-// column its own name gives it, and a call over a column sources that column —
-// which is what makes `FROM t, explode(t.arr) u` trace `t.arr`.
+// column a single named property gives it, and the pinned grammar reads its arguments
+// as property items — literals — so it carries no column lineage.
 //
-// A literal-only call reads nothing this analysis can name, so it contributes no
-// edge and no gap: `numbers(...)` is a table the statement built, not a stored
-// relation.
+// A call written with a column argument used to be analyzed; the pinned grammar
+// refuses it, which is pinned here as the parse failure it is rather than silently
+// losing the edge.
 func TestTableValuedFunctionLineage(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
-		sql  string
-		want []string
+		name    string
+		sql     string
+		want    []string
+		wantErr string
 	}{
 		{
-			name: "a call over a column sources it",
-			sql:  "SELECT * FROM t, explode(t.arr) u",
-			want: []string{"t.* -> __result__.*", "t.arr -> __result__.explode"},
+			name:    "a call over a column is a parse failure",
+			sql:     "SELECT * FROM t, explode(t.arr) u",
+			wantErr: "syntax error at or near .",
 		},
 		{
-			// A literal-only call has no nameable source; a call over a query does,
-			// and that query's sources are collected the way a select item's are.
-			name: "a call over an expression subquery sources what it reads",
-			sql:  "SELECT * FROM explode((SELECT arr FROM t)) u",
-			want: []string{"t.arr -> __result__.explode"},
+			name:    "a call over an expression subquery is a parse failure",
+			sql:     "SELECT * FROM explode((SELECT arr FROM t)) u",
+			wantErr: "syntax error at or near (",
 		},
 		{
-			name: "the function's own name addresses the column it exposes",
-			sql:  "SELECT u.explode FROM t, explode(t.arr) u",
-			want: []string{"t.arr -> __result__.explode"},
+			name:    "the function's own name addresses the column it exposes",
+			sql:     "SELECT u.explode FROM t, explode(t.arr) u",
+			wantErr: "syntax error at or near .",
 		},
 		{
 			name: "a literal-only call has no lineage",
@@ -147,6 +146,10 @@ func TestTableValuedFunctionLineage(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
+			if tc.wantErr != "" {
+				requireParseFailure(t, tc.sql, tc.wantErr)
+				return
+			}
 			requireEdges(t, tc.sql, slices.Clone(tc.want))
 		})
 	}

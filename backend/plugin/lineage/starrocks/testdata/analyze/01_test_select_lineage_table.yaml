@@ -1,5 +1,14 @@
 name: TestSelectLineage_Table
 cases:
+    - name: a stray trailing separator still analyzes the one statement
+      sql: SELECT users.id FROM users;;
+      expected_edges:
+        - from_table: users
+          from_field: id
+          to_table: __result__
+          to_field: id
+          relation_type: direct
+          is_temp: true
     - name: simple select with qualified columns
       sql: SELECT users.id, users.name FROM users
       expected_edges:
@@ -188,24 +197,15 @@ cases:
           to_field: email
           relation_type: direct
           is_temp: true
+    # The pinned StarRocks grammar's select item has no EXCEPT list, so the statement is
+    # a hard parse failure; before the bump the omitted column was expanded away.
     - name: select star except with catalog expansion
       sql: SELECT * EXCEPT (email) FROM users
       catalog:
         tables:
           users: [id, name, email]
-      expected_edges:
-        - from_table: users
-          from_field: id
-          to_table: __result__
-          to_field: id
-          relation_type: direct
-          is_temp: true
-        - from_table: users
-          from_field: name
-          to_table: __result__
-          to_field: name
-          relation_type: direct
-          is_temp: true
+      expect_error: true
+      error_contains: "syntax error at or near email"
     - name: select with database-qualified table
       sql: SELECT mydb.users.id, mydb.users.name FROM mydb.users
       expected_edges:
@@ -265,3 +265,19 @@ cases:
           transformations:
             - operation: JOIN
               condition: a.id=b.id
+
+    # StarRocks' operator hook names the JSON path operator its grammar gained.
+    - name: the JSON path operator keeps its operator name
+      sql: SELECT doc->'$.a' AS j FROM t
+      expected_edges:
+        - from_table: t
+          from_field: doc
+          to_table: __result__
+          to_field: j
+          relation_type: indirect
+          is_temp: true
+          has_transform: true
+          transformations:
+            - operation: OPERATOR
+              op_type: JSON_EXTRACT
+              expression: "doc->'$.a'"

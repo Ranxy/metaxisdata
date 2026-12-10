@@ -8,47 +8,40 @@ import (
 )
 
 // processTableFunction registers a table-valued function in FROM as a query-local
-// relation. The function names no stored relation, but it builds its rows from its
-// arguments, so the columns the call reads are the source of its columns:
-// `SELECT * FROM numbers("number" = "10")` reports nothing it can resolve, while a
-// call written with a column argument reports it.
-func (a *Analyzer) processTableFunction(call *nodes.FuncCallExpr, alias string) {
-	name := funcCallName(call)
+// relation. The pinned grammar models its arguments as property items — `numbers
+// ("number" = "10")`, `BACKENDS()` — so the function reads no column and contributes
+// no lineage: it is a table the statement built, not a stored relation.
+func (a *Analyzer) processTableFunction(ref *nodes.TableRef) {
+	name := funcCallName(ref.Func)
 	if name == "" {
 		return
 	}
+	alias := ref.Alias
 	if alias == "" {
 		// An unaliased function is addressed by its own name.
 		alias = name
 	}
-	a.addGeneratedRelation(call, alias, []string{tableFunctionColumn(call, name)}, "a table function argument")
+	tableRef := &scope.TableRef{
+		Table:      alias,
+		Alias:      alias,
+		IsSubquery: true,
+	}
+	scope.AttachTempColumnLookup(tableRef, []string{tableFunctionColumn(ref.FuncProperties, name)})
+	a.currentScope().AddTable(tableRef)
 }
 
 // tableFunctionColumn names the column a FROM table function exposes. Doris gives
-// such a function no column list, and its arguments are named — `numbers("number"
-// = "2")` — where the engine names the exposed column after the argument's key:
-// `SELECT u.number …` works on 4.1.4 and `u.numbers` is `Unknown column 'numbers'
-// in 'u'`, checked against the live engine.
+// such a function no column list, and a single named property names the exposed
+// column: `SELECT u.number …` works on 4.1.4 where `u.numbers` is `Unknown column
+// 'numbers' in 'u'`, checked against the live engine.
 //
-// Everything else keeps the function's own name as a placeholder, because the
-// schema of a table function this analysis cannot read is exactly unknown: an
-// argument list that is positional or several-deep names nothing, and the engine
-// itself restricts these arguments to literals, so a FROM table function carries
-// no column lineage on a statement Doris accepts. Only the LATERAL VIEW form,
-// which declares its columns, reads a column argument.
-func tableFunctionColumn(call *nodes.FuncCallExpr, name string) string {
-	if len(call.Args) != 1 {
+// Everything else keeps the function's own name as a placeholder, because the schema
+// of a table function this analysis cannot read is exactly unknown.
+func tableFunctionColumn(properties []*nodes.Property, name string) string {
+	if len(properties) != 1 || properties[0] == nil || properties[0].Key == "" {
 		return name
 	}
-	argument, ok := call.Args[0].(*nodes.BinaryExpr)
-	if !ok || argument.Op != nodes.BinEq {
-		return name
-	}
-	key, ok := argument.Left.(*nodes.Literal)
-	if !ok || key.Kind != nodes.LitString || key.Value == "" {
-		return name
-	}
-	return key.Value
+	return properties[0].Key
 }
 
 // processLateralViews registers every LATERAL VIEW generator of a table reference

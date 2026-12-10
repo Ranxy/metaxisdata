@@ -40,7 +40,6 @@ var sources = []sourceFile{
 	{source: "expr.go", generated: "expr_body_gen.go"},
 	{source: "predicate.go", generated: "predicate_body_gen.go"},
 	{source: "rawsql.go", generated: "rawsql_body_gen.go"},
-	{source: "tokenname.go", generated: "tokenname_body_gen.go"},
 	{source: "viewbody.go", generated: "viewbody_body_gen.go"},
 }
 
@@ -100,14 +99,18 @@ var seamIdentifiers = []string{
 	"recoverParseError",
 	"groupedQuery",
 	"insertTargetColumns",
+	"insertWithClause",
 	"updateWithClause",
 	"deleteWithClause",
+	"setOpWithClause",
 	"ctasColumnNames",
 	"processTableRef",
 	"processOtherTableExpr",
+	"processOtherStatement",
 	"collectColumnSources",
 	"groupByKeys",
-	"rewriteQuery",
+	"withRecursive",
+	"dialectBinaryOperatorName",
 }
 
 // Output is one generated file, at a path relative to the working directory.

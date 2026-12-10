@@ -89,6 +89,19 @@ func SplitStatements(sql string) []string {
 	return statements
 }
 
+// statementCount reports how many statements a script holds, not counting the
+// empty segments a stray separator leaves behind: omni returns them, and "exactly
+// one statement" means one that carries SQL.
+func statementCount(sql string) int {
+	count := 0
+	for _, segment := range parser.Split(sql) {
+		if !segment.Empty() {
+			count++
+		}
+	}
+	return count
+}
+
 // NewAnalyzer creates a lineage analyzer for a single statement.
 func NewAnalyzer(ctx context.Context, sql string, catalogProvide catalog.Provide) *Analyzer {
 	diagnostics := algorithm.NewDiagnostics()
@@ -123,8 +136,8 @@ func Registration() lineage.EngineRegistration {
 // exactly one statement; the caller splits a script and analyzes it statement by
 // statement.
 func (a *Analyzer) AnalyzeRelations() ([]model.ColumnRelation, error) {
-	if segments := parser.Split(a.sql); len(segments) != 1 {
-		return nil, errors.Errorf("expected exactly 1 statement, got %d", len(segments))
+	if count := statementCount(a.sql); count != 1 {
+		return nil, errors.Errorf("expected exactly 1 statement, got %d", count)
 	}
 
 	file, err := parser.Parse(a.sql)
@@ -191,19 +204,12 @@ func (a *Analyzer) dispatch(stmt nodes.Node) {
 		a.processUpdateStatement(s)
 	case *nodes.DeleteStmt:
 		a.processDeleteStatement(s)
-	case *nodes.CopyIntoStmt:
-		a.processCopyInto(s)
 	case *nodes.LoadDataStmt:
 		a.processLoadStatement(s)
-	case *nodes.MergeStmt:
-		// MERGE carries column lineage this analyzer does not model yet. A gap is
-		// reported instead of failing the statement, so the edges of the
-		// statements around it survive — which is what the PostgreSQL analyzer
-		// does for the same statement.
-		a.diagnostics.NotModelled("MERGE", "")
 	default:
 		// Statement kinds that carry no lineage are ignored, as in the MySQL
-		// analyzer.
+		// analyzer; a kind only one grammar models is that dialect's to handle.
+		a.processOtherStatement(stmt)
 	}
 }
 
@@ -607,6 +613,9 @@ func (a *Analyzer) processInsertStatement(stmt *nodes.InsertStmt) {
 	}
 
 	targetColumns := insertTargetColumns(stmt)
+	if with := insertWithClause(stmt); with != nil {
+		a.processCTEs(with)
+	}
 
 	if stmt.Query != nil {
 		a.inTargetContext = true
@@ -790,25 +799,6 @@ func (a *Analyzer) processDeleteStatement(stmt *nodes.DeleteStmt) {
 			))
 		}
 	}
-}
-
-// processCopyInto processes COPY INTO <table> FROM <stage>. The staged files'
-// shape is not described by the statement, so the whole file is the source.
-func (a *Analyzer) processCopyInto(stmt *nodes.CopyIntoStmt) {
-	if stmt == nil || stmt.Target == nil {
-		return
-	}
-	schema, table, ok := tableRefFromObjectName(stmt.Target)
-	if !ok {
-		return
-	}
-	isTemp := table == resultTableName
-	a.addRelation(scope.NewLineageEdge(
-		"", fileSourceMarker, wildcardColumn,
-		schema, table, wildcardColumn,
-		nil,
-		isTemp,
-	))
 }
 
 // processLoadStatement processes LOAD LABEL ... (DATA INFILE ... INTO TABLE).
@@ -1158,8 +1148,9 @@ func (a *Analyzer) processCTEs(with *nodes.WithClause) {
 	if with == nil {
 		return
 	}
+	recursive := withRecursive(with)
 	for _, cte := range with.CTEs {
-		a.processCTE(cte, with.Recursive)
+		a.processCTE(cte, recursive)
 	}
 }
 
@@ -1275,6 +1266,9 @@ func flattenSetOpArms(node nodes.Node, chain []model.Transformation) []setOpArm 
 // recorded once. A set operation nested in a CTE or derived table contributes
 // the merged columns to its parent instead.
 func (a *Analyzer) processSetOperation(stmt *nodes.SetOpStmt) {
+	if with := setOpWithClause(stmt); with != nil {
+		a.processCTEs(with)
+	}
 	arms := flattenSetOpArms(stmt, nil)
 	if len(arms) == 0 {
 		return

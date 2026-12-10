@@ -8,9 +8,11 @@ import (
 
 // TestHardFailOnUnparseableSQL pins the decided parse policy: a statement omni cannot
 // parse is an error with no partial result, never a silent empty lineage. The
-// parenthesized view body and the OPENROWSET(BULK ...) source are shapes omni's T-SQL
-// grammar does not accept; they are recorded in .agents/docs/omni-upstream-defects.md
-// and are hard failures here, not gaps.
+// OPENROWSET(BULK ...) source is a shape omni's T-SQL grammar does not accept, and
+// `NATURAL JOIN` is a parse error because T-SQL requires `ON` — the parser also still
+// reads `NATURAL` as the relation's alias, so this pins that the statement fails rather
+// than being analyzed against a fabricated alias. Both are recorded in
+// .agents/docs/omni-upstream-defects.md and are hard failures here, not gaps.
 func TestHardFailOnUnparseableSQL(t *testing.T) {
 	t.Parallel()
 
@@ -18,8 +20,8 @@ func TestHardFailOnUnparseableSQL(t *testing.T) {
 		"SELECT FROM WHERE",
 		"NOT SQL AT ALL",
 		"SELECT * FROM",
-		"CREATE VIEW v AS (SELECT a FROM t)",
 		"SELECT * FROM OPENROWSET(BULK 'file.txt', SINGLE_CLOB) AS t",
+		"SELECT t1.a FROM t1 NATURAL JOIN t2",
 	} {
 		relations, err := analyzeSQL(sql, nil)
 		require.Error(t, err, "expected a hard failure for %q", sql)

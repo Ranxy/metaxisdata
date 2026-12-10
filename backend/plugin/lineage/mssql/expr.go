@@ -108,16 +108,28 @@ func identifierOf(ref *nodes.ColumnRef) scope.ColumnRef {
 }
 
 // columnList reads a declared column list — a CTE, a view, an INSERT, a derived
-// table's alias. Every one of them is a List of String nodes whose Loc is not
-// set, so the name is read from the node and never from the source.
+// table's alias, a PIVOT's IN values, an UNPIVOT's IN columns. The first four are
+// Lists of String nodes whose Loc is not set, so the name is read from the node and
+// never from the source; a pivot's lists hold ColumnRefs, which the grammar accepts a
+// multi-part name in, and only their column part names the column.
 func columnList(list *nodes.List) []string {
 	if list == nil {
 		return nil
 	}
 	out := make([]string, 0, len(list.Items))
 	for _, item := range list.Items {
-		if name, ok := item.(*nodes.String); ok && name.Str != "" {
-			out = append(out, name.Str)
+		var name string
+		switch n := item.(type) {
+		case *nodes.String:
+			name = n.Str
+		case *nodes.ColumnRef:
+			name = identifierOf(n).Column
+		default:
+			// A declared list holds one of the two kinds above; anything else names
+			// no column.
+		}
+		if name != "" {
+			out = append(out, name)
 		}
 	}
 	return out

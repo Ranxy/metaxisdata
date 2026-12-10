@@ -11,8 +11,9 @@ import (
 // collectJoinPredicates records the columns a join condition depends on.
 //
 // `USING` and `NATURAL` are not handled because omni's T-SQL grammar answers
-// neither: `JOIN t USING (a)` fails to parse, and `NATURAL JOIN` is read as an alias
-// named NATURAL (see relationAlias and .agents/docs/omni-upstream-defects.md).
+// neither: `JOIN t USING (a)` fails to parse, and NATURAL is read as a table alias
+// rather than a join kind, so `NATURAL JOIN` is only the ON-join T-SQL itself
+// accepts. See .agents/docs/omni-upstream-defects.md.
 func (a *Analyzer) collectJoinPredicates(te nodes.Node) {
 	join, ok := te.(*nodes.JoinClause)
 	if !ok {

@@ -57,8 +57,11 @@ func TestAFailedStatementKeepsItsOwnError(t *testing.T) {
 			want: "syntax error at end of input",
 		},
 		{
+			// The pinned parser stops at REFRESH ASYNC itself — the 2.1-era refresh
+			// spelling is not valid 4.x SQL, and the engine rejects it too — so the
+			// statement still hard-fails, just earlier in its header than before.
 			sql:  "CREATE MATERIALIZED VIEW mv REFRESH ASYNC START('2022-07-25 10:00:00') EVERY(INTERVAL 1 DAY) AS SELECT id FROM t1",
-			want: "syntax error at or near 2022-07-25 10:00:00",
+			want: "syntax error at or near ASYNC",
 		},
 		{
 			sql:  "CREATE VIEW v DEFINER = 'u' AS SELECT id FROM t1",

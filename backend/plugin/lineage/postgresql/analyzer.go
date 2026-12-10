@@ -1192,7 +1192,7 @@ func (a *Analyzer) processInsertStmt(stmt *pgast.InsertStmt) {
 
 	// Recorded after the insert's own edges: the returned columns are the
 	// statement's output, not another set of source columns for the target.
-	a.processReturning(stmt.ReturningList, stmt.Relation)
+	a.processReturning(stmt.ReturningClause, stmt.Relation)
 }
 
 // processInsertSource analyzes the query an insert writes from in a scope of its
@@ -1308,7 +1308,7 @@ func (a *Analyzer) processUpdateStmt(stmt *pgast.UpdateStmt) {
 		a.processSetClauseList(stmt.TargetList, targetSchema, targetTable)
 	}
 
-	a.processReturning(stmt.ReturningList, stmt.Relation)
+	a.processReturning(stmt.ReturningClause, stmt.Relation)
 }
 
 // processReturning records the columns a data-modifying statement returns as the
@@ -1332,7 +1332,14 @@ func (a *Analyzer) processUpdateStmt(stmt *pgast.UpdateStmt) {
 // A top-level data-modifying statement emits no result edges from them: the rows
 // it returns are a client-facing result, and the lineage it records is the write
 // it performs (and, for DELETE, the rows that write removes).
-func (a *Analyzer) processReturning(returning *pgast.List, target *pgast.RangeVar) {
+//
+// The clause is nil when the statement has no RETURNING at all; otherwise Exprs
+// is what names the returned columns, since PostgreSQL's grammar has no empty
+// target list. The OLD/NEW options a clause may carry only alias the target's
+// row, and a target list that qualifies a column with such an alias does not
+// resolve in this scope: it is reported as an unresolved reference instead of
+// being dropped.
+func (a *Analyzer) processReturning(returning *pgast.ReturningClause, target *pgast.RangeVar) {
 	if target == nil {
 		return
 	}
@@ -1344,7 +1351,7 @@ func (a *Analyzer) processReturning(returning *pgast.List, target *pgast.RangeVa
 	a.pushScope()
 	a.addTargetRelation(target)
 	returningScope := a.currentScope()
-	a.processTargetList(returning, returningScope, nil)
+	a.processTargetList(returning.Exprs, returningScope, nil)
 	columns := algorithm.ResolveOutputColumns(returningScope, returningScope.GetOutputColumns())
 	a.popScope()
 
@@ -1533,7 +1540,7 @@ func (a *Analyzer) processDeleteStmt(stmt *pgast.DeleteStmt) {
 		}
 	}
 
-	a.processReturning(stmt.ReturningList, stmt.Relation)
+	a.processReturning(stmt.ReturningClause, stmt.Relation)
 }
 
 // ---------------------------------------------------------------------------

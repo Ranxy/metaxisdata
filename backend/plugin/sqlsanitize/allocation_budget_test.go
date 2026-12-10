@@ -38,7 +38,9 @@ func TestSanitizeAllocationBudget(t *testing.T) {
 			130,
 		},
 		{"long_literal", "SELECT '" + strings.Repeat("x", 10<<10) + "' AS pad FROM t", 48},
-		{"commented", "SELECT a, -- one\n b, /* two */ c\nFROM t # three\nWHERE d = 'x' /* four */", 44},
+		// Four comments of both kinds, and no `#`: that is a comment in MySQL alone, and a
+		// StarRocks or Doris statement holding one is refused (02_comments.yaml).
+		{"commented", "SELECT a, -- one\n b, /* two */ c\nFROM t -- three\nWHERE d = 'x' /* four */", 44},
 	}
 
 	for _, shape := range shapes {

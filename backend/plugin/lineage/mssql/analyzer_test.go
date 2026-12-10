@@ -60,9 +60,14 @@ func TestSplitStatements(t *testing.T) {
 			want: []string{"SELECT /* a; /* b; */ still; */ a FROM t"},
 		},
 		{
-			name: "the fallback keeps a statement whose text span the parser lost",
+			name: "a set operation keeps its terminator",
 			sql:  "SELECT a FROM t1 UNION ALL SELECT b FROM t2; SELECT c FROM t3",
-			want: []string{"SELECT a FROM t1 UNION ALL SELECT b FROM t2", " SELECT c FROM t3"},
+			want: []string{"SELECT a FROM t1 UNION ALL SELECT b FROM t2;", " SELECT c FROM t3"},
+		},
+		{
+			name: "the fallback splits a script the parser rejects",
+			sql:  "SELECT FROM WHERE; SELECT c FROM t3",
+			want: []string{"SELECT FROM WHERE;", " SELECT c FROM t3"},
 		},
 		{
 			name: "a with clause in front of a dml statement stays one statement",
@@ -120,23 +125,29 @@ func TestSameDatabaseQualifierIsAccepted(t *testing.T) {
 	require.Equal(t, "t", relations[0].Source.Table.Name)
 }
 
-// TestKeywordAliasIsNotAnAlias pins the workaround for two parser defects: `FROM t1
-// NATURAL JOIN t2` makes NATURAL t1's alias, and `MERGE INTO tgt USING src` makes USING
-// the target's alias. A relation addressed by a keyword would not resolve any of the
-// references the statement actually makes.
-func TestKeywordAliasIsNotAnAlias(t *testing.T) {
+// TestKeywordAliasIsKept pins that a reserved-looking word written as a relation's alias is
+// the alias: NATURAL and USING are ODBC and future reserved words rather than T-SQL ones, so
+// a statement may address a relation by either of them.
+func TestKeywordAliasIsKept(t *testing.T) {
 	t.Parallel()
 
-	relations, err := analyzeSQL("SELECT t1.a FROM t1 NATURAL JOIN t2", nil)
+	relations, err := analyzeSQL("SELECT NATURAL.a FROM t1 NATURAL", nil)
 	require.NoError(t, err)
 	require.Len(t, relations, 1)
 	require.Equal(t, "t1", relations[0].Source.Table.Name)
 	require.Equal(t, "a", relations[0].Source.Name)
 
-	relations, err = analyzeSQL("MERGE INTO tgt USING src ON tgt.id = src.id WHEN MATCHED THEN UPDATE SET tgt.a = src.a", nil)
+	relations, err = analyzeSQL("SELECT [USING].a FROM t AS [USING]", nil)
 	require.NoError(t, err)
-	// The assignment is one edge per source column; the ON condition is an influence on
-	// the target's rows, whose target column is empty.
+	require.Len(t, relations, 1)
+	require.Equal(t, "t", relations[0].Source.Table.Name)
+	require.Equal(t, "a", relations[0].Source.Name)
+
+	// A MERGE writes through both of its aliases. The assignment is one edge per source
+	// column; the ON condition is an influence on the target's rows, whose target column
+	// is empty.
+	relations, err = analyzeSQL("MERGE INTO tgt AS u USING src AS s ON u.id = s.id WHEN MATCHED THEN UPDATE SET u.a = s.a;", nil)
+	require.NoError(t, err)
 	assigned := relationsOf(relations, "a")
 	require.Len(t, assigned, 1)
 	require.Equal(t, "src", assigned[0].Source.Table.Name)
@@ -154,8 +165,8 @@ func relationsOf(relations []model.ColumnRelation, column string) []model.Column
 	return out
 }
 
-// TestQuotedKeywordAliasIsKept pins that the workaround does not misfire on a
-// statement that really did write the keyword as an alias.
+// TestQuotedKeywordAliasIsKept pins that a statement which really did write the keyword as
+// an alias keeps it.
 func TestQuotedKeywordAliasIsKept(t *testing.T) {
 	t.Parallel()
 
@@ -194,9 +205,9 @@ func TestUnaddressableTargetRecordsNoEdge(t *testing.T) {
 		InstanceID: "i", Database: "main", Schema: "dbo",
 	})
 	for _, tc := range []struct{ name, sql string }{
-		{"merge update", "MERGE INTO other.dbo.tgt USING src ON 1 = 1 WHEN MATCHED THEN UPDATE SET a = src.a"},
-		{"merge delete", "MERGE INTO other.dbo.tgt USING src ON 1 = 1 WHEN NOT MATCHED BY SOURCE THEN DELETE"},
-		{"merge insert", "MERGE INTO other.dbo.tgt USING src ON 1 = 1 WHEN NOT MATCHED THEN INSERT (a) VALUES (src.a)"},
+		{"merge update", "MERGE INTO other.dbo.tgt USING src ON 1 = 1 WHEN MATCHED THEN UPDATE SET a = src.a;"},
+		{"merge delete", "MERGE INTO other.dbo.tgt USING src ON 1 = 1 WHEN NOT MATCHED BY SOURCE THEN DELETE;"},
+		{"merge insert", "MERGE INTO other.dbo.tgt USING src ON 1 = 1 WHEN NOT MATCHED THEN INSERT (a) VALUES (src.a);"},
 		{"insert", "INSERT INTO other.dbo.t2 (a) SELECT b FROM t1"},
 		{"update", "UPDATE other.dbo.t2 SET a = b"},
 		{"delete", "DELETE FROM other.dbo.t2 WHERE a = 1"},
@@ -259,7 +270,7 @@ func TestWithClauseBeforeEachDMLKindIsAnalyzed(t *testing.T) {
 		"WITH c AS (SELECT a FROM t) INSERT INTO t2 (a) SELECT a FROM c",
 		"WITH c AS (SELECT id FROM t) UPDATE x SET a = 1 FROM x JOIN c ON x.id = c.id",
 		"WITH c AS (SELECT id FROM t) DELETE x FROM x JOIN c ON x.id = c.id",
-		"WITH c AS (SELECT a FROM s) MERGE INTO tgt USING c ON tgt.a = c.a WHEN MATCHED THEN UPDATE SET tgt.a = c.a",
+		"WITH c AS (SELECT a FROM s) MERGE INTO tgt USING c ON tgt.a = c.a WHEN MATCHED THEN UPDATE SET tgt.a = c.a;",
 	} {
 		relations, err := analyzeSQL(sql, nil)
 		require.NoError(t, err, sql)

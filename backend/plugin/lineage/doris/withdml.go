@@ -27,7 +27,7 @@ func rewriteWithBeforeDML(sql string) (string, bool) {
 	}
 	kinds := make(map[string]int, 12)
 	for _, name := range []string{
-		"WITH", "RECURSIVE", "INSERT", "UPDATE", "DELETE", "SELECT", "VALUES", "PARTITION", "LABEL",
+		"WITH", "INSERT", "UPDATE", "DELETE", "SELECT", "VALUES", "PARTITION", "LABEL",
 	} {
 		kind, ok := dorisparser.KeywordToken(name)
 		if !ok {
@@ -149,9 +149,13 @@ func cteNames(tokens []dorisparser.Token, kinds map[string]int) ([]string, bool)
 			expectName = true
 			continue
 		}
-		// `WITH RECURSIVE name AS ( … )` names its CTE after the keyword, and every other
-		// token between a name and the next comma belongs to that name's own definition.
-		if !expectName || t.Kind == kinds["RECURSIVE"] {
+		// A clause the statement writes RECURSIVE has nothing to recover: Doris has no
+		// recursive CTE, so the clause is invalid SQL and dropping it would turn the
+		// engine's refusal into a successful analysis of a statement it never runs.
+		if strings.EqualFold(t.Str, "RECURSIVE") {
+			return nil, false
+		}
+		if !expectName {
 			continue
 		}
 		if !isIdentifierToken(t) {

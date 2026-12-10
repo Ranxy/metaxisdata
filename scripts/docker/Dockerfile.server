@@ -40,7 +40,11 @@ ENV NODE_OPTIONS=--max-old-space-size=4096
 RUN pnpm build
 
 # --- server-build: the SPA is compiled into the binary ----------------------
-FROM --platform=$BUILDPLATFORM golang:1.26.5-alpine3.23 AS server-build
+# The Go patch is the newest one that ships on the alpine generation the runtime
+# stage uses (3.23): 1.27.5 was published for alpine3.24 and 3.25 only, and a
+# builder from a different generation is one more version to keep in step for no
+# gain, since the binary is static and the runtime stage supplies the OS.
+FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine3.23 AS server-build
 ARG VERSION=dev
 ARG GIT_COMMIT=unknown
 ARG BUILD_TIME=unknown

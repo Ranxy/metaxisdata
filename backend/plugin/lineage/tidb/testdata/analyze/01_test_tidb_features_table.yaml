@@ -219,3 +219,20 @@ cases:
           to_field: name
           relation_type: direct
           is_temp: false
+
+    # TiDB's own operator hook names the JSON path operator, which its grammar accepts
+    # and the MySQL one does not.
+    - name: the JSON path operator keeps its operator name
+      sql: SELECT doc->'$.a' AS j FROM t
+      expected_edges:
+        - from_table: t
+          from_field: doc
+          to_table: __result__
+          to_field: j
+          relation_type: indirect
+          is_temp: true
+          has_transform: true
+          transformations:
+            - operation: OPERATOR
+              op_type: JSON_EXTRACT
+              expression: "doc->'$.a'"

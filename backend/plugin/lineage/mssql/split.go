@@ -70,7 +70,10 @@ func splitLexically(sql string) []string {
 		case sql[i] == '/' && i+1 < len(sql) && sql[i+1] == '*':
 			i = skipBlockComment(sql, i)
 		case sql[i] == ';':
-			out = appendStatement(out, sql[start:i])
+			// The terminator stays with its statement: a MERGE must be terminated by one,
+			// so a split that dropped it would hand the analyzer a statement it can no
+			// longer parse.
+			out = appendStatement(out, sql[start:i+1])
 			i++
 			start = i
 		default:

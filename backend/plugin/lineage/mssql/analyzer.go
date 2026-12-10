@@ -7,13 +7,11 @@
 // every query body — a derived table, an expression subquery, a CTE — arrives typed,
 // so there is no raw text to re-parse the way StarRocks has to.
 //
-// Three upstream AST facts shape the traversal: `SelectStmt.All` doubles as
-// SELECT ALL, so it means "keeps duplicates" only when Op is set; a scalar
+// Two upstream AST facts shape the traversal: `SelectStmt.All` doubles as
+// SELECT ALL, so it means "keeps duplicates" only when Op is set, and a scalar
 // subquery, an aliased table reference and every declared name list carry no end
-// offset; and two keywords are read as aliases (`FROM t1 NATURAL JOIN t2`,
-// `MERGE INTO tgt USING src`), which is why relationAlias confirms an alias
-// against the source text. No issue, patch or report is filed against the
-// upstream module; see .agents/docs/omni-upstream-defects.md.
+// offset. No issue, patch or report is filed against the upstream module; see
+// .agents/docs/omni-upstream-defects.md.
 //
 // A statement kind the analyzer cannot represent is reported as a structured gap
 // beside the edges it did find, so a coverage gap never reads as "no lineage" and
@@ -29,7 +27,6 @@ import (
 
 	omnimssql "github.com/bytebase/omni/mssql"
 	nodes "github.com/bytebase/omni/mssql/ast"
-	mssqlparser "github.com/bytebase/omni/mssql/parser"
 
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage"
@@ -401,9 +398,8 @@ func (a *Analyzer) processAliasedTableRef(alias *nodes.AliasedTableRef) {
 	case *nodes.SubqueryExpr:
 		a.processDerivedTable(inner, name, columns)
 	case *nodes.TableRef:
-		// The wrapper's alias is the one the statement wrote; an alias the inner
-		// reference already carries is the parser's, and a keyword among them is a
-		// clause rather than a name (see relationAlias).
+		// The wrapper's alias is the one the statement wrote, and it wins over one the
+		// inner reference already carries.
 		if name != "" {
 			inner.Alias = name
 		}
@@ -438,7 +434,7 @@ func (a *Analyzer) addBaseTable(ref *nodes.TableRef) {
 		a.diagnostics.NotModelled("a relation the registry cannot address", "the temporary table "+ref.Object)
 		return
 	}
-	alias := a.relationAlias(ref)
+	alias := ref.Alias
 
 	// A CTE is query-local and is only ever named from a FROM clause, and a qualified
 	// name always names a stored relation: `s.t` must not be read as a CTE named t.
@@ -460,148 +456,6 @@ func (a *Analyzer) addBaseTable(ref *nodes.TableRef) {
 	a.canonicalRelation(tableRef)
 	a.attachColumnLookup(tableRef)
 	a.currentScope().AddTable(tableRef)
-}
-
-// relationAlias returns the name a SQL reference addresses a relation by, or an empty string
-// when the statement gave it none.
-//
-// omni's T-SQL parser reads a clause keyword as a table alias in two shapes — `FROM t1 NATURAL
-// JOIN t2` makes NATURAL t1's alias, and `MERGE INTO tgt USING src` makes USING the target's
-// alias. Both keywords are only ODBC and future reserved words rather than T-SQL reserved ones,
-// so the statement may also have written one as a genuine alias (`FROM t1 NATURAL`); what tells
-// the two apart is the token that follows. Omni is not patched or reported to; see
-// .agents/docs/omni-upstream-defects.md §9.1.
-func (a *Analyzer) relationAlias(ref *nodes.TableRef) string {
-	if ref.Alias == "" {
-		return ""
-	}
-	if clauseKeywordAliases[strings.ToUpper(ref.Alias)] && a.aliasIsFollowingClause(ref) {
-		return ""
-	}
-	return ref.Alias
-}
-
-// clauseKeywordAliases are the keywords the parser can consume as an alias while the statement
-// has none, and the token that proves the alias is really the clause: NATURAL is followed by
-// JOIN in the shape the parser mis-reads, and USING by the row source it introduces.
-var clauseKeywordAliases = map[string]bool{"NATURAL": true, "USING": true}
-
-// fromItemEnd reports whether a token ends a FROM item rather than starting the row source a
-// USING clause introduces. It is a deny list because the row source may be a name, a bracketed
-// name, a function call or a parenthesised query.
-func fromItemEnd(text string) bool {
-	switch text {
-	case ",", ";", ")", "JOIN", "INNER", "LEFT", "RIGHT", "FULL", "CROSS", "OUTER",
-		"WHERE", "GROUP", "ORDER", "HAVING", "UNION", "EXCEPT", "INTERSECT",
-		"ON", "WHEN", "OPTION", "FOR", "PIVOT", "UNPIVOT", "WITH", "TABLESAMPLE":
-		return true
-	default:
-		return false
-	}
-}
-
-// aliasIsFollowingClause reports whether the alias the parser recorded is really the clause
-// that follows the relation's own name.
-//
-// The recorded alias sits either inside the relation's own span (`t1 NATURAL`, whose Loc covers
-// both) or in the token after it (`tgt USING`, whose Loc covers only the name), so the decision
-// is made on the token stream: comments are not tokens, and a table hint between the name and
-// the clause is skipped with its parentheses, so `MERGE INTO tgt /* c */ WITH (READPAST) USING
-// src` reads the same as the plain form. An `AS` before the token means the statement wrote the
-// alias.
-func (a *Analyzer) aliasIsFollowingClause(ref *nodes.TableRef) bool {
-	loc := ref.Loc
-	if !loc.IsValid() || loc.Start < 0 || loc.End > len(a.sql) {
-		return false
-	}
-	alias := strings.ToUpper(ref.Alias)
-	text := strings.ToUpper(normalizeExpressionText(a.sql[loc.Start:loc.End]))
-	switch {
-	case strings.HasSuffix(text, " AS "+alias), strings.HasSuffix(text, "["+alias+"]"):
-		// The statement wrote the alias; it is one however much it looks like a clause.
-		return false
-	default:
-	}
-
-	tokens := mssqlparser.Tokenize(a.sql)
-	index := firstTokenAtOrAfter(tokens, loc.End)
-	if index < 0 {
-		return false
-	}
-	if tokenText(a.sql, tokens[index]) == "AS" {
-		return false
-	}
-	index = skipTableHint(a.sql, tokens, index)
-	if index < 0 {
-		return false
-	}
-	if tokenText(a.sql, tokens[index]) == alias {
-		// The parser recorded the keyword as the next token rather than inside the span.
-		index = skipTableHint(a.sql, tokens, index+1)
-		if index < 0 {
-			return false
-		}
-	}
-	switch alias {
-	case "NATURAL":
-		return tokenText(a.sql, tokens[index]) == "JOIN"
-	case "USING":
-		return !fromItemEnd(tokenText(a.sql, tokens[index]))
-	default:
-		return false
-	}
-}
-
-// firstTokenAtOrAfter returns the index of the first token starting at or after offset.
-func firstTokenAtOrAfter(tokens []mssqlparser.Token, offset int) int {
-	for i, token := range tokens {
-		if token.Loc >= offset {
-			return i
-		}
-	}
-	return -1
-}
-
-// skipTableHint returns the index of the first token after a `WITH (…)` table hint, or index
-// itself when the tokens there are not a hint.
-func skipTableHint(sql string, tokens []mssqlparser.Token, index int) int {
-	if index >= 0 && index < len(tokens) && tokenText(sql, tokens[index]) == "WITH" {
-		depth := 0
-		for ; index < len(tokens); index++ {
-			switch tokens[index].Type {
-			case '(':
-				depth++
-			case ')':
-				depth--
-				if depth == 0 {
-					return index + 1
-				}
-			default:
-			}
-		}
-		return -1
-	}
-	return index
-}
-
-// tokenText returns a token's source text, uppercased, with any trailing space the lexer
-// swallowed removed.
-func tokenText(sql string, token mssqlparser.Token) string {
-	return strings.ToUpper(sql[token.Loc:trimEnd(sql, token.End)])
-}
-
-// trimEnd drops trailing whitespace a lexer may have swallowed with the token, so the raw
-// slice is the keyword itself.
-func trimEnd(sql string, end int) int {
-	for end > 0 && end <= len(sql) {
-		switch sql[end-1] {
-		case ' ', '\t', '\r', '\n':
-			end--
-		default:
-			return end
-		}
-	}
-	return end
 }
 
 // attachColumnLookup lets the scope resolver disambiguate an unqualified column with
@@ -727,7 +581,7 @@ func (a *Analyzer) registerTargetRelation(te nodes.Node) (schema, table string, 
 	if !ok {
 		return "", "", false
 	}
-	tableRef := &scope.TableRef{Schema: schema, Table: table, Alias: a.relationAlias(ref)}
+	tableRef := &scope.TableRef{Schema: schema, Table: table, Alias: ref.Alias}
 	a.attachColumnLookup(tableRef)
 	a.currentScope().AddTable(tableRef)
 	return schema, table, true
@@ -946,7 +800,7 @@ func (a *Analyzer) processPivot(pivot *nodes.PivotExpr, alias string) {
 		transform = []model.Transformation{model.NewAggregateTransformation(
 			strings.ToUpper(funcCallName(call)),
 			a.exprTextOf(pivot.AggFunc),
-			[]string{pivot.ForCol},
+			[]string{identifierOf(pivot.ForCol).Column},
 		)}
 	} else {
 		transform = []model.Transformation{model.NewProjectTransformation(a.exprTextOf(pivot))}
@@ -997,7 +851,7 @@ func (a *Analyzer) processPivot(pivot *nodes.PivotExpr, alias string) {
 // relation contributes nothing rather than a guess.
 func (a *Analyzer) pivotGroupingColumns(pivot *nodes.PivotExpr, alias string, sourceRelations []*scope.TableRef, values []string, sp *scope.Scope) ([]string, []model.ColumnRelation) {
 	consumed := make(map[string]struct{}, len(values))
-	consumed[strings.ToLower(pivot.ForCol)] = struct{}{}
+	consumed[strings.ToLower(identifierOf(pivot.ForCol).Column)] = struct{}{}
 	for _, source := range a.extractColumnsFromNode(pivot.AggFunc, sp) {
 		consumed[strings.ToLower(source.Column)] = struct{}{}
 	}
@@ -1052,9 +906,10 @@ func (a *Analyzer) processUnpivot(pivot *nodes.UnpivotExpr, alias string) {
 	if alias == "" {
 		alias = "unpivot"
 	}
-	columns := []string{pivot.ValueCol}
-	if pivot.ForCol != "" {
-		columns = append(columns, pivot.ForCol)
+	valueCol := identifierOf(pivot.ValueCol).Column
+	columns := []string{valueCol}
+	if forCol := identifierOf(pivot.ForCol).Column; forCol != "" {
+		columns = append(columns, forCol)
 	}
 	unpivoted := columnList(pivot.InCols)
 
@@ -1072,12 +927,12 @@ func (a *Analyzer) processUnpivot(pivot *nodes.UnpivotExpr, alias string) {
 		}
 		for _, res := range resolutions {
 			res = a.canonicalResolution(res)
-			if a.flattenTempSourceLineage(sourceScope, res.Relation, res.Ref.Column, alias, pivot.ValueCol, transform, &lineage) {
+			if a.flattenTempSourceLineage(sourceScope, res.Relation, res.Ref.Column, alias, valueCol, transform, &lineage) {
 				continue
 			}
 			lineage = append(lineage, scope.NewSchemaLineageEdge(
 				res.Ref.Schema, res.Ref.Table, res.Ref.Column,
-				"", alias, pivot.ValueCol,
+				"", alias, valueCol,
 				transform,
 				true,
 			))

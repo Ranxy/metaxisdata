@@ -72,9 +72,12 @@ func TestRewriteWithBeforeDML(t *testing.T) {
 			want: "UPDATE t SET a = 'aa'",
 		},
 		{
-			name: "a recursive clause the statement does not read goes",
+			// Doris has no recursive CTE, so the clause is invalid SQL: dropping it would
+			// turn the engine's refusal into a successful analysis of a statement it never
+			// runs, so the statement keeps its parse error instead.
+			name: "a recursive clause is left to the parser",
 			sql:  "WITH RECURSIVE c AS (SELECT 1 AS a) DELETE FROM t WHERE a = 1",
-			want: "DELETE FROM t WHERE a = 1",
+			want: "",
 		},
 		{
 			// The engine runs `INSERT INTO t (a) WITH LABEL l WITH c AS (…) SELECT …`; omni
@@ -123,9 +126,11 @@ func TestRewriteWithBeforeDML(t *testing.T) {
 // read back — while omni stops at the statement keyword, which used to cost the whole
 // statement its lineage.
 //
-// A clause the UPDATE or DELETE really reads cannot be placed anywhere, so that statement
-// keeps its hard failure: that is the gap this recovery does not close, and it is pinned
-// here so it stays visible.
+// The pinned grammar parses the clause onto the statement, so the recovery no longer runs:
+// these statements are analyzed from their own AST. A clause a statement reads is modelled
+// where the traversal reads it (an INSERT's query, an UPDATE's assignment), and a clause read
+// only by an UPDATE's WHERE contributes nothing because that clause is not modelled for any
+// UPDATE — not because the clause was dropped.
 func TestAWithBeforeDMLKeepsItsLineage(t *testing.T) {
 	t.Parallel()
 
@@ -138,17 +143,17 @@ func TestAWithBeforeDMLKeepsItsLineage(t *testing.T) {
 	requireEdgesWithCatalog(t, "WITH c AS (SELECT k FROM ev2) INSERT INTO t2 PARTITION (p1) (k) SELECT k FROM c",
 		variantCatalog(), []string{"ev2.k -> t2.k"})
 
-	// The two recoveries compose: the clause moves first, then the mixed-spelling path is
-	// rewritten inside the query it moved in front of.
+	// The clause now arrives in front of the query it belongs to natively, and the
+	// mixed-spelling path inside that query is read from the same AST.
 	requireEdgesWithCatalog(t, "WITH c AS (SELECT v FROM ev) INSERT INTO t2 (k) SELECT v['a'].b FROM c",
 		variantCatalog(), []string{"ev.v -> t2.k"})
 
-	// A clause the statement reads through a name that lexes as a keyword keeps the hard
-	// failure too: dropping it would leave an edge from a table the statement never named.
-	relations, err := analyzeSQL("WITH c AS (SELECT max(k) AS m FROM ev2) UPDATE t2 SET name = 'a' WHERE k = (SELECT m FROM c)", variantCatalog())
-	require.ErrorContains(t, err, "failed to parse Doris SQL")
-	require.Empty(t, relations)
-	relations, err = analyzeSQL("WITH `type` AS (SELECT k FROM ev2) UPDATE u2 SET b = (SELECT k FROM type) WHERE k = 1", variantCatalog())
-	require.ErrorContains(t, err, "failed to parse Doris SQL")
-	require.Empty(t, relations)
+	// These two used to keep the statement's parse failure, because the clause could not be
+	// placed before the UPDATE. The pinned grammar places it on the statement, so both are
+	// analyzed: the keyword-spelled CTE is read by an assignment, while the other one is read
+	// only by the WHERE, which no UPDATE models.
+	requireEdgesWithCatalog(t, "WITH c AS (SELECT max(k) AS m FROM ev2) UPDATE t2 SET name = 'a' WHERE k = (SELECT m FROM c)",
+		variantCatalog(), []string{"t2.* -> t2.name"})
+	requireEdgesWithCatalog(t, "WITH `type` AS (SELECT k FROM ev2) UPDATE u2 SET b = (SELECT k FROM type) WHERE k = 1",
+		variantCatalog(), []string{"ev2.k -> u2.b"})
 }

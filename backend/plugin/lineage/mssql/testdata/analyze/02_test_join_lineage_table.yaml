@@ -110,16 +110,6 @@ cases:
           transformations:
             - operation: JOIN
               condition: x.id = y.id
-    - name: natural join is not read as an alias
-      sql: SELECT t1.a FROM t1 NATURAL JOIN t2
-      expected_edges:
-        - from_table: t1
-          from_field: a
-          to_table: __result__
-          to_field: a
-          relation_type: direct
-          has_transform: false
-          is_temp: true
     - name: table hint
       sql: SELECT a FROM t WITH (NOLOCK)
       expected_edges:

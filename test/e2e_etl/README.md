@@ -148,8 +148,10 @@ table; phantom CTE sources; analyzer failures.
 Sections 14-22 are the MSSQL hop's: how many edges each pair carries, that the
 positional copy maps same-name columns, that the edge into StarRocks starts at the
 MSSQL *view* the analyzer produced, that CUBE/ROLLUP/GROUPING SETS keep base-table
-grouping keys, and that the three shapes the analyzer cannot model are reported
-instead of guessed. Sections 4, 6, 15, 21 and the first number of 22 must be empty.
+grouping keys, and that the two shapes the analyzer cannot model are reported instead
+of guessed. Sections 4, 6, 15 and 21 must be empty. Section 22 pins the other side of
+that boundary: the parenthesised view body resolves, and its numbers turn red when a
+pin stops reading one again instead of leaving a view that silently has less lineage.
 
 Sections 23-32 are the Doris hop's: the same per-pair count and same-name mapping,
 that the edge into StarRocks starts at the Doris view, that the analyzer resolved
@@ -167,15 +169,19 @@ like any other engine; MSSQL is the only one here where a producer that writes
 Two producers have to agree on it, and both are checked: the DataX hop (section 15)
 and the last hop, whose source is a view the analyzer itself produced (section 17).
 
-Three of its objects are deliberately beyond the analyzer, because a boundary nobody
+Two of its objects are deliberately beyond the analyzer, because a boundary nobody
 writes down is a boundary that quietly halves a graph:
 
 | Object | What the run records |
 | --- | --- |
-| `e2e_ads.v_parenthesised` | the parser rejects the body: a failure on the version row, and no edges at all (section 22) |
 | `e2e_ads.v_pivot_over_derived` | a PIVOT over a derived table cannot enumerate its grouping column: three edges kept, `region` reported unresolved (sections 19-20) |
 | `e2e_ads.v_tvf_source` | a table-valued function is not a relation the registry can address: the joined view's edges kept, the function's columns reported unresolved (sections 19-20) |
 | `e2e_ads.usp_refresh_kpi`, `e2e_dwd.fn_region_net` | a routine body is not an object the analyzer reads, so they have no analysis row at all (section 22) |
+
+`e2e_ads.v_parenthesised` guards the other side of that boundary. A parenthesised
+view body is legal T-SQL, and section 22 pins the three columns the analyzer resolves
+from it, because a parser that stopped reading the body would otherwise show up as a
+view with less lineage rather than as a failure.
 
 ## The Doris hop
 

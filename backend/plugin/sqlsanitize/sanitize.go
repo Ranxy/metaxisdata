@@ -35,32 +35,38 @@ import (
 
 const (
 	// Version identifies the rules applied by this package, and is stored beside every
-	// fingerprint. It is 1 because this is the first rule set to run anywhere: the
-	// foldings in fold.go were added while the feature was still unreleased, so they are
-	// part of version 1 rather than a second version with rows to migrate.
+	// fingerprint. Its whole purpose is a change of rules: rewriting one splits the rows
+	// a deployment already holds into two groups, and Version is how it finds out.
 	//
-	// Its whole purpose is the next change. Rewriting a rule splits one statement into
-	// rows fingerprinted under the old one, and a deployment that already holds rows
-	// needs to know that happened; Version is how it finds out.
-	Version = 1
+	// Version 1 was the first rule set to ship, with the foldings in fold.go already in
+	// it. Version 2 comes with the token reader this package now sits on: a digit-led
+	// name in the MySQL family and StarRocks is one token instead of number plus
+	// identifier, MySQL's `||` is one operator, and a block comment in Doris nests. The
+	// canonical text of those statements — and so their fingerprint — therefore differs
+	// from what version 1 stored.
+	Version = 2
 
 	// Placeholder is the wire and stored form of every literal. Applications send
 	// it, and it is the only form that is ever persisted.
 	Placeholder = "?"
 
-	// neutralLiteral is what each placeholder becomes before analysis. A string
-	// literal is the only substitute that parses in every position: MySQL's
-	// LOAD DATA and JSON_TABLE PATH, PostgreSQL's COPY source and INTERVAL, and
-	// StarRocks' and Doris' COPY INTO all demand a string and reject NULL, 0 and $n
-	// there.
+	// neutralLiteral is what each placeholder becomes before analysis, except where the
+	// grammar takes an integer (see integerLiteral). A string literal is what the positions
+	// that only take a literal accept: MySQL's LOAD DATA and JSON_TABLE PATH, and
+	// PostgreSQL's COPY source and INTERVAL, each of which rejects NULL, a number and $n.
 	// '?' rather than '' keeps a derived column name readable — `price * '?'`
 	// rather than `price * ''`.
 	neutralLiteral = "'?'"
+
+	// integerLiteral stands where an integer operand's placeholder sat. The MySQL family,
+	// Doris and StarRocks take only an integer after LIMIT and OFFSET — MySQL rejects
+	// `LIMIT '5'` as a 1064 — so a string literal there does not parse.
+	integerLiteral = "0"
 )
 
 // ErrUnlexable reports a statement that could not be tokenized: empty input, text that is not
-// UTF-8 at all, or a dialect whose lexer stopped on a malformed token. Such a statement is never
-// stored.
+// UTF-8 at all, a dialect whose lexer stopped on a malformed token, or a byte between two
+// tokens that is neither whitespace nor part of a comment. Such a statement is never stored.
 var ErrUnlexable = errors.New("statement could not be lexed")
 
 // Statement is one statement in the two forms the ingest path keeps.
@@ -93,17 +99,17 @@ func Sanitize(engine storepb.Engine, sql string) (Statement, error) {
 	if len(spans) == 0 {
 		return Statement{}, ErrUnlexable
 	}
-	// The MySQL-family and PostgreSQL lexers stop on a malformed token rather than
-	// reporting one, and only the bytes inside a token are ever inspected. Whatever follows
-	// the last token is copied verbatim, so accepting a statement such a lexer abandoned
-	// would store bytes no rule looked at — an unterminated string in PostgreSQL is not a
-	// token at all, and `SELECT 'a` would store the literal. A statement that cannot be
-	// tokenized to its end is a statement that cannot be sanitized. StarRocks and Doris
-	// report their own lex errors, so they are already refused above.
-	if tail := sql[spans[len(spans)-1].end:]; strings.TrimSpace(stripComments(engine, tail)) != "" {
+	// Only the bytes inside a token are ever inspected: a statement is stored as its tokens
+	// plus the whitespace and comments between them. Anything else a lexer hands back — a
+	// tail it abandoned (an unterminated string in PostgreSQL is not a token at all, and
+	// `SELECT 'a` would store the literal) or a byte it dropped between two tokens instead of
+	// tokenizing it — is a byte no rule looked at. A statement that cannot be tokenized to
+	// its end is a statement that cannot be sanitized.
+	text, ok := rewriteLiterals(engine, sql, spans)
+	if !ok {
 		return Statement{}, ErrUnlexable
 	}
-	text := strings.TrimSpace(rewriteLiterals(engine, sql, spans))
+	text = strings.TrimSpace(text)
 	if text == "" {
 		return Statement{}, ErrUnlexable
 	}
@@ -116,10 +122,9 @@ func Sanitize(engine storepb.Engine, sql string) (Statement, error) {
 	}, nil
 }
 
-// Analyzable returns the text an analyzer can parse. Every placeholder becomes a
-// string literal, because the MySQL family's grammar has no production that accepts a
-// placeholder at all. The rewrite walks tokens, so a `?` inside a quoted identifier is
-// never touched.
+// Analyzable returns the text an analyzer can parse. Every placeholder becomes what the
+// grammar takes in that position: a string literal, or an integer where only one is taken.
+// The rewrite walks tokens, so a `?` inside a quoted identifier is never touched.
 func Analyzable(engine storepb.Engine, text string) string {
 	spans := tokenSpans(engine, text)
 	if len(spans) == 0 {
@@ -128,15 +133,36 @@ func Analyzable(engine storepb.Engine, text string) string {
 	var b strings.Builder
 	b.Grow(len(text))
 	cursor := 0
+	// Where the grammar takes an integer rather than an expression, the substitute is a
+	// number: the operand of LIMIT or OFFSET, and the right-hand side of a comparison
+	// inside a StarRocks QUALIFY, whose only literal is the integer the comparison holds
+	// (`QUALIFY selectItem comparisonOperator INTEGER_VALUE`). The decision is read from
+	// the token before the placeholder, so it cannot outlive the position it describes; a
+	// column or table that happens to be named `qualify` must not turn every later
+	// placeholder into a number, because a string literal is what the string-only
+	// positions (INTERVAL, INTO OUTFILE, COPY) take.
+	integerOperand := false
+	previous := ""
 	for _, s := range spans {
 		if s.loc > cursor {
 			_, _ = b.WriteString(text[cursor:s.loc])
 		}
 		raw := text[s.loc:s.end]
-		if raw == Placeholder {
-			_, _ = b.WriteString(neutralLiteral)
-		} else {
+		switch {
+		case isPlaceholder(raw):
+			if integerOperand || (engine == storepb.Engine_STARROCKS && isComparisonOperator(previous)) {
+				_, _ = b.WriteString(integerLiteral)
+			} else {
+				_, _ = b.WriteString(neutralLiteral)
+			}
+		case raw == ",":
+			// The comma of `LIMIT 10, 20` keeps the next operand an integer too.
 			_, _ = b.WriteString(raw)
+			previous = raw
+		default:
+			_, _ = b.WriteString(raw)
+			integerOperand = integerOperandKeyword(raw)
+			previous = raw
 		}
 		cursor = s.end
 	}
@@ -146,16 +172,39 @@ func Analyzable(engine storepb.Engine, text string) string {
 	return b.String()
 }
 
+// integerOperandKeyword reports a keyword whose operand the MySQL family, Doris and
+// StarRocks grammar takes as an integer literal: a string is a syntax error there.
+func integerOperandKeyword(raw string) bool {
+	return strings.EqualFold(raw, "LIMIT") || strings.EqualFold(raw, "OFFSET")
+}
+
+// isComparisonOperator reports a binary comparison operator, which is what a StarRocks
+// QUALIFY compares a select item with. `<=>` and `!=` are spelled out because they are
+// one token each.
+func isComparisonOperator(raw string) bool {
+	switch raw {
+	case "=", "==", "!=", "<>", "<", ">", "<=", ">=", "<=>":
+		return true
+	default:
+		return false
+	}
+}
+
 // rewriteLiterals splices the source text: a literal span becomes Placeholder, and the
 // gaps between tokens — where comments and whitespace live — lose their comments and
-// keep everything else.
-func rewriteLiterals(engine storepb.Engine, sql string, spans []span) string {
+// keep everything else. It reports false for a gap holding a byte stripComments cannot
+// account for.
+func rewriteLiterals(engine storepb.Engine, sql string, spans []span) (string, bool) {
 	var b strings.Builder
 	b.Grow(len(sql))
 	cursor := 0
 	for _, s := range spans {
 		if s.loc > cursor {
-			_, _ = b.WriteString(stripComments(engine, sql[cursor:s.loc]))
+			gap, ok := stripComments(engine, sql[cursor:s.loc])
+			if !ok {
+				return "", false
+			}
+			_, _ = b.WriteString(gap)
 		}
 		raw := sql[s.loc:s.end]
 		if isLiteral(engine, raw) || isPlaceholder(raw) {
@@ -166,9 +215,13 @@ func rewriteLiterals(engine storepb.Engine, sql string, spans []span) string {
 		cursor = s.end
 	}
 	if cursor < len(sql) {
-		_, _ = b.WriteString(stripComments(engine, sql[cursor:]))
+		gap, ok := stripComments(engine, sql[cursor:])
+		if !ok {
+			return "", false
+		}
+		_, _ = b.WriteString(gap)
 	}
-	return b.String()
+	return b.String(), true
 }
 
 // canonicalForm turns the stored text into the fingerprint's input: its tokens joined by single

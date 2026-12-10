@@ -161,3 +161,26 @@ cases:
     - name: a recursion over a literal has no source column
       sql: WITH RECURSIVE counter AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM counter WHERE n < 5) SELECT n FROM counter
       expected_edges: []
+
+    # A WITH clause ahead of a set operation is the query expression's, not one arm's,
+    # so both arms resolve the name it declares. Reading it only from a leaf arm would
+    # leave the other arm resolving the CTE name as a stored table.
+    - name: a WITH clause ahead of a set operation reaches both arms
+      sql: WITH c AS (SELECT id FROM a) SELECT id FROM c UNION ALL SELECT id FROM b
+      expected_edges:
+        - from_table: a
+          from_field: id
+          to_table: __result__
+          to_field: id
+          relation_type: union
+          is_temp: true
+          transformations:
+            - operation: UNION
+        - from_table: b
+          from_field: id
+          to_table: __result__
+          to_field: id
+          relation_type: union
+          is_temp: true
+          transformations:
+            - operation: UNION

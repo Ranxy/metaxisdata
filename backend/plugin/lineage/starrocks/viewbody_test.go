@@ -90,8 +90,15 @@ func TestExtractViewDDL(t *testing.T) {
 			sql:  "CREATE VIEW v DEFINER = 'u' AS SELECT 1",
 		},
 		{
-			name: "a refresh trigger is not a name",
-			sql:  "CREATE MATERIALIZED VIEW mv REFRESH ASYNC START('2020-01-01') AS SELECT id FROM t1",
+			// REFRESH, ASYNC and START all lex as keywords on the pinned grammar, so the
+			// header's words are no longer read as name parts: the fallback reads the
+			// target `mv` and the body. The pinned parser accepts this header itself, so
+			// the fallback is not reached for the statement at all.
+			name:   "a refresh trigger is not a name",
+			sql:    "CREATE MATERIALIZED VIEW mv REFRESH ASYNC START('2020-01-01') AS SELECT id FROM t1",
+			target: "mv",
+			body:   "SELECT id FROM t1",
+			ok:     true,
 		},
 		{
 			// `IF NOT EXISTS` is a keyword prologue and does not shift the name.

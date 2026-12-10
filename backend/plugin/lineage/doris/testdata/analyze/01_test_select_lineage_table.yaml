@@ -1,5 +1,14 @@
 name: TestSelectLineage_Table
 cases:
+    - name: a stray trailing separator still analyzes the one statement
+      sql: SELECT users.id FROM users;;
+      expected_edges:
+        - from_table: users
+          from_field: id
+          to_table: __result__
+          to_field: id
+          relation_type: direct
+          is_temp: true
     - name: simple select with qualified columns
       sql: SELECT users.id, users.name FROM users
       expected_edges:
@@ -265,3 +274,31 @@ cases:
           transformations:
             - operation: JOIN
               condition: a.id=b.id
+
+    # Doris's operator hook names the logical XOR, an operator the StarRocks grammar
+    # does not have.
+    - name: the logical XOR keeps its operator name
+      sql: SELECT a XOR b AS x FROM t
+      expected_edges:
+        - from_table: t
+          from_field: a
+          to_table: __result__
+          to_field: x
+          relation_type: indirect
+          is_temp: true
+          has_transform: true
+          transformations:
+            - operation: OPERATOR
+              op_type: LOGICAL_XOR
+              expression: "aXORb"
+        - from_table: t
+          from_field: b
+          to_table: __result__
+          to_field: x
+          relation_type: indirect
+          is_temp: true
+          has_transform: true
+          transformations:
+            - operation: OPERATOR
+              op_type: LOGICAL_XOR
+              expression: "aXORb"

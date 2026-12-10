@@ -127,7 +127,7 @@ cases:
             - operation: JOIN
               condition: x.id = c.id
     - name: cte in front of a merge
-      sql: WITH c AS (SELECT a FROM s) MERGE INTO tgt USING c ON tgt.a = c.a WHEN MATCHED THEN UPDATE SET tgt.a = c.a
+      sql: WITH c AS (SELECT a FROM s) MERGE INTO tgt USING c ON tgt.a = c.a WHEN MATCHED THEN UPDATE SET tgt.a = c.a;
       expected_edges:
         - from_table: s
           from_field: a

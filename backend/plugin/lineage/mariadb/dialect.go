@@ -2,7 +2,7 @@
 //
 // The traversal in analyzer_body_gen.go is generated from the MySQL analyzer in
 // backend/plugin/lineage/mysql; this file holds what is MariaDB's own — the omni
-// parser it is built on, the engine it registers and the two hooks the shared
+// parser it is built on, the engine it registers and the hooks the shared
 // traversal varies by. Edit the traversal in the MySQL file and run
 // `go generate ./backend/plugin/lineage/mysql`.
 //
@@ -38,11 +38,42 @@ func Registration() lineage.EngineRegistration {
 	}
 }
 
+// insertCTEs, updateCTEs and deleteCTEs return the WITH clause a DML statement
+// carries. This dialect's AST has no field for one and its parser drops the
+// clause, so the shared traversal reports the statement rather than reading the
+// CTE name as a stored table.
+func insertCTEs(*nodes.InsertStmt) []*nodes.CommonTableExpr {
+	return nil
+}
+
+func updateCTEs(*nodes.UpdateStmt) []*nodes.CommonTableExpr {
+	return nil
+}
+
+func deleteCTEs(*nodes.DeleteStmt) []*nodes.CommonTableExpr {
+	return nil
+}
+
 // valuesQueryPrimary returns the VALUES query primary of a select statement
 // (`SELECT * FROM (VALUES ROW(1)) v`), or nil when the statement has none. This
-// dialect's AST models the form as a field of SelectStmt.
+// dialect's AST models the form as a field of SelectStmt, though its parser no
+// longer produces one: MariaDB's row constructor takes no ROW() keyword.
 func valuesQueryPrimary(stmt *nodes.SelectStmt) *nodes.ValuesStmt {
 	return stmt.ValuesSource
+}
+
+// groupByExpressions returns the GROUP BY items of a query specification as
+// expressions. This dialect shares ORDER BY's item type, whose expression is
+// .Expr; the direction it carries is not part of a grouping key.
+func groupByExpressions(stmt *nodes.SelectStmt) []nodes.ExprNode {
+	exprs := make([]nodes.ExprNode, 0, len(stmt.GroupBy))
+	for _, item := range stmt.GroupBy {
+		if item == nil {
+			continue
+		}
+		exprs = append(exprs, item.Expr)
+	}
+	return exprs
 }
 
 // rowAliasNames returns the row alias an INSERT's VALUES row declares. MariaDB has
@@ -51,4 +82,43 @@ func valuesQueryPrimary(stmt *nodes.SelectStmt) *nodes.ValuesStmt {
 // See .agents/docs/omni-upstream-defects.md.
 func rowAliasNames(*nodes.InsertStmt) (string, []string) {
 	return "", nil
+}
+
+// jsonTableSource describes a JSON_TABLE table expression for the shared
+// traversal: the alias the relation is known by, the columns its COLUMNS clause
+// declares and the JSON document expression every one of them is extracted from.
+// ok is false for every other kind of table expression, which carries no
+// lineage.
+func jsonTableSource(te nodes.TableExpr) (alias string, columns []string, doc nodes.ExprNode, ok bool) {
+	jt, isJSONTable := te.(*nodes.JsonTableExpr)
+	if !isJSONTable || jt == nil {
+		return "", nil, nil, false
+	}
+	return jt.Alias, jsonTableColumnNames(jt.Columns), jt.Expr, true
+}
+
+// jsonTableColumnNames collects the names a COLUMNS clause declares, including
+// the ones a NESTED PATH contributes.
+func jsonTableColumnNames(columns []*nodes.JsonTableColumn) []string {
+	out := make([]string, 0, len(columns))
+	for _, col := range columns {
+		if col == nil || col.Name == "" {
+			continue
+		}
+		out = append(out, col.Name)
+		out = append(out, jsonTableColumnNames(col.NestedCols)...)
+	}
+	return out
+}
+
+// dialectBinaryOperatorName maps the binary operators this dialect's AST can
+// represent and the shared switch does not name: MariaDB has SOUNDS LIKE but
+// neither JSON operator.
+func dialectBinaryOperatorName(op nodes.BinaryOp) (string, bool) {
+	switch op {
+	case nodes.BinOpSoundsLike:
+		return "SOUNDS_LIKE", true
+	default:
+		return "", false
+	}
 }

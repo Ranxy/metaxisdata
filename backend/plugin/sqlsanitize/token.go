@@ -149,6 +149,7 @@ func isPlaceholder(raw string) bool {
 //	$$..$$ $tag$..$  PostgreSQL dollar-quoted string
 //	$1               PostgreSQL placeholder, not a literal
 //	?                the wire placeholder itself, left alone
+//	1_000 1a         DIGIT_IDENTIFIERs in the MySQL family and StarRocks, not numbers
 func isLiteral(engine storepb.Engine, raw string) bool {
 	if raw == "" || raw == Placeholder {
 		return false
@@ -184,6 +185,12 @@ func isLiteral(engine storepb.Engine, raw string) bool {
 		return len(raw) > 1 && raw[1] >= '0' && raw[1] <= '9'
 	}
 	if raw[0] >= '0' && raw[0] <= '9' {
+		// A digit-led token is a name where the dialect's lexer reads a digit run that runs on
+		// into an identifier character as a DIGIT_IDENTIFIER — `1_000` is a column in MySQL
+		// and StarRocks — so there it is a literal only when the whole token is a number.
+		if digitLeadingName(engine) && !isNumber(raw) {
+			return false
+		}
 		return true
 	}
 	// x'AB', b'01', n'..', e'..', u&'..', _utf8'..': one token, letter-led, quoting.
@@ -217,45 +224,118 @@ func tSQLMoneyLiteral(raw string) bool {
 
 // stripComments removes the comments a gap between two tokens can hold and leaves the
 // whitespace around them alone. A block comment becomes one space so that `a/*c*/b`
-// does not fuse into `ab`.
+// does not fuse into `ab`. It reports false for a gap holding a byte it cannot account
+// for, which Sanitize refuses to store: a byte the lexer dropped rather than tokenized
+// (StarRocks drops a stray `#` or backslash, as the engine does), and a MySQL executable
+// comment, whose `/*!` opener and `*/` closer are not tokens at all.
 //
-// `#` is excluded for T-SQL, where it is the first character of a temporary table's name:
-// reading it as a line comment deleted everything after `FROM #tmp` from the stored text
-// and from the fingerprint. PostgreSQL excludes it for its own reason, `#` being an
-// operator character there.
-func stripComments(engine storepb.Engine, gap string) string {
+// `#` is a line comment only in the MySQL family. T-SQL starts a temporary table's name
+// with it, PostgreSQL uses it as an operator, and StarRocks and Doris drop it.
+func stripComments(engine storepb.Engine, gap string) (string, bool) {
 	var b strings.Builder
 	b.Grow(len(gap))
 	for i := 0; i < len(gap); {
 		switch {
 		case strings.HasPrefix(gap[i:], "--"),
-			engine != storepb.Engine_POSTGRES && engine != storepb.Engine_MSSQL && strings.HasPrefix(gap[i:], "#"):
+			mysqlFamily(engine) && strings.HasPrefix(gap[i:], "#"):
 			nl := strings.IndexByte(gap[i:], '\n')
 			if nl < 0 {
-				return b.String()
+				return b.String(), true
 			}
 			i += nl
+		case mysqlFamily(engine) && strings.HasPrefix(gap[i:], "/*!"):
+			return "", false
 		case strings.HasPrefix(gap[i:], "/*"):
 			consumed := blockCommentEnd(gap[i:])
 			if consumed < 0 {
-				return b.String()
+				return b.String(), true
 			}
 			i += consumed
 			_ = b.WriteByte(' ')
-		default:
+		case gap[i] == ' ' || gap[i] == '\t' || gap[i] == '\n' || gap[i] == '\r' ||
+			gap[i] == '\f' || gap[i] == '\v':
 			_ = b.WriteByte(gap[i])
 			i++
+		default:
+			return "", false
 		}
 	}
-	return b.String()
+	return b.String(), true
+}
+
+// mysqlFamily reports the dialects whose statements the MySQL lexer tokenizes, which is
+// what tokenSpans falls back to: MySQL itself and the engines the product serves through
+// it.
+func mysqlFamily(engine storepb.Engine) bool {
+	switch engine {
+	case storepb.Engine_POSTGRES, storepb.Engine_MSSQL, storepb.Engine_STARROCKS, storepb.Engine_DORIS:
+		return false
+	default:
+		return true
+	}
+}
+
+// digitLeadingName reports the dialects whose lexer reads `1a` or `1_000` as one name
+// token. StarRocks spells it DIGIT_IDENTIFIER in StarRocksLex.g4; the MySQL lexer takes
+// its digits the same way. PostgreSQL's, T-SQL's and Doris' cannot begin a name with a
+// digit, so there a digit-led token is a number.
+func digitLeadingName(engine storepb.Engine) bool {
+	return mysqlFamily(engine) || engine == storepb.Engine_STARROCKS
+}
+
+// isNumber reports whether raw is exactly one numeric literal as the MySQL family's lexer
+// reads one: decimal digits with an optional fraction and exponent, or a 0x/0b form.
+func isNumber(raw string) bool {
+	digits := func(i int) int {
+		for i < len(raw) && raw[i] >= '0' && raw[i] <= '9' {
+			i++
+		}
+		return i
+	}
+	if len(raw) > 2 && raw[0] == '0' {
+		switch raw[1] {
+		case 'x', 'X':
+			i := 2
+			for i < len(raw) && isHexDigit(raw[i]) {
+				i++
+			}
+			return i > 2 && i == len(raw)
+		case 'b', 'B':
+			i := 2
+			for i < len(raw) && (raw[i] == '0' || raw[i] == '1') {
+				i++
+			}
+			return i > 2 && i == len(raw)
+		}
+	}
+	i := digits(0)
+	if i < len(raw) && raw[i] == '.' {
+		i = digits(i + 1)
+	}
+	if i < len(raw) && (raw[i] == 'e' || raw[i] == 'E') {
+		j := i + 1
+		if j < len(raw) && (raw[j] == '+' || raw[j] == '-') {
+			j++
+		}
+		k := digits(j)
+		if k == j {
+			return false
+		}
+		i = k
+	}
+	return i == len(raw)
+}
+
+// isHexDigit reports whether c is one of the hex digits a 0x literal's body holds.
+func isHexDigit(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
 }
 
 // blockCommentEnd returns the length of the block comment starting at s, or -1 when it is
-// never closed. PostgreSQL and T-SQL nest block comments, so stopping at the first `*/` would
-// leave the rest of the comment in the stored text, and the same mistake makes the
-// closed-comment check in Sanitize reject a valid statement. The MySQL family, StarRocks and
-// Doris do not nest: their lexers ended the comment at the first `*/`, so a gap between
-// tokens never holds a nested one, and a `*/` left in a gap is not part of a comment at all.
+// never closed. PostgreSQL, T-SQL and Doris nest block comments, so stopping at the first
+// `*/` would leave the rest of the comment in the stored text. The MySQL family and StarRocks
+// do not nest: their lexers ended the comment at the first `*/`, so a gap between tokens
+// never holds a nested one.
 func blockCommentEnd(s string) int {
 	depth := 0
 	for i := 0; i+1 < len(s); {

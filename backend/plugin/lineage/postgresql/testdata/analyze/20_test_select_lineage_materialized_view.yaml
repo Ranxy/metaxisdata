@@ -1,6 +1,6 @@
 name: TestSelectLineage_MaterializedView
 cases:
-    - name: simple select with qualified columns
+    - name: a materialized view's simple select keeps qualified columns
       sql: CREATE MATERIALIZED VIEW muser AS SELECT users.id, users.name FROM users
       expected_edges:
         - from_table: users
