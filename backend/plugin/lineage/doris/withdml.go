@@ -149,11 +149,13 @@ func cteNames(tokens []dorisparser.Token, kinds map[string]int) ([]string, bool)
 			expectName = true
 			continue
 		}
-		// `WITH RECURSIVE name AS ( … )` names its CTE after the keyword. The pinned
-		// lexer has no RECURSIVE token, so the word arrives as an identifier — the same
-		// way a CTE named `recursive` would, which this skips and then rejects on the
-		// `AS` that follows, leaving the statement its parse error.
-		if !expectName || strings.EqualFold(t.Str, "RECURSIVE") {
+		// A clause the statement writes RECURSIVE has nothing to recover: Doris has no
+		// recursive CTE, so the clause is invalid SQL and dropping it would turn the
+		// engine's refusal into a successful analysis of a statement it never runs.
+		if strings.EqualFold(t.Str, "RECURSIVE") {
+			return nil, false
+		}
+		if !expectName {
 			continue
 		}
 		if !isIdentifierToken(t) {

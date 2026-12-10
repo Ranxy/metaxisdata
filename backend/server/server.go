@@ -526,10 +526,11 @@ func (s *Server) Run(_ context.Context, port int) error {
 		// http.ErrServerClosed; that is the expected end of the goroutine, not a
 		// listen failure. Anything else is a real error worth reporting.
 		//
-		// The h2c server type is deprecated in favour of http.Server, but that
-		// replacement covers TLS HTTP/2 only: cleartext HTTP/2 is the one thing
-		// still served by this type, and gRPC needs it.
-		if err := s.echoServer.StartH2CServer(address, &http2.Server{}); err != nil && !errors.Is(err, http.ErrServerClosed) { //nolint:staticcheck // h2c has no http.Server equivalent
+		// http2.Server is deprecated, but echo v4 reaches cleartext h2c only through
+		// StartH2CServer, and that call also owns the server's graceful-shutdown
+		// wiring. net/http's own unencrypted-HTTP/2 support (http.Protocols) would mean
+		// replacing that path, which is its own change.
+		if err := s.echoServer.StartH2CServer(address, &http2.Server{}); err != nil && !errors.Is(err, http.ErrServerClosed) { //nolint:staticcheck // echo v4's h2c entry point takes the deprecated type
 			slog.Error("http server listen error", log.WithError(err))
 		}
 	}()

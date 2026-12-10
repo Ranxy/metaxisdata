@@ -67,7 +67,7 @@ func TestSplitStatements(t *testing.T) {
 		{
 			name: "the fallback splits a script the parser rejects",
 			sql:  "SELECT FROM WHERE; SELECT c FROM t3",
-			want: []string{"SELECT FROM WHERE", " SELECT c FROM t3"},
+			want: []string{"SELECT FROM WHERE;", " SELECT c FROM t3"},
 		},
 		{
 			name: "a with clause in front of a dml statement stays one statement",

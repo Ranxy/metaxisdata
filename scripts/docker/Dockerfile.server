@@ -40,7 +40,7 @@ ENV NODE_OPTIONS=--max-old-space-size=4096
 RUN pnpm build
 
 # --- server-build: the SPA is compiled into the binary ----------------------
-FROM --platform=$BUILDPLATFORM golang:1.26.5-alpine3.23 AS server-build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.23 AS server-build
 ARG VERSION=dev
 ARG GIT_COMMIT=unknown
 ARG BUILD_TIME=unknown

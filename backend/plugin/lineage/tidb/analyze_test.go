@@ -36,6 +36,9 @@ var knownParserGaps = map[string]bool{
 	"a JSON_TABLE column is extracted from its document expression": true,
 	"a wildcard over JSON_TABLE expands its declared columns":       true,
 	"JSON_TABLE declares one column per COLUMNS entry":              true,
+	// TiDB has no SOUNDS LIKE operator, so the shared case for its operator name
+	// cannot hold here.
+	"SOUNDS LIKE keeps its operator name": true,
 	// The WITH clause is modelled on these statements, so the analyzer resolves it
 	// instead of recording the gap the other dialects record; the lineage it
 	// recovers is asserted in testdata/analyze.

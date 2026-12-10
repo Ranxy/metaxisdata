@@ -189,6 +189,9 @@ cases:
     sql: SELECT a FROM t LIMIT 10, 20
     text: SELECT a FROM t LIMIT ?, ?
     canonical: SELECT a FROM t LIMIT ? , ?
+    # Both operands take an integer: the comma must keep the second one an operand
+    # rather than letting the first placeholder end the rule.
+    analyzable: SELECT a FROM t LIMIT 0, 0
 
   - name: an insert with mixed literals
     sql: INSERT INTO t (a, b) VALUES (1, 'x')

@@ -134,13 +134,15 @@ func Analyzable(engine storepb.Engine, text string) string {
 	b.Grow(len(text))
 	cursor := 0
 	// Where the grammar takes an integer rather than an expression, the substitute is a
-	// number: the operand of LIMIT or OFFSET, and every placeholder in a QUALIFY clause,
-	// whose only literal is the integer its comparison holds (StarRocks'
-	// `QUALIFY selectItem comparisonOperator INTEGER_VALUE`). A number parses wherever an
-	// expression belongs, so a flag that outlasts its clause is harmless; none of the
-	// string-literal positions is inside one.
+	// number: the operand of LIMIT or OFFSET, and the right-hand side of a comparison
+	// inside a StarRocks QUALIFY, whose only literal is the integer the comparison holds
+	// (`QUALIFY selectItem comparisonOperator INTEGER_VALUE`). The decision is read from
+	// the token before the placeholder, so it cannot outlive the position it describes; a
+	// column or table that happens to be named `qualify` must not turn every later
+	// placeholder into a number, because a string literal is what the string-only
+	// positions (INTERVAL, INTO OUTFILE, COPY) take.
 	integerOperand := false
-	inQualify := false
+	previous := ""
 	for _, s := range spans {
 		if s.loc > cursor {
 			_, _ = b.WriteString(text[cursor:s.loc])
@@ -148,7 +150,7 @@ func Analyzable(engine storepb.Engine, text string) string {
 		raw := text[s.loc:s.end]
 		switch {
 		case isPlaceholder(raw):
-			if integerOperand || inQualify {
+			if integerOperand || (engine == storepb.Engine_STARROCKS && isComparisonOperator(previous)) {
 				_, _ = b.WriteString(integerLiteral)
 			} else {
 				_, _ = b.WriteString(neutralLiteral)
@@ -156,10 +158,11 @@ func Analyzable(engine storepb.Engine, text string) string {
 		case raw == ",":
 			// The comma of `LIMIT 10, 20` keeps the next operand an integer too.
 			_, _ = b.WriteString(raw)
+			previous = raw
 		default:
 			_, _ = b.WriteString(raw)
 			integerOperand = integerOperandKeyword(raw)
-			inQualify = inQualify || strings.EqualFold(raw, "QUALIFY")
+			previous = raw
 		}
 		cursor = s.end
 	}
@@ -173,6 +176,18 @@ func Analyzable(engine storepb.Engine, text string) string {
 // StarRocks grammar takes as an integer literal: a string is a syntax error there.
 func integerOperandKeyword(raw string) bool {
 	return strings.EqualFold(raw, "LIMIT") || strings.EqualFold(raw, "OFFSET")
+}
+
+// isComparisonOperator reports a binary comparison operator, which is what a StarRocks
+// QUALIFY compares a select item with. `<=>` and `!=` are spelled out because they are
+// one token each.
+func isComparisonOperator(raw string) bool {
+	switch raw {
+	case "=", "==", "!=", "<>", "<", ">", "<=", ">=", "<=>":
+		return true
+	default:
+		return false
+	}
 }
 
 // rewriteLiterals splices the source text: a literal span becomes Placeholder, and the

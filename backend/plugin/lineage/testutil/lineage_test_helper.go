@@ -307,10 +307,24 @@ func RunLineageTestSuitesFromYAMLDirSkipping(t *testing.T, dir string, analyzeFn
 	require.NoError(t, err)
 	require.NotEmpty(t, suitePaths, "no YAML lineage test suites found in %s", dir)
 
+	suites := make([]LineageTestSuite, 0, len(suitePaths))
+	// A skip list names one case, so two cases sharing a name would be skipped together
+	// and an entry could silently narrow a case it does not describe. A suite is loaded
+	// once here so the whole directory can be checked before any case runs.
+	named := make(map[string]string, 0)
 	for _, suitePath := range suitePaths {
 		suite, err := LoadLineageTestSuiteFromYAML(suitePath)
 		require.NoError(t, err)
+		for _, tc := range suite.Cases {
+			if earlier, ok := named[tc.Name]; ok {
+				t.Fatalf("case %q is defined twice (%s and %s); case names must be unique in a directory", tc.Name, earlier, suitePath)
+			}
+			named[tc.Name] = suitePath
+		}
+		suites = append(suites, suite)
+	}
 
+	for _, suite := range suites {
 		cases := make([]LineageTestCase, 0, len(suite.Cases))
 		for _, tc := range suite.Cases {
 			if skip[tc.Name] {

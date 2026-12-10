@@ -72,9 +72,12 @@ func TestRewriteWithBeforeDML(t *testing.T) {
 			want: "UPDATE t SET a = 'aa'",
 		},
 		{
-			name: "a recursive clause the statement does not read goes",
+			// Doris has no recursive CTE, so the clause is invalid SQL: dropping it would
+			// turn the engine's refusal into a successful analysis of a statement it never
+			// runs, so the statement keeps its parse error instead.
+			name: "a recursive clause is left to the parser",
 			sql:  "WITH RECURSIVE c AS (SELECT 1 AS a) DELETE FROM t WHERE a = 1",
-			want: "DELETE FROM t WHERE a = 1",
+			want: "",
 		},
 		{
 			// The engine runs `INSERT INTO t (a) WITH LABEL l WITH c AS (…) SELECT …`; omni

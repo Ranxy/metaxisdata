@@ -96,7 +96,8 @@ func validateMySQLCustomSQL(statement string) (err error) {
 	}
 	// A bare TABLE or VALUES statement is a query primary: this pin parses it into a
 	// SelectStmt carrying it, where the previous one returned a statement node of its
-	// own. The contract accepts a SELECT list, so both stay refused.
+	// own. The bare form has no select list, so it stays refused. The same primary as
+	// one arm of a set operation is accepted, because that is a read-only query.
 	if selectStmt.TableSource != nil {
 		return invalidConfig("custom SQL must be a single SELECT or WITH ... SELECT, got TABLE")
 	}

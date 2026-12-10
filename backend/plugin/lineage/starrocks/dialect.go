@@ -66,9 +66,10 @@ func insertTargetColumns(stmt *nodes.InsertStmt) []string {
 	return stmt.Columns
 }
 
-// insertWithClause returns a leading WITH clause of an INSERT. StarRocks attaches
-// it to the query the INSERT writes, which the traversal already reads, so the
-// statement carries none.
+// insertWithClause returns a leading WITH clause of an INSERT. StarRocks has no
+// such field: a leading `WITH … INSERT` is a syntax error, and the form that does
+// parse puts the clause on the query the INSERT writes, which the traversal already
+// reads.
 func insertWithClause(*nodes.InsertStmt) *nodes.WithClause {
 	return nil
 }

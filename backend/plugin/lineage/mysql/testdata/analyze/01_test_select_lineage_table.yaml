@@ -174,3 +174,20 @@ cases:
           is_temp: true
           transformations:
             - operation: JOIN
+
+    # The dialect's operator names come from a seam hook, so this pins that the hook
+    # names the operator instead of dropping the transformation.
+    - name: SOUNDS LIKE keeps its operator name
+      sql: SELECT b SOUNDS LIKE 'x' AS m FROM t
+      expected_edges:
+        - from_table: t
+          from_field: b
+          to_table: __result__
+          to_field: m
+          relation_type: indirect
+          is_temp: true
+          has_transform: true
+          transformations:
+            - operation: OPERATOR
+              op_type: SOUNDS_LIKE
+              expression: "bSOUNDSLIKE'x'"

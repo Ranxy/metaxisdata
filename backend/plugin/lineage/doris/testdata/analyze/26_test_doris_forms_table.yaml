@@ -240,7 +240,7 @@ cases:
     # qualifies it. The evidence is the catalog's column type, and the engine was
     # checked for each shape here: only VARIANT takes the dot form, and a relation
     # prefix keeps priority.
-    - name: a VARIANT subcolumn path reads the column it indexes
+    - name: a dotted VARIANT subcolumn path reads the column it indexes
       sql: SELECT v.user.name AS n FROM ev
       catalog:
         tables:

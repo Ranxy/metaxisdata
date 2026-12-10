@@ -164,9 +164,10 @@ func (a *Analyzer) processCopyInto(stmt *nodes.CopyIntoStmt) {
 	))
 }
 
-// withRecursive reports whether a WITH clause is recursive. Doris models the flag
-// on the clause, and it is what makes a reference to the CTE's own name inside its
-// body a self-reference rather than a same-named base table.
+// withRecursive reports whether a WITH clause is recursive. The Doris AST carries
+// the flag, but this pin's grammar has no RECURSIVE token, so the parser never sets
+// it and Doris has no recursive CTE to analyze; the hook is the seam StarRocks
+// answers false for its own reason.
 func withRecursive(with *nodes.WithClause) bool {
 	return with.Recursive
 }
