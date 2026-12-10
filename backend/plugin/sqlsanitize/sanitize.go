@@ -136,13 +136,18 @@ func Analyzable(engine storepb.Engine, text string) string {
 	// Where the grammar takes an integer rather than an expression, the substitute is a
 	// number: the operand of LIMIT or OFFSET, and the right-hand side of a comparison
 	// inside a StarRocks QUALIFY, whose only literal is the integer the comparison holds
-	// (`QUALIFY selectItem comparisonOperator INTEGER_VALUE`). The decision is read from
-	// the token before the placeholder, so it cannot outlive the position it describes; a
-	// column or table that happens to be named `qualify` must not turn every later
-	// placeholder into a number, because a string literal is what the string-only
-	// positions (INTERVAL, INTO OUTFILE, COPY) take.
+	// (`QUALIFY selectItem comparisonOperator INTEGER_VALUE`). Both positions are read from
+	// the tokens around the placeholder, so neither outlives the position it describes: the
+	// clause a placeholder sits in has to be the QUALIFY's own, because a comparison is
+	// ordinary syntax everywhere else and the literal it holds is then a string — a
+	// `PROPERTIES ('k' = 'v')` rewritten to a number is a statement neither the grammar nor
+	// the engine accepts.
 	integerOperand := false
 	previous := ""
+	depth := 0
+	// qualifyDepth is the parenthesis depth of the QUALIFY clause in effect, or -1 outside
+	// one. A nested query states its own, and the clause ends with the query it belongs to.
+	qualifyDepth := -1
 	for _, s := range spans {
 		if s.loc > cursor {
 			_, _ = b.WriteString(text[cursor:s.loc])
@@ -150,7 +155,7 @@ func Analyzable(engine storepb.Engine, text string) string {
 		raw := text[s.loc:s.end]
 		switch {
 		case isPlaceholder(raw):
-			if integerOperand || (engine == storepb.Engine_STARROCKS && isComparisonOperator(previous)) {
+			if integerOperand || (engine == storepb.Engine_STARROCKS && qualifyDepth >= 0 && depth == qualifyDepth && isComparisonOperator(previous)) {
 				_, _ = b.WriteString(integerLiteral)
 			} else {
 				_, _ = b.WriteString(neutralLiteral)
@@ -163,6 +168,23 @@ func Analyzable(engine storepb.Engine, text string) string {
 			_, _ = b.WriteString(raw)
 			integerOperand = integerOperandKeyword(raw)
 			previous = raw
+			switch raw {
+			case "(":
+				depth++
+			case ")":
+				depth--
+			default:
+			}
+			if qualifyDepth >= 0 && depth < qualifyDepth {
+				qualifyDepth = -1
+			}
+			switch {
+			case strings.EqualFold(raw, "QUALIFY"):
+				qualifyDepth = depth
+			case qualifyDepth >= 0 && depth == qualifyDepth && clauseKeyword(raw):
+				qualifyDepth = -1
+			default:
+			}
 		}
 		cursor = s.end
 	}
@@ -184,6 +206,24 @@ func integerOperandKeyword(raw string) bool {
 func isComparisonOperator(raw string) bool {
 	switch raw {
 	case "=", "==", "!=", "<>", "<", ">", "<=", ">=", "<=>":
+		return true
+	default:
+		return false
+	}
+}
+
+// clauseKeyword reports a keyword that opens one of a query's own clauses. It ends the
+// QUALIFY clause it follows; it also keeps a column or table named `qualify` from opening
+// one, since such a name is followed by the clause that holds it rather than by a
+// comparison. QUALIFY is the only clause whose comparison may hold an integer.
+func clauseKeyword(raw string) bool {
+	switch {
+	case strings.EqualFold(raw, "SELECT"), strings.EqualFold(raw, "FROM"),
+		strings.EqualFold(raw, "WHERE"), strings.EqualFold(raw, "GROUP"),
+		strings.EqualFold(raw, "HAVING"), strings.EqualFold(raw, "WINDOW"),
+		strings.EqualFold(raw, "ORDER"), strings.EqualFold(raw, "LIMIT"),
+		strings.EqualFold(raw, "OFFSET"), strings.EqualFold(raw, "UNION"),
+		strings.EqualFold(raw, "EXCEPT"), strings.EqualFold(raw, "INTERSECT"):
 		return true
 	default:
 		return false
