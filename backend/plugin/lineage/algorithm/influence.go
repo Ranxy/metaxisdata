@@ -106,6 +106,16 @@ func (s *Influences) InheritCTE(sp *scope.Scope, cte *scope.CTEDefinition) {
 	}
 }
 
+// Of returns the influences recorded against sp without consuming them, so a
+// caller can read what a scope's rows depend on before they are inherited by the
+// scope that consumes them.
+func (s *Influences) Of(sp *scope.Scope) []Influence {
+	if sp == nil {
+		return nil
+	}
+	return s.byScope[sp]
+}
+
 // Emitter receives the edges a predicate influence produces. Tracing a
 // query-local relation has to go through the dialect, because only it knows the
 // lineage recorded for that relation.

@@ -108,6 +108,11 @@ type TableRef struct {
 	// catalog. It is consulted lazily, only when an unqualified column has to be
 	// disambiguated across several relations.
 	columnLookup ColumnLookup
+	// sourceLessColumns are the names the relation exposes that no source column
+	// produces, such as the ordinality column WITH ORDINALITY adds. A wildcard the
+	// relation's lineage carries forwards the columns its lineage could not name;
+	// it must not answer one of these.
+	sourceLessColumns []string
 }
 
 // SetColumnLookup attaches the catalog column lookup for this relation. Analyzers
@@ -124,6 +129,26 @@ func (r *TableRef) ColumnNames() []string {
 		return nil
 	}
 	return r.columnLookup()
+}
+
+// SetSourceLessColumns records the names the relation exposes that no source column
+// produces, so a wildcard the relation's lineage carries forwards nothing for them.
+func (r *TableRef) SetSourceLessColumns(names ...string) {
+	r.sourceLessColumns = append(r.sourceLessColumns, names...)
+}
+
+// IsSourceLessColumn reports whether the relation exposes column without a source
+// column behind it.
+func (r *TableRef) IsSourceLessColumn(column string) bool {
+	if r == nil {
+		return false
+	}
+	for _, name := range r.sourceLessColumns {
+		if strings.EqualFold(name, column) {
+			return true
+		}
+	}
+	return false
 }
 
 // CTEDefinition represents a Common Table Expression.

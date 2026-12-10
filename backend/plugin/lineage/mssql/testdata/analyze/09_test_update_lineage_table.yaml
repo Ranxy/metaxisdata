@@ -82,3 +82,80 @@ cases:
           relation_type: direct
           has_transform: false
           is_temp: false
+    # The rows `OUTPUT ... INTO` writes to a second table used to be dropped: the case
+    # analyzed to its own SET edge and nothing into `audit`. The value of each INTO column
+    # comes from the output expression in the same position, and `inserted` names the DML
+    # target's own column, so the write reads `t.a`.
+    - name: update output the written row into an audit table
+      sql: UPDATE t SET b = 1 OUTPUT inserted.a INTO audit (a)
+      catalog:
+        tables:
+          t: [id, a, b, j]
+          audit: [a, id]
+      expected_edges:
+        - from_table: t
+          from_field: '*'
+          to_table: t
+          to_field: b
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+        - from_table: t
+          from_field: a
+          to_table: audit
+          to_field: a
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+    # A delimited identifier is a regular stored object whatever its name spells. The lexer
+    # strips the brackets, so `[@tv]` reaches the analyzer as the same name a table variable
+    # does, and only the text the statement wrote says which of the two it is.
+    - name: an update target whose name begins with a sigil is a stored object when delimited
+      sql: UPDATE [@tv] SET b = 1
+      expected_edges:
+        - from_table: '@tv'
+          from_field: '*'
+          to_table: '@tv'
+          to_field: b
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+    # The same shape written bare is the table variable it looks like, and the write it makes
+    # has no registry identity to record.
+    - name: an update of a table variable is reported as a gap
+      sql: UPDATE @tv SET b = 1
+      expect_error: true
+      error_contains: 'a target the registry cannot address: the table variable @tv'
+      expected_edges:
+        []
+    # The INTO target takes the same reading: `[@audit]` is a stored object, `@audit` a table
+    # variable the registry cannot address. The statement's own rows are still recorded.
+    - name: an output target whose name begins with a sigil is a stored object when delimited
+      sql: UPDATE t SET b = 1 OUTPUT inserted.a INTO [@audit] (a)
+      expected_edges:
+        - from_table: t
+          from_field: '*'
+          to_table: t
+          to_field: b
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+        - from_table: t
+          from_field: a
+          to_table: '@audit'
+          to_field: a
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+    - name: an output into a table variable is reported as a gap
+      sql: UPDATE t SET b = 1 OUTPUT inserted.a INTO @audit (a)
+      expect_error: true
+      error_contains: 'a target the registry cannot address: the table variable @audit'
+      expected_edges:
+        - from_table: t
+          from_field: '*'
+          to_table: t
+          to_field: b
+          relation_type: direct
+          has_transform: false
+          is_temp: false

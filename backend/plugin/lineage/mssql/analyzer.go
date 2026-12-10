@@ -260,8 +260,17 @@ func (a *Analyzer) reportTargetWithoutIdentity(target nodes.Node) {
 	case *nodes.TableVarRef:
 		a.diagnostics.NotModelled("a target the registry cannot address", "the table variable "+t.Name)
 	case *nodes.TableRef:
-		if strings.HasPrefix(t.Object, "#") {
+		switch {
+		case strings.HasPrefix(t.Object, "#"):
 			a.diagnostics.NotModelled("a target the registry cannot address", "the temporary table "+t.Object)
+		case strings.HasPrefix(t.Object, "@") && !a.objectNameIsDelimited(t):
+			// An OUTPUT clause's INTO target arrives as a plain reference rather than as a
+			// TableVarRef, so a table variable is recognized by its sigil here — but only one
+			// the statement wrote bare: `[@tv]` is a stored object of that name, and the
+			// grammar strips the brackets without leaving a flag that says they were there.
+			a.diagnostics.NotModelled("a target the registry cannot address", "the table variable "+t.Object)
+		default:
+			// A stored table is an address the registry can hold.
 		}
 	default:
 	}
@@ -535,14 +544,84 @@ func (a *Analyzer) targetAddress(te nodes.Node) (schema, table string, ok bool) 
 		a.diagnostics.UnresolvedQualifier("a target relation", objectName(ref.Database, ref.Schema, ref.Object))
 		return "", "", false
 	}
-	// A `#temp` table lives in tempdb for the session and is never a registry object, so a
-	// statement writing into one has no target the graph can follow.
+	// A `#temp` table lives in tempdb for the session, so no spelling of one is a registry
+	// object.
 	if strings.HasPrefix(ref.Object, "#") {
+		return "", "", false
+	}
+	// A `@tablevar` is session-local state too, and the grammar hands an OUTPUT clause's
+	// INTO target over as a plain reference rather than as a TableVarRef, so a bare `@` name
+	// here is one. A delimited `[@tv]` is a regular stored object: the lexer strips the
+	// delimiters and keeps no flag saying they were there, so the written form is read back
+	// from the source text the reference's offsets cover.
+	if strings.HasPrefix(ref.Object, "@") && !a.objectNameIsDelimited(ref) {
 		return "", "", false
 	}
 	tableRef := &scope.TableRef{Schema: ref.Schema, Table: ref.Object}
 	a.canonicalRelation(tableRef)
 	return tableRef.Schema, tableRef.Table, true
+}
+
+// objectNameIsDelimited reports whether the statement wrote the object part of a reference
+// as a delimited identifier — `[name]` or `"name"` — rather than as a bare word.
+//
+// Nothing in the AST says which: the lexer strips a delimited identifier's delimiters and
+// hands back the same string a bare word produces, so `[@tv]` and `@tv` both arrive with
+// Object "@tv". The written form survives only in the source text the node's offsets cover,
+// which is what keeps a bracket-quoted stored object from being refused as a table variable.
+// Offsets that are missing or out of range read as a bare word, which keeps the refusal
+// rather than inventing an address.
+func (a *Analyzer) objectNameIsDelimited(ref *nodes.TableRef) bool {
+	loc := ref.Loc
+	if !loc.IsValid() || loc.Start < 0 || loc.End > len(a.sql) || loc.Start >= loc.End {
+		return false
+	}
+	return nameEndsDelimited(a.sql[loc.Start:loc.End])
+}
+
+// nameEndsDelimited reports whether the last part of a written object name is delimited.
+// The text a reference's offsets cover may also carry its alias (`MERGE INTO [@tv] AS x`),
+// so the scan stops where the name stops: only a dot continues it.
+func nameEndsDelimited(text string) bool {
+	for i := 0; i < len(text); {
+		if text[i] != '[' && text[i] != '"' {
+			// A bare part: the object is the name's last part, so a name that stops here is
+			// not delimited, and a name that continues moves past this part's dot.
+			dot := strings.IndexByte(text[i:], '.')
+			if dot < 0 {
+				return false
+			}
+			i += dot + 1
+			continue
+		}
+		closer := byte(']')
+		if text[i] == '"' {
+			closer = '"'
+		}
+		i = skipDelimited(text, i, closer)
+		if i < len(text) && text[i] == '.' {
+			i++
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// skipDelimited returns the offset just past the delimited identifier that starts at start.
+// A doubled closing delimiter is how a delimited identifier spells the delimiter itself.
+func skipDelimited(text string, start int, closer byte) int {
+	for i := start + 1; i < len(text); i++ {
+		if text[i] != closer {
+			continue
+		}
+		if i+1 < len(text) && text[i+1] == closer {
+			i++
+			continue
+		}
+		return i + 1
+	}
+	return len(text)
 }
 
 // canonicalRelation rewrites a stored relation's address to the identity the registry knows it
@@ -1201,9 +1280,10 @@ func (a *Analyzer) processInsertStatement(stmt *nodes.InsertStmt) {
 		// record them against. The statement's reads are not re-pointed at its own result
 		// either: an INSERT returns no rows, and an edge to __result__ would say it does.
 		a.reportTargetWithoutIdentity(stmt.Relation)
-		return
+	} else {
+		a.generateEdgesForTarget(a.currentScope(), schema, table, targetColumns, true)
 	}
-	a.generateEdgesForTarget(a.currentScope(), schema, table, targetColumns, true)
+	a.processOutputClauseInto(stmt.OutputClause, schema, table)
 }
 
 // processValuesColumns adds one output column per position of a VALUES clause. Every
@@ -1245,9 +1325,10 @@ func (a *Analyzer) processUpdateStatement(stmt *nodes.UpdateStmt) {
 	a.processFromClause(stmt.FromClause)
 	if !ok {
 		a.reportTargetWithoutIdentity(stmt.Relation)
-		return
+	} else {
+		a.processSetClause(stmt.SetClause, schema, table)
 	}
-	a.processSetClause(stmt.SetClause, schema, table)
+	a.processOutputClauseInto(stmt.OutputClause, schema, table)
 }
 
 // processSetClause resolves the assignments of an UPDATE or of a MERGE WHEN MATCHED
@@ -1330,8 +1411,14 @@ func (a *Analyzer) processDeleteStatement(stmt *nodes.DeleteStmt) {
 	a.processFromClause(stmt.FromClause)
 	if !ok {
 		a.reportTargetWithoutIdentity(stmt.Relation)
-		return
+	} else {
+		a.processDeleteCondition(stmt, schema, table)
 	}
+	a.processOutputClauseInto(stmt.OutputClause, schema, table)
+}
+
+// processDeleteCondition records what decides which rows the DELETE removes.
+func (a *Analyzer) processDeleteCondition(stmt *nodes.DeleteStmt, schema, table string) {
 	if stmt.WhereClause == nil {
 		// Without a WHERE, the row set a DELETE removes is decided by its FROM
 		// clause's joins, so those predicates are recorded as influences on the
@@ -1395,6 +1482,7 @@ func (a *Analyzer) processMergeStatement(stmt *nodes.MergeStmt) {
 		}
 	}
 	a.emitPredicateInfluences(sp, schema, table)
+	a.processOutputClauseInto(stmt.OutputClause, schema, table)
 }
 
 // processMergeWhenClause processes one WHEN clause of a MERGE.
@@ -1460,6 +1548,191 @@ func (a *Analyzer) processBulkInsert(stmt *nodes.BulkInsertStmt) {
 		nil,
 		table == resultTableName,
 	))
+}
+
+// ---------------------------------------------------------------------------
+// OUTPUT ... INTO
+// ---------------------------------------------------------------------------
+
+// processOutputClauseInto analyzes the INTO form of an OUTPUT clause: the rows the
+// statement produces are written into the named table instead of being returned to the
+// client, so the value of each INTO column is the value of the output expression in the
+// same position, and that expression's sources are the column's sources. A plain OUTPUT
+// writes nowhere, so it records nothing. An `inserted.*` or `deleted.*` item stands for
+// several columns rather than one, and is expanded before the pairing.
+//
+// targetSchema and targetTable name the row the clause's `inserted` and `deleted`
+// pseudo-relations stand for; see outputPseudoSource for what such a reference is
+// resolved to. They are empty when the statement's own target has no registry identity,
+// which the statement itself reports; a pseudo-relation reference is then left unresolved
+// and reported, because a written row whose source could not be named is a gap and not an
+// empty result.
+func (a *Analyzer) processOutputClauseInto(output *nodes.OutputClause, targetSchema, targetTable string) {
+	if output == nil || output.IntoTable == nil {
+		return
+	}
+	intoSchema, intoTable, ok := a.targetAddress(output.IntoTable)
+	if !ok {
+		// The rows go into a target the registry has no identity for — a table variable,
+		// a temp table, or a table in another database — so the write is reported rather
+		// than dropped, exactly as SELECT ... INTO reports it.
+		a.reportTargetWithoutIdentity(output.IntoTable)
+		return
+	}
+	sp := a.currentScope()
+	intoColumns := columnList(output.IntoCols)
+	// position is the INTO column the next output expression is written to. A wildcard item
+	// occupies one position per column it expands to, so an item's index in the clause is
+	// not the position it writes.
+	position := 0
+	for _, item := range listNodes(output.Targets) {
+		target, isTarget := nodeOrNil(item).(*nodes.ResTarget)
+		if !isTarget || target == nil || nodeOrNil(target.Val) == nil {
+			position++
+			continue
+		}
+		if star, isStar := unwrapParens(target.Val).(*nodes.StarExpr); isStar && len(intoColumns) > 0 {
+			consumed, ok := a.emitOutputWildcardInto(sp, star, intoColumns, position, intoSchema, intoTable, targetSchema, targetTable)
+			if !ok {
+				return
+			}
+			position += consumed
+			continue
+		}
+		column := target.Name
+		if position < len(intoColumns) {
+			column = intoColumns[position]
+		}
+		if column == "" {
+			// Without an INTO column list SQL Server matches the expression to a column of
+			// the target by its name, and only a column reference carries one.
+			ref, isColumn := unwrapParens(target.Val).(*nodes.ColumnRef)
+			if !isColumn || ref.Column == wildcardColumn {
+				a.diagnostics.NotModelled("an OUTPUT INTO column the statement does not name", a.exprTextOf(target.Val))
+				continue
+			}
+			column = ref.Column
+		}
+		a.emitOutputIntoTarget(sp, target.Val, a.registeredColumn(intoSchema, intoTable, column), intoSchema, intoTable, targetSchema, targetTable)
+		position++
+	}
+}
+
+// emitOutputWildcardInto records the columns an `inserted.*` or `deleted.*` output item
+// writes into the INTO column list, returning how many positions it consumed and whether
+// the rest of the clause can still be paired. The wildcard stands for every column of the
+// row it names, so it occupies one position per column and each position pairs with the
+// INTO column at that position — the same pairing the explicit spelling of the clause gets.
+func (a *Analyzer) emitOutputWildcardInto(sp *scope.Scope, star *nodes.StarExpr, intoColumns []string, position int, intoSchema, intoTable, targetSchema, targetTable string) (int, bool) {
+	columns, ok := a.outputWildcardColumns(star, targetSchema, targetTable)
+	switch {
+	case !ok:
+		// The row the wildcard names is not one the analyzer can list the columns of, so the
+		// write has no columns to record.
+		a.diagnostics.NotModelled("an OUTPUT INTO wildcard the analyzer cannot expand", a.exprTextOf(star))
+	case len(intoColumns)-position < len(columns):
+		// A wildcard whose columns outnumber the INTO column list is not a shape the engine
+		// runs, so there is no pairing to record — and the items after it cannot be positioned
+		// either, because their place depends on a count that does not fit.
+		a.diagnostics.NotModelled("an OUTPUT INTO wildcard the INTO column list does not cover", a.exprTextOf(star))
+	default:
+		for i, column := range columns {
+			source := &nodes.ColumnRef{Table: star.Qualifier, Column: column}
+			a.emitOutputIntoTarget(sp, source, a.registeredColumn(intoSchema, intoTable, intoColumns[position+i]), intoSchema, intoTable, targetSchema, targetTable)
+		}
+		return len(columns), true
+	}
+	return 0, false
+}
+
+// outputWildcardColumns expands an OUTPUT wildcard into the columns of the row it names —
+// the statement target as the clause's `inserted` or `deleted` pseudo-relation stands for
+// it. A wildcard of neither pseudo-relation names no row, and a target the registry does
+// not describe has no columns to name, so both report false and the caller reports the gap.
+func (a *Analyzer) outputWildcardColumns(star *nodes.StarExpr, targetSchema, targetTable string) ([]string, bool) {
+	if star == nil || targetTable == "" || !isOutputPseudoRelation(star.Qualifier) {
+		return nil, false
+	}
+	meta := a.catalogTable(&scope.TableRef{Schema: targetSchema, Table: targetTable})
+	if meta == nil || len(meta.Columns) == 0 {
+		return nil, false
+	}
+	names := make([]string, 0, len(meta.Columns))
+	for _, column := range meta.Columns {
+		names = append(names, column.Name)
+	}
+	return names, true
+}
+
+// emitOutputIntoTarget records the sources of one output expression as the sources of
+// the INTO column it is written to.
+func (a *Analyzer) emitOutputIntoTarget(sp *scope.Scope, expr nodes.Node, intoColumn, intoSchema, intoTable, targetSchema, targetTable string) {
+	sourceColumns := a.extractColumnsFromNode(expr, sp)
+	for i := range sourceColumns {
+		sourceColumns[i] = a.outputPseudoSource(sourceColumns[i], targetSchema, targetTable)
+	}
+	if len(sourceColumns) == 0 && targetTable != "" {
+		// An output expression that reads no column — a literal, or a function of
+		// literals — writes a value the statement's own row carries, the same rule a
+		// constant UPDATE assignment follows.
+		sourceColumns = []scope.ColumnRef{{Schema: targetSchema, Table: targetTable, Column: wildcardColumn, Resolved: true}}
+	}
+	var transform []model.Transformation
+	if isExpressionDerived(expr) {
+		transform = []model.Transformation{a.classifyExpression(expr)}
+	}
+	for _, source := range sourceColumns {
+		resolutions, err := sp.ResolveColumnRefs(source)
+		if err != nil {
+			a.diagnostics.Unresolved("an OUTPUT INTO column", source)
+			continue
+		}
+		for _, res := range resolutions {
+			res = a.canonicalResolution(res)
+			if res.Relation != nil && (res.Relation.IsCTE || res.Relation.IsSubquery) {
+				a.traceThroughTableLineageToTarget(res.Relation, res.Ref.Column, intoSchema, intoTable, intoColumn, transform)
+				continue
+			}
+			a.addRelation(scope.NewSchemaLineageEdge(
+				res.Ref.Schema, res.Ref.Table, res.Ref.Column,
+				intoSchema, intoTable, intoColumn,
+				transform,
+				intoTable == resultTableName,
+			))
+		}
+	}
+}
+
+// outputPseudoSource maps a reference qualified by the OUTPUT clause's `inserted` or
+// `deleted` pseudo-relation onto the statement target's column it stands for: `inserted`
+// is the row as the statement leaves it, `deleted` the row as it found it, and neither is
+// a relation the registry holds. The reference is marked resolved because the target is
+// already identified here, and a statement may address it by an alias, which looking the
+// table's own name up in the scope would miss.
+//
+// The pseudo-relation names the value of the target row's column, not the expression that
+// computed it: `UPDATE t SET a = b + 1 OUTPUT inserted.a INTO audit (a)` records
+// `t.a -> audit.a`, and the assignment's own `t.b -> t.a` edge carries the origin from
+// there. That is one hop the answer always has, against an exact path that would have to
+// read the statement's assignment sources here — a second table of sources kept beside
+// this one, and its own error case for every shape it cannot express.
+func (a *Analyzer) outputPseudoSource(ref scope.ColumnRef, targetSchema, targetTable string) scope.ColumnRef {
+	if targetTable == "" || !isOutputPseudoRelation(ref.Table) {
+		return ref
+	}
+	return scope.ColumnRef{
+		Schema:   targetSchema,
+		Table:    targetTable,
+		Column:   a.registeredColumn(targetSchema, targetTable, ref.Column),
+		Resolved: true,
+	}
+}
+
+// isOutputPseudoRelation reports whether a qualifier names one of the two relations the
+// OUTPUT clause exposes over the statement's target. T-SQL offers both inside the clause
+// and nowhere else, so the qualifier can mean nothing but the target's row.
+func isOutputPseudoRelation(name string) bool {
+	return strings.EqualFold(name, "inserted") || strings.EqualFold(name, "deleted")
 }
 
 // ---------------------------------------------------------------------------

@@ -31,9 +31,10 @@ func (a *Analyzer) collectJoinPredicates(node pgast.Node) {
 	if join.UsingClause != nil {
 		transform := model.NewJoinTransformation(usingClauseText(join))
 		for _, side := range []pgast.Node{join.Larg, join.Rarg} {
-			for _, ref := range joinSideRefs(side) {
+			for _, relation := range joinSideRefs(side) {
 				for _, column := range stringList(join.UsingClause) {
-					a.influences.Resolve(sp, scope.ColumnRef{Schema: ref.Schema, Table: ref.Table, Column: column}, transform, false)
+					ref := scope.ColumnRef{Schema: relation.Schema, Table: relation.Table, Column: column}
+					a.influences.Resolve(sp, ref, transform, false)
 				}
 			}
 		}
