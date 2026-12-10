@@ -451,7 +451,7 @@ func (a *Analyzer) processDerivedTable(ref *nodes.TableRef) {
 // not parse. A body a rewrite applies to is analyzed from the rewritten text, which
 // becomes the source its expression text is read from.
 func (a *Analyzer) analyzeRawQueryScope(raw string, what string) *scope.Scope {
-	query, src, err := parseQueryBody(raw)
+	query, src, err := a.parseQueryBody(raw)
 	a.pushSource(src)
 	if err != nil {
 		a.popSource()

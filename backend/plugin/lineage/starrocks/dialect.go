@@ -45,6 +45,13 @@ func (*Analyzer) recoverParseError(err error) (*nodes.File, error) {
 	return nil, errors.Wrap(err, "failed to parse StarRocks SQL")
 }
 
+// rewriteQuery reports that no rewrite applies. A StarRocks statement the grammar
+// refuses keeps its failure: the shapes Doris rewrites are either read here already
+// or refused by the StarRocks engine too.
+func rewriteQuery(_ string) (string, string, []textEdit, []gap, bool) {
+	return "", "", nil, nil, false
+}
+
 // groupedQuery unwraps the node StarRocks uses to group a query expression, so
 // the traversal can treat a grouped query like the query it holds.
 func groupedQuery(node nodes.Node) (nodes.Node, bool) {

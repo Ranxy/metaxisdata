@@ -42,7 +42,7 @@ func newRootScope() *scope.Scope {
 // unrelated reason keeps the lineage it would otherwise lose — an `insert(...)`
 // call the grammar takes for a statement keyword, for one.
 func (a *Analyzer) recoverParseError(err error) (*nodes.File, error) {
-	text, ok := rewriteWithBeforeDML(a.sql)
+	text, original, edits, gaps, ok := rewriteQuery(a.sql)
 	if !ok {
 		return nil, errors.Wrap(err, "failed to parse Doris SQL")
 	}
@@ -51,9 +51,12 @@ func (a *Analyzer) recoverParseError(err error) (*nodes.File, error) {
 		return nil, errors.Wrap(err, "failed to parse Doris SQL")
 	}
 	// The analyzer reconstructs expression text from its own source, so the
-	// rewritten text becomes that source before anything is read.
+	// rewritten text becomes that source before anything is read — mapped back to the
+	// text the statement was written with, so a rewritten spelling never becomes a
+	// column name.
+	a.recordGaps(gaps)
 	a.sql = text
-	a.sources = []source{newSource(text)}
+	a.sources = []source{newRewrittenSource(text, original, edits)}
 	return reparsed, nil
 }
 

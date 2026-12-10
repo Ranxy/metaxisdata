@@ -1,0 +1,89 @@
+name: TestRecoveredForms_Table
+# The pinned grammar refuses these shapes while the engine runs them, so the
+# analyzer rewrites each into a statement it reads. The QUALIFY and table-function
+# clauses are pinned where the traversal owns them (predicate influence, query-local
+# names); what is left here is the rewrites with no other home — a recursive CTE,
+# which the rewrite can only approximate, and `insert()` as a string function, whose
+# backticks must not reach a column name.
+cases:
+    - name: a recursive CTE keeps the anchor term and reports the arm
+      sql: WITH RECURSIVE c(n) AS (SELECT a FROM t UNION ALL SELECT n+1 FROM c WHERE n < 5) SELECT n FROM c
+      expect_error: true
+      error_contains: recursive arm
+      expected_edges:
+        - from_table: t
+          from_field: a
+          to_table: __result__
+          to_field: n
+          relation_type: direct
+          is_temp: true
+    - name: a view body over a recursive CTE keeps the anchor term too
+      sql: CREATE VIEW v AS WITH RECURSIVE c(n) AS (SELECT a FROM t UNION ALL SELECT n+1 FROM c WHERE n < 5) SELECT n FROM c
+      expect_error: true
+      error_contains: recursive arm
+      expected_edges:
+        - from_table: t
+          from_field: a
+          to_table: v
+          to_field: n
+          relation_type: direct
+          is_temp: false
+    - name: a view body over a table function keeps the column's edge
+      sql: CREATE VIEW v AS SELECT u.unnest FROM t, unnest(t.arr) AS u
+      expected_edges:
+        - from_table: t
+          from_field: arr
+          to_table: v
+          to_field: unnest
+          relation_type: direct
+          is_temp: false
+    - name: insert as a string function keeps its name
+      sql: SELECT insert(a, 2, 3, b) AS v FROM t
+      expected_edges:
+        - from_table: t
+          from_field: a
+          to_table: __result__
+          to_field: v
+          relation_type: indirect
+          is_temp: true
+          transformations:
+            - operation: FUNCTION
+              function_name: insert
+              expression: insert(a,2,3,b)
+              arguments: [a, 2, 3, b]
+        - from_table: t
+          from_field: b
+          to_table: __result__
+          to_field: v
+          relation_type: indirect
+          is_temp: true
+          transformations:
+            - operation: FUNCTION
+              function_name: insert
+              expression: insert(a,2,3,b)
+              arguments: [a, 2, 3, b]
+    - name: an unaliased insert call names its column without the rewrite
+      sql: SELECT insert(a, 2, 3, b) FROM t
+      expected_edges:
+        - from_table: t
+          from_field: a
+          to_table: __result__
+          to_field: insert(a,2,3,b)
+          relation_type: indirect
+          is_temp: true
+          transformations:
+            - operation: FUNCTION
+              function_name: insert
+              expression: insert(a,2,3,b)
+              arguments: [a, 2, 3, b]
+        - from_table: t
+          from_field: b
+          to_table: __result__
+          to_field: insert(a,2,3,b)
+          relation_type: indirect
+          is_temp: true
+          transformations:
+            - operation: FUNCTION
+              function_name: insert
+              expression: insert(a,2,3,b)
+              arguments: [a, 2, 3, b]

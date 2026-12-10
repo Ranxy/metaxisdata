@@ -168,8 +168,13 @@ cases:
     # column the function's own name gives it.
     - name: a table-valued function keeps its output name
       sql: SELECT u.unnest FROM t, unnest(t.arr) AS u
-      expect_error: true
-      error_contains: "syntax error at or near ."
+      expected_edges:
+        - from_table: t
+          from_field: arr
+          to_table: __result__
+          to_field: unnest
+          relation_type: direct
+          is_temp: true
     # A literal-only generator builds rows from nothing this analysis can name,
     # so the wildcard over it reports no lineage at all — and reports no gap
     # either, because there is no source it failed to resolve.
