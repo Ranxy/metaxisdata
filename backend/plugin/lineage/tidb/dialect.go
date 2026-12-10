@@ -53,6 +53,13 @@ func deleteCTEs(stmt *nodes.DeleteStmt) []*nodes.CommonTableExpr {
 	return stmt.CTEs
 }
 
+// recoverStatement reports that no statement is recovered here. This grammar reads a
+// leading WITH clause before a DML statement and keeps its CTEs on the statement, which
+// the traversal models as the sources of whatever the clause is referenced from.
+func (*Analyzer) recoverStatement() (*nodes.List, bool) {
+	return nil, false
+}
+
 // valuesQueryPrimary returns the VALUES query primary of a select statement
 // (`SELECT * FROM (VALUES ROW(1)) v`), or nil when the statement has none. This
 // dialect's AST models the form as a field of SelectStmt.

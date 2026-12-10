@@ -31,8 +31,11 @@ var knownParserGaps = map[string]bool{
 	"a VALUES statement of literals records nothing":      true,
 	"a VALUES statement reads a subquery row":             true,
 	"a derived table of VALUES rows reads a subquery row": true,
-	// A WITH clause starts only a query in MariaDB's grammar; a DML statement
-	// cannot take one.
+	// A WITH clause starts only a query in MariaDB's grammar; a DML statement cannot
+	// take one. MariaDB refuses the one ahead of INSERT too, so that statement fails in
+	// production and the shared corpus's expectation holds. It runs the ones ahead of
+	// UPDATE and DELETE, which the analyzer recovers out of the statement text: the
+	// lineage they produce is asserted in testdata/analyze.
 	"leading WITH before INSERT is a reported gap": true,
 	"leading WITH before UPDATE is a reported gap": true,
 	"leading WITH before DELETE is a reported gap": true,

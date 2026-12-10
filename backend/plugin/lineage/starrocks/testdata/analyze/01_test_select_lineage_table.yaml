@@ -197,15 +197,28 @@ cases:
           to_field: email
           relation_type: direct
           is_temp: true
-    # The pinned StarRocks grammar's select item has no EXCEPT list, so the statement is
-    # a hard parse failure; before the bump the omitted column was expanded away.
+    # The star's EXCEPT list takes `email` out of the expansion, so the catalog's other
+    # columns are the ones that reach the result.
     - name: select star except with catalog expansion
       sql: SELECT * EXCEPT (email) FROM users
       catalog:
         tables:
           users: [id, name, email]
-      expect_error: true
-      error_contains: "syntax error at or near email"
+      expected_edges:
+        - from_table: users
+          from_field: id
+          to_table: __result__
+          to_field: id
+          relation_type: direct
+          has_transform: false
+          is_temp: true
+        - from_table: users
+          from_field: name
+          to_table: __result__
+          to_field: name
+          relation_type: direct
+          has_transform: false
+          is_temp: true
     - name: select with database-qualified table
       sql: SELECT mydb.users.id, mydb.users.name FROM mydb.users
       expected_edges:

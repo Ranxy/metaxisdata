@@ -85,6 +85,7 @@ var seamIdentifiers = []string{
 	"wildcardColumn",
 	"fileSourceMarker",
 	"insertCTEs",
+	"recoverStatement",
 	"updateCTEs",
 	"deleteCTEs",
 	"valuesQueryPrimary",

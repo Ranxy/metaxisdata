@@ -7,7 +7,6 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/scope"
 
 	nodes "github.com/bytebase/omni/doris/ast"
-	"github.com/bytebase/omni/doris/parser"
 )
 
 // This file is the Doris half of the variation points the shared body (the
@@ -46,8 +45,8 @@ func (a *Analyzer) recoverParseError(err error) (*nodes.File, error) {
 	if !ok {
 		return nil, errors.Wrap(err, "failed to parse Doris SQL")
 	}
-	reparsed, parseErr := parser.Parse(text)
-	if parseErr != nil {
+	file, ok := a.recoverRewritten(text, original, edits)
+	if !ok {
 		return nil, errors.Wrap(err, "failed to parse Doris SQL")
 	}
 	// The analyzer reconstructs expression text from its own source, so the
@@ -55,9 +54,16 @@ func (a *Analyzer) recoverParseError(err error) (*nodes.File, error) {
 	// text the statement was written with, so a rewritten spelling never becomes a
 	// column name.
 	a.recordGaps(gaps)
-	a.sql = text
-	a.sources = []source{newRewrittenSource(text, original, edits)}
-	return reparsed, nil
+	return file, nil
+}
+
+// adoptRewriteDetail reports that a Doris rewrite carries nothing the AST has to take
+// back: each one either drops a clause whole, which the traversal reports as a gap, or
+// respells a token the parser then reads as the node it was. StarRocks answers this
+// hook for a star's `EXCEPT (...)` list, which its grammar refuses while its AST has a
+// field for the list.
+func adoptRewriteDetail(_ nodes.Node, _ string, _ []textEdit) bool {
+	return true
 }
 
 // groupedQuery unwraps the node Doris uses to group a query expression, so the

@@ -26,17 +26,18 @@ var (
 // Version 1 was the first value to ship. Version 2 comes with the omni pin that
 // moved the SQL grammar under every analyzer. What it reads differently, measured
 // against the engines each grammar targets: a parenthesised T-SQL view body parses
-// where it did not, which is the only output change the end-to-end chain shows (a
-// view that stored a failure now stores its columns); StarRocks stops reading
-// `* EXCEPT`; and Doris stops reading a recursive CTE, `QUALIFY` over a window, a
-// table-valued function in FROM, and the `insert()` string function — every one of
-// them a statement the pinned Doris 4.1.4 runs. Statements the engines themselves
-// refuse became parse failures too (TiDB's `SOUNDS LIKE`, MariaDB's `VALUES ROW(…)`),
-// which loses no valid SQL but does change what was stored. Those definitions
-// analyze differently now, sometimes not at all, so what version 1 stored has to be
-// recomputed rather than kept. The per-engine detail is in
-// .agents/docs/omni-grammar-support.md.
-const AnalyzerVersion = "2"
+// where it did not; StarRocks stops reading `* EXCEPT`; and Doris stops reading a
+// recursive CTE, `QUALIFY` over a window, a table-valued function in FROM, and the
+// `insert()` string function — every one of them a statement the pinned Doris 4.1.4
+// runs. Statements the engines themselves refuse became parse failures too (TiDB's
+// `SOUNDS LIKE`, MariaDB's `VALUES ROW(…)`), which loses no valid SQL but does change
+// what was stored. Version 3 recovers those statements in the analyzers instead of
+// leaving them as failures: StarRocks reads the `* EXCEPT` list again, Doris recovers
+// its five shapes, and MariaDB recovers a WITH clause standing before UPDATE or DELETE
+// — so a definition version 2 stored as a failure stores its edges again, and the
+// expression text it reports is the text the statement was written with. The
+// per-engine detail is in .agents/docs/omni-grammar-support.md.
+const AnalyzerVersion = "3"
 
 // UnsupportedStatementError reports a *partial* analysis: SQL that parsed but
 // contains something the analyzer could not represent — a statement shape it does

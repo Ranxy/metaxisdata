@@ -1,0 +1,154 @@
+name: TestLeadingWithDml_Table
+# omni's MariaDB grammar reads a leading WITH clause only ahead of a query, so a
+# statement whose CTEs feed an UPDATE or DELETE — which MariaDB runs — did not parse at
+# all, and its sources were lost with the statement. The analyzer blanks the clause out
+# to read the DML and reads the clause out of the same text, so the CTEs are modelled
+# exactly as a grammar that keeps them models them, and a reported expression is still
+# the text the statement wrote.
+cases:
+    - name: an UPDATE reads the CTE a leading WITH clause declares
+      sql: WITH c AS (SELECT MAX(a) AS m FROM t) UPDATE u SET b = (SELECT m FROM c) WHERE u.a = 1
+      expected_edges:
+        - from_table: t
+          from_field: a
+          to_table: u
+          to_field: b
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: PROJECT
+              expression: "(SELECTmFROMc)"
+    - name: a DELETE reads the CTE a leading WITH clause declares
+      sql: WITH c AS (SELECT a FROM t) DELETE FROM u WHERE u.a IN (SELECT a FROM c)
+      expected_edges:
+        - from_table: u
+          from_field: a
+          to_table: u
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: "u.aIN(SELECTaFROMc)"
+        - from_table: t
+          from_field: a
+          to_table: u
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: "u.aIN(SELECTaFROMc)"
+    # The traversal already models a CTE that reads another one; the recovery only has to
+    # hand it the clause in the order it was declared.
+    - name: a CTE may be built on the CTE declared before it
+      sql: WITH c AS (SELECT a FROM t), d (x) AS (SELECT a FROM c) UPDATE u SET b = (SELECT x FROM d) WHERE u.a = 1
+      expected_edges:
+        - from_table: t
+          from_field: a
+          to_table: u
+          to_field: b
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: PROJECT
+              expression: "(SELECTxFROMd)"
+    - name: a CTE read twice contributes one edge
+      sql: WITH c AS (SELECT MAX(a) AS m FROM t) UPDATE u SET b = (SELECT m FROM c) WHERE u.a = (SELECT m FROM c)
+      expected_edges:
+        - from_table: t
+          from_field: a
+          to_table: u
+          to_field: b
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: PROJECT
+              expression: "(SELECTmFROMc)"
+    - name: the clause may supply the table the UPDATE joins
+      sql: WITH c AS (SELECT a, b FROM t) UPDATE u JOIN c ON u.a = c.a SET u.b = c.b
+      expected_edges:
+        - from_table: t
+          from_field: b
+          to_table: u
+          to_field: b
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: PROJECT
+              expression: "c.b"
+    - name: a comment may stand between the clause and the statement
+      sql: /* lead */ WITH c AS (SELECT a FROM t) UPDATE u SET b = (SELECT MAX(a) FROM c) WHERE u.a = 1
+      expected_edges:
+        - from_table: t
+          from_field: a
+          to_table: u
+          to_field: b
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: PROJECT
+              expression: "(SELECTMAX(a)FROMc)"
+    # MariaDB runs a recursive CTE before DML, and the recursive arm reads the rows the
+    # CTE has produced rather than a stored relation, so only the anchor arm's source
+    # names a table.
+    - name: a recursive CTE keeps the anchor arm's source
+      sql: WITH RECURSIVE tree AS (SELECT id, parent_id FROM nodes WHERE parent_id IS NULL UNION ALL SELECT n.id, n.parent_id FROM nodes n JOIN tree t ON n.parent_id = t.id) UPDATE u SET b = (SELECT id FROM tree LIMIT 1) WHERE u.a = 1
+      expected_edges:
+        - from_table: nodes
+          from_field: id
+          to_table: u
+          to_field: b
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: PROJECT
+              expression: "(SELECTidFROMtreeLIMIT1)"
+    - name: a wildcard over the CTE expands by what the CTE exposes
+      catalog:
+        tables:
+            t:
+                - k
+      sql: WITH c AS (SELECT 1 AS x, k FROM t) UPDATE u SET b = (SELECT k FROM c) WHERE u.a = 1
+      expected_edges:
+        - from_table: t
+          from_field: k
+          to_table: u
+          to_field: b
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: PROJECT
+              expression: "(SELECTkFROMc)"
+    # MariaDB refuses a WITH clause before INSERT, so the statement is not one the engine
+    # runs and nothing is recovered for it.
+    - name: a WITH clause before INSERT is not MariaDB syntax
+      sql: WITH c AS (SELECT a FROM t) INSERT INTO u (a) SELECT a FROM c
+      expect_error: true
+      error_contains: "failed to parse MySQL SQL"
+    # A statement that still does not parse is a failure, not a partial reading.
+    - name: the clause does not rescue a broken statement
+      sql: WITH c AS (SELECT a FROM t) UPDATE u SET
+      expect_error: true
+      error_contains: "failed to parse MySQL SQL"
+    # A leading WITH clause ahead of a query is read as written, so the recovery must not
+    # touch it.
+    - name: a WITH clause ahead of a query is read as written
+      sql: WITH c AS (SELECT a FROM t) SELECT a FROM c
+      expected_edges:
+        - from_table: t
+          from_field: a
+          to_table: __result__
+          to_field: a
+          relation_type: direct
+          has_transform: false
+          is_temp: true

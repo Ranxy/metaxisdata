@@ -64,6 +64,10 @@ type Analyzer struct {
 	// clauses out, and the definition is a sibling of the select list rather than
 	// a child of the expression, so the walk over the expression cannot reach it.
 	namedWindows map[string]*nodes.WindowDef
+	// recoveredCTEs holds the CTEs a recovery read out of a leading WITH clause the
+	// grammar refused to keep on the statement. The analyzer is defined for exactly one
+	// statement, so they belong to the one being analyzed.
+	recoveredCTEs []*nodes.CommonTableExpr
 }
 
 // Analyze parses a single MySQL statement and returns its column relations.
@@ -148,7 +152,11 @@ func (a *Analyzer) AnalyzeRelations() ([]model.ColumnRelation, error) {
 	}
 	list, err := parseStatement(a.sql)
 	if err != nil {
-		return nil, errors.Wrap(err, "failed to parse MySQL SQL")
+		recovered, ok := a.recoverStatement()
+		if !ok {
+			return nil, errors.Wrap(err, "failed to parse MySQL SQL")
+		}
+		list = recovered
 	}
 	if list.Len() != 1 {
 		return nil, errors.Errorf("expected exactly 1 statement, got %d", list.Len())
@@ -203,6 +211,12 @@ func (a *Analyzer) AnalyzeRelations() ([]model.ColumnRelation, error) {
 // what keeps the skip from reading as "this statement has no lineage" (see
 // .agents/docs/omni-upstream-defects.md).
 func (a *Analyzer) processLeadingWith(statement string, ctes []*nodes.CommonTableExpr) bool {
+	if len(ctes) == 0 {
+		// A recovery reads the CTEs out of a leading WITH clause the grammar refused to
+		// keep, so they are the only ones that can be there when the statement's own AST
+		// carries none.
+		ctes = a.recoveredCTEs
+	}
 	if len(ctes) > 0 {
 		a.processCTEs(ctes)
 		return true

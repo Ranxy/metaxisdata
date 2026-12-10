@@ -76,38 +76,41 @@ before, and every one has a case that asserts its edges.
   real family — **qualified columns inside `PIVOT`/`UNPIVOT`**, which used to be a
   syntax error at the `.` while the unqualified spelling parsed.
 
-## What the upgrade made unreadable
+## What the grammar refuses
 
-Engine-valid statements the pinned grammar refuses, with the engine's own answer. Each
-is a hard failure: the definition keeps its error and stores no edges, which is visible
-on the version row but loses the lineage the previous pin stored.
+Engine-valid statements the pinned grammar refuses. A refusal is a hard failure with no
+edges, so the analyzer recovers these instead of answering with a partial reading; what a
+recovery may and may not do is in the analyzers' own
+[AGENTS.md](../../backend/plugin/lineage/AGENTS.md). Every recovered shape carries a case
+in its dialect's corpus, so a pin that starts reading it turns that case red.
 
 | Engine | Shape | Engine | Analyzer |
 | --- | --- | --- | --- |
-| Doris | `QUALIFY ROW_NUMBER() OVER (PARTITION BY b) = 1` | returns the row | hard-fail |
-| Doris | `QUALIFY rn = 1` naming a select-list alias | returns the row | hard-fail |
-| Doris | `WITH RECURSIVE c(n) AS (…) SELECT n FROM c` | returns rows | hard-fail |
-| Doris | `FROM t, unnest(t.arr) AS u` | returns rows | hard-fail |
-| Doris | `insert('abc', 2, 1, 'X')` as a string function | answers `aXc` | hard-fail |
-| StarRocks | `SELECT * EXCEPT (a) FROM t` | returns the other columns | hard-fail |
-| MariaDB | `WITH c AS (…) UPDATE u SET b = (SELECT … FROM c) WHERE …` | updates the row | hard-fail |
-| MariaDB | `WITH c AS (…) DELETE FROM u WHERE u.a IN (SELECT …)` | deletes the row | hard-fail |
+| Doris | `QUALIFY ROW_NUMBER() OVER (PARTITION BY b) = 1` | returns the row | recovered as a `HAVING` filter |
+| Doris | `QUALIFY rn = 1`, naming a select-list alias | returns the row | recovered as a `HAVING` filter |
+| Doris | `WITH RECURSIVE c(n) AS (…) SELECT n FROM c` | returns rows | recovered as its anchor arm, with the recursive arm reported as unmodelled |
+| Doris | `FROM t, unnest(t.arr) AS u` | returns rows | recovered as a `LATERAL VIEW explode(…)` generator |
+| Doris | `insert('abc', 2, 1, 'X')` as a string function | answers `aXc` | recovered by quoting the name so it is not read as a keyword |
+| StarRocks | `SELECT * EXCEPT (a) FROM t` and `t.* EXCEPT (a)` | returns the other columns | recovered: the list is cut out and its columns are put back on the star |
+| MariaDB | `WITH c AS (…) UPDATE u SET b = (SELECT … FROM c) WHERE …` | updates the row | recovered: the clause is read out of the statement and its CTEs modelled |
+| MariaDB | `WITH c AS (…) DELETE FROM u WHERE u.a IN (SELECT …)` | deletes the row | recovered the same way |
 | MSSQL | `SELECT * FROM @tv.fn()` | parses | hard-fail |
+
+A recovery approximates only where the statement cannot be read otherwise, and reports
+that as a `not modelled` diagnostic: Doris's recursive CTE keeps the anchor arm, the arm
+the data really comes from, because keeping the whole clause would make the traversal read
+the self-reference as a stored relation and emit edges from a table nobody reads.
 
 Two more changes are not refusals but still lose information:
 
 - **TiDB accepts an unterminated `/*!` comment**, including a nested unclosed opener, and
   analyses the truncated prefix — a silent empty result where the previous pin's lexer
   panic became a hard failure. See the ledger.
-- **StarRocks `t.* EXCEPT (…)` is refused on both pins** while the engine accepts it, so
-  it is a pre-existing gap rather than a regression; the plain `* EXCEPT (…)` form is
-  the regression above. The StarRocks AST still declares `SelectItem.ExceptColumns` and
-  the traversal still reads it, so the restore point exists; the parser never assigns it.
 
 The refusals that *match* the engine are not losses, and the ledger records them as
 faithful: Doris `NATURAL JOIN`, `LOAD … COLUMNS (…)`, `COPY INTO t FROM 's3://…'` and
 `explode(arr)` in FROM; StarRocks `insert()`, a recursive CTE, a wider `QUALIFY`,
-`LOAD … COLUMNS (…)` and `MERGE`; TiDB `SOUNDS LIKE`; MariaDB `->`, `->>`; MariaDB
+`LOAD … COLUMNS (…)` and `MERGE`; TiDB `SOUNDS LIKE`; MariaDB `->`, `->>` and
 `VALUES ROW((SELECT …))`.
 
 ## What the analyzer does with newly readable syntax

@@ -24,3 +24,26 @@ Two families share one traversal each, and the shared body is generated, not cop
 go generate ./backend/plugin/lineage/mysql
 go generate ./backend/plugin/lineage/doris
 ```
+
+## Grammar Refusals the Engine Runs
+
+The pinned grammar refuses some statements their engine runs. Those are recovered in the
+analyzer that owns the grammar, never by loosening the traversal or by letting a
+half-read statement through:
+
+- The recovery is a seam, so a dialect that needs none answers it with "nothing applies":
+  the Doris family parses rewritten text and takes over the source (`recoverParseError`,
+  `rewriteQuery`, `adoptRewriteDetail`), and the MySQL family retries the statement
+  (`recoverStatement`).
+- A rewrite is verified by re-parsing and applies whole or not at all. A rewrite that
+  cannot put back what it took out leaves the statement's own failure in place, because a
+  statement recovered only in part would answer a different question.
+- A rewrite that approximates — drops a clause, an arm or an ordering — reports a
+  `not modelled` diagnostic. One that only respells the statement reports nothing.
+- No byte the statement keeps may move. Expression text is read at the AST's offsets, and
+  the engine names an output column after the text the query holds, so a rewritten spelling
+  that leaked into that text would put a column in the registry the engine never reports.
+  The Doris and StarRocks rewrites map offsets back to the original; the MariaDB one blanks
+  tokens out so every offset still names the text it was written with.
+- Every recovered shape carries a case in the dialect's corpus, so a later pin that starts
+  reading it turns that case red instead of leaving the recovery as dead code.

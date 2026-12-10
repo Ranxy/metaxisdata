@@ -53,9 +53,11 @@ cases:
           to_field: full_name
           relation_type: direct
           is_temp: false
-    # The pinned StarRocks grammar's select item has no EXCEPT list, so the statement is a
-    # hard parse failure; before the bump the omitted column shifted the target list.
-    - name: an EXCEPT list over a derived table shifts the columns after it
+    # The star's EXCEPT list takes `name` out of the expansion, so `x` is the column the
+    # declared target list hands `full_name`. Reading the list as the EXCEPT set operator
+    # refused the statement and lost the whole write, which is why the list is recovered
+    # rather than dropped.
+    - name: an EXCEPT list over a derived table leaves the columns after it in place
       catalog:
         tables:
             src:
@@ -66,5 +68,18 @@ cases:
                 - k
                 - full_name
       sql: INSERT INTO dst2 (k, full_name) SELECT * EXCEPT (name) FROM (SELECT k, name, x FROM src) d
-      expect_error: true
-      error_contains: "syntax error at or near name"
+      expected_edges:
+        - from_table: src
+          from_field: k
+          to_table: dst2
+          to_field: k
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+        - from_table: src
+          from_field: x
+          to_table: dst2
+          to_field: full_name
+          relation_type: direct
+          has_transform: false
+          is_temp: false

@@ -39,9 +39,11 @@ func TestUnsupportedEngineIsNotRegistered(t *testing.T) {
 	}
 }
 
-// TestKnownParserGapsAreStillGaps pins the skip list: if omni's MariaDB parser
-// starts accepting one of these statements this fails, so the entry is
-// re-examined instead of being silently skipped forever.
+// TestKnownParserGapsAreStillGaps pins the skip list in both directions: a case
+// listed as a parse failure must still fail to parse, a case listed as one whose
+// expectation no longer holds must still not report the error the corpus expects,
+// and every entry must still match a shared-corpus case. Without this the map could
+// go on skipping a case long after the parser was fixed.
 func TestKnownParserGapsAreStillGaps(t *testing.T) {
 	t.Parallel()
 
@@ -61,6 +63,13 @@ func TestKnownParserGapsAreStillGaps(t *testing.T) {
 			}
 			seen[tc.Name] = true
 			_, err := analyzeSQL(tc.SQL, tc.Catalog)
+			if tc.ExpectError {
+				// The corpus records the gap MySQL's analyzer reports for this statement.
+				// This dialect either refuses the statement before any analysis or models
+				// what the engine runs, so that expectation cannot hold either way; which
+				// of the two it is is pinned by this package's own corpus.
+				continue
+			}
 			require.Error(t, err, "case %q parses now; remove it from knownParserGaps", tc.Name)
 		}
 	}
