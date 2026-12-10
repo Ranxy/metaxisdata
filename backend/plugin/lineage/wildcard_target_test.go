@@ -159,13 +159,9 @@ func TestAWildcardOverAQueryLocalRelationFillsItsDeclaredTargetList(t *testing.T
 			// The exclusion sits between two kept columns, so the entries after it have to
 			// shift: reading the relation's own list instead of its outputs would name
 			// `name` for the second target, which the engine never writes.
-			//
-			// Doris only: StarRocks has no EXCEPT list after a star — `selectItem` in
-			// StarRocks.g4 has none, and the pinned 3.4.10 refuses it — so there is no
-			// StarRocks statement of this shape to analyze.
 			name: "an EXCEPT list over a query-local relation",
 			sql: forDialects("INSERT INTO dst2 (k, full_name) SELECT * EXCEPT (name) FROM (SELECT k, name, x FROM src) d",
-				storepb.Engine_DORIS),
+				storepb.Engine_DORIS, storepb.Engine_STARROCKS),
 			want: []string{"src.k -> dst2.k", "src.x -> dst2.full_name"},
 		},
 	}

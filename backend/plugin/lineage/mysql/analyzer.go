@@ -377,7 +377,16 @@ func hasLeadingWith(sql string) bool {
 			if len(s) < 5 || !strings.EqualFold(s[:4], "WITH") {
 				return false
 			}
-			return s[4] == ' ' || s[4] == '\t' || s[4] == '\n' || s[4] == '\r'
+			// A comment may stand between WITH and the name it introduces, and a comment
+			// is a separator as much as a space is.
+			rest := s[4:]
+			switch {
+			case rest[0] == ' ', rest[0] == '\t', rest[0] == '\n', rest[0] == '\r',
+				strings.HasPrefix(rest, "/*"), strings.HasPrefix(rest, "--"), strings.HasPrefix(rest, "#"):
+				return true
+			default:
+				return false
+			}
 		}
 	}
 }

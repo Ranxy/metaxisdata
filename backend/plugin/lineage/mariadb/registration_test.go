@@ -39,11 +39,10 @@ func TestUnsupportedEngineIsNotRegistered(t *testing.T) {
 	}
 }
 
-// TestKnownParserGapsAreStillGaps pins the skip list in both directions: a case
-// listed as a parse failure must still fail to parse, a case listed as one whose
-// expectation no longer holds must still not report the error the corpus expects,
-// and every entry must still match a shared-corpus case. Without this the map could
-// go on skipping a case long after the parser was fixed.
+// TestKnownParserGapsAreStillGaps pins the skip list in both directions: a case the
+// engine refuses must still fail, a case the analyzer models must still analyze without
+// the corpus's reported gap, and every entry must still match a shared-corpus case.
+// Without this the map could go on skipping a case long after the dialect changed.
 func TestKnownParserGapsAreStillGaps(t *testing.T) {
 	t.Parallel()
 
@@ -58,19 +57,22 @@ func TestKnownParserGapsAreStillGaps(t *testing.T) {
 		suite, err := testutil.LoadLineageTestSuiteFromYAML(filepath.Join(sharedCorpusDir(), entry.Name()))
 		require.NoError(t, err)
 		for _, tc := range suite.Cases {
-			if !knownParserGaps[tc.Name] {
+			if _, ok := knownParserGaps[tc.Name]; !ok {
 				continue
 			}
 			seen[tc.Name] = true
 			_, err := analyzeSQL(tc.SQL, tc.Catalog)
-			if tc.ExpectError {
-				// The corpus records the gap MySQL's analyzer reports for this statement.
-				// This dialect either refuses the statement before any analysis or models
-				// what the engine runs, so that expectation cannot hold either way; which
-				// of the two it is is pinned by this package's own corpus.
-				continue
+			switch knownParserGaps[tc.Name] {
+			case gapRefused:
+				// The engine refuses this statement too, so the hard failure is the right
+				// answer; a parser that starts reading it would analyze SQL MariaDB rejects.
+				require.Error(t, err, "case %q parses now; remove it from knownParserGaps", tc.Name)
+			case gapModelled:
+				// The engine runs this statement and the analyzer models it, so the shared
+				// corpus's expected gap must not appear again.
+				require.NoError(t, err, "case %q reports a gap again; the recovery no longer stands", tc.Name)
+			default:
 			}
-			require.Error(t, err, "case %q parses now; remove it from knownParserGaps", tc.Name)
 		}
 	}
 

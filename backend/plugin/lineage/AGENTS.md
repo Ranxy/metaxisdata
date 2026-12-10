@@ -14,10 +14,10 @@ Table- and column-level lineage analyzers. The root [AGENTS.md](../../../AGENTS.
 Two families share one traversal each, and the shared body is generated, not copied:
 
 - **MySQL family** — TiDB and MariaDB. The body below the `// == MYSQL-FAMILY SHARED BODY ==` sentinel in `mysql/analyzer.go` is written into `tidb/analyzer_body_gen.go` and `mariadb/analyzer_body_gen.go`.
-- **Doris family** — StarRocks. Doris is the superset; the bodies below the `// == DORIS-FAMILY SHARED BODY ==` sentinel in `doris/{analyzer,expr,predicate,rawsql,tokenname,viewbody}.go` are written into the matching `starrocks/*_body_gen.go` files, and `starrocks/dialect.go` supplies the seam.
+- **Doris family** — StarRocks. Doris is the superset; the bodies below the `// == DORIS-FAMILY SHARED BODY ==` sentinel in `doris/{analyzer,expr,predicate,rawsql,viewbody}.go` are written into the matching `starrocks/*_body_gen.go` files, and `starrocks/dialect.go` supplies the seam.
 
 - Edit the shared body in the source package (`mysql/analyzer.go`, or the Doris file whose concern changes); never hand-edit a `*_body_gen.go` file.
-- The seam is checked in both directions: generation fails when a body names a hook the dialect header does not declare, and when a header declares one the body no longer uses. A new variation point changes the body and both dialect headers together.
+- The seam is checked in both directions: generation fails when a body names a hook the dialect header does not declare, and when a header declares one the body no longer uses. The check enforces the hook names listed in the family's generator, so a new variation point changes the body, both dialect headers and that list together.
 - After editing a body below its sentinel, regenerate that family:
 
 ```bash
@@ -45,5 +45,11 @@ half-read statement through:
   that leaked into that text would put a column in the registry the engine never reports.
   The Doris and StarRocks rewrites map offsets back to the original; the MariaDB one blanks
   tokens out so every offset still names the text it was written with.
-- Every recovered shape carries a case in the dialect's corpus, so a later pin that starts
-  reading it turns that case red instead of leaving the recovery as dead code.
+- A detail the rewrite cannot express in the grammar has to travel with the text, because a
+  query body omni exposes only as text — a derived table, a view body — is parsed again from
+  the rewritten statement. The StarRocks rewrite leaves its list as a comment that the parse
+  which finally holds the star reads back.
+- Every recovered shape carries a case in the dialect's corpus asserting the edges it
+  produces. That pins the answer, not always the mechanism: a recovery that only respells a
+  token leaves the same edges once the grammar reads it, so a bump also has to check that
+  each rewrite is still reached.
