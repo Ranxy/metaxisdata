@@ -8,6 +8,7 @@ The code, the tests and the nested `AGENTS.md` files beside a package are the pr
 | --- | --- | --- |
 | [i18n-glossary.md](i18n-glossary.md) | The one accepted rendering of each professional term per locale, and the table generated from `frontend/glossary.json` | Writing user-facing copy, translating `src/locales/*.json`, or renaming a concept |
 | [omni-upstream-defects.md](omni-upstream-defects.md) | Defects in the pinned `bytebase/omni` parser/AST, with the evidence and the deliberate no-patch policy | Debugging a parser or AST surprise, or considering a dependency bump |
+| [omni-grammar-support.md](omni-grammar-support.md) | How much of each engine's grammar the pinned omni reads, what a bump gained and lost, and what the analyzer does with the newly readable syntax | Asking why a statement is refused or mis-analysed, or re-measuring after a bump |
 | [security-open-items.md](security-open-items.md) | Security findings that are still open, each verified against the current code | Touching auth, credentials, outbound connections, pprof or the audit ledger |
 | [backend-open-items.md](backend-open-items.md) | Open engineering debt that no other page owns | Touching `store`, `runner`, the request path or test infrastructure |
 
