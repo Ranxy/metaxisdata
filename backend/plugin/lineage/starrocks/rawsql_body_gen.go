@@ -134,13 +134,31 @@ func (a *Analyzer) recordGaps(gaps []gap) {
 	}
 }
 
+// recoverRewritten parses text a rewrite produced, reattaches whatever the rewrite
+// could only express by cutting it out of the statement, and takes over the source
+// the analysis reads. ok is false when the rewrite does not stand — the text does not
+// parse, or a detail cannot be reattached — which leaves the statement's own failure
+// as the answer.
+func (a *Analyzer) recoverRewritten(text, original string, edits []textEdit) (*nodes.File, bool) {
+	file, err := parser.Parse(text)
+	if err != nil {
+		return nil, false
+	}
+	if !adoptRewriteDetail(file, original, edits) {
+		return nil, false
+	}
+	a.sql = text
+	a.sources = []source{newRewrittenSource(text, original, edits)}
+	return file, true
+}
+
 // parseQueryBody parses a query body, recovering a shape the grammar refuses the way
 // a statement is recovered. A view body reaches the analyzer here, so a rewrite that
 // only ran for whole statements would leave every view over one of those shapes
 // unanalysed.
 func (a *Analyzer) parseQueryBody(raw string) (nodes.Node, source, error) {
 	if text, original, edits, gaps, ok := rewriteQuery(raw); ok {
-		if query, err := parseRawQuery(text); err == nil {
+		if query, err := parseRawQuery(text); err == nil && adoptRewriteDetail(query, original, edits) {
 			a.recordGaps(gaps)
 			return query, newRewrittenSource(text, original, edits), nil
 		}

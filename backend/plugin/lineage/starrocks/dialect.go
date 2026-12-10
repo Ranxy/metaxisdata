@@ -21,6 +21,8 @@
 package starrocks
 
 import (
+	"strings"
+
 	"github.com/pkg/errors"
 
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
@@ -28,6 +30,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/scope"
 
 	nodes "github.com/bytebase/omni/starrocks/ast"
+	"github.com/bytebase/omni/starrocks/parser"
 )
 
 // registeredEngine is the engine this package's analyzer claims.
@@ -38,18 +41,93 @@ func newRootScope() *scope.Scope {
 	return scope.NewScope(nil)
 }
 
-// recoverParseError reports the error an unparseable statement keeps. StarRocks
-// statements are analyzed as written: no rewrite recovers one omni's grammar
-// rejects.
-func (*Analyzer) recoverParseError(err error) (*nodes.File, error) {
-	return nil, errors.Wrap(err, "failed to parse StarRocks SQL")
+// recoverParseError tries the one rewrite the pinned grammar needs: a star's
+// `EXCEPT (...)` list, which the parser reads as the EXCEPT set operator. A statement
+// whose rewrite does not stand keeps the failure it was written with.
+func (a *Analyzer) recoverParseError(err error) (*nodes.File, error) {
+	text, original, edits, gaps, ok := rewriteQuery(a.sql)
+	if !ok {
+		return nil, errors.Wrap(err, "failed to parse StarRocks SQL")
+	}
+	file, ok := a.recoverRewritten(text, original, edits)
+	if !ok {
+		return nil, errors.Wrap(err, "failed to parse StarRocks SQL")
+	}
+	a.recordGaps(gaps)
+	return file, nil
 }
 
-// rewriteQuery reports that no rewrite applies. A StarRocks statement the grammar
-// refuses keeps its failure: the shapes Doris rewrites are either read here already
-// or refused by the StarRocks engine too.
-func rewriteQuery(_ string) (string, string, []textEdit, []gap, bool) {
-	return "", "", nil, nil, false
+// rewriteQuery cuts every `EXCEPT (...)` list a star carries out of the statement, so
+// the rest parses. What the cut leaves behind is reattached by adoptRewriteDetail, so
+// nothing is reported as unmodelled; a list whose columns cannot be read refuses the
+// whole rewrite, because a statement recovered only in part would answer a different
+// question.
+//
+//nolint:unparam // the seam's shape is the family's, and this dialect's rewrite drops nothing.
+func rewriteQuery(sql string) (string, string, []textEdit, []gap, bool) {
+	tokens, lexErrs := parser.Tokenize(sql)
+	if len(lexErrs) > 0 || len(tokens) == 0 {
+		return "", "", nil, nil, false
+	}
+	lists := starExcepts(sql, tokens)
+	if len(lists) == 0 {
+		return "", "", nil, nil, false
+	}
+	var b strings.Builder
+	b.Grow(len(sql))
+	edits := make([]textEdit, 0, len(lists))
+	previous := 0
+	for _, list := range lists {
+		if _, ok := starExceptColumns(sql[list.start:list.end]); !ok {
+			return "", "", nil, nil, false
+		}
+		_, _ = b.WriteString(sql[previous:list.start])
+		// The list occupies no bytes of the rewritten text, so it stands as a cut at
+		// the offset the star ends at.
+		edits = append(edits, textEdit{
+			rewrittenStart: b.Len(),
+			rewrittenEnd:   b.Len(),
+			originalStart:  list.start,
+			originalEnd:    list.end,
+		})
+		previous = list.end
+	}
+	_, _ = b.WriteString(sql[previous:])
+	return b.String(), sql, edits, nil, true
+}
+
+// adoptRewriteDetail puts each cut-out `EXCEPT (...)` list back on the star it belongs
+// to. A list directly follows its star, so the star item ends exactly where the cut
+// starts. A star read without its list would expand over the columns the query
+// excludes, so a list that finds no star refuses the statement.
+func adoptRewriteDetail(node nodes.Node, original string, edits []textEdit) bool {
+	if len(edits) == 0 {
+		return true
+	}
+	stars := make(map[int]*nodes.SelectItem, len(edits))
+	for _, edit := range edits {
+		stars[edit.rewrittenStart] = nil
+	}
+	nodes.Inspect(node, func(n nodes.Node) bool {
+		if item, ok := n.(*nodes.SelectItem); ok && item.Star {
+			if _, wanted := stars[item.Loc.End]; wanted {
+				stars[item.Loc.End] = item
+			}
+		}
+		return true
+	})
+	for _, edit := range edits {
+		item := stars[edit.rewrittenStart]
+		if item == nil {
+			return false
+		}
+		columns, ok := starExceptColumns(original[edit.originalStart:edit.originalEnd])
+		if !ok {
+			return false
+		}
+		item.ExceptColumns = columns
+	}
+	return true
 }
 
 // groupedQuery unwraps the node StarRocks uses to group a query expression, so

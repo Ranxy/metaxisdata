@@ -118,7 +118,7 @@ func TestSeamSelfCheck(t *testing.T) {
 		}
 	}
 
-	write("package tidb\n\nfunc insertCTEs() {}\nfunc updateCTEs() {}\nfunc deleteCTEs() {}\nfunc valuesQueryPrimary() {}\nfunc groupByExpressions() {}\nfunc rowAliasNames() {}\nfunc jsonTableSource() {}\nfunc dialectBinaryOperatorName() {}\n")
+	write("package tidb\n\nfunc insertCTEs() {}\nfunc recoverStatement() {}\nfunc updateCTEs() {}\nfunc deleteCTEs() {}\nfunc valuesQueryPrimary() {}\nfunc groupByExpressions() {}\nfunc rowAliasNames() {}\nfunc jsonTableSource() {}\nfunc dialectBinaryOperatorName() {}\n")
 	err := checkSeam(dir, map[string]bool{"resultTableName": true})
 	if err == nil || !strings.Contains(err.Error(), "does not declare resultTableName") {
 		t.Fatalf("checkSeam error = %v, want one naming the undeclared constant", err)
@@ -128,7 +128,7 @@ func TestSeamSelfCheck(t *testing.T) {
 	for _, name := range seamIdentifiers {
 		referenced[name] = true
 	}
-	write("package tidb\n\nconst (\n\tresultTableName = 1\n\tdeletionFieldName = 2\n\twildcardColumn = 3\n\tfileSourceMarker = 4\n)\n\nfunc insertCTEs() {}\nfunc updateCTEs() {}\nfunc deleteCTEs() {}\nfunc valuesQueryPrimary() {}\nfunc groupByExpressions() {}\nfunc rowAliasNames() {}\nfunc jsonTableSource() {}\nfunc dialectBinaryOperatorName() {}\n")
+	write("package tidb\n\nconst (\n\tresultTableName = 1\n\tdeletionFieldName = 2\n\twildcardColumn = 3\n\tfileSourceMarker = 4\n)\n\nfunc insertCTEs() {}\nfunc recoverStatement() {}\nfunc updateCTEs() {}\nfunc deleteCTEs() {}\nfunc valuesQueryPrimary() {}\nfunc groupByExpressions() {}\nfunc rowAliasNames() {}\nfunc jsonTableSource() {}\nfunc dialectBinaryOperatorName() {}\n")
 	if err := checkSeam(dir, referenced); err != nil {
 		t.Fatalf("checkSeam on a complete header: %v", err)
 	}

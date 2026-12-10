@@ -54,6 +54,33 @@ func deleteCTEs(*nodes.DeleteStmt) []*nodes.CommonTableExpr {
 	return nil
 }
 
+// recoverStatement retries a statement whose leading WITH clause the grammar does not
+// read, and reports whether the retry stood.
+func (a *Analyzer) recoverStatement() (*nodes.List, bool) {
+	clauseEnd, ok := leadingWithEnd(a.sql, a.tokens)
+	if !ok {
+		return nil, false
+	}
+	list, err := parseStatement(blankOut(a.sql, 0, clauseEnd))
+	if err != nil {
+		return nil, false
+	}
+	// Blanking the DML leaves the clause standing where it was written. A query is
+	// appended because the grammar needs one to attach the clause to; the CTE nodes it
+	// builds carry offsets into the statement itself, and the appended text is never
+	// read.
+	harvest, err := parseStatement(blankOut(a.sql, clauseEnd, len(a.sql)) + "SELECT 1")
+	if err != nil {
+		return nil, false
+	}
+	query, ok := harvest.Items[0].(*nodes.SelectStmt)
+	if !ok || len(query.CTEs) == 0 {
+		return nil, false
+	}
+	a.recoveredCTEs = query.CTEs
+	return list, true
+}
+
 // valuesQueryPrimary returns the VALUES query primary of a select statement
 // (`SELECT * FROM (VALUES ROW(1)) v`), or nil when the statement has none. This
 // dialect's AST models the form as a field of SelectStmt, though its parser no

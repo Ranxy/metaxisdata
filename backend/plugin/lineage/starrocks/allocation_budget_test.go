@@ -14,12 +14,13 @@ import (
 // per-edge regression shows up here even when no single shape exceeds its own
 // budget.
 //
-// The limit is the 27749 measured under the CI flags on the corpus this branch carries,
-// with ~10% headroom. The wildcard-target cases add about 200 each, because a `*` over a
-// relation whose columns are known now allocates one output column and one source
-// reference per column instead of one wildcard for the whole relation, and this branch's
-// two CTE-exposure cases about 200 each.
-const corpusAllocationBudget = 30600
+// The limit is the 31196 measured under the CI flags on the corpus this branch carries,
+// with ~10% headroom. Two things moved it. Ten cases pin the star shapes the analyzer now
+// recovers, and a corpus case is a statement of its own to analyze. A recovered statement
+// also costs more than it did: the EXCEPT list it keeps has to travel with the text, so
+// the rewrite builds a comment carrying it, and the analysis tokenizes both the rewritten
+// text and the text the statement was written as.
+const corpusAllocationBudget = 34300
 
 // TestAnalyzeAllocationBudget keeps the analyzer's allocation count from creeping
 // up. The budget is a count, not a wall-clock number, so it does not depend on
