@@ -122,10 +122,6 @@ type FindQualityRuleMessage struct {
 	// TargetGUID is a GUID prefix: the rule's target_guid must equal it or live
 	// under it. That is what makes a table filter also match its columns.
 	TargetGUID *string
-	// TargetKeys restricts the list to a set of exact (target GUID, target type)
-	// pairs. Unlike TargetGUID it has no subtree semantics, so a batch read of
-	// several named targets cannot pick up a descendant on the way.
-	TargetKeys []MetaGUIDKey
 	// Scopes restricts the list to the target subtrees an authorization scope set
 	// allows. A nil slice means no scope filter; an empty non-nil slice matches
 	// nothing, so a caller that computed no scope cannot read every rule.
@@ -446,22 +442,6 @@ func buildQualityRuleWhere(find *FindQualityRuleMessage) (string, []any, error) 
 	}
 	if v := find.TargetGUID; v != nil && *v != "" {
 		where, args = appendGUIDSubtreeCondition(where, args, "target_guid", *v)
-	}
-	if len(find.TargetKeys) > 0 {
-		guids := make([]string, 0, len(find.TargetKeys))
-		objectTypes := make([]int16, 0, len(find.TargetKeys))
-		for _, key := range find.TargetKeys {
-			guids = append(guids, key.GUID)
-			objectTypes = append(objectTypes, int16(key.ObjectType))
-		}
-		guidArg := len(args) + 1
-		args = append(args, pq.Array(guids))
-		typeArg := len(args) + 1
-		args = append(args, pq.Array(objectTypes))
-		where = append(where, fmt.Sprintf(`EXISTS (
-			SELECT 1 FROM unnest($%d::text[], $%d::int2[]) AS k(guid, object_type)
-			WHERE k.guid = target_guid AND k.object_type = target_type
-		)`, guidArg, typeArg))
 	}
 	prefix, err := qualityRuleGUIDPrefix(find)
 	if err != nil {

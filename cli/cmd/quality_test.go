@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -77,9 +78,16 @@ func TestGateExitError(t *testing.T) {
 			failure: true,
 		},
 		{
-			// An older server that does not know the verdict must not silently pass.
-			name:    "an unspecified verdict fails unless the caller opted out",
+			// A verdict this build does not recognise cannot be read as a pass: a
+			// future server-side verdict must not quietly open a gate.
+			name:    "an unspecified verdict fails a strict threshold",
 			gate:    gateOf(v1pb.QualityGateVerdict_QUALITY_GATE_VERDICT_UNSPECIFIED),
+			failOn:  failOnUndecided,
+			failure: true,
+		},
+		{
+			name:    "an unknown verdict fails a strict threshold",
+			gate:    gateOf(v1pb.QualityGateVerdict(9)),
 			failOn:  failOnUndecided,
 			failure: true,
 		},
@@ -134,7 +142,8 @@ func TestParseGateFailOn(t *testing.T) {
 }
 
 // The row explains itself: an undecided outcome is caused by one of a few states,
-// and the operator has to see which.
+// and the operator has to see which. A check that merely could not run is not stale,
+// and calling it stale would send the reader to the wrong place.
 func TestGateCheckEvidence(t *testing.T) {
 	t.Parallel()
 
@@ -160,8 +169,20 @@ func TestGateCheckEvidence(t *testing.T) {
 				Outcome:    v1pb.QualityGateOutcome_QUALITY_GATE_OUTCOME_UNDECIDED,
 				Status:     v1pb.QualityStatus_QUALITY_STATUS_PASS,
 				FinishTime: finishedAt,
+				Stale:      true,
 			},
 			want: "stale PASS",
+		},
+		{
+			// A fresh error is undecided without being stale: it is a broken check,
+			// not an old one, and the row has to say which.
+			name: "a fresh error is not called stale",
+			check: &v1pb.QualityGateCheck{
+				Outcome:    v1pb.QualityGateOutcome_QUALITY_GATE_OUTCOME_UNDECIDED,
+				Status:     v1pb.QualityStatus_QUALITY_STATUS_ERROR,
+				FinishTime: finishedAt,
+			},
+			want: "ERROR",
 		},
 		{
 			// A stale failure still blocks, and the row must say it is old news.
@@ -209,26 +230,75 @@ func TestGateSummaryNamesAnUngatedTarget(t *testing.T) {
 		}))
 }
 
-// fakeQualityGate answers GetQualityGate and nothing else, so the command can be
-// walked end to end through a real HTTP round trip without a server.
-type fakeQualityGate struct {
+// fakeQualityService answers the three calls the two commands make and remembers
+// what reached it, so a test can assert the request rather than only the answer.
+type fakeQualityService struct {
 	v1connect.UnimplementedDataQualityServiceHandler
-	gate *v1pb.QualityGate
-	err  error
+
+	mu      sync.Mutex
+	gate    *v1pb.QualityGate
+	gateErr error
+	runErr  error
+	// completeAfter is how many polls an execution needs before it reaches
+	// finalState. One keeps a test from waiting on the poll interval at all.
+	completeAfter int
+	finalState    v1pb.QualityExecutionState
+	polls         map[string]int
+
+	gateRequests []*v1pb.GetQualityGateRequest
+	runRequests  []*v1pb.RunQualityRulesRequest
 }
 
-func (f *fakeQualityGate) GetQualityGate(context.Context, *connect.Request[v1pb.GetQualityGateRequest]) (*connect.Response[v1pb.QualityGate], error) {
-	if f.err != nil {
-		return nil, f.err
+func (f *fakeQualityService) GetQualityGate(_ context.Context, req *connect.Request[v1pb.GetQualityGateRequest]) (*connect.Response[v1pb.QualityGate], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.gateRequests = append(f.gateRequests, req.Msg)
+	if f.gateErr != nil {
+		return nil, f.gateErr
 	}
 	return connect.NewResponse(f.gate), nil
 }
 
-// walkQualityGate runs the real command tree against a server that answers the gate
-// and reports the document it wrote to stdout and the exit status it chose. What it
-// covers is the wiring a unit test cannot see: flags into the request, the response
-// into the envelope, and the verdict into the exit status.
-func walkQualityGate(t *testing.T, args []string, service v1connect.DataQualityServiceHandler) (string, error) {
+func (f *fakeQualityService) RunQualityRules(_ context.Context, req *connect.Request[v1pb.RunQualityRulesRequest]) (*connect.Response[v1pb.RunQualityRulesResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.runRequests = append(f.runRequests, req.Msg)
+	if f.runErr != nil {
+		return nil, f.runErr
+	}
+	if f.polls == nil {
+		f.polls = map[string]int{}
+	}
+	executions := make([]*v1pb.QualityExecution, 0, 1)
+	name := "workspaces/default/qualityExecutions/" + req.Msg.GetTargetGuid()
+	executions = append(executions, &v1pb.QualityExecution{
+		Name:  name,
+		Rule:  "workspaces/default/qualityRules/7",
+		State: v1pb.QualityExecutionState_QUALITY_EXECUTION_STATE_PENDING,
+	})
+	return connect.NewResponse(&v1pb.RunQualityRulesResponse{Executions: executions}), nil
+}
+
+func (f *fakeQualityService) GetQualityExecution(_ context.Context, req *connect.Request[v1pb.GetQualityExecutionRequest]) (*connect.Response[v1pb.QualityExecution], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.polls[req.Msg.GetName()]++
+	state := v1pb.QualityExecutionState_QUALITY_EXECUTION_STATE_RUNNING
+	if f.polls[req.Msg.GetName()] >= f.completeAfter {
+		state = f.finalState
+	}
+	return connect.NewResponse(&v1pb.QualityExecution{
+		Name:  req.Msg.GetName(),
+		Rule:  "workspaces/default/qualityRules/7",
+		State: state,
+	}), nil
+}
+
+// walkQualityCommand runs the real command tree against a server that answers the
+// quality service and reports the document it wrote to stdout and the exit status it
+// chose. What it covers is the wiring a unit test cannot see: flags into the request,
+// the response into the envelope, and the verdict into the exit status.
+func walkQualityCommand(t *testing.T, service v1connect.DataQualityServiceHandler, args ...string) (string, error) {
 	t.Helper()
 
 	path, handler := v1connect.NewDataQualityServiceHandler(service)
@@ -244,7 +314,7 @@ func walkQualityGate(t *testing.T, args []string, service v1connect.DataQualityS
 	t.Cleanup(func() { os.Stdout = original })
 
 	root := newRootCmd()
-	root.SetArgs(append(append([]string{"quality", "gate"}, args...),
+	root.SetArgs(append(append([]string{}, args...),
 		"--server", server.URL,
 		"--token", "test-token",
 		// A path that does not exist loads as empty credentials, which is what a
@@ -262,7 +332,7 @@ func walkQualityGate(t *testing.T, args []string, service v1connect.DataQualityS
 // A blocked gate has to be visible in both channels: exit status 7 for the pipeline,
 // and the verdict plus its evidence on stdout for whoever reads the log.
 func TestQualityGateCommandReportsABlockedTarget(t *testing.T) {
-	gate := &v1pb.QualityGate{
+	service := &fakeQualityService{gate: &v1pb.QualityGate{
 		Verdict:            v1pb.QualityGateVerdict_QUALITY_GATE_VERDICT_BLOCKED,
 		BlockingCheckCount: 1,
 		EvaluateTime:       timestamppb.New(time.Date(2026, time.December, 11, 2, 0, 0, 0, time.UTC)),
@@ -275,18 +345,25 @@ func TestQualityGateCommandReportsABlockedTarget(t *testing.T) {
 			Status:     v1pb.QualityStatus_QUALITY_STATUS_FAIL,
 			FinishTime: timestamppb.New(time.Date(2026, time.December, 11, 1, 58, 0, 0, time.UTC)),
 		}},
-	}
+	}}
 
-	payload, err := walkQualityGate(t, []string{"--target", "inst;shop;orders"}, &fakeQualityGate{gate: gate})
+	payload, err := walkQualityCommand(t, service, "quality", "gate", "--target", "inst;shop;orders")
 	require.Error(t, err)
 	require.Equal(t, client.ExitGateFailed, client.ExitCode(err))
 	require.Equal(t, client.CodeGateFailed, output.CodeOf(err))
+
+	// The request is part of the contract too: dropping a field from it used to
+	// leave every assertion here green.
+	require.Len(t, service.gateRequests, 1)
+	require.Equal(t, []string{"inst;shop;orders"}, service.gateRequests[0].GetTargetGuids())
+	require.Equal(t, int64(86400), service.gateRequests[0].GetMaxAgeSeconds())
 
 	var document struct {
 		Verdict            string `json:"verdict"`
 		BlockingCheckCount int    `json:"blockingCheckCount"`
 		FailOn             string `json:"failOn"`
 		MaxAgeSeconds      int64  `json:"maxAgeSeconds"`
+		EvaluateTime       string `json:"evaluateTime"`
 		Checks             []struct {
 			Rule    string `json:"rule"`
 			Outcome string `json:"outcome"`
@@ -298,49 +375,129 @@ func TestQualityGateCommandReportsABlockedTarget(t *testing.T) {
 	require.Equal(t, "QUALITY_GATE_VERDICT_BLOCKED", document.Verdict)
 	require.Equal(t, 1, document.BlockingCheckCount)
 	require.Equal(t, "block", document.FailOn)
-	require.Equal(t, int64(86400), document.MaxAgeSeconds, "the default age limit is a day")
+	require.Equal(t, int64(86400), document.MaxAgeSeconds)
+	require.Equal(t, "2026-12-11T02:00:00Z", document.EvaluateTime, "a timestamp renders as a timestamp, not as {seconds}")
 	require.Len(t, document.Checks, 1)
 	require.Equal(t, "QUALITY_GATE_OUTCOME_FAIL", document.Checks[0].Outcome)
 	require.Equal(t, "QUALITY_STATUS_FAIL", document.Checks[0].Status)
 }
 
-// The same verdict is a report rather than a failure when the caller opted out, which
-// is what --fail-on never is for.
-func TestQualityGateCommandNeverFailsOnRequest(t *testing.T) {
-	gate := &v1pb.QualityGate{
-		Verdict:            v1pb.QualityGateVerdict_QUALITY_GATE_VERDICT_BLOCKED,
-		BlockingCheckCount: 1,
-	}
+// The same verdict is a report rather than a failure when the caller opted out, and
+// a stricter threshold reaches the request as well as the exit status.
+func TestQualityGateCommandCarriesItsThreshold(t *testing.T) {
+	service := &fakeQualityService{gate: gateOf(v1pb.QualityGateVerdict_QUALITY_GATE_VERDICT_BLOCKED)}
 
-	_, err := walkQualityGate(t, []string{"--target", "inst;shop;orders", "--fail-on", "never"}, &fakeQualityGate{gate: gate})
+	_, err := walkQualityCommand(t, service, "quality", "gate", "--target", "inst;shop;orders", "--fail-on", "never", "--max-age", "2h")
 	require.NoError(t, err)
+	require.Equal(t, int64(7200), service.gateRequests[0].GetMaxAgeSeconds())
 }
 
 // An undecided gate is a pass for a block-only threshold and a failure for a release
 // step, so the flag has to reach the decision rather than being decoration.
 func TestQualityGateCommandFailsOnUndecidedWhenAsked(t *testing.T) {
-	gate := &v1pb.QualityGate{Verdict: v1pb.QualityGateVerdict_QUALITY_GATE_VERDICT_UNDECIDED}
+	service := &fakeQualityService{gate: gateOf(v1pb.QualityGateVerdict_QUALITY_GATE_VERDICT_UNDECIDED)}
 
-	_, err := walkQualityGate(t, []string{"--target", "inst;shop;orders"}, &fakeQualityGate{gate: gate})
+	_, err := walkQualityCommand(t, service, "quality", "gate", "--target", "inst;shop;orders")
 	require.NoError(t, err, "the default threshold tolerates an undecided gate")
 
-	_, err = walkQualityGate(t,
-		[]string{"--target", "inst;shop;orders", "--fail-on", "undecided"},
-		&fakeQualityGate{gate: gate},
-	)
+	service.gateRequests = nil
+	_, err = walkQualityCommand(t, service, "quality", "gate", "--target", "inst;shop;orders", "--fail-on", "undecided")
 	require.Error(t, err)
 	require.Equal(t, client.ExitGateFailed, client.ExitCode(err))
 }
 
-// --fail-open is the one place infrastructure trouble becomes a success, and it must
-// not swallow a verdict: the gate never returned one here.
+// --fail-open covers the command's own transient trouble. It must not swallow a
+// wrong GUID: the server answers NOT_FOUND precisely so a typo cannot read as a pass.
 func TestQualityGateCommandFailOpenCoversATransportError(t *testing.T) {
-	broken := &fakeQualityGate{err: connect.NewError(connect.CodeInternal, errors.New("the store is unavailable"))}
+	broken := &fakeQualityService{gateErr: connect.NewError(connect.CodeInternal, errors.New("the store is unavailable"))}
 
-	_, err := walkQualityGate(t, []string{"--target", "inst;shop;orders"}, broken)
+	_, err := walkQualityCommand(t, broken, "quality", "gate", "--target", "inst;shop;orders")
 	require.Error(t, err)
 	require.Equal(t, client.ExitServerError, client.ExitCode(err))
 
-	_, err = walkQualityGate(t, []string{"--target", "inst;shop;orders", "--fail-open"}, broken)
+	payload, err := walkQualityCommand(t, broken, "quality", "gate", "--target", "inst;shop;orders", "--fail-open")
 	require.NoError(t, err, "--fail-open keeps a broken gate from stopping the run")
+	var document struct {
+		Verdict  string `json:"verdict"`
+		FailOpen struct {
+			Code string `json:"code"`
+		} `json:"failOpen"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(payload), &document), "the fail-open path still writes one document to stdout")
+	require.Equal(t, "QUALITY_GATE_VERDICT_UNSPECIFIED", document.Verdict)
+	require.Equal(t, "internal", document.FailOpen.Code)
+}
+
+func TestQualityGateCommandFailOpenDoesNotCoverAMistake(t *testing.T) {
+	wrongGUID := &fakeQualityService{gateErr: connect.NewError(connect.CodeNotFound, errors.New("target \"nope\" is not in the metadata registry"))}
+
+	_, err := walkQualityCommand(t, wrongGUID, "quality", "gate", "--target", "nope", "--fail-open")
+	require.Error(t, err, "a wrong GUID is the caller's mistake, not infrastructure trouble")
+	require.Equal(t, client.ExitNotFound, client.ExitCode(err))
+}
+
+// `run` waits for the checks and then asks the same question, and the answer must be
+// about this run: the age bound it sends is the elapsed window, never "any age".
+func TestQualityRunCommandWaitsThenGates(t *testing.T) {
+	service := &fakeQualityService{
+		gate:          gateOf(v1pb.QualityGateVerdict_QUALITY_GATE_VERDICT_BLOCKED),
+		completeAfter: 1,
+		finalState:    v1pb.QualityExecutionState_QUALITY_EXECUTION_STATE_COMPLETED,
+	}
+
+	payload, err := walkQualityCommand(t, service, "quality", "run", "--target", "inst;shop;orders")
+	require.Error(t, err)
+	require.Equal(t, client.ExitGateFailed, client.ExitCode(err))
+
+	require.Len(t, service.runRequests, 1)
+	require.Equal(t, "inst;shop;orders", service.runRequests[0].GetTargetGuid())
+	require.Len(t, service.gateRequests, 1)
+	require.GreaterOrEqual(t, service.gateRequests[0].GetMaxAgeSeconds(), int64(1),
+		"a sub-second run must not send 0, which the server reads as 'any age'")
+
+	var document struct {
+		Executions []struct {
+			State string `json:"state"`
+		} `json:"executions"`
+		Gate struct {
+			Verdict      string `json:"verdict"`
+			MaxAgeSecond int64  `json:"maxAgeSeconds"`
+		} `json:"gate"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(payload), &document))
+	require.Len(t, document.Executions, 1)
+	require.Equal(t, "QUALITY_EXECUTION_STATE_COMPLETED", document.Executions[0].State)
+	require.Equal(t, "QUALITY_GATE_VERDICT_BLOCKED", document.Gate.Verdict)
+}
+
+// An abandoned execution never produced a verdict, so the gate has to answer from
+// what it can and the caller's threshold decides. Waiting must still end.
+func TestQualityRunCommandSeesAnAbandonedExecution(t *testing.T) {
+	service := &fakeQualityService{
+		gate:          gateOf(v1pb.QualityGateVerdict_QUALITY_GATE_VERDICT_UNDECIDED),
+		completeAfter: 1,
+		finalState:    v1pb.QualityExecutionState_QUALITY_EXECUTION_STATE_ABANDONED,
+	}
+
+	_, err := walkQualityCommand(t, service, "quality", "run", "--target", "inst;shop;orders", "--fail-on", "undecided")
+	require.Error(t, err, "nothing decided, and the caller asked to fail on that")
+	require.Equal(t, client.ExitGateFailed, client.ExitCode(err))
+}
+
+// A check that never finishes has to end the wait as a timeout, not as a hang and not
+// as a verdict: the wrapper around the step would otherwise kill it with the wrong
+// signal.
+func TestQualityRunCommandTimesOut(t *testing.T) {
+	service := &fakeQualityService{
+		gate:          gateOf(v1pb.QualityGateVerdict_QUALITY_GATE_VERDICT_PASSED),
+		completeAfter: 1 << 30,
+		finalState:    v1pb.QualityExecutionState_QUALITY_EXECUTION_STATE_COMPLETED,
+	}
+
+	started := time.Now()
+	_, err := walkQualityCommand(t, service, "quality", "run",
+		"--target", "inst;shop;orders", "--wait-timeout", "50ms")
+	require.Error(t, err)
+	require.Equal(t, client.ExitTimeout, client.ExitCode(err))
+	require.Less(t, time.Since(started), 5*time.Second, "the wait has to end when the timeout does")
 }

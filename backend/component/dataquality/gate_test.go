@@ -37,6 +37,7 @@ func gateRun(ruleID int64, revision int32, status storepb.QualityStatus, ageMinu
 		RuleID:       ruleID,
 		RuleRevision: revision,
 		TargetGUID:   gateTarget,
+		TargetType:   storepb.MetaType_TABLE,
 		State:        storepb.QualityExecutionState_QUALITY_EXECUTION_STATE_COMPLETED,
 		Status:       status,
 		StartedAt:    gateNow.Add(-time.Duration(ageMinutes) * time.Minute),
@@ -334,6 +335,9 @@ func TestTheVerdictIsTheWorstNewsAcrossTargets(t *testing.T) {
 		gateRun(1, 1, storepb.QualityStatus_QUALITY_STATUS_PASS, 5),
 		gateRun(2, 1, storepb.QualityStatus_QUALITY_STATUS_FAIL, 5),
 	)
+	// Each execution carries the target it judged, so the second one has to name the
+	// table the second rule watches.
+	executions[2].TargetGUID = other.TargetGUID
 
 	targets := []GateTarget{
 		{GUID: gateTarget, MetaType: storepb.MetaType_TABLE},
@@ -386,4 +390,39 @@ func TestAnUngatedTargetMakesTheWholeGateUndecided(t *testing.T) {
 	require.Equal(t, GateVerdictUndecided, verdict)
 	require.Len(t, checks, 1)
 	assert.Equal(t, GateCheckPass, checks[0].Outcome)
+}
+
+// Moving a check to another table keeps its history, and that history is about the
+// old table. Reporting the pre-move failure against the new one would block a table
+// nothing has looked at; reporting the pre-move pass would vouch for unread data.
+func TestEvidenceFromAnotherTargetIsNotEvidence(t *testing.T) {
+	t.Parallel()
+
+	blocking := storepb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_BLOCK
+	moved := gateRule(1, 1, blocking)
+	oldRun := gateRun(1, 1, storepb.QualityStatus_QUALITY_STATUS_FAIL, 5)
+	oldRun.TargetGUID = "1;shop;;archive"
+
+	verdict, checks := EvaluateGate(
+		gateTargets(),
+		[]*store.QualityRuleMessage{moved},
+		latestByRule(oldRun),
+		gateOptions(time.Hour),
+	)
+
+	require.Equal(t, GateVerdictUndecided, verdict)
+	require.Len(t, checks, 1)
+	assert.Nil(t, checks[0].Execution, "a result about another table is not evidence")
+	assert.Equal(t, GateCheckUndecided, checks[0].Outcome)
+}
+
+// Nothing asked about is not the same as everything passing, even though the RPC
+// refuses the empty request: the decision function has to hold on its own.
+func TestNoTargetsIsUndecided(t *testing.T) {
+	t.Parallel()
+
+	verdict, checks := EvaluateGate(nil, nil, nil, gateOptions(time.Hour))
+
+	require.Equal(t, GateVerdictUndecided, verdict)
+	assert.Empty(t, checks)
 }

@@ -21,6 +21,10 @@ import (
 // report and should use the target directory instead.
 const maxQualityGateTargets = 50
 
+// maxQualityGateMaxAge is the longest age limit the gate accepts. Any longer and the
+// conversion to a duration overflows; a caller who means "never expire" passes 0.
+const maxQualityGateMaxAge = 100 * 365 * 24 * time.Hour
+
 // GetQualityGate decides whether the requested targets may be used, from the newest
 // results of their blocking checks.
 //
@@ -43,6 +47,12 @@ func (s *DataQualityService) GetQualityGate(ctx context.Context, req *connect.Re
 	if req.Msg.GetMaxAgeSeconds() < 0 {
 		return nil, connectErrorInvalid("max_age_seconds must not be negative")
 	}
+	// Beyond this the multiplication below would overflow into a short duration and
+	// silently expire every passing result, so an absurd age is refused rather than
+	// read as "no limit" — 0 already means that.
+	if req.Msg.GetMaxAgeSeconds() > int64(maxQualityGateMaxAge/time.Second) {
+		return nil, connectErrorInvalid("max_age_seconds must be at most %d", int64(maxQualityGateMaxAge/time.Second))
+	}
 
 	// The permission is asked per target, the same way every other scoped quality
 	// method asks, so a scope grant on one table cannot read a gate over another.
@@ -60,15 +70,11 @@ func (s *DataQualityService) GetQualityGate(ctx context.Context, req *connect.Re
 	if err != nil {
 		return nil, err
 	}
-	ruleIDs := make([]int64, 0, len(rules))
-	for _, rule := range rules {
-		ruleIDs = append(ruleIDs, rule.ID)
-	}
 	// Only completed executions count: a planned run is not a result, which is why
 	// the store's latest form filters on the COMPLETED lifecycle.
-	latest, err := s.store.ListLatestQualityExecutions(ctx, ruleIDs)
+	latest, err := s.latestQualityExecutions(ctx, rules)
 	if err != nil {
-		return nil, errors.Wrap(err, "failed to read the newest quality executions")
+		return nil, err
 	}
 
 	evaluated := time.Now().UTC()
@@ -115,8 +121,9 @@ func (s *DataQualityService) qualityGateTargets(ctx context.Context, guids []str
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to resolve the gate targets")
 	}
-	// A GUID may name more than one object type; every row is a target of the same
-	// GUID, so collect them all and let the rule read decide which one has checks.
+	// A GUID may name more than one object type, and every row becomes a target in
+	// its own right: gating a name that is registered twice and watched once is
+	// undecided rather than passed, which is the safe reading of an ambiguous name.
 	byGUID := make(map[string][]storepb.MetaType, len(guids))
 	for _, resource := range resources {
 		byGUID[resource.GUID] = append(byGUID[resource.GUID], resource.ObjectType)
@@ -142,7 +149,7 @@ func (s *DataQualityService) qualityGateRules(ctx context.Context, targets []dat
 	for _, target := range targets {
 		keys = append(keys, store.MetaGUIDKey{GUID: target.GUID, ObjectType: target.MetaType})
 	}
-	rules, err := s.store.ListQualityRules(ctx, &store.FindQualityRuleMessage{TargetKeys: keys})
+	rules, err := s.store.ListQualityRulesByTargets(ctx, keys)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to read the gate targets' quality rules")
 	}

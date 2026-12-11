@@ -129,8 +129,12 @@ mxd quality run --target '1;shop;;orders' --wait-timeout 10m
 run, is paused, its newest result is older than `--max-age`, it judged an older
 revision of the check — or the target has no blocking check at all. A **failure is
 never invalidated by age**, so a FAIL from three days ago still exits 7.
-`--fail-on block` (the default) fails only on BLOCKED; `--fail-on undecided` also
-fails on UNDECIDED, which is what a release step usually wants.
+
+The document's `verdict` is the proto enum name (`QUALITY_GATE_VERDICT_BLOCKED`,
+`_PASSED`, `_UNDECIDED`), so match on that rather than on the short word.
+`--fail-on block` (the default) fails only on blocked; `--fail-on undecided` also
+fails on undecided, which is what a release step usually wants. `quality run` nests
+the same object under `gate`, next to the `executions` it waited for.
 
 ## Reading the output
 
@@ -208,7 +212,7 @@ those edges. An object whose SQL yields no column-level relation at all — a ba
 | 5 | `unavailable` | the server is not reachable | retry later; it is not a bad request |
 | 5 | `resource_exhausted` | rate limited | back off, do not retry immediately |
 | 6 | `timeout` | the request, `--wait-timeout` or `--login-timeout` ran out | retry, or raise the timeout |
-| 7 | `gate_failed` | a blocking quality check failed, or nothing could decide under `--fail-on undecided` | stop the run; the document's `checks` array names the check that decided it |
+| 7 | `gate_failed` | a blocking quality check failed, or nothing could decide under `--fail-on undecided` | stop the run; `gate.checks` (`quality run`) or `checks` (`quality gate`) names the check that decided it |
 
 Every failure is one JSON object on stderr: `{"error": {"code", "message",
 "hint"}}`. Read `code`; `hint` is written to be passed on to the user.

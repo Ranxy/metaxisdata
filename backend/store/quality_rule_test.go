@@ -740,26 +740,3 @@ func TestSelectDueTargetsTakesWholeTargetsUntilTheBudget(t *testing.T) {
 	require.Empty(t, selectDueTargets(targets, 99, 0))
 	require.Empty(t, selectDueTargets(nil, 10, 10))
 }
-
-// A batch read of named targets is exact: unlike the subtree filter it must not
-// pick up a descendant on the way, or gating one table would read its neighbours'
-// checks.
-func TestBuildQualityRuleWhereFiltersByTargetKeys(t *testing.T) {
-	t.Parallel()
-
-	where, args, err := buildQualityRuleWhere(&FindQualityRuleMessage{
-		TargetKeys: []MetaGUIDKey{
-			{GUID: "i;db;public;orders", ObjectType: storepb.MetaType_TABLE},
-			{GUID: "i;db;public;users", ObjectType: storepb.MetaType_VIEW},
-		},
-	})
-	require.NoError(t, err)
-	require.Contains(t, where, "EXISTS (")
-	require.Contains(t, where, "k.guid = target_guid AND k.object_type = target_type")
-	require.NotContains(t, where, "LIKE", "the batch form has no subtree semantics")
-	require.Len(t, args, 3, "the pairs plus the archived-state exclusion")
-	require.Equal(t, &pq.StringArray{"i;db;public;orders", "i;db;public;users"}, args[0])
-	require.Equal(t, pq.GenericArray{A: []int16{
-		int16(storepb.MetaType_TABLE), int16(storepb.MetaType_VIEW),
-	}}, args[1])
-}

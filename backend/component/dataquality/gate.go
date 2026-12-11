@@ -82,7 +82,7 @@ func EvaluateGate(targets []GateTarget, rules []*store.QualityRuleMessage, lates
 		if rule == nil || Enforcement(rule) != storepb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_BLOCK {
 			continue
 		}
-		checks = append(checks, gateCheckFor(rule, latest[rule.ID], options))
+		checks = append(checks, gateCheckFor(rule, gateEvidenceFor(rule, latest[rule.ID]), options))
 	}
 	// The order the store returns rules in is not part of the contract, so sort for
 	// a stable answer: a gate output is compared between runs and by humans.
@@ -103,6 +103,11 @@ func EvaluateGate(targets []GateTarget, rules []*store.QualityRuleMessage, lates
 		}
 	})
 
+	if len(targets) == 0 {
+		// Nothing was asked about, so nothing was answered. The RPC refuses this,
+		// but the function states it too: silence is never health.
+		return GateVerdictUndecided, checks
+	}
 	verdict := GateVerdictPassed
 	for _, check := range checks {
 		switch check.Outcome {
@@ -135,6 +140,21 @@ func gateTargetKey(rule *store.QualityRuleMessage) store.MetaGUIDKey {
 	return store.MetaGUIDKey{GUID: rule.TargetGUID, ObjectType: rule.TargetType}
 }
 
+// gateEvidenceFor drops an execution that judged a target the rule no longer
+// watches. Moving a check to another table keeps its history, and the newest result
+// then describes the old table: reporting a pre-move failure against the new one
+// would block a table nothing has looked at, and reporting a pre-move pass would
+// vouch for data that was never read.
+func gateEvidenceFor(rule *store.QualityRuleMessage, execution *store.QualityExecutionMessage) *store.QualityExecutionMessage {
+	if execution == nil {
+		return nil
+	}
+	if execution.TargetGUID != rule.TargetGUID || execution.TargetType != rule.TargetType {
+		return nil
+	}
+	return execution
+}
+
 // gateCheckFor decides one blocking check from its newest completed execution.
 //
 // The asymmetry is deliberate: a FAIL is never invalidated by age, because "I saw
@@ -157,23 +177,24 @@ func gateCheckFor(rule *store.QualityRuleMessage, execution *store.QualityExecut
 		return check
 	}
 	check.Stale = gateCheckIsStale(rule, execution, options)
-	switch execution.Status {
-	case storepb.QualityStatus_QUALITY_STATUS_FAIL:
+	if execution.Status == storepb.QualityStatus_QUALITY_STATUS_FAIL {
 		// The failure still blocks; Stale tells the reader it is old news.
 		check.Outcome = GateCheckFail
-	case storepb.QualityStatus_QUALITY_STATUS_PASS,
-		storepb.QualityStatus_QUALITY_STATUS_WARN:
-		// WARN is inside the fail bounds: it is announced, not enforced.
-		if check.Stale {
-			check.Outcome = GateCheckUndecided
-			return check
-		}
-		check.Outcome = GateCheckPass
-	default:
-		// ERROR, SKIPPED, NOT_EVALUATED and anything this build does not know mean
-		// the data was not judged, which is not a pass.
-		check.Outcome = GateCheckUndecided
+		return check
 	}
+	// The judged verdicts other than FAIL — PASS, and WARN which is inside the fail
+	// bounds and therefore announced rather than enforced — are the ones that can
+	// pass. Everything else, including a status this build does not know, means the
+	// data was not judged, which is never a pass.
+	if !isJudgedVerdict(execution.Status) {
+		check.Outcome = GateCheckUndecided
+		return check
+	}
+	if check.Stale {
+		check.Outcome = GateCheckUndecided
+		return check
+	}
+	check.Outcome = GateCheckPass
 	return check
 }
 
