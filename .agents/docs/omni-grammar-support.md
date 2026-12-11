@@ -120,9 +120,11 @@ A grammar that reads a statement is not an analyzer that models it. These are th
 the pin made reachable where the traversal answers with something weaker than its edges,
 found by probing.
 
-- **`UPDATE … WHERE`** (StarRocks and Doris) — the predicate is never modelled, so a CTE
-  the WHERE reads is dropped silently while DELETE models its own. The new readable
-  `WITH`-prefixed statements make this under-reporting reachable on valid SQL.
+- **`UPDATE … WHERE`** (StarRocks and Doris) — the predicate is not modelled, so a CTE the
+  WHERE reads stores no edge while DELETE models its own. The new readable `WITH`-prefixed
+  statements make the shape reachable on valid SQL. This is the one bullet below that is a
+  stated rule rather than a gap: what it costs, and why the cost is accepted, is in the
+  analyzers' [AGENTS.md](../../backend/plugin/lineage/AGENTS.md).
 - **`GROUPING SETS`/`ROLLUP`/`CUBE`** (StarRocks) — the aggregate carries the written
   expression as its `group_keys` rather than the columns, where the Doris sibling
   flattens them and the PostgreSQL and MSSQL dialects do the same.
