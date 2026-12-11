@@ -821,6 +821,7 @@
     },
     "enforcement": {
       "block": "Block downstream",
+      "field": "Enforcement",
       "label": "On failure",
       "warnOnly": "Warn only"
     },

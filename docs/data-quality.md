@@ -361,18 +361,20 @@ Two rules keep the answer honest as data and schedules drift:
 `NOT_EVALUATED` do not block either, and they do not pass — a check that could not run, or had nothing to judge, leaves the gate
 undecided rather than green.
 
-Which verdicts fail the step is the caller's choice. `--fail-on block` (the default) fails on `BLOCKED` alone; `--fail-on undecided`
-also fails when nothing could decide, which is what a release step usually wants; `--fail-on never` reports without failing. A failing
-verdict exits **7**, a status of its own, so a pipeline can tell "the data is not fit to use, do not retry" from "the command could not
-run, try again". `--fail-open` turns the second case into a success.
+Which verdicts fail the step is the caller's choice — `--fail-on` decides, and a release pipeline usually wants the strict setting
+while an alerting one wants the default. A failing verdict exits **7**, a status of its own, so a pipeline can tell "the data is not fit
+to use, do not retry" from "the command could not run, try again". `--fail-open` turns the second case into a success, and deliberately
+not the first, nor a wrong GUID: swallowing those would leave a gate quietly disarmed exactly where it is misconfigured. The flags and
+their defaults are in `mxd quality gate --help`.
 
 The gate reads the newest scheduled result. When the data has changed since, `mxd quality run --target <guid>` runs the target's
 enabled checks now, waits for them, and then asks the same question and maps the answer the same way — the command to put in a
 pipeline that has to judge the data it just loaded rather than yesterday's.
 
-Two consequences worth knowing before switching a check on: the setting is not retroactive (it changes what the gate says from the
-next run on, never a result already recorded), and pausing a blocking check keeps it in the gate as `UNDECIDED` rather than removing
-it. Archiving the check is what removes it, because a control switched off for a migration is not a control that passed.
+Two consequences worth knowing before switching a check on. Marking it blocking takes effect on the next gate call, against the
+newest result already recorded — so a check whose last run failed blocks immediately, with no new run in between, and keeps blocking
+until something rechecks it. And pausing a blocking check keeps it in the gate as `UNDECIDED` rather than removing it; archiving the
+check is what removes it, because a control switched off for a migration is not a control that passed.
 
 ## Lineage impact and possible causes
 

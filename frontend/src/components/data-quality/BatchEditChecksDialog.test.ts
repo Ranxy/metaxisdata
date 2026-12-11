@@ -19,6 +19,7 @@ import {
   RegexConfigSchema,
   RowCountConfigSchema,
   QualityRuleType as RuleType,
+  type UpdateQualityRuleRequest,
 } from "@/types/proto-es/v1/data_quality_service_pb";
 import { UserSchema } from "@/types/proto-es/v1/user_service_pb";
 import BatchEditChecksDialog from "./BatchEditChecksDialog.vue";
@@ -224,24 +225,39 @@ function inputValue(selector: string): string {
   return (document.querySelector(selector) as HTMLInputElement).value;
 }
 
-function lastRequests() {
+/**
+ * The rule and mask of a batch request. Every item carries both, so the helper states
+ * the guarantee once instead of every assertion chain re-checking it for undefined.
+ */
+function requestItem(request?: UpdateQualityRuleRequest) {
+  if (!request?.rule || !request.updateMask) {
+    throw new Error("a batch request carries a rule and an update mask");
+  }
+  return { rule: request.rule, mask: request.updateMask.paths };
+}
+
+/**
+ * The threshold amounts of a request, whichever config arm carries them. The oneof
+ * union shares no members, so a test narrows to the shape it asserts on instead of
+ * pinning the arm: what is under test is the request, not which check type chose the
+ * arm.
+ */
+function requestAmounts(request?: UpdateQualityRuleRequest) {
+  const arm = request?.rule?.config?.config;
+  return (arm?.value ?? {}) as {
+    failThreshold?: number;
+    warnThreshold?: number;
+  };
+}
+
+/**
+ * The requests the last submit sent. The type comes from the generated message
+ * rather than a hand-written shape: a hand-copied shape silently lacks the next
+ * field someone sends, and the assertion on it then cannot be written at all.
+ */
+function lastRequests(): UpdateQualityRuleRequest[] {
   const calls = mocks.batchUpdateQualityRules.mock.calls;
-  return calls[calls.length - 1]?.[0] as Array<{
-    rule: {
-      name: string;
-      revision: number;
-      severity: QualitySeverity;
-      dimension: QualityDimension;
-      state: QualityRuleState;
-      owner: string;
-      config?: {
-        thresholdMetric: QualityThresholdMetric;
-        onEmpty: QualityEmptyBehavior;
-        config?: { case?: string; value?: Record<string, unknown> };
-      };
-    };
-    updateMask: { paths: string[] };
-  }>;
+  return (calls[calls.length - 1]?.[0] ?? []) as UpdateQualityRuleRequest[];
 }
 
 describe("BatchEditChecksDialog", () => {
@@ -300,11 +316,13 @@ describe("BatchEditChecksDialog", () => {
 
     const requests = lastRequests();
     expect(requests).toHaveLength(2);
-    expect(requests.map((request) => request.rule.revision)).toEqual([3, 3]);
-    expect(requests[0]?.rule.severity).toBe(QualitySeverity.ERROR);
-    expect(requests[0]?.updateMask.paths).toEqual(["severity"]);
+    expect(
+      requests.map((request) => requestItem(request).rule.revision)
+    ).toEqual([3, 3]);
+    expect(requestItem(requests[0]).rule.severity).toBe(QualitySeverity.ERROR);
+    expect(requestItem(requests[0]).mask).toEqual(["severity"]);
     // Only the field and the identity revision travel, not the whole definition.
-    expect(requests[0]?.rule.config).toBeUndefined();
+    expect(requestItem(requests[0]).rule.config).toBeUndefined();
   });
 
   // Enforcement writes through its own mask like the other scalar fields; the
@@ -331,8 +349,12 @@ describe("BatchEditChecksDialog", () => {
 
     const requests = lastRequests();
     expect(requests).toHaveLength(2);
-    expect(requests[0]?.rule.enforcement).toBe(QualityRuleEnforcement.BLOCK);
-    expect(requests[0]?.updateMask.paths).toEqual(["enforcement"]);
+    // Both rules, not just the first: a patch that reaches one item of a batch is
+    // the failure mode a length check alone would not see.
+    expect(
+      requests.map((request) => requestItem(request).rule.enforcement)
+    ).toEqual([QualityRuleEnforcement.BLOCK, QualityRuleEnforcement.BLOCK]);
+    expect(requestItem(requests[0]).mask).toEqual(["enforcement"]);
   });
 
   it("recomputes the value controls when the field changes", async () => {
@@ -374,8 +396,10 @@ describe("BatchEditChecksDialog", () => {
     await pick("dq-batch-edit-field", "dimension");
     submitButton(2)?.click();
     await flushPromises();
-    expect(lastRequests()[0]?.rule.dimension).toBe(QualityDimension.ACCURACY);
-    expect(lastRequests()[0]?.updateMask.paths).toEqual(["dimension"]);
+    expect(requestItem(lastRequests()[0]).rule.dimension).toBe(
+      QualityDimension.ACCURACY
+    );
+    expect(requestItem(lastRequests()[0]).mask).toEqual(["dimension"]);
     dimensionDialog.unmount();
     document.body.innerHTML = "";
 
@@ -387,8 +411,10 @@ describe("BatchEditChecksDialog", () => {
     await pick("dq-batch-edit-field", "state");
     submitButton(2)?.click();
     await flushPromises();
-    expect(lastRequests()[0]?.rule.state).toBe(QualityRuleState.PAUSED);
-    expect(lastRequests()[0]?.updateMask.paths).toEqual(["state"]);
+    expect(requestItem(lastRequests()[0]).rule.state).toBe(
+      QualityRuleState.PAUSED
+    );
+    expect(requestItem(lastRequests()[0]).mask).toEqual(["state"]);
     stateDialog.unmount();
     document.body.innerHTML = "";
 
@@ -404,8 +430,8 @@ describe("BatchEditChecksDialog", () => {
     );
     submitButton(2)?.click();
     await flushPromises();
-    expect(lastRequests()[0]?.rule.owner).toBe("");
-    expect(lastRequests()[0]?.updateMask.paths).toEqual(["owner"]);
+    expect(requestItem(lastRequests()[0]).rule.owner).toBe("");
+    expect(requestItem(lastRequests()[0]).mask).toEqual(["owner"]);
     unassignedDialog.unmount();
     document.body.innerHTML = "";
 
@@ -422,7 +448,7 @@ describe("BatchEditChecksDialog", () => {
     await flushPromises();
     submitButton(2)?.click();
     await flushPromises();
-    expect(lastRequests()[0]?.rule.owner).toBe("users/101");
+    expect(requestItem(lastRequests()[0]).rule.owner).toBe("users/101");
   });
 
   it("rebuilds the config for on_empty and leaves inapplicable checks alone", async () => {
@@ -448,12 +474,16 @@ describe("BatchEditChecksDialog", () => {
 
     const requests = lastRequests();
     expect(requests).toHaveLength(1);
-    expect(requests[0]?.rule.name).toBe(NULL_RULE);
-    expect(requests[0]?.updateMask.paths).toEqual(["config"]);
-    expect(requests[0]?.rule.config?.onEmpty).toBe(QualityEmptyBehavior.FAIL);
+    expect(requestItem(requests[0]).rule.name).toBe(NULL_RULE);
+    expect(requestItem(requests[0]).mask).toEqual(["config"]);
+    expect(requestItem(requests[0]).rule.config?.onEmpty).toBe(
+      QualityEmptyBehavior.FAIL
+    );
     // The rest of the definition survives the config rebuild.
-    expect(requests[0]?.rule.config?.config?.case).toBe("nullPercent");
-    expect(requests[0]?.rule.config?.config?.value).toMatchObject({
+    expect(requestItem(requests[0]).rule.config?.config?.case).toBe(
+      "nullPercent"
+    );
+    expect(requestItem(requests[0]).rule.config?.config?.value).toMatchObject({
       column: "email",
     });
     // The skipped rule stays visible in the result summary too.
@@ -484,15 +514,15 @@ describe("BatchEditChecksDialog", () => {
     expect(inputValue("#dq-batch-edit-warn-threshold")).toBe("0.5");
     submitButton(2)?.click();
     await flushPromises();
-    expect(lastRequests().map((request) => request.rule.revision)).toEqual([
-      3, 4,
-    ]);
+    expect(
+      lastRequests().map((request) => requestItem(request).rule.revision)
+    ).toEqual([3, 4]);
     for (const request of lastRequests()) {
-      expect(request.updateMask.paths).toEqual(["config"]);
-      expect(request.rule.config?.thresholdMetric).toBe(
+      expect(requestItem(request).mask).toEqual(["config"]);
+      expect(requestItem(request).rule.config?.thresholdMetric).toBe(
         QualityThresholdMetric.PERCENT
       );
-      expect(request.rule.config?.config?.value).toMatchObject({
+      expect(requestItem(request).rule.config?.config?.value).toMatchObject({
         failThreshold: 1,
         warnThreshold: 0.5,
       });
@@ -520,13 +550,11 @@ describe("BatchEditChecksDialog", () => {
     submitButton(2)?.click();
     await flushPromises();
     const requests = lastRequests();
-    expect(requests[0]?.rule.config?.config?.value).toMatchObject({
+    expect(requestAmounts(requests[0])).toMatchObject({
       failThreshold: 1,
       warnThreshold: 0.5,
     });
-    expect(
-      requests[1]?.rule.config?.config?.value?.warnThreshold
-    ).toBeUndefined();
+    expect(requestAmounts(requests[1]).warnThreshold).toBeUndefined();
   });
 
   it("requires an explicit metric when the selection's metrics differ", async () => {
@@ -556,7 +584,7 @@ describe("BatchEditChecksDialog", () => {
     expect(submitButton(2)?.hasAttribute("disabled")).toBe(false);
     submitButton(2)?.click();
     await flushPromises();
-    expect(lastRequests()[0]?.rule.config?.thresholdMetric).toBe(
+    expect(requestItem(lastRequests()[0]).rule.config?.thresholdMetric).toBe(
       QualityThresholdMetric.PERCENT
     );
   });
@@ -591,7 +619,7 @@ describe("BatchEditChecksDialog", () => {
     submitButton(2)?.click();
     await flushPromises();
     for (const request of lastRequests()) {
-      expect(request.rule.config?.config?.value).toMatchObject({
+      expect(requestAmounts(request)).toMatchObject({
         failThreshold: 1.5,
         warnThreshold: 0.5,
       });
@@ -658,7 +686,7 @@ describe("BatchEditChecksDialog", () => {
     submitButton(2)?.click();
     await flushPromises();
     for (const request of lastRequests()) {
-      expect(request.rule.config?.config?.value?.warnThreshold).toBeUndefined();
+      expect(requestAmounts(request).warnThreshold).toBeUndefined();
     }
   });
 

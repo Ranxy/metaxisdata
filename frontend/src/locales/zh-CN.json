@@ -821,6 +821,7 @@
     },
     "enforcement": {
       "block": "阻断下游",
+      "field": "执行方式",
       "label": "失败时",
       "warnOnly": "仅告警"
     },

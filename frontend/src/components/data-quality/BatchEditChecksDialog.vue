@@ -91,7 +91,7 @@
                   {{ t("dataQuality.filterSeverity") }}
                 </SelectItem>
                 <SelectItem value="enforcement">
-                  {{ t("dataQuality.enforcement.label") }}
+                  {{ t("dataQuality.enforcement.field") }}
                 </SelectItem>
                 <SelectItem value="dimension">
                   {{ t("dataQuality.filterDimension") }}
@@ -165,7 +165,7 @@
             class="flex flex-col gap-1.5"
           >
             <Label for="dq-batch-edit-enforcement">
-              {{ t("dataQuality.enforcement.label") }}
+              {{ t("dataQuality.enforcement.field") }}
             </Label>
             <Select v-model="enforcementValue">
               <SelectTrigger
