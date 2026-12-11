@@ -126,6 +126,9 @@ The one accepted rendering of every professional term per locale. The data is [f
 | last run | 最近运行 | Data Quality | When a target's checks last produced a verdict, rendered as a relative time and never as a raw timestamp in a list. | dataQuality. | — |
 | trend | 趋势 | Data Quality | A check's judged values over its recent executions, plotted oldest to newest. | dataQuality. | zh-CN: `走势` |
 | baseline | 基线 | Data Quality | The previous measurement a row-count-change check compares its current count with. | dataQuality. | — |
+| enforcement | 执行方式 | Data Quality | What a failing check is allowed to do. Orthogonal to severity: severity decides how loudly a failure is announced, enforcement decides whether the check can stop a caller that asks the gate. | all keys | — |
+| gate | 门禁 | Data Quality | The read that decides whether a target may be used, from its blocking checks. It is a verdict a caller acts on, not something the server does to a pipeline. | all keys | — |
+| blocking check | 阻断检查 | Data Quality | A check whose failure is allowed to stop a caller that asks the gate, because someone marked it that way. | all keys | — |
 | cron expression | cron 表达式 | Data Quality | A standard five-field expression (minute hour day-of-month month day-of-week) a target's schedule can run on instead of a fixed interval, evaluated in an IANA time zone. | dataQuality. | — |
 | run cadence | 运行频率 | Data Quality | How often one check needs to run inside its target's schedule: follow the target, or at most once an hour, a day or a week. The target's tick is the floor, and a manual run ignores it. | dataQuality. | — |
 | downstream impact | 下游影响 | Data Quality | What a target's data reaches downstream, read from recorded lineage; it is evidence of consumers, never a complete list of them. | dataQuality.impact. | — |

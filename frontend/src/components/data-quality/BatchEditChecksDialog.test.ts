@@ -11,6 +11,7 @@ import {
   QualityDimension,
   QualityEmptyBehavior,
   QualityRuleConfigSchema,
+  QualityRuleEnforcement,
   QualityRuleSchema,
   QualityRuleState,
   QualitySeverity,
@@ -40,6 +41,7 @@ interface RuleOptions {
   type?: RuleType;
   revision?: number;
   severity?: QualitySeverity;
+  enforcement?: QualityRuleEnforcement;
   dimension?: QualityDimension;
   state?: QualityRuleState;
   owner?: string;
@@ -100,6 +102,7 @@ function makeRule(options: RuleOptions) {
     title: options.name.split("/").pop(),
     ruleType: type,
     severity: options.severity ?? QualitySeverity.ERROR,
+    enforcement: options.enforcement ?? QualityRuleEnforcement.WARN_ONLY,
     dimension: options.dimension ?? QualityDimension.COMPLETENESS,
     state: options.state ?? QualityRuleState.ENABLED,
     owner: options.owner ?? "",
@@ -302,6 +305,34 @@ describe("BatchEditChecksDialog", () => {
     expect(requests[0]?.updateMask.paths).toEqual(["severity"]);
     // Only the field and the identity revision travel, not the whole definition.
     expect(requests[0]?.rule.config).toBeUndefined();
+  });
+
+  // Enforcement writes through its own mask like the other scalar fields; the
+  // failure mode this catches is a field offered by the picker that the patch
+  // builder does not know, which submits an empty change.
+  it("writes enforcement through its own mask", async () => {
+    await mountDialog([
+      nullPercentRule(NULL_RULE, {
+        enforcement: QualityRuleEnforcement.WARN_ONLY,
+      }),
+      regexRule(REGEX_RULE, { enforcement: QualityRuleEnforcement.WARN_ONLY }),
+    ]);
+    await pick("dq-batch-edit-field", "enforcement");
+    expect(selectById("dq-batch-edit-enforcement")?.props("modelValue")).toBe(
+      String(QualityRuleEnforcement.WARN_ONLY)
+    );
+
+    await pick(
+      "dq-batch-edit-enforcement",
+      String(QualityRuleEnforcement.BLOCK)
+    );
+    submitButton(2)?.click();
+    await flushPromises();
+
+    const requests = lastRequests();
+    expect(requests).toHaveLength(2);
+    expect(requests[0]?.rule.enforcement).toBe(QualityRuleEnforcement.BLOCK);
+    expect(requests[0]?.updateMask.paths).toEqual(["enforcement"]);
   });
 
   it("recomputes the value controls when the field changes", async () => {

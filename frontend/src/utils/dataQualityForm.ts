@@ -29,6 +29,7 @@ import {
   type QualityRule,
   type QualityRuleConfig,
   QualityRuleConfigSchema,
+  QualityRuleEnforcement,
   type QualityRuleSampling,
   QualityRuleSamplingSchema,
   QualityRuleSchema,
@@ -539,6 +540,12 @@ export interface RuleFormState {
   dimension: QualityDimension;
   ruleType: QualityRuleType;
   severity: QualitySeverity;
+  /**
+   * What a failing result may do. Orthogonal to severity: severity decides how
+   * loudly the failure is announced, this decides whether it can stop a caller
+   * that asks the gate.
+   */
+  enforcement: QualityRuleEnforcement;
   state: QualityRuleState;
   /**
    * How often the check needs to run inside the target's schedule. It bounds
@@ -764,6 +771,7 @@ export function emptyRuleForm(
     dimension: suggestedDimension(ruleType),
     ruleType,
     severity: QualitySeverity.WARNING,
+    enforcement: QualityRuleEnforcement.WARN_ONLY,
     state: QualityRuleState.ENABLED,
     frequencyTier: QualityFrequencyTier.UNSPECIFIED,
     owner: "",
@@ -1032,6 +1040,7 @@ export function formToRule(
   rule.dimension = form.dimension;
   rule.ruleType = form.ruleType;
   rule.severity = form.severity;
+  rule.enforcement = form.enforcement;
   rule.state = form.state;
   rule.frequencyTier = form.frequencyTier;
   rule.owner = form.owner.trim();
@@ -1485,6 +1494,12 @@ export function ruleToForm(rule: QualityRule): RuleFormState {
   form.dimension = rule.dimension;
   form.ruleType = rule.ruleType;
   form.severity = rule.severity;
+  // UNSPECIFIED reads as WARN_ONLY on the server; normalize it so the select never
+  // opens blank for a rule written before enforcement existed.
+  form.enforcement =
+    rule.enforcement === QualityRuleEnforcement.BLOCK
+      ? QualityRuleEnforcement.BLOCK
+      : QualityRuleEnforcement.WARN_ONLY;
   form.state = rule.state;
   form.frequencyTier = rule.frequencyTier;
   form.owner = rule.owner;
@@ -1957,6 +1972,11 @@ export function computeUpdateMask(
   }
   if (before.severity !== after.severity) {
     mask.push("severity");
+  }
+  // Behavior, not definition: the server records it without appending a revision,
+  // but an edit still has to carry it or the change is silently dropped.
+  if (before.enforcement !== after.enforcement) {
+    mask.push("enforcement");
   }
   if (before.state !== after.state) {
     mask.push("state");

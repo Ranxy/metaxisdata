@@ -28,6 +28,15 @@
           <Badge :variant="qualitySeverityVariant(rule.severity)">
             {{ t(qualitySeverityKey(rule.severity)) }}
           </Badge>
+          <!-- The second axis of a failing check: how loud it is says nothing
+               about whether it can stop a pipeline. -->
+          <Badge
+            v-if="rule.enforcement === QualityRuleEnforcement.BLOCK"
+            variant="outline"
+            :title="t('dataQuality.enforcementHint')"
+          >
+            {{ t("dataQuality.enforcement.block") }}
+          </Badge>
           <!-- Only a check that runs less often than its target says so; the
                default (follow the target) leaves the row unchanged. -->
           <Badge
@@ -135,6 +144,7 @@ import {
   type QualityExecutionSummary,
   QualityFrequencyTier,
   type QualityRule,
+  QualityRuleEnforcement,
   QualityRuleState,
 } from "@/types/proto-es/v1/data_quality_service_pb";
 import {

@@ -15,6 +15,7 @@ import {
   QualityIssueStatus,
   type QualityObservedKind,
   QualityResolutionReason,
+  QualityRuleEnforcement,
   QualityRuleState,
   QualityRuleType,
   QualitySeverity,
@@ -157,6 +158,26 @@ export function qualitySeverityVariant(
       return "danger";
     default:
       return "secondary";
+  }
+}
+
+// ---- enforcement ----
+
+/**
+ * The label key for what a check's failures are allowed to do.
+ *
+ * UNSPECIFIED reads as WARN_ONLY here because that is what the server does with it:
+ * a value nobody set must never be able to stop anything, so the two render the
+ * same on purpose.
+ */
+export function qualityEnforcementKey(
+  enforcement: QualityRuleEnforcement
+): string {
+  switch (enforcement) {
+    case QualityRuleEnforcement.BLOCK:
+      return "dataQuality.enforcement.block";
+    default:
+      return "dataQuality.enforcement.warnOnly";
   }
 }
 

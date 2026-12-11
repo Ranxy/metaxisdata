@@ -24,6 +24,7 @@ import {
   type QualityRule,
   type QualityRuleConfig,
   QualityRuleConfigSchema,
+  QualityRuleEnforcement,
   QualityRuleSamplingSchema,
   QualityRuleSchema,
   QualityRuleState,
@@ -151,6 +152,7 @@ function ruleFixture(
     title?: string;
     ruleType?: QualityRuleType;
     state?: QualityRuleState;
+    enforcement?: QualityRuleEnforcement;
     frequencyTier?: QualityFrequencyTier;
     owner?: string;
     tags?: string[];
@@ -812,6 +814,39 @@ describe("TargetRuleComposer", () => {
 
     expect(wrapper.emitted("saved")).toEqual([[updated]]);
     expect(wrapper.emitted("update:open")).toEqual([[false]]);
+    wrapper.unmount();
+  });
+
+  // The control has to reach the request, not just the form: a value the editor
+  // collects and the save drops is invisible in a diff read.
+  it("saves a check as blocking from the composer", async () => {
+    const original = ruleFixture();
+    mocks.updateQualityRule.mockResolvedValue(
+      ruleFixture({ enforcement: QualityRuleEnforcement.BLOCK })
+    );
+    const wrapper = await mountComposer({ rule: original });
+    await nextTick();
+
+    const enforcement = wrapper
+      .findAllComponents(Select)
+      .find((candidate) => candidate.find("#dq-composer-enforcement").exists());
+    expect(enforcement).toBeDefined();
+    enforcement?.vm.$emit(
+      "update:modelValue",
+      String(QualityRuleEnforcement.BLOCK)
+    );
+    await flushPromises();
+
+    dialogButton(label("dataQuality.editor.saveChanges"))?.click();
+    await flushPromises();
+
+    expect(mocks.updateQualityRule).toHaveBeenCalledTimes(1);
+    const [rule, mask] = mocks.updateQualityRule.mock.calls[0] as [
+      QualityRule,
+      string[],
+    ];
+    expect(rule.enforcement).toBe(QualityRuleEnforcement.BLOCK);
+    expect(mask).toEqual(["enforcement"]);
     wrapper.unmount();
   });
 

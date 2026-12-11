@@ -819,6 +819,12 @@
       "pass": "Pass",
       "unspecified": "Unspecified"
     },
+    "enforcement": {
+      "block": "Block downstream",
+      "label": "On failure",
+      "warnOnly": "Warn only"
+    },
+    "enforcementHint": "A blocking check decides whether a pipeline gate stops; severity only decides how loudly the failure is announced.",
     "engineVersion": "Engine version",
     "error": "Error",
     "errorCode": {
