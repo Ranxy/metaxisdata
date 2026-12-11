@@ -26,11 +26,15 @@ cases:
           transformations:
             - operation: DELETE
               condition: "status='inactive'ANDlast_login<DATE_SUB(NOW(),INTERVAL1YEAR)"
+    # The join is part of what decides which rows the statement removes, and the
+    # traversal models only the WHERE: the recorded edge is one of the two conditions.
     - name: DELETE with JOIN
       sql: |-
         DELETE o FROM orders o
         			      JOIN users u ON o.user_id = u.id
         			      WHERE u.status = 'deleted'
+      expect_error: true
+      error_contains: "not modelled: a DELETE join"
       expected_edges:
         - from_table: users
           from_field: status

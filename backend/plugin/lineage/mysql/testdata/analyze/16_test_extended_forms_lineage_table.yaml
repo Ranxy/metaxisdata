@@ -471,8 +471,12 @@ cases:
           is_temp: false
           transformations:
             - operation: PROJECT
+    # A multi-table DELETE carries its predicate in the USING clause's join, which the
+    # traversal does not model: the WHERE's edge is recorded beside the reported gap.
     - name: delete_multi
       sql: DELETE e FROM employees e JOIN departments d ON e.department_id = d.id WHERE d.name = 'x'
+      expect_error: true
+      error_contains: "not modelled: a DELETE join"
       expected_edges:
         - from_table: departments
           from_field: name

@@ -241,14 +241,13 @@ func TestAnalyzeSQLRealServerIntegration(t *testing.T) {
 	})
 
 	t.Run("a partial analysis keeps its relations and reports diagnostics", func(t *testing.T) {
-		// A leading WITH before an INSERT is not MySQL syntax: the grammar reads the
-		// clause and drops it, so the analyzer reports the gap and keeps the other
-		// statement's edges. The response has to carry both: reporting the scope as
-		// failed would throw away real lineage over a coverage gap. (The same clause
-		// before an UPDATE or a DELETE is recovered from the statement text.)
+		// A stored routine's body is a statement list the traversal does not walk, so
+		// the statement reports the gap and keeps the other statement's edges. The
+		// response has to carry both: reporting the scope as failed would throw away
+		// real lineage over a coverage gap.
 		response, err := client.lineage.AnalyzeSQL(ctx, connect.NewRequest(&v1pb.AnalyzeSQLRequest{
 			Scopes:  []*v1pb.AnalysisScope{scope},
-			SqlText: "SELECT name FROM users; WITH recent AS (SELECT name FROM users) INSERT INTO orders (name) SELECT name FROM recent",
+			SqlText: "SELECT name FROM users; CREATE PROCEDURE p() BEGIN SELECT name FROM users; END",
 		}))
 		require.NoError(t, err, "a gap is reported beside the relations, not raised instead of them")
 
@@ -258,7 +257,7 @@ func TestAnalyzeSQLRealServerIntegration(t *testing.T) {
 
 		diagnostic := result.GetDiagnostics()[0]
 		require.Equal(t, v1pb.DiagnosticCategory_DIAGNOSTIC_CATEGORY_NOT_MODELLED, diagnostic.GetCategory())
-		require.Equal(t, "WITH before INSERT", diagnostic.GetSubject())
+		require.Equal(t, "a routine body", diagnostic.GetSubject())
 		require.Empty(t, diagnostic.GetReference())
 		require.Zero(t, result.GetOmittedDiagnosticCount())
 	})

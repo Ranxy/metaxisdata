@@ -7,7 +7,7 @@ Table- and column-level lineage analyzers. The root [AGENTS.md](../../../AGENTS.
 - Each dialect exports a `Registration`; the supported set is assembled explicitly in `engines/` and built into one `lineage.Analyzer` at startup. Nothing self-registers from `init`.
 - Registered dialects: MySQL, TiDB, MariaDB, PostgreSQL, StarRocks, Doris, MSSQL. OceanBase is deliberately absent.
 - A partial analysis reports structured `model.Diagnostic` gaps beside the edges it did find. Do not turn a gap into a silent drop or a hard failure — downstream callers rely on diagnostics to distinguish "no lineage" from "could not analyze".
-- A scope option belongs to the dialect whose engine justifies it, never to everyone: `scope.SetFoldNames` (identifier case) and `scope.SetVerifyQualifiedColumns` (a qualified column is answered from the catalog) are set on a dialect's root scope and inherited by its child scopes. The second asks only relations the catalog describes — a query-local relation's column list is the analyzer's own account of what the query exposes, so it is never the ground for a gap. Turning an option on for a dialect that cannot support it drops real lineage.
+- A scope option belongs to the dialect whose engine justifies it, never to everyone: `scope.SetFoldNames` (identifier case), `scope.SetVerifyQualifiedColumns` (a qualified column is answered from the catalog) and `scope.SetWholeRowReferences` (a bare name that matches only a relation is that relation's whole row) are set on a dialect's root scope and inherited by its child scopes. The second asks only relations the catalog describes — a query-local relation's column list is the analyzer's own account of what the query exposes, so it is never the ground for a gap. Turning an option on for a dialect that cannot support it drops real lineage.
 
 ## Generated Analyzer Families
 
@@ -27,27 +27,24 @@ go generate ./backend/plugin/lineage/doris
 
 ## What a Modification's Predicate Is Worth
 
-Predicate influence edges describe a SELECT-based statement's row set: the clause does not
-produce a value, it decides which rows leave. A modification has no such row set to record
-except one:
+Only DELETE models the row set a modification selects, as `model.DeletionColumnName`: the
+columns its predicate reads reach the deleted table's `__deletion__`, because a deletion
+writes no column of its own. An INSERT's or an UPDATE's predicate is not modelled and is not
+reported as a gap — its writes come from the assignment or source list, which is the lineage
+a consumer acts on, and the model has no column an unwritten row-set influence could reach.
+A multi-table DELETE is the exception that proves the rule: its join *is* its predicate and
+is not modelled, so it is reported.
 
-- **DELETE models its own**, as `model.DeletionColumnName`: the columns its predicate reads
-  reach the deleted table's `__deletion__`, because a deletion writes no column of its own.
-- **An INSERT's or an UPDATE's predicate is not modelled, and is not reported as a gap.**
-  Its writes come from the assignment or source list, which is the lineage a consumer acts
-  on, and the model has no column an unwritten row-set influence could reach. Reporting the
-  clause would make every `UPDATE … WHERE` a partial analysis without adding an edge.
+This holds for every dialect. A dialect that starts modelling such a predicate has changed
+the model rather than its traversal, which is `model`'s decision to make first — the
+PostgreSQL comment on `processUpdateStmt` states the rule and
+`TestAWithBeforeDMLKeepsItsLineage` in `doris/analyze_test.go` pins the answer.
 
-This is one rule for every dialect. A dialect that starts modelling a modification's
-predicate has changed the model rather than its traversal, which is `model`'s decision to
-make first — see the comment on `postgresql.processUpdateStmt` and the case that pins the
-current answer in `doris/analyze_test.go`.
+## Grammar Refusals and Drops the Engine Accepts
 
-## Grammar Refusals the Engine Runs
-
-The pinned grammar refuses some statements their engine runs. Those are recovered in the
-analyzer that owns the grammar, never by loosening the traversal or by letting a
-half-read statement through:
+The pinned grammar refuses some statements their engine runs, and accepts others while
+dropping a clause the statement keeps. Both are recovered in the analyzer that owns the
+grammar, never by loosening the traversal or by letting a half-read statement through:
 
 - The recovery is a seam, so a dialect that needs none answers it with "nothing applies":
   the Doris family parses rewritten text and takes over the source (`recoverParseError`,

@@ -125,6 +125,10 @@ func (s *Scope) SetVerifyQualifiedColumns(verify bool) {
 // relation in scope or reported. Columns are answered first, at each level, because
 // that is the order the engine resolves a bare name in; a relation whose columns the
 // catalog does not describe loses to the alias that certainly names it.
+//
+// An engine without a row type must not set it: there the name is a column, and
+// answering a relation's whole row instead fabricates an edge for a statement the
+// engine rejects rather than reporting the missing column.
 func (s *Scope) SetWholeRowReferences(wholeRow bool) {
 	s.wholeRowReferences = wholeRow
 }
@@ -144,6 +148,18 @@ func (s *Scope) sameAddress(a, b RelationKey) bool {
 func NewScopeWithDefinitions(parent, definitions *Scope) *Scope {
 	s := NewScope(parent)
 	s.definitions = definitions
+	// The engine's name rules are facts about the dialect, not about the relations a
+	// scope holds, so a scope that borrows another's definitions answers names the same
+	// way even when it has no parent to inherit from.
+	if parent != nil {
+		s.foldNames = parent.foldNames
+		s.verifyQualifiedColumns = parent.verifyQualifiedColumns
+		s.wholeRowReferences = parent.wholeRowReferences
+	} else if definitions != nil {
+		s.foldNames = definitions.foldNames
+		s.verifyQualifiedColumns = definitions.verifyQualifiedColumns
+		s.wholeRowReferences = definitions.wholeRowReferences
+	}
 	return s
 }
 

@@ -731,8 +731,6 @@ func (a *Analyzer) processDerivedTable(sub *nodes.SubqueryExpr, alias string, de
 // The function names no stored relation, but its arguments are what it builds its
 // rows from, so the columns they read are the sources of its columns.
 //
-// The columns the relation exposes are the ones the statement declares: an alias
-// column list renames them, and the WITH schema of OPENJSON and OPENXML declares them.
 // A rowset function declares its columns over the document it is given, so that one
 // argument is every declared column's source — the path beside it selects what is read
 // rather than contributing a value. A document the analysis cannot follow, such as a

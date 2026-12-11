@@ -117,7 +117,11 @@ func (a *Analyzer) extractColumnsFromNode(node pgast.Node, sp *scope.Scope) []sc
 			}
 		case *pgast.ColumnRef:
 			colRef := a.columnRefFromFields(x.Fields)
-			if colRef.Column != "" && colRef.Column != wildcardColumn {
+			// A star nested in an expression is PostgreSQL's rendering of a whole row:
+			// `SELECT o` is stored as `SELECT o.*::e2e_ods.orders`. A star that is the whole
+			// select item is expanded by the traversal before it reaches here, so a
+			// qualified star is the row reference and an unqualified one is nothing.
+			if colRef.Column != "" && (colRef.Column != wildcardColumn || colRef.Table != "") {
 				columns = append(columns, colRef)
 			}
 		default:

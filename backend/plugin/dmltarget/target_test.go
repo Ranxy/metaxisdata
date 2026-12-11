@@ -88,7 +88,9 @@ func TestTargetsCoversEveryZeroRelationWrite(t *testing.T) {
 // every shape the package refuses is one the analyzer already answers, so asking about
 // it would be redundant rather than wrong. It also keeps the narrow population honest —
 // if an analyzer change ever makes one of these yield no relation, this test fails
-// rather than the gap going unnoticed.
+// rather than the gap going unnoticed. A shape the analyzer answers with a reported gap
+// beside its relations still counts as answered, so the case states the gap it expects;
+// a shape that lost its relations would fail the assertion below either way.
 func TestTargetsIsOnlyAskedWhenTheAnalysisIsEmpty(t *testing.T) {
 	t.Parallel()
 
@@ -96,21 +98,26 @@ func TestTargetsIsOnlyAskedWhenTheAnalysisIsEmpty(t *testing.T) {
 		name   string
 		engine storepb.Engine
 		sql    string
+		// gap is what the analysis reports beside the relations it did resolve, for a
+		// shape whose predicate it cannot model. A multi-table DELETE states its row set
+		// in the USING clause's join, which the query's own clauses never mention, so the
+		// traversal reports it rather than guessing.
+		gap string
 	}{
-		{"constant assignment", storepb.Engine_MYSQL, "UPDATE t SET a = 1, b = 2"},
-		{"delete by column", storepb.Engine_MYSQL, "DELETE FROM t WHERE a = 1"},
-		{"update over a join", storepb.Engine_MYSQL, "UPDATE orders o JOIN users u ON o.user_id = u.id SET o.user_name = u.name"},
-		{"constant assignment over a join", storepb.Engine_MYSQL, "UPDATE orders o JOIN users u ON o.user_id = u.id SET o.discount = 0.1"},
-		{"multi-table delete", storepb.Engine_MYSQL, "DELETE o FROM orders o JOIN users u ON o.user_id = u.id WHERE u.status = 'deleted'"},
-		{"create table as select", storepb.Engine_MYSQL, "CREATE TABLE summary AS SELECT category, COUNT(*) AS cnt FROM products GROUP BY category"},
-		{"postgres update", storepb.Engine_POSTGRES, "UPDATE t SET a = 1 WHERE b = 2 AND c = 3"},
-		{"doris constant assignment", storepb.Engine_DORIS, "UPDATE t SET a = 1, b = 2"},
-		{"doris delete by column", storepb.Engine_DORIS, "DELETE FROM t WHERE a = 1"},
-		{"mssql update", storepb.Engine_MSSQL, "UPDATE t SET a = 1 WHERE b = 2"},
-		{"mssql delete by column", storepb.Engine_MSSQL, "DELETE FROM t WHERE a = 1"},
-		{"mssql merge update", storepb.Engine_MSSQL, "MERGE INTO tgt AS t USING src AS s ON t.id = s.id WHEN MATCHED THEN UPDATE SET t.a = 1;"},
-		{"mssql bulk insert", storepb.Engine_MSSQL, "BULK INSERT t FROM 'file.csv' WITH (FIELDTERMINATOR = ',')"},
-		{"mssql select into", storepb.Engine_MSSQL, "SELECT a INTO t2 FROM t1"},
+		{"constant assignment", storepb.Engine_MYSQL, "UPDATE t SET a = 1, b = 2", ""},
+		{"delete by column", storepb.Engine_MYSQL, "DELETE FROM t WHERE a = 1", ""},
+		{"update over a join", storepb.Engine_MYSQL, "UPDATE orders o JOIN users u ON o.user_id = u.id SET o.user_name = u.name", ""},
+		{"constant assignment over a join", storepb.Engine_MYSQL, "UPDATE orders o JOIN users u ON o.user_id = u.id SET o.discount = 0.1", ""},
+		{"multi-table delete", storepb.Engine_MYSQL, "DELETE o FROM orders o JOIN users u ON o.user_id = u.id WHERE u.status = 'deleted'", "not modelled: a DELETE join"},
+		{"create table as select", storepb.Engine_MYSQL, "CREATE TABLE summary AS SELECT category, COUNT(*) AS cnt FROM products GROUP BY category", ""},
+		{"postgres update", storepb.Engine_POSTGRES, "UPDATE t SET a = 1 WHERE b = 2 AND c = 3", ""},
+		{"doris constant assignment", storepb.Engine_DORIS, "UPDATE t SET a = 1, b = 2", ""},
+		{"doris delete by column", storepb.Engine_DORIS, "DELETE FROM t WHERE a = 1", ""},
+		{"mssql update", storepb.Engine_MSSQL, "UPDATE t SET a = 1 WHERE b = 2", ""},
+		{"mssql delete by column", storepb.Engine_MSSQL, "DELETE FROM t WHERE a = 1", ""},
+		{"mssql merge update", storepb.Engine_MSSQL, "MERGE INTO tgt AS t USING src AS s ON t.id = s.id WHEN MATCHED THEN UPDATE SET t.a = 1;", ""},
+		{"mssql bulk insert", storepb.Engine_MSSQL, "BULK INSERT t FROM 'file.csv' WITH (FIELDTERMINATOR = ',')", ""},
+		{"mssql select into", storepb.Engine_MSSQL, "SELECT a INTO t2 FROM t1", ""},
 	}
 
 	for _, c := range cases {
@@ -118,7 +125,13 @@ func TestTargetsIsOnlyAskedWhenTheAnalysisIsEmpty(t *testing.T) {
 			t.Parallel()
 
 			relations, err := analyzer.Analyze(context.Background(), c.engine, c.sql)
-			require.NoError(t, err, c.sql)
+			if c.gap == "" {
+				require.NoError(t, err, c.sql)
+			} else {
+				var unsupported *lineage.UnsupportedStatementError
+				require.ErrorAs(t, err, &unsupported, c.sql)
+				require.Contains(t, unsupported.Error(), c.gap, c.sql)
+			}
 			require.NotEmpty(t, relations,
 				"this shape now yields no relation, so the extractor has to handle it: %s", c.sql)
 		})
