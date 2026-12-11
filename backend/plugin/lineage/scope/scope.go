@@ -32,6 +32,12 @@ type Scope struct {
 	// filesystem, a PostgreSQL quoted alias — and a dialect turns it on for itself
 	// (Scope.SetFoldNames). A child scope inherits it from its parent.
 	foldNames bool
+	// wholeRowReferences makes a bare name that matches a relation in scope and no
+	// column resolve to that relation's whole row. It is off by default, because an
+	// engine without a row type treats such a name as a column and nothing else, and
+	// a dialect turns it on for itself (Scope.SetWholeRowReferences). A child scope
+	// inherits it from its parent.
+	wholeRowReferences bool
 	// verifyQualifiedColumns makes a qualified reference to a described relation
 	// fail when that relation does not own the column, the rule resolveInScope
 	// already applies to an unqualified name. It is off by default, because most
@@ -47,16 +53,17 @@ type Scope struct {
 
 // NewScope creates a new scope with an optional parent.
 func NewScope(parent *Scope) *Scope {
-	fold := false
-	verify := false
+	var fold, verify, wholeRow bool
 	if parent != nil {
 		fold = parent.foldNames
 		verify = parent.verifyQualifiedColumns
+		wholeRow = parent.wholeRowReferences
 	}
 	return &Scope{
 		parent:                 parent,
 		foldNames:              fold,
 		verifyQualifiedColumns: verify,
+		wholeRowReferences:     wholeRow,
 		relations:              make([]*TableRef, 0),
 		ctes:                   make(map[string]*CTEDefinition),
 		outputColumns:          make([]OutputColumn, 0),
@@ -104,6 +111,22 @@ func (s *Scope) SetFoldNames(fold bool) {
 // name is bound by wherever this scope matches one.
 func (s *Scope) SetVerifyQualifiedColumns(verify bool) {
 	s.verifyQualifiedColumns = verify
+}
+
+// SetWholeRowReferences declares that this scope's engine resolves a bare name that
+// matches no column against the relations in scope: the name addresses the FROM item
+// it matches, and reading it means reading that row. It is set on a root scope, and
+// every child scope created afterwards inherits it.
+//
+// The dialect that sets it is the one whose engine has a row type: PostgreSQL reads
+// `SELECT u FROM docs d, unnest(d.arr) AS u` as the whole row the function produced,
+// not as a column named `u`. A dialect that leaves it off keeps the reading it always
+// had, where such a name is a column and an unmatched one is attributed to the one
+// relation in scope or reported. Columns are answered first, at each level, because
+// that is the order the engine resolves a bare name in; a relation whose columns the
+// catalog does not describe loses to the alias that certainly names it.
+func (s *Scope) SetWholeRowReferences(wholeRow bool) {
+	s.wholeRowReferences = wholeRow
 }
 
 // sameAddress reports whether two relation keys address one relation, under this scope's
@@ -400,6 +423,11 @@ func (s *Scope) resolveUnqualified(colRef ColumnRef) ([]ResolvedColumn, error) {
 		if len(res.columns) > 0 {
 			return res.columns, nil
 		}
+		if s.wholeRowReferences {
+			if ref := cur.wholeRowRelation(colRef.Column, s.foldNames); ref != nil {
+				return []ResolvedColumn{{Ref: wholeRowColumnRef(ref), Relation: ref}}, nil
+			}
+		}
 		if len(res.unknown) > 0 {
 			return columnsOf(res.unknown[:1], colRef.Column), nil
 		}
@@ -419,6 +447,29 @@ func (s *Scope) resolveUnqualified(colRef ColumnRef) ([]ResolvedColumn, error) {
 		return columnsOf([]*TableRef{fallback}, colRef.Column), nil
 	}
 	return nil, errors.Errorf("column not found: %s", colRef.Column)
+}
+
+// wholeRowRelation returns the relation this scope knows by name, which is what a
+// bare reference to it addresses.
+func (s *Scope) wholeRowRelation(name string, fold bool) *TableRef {
+	for _, ref := range s.sortedRelations() {
+		if namesMatch(ref.addressName(), name, fold) {
+			return ref
+		}
+	}
+	return nil
+}
+
+// wholeRowColumnRef is the reference a whole-row read contributes: a wildcard against
+// the relation, which is how a row's every column is written. A query-local relation's
+// address is the alias the statement invented rather than the object it reads from, the
+// same rule a qualified reference follows.
+func wholeRowColumnRef(ref *TableRef) ColumnRef {
+	table := ref.Table
+	if ref.IsCTE || ref.IsSubquery {
+		table = ref.addressName()
+	}
+	return ColumnRef{Schema: ref.Schema, Table: table, Column: model.WildcardColumn}
 }
 
 // resolveInScope classifies an unqualified column against this scope's own

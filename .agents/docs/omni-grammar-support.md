@@ -136,13 +136,6 @@ found by probing.
 - **`OPENJSON`/`OPENXML … WITH (…)` columns** (MSSQL) — declared by the statement, not
   exposed by the relation, so references to them are unresolved and the columns behind
   them lose their edges.
-- **A bare function alias** (PostgreSQL) — `SELECT u AS v FROM docs d, unnest(d.arr) AS u`
-  emits `docs.u -> __result__.v`, a source column the table does not have. The alias names
-  *both* the relation and its column, and the analyzer reads the name against the base
-  table instead of the function's own relation, so the edge is fabricated rather than
-  missing — the one wrong answer in this list. Which of the two answers the analysis gives
-  depends on the catalog: the fabrication needs a base table the catalog does not describe,
-  because a described one turns the reference into an `unresolved reference` diagnostic.
 - **A parenthesised materialized-view body behind a header clause** (Doris) — refused, so
   `extractViewDDL` stays as its only reader, and it refuses the whole statement when a
   clause it does not know stands between the name and `AS`. Only two headers reproduce the
