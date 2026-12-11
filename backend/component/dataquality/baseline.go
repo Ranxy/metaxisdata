@@ -192,10 +192,13 @@ func ResolveBaseline(values []float64, unit TrendUnit, twoSided bool, options Ba
 	mad := trendQuantile(deviations, 0.5)
 
 	warnMultiplier, failMultiplier := baselineMultipliers(options.Sensitivity)
-	// A constant window has a zero deviation, and a zero spread would make the
-	// bound exactly the median, so any noise at all would fail. The floor is the
-	// smallest change the unit treats as real: one row, a tenth of a percentage
-	// point, a minute.
+	// A constant window has a zero deviation, and a zero spread would put the bound
+	// exactly on the center, so any noise at all would fail. The floor is the smallest
+	// deviation the unit treats as real — one row, a tenth of a percentage point, a
+	// minute, one percent of the center — and it is the failure bound's distance from
+	// the center, so the bound stays as tight as the documentation says. An all-zero
+	// history is the exception: its floor is zero, so the first violation is the
+	// signal, exactly as a fixed threshold of zero says.
 	spread := math.Max(mad*baselineNormalConsistency, baselineFloor(median, unit)/failMultiplier)
 
 	start, end := options.Window()
@@ -208,30 +211,38 @@ func ResolveBaseline(values []float64, unit TrendUnit, twoSided bool, options Ba
 		Sensitivity: options.Sensitivity,
 		Direction:   baselineDirection(options.Direction, twoSided),
 	}
-	upper := func(multiplier float64) *float64 {
+	// A failure bound rounds outward, so it is never stricter than the history it came
+	// from. A warning bound rounds toward the center, so it lands strictly inside the
+	// failure bound: a constant window would otherwise round both to the same value and
+	// claim a warning level that can never fire.
+	upperFail := func(multiplier float64) *float64 {
 		return float64Ptr(baselineRoundUp(unit, median+multiplier*spread))
 	}
-	lower := func(multiplier float64) *float64 {
-		return float64Ptr(baselineRoundDown(unit, baselineClampLower(unit, median-multiplier*spread)))
+	upperWarn := func(multiplier float64) *float64 {
+		return float64Ptr(baselineRoundDown(unit, median+multiplier*spread))
+	}
+	lowerFail := func(multiplier float64) *float64 {
+		return float64Ptr(baselineClampLower(unit, baselineRoundDown(unit, median-multiplier*spread)))
+	}
+	lowerWarn := func(multiplier float64) *float64 {
+		return float64Ptr(baselineClampLower(unit, baselineRoundUp(unit, median-multiplier*spread)))
 	}
 	switch stats.Direction {
-	case storepb.QualityBaselineDirection_QUALITY_BASELINE_DIRECTION_UPPER:
-		stats.FailUpper = upper(failMultiplier)
-		stats.WarnUpper = upper(warnMultiplier)
 	case storepb.QualityBaselineDirection_QUALITY_BASELINE_DIRECTION_LOWER:
-		stats.FailLower = lower(failMultiplier)
-		stats.WarnLower = lower(warnMultiplier)
+		stats.FailLower = lowerFail(failMultiplier)
+		stats.WarnLower = lowerWarn(warnMultiplier)
 	case storepb.QualityBaselineDirection_QUALITY_BASELINE_DIRECTION_BOTH:
-		stats.FailLower = lower(failMultiplier)
-		stats.FailUpper = upper(failMultiplier)
-		stats.WarnLower = lower(warnMultiplier)
-		stats.WarnUpper = upper(warnMultiplier)
-	case storepb.QualityBaselineDirection_QUALITY_BASELINE_DIRECTION_UNSPECIFIED:
-		stats.FailUpper = upper(failMultiplier)
-		stats.WarnUpper = upper(warnMultiplier)
+		stats.FailLower = lowerFail(failMultiplier)
+		stats.FailUpper = upperFail(failMultiplier)
+		stats.WarnLower = lowerWarn(warnMultiplier)
+		stats.WarnUpper = upperWarn(warnMultiplier)
+	case storepb.QualityBaselineDirection_QUALITY_BASELINE_DIRECTION_UPPER,
+		storepb.QualityBaselineDirection_QUALITY_BASELINE_DIRECTION_UNSPECIFIED:
+		stats.FailUpper = upperFail(failMultiplier)
+		stats.WarnUpper = upperWarn(warnMultiplier)
 	default:
-		stats.FailUpper = upper(failMultiplier)
-		stats.WarnUpper = upper(warnMultiplier)
+		stats.FailUpper = upperFail(failMultiplier)
+		stats.WarnUpper = upperWarn(warnMultiplier)
 	}
 	return stats, true
 }
@@ -357,17 +368,7 @@ func baselineTrendShape(ruleType storepb.QualityRuleType, config *storepb.Qualit
 // judgedQuantity is the quantity a check's verdict compares, in its trend unit.
 // It mirrors trendPointValue for a live observation, so the number the chart plots
 // and the number a learned bound judges are the same number.
-//
-// A freshness observation without a timestamp is missing data, not a zero lag: the
-// static judge checks the timestamp before it looks at the value, so the learned
-// path has to refuse it too or an empty table would pass a staleness check.
-func judgedQuantity(ruleType storepb.QualityRuleType, unit TrendUnit, obs Observation) (float64, bool) {
-	if obs.ObservedNull {
-		return 0, false
-	}
-	if ruleType == storepb.QualityRuleType_QUALITY_RULE_TYPE_FRESHNESS && obs.MaxTimestamp == nil {
-		return 0, false
-	}
+func judgedQuantity(unit TrendUnit, obs Observation) (float64, bool) {
 	switch unit {
 	case TrendUnitPercent:
 		if obs.TotalRows <= 0 {
@@ -405,15 +406,15 @@ func (s BaselineStats) thresholds(onEmpty storepb.QualityEmptyBehavior) *storepb
 	switch s.Direction {
 	case storepb.QualityBaselineDirection_QUALITY_BASELINE_DIRECTION_UPPER:
 		thresholds.FailValue = s.FailUpper
-		thresholds.WarnValue = s.WarnUpper
+		thresholds.WarnValue = strictlyBelow(s.WarnUpper, s.FailUpper)
 	case storepb.QualityBaselineDirection_QUALITY_BASELINE_DIRECTION_LOWER:
 		thresholds.FailValue = s.FailLower
-		thresholds.WarnValue = s.WarnLower
+		thresholds.WarnValue = strictlyAbove(s.WarnLower, s.FailLower)
 	case storepb.QualityBaselineDirection_QUALITY_BASELINE_DIRECTION_BOTH:
 		thresholds.FailValue = s.FailLower
 		thresholds.FailValueUpper = s.FailUpper
-		thresholds.WarnValue = s.WarnLower
-		thresholds.WarnValueUpper = s.WarnUpper
+		thresholds.WarnValue = strictlyAbove(s.WarnLower, s.FailLower)
+		thresholds.WarnValueUpper = strictlyBelow(s.WarnUpper, s.FailUpper)
 	case storepb.QualityBaselineDirection_QUALITY_BASELINE_DIRECTION_UNSPECIFIED:
 		thresholds.FailValue = s.FailUpper
 		thresholds.WarnValue = s.WarnUpper
@@ -422,6 +423,25 @@ func (s BaselineStats) thresholds(onEmpty storepb.QualityEmptyBehavior) *storepb
 		thresholds.WarnValue = s.WarnUpper
 	}
 	return thresholds
+}
+
+// strictlyBelow returns the warning bound only when it leaves a warning zone. An
+// equal bound would make WARN fire at the same value as FAIL, so recording it would
+// claim a level the verdict never reports; omitting it is the honest rendering,
+// which is what the threshold suggestion does too.
+func strictlyBelow(warn, fail *float64) *float64 {
+	if warn == nil || fail == nil || *warn >= *fail {
+		return nil
+	}
+	return warn
+}
+
+// strictlyAbove is the lower-bound counterpart of strictlyBelow.
+func strictlyAbove(warn, fail *float64) *float64 {
+	if warn == nil || fail == nil || *warn <= *fail {
+		return nil
+	}
+	return warn
 }
 
 // baselineComparison maps the direction onto the comparison the thresholds use.
@@ -445,12 +465,19 @@ func baselineComparison(direction storepb.QualityBaselineDirection) storepb.Qual
 // static path does.
 func judgeWithBaseline(ruleType storepb.QualityRuleType, config *storepb.QualityRuleConfig, obs Observation, stats BaselineStats) ResultState {
 	onEmpty := emptyBehavior(config)
-	shape, ok := baselineTrendShape(ruleType, config)
-	if !ok {
+	spec, known := ruleTypeSpecFor(ruleType)
+	if !known || spec.Trend == nil {
 		return ResultState{Status: storepb.QualityStatus_QUALITY_STATUS_ERROR, Thresholds: stats.thresholds(onEmpty)}
 	}
+	shape := spec.Trend(config)
 	thresholds := stats.thresholds(onEmpty)
-	observed, ok := judgedQuantity(ruleType, shape.Unit, obs)
+	// An observation that measured nothing is decided by on_empty, never by a bound:
+	// a learned bound would read the zero as a measurement and pass a check whose
+	// table, filter or timestamp produced no data at all.
+	if status, empty := emptyVerdict(ruleType, spec, obs); empty {
+		return ResultState{Status: emptyStatus(onEmpty, status), Thresholds: thresholds}
+	}
+	observed, ok := judgedQuantity(shape.Unit, obs)
 	if !ok {
 		return ResultState{
 			Status:     emptyStatus(onEmpty, storepb.QualityStatus_QUALITY_STATUS_NOT_EVALUATED),
@@ -458,6 +485,31 @@ func judgeWithBaseline(ruleType storepb.QualityRuleType, config *storepb.Quality
 		}
 	}
 	return applyThresholds(observed, thresholds)
+}
+
+// emptyVerdict reports that an observation measured nothing, and the verdict
+// on_empty produces. Each branch mirrors the static judge of the same type, so the
+// two modes agree on what "no data" means:
+//
+//   - a NULL aggregate and a freshness check with no timestamp have nothing to judge;
+//   - a null-percent check with no rows has no denominator;
+//   - a count-shaped rule with no rows produced no failures, which its own empty-data
+//     setting — not a learned bound — decides;
+//   - a row count and a custom statement judge their zero, so they are not empty.
+//
+// TestLearnedAndStaticAgreeOnEmptyObservations pins the equivalence per type.
+func emptyVerdict(ruleType storepb.QualityRuleType, spec ruleTypeSpec, obs Observation) (storepb.QualityStatus, bool) {
+	switch {
+	case obs.ObservedNull:
+		return storepb.QualityStatus_QUALITY_STATUS_NOT_EVALUATED, true
+	case ruleType == storepb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT && obs.TotalRows == 0:
+		return storepb.QualityStatus_QUALITY_STATUS_NOT_EVALUATED, true
+	case ruleType == storepb.QualityRuleType_QUALITY_RULE_TYPE_FRESHNESS && obs.MaxTimestamp == nil:
+		return storepb.QualityStatus_QUALITY_STATUS_NOT_EVALUATED, true
+	case spec.CountsTotal && obs.TotalRows == 0 && obs.FailedRows == 0:
+		return storepb.QualityStatus_QUALITY_STATUS_PASS, true
+	}
+	return storepb.QualityStatus_QUALITY_STATUS_UNSPECIFIED, false
 }
 
 // coldStartResult is the verdict of a BASELINE-mode check that has not collected

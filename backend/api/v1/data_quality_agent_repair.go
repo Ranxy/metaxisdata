@@ -568,7 +568,21 @@ func (s *DataQualityService) ReviseAgentField(ctx context.Context, agentPrincipa
 		if err != nil {
 			return nil, err
 		}
-		replay = dataquality.ReplayRule(rule.RuleType, config, executions)
+		// The replay must learn from the same history the runtime would: the current
+		// definition's revision, and the workspace's learned-bounds defaults. A proposal
+		// that changes the measurement has no comparable history and is unverifiable.
+		settings, err := dataquality.LoadSettings(ctx, s.store)
+		if err != nil {
+			return nil, err
+		}
+		replay = dataquality.ReplayRule(dataquality.ReplayRequest{
+			RuleType:         rule.RuleType,
+			Proposed:         config,
+			Current:          rule.Config,
+			CurrentRevision:  rule.Revision,
+			Executions:       executions,
+			BaselineDefaults: settings.BaselineDefaults,
+		})
 	}
 	verdict := policy.DecideRevise(agentpolicy.CaseFacts{
 		State:           openCase.State,

@@ -886,9 +886,16 @@ func (s *Store) ListRecentJudgedQualityExecutions(ctx context.Context, ruleID in
 
 // qualityExecutionBaselineStatement reads the judged observations a learned bound
 // is derived from. A row is an observation only when it reached a verdict and kept
-// a measurement, so ERROR / SKIPPED / NOT_EVALUATED rows are excluded. A sampled or
-// truncated row measured part of the relation, which is not comparable with a row
-// that measured all of it, so both are excluded too.
+// a measurement, so ERROR / SKIPPED / NOT_EVALUATED rows are excluded.
+//
+// A sampled row is kept: how much of the relation a check reads is part of its
+// definition, which SameMeasurement compares, so every row in the window was read the
+// same way. Excluding them would starve the two check types that always read a bounded
+// sample — a CEL expression and a standard code both evaluate a capped sample — and a
+// configured sampling setting would starve any check at all.
+//
+// A truncated row is excluded: the read was cut short by a byte or row cap rather than
+// by the check's own definition, so it measured less than the check asked for.
 const qualityExecutionBaselineStatement = `
 	SELECT ` + qualityExecutionColumns + `
 	FROM quality_execution
@@ -896,7 +903,6 @@ const qualityExecutionBaselineStatement = `
 		AND state = $4
 		AND status IN ($5, $6, $7)
 		AND observed_value IS NOT NULL
-		AND sampled = FALSE
 		AND truncated = FALSE
 		AND started_at >= $8 AND started_at < $9
 		AND rule_revision = ANY($10::int[])

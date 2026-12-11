@@ -155,6 +155,12 @@ func (r *Runner) baselineStats(ctx context.Context, snapshot *dataquality.RuleSn
 	if !ok {
 		return nil
 	}
+	// The read is capped newest-first, so the oldest observation it returned — not the
+	// requested window — is what the bound was actually learned from. Recording the
+	// requested start would overstate the evidence.
+	if len(executions) > 0 {
+		stats.WindowStart = executions[len(executions)-1].StartedAt
+	}
 	return &stats
 }
 

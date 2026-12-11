@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 )
@@ -351,4 +352,66 @@ func TestEvaluateJudgesAFreshnessCheckWithATimestamp(t *testing.T) {
 	state := Evaluate(RuleSnapshot{Type: storepb.QualityRuleType_QUALITY_RULE_TYPE_FRESHNESS, Config: config},
 		Observation{Observed: 9000, MaxTimestamp: &observed, BaselineStats: upperBoundStats(100, 200)}, time.Now())
 	require.Equal(t, storepb.QualityStatus_QUALITY_STATUS_FAIL, state.Status)
+}
+
+// TestLearnedAndStaticAgreeOnEmptyObservations is the guard for the rule the learned
+// path must share with the static one: an observation that measured nothing is decided
+// by on_empty, never by a bound. A learned bound would read the zero as a measurement
+// and turn an empty table, filter or timestamp into a PASS.
+//
+// The two row types whose zero IS a value — row count and a custom statement — are
+// excluded by construction, because both modes judge them.
+func TestLearnedAndStaticAgreeOnEmptyObservations(t *testing.T) {
+	t.Parallel()
+
+	emptyStatuses := []storepb.QualityEmptyBehavior{
+		storepb.QualityEmptyBehavior_QUALITY_EMPTY_BEHAVIOR_UNSPECIFIED,
+		storepb.QualityEmptyBehavior_QUALITY_EMPTY_BEHAVIOR_PASS,
+		storepb.QualityEmptyBehavior_QUALITY_EMPTY_BEHAVIOR_FAIL,
+		storepb.QualityEmptyBehavior_QUALITY_EMPTY_BEHAVIOR_NOT_EVALUATED,
+	}
+	fail, warn := 1000.0, 500.0
+	stats := &BaselineStats{
+		Median:      1,
+		SampleSize:  10,
+		Direction:   storepb.QualityBaselineDirection_QUALITY_BASELINE_DIRECTION_UPPER,
+		FailUpper:   &fail,
+		WarnUpper:   &warn,
+		Sensitivity: storepb.QualityBaselineSensitivity_QUALITY_BASELINE_SENSITIVITY_STANDARD,
+	}
+	for _, spec := range ruleTypeSpecs {
+		if _, ok := SupportsBaseline(spec.Type); !ok {
+			continue
+		}
+		if !spec.CountsTotal &&
+			spec.Type != storepb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT &&
+			spec.Type != storepb.QualityRuleType_QUALITY_RULE_TYPE_FRESHNESS &&
+			spec.Type != storepb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE {
+			continue
+		}
+		config := baselineConfigFor(spec.Type)
+		require.NotNil(t, config, spec.Type.String())
+		// The observation measured nothing: no rows, no failures, a NULL aggregate and
+		// no newest timestamp.
+		observation := Observation{TotalRows: 0, FailedRows: 0}
+		if spec.Type == storepb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE {
+			observation.ObservedNull = true
+		}
+		for _, onEmpty := range emptyStatuses {
+			staticConfig, ok := proto.Clone(config).(*storepb.QualityRuleConfig)
+			require.True(t, ok)
+			staticConfig.OnEmpty = onEmpty
+			baselineConfig, ok := proto.Clone(config).(*storepb.QualityRuleConfig)
+			require.True(t, ok)
+			baselineConfig.OnEmpty = onEmpty
+			baselineConfig.ThresholdMode = storepb.QualityThresholdMode_QUALITY_THRESHOLD_MODE_BASELINE
+			baselineObservation := observation
+			baselineObservation.BaselineStats = stats
+
+			static := Evaluate(RuleSnapshot{Type: spec.Type, Config: staticConfig}, observation, time.Now())
+			learned := Evaluate(RuleSnapshot{Type: spec.Type, Config: baselineConfig}, baselineObservation, time.Now())
+			require.Equal(t, static.Status, learned.Status,
+				"%s with on_empty=%s", spec.Type, onEmpty.String())
+		}
+	}
 }

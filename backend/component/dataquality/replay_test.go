@@ -11,6 +11,17 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
+// replayRule is the replay under test, proposing config against the same definition it
+// is compared with, which is what a threshold-only change is.
+func replayProposal(ruleType storepb.QualityRuleType, config *storepb.QualityRuleConfig, executions []*store.QualityExecutionMessage) Replay {
+	return ReplayRule(ReplayRequest{
+		RuleType:   ruleType,
+		Proposed:   config,
+		Current:    config,
+		Executions: executions,
+	})
+}
+
 // completedRun is one judged execution, as the runner recorded it: a check over rows records the
 // value it measured, and one that found nothing to judge records none.
 func completedRun(id int64, status storepb.QualityStatus, observed float64, observe bool) *store.QualityExecutionMessage {
@@ -60,7 +71,7 @@ func TestReplayRuleRefusesAChangeThatTurnsAFailingRunIntoAPass(t *testing.T) {
 		}, Observation{FailedRows: 500, TotalRows: 1000}, timeZero()).Status,
 			"the strict definition is what recorded the FAIL this run came from")
 
-		replay := ReplayRule(storepb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT, loose, runs)
+		replay := replayProposal(storepb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT, loose, runs)
 		require.True(t, replay.Available)
 		require.Equal(t, 2, replay.Considered)
 		require.Equal(t, []string{"#11"}, replay.Loosened)
@@ -73,7 +84,7 @@ func TestReplayRuleRefusesAChangeThatTurnsAFailingRunIntoAPass(t *testing.T) {
 		empty := completedRun(21, storepb.QualityStatus_QUALITY_STATUS_NOT_EVALUATED, 0, false)
 		empty.TotalRows = 0
 		runs := []*store.QualityExecutionMessage{empty}
-		replay := ReplayRule(storepb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT,
+		replay := replayProposal(storepb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT,
 			replayNullPercent(10, storepb.QualityEmptyBehavior_QUALITY_EMPTY_BEHAVIOR_PASS), runs)
 		require.Equal(t, []string{"#21"}, replay.Loosened)
 	})
@@ -86,7 +97,7 @@ func TestReplayRuleRefusesAChangeThatTurnsAFailingRunIntoAPass(t *testing.T) {
 		runs := []*store.QualityExecutionMessage{
 			completedRun(31, storepb.QualityStatus_QUALITY_STATUS_FAIL, 86400*3, true),
 		}
-		replay := ReplayRule(storepb.QualityRuleType_QUALITY_RULE_TYPE_FRESHNESS, loose, runs)
+		replay := replayProposal(storepb.QualityRuleType_QUALITY_RULE_TYPE_FRESHNESS, loose, runs)
 		require.True(t, replay.Available)
 		require.Equal(t, []string{"#31"}, replay.Loosened,
 			"the newest timestamp decides only whether there was one; the lag is the recorded value")
@@ -104,14 +115,14 @@ func TestReplayRuleAllowsAChangeThatKeepsFailingRunsRed(t *testing.T) {
 	failing.FailedRows = 500
 	passing := completedRun(42, storepb.QualityStatus_QUALITY_STATUS_PASS, 0, true)
 	runs := []*store.QualityExecutionMessage{failing, passing}
-	replay := ReplayRule(storepb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT, stricter, runs)
+	replay := replayProposal(storepb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT, stricter, runs)
 	require.True(t, replay.Available)
 	require.Equal(t, 2, replay.Considered)
 	require.Empty(t, replay.Loosened)
 
 	// The definition that recorded the run replays to itself, which is the round trip the
 	// comparison rests on: a FAIL stays a FAIL when nothing about the definition moved.
-	same := ReplayRule(storepb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT, replayNullPercent(10,
+	same := replayProposal(storepb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT, replayNullPercent(10,
 		storepb.QualityEmptyBehavior_QUALITY_EMPTY_BEHAVIOR_NOT_EVALUATED), runs)
 	require.Empty(t, same.Loosened)
 }
@@ -124,7 +135,7 @@ func TestReplayRuleIsUnavailableWithoutAReplayableRun(t *testing.T) {
 	config := replayNullPercent(10, storepb.QualityEmptyBehavior_QUALITY_EMPTY_BEHAVIOR_NOT_EVALUATED)
 	ruleType := storepb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT
 
-	require.False(t, ReplayRule(ruleType, config, nil).Available, "a never-judged check has nothing to replay")
+	require.False(t, replayProposal(ruleType, config, nil).Available, "a never-judged check has nothing to replay")
 
 	unfinished := completedRun(51, storepb.QualityStatus_QUALITY_STATUS_ERROR, 0, false)
 	unfinished.State = storepb.QualityExecutionState_QUALITY_EXECUTION_STATE_RUNNING
@@ -132,11 +143,11 @@ func TestReplayRuleIsUnavailableWithoutAReplayableRun(t *testing.T) {
 		ID: 52, State: storepb.QualityExecutionState_QUALITY_EXECUTION_STATE_COMPLETED,
 		Status: storepb.QualityStatus_QUALITY_STATUS_SKIPPED,
 	}
-	replay := ReplayRule(ruleType, config, []*store.QualityExecutionMessage{unfinished, skipped})
+	replay := replayProposal(ruleType, config, []*store.QualityExecutionMessage{unfinished, skipped})
 	require.False(t, replay.Available)
 	require.Zero(t, replay.Considered)
 
-	require.False(t, ReplayRule(ruleType, nil, []*store.QualityExecutionMessage{
+	require.False(t, replayProposal(ruleType, nil, []*store.QualityExecutionMessage{
 		completedRun(53, storepb.QualityStatus_QUALITY_STATUS_PASS, 0, true),
 	}).Available, "no definition, nothing to judge")
 }
@@ -189,7 +200,7 @@ func TestReplayRuleJudgesEveryPatchableConfig(t *testing.T) {
 	require.NotNil(t, patched.GetRange())
 
 	runs := []*store.QualityExecutionMessage{completedRun(71, storepb.QualityStatus_QUALITY_STATUS_PASS, 0, true)}
-	replay := ReplayRule(storepb.QualityRuleType_QUALITY_RULE_TYPE_RANGE, patched, runs)
+	replay := replayProposal(storepb.QualityRuleType_QUALITY_RULE_TYPE_RANGE, patched, runs)
 	require.True(t, replay.Available)
 	require.False(t, proto.Equal(config, patched))
 }
@@ -198,11 +209,12 @@ func TestReplayRuleJudgesEveryPatchableConfig(t *testing.T) {
 func timeZero() (zero time.Time) { return zero }
 
 // replayBaselineUnique is a unique check that learns its bound, as a proposed definition would.
-func replayBaselineUnique(minSamples int32) *storepb.QualityRuleConfig {
+func replayBaselineUnique() *storepb.QualityRuleConfig {
 	return &storepb.QualityRuleConfig{
 		Config:        &storepb.QualityRuleConfig_Unique{Unique: &storepb.UniqueConfig{Column: "email"}},
 		ThresholdMode: storepb.QualityThresholdMode_QUALITY_THRESHOLD_MODE_BASELINE,
-		Baseline:      &storepb.QualityBaseline{MinSamples: minSamples},
+		// Three observations is the floor; the cases below need a bound to exist.
+		Baseline: &storepb.QualityBaseline{MinSamples: BaselineMinSamplesFloor},
 	}
 }
 
@@ -221,7 +233,7 @@ func TestReplayRuleWalksALearnedBaselineForward(t *testing.T) {
 	t.Parallel()
 
 	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	config := replayBaselineUnique(3)
+	config := replayBaselineUnique()
 	// Five ordinary runs, then a spike. The first three cannot be judged (fewer than three prior
 	// observations); from the fourth a bound exists, and the spike must still fail.
 	var runs []*store.QualityExecutionMessage
@@ -231,7 +243,7 @@ func TestReplayRuleWalksALearnedBaselineForward(t *testing.T) {
 	}
 	runs = append(runs, baselineRun(20, start.Add(5*24*time.Hour), storepb.QualityStatus_QUALITY_STATUS_FAIL, 100))
 
-	replay := ReplayRule(storepb.QualityRuleType_QUALITY_RULE_TYPE_UNIQUE, config, runs)
+	replay := replayProposal(storepb.QualityRuleType_QUALITY_RULE_TYPE_UNIQUE, config, runs)
 	require.Equal(t, 6, replay.Considered)
 	require.Equal(t, 3, replay.Unjudged, "the first three runs have no history to learn from")
 	require.Empty(t, replay.Loosened, "the spike still fails under the learned bound")
@@ -245,35 +257,122 @@ func TestReplayRuleReportsALearnedBaselineAsUnverifiableWhenItJudgedNothing(t *t
 	t.Parallel()
 
 	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	config := replayBaselineUnique(3)
+	config := replayBaselineUnique()
 	runs := []*store.QualityExecutionMessage{
 		baselineRun(10, start, storepb.QualityStatus_QUALITY_STATUS_PASS, 1),
 		baselineRun(11, start.Add(24*time.Hour), storepb.QualityStatus_QUALITY_STATUS_PASS, 1),
 	}
-	replay := ReplayRule(storepb.QualityRuleType_QUALITY_RULE_TYPE_UNIQUE, config, runs)
+	replay := replayProposal(storepb.QualityRuleType_QUALITY_RULE_TYPE_UNIQUE, config, runs)
 	require.Equal(t, 2, replay.Considered)
 	require.Equal(t, 2, replay.Unjudged)
 	require.False(t, replay.Available)
 }
 
-// TestReplayRuleKeepsASampledRunOutOfTheLearnedHistory pins the comparability rule: a run that read
-// part of the relation is not an observation a later full read can be judged against.
-func TestReplayRuleKeepsASampledRunOutOfTheLearnedHistory(t *testing.T) {
+// TestReplayRuleKeepsASampledRunAndDropsATruncatedOne pins the comparability rule the
+// runner's query applies: a run that read a bounded sample is comparable, because how
+// much the check reads is part of its definition; a run cut short by a byte cap
+// measured less than the check asked for, so it is not.
+func TestReplayRuleKeepsASampledRunAndDropsATruncatedOne(t *testing.T) {
 	t.Parallel()
 
 	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	config := replayBaselineUnique(3)
-	sampled := baselineRun(10, start, storepb.QualityStatus_QUALITY_STATUS_PASS, 500)
-	sampled.Sampled = true
-	runs := []*store.QualityExecutionMessage{sampled}
-	for i := 0; i < 4; i++ {
-		runs = append(runs, baselineRun(int64(11+i), start.Add(time.Duration(i+1)*24*time.Hour),
+	config := replayBaselineUnique()
+	// Three ordinary runs follow the first one, so the last run is judged exactly when
+	// the first contributed a sample.
+	ordinary := func() []*store.QualityExecutionMessage {
+		runs := make([]*store.QualityExecutionMessage, 0, 3)
+		for i := 0; i < 3; i++ {
+			runs = append(runs, baselineRun(int64(11+i), start.Add(time.Duration(i+1)*24*time.Hour),
+				storepb.QualityStatus_QUALITY_STATUS_PASS, 1))
+		}
+		return runs
+	}
+
+	t.Run("a sampled run is comparable", func(t *testing.T) {
+		t.Parallel()
+		first := baselineRun(10, start, storepb.QualityStatus_QUALITY_STATUS_PASS, 1)
+		first.Sampled = true
+		replay := replayProposal(storepb.QualityRuleType_QUALITY_RULE_TYPE_UNIQUE, config,
+			append([]*store.QualityExecutionMessage{first}, ordinary()...))
+		require.Equal(t, 4, replay.Considered)
+		require.Equal(t, 3, replay.Unjudged, "the sampled run is the third sample the last run needs")
+	})
+
+	t.Run("a truncated run is not", func(t *testing.T) {
+		t.Parallel()
+		first := baselineRun(10, start, storepb.QualityStatus_QUALITY_STATUS_PASS, 500)
+		first.Truncated = true
+		replay := replayProposal(storepb.QualityRuleType_QUALITY_RULE_TYPE_UNIQUE, config,
+			append([]*store.QualityExecutionMessage{first}, ordinary()...))
+		require.Equal(t, 4, replay.Considered)
+		require.Equal(t, 4, replay.Unjudged, "the truncated 500 never entered the bound")
+	})
+}
+
+// TestReplayRuleReportsAChangedMeasurementAsUnverifiable pins the gate's honesty: a
+// proposal that makes the check measure something else has no comparable history, so
+// no stored run can verify it. Reporting it as verified would let exactly the change
+// that needs the most scrutiny through.
+func TestReplayRuleReportsAChangedMeasurementAsUnverifiable(t *testing.T) {
+	t.Parallel()
+
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	current := replayBaselineUnique()
+	// The proposal narrows the filter, so it measures a different set of rows.
+	proposed := replayBaselineUnique()
+	proposed.Filter = &storepb.QualityFilter{Clauses: []*storepb.QualityFilterClause{{
+		Column: "region",
+		Op:     storepb.QualityFilterOperator_QUALITY_FILTER_OPERATOR_EQ,
+		Values: []string{"emea"},
+	}}}
+	runs := make([]*store.QualityExecutionMessage, 0, 10)
+	for i := 0; i < 10; i++ {
+		runs = append(runs, baselineRun(int64(10+i), start.Add(time.Duration(i)*24*time.Hour),
 			storepb.QualityStatus_QUALITY_STATUS_PASS, 1))
 	}
-	replay := ReplayRule(storepb.QualityRuleType_QUALITY_RULE_TYPE_UNIQUE, config, runs)
-	require.Equal(t, 5, replay.Considered)
-	// The sampled run contributes no sample, so four runs are needed before three observations
-	// exist. Had the 500 counted, the fourth run would already have had three and the count would
-	// be three instead.
-	require.Equal(t, 4, replay.Unjudged)
+	replay := ReplayRule(ReplayRequest{
+		RuleType:        storepb.QualityRuleType_QUALITY_RULE_TYPE_UNIQUE,
+		Proposed:        proposed,
+		Current:         current,
+		CurrentRevision: 4,
+		Executions:      runs,
+	})
+	require.False(t, replay.Available, "a different measurement has no comparable history")
+	require.Empty(t, replay.Loosened)
+}
+
+// TestReplayRuleLeavesOutRunsFromAnotherRevision pins that the replay reads the same
+// history the runtime would: a run judged under a revision that measured something
+// else is not evidence for this definition.
+func TestReplayRuleLeavesOutRunsFromAnotherRevision(t *testing.T) {
+	t.Parallel()
+
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	config := replayBaselineUnique()
+	runs := make([]*store.QualityExecutionMessage, 0, 6)
+	for i := 0; i < 6; i++ {
+		run := baselineRun(int64(10+i), start.Add(time.Duration(i)*24*time.Hour),
+			storepb.QualityStatus_QUALITY_STATUS_PASS, 1)
+		// Only the first four belong to the current revision.
+		run.RuleRevision = 1
+		if i >= 4 {
+			run.RuleRevision = 2
+		}
+		runs = append(runs, run)
+	}
+	replay := ReplayRule(ReplayRequest{
+		RuleType:        storepb.QualityRuleType_QUALITY_RULE_TYPE_UNIQUE,
+		Proposed:        config,
+		Current:         config,
+		CurrentRevision: 1,
+		Executions:      runs,
+		BaselineDefaults: BaselineDefaults{WindowDays: 14, MinSamples: 3,
+			Sensitivity: storepb.QualityBaselineSensitivity_QUALITY_BASELINE_SENSITIVITY_STANDARD},
+	})
+	// Four runs at the current revision: the fourth is the first with three prior
+	// observations, so three are unjudged, and the older-revision runs never entered
+	// the count at all.
+	require.Equal(t, 4, replay.Considered)
+	require.Equal(t, 3, replay.Unjudged)
+	require.True(t, replay.Available)
 }
