@@ -25,6 +25,24 @@ go generate ./backend/plugin/lineage/mysql
 go generate ./backend/plugin/lineage/doris
 ```
 
+## What a Modification's Predicate Is Worth
+
+Predicate influence edges describe a SELECT-based statement's row set: the clause does not
+produce a value, it decides which rows leave. A modification has no such row set to record
+except one:
+
+- **DELETE models its own**, as `model.DeletionColumnName`: the columns its predicate reads
+  reach the deleted table's `__deletion__`, because a deletion writes no column of its own.
+- **An INSERT's or an UPDATE's predicate is not modelled, and is not reported as a gap.**
+  Its writes come from the assignment or source list, which is the lineage a consumer acts
+  on, and the model has no column an unwritten row-set influence could reach. Reporting the
+  clause would make every `UPDATE … WHERE` a partial analysis without adding an edge.
+
+This is one rule for every dialect. A dialect that starts modelling a modification's
+predicate has changed the model rather than its traversal, which is `model`'s decision to
+make first — see the comment on `postgresql.processUpdateStmt` and the case that pins the
+current answer in `doris/analyze_test.go`.
+
 ## Grammar Refusals the Engine Runs
 
 The pinned grammar refuses some statements their engine runs. Those are recovered in the
