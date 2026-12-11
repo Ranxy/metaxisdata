@@ -16632,7 +16632,9 @@ components:
                         - QUALITY_BASELINE_DIRECTION_LOWER
                         - QUALITY_BASELINE_DIRECTION_BOTH
                     type: string
-                    description: Which side to bound. Ignored by a one-sided rule type, which is always upper.
+                    description: |-
+                        Which side to bound. A one-sided rule type may only be UPPER: a save that asks
+                         for another direction is refused rather than silently narrowed.
                     format: enum
                 windowDays:
                     type: integer
@@ -16648,8 +16650,9 @@ components:
                     type: string
                     description: |-
                         Observations started before this instant are ignored, so a person can drop a
-                         history the data no longer resembles. It is head-only metadata: setting it
-                         does not change the definition and does not write a revision.
+                         history the data no longer resembles. It lives in the config, so setting it is
+                         a definition edit like any other and writes a revision; the check's next run is
+                         the first to honour it.
             description: |-
                 QualityBaseline configures the learned bounds of a BASELINE-mode rule. The
                  zeros all mean "use the workspace default", so a rule saved with this message

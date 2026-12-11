@@ -1155,10 +1155,10 @@ empty still has one definition.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | sensitivity | [QualityBaselineSensitivity](#metaxisdata-store-QualityBaselineSensitivity) |  |  |
-| direction | [QualityBaselineDirection](#metaxisdata-store-QualityBaselineDirection) |  | Which side to bound. Ignored by a one-sided rule type, which is always upper. |
+| direction | [QualityBaselineDirection](#metaxisdata-store-QualityBaselineDirection) |  | Which side to bound. A one-sided rule type may only be UPPER: a save that asks for another direction is refused rather than silently narrowed. |
 | window_days | [int32](#int32) |  | How far back the observations may be. 0 reads as the workspace default. |
 | min_samples | [int32](#int32) |  | How many observations the bounds need before they judge anything. Below it the rule reports NOT_EVALUATED. 0 reads as the workspace default. |
-| reset_after_unix_ms | [int64](#int64) |  | Observations started before this instant are ignored, so a person can drop a history the data no longer resembles. It is head-only metadata: setting it does not change the definition and does not write a revision. |
+| reset_after_unix_ms | [int64](#int64) |  | Observations started before this instant are ignored, so a person can drop a history the data no longer resembles. It lives in the config, so setting it is a definition edit like any other and writes a revision; the check&#39;s next run is the first to honour it. |
 
 
 

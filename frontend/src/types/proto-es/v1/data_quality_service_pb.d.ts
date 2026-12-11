@@ -28,8 +28,8 @@ export declare type QualityBaseline = Message<"metaxisdata.v1.QualityBaseline"> 
   sensitivity: QualityBaselineSensitivity;
 
   /**
-   * Which side to bound. Ignored by a one-sided check type, which is always
-   * upper.
+   * Which side to bound. A one-sided check type may only be UPPER: a save that
+   * asks for another direction is refused rather than silently narrowed.
    *
    * @generated from field: metaxisdata.v1.QualityBaselineDirection direction = 2;
    */
@@ -52,8 +52,9 @@ export declare type QualityBaseline = Message<"metaxisdata.v1.QualityBaseline"> 
 
   /**
    * Observations started before this instant are ignored, so a person can drop a
-   * history the data no longer resembles. It is head-only metadata: setting it
-   * does not change the definition and does not write a revision.
+   * history the data no longer resembles. It lives in the config, so setting it is
+   * a definition edit like any other and writes a revision; the check's next run is
+   * the first to honour it.
    *
    * @generated from field: int64 reset_after_unix_ms = 5;
    */

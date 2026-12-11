@@ -226,7 +226,8 @@ enum QualityBaselineDirection {
 // empty still has one definition.
 message QualityBaseline {
   QualityBaselineSensitivity sensitivity = 1;
-  // Which side to bound. Ignored by a one-sided rule type, which is always upper.
+  // Which side to bound. A one-sided rule type may only be UPPER: a save that asks
+  // for another direction is refused rather than silently narrowed.
   QualityBaselineDirection direction = 2;
   // How far back the observations may be. 0 reads as the workspace default.
   int32 window_days = 3;
@@ -234,8 +235,9 @@ message QualityBaseline {
   // the rule reports NOT_EVALUATED. 0 reads as the workspace default.
   int32 min_samples = 4;
   // Observations started before this instant are ignored, so a person can drop a
-  // history the data no longer resembles. It is head-only metadata: setting it
-  // does not change the definition and does not write a revision.
+  // history the data no longer resembles. It lives in the config, so setting it is
+  // a definition edit like any other and writes a revision; the check's next run is
+  // the first to honour it.
   int64 reset_after_unix_ms = 5;
 }
 

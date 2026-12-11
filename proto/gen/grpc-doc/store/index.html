@@ -3728,7 +3728,8 @@ input, so the two are close but not identical. </p></td>
                   <td>direction</td>
                   <td><a href="#metaxisdata.store.QualityBaselineDirection">QualityBaselineDirection</a></td>
                   <td></td>
-                  <td><p>Which side to bound. Ignored by a one-sided rule type, which is always upper. </p></td>
+                  <td><p>Which side to bound. A one-sided rule type may only be UPPER: a save that asks
+for another direction is refused rather than silently narrowed. </p></td>
                 </tr>
               
                 <tr>
@@ -3751,8 +3752,9 @@ the rule reports NOT_EVALUATED. 0 reads as the workspace default. </p></td>
                   <td><a href="#int64">int64</a></td>
                   <td></td>
                   <td><p>Observations started before this instant are ignored, so a person can drop a
-history the data no longer resembles. It is head-only metadata: setting it
-does not change the definition and does not write a revision. </p></td>
+history the data no longer resembles. It lives in the config, so setting it is
+a definition edit like any other and writes a revision; the check&#39;s next run is
+the first to honour it. </p></td>
                 </tr>
               
             </tbody>

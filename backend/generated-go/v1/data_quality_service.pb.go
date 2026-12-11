@@ -3459,8 +3459,8 @@ func (QualityPlanChange_Kind) EnumDescriptor() ([]byte, []int) {
 type QualityBaseline struct {
 	state       protoimpl.MessageState     `protogen:"open.v1"`
 	Sensitivity QualityBaselineSensitivity `protobuf:"varint,1,opt,name=sensitivity,proto3,enum=metaxisdata.v1.QualityBaselineSensitivity" json:"sensitivity,omitempty"`
-	// Which side to bound. Ignored by a one-sided check type, which is always
-	// upper.
+	// Which side to bound. A one-sided check type may only be UPPER: a save that
+	// asks for another direction is refused rather than silently narrowed.
 	Direction QualityBaselineDirection `protobuf:"varint,2,opt,name=direction,proto3,enum=metaxisdata.v1.QualityBaselineDirection" json:"direction,omitempty"`
 	// How far back the observations may be. 0 reads as the workspace default.
 	WindowDays int32 `protobuf:"varint,3,opt,name=window_days,json=windowDays,proto3" json:"window_days,omitempty"`
@@ -3468,8 +3468,9 @@ type QualityBaseline struct {
 	// the check reports NOT_EVALUATED. 0 reads as the workspace default.
 	MinSamples int32 `protobuf:"varint,4,opt,name=min_samples,json=minSamples,proto3" json:"min_samples,omitempty"`
 	// Observations started before this instant are ignored, so a person can drop a
-	// history the data no longer resembles. It is head-only metadata: setting it
-	// does not change the definition and does not write a revision.
+	// history the data no longer resembles. It lives in the config, so setting it is
+	// a definition edit like any other and writes a revision; the check's next run is
+	// the first to honour it.
 	ResetAfterUnixMs int64 `protobuf:"varint,5,opt,name=reset_after_unix_ms,json=resetAfterUnixMs,proto3" json:"reset_after_unix_ms,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
