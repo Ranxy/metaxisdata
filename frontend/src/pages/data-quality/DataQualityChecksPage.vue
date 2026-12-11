@@ -403,6 +403,13 @@
                     <Badge :variant="qualitySeverityVariant(rule.severity)">
                       {{ t(qualitySeverityKey(rule.severity)) }}
                     </Badge>
+                    <Badge
+                      v-if="rule.enforcement === QualityRuleEnforcement.BLOCK"
+                      variant="outline"
+                      :title="t('dataQuality.enforcementHint')"
+                    >
+                      {{ t("dataQuality.enforcement.block") }}
+                    </Badge>
                     <Badge :variant="qualityRuleStateVariant(rule.state)">
                       {{ t(qualityRuleStateKey(rule.state)) }}
                     </Badge>
@@ -433,9 +440,18 @@
                   {{ t(qualityRuleTypeKey(rule.ruleType)) }}
                 </TableCell>
                 <TableCell class="hidden md:table-cell">
-                  <Badge :variant="qualitySeverityVariant(rule.severity)">
-                    {{ t(qualitySeverityKey(rule.severity)) }}
+                  <div class="flex flex-wrap items-center gap-1">
+                    <Badge :variant="qualitySeverityVariant(rule.severity)">
+                      {{ t(qualitySeverityKey(rule.severity)) }}
+                    </Badge>
+                  <Badge
+                    v-if="rule.enforcement === QualityRuleEnforcement.BLOCK"
+                    variant="outline"
+                    :title="t('dataQuality.enforcementHint')"
+                  >
+                    {{ t("dataQuality.enforcement.block") }}
                   </Badge>
+                  </div>
                 </TableCell>
                 <TableCell class="hidden md:table-cell">
                   <Badge :variant="qualityRuleStateVariant(rule.state)">
@@ -636,6 +652,7 @@ import { useAuthStore } from "@/store/modules/auth";
 import {
   QualityDimension,
   type QualityRule,
+  QualityRuleEnforcement,
   QualityRuleState,
   QualityRuleType,
   QualitySeverity,

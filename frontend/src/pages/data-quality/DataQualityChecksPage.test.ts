@@ -13,6 +13,7 @@ import {
   QualityDimension,
   QualityExecutionSummarySchema,
   type QualityRule,
+  QualityRuleEnforcement,
   QualityRuleSchema,
   QualityRuleState,
   QualityRuleType,
@@ -245,12 +246,15 @@ beforeEach(() => {
 });
 
 /** One check with a resolvable target, as the directory lists it. */
-function ruleFixture(): QualityRule {
+function ruleFixture(
+  options: { enforcement?: QualityRuleEnforcement } = {}
+): QualityRule {
   return create(QualityRuleSchema, {
     name: RULE,
     title: "orders are never null",
     ruleType: QualityRuleType.NULL_PERCENT,
     severity: QualitySeverity.ERROR,
+    enforcement: options.enforcement ?? QualityRuleEnforcement.WARN_ONLY,
     state: QualityRuleState.ENABLED,
     owner: "users/101",
     lastResult: create(QualityExecutionSummarySchema, {
@@ -808,6 +812,28 @@ describe("DataQualityChecksPage directory rows", () => {
     expect(text).toContain(i18n.global.t("dataQuality.ruleState.enabled"));
     expect(text).toContain(i18n.global.t("dataQuality.status.pass"));
     expect(text).toContain("alice@example.com");
+  });
+
+  // The directory is where a person audits every check at once, and it is a
+  // different table from a target's own check list: the second axis has to be
+  // visible here too, or the one screen built for auditing would hide it.
+  it("marks a blocking check and leaves a warn-only one plain", async () => {
+    mocks.listQualityRules.mockResolvedValue({
+      items: [
+        ruleFixture({ enforcement: QualityRuleEnforcement.BLOCK }),
+        secondRuleFixture(),
+      ],
+      nextPageToken: "",
+    });
+    const wrapper = await mountPage();
+    const rows = wrapper.findAll("tbody tr");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.text()).toContain(
+      i18n.global.t("dataQuality.enforcement.block")
+    );
+    expect(rows[1]?.text()).not.toContain(
+      i18n.global.t("dataQuality.enforcement.block")
+    );
   });
 
   it("links the check title to its target workspace with the check selected", async () => {
