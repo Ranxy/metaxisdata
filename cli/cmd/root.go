@@ -132,6 +132,7 @@ go to stderr. Analysis scopes are read from ` + env.ScopesEnv + `, never stored.
 		newDatabaseCmd(),
 		newMetaCmd(),
 		newLineageCmd(),
+		newQualityCmd(),
 		newSkillCmd(),
 		newVersionCmd(),
 	)

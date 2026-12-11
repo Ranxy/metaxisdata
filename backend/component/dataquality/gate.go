@@ -108,9 +108,12 @@ func EvaluateGate(targets []GateTarget, rules []*store.QualityRuleMessage, lates
 		switch check.Outcome {
 		case GateCheckFail:
 			return GateVerdictBlocked, checks
+		case GateCheckPass:
 		case GateCheckUndecided:
 			verdict = GateVerdictUndecided
-		case GateCheckPass:
+		default:
+			// An outcome this build does not define is not a pass.
+			verdict = GateVerdictUndecided
 		}
 	}
 	// A target nobody guards is not covered by its neighbours' passes.
@@ -166,11 +169,9 @@ func gateCheckFor(rule *store.QualityRuleMessage, execution *store.QualityExecut
 			return check
 		}
 		check.Outcome = GateCheckPass
-	case storepb.QualityStatus_QUALITY_STATUS_ERROR,
-		storepb.QualityStatus_QUALITY_STATUS_SKIPPED,
-		storepb.QualityStatus_QUALITY_STATUS_NOT_EVALUATED,
-		storepb.QualityStatus_QUALITY_STATUS_UNSPECIFIED:
-		// The check ran and the data was not judged, which is not a pass.
+	default:
+		// ERROR, SKIPPED, NOT_EVALUATED and anything this build does not know mean
+		// the data was not judged, which is not a pass.
 		check.Outcome = GateCheckUndecided
 	}
 	return check

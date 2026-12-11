@@ -242,6 +242,21 @@ func TestAResultForAnOlderRevisionIsStale(t *testing.T) {
 		assert.True(t, checks[0].Stale)
 		assert.Equal(t, GateCheckUndecided, checks[0].Outcome)
 	})
+	t.Run("a result for the current revision is not stale", func(t *testing.T) {
+		t.Parallel()
+
+		verdict, checks := EvaluateGate(
+			gateTargets(),
+			[]*store.QualityRuleMessage{gateRule(1, 2, blocking)},
+			latestByRule(gateRun(1, 2, storepb.QualityStatus_QUALITY_STATUS_PASS, 5)),
+			gateOptions(time.Hour),
+		)
+
+		require.Equal(t, GateVerdictPassed, verdict)
+		require.Len(t, checks, 1)
+		assert.False(t, checks[0].Stale)
+		assert.Equal(t, GateCheckPass, checks[0].Outcome)
+	})
 	t.Run("a fail for an older revision still blocks", func(t *testing.T) {
 		t.Parallel()
 
