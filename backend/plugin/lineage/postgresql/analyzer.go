@@ -130,10 +130,14 @@ func Analyze(ctx context.Context, sql string, cat catalog.Provide) ([]model.Colu
 // NewAnalyzer creates a new PostgreSQL lineage analyzer.
 func NewAnalyzer(ctx context.Context, sql string, catalogProvide catalog.Provide) *Analyzer {
 	diagnostics := algorithm.NewDiagnostics()
+	root := scope.NewScope(nil)
+	// PostgreSQL has a row type: a bare name that matches no column but does name a
+	// relation in scope reads that relation's whole row.
+	root.SetWholeRowReferences(true)
 	return &Analyzer{
 		ctx:         ctx,
 		sql:         sql,
-		scopeStack:  []*scope.Scope{scope.NewScope(nil)}, // Root scope
+		scopeStack:  []*scope.Scope{root},
 		edges:       algorithm.NewEdgeSet(),
 		diagnostics: diagnostics,
 		catalog:     catalog.NewCache(catalogProvide),

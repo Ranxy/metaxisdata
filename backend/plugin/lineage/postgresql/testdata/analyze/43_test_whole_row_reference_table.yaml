@@ -1,0 +1,125 @@
+name: TestWholeRowReferenceLineage_Table
+# PostgreSQL has a row type: a bare name that names no column but does name a relation
+# in scope reads that relation's whole row. The analyzer resolved such a name as a
+# column instead, and the three cases below were the three ways that went wrong — an
+# edge naming a column the table does not have, an unresolved reference, and a silent
+# empty answer for a derived table.
+cases:
+    # The function's alias names the relation it introduced, so the row it reads is the
+    # one the function produced, whose source is the record argument.
+    - name: a function alias reads the row the function produced
+      sql: SELECT u AS v FROM docs d, unnest(d.arr) AS u
+      catalog:
+        tables:
+            docs:
+                - id
+                - arr
+      expected_edges:
+        - from_table: docs
+          from_field: arr
+          to_table: __result__
+          to_field: v
+          relation_type: direct
+          has_transform: false
+          is_temp: true
+
+    # The same statement without a catalog entry for the base table used to emit
+    # `docs.u`: the relation's columns were unknown, so the bare name was attributed to
+    # it as a column. The function's own relation is what the name addresses either way.
+    - name: a function alias reads its row without a catalog entry
+      sql: SELECT u AS v FROM docs d, unnest(d.arr) AS u
+      expected_edges:
+        - from_table: docs
+          from_field: arr
+          to_table: __result__
+          to_field: v
+          relation_type: direct
+          has_transform: false
+          is_temp: true
+
+    # A table's alias addresses the table, so its row comes from the table, not from a
+    # column named after the alias.
+    - name: a table alias reads the table's row
+      sql: SELECT d AS whole FROM docs d
+      catalog:
+        tables:
+            docs:
+                - id
+                - arr
+      expected_edges:
+        - from_table: docs
+          from_field: '*'
+          to_table: __result__
+          to_field: whole
+          relation_type: direct
+          has_transform: false
+          is_temp: true
+
+    # A relation with no alias is addressed by its own name.
+    - name: an unaliased table reads its own row
+      sql: SELECT docs AS whole FROM docs
+      catalog:
+        tables:
+            docs:
+                - id
+                - arr
+      expected_edges:
+        - from_table: docs
+          from_field: '*'
+          to_table: __result__
+          to_field: whole
+          relation_type: direct
+          has_transform: false
+          is_temp: true
+
+    # A query-local relation's row is what the query behind it exposes, so the answer
+    # traces through its lineage. This answered with no edge and no diagnostic before.
+    - name: a derived table alias reads the row it exposes
+      sql: SELECT s AS whole FROM (SELECT id FROM docs) s
+      catalog:
+        tables:
+            docs:
+                - id
+                - arr
+      expected_edges:
+        - from_table: docs
+          from_field: id
+          to_table: __result__
+          to_field: whole
+          relation_type: direct
+          has_transform: false
+          is_temp: true
+
+    - name: a CTE name reads the row the CTE produces
+      sql: WITH c AS (SELECT id FROM docs) SELECT c AS whole FROM c
+      catalog:
+        tables:
+            docs:
+                - id
+                - arr
+      expected_edges:
+        - from_table: docs
+          from_field: id
+          to_table: __result__
+          to_field: whole
+          relation_type: direct
+          has_transform: false
+          is_temp: true
+
+    # A column is answered before a relation of the same name, which is the order the
+    # engine resolves a bare name in.
+    - name: a column wins over the relation its name matches
+      sql: SELECT d FROM docs d
+      catalog:
+        tables:
+            docs:
+                - id
+                - d
+      expected_edges:
+        - from_table: docs
+          from_field: d
+          to_table: __result__
+          to_field: d
+          relation_type: direct
+          has_transform: false
+          is_temp: true
