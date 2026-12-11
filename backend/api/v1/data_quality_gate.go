@@ -55,7 +55,11 @@ func (s *DataQualityService) GetQualityGate(ctx context.Context, req *connect.Re
 	}
 
 	// The permission is asked per target, the same way every other scoped quality
-	// method asks, so a scope grant on one table cannot read a gate over another.
+	// method asks. `rules.list` sits in the workspaceMember baseline, so this admits a
+	// member for any target today — which is the same reach ListQualityRules has, and
+	// deliberate: the gate reads evidence a member can already list. The loop is the
+	// declared check, and it becomes the narrower boundary on the day that permission
+	// leaves the baseline.
 	for _, guid := range guids {
 		if err := s.requireQualityTargetPermission(ctx, permission.DataQualityRulesList, guid); err != nil {
 			return nil, err

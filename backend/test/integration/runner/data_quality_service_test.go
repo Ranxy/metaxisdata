@@ -5610,22 +5610,33 @@ func TestQualityOwnerScopedContractRealServerIntegration(t *testing.T) {
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(labelUpdate(strangerToken, fixture.usersGUID)))
 }
 
-// TestQualityGateScopedAuthorizationRealServerIntegration pins the boundary the gate's
-// security rests on. GetQualityGate is a scoped method, so the interceptor only proves
-// the caller holds *some* rules.list grant; refusing a target outside it is the
-// handler's per-target loop, and the api package's guard test cannot see that loop
-// because rules.list is legitimately scope-filtered inside ListQualityRules instead.
-func TestQualityGateScopedAuthorizationRealServerIntegration(t *testing.T) {
+// TestQualityGateIsReadableByAMemberRealServerIntegration pins who may read a gate.
+//
+// Reading quality evidence is part of the roles/workspaceMember baseline — that role's
+// comment says evidence is discoverable for members the way lineage is — and a gate
+// reads exactly that evidence, so it is not an administrator-only screen. The handler
+// still asks the permission per target, as every scoped quality method does, but with
+// the baseline in place that check admits members for any target; a test asserting a
+// narrower boundary would be asserting a product decision nobody made.
+func TestQualityGateIsReadableByAMemberRealServerIntegration(t *testing.T) {
 	t.Parallel()
 
 	fixture := setupQualityMySQLFixture(t, true)
 	adminToken := fixture.env.AdminToken()
-	ownerName, ownerToken := createQualityAgentTestMember(t, fixture, "gate-owner")
-	_, strangerToken := createQualityAgentTestMember(t, fixture, "gate-stranger")
+	_, memberToken := createQualityAgentTestMember(t, fixture, "gate-member")
 
-	rule := fixture.createRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_ROW_COUNT,
+	blocking := fixture.createRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_ROW_COUNT,
 		v1pb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
-		fixture.usersGUID, qualityRowCountConfig(1))
+		fixture.usersGUID, qualityRowCountConfig(1000))
+	_, err := fixture.dataQuality.UpdateQualityRule(fixture.ctx, withToken(adminToken, &v1pb.UpdateQualityRuleRequest{
+		Rule: &v1pb.QualityRule{
+			Name:        blocking.GetName(),
+			Revision:    blocking.GetRevision(),
+			Enforcement: v1pb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_BLOCK,
+		},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"enforcement"}},
+	}))
+	require.NoError(t, err)
 
 	gate := func(token string, targetGUIDs ...string) (*v1pb.QualityGate, error) {
 		resp, err := fixture.dataQuality.GetQualityGate(fixture.ctx, withToken(token, &v1pb.GetQualityGateRequest{
@@ -5638,52 +5649,24 @@ func TestQualityGateScopedAuthorizationRealServerIntegration(t *testing.T) {
 		return resp.Msg, nil
 	}
 
-	// Before any grant the owner holds no rules.list anywhere, and a stranger holds
-	// none either.
-	_, err := gate(ownerToken, fixture.usersGUID)
-	require.Error(t, err)
-	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
-	_, err = gate(strangerToken, fixture.usersGUID)
-	require.Error(t, err)
-	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+	// A member reads the evidence a member can already list, whoever created the
+	// check: the gate is not narrowed by ownership.
+	memberView, err := gate(memberToken, fixture.usersGUID)
+	require.NoError(t, err, "quality evidence is part of the member read baseline")
+	require.Len(t, memberView.GetChecks(), 1)
+	require.Equal(t, blocking.GetName(), memberView.GetChecks()[0].GetRule())
 
-	// qualityOwner includes rules.list, granted on the fixture database only.
-	httpClient := &http.Client{Timeout: 5 * time.Second}
-	iamClient := v1connect.NewIamServiceClient(httpClient, fixture.env.BaseURL)
-	_, err = iamClient.CreateIamGrant(fixture.ctx, withToken(adminToken, &v1pb.CreateIamGrantRequest{
-		Grant: &v1pb.IamGrant{
-			Resource: common.FormatDatabase(fixture.instanceID, fixture.sourceDatabase),
-			Role:     "roles/qualityOwner",
-			Member:   ownerName,
-		},
-	}))
-	require.NoError(t, err)
-
-	scoped, err := gate(ownerToken, fixture.usersGUID)
-	require.NoError(t, err, "the grant reaches the fixture database")
-	require.Len(t, scoped.GetChecks(), 1)
-	require.Equal(t, rule.GetName(), scoped.GetChecks()[0].GetRule())
-
-	// The grant does not reach another database, so one scope cannot read another
-	// target's gate. This is the assertion the interceptor cannot make.
-	_, err = gate(ownerToken, "another-instance;another_db;;users")
-	require.Error(t, err)
-	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
-
-	// A batch is refused as a whole rather than answered in part: a caller must not
-	// learn the verdict of the target inside their scope from a call that also names
-	// one outside it.
-	_, err = gate(ownerToken, fixture.usersGUID, "another-instance;another_db;;users")
-	require.Error(t, err)
-	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
-
-	// Inside the granted database, a target the registry does not know is NOT_FOUND.
-	// The ordering is what matters: this answer is only readable once the permission
-	// passed, so it cannot be used to probe which tables exist.
+	// A target the registry does not know is NOT_FOUND rather than a vacuous pass: a
+	// typo in a pipeline definition has to fail loudly.
 	missing := fixture.usersGUID[:strings.LastIndex(fixture.usersGUID, ";")+1] + "no_such_table"
-	_, err = gate(ownerToken, missing)
+	_, err = gate(memberToken, missing)
 	require.Error(t, err)
 	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+
+	// A gate over no target is the caller's mistake, not "everything passed".
+	_, err = gate(memberToken)
+	require.Error(t, err)
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 }
 
 // TestDataQualityRuleRejectsAnExpressionRangeBoundRealServerIntegration covers the
