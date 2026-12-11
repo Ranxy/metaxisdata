@@ -173,21 +173,32 @@ func (r *Runner) measurementRevisions(ctx context.Context, snapshot *dataquality
 		// keeps the check working rather than silently disabling the baseline.
 		return []int32{snapshot.Revision}
 	}
+	return walkMeasurementRevisions(snapshot.Revision, snapshot.Config, revisions)
+}
+
+// walkMeasurementRevisions picks the revisions a baseline may read, newest first.
+// It is separate from the read so the ordering rule can be exercised without a
+// database.
+func walkMeasurementRevisions(currentRevision int32, currentConfig *storepb.QualityRuleConfig, revisions []*store.QualityRuleRevisionMessage) []int32 {
 	kept := make([]int32, 0, len(revisions))
 	for _, revision := range revisions {
-		if revision.Revision > snapshot.Revision {
+		if revision.Revision > currentRevision {
 			// A revision newer than the snapshot the execution planned: the check was
 			// edited between planning and running, and those observations judged
 			// something else.
 			continue
 		}
-		if !dataquality.SameMeasurement(snapshot.Config, revision.Config) {
+		// A revision whose definition this read could not decode is treated as the same
+		// measurement, the rule the trend read model already applies: the reader could
+		// not prove a difference, and stopping the baseline for a reason nobody can see
+		// would be worse than reading a slightly wider history.
+		if revision.Config != nil && !dataquality.SameMeasurement(currentConfig, revision.Config) {
 			break
 		}
 		kept = append(kept, revision.Revision)
 	}
 	if len(kept) == 0 {
-		return []int32{snapshot.Revision}
+		return []int32{currentRevision}
 	}
 	return kept
 }
