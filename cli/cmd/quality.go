@@ -374,7 +374,10 @@ func gateEnvelope(gate *v1pb.QualityGate) map[string]any {
 		checks = nil
 	}
 	return map[string]any{
-		"verdict":            gateVerdictName(gate.GetVerdict()),
+		// The envelope's verdict is the proto enum name, like every other enum value
+		// this CLI prints, so a consumer parses one vocabulary. The short names are
+		// for the table and the summary line, which a person reads.
+		"verdict":            gate.GetVerdict().String(),
 		"blockingCheckCount": gate.GetBlockingCheckCount(),
 		"evaluateTime":       gate.GetEvaluateTime(),
 		"maxAgeSeconds":      int64(qualityFlags.maxAge / time.Second),

@@ -451,6 +451,128 @@ func TestDataQualityRuleLifecycleRealServerIntegration(t *testing.T) {
 	require.Len(t, fixture.executionsForRule(t, rule.GetName()), 1, "archiving keeps the executions")
 }
 
+// TestDataQualityGateRealServerIntegration walks the blocking path against a real
+// server: the enforcement edit reaches the column without appending a revision, the
+// gate reads only the checks that block, and a paused blocker cannot make the target
+// pass. Two checks fail here on purpose — only the blocking one may matter, which is
+// the whole difference between severity and enforcement.
+func TestDataQualityGateRealServerIntegration(t *testing.T) {
+	t.Parallel()
+
+	fixture := setupQualityMySQLFixture(t, true)
+	token := func() string { return fixture.env.AdminToken() }
+	gate := func() *v1pb.QualityGate {
+		t.Helper()
+		resp, err := fixture.dataQuality.GetQualityGate(fixture.ctx, withToken(token(), &v1pb.GetQualityGateRequest{
+			Parent:      "workspaces/-",
+			TargetGuids: []string{fixture.usersGUID},
+		}))
+		require.NoError(t, err, "read the quality gate")
+		return resp.Msg
+	}
+
+	// min_rows=1000 against the one-row fixture: a failing check, so the only
+	// question left for the gate is whether anybody enforces it.
+	blocking := fixture.createRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_ROW_COUNT,
+		v1pb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		fixture.usersGUID, qualityRowCountConfig(1000))
+	warnOnly := fixture.createRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_ROW_COUNT,
+		v1pb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS, v1pb.QualitySeverity_QUALITY_SEVERITY_CRITICAL,
+		fixture.usersGUID, qualityRowCountConfig(1000))
+	require.Equal(t, v1pb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_WARN_ONLY, blocking.GetEnforcement(),
+		"a new check announces and stops nothing until someone decides otherwise")
+
+	// Flipping it is a head-only edit: the revision must not move, because what a
+	// failure does is not part of what is checked.
+	updated, err := fixture.dataQuality.UpdateQualityRule(fixture.ctx, withToken(token(), &v1pb.UpdateQualityRuleRequest{
+		Rule: &v1pb.QualityRule{
+			Name:        blocking.GetName(),
+			Revision:    blocking.GetRevision(),
+			Enforcement: v1pb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_BLOCK,
+		},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"enforcement"}},
+	}))
+	require.NoError(t, err)
+	require.Equal(t, v1pb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_BLOCK, updated.Msg.GetEnforcement())
+	require.Equal(t, blocking.GetRevision(), updated.Msg.GetRevision(), "enforcement is behavior, not definition")
+
+	// Nothing has run yet, so nothing has decided. A gate that answered PASSED here
+	// would be reporting silence as health.
+	pendingGate := gate()
+	require.Equal(t, v1pb.QualityGateVerdict_QUALITY_GATE_VERDICT_UNDECIDED, pendingGate.GetVerdict())
+	require.Len(t, pendingGate.GetChecks(), 1, "only the blocking check is the gate's business")
+	require.Equal(t, v1pb.QualityGateOutcome_QUALITY_GATE_OUTCOME_UNDECIDED, pendingGate.GetChecks()[0].GetOutcome())
+	require.Nil(t, pendingGate.GetChecks()[0].GetFinishTime(), "a check that never ran reports no evidence")
+
+	// Run both. Both fail; only one of them may block.
+	executions := fixture.runRules(t, blocking.GetName(), warnOnly.GetName())
+	for _, execution := range executions {
+		finished := fixture.waitForCompletedExecution(t, execution.GetName())
+		require.Equal(t, v1pb.QualityStatus_QUALITY_STATUS_FAIL, finished.GetOutcome(),
+			"1000 required rows against a one-row fixture")
+	}
+
+	blocked := gate()
+	require.Equal(t, v1pb.QualityGateVerdict_QUALITY_GATE_VERDICT_BLOCKED, blocked.GetVerdict())
+	require.Equal(t, int32(1), blocked.GetBlockingCheckCount())
+	check := blocked.GetChecks()[0]
+	require.Equal(t, blocking.GetName(), check.GetRule())
+	require.Equal(t, v1pb.QualityGateOutcome_QUALITY_GATE_OUTCOME_FAIL, check.GetOutcome())
+	require.Equal(t, v1pb.QualityStatus_QUALITY_STATUS_FAIL, check.GetStatus())
+	require.False(t, check.GetStale())
+	require.NotNil(t, check.GetFinishTime())
+
+	// Pausing the blocker cannot make the target pass: a control switched off for a
+	// migration is not a control that passed.
+	_, err = fixture.dataQuality.UpdateQualityRule(fixture.ctx, withToken(token(), &v1pb.UpdateQualityRuleRequest{
+		Rule: &v1pb.QualityRule{
+			Name:     blocking.GetName(),
+			Revision: updated.Msg.GetRevision(),
+			State:    v1pb.QualityRuleState_QUALITY_RULE_STATE_PAUSED,
+		},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"state"}},
+	}))
+	require.NoError(t, err)
+
+	paused := gate()
+	require.Equal(t, v1pb.QualityGateVerdict_QUALITY_GATE_VERDICT_UNDECIDED, paused.GetVerdict())
+	require.True(t, paused.GetChecks()[0].GetPaused())
+	require.Equal(t, v1pb.QualityGateOutcome_QUALITY_GATE_OUTCOME_UNDECIDED, paused.GetChecks()[0].GetOutcome())
+
+	// Back to warn-only on both checks: the failures stay on the record, but nothing
+	// gates the target any more, and that is an undecided target rather than a pass.
+	_, err = fixture.dataQuality.UpdateQualityRule(fixture.ctx, withToken(token(), &v1pb.UpdateQualityRuleRequest{
+		Rule: &v1pb.QualityRule{
+			Name:        blocking.GetName(),
+			Revision:    updated.Msg.GetRevision(),
+			State:       v1pb.QualityRuleState_QUALITY_RULE_STATE_ENABLED,
+			Enforcement: v1pb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_WARN_ONLY,
+		},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"state", "enforcement"}},
+	}))
+	require.NoError(t, err)
+
+	ungated := gate()
+	require.Equal(t, v1pb.QualityGateVerdict_QUALITY_GATE_VERDICT_UNDECIDED, ungated.GetVerdict())
+	require.Zero(t, ungated.GetBlockingCheckCount())
+	require.Empty(t, ungated.GetChecks())
+
+	// A GUID the registry does not know is an error, not a vacuous pass: a typo in a
+	// pipeline definition has to fail loudly.
+	_, err = fixture.dataQuality.GetQualityGate(fixture.ctx, withToken(token(), &v1pb.GetQualityGateRequest{
+		Parent:      "workspaces/-",
+		TargetGuids: []string{"no-such-instance;db;table"},
+	}))
+	require.Error(t, err)
+	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+
+	_, err = fixture.dataQuality.GetQualityGate(fixture.ctx, withToken(token(), &v1pb.GetQualityGateRequest{
+		Parent: "workspaces/-",
+	}))
+	require.Error(t, err, "a gate over no target asks nothing and must be refused")
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+}
+
 // TestDataQualityBatchUpdateRulesRealServerIntegration applies one edit to many
 // rules and proves the per-item contract: the envelope is validated before any
 // item is attempted, a stale revision or an unknown rule fails on its own, and a
