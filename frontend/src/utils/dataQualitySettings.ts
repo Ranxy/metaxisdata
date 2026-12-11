@@ -4,6 +4,7 @@ import {
   type DataQualitySetting,
   DataQualitySettingSchema,
   DayOfWeek,
+  QualityBaselineSensitivity,
   QualityDigestSettingSchema,
 } from "@/types/proto-es/v1/setting_service_pb";
 import {
@@ -26,6 +27,10 @@ import {
  */
 
 export const FAILURE_SAMPLE_LIMIT_MAX = 100;
+/** The learned-baseline bounds the server enforces. */
+export const BASELINE_WINDOW_DAYS_MAX = 90;
+export const BASELINE_MIN_SAMPLES_FLOOR = 3;
+export const BASELINE_MIN_SAMPLES_MAX = 500;
 export const MAX_COLUMNS_PER_ANALYSIS_MAX = 200;
 export const DAILY_LLM_ANALYSIS_LIMIT_MAX = 1_000_000;
 export const MAX_DAILY_COLUMN_ANALYSIS_LIMIT = 1_000_000;
@@ -118,6 +123,12 @@ export interface DataQualitySettingsForm {
   agentFileDailyMiB: string;
   /** Reports an agent may publish per day; blank/0 means the server default (10). */
   agentReportDailyCount: string;
+  /** The default sensitivity a learned-baseline check inherits. */
+  baselineSensitivity: QualityBaselineSensitivity;
+  /** The default observation window in days; blank/0 means the server default (14). */
+  baselineWindowDays: string;
+  /** The default minimum observation count; blank/0 means the server default (7). */
+  baselineMinSamples: string;
   /** The daily report byte budget in MiB; blank/0 means the default (32 MiB). */
   agentReportDailyMiB: string;
   sendSampleValuesToLlm: boolean;
@@ -163,6 +174,11 @@ export function settingsToForm(
     agentFileDailyFileLimit: numberToInput(setting?.agentFileDailyFileLimit),
     agentFileDailyMiB: bytesToMiBInput(setting?.agentFileDailyByteLimit),
     agentReportDailyCount: numberToInput(setting?.agentReportDailyCount),
+    baselineSensitivity:
+      setting?.defaultBaselineSensitivity ??
+      QualityBaselineSensitivity.UNSPECIFIED,
+    baselineWindowDays: numberToInput(setting?.defaultBaselineWindowDays),
+    baselineMinSamples: numberToInput(setting?.defaultBaselineMinSamples),
     agentReportDailyMiB: bytesToMiBInput(setting?.agentReportDailyBytes),
     sendSampleValuesToLlm: setting?.sendSampleValuesToLlm ?? false,
     // A blank zone is UTC; the field shows that only as a placeholder so an
@@ -208,6 +224,9 @@ export function formToSetting(
     agentFileDailyFileLimit: inputToInt(form.agentFileDailyFileLimit) ?? 0,
     agentFileDailyByteLimit: mibInputToBytes(form.agentFileDailyMiB),
     agentReportDailyCount: inputToInt(form.agentReportDailyCount) ?? 0,
+    defaultBaselineSensitivity: form.baselineSensitivity,
+    defaultBaselineWindowDays: inputToInt(form.baselineWindowDays) ?? 0,
+    defaultBaselineMinSamples: inputToInt(form.baselineMinSamples) ?? 0,
     agentReportDailyBytes: mibInputToBytes(form.agentReportDailyMiB),
     sendSampleValuesToLlm: form.sendSampleValuesToLlm,
     reportPublicLinksEnabled: form.reportPublicLinksEnabled,
@@ -264,6 +283,31 @@ export function validateSettingsForm(
   );
   if (sampleLimit === "invalid") {
     issue("failureSampleLimitInvalid", { max: FAILURE_SAMPLE_LIMIT_MAX });
+  }
+  const windowDays = checkRange(
+    form.baselineWindowDays,
+    0,
+    BASELINE_WINDOW_DAYS_MAX
+  );
+  if (windowDays === "invalid") {
+    issue("baselineWindowDaysInvalid", { max: BASELINE_WINDOW_DAYS_MAX });
+  }
+  const minSamples = checkRange(
+    form.baselineMinSamples,
+    0,
+    BASELINE_MIN_SAMPLES_MAX
+  );
+  const minSamplesValue = inputToInt(form.baselineMinSamples) ?? 0;
+  if (
+    minSamples === "invalid" ||
+    (minSamples === "valid" &&
+      minSamplesValue > 0 &&
+      minSamplesValue < BASELINE_MIN_SAMPLES_FLOOR)
+  ) {
+    issue("baselineMinSamplesInvalid", {
+      min: BASELINE_MIN_SAMPLES_FLOOR,
+      max: BASELINE_MIN_SAMPLES_MAX,
+    });
   }
   const schedule = scheduleMinutes(form.defaultSchedule);
   if (

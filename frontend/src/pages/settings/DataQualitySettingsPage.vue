@@ -307,6 +307,57 @@
               :hint="t('dataQualitySettings.checkTimeZoneHint')"
               placeholder="Asia/Shanghai"
             />
+
+            <!-- What a check that learns its bounds inherits. Each check may
+                 narrow these; the workspace value is only the starting point. -->
+            <div class="space-y-3">
+              <div class="space-y-1">
+                <Label>{{ t("dataQualitySettings.baselineSection") }}</Label>
+                <p class="text-sm text-muted-foreground">
+                  {{ t("dataQualitySettings.baselineSectionHint") }}
+                </p>
+              </div>
+              <div class="grid max-w-xs gap-4">
+                <div class="flex flex-col gap-1.5">
+                  <Label for="dq-setting-baseline-sensitivity">
+                    {{ t("dataQualitySettings.baselineSensitivity") }}
+                  </Label>
+                  <Select
+                    v-model="baselineSensitivityModel"
+                    :disabled="!canUpdate"
+                  >
+                    <SelectTrigger id="dq-setting-baseline-sensitivity">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem
+                        v-for="option in baselineSensitivityOptions"
+                        :key="option.value"
+                        :value="String(option.value)"
+                      >
+                        {{ t(option.key) }}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <FormField
+                  id="dq-setting-baseline-window"
+                  v-model="form.baselineWindowDays"
+                  type="number"
+                  :disabled="!canUpdate"
+                  :label="t('dataQualitySettings.baselineWindowDays')"
+                  :hint="t('dataQualitySettings.baselineWindowDaysHint')"
+                />
+                <FormField
+                  id="dq-setting-baseline-samples"
+                  v-model="form.baselineMinSamples"
+                  type="number"
+                  :disabled="!canUpdate"
+                  :label="t('dataQualitySettings.baselineMinSamples')"
+                  :hint="t('dataQualitySettings.baselineMinSamplesHint')"
+                />
+              </div>
+            </div>
           </CardContent>
         </Card>
 
@@ -914,7 +965,10 @@ import {
   QualityCodeTableSchema,
   type QualityLLMUsage,
 } from "@/types/proto-es/v1/data_quality_service_pb";
-import { DayOfWeek } from "@/types/proto-es/v1/setting_service_pb";
+import {
+  DayOfWeek,
+  QualityBaselineSensitivity,
+} from "@/types/proto-es/v1/setting_service_pb";
 import { formatRowCount } from "@/utils/dataQuality";
 import type { ScheduleUnit } from "@/utils/dataQualityForm";
 import {
@@ -949,6 +1003,37 @@ const { formatError } = useErrorMessage();
 const authStore = useAuthStore();
 
 const form = ref<DataQualitySettingsForm>(settingsToForm(undefined));
+
+/** The learned-baseline defaults a check with no policy of its own inherits. */
+// UNSPECIFIED is not offered: the workspace value is the fallback itself, and
+// the server reads an unset one as STANDARD, so the select shows STANDARD.
+const baselineSensitivityOptions = [
+  {
+    value: QualityBaselineSensitivity.LOOSE,
+    key: "dataQuality.baselineSensitivity.loose",
+  },
+  {
+    value: QualityBaselineSensitivity.STANDARD,
+    key: "dataQuality.baselineSensitivity.standard",
+  },
+  {
+    value: QualityBaselineSensitivity.STRICT,
+    key: "dataQuality.baselineSensitivity.strict",
+  },
+];
+const baselineSensitivityModel = computed({
+  get: () =>
+    String(
+      form.value.baselineSensitivity === QualityBaselineSensitivity.UNSPECIFIED
+        ? QualityBaselineSensitivity.STANDARD
+        : form.value.baselineSensitivity
+    ),
+  set: (value: string) => {
+    form.value.baselineSensitivity = Number(
+      value
+    ) as QualityBaselineSensitivity;
+  },
+});
 /**
  * These two agent switches share the `data_quality` message this page replaces
  * on save. The runner switch is owned by the agents settings page, so keep the

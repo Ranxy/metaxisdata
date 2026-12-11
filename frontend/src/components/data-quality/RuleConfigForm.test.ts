@@ -8,10 +8,12 @@ import {
   QualityAggregateFunction,
   QualityRuleType,
   QualityThresholdMetric,
+  QualityThresholdMode,
 } from "@/types/proto-es/v1/data_quality_service_pb";
 import { MetaType } from "@/types/proto-es/v1/database_service_pb";
 import { UserSchema } from "@/types/proto-es/v1/user_service_pb";
 import {
+  emptyBaselineForm,
   emptyConfig,
   type RuleConfigForm as RuleConfigState,
 } from "@/utils/dataQualityForm";
@@ -50,6 +52,8 @@ function mountForm(
       ruleType,
       modelValue: { ...emptyConfig(), ...config },
       thresholdMetric: QualityThresholdMetric.COUNT,
+      thresholdMode: QualityThresholdMode.STATIC,
+      baseline: emptyBaselineForm(),
     },
     global: {
       plugins: [i18n, pinia],
@@ -167,6 +171,8 @@ describe("RuleConfigForm", () => {
           ruleType: QualityRuleType.SCHEMA_DRIFT,
           modelValue: model,
           thresholdMetric: QualityThresholdMetric.COUNT,
+          thresholdMode: QualityThresholdMode.STATIC,
+          baseline: emptyBaselineForm(),
           columnDetails: TARGET_COLUMNS,
         },
         global: { plugins: [i18n] },

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   DataQualitySettingSchema,
   DayOfWeek,
+  QualityBaselineSensitivity,
   QualityDigestSettingSchema,
 } from "@/types/proto-es/v1/setting_service_pb";
 import {
@@ -54,6 +55,9 @@ function baseForm(
     agentFileDailyMiB: "",
     agentReportDailyCount: "",
     agentReportDailyMiB: "",
+    baselineSensitivity: QualityBaselineSensitivity.UNSPECIFIED,
+    baselineWindowDays: "",
+    baselineMinSamples: "",
     sendSampleValuesToLlm: false,
     checkTimeZone: "",
     reportPublicLinksEnabled: false,
@@ -120,6 +124,10 @@ describe("settingsToForm", () => {
       reportPublicLinksEnabled: false,
       agentReportDailyCount: "",
       agentReportDailyMiB: "",
+      // No learned-bounds default stored: every field stays at "server default".
+      baselineSensitivity: QualityBaselineSensitivity.UNSPECIFIED,
+      baselineWindowDays: "",
+      baselineMinSamples: "",
       // No digest stored yet: show the schedule the server resolves instead.
       weeklyDigest: {
         enabled: false,

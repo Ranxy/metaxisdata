@@ -1,5 +1,5 @@
 <template>
-  <template v-if="ruleType === QualityRuleType.ROW_COUNT">
+  <template v-if="!thresholdsHidden && ruleType === QualityRuleType.ROW_COUNT">
     <div class="grid gap-4 sm:grid-cols-2">
       <FormField
         v-model="config.minRows"
@@ -46,7 +46,7 @@
     </div>
   </template>
   <div
-    v-else
+    v-else-if="!thresholdsHidden"
     class="grid gap-4 sm:grid-cols-2"
   >
     <FormField

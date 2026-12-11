@@ -28,7 +28,7 @@
     </div>
   </div>
   <div
-    v-if="config.nullMetric === 'count'"
+    v-if="!thresholdsHidden && config.nullMetric === 'count'"
     class="grid gap-4 sm:grid-cols-2"
   >
     <FormField
@@ -49,7 +49,7 @@
     />
   </div>
   <div
-    v-else
+    v-else-if="!thresholdsHidden"
     class="grid gap-4 sm:grid-cols-2"
   >
     <FormField

@@ -43,7 +43,8 @@ the target's next run; use **Run now** to check it immediately. A check's **Run 
 run cadence](#check-run-cadence).
 - **Thresholds**: a count-type check compares failed rows (or their percentage) with a warning and a failure level; an aggregate
 compares its value with a range; freshness compares the lag in seconds. Custom SQL always counts failed rows, and a standard-code
-check's percentage is over the rows its sample read.
+check's percentage is over the rows its sample read. A check may learn its bounds from its own history instead of carrying fixed
+ones — see [Automatic bounds](#automatic-bounds).
 - **Empty data**: by default a query that returns nothing is `NOT_EVALUATED`, not a pass. Choose pass or fail per check if that is the
 intent; row count, custom SQL and schema drift always produce a value, so the setting does not apply to them. An empty standard-code
 sample follows the same setting.
@@ -83,6 +84,53 @@ count change and schema drift checks, and while the type or unit differs from th
 
 **Recommend checks** drafts checks from the columns' stored profiles with no model needed; the drafts join the suggestions queue and
 nothing runs until a person creates the check (see [Profiles, labels and suggestions](#profiles-labels-and-suggestions)).
+
+## Automatic bounds
+
+A bound a person types is a guess that ages. A table that grows, a business with a busy season and a pipeline that changes all
+move the right number, and a fixed bound then fails for the wrong reason until somebody raises it — or stops noticing it. A check
+may therefore **learn** its bounds from the results it already recorded. The mode is per check and defaults to the fixed bounds, so
+nothing saved before this existed changes behavior.
+
+**The arithmetic is robust, not fitted.** The center is the median of the recent observations and the spread is the median
+absolute deviation, so one catastrophic result moves nothing: a mean and a standard deviation would let it widen the bound for
+days afterwards. Three sensitivities set the multiples of that spread, the fail multiple being the looser one, and a workspace
+default fills in whatever policy a check does not set.
+
+**The window has a floor.** A window with no spread at all — a table whose row count never changes — would put the bound exactly
+on the center, so anything at all would fail. Each unit therefore has a smallest deviation it treats as real: one row, a tenth of
+a percentage point, a minute, or one percent of the center. A check whose history is all zeros keeps zero tolerance instead: the
+first violation is the signal, exactly as a fixed threshold of zero says.
+
+**The bound is learned in the unit the check judges in.** A percentage check learns percentages, a count check learns counts, and
+a row count learns the count. That unit is the one the observed-value trend plots, so the band drawn on a check's chart and the
+number its verdict compared are the same number. The bound is recorded on each execution with its median, deviation, sample
+count, window and sensitivity, so a historical verdict stays explainable after the history moved on.
+
+**A history that is too short judges nothing.** Below the minimum observation count the check reports `NOT_EVALUATED` rather than
+passing: a check whose bound has not been learned has verified nothing, and a pass would claim the data was measured against a
+criterion that does not exist. The editor says how many observations are still missing.
+
+**Only comparable observations count.** A sampled or truncated execution measured part of the relation and is left out, and so is
+anything that reached no verdict. A check that starts filtering its rows, watching another column or switching its threshold unit
+measures something else, so its older results are not a baseline for it — otherwise a legitimate change would fail every run until
+the window rolled over. Editing a bound, renaming the check, or switching where the bound comes from measures nothing new, so that
+history survives and the switch takes effect on the next run. **Start over** ignores everything recorded before the moment it is
+set, for a dataset that legitimately no longer resembles its history.
+
+**Which checks can learn one.** Every type whose verdict compares a number can, with four exceptions: a row count change already
+compares two observations, schema drift and segment checks observe a column list and a set rather than a scalar, and a cross-table
+reconciliation already carries a tolerance of its own that a learned bound would compound. A one-sided type (a violation count, a
+staleness lag) only bounds its upper side; a row count and an aggregate bound both sides, which is what catches a volume drop. A
+check that learns its bounds carries none of its own, so its fixed values are neither required nor read — they are kept for the
+switch back.
+
+**Refusals.** A fixed-bounds check that carries learned settings, a learned-bounds check on a type that cannot learn one, a
+direction its type cannot honor, and a window or minimum outside the accepted range are refused when the check is saved.
+
+**Replay under a proposed bound.** Re-judging a check's recent runs against a different definition walks the series forward: each
+run is judged against the history that preceded it, because that is the only ordering in which a learned bound existed. A
+proposal whose history is too short to learn any bound proved nothing, so it is reported as unverifiable rather than as safe.
 
 ### Check run cadence
 
@@ -477,7 +525,9 @@ sample rows.
 
 Settings → Data Quality controls the model-analysis switch and the provider profile and model the analyses use (both empty means the
 first enabled model of the first enabled profile; one without the other is not accepted), failure-sample storage and count (20 by
-default, at most 100), the **check time zone** (IANA name, empty = UTC) used to resolve time variables in filters and custom SQL and a
+default, at most 100), the **learned-bounds defaults** every check inherits (sensitivity, observation window and minimum
+observation count — see [Automatic bounds](#automatic-bounds)), the **check time zone** (IANA name, empty = UTC) used to resolve
+time variables in filters and custom SQL and a
 cron schedule saved without a zone, the default schedule a target starts with, the daily execution ceiling (only scheduled scans pause
 at it — **Run now** still works), the daily AI analysis ceiling (L1+L2, default 10,000), the concurrent LLM calls (default 8, range
 1–64), whether raw sample values may be sent to the model, and the **weekly digest** schedule. A read-only **Today's AI usage** card

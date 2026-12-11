@@ -11,6 +11,7 @@
       @update:model-value="(value) => (config.timestampColumn = String(value))"
     />
     <FormField
+      v-if="!thresholdsHidden"
       v-model="config.maxLagSeconds"
       :id="fieldId('maxLagSeconds')"
       :required="requiredFor(ruleType, 'maxLagSeconds')"
@@ -20,6 +21,7 @@
       :hint="t('dataQuality.editor.secondsHint')"
     />
     <FormField
+      v-if="!thresholdsHidden"
       v-model="config.warnLagSeconds"
       :id="fieldId('warnLagSeconds')"
       :required="requiredFor(ruleType, 'warnLagSeconds')"

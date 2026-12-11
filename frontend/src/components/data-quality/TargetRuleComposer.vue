@@ -353,6 +353,8 @@
               <RuleConfigForm
                 v-model="form.config"
                 v-model:threshold-metric="form.thresholdMetric"
+                v-model:threshold-mode="form.thresholdMode"
+                v-model:baseline="form.baseline"
                 :rule-type="form.ruleType"
                 :column-details="columns"
               />
