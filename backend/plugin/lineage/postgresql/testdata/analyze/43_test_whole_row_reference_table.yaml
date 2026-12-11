@@ -159,3 +159,30 @@ cases:
           relation_type: direct
           has_transform: false
           is_temp: true
+
+    # PostgreSQL stores a whole-row reference as a cast of a star. That spelling is
+    # what a view body reaches the analyzer as, and it answered with no edge and no
+    # diagnostic: a star nested in an expression was dropped rather than read as the
+    # row. The answer has to be the written form's.
+    - name: the stored spelling of a whole-row reference reads the same row
+      sql: SELECT o.*::e2e_ods.orders AS order_row FROM e2e_ods.orders o
+      catalog:
+        schemas:
+            e2e_ods:
+                orders:
+                    - order_id
+                    - order_no
+      expected_edges:
+        # The cast the stored spelling carries is recorded as a transformation, so the
+        # edge is indirect where the written form's is direct. The row it reads is the same.
+        - from_table: orders
+          from_field: '*'
+          to_table: __result__
+          to_field: order_row
+          relation_type: indirect
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: FUNCTION
+              function_name: CAST
+              expression: o.*::e2e_ods.orders
