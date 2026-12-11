@@ -112,6 +112,9 @@ func identifierOf(ref *nodes.ColumnRef) scope.ColumnRef {
 // Lists of String nodes whose Loc is not set, so the name is read from the node and
 // never from the source; a pivot's lists hold ColumnRefs, which the grammar accepts a
 // multi-part name in, and only their column part names the column.
+//
+// The WITH schema OPENJSON and OPENXML declare their columns with is a list of a
+// third kind, RowsetColumnDef; rowsetSchemaColumns reads that one.
 func columnList(list *nodes.List) []string {
 	if list == nil {
 		return nil
@@ -133,6 +136,23 @@ func columnList(list *nodes.List) []string {
 		}
 	}
 	return out
+}
+
+// rowsetSchemaColumns reads the column names the WITH schema of OPENJSON or OPENXML
+// declares, and reports whether the list is that schema at all. It shares the
+// AliasedTableRef.Columns field with an alias column list, whose items are String
+// nodes, so the RowsetColumnDef item is what tells the two shapes apart.
+func rowsetSchemaColumns(list *nodes.List) ([]string, bool) {
+	if list == nil {
+		return nil, false
+	}
+	var names []string
+	for _, item := range list.Items {
+		if def, ok := item.(*nodes.RowsetColumnDef); ok && def != nil && def.Name != "" {
+			names = append(names, def.Name)
+		}
+	}
+	return names, len(names) > 0
 }
 
 // ---------------------------------------------------------------------------

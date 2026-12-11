@@ -375,7 +375,7 @@ func (a *Analyzer) processTableExpr(te nodes.Node) {
 	case *nodes.ValuesClause:
 		a.processInlineValues(t, "values", nil)
 	case *nodes.FuncCallExpr:
-		a.processTableFunction(t, "", nil)
+		a.processTableFunction(t, "", nil, nil)
 	case *nodes.PivotExpr:
 		a.processPivot(t, "")
 	case *nodes.UnpivotExpr:
@@ -414,7 +414,7 @@ func (a *Analyzer) processAliasedTableRef(alias *nodes.AliasedTableRef) {
 		}
 		a.addBaseTable(inner)
 	case *nodes.FuncCallExpr:
-		a.processTableFunction(inner, name, columns)
+		a.processTableFunction(inner, name, alias.Columns, alias.WithTable)
 	case *nodes.ValuesClause:
 		a.processInlineValues(inner, name, columns)
 	case *nodes.PivotExpr:
@@ -730,7 +730,15 @@ func (a *Analyzer) processDerivedTable(sub *nodes.SubqueryExpr, alias string, de
 // processTableFunction registers a table-valued function as a query-local relation.
 // The function names no stored relation, but its arguments are what it builds its
 // rows from, so the columns they read are the sources of its columns.
-func (a *Analyzer) processTableFunction(call *nodes.FuncCallExpr, alias string, declared []string) {
+//
+// The columns the relation exposes are the ones the statement declares: an alias
+// column list renames them, and the WITH schema of OPENJSON and OPENXML declares them.
+// A rowset function declares its columns over the document it is given, so that one
+// argument is every declared column's source — the path beside it selects what is read
+// rather than contributing a value. A document the analysis cannot follow, such as a
+// variable, leaves those columns no source at all; that is reported, because the
+// declared columns would otherwise be an empty result indistinguishable from no lineage.
+func (a *Analyzer) processTableFunction(call *nodes.FuncCallExpr, alias string, declared *nodes.List, withTable *nodes.TableRef) {
 	if call == nil {
 		return
 	}
@@ -741,16 +749,42 @@ func (a *Analyzer) processTableFunction(call *nodes.FuncCallExpr, alias string, 
 	if alias == "" {
 		return
 	}
-	columns := declared
+
+	columns, rowset := rowsetSchemaColumns(declared)
+	if withTable != nil {
+		// An OPENXML rowset can take a stored table's schema instead of declaring one.
+		// That table names the columns but is not where their values come from, so it is
+		// never recorded as their source.
+		columns, rowset = a.openXMLSchemaColumns(withTable), true
+	}
+	if !rowset {
+		columns = columnList(declared)
+		if len(columns) == 0 {
+			columns = []string{name}
+		}
+	}
 	if len(columns) == 0 {
-		columns = []string{name}
+		// The schema table could not be described, which the lookup already reported.
+		return
 	}
 
+	arguments := listNodes(call.Args)
+	if rowset && len(arguments) > 1 {
+		arguments = arguments[:1]
+	}
 	sp := a.currentScope()
 	var sources []scope.ColumnRef
-	for _, argument := range listNodes(call.Args) {
+	for _, argument := range arguments {
 		sources = append(sources, a.extractColumnsFromNode(argument, sp)...)
 	}
+	if rowset && len(sources) == 0 {
+		document := ""
+		if len(arguments) > 0 {
+			document = a.exprTextOf(arguments[0])
+		}
+		a.diagnostics.NotModelled("a rowset function's document", document)
+	}
+
 	lineage := make([]model.ColumnRelation, 0, len(columns)*len(sources))
 	for _, column := range columns {
 		for _, source := range sources {
@@ -777,6 +811,26 @@ func (a *Analyzer) processTableFunction(call *nodes.FuncCallExpr, alias string, 
 	tableRef := &scope.TableRef{Table: alias, Alias: alias, IsSubquery: true, Lineage: lineage}
 	scope.AttachTempColumnLookup(tableRef, columns)
 	sp.AddTable(tableRef)
+}
+
+// openXMLSchemaColumns reads the columns an OPENXML rowset takes from a stored table's
+// schema. The table names the columns; the document the call is given is where their
+// values come from, which is why the table is read for its column list alone.
+func (a *Analyzer) openXMLSchemaColumns(withTable *nodes.TableRef) []string {
+	if !a.databaseMatches(withTable.Database) {
+		a.diagnostics.UnresolvedQualifier("an OPENXML rowset's schema table", objectName(withTable.Database, withTable.Schema, withTable.Object))
+		return nil
+	}
+	meta := a.catalogTable(&scope.TableRef{Schema: withTable.Schema, Table: withTable.Object})
+	if meta == nil {
+		a.diagnostics.NotModelled("a table the registry cannot describe", objectName(withTable.Schema, withTable.Object))
+		return nil
+	}
+	names := make([]string, 0, len(meta.Columns))
+	for _, column := range meta.Columns {
+		names = append(names, column.Name)
+	}
+	return names
 }
 
 // processInlineValues registers an inline table — `(VALUES (…), (…)) v (x)` — as a
@@ -911,7 +965,15 @@ func (a *Analyzer) processPivot(pivot *nodes.PivotExpr, alias string) {
 
 	// A grouping column's value is carried through unchanged, so its edge has no
 	// transformation: calling it an aggregate would say the value was computed.
-	grouping, groupingLineage := a.pivotGroupingColumns(pivot, alias, sourceScope.Tables(), values, sourceScope)
+	consumed := make(map[string]struct{}, len(values)+len(sources)+1)
+	consumed[strings.ToLower(identifierOf(pivot.ForCol).Column)] = struct{}{}
+	for _, source := range sources {
+		consumed[strings.ToLower(source.Column)] = struct{}{}
+	}
+	for _, value := range values {
+		consumed[strings.ToLower(value)] = struct{}{}
+	}
+	grouping, groupingLineage := a.carriedThroughColumns(alias, sourceScope.Tables(), consumed, sourceScope)
 	lineage = append(lineage, groupingLineage...)
 
 	// The rows a pivot emits are shaped by the predicates that shaped its source's rows, so
@@ -924,20 +986,13 @@ func (a *Analyzer) processPivot(pivot *nodes.PivotExpr, alias string) {
 	a.currentScope().AddTable(tableRef)
 }
 
-// pivotGroupingColumns lists the source columns a pivot carries through, and the lineage that
-// says so. A column is carried through when neither the aggregate nor the FOR column consumes
-// it, and only a source whose column list the catalog knows can be enumerated: an unknown
-// relation contributes nothing rather than a guess.
-func (a *Analyzer) pivotGroupingColumns(pivot *nodes.PivotExpr, alias string, sourceRelations []*scope.TableRef, values []string, sp *scope.Scope) ([]string, []model.ColumnRelation) {
-	consumed := make(map[string]struct{}, len(values))
-	consumed[strings.ToLower(identifierOf(pivot.ForCol).Column)] = struct{}{}
-	for _, source := range a.extractColumnsFromNode(pivot.AggFunc, sp) {
-		consumed[strings.ToLower(source.Column)] = struct{}{}
-	}
-	for _, value := range values {
-		consumed[strings.ToLower(value)] = struct{}{}
-	}
-
+// carriedThroughColumns lists the source columns a PIVOT or an UNPIVOT carries through
+// as grouping columns, and the lineage that says so. A column is carried through when the
+// operation consumes no value of it: the aggregate's arguments, the FOR column and the
+// columns the operation builds itself are all consumed. Only a source whose column list the
+// catalog knows can be enumerated — an unknown relation contributes nothing rather than a
+// guess.
+func (a *Analyzer) carriedThroughColumns(alias string, sourceRelations []*scope.TableRef, consumed map[string]struct{}, sp *scope.Scope) ([]string, []model.ColumnRelation) {
 	var (
 		names   []string
 		lineage []model.ColumnRelation
@@ -971,7 +1026,9 @@ func (a *Analyzer) pivotGroupingColumns(pivot *nodes.PivotExpr, alias string, so
 
 // processUnpivot registers an UNPIVOT relation: every column in its IN list becomes a row
 // whose value column holds that column's value, so each of them is a source of the value
-// column and the pivot column is a name the statement itself constructs.
+// column and the pivot column is a name the statement itself constructs. The source
+// columns the statement does not unpivot are carried through as grouping columns, on the
+// same terms as a PIVOT's.
 //
 // The source is analyzed in a scope of its own, for the same reason a PIVOT's is: it is
 // internal to the relation being registered.
@@ -986,8 +1043,9 @@ func (a *Analyzer) processUnpivot(pivot *nodes.UnpivotExpr, alias string) {
 		alias = "unpivot"
 	}
 	valueCol := identifierOf(pivot.ValueCol).Column
+	forCol := identifierOf(pivot.ForCol).Column
 	columns := []string{valueCol}
-	if forCol := identifierOf(pivot.ForCol).Column; forCol != "" {
+	if forCol != "" {
 		columns = append(columns, forCol)
 	}
 	unpivoted := columnList(pivot.InCols)
@@ -1017,11 +1075,24 @@ func (a *Analyzer) processUnpivot(pivot *nodes.UnpivotExpr, alias string) {
 			))
 		}
 	}
+
+	// Every column the IN list does not consume keeps its value, so the relation exposes
+	// it beside the two columns it builds — the same grouping columns a PIVOT carries.
+	consumed := make(map[string]struct{}, len(unpivoted)+len(columns))
+	for _, name := range unpivoted {
+		consumed[strings.ToLower(name)] = struct{}{}
+	}
+	for _, name := range columns {
+		consumed[strings.ToLower(name)] = struct{}{}
+	}
+	grouping, groupingLineage := a.carriedThroughColumns(alias, sourceScope.Tables(), consumed, sourceScope)
+	lineage = append(lineage, groupingLineage...)
+
 	a.influences.Inherit(sourceScope, a.currentScope())
 	a.popScope()
 
 	tableRef := &scope.TableRef{Table: alias, Alias: alias, IsSubquery: true, Lineage: lineage}
-	scope.AttachTempColumnLookup(tableRef, columns)
+	scope.AttachTempColumnLookup(tableRef, append(grouping, columns...))
 	a.currentScope().AddTable(tableRef)
 }
 

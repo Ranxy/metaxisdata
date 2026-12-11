@@ -144,6 +144,10 @@ func Analyzable(engine storepb.Engine, text string) string {
 	// the engine accepts.
 	integerOperand := false
 	previous := ""
+	// typeLength is the parenthesis depth of a type's own parentheses, or -1 outside one.
+	// A length is part of the type rather than a value: `nvarchar(50)` and `decimal(18,2)`
+	// take an integer, and a string there is a syntax error every dialect answers.
+	typeLength := -1
 	depth := 0
 	// qualifyDepth is the parenthesis depth of the QUALIFY clause in effect, or -1 outside
 	// one. A nested query states its own, and the clause ends with the query it belongs to.
@@ -155,7 +159,10 @@ func Analyzable(engine storepb.Engine, text string) string {
 		raw := text[s.loc:s.end]
 		switch {
 		case isPlaceholder(raw):
-			if integerOperand || (engine == storepb.Engine_STARROCKS && qualifyDepth >= 0 && depth == qualifyDepth && isComparisonOperator(previous)) {
+			integerRequired := integerOperand ||
+				typeLength == depth ||
+				(engine == storepb.Engine_STARROCKS && qualifyDepth >= 0 && depth == qualifyDepth && isComparisonOperator(previous))
+			if integerRequired {
 				_, _ = b.WriteString(integerLiteral)
 			} else {
 				_, _ = b.WriteString(neutralLiteral)
@@ -166,12 +173,19 @@ func Analyzable(engine storepb.Engine, text string) string {
 			previous = raw
 		default:
 			_, _ = b.WriteString(raw)
+			prior := previous
 			integerOperand = integerOperandKeyword(raw)
 			previous = raw
 			switch raw {
 			case "(":
 				depth++
+				if typeName(prior) {
+					typeLength = depth
+				}
 			case ")":
+				if typeLength == depth {
+					typeLength = -1
+				}
 				depth--
 			default:
 			}
@@ -198,6 +212,26 @@ func Analyzable(engine storepb.Engine, text string) string {
 // StarRocks grammar takes as an integer literal: a string is a syntax error there.
 func integerOperandKeyword(raw string) bool {
 	return strings.EqualFold(raw, "LIMIT") || strings.EqualFold(raw, "OFFSET")
+}
+
+// typeName reports a token whose parentheses hold a type's length rather than a value:
+// `nvarchar(50)`, `decimal(18,2)`, `varchar(255)`. The set is the types the supported
+// engines share. A function that happens to be spelled like one (`DATE(x)` in MySQL) is
+// classified as a type there, and its argument then becomes an integer, which parses in a
+// call as well — the substitute only has to be something the grammar takes.
+func typeName(raw string) bool {
+	switch strings.ToLower(raw) {
+	case "int", "integer", "tinyint", "smallint", "mediumint", "bigint",
+		"decimal", "dec", "numeric", "fixed", "float", "double", "real",
+		"char", "varchar", "nchar", "nvarchar", "binary", "varbinary", "varbit", "bit",
+		"blob", "text", "ntext", "image", "json", "jsonb", "xml",
+		"date", "time", "timestamp", "datetime", "datetime2", "datetimeoffset",
+		"smalldatetime", "year", "interval", "money", "smallmoney",
+		"uniqueidentifier", "boolean", "bool", "uuid":
+		return true
+	default:
+		return false
+	}
 }
 
 // isComparisonOperator reports a binary comparison operator, which is what a StarRocks

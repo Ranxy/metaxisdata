@@ -86,6 +86,7 @@ var seamIdentifiers = []string{
 	"fileSourceMarker",
 	"insertCTEs",
 	"recoverStatement",
+	"recoverLeadingWith",
 	"updateCTEs",
 	"deleteCTEs",
 	"valuesQueryPrimary",

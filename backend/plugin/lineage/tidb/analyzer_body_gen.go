@@ -221,9 +221,11 @@ func (a *Analyzer) AnalyzeRelations() ([]model.ColumnRelation, error) {
 // processLeadingWith processes the WITH clause a DML statement carries, and
 // reports whether the statement can be analyzed. A dialect whose AST holds the
 // clause is analyzed normally. One whose AST does not has had the clause dropped by
-// its parser, and the CTE name would then be treated as a real table — a wrong edge
-// is worse than a reported gap, so such a statement is not analyzed. The note is
-// what keeps the skip from reading as "this statement has no lineage" (see
+// its parser, which makes the CTE name indistinguishable from a stored table — a
+// wrong edge is worse than a reported gap — so the clause is read back out of the
+// statement text first, and the statement is analyzed only once its CTEs are known.
+// The note stays for a shape that still cannot be read, because it is what keeps the
+// skip from reading as "this statement has no lineage" (see
 // .agents/docs/omni-upstream-defects.md).
 func (a *Analyzer) processLeadingWith(statement string, ctes []*nodes.CommonTableExpr) bool {
 	if len(ctes) == 0 {
@@ -237,6 +239,14 @@ func (a *Analyzer) processLeadingWith(statement string, ctes []*nodes.CommonTabl
 		return true
 	}
 	if !hasLeadingWith(a.sql) {
+		return true
+	}
+	// The statement parsed but its AST carries no CTE, which is what a grammar that reads
+	// the clause and then drops it leaves behind. A dialect that can read it back out of
+	// the statement text does so here; one that cannot — or whose engine does not run the
+	// shape — answers with nothing, and the statement keeps the reported gap.
+	if ctes = a.recoverLeadingWith(statement); len(ctes) > 0 {
+		a.processCTEs(ctes)
 		return true
 	}
 	a.diagnostics.NotModelled("WITH before "+statement,

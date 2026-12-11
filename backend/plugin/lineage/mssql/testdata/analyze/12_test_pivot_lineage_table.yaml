@@ -284,3 +284,49 @@ cases:
           transformations:
             - operation: PROJECT
               expression: UNPIVOT(x,y)
+    # UNPIVOT carries through the source columns its IN list does not consume, exactly as a
+    # PIVOT keeps its grouping columns. The statement never names them, so they are read from
+    # the source relation's column list — the catalog's or a defining query's — when it is
+    # known.
+    - name: unpivot grouping column read from the catalog
+      sql: SELECT u.id, u.val FROM t1 UNPIVOT (val FOR col IN (x, y)) AS u
+      catalog:
+        tables:
+          t1: [id, x, y]
+      expected_edges:
+        - from_table: t1
+          from_field: id
+          to_table: __result__
+          to_field: id
+          relation_type: direct
+          has_transform: false
+          is_temp: true
+        - from_table: t1
+          from_field: x
+          to_table: __result__
+          to_field: val
+          relation_type: indirect
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: PROJECT
+              expression: UNPIVOT(x,y)
+        - from_table: t1
+          from_field: y
+          to_table: __result__
+          to_field: val
+          relation_type: indirect
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: PROJECT
+              expression: UNPIVOT(x,y)
+    # The FOR column holds the name of a source column, not its value, so a reference to it
+    # has no value dependency to record. It is not a gap either: the statement builds the
+    # column, and the relation answers the name.
+    - name: unpivot for column carries no lineage
+      sql: SELECT u.col FROM t1 UNPIVOT (val FOR col IN (x, y)) AS u
+      catalog:
+        tables:
+          t1: [id, x, y]
+      expected_edges: []

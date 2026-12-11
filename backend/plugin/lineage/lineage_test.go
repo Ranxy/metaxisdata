@@ -158,11 +158,16 @@ func TestScriptParseErrorFailsWhole(t *testing.T) {
 // categories onto its own enum, so a caller can act on the cause instead of
 // parsing the server's sentence. The rendered text stays the contract the corpus
 // and the stored version message rely on.
+//
+// The shape is a leading WITH clause before an INSERT, which MySQL does not accept:
+// the grammar reads it and drops it, and the analyzer reports it rather than inventing
+// a table for the CTE name. The same clause before an UPDATE or a DELETE is recovered
+// from the statement text, so neither reports a gap any more.
 func TestPartialAnalysisReportsStructuredDiagnostics(t *testing.T) {
 	t.Parallel()
 
 	relations, err := analyzer.Analyze(context.Background(), storepb.Engine_MYSQL,
-		"SELECT id FROM a; WITH c AS (SELECT id FROM a) DELETE FROM dst WHERE id IN (SELECT id FROM c)")
+		"SELECT id FROM a; WITH c AS (SELECT id FROM a) INSERT INTO dst (id) SELECT id FROM c")
 	require.True(t, hasScriptEdge(relations, "a", "id", model.ResultTableName, "id"),
 		"the other statement's edge must survive: %s", testutil.FormatRelations(relations))
 
@@ -170,11 +175,11 @@ func TestPartialAnalysisReportsStructuredDiagnostics(t *testing.T) {
 	require.ErrorAs(t, err, &unsupported)
 	require.Len(t, unsupported.Diagnostics, 1)
 	require.Equal(t, model.DiagnosticNotModelled, unsupported.Diagnostics[0].Category)
-	require.Equal(t, "WITH before DELETE", unsupported.Diagnostics[0].Subject)
+	require.Equal(t, "WITH before INSERT", unsupported.Diagnostics[0].Subject)
 	require.Zero(t, unsupported.Diagnostics[0].Reference)
 	require.Contains(t, unsupported.Diagnostics[0].Detail, "drops the CTE")
 	require.Zero(t, unsupported.Omitted)
-	require.Contains(t, unsupported.Error(), "not modelled: WITH before DELETE")
+	require.Contains(t, unsupported.Error(), "not modelled: WITH before INSERT")
 }
 
 // hasScriptEdge reports whether an edge connects the two named columns.

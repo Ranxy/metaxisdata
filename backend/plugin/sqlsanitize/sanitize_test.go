@@ -285,3 +285,26 @@ func TestFingerprintIgnoresWhitespace(t *testing.T) {
 	require.Equal(t, tight.Fingerprint, loose.Fingerprint, "but the fingerprint does not")
 	require.Equal(t, tight.Canonical, loose.Canonical)
 }
+
+// TestAnalyzableGivesATypeLengthAnInteger pins a position that is part of a type rather
+// than a value. `nvarchar(50)` and `decimal(18,2)` take an integer, and a string there is
+// a syntax error on every dialect, so a type's parentheses were a position where
+// sanitizing made an analyzable statement unanalyzable — the one outcome the sanitizer
+// may not produce. SQL Server's rowset-function schema (`OPENJSON … WITH (…)`) is where
+// the application-SQL gate reached one.
+func TestAnalyzableGivesATypeLengthAnInteger(t *testing.T) {
+	t.Parallel()
+
+	require.Equal(t,
+		"SELECT j.a FROM t CROSS APPLY OPENJSON(t.j) WITH (a int '?', b nvarchar(0) '?') AS j",
+		Analyzable(storepb.Engine_MSSQL,
+			"SELECT j.a FROM t CROSS APPLY OPENJSON(t.j) WITH (a int ?, b nvarchar(?) ?) AS j"))
+	require.Equal(t,
+		"SELECT CAST(a AS decimal(0,0)) FROM t WHERE a = '?'",
+		Analyzable(storepb.Engine_MYSQL, "SELECT CAST(a AS decimal(?,?)) FROM t WHERE a = ?"))
+	// The parentheses of anything else still take a string: a function's argument and an
+	// IN list are values, not lengths.
+	require.Equal(t,
+		"SELECT COALESCE(a, '?') FROM t WHERE a IN ('?')",
+		Analyzable(storepb.Engine_POSTGRES, "SELECT COALESCE(a, ?) FROM t WHERE a IN (?)"))
+}

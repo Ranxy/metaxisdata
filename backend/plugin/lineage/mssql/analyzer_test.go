@@ -258,6 +258,56 @@ func TestAQueryLocalColumnWithNoSourceIsNotAGap(t *testing.T) {
 	require.Empty(t, relations)
 }
 
+// TestAnOpenXMLRowsetReportsTheDocumentItCannotFollow pins that the columns an OPENXML
+// rowset declares are the relation's, so a reference to one resolves, while the document
+// they are read from is a variable the statement cannot trace to a column. Neither the
+// variable nor the schema table — which only names the columns — may be recorded as their
+// source, and the note is what keeps that from reading as no lineage at all. The corpus
+// pins the edges; the exact note set is what the corpus cannot express, because a substring
+// still matches when an unresolved-reference note is added beside it.
+func TestAnOpenXMLRowsetReportsTheDocumentItCannotFollow(t *testing.T) {
+	t.Parallel()
+
+	cat := testutil.NewMemoryCatalogProvide()
+	cat.AddTable(&catalog.TableMeta{
+		ID:      model.ObjectIdentifier{Name: "other"},
+		Columns: []catalog.ColumnMeta{{Name: "id"}, {Name: "n"}},
+	})
+	for _, tc := range []struct {
+		name string
+		sql  string
+		want []model.Diagnostic
+	}{
+		{
+			name: "a declared column list",
+			sql:  "SELECT x.a FROM t CROSS APPLY OPENXML(@h, '/r') WITH (a int '@id') AS x",
+			want: []model.Diagnostic{{Category: model.DiagnosticNotModelled, Subject: "a rowset function's document", Detail: "@h"}},
+		},
+		{
+			name: "a table's schema",
+			sql:  "SELECT x.id FROM t CROSS APPLY OPENXML(@h, '/r') WITH other AS x",
+			want: []model.Diagnostic{{Category: model.DiagnosticNotModelled, Subject: "a rowset function's document", Detail: "@h"}},
+		},
+		{
+			name: "a schema table the registry cannot describe",
+			sql:  "SELECT x.id FROM t CROSS APPLY OPENXML(@h, '/r') WITH missing AS x",
+			want: []model.Diagnostic{
+				{Category: model.DiagnosticNotModelled, Subject: "a table the registry cannot describe", Detail: "missing"},
+				{Category: model.DiagnosticUnresolved, Subject: "an output column", Reference: "x.id"},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			relations, err := analyzeSQL(tc.sql, cat)
+			require.Empty(t, relations)
+			var unsupported *lineage.UnsupportedStatementError
+			require.ErrorAs(t, err, &unsupported)
+			require.ElementsMatch(t, tc.want, unsupported.Diagnostics)
+		})
+	}
+}
+
 // TestWithClauseBeforeEachDMLKindIsAnalyzed pins that a WITH clause in front of a
 // data-modification statement is analyzed with its definitions. The parser attaches the CTE
 // list to the DML statement, and every DML kind has to resolve its references through it; a

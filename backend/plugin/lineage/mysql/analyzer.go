@@ -135,11 +135,90 @@ func deleteCTEs(*nodes.DeleteStmt) []*nodes.CommonTableExpr {
 }
 
 // recoverStatement reports that no statement is recovered here. This grammar reads a
-// leading WITH clause before a DML statement and drops the clause from the AST, which
-// the traversal reports as a gap; a rewrite would gain nothing, because the statement
-// already parses.
+// leading WITH clause before a DML statement and drops the clause from the AST, but the
+// statement itself parses, so there is no parse error to recover from; the dropped clause
+// is read back by recoverLeadingWith instead.
 func (*Analyzer) recoverStatement() (*nodes.List, bool) {
 	return nil, false
+}
+
+// recoverLeadingWith reads a leading WITH clause the grammar accepted and then dropped.
+// InsertStmt, UpdateStmt and DeleteStmt carry no field for the clause
+// (.agents/docs/omni-upstream-defects.md item 4), so the statement parses with its CTEs
+// gone, and reading the CTE names as stored tables would emit edges for relations the
+// statement never reads. The clause is therefore read out of the statement text, and the
+// statement is analyzed only once its CTEs are known.
+//
+// The recovered nodes are the clause's own parse. a.sql[:head] is byte-identical to the
+// statement, and the query the grammar needs after the clause is appended past every
+// recovered node, so each node keeps the offset it was written at: the expression text a
+// CTE body reports is still the text the statement holds, and no byte the statement keeps
+// has moved. The statement itself is not rewritten; it is analyzed as parsed.
+//
+// The recovery applies whole or not at all: a clause that does not hold on its own
+// returns nothing, and the statement keeps the reported gap rather than being analyzed
+// with part of its sources missing.
+//
+// `WITH … INSERT` is not this engine's syntax: MySQL takes the clause at the beginning of
+// SELECT, UPDATE and DELETE only, and an INSERT carries it immediately before its SELECT
+// (reference manual, WITH). This grammar is more permissive than the engine, so the shape
+// parses here and keeps the gap it already had rather than being modelled as a statement
+// the engine would run.
+func (a *Analyzer) recoverLeadingWith(statement string) []*nodes.CommonTableExpr {
+	if statement != "UPDATE" && statement != "DELETE" {
+		return nil
+	}
+	head, keyword, ok := leadingDMLHead(a.sql, a.tokens)
+	if !ok || !strings.EqualFold(keyword, statement) {
+		return nil
+	}
+	clause, err := parseStatement(a.sql[:head] + " SELECT 1")
+	if err != nil || clause.Len() != 1 {
+		return nil
+	}
+	query, ok := clause.Items[0].(*nodes.SelectStmt)
+	if !ok || len(query.CTEs) == 0 {
+		return nil
+	}
+	for _, cte := range query.CTEs {
+		loc := nodeLoc(cte)
+		if loc.Start < 0 || loc.Start >= loc.End || loc.End > head {
+			return nil
+		}
+	}
+	return query.CTEs
+}
+
+// leadingDMLHead returns the offset and spelling of the DML keyword that follows a
+// leading WITH clause, which is the first INSERT, UPDATE or DELETE standing outside every
+// parenthesis: inside one is a CTE body, and above them the clause only names CTEs and
+// separates them. A comment is not a token and a string literal or quoted identifier is
+// one token of its own, so none of them can be read as the statement's head.
+func leadingDMLHead(sql string, tokens []mysqlparser.Token) (offset int, keyword string, ok bool) {
+	depth := 0
+	for _, token := range tokens {
+		text := tokenText(sql, token)
+		switch {
+		case text == "(":
+			depth++
+		case text == ")":
+			if depth > 0 {
+				depth--
+			}
+		case depth == 0 && (strings.EqualFold(text, "INSERT") || strings.EqualFold(text, "UPDATE") || strings.EqualFold(text, "DELETE")):
+			return token.Loc, text, true
+		default:
+		}
+	}
+	return 0, "", false
+}
+
+// tokenText is a token's source text.
+func tokenText(sql string, token mysqlparser.Token) string {
+	if token.Loc < 0 || token.End > len(sql) || token.Loc > token.End {
+		return ""
+	}
+	return sql[token.Loc:token.End]
 }
 
 // The line below separates this dialect's header from the traversal the MySQL
@@ -346,9 +425,11 @@ func (a *Analyzer) AnalyzeRelations() ([]model.ColumnRelation, error) {
 // processLeadingWith processes the WITH clause a DML statement carries, and
 // reports whether the statement can be analyzed. A dialect whose AST holds the
 // clause is analyzed normally. One whose AST does not has had the clause dropped by
-// its parser, and the CTE name would then be treated as a real table — a wrong edge
-// is worse than a reported gap, so such a statement is not analyzed. The note is
-// what keeps the skip from reading as "this statement has no lineage" (see
+// its parser, which makes the CTE name indistinguishable from a stored table — a
+// wrong edge is worse than a reported gap — so the clause is read back out of the
+// statement text first, and the statement is analyzed only once its CTEs are known.
+// The note stays for a shape that still cannot be read, because it is what keeps the
+// skip from reading as "this statement has no lineage" (see
 // .agents/docs/omni-upstream-defects.md).
 func (a *Analyzer) processLeadingWith(statement string, ctes []*nodes.CommonTableExpr) bool {
 	if len(ctes) == 0 {
@@ -362,6 +443,14 @@ func (a *Analyzer) processLeadingWith(statement string, ctes []*nodes.CommonTabl
 		return true
 	}
 	if !hasLeadingWith(a.sql) {
+		return true
+	}
+	// The statement parsed but its AST carries no CTE, which is what a grammar that reads
+	// the clause and then drops it leaves behind. A dialect that can read it back out of
+	// the statement text does so here; one that cannot — or whose engine does not run the
+	// shape — answers with nothing, and the statement keeps the reported gap.
+	if ctes = a.recoverLeadingWith(statement); len(ctes) > 0 {
+		a.processCTEs(ctes)
 		return true
 	}
 	a.diagnostics.NotModelled("WITH before "+statement,
