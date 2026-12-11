@@ -10,7 +10,10 @@
       :hint="t('dataQuality.editor.columnHint')"
       @update:model-value="(value) => (config.nullColumn = String(value))"
     />
-    <div class="flex flex-col gap-1.5">
+    <div
+      v-if="!thresholdsHidden"
+      class="flex flex-col gap-1.5"
+    >
       <Label>{{ t("dataQuality.editor.nullMetric") }}</Label>
       <Select v-model="config.nullMetric">
         <SelectTrigger>

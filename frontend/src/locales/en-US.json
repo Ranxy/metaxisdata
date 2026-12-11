@@ -1927,6 +1927,8 @@
       "agentFileMaxUploadsPerWakeInvalid": "Enter a whole number between 0 and {max}, or leave it blank.",
       "agentReportDailyByteLimitInvalid": "Enter 0, or a size between {min} and {max} MiB.",
       "agentReportDailyCountInvalid": "Enter 0, or a number from 1 to {max}.",
+      "baselineMinSamplesInvalid": "The minimum result count must be 0 or between {min} and {max}.",
+      "baselineWindowDaysInvalid": "The window must be between 0 and {max} days.",
       "checkTimeZoneInvalid": "Enter a valid IANA time zone, for example Asia/Shanghai.",
       "dailyColumnAnalysisLimitInvalid": "Enter a whole number of analyses between 0 and {max}, or leave it blank.",
       "dailyExecutionLimitInvalid": "Enter a whole number of executions, or leave it blank.",

@@ -361,7 +361,7 @@
               <!-- Editing an existing check only: a new one has no history to
                    derive a threshold from. -->
               <QualityThresholdSuggestion
-                v-if="rule"
+                v-if="rule && form.thresholdMode !== QualityThresholdMode.BASELINE"
                 :rule="rule"
                 :rule-type="form.ruleType"
                 :threshold-metric="form.thresholdMetric"
@@ -665,6 +665,7 @@ import {
   QualitySeverity,
   type QualitySuggestion,
   QualityThresholdMetric,
+  QualityThresholdMode,
   type QualityThresholdSuggestion as QualityThresholdSuggestionMessage,
 } from "@/types/proto-es/v1/data_quality_service_pb";
 import { MetaType } from "@/types/proto-es/v1/database_service_pb";

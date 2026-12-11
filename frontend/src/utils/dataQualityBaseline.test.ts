@@ -6,7 +6,6 @@ import {
 } from "@/types/proto-es/v1/data_quality_service_pb";
 import {
   baselineIsTwoSided,
-  baselineSampleGap,
   defaultBaselineDirection,
   showsStaticThresholds,
   supportsBaseline,
@@ -63,23 +62,6 @@ describe("defaultBaselineDirection", () => {
     expect(defaultBaselineDirection(QualityRuleType.UNIQUE)).toBe(
       QualityBaselineDirection.UPPER
     );
-  });
-});
-
-describe("baselineSampleGap", () => {
-  it("counts the observations still missing", () => {
-    expect(baselineSampleGap(2, 7)).toBe(5);
-  });
-
-  it("is zero once enough observations exist", () => {
-    expect(baselineSampleGap(7, 7)).toBe(0);
-    expect(baselineSampleGap(20, 7)).toBe(0);
-  });
-
-  it("clamps a negative sample count and an unset minimum", () => {
-    expect(baselineSampleGap(-3, 7)).toBe(7);
-    expect(baselineSampleGap(0, 0)).toBe(0);
-    expect(baselineSampleGap(3, -1)).toBe(0);
   });
 });
 

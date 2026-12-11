@@ -1516,10 +1516,9 @@ function baselineFormFrom(
   if (!baseline) {
     return form;
   }
-  form.sensitivity =
-    baseline.sensitivity === QualityBaselineSensitivity.UNSPECIFIED
-      ? QualityBaselineSensitivity.STANDARD
-      : baseline.sensitivity;
+  // UNSPECIFIED means "inherit the workspace default" and must stay that way: pinning
+  // it to this build's default would silently stop the check following the workspace.
+  form.sensitivity = baseline.sensitivity;
   form.direction = baseline.direction;
   form.windowDays = baseline.windowDays > 0 ? String(baseline.windowDays) : "";
   form.minSamples = baseline.minSamples > 0 ? String(baseline.minSamples) : "";
@@ -2003,8 +2002,27 @@ function sameConfig(before: RuleFormState, after: RuleFormState): boolean {
 
 /** The comparable form of everything the config message carries. */
 function configKey(form: RuleFormState): unknown {
+  const learned =
+    form.thresholdMode === QualityThresholdMode.BASELINE &&
+    supportsBaseline(form.ruleType);
   return {
     thresholdMetric: form.thresholdMetric,
+    // The bound policy rides in `config`, so a change to it is a config change: a
+    // mode switch or a policy edit is the only difference an edit dialog usually has.
+    thresholdMode: learned
+      ? QualityThresholdMode.BASELINE
+      : QualityThresholdMode.STATIC,
+    baseline: learned
+      ? {
+          sensitivity: form.baseline.sensitivity,
+          direction: baselineIsTwoSided(form.ruleType)
+            ? form.baseline.direction
+            : QualityBaselineDirection.UPPER,
+          windowDays: optionalIntegerValue(form.baseline.windowDays) ?? 0,
+          minSamples: optionalIntegerValue(form.baseline.minSamples) ?? 0,
+          resetAfterUnixMs: Math.max(0, form.baseline.resetAfterUnixMs),
+        }
+      : null,
     onEmpty: form.onEmpty,
     filter: form.filter.map((clause) => ({
       column: clause.column.trim(),
@@ -2089,6 +2107,18 @@ function tagsKey(tags: string): string {
  * (including the compiled SQL), so this is the fast, inline pass: it only
  * catches what the form can see.
  */
+/**
+ * Whether the form must carry fixed bounds. A check that learns them carries none, so
+ * the editor's "at least one bound" rules would refuse a value the server accepts and
+ * the dialog no longer shows. Mirrors the engine's `thresholdsRequired`.
+ */
+export function requiresFixedBounds(form: RuleFormState): boolean {
+  return !(
+    form.thresholdMode === QualityThresholdMode.BASELINE &&
+    supportsBaseline(form.ruleType)
+  );
+}
+
 export function validateRuleForm(
   form: RuleFormState,
   target: TargetSelection | undefined,
@@ -2152,7 +2182,10 @@ export function validateRuleForm(
   }
   switch (form.ruleType) {
     case QualityRuleType.ROW_COUNT:
-      if (!hasAny([c.minRows, c.maxRows, c.exactRows])) {
+      if (
+        requiresFixedBounds(form) &&
+        !hasAny([c.minRows, c.maxRows, c.exactRows])
+      ) {
         issues.push({ key: VALIDATION_PREFIX + "rowCountBoundRequired" });
       }
       break;
@@ -2173,9 +2206,10 @@ export function validateRuleForm(
         issues.push({ key: VALIDATION_PREFIX + "columnRequired" });
       }
       if (
-        c.nullMetric === "count"
+        requiresFixedBounds(form) &&
+        (c.nullMetric === "count"
           ? !trimmed(c.maxNullCount)
-          : !trimmed(c.maxNullPct)
+          : !trimmed(c.maxNullPct))
       ) {
         issues.push({
           key: VALIDATION_PREFIX + "nullPercentThresholdRequired",
@@ -2280,7 +2314,10 @@ export function validateRuleForm(
       if (!trimmed(c.timestampColumn)) {
         issues.push({ key: VALIDATION_PREFIX + "columnRequired" });
       }
-      if (invalidInteger(c.maxLagSeconds) || !trimmed(c.maxLagSeconds)) {
+      if (
+        invalidInteger(c.maxLagSeconds) ||
+        (requiresFixedBounds(form) && !trimmed(c.maxLagSeconds))
+      ) {
         issues.push({ key: VALIDATION_PREFIX + "freshnessLagRequired" });
       }
       break;
@@ -2465,7 +2502,7 @@ export function validateRuleForm(
       if (!trimmed(c.aggregateColumn)) {
         issues.push({ key: VALIDATION_PREFIX + "aggregateColumnRequired" });
       }
-      if (!hasAny([c.aggMin, c.aggMax])) {
+      if (requiresFixedBounds(form) && !hasAny([c.aggMin, c.aggMax])) {
         issues.push({ key: VALIDATION_PREFIX + "aggregateBoundRequired" });
       }
       const min = optionalNumberValue(c.aggMin);

@@ -98,8 +98,8 @@ days afterwards. Three sensitivities set the multiples of that spread, the fail 
 default fills in whatever policy a check does not set.
 
 **The window has a floor.** A window with no spread at all — a table whose row count never changes — would put the bound exactly
-on the center, so anything at all would fail. Each unit therefore has a smallest deviation it treats as real: one row, a tenth of
-a percentage point, a minute, or one percent of the center. A check whose history is all zeros keeps zero tolerance instead: the
+on the center, so anything at all would fail. Each unit therefore has a smallest deviation it treats as real: at least one row,
+a tenth of a percentage point, a minute, or one percent of the center. A check whose history is all zeros keeps zero tolerance instead: the
 first violation is the signal, exactly as a fixed threshold of zero says.
 
 **The bound is learned in the unit the check judges in.** A percentage check learns percentages, a count check learns counts, and
@@ -109,10 +109,18 @@ count, window and sensitivity, so a historical verdict stays explainable after t
 
 **A history that is too short judges nothing.** Below the minimum observation count the check reports `NOT_EVALUATED` rather than
 passing: a check whose bound has not been learned has verified nothing, and a pass would claim the data was measured against a
-criterion that does not exist. The editor says how many observations are still missing.
+criterion that does not exist.
 
-**Only comparable observations count.** A sampled or truncated execution measured part of the relation and is left out, and so is
-anything that reached no verdict. A check that starts filtering its rows, watching another column or switching its threshold unit
+**An empty result is still decided by the empty-data setting.** An execution that produced no rows, no newest timestamp or a NULL
+aggregate never reaches a learned bound: its verdict follows the check's own empty-data setting, so a filter that matches nothing
+cannot turn a red check green just because the bound was learned. The failure and warning bounds keep the same relationship as
+fixed ones — the warning bound always sits strictly inside the failure bound, and a band too narrow to hold one records no
+warning level rather than a level that can never fire.
+
+**Only comparable observations count.** An execution that was cut short by a result limit measured less than the check asked
+for and is left out, and so is anything that reached no verdict. An execution that read a sample is kept: how much of the
+relation a check reads is part of its definition, so every result in the window was read the same way — and excluding samples
+would starve the two check types that always evaluate a bounded sample. A check that starts filtering its rows, watching another column or switching its threshold unit
 measures something else, so its older results are not a baseline for it — otherwise a legitimate change would fail every run until
 the window rolled over. Editing a bound, renaming the check, or switching where the bound comes from measures nothing new, so that
 history survives and the switch takes effect on the next run. **Start over** ignores everything recorded before the moment it is
@@ -123,7 +131,8 @@ compares two observations, schema drift and segment checks observe a column list
 reconciliation already carries a tolerance of its own that a learned bound would compound. A one-sided type (a violation count, a
 staleness lag) only bounds its upper side; a row count and an aggregate bound both sides, which is what catches a volume drop. A
 check that learns its bounds carries none of its own, so its fixed values are neither required nor read — they are kept for the
-switch back.
+switch back. One consequence is invisible but worth knowing: a null-rate check always learns a percentage in this mode, because
+its count form depends on a fixed count bound that the mode does not carry.
 
 **Refusals.** A fixed-bounds check that carries learned settings, a learned-bounds check on a type that cannot learn one, a
 direction its type cannot honor, and a window or minimum outside the accepted range are refused when the check is saved.

@@ -22,10 +22,12 @@ import {
   QualitySeverity,
   QualityStandardCode,
   QualityThresholdMetric,
+  QualityThresholdMode,
   QualityThresholdSuggestionSchema,
   QualityThresholdsSchema,
 } from "@/types/proto-es/v1/data_quality_service_pb";
 import { MetaType } from "@/types/proto-es/v1/database_service_pb";
+import { QualityBaselineSensitivity } from "@/types/proto-es/v1/setting_service_pb";
 import type { RuleFormState, TargetSelection } from "./dataQualityForm";
 import {
   allowedRuleTypes,
@@ -39,6 +41,7 @@ import {
   defaultOnEmptyForNewRule,
   durationToSchedule,
   EDITABLE_RULE_TYPES,
+  emptyBaselineForm,
   emptyConfig,
   emptyFilterClause,
   emptyRuleForm,
@@ -2554,5 +2557,121 @@ describe("execution semantics sampling gating", () => {
 describe("range defaults", () => {
   it("starts a new check with inclusive bounds", () => {
     expect(emptyConfig().inclusive).toBe(true);
+  });
+});
+
+describe("learned bounds", () => {
+  /** A baseline-mode form of one type, with every fixed bound cleared. */
+  function learnedForm(ruleType: QualityRuleType): RuleFormState {
+    const form = validForm(ruleType);
+    form.thresholdMode = QualityThresholdMode.BASELINE;
+    form.baseline = emptyBaselineForm();
+    return form;
+  }
+
+  it("rides in the config, so a mode-only edit is a config edit", () => {
+    const before = { form: validForm(QualityRuleType.UNIQUE), target: TARGET };
+    const after = {
+      form: learnedForm(QualityRuleType.UNIQUE),
+      target: TARGET,
+    };
+    expect(computeUpdateMask(before, after)).toEqual(["config"]);
+  });
+
+  it("rides in the config, so a policy-only edit is a config edit", () => {
+    const before = {
+      form: learnedForm(QualityRuleType.UNIQUE),
+      target: TARGET,
+    };
+    const next = learnedForm(QualityRuleType.UNIQUE);
+    next.baseline.sensitivity = QualityBaselineSensitivity.STRICT;
+    expect(computeUpdateMask(before, { form: next, target: TARGET })).toEqual([
+      "config",
+    ]);
+  });
+
+  it("ignores the cleared bounds of a type that cannot learn one", () => {
+    // A type that refuses a baseline is judged statically even if the mode says
+    // otherwise, so the mask must not report a config change it does not persist.
+    const before = {
+      form: validForm(QualityRuleType.ROW_COUNT_CHANGE),
+      target: TARGET,
+    };
+    const next = validForm(QualityRuleType.ROW_COUNT_CHANGE);
+    next.thresholdMode = QualityThresholdMode.BASELINE;
+    // The claim is about the config, not the whole mask: the helper's target copy is
+    // the test fixture's business.
+    expect(
+      computeUpdateMask(before, { form: next, target: TARGET })
+    ).not.toContain("config");
+  });
+
+  it("accepts a check that learns its bounds and carries none", () => {
+    for (const ruleType of [
+      QualityRuleType.ROW_COUNT,
+      QualityRuleType.NULL_PERCENT,
+      QualityRuleType.FRESHNESS,
+      QualityRuleType.AGGREGATE,
+    ]) {
+      const form = learnedForm(ruleType);
+      form.config = {
+        ...emptyConfig(),
+        ...CONFIG_FIXTURES[ruleType],
+      };
+      // Clear exactly the fields the learned mode hides.
+      form.config.minRows = "";
+      form.config.maxRows = "";
+      form.config.exactRows = "";
+      form.config.maxNullCount = "";
+      form.config.maxNullPct = "";
+      form.config.maxLagSeconds = "";
+      form.config.aggMin = "";
+      form.config.aggMax = "";
+      const issues = validateRuleForm(form, TARGET);
+      expect(
+        issues.filter((issue) => issue.key.includes("Required")),
+        QualityRuleType[ruleType]
+      ).toEqual([]);
+    }
+  });
+
+  it("still demands a fixed bound for a type that cannot learn one", () => {
+    const form = validForm(QualityRuleType.ROW_COUNT);
+    form.config.minRows = "";
+    form.config.maxRows = "";
+    form.config.exactRows = "";
+    expect(
+      validateRuleForm(form, TARGET).map((issue) => issue.key)
+    ).toContain("dataQuality.editor.validation.rowCountBoundRequired");
+  });
+
+  it("round-trips the policy, including inheriting the workspace default", () => {
+    const form = learnedForm(QualityRuleType.UNIQUE);
+    form.baseline.sensitivity = QualityBaselineSensitivity.UNSPECIFIED;
+    form.baseline.windowDays = "30";
+    form.baseline.minSamples = "9";
+    form.baseline.resetAfterUnixMs = 1_800_000_000_000;
+    const config = buildRuleConfig(form);
+    expect(config.thresholdMode).toBe(QualityThresholdMode.BASELINE);
+    expect(config.baseline?.sensitivity).toBe(
+      QualityBaselineSensitivity.UNSPECIFIED
+    );
+    expect(config.baseline?.windowDays).toBe(30);
+    expect(config.baseline?.minSamples).toBe(9);
+    expect(config.baseline?.resetAfterUnixMs).toBe(1_800_000_000_000n);
+    const back = ruleToForm(formToRule(form, { target: TARGET })).baseline;
+    expect(back.sensitivity).toBe(QualityBaselineSensitivity.UNSPECIFIED);
+    expect(back.windowDays).toBe("30");
+    expect(back.minSamples).toBe("9");
+    expect(back.resetAfterUnixMs).toBe(1_800_000_000_000);
+  });
+
+  it("emits no policy for a static check", () => {
+    const form = validForm(QualityRuleType.UNIQUE);
+    form.baseline.sensitivity = QualityBaselineSensitivity.STRICT;
+    expect(buildRuleConfig(form).baseline).toBeUndefined();
+    expect(buildRuleConfig(form).thresholdMode).toBe(
+      QualityThresholdMode.STATIC
+    );
   });
 });

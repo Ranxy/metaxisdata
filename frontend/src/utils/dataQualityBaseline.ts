@@ -50,17 +50,6 @@ export function defaultBaselineDirection(
     : QualityBaselineDirection.UPPER;
 }
 
-/** How many observations the bounds still need before they judge anything. */
-export function baselineSampleGap(
-  sampleSize: number,
-  minSamples: number
-): number {
-  if (minSamples <= 0) {
-    return 0;
-  }
-  return Math.max(0, minSamples - Math.max(0, sampleSize));
-}
-
 /**
  * The threshold mode a stored rule reads as. UNSPECIFIED is the static bounds the
  * config carries, which is what every rule saved before the mode existed means.

@@ -72,6 +72,7 @@
     />
   </div>
   <CheckboxField
+    v-if="!thresholdsHidden"
     v-model="config.aggInclusive"
     :label="t('dataQuality.editor.inclusive')"
   />

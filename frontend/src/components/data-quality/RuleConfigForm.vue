@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-5">
     <p
-      v-for="(hint, index) in oneOfHints"
+      v-for="(hint, index) in visibleOneOfHints"
       :key="index"
       class="rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground"
     >
@@ -406,6 +406,16 @@ const oneOfHints = computed(() =>
   )
 );
 
+/**
+ * The groups whose fields the learned mode hides, so their "at least one of" line
+ * would name inputs that are not on screen.
+ */
+const visibleOneOfHints = computed(() =>
+  showsStaticThresholds(thresholdMode.value, props.ruleType)
+    ? oneOfHints.value
+    : []
+);
+
 const isCountRule = computed(() => isThresholdMetricType(props.ruleType));
 const isRowCountRule = computed(
   () =>
@@ -485,7 +495,15 @@ const sensitivityModel = computed({
 });
 
 const directionModel = computed({
-  get: () => String(baseline.value.direction),
+  // A two-sided type reads UNSPECIFIED as BOTH, so showing BOTH is showing what the
+  // check will do. A one-sided type has no choice, and its select is not rendered.
+  get: () =>
+    String(
+      baselineIsTwoSided(props.ruleType) &&
+        baseline.value.direction === QualityBaselineDirection.UNSPECIFIED
+        ? defaultBaselineDirection(props.ruleType)
+        : baseline.value.direction
+    ),
   set: (value: string) => {
     baseline.value.direction = Number(value) as QualityBaselineDirection;
   },
