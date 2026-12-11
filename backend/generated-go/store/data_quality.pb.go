@@ -839,6 +839,170 @@ func (QualityThresholdMetric) EnumDescriptor() ([]byte, []int) {
 	return file_store_data_quality_proto_rawDescGZIP(), []int{12}
 }
 
+// QualityThresholdMode is where a rule's bounds come from.
+type QualityThresholdMode int32
+
+const (
+	QualityThresholdMode_QUALITY_THRESHOLD_MODE_UNSPECIFIED QualityThresholdMode = 0
+	// The bounds the config carries are the bounds the rule judges with. This is
+	// the default, so a stored config written before the mode existed keeps
+	// behaving exactly as it did.
+	QualityThresholdMode_QUALITY_THRESHOLD_MODE_STATIC QualityThresholdMode = 1
+	// The bounds are learned from the rule's own recent observations. The config's
+	// threshold fields are not read in this mode; they are kept so switching back
+	// to STATIC restores them.
+	QualityThresholdMode_QUALITY_THRESHOLD_MODE_BASELINE QualityThresholdMode = 2
+)
+
+// Enum value maps for QualityThresholdMode.
+var (
+	QualityThresholdMode_name = map[int32]string{
+		0: "QUALITY_THRESHOLD_MODE_UNSPECIFIED",
+		1: "QUALITY_THRESHOLD_MODE_STATIC",
+		2: "QUALITY_THRESHOLD_MODE_BASELINE",
+	}
+	QualityThresholdMode_value = map[string]int32{
+		"QUALITY_THRESHOLD_MODE_UNSPECIFIED": 0,
+		"QUALITY_THRESHOLD_MODE_STATIC":      1,
+		"QUALITY_THRESHOLD_MODE_BASELINE":    2,
+	}
+)
+
+func (x QualityThresholdMode) Enum() *QualityThresholdMode {
+	p := new(QualityThresholdMode)
+	*p = x
+	return p
+}
+
+func (x QualityThresholdMode) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QualityThresholdMode) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_data_quality_proto_enumTypes[13].Descriptor()
+}
+
+func (QualityThresholdMode) Type() protoreflect.EnumType {
+	return &file_store_data_quality_proto_enumTypes[13]
+}
+
+func (x QualityThresholdMode) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QualityThresholdMode.Descriptor instead.
+func (QualityThresholdMode) EnumDescriptor() ([]byte, []int) {
+	return file_store_data_quality_proto_rawDescGZIP(), []int{13}
+}
+
+// QualityBaselineSensitivity is how many spreads of history a baseline bound may
+// deviate before it reports a warning or a failure.
+type QualityBaselineSensitivity int32
+
+const (
+	QualityBaselineSensitivity_QUALITY_BASELINE_SENSITIVITY_UNSPECIFIED QualityBaselineSensitivity = 0
+	QualityBaselineSensitivity_QUALITY_BASELINE_SENSITIVITY_LOOSE       QualityBaselineSensitivity = 1
+	QualityBaselineSensitivity_QUALITY_BASELINE_SENSITIVITY_STANDARD    QualityBaselineSensitivity = 2
+	QualityBaselineSensitivity_QUALITY_BASELINE_SENSITIVITY_STRICT      QualityBaselineSensitivity = 3
+)
+
+// Enum value maps for QualityBaselineSensitivity.
+var (
+	QualityBaselineSensitivity_name = map[int32]string{
+		0: "QUALITY_BASELINE_SENSITIVITY_UNSPECIFIED",
+		1: "QUALITY_BASELINE_SENSITIVITY_LOOSE",
+		2: "QUALITY_BASELINE_SENSITIVITY_STANDARD",
+		3: "QUALITY_BASELINE_SENSITIVITY_STRICT",
+	}
+	QualityBaselineSensitivity_value = map[string]int32{
+		"QUALITY_BASELINE_SENSITIVITY_UNSPECIFIED": 0,
+		"QUALITY_BASELINE_SENSITIVITY_LOOSE":       1,
+		"QUALITY_BASELINE_SENSITIVITY_STANDARD":    2,
+		"QUALITY_BASELINE_SENSITIVITY_STRICT":      3,
+	}
+)
+
+func (x QualityBaselineSensitivity) Enum() *QualityBaselineSensitivity {
+	p := new(QualityBaselineSensitivity)
+	*p = x
+	return p
+}
+
+func (x QualityBaselineSensitivity) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QualityBaselineSensitivity) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_data_quality_proto_enumTypes[14].Descriptor()
+}
+
+func (QualityBaselineSensitivity) Type() protoreflect.EnumType {
+	return &file_store_data_quality_proto_enumTypes[14]
+}
+
+func (x QualityBaselineSensitivity) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QualityBaselineSensitivity.Descriptor instead.
+func (QualityBaselineSensitivity) EnumDescriptor() ([]byte, []int) {
+	return file_store_data_quality_proto_rawDescGZIP(), []int{14}
+}
+
+// QualityBaselineDirection is which side of the learned center a baseline bounds.
+// A rule type that can only get worse in one direction ignores this field.
+type QualityBaselineDirection int32
+
+const (
+	QualityBaselineDirection_QUALITY_BASELINE_DIRECTION_UNSPECIFIED QualityBaselineDirection = 0
+	QualityBaselineDirection_QUALITY_BASELINE_DIRECTION_UPPER       QualityBaselineDirection = 1
+	QualityBaselineDirection_QUALITY_BASELINE_DIRECTION_LOWER       QualityBaselineDirection = 2
+	QualityBaselineDirection_QUALITY_BASELINE_DIRECTION_BOTH        QualityBaselineDirection = 3
+)
+
+// Enum value maps for QualityBaselineDirection.
+var (
+	QualityBaselineDirection_name = map[int32]string{
+		0: "QUALITY_BASELINE_DIRECTION_UNSPECIFIED",
+		1: "QUALITY_BASELINE_DIRECTION_UPPER",
+		2: "QUALITY_BASELINE_DIRECTION_LOWER",
+		3: "QUALITY_BASELINE_DIRECTION_BOTH",
+	}
+	QualityBaselineDirection_value = map[string]int32{
+		"QUALITY_BASELINE_DIRECTION_UNSPECIFIED": 0,
+		"QUALITY_BASELINE_DIRECTION_UPPER":       1,
+		"QUALITY_BASELINE_DIRECTION_LOWER":       2,
+		"QUALITY_BASELINE_DIRECTION_BOTH":        3,
+	}
+)
+
+func (x QualityBaselineDirection) Enum() *QualityBaselineDirection {
+	p := new(QualityBaselineDirection)
+	*p = x
+	return p
+}
+
+func (x QualityBaselineDirection) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QualityBaselineDirection) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_data_quality_proto_enumTypes[15].Descriptor()
+}
+
+func (QualityBaselineDirection) Type() protoreflect.EnumType {
+	return &file_store_data_quality_proto_enumTypes[15]
+}
+
+func (x QualityBaselineDirection) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QualityBaselineDirection.Descriptor instead.
+func (QualityBaselineDirection) EnumDescriptor() ([]byte, []int) {
+	return file_store_data_quality_proto_rawDescGZIP(), []int{15}
+}
+
 // QualityEmptyBehavior is what a rule does when the query succeeded but produced
 // nothing to judge: no rows at all, a NULL timestamp, no baseline to compare
 // with. The default is NOT_EVALUATED so an empty table never looks like a pass.
@@ -878,11 +1042,11 @@ func (x QualityEmptyBehavior) String() string {
 }
 
 func (QualityEmptyBehavior) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[13].Descriptor()
+	return file_store_data_quality_proto_enumTypes[16].Descriptor()
 }
 
 func (QualityEmptyBehavior) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[13]
+	return &file_store_data_quality_proto_enumTypes[16]
 }
 
 func (x QualityEmptyBehavior) Number() protoreflect.EnumNumber {
@@ -891,7 +1055,7 @@ func (x QualityEmptyBehavior) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityEmptyBehavior.Descriptor instead.
 func (QualityEmptyBehavior) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{13}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{16}
 }
 
 // QualityComparison is how the observed value is compared with a threshold.
@@ -941,11 +1105,11 @@ func (x QualityComparison) String() string {
 }
 
 func (QualityComparison) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[14].Descriptor()
+	return file_store_data_quality_proto_enumTypes[17].Descriptor()
 }
 
 func (QualityComparison) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[14]
+	return &file_store_data_quality_proto_enumTypes[17]
 }
 
 func (x QualityComparison) Number() protoreflect.EnumNumber {
@@ -954,7 +1118,7 @@ func (x QualityComparison) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityComparison.Descriptor instead.
 func (QualityComparison) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{14}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{17}
 }
 
 // QualityFilterOperator is one comparison in a rule's AND filter.
@@ -1015,11 +1179,11 @@ func (x QualityFilterOperator) String() string {
 }
 
 func (QualityFilterOperator) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[15].Descriptor()
+	return file_store_data_quality_proto_enumTypes[18].Descriptor()
 }
 
 func (QualityFilterOperator) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[15]
+	return &file_store_data_quality_proto_enumTypes[18]
 }
 
 func (x QualityFilterOperator) Number() protoreflect.EnumNumber {
@@ -1028,7 +1192,7 @@ func (x QualityFilterOperator) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityFilterOperator.Descriptor instead.
 func (QualityFilterOperator) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{15}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{18}
 }
 
 // QualityComparisonOperator is the SQL comparison a cross-column rule applies
@@ -1078,11 +1242,11 @@ func (x QualityComparisonOperator) String() string {
 }
 
 func (QualityComparisonOperator) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[16].Descriptor()
+	return file_store_data_quality_proto_enumTypes[19].Descriptor()
 }
 
 func (QualityComparisonOperator) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[16]
+	return &file_store_data_quality_proto_enumTypes[19]
 }
 
 func (x QualityComparisonOperator) Number() protoreflect.EnumNumber {
@@ -1091,7 +1255,7 @@ func (x QualityComparisonOperator) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityComparisonOperator.Descriptor instead.
 func (QualityComparisonOperator) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{16}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{19}
 }
 
 // QualitySemanticType is the closed vocabulary a column may be labeled with. It
@@ -1190,11 +1354,11 @@ func (x QualitySemanticType) String() string {
 }
 
 func (QualitySemanticType) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[17].Descriptor()
+	return file_store_data_quality_proto_enumTypes[20].Descriptor()
 }
 
 func (QualitySemanticType) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[17]
+	return &file_store_data_quality_proto_enumTypes[20]
 }
 
 func (x QualitySemanticType) Number() protoreflect.EnumNumber {
@@ -1203,7 +1367,7 @@ func (x QualitySemanticType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualitySemanticType.Descriptor instead.
 func (QualitySemanticType) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{17}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{20}
 }
 
 // QualitySuggestionKind is what a suggestion proposes.
@@ -1240,11 +1404,11 @@ func (x QualitySuggestionKind) String() string {
 }
 
 func (QualitySuggestionKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[18].Descriptor()
+	return file_store_data_quality_proto_enumTypes[21].Descriptor()
 }
 
 func (QualitySuggestionKind) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[18]
+	return &file_store_data_quality_proto_enumTypes[21]
 }
 
 func (x QualitySuggestionKind) Number() protoreflect.EnumNumber {
@@ -1253,7 +1417,7 @@ func (x QualitySuggestionKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualitySuggestionKind.Descriptor instead.
 func (QualitySuggestionKind) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{18}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{21}
 }
 
 // QualitySuggestionStatus is where a suggestion is in the review queue.
@@ -1307,11 +1471,11 @@ func (x QualitySuggestionStatus) String() string {
 }
 
 func (QualitySuggestionStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[19].Descriptor()
+	return file_store_data_quality_proto_enumTypes[22].Descriptor()
 }
 
 func (QualitySuggestionStatus) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[19]
+	return &file_store_data_quality_proto_enumTypes[22]
 }
 
 func (x QualitySuggestionStatus) Number() protoreflect.EnumNumber {
@@ -1320,7 +1484,7 @@ func (x QualitySuggestionStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualitySuggestionStatus.Descriptor instead.
 func (QualitySuggestionStatus) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{19}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{22}
 }
 
 // QualitySuggestionSource is what produced a suggestion.
@@ -1366,11 +1530,11 @@ func (x QualitySuggestionSource) String() string {
 }
 
 func (QualitySuggestionSource) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[20].Descriptor()
+	return file_store_data_quality_proto_enumTypes[23].Descriptor()
 }
 
 func (QualitySuggestionSource) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[20]
+	return &file_store_data_quality_proto_enumTypes[23]
 }
 
 func (x QualitySuggestionSource) Number() protoreflect.EnumNumber {
@@ -1379,7 +1543,7 @@ func (x QualitySuggestionSource) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualitySuggestionSource.Descriptor instead.
 func (QualitySuggestionSource) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{20}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{23}
 }
 
 // QualityLabelSource is who asserted a column's semantic label.
@@ -1416,11 +1580,11 @@ func (x QualityLabelSource) String() string {
 }
 
 func (QualityLabelSource) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[21].Descriptor()
+	return file_store_data_quality_proto_enumTypes[24].Descriptor()
 }
 
 func (QualityLabelSource) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[21]
+	return &file_store_data_quality_proto_enumTypes[24]
 }
 
 func (x QualityLabelSource) Number() protoreflect.EnumNumber {
@@ -1429,7 +1593,7 @@ func (x QualityLabelSource) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityLabelSource.Descriptor instead.
 func (QualityLabelSource) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{21}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{24}
 }
 
 // QualityLabelStatus is whether a label is in effect.
@@ -1469,11 +1633,11 @@ func (x QualityLabelStatus) String() string {
 }
 
 func (QualityLabelStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[22].Descriptor()
+	return file_store_data_quality_proto_enumTypes[25].Descriptor()
 }
 
 func (QualityLabelStatus) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[22]
+	return &file_store_data_quality_proto_enumTypes[25]
 }
 
 func (x QualityLabelStatus) Number() protoreflect.EnumNumber {
@@ -1482,7 +1646,7 @@ func (x QualityLabelStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityLabelStatus.Descriptor instead.
 func (QualityLabelStatus) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{22}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{25}
 }
 
 // QualityAggregateFunction is the aggregate an aggregate or reconciliation rule
@@ -1536,11 +1700,11 @@ func (x QualityAggregateFunction) String() string {
 }
 
 func (QualityAggregateFunction) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[23].Descriptor()
+	return file_store_data_quality_proto_enumTypes[26].Descriptor()
 }
 
 func (QualityAggregateFunction) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[23]
+	return &file_store_data_quality_proto_enumTypes[26]
 }
 
 func (x QualityAggregateFunction) Number() protoreflect.EnumNumber {
@@ -1549,7 +1713,7 @@ func (x QualityAggregateFunction) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAggregateFunction.Descriptor instead.
 func (QualityAggregateFunction) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{23}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{26}
 }
 
 // QualityContractCriticality ranks a target for the plan's criticality and the
@@ -1592,11 +1756,11 @@ func (x QualityContractCriticality) String() string {
 }
 
 func (QualityContractCriticality) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[24].Descriptor()
+	return file_store_data_quality_proto_enumTypes[27].Descriptor()
 }
 
 func (QualityContractCriticality) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[24]
+	return &file_store_data_quality_proto_enumTypes[27]
 }
 
 func (x QualityContractCriticality) Number() protoreflect.EnumNumber {
@@ -1605,7 +1769,7 @@ func (x QualityContractCriticality) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityContractCriticality.Descriptor instead.
 func (QualityContractCriticality) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{24}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{27}
 }
 
 // QualityCoverageProperty is one kind of monitoring an intent promise or a plan
@@ -1662,11 +1826,11 @@ func (x QualityCoverageProperty) String() string {
 }
 
 func (QualityCoverageProperty) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[25].Descriptor()
+	return file_store_data_quality_proto_enumTypes[28].Descriptor()
 }
 
 func (QualityCoverageProperty) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[25]
+	return &file_store_data_quality_proto_enumTypes[28]
 }
 
 func (x QualityCoverageProperty) Number() protoreflect.EnumNumber {
@@ -1675,7 +1839,7 @@ func (x QualityCoverageProperty) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityCoverageProperty.Descriptor instead.
 func (QualityCoverageProperty) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{25}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{28}
 }
 
 // QualityContractIntentSource records who wrote the intent.
@@ -1715,11 +1879,11 @@ func (x QualityContractIntentSource) String() string {
 }
 
 func (QualityContractIntentSource) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[26].Descriptor()
+	return file_store_data_quality_proto_enumTypes[29].Descriptor()
 }
 
 func (QualityContractIntentSource) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[26]
+	return &file_store_data_quality_proto_enumTypes[29]
 }
 
 func (x QualityContractIntentSource) Number() protoreflect.EnumNumber {
@@ -1728,7 +1892,7 @@ func (x QualityContractIntentSource) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityContractIntentSource.Descriptor instead.
 func (QualityContractIntentSource) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{26}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{29}
 }
 
 // QualityCoverageSource records where one declaration came from. The numbers match
@@ -1766,11 +1930,11 @@ func (x QualityCoverageSource) String() string {
 }
 
 func (QualityCoverageSource) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[27].Descriptor()
+	return file_store_data_quality_proto_enumTypes[30].Descriptor()
 }
 
 func (QualityCoverageSource) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[27]
+	return &file_store_data_quality_proto_enumTypes[30]
 }
 
 func (x QualityCoverageSource) Number() protoreflect.EnumNumber {
@@ -1779,7 +1943,7 @@ func (x QualityCoverageSource) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityCoverageSource.Descriptor instead.
 func (QualityCoverageSource) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{27}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{30}
 }
 
 // QualityAgentSessionState is the durable lifecycle of one target's agent session.
@@ -1820,11 +1984,11 @@ func (x QualityAgentSessionState) String() string {
 }
 
 func (QualityAgentSessionState) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[28].Descriptor()
+	return file_store_data_quality_proto_enumTypes[31].Descriptor()
 }
 
 func (QualityAgentSessionState) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[28]
+	return &file_store_data_quality_proto_enumTypes[31]
 }
 
 func (x QualityAgentSessionState) Number() protoreflect.EnumNumber {
@@ -1833,7 +1997,7 @@ func (x QualityAgentSessionState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentSessionState.Descriptor instead.
 func (QualityAgentSessionState) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{28}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{31}
 }
 
 // QualityAgentSessionMode is what a wake does for the target. MONITOR reviews an
@@ -1872,11 +2036,11 @@ func (x QualityAgentSessionMode) String() string {
 }
 
 func (QualityAgentSessionMode) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[29].Descriptor()
+	return file_store_data_quality_proto_enumTypes[32].Descriptor()
 }
 
 func (QualityAgentSessionMode) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[29]
+	return &file_store_data_quality_proto_enumTypes[32]
 }
 
 func (x QualityAgentSessionMode) Number() protoreflect.EnumNumber {
@@ -1885,7 +2049,7 @@ func (x QualityAgentSessionMode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentSessionMode.Descriptor instead.
 func (QualityAgentSessionMode) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{29}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{32}
 }
 
 // QualityAgentSessionRole is the session's place in the agent tree. LEAD is the
@@ -1923,11 +2087,11 @@ func (x QualityAgentSessionRole) String() string {
 }
 
 func (QualityAgentSessionRole) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[30].Descriptor()
+	return file_store_data_quality_proto_enumTypes[33].Descriptor()
 }
 
 func (QualityAgentSessionRole) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[30]
+	return &file_store_data_quality_proto_enumTypes[33]
 }
 
 func (x QualityAgentSessionRole) Number() protoreflect.EnumNumber {
@@ -1936,7 +2100,7 @@ func (x QualityAgentSessionRole) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentSessionRole.Descriptor instead.
 func (QualityAgentSessionRole) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{30}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{33}
 }
 
 // QualityAgentActivityState is the stored runtime phase of one session. IDLE is 1
@@ -1984,11 +2148,11 @@ func (x QualityAgentActivityState) String() string {
 }
 
 func (QualityAgentActivityState) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[31].Descriptor()
+	return file_store_data_quality_proto_enumTypes[34].Descriptor()
 }
 
 func (QualityAgentActivityState) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[31]
+	return &file_store_data_quality_proto_enumTypes[34]
 }
 
 func (x QualityAgentActivityState) Number() protoreflect.EnumNumber {
@@ -1997,7 +2161,7 @@ func (x QualityAgentActivityState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentActivityState.Descriptor instead.
 func (QualityAgentActivityState) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{31}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{34}
 }
 
 // QualityAgentEnrollmentState is the queue state of one target in the runner's
@@ -2050,11 +2214,11 @@ func (x QualityAgentEnrollmentState) String() string {
 }
 
 func (QualityAgentEnrollmentState) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[32].Descriptor()
+	return file_store_data_quality_proto_enumTypes[35].Descriptor()
 }
 
 func (QualityAgentEnrollmentState) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[32]
+	return &file_store_data_quality_proto_enumTypes[35]
 }
 
 func (x QualityAgentEnrollmentState) Number() protoreflect.EnumNumber {
@@ -2063,7 +2227,7 @@ func (x QualityAgentEnrollmentState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentEnrollmentState.Descriptor instead.
 func (QualityAgentEnrollmentState) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{32}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{35}
 }
 
 // QualityAgentMessageRole is one entry in a session's conversation.
@@ -2114,11 +2278,11 @@ func (x QualityAgentMessageRole) String() string {
 }
 
 func (QualityAgentMessageRole) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[33].Descriptor()
+	return file_store_data_quality_proto_enumTypes[36].Descriptor()
 }
 
 func (QualityAgentMessageRole) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[33]
+	return &file_store_data_quality_proto_enumTypes[36]
 }
 
 func (x QualityAgentMessageRole) Number() protoreflect.EnumNumber {
@@ -2127,7 +2291,7 @@ func (x QualityAgentMessageRole) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentMessageRole.Descriptor instead.
 func (QualityAgentMessageRole) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{33}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{36}
 }
 
 // QualityAgentMessageAudience says who may read a message. OWNER rows are the
@@ -2165,11 +2329,11 @@ func (x QualityAgentMessageAudience) String() string {
 }
 
 func (QualityAgentMessageAudience) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[34].Descriptor()
+	return file_store_data_quality_proto_enumTypes[37].Descriptor()
 }
 
 func (QualityAgentMessageAudience) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[34]
+	return &file_store_data_quality_proto_enumTypes[37]
 }
 
 func (x QualityAgentMessageAudience) Number() protoreflect.EnumNumber {
@@ -2178,7 +2342,7 @@ func (x QualityAgentMessageAudience) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentMessageAudience.Descriptor instead.
 func (QualityAgentMessageAudience) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{34}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{37}
 }
 
 // QualityAgentMessageIntent classifies an agent-to-agent message.
@@ -2231,11 +2395,11 @@ func (x QualityAgentMessageIntent) String() string {
 }
 
 func (QualityAgentMessageIntent) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[35].Descriptor()
+	return file_store_data_quality_proto_enumTypes[38].Descriptor()
 }
 
 func (QualityAgentMessageIntent) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[35]
+	return &file_store_data_quality_proto_enumTypes[38]
 }
 
 func (x QualityAgentMessageIntent) Number() protoreflect.EnumNumber {
@@ -2244,7 +2408,7 @@ func (x QualityAgentMessageIntent) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentMessageIntent.Descriptor instead.
 func (QualityAgentMessageIntent) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{35}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{38}
 }
 
 // QualityAgentMessageOrigin says what produced a user or engine message.
@@ -2301,11 +2465,11 @@ func (x QualityAgentMessageOrigin) String() string {
 }
 
 func (QualityAgentMessageOrigin) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[36].Descriptor()
+	return file_store_data_quality_proto_enumTypes[39].Descriptor()
 }
 
 func (QualityAgentMessageOrigin) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[36]
+	return &file_store_data_quality_proto_enumTypes[39]
 }
 
 func (x QualityAgentMessageOrigin) Number() protoreflect.EnumNumber {
@@ -2314,7 +2478,7 @@ func (x QualityAgentMessageOrigin) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentMessageOrigin.Descriptor instead.
 func (QualityAgentMessageOrigin) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{36}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{39}
 }
 
 // QualityMemoryKind is what a memory records. Only deterministic asset facts are
@@ -2349,11 +2513,11 @@ func (x QualityMemoryKind) String() string {
 }
 
 func (QualityMemoryKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[37].Descriptor()
+	return file_store_data_quality_proto_enumTypes[40].Descriptor()
 }
 
 func (QualityMemoryKind) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[37]
+	return &file_store_data_quality_proto_enumTypes[40]
 }
 
 func (x QualityMemoryKind) Number() protoreflect.EnumNumber {
@@ -2362,7 +2526,7 @@ func (x QualityMemoryKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityMemoryKind.Descriptor instead.
 func (QualityMemoryKind) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{37}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{40}
 }
 
 // QualityMemoryStatus is where one memory stands. A superseded or expired memory is
@@ -2403,11 +2567,11 @@ func (x QualityMemoryStatus) String() string {
 }
 
 func (QualityMemoryStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[38].Descriptor()
+	return file_store_data_quality_proto_enumTypes[41].Descriptor()
 }
 
 func (QualityMemoryStatus) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[38]
+	return &file_store_data_quality_proto_enumTypes[41]
 }
 
 func (x QualityMemoryStatus) Number() protoreflect.EnumNumber {
@@ -2416,7 +2580,7 @@ func (x QualityMemoryStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityMemoryStatus.Descriptor instead.
 func (QualityMemoryStatus) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{38}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{41}
 }
 
 // QualityMemorySource records who wrote the memory. Asset facts are written by the
@@ -2451,11 +2615,11 @@ func (x QualityMemorySource) String() string {
 }
 
 func (QualityMemorySource) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[39].Descriptor()
+	return file_store_data_quality_proto_enumTypes[42].Descriptor()
 }
 
 func (QualityMemorySource) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[39]
+	return &file_store_data_quality_proto_enumTypes[42]
 }
 
 func (x QualityMemorySource) Number() protoreflect.EnumNumber {
@@ -2464,7 +2628,7 @@ func (x QualityMemorySource) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityMemorySource.Descriptor instead.
 func (QualityMemorySource) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{39}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{42}
 }
 
 // QualityContractChangeKind says which sections of a version changed against its
@@ -2509,11 +2673,11 @@ func (x QualityContractChangeKind) String() string {
 }
 
 func (QualityContractChangeKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[40].Descriptor()
+	return file_store_data_quality_proto_enumTypes[43].Descriptor()
 }
 
 func (QualityContractChangeKind) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[40]
+	return &file_store_data_quality_proto_enumTypes[43]
 }
 
 func (x QualityContractChangeKind) Number() protoreflect.EnumNumber {
@@ -2522,7 +2686,95 @@ func (x QualityContractChangeKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityContractChangeKind.Descriptor instead.
 func (QualityContractChangeKind) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{40}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{43}
+}
+
+// QualityBaseline configures the learned bounds of a BASELINE-mode rule. The
+// zeros all mean "use the workspace default", so a rule saved with this message
+// empty still has one definition.
+type QualityBaseline struct {
+	state       protoimpl.MessageState     `protogen:"open.v1"`
+	Sensitivity QualityBaselineSensitivity `protobuf:"varint,1,opt,name=sensitivity,proto3,enum=metaxisdata.store.QualityBaselineSensitivity" json:"sensitivity,omitempty"`
+	// Which side to bound. A one-sided rule type may only be UPPER: a save that asks
+	// for another direction is refused rather than silently narrowed.
+	Direction QualityBaselineDirection `protobuf:"varint,2,opt,name=direction,proto3,enum=metaxisdata.store.QualityBaselineDirection" json:"direction,omitempty"`
+	// How far back the observations may be. 0 reads as the workspace default.
+	WindowDays int32 `protobuf:"varint,3,opt,name=window_days,json=windowDays,proto3" json:"window_days,omitempty"`
+	// How many observations the bounds need before they judge anything. Below it
+	// the rule reports NOT_EVALUATED. 0 reads as the workspace default.
+	MinSamples int32 `protobuf:"varint,4,opt,name=min_samples,json=minSamples,proto3" json:"min_samples,omitempty"`
+	// Observations started before this instant are ignored, so a person can drop a
+	// history the data no longer resembles. It lives in the config, so setting it is
+	// a definition edit like any other and writes a revision; the check's next run is
+	// the first to honour it.
+	ResetAfterUnixMs int64 `protobuf:"varint,5,opt,name=reset_after_unix_ms,json=resetAfterUnixMs,proto3" json:"reset_after_unix_ms,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *QualityBaseline) Reset() {
+	*x = QualityBaseline{}
+	mi := &file_store_data_quality_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QualityBaseline) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QualityBaseline) ProtoMessage() {}
+
+func (x *QualityBaseline) ProtoReflect() protoreflect.Message {
+	mi := &file_store_data_quality_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QualityBaseline.ProtoReflect.Descriptor instead.
+func (*QualityBaseline) Descriptor() ([]byte, []int) {
+	return file_store_data_quality_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *QualityBaseline) GetSensitivity() QualityBaselineSensitivity {
+	if x != nil {
+		return x.Sensitivity
+	}
+	return QualityBaselineSensitivity_QUALITY_BASELINE_SENSITIVITY_UNSPECIFIED
+}
+
+func (x *QualityBaseline) GetDirection() QualityBaselineDirection {
+	if x != nil {
+		return x.Direction
+	}
+	return QualityBaselineDirection_QUALITY_BASELINE_DIRECTION_UNSPECIFIED
+}
+
+func (x *QualityBaseline) GetWindowDays() int32 {
+	if x != nil {
+		return x.WindowDays
+	}
+	return 0
+}
+
+func (x *QualityBaseline) GetMinSamples() int32 {
+	if x != nil {
+		return x.MinSamples
+	}
+	return 0
+}
+
+func (x *QualityBaseline) GetResetAfterUnixMs() int64 {
+	if x != nil {
+		return x.ResetAfterUnixMs
+	}
+	return 0
 }
 
 // QualityTargetPath is the display snapshot of where a rule's target lived when
@@ -2543,7 +2795,7 @@ type QualityTargetPath struct {
 
 func (x *QualityTargetPath) Reset() {
 	*x = QualityTargetPath{}
-	mi := &file_store_data_quality_proto_msgTypes[0]
+	mi := &file_store_data_quality_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2555,7 +2807,7 @@ func (x *QualityTargetPath) String() string {
 func (*QualityTargetPath) ProtoMessage() {}
 
 func (x *QualityTargetPath) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[0]
+	mi := &file_store_data_quality_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2568,7 +2820,7 @@ func (x *QualityTargetPath) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityTargetPath.ProtoReflect.Descriptor instead.
 func (*QualityTargetPath) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{0}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *QualityTargetPath) GetInstance() string {
@@ -2618,7 +2870,7 @@ type QualityFilter struct {
 
 func (x *QualityFilter) Reset() {
 	*x = QualityFilter{}
-	mi := &file_store_data_quality_proto_msgTypes[1]
+	mi := &file_store_data_quality_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2630,7 +2882,7 @@ func (x *QualityFilter) String() string {
 func (*QualityFilter) ProtoMessage() {}
 
 func (x *QualityFilter) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[1]
+	mi := &file_store_data_quality_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2643,7 +2895,7 @@ func (x *QualityFilter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityFilter.ProtoReflect.Descriptor instead.
 func (*QualityFilter) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{1}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *QualityFilter) GetClauses() []*QualityFilterClause {
@@ -2666,7 +2918,7 @@ type QualityFilterClause struct {
 
 func (x *QualityFilterClause) Reset() {
 	*x = QualityFilterClause{}
-	mi := &file_store_data_quality_proto_msgTypes[2]
+	mi := &file_store_data_quality_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2678,7 +2930,7 @@ func (x *QualityFilterClause) String() string {
 func (*QualityFilterClause) ProtoMessage() {}
 
 func (x *QualityFilterClause) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[2]
+	mi := &file_store_data_quality_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2691,7 +2943,7 @@ func (x *QualityFilterClause) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityFilterClause.ProtoReflect.Descriptor instead.
 func (*QualityFilterClause) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{2}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *QualityFilterClause) GetColumn() string {
@@ -2728,13 +2980,17 @@ type QualityThresholds struct {
 	FailValueUpper *float64             `protobuf:"fixed64,4,opt,name=fail_value_upper,json=failValueUpper,proto3,oneof" json:"fail_value_upper,omitempty"`
 	Comparison     QualityComparison    `protobuf:"varint,5,opt,name=comparison,proto3,enum=metaxisdata.store.QualityComparison" json:"comparison,omitempty"`
 	OnEmpty        QualityEmptyBehavior `protobuf:"varint,6,opt,name=on_empty,json=onEmpty,proto3,enum=metaxisdata.store.QualityEmptyBehavior" json:"on_empty,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The baseline this execution judged with. Set only for a BASELINE-mode rule,
+	// and only when the bounds were actually learned; a cold-start execution
+	// records no bounds and reports NOT_EVALUATED.
+	Baseline      *QualityThresholdBaseline `protobuf:"bytes,7,opt,name=baseline,proto3" json:"baseline,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *QualityThresholds) Reset() {
 	*x = QualityThresholds{}
-	mi := &file_store_data_quality_proto_msgTypes[3]
+	mi := &file_store_data_quality_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2746,7 +3002,7 @@ func (x *QualityThresholds) String() string {
 func (*QualityThresholds) ProtoMessage() {}
 
 func (x *QualityThresholds) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[3]
+	mi := &file_store_data_quality_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2759,7 +3015,7 @@ func (x *QualityThresholds) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityThresholds.ProtoReflect.Descriptor instead.
 func (*QualityThresholds) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{3}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *QualityThresholds) GetWarnValue() float64 {
@@ -2804,6 +3060,144 @@ func (x *QualityThresholds) GetOnEmpty() QualityEmptyBehavior {
 	return QualityEmptyBehavior_QUALITY_EMPTY_BEHAVIOR_UNSPECIFIED
 }
 
+func (x *QualityThresholds) GetBaseline() *QualityThresholdBaseline {
+	if x != nil {
+		return x.Baseline
+	}
+	return nil
+}
+
+// QualityThresholdBaseline is the evidence behind a learned bound, so a result
+// can be explained after the rule's history moved on.
+type QualityThresholdBaseline struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Median float64                `protobuf:"fixed64,1,opt,name=median,proto3" json:"median,omitempty"`
+	// The median absolute deviation, before the normal-consistency factor. It is
+	// stored raw so a reader can redo the arithmetic the bound came from.
+	Mad float64 `protobuf:"fixed64,2,opt,name=mad,proto3" json:"mad,omitempty"`
+	// How many observations the bounds were derived from.
+	SampleSize        int32                      `protobuf:"varint,3,opt,name=sample_size,json=sampleSize,proto3" json:"sample_size,omitempty"`
+	WindowStartUnixMs int64                      `protobuf:"varint,4,opt,name=window_start_unix_ms,json=windowStartUnixMs,proto3" json:"window_start_unix_ms,omitempty"`
+	WindowEndUnixMs   int64                      `protobuf:"varint,5,opt,name=window_end_unix_ms,json=windowEndUnixMs,proto3" json:"window_end_unix_ms,omitempty"`
+	Sensitivity       QualityBaselineSensitivity `protobuf:"varint,6,opt,name=sensitivity,proto3,enum=metaxisdata.store.QualityBaselineSensitivity" json:"sensitivity,omitempty"`
+	Direction         QualityBaselineDirection   `protobuf:"varint,7,opt,name=direction,proto3,enum=metaxisdata.store.QualityBaselineDirection" json:"direction,omitempty"`
+	// The bounds that actually judged this execution. A side the direction does
+	// not bound is unset.
+	FailLower     *float64 `protobuf:"fixed64,8,opt,name=fail_lower,json=failLower,proto3,oneof" json:"fail_lower,omitempty"`
+	FailUpper     *float64 `protobuf:"fixed64,9,opt,name=fail_upper,json=failUpper,proto3,oneof" json:"fail_upper,omitempty"`
+	WarnLower     *float64 `protobuf:"fixed64,10,opt,name=warn_lower,json=warnLower,proto3,oneof" json:"warn_lower,omitempty"`
+	WarnUpper     *float64 `protobuf:"fixed64,11,opt,name=warn_upper,json=warnUpper,proto3,oneof" json:"warn_upper,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QualityThresholdBaseline) Reset() {
+	*x = QualityThresholdBaseline{}
+	mi := &file_store_data_quality_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QualityThresholdBaseline) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QualityThresholdBaseline) ProtoMessage() {}
+
+func (x *QualityThresholdBaseline) ProtoReflect() protoreflect.Message {
+	mi := &file_store_data_quality_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QualityThresholdBaseline.ProtoReflect.Descriptor instead.
+func (*QualityThresholdBaseline) Descriptor() ([]byte, []int) {
+	return file_store_data_quality_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *QualityThresholdBaseline) GetMedian() float64 {
+	if x != nil {
+		return x.Median
+	}
+	return 0
+}
+
+func (x *QualityThresholdBaseline) GetMad() float64 {
+	if x != nil {
+		return x.Mad
+	}
+	return 0
+}
+
+func (x *QualityThresholdBaseline) GetSampleSize() int32 {
+	if x != nil {
+		return x.SampleSize
+	}
+	return 0
+}
+
+func (x *QualityThresholdBaseline) GetWindowStartUnixMs() int64 {
+	if x != nil {
+		return x.WindowStartUnixMs
+	}
+	return 0
+}
+
+func (x *QualityThresholdBaseline) GetWindowEndUnixMs() int64 {
+	if x != nil {
+		return x.WindowEndUnixMs
+	}
+	return 0
+}
+
+func (x *QualityThresholdBaseline) GetSensitivity() QualityBaselineSensitivity {
+	if x != nil {
+		return x.Sensitivity
+	}
+	return QualityBaselineSensitivity_QUALITY_BASELINE_SENSITIVITY_UNSPECIFIED
+}
+
+func (x *QualityThresholdBaseline) GetDirection() QualityBaselineDirection {
+	if x != nil {
+		return x.Direction
+	}
+	return QualityBaselineDirection_QUALITY_BASELINE_DIRECTION_UNSPECIFIED
+}
+
+func (x *QualityThresholdBaseline) GetFailLower() float64 {
+	if x != nil && x.FailLower != nil {
+		return *x.FailLower
+	}
+	return 0
+}
+
+func (x *QualityThresholdBaseline) GetFailUpper() float64 {
+	if x != nil && x.FailUpper != nil {
+		return *x.FailUpper
+	}
+	return 0
+}
+
+func (x *QualityThresholdBaseline) GetWarnLower() float64 {
+	if x != nil && x.WarnLower != nil {
+		return *x.WarnLower
+	}
+	return 0
+}
+
+func (x *QualityThresholdBaseline) GetWarnUpper() float64 {
+	if x != nil && x.WarnUpper != nil {
+		return *x.WarnUpper
+	}
+	return 0
+}
+
 // QualityStatusCounts is the six-state tally of a set of executions.
 type QualityStatusCounts struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -2820,7 +3214,7 @@ type QualityStatusCounts struct {
 
 func (x *QualityStatusCounts) Reset() {
 	*x = QualityStatusCounts{}
-	mi := &file_store_data_quality_proto_msgTypes[4]
+	mi := &file_store_data_quality_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2832,7 +3226,7 @@ func (x *QualityStatusCounts) String() string {
 func (*QualityStatusCounts) ProtoMessage() {}
 
 func (x *QualityStatusCounts) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[4]
+	mi := &file_store_data_quality_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2845,7 +3239,7 @@ func (x *QualityStatusCounts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityStatusCounts.ProtoReflect.Descriptor instead.
 func (*QualityStatusCounts) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{4}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *QualityStatusCounts) GetTotal() int32 {
@@ -2912,7 +3306,7 @@ type QualityExecutionEvidence struct {
 
 func (x *QualityExecutionEvidence) Reset() {
 	*x = QualityExecutionEvidence{}
-	mi := &file_store_data_quality_proto_msgTypes[5]
+	mi := &file_store_data_quality_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2924,7 +3318,7 @@ func (x *QualityExecutionEvidence) String() string {
 func (*QualityExecutionEvidence) ProtoMessage() {}
 
 func (x *QualityExecutionEvidence) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[5]
+	mi := &file_store_data_quality_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2937,7 +3331,7 @@ func (x *QualityExecutionEvidence) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityExecutionEvidence.ProtoReflect.Descriptor instead.
 func (*QualityExecutionEvidence) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{5}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *QualityExecutionEvidence) GetSamples() []*FailureSample {
@@ -2987,7 +3381,7 @@ type SegmentObservation struct {
 
 func (x *SegmentObservation) Reset() {
 	*x = SegmentObservation{}
-	mi := &file_store_data_quality_proto_msgTypes[6]
+	mi := &file_store_data_quality_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2999,7 +3393,7 @@ func (x *SegmentObservation) String() string {
 func (*SegmentObservation) ProtoMessage() {}
 
 func (x *SegmentObservation) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[6]
+	mi := &file_store_data_quality_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3012,7 +3406,7 @@ func (x *SegmentObservation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SegmentObservation.ProtoReflect.Descriptor instead.
 func (*SegmentObservation) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{6}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *SegmentObservation) GetObserved() []*SegmentRecord {
@@ -3084,7 +3478,7 @@ type SegmentRecord struct {
 
 func (x *SegmentRecord) Reset() {
 	*x = SegmentRecord{}
-	mi := &file_store_data_quality_proto_msgTypes[7]
+	mi := &file_store_data_quality_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3096,7 +3490,7 @@ func (x *SegmentRecord) String() string {
 func (*SegmentRecord) ProtoMessage() {}
 
 func (x *SegmentRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[7]
+	mi := &file_store_data_quality_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3109,7 +3503,7 @@ func (x *SegmentRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SegmentRecord.ProtoReflect.Descriptor instead.
 func (*SegmentRecord) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{7}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *SegmentRecord) GetValues() []string {
@@ -3164,7 +3558,7 @@ type FailureSample struct {
 
 func (x *FailureSample) Reset() {
 	*x = FailureSample{}
-	mi := &file_store_data_quality_proto_msgTypes[8]
+	mi := &file_store_data_quality_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3176,7 +3570,7 @@ func (x *FailureSample) String() string {
 func (*FailureSample) ProtoMessage() {}
 
 func (x *FailureSample) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[8]
+	mi := &file_store_data_quality_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3189,7 +3583,7 @@ func (x *FailureSample) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FailureSample.ProtoReflect.Descriptor instead.
 func (*FailureSample) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{8}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *FailureSample) GetColumns() []*ColumnValue {
@@ -3221,7 +3615,7 @@ type ColumnValue struct {
 
 func (x *ColumnValue) Reset() {
 	*x = ColumnValue{}
-	mi := &file_store_data_quality_proto_msgTypes[9]
+	mi := &file_store_data_quality_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3233,7 +3627,7 @@ func (x *ColumnValue) String() string {
 func (*ColumnValue) ProtoMessage() {}
 
 func (x *ColumnValue) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[9]
+	mi := &file_store_data_quality_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3246,7 +3640,7 @@ func (x *ColumnValue) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ColumnValue.ProtoReflect.Descriptor instead.
 func (*ColumnValue) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{9}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ColumnValue) GetColumn() string {
@@ -3305,7 +3699,7 @@ type ColumnProfile struct {
 
 func (x *ColumnProfile) Reset() {
 	*x = ColumnProfile{}
-	mi := &file_store_data_quality_proto_msgTypes[10]
+	mi := &file_store_data_quality_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3317,7 +3711,7 @@ func (x *ColumnProfile) String() string {
 func (*ColumnProfile) ProtoMessage() {}
 
 func (x *ColumnProfile) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[10]
+	mi := &file_store_data_quality_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3330,7 +3724,7 @@ func (x *ColumnProfile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ColumnProfile.ProtoReflect.Descriptor instead.
 func (*ColumnProfile) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{10}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ColumnProfile) GetTotalRows() int64 {
@@ -3421,7 +3815,7 @@ type ProfileValue struct {
 
 func (x *ProfileValue) Reset() {
 	*x = ProfileValue{}
-	mi := &file_store_data_quality_proto_msgTypes[11]
+	mi := &file_store_data_quality_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3433,7 +3827,7 @@ func (x *ProfileValue) String() string {
 func (*ProfileValue) ProtoMessage() {}
 
 func (x *ProfileValue) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[11]
+	mi := &file_store_data_quality_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3446,7 +3840,7 @@ func (x *ProfileValue) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProfileValue.ProtoReflect.Descriptor instead.
 func (*ProfileValue) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{11}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ProfileValue) GetValue() string {
@@ -3487,7 +3881,7 @@ type SemanticLabelEvidence struct {
 
 func (x *SemanticLabelEvidence) Reset() {
 	*x = SemanticLabelEvidence{}
-	mi := &file_store_data_quality_proto_msgTypes[12]
+	mi := &file_store_data_quality_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3499,7 +3893,7 @@ func (x *SemanticLabelEvidence) String() string {
 func (*SemanticLabelEvidence) ProtoMessage() {}
 
 func (x *SemanticLabelEvidence) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[12]
+	mi := &file_store_data_quality_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3512,7 +3906,7 @@ func (x *SemanticLabelEvidence) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SemanticLabelEvidence.ProtoReflect.Descriptor instead.
 func (*SemanticLabelEvidence) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{12}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *SemanticLabelEvidence) GetColumns() []string {
@@ -3558,7 +3952,7 @@ type QualitySuggestionPayload struct {
 
 func (x *QualitySuggestionPayload) Reset() {
 	*x = QualitySuggestionPayload{}
-	mi := &file_store_data_quality_proto_msgTypes[13]
+	mi := &file_store_data_quality_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3570,7 +3964,7 @@ func (x *QualitySuggestionPayload) String() string {
 func (*QualitySuggestionPayload) ProtoMessage() {}
 
 func (x *QualitySuggestionPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[13]
+	mi := &file_store_data_quality_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3583,7 +3977,7 @@ func (x *QualitySuggestionPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualitySuggestionPayload.ProtoReflect.Descriptor instead.
 func (*QualitySuggestionPayload) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{13}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *QualitySuggestionPayload) GetPayload() isQualitySuggestionPayload_Payload {
@@ -3660,7 +4054,7 @@ type QualitySuggestionQueueSummary struct {
 
 func (x *QualitySuggestionQueueSummary) Reset() {
 	*x = QualitySuggestionQueueSummary{}
-	mi := &file_store_data_quality_proto_msgTypes[14]
+	mi := &file_store_data_quality_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3672,7 +4066,7 @@ func (x *QualitySuggestionQueueSummary) String() string {
 func (*QualitySuggestionQueueSummary) ProtoMessage() {}
 
 func (x *QualitySuggestionQueueSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[14]
+	mi := &file_store_data_quality_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3685,7 +4079,7 @@ func (x *QualitySuggestionQueueSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualitySuggestionQueueSummary.ProtoReflect.Descriptor instead.
 func (*QualitySuggestionQueueSummary) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{14}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *QualitySuggestionQueueSummary) GetCreated() int32 {
@@ -3752,7 +4146,7 @@ type QualityRuleDraftConfig struct {
 
 func (x *QualityRuleDraftConfig) Reset() {
 	*x = QualityRuleDraftConfig{}
-	mi := &file_store_data_quality_proto_msgTypes[15]
+	mi := &file_store_data_quality_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3764,7 +4158,7 @@ func (x *QualityRuleDraftConfig) String() string {
 func (*QualityRuleDraftConfig) ProtoMessage() {}
 
 func (x *QualityRuleDraftConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[15]
+	mi := &file_store_data_quality_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3777,7 +4171,7 @@ func (x *QualityRuleDraftConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityRuleDraftConfig.ProtoReflect.Descriptor instead.
 func (*QualityRuleDraftConfig) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{15}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *QualityRuleDraftConfig) GetConfig() *QualityRuleConfig {
@@ -3831,7 +4225,7 @@ type SemanticLabelSuggestion struct {
 
 func (x *SemanticLabelSuggestion) Reset() {
 	*x = SemanticLabelSuggestion{}
-	mi := &file_store_data_quality_proto_msgTypes[16]
+	mi := &file_store_data_quality_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3843,7 +4237,7 @@ func (x *SemanticLabelSuggestion) String() string {
 func (*SemanticLabelSuggestion) ProtoMessage() {}
 
 func (x *SemanticLabelSuggestion) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[16]
+	mi := &file_store_data_quality_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3856,7 +4250,7 @@ func (x *SemanticLabelSuggestion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SemanticLabelSuggestion.ProtoReflect.Descriptor instead.
 func (*SemanticLabelSuggestion) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{16}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *SemanticLabelSuggestion) GetColumn() string {
@@ -3917,7 +4311,7 @@ type DataQualityLLMResult struct {
 
 func (x *DataQualityLLMResult) Reset() {
 	*x = DataQualityLLMResult{}
-	mi := &file_store_data_quality_proto_msgTypes[17]
+	mi := &file_store_data_quality_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3929,7 +4323,7 @@ func (x *DataQualityLLMResult) String() string {
 func (*DataQualityLLMResult) ProtoMessage() {}
 
 func (x *DataQualityLLMResult) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[17]
+	mi := &file_store_data_quality_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3942,7 +4336,7 @@ func (x *DataQualityLLMResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DataQualityLLMResult.ProtoReflect.Descriptor instead.
 func (*DataQualityLLMResult) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{17}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *DataQualityLLMResult) GetResult() isDataQualityLLMResult_Result {
@@ -4038,7 +4432,7 @@ type RuleDraftResult struct {
 
 func (x *RuleDraftResult) Reset() {
 	*x = RuleDraftResult{}
-	mi := &file_store_data_quality_proto_msgTypes[18]
+	mi := &file_store_data_quality_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4050,7 +4444,7 @@ func (x *RuleDraftResult) String() string {
 func (*RuleDraftResult) ProtoMessage() {}
 
 func (x *RuleDraftResult) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[18]
+	mi := &file_store_data_quality_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4063,7 +4457,7 @@ func (x *RuleDraftResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuleDraftResult.ProtoReflect.Descriptor instead.
 func (*RuleDraftResult) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{18}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *RuleDraftResult) GetSuggestions() []*QualityRuleDraftConfig {
@@ -4085,7 +4479,7 @@ type ExplanationResult struct {
 
 func (x *ExplanationResult) Reset() {
 	*x = ExplanationResult{}
-	mi := &file_store_data_quality_proto_msgTypes[19]
+	mi := &file_store_data_quality_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4097,7 +4491,7 @@ func (x *ExplanationResult) String() string {
 func (*ExplanationResult) ProtoMessage() {}
 
 func (x *ExplanationResult) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[19]
+	mi := &file_store_data_quality_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4110,7 +4504,7 @@ func (x *ExplanationResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExplanationResult.ProtoReflect.Descriptor instead.
 func (*ExplanationResult) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{19}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ExplanationResult) GetHypotheses() []*ExplanationHypothesis {
@@ -4147,7 +4541,7 @@ type ExplanationHypothesis struct {
 
 func (x *ExplanationHypothesis) Reset() {
 	*x = ExplanationHypothesis{}
-	mi := &file_store_data_quality_proto_msgTypes[20]
+	mi := &file_store_data_quality_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4159,7 +4553,7 @@ func (x *ExplanationHypothesis) String() string {
 func (*ExplanationHypothesis) ProtoMessage() {}
 
 func (x *ExplanationHypothesis) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[20]
+	mi := &file_store_data_quality_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4172,7 +4566,7 @@ func (x *ExplanationHypothesis) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExplanationHypothesis.ProtoReflect.Descriptor instead.
 func (*ExplanationHypothesis) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{20}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ExplanationHypothesis) GetCause() string {
@@ -4232,14 +4626,18 @@ type QualityRuleConfig struct {
 	TimeoutSeconds int32 `protobuf:"varint,31,opt,name=timeout_seconds,json=timeoutSeconds,proto3" json:"timeout_seconds,omitempty"`
 	// How much of the target relation the rule reads. Absent means every row the
 	// filter selects.
-	Sampling      *QualityRuleSampling `protobuf:"bytes,32,opt,name=sampling,proto3" json:"sampling,omitempty"`
+	Sampling *QualityRuleSampling `protobuf:"bytes,32,opt,name=sampling,proto3" json:"sampling,omitempty"`
+	// Where the bounds come from. UNSPECIFIED reads as STATIC.
+	ThresholdMode QualityThresholdMode `protobuf:"varint,33,opt,name=threshold_mode,json=thresholdMode,proto3,enum=metaxisdata.store.QualityThresholdMode" json:"threshold_mode,omitempty"`
+	// The learned-bounds settings, read only in BASELINE mode.
+	Baseline      *QualityBaseline `protobuf:"bytes,34,opt,name=baseline,proto3" json:"baseline,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *QualityRuleConfig) Reset() {
 	*x = QualityRuleConfig{}
-	mi := &file_store_data_quality_proto_msgTypes[21]
+	mi := &file_store_data_quality_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4251,7 +4649,7 @@ func (x *QualityRuleConfig) String() string {
 func (*QualityRuleConfig) ProtoMessage() {}
 
 func (x *QualityRuleConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[21]
+	mi := &file_store_data_quality_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4264,7 +4662,7 @@ func (x *QualityRuleConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityRuleConfig.ProtoReflect.Descriptor instead.
 func (*QualityRuleConfig) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{21}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *QualityRuleConfig) GetConfig() isQualityRuleConfig_Config {
@@ -4489,6 +4887,20 @@ func (x *QualityRuleConfig) GetSampling() *QualityRuleSampling {
 	return nil
 }
 
+func (x *QualityRuleConfig) GetThresholdMode() QualityThresholdMode {
+	if x != nil {
+		return x.ThresholdMode
+	}
+	return QualityThresholdMode_QUALITY_THRESHOLD_MODE_UNSPECIFIED
+}
+
+func (x *QualityRuleConfig) GetBaseline() *QualityBaseline {
+	if x != nil {
+		return x.Baseline
+	}
+	return nil
+}
+
 type isQualityRuleConfig_Config interface {
 	isQualityRuleConfig_Config()
 }
@@ -4636,7 +5048,7 @@ type QualityRuleSampling struct {
 
 func (x *QualityRuleSampling) Reset() {
 	*x = QualityRuleSampling{}
-	mi := &file_store_data_quality_proto_msgTypes[22]
+	mi := &file_store_data_quality_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4648,7 +5060,7 @@ func (x *QualityRuleSampling) String() string {
 func (*QualityRuleSampling) ProtoMessage() {}
 
 func (x *QualityRuleSampling) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[22]
+	mi := &file_store_data_quality_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4661,7 +5073,7 @@ func (x *QualityRuleSampling) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityRuleSampling.ProtoReflect.Descriptor instead.
 func (*QualityRuleSampling) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{22}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *QualityRuleSampling) GetMethod() isQualityRuleSampling_Method {
@@ -4725,7 +5137,7 @@ type RowCountConfig struct {
 
 func (x *RowCountConfig) Reset() {
 	*x = RowCountConfig{}
-	mi := &file_store_data_quality_proto_msgTypes[23]
+	mi := &file_store_data_quality_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4737,7 +5149,7 @@ func (x *RowCountConfig) String() string {
 func (*RowCountConfig) ProtoMessage() {}
 
 func (x *RowCountConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[23]
+	mi := &file_store_data_quality_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4750,7 +5162,7 @@ func (x *RowCountConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RowCountConfig.ProtoReflect.Descriptor instead.
 func (*RowCountConfig) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{23}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *RowCountConfig) GetMinRows() int64 {
@@ -4802,7 +5214,7 @@ type RowCountChangeConfig struct {
 
 func (x *RowCountChangeConfig) Reset() {
 	*x = RowCountChangeConfig{}
-	mi := &file_store_data_quality_proto_msgTypes[24]
+	mi := &file_store_data_quality_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4814,7 +5226,7 @@ func (x *RowCountChangeConfig) String() string {
 func (*RowCountChangeConfig) ProtoMessage() {}
 
 func (x *RowCountChangeConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[24]
+	mi := &file_store_data_quality_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4827,7 +5239,7 @@ func (x *RowCountChangeConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RowCountChangeConfig.ProtoReflect.Descriptor instead.
 func (*RowCountChangeConfig) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{24}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *RowCountChangeConfig) GetMaxIncreasePct() float64 {
@@ -4877,7 +5289,7 @@ type NullPercentConfig struct {
 
 func (x *NullPercentConfig) Reset() {
 	*x = NullPercentConfig{}
-	mi := &file_store_data_quality_proto_msgTypes[25]
+	mi := &file_store_data_quality_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4889,7 +5301,7 @@ func (x *NullPercentConfig) String() string {
 func (*NullPercentConfig) ProtoMessage() {}
 
 func (x *NullPercentConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[25]
+	mi := &file_store_data_quality_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4902,7 +5314,7 @@ func (x *NullPercentConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NullPercentConfig.ProtoReflect.Descriptor instead.
 func (*NullPercentConfig) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{25}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *NullPercentConfig) GetColumn() string {
@@ -4963,7 +5375,7 @@ type UniqueConfig struct {
 
 func (x *UniqueConfig) Reset() {
 	*x = UniqueConfig{}
-	mi := &file_store_data_quality_proto_msgTypes[26]
+	mi := &file_store_data_quality_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4975,7 +5387,7 @@ func (x *UniqueConfig) String() string {
 func (*UniqueConfig) ProtoMessage() {}
 
 func (x *UniqueConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[26]
+	mi := &file_store_data_quality_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4988,7 +5400,7 @@ func (x *UniqueConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UniqueConfig.ProtoReflect.Descriptor instead.
 func (*UniqueConfig) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{26}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *UniqueConfig) GetColumn() string {
@@ -5036,7 +5448,7 @@ type UniqueCombinationConfig struct {
 
 func (x *UniqueCombinationConfig) Reset() {
 	*x = UniqueCombinationConfig{}
-	mi := &file_store_data_quality_proto_msgTypes[27]
+	mi := &file_store_data_quality_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5048,7 +5460,7 @@ func (x *UniqueCombinationConfig) String() string {
 func (*UniqueCombinationConfig) ProtoMessage() {}
 
 func (x *UniqueCombinationConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[27]
+	mi := &file_store_data_quality_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5061,7 +5473,7 @@ func (x *UniqueCombinationConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UniqueCombinationConfig.ProtoReflect.Descriptor instead.
 func (*UniqueCombinationConfig) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{27}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *UniqueCombinationConfig) GetColumns() []string {
@@ -5123,7 +5535,7 @@ type AcceptedValuesConfig struct {
 
 func (x *AcceptedValuesConfig) Reset() {
 	*x = AcceptedValuesConfig{}
-	mi := &file_store_data_quality_proto_msgTypes[28]
+	mi := &file_store_data_quality_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5135,7 +5547,7 @@ func (x *AcceptedValuesConfig) String() string {
 func (*AcceptedValuesConfig) ProtoMessage() {}
 
 func (x *AcceptedValuesConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[28]
+	mi := &file_store_data_quality_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5148,7 +5560,7 @@ func (x *AcceptedValuesConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptedValuesConfig.ProtoReflect.Descriptor instead.
 func (*AcceptedValuesConfig) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{28}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *AcceptedValuesConfig) GetColumn() string {
@@ -5216,7 +5628,7 @@ type AcceptedValuesQuery struct {
 
 func (x *AcceptedValuesQuery) Reset() {
 	*x = AcceptedValuesQuery{}
-	mi := &file_store_data_quality_proto_msgTypes[29]
+	mi := &file_store_data_quality_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5228,7 +5640,7 @@ func (x *AcceptedValuesQuery) String() string {
 func (*AcceptedValuesQuery) ProtoMessage() {}
 
 func (x *AcceptedValuesQuery) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[29]
+	mi := &file_store_data_quality_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5241,7 +5653,7 @@ func (x *AcceptedValuesQuery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptedValuesQuery.ProtoReflect.Descriptor instead.
 func (*AcceptedValuesQuery) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{29}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *AcceptedValuesQuery) GetSql() string {
@@ -5281,7 +5693,7 @@ type SegmentCheckConfig struct {
 
 func (x *SegmentCheckConfig) Reset() {
 	*x = SegmentCheckConfig{}
-	mi := &file_store_data_quality_proto_msgTypes[30]
+	mi := &file_store_data_quality_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5293,7 +5705,7 @@ func (x *SegmentCheckConfig) String() string {
 func (*SegmentCheckConfig) ProtoMessage() {}
 
 func (x *SegmentCheckConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[30]
+	mi := &file_store_data_quality_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5306,7 +5718,7 @@ func (x *SegmentCheckConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SegmentCheckConfig.ProtoReflect.Descriptor instead.
 func (*SegmentCheckConfig) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{30}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *SegmentCheckConfig) GetColumns() []string {
@@ -5362,7 +5774,7 @@ type RangeConfig struct {
 
 func (x *RangeConfig) Reset() {
 	*x = RangeConfig{}
-	mi := &file_store_data_quality_proto_msgTypes[31]
+	mi := &file_store_data_quality_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5374,7 +5786,7 @@ func (x *RangeConfig) String() string {
 func (*RangeConfig) ProtoMessage() {}
 
 func (x *RangeConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[31]
+	mi := &file_store_data_quality_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5387,7 +5799,7 @@ func (x *RangeConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RangeConfig.ProtoReflect.Descriptor instead.
 func (*RangeConfig) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{31}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *RangeConfig) GetColumn() string {
@@ -5447,7 +5859,7 @@ type RegexConfig struct {
 
 func (x *RegexConfig) Reset() {
 	*x = RegexConfig{}
-	mi := &file_store_data_quality_proto_msgTypes[32]
+	mi := &file_store_data_quality_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5459,7 +5871,7 @@ func (x *RegexConfig) String() string {
 func (*RegexConfig) ProtoMessage() {}
 
 func (x *RegexConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[32]
+	mi := &file_store_data_quality_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5472,7 +5884,7 @@ func (x *RegexConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegexConfig.ProtoReflect.Descriptor instead.
 func (*RegexConfig) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{32}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *RegexConfig) GetColumn() string {
@@ -5517,7 +5929,7 @@ type StringLengthConfig struct {
 
 func (x *StringLengthConfig) Reset() {
 	*x = StringLengthConfig{}
-	mi := &file_store_data_quality_proto_msgTypes[33]
+	mi := &file_store_data_quality_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5529,7 +5941,7 @@ func (x *StringLengthConfig) String() string {
 func (*StringLengthConfig) ProtoMessage() {}
 
 func (x *StringLengthConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[33]
+	mi := &file_store_data_quality_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5542,7 +5954,7 @@ func (x *StringLengthConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StringLengthConfig.ProtoReflect.Descriptor instead.
 func (*StringLengthConfig) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{33}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *StringLengthConfig) GetColumn() string {
@@ -5598,7 +6010,7 @@ type ReferentialIntegrityConfig struct {
 
 func (x *ReferentialIntegrityConfig) Reset() {
 	*x = ReferentialIntegrityConfig{}
-	mi := &file_store_data_quality_proto_msgTypes[34]
+	mi := &file_store_data_quality_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5610,7 +6022,7 @@ func (x *ReferentialIntegrityConfig) String() string {
 func (*ReferentialIntegrityConfig) ProtoMessage() {}
 
 func (x *ReferentialIntegrityConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[34]
+	mi := &file_store_data_quality_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5623,7 +6035,7 @@ func (x *ReferentialIntegrityConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReferentialIntegrityConfig.ProtoReflect.Descriptor instead.
 func (*ReferentialIntegrityConfig) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{34}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *ReferentialIntegrityConfig) GetChildColumn() string {
@@ -5686,7 +6098,7 @@ type CrossColumnConfig struct {
 
 func (x *CrossColumnConfig) Reset() {
 	*x = CrossColumnConfig{}
-	mi := &file_store_data_quality_proto_msgTypes[35]
+	mi := &file_store_data_quality_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5698,7 +6110,7 @@ func (x *CrossColumnConfig) String() string {
 func (*CrossColumnConfig) ProtoMessage() {}
 
 func (x *CrossColumnConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[35]
+	mi := &file_store_data_quality_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5711,7 +6123,7 @@ func (x *CrossColumnConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CrossColumnConfig.ProtoReflect.Descriptor instead.
 func (*CrossColumnConfig) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{35}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *CrossColumnConfig) GetLeftColumn() string {
@@ -5769,7 +6181,7 @@ type FreshnessConfig struct {
 
 func (x *FreshnessConfig) Reset() {
 	*x = FreshnessConfig{}
-	mi := &file_store_data_quality_proto_msgTypes[36]
+	mi := &file_store_data_quality_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5781,7 +6193,7 @@ func (x *FreshnessConfig) String() string {
 func (*FreshnessConfig) ProtoMessage() {}
 
 func (x *FreshnessConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[36]
+	mi := &file_store_data_quality_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5794,7 +6206,7 @@ func (x *FreshnessConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FreshnessConfig.ProtoReflect.Descriptor instead.
 func (*FreshnessConfig) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{36}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *FreshnessConfig) GetTimestampColumn() string {
@@ -5831,7 +6243,7 @@ type CustomSQLConfig struct {
 
 func (x *CustomSQLConfig) Reset() {
 	*x = CustomSQLConfig{}
-	mi := &file_store_data_quality_proto_msgTypes[37]
+	mi := &file_store_data_quality_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5843,7 +6255,7 @@ func (x *CustomSQLConfig) String() string {
 func (*CustomSQLConfig) ProtoMessage() {}
 
 func (x *CustomSQLConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[37]
+	mi := &file_store_data_quality_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5856,7 +6268,7 @@ func (x *CustomSQLConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CustomSQLConfig.ProtoReflect.Descriptor instead.
 func (*CustomSQLConfig) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{37}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *CustomSQLConfig) GetSql() string {
@@ -5896,7 +6308,7 @@ type CelExpressionConfig struct {
 
 func (x *CelExpressionConfig) Reset() {
 	*x = CelExpressionConfig{}
-	mi := &file_store_data_quality_proto_msgTypes[38]
+	mi := &file_store_data_quality_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5908,7 +6320,7 @@ func (x *CelExpressionConfig) String() string {
 func (*CelExpressionConfig) ProtoMessage() {}
 
 func (x *CelExpressionConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[38]
+	mi := &file_store_data_quality_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5921,7 +6333,7 @@ func (x *CelExpressionConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CelExpressionConfig.ProtoReflect.Descriptor instead.
 func (*CelExpressionConfig) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{38}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *CelExpressionConfig) GetExpression() string {
@@ -5986,7 +6398,7 @@ type StandardCodeConfig struct {
 
 func (x *StandardCodeConfig) Reset() {
 	*x = StandardCodeConfig{}
-	mi := &file_store_data_quality_proto_msgTypes[39]
+	mi := &file_store_data_quality_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5998,7 +6410,7 @@ func (x *StandardCodeConfig) String() string {
 func (*StandardCodeConfig) ProtoMessage() {}
 
 func (x *StandardCodeConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[39]
+	mi := &file_store_data_quality_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6011,7 +6423,7 @@ func (x *StandardCodeConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StandardCodeConfig.ProtoReflect.Descriptor instead.
 func (*StandardCodeConfig) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{39}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *StandardCodeConfig) GetColumn() string {
@@ -6074,7 +6486,7 @@ type QualityCodeTableValues struct {
 
 func (x *QualityCodeTableValues) Reset() {
 	*x = QualityCodeTableValues{}
-	mi := &file_store_data_quality_proto_msgTypes[40]
+	mi := &file_store_data_quality_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6086,7 +6498,7 @@ func (x *QualityCodeTableValues) String() string {
 func (*QualityCodeTableValues) ProtoMessage() {}
 
 func (x *QualityCodeTableValues) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[40]
+	mi := &file_store_data_quality_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6099,7 +6511,7 @@ func (x *QualityCodeTableValues) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityCodeTableValues.ProtoReflect.Descriptor instead.
 func (*QualityCodeTableValues) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{40}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *QualityCodeTableValues) GetValues() []string {
@@ -6125,7 +6537,7 @@ type SchemaDriftColumn struct {
 
 func (x *SchemaDriftColumn) Reset() {
 	*x = SchemaDriftColumn{}
-	mi := &file_store_data_quality_proto_msgTypes[41]
+	mi := &file_store_data_quality_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6137,7 +6549,7 @@ func (x *SchemaDriftColumn) String() string {
 func (*SchemaDriftColumn) ProtoMessage() {}
 
 func (x *SchemaDriftColumn) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[41]
+	mi := &file_store_data_quality_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6150,7 +6562,7 @@ func (x *SchemaDriftColumn) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SchemaDriftColumn.ProtoReflect.Descriptor instead.
 func (*SchemaDriftColumn) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{41}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *SchemaDriftColumn) GetName() string {
@@ -6198,7 +6610,7 @@ type SchemaDriftConfig struct {
 
 func (x *SchemaDriftConfig) Reset() {
 	*x = SchemaDriftConfig{}
-	mi := &file_store_data_quality_proto_msgTypes[42]
+	mi := &file_store_data_quality_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6210,7 +6622,7 @@ func (x *SchemaDriftConfig) String() string {
 func (*SchemaDriftConfig) ProtoMessage() {}
 
 func (x *SchemaDriftConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[42]
+	mi := &file_store_data_quality_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6223,7 +6635,7 @@ func (x *SchemaDriftConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SchemaDriftConfig.ProtoReflect.Descriptor instead.
 func (*SchemaDriftConfig) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{42}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *SchemaDriftConfig) GetExpectedColumns() []*SchemaDriftColumn {
@@ -6285,7 +6697,7 @@ type GroupCheckConfig struct {
 
 func (x *GroupCheckConfig) Reset() {
 	*x = GroupCheckConfig{}
-	mi := &file_store_data_quality_proto_msgTypes[43]
+	mi := &file_store_data_quality_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6297,7 +6709,7 @@ func (x *GroupCheckConfig) String() string {
 func (*GroupCheckConfig) ProtoMessage() {}
 
 func (x *GroupCheckConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[43]
+	mi := &file_store_data_quality_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6310,7 +6722,7 @@ func (x *GroupCheckConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupCheckConfig.ProtoReflect.Descriptor instead.
 func (*GroupCheckConfig) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{43}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *GroupCheckConfig) GetColumns() []string {
@@ -6369,7 +6781,7 @@ type AggregateConfig struct {
 
 func (x *AggregateConfig) Reset() {
 	*x = AggregateConfig{}
-	mi := &file_store_data_quality_proto_msgTypes[44]
+	mi := &file_store_data_quality_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6381,7 +6793,7 @@ func (x *AggregateConfig) String() string {
 func (*AggregateConfig) ProtoMessage() {}
 
 func (x *AggregateConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[44]
+	mi := &file_store_data_quality_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6394,7 +6806,7 @@ func (x *AggregateConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AggregateConfig.ProtoReflect.Descriptor instead.
 func (*AggregateConfig) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{44}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *AggregateConfig) GetColumn() string {
@@ -6470,7 +6882,7 @@ type CrossTableReference struct {
 
 func (x *CrossTableReference) Reset() {
 	*x = CrossTableReference{}
-	mi := &file_store_data_quality_proto_msgTypes[45]
+	mi := &file_store_data_quality_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6482,7 +6894,7 @@ func (x *CrossTableReference) String() string {
 func (*CrossTableReference) ProtoMessage() {}
 
 func (x *CrossTableReference) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[45]
+	mi := &file_store_data_quality_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6495,7 +6907,7 @@ func (x *CrossTableReference) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CrossTableReference.ProtoReflect.Descriptor instead.
 func (*CrossTableReference) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{45}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *CrossTableReference) GetMetaGuid() string {
@@ -6551,7 +6963,7 @@ type CrossTableConfig struct {
 
 func (x *CrossTableConfig) Reset() {
 	*x = CrossTableConfig{}
-	mi := &file_store_data_quality_proto_msgTypes[46]
+	mi := &file_store_data_quality_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6563,7 +6975,7 @@ func (x *CrossTableConfig) String() string {
 func (*CrossTableConfig) ProtoMessage() {}
 
 func (x *CrossTableConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[46]
+	mi := &file_store_data_quality_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6576,7 +6988,7 @@ func (x *CrossTableConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CrossTableConfig.ProtoReflect.Descriptor instead.
 func (*CrossTableConfig) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{46}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *CrossTableConfig) GetLeftFunction() QualityAggregateFunction {
@@ -6674,7 +7086,7 @@ type QualityLLMDiagnostic struct {
 
 func (x *QualityLLMDiagnostic) Reset() {
 	*x = QualityLLMDiagnostic{}
-	mi := &file_store_data_quality_proto_msgTypes[47]
+	mi := &file_store_data_quality_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6686,7 +7098,7 @@ func (x *QualityLLMDiagnostic) String() string {
 func (*QualityLLMDiagnostic) ProtoMessage() {}
 
 func (x *QualityLLMDiagnostic) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[47]
+	mi := &file_store_data_quality_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6699,7 +7111,7 @@ func (x *QualityLLMDiagnostic) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityLLMDiagnostic.ProtoReflect.Descriptor instead.
 func (*QualityLLMDiagnostic) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{47}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *QualityLLMDiagnostic) GetErrorCode() string {
@@ -6808,7 +7220,7 @@ type QualityContractIntentStatement struct {
 
 func (x *QualityContractIntentStatement) Reset() {
 	*x = QualityContractIntentStatement{}
-	mi := &file_store_data_quality_proto_msgTypes[48]
+	mi := &file_store_data_quality_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6820,7 +7232,7 @@ func (x *QualityContractIntentStatement) String() string {
 func (*QualityContractIntentStatement) ProtoMessage() {}
 
 func (x *QualityContractIntentStatement) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[48]
+	mi := &file_store_data_quality_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6833,7 +7245,7 @@ func (x *QualityContractIntentStatement) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityContractIntentStatement.ProtoReflect.Descriptor instead.
 func (*QualityContractIntentStatement) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{48}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *QualityContractIntentStatement) GetProperty() QualityCoverageProperty {
@@ -6875,7 +7287,7 @@ type QualityContractIntentExemption struct {
 
 func (x *QualityContractIntentExemption) Reset() {
 	*x = QualityContractIntentExemption{}
-	mi := &file_store_data_quality_proto_msgTypes[49]
+	mi := &file_store_data_quality_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6887,7 +7299,7 @@ func (x *QualityContractIntentExemption) String() string {
 func (*QualityContractIntentExemption) ProtoMessage() {}
 
 func (x *QualityContractIntentExemption) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[49]
+	mi := &file_store_data_quality_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6900,7 +7312,7 @@ func (x *QualityContractIntentExemption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityContractIntentExemption.ProtoReflect.Descriptor instead.
 func (*QualityContractIntentExemption) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{49}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *QualityContractIntentExemption) GetProperty() QualityCoverageProperty {
@@ -6962,7 +7374,7 @@ type QualityContractIntent struct {
 
 func (x *QualityContractIntent) Reset() {
 	*x = QualityContractIntent{}
-	mi := &file_store_data_quality_proto_msgTypes[50]
+	mi := &file_store_data_quality_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6974,7 +7386,7 @@ func (x *QualityContractIntent) String() string {
 func (*QualityContractIntent) ProtoMessage() {}
 
 func (x *QualityContractIntent) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[50]
+	mi := &file_store_data_quality_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6987,7 +7399,7 @@ func (x *QualityContractIntent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityContractIntent.ProtoReflect.Descriptor instead.
 func (*QualityContractIntent) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{50}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *QualityContractIntent) GetCriticality() QualityContractCriticality {
@@ -7058,7 +7470,7 @@ type QualityContractSettings struct {
 
 func (x *QualityContractSettings) Reset() {
 	*x = QualityContractSettings{}
-	mi := &file_store_data_quality_proto_msgTypes[51]
+	mi := &file_store_data_quality_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7070,7 +7482,7 @@ func (x *QualityContractSettings) String() string {
 func (*QualityContractSettings) ProtoMessage() {}
 
 func (x *QualityContractSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[51]
+	mi := &file_store_data_quality_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7083,7 +7495,7 @@ func (x *QualityContractSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityContractSettings.ProtoReflect.Descriptor instead.
 func (*QualityContractSettings) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{51}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *QualityContractSettings) GetFilter() *QualityFilter {
@@ -7123,7 +7535,7 @@ type QualityContractPlanCoverage struct {
 
 func (x *QualityContractPlanCoverage) Reset() {
 	*x = QualityContractPlanCoverage{}
-	mi := &file_store_data_quality_proto_msgTypes[52]
+	mi := &file_store_data_quality_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7135,7 +7547,7 @@ func (x *QualityContractPlanCoverage) String() string {
 func (*QualityContractPlanCoverage) ProtoMessage() {}
 
 func (x *QualityContractPlanCoverage) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[52]
+	mi := &file_store_data_quality_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7148,7 +7560,7 @@ func (x *QualityContractPlanCoverage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityContractPlanCoverage.ProtoReflect.Descriptor instead.
 func (*QualityContractPlanCoverage) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{52}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *QualityContractPlanCoverage) GetProperty() QualityCoverageProperty {
@@ -7195,7 +7607,7 @@ type QualityContractPlanCadence struct {
 
 func (x *QualityContractPlanCadence) Reset() {
 	*x = QualityContractPlanCadence{}
-	mi := &file_store_data_quality_proto_msgTypes[53]
+	mi := &file_store_data_quality_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7207,7 +7619,7 @@ func (x *QualityContractPlanCadence) String() string {
 func (*QualityContractPlanCadence) ProtoMessage() {}
 
 func (x *QualityContractPlanCadence) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[53]
+	mi := &file_store_data_quality_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7220,7 +7632,7 @@ func (x *QualityContractPlanCadence) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityContractPlanCadence.ProtoReflect.Descriptor instead.
 func (*QualityContractPlanCadence) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{53}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *QualityContractPlanCadence) GetIntervalSeconds() int64 {
@@ -7257,7 +7669,7 @@ type QualityAgentSessionEngineState struct {
 
 func (x *QualityAgentSessionEngineState) Reset() {
 	*x = QualityAgentSessionEngineState{}
-	mi := &file_store_data_quality_proto_msgTypes[54]
+	mi := &file_store_data_quality_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7269,7 +7681,7 @@ func (x *QualityAgentSessionEngineState) String() string {
 func (*QualityAgentSessionEngineState) ProtoMessage() {}
 
 func (x *QualityAgentSessionEngineState) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[54]
+	mi := &file_store_data_quality_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7282,7 +7694,7 @@ func (x *QualityAgentSessionEngineState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityAgentSessionEngineState.ProtoReflect.Descriptor instead.
 func (*QualityAgentSessionEngineState) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{54}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *QualityAgentSessionEngineState) GetDone() []string {
@@ -7333,7 +7745,7 @@ type QualityAgentSessionContextUsage struct {
 
 func (x *QualityAgentSessionContextUsage) Reset() {
 	*x = QualityAgentSessionContextUsage{}
-	mi := &file_store_data_quality_proto_msgTypes[55]
+	mi := &file_store_data_quality_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7345,7 +7757,7 @@ func (x *QualityAgentSessionContextUsage) String() string {
 func (*QualityAgentSessionContextUsage) ProtoMessage() {}
 
 func (x *QualityAgentSessionContextUsage) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[55]
+	mi := &file_store_data_quality_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7358,7 +7770,7 @@ func (x *QualityAgentSessionContextUsage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityAgentSessionContextUsage.ProtoReflect.Descriptor instead.
 func (*QualityAgentSessionContextUsage) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{55}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *QualityAgentSessionContextUsage) GetUsedTokens() int32 {
@@ -7475,7 +7887,7 @@ type QualityAgentSession struct {
 
 func (x *QualityAgentSession) Reset() {
 	*x = QualityAgentSession{}
-	mi := &file_store_data_quality_proto_msgTypes[56]
+	mi := &file_store_data_quality_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7487,7 +7899,7 @@ func (x *QualityAgentSession) String() string {
 func (*QualityAgentSession) ProtoMessage() {}
 
 func (x *QualityAgentSession) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[56]
+	mi := &file_store_data_quality_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7500,7 +7912,7 @@ func (x *QualityAgentSession) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityAgentSession.ProtoReflect.Descriptor instead.
 func (*QualityAgentSession) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{56}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *QualityAgentSession) GetId() int64 {
@@ -7760,7 +8172,7 @@ type QualityAgentEnrollment struct {
 
 func (x *QualityAgentEnrollment) Reset() {
 	*x = QualityAgentEnrollment{}
-	mi := &file_store_data_quality_proto_msgTypes[57]
+	mi := &file_store_data_quality_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7772,7 +8184,7 @@ func (x *QualityAgentEnrollment) String() string {
 func (*QualityAgentEnrollment) ProtoMessage() {}
 
 func (x *QualityAgentEnrollment) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[57]
+	mi := &file_store_data_quality_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7785,7 +8197,7 @@ func (x *QualityAgentEnrollment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityAgentEnrollment.ProtoReflect.Descriptor instead.
 func (*QualityAgentEnrollment) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{57}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *QualityAgentEnrollment) GetId() int64 {
@@ -7935,7 +8347,7 @@ type QualityToolCall struct {
 
 func (x *QualityToolCall) Reset() {
 	*x = QualityToolCall{}
-	mi := &file_store_data_quality_proto_msgTypes[58]
+	mi := &file_store_data_quality_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7947,7 +8359,7 @@ func (x *QualityToolCall) String() string {
 func (*QualityToolCall) ProtoMessage() {}
 
 func (x *QualityToolCall) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[58]
+	mi := &file_store_data_quality_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7960,7 +8372,7 @@ func (x *QualityToolCall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityToolCall.ProtoReflect.Descriptor instead.
 func (*QualityToolCall) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{58}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *QualityToolCall) GetId() string {
@@ -7994,7 +8406,7 @@ type QualityToolCallList struct {
 
 func (x *QualityToolCallList) Reset() {
 	*x = QualityToolCallList{}
-	mi := &file_store_data_quality_proto_msgTypes[59]
+	mi := &file_store_data_quality_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8006,7 +8418,7 @@ func (x *QualityToolCallList) String() string {
 func (*QualityToolCallList) ProtoMessage() {}
 
 func (x *QualityToolCallList) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[59]
+	mi := &file_store_data_quality_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8019,7 +8431,7 @@ func (x *QualityToolCallList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityToolCallList.ProtoReflect.Descriptor instead.
 func (*QualityToolCallList) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{59}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *QualityToolCallList) GetToolCalls() []*QualityToolCall {
@@ -8075,7 +8487,7 @@ type QualityAgentMessage struct {
 
 func (x *QualityAgentMessage) Reset() {
 	*x = QualityAgentMessage{}
-	mi := &file_store_data_quality_proto_msgTypes[60]
+	mi := &file_store_data_quality_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8087,7 +8499,7 @@ func (x *QualityAgentMessage) String() string {
 func (*QualityAgentMessage) ProtoMessage() {}
 
 func (x *QualityAgentMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[60]
+	mi := &file_store_data_quality_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8100,7 +8512,7 @@ func (x *QualityAgentMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityAgentMessage.ProtoReflect.Descriptor instead.
 func (*QualityAgentMessage) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{60}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *QualityAgentMessage) GetId() int64 {
@@ -8287,7 +8699,7 @@ type QualityMemoryEvidence struct {
 
 func (x *QualityMemoryEvidence) Reset() {
 	*x = QualityMemoryEvidence{}
-	mi := &file_store_data_quality_proto_msgTypes[61]
+	mi := &file_store_data_quality_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8299,7 +8711,7 @@ func (x *QualityMemoryEvidence) String() string {
 func (*QualityMemoryEvidence) ProtoMessage() {}
 
 func (x *QualityMemoryEvidence) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[61]
+	mi := &file_store_data_quality_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8312,7 +8724,7 @@ func (x *QualityMemoryEvidence) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityMemoryEvidence.ProtoReflect.Descriptor instead.
 func (*QualityMemoryEvidence) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{61}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *QualityMemoryEvidence) GetKind() string {
@@ -8347,7 +8759,7 @@ type QualityMemoryEvidenceList struct {
 
 func (x *QualityMemoryEvidenceList) Reset() {
 	*x = QualityMemoryEvidenceList{}
-	mi := &file_store_data_quality_proto_msgTypes[62]
+	mi := &file_store_data_quality_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8359,7 +8771,7 @@ func (x *QualityMemoryEvidenceList) String() string {
 func (*QualityMemoryEvidenceList) ProtoMessage() {}
 
 func (x *QualityMemoryEvidenceList) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[62]
+	mi := &file_store_data_quality_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8372,7 +8784,7 @@ func (x *QualityMemoryEvidenceList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityMemoryEvidenceList.ProtoReflect.Descriptor instead.
 func (*QualityMemoryEvidenceList) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{62}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *QualityMemoryEvidenceList) GetEvidence() []*QualityMemoryEvidence {
@@ -8397,7 +8809,7 @@ type QualityContractPlan struct {
 
 func (x *QualityContractPlan) Reset() {
 	*x = QualityContractPlan{}
-	mi := &file_store_data_quality_proto_msgTypes[63]
+	mi := &file_store_data_quality_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8409,7 +8821,7 @@ func (x *QualityContractPlan) String() string {
 func (*QualityContractPlan) ProtoMessage() {}
 
 func (x *QualityContractPlan) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[63]
+	mi := &file_store_data_quality_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8422,7 +8834,7 @@ func (x *QualityContractPlan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityContractPlan.ProtoReflect.Descriptor instead.
 func (*QualityContractPlan) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{63}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *QualityContractPlan) GetCoverage() []*QualityContractPlanCoverage {
@@ -8466,7 +8878,7 @@ type QualityContractSnapshot struct {
 
 func (x *QualityContractSnapshot) Reset() {
 	*x = QualityContractSnapshot{}
-	mi := &file_store_data_quality_proto_msgTypes[64]
+	mi := &file_store_data_quality_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8478,7 +8890,7 @@ func (x *QualityContractSnapshot) String() string {
 func (*QualityContractSnapshot) ProtoMessage() {}
 
 func (x *QualityContractSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[64]
+	mi := &file_store_data_quality_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8491,7 +8903,7 @@ func (x *QualityContractSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityContractSnapshot.ProtoReflect.Descriptor instead.
 func (*QualityContractSnapshot) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{64}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *QualityContractSnapshot) GetSettings() *QualityContractSettings {
@@ -8547,7 +8959,7 @@ type QualityContractCheck struct {
 
 func (x *QualityContractCheck) Reset() {
 	*x = QualityContractCheck{}
-	mi := &file_store_data_quality_proto_msgTypes[65]
+	mi := &file_store_data_quality_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8559,7 +8971,7 @@ func (x *QualityContractCheck) String() string {
 func (*QualityContractCheck) ProtoMessage() {}
 
 func (x *QualityContractCheck) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[65]
+	mi := &file_store_data_quality_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8572,7 +8984,7 @@ func (x *QualityContractCheck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityContractCheck.ProtoReflect.Descriptor instead.
 func (*QualityContractCheck) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{65}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *QualityContractCheck) GetRuleResourceId() string {
@@ -8644,7 +9056,7 @@ type QualityAgentFieldPatch struct {
 
 func (x *QualityAgentFieldPatch) Reset() {
 	*x = QualityAgentFieldPatch{}
-	mi := &file_store_data_quality_proto_msgTypes[66]
+	mi := &file_store_data_quality_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8656,7 +9068,7 @@ func (x *QualityAgentFieldPatch) String() string {
 func (*QualityAgentFieldPatch) ProtoMessage() {}
 
 func (x *QualityAgentFieldPatch) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[66]
+	mi := &file_store_data_quality_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8669,7 +9081,7 @@ func (x *QualityAgentFieldPatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityAgentFieldPatch.ProtoReflect.Descriptor instead.
 func (*QualityAgentFieldPatch) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{66}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *QualityAgentFieldPatch) GetField() string {
@@ -8720,7 +9132,7 @@ type QualityAgentAskQuestionOption struct {
 
 func (x *QualityAgentAskQuestionOption) Reset() {
 	*x = QualityAgentAskQuestionOption{}
-	mi := &file_store_data_quality_proto_msgTypes[67]
+	mi := &file_store_data_quality_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8732,7 +9144,7 @@ func (x *QualityAgentAskQuestionOption) String() string {
 func (*QualityAgentAskQuestionOption) ProtoMessage() {}
 
 func (x *QualityAgentAskQuestionOption) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[67]
+	mi := &file_store_data_quality_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8745,7 +9157,7 @@ func (x *QualityAgentAskQuestionOption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityAgentAskQuestionOption.ProtoReflect.Descriptor instead.
 func (*QualityAgentAskQuestionOption) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{67}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *QualityAgentAskQuestionOption) GetLabel() string {
@@ -8782,7 +9194,7 @@ type QualityAgentAskQuestion struct {
 
 func (x *QualityAgentAskQuestion) Reset() {
 	*x = QualityAgentAskQuestion{}
-	mi := &file_store_data_quality_proto_msgTypes[68]
+	mi := &file_store_data_quality_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8794,7 +9206,7 @@ func (x *QualityAgentAskQuestion) String() string {
 func (*QualityAgentAskQuestion) ProtoMessage() {}
 
 func (x *QualityAgentAskQuestion) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[68]
+	mi := &file_store_data_quality_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8807,7 +9219,7 @@ func (x *QualityAgentAskQuestion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityAgentAskQuestion.ProtoReflect.Descriptor instead.
 func (*QualityAgentAskQuestion) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{68}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *QualityAgentAskQuestion) GetId() string {
@@ -8870,7 +9282,7 @@ type QualityAgentAskQuestionList struct {
 
 func (x *QualityAgentAskQuestionList) Reset() {
 	*x = QualityAgentAskQuestionList{}
-	mi := &file_store_data_quality_proto_msgTypes[69]
+	mi := &file_store_data_quality_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8882,7 +9294,7 @@ func (x *QualityAgentAskQuestionList) String() string {
 func (*QualityAgentAskQuestionList) ProtoMessage() {}
 
 func (x *QualityAgentAskQuestionList) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[69]
+	mi := &file_store_data_quality_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8895,7 +9307,7 @@ func (x *QualityAgentAskQuestionList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityAgentAskQuestionList.ProtoReflect.Descriptor instead.
 func (*QualityAgentAskQuestionList) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{69}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *QualityAgentAskQuestionList) GetQuestions() []*QualityAgentAskQuestion {
@@ -8917,7 +9329,7 @@ type QualityAgentAskAnswer struct {
 
 func (x *QualityAgentAskAnswer) Reset() {
 	*x = QualityAgentAskAnswer{}
-	mi := &file_store_data_quality_proto_msgTypes[70]
+	mi := &file_store_data_quality_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8929,7 +9341,7 @@ func (x *QualityAgentAskAnswer) String() string {
 func (*QualityAgentAskAnswer) ProtoMessage() {}
 
 func (x *QualityAgentAskAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[70]
+	mi := &file_store_data_quality_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8942,7 +9354,7 @@ func (x *QualityAgentAskAnswer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityAgentAskAnswer.ProtoReflect.Descriptor instead.
 func (*QualityAgentAskAnswer) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{70}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *QualityAgentAskAnswer) GetId() string {
@@ -8976,7 +9388,7 @@ type QualityAgentAskAnswerList struct {
 
 func (x *QualityAgentAskAnswerList) Reset() {
 	*x = QualityAgentAskAnswerList{}
-	mi := &file_store_data_quality_proto_msgTypes[71]
+	mi := &file_store_data_quality_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8988,7 +9400,7 @@ func (x *QualityAgentAskAnswerList) String() string {
 func (*QualityAgentAskAnswerList) ProtoMessage() {}
 
 func (x *QualityAgentAskAnswerList) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[71]
+	mi := &file_store_data_quality_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9001,7 +9413,7 @@ func (x *QualityAgentAskAnswerList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityAgentAskAnswerList.ProtoReflect.Descriptor instead.
 func (*QualityAgentAskAnswerList) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{71}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *QualityAgentAskAnswerList) GetAnswers() []*QualityAgentAskAnswer {
@@ -9023,7 +9435,7 @@ type QualityAgentRequestChoice struct {
 
 func (x *QualityAgentRequestChoice) Reset() {
 	*x = QualityAgentRequestChoice{}
-	mi := &file_store_data_quality_proto_msgTypes[72]
+	mi := &file_store_data_quality_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9035,7 +9447,7 @@ func (x *QualityAgentRequestChoice) String() string {
 func (*QualityAgentRequestChoice) ProtoMessage() {}
 
 func (x *QualityAgentRequestChoice) ProtoReflect() protoreflect.Message {
-	mi := &file_store_data_quality_proto_msgTypes[72]
+	mi := &file_store_data_quality_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9048,7 +9460,7 @@ func (x *QualityAgentRequestChoice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QualityAgentRequestChoice.ProtoReflect.Descriptor instead.
 func (*QualityAgentRequestChoice) Descriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{72}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *QualityAgentRequestChoice) GetOptions() []*QualityAgentAskQuestionOption {
@@ -9069,7 +9481,15 @@ var File_store_data_quality_proto protoreflect.FileDescriptor
 
 const file_store_data_quality_proto_rawDesc = "" +
 	"\n" +
-	"\x18store/data_quality.proto\x12\x11metaxisdata.store\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x10store/meta.proto\"\x93\x01\n" +
+	"\x18store/data_quality.proto\x12\x11metaxisdata.store\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x10store/meta.proto\"\x9e\x02\n" +
+	"\x0fQualityBaseline\x12O\n" +
+	"\vsensitivity\x18\x01 \x01(\x0e2-.metaxisdata.store.QualityBaselineSensitivityR\vsensitivity\x12I\n" +
+	"\tdirection\x18\x02 \x01(\x0e2+.metaxisdata.store.QualityBaselineDirectionR\tdirection\x12\x1f\n" +
+	"\vwindow_days\x18\x03 \x01(\x05R\n" +
+	"windowDays\x12\x1f\n" +
+	"\vmin_samples\x18\x04 \x01(\x05R\n" +
+	"minSamples\x12-\n" +
+	"\x13reset_after_unix_ms\x18\x05 \x01(\x03R\x10resetAfterUnixMs\"\x93\x01\n" +
 	"\x11QualityTargetPath\x12\x1a\n" +
 	"\binstance\x18\x01 \x01(\tR\binstance\x12\x1a\n" +
 	"\bdatabase\x18\x02 \x01(\tR\bdatabase\x12\x16\n" +
@@ -9081,7 +9501,7 @@ const file_store_data_quality_proto_rawDesc = "" +
 	"\x13QualityFilterClause\x12\x16\n" +
 	"\x06column\x18\x01 \x01(\tR\x06column\x128\n" +
 	"\x02op\x18\x02 \x01(\x0e2(.metaxisdata.store.QualityFilterOperatorR\x02op\x12\x16\n" +
-	"\x06values\x18\x03 \x03(\tR\x06values\"\x8b\x03\n" +
+	"\x06values\x18\x03 \x03(\tR\x06values\"\xd4\x03\n" +
 	"\x11QualityThresholds\x12\"\n" +
 	"\n" +
 	"warn_value\x18\x01 \x01(\x01H\x00R\twarnValue\x88\x01\x01\x12\"\n" +
@@ -9092,11 +9512,34 @@ const file_store_data_quality_proto_rawDesc = "" +
 	"\n" +
 	"comparison\x18\x05 \x01(\x0e2$.metaxisdata.store.QualityComparisonR\n" +
 	"comparison\x12B\n" +
-	"\bon_empty\x18\x06 \x01(\x0e2'.metaxisdata.store.QualityEmptyBehaviorR\aonEmptyB\r\n" +
+	"\bon_empty\x18\x06 \x01(\x0e2'.metaxisdata.store.QualityEmptyBehaviorR\aonEmpty\x12G\n" +
+	"\bbaseline\x18\a \x01(\v2+.metaxisdata.store.QualityThresholdBaselineR\bbaselineB\r\n" +
 	"\v_warn_valueB\r\n" +
 	"\v_fail_valueB\x13\n" +
 	"\x11_warn_value_upperB\x13\n" +
-	"\x11_fail_value_upper\"\xbc\x01\n" +
+	"\x11_fail_value_upper\"\xab\x04\n" +
+	"\x18QualityThresholdBaseline\x12\x16\n" +
+	"\x06median\x18\x01 \x01(\x01R\x06median\x12\x10\n" +
+	"\x03mad\x18\x02 \x01(\x01R\x03mad\x12\x1f\n" +
+	"\vsample_size\x18\x03 \x01(\x05R\n" +
+	"sampleSize\x12/\n" +
+	"\x14window_start_unix_ms\x18\x04 \x01(\x03R\x11windowStartUnixMs\x12+\n" +
+	"\x12window_end_unix_ms\x18\x05 \x01(\x03R\x0fwindowEndUnixMs\x12O\n" +
+	"\vsensitivity\x18\x06 \x01(\x0e2-.metaxisdata.store.QualityBaselineSensitivityR\vsensitivity\x12I\n" +
+	"\tdirection\x18\a \x01(\x0e2+.metaxisdata.store.QualityBaselineDirectionR\tdirection\x12\"\n" +
+	"\n" +
+	"fail_lower\x18\b \x01(\x01H\x00R\tfailLower\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"fail_upper\x18\t \x01(\x01H\x01R\tfailUpper\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"warn_lower\x18\n" +
+	" \x01(\x01H\x02R\twarnLower\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"warn_upper\x18\v \x01(\x01H\x03R\twarnUpper\x88\x01\x01B\r\n" +
+	"\v_fail_lowerB\r\n" +
+	"\v_fail_upperB\r\n" +
+	"\v_warn_lowerB\r\n" +
+	"\v_warn_upper\"\xbc\x01\n" +
 	"\x13QualityStatusCounts\x12\x14\n" +
 	"\x05total\x18\x01 \x01(\x05R\x05total\x12\x12\n" +
 	"\x04pass\x18\x02 \x01(\x05R\x04pass\x12\x12\n" +
@@ -9215,7 +9658,7 @@ const file_store_data_quality_proto_rawDesc = "" +
 	"\x15ExplanationHypothesis\x12\x14\n" +
 	"\x05cause\x18\x01 \x01(\tR\x05cause\x12\x1a\n" +
 	"\bevidence\x18\x02 \x03(\tR\bevidence\x12\x1b\n" +
-	"\tnext_step\x18\x03 \x01(\tR\bnextStep\"\xb6\x0e\n" +
+	"\tnext_step\x18\x03 \x01(\tR\bnextStep\"\xc6\x0f\n" +
 	"\x11QualityRuleConfig\x12@\n" +
 	"\trow_count\x18\x01 \x01(\v2!.metaxisdata.store.RowCountConfigH\x00R\browCount\x12S\n" +
 	"\x10row_count_change\x18\x02 \x01(\v2'.metaxisdata.store.RowCountChangeConfigH\x00R\x0erowCountChange\x12I\n" +
@@ -9245,7 +9688,9 @@ const file_store_data_quality_proto_rawDesc = "" +
 	"\x06filter\x18\x1d \x01(\v2 .metaxisdata.store.QualityFilterR\x06filter\x12B\n" +
 	"\bon_empty\x18\x1e \x01(\x0e2'.metaxisdata.store.QualityEmptyBehaviorR\aonEmpty\x12'\n" +
 	"\x0ftimeout_seconds\x18\x1f \x01(\x05R\x0etimeoutSeconds\x12B\n" +
-	"\bsampling\x18  \x01(\v2&.metaxisdata.store.QualityRuleSamplingR\bsamplingB\b\n" +
+	"\bsampling\x18  \x01(\v2&.metaxisdata.store.QualityRuleSamplingR\bsampling\x12N\n" +
+	"\x0ethreshold_mode\x18! \x01(\x0e2'.metaxisdata.store.QualityThresholdModeR\rthresholdMode\x12>\n" +
+	"\bbaseline\x18\" \x01(\v2\".metaxisdata.store.QualityBaselineR\bbaselineB\b\n" +
 	"\x06configJ\x04\b\x15\x10\x1c\"X\n" +
 	"\x13QualityRuleSampling\x12\x1b\n" +
 	"\bmax_rows\x18\x01 \x01(\x03H\x00R\amaxRows\x12\x1a\n" +
@@ -9803,7 +10248,21 @@ const file_store_data_quality_proto_rawDesc = "" +
 	"\x16QualityThresholdMetric\x12(\n" +
 	"$QUALITY_THRESHOLD_METRIC_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eQUALITY_THRESHOLD_METRIC_COUNT\x10\x01\x12$\n" +
-	" QUALITY_THRESHOLD_METRIC_PERCENT\x10\x02*\xaa\x01\n" +
+	" QUALITY_THRESHOLD_METRIC_PERCENT\x10\x02*\x86\x01\n" +
+	"\x14QualityThresholdMode\x12&\n" +
+	"\"QUALITY_THRESHOLD_MODE_UNSPECIFIED\x10\x00\x12!\n" +
+	"\x1dQUALITY_THRESHOLD_MODE_STATIC\x10\x01\x12#\n" +
+	"\x1fQUALITY_THRESHOLD_MODE_BASELINE\x10\x02*\xc6\x01\n" +
+	"\x1aQualityBaselineSensitivity\x12,\n" +
+	"(QUALITY_BASELINE_SENSITIVITY_UNSPECIFIED\x10\x00\x12&\n" +
+	"\"QUALITY_BASELINE_SENSITIVITY_LOOSE\x10\x01\x12)\n" +
+	"%QUALITY_BASELINE_SENSITIVITY_STANDARD\x10\x02\x12'\n" +
+	"#QUALITY_BASELINE_SENSITIVITY_STRICT\x10\x03*\xb7\x01\n" +
+	"\x18QualityBaselineDirection\x12*\n" +
+	"&QUALITY_BASELINE_DIRECTION_UNSPECIFIED\x10\x00\x12$\n" +
+	" QUALITY_BASELINE_DIRECTION_UPPER\x10\x01\x12$\n" +
+	" QUALITY_BASELINE_DIRECTION_LOWER\x10\x02\x12#\n" +
+	"\x1fQUALITY_BASELINE_DIRECTION_BOTH\x10\x03*\xaa\x01\n" +
 	"\x14QualityEmptyBehavior\x12&\n" +
 	"\"QUALITY_EMPTY_BEHAVIOR_UNSPECIFIED\x10\x00\x12(\n" +
 	"$QUALITY_EMPTY_BEHAVIOR_NOT_EVALUATED\x10\x01\x12\x1f\n" +
@@ -10007,8 +10466,8 @@ func file_store_data_quality_proto_rawDescGZIP() []byte {
 	return file_store_data_quality_proto_rawDescData
 }
 
-var file_store_data_quality_proto_enumTypes = make([]protoimpl.EnumInfo, 41)
-var file_store_data_quality_proto_msgTypes = make([]protoimpl.MessageInfo, 73)
+var file_store_data_quality_proto_enumTypes = make([]protoimpl.EnumInfo, 44)
+var file_store_data_quality_proto_msgTypes = make([]protoimpl.MessageInfo, 75)
 var file_store_data_quality_proto_goTypes = []any{
 	(QualityRuleType)(0),                    // 0: metaxisdata.store.QualityRuleType
 	(QualityStandardCode)(0),                // 1: metaxisdata.store.QualityStandardCode
@@ -10023,227 +10482,239 @@ var file_store_data_quality_proto_goTypes = []any{
 	(QualityFrequencyTier)(0),               // 10: metaxisdata.store.QualityFrequencyTier
 	(QualityObservedKind)(0),                // 11: metaxisdata.store.QualityObservedKind
 	(QualityThresholdMetric)(0),             // 12: metaxisdata.store.QualityThresholdMetric
-	(QualityEmptyBehavior)(0),               // 13: metaxisdata.store.QualityEmptyBehavior
-	(QualityComparison)(0),                  // 14: metaxisdata.store.QualityComparison
-	(QualityFilterOperator)(0),              // 15: metaxisdata.store.QualityFilterOperator
-	(QualityComparisonOperator)(0),          // 16: metaxisdata.store.QualityComparisonOperator
-	(QualitySemanticType)(0),                // 17: metaxisdata.store.QualitySemanticType
-	(QualitySuggestionKind)(0),              // 18: metaxisdata.store.QualitySuggestionKind
-	(QualitySuggestionStatus)(0),            // 19: metaxisdata.store.QualitySuggestionStatus
-	(QualitySuggestionSource)(0),            // 20: metaxisdata.store.QualitySuggestionSource
-	(QualityLabelSource)(0),                 // 21: metaxisdata.store.QualityLabelSource
-	(QualityLabelStatus)(0),                 // 22: metaxisdata.store.QualityLabelStatus
-	(QualityAggregateFunction)(0),           // 23: metaxisdata.store.QualityAggregateFunction
-	(QualityContractCriticality)(0),         // 24: metaxisdata.store.QualityContractCriticality
-	(QualityCoverageProperty)(0),            // 25: metaxisdata.store.QualityCoverageProperty
-	(QualityContractIntentSource)(0),        // 26: metaxisdata.store.QualityContractIntentSource
-	(QualityCoverageSource)(0),              // 27: metaxisdata.store.QualityCoverageSource
-	(QualityAgentSessionState)(0),           // 28: metaxisdata.store.QualityAgentSessionState
-	(QualityAgentSessionMode)(0),            // 29: metaxisdata.store.QualityAgentSessionMode
-	(QualityAgentSessionRole)(0),            // 30: metaxisdata.store.QualityAgentSessionRole
-	(QualityAgentActivityState)(0),          // 31: metaxisdata.store.QualityAgentActivityState
-	(QualityAgentEnrollmentState)(0),        // 32: metaxisdata.store.QualityAgentEnrollmentState
-	(QualityAgentMessageRole)(0),            // 33: metaxisdata.store.QualityAgentMessageRole
-	(QualityAgentMessageAudience)(0),        // 34: metaxisdata.store.QualityAgentMessageAudience
-	(QualityAgentMessageIntent)(0),          // 35: metaxisdata.store.QualityAgentMessageIntent
-	(QualityAgentMessageOrigin)(0),          // 36: metaxisdata.store.QualityAgentMessageOrigin
-	(QualityMemoryKind)(0),                  // 37: metaxisdata.store.QualityMemoryKind
-	(QualityMemoryStatus)(0),                // 38: metaxisdata.store.QualityMemoryStatus
-	(QualityMemorySource)(0),                // 39: metaxisdata.store.QualityMemorySource
-	(QualityContractChangeKind)(0),          // 40: metaxisdata.store.QualityContractChangeKind
-	(*QualityTargetPath)(nil),               // 41: metaxisdata.store.QualityTargetPath
-	(*QualityFilter)(nil),                   // 42: metaxisdata.store.QualityFilter
-	(*QualityFilterClause)(nil),             // 43: metaxisdata.store.QualityFilterClause
-	(*QualityThresholds)(nil),               // 44: metaxisdata.store.QualityThresholds
-	(*QualityStatusCounts)(nil),             // 45: metaxisdata.store.QualityStatusCounts
-	(*QualityExecutionEvidence)(nil),        // 46: metaxisdata.store.QualityExecutionEvidence
-	(*SegmentObservation)(nil),              // 47: metaxisdata.store.SegmentObservation
-	(*SegmentRecord)(nil),                   // 48: metaxisdata.store.SegmentRecord
-	(*FailureSample)(nil),                   // 49: metaxisdata.store.FailureSample
-	(*ColumnValue)(nil),                     // 50: metaxisdata.store.ColumnValue
-	(*ColumnProfile)(nil),                   // 51: metaxisdata.store.ColumnProfile
-	(*ProfileValue)(nil),                    // 52: metaxisdata.store.ProfileValue
-	(*SemanticLabelEvidence)(nil),           // 53: metaxisdata.store.SemanticLabelEvidence
-	(*QualitySuggestionPayload)(nil),        // 54: metaxisdata.store.QualitySuggestionPayload
-	(*QualitySuggestionQueueSummary)(nil),   // 55: metaxisdata.store.QualitySuggestionQueueSummary
-	(*QualityRuleDraftConfig)(nil),          // 56: metaxisdata.store.QualityRuleDraftConfig
-	(*SemanticLabelSuggestion)(nil),         // 57: metaxisdata.store.SemanticLabelSuggestion
-	(*DataQualityLLMResult)(nil),            // 58: metaxisdata.store.DataQualityLLMResult
-	(*RuleDraftResult)(nil),                 // 59: metaxisdata.store.RuleDraftResult
-	(*ExplanationResult)(nil),               // 60: metaxisdata.store.ExplanationResult
-	(*ExplanationHypothesis)(nil),           // 61: metaxisdata.store.ExplanationHypothesis
-	(*QualityRuleConfig)(nil),               // 62: metaxisdata.store.QualityRuleConfig
-	(*QualityRuleSampling)(nil),             // 63: metaxisdata.store.QualityRuleSampling
-	(*RowCountConfig)(nil),                  // 64: metaxisdata.store.RowCountConfig
-	(*RowCountChangeConfig)(nil),            // 65: metaxisdata.store.RowCountChangeConfig
-	(*NullPercentConfig)(nil),               // 66: metaxisdata.store.NullPercentConfig
-	(*UniqueConfig)(nil),                    // 67: metaxisdata.store.UniqueConfig
-	(*UniqueCombinationConfig)(nil),         // 68: metaxisdata.store.UniqueCombinationConfig
-	(*AcceptedValuesConfig)(nil),            // 69: metaxisdata.store.AcceptedValuesConfig
-	(*AcceptedValuesQuery)(nil),             // 70: metaxisdata.store.AcceptedValuesQuery
-	(*SegmentCheckConfig)(nil),              // 71: metaxisdata.store.SegmentCheckConfig
-	(*RangeConfig)(nil),                     // 72: metaxisdata.store.RangeConfig
-	(*RegexConfig)(nil),                     // 73: metaxisdata.store.RegexConfig
-	(*StringLengthConfig)(nil),              // 74: metaxisdata.store.StringLengthConfig
-	(*ReferentialIntegrityConfig)(nil),      // 75: metaxisdata.store.ReferentialIntegrityConfig
-	(*CrossColumnConfig)(nil),               // 76: metaxisdata.store.CrossColumnConfig
-	(*FreshnessConfig)(nil),                 // 77: metaxisdata.store.FreshnessConfig
-	(*CustomSQLConfig)(nil),                 // 78: metaxisdata.store.CustomSQLConfig
-	(*CelExpressionConfig)(nil),             // 79: metaxisdata.store.CelExpressionConfig
-	(*StandardCodeConfig)(nil),              // 80: metaxisdata.store.StandardCodeConfig
-	(*QualityCodeTableValues)(nil),          // 81: metaxisdata.store.QualityCodeTableValues
-	(*SchemaDriftColumn)(nil),               // 82: metaxisdata.store.SchemaDriftColumn
-	(*SchemaDriftConfig)(nil),               // 83: metaxisdata.store.SchemaDriftConfig
-	(*GroupCheckConfig)(nil),                // 84: metaxisdata.store.GroupCheckConfig
-	(*AggregateConfig)(nil),                 // 85: metaxisdata.store.AggregateConfig
-	(*CrossTableReference)(nil),             // 86: metaxisdata.store.CrossTableReference
-	(*CrossTableConfig)(nil),                // 87: metaxisdata.store.CrossTableConfig
-	(*QualityLLMDiagnostic)(nil),            // 88: metaxisdata.store.QualityLLMDiagnostic
-	(*QualityContractIntentStatement)(nil),  // 89: metaxisdata.store.QualityContractIntentStatement
-	(*QualityContractIntentExemption)(nil),  // 90: metaxisdata.store.QualityContractIntentExemption
-	(*QualityContractIntent)(nil),           // 91: metaxisdata.store.QualityContractIntent
-	(*QualityContractSettings)(nil),         // 92: metaxisdata.store.QualityContractSettings
-	(*QualityContractPlanCoverage)(nil),     // 93: metaxisdata.store.QualityContractPlanCoverage
-	(*QualityContractPlanCadence)(nil),      // 94: metaxisdata.store.QualityContractPlanCadence
-	(*QualityAgentSessionEngineState)(nil),  // 95: metaxisdata.store.QualityAgentSessionEngineState
-	(*QualityAgentSessionContextUsage)(nil), // 96: metaxisdata.store.QualityAgentSessionContextUsage
-	(*QualityAgentSession)(nil),             // 97: metaxisdata.store.QualityAgentSession
-	(*QualityAgentEnrollment)(nil),          // 98: metaxisdata.store.QualityAgentEnrollment
-	(*QualityToolCall)(nil),                 // 99: metaxisdata.store.QualityToolCall
-	(*QualityToolCallList)(nil),             // 100: metaxisdata.store.QualityToolCallList
-	(*QualityAgentMessage)(nil),             // 101: metaxisdata.store.QualityAgentMessage
-	(*QualityMemoryEvidence)(nil),           // 102: metaxisdata.store.QualityMemoryEvidence
-	(*QualityMemoryEvidenceList)(nil),       // 103: metaxisdata.store.QualityMemoryEvidenceList
-	(*QualityContractPlan)(nil),             // 104: metaxisdata.store.QualityContractPlan
-	(*QualityContractSnapshot)(nil),         // 105: metaxisdata.store.QualityContractSnapshot
-	(*QualityContractCheck)(nil),            // 106: metaxisdata.store.QualityContractCheck
-	(*QualityAgentFieldPatch)(nil),          // 107: metaxisdata.store.QualityAgentFieldPatch
-	(*QualityAgentAskQuestionOption)(nil),   // 108: metaxisdata.store.QualityAgentAskQuestionOption
-	(*QualityAgentAskQuestion)(nil),         // 109: metaxisdata.store.QualityAgentAskQuestion
-	(*QualityAgentAskQuestionList)(nil),     // 110: metaxisdata.store.QualityAgentAskQuestionList
-	(*QualityAgentAskAnswer)(nil),           // 111: metaxisdata.store.QualityAgentAskAnswer
-	(*QualityAgentAskAnswerList)(nil),       // 112: metaxisdata.store.QualityAgentAskAnswerList
-	(*QualityAgentRequestChoice)(nil),       // 113: metaxisdata.store.QualityAgentRequestChoice
-	(*timestamppb.Timestamp)(nil),           // 114: google.protobuf.Timestamp
-	(MetaType)(0),                           // 115: metaxisdata.store.MetaType
+	(QualityThresholdMode)(0),               // 13: metaxisdata.store.QualityThresholdMode
+	(QualityBaselineSensitivity)(0),         // 14: metaxisdata.store.QualityBaselineSensitivity
+	(QualityBaselineDirection)(0),           // 15: metaxisdata.store.QualityBaselineDirection
+	(QualityEmptyBehavior)(0),               // 16: metaxisdata.store.QualityEmptyBehavior
+	(QualityComparison)(0),                  // 17: metaxisdata.store.QualityComparison
+	(QualityFilterOperator)(0),              // 18: metaxisdata.store.QualityFilterOperator
+	(QualityComparisonOperator)(0),          // 19: metaxisdata.store.QualityComparisonOperator
+	(QualitySemanticType)(0),                // 20: metaxisdata.store.QualitySemanticType
+	(QualitySuggestionKind)(0),              // 21: metaxisdata.store.QualitySuggestionKind
+	(QualitySuggestionStatus)(0),            // 22: metaxisdata.store.QualitySuggestionStatus
+	(QualitySuggestionSource)(0),            // 23: metaxisdata.store.QualitySuggestionSource
+	(QualityLabelSource)(0),                 // 24: metaxisdata.store.QualityLabelSource
+	(QualityLabelStatus)(0),                 // 25: metaxisdata.store.QualityLabelStatus
+	(QualityAggregateFunction)(0),           // 26: metaxisdata.store.QualityAggregateFunction
+	(QualityContractCriticality)(0),         // 27: metaxisdata.store.QualityContractCriticality
+	(QualityCoverageProperty)(0),            // 28: metaxisdata.store.QualityCoverageProperty
+	(QualityContractIntentSource)(0),        // 29: metaxisdata.store.QualityContractIntentSource
+	(QualityCoverageSource)(0),              // 30: metaxisdata.store.QualityCoverageSource
+	(QualityAgentSessionState)(0),           // 31: metaxisdata.store.QualityAgentSessionState
+	(QualityAgentSessionMode)(0),            // 32: metaxisdata.store.QualityAgentSessionMode
+	(QualityAgentSessionRole)(0),            // 33: metaxisdata.store.QualityAgentSessionRole
+	(QualityAgentActivityState)(0),          // 34: metaxisdata.store.QualityAgentActivityState
+	(QualityAgentEnrollmentState)(0),        // 35: metaxisdata.store.QualityAgentEnrollmentState
+	(QualityAgentMessageRole)(0),            // 36: metaxisdata.store.QualityAgentMessageRole
+	(QualityAgentMessageAudience)(0),        // 37: metaxisdata.store.QualityAgentMessageAudience
+	(QualityAgentMessageIntent)(0),          // 38: metaxisdata.store.QualityAgentMessageIntent
+	(QualityAgentMessageOrigin)(0),          // 39: metaxisdata.store.QualityAgentMessageOrigin
+	(QualityMemoryKind)(0),                  // 40: metaxisdata.store.QualityMemoryKind
+	(QualityMemoryStatus)(0),                // 41: metaxisdata.store.QualityMemoryStatus
+	(QualityMemorySource)(0),                // 42: metaxisdata.store.QualityMemorySource
+	(QualityContractChangeKind)(0),          // 43: metaxisdata.store.QualityContractChangeKind
+	(*QualityBaseline)(nil),                 // 44: metaxisdata.store.QualityBaseline
+	(*QualityTargetPath)(nil),               // 45: metaxisdata.store.QualityTargetPath
+	(*QualityFilter)(nil),                   // 46: metaxisdata.store.QualityFilter
+	(*QualityFilterClause)(nil),             // 47: metaxisdata.store.QualityFilterClause
+	(*QualityThresholds)(nil),               // 48: metaxisdata.store.QualityThresholds
+	(*QualityThresholdBaseline)(nil),        // 49: metaxisdata.store.QualityThresholdBaseline
+	(*QualityStatusCounts)(nil),             // 50: metaxisdata.store.QualityStatusCounts
+	(*QualityExecutionEvidence)(nil),        // 51: metaxisdata.store.QualityExecutionEvidence
+	(*SegmentObservation)(nil),              // 52: metaxisdata.store.SegmentObservation
+	(*SegmentRecord)(nil),                   // 53: metaxisdata.store.SegmentRecord
+	(*FailureSample)(nil),                   // 54: metaxisdata.store.FailureSample
+	(*ColumnValue)(nil),                     // 55: metaxisdata.store.ColumnValue
+	(*ColumnProfile)(nil),                   // 56: metaxisdata.store.ColumnProfile
+	(*ProfileValue)(nil),                    // 57: metaxisdata.store.ProfileValue
+	(*SemanticLabelEvidence)(nil),           // 58: metaxisdata.store.SemanticLabelEvidence
+	(*QualitySuggestionPayload)(nil),        // 59: metaxisdata.store.QualitySuggestionPayload
+	(*QualitySuggestionQueueSummary)(nil),   // 60: metaxisdata.store.QualitySuggestionQueueSummary
+	(*QualityRuleDraftConfig)(nil),          // 61: metaxisdata.store.QualityRuleDraftConfig
+	(*SemanticLabelSuggestion)(nil),         // 62: metaxisdata.store.SemanticLabelSuggestion
+	(*DataQualityLLMResult)(nil),            // 63: metaxisdata.store.DataQualityLLMResult
+	(*RuleDraftResult)(nil),                 // 64: metaxisdata.store.RuleDraftResult
+	(*ExplanationResult)(nil),               // 65: metaxisdata.store.ExplanationResult
+	(*ExplanationHypothesis)(nil),           // 66: metaxisdata.store.ExplanationHypothesis
+	(*QualityRuleConfig)(nil),               // 67: metaxisdata.store.QualityRuleConfig
+	(*QualityRuleSampling)(nil),             // 68: metaxisdata.store.QualityRuleSampling
+	(*RowCountConfig)(nil),                  // 69: metaxisdata.store.RowCountConfig
+	(*RowCountChangeConfig)(nil),            // 70: metaxisdata.store.RowCountChangeConfig
+	(*NullPercentConfig)(nil),               // 71: metaxisdata.store.NullPercentConfig
+	(*UniqueConfig)(nil),                    // 72: metaxisdata.store.UniqueConfig
+	(*UniqueCombinationConfig)(nil),         // 73: metaxisdata.store.UniqueCombinationConfig
+	(*AcceptedValuesConfig)(nil),            // 74: metaxisdata.store.AcceptedValuesConfig
+	(*AcceptedValuesQuery)(nil),             // 75: metaxisdata.store.AcceptedValuesQuery
+	(*SegmentCheckConfig)(nil),              // 76: metaxisdata.store.SegmentCheckConfig
+	(*RangeConfig)(nil),                     // 77: metaxisdata.store.RangeConfig
+	(*RegexConfig)(nil),                     // 78: metaxisdata.store.RegexConfig
+	(*StringLengthConfig)(nil),              // 79: metaxisdata.store.StringLengthConfig
+	(*ReferentialIntegrityConfig)(nil),      // 80: metaxisdata.store.ReferentialIntegrityConfig
+	(*CrossColumnConfig)(nil),               // 81: metaxisdata.store.CrossColumnConfig
+	(*FreshnessConfig)(nil),                 // 82: metaxisdata.store.FreshnessConfig
+	(*CustomSQLConfig)(nil),                 // 83: metaxisdata.store.CustomSQLConfig
+	(*CelExpressionConfig)(nil),             // 84: metaxisdata.store.CelExpressionConfig
+	(*StandardCodeConfig)(nil),              // 85: metaxisdata.store.StandardCodeConfig
+	(*QualityCodeTableValues)(nil),          // 86: metaxisdata.store.QualityCodeTableValues
+	(*SchemaDriftColumn)(nil),               // 87: metaxisdata.store.SchemaDriftColumn
+	(*SchemaDriftConfig)(nil),               // 88: metaxisdata.store.SchemaDriftConfig
+	(*GroupCheckConfig)(nil),                // 89: metaxisdata.store.GroupCheckConfig
+	(*AggregateConfig)(nil),                 // 90: metaxisdata.store.AggregateConfig
+	(*CrossTableReference)(nil),             // 91: metaxisdata.store.CrossTableReference
+	(*CrossTableConfig)(nil),                // 92: metaxisdata.store.CrossTableConfig
+	(*QualityLLMDiagnostic)(nil),            // 93: metaxisdata.store.QualityLLMDiagnostic
+	(*QualityContractIntentStatement)(nil),  // 94: metaxisdata.store.QualityContractIntentStatement
+	(*QualityContractIntentExemption)(nil),  // 95: metaxisdata.store.QualityContractIntentExemption
+	(*QualityContractIntent)(nil),           // 96: metaxisdata.store.QualityContractIntent
+	(*QualityContractSettings)(nil),         // 97: metaxisdata.store.QualityContractSettings
+	(*QualityContractPlanCoverage)(nil),     // 98: metaxisdata.store.QualityContractPlanCoverage
+	(*QualityContractPlanCadence)(nil),      // 99: metaxisdata.store.QualityContractPlanCadence
+	(*QualityAgentSessionEngineState)(nil),  // 100: metaxisdata.store.QualityAgentSessionEngineState
+	(*QualityAgentSessionContextUsage)(nil), // 101: metaxisdata.store.QualityAgentSessionContextUsage
+	(*QualityAgentSession)(nil),             // 102: metaxisdata.store.QualityAgentSession
+	(*QualityAgentEnrollment)(nil),          // 103: metaxisdata.store.QualityAgentEnrollment
+	(*QualityToolCall)(nil),                 // 104: metaxisdata.store.QualityToolCall
+	(*QualityToolCallList)(nil),             // 105: metaxisdata.store.QualityToolCallList
+	(*QualityAgentMessage)(nil),             // 106: metaxisdata.store.QualityAgentMessage
+	(*QualityMemoryEvidence)(nil),           // 107: metaxisdata.store.QualityMemoryEvidence
+	(*QualityMemoryEvidenceList)(nil),       // 108: metaxisdata.store.QualityMemoryEvidenceList
+	(*QualityContractPlan)(nil),             // 109: metaxisdata.store.QualityContractPlan
+	(*QualityContractSnapshot)(nil),         // 110: metaxisdata.store.QualityContractSnapshot
+	(*QualityContractCheck)(nil),            // 111: metaxisdata.store.QualityContractCheck
+	(*QualityAgentFieldPatch)(nil),          // 112: metaxisdata.store.QualityAgentFieldPatch
+	(*QualityAgentAskQuestionOption)(nil),   // 113: metaxisdata.store.QualityAgentAskQuestionOption
+	(*QualityAgentAskQuestion)(nil),         // 114: metaxisdata.store.QualityAgentAskQuestion
+	(*QualityAgentAskQuestionList)(nil),     // 115: metaxisdata.store.QualityAgentAskQuestionList
+	(*QualityAgentAskAnswer)(nil),           // 116: metaxisdata.store.QualityAgentAskAnswer
+	(*QualityAgentAskAnswerList)(nil),       // 117: metaxisdata.store.QualityAgentAskAnswerList
+	(*QualityAgentRequestChoice)(nil),       // 118: metaxisdata.store.QualityAgentRequestChoice
+	(*timestamppb.Timestamp)(nil),           // 119: google.protobuf.Timestamp
+	(MetaType)(0),                           // 120: metaxisdata.store.MetaType
 }
 var file_store_data_quality_proto_depIdxs = []int32{
-	43,  // 0: metaxisdata.store.QualityFilter.clauses:type_name -> metaxisdata.store.QualityFilterClause
-	15,  // 1: metaxisdata.store.QualityFilterClause.op:type_name -> metaxisdata.store.QualityFilterOperator
-	14,  // 2: metaxisdata.store.QualityThresholds.comparison:type_name -> metaxisdata.store.QualityComparison
-	13,  // 3: metaxisdata.store.QualityThresholds.on_empty:type_name -> metaxisdata.store.QualityEmptyBehavior
-	49,  // 4: metaxisdata.store.QualityExecutionEvidence.samples:type_name -> metaxisdata.store.FailureSample
-	49,  // 5: metaxisdata.store.QualityExecutionEvidence.passing_samples:type_name -> metaxisdata.store.FailureSample
-	47,  // 6: metaxisdata.store.QualityExecutionEvidence.segments:type_name -> metaxisdata.store.SegmentObservation
-	48,  // 7: metaxisdata.store.SegmentObservation.observed:type_name -> metaxisdata.store.SegmentRecord
-	48,  // 8: metaxisdata.store.SegmentObservation.new_segments:type_name -> metaxisdata.store.SegmentRecord
-	48,  // 9: metaxisdata.store.SegmentObservation.disappeared:type_name -> metaxisdata.store.SegmentRecord
-	114, // 10: metaxisdata.store.SegmentRecord.last_seen:type_name -> google.protobuf.Timestamp
-	50,  // 11: metaxisdata.store.FailureSample.columns:type_name -> metaxisdata.store.ColumnValue
-	52,  // 12: metaxisdata.store.ColumnProfile.top_values:type_name -> metaxisdata.store.ProfileValue
-	56,  // 13: metaxisdata.store.QualitySuggestionPayload.rule:type_name -> metaxisdata.store.QualityRuleDraftConfig
-	57,  // 14: metaxisdata.store.QualitySuggestionPayload.label:type_name -> metaxisdata.store.SemanticLabelSuggestion
-	62,  // 15: metaxisdata.store.QualityRuleDraftConfig.config:type_name -> metaxisdata.store.QualityRuleConfig
-	3,   // 16: metaxisdata.store.QualityRuleDraftConfig.severity:type_name -> metaxisdata.store.QualitySeverity
-	17,  // 17: metaxisdata.store.SemanticLabelSuggestion.label:type_name -> metaxisdata.store.QualitySemanticType
-	53,  // 18: metaxisdata.store.SemanticLabelSuggestion.evidence:type_name -> metaxisdata.store.SemanticLabelEvidence
-	0,   // 19: metaxisdata.store.SemanticLabelSuggestion.suggested_rule_types:type_name -> metaxisdata.store.QualityRuleType
-	59,  // 20: metaxisdata.store.DataQualityLLMResult.rule_draft:type_name -> metaxisdata.store.RuleDraftResult
-	60,  // 21: metaxisdata.store.DataQualityLLMResult.explanation:type_name -> metaxisdata.store.ExplanationResult
-	56,  // 22: metaxisdata.store.RuleDraftResult.suggestions:type_name -> metaxisdata.store.QualityRuleDraftConfig
-	61,  // 23: metaxisdata.store.ExplanationResult.hypotheses:type_name -> metaxisdata.store.ExplanationHypothesis
-	64,  // 24: metaxisdata.store.QualityRuleConfig.row_count:type_name -> metaxisdata.store.RowCountConfig
-	65,  // 25: metaxisdata.store.QualityRuleConfig.row_count_change:type_name -> metaxisdata.store.RowCountChangeConfig
-	66,  // 26: metaxisdata.store.QualityRuleConfig.null_percent:type_name -> metaxisdata.store.NullPercentConfig
-	67,  // 27: metaxisdata.store.QualityRuleConfig.unique:type_name -> metaxisdata.store.UniqueConfig
-	68,  // 28: metaxisdata.store.QualityRuleConfig.unique_combination:type_name -> metaxisdata.store.UniqueCombinationConfig
-	69,  // 29: metaxisdata.store.QualityRuleConfig.accepted_values:type_name -> metaxisdata.store.AcceptedValuesConfig
-	72,  // 30: metaxisdata.store.QualityRuleConfig.range:type_name -> metaxisdata.store.RangeConfig
-	73,  // 31: metaxisdata.store.QualityRuleConfig.regex:type_name -> metaxisdata.store.RegexConfig
-	74,  // 32: metaxisdata.store.QualityRuleConfig.string_length:type_name -> metaxisdata.store.StringLengthConfig
-	75,  // 33: metaxisdata.store.QualityRuleConfig.referential_integrity:type_name -> metaxisdata.store.ReferentialIntegrityConfig
-	76,  // 34: metaxisdata.store.QualityRuleConfig.cross_column:type_name -> metaxisdata.store.CrossColumnConfig
-	77,  // 35: metaxisdata.store.QualityRuleConfig.freshness:type_name -> metaxisdata.store.FreshnessConfig
-	78,  // 36: metaxisdata.store.QualityRuleConfig.custom_sql:type_name -> metaxisdata.store.CustomSQLConfig
-	79,  // 37: metaxisdata.store.QualityRuleConfig.cel_expression:type_name -> metaxisdata.store.CelExpressionConfig
-	83,  // 38: metaxisdata.store.QualityRuleConfig.schema_drift:type_name -> metaxisdata.store.SchemaDriftConfig
-	84,  // 39: metaxisdata.store.QualityRuleConfig.group_check:type_name -> metaxisdata.store.GroupCheckConfig
-	85,  // 40: metaxisdata.store.QualityRuleConfig.aggregate:type_name -> metaxisdata.store.AggregateConfig
-	87,  // 41: metaxisdata.store.QualityRuleConfig.cross_table:type_name -> metaxisdata.store.CrossTableConfig
-	80,  // 42: metaxisdata.store.QualityRuleConfig.standard_code:type_name -> metaxisdata.store.StandardCodeConfig
-	71,  // 43: metaxisdata.store.QualityRuleConfig.segment_check:type_name -> metaxisdata.store.SegmentCheckConfig
-	12,  // 44: metaxisdata.store.QualityRuleConfig.threshold_metric:type_name -> metaxisdata.store.QualityThresholdMetric
-	42,  // 45: metaxisdata.store.QualityRuleConfig.filter:type_name -> metaxisdata.store.QualityFilter
-	13,  // 46: metaxisdata.store.QualityRuleConfig.on_empty:type_name -> metaxisdata.store.QualityEmptyBehavior
-	63,  // 47: metaxisdata.store.QualityRuleConfig.sampling:type_name -> metaxisdata.store.QualityRuleSampling
-	70,  // 48: metaxisdata.store.AcceptedValuesConfig.query:type_name -> metaxisdata.store.AcceptedValuesQuery
-	16,  // 49: metaxisdata.store.CrossColumnConfig.op:type_name -> metaxisdata.store.QualityComparisonOperator
-	1,   // 50: metaxisdata.store.StandardCodeConfig.standard:type_name -> metaxisdata.store.QualityStandardCode
-	82,  // 51: metaxisdata.store.SchemaDriftConfig.expected_columns:type_name -> metaxisdata.store.SchemaDriftColumn
-	23,  // 52: metaxisdata.store.AggregateConfig.function:type_name -> metaxisdata.store.QualityAggregateFunction
-	115, // 53: metaxisdata.store.CrossTableReference.meta_type:type_name -> metaxisdata.store.MetaType
-	41,  // 54: metaxisdata.store.CrossTableReference.path:type_name -> metaxisdata.store.QualityTargetPath
-	23,  // 55: metaxisdata.store.CrossTableConfig.left_function:type_name -> metaxisdata.store.QualityAggregateFunction
-	23,  // 56: metaxisdata.store.CrossTableConfig.right_function:type_name -> metaxisdata.store.QualityAggregateFunction
-	86,  // 57: metaxisdata.store.CrossTableConfig.reference:type_name -> metaxisdata.store.CrossTableReference
-	42,  // 58: metaxisdata.store.CrossTableConfig.right_filter:type_name -> metaxisdata.store.QualityFilter
-	25,  // 59: metaxisdata.store.QualityContractIntentStatement.property:type_name -> metaxisdata.store.QualityCoverageProperty
-	25,  // 60: metaxisdata.store.QualityContractIntentExemption.property:type_name -> metaxisdata.store.QualityCoverageProperty
-	24,  // 61: metaxisdata.store.QualityContractIntent.criticality:type_name -> metaxisdata.store.QualityContractCriticality
-	89,  // 62: metaxisdata.store.QualityContractIntent.statements:type_name -> metaxisdata.store.QualityContractIntentStatement
-	90,  // 63: metaxisdata.store.QualityContractIntent.exemptions:type_name -> metaxisdata.store.QualityContractIntentExemption
-	26,  // 64: metaxisdata.store.QualityContractIntent.source:type_name -> metaxisdata.store.QualityContractIntentSource
-	42,  // 65: metaxisdata.store.QualityContractSettings.filter:type_name -> metaxisdata.store.QualityFilter
-	3,   // 66: metaxisdata.store.QualityContractSettings.default_severity:type_name -> metaxisdata.store.QualitySeverity
-	91,  // 67: metaxisdata.store.QualityContractSettings.intent:type_name -> metaxisdata.store.QualityContractIntent
-	25,  // 68: metaxisdata.store.QualityContractPlanCoverage.property:type_name -> metaxisdata.store.QualityCoverageProperty
-	27,  // 69: metaxisdata.store.QualityContractPlanCoverage.source:type_name -> metaxisdata.store.QualityCoverageSource
-	114, // 70: metaxisdata.store.QualityAgentSessionContextUsage.measured_at:type_name -> google.protobuf.Timestamp
-	28,  // 71: metaxisdata.store.QualityAgentSession.state:type_name -> metaxisdata.store.QualityAgentSessionState
-	95,  // 72: metaxisdata.store.QualityAgentSession.engine_state:type_name -> metaxisdata.store.QualityAgentSessionEngineState
-	114, // 73: metaxisdata.store.QualityAgentSession.next_wake_at:type_name -> google.protobuf.Timestamp
-	114, // 74: metaxisdata.store.QualityAgentSession.lease_until:type_name -> google.protobuf.Timestamp
-	114, // 75: metaxisdata.store.QualityAgentSession.created_at:type_name -> google.protobuf.Timestamp
-	114, // 76: metaxisdata.store.QualityAgentSession.updated_at:type_name -> google.protobuf.Timestamp
-	114, // 77: metaxisdata.store.QualityAgentSession.archived_at:type_name -> google.protobuf.Timestamp
-	29,  // 78: metaxisdata.store.QualityAgentSession.mode:type_name -> metaxisdata.store.QualityAgentSessionMode
-	96,  // 79: metaxisdata.store.QualityAgentSession.context_usage:type_name -> metaxisdata.store.QualityAgentSessionContextUsage
-	30,  // 80: metaxisdata.store.QualityAgentSession.role:type_name -> metaxisdata.store.QualityAgentSessionRole
-	114, // 81: metaxisdata.store.QualityAgentSession.last_reviewed_at:type_name -> google.protobuf.Timestamp
-	31,  // 82: metaxisdata.store.QualityAgentSession.activity_state:type_name -> metaxisdata.store.QualityAgentActivityState
-	114, // 83: metaxisdata.store.QualityAgentSession.activity_at:type_name -> google.protobuf.Timestamp
-	32,  // 84: metaxisdata.store.QualityAgentEnrollment.state:type_name -> metaxisdata.store.QualityAgentEnrollmentState
-	29,  // 85: metaxisdata.store.QualityAgentEnrollment.mode:type_name -> metaxisdata.store.QualityAgentSessionMode
-	114, // 86: metaxisdata.store.QualityAgentEnrollment.last_triaged_at:type_name -> google.protobuf.Timestamp
-	114, // 87: metaxisdata.store.QualityAgentEnrollment.next_review_at:type_name -> google.protobuf.Timestamp
-	114, // 88: metaxisdata.store.QualityAgentEnrollment.discovered_at:type_name -> google.protobuf.Timestamp
-	114, // 89: metaxisdata.store.QualityAgentEnrollment.last_seen_at:type_name -> google.protobuf.Timestamp
-	114, // 90: metaxisdata.store.QualityAgentEnrollment.created_at:type_name -> google.protobuf.Timestamp
-	114, // 91: metaxisdata.store.QualityAgentEnrollment.updated_at:type_name -> google.protobuf.Timestamp
-	99,  // 92: metaxisdata.store.QualityToolCallList.tool_calls:type_name -> metaxisdata.store.QualityToolCall
-	33,  // 93: metaxisdata.store.QualityAgentMessage.role:type_name -> metaxisdata.store.QualityAgentMessageRole
-	36,  // 94: metaxisdata.store.QualityAgentMessage.origin:type_name -> metaxisdata.store.QualityAgentMessageOrigin
-	100, // 95: metaxisdata.store.QualityAgentMessage.tool_calls:type_name -> metaxisdata.store.QualityToolCallList
-	114, // 96: metaxisdata.store.QualityAgentMessage.created_at:type_name -> google.protobuf.Timestamp
-	35,  // 97: metaxisdata.store.QualityAgentMessage.intent:type_name -> metaxisdata.store.QualityAgentMessageIntent
-	34,  // 98: metaxisdata.store.QualityAgentMessage.audience:type_name -> metaxisdata.store.QualityAgentMessageAudience
-	102, // 99: metaxisdata.store.QualityMemoryEvidenceList.evidence:type_name -> metaxisdata.store.QualityMemoryEvidence
-	93,  // 100: metaxisdata.store.QualityContractPlan.coverage:type_name -> metaxisdata.store.QualityContractPlanCoverage
-	94,  // 101: metaxisdata.store.QualityContractPlan.cadence:type_name -> metaxisdata.store.QualityContractPlanCadence
-	92,  // 102: metaxisdata.store.QualityContractSnapshot.settings:type_name -> metaxisdata.store.QualityContractSettings
-	106, // 103: metaxisdata.store.QualityContractSnapshot.checks:type_name -> metaxisdata.store.QualityContractCheck
-	104, // 104: metaxisdata.store.QualityContractSnapshot.plan:type_name -> metaxisdata.store.QualityContractPlan
-	0,   // 105: metaxisdata.store.QualityContractCheck.rule_type:type_name -> metaxisdata.store.QualityRuleType
-	3,   // 106: metaxisdata.store.QualityContractCheck.severity:type_name -> metaxisdata.store.QualitySeverity
-	108, // 107: metaxisdata.store.QualityAgentAskQuestion.options:type_name -> metaxisdata.store.QualityAgentAskQuestionOption
-	109, // 108: metaxisdata.store.QualityAgentAskQuestionList.questions:type_name -> metaxisdata.store.QualityAgentAskQuestion
-	111, // 109: metaxisdata.store.QualityAgentAskAnswerList.answers:type_name -> metaxisdata.store.QualityAgentAskAnswer
-	108, // 110: metaxisdata.store.QualityAgentRequestChoice.options:type_name -> metaxisdata.store.QualityAgentAskQuestionOption
-	111, // [111:111] is the sub-list for method output_type
-	111, // [111:111] is the sub-list for method input_type
-	111, // [111:111] is the sub-list for extension type_name
-	111, // [111:111] is the sub-list for extension extendee
-	0,   // [0:111] is the sub-list for field type_name
+	14,  // 0: metaxisdata.store.QualityBaseline.sensitivity:type_name -> metaxisdata.store.QualityBaselineSensitivity
+	15,  // 1: metaxisdata.store.QualityBaseline.direction:type_name -> metaxisdata.store.QualityBaselineDirection
+	47,  // 2: metaxisdata.store.QualityFilter.clauses:type_name -> metaxisdata.store.QualityFilterClause
+	18,  // 3: metaxisdata.store.QualityFilterClause.op:type_name -> metaxisdata.store.QualityFilterOperator
+	17,  // 4: metaxisdata.store.QualityThresholds.comparison:type_name -> metaxisdata.store.QualityComparison
+	16,  // 5: metaxisdata.store.QualityThresholds.on_empty:type_name -> metaxisdata.store.QualityEmptyBehavior
+	49,  // 6: metaxisdata.store.QualityThresholds.baseline:type_name -> metaxisdata.store.QualityThresholdBaseline
+	14,  // 7: metaxisdata.store.QualityThresholdBaseline.sensitivity:type_name -> metaxisdata.store.QualityBaselineSensitivity
+	15,  // 8: metaxisdata.store.QualityThresholdBaseline.direction:type_name -> metaxisdata.store.QualityBaselineDirection
+	54,  // 9: metaxisdata.store.QualityExecutionEvidence.samples:type_name -> metaxisdata.store.FailureSample
+	54,  // 10: metaxisdata.store.QualityExecutionEvidence.passing_samples:type_name -> metaxisdata.store.FailureSample
+	52,  // 11: metaxisdata.store.QualityExecutionEvidence.segments:type_name -> metaxisdata.store.SegmentObservation
+	53,  // 12: metaxisdata.store.SegmentObservation.observed:type_name -> metaxisdata.store.SegmentRecord
+	53,  // 13: metaxisdata.store.SegmentObservation.new_segments:type_name -> metaxisdata.store.SegmentRecord
+	53,  // 14: metaxisdata.store.SegmentObservation.disappeared:type_name -> metaxisdata.store.SegmentRecord
+	119, // 15: metaxisdata.store.SegmentRecord.last_seen:type_name -> google.protobuf.Timestamp
+	55,  // 16: metaxisdata.store.FailureSample.columns:type_name -> metaxisdata.store.ColumnValue
+	57,  // 17: metaxisdata.store.ColumnProfile.top_values:type_name -> metaxisdata.store.ProfileValue
+	61,  // 18: metaxisdata.store.QualitySuggestionPayload.rule:type_name -> metaxisdata.store.QualityRuleDraftConfig
+	62,  // 19: metaxisdata.store.QualitySuggestionPayload.label:type_name -> metaxisdata.store.SemanticLabelSuggestion
+	67,  // 20: metaxisdata.store.QualityRuleDraftConfig.config:type_name -> metaxisdata.store.QualityRuleConfig
+	3,   // 21: metaxisdata.store.QualityRuleDraftConfig.severity:type_name -> metaxisdata.store.QualitySeverity
+	20,  // 22: metaxisdata.store.SemanticLabelSuggestion.label:type_name -> metaxisdata.store.QualitySemanticType
+	58,  // 23: metaxisdata.store.SemanticLabelSuggestion.evidence:type_name -> metaxisdata.store.SemanticLabelEvidence
+	0,   // 24: metaxisdata.store.SemanticLabelSuggestion.suggested_rule_types:type_name -> metaxisdata.store.QualityRuleType
+	64,  // 25: metaxisdata.store.DataQualityLLMResult.rule_draft:type_name -> metaxisdata.store.RuleDraftResult
+	65,  // 26: metaxisdata.store.DataQualityLLMResult.explanation:type_name -> metaxisdata.store.ExplanationResult
+	61,  // 27: metaxisdata.store.RuleDraftResult.suggestions:type_name -> metaxisdata.store.QualityRuleDraftConfig
+	66,  // 28: metaxisdata.store.ExplanationResult.hypotheses:type_name -> metaxisdata.store.ExplanationHypothesis
+	69,  // 29: metaxisdata.store.QualityRuleConfig.row_count:type_name -> metaxisdata.store.RowCountConfig
+	70,  // 30: metaxisdata.store.QualityRuleConfig.row_count_change:type_name -> metaxisdata.store.RowCountChangeConfig
+	71,  // 31: metaxisdata.store.QualityRuleConfig.null_percent:type_name -> metaxisdata.store.NullPercentConfig
+	72,  // 32: metaxisdata.store.QualityRuleConfig.unique:type_name -> metaxisdata.store.UniqueConfig
+	73,  // 33: metaxisdata.store.QualityRuleConfig.unique_combination:type_name -> metaxisdata.store.UniqueCombinationConfig
+	74,  // 34: metaxisdata.store.QualityRuleConfig.accepted_values:type_name -> metaxisdata.store.AcceptedValuesConfig
+	77,  // 35: metaxisdata.store.QualityRuleConfig.range:type_name -> metaxisdata.store.RangeConfig
+	78,  // 36: metaxisdata.store.QualityRuleConfig.regex:type_name -> metaxisdata.store.RegexConfig
+	79,  // 37: metaxisdata.store.QualityRuleConfig.string_length:type_name -> metaxisdata.store.StringLengthConfig
+	80,  // 38: metaxisdata.store.QualityRuleConfig.referential_integrity:type_name -> metaxisdata.store.ReferentialIntegrityConfig
+	81,  // 39: metaxisdata.store.QualityRuleConfig.cross_column:type_name -> metaxisdata.store.CrossColumnConfig
+	82,  // 40: metaxisdata.store.QualityRuleConfig.freshness:type_name -> metaxisdata.store.FreshnessConfig
+	83,  // 41: metaxisdata.store.QualityRuleConfig.custom_sql:type_name -> metaxisdata.store.CustomSQLConfig
+	84,  // 42: metaxisdata.store.QualityRuleConfig.cel_expression:type_name -> metaxisdata.store.CelExpressionConfig
+	88,  // 43: metaxisdata.store.QualityRuleConfig.schema_drift:type_name -> metaxisdata.store.SchemaDriftConfig
+	89,  // 44: metaxisdata.store.QualityRuleConfig.group_check:type_name -> metaxisdata.store.GroupCheckConfig
+	90,  // 45: metaxisdata.store.QualityRuleConfig.aggregate:type_name -> metaxisdata.store.AggregateConfig
+	92,  // 46: metaxisdata.store.QualityRuleConfig.cross_table:type_name -> metaxisdata.store.CrossTableConfig
+	85,  // 47: metaxisdata.store.QualityRuleConfig.standard_code:type_name -> metaxisdata.store.StandardCodeConfig
+	76,  // 48: metaxisdata.store.QualityRuleConfig.segment_check:type_name -> metaxisdata.store.SegmentCheckConfig
+	12,  // 49: metaxisdata.store.QualityRuleConfig.threshold_metric:type_name -> metaxisdata.store.QualityThresholdMetric
+	46,  // 50: metaxisdata.store.QualityRuleConfig.filter:type_name -> metaxisdata.store.QualityFilter
+	16,  // 51: metaxisdata.store.QualityRuleConfig.on_empty:type_name -> metaxisdata.store.QualityEmptyBehavior
+	68,  // 52: metaxisdata.store.QualityRuleConfig.sampling:type_name -> metaxisdata.store.QualityRuleSampling
+	13,  // 53: metaxisdata.store.QualityRuleConfig.threshold_mode:type_name -> metaxisdata.store.QualityThresholdMode
+	44,  // 54: metaxisdata.store.QualityRuleConfig.baseline:type_name -> metaxisdata.store.QualityBaseline
+	75,  // 55: metaxisdata.store.AcceptedValuesConfig.query:type_name -> metaxisdata.store.AcceptedValuesQuery
+	19,  // 56: metaxisdata.store.CrossColumnConfig.op:type_name -> metaxisdata.store.QualityComparisonOperator
+	1,   // 57: metaxisdata.store.StandardCodeConfig.standard:type_name -> metaxisdata.store.QualityStandardCode
+	87,  // 58: metaxisdata.store.SchemaDriftConfig.expected_columns:type_name -> metaxisdata.store.SchemaDriftColumn
+	26,  // 59: metaxisdata.store.AggregateConfig.function:type_name -> metaxisdata.store.QualityAggregateFunction
+	120, // 60: metaxisdata.store.CrossTableReference.meta_type:type_name -> metaxisdata.store.MetaType
+	45,  // 61: metaxisdata.store.CrossTableReference.path:type_name -> metaxisdata.store.QualityTargetPath
+	26,  // 62: metaxisdata.store.CrossTableConfig.left_function:type_name -> metaxisdata.store.QualityAggregateFunction
+	26,  // 63: metaxisdata.store.CrossTableConfig.right_function:type_name -> metaxisdata.store.QualityAggregateFunction
+	91,  // 64: metaxisdata.store.CrossTableConfig.reference:type_name -> metaxisdata.store.CrossTableReference
+	46,  // 65: metaxisdata.store.CrossTableConfig.right_filter:type_name -> metaxisdata.store.QualityFilter
+	28,  // 66: metaxisdata.store.QualityContractIntentStatement.property:type_name -> metaxisdata.store.QualityCoverageProperty
+	28,  // 67: metaxisdata.store.QualityContractIntentExemption.property:type_name -> metaxisdata.store.QualityCoverageProperty
+	27,  // 68: metaxisdata.store.QualityContractIntent.criticality:type_name -> metaxisdata.store.QualityContractCriticality
+	94,  // 69: metaxisdata.store.QualityContractIntent.statements:type_name -> metaxisdata.store.QualityContractIntentStatement
+	95,  // 70: metaxisdata.store.QualityContractIntent.exemptions:type_name -> metaxisdata.store.QualityContractIntentExemption
+	29,  // 71: metaxisdata.store.QualityContractIntent.source:type_name -> metaxisdata.store.QualityContractIntentSource
+	46,  // 72: metaxisdata.store.QualityContractSettings.filter:type_name -> metaxisdata.store.QualityFilter
+	3,   // 73: metaxisdata.store.QualityContractSettings.default_severity:type_name -> metaxisdata.store.QualitySeverity
+	96,  // 74: metaxisdata.store.QualityContractSettings.intent:type_name -> metaxisdata.store.QualityContractIntent
+	28,  // 75: metaxisdata.store.QualityContractPlanCoverage.property:type_name -> metaxisdata.store.QualityCoverageProperty
+	30,  // 76: metaxisdata.store.QualityContractPlanCoverage.source:type_name -> metaxisdata.store.QualityCoverageSource
+	119, // 77: metaxisdata.store.QualityAgentSessionContextUsage.measured_at:type_name -> google.protobuf.Timestamp
+	31,  // 78: metaxisdata.store.QualityAgentSession.state:type_name -> metaxisdata.store.QualityAgentSessionState
+	100, // 79: metaxisdata.store.QualityAgentSession.engine_state:type_name -> metaxisdata.store.QualityAgentSessionEngineState
+	119, // 80: metaxisdata.store.QualityAgentSession.next_wake_at:type_name -> google.protobuf.Timestamp
+	119, // 81: metaxisdata.store.QualityAgentSession.lease_until:type_name -> google.protobuf.Timestamp
+	119, // 82: metaxisdata.store.QualityAgentSession.created_at:type_name -> google.protobuf.Timestamp
+	119, // 83: metaxisdata.store.QualityAgentSession.updated_at:type_name -> google.protobuf.Timestamp
+	119, // 84: metaxisdata.store.QualityAgentSession.archived_at:type_name -> google.protobuf.Timestamp
+	32,  // 85: metaxisdata.store.QualityAgentSession.mode:type_name -> metaxisdata.store.QualityAgentSessionMode
+	101, // 86: metaxisdata.store.QualityAgentSession.context_usage:type_name -> metaxisdata.store.QualityAgentSessionContextUsage
+	33,  // 87: metaxisdata.store.QualityAgentSession.role:type_name -> metaxisdata.store.QualityAgentSessionRole
+	119, // 88: metaxisdata.store.QualityAgentSession.last_reviewed_at:type_name -> google.protobuf.Timestamp
+	34,  // 89: metaxisdata.store.QualityAgentSession.activity_state:type_name -> metaxisdata.store.QualityAgentActivityState
+	119, // 90: metaxisdata.store.QualityAgentSession.activity_at:type_name -> google.protobuf.Timestamp
+	35,  // 91: metaxisdata.store.QualityAgentEnrollment.state:type_name -> metaxisdata.store.QualityAgentEnrollmentState
+	32,  // 92: metaxisdata.store.QualityAgentEnrollment.mode:type_name -> metaxisdata.store.QualityAgentSessionMode
+	119, // 93: metaxisdata.store.QualityAgentEnrollment.last_triaged_at:type_name -> google.protobuf.Timestamp
+	119, // 94: metaxisdata.store.QualityAgentEnrollment.next_review_at:type_name -> google.protobuf.Timestamp
+	119, // 95: metaxisdata.store.QualityAgentEnrollment.discovered_at:type_name -> google.protobuf.Timestamp
+	119, // 96: metaxisdata.store.QualityAgentEnrollment.last_seen_at:type_name -> google.protobuf.Timestamp
+	119, // 97: metaxisdata.store.QualityAgentEnrollment.created_at:type_name -> google.protobuf.Timestamp
+	119, // 98: metaxisdata.store.QualityAgentEnrollment.updated_at:type_name -> google.protobuf.Timestamp
+	104, // 99: metaxisdata.store.QualityToolCallList.tool_calls:type_name -> metaxisdata.store.QualityToolCall
+	36,  // 100: metaxisdata.store.QualityAgentMessage.role:type_name -> metaxisdata.store.QualityAgentMessageRole
+	39,  // 101: metaxisdata.store.QualityAgentMessage.origin:type_name -> metaxisdata.store.QualityAgentMessageOrigin
+	105, // 102: metaxisdata.store.QualityAgentMessage.tool_calls:type_name -> metaxisdata.store.QualityToolCallList
+	119, // 103: metaxisdata.store.QualityAgentMessage.created_at:type_name -> google.protobuf.Timestamp
+	38,  // 104: metaxisdata.store.QualityAgentMessage.intent:type_name -> metaxisdata.store.QualityAgentMessageIntent
+	37,  // 105: metaxisdata.store.QualityAgentMessage.audience:type_name -> metaxisdata.store.QualityAgentMessageAudience
+	107, // 106: metaxisdata.store.QualityMemoryEvidenceList.evidence:type_name -> metaxisdata.store.QualityMemoryEvidence
+	98,  // 107: metaxisdata.store.QualityContractPlan.coverage:type_name -> metaxisdata.store.QualityContractPlanCoverage
+	99,  // 108: metaxisdata.store.QualityContractPlan.cadence:type_name -> metaxisdata.store.QualityContractPlanCadence
+	97,  // 109: metaxisdata.store.QualityContractSnapshot.settings:type_name -> metaxisdata.store.QualityContractSettings
+	111, // 110: metaxisdata.store.QualityContractSnapshot.checks:type_name -> metaxisdata.store.QualityContractCheck
+	109, // 111: metaxisdata.store.QualityContractSnapshot.plan:type_name -> metaxisdata.store.QualityContractPlan
+	0,   // 112: metaxisdata.store.QualityContractCheck.rule_type:type_name -> metaxisdata.store.QualityRuleType
+	3,   // 113: metaxisdata.store.QualityContractCheck.severity:type_name -> metaxisdata.store.QualitySeverity
+	113, // 114: metaxisdata.store.QualityAgentAskQuestion.options:type_name -> metaxisdata.store.QualityAgentAskQuestionOption
+	114, // 115: metaxisdata.store.QualityAgentAskQuestionList.questions:type_name -> metaxisdata.store.QualityAgentAskQuestion
+	116, // 116: metaxisdata.store.QualityAgentAskAnswerList.answers:type_name -> metaxisdata.store.QualityAgentAskAnswer
+	113, // 117: metaxisdata.store.QualityAgentRequestChoice.options:type_name -> metaxisdata.store.QualityAgentAskQuestionOption
+	118, // [118:118] is the sub-list for method output_type
+	118, // [118:118] is the sub-list for method input_type
+	118, // [118:118] is the sub-list for extension type_name
+	118, // [118:118] is the sub-list for extension extendee
+	0,   // [0:118] is the sub-list for field type_name
 }
 
 func init() { file_store_data_quality_proto_init() }
@@ -10252,18 +10723,19 @@ func file_store_data_quality_proto_init() {
 		return
 	}
 	file_store_meta_proto_init()
-	file_store_data_quality_proto_msgTypes[3].OneofWrappers = []any{}
-	file_store_data_quality_proto_msgTypes[9].OneofWrappers = []any{}
-	file_store_data_quality_proto_msgTypes[10].OneofWrappers = []any{}
-	file_store_data_quality_proto_msgTypes[13].OneofWrappers = []any{
+	file_store_data_quality_proto_msgTypes[4].OneofWrappers = []any{}
+	file_store_data_quality_proto_msgTypes[5].OneofWrappers = []any{}
+	file_store_data_quality_proto_msgTypes[11].OneofWrappers = []any{}
+	file_store_data_quality_proto_msgTypes[12].OneofWrappers = []any{}
+	file_store_data_quality_proto_msgTypes[15].OneofWrappers = []any{
 		(*QualitySuggestionPayload_Rule)(nil),
 		(*QualitySuggestionPayload_Label)(nil),
 	}
-	file_store_data_quality_proto_msgTypes[17].OneofWrappers = []any{
+	file_store_data_quality_proto_msgTypes[19].OneofWrappers = []any{
 		(*DataQualityLLMResult_RuleDraft)(nil),
 		(*DataQualityLLMResult_Explanation)(nil),
 	}
-	file_store_data_quality_proto_msgTypes[21].OneofWrappers = []any{
+	file_store_data_quality_proto_msgTypes[23].OneofWrappers = []any{
 		(*QualityRuleConfig_RowCount)(nil),
 		(*QualityRuleConfig_RowCountChange)(nil),
 		(*QualityRuleConfig_NullPercent)(nil),
@@ -10285,18 +10757,16 @@ func file_store_data_quality_proto_init() {
 		(*QualityRuleConfig_StandardCode)(nil),
 		(*QualityRuleConfig_SegmentCheck)(nil),
 	}
-	file_store_data_quality_proto_msgTypes[22].OneofWrappers = []any{
+	file_store_data_quality_proto_msgTypes[24].OneofWrappers = []any{
 		(*QualityRuleSampling_MaxRows)(nil),
 		(*QualityRuleSampling_Percent)(nil),
 	}
-	file_store_data_quality_proto_msgTypes[23].OneofWrappers = []any{}
-	file_store_data_quality_proto_msgTypes[24].OneofWrappers = []any{}
 	file_store_data_quality_proto_msgTypes[25].OneofWrappers = []any{}
 	file_store_data_quality_proto_msgTypes[26].OneofWrappers = []any{}
 	file_store_data_quality_proto_msgTypes[27].OneofWrappers = []any{}
 	file_store_data_quality_proto_msgTypes[28].OneofWrappers = []any{}
+	file_store_data_quality_proto_msgTypes[29].OneofWrappers = []any{}
 	file_store_data_quality_proto_msgTypes[30].OneofWrappers = []any{}
-	file_store_data_quality_proto_msgTypes[31].OneofWrappers = []any{}
 	file_store_data_quality_proto_msgTypes[32].OneofWrappers = []any{}
 	file_store_data_quality_proto_msgTypes[33].OneofWrappers = []any{}
 	file_store_data_quality_proto_msgTypes[34].OneofWrappers = []any{}
@@ -10305,18 +10775,20 @@ func file_store_data_quality_proto_init() {
 	file_store_data_quality_proto_msgTypes[37].OneofWrappers = []any{}
 	file_store_data_quality_proto_msgTypes[38].OneofWrappers = []any{}
 	file_store_data_quality_proto_msgTypes[39].OneofWrappers = []any{}
+	file_store_data_quality_proto_msgTypes[40].OneofWrappers = []any{}
 	file_store_data_quality_proto_msgTypes[41].OneofWrappers = []any{}
-	file_store_data_quality_proto_msgTypes[42].OneofWrappers = []any{}
 	file_store_data_quality_proto_msgTypes[43].OneofWrappers = []any{}
 	file_store_data_quality_proto_msgTypes[44].OneofWrappers = []any{}
+	file_store_data_quality_proto_msgTypes[45].OneofWrappers = []any{}
 	file_store_data_quality_proto_msgTypes[46].OneofWrappers = []any{}
+	file_store_data_quality_proto_msgTypes[48].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_store_data_quality_proto_rawDesc), len(file_store_data_quality_proto_rawDesc)),
-			NumEnums:      41,
-			NumMessages:   73,
+			NumEnums:      44,
+			NumMessages:   75,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

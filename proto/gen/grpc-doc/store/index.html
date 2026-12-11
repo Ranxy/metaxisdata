@@ -360,6 +360,10 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.store.QualityBaseline"><span class="badge">M</span>QualityBaseline</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.store.QualityCodeTableValues"><span class="badge">M</span>QualityCodeTableValues</a>
                 </li>
               
@@ -449,6 +453,10 @@
               
                 <li>
                   <a href="#metaxisdata.store.QualityTargetPath"><span class="badge">M</span>QualityTargetPath</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.store.QualityThresholdBaseline"><span class="badge">M</span>QualityThresholdBaseline</a>
                 </li>
               
                 <li>
@@ -573,6 +581,14 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.store.QualityBaselineDirection"><span class="badge">E</span>QualityBaselineDirection</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.store.QualityBaselineSensitivity"><span class="badge">E</span>QualityBaselineSensitivity</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.store.QualityComparison"><span class="badge">E</span>QualityComparison</a>
                 </li>
               
@@ -694,6 +710,10 @@
               
                 <li>
                   <a href="#metaxisdata.store.QualityThresholdMetric"><span class="badge">E</span>QualityThresholdMetric</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.store.QualityThresholdMode"><span class="badge">E</span>QualityThresholdMode</a>
                 </li>
               
               
@@ -3687,6 +3707,63 @@ input, so the two are close but not identical. </p></td>
 
         
       
+        <h3 id="metaxisdata.store.QualityBaseline">QualityBaseline</h3>
+        <p>QualityBaseline configures the learned bounds of a BASELINE-mode rule. The</p><p>zeros all mean "use the workspace default", so a rule saved with this message</p><p>empty still has one definition.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>sensitivity</td>
+                  <td><a href="#metaxisdata.store.QualityBaselineSensitivity">QualityBaselineSensitivity</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>direction</td>
+                  <td><a href="#metaxisdata.store.QualityBaselineDirection">QualityBaselineDirection</a></td>
+                  <td></td>
+                  <td><p>Which side to bound. A one-sided rule type may only be UPPER: a save that asks
+for another direction is refused rather than silently narrowed. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>window_days</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>How far back the observations may be. 0 reads as the workspace default. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>min_samples</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>How many observations the bounds need before they judge anything. Below it
+the rule reports NOT_EVALUATED. 0 reads as the workspace default. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>reset_after_unix_ms</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p>Observations started before this instant are ignored, so a person can drop a
+history the data no longer resembles. It lives in the config, so setting it is
+a definition edit like any other and writes a revision; the check&#39;s next run is
+the first to honour it. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="metaxisdata.store.QualityCodeTableValues">QualityCodeTableValues</h3>
         <p>QualityCodeTableValues is the JSONB payload of one code table: the accepted</p><p>codes, sorted and de-duplicated by the server.</p>
 
@@ -4603,6 +4680,20 @@ default (60); the accepted range is 1-300. </p></td>
 filter selects. </p></td>
                 </tr>
               
+                <tr>
+                  <td>threshold_mode</td>
+                  <td><a href="#metaxisdata.store.QualityThresholdMode">QualityThresholdMode</a></td>
+                  <td></td>
+                  <td><p>Where the bounds come from. UNSPECIFIED reads as STATIC. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>baseline</td>
+                  <td><a href="#metaxisdata.store.QualityBaseline">QualityBaseline</a></td>
+                  <td></td>
+                  <td><p>The learned-bounds settings, read only in BASELINE mode. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -4919,6 +5010,102 @@ populated, and is empty for a table-level rule. </p></td>
 
         
       
+        <h3 id="metaxisdata.store.QualityThresholdBaseline">QualityThresholdBaseline</h3>
+        <p>QualityThresholdBaseline is the evidence behind a learned bound, so a result</p><p>can be explained after the rule's history moved on.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>median</td>
+                  <td><a href="#double">double</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>mad</td>
+                  <td><a href="#double">double</a></td>
+                  <td></td>
+                  <td><p>The median absolute deviation, before the normal-consistency factor. It is
+stored raw so a reader can redo the arithmetic the bound came from. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>sample_size</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>How many observations the bounds were derived from. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>window_start_unix_ms</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>window_end_unix_ms</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>sensitivity</td>
+                  <td><a href="#metaxisdata.store.QualityBaselineSensitivity">QualityBaselineSensitivity</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>direction</td>
+                  <td><a href="#metaxisdata.store.QualityBaselineDirection">QualityBaselineDirection</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>fail_lower</td>
+                  <td><a href="#double">double</a></td>
+                  <td>optional</td>
+                  <td><p>The bounds that actually judged this execution. A side the direction does
+not bound is unset. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>fail_upper</td>
+                  <td><a href="#double">double</a></td>
+                  <td>optional</td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>warn_lower</td>
+                  <td><a href="#double">double</a></td>
+                  <td>optional</td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>warn_upper</td>
+                  <td><a href="#double">double</a></td>
+                  <td>optional</td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="metaxisdata.store.QualityThresholds">QualityThresholds</h3>
         <p>QualityThresholds is the threshold snapshot a result records, so a historical</p><p>result can be explained after the rule's thresholds changed. For</p><p>GREATER_THAN / LESS_THAN only value fields are set; for the range comparisons</p><p>the lower and upper bounds are.</p>
 
@@ -4969,6 +5156,15 @@ populated, and is empty for a table-level rule. </p></td>
                   <td><a href="#metaxisdata.store.QualityEmptyBehavior">QualityEmptyBehavior</a></td>
                   <td></td>
                   <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>baseline</td>
+                  <td><a href="#metaxisdata.store.QualityThresholdBaseline">QualityThresholdBaseline</a></td>
+                  <td></td>
+                  <td><p>The baseline this execution judged with. Set only for a BASELINE-mode rule,
+and only when the bounds were actually learned; a cold-start execution
+records no bounds and reports NOT_EVALUATED. </p></td>
                 </tr>
               
             </tbody>
@@ -6379,6 +6575,76 @@ duplicate. The default is false, matching SQL uniqueness. </p></td>
               <tr>
                 <td>QUALITY_AGGREGATE_FUNCTION_PERCENTILE</td>
                 <td>7</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.QualityBaselineDirection">QualityBaselineDirection</h3>
+        <p>QualityBaselineDirection is which side of the learned center a baseline bounds.</p><p>A rule type that can only get worse in one direction ignores this field.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>QUALITY_BASELINE_DIRECTION_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_BASELINE_DIRECTION_UPPER</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_BASELINE_DIRECTION_LOWER</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_BASELINE_DIRECTION_BOTH</td>
+                <td>3</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.QualityBaselineSensitivity">QualityBaselineSensitivity</h3>
+        <p>QualityBaselineSensitivity is how many spreads of history a baseline bound may</p><p>deviate before it reports a warning or a failure.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>QUALITY_BASELINE_SENSITIVITY_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_BASELINE_SENSITIVITY_LOOSE</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_BASELINE_SENSITIVITY_STANDARD</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_BASELINE_SENSITIVITY_STRICT</td>
+                <td>3</td>
                 <td><p></p></td>
               </tr>
             
@@ -7838,6 +8104,39 @@ the server (for example an industry or municipal code set).</p></td>
                 <td>QUALITY_THRESHOLD_METRIC_PERCENT</td>
                 <td>2</td>
                 <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.QualityThresholdMode">QualityThresholdMode</h3>
+        <p>QualityThresholdMode is where a rule's bounds come from.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>QUALITY_THRESHOLD_MODE_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_THRESHOLD_MODE_STATIC</td>
+                <td>1</td>
+                <td><p>The bounds the config carries are the bounds the rule judges with. This is
+the default, so a stored config written before the mode existed keeps
+behaving exactly as it did.</p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_THRESHOLD_MODE_BASELINE</td>
+                <td>2</td>
+                <td><p>The bounds are learned from the rule&#39;s own recent observations. The config&#39;s
+threshold fields are not read in this mode; they are kept so switching back
+to STATIC restores them.</p></td>
               </tr>
             
           </tbody>
@@ -13964,6 +14263,29 @@ Largest file one upload may store, bytes (default 4 MiB, range 64 KiB-4 MiB). </
                   <td><a href="#int64">int64</a></td>
                   <td></td>
                   <td><p>Report bytes one agent may publish per rolling day (default 32 MiB, range 1 MiB-256 MiB). </p></td>
+                </tr>
+              
+                <tr>
+                  <td>default_baseline_sensitivity</td>
+                  <td><a href="#metaxisdata.store.QualityBaselineSensitivity">QualityBaselineSensitivity</a></td>
+                  <td></td>
+                  <td><p>The defaults a check&#39;s learned baseline falls back to when the check itself
+leaves the policy unset. Zero and UNSPECIFIED each mean the server default,
+so an unset field never narrows the policy. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>default_baseline_window_days</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>default_baseline_min_samples</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p> </p></td>
                 </tr>
               
             </tbody>

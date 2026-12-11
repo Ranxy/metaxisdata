@@ -102,6 +102,113 @@ func (r *Runner) ruleBaseline(ctx context.Context, ruleID int64, target store.Me
 	return baselineFromExecutions(executions, time.Now().UTC(), interval)
 }
 
+// measurementRevisionWalk bounds how far back a baseline looks for revisions that
+// measure the same quantity. A check edited twenty times in a row has a history
+// that is no longer a baseline anyway.
+const measurementRevisionWalk = 20
+
+// baselineStats derives the learned bound a BASELINE-mode check judges with.
+//
+// The window, the sensitivity and the minimum sample count come from the check,
+// falling back to the workspace defaults. Only the revisions whose definition
+// measures the same quantity are read: a check that starts filtering its rows or
+// watching another column measures something else, and a bound learned from the old
+// measurement would raise a false alarm until the window rolled over. Editing a
+// bound, renaming the check or switching where the bound comes from measures
+// nothing new, so that history survives and the switch takes effect at once.
+//
+// A read failure is not fatal: the check then reports NOT_EVALUATED, which is the
+// correct "no baseline" verdict rather than a made-up bound.
+func (r *Runner) baselineStats(ctx context.Context, snapshot *dataquality.RuleSnapshot, now time.Time) *dataquality.BaselineStats {
+	if snapshot == nil || snapshot.Config == nil {
+		return nil
+	}
+	options := dataquality.NormalizeBaselineOptions(snapshot.Config, r.currentSettings().BaselineDefaults)
+	options.Now = now
+	start, end := options.Window()
+	if reset := snapshot.Config.GetBaseline().GetResetAfterUnixMs(); reset > 0 {
+		if resetAt := time.UnixMilli(reset); resetAt.After(start) {
+			start = resetAt
+		}
+	}
+	if !start.Before(end) {
+		return nil
+	}
+	executions, err := r.stores.ListBaselineObservationExecutions(ctx, snapshot.ID,
+		store.MetaGUIDKey{GUID: snapshot.Target.GUID, ObjectType: snapshot.Target.MetaType},
+		start, end, r.measurementRevisions(ctx, snapshot), dataquality.BaselineMaxSamples)
+	if err != nil {
+		slog.Warn("failed to read a quality rule baseline history",
+			slog.Int64("rule", snapshot.ID),
+			log.WithError(err))
+		return nil
+	}
+	samples := make([]dataquality.BaselineSample, 0, len(executions))
+	for _, execution := range executions {
+		samples = append(samples, dataquality.BaselineSample{
+			Observed:   execution.ObservedValue,
+			FailedRows: execution.FailedRows,
+			TotalRows:  execution.TotalRows,
+		})
+	}
+	stats, ok := dataquality.BaselineFromHistory(snapshot.Type, snapshot.Config, samples, options)
+	if !ok {
+		return nil
+	}
+	// The read is capped newest-first, so the oldest observation it returned — not the
+	// requested window — is what the bound was actually learned from. Recording the
+	// requested start would overstate the evidence.
+	if len(executions) > 0 {
+		stats.WindowStart = executions[len(executions)-1].StartedAt
+	}
+	return &stats
+}
+
+// measurementRevisions returns the revisions whose definition measures the same
+// quantity as the current one, newest first. The walk stops at the first revision
+// that measures something else, because everything older is on the far side of the
+// same change.
+func (r *Runner) measurementRevisions(ctx context.Context, snapshot *dataquality.RuleSnapshot) []int32 {
+	limit := measurementRevisionWalk
+	revisions, err := r.stores.ListQualityRuleRevisions(ctx, snapshot.ID, &limit, nil)
+	if err != nil {
+		slog.Warn("failed to read a quality rule revision history",
+			slog.Int64("rule", snapshot.ID),
+			log.WithError(err))
+		// The current revision is always comparable with itself; falling back to it
+		// keeps the check working rather than silently disabling the baseline.
+		return []int32{snapshot.Revision}
+	}
+	return walkMeasurementRevisions(snapshot.Revision, snapshot.Config, revisions)
+}
+
+// walkMeasurementRevisions picks the revisions a baseline may read, newest first.
+// It is separate from the read so the ordering rule can be exercised without a
+// database.
+func walkMeasurementRevisions(currentRevision int32, currentConfig *storepb.QualityRuleConfig, revisions []*store.QualityRuleRevisionMessage) []int32 {
+	kept := make([]int32, 0, len(revisions))
+	for _, revision := range revisions {
+		if revision.Revision > currentRevision {
+			// A revision newer than the snapshot the execution planned: the check was
+			// edited between planning and running, and those observations judged
+			// something else.
+			continue
+		}
+		// A revision whose definition this read could not decode is treated as the same
+		// measurement, the rule the trend read model already applies: the reader could
+		// not prove a difference, and stopping the baseline for a reason nobody can see
+		// would be worse than reading a slightly wider history.
+		if revision.Config != nil && !dataquality.SameMeasurement(currentConfig, revision.Config) {
+			break
+		}
+		kept = append(kept, revision.Revision)
+	}
+	if len(kept) == 0 {
+		return []int32{currentRevision}
+	}
+	return kept
+}
+
 // segmentBaseline reads the segment evidence of the check's previous executions
 // against its current target and derives the expected segment set. An unreadable
 // history is not fatal: the check then reports NOT_EVALUATED (no baseline), which

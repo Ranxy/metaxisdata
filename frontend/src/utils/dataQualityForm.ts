@@ -17,6 +17,8 @@ import {
   GroupCheckConfigSchema,
   NullPercentConfigSchema,
   QualityAggregateFunction,
+  QualityBaselineDirection,
+  QualityBaselineSchema,
   QualityComparisonOperator,
   QualityDimension,
   QualityEmptyBehavior,
@@ -38,6 +40,7 @@ import {
   QualityTargetPathSchema,
   QualityTargetSchema,
   QualityThresholdMetric,
+  QualityThresholdMode,
   type QualityThresholdSuggestion,
   RangeConfigSchema,
   ReferentialIntegrityConfigSchema,
@@ -53,6 +56,12 @@ import {
   UniqueConfigSchema,
 } from "@/types/proto-es/v1/data_quality_service_pb";
 import { MetaType } from "@/types/proto-es/v1/database_service_pb";
+import { QualityBaselineSensitivity } from "@/types/proto-es/v1/setting_service_pb";
+import {
+  baselineIsTwoSided,
+  supportsBaseline,
+  thresholdModeOf,
+} from "./dataQualityBaseline";
 
 /**
  * The rule editor's pure layer: the form state, its conversion to and from the
@@ -542,9 +551,39 @@ export interface RuleFormState {
   /** Comma-separated. */
   tags: string;
   thresholdMetric: QualityThresholdMetric;
+  /** Where the bounds come from: the config's own values, or the check's history. */
+  thresholdMode: QualityThresholdMode;
+  /** The learned-bound policy; read only in BASELINE mode. */
+  baseline: BaselineFormState;
   onEmpty: QualityEmptyBehavior;
   filter: FilterClauseForm[];
   config: RuleConfigForm;
+}
+
+/**
+ * The learned-bound policy as the form holds it. Empty numbers mean "the
+ * workspace default", and an UNSPECIFIED sensitivity means the same, so opening
+ * the editor on a rule that never narrowed anything shows the defaults.
+ */
+export interface BaselineFormState {
+  sensitivity: QualityBaselineSensitivity;
+  /** Ignored by a one-sided type, which always bounds its upper side. */
+  direction: QualityBaselineDirection;
+  windowDays: string;
+  minSamples: string;
+  /** When set, observations older than this instant are ignored. */
+  resetAfterUnixMs: number;
+}
+
+/** The policy a check opens with: every field left to the workspace default. */
+export function emptyBaselineForm(): BaselineFormState {
+  return {
+    sensitivity: QualityBaselineSensitivity.UNSPECIFIED,
+    direction: QualityBaselineDirection.UNSPECIFIED,
+    windowDays: "",
+    minSamples: "",
+    resetAfterUnixMs: 0,
+  };
 }
 
 /** Where a relation lives, as the editor displays it and the rule stores it. */
@@ -730,6 +769,8 @@ export function emptyRuleForm(
     owner: "",
     tags: "",
     thresholdMetric: QualityThresholdMetric.COUNT,
+    thresholdMode: QualityThresholdMode.STATIC,
+    baseline: emptyBaselineForm(),
     onEmpty: QualityEmptyBehavior.NOT_EVALUATED,
     filter: [],
     config: emptyConfig(),
@@ -1062,10 +1103,36 @@ export function ruleTypeForConfigCase(
 export function buildRuleConfig(form: RuleFormState): QualityRuleConfig {
   const c = form.config;
   const sampling = samplingFromForm(c);
+  // A learned baseline is emitted only in BASELINE mode: a static check carrying
+  // settings nothing reads is refused on save, and dropping them here is what
+  // switching back to fixed thresholds means. A one-sided type always bounds its
+  // upper side, so a stored direction from when the type was different cannot
+  // reach the wire.
+  const learned =
+    form.thresholdMode === QualityThresholdMode.BASELINE &&
+    supportsBaseline(form.ruleType);
   const shared = {
     thresholdMetric: form.thresholdMetric,
+    thresholdMode: learned
+      ? QualityThresholdMode.BASELINE
+      : QualityThresholdMode.STATIC,
     onEmpty: form.onEmpty,
     timeoutSeconds: optionalIntegerValue(c.timeoutSeconds) ?? 0,
+    ...(learned
+      ? {
+          baseline: create(QualityBaselineSchema, {
+            sensitivity: form.baseline.sensitivity,
+            direction: baselineIsTwoSided(form.ruleType)
+              ? form.baseline.direction
+              : QualityBaselineDirection.UPPER,
+            windowDays: optionalIntegerValue(form.baseline.windowDays) ?? 0,
+            minSamples: optionalIntegerValue(form.baseline.minSamples) ?? 0,
+            resetAfterUnixMs: BigInt(
+              Math.max(0, form.baseline.resetAfterUnixMs)
+            ),
+          }),
+        }
+      : {}),
     ...(sampling ? { sampling } : {}),
     ...(form.filter.some((clause) => clause.column.trim())
       ? { filter: buildFilter(form.filter) }
@@ -1431,10 +1498,31 @@ export function ruleToForm(rule: QualityRule): RuleFormState {
     isThresholdMetricType(rule.ruleType)
       ? QualityThresholdMetric.PERCENT
       : QualityThresholdMetric.COUNT;
+  form.thresholdMode = thresholdModeOf(rule.config?.thresholdMode);
+  form.baseline = baselineFormFrom(rule.config);
   form.onEmpty = rule.config?.onEmpty ?? form.onEmpty;
   form.filter = filterToForm(rule.config?.filter?.clauses ?? []);
   form.config = configToForm(rule);
   applyExecutionToForm(form.config, rule.config);
+  return form;
+}
+
+/** The learned-bound policy of a stored config, as the editor shows it. */
+function baselineFormFrom(
+  config: QualityRuleConfig | undefined
+): BaselineFormState {
+  const form = emptyBaselineForm();
+  const baseline = config?.baseline;
+  if (!baseline) {
+    return form;
+  }
+  // UNSPECIFIED means "inherit the workspace default" and must stay that way: pinning
+  // it to this build's default would silently stop the check following the workspace.
+  form.sensitivity = baseline.sensitivity;
+  form.direction = baseline.direction;
+  form.windowDays = baseline.windowDays > 0 ? String(baseline.windowDays) : "";
+  form.minSamples = baseline.minSamples > 0 ? String(baseline.minSamples) : "";
+  form.resetAfterUnixMs = Number(baseline.resetAfterUnixMs);
   return form;
 }
 
@@ -1914,8 +2002,27 @@ function sameConfig(before: RuleFormState, after: RuleFormState): boolean {
 
 /** The comparable form of everything the config message carries. */
 function configKey(form: RuleFormState): unknown {
+  const learned =
+    form.thresholdMode === QualityThresholdMode.BASELINE &&
+    supportsBaseline(form.ruleType);
   return {
     thresholdMetric: form.thresholdMetric,
+    // The bound policy rides in `config`, so a change to it is a config change: a
+    // mode switch or a policy edit is the only difference an edit dialog usually has.
+    thresholdMode: learned
+      ? QualityThresholdMode.BASELINE
+      : QualityThresholdMode.STATIC,
+    baseline: learned
+      ? {
+          sensitivity: form.baseline.sensitivity,
+          direction: baselineIsTwoSided(form.ruleType)
+            ? form.baseline.direction
+            : QualityBaselineDirection.UPPER,
+          windowDays: optionalIntegerValue(form.baseline.windowDays) ?? 0,
+          minSamples: optionalIntegerValue(form.baseline.minSamples) ?? 0,
+          resetAfterUnixMs: Math.max(0, form.baseline.resetAfterUnixMs),
+        }
+      : null,
     onEmpty: form.onEmpty,
     filter: form.filter.map((clause) => ({
       column: clause.column.trim(),
@@ -2000,6 +2107,18 @@ function tagsKey(tags: string): string {
  * (including the compiled SQL), so this is the fast, inline pass: it only
  * catches what the form can see.
  */
+/**
+ * Whether the form must carry fixed bounds. A check that learns them carries none, so
+ * the editor's "at least one bound" rules would refuse a value the server accepts and
+ * the dialog no longer shows. Mirrors the engine's `thresholdsRequired`.
+ */
+export function requiresFixedBounds(form: RuleFormState): boolean {
+  return !(
+    form.thresholdMode === QualityThresholdMode.BASELINE &&
+    supportsBaseline(form.ruleType)
+  );
+}
+
 export function validateRuleForm(
   form: RuleFormState,
   target: TargetSelection | undefined,
@@ -2063,7 +2182,10 @@ export function validateRuleForm(
   }
   switch (form.ruleType) {
     case QualityRuleType.ROW_COUNT:
-      if (!hasAny([c.minRows, c.maxRows, c.exactRows])) {
+      if (
+        requiresFixedBounds(form) &&
+        !hasAny([c.minRows, c.maxRows, c.exactRows])
+      ) {
         issues.push({ key: VALIDATION_PREFIX + "rowCountBoundRequired" });
       }
       break;
@@ -2084,9 +2206,10 @@ export function validateRuleForm(
         issues.push({ key: VALIDATION_PREFIX + "columnRequired" });
       }
       if (
-        c.nullMetric === "count"
+        requiresFixedBounds(form) &&
+        (c.nullMetric === "count"
           ? !trimmed(c.maxNullCount)
-          : !trimmed(c.maxNullPct)
+          : !trimmed(c.maxNullPct))
       ) {
         issues.push({
           key: VALIDATION_PREFIX + "nullPercentThresholdRequired",
@@ -2191,7 +2314,10 @@ export function validateRuleForm(
       if (!trimmed(c.timestampColumn)) {
         issues.push({ key: VALIDATION_PREFIX + "columnRequired" });
       }
-      if (invalidInteger(c.maxLagSeconds) || !trimmed(c.maxLagSeconds)) {
+      if (
+        invalidInteger(c.maxLagSeconds) ||
+        (requiresFixedBounds(form) && !trimmed(c.maxLagSeconds))
+      ) {
         issues.push({ key: VALIDATION_PREFIX + "freshnessLagRequired" });
       }
       break;
@@ -2376,7 +2502,7 @@ export function validateRuleForm(
       if (!trimmed(c.aggregateColumn)) {
         issues.push({ key: VALIDATION_PREFIX + "aggregateColumnRequired" });
       }
-      if (!hasAny([c.aggMin, c.aggMax])) {
+      if (requiresFixedBounds(form) && !hasAny([c.aggMin, c.aggMax])) {
         issues.push({ key: VALIDATION_PREFIX + "aggregateBoundRequired" });
       }
       const min = optionalNumberValue(c.aggMin);

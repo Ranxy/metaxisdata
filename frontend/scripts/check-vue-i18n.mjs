@@ -41,6 +41,11 @@ const LOCALES = ["en-US", "zh-CN"];
 // is a prefix family (matches every key under it) and an entry without a
 // trailing "." matches itself (and anything that starts with it).
 export const DYNAMIC_PREFIXES = [
+  // The learned-baseline controls in RuleConfigForm.vue iterate option lists
+  // whose label keys are held in the options themselves (sensitivityOptions,
+  // directionOptions); the checker cannot follow the returned key.
+  "dataQuality.baselineDirection.",
+  "dataQuality.baselineSensitivity.",
   // relationTypeKey() in src/lib/relationType.ts maps a stored lineage relation
   // type to its label key, which the checker cannot follow.
   "metadataBrowser.relation",

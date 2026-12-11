@@ -83,9 +83,10 @@ func TestSettingsFromProfileResolvesExplicitValues(t *testing.T) {
 			Minute:   45,
 			Timezone: "Asia/Shanghai",
 		},
-		TimeZone:     "Asia/Shanghai",
-		FileLimits:   DefaultAgentFileLimits(),
-		ReportLimits: DefaultAgentReportLimits(),
+		TimeZone:         "Asia/Shanghai",
+		FileLimits:       DefaultAgentFileLimits(),
+		BaselineDefaults: DefaultBaselineDefaults(),
+		ReportLimits:     DefaultAgentReportLimits(),
 	}, SettingsFromProfile(profile))
 }
 

@@ -325,6 +325,17 @@
       "missing": "暂无基线",
       "value": "{time} 的 {value} 行"
     },
+    "baselineDirection": {
+      "both": "双侧",
+      "lower": "仅下限",
+      "upper": "仅上限"
+    },
+    "baselineSensitivity": {
+      "inherit": "工作区默认",
+      "loose": "宽松（更少告警）",
+      "standard": "标准",
+      "strict": "严格（更多告警）"
+    },
     "checks": {
       "batchEdit": {
         "clearSelection": "清除选择",
@@ -549,6 +560,15 @@
       "allColumns": "所有字段",
       "allowExtraColumns": "多余字段视为漂移",
       "allowNull": "允许 NULL",
+      "baselineDirection": "方向",
+      "baselineHint": "根据该检查自身最近的结果学习判定区间。结果不足时报告未判定，而不是直接下结论。",
+      "baselineMinSamples": "最少结果数",
+      "baselineMinSamplesHint": "达到多少个结果后开始判定。留空表示使用工作区默认值。",
+      "baselineReset": "重新学习",
+      "baselineResetAt": "将忽略 {time} 之前的结果。保存检查后生效。",
+      "baselineSensitivity": "灵敏度",
+      "baselineWindowDays": "统计窗口（天）",
+      "baselineWindowDaysHint": "回溯多远的历史。留空表示使用工作区默认值。",
       "basicsTitle": "基本信息",
       "celColumns": "引用的字段",
       "celColumnsHint": "逗号分隔，最多 20 个目标字段。",
@@ -689,6 +709,7 @@
       "sqlHint": "单条 SELECT 或 WITH 语句，最多 8 KiB，只读。",
       "sqlPlaceholder": "SELECT …，返回的行即失败行。",
       "sqlVariablesHint": "SQL 中可用时间变量 ${'{'}now{'}'}、${'{'}today{'}'}、${'{'}yesterday{'}'}，每个可带一个偏移量，例如 ${'{'}now-30m{'}'}；它们在工作区的检查时区中按每次执行解析。",
+      "staticHint": "每次执行都与下方填写的告警值和失败值比较。",
       "suggestionPrefilledHint": "{title} —— 请检查参数后保存以创建检查。",
       "tags": "标签",
       "tagsHint": "逗号分隔，便于以后查找检查。",
@@ -698,6 +719,7 @@
       "targetTitle": "目标",
       "thresholdHint": "失败行数，或失败行占比（百分比）。",
       "thresholdMetric": "阈值计量方式",
+      "thresholdSource": "阈值来源",
       "timeoutSeconds": "查询超时（秒）",
       "timeoutSecondsHint": "1–300 秒；留空使用服务端默认值（{seconds}）。定时执行仍可能随批次提前结束。",
       "timestampColumn": "时间戳字段",
@@ -1598,6 +1620,10 @@
       "count": "失败行数",
       "percent": "行占比"
     },
+    "thresholdMode": {
+      "baseline": "自动基线",
+      "static": "固定阈值"
+    },
     "thresholdOutside": "超出 [{lower}, {upper}]",
     "thresholdValue": "{value}",
     "trend": {
@@ -1790,6 +1816,13 @@
     "agentSandboxEnabledHint": "默认关闭。开启后 Agent 获得工作区文件工具、报告发布与文件交付能力。工作区本身是临时的，但交付的文件会被保存，所有者可从消息中下载。",
     "agentSandboxSection": "Agent 沙箱",
     "agentSandboxSectionDescription": "质量 Agent 是否可以使用私有工作区起草、发布报告并交付文件。交付的文件会被保存（而非临时文件），所有者可从消息中下载。",
+    "baselineMinSamples": "默认最少结果数",
+    "baselineMinSamplesHint": "达到多少个结果后开始判定，取值 3-500。",
+    "baselineSection": "自动基线",
+    "baselineSectionHint": "使用自动基线的检查会继承这里的默认值，也可以自行覆盖。数字留空表示使用服务端默认值（14 天、7 个结果）。",
+    "baselineSensitivity": "默认灵敏度",
+    "baselineWindowDays": "默认统计窗口（天）",
+    "baselineWindowDaysHint": "回溯多远的历史，最多 90 天。",
     "checkTimeZone": "检查时区",
     "checkTimeZoneHint": "IANA 时区名称，例如 Asia/Shanghai；留空表示 UTC。检查筛选与自定义 SQL 中的时间变量按此时区解析；不影响检查的调度。",
     "codeTableColumnDescription": "描述",
@@ -1894,6 +1927,8 @@
       "agentFileMaxUploadsPerWakeInvalid": "请输入 0 到 {max} 之间的整数，或留空。",
       "agentReportDailyByteLimitInvalid": "请输入 0，或 {min} 到 {max} MiB 之间的大小。",
       "agentReportDailyCountInvalid": "请输入 0，或 1 到 {max} 之间的整数。",
+      "baselineMinSamplesInvalid": "最少结果数必须为 0，或介于 {min} 到 {max} 之间。",
+      "baselineWindowDaysInvalid": "统计窗口必须介于 0 到 {max} 天之间。",
       "checkTimeZoneInvalid": "请填写有效的 IANA 时区，例如 Asia/Shanghai。",
       "dailyColumnAnalysisLimitInvalid": "请填写 0 到 {max} 之间的整数分析次数，或留空。",
       "dailyExecutionLimitInvalid": "请输入整数执行次数，或留空。",

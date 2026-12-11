@@ -9,6 +9,13 @@ export interface RuleConfigSectionProps {
   columnDetails?: TargetColumnDetail[];
   /** Inline errors keyed by config field, from the editor's pre-flight check. */
   fieldErrors?: Record<string, string>;
+  /**
+   * Whether the check learns its bounds. A learned baseline never reads the fixed
+   * bound inputs, so a section hides them instead of offering a number that
+   * nothing consults; the measurement inputs (the column, the metric, a pattern)
+   * stay, because they decide what is measured.
+   */
+  thresholdsHidden?: boolean;
 }
 
 /** The id one config field's control gets, so the editor can focus it. */

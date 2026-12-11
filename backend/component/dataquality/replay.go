@@ -2,6 +2,7 @@ package dataquality
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
@@ -25,6 +26,28 @@ type Replay struct {
 	// Loosened names the executions that would stop failing under the new definition. It is the
 	// whole point of the exercise: a change is only safe if it leaves every red run red.
 	Loosened []string
+	// Unjudged counts the executions the proposed definition could not judge. For a learned
+	// baseline that means the history before that run was shorter than the minimum: a change that
+	// judged nothing proved nothing, so an all-unjudged replay is not available evidence.
+	Unjudged int
+}
+
+// ReplayRequest is the evidence one replay needs: the definition being proposed, the
+// definition the recorded runs were judged under, and the policy a learned bound falls
+// back to. The current definition is separate because a proposal that measures
+// something else has no comparable history at all.
+type ReplayRequest struct {
+	RuleType storepb.QualityRuleType
+	// Proposed is the definition under test.
+	Proposed *storepb.QualityRuleConfig
+	// Current is the definition the recorded runs were judged under, and CurrentRevision
+	// the revision they belong to. A nil Current means the caller cannot prove the
+	// measurement did not change.
+	Current         *storepb.QualityRuleConfig
+	CurrentRevision int32
+	Executions      []*store.QualityExecutionMessage
+	// BaselineDefaults is the workspace policy a learned bound inherits.
+	BaselineDefaults BaselineDefaults
 }
 
 // ReplayRule re-judges the recent executions of a check under a proposed definition.
@@ -33,27 +56,98 @@ type Replay struct {
 // failed would now pass, and the only honest way to know is to judge it again with the same
 // observation. The evaluator is pure, so this needs no connection and no model — the observation is
 // the row the execution recorded.
-func ReplayRule(ruleType storepb.QualityRuleType, config *storepb.QualityRuleConfig, executions []*store.QualityExecutionMessage) Replay {
+func ReplayRule(request ReplayRequest) Replay {
 	replay := Replay{}
+	config := request.Proposed
 	if config == nil {
 		return replay
 	}
-	rule := RuleSnapshot{Type: ruleType, Config: config}
-	for _, execution := range executions {
+	rule := RuleSnapshot{Type: request.RuleType, Config: config}
+	learned := baselineModeActive(config)
+	// A learned bound only exists for one measurement. A proposal that changes what the
+	// check measures cannot be verified by any stored run, so it is not evidence: the
+	// gate reads Available, and an unverified change must not pass it.
+	if learned && request.Current != nil && !SameMeasurement(request.Current, config) {
+		return replay
+	}
+	// A learned bound only exists after the observations that preceded it, so the series is walked
+	// forward: each run is judged against the history before it, never against the whole window.
+	// The caller's order is not part of the contract, so the walk sorts explicitly.
+	runs := make([]*store.QualityExecutionMessage, 0, len(request.Executions))
+	for _, execution := range request.Executions {
+		// A run judged under another revision may have measured something else; the
+		// runtime only reads its own measurement's history, so the replay must not read
+		// a wider one and report a verdict the check would never produce.
+		if learned && execution.RuleRevision != request.CurrentRevision {
+			continue
+		}
+		runs = append(runs, execution)
+	}
+	slices.SortStableFunc(runs, func(left, right *store.QualityExecutionMessage) int {
+		return left.StartedAt.Compare(right.StartedAt)
+	})
+	// history holds the runs already walked, which are exactly the observations a later run could
+	// have learned from.
+	history := make([]*store.QualityExecutionMessage, 0, len(runs))
+	for _, execution := range runs {
 		observation, ok := ReplayObservation(execution)
 		if !ok {
 			continue
 		}
 		replay.Considered++
-		if !loosensVerdict(execution.Status, Evaluate(rule, observation, time.Time{}).Status) {
+		if learned {
+			observation.BaselineStats = replayBaselineStats(request.RuleType, config,
+				request.BaselineDefaults, history, execution.StartedAt)
+		}
+		status := Evaluate(rule, observation, time.Time{}).Status
+		if learned && status == storepb.QualityStatus_QUALITY_STATUS_NOT_EVALUATED {
+			replay.Unjudged++
+		}
+		history = append(history, execution)
+		if !loosensVerdict(execution.Status, status) {
 			continue
 		}
 		// The refusal is prose a model reads and may repeat: cite the run by its
 		// public number, not by the row-id resource name.
 		replay.Loosened = append(replay.Loosened, fmt.Sprintf("#%d", execution.Number))
 	}
-	replay.Available = replay.Considered > 0
+	// A proposal that learned no bound anywhere judged nothing, so it proves nothing; reporting it
+	// as available evidence would let an unverified change pass the gate.
+	replay.Available = replay.Considered > 0 && replay.Unjudged < replay.Considered
 	return replay
+}
+
+// replayBaselineStats derives the bound a replayed run would have judged with, from the observations
+// that preceded it. The window, the minimum sample count and the sensitivity are the proposed
+// definition's own, so this is the policy the check would have run under, not today's.
+func replayBaselineStats(ruleType storepb.QualityRuleType, config *storepb.QualityRuleConfig, defaults BaselineDefaults, history []*store.QualityExecutionMessage, at time.Time) *BaselineStats {
+	options := NormalizeBaselineOptions(config, defaults)
+	options.Now = at
+	start, _ := options.Window()
+	if reset := config.GetBaseline().GetResetAfterUnixMs(); reset > 0 {
+		if resetAt := time.UnixMilli(reset); resetAt.After(start) {
+			start = resetAt
+		}
+	}
+	samples := make([]BaselineSample, 0, len(history))
+	for _, prior := range history {
+		// A sampled run is kept, for the reason the runner's query keeps it: how much of
+		// the relation a check reads is part of its definition. A truncated run measured
+		// less than the check asked for, so it is not comparable.
+		if prior.Truncated || prior.StartedAt.Before(start) {
+			continue
+		}
+		samples = append(samples, BaselineSample{
+			Observed:   prior.ObservedValue,
+			FailedRows: prior.FailedRows,
+			TotalRows:  prior.TotalRows,
+		})
+	}
+	stats, ok := BaselineFromHistory(ruleType, config, samples, options)
+	if !ok {
+		return nil
+	}
+	return &stats
 }
 
 // ReplayObservation rebuilds the observation one stored execution recorded, so the evaluator can

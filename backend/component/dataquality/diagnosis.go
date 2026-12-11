@@ -186,6 +186,11 @@ func diagnoseNoVerdict(diagnosis *Diagnosis, execution *store.QualityExecutionMe
 		diagnosis.Class = ClassNoVerdictNoBaseline
 		diagnosis.Summary = "the comparison had no baseline to compare against, so no verdict was reached"
 		diagnosis.Actions = []RepairAction{ActionRunNow, ActionProposeRevision, ActionEscalate}
+	case rule != nil && ThresholdMode(rule.Config) == storepb.QualityThresholdMode_QUALITY_THRESHOLD_MODE_BASELINE &&
+		execution.Thresholds.GetBaseline() == nil:
+		diagnosis.Class = ClassNoVerdictNoBaseline
+		diagnosis.Summary = "the check has not observed this measurement often enough to learn its bounds yet, so it judged nothing; it starts reporting once the window holds enough observations"
+		diagnosis.Actions = []RepairAction{ActionRunNow, ActionEscalate}
 	default:
 		diagnosis.Class = ClassNoVerdictNoValue
 		diagnosis.Summary = "the check ran over rows but produced no value to judge; a filter or an empty aggregate leaves nothing to compare"

@@ -66,6 +66,11 @@ type Observation struct {
 	// Baseline is the rule's last successful observation, for row_count_change.
 	// Nil means there is no recent baseline to compare against.
 	Baseline *float64
+	// BaselineStats is the bound the runner learned for a BASELINE-mode rule. Nil
+	// means the history was too short to learn one, and the rule reports
+	// NOT_EVALUATED rather than judging against a bound nothing measured. The
+	// static path never reads it.
+	BaselineStats *BaselineStats
 	// Sampled reports that the observation was made over a sample of the rows.
 	Sampled bool
 	// SampleRows is how many rows the sample read.

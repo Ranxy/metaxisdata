@@ -302,6 +302,7 @@
     - [WorkspaceProfileSetting](#metaxisdata-v1-WorkspaceProfileSetting)
   
     - [DayOfWeek](#metaxisdata-v1-DayOfWeek)
+    - [QualityBaselineSensitivity](#metaxisdata-v1-QualityBaselineSensitivity)
     - [SMTPAuthentication](#metaxisdata-v1-SMTPAuthentication)
     - [SMTPEncryption](#metaxisdata-v1-SMTPEncryption)
   
@@ -463,6 +464,7 @@
     - [QualityAgentUsageLive](#metaxisdata-v1-QualityAgentUsageLive)
     - [QualityAgentUsageSession](#metaxisdata-v1-QualityAgentUsageSession)
     - [QualityAgentUsageTotals](#metaxisdata-v1-QualityAgentUsageTotals)
+    - [QualityBaseline](#metaxisdata-v1-QualityBaseline)
     - [QualityCodeTable](#metaxisdata-v1-QualityCodeTable)
     - [QualityConsumptionGap](#metaxisdata-v1-QualityConsumptionGap)
     - [QualityContract](#metaxisdata-v1-QualityContract)
@@ -517,6 +519,7 @@
     - [QualityTargetPath](#metaxisdata-v1-QualityTargetPath)
     - [QualityTargetSchedule](#metaxisdata-v1-QualityTargetSchedule)
     - [QualityTargetSummary](#metaxisdata-v1-QualityTargetSummary)
+    - [QualityThresholdBaseline](#metaxisdata-v1-QualityThresholdBaseline)
     - [QualityThresholdSuggestion](#metaxisdata-v1-QualityThresholdSuggestion)
     - [QualityThresholds](#metaxisdata-v1-QualityThresholds)
     - [QualityToolCall](#metaxisdata-v1-QualityToolCall)
@@ -582,6 +585,7 @@
     - [QualityAgentState](#metaxisdata-v1-QualityAgentState)
     - [QualityAggregateFunction](#metaxisdata-v1-QualityAggregateFunction)
     - [QualityAssetCriticality](#metaxisdata-v1-QualityAssetCriticality)
+    - [QualityBaselineDirection](#metaxisdata-v1-QualityBaselineDirection)
     - [QualityComparison](#metaxisdata-v1-QualityComparison)
     - [QualityComparisonOperator](#metaxisdata-v1-QualityComparisonOperator)
     - [QualityContractChangeKind](#metaxisdata-v1-QualityContractChangeKind)
@@ -613,6 +617,7 @@
     - [QualitySuggestionStatus](#metaxisdata-v1-QualitySuggestionStatus)
     - [QualityTargetOrder](#metaxisdata-v1-QualityTargetOrder)
     - [QualityThresholdMetric](#metaxisdata-v1-QualityThresholdMetric)
+    - [QualityThresholdMode](#metaxisdata-v1-QualityThresholdMode)
     - [QualityThresholdSuggestionMethod](#metaxisdata-v1-QualityThresholdSuggestionMethod)
     - [QualityTrendNotice](#metaxisdata-v1-QualityTrendNotice)
     - [QualityTrendUnit](#metaxisdata-v1-QualityTrendUnit)
@@ -5311,6 +5316,9 @@ DataQualitySetting configures the data quality subsystem for the workspace.
 | report_public_links_enabled | [bool](#bool) |  | Whether the workspace allows anonymous public links to reports. Off by default: a public link is readable by anyone holding it, so an administrator opts in deliberately. Turning it off makes every existing link answer NotFound without revoking it. |
 | agent_report_daily_count | [int32](#int32) |  | How many reports one agent may publish in a rolling day. Zero means the server default (10); accepted range 0-50. A report is persisted forever, so this quota and explicit deletion are the only growth bounds. |
 | agent_report_daily_bytes | [int64](#int64) |  | How many report bytes one agent may publish in a rolling day. Zero means the default (32 MiB); accepted range 0 or 1 MiB-256 MiB. |
+| default_baseline_sensitivity | [QualityBaselineSensitivity](#metaxisdata-v1-QualityBaselineSensitivity) |  | The defaults a check&#39;s learned baseline falls back to when the check itself leaves the policy unset. Zero and UNSPECIFIED each mean the server default (STANDARD sensitivity, a 14-day window, seven observations), so an unset field never narrows the policy a check inherits. |
+| default_baseline_window_days | [int32](#int32) |  |  |
+| default_baseline_min_samples | [int32](#int32) |  |  |
 
 
 
@@ -5625,6 +5633,23 @@ DayOfWeek is an ISO 8601 weekday: 1 is Monday and 7 is Sunday.
 | DAY_OF_WEEK_FRIDAY | 5 |  |
 | DAY_OF_WEEK_SATURDAY | 6 |  |
 | DAY_OF_WEEK_SUNDAY | 7 |  |
+
+
+
+<a name="metaxisdata-v1-QualityBaselineSensitivity"></a>
+
+### QualityBaselineSensitivity
+QualityBaselineSensitivity is how many spreads of history a learned data
+quality bound may deviate before it reports a warning or a failure. It is
+declared here because the workspace default lives in DataQualitySetting; the
+check-level message in data_quality_service.proto reuses it.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_BASELINE_SENSITIVITY_UNSPECIFIED | 0 |  |
+| QUALITY_BASELINE_SENSITIVITY_LOOSE | 1 |  |
+| QUALITY_BASELINE_SENSITIVITY_STANDARD | 2 |  |
+| QUALITY_BASELINE_SENSITIVITY_STRICT | 3 |  |
 
 
 
@@ -8686,6 +8711,26 @@ QualityAgentUsageTotals is one day&#39;s totals.
 
 
 
+<a name="metaxisdata-v1-QualityBaseline"></a>
+
+### QualityBaseline
+QualityBaseline configures the learned bounds of a BASELINE-mode check. The
+zeros all mean &#34;use the workspace default&#34;.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| sensitivity | [QualityBaselineSensitivity](#metaxisdata-v1-QualityBaselineSensitivity) |  |  |
+| direction | [QualityBaselineDirection](#metaxisdata-v1-QualityBaselineDirection) |  | Which side to bound. A one-sided check type may only be UPPER: a save that asks for another direction is refused rather than silently narrowed. |
+| window_days | [int32](#int32) |  | How far back the observations may be. 0 reads as the workspace default. |
+| min_samples | [int32](#int32) |  | How many observations the bounds need before they judge anything. Below it the check reports NOT_EVALUATED. 0 reads as the workspace default. |
+| reset_after_unix_ms | [int64](#int64) |  | Observations started before this instant are ignored, so a person can drop a history the data no longer resembles. It lives in the config, so setting it is a definition edit like any other and writes a revision; the check&#39;s next run is the first to honour it. |
+
+
+
+
+
+
 <a name="metaxisdata-v1-QualityCodeTable"></a>
 
 ### QualityCodeTable
@@ -9470,6 +9515,8 @@ behavior and the count/percent metric are shared by every type.
 | on_empty | [QualityEmptyBehavior](#metaxisdata-v1-QualityEmptyBehavior) |  |  |
 | timeout_seconds | [int32](#int32) |  | How long one query of this check may run, in seconds. Zero means the server default (60); the accepted range is 1-300. A scheduled check still ends with its batch, so a long limit can be cut short by the batch&#39;s own deadline. |
 | sampling | [QualityRuleSampling](#metaxisdata-v1-QualityRuleSampling) |  | How much of the target the check reads. Absent means every row the filter selects. This is the only sampling knob: which SQL mechanism implements a method depends on the target engine. |
+| threshold_mode | [QualityThresholdMode](#metaxisdata-v1-QualityThresholdMode) |  | Where the bounds come from. UNSPECIFIED reads as STATIC. |
+| baseline | [QualityBaseline](#metaxisdata-v1-QualityBaseline) |  | The learned-bounds settings, read only in BASELINE mode. |
 
 
 
@@ -9913,6 +9960,32 @@ plus the counts and health the row and the workspace header render.
 
 
 
+<a name="metaxisdata-v1-QualityThresholdBaseline"></a>
+
+### QualityThresholdBaseline
+QualityThresholdBaseline is the evidence behind a learned bound, so a result
+can be explained after the check&#39;s history moved on.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| median | [double](#double) |  |  |
+| mad | [double](#double) |  | The median absolute deviation, before the normal-consistency factor. It is raw so a reader can redo the arithmetic the bound came from. |
+| sample_size | [int32](#int32) |  | How many observations the bounds were derived from. |
+| window_start_unix_ms | [int64](#int64) |  |  |
+| window_end_unix_ms | [int64](#int64) |  |  |
+| sensitivity | [QualityBaselineSensitivity](#metaxisdata-v1-QualityBaselineSensitivity) |  |  |
+| direction | [QualityBaselineDirection](#metaxisdata-v1-QualityBaselineDirection) |  |  |
+| fail_lower | [double](#double) | optional | The bounds that actually judged this execution. A side the direction does not bound is unset. |
+| fail_upper | [double](#double) | optional |  |
+| warn_lower | [double](#double) | optional |  |
+| warn_upper | [double](#double) | optional |  |
+
+
+
+
+
+
 <a name="metaxisdata-v1-QualityThresholdSuggestion"></a>
 
 ### QualityThresholdSuggestion
@@ -9950,6 +10023,7 @@ the lower and upper bounds are.
 | fail_value_upper | [double](#double) | optional |  |
 | comparison | [QualityComparison](#metaxisdata-v1-QualityComparison) |  |  |
 | on_empty | [QualityEmptyBehavior](#metaxisdata-v1-QualityEmptyBehavior) |  |  |
+| baseline | [QualityThresholdBaseline](#metaxisdata-v1-QualityThresholdBaseline) |  | The baseline this execution judged with. Set only for a BASELINE-mode check, and only when the bounds were actually learned; a cold-start execution records no bounds and reports NOT_EVALUATED. |
 
 
 
@@ -11050,6 +11124,21 @@ criticality is a display/policy input, never written back to the contract.
 
 
 
+<a name="metaxisdata-v1-QualityBaselineDirection"></a>
+
+### QualityBaselineDirection
+QualityBaselineDirection is which side of the learned center a baseline bounds.
+A check type that can only get worse in one direction ignores this field.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_BASELINE_DIRECTION_UNSPECIFIED | 0 |  |
+| QUALITY_BASELINE_DIRECTION_UPPER | 1 |  |
+| QUALITY_BASELINE_DIRECTION_LOWER | 2 |  |
+| QUALITY_BASELINE_DIRECTION_BOTH | 3 |  |
+
+
+
 <a name="metaxisdata-v1-QualityComparison"></a>
 
 ### QualityComparison
@@ -11585,6 +11674,19 @@ against: the number of failed rows, or failed rows divided by total rows.
 | QUALITY_THRESHOLD_METRIC_UNSPECIFIED | 0 |  |
 | QUALITY_THRESHOLD_METRIC_COUNT | 1 |  |
 | QUALITY_THRESHOLD_METRIC_PERCENT | 2 |  |
+
+
+
+<a name="metaxisdata-v1-QualityThresholdMode"></a>
+
+### QualityThresholdMode
+QualityThresholdMode is where a check&#39;s bounds come from.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_THRESHOLD_MODE_UNSPECIFIED | 0 |  |
+| QUALITY_THRESHOLD_MODE_STATIC | 1 | The bounds the config carries are the bounds the check judges with. This is the default. |
+| QUALITY_THRESHOLD_MODE_BASELINE | 2 | The bounds are learned from the check&#39;s own recent observations. The config&#39;s threshold fields are not read in this mode; they are kept so switching back to STATIC restores them. |
 
 
 

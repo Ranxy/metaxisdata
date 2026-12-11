@@ -299,6 +299,9 @@ type Settings struct {
 	ReportPublicLinksEnabled bool
 	// ReportLimits is the agent report publication quota. Always populated.
 	ReportLimits AgentReportLimits
+	// BaselineDefaults are what a check's learned baseline falls back to when the
+	// check leaves the policy unset. Always populated.
+	BaselineDefaults BaselineDefaults
 }
 
 // DefaultSettings returns the settings of a workspace that never saved any.
@@ -320,6 +323,7 @@ func DefaultSettings() Settings {
 		TimeZone:                 DefaultTimeZone,
 		FileLimits:               DefaultAgentFileLimits(),
 		ReportLimits:             DefaultAgentReportLimits(),
+		BaselineDefaults:         DefaultBaselineDefaults(),
 	}
 }
 
@@ -357,6 +361,7 @@ func SettingsFromProfile(profile *storepb.WorkspaceProfileSetting) Settings {
 	settings.AgentSandboxEnabled = dataQuality.GetAgentSandboxEnabled()
 	settings.FileLimits = agentFileLimitsFromStore(dataQuality)
 	settings.ReportPublicLinksEnabled = dataQuality.GetReportPublicLinksEnabled()
+	settings.BaselineDefaults = baselineDefaultsFromStore(dataQuality)
 	settings.ReportLimits = AgentReportLimits{
 		DailyCount: boundedLimit(int(dataQuality.GetAgentReportDailyCount()),
 			DefaultAgentReportDailyCount, MaxAgentReportDailyCount),
@@ -364,6 +369,38 @@ func SettingsFromProfile(profile *storepb.WorkspaceProfileSetting) Settings {
 			DefaultAgentReportDailyBytes, MinAgentReportDailyBytes, MaxAgentReportDailyBytes),
 	}
 	return settings
+}
+
+// DefaultBaselineDefaults returns the learned-baseline policy of a workspace that
+// never narrowed it.
+func DefaultBaselineDefaults() BaselineDefaults {
+	return BaselineDefaults{
+		WindowDays:  BaselineDefaultWindowDays,
+		MinSamples:  BaselineDefaultMinSamples,
+		Sensitivity: storepb.QualityBaselineSensitivity_QUALITY_BASELINE_SENSITIVITY_STANDARD,
+	}
+}
+
+// baselineDefaultsFromStore resolves the stored learned-baseline defaults,
+// clamping out-of-range values the way every other numeric data quality setting
+// resolves.
+func baselineDefaultsFromStore(dataQuality *storepb.DataQualitySetting) BaselineDefaults {
+	defaults := DefaultBaselineDefaults()
+	switch dataQuality.GetDefaultBaselineSensitivity() {
+	case storepb.QualityBaselineSensitivity_QUALITY_BASELINE_SENSITIVITY_LOOSE,
+		storepb.QualityBaselineSensitivity_QUALITY_BASELINE_SENSITIVITY_STANDARD,
+		storepb.QualityBaselineSensitivity_QUALITY_BASELINE_SENSITIVITY_STRICT:
+		defaults.Sensitivity = dataQuality.GetDefaultBaselineSensitivity()
+	case storepb.QualityBaselineSensitivity_QUALITY_BASELINE_SENSITIVITY_UNSPECIFIED:
+	default:
+	}
+	if windowDays := int(dataQuality.GetDefaultBaselineWindowDays()); windowDays > 0 {
+		defaults.WindowDays = min(windowDays, BaselineMaxWindowDays)
+	}
+	if minSamples := int(dataQuality.GetDefaultBaselineMinSamples()); minSamples > 0 {
+		defaults.MinSamples = max(BaselineMinSamplesFloor, min(minSamples, BaselineMaxSamples))
+	}
+	return defaults
 }
 
 // agentFileLimitsFromStore resolves the stored file delivery quotas, filling the

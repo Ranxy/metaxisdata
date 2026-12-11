@@ -112,8 +112,12 @@ const (
 // measured in, whether its thresholds bound that quantity, and how history can
 // propose a threshold for it.
 type trendShape struct {
-	Unit       TrendUnit
-	Band       bool
+	Unit TrendUnit
+	Band bool
+	// TwoSided reports that the verdict bounds the quantity on both sides, which
+	// is the shape row count and an aggregate have. A learned baseline follows it:
+	// a one-sided type has no meaningful lower bound to learn.
+	TwoSided   bool
 	Suggestion trendSuggestionFamily
 	// SuggestionNotice explains the absent suggestion for a type whose family is
 	// trendSuggestionNone. The default for that family is
@@ -493,7 +497,7 @@ func trendPercentCapableShape(config *storepb.QualityRuleConfig) trendShape {
 
 // trendRowCountShape plots the count itself against its min/max bounds.
 func trendRowCountShape(_ *storepb.QualityRuleConfig) trendShape {
-	return trendShape{Unit: TrendUnitCount, Band: true, Suggestion: trendSuggestionObservedRange}
+	return trendShape{Unit: TrendUnitCount, Band: true, TwoSided: true, Suggestion: trendSuggestionObservedRange}
 }
 
 // trendRowCountChangeShape plots the count but cannot draw its thresholds: they
@@ -534,6 +538,7 @@ func trendAggregateShape(_ *storepb.QualityRuleConfig) trendShape {
 	return trendShape{
 		Unit:             TrendUnitNumber,
 		Band:             true,
+		TwoSided:         true,
 		Suggestion:       trendSuggestionNone,
 		SuggestionNotice: TrendNoticeUnsupportedRuleType,
 	}

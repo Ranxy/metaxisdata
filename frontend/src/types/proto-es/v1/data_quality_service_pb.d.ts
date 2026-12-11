@@ -4,16 +4,68 @@
 
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
+import type { DayOfWeek, QualityBaselineSensitivity } from "./setting_service_pb";
 import type { Duration, EmptySchema, FieldMask, Timestamp } from "@bufbuild/protobuf/wkt";
 import type { MetaType } from "./database_service_pb";
 import type { ExplainSQLMetadata, ExplainSQLProgress } from "./explain_sql_service_pb";
-import type { DayOfWeek } from "./setting_service_pb";
 import type { Report } from "./report_service_pb";
 
 /**
  * Describes the file v1/data_quality_service.proto.
  */
 export declare const file_v1_data_quality_service: GenFile;
+
+/**
+ * QualityBaseline configures the learned bounds of a BASELINE-mode check. The
+ * zeros all mean "use the workspace default".
+ *
+ * @generated from message metaxisdata.v1.QualityBaseline
+ */
+export declare type QualityBaseline = Message<"metaxisdata.v1.QualityBaseline"> & {
+  /**
+   * @generated from field: metaxisdata.v1.QualityBaselineSensitivity sensitivity = 1;
+   */
+  sensitivity: QualityBaselineSensitivity;
+
+  /**
+   * Which side to bound. A one-sided check type may only be UPPER: a save that
+   * asks for another direction is refused rather than silently narrowed.
+   *
+   * @generated from field: metaxisdata.v1.QualityBaselineDirection direction = 2;
+   */
+  direction: QualityBaselineDirection;
+
+  /**
+   * How far back the observations may be. 0 reads as the workspace default.
+   *
+   * @generated from field: int32 window_days = 3;
+   */
+  windowDays: number;
+
+  /**
+   * How many observations the bounds need before they judge anything. Below it
+   * the check reports NOT_EVALUATED. 0 reads as the workspace default.
+   *
+   * @generated from field: int32 min_samples = 4;
+   */
+  minSamples: number;
+
+  /**
+   * Observations started before this instant are ignored, so a person can drop a
+   * history the data no longer resembles. It lives in the config, so setting it is
+   * a definition edit like any other and writes a revision; the check's next run is
+   * the first to honour it.
+   *
+   * @generated from field: int64 reset_after_unix_ms = 5;
+   */
+  resetAfterUnixMs: bigint;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityBaseline.
+ * Use `create(QualityBaselineSchema)` to create a new message.
+ */
+export declare const QualityBaselineSchema: GenMessage<QualityBaseline>;
 
 /**
  * QualityRule is one data quality check.
@@ -445,6 +497,20 @@ export declare type QualityRuleConfig = Message<"metaxisdata.v1.QualityRuleConfi
    * @generated from field: metaxisdata.v1.QualityRuleSampling sampling = 32;
    */
   sampling?: QualityRuleSampling;
+
+  /**
+   * Where the bounds come from. UNSPECIFIED reads as STATIC.
+   *
+   * @generated from field: metaxisdata.v1.QualityThresholdMode threshold_mode = 33;
+   */
+  thresholdMode: QualityThresholdMode;
+
+  /**
+   * The learned-bounds settings, read only in BASELINE mode.
+   *
+   * @generated from field: metaxisdata.v1.QualityBaseline baseline = 34;
+   */
+  baseline?: QualityBaseline;
 };
 
 /**
@@ -1611,6 +1677,15 @@ export declare type QualityThresholds = Message<"metaxisdata.v1.QualityThreshold
    * @generated from field: metaxisdata.v1.QualityEmptyBehavior on_empty = 6;
    */
   onEmpty: QualityEmptyBehavior;
+
+  /**
+   * The baseline this execution judged with. Set only for a BASELINE-mode check,
+   * and only when the bounds were actually learned; a cold-start execution
+   * records no bounds and reports NOT_EVALUATED.
+   *
+   * @generated from field: metaxisdata.v1.QualityThresholdBaseline baseline = 7;
+   */
+  baseline?: QualityThresholdBaseline;
 };
 
 /**
@@ -1618,6 +1693,83 @@ export declare type QualityThresholds = Message<"metaxisdata.v1.QualityThreshold
  * Use `create(QualityThresholdsSchema)` to create a new message.
  */
 export declare const QualityThresholdsSchema: GenMessage<QualityThresholds>;
+
+/**
+ * QualityThresholdBaseline is the evidence behind a learned bound, so a result
+ * can be explained after the check's history moved on.
+ *
+ * @generated from message metaxisdata.v1.QualityThresholdBaseline
+ */
+export declare type QualityThresholdBaseline = Message<"metaxisdata.v1.QualityThresholdBaseline"> & {
+  /**
+   * @generated from field: double median = 1;
+   */
+  median: number;
+
+  /**
+   * The median absolute deviation, before the normal-consistency factor. It is
+   * raw so a reader can redo the arithmetic the bound came from.
+   *
+   * @generated from field: double mad = 2;
+   */
+  mad: number;
+
+  /**
+   * How many observations the bounds were derived from.
+   *
+   * @generated from field: int32 sample_size = 3;
+   */
+  sampleSize: number;
+
+  /**
+   * @generated from field: int64 window_start_unix_ms = 4;
+   */
+  windowStartUnixMs: bigint;
+
+  /**
+   * @generated from field: int64 window_end_unix_ms = 5;
+   */
+  windowEndUnixMs: bigint;
+
+  /**
+   * @generated from field: metaxisdata.v1.QualityBaselineSensitivity sensitivity = 6;
+   */
+  sensitivity: QualityBaselineSensitivity;
+
+  /**
+   * @generated from field: metaxisdata.v1.QualityBaselineDirection direction = 7;
+   */
+  direction: QualityBaselineDirection;
+
+  /**
+   * The bounds that actually judged this execution. A side the direction does
+   * not bound is unset.
+   *
+   * @generated from field: optional double fail_lower = 8;
+   */
+  failLower?: number;
+
+  /**
+   * @generated from field: optional double fail_upper = 9;
+   */
+  failUpper?: number;
+
+  /**
+   * @generated from field: optional double warn_lower = 10;
+   */
+  warnLower?: number;
+
+  /**
+   * @generated from field: optional double warn_upper = 11;
+   */
+  warnUpper?: number;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityThresholdBaseline.
+ * Use `create(QualityThresholdBaselineSchema)` to create a new message.
+ */
+export declare const QualityThresholdBaselineSchema: GenMessage<QualityThresholdBaseline>;
 
 /**
  * QualityStatusCounts is the six-state tally of a set of executions.
@@ -12869,6 +13021,73 @@ export enum QualityThresholdMetric {
  * Describes the enum metaxisdata.v1.QualityThresholdMetric.
  */
 export declare const QualityThresholdMetricSchema: GenEnum<QualityThresholdMetric>;
+
+/**
+ * QualityThresholdMode is where a check's bounds come from.
+ *
+ * @generated from enum metaxisdata.v1.QualityThresholdMode
+ */
+export enum QualityThresholdMode {
+  /**
+   * @generated from enum value: QUALITY_THRESHOLD_MODE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The bounds the config carries are the bounds the check judges with. This is
+   * the default.
+   *
+   * @generated from enum value: QUALITY_THRESHOLD_MODE_STATIC = 1;
+   */
+  STATIC = 1,
+
+  /**
+   * The bounds are learned from the check's own recent observations. The
+   * config's threshold fields are not read in this mode; they are kept so
+   * switching back to STATIC restores them.
+   *
+   * @generated from enum value: QUALITY_THRESHOLD_MODE_BASELINE = 2;
+   */
+  BASELINE = 2,
+}
+
+/**
+ * Describes the enum metaxisdata.v1.QualityThresholdMode.
+ */
+export declare const QualityThresholdModeSchema: GenEnum<QualityThresholdMode>;
+
+/**
+ * QualityBaselineDirection is which side of the learned center a baseline bounds.
+ * A check type that can only get worse in one direction ignores this field.
+ *
+ * @generated from enum metaxisdata.v1.QualityBaselineDirection
+ */
+export enum QualityBaselineDirection {
+  /**
+   * @generated from enum value: QUALITY_BASELINE_DIRECTION_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: QUALITY_BASELINE_DIRECTION_UPPER = 1;
+   */
+  UPPER = 1,
+
+  /**
+   * @generated from enum value: QUALITY_BASELINE_DIRECTION_LOWER = 2;
+   */
+  LOWER = 2,
+
+  /**
+   * @generated from enum value: QUALITY_BASELINE_DIRECTION_BOTH = 3;
+   */
+  BOTH = 3,
+}
+
+/**
+ * Describes the enum metaxisdata.v1.QualityBaselineDirection.
+ */
+export declare const QualityBaselineDirectionSchema: GenEnum<QualityBaselineDirection>;
 
 /**
  * QualityEmptyBehavior is what a rule does when the query succeeded but produced

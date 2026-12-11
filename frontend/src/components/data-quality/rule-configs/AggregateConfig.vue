@@ -35,6 +35,7 @@
       :hint="t('dataQuality.editor.percentileHint')"
     />
     <FormField
+      v-if="!thresholdsHidden"
       v-model="config.aggMin"
       :id="fieldId('aggMin')"
       :required="requiredFor(ruleType, 'aggMin')"
@@ -43,6 +44,7 @@
       :label="t('dataQuality.editor.minValue')"
     />
     <FormField
+      v-if="!thresholdsHidden"
       v-model="config.aggMax"
       :id="fieldId('aggMax')"
       :required="requiredFor(ruleType, 'aggMax')"
@@ -51,6 +53,7 @@
       :label="t('dataQuality.editor.maxValue')"
     />
     <FormField
+      v-if="!thresholdsHidden"
       v-model="config.aggWarnMin"
       :id="fieldId('aggWarnMin')"
       :required="requiredFor(ruleType, 'aggWarnMin')"
@@ -59,6 +62,7 @@
       :label="t('dataQuality.editor.warnMin')"
     />
     <FormField
+      v-if="!thresholdsHidden"
       v-model="config.aggWarnMax"
       :id="fieldId('aggWarnMax')"
       :required="requiredFor(ruleType, 'aggWarnMax')"
@@ -68,6 +72,7 @@
     />
   </div>
   <CheckboxField
+    v-if="!thresholdsHidden"
     v-model="config.aggInclusive"
     :label="t('dataQuality.editor.inclusive')"
   />

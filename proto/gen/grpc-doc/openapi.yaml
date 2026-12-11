@@ -11508,6 +11508,24 @@ components:
                 agentReportDailyBytes:
                     type: string
                     description: Report bytes one agent may publish per rolling day (default 32 MiB, range 1 MiB-256 MiB).
+                defaultBaselineSensitivity:
+                    enum:
+                        - QUALITY_BASELINE_SENSITIVITY_UNSPECIFIED
+                        - QUALITY_BASELINE_SENSITIVITY_LOOSE
+                        - QUALITY_BASELINE_SENSITIVITY_STANDARD
+                        - QUALITY_BASELINE_SENSITIVITY_STRICT
+                    type: string
+                    description: |-
+                        The defaults a check's learned baseline falls back to when the check itself
+                         leaves the policy unset. Zero and UNSPECIFIED each mean the server default,
+                         so an unset field never narrows the policy.
+                    format: enum
+                defaultBaselineWindowDays:
+                    type: integer
+                    format: int32
+                defaultBaselineMinSamples:
+                    type: integer
+                    format: int32
             description: |-
                 DataQualitySetting is the stored form of the data quality settings; it mirrors
                  metaxisdata.v1.DataQualitySetting.
@@ -16596,6 +16614,49 @@ components:
                     type: integer
                     format: int32
             description: QualityAgentUsageTotals is one day's totals.
+        QualityBaseline:
+            type: object
+            properties:
+                sensitivity:
+                    enum:
+                        - QUALITY_BASELINE_SENSITIVITY_UNSPECIFIED
+                        - QUALITY_BASELINE_SENSITIVITY_LOOSE
+                        - QUALITY_BASELINE_SENSITIVITY_STANDARD
+                        - QUALITY_BASELINE_SENSITIVITY_STRICT
+                    type: string
+                    format: enum
+                direction:
+                    enum:
+                        - QUALITY_BASELINE_DIRECTION_UNSPECIFIED
+                        - QUALITY_BASELINE_DIRECTION_UPPER
+                        - QUALITY_BASELINE_DIRECTION_LOWER
+                        - QUALITY_BASELINE_DIRECTION_BOTH
+                    type: string
+                    description: |-
+                        Which side to bound. A one-sided rule type may only be UPPER: a save that asks
+                         for another direction is refused rather than silently narrowed.
+                    format: enum
+                windowDays:
+                    type: integer
+                    description: How far back the observations may be. 0 reads as the workspace default.
+                    format: int32
+                minSamples:
+                    type: integer
+                    description: |-
+                        How many observations the bounds need before they judge anything. Below it
+                         the rule reports NOT_EVALUATED. 0 reads as the workspace default.
+                    format: int32
+                resetAfterUnixMs:
+                    type: string
+                    description: |-
+                        Observations started before this instant are ignored, so a person can drop a
+                         history the data no longer resembles. It lives in the config, so setting it is
+                         a definition edit like any other and writes a revision; the check's next run is
+                         the first to honour it.
+            description: |-
+                QualityBaseline configures the learned bounds of a BASELINE-mode rule. The
+                 zeros all mean "use the workspace default", so a rule saved with this message
+                 empty still has one definition.
         QualityCodeTable:
             type: object
             properties:
@@ -18152,6 +18213,18 @@ components:
                         How much of the target the check reads. Absent means every row the filter
                          selects. This is the only sampling knob: which SQL mechanism implements a
                          method depends on the target engine.
+                thresholdMode:
+                    enum:
+                        - QUALITY_THRESHOLD_MODE_UNSPECIFIED
+                        - QUALITY_THRESHOLD_MODE_STATIC
+                        - QUALITY_THRESHOLD_MODE_BASELINE
+                    type: string
+                    description: Where the bounds come from. UNSPECIFIED reads as STATIC.
+                    format: enum
+                baseline:
+                    allOf:
+                        - $ref: '#/components/schemas/QualityBaseline'
+                    description: The learned-bounds settings, read only in BASELINE mode.
             description: |-
                 QualityRuleConfig is the typed parameters of one rule. Exactly one arm of the
                  oneof is set, and it must correspond to the rule's type; the filter, the empty
@@ -18927,6 +19000,60 @@ components:
             description: |-
                 QualityTargetSummary is one row of the target directory: the target identity
                  plus the counts and health the row and the workspace header render.
+        QualityThresholdBaseline:
+            type: object
+            properties:
+                median:
+                    type: number
+                    format: double
+                mad:
+                    type: number
+                    description: |-
+                        The median absolute deviation, before the normal-consistency factor. It is
+                         stored raw so a reader can redo the arithmetic the bound came from.
+                    format: double
+                sampleSize:
+                    type: integer
+                    description: How many observations the bounds were derived from.
+                    format: int32
+                windowStartUnixMs:
+                    type: string
+                windowEndUnixMs:
+                    type: string
+                sensitivity:
+                    enum:
+                        - QUALITY_BASELINE_SENSITIVITY_UNSPECIFIED
+                        - QUALITY_BASELINE_SENSITIVITY_LOOSE
+                        - QUALITY_BASELINE_SENSITIVITY_STANDARD
+                        - QUALITY_BASELINE_SENSITIVITY_STRICT
+                    type: string
+                    format: enum
+                direction:
+                    enum:
+                        - QUALITY_BASELINE_DIRECTION_UNSPECIFIED
+                        - QUALITY_BASELINE_DIRECTION_UPPER
+                        - QUALITY_BASELINE_DIRECTION_LOWER
+                        - QUALITY_BASELINE_DIRECTION_BOTH
+                    type: string
+                    format: enum
+                failLower:
+                    type: number
+                    description: |-
+                        The bounds that actually judged this execution. A side the direction does
+                         not bound is unset.
+                    format: double
+                failUpper:
+                    type: number
+                    format: double
+                warnLower:
+                    type: number
+                    format: double
+                warnUpper:
+                    type: number
+                    format: double
+            description: |-
+                QualityThresholdBaseline is the evidence behind a learned bound, so a result
+                 can be explained after the rule's history moved on.
         QualityThresholdSuggestion:
             type: object
             properties:
@@ -18997,6 +19124,13 @@ components:
                         - QUALITY_EMPTY_BEHAVIOR_FAIL
                     type: string
                     format: enum
+                baseline:
+                    allOf:
+                        - $ref: '#/components/schemas/QualityThresholdBaseline'
+                    description: |-
+                        The baseline this execution judged with. Set only for a BASELINE-mode rule,
+                         and only when the bounds were actually learned; a cold-start execution
+                         records no bounds and reports NOT_EVALUATED.
             description: |-
                 QualityThresholds is the threshold snapshot a result records, so a historical
                  result can be explained after the rule's thresholds changed. For
