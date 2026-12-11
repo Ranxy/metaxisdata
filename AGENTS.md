@@ -93,6 +93,13 @@ Applies everywhere; language-specific rules are in the nested files.
 - Don't weaken a case to make it pass or run faster: no dropped assertion, no stubbed code under test, no tolerance widened without measured inputs. A changed contract gets a rewritten case.
 - Add a case beside the suite that owns the behavior rather than in a new file for one case.
 
+## Review
+
+Verification is worth only what its shape is worth: the check has to take the shape the consumer sees, not the shape that is convenient to run.
+
+- **Walk one complete action in a user-facing flow.** Open the control, fill it in, save, and confirm the value persisted and changed the outcome. A green unit suite proves the parts; it does not prove the action is reachable, that the save path carries the field, or that anything reads the value on the other side — a component test passes while the update mask drops the field it just proved was filled in. Walk every flow the change touches, including a second one that reuses the same component.
+- **Run the gate in the form CI runs.** `biome:check` and `lint` rewrite files, so they repair the mismatch a read-only run reports; `biome:ci`, `lint:ci` and the other `:ci` scripts are what decide. Run the read-only form before calling a change ready.
+- **Review what the change leaves behind, not only what it adds.** A control whose value nothing reads, a validation rule that refuses what its own UI hides, an option whose selection has no effect and a query with no caller are all invisible in a diff read. For each new field, name what reads it; for each new option, name the state in which choosing it changes nothing.
 
 ## Development Workflow
 
