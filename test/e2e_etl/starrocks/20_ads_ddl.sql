@@ -7,6 +7,7 @@ CREATE DATABASE IF NOT EXISTS e2e_ads;
 DROP MATERIALIZED VIEW IF EXISTS e2e_ads.mv_sr_region_daily;
 DROP VIEW IF EXISTS e2e_ads.v_sr_sales_band;
 DROP VIEW IF EXISTS e2e_ads.v_sr_channel_region;
+DROP VIEW IF EXISTS e2e_ads.v_sr_grouping_sets;
 
 -- View with a join, a CASE band and an aggregate.
 CREATE VIEW e2e_ads.v_sr_channel_region AS
@@ -52,3 +53,14 @@ SELECT order_date,
        sum(line_revenue) AS line_revenue
 FROM e2e_ods.dwd_order_fact
 GROUP BY order_date, region, channel;
+
+-- A grouping set is a set of groupings rather than one key list, so the aggregate's
+-- group keys are the columns it groups by. Recording the written expression instead
+-- named the grouped expression, which is what the Doris sibling never did.
+CREATE VIEW e2e_ads.v_sr_grouping_sets AS
+SELECT f.region,
+       f.channel,
+       count(*) AS order_count,
+       sum(f.net_amount) AS net_amount
+FROM e2e_ods.dwd_order_fact f
+GROUP BY GROUPING SETS ((f.region), (f.channel), ());

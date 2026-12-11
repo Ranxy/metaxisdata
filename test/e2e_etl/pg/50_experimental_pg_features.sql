@@ -10,6 +10,10 @@ DROP VIEW IF EXISTS v_experimental_series CASCADE;
 DROP VIEW IF EXISTS v_experimental_lateral CASCADE;
 DROP VIEW IF EXISTS v_experimental_grouping_sets CASCADE;
 DROP VIEW IF EXISTS v_experimental_window_filter CASCADE;
+DROP VIEW IF EXISTS v_experimental_whole_row CASCADE;
+DROP VIEW IF EXISTS v_experimental_record_columns CASCADE;
+DROP VIEW IF EXISTS v_experimental_rows_from CASCADE;
+DROP VIEW IF EXISTS v_experimental_ordinality CASCADE;
 
 -- GROUPING SETS / GROUPING()
 CREATE VIEW v_experimental_grouping_sets AS
@@ -67,3 +71,36 @@ SELECT b.order_id,
          OVER (PARTITION BY b.region) AS booked_region_net,
        percent_rank() OVER (PARTITION BY b.region ORDER BY b.net_amount) AS net_percent_rank
 FROM v_order_base b;
+
+-- A bare name that names no column but does name a relation reads that relation's
+-- whole row. The answer used to name a column the table does not have, or report the
+-- name as unresolved, because the name was read as a column.
+CREATE VIEW v_experimental_whole_row AS
+SELECT o AS order_row
+FROM e2e_ods.orders o;
+
+-- A set-returning function whose column list the statement declares. Before the list
+-- was read, `r` exposed one column named after the function, so every reference to a
+-- declared column resolved to nothing and the view carried no lineage at all.
+CREATE VIEW v_experimental_record_columns AS
+SELECT r.product_name,
+       r.line_amount
+FROM v_order_line l,
+     jsonb_to_record(jsonb_build_object('product_name', l.product_name, 'line_amount', l.line_amount))
+       AS r(product_name text, line_amount numeric);
+
+-- The same declaration inside ROWS FROM, where each entry carries its own list.
+CREATE VIEW v_experimental_rows_from AS
+SELECT r.product_name
+FROM v_order_line l,
+     ROWS FROM (jsonb_to_record(jsonb_build_object('product_name', l.product_name))
+                  AS (product_name text)) AS r;
+
+-- The row number WITH ORDINALITY adds reads no source column, so it is the one column
+-- of a relation that must answer with no edge. A wildcard the relation carries used to
+-- give it one.
+CREATE VIEW v_experimental_ordinality AS
+SELECT u.value,
+       u.ordinality
+FROM e2e_ods.orders o,
+     unnest(ARRAY[o.order_id]) WITH ORDINALITY AS u(value, ordinality);

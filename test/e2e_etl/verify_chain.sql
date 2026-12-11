@@ -441,3 +441,90 @@ WHERE cl.meta_guid LIKE 'doris-dev-1;%'
   AND cl.source_guid NOT LIKE 'external:%'
   AND NOT EXISTS (SELECT 1 FROM meta_registry_resource m WHERE m.guid = cl.source_guid)
 ORDER BY 1;
+
+-- Sections 33-39 are the shapes the analyzer answers because the statement declares
+-- what it produces, rather than because a relation or a catalogue exposes it. The
+-- fixture pins both sides of that boundary: what is answered here, and (in sections 19
+-- and 38) the two MSSQL shapes that are still reported instead of guessed.
+
+\echo ''
+\echo '=== 33. the attached DML statements carry the edges they recovered'
+-- tools/trigger_manual_sql.py attaches four statements no view body can hold. Each one
+-- lost its lineage before: the two MySQL ones lost the whole statement to a dropped
+-- clause, the PostgreSQL one answered with no edge at all, and the MSSQL one wrote the
+-- rows into a second table and said nothing about it.
+SELECT replace(split_part(cl.meta_guid, ';', 4), '__manual_sql__/', '') AS statement,
+       cl.source_guid,
+       cl.source_column,
+       cl.target_guid,
+       cl.target_column
+FROM column_lineage cl
+WHERE cl.meta_guid LIKE 'mysql-dev-1;e2e_ods;;__manual_sql__/e2e-dml-%'
+   OR cl.meta_guid LIKE 'test-pg-1;e2e;e2e_dwd;__manual_sql__/e2e-dml-%'
+   OR cl.meta_guid LIKE 'ms-sql-1;e2e;e2e_dwd;__manual_sql__/e2e-dml-%'
+ORDER BY 1, 2, 3;
+
+\echo ''
+\echo '=== 34. no attached DML statement reports a gap'
+-- The mirror of section 33: a statement that carries lineage because the analyzer
+-- recovered it must not also say it could not read part of it. Must be empty.
+SELECT meta_guid, error_message
+FROM column_lineage_version
+WHERE (meta_guid LIKE '%;__manual_sql__/e2e-dml-%')
+  AND error_message IS NOT NULL;
+
+\echo ''
+\echo '=== 35. the PostgreSQL views that declare their own columns answer'
+-- Four shapes, each of which used to carry no lineage: a whole-row reference (a bare
+-- name that names a relation rather than a column), a record function whose columns the
+-- alias declares, the same declaration inside ROWS FROM, and an unnest whose argument
+-- is a column. The answer is one row per source column per target column.
+SELECT split_part(cl.meta_guid, ';', 4) AS view_name, cl.source_column, cl.target_column
+FROM column_lineage cl
+WHERE cl.meta_guid IN ('test-pg-1;e2e;e2e_dwd;v_experimental_whole_row',
+                       'test-pg-1;e2e;e2e_dwd;v_experimental_record_columns',
+                       'test-pg-1;e2e;e2e_dwd;v_experimental_rows_from',
+                       'test-pg-1;e2e;e2e_dwd;v_experimental_ordinality')
+ORDER BY 1, 3, 2;
+
+\echo ''
+\echo '=== 36. the row number WITH ORDINALITY adds carries no edge'
+-- The one column of a set-returning relation that reads no source column. A wildcard
+-- the relation carries used to answer it with the argument's source. Must be empty.
+SELECT meta_guid, target_column
+FROM column_lineage
+WHERE meta_guid = 'test-pg-1;e2e;e2e_dwd;v_experimental_ordinality'
+  AND target_column = 'ordinality';
+
+\echo ''
+\echo '=== 37. the MSSQL fixtures that declare their own columns answer'
+-- An UNPIVOT passes its unlisted columns through, and an OPENJSON WITH schema declares
+-- the columns it produces. Both used to report those references as unresolved.
+SELECT split_part(cl.meta_guid, ';', 4) AS view_name, cl.source_column, cl.target_column
+FROM column_lineage cl
+WHERE cl.meta_guid IN ('ms-sql-1;e2e;e2e_dwd;v_unpivot_passthrough',
+                       'ms-sql-1;e2e;e2e_dwd;v_openjson_schema')
+ORDER BY 1, 3, 2;
+
+\echo ''
+\echo '=== 38. the MSSQL gap set is the two documented shapes and nothing else'
+-- Section 19 lists them. This makes the count checkable: adding a modelled fixture must
+-- not add a gap, and a gap fixture that starts being modelled turns this red too.
+SELECT count(*) AS analysed_mssql_objects_with_a_gap,
+       string_agg(replace(meta_guid, 'ms-sql-1;e2e;', ''), ', ' ORDER BY meta_guid) AS objects
+FROM column_lineage_version
+WHERE meta_guid LIKE 'ms-sql-1;e2e;%'
+  AND meta_guid NOT LIKE 'ms-sql-1;e2e;%;__manual_sql__/%'
+  AND error_message IS NOT NULL;
+
+\echo ''
+\echo '=== 39. no StarRocks grouping key names the grouped expression'
+-- The mirror of section 28 for the Doris hop: a grouping set is a set of groupings, so
+-- the key list names the columns and never ROLLUP(...) or GROUPING SETS(...). Empty.
+SELECT cl.meta_guid, cl.target_column, key
+FROM column_lineage cl
+CROSS JOIN LATERAL jsonb_array_elements(cl.transformation) AS t(value)
+CROSS JOIN LATERAL jsonb_array_elements_text(t.value -> 'group_keys') AS key
+WHERE cl.target_guid = 'starrocks-dev-1;e2e_ads;;v_sr_grouping_sets'
+  AND t.value ->> 'operation' = 'AGGREGATE'
+  AND (key LIKE 'ROLLUP%' OR key LIKE 'CUBE%' OR key LIKE 'GROUPING SETS%');
