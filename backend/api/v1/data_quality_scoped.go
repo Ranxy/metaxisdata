@@ -43,6 +43,9 @@ var scopedMethods = map[string]bool{
 	"/metaxisdata.v1.DataQualityService/BatchUpdateQualitySuggestions":  true,
 	"/metaxisdata.v1.DataQualityService/UpdateQualityTargetSchedule":    true,
 	"/metaxisdata.v1.DataQualityService/PreviewQualityRule":             true,
+	// The gate answers about specific targets, so its permission has to be decided
+	// per target rather than workspace-wide.
+	"/metaxisdata.v1.DataQualityService/GetQualityGate": true,
 }
 
 // qualityRuleTarget resolves the target a create writes to. A named suggestion

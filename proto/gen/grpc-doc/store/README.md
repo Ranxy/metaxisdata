@@ -128,6 +128,7 @@
     - [QualityMemoryStatus](#metaxisdata-store-QualityMemoryStatus)
     - [QualityObservedKind](#metaxisdata-store-QualityObservedKind)
     - [QualityResolutionReason](#metaxisdata-store-QualityResolutionReason)
+    - [QualityRuleEnforcement](#metaxisdata-store-QualityRuleEnforcement)
     - [QualityRuleState](#metaxisdata-store-QualityRuleState)
     - [QualityRuleType](#metaxisdata-store-QualityRuleType)
     - [QualitySemanticType](#metaxisdata-store-QualitySemanticType)
@@ -2598,6 +2599,21 @@ QualityResolutionReason is why an issue was closed.
 | QUALITY_RESOLUTION_REASON_NO_ACTION_NEEDED | 3 |  |
 | QUALITY_RESOLUTION_REASON_DUPLICATE | 4 |  |
 | QUALITY_RESOLUTION_REASON_AUTO_RECOVERED | 5 |  |
+
+
+
+<a name="metaxisdata-store-QualityRuleEnforcement"></a>
+
+### QualityRuleEnforcement
+QualityRuleEnforcement is what a failing result is allowed to do. It is
+orthogonal to QualitySeverity: severity decides how loudly the failure is
+announced, enforcement decides whether it can stop anything.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_RULE_ENFORCEMENT_UNSPECIFIED | 0 |  |
+| QUALITY_RULE_ENFORCEMENT_WARN_ONLY | 1 | Only records the result and raises the issue. This is the default, so every rule written before enforcement existed, and every rule nobody has thought about, is harmless. |
+| QUALITY_RULE_ENFORCEMENT_BLOCK | 2 | A failure blocks: the target&#39;s gate reports BLOCKED and a caller wired to it stops. Blocking is a decision the caller makes by asking the gate; nothing in the server kills a job on its own. |
 
 
 

@@ -22,8 +22,8 @@ import (
 // qualityRuleColumns is the column list every quality_rule read returns, in the
 // order scanQualityRule consumes it.
 const qualityRuleColumns = `id, resource_id, title, description, dimension, rule_type,
-	target_guid, target_type, target_path, target_meta_hash, config, severity, state,
-	frequency_tier, owner_id, tags, mute_until, revision,
+	target_guid, target_type, target_path, target_meta_hash, config, severity, enforcement,
+	state, frequency_tier, owner_id, tags, mute_until, revision,
 	created_by, updated_by, created_at, updated_at, deleted, manual_lock, pinned_fields, number`
 
 // qualifyQualityRuleColumns prefixes qualityRuleColumns with a table alias. A
@@ -64,7 +64,11 @@ type QualityRuleMessage struct {
 	TargetMetaHash []byte
 	Config         *storepb.QualityRuleConfig
 	Severity       storepb.QualitySeverity
-	State          storepb.QualityRuleState
+	// Enforcement is what a failing result may do. It is behavior rather than
+	// definition, so like Severity it is head-only: changing it appends no
+	// revision. Zero reads as WARN_ONLY.
+	Enforcement storepb.QualityRuleEnforcement
+	State       storepb.QualityRuleState
 	// FrequencyTier is how often the check needs to run inside the target's
 	// schedule. It is scheduling metadata, not part of the definition, so it does
 	// not appear in a revision.
@@ -168,7 +172,10 @@ type UpdateQualityRuleMessage struct {
 	TargetMetaHash *[]byte
 	Config         *storepb.QualityRuleConfig
 	Severity       *storepb.QualitySeverity
-	State          *storepb.QualityRuleState
+	// Enforcement is a head-only behavior edit like Severity: changing it appends
+	// no revision, because it says what a failure does rather than what is checked.
+	Enforcement *storepb.QualityRuleEnforcement
+	State       *storepb.QualityRuleState
 	// FrequencyTier is a head-only scheduling edit: changing it does not bump the
 	// revision.
 	FrequencyTier *storepb.QualityFrequencyTier
@@ -217,6 +224,7 @@ func scanQualityRule(row rowScanner) (*QualityRuleMessage, error) {
 		&msg.TargetMetaHash,
 		&configJSON,
 		&msg.Severity,
+		&msg.Enforcement,
 		&msg.State,
 		&msg.FrequencyTier,
 		&ownerID,
@@ -361,6 +369,14 @@ func qualityRuleStateIsValid(state storepb.QualityRuleState) bool {
 	return state == storepb.QualityRuleState_QUALITY_RULE_STATE_ENABLED ||
 		state == storepb.QualityRuleState_QUALITY_RULE_STATE_PAUSED ||
 		state == storepb.QualityRuleState_QUALITY_RULE_STATE_ARCHIVED
+}
+
+// qualityRuleEnforcementIsValid rejects a value the enum does not define. UNSPECIFIED
+// is not valid here: the column has no meaning without an answer, so the callers
+// that read a request resolve it to WARN_ONLY before they get this far.
+func qualityRuleEnforcementIsValid(enforcement storepb.QualityRuleEnforcement) bool {
+	return enforcement == storepb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_WARN_ONLY ||
+		enforcement == storepb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_BLOCK
 }
 
 // metaGUIDPrefix builds the target GUID prefix the instance/database/schema/
@@ -555,6 +571,13 @@ func (s *Store) CreateQualityRule(ctx context.Context, rule *QualityRuleMessage,
 	if !qualityRuleStateIsValid(state) {
 		return nil, common.Errorf(common.Invalid, "quality rule state %v is not valid", state)
 	}
+	enforcement := rule.Enforcement
+	if enforcement == storepb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_UNSPECIFIED {
+		enforcement = storepb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_WARN_ONLY
+	}
+	if !qualityRuleEnforcementIsValid(enforcement) {
+		return nil, common.Errorf(common.Invalid, "quality rule enforcement %v is not valid", enforcement)
+	}
 
 	targetPath := rule.TargetPath
 	if targetPath == nil {
@@ -586,12 +609,12 @@ func (s *Store) CreateQualityRule(ctx context.Context, rule *QualityRuleMessage,
 	created, err := scanQualityRule(tx.QueryRowContext(ctx, `
 		INSERT INTO quality_rule (
 			resource_id, title, description, dimension, rule_type, target_guid,
-			target_type, target_path, target_meta_hash, config, severity, state,
-			frequency_tier, owner_id, tags, mute_until, revision, created_by,
+			target_type, target_path, target_meta_hash, config, severity, enforcement,
+			state, frequency_tier, owner_id, tags, mute_until, revision, created_by,
 			updated_by
 		) VALUES (
-			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-			$16, $17, $18, $19
+			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+			$17, $18, $19, $20
 		) RETURNING `+qualityRuleColumns,
 		resourceID,
 		strings.TrimSpace(rule.Title),
@@ -604,6 +627,7 @@ func (s *Store) CreateQualityRule(ctx context.Context, rule *QualityRuleMessage,
 		rule.TargetMetaHash,
 		configJSON,
 		rule.Severity,
+		enforcement,
 		state,
 		rule.FrequencyTier,
 		qualityRuleWriteInt32(rule.OwnerID),
@@ -812,9 +836,16 @@ func (s *Store) UpdateQualityRule(ctx context.Context, resourceID string, patch 
 		args = append(args, raw)
 		sets = append(sets, fmt.Sprintf("config = $%d", len(args)))
 	}
-	if v := patch.Severity; v != nil {
-		args = append(args, *v)
+	if patch.Severity != nil {
+		args = append(args, *patch.Severity)
 		sets = append(sets, fmt.Sprintf("severity = $%d", len(args)))
+	}
+	if v := patch.Enforcement; v != nil {
+		if !qualityRuleEnforcementIsValid(*v) {
+			return nil, common.Errorf(common.Invalid, "quality rule enforcement %v is not valid", *v)
+		}
+		args = append(args, *v)
+		sets = append(sets, fmt.Sprintf("enforcement = $%d", len(args)))
 	}
 	if v := patch.State; v != nil {
 		args = append(args, *v)

@@ -18,6 +18,7 @@ import {
   QualityIssueStatus,
   QualityObservedKind,
   QualityResolutionReason,
+  QualityRuleEnforcement,
   QualityRuleState,
   QualityRuleType,
   QualitySeverity,
@@ -44,6 +45,7 @@ import {
   qualityCoveragePropertyKey,
   qualityDimensionKey,
   qualityEmptyBehaviorKey,
+  qualityEnforcementKey,
   qualityErrorCodeKey,
   qualityExecutionStateKey,
   qualityExecutionStateVariant,
@@ -110,6 +112,26 @@ describe("qualityStatusKey / qualityStatusVariant", () => {
     expect(qualityStatusVariant(QualityStatus.NOT_EVALUATED)).toBe("outline");
     expect(qualityStatusVariant(QualityStatus.UNSPECIFIED)).toBe("secondary");
     expect(qualityStatusVariant(99 as QualityStatus)).toBe("secondary");
+  });
+});
+
+// UNSPECIFIED is what a rule written before enforcement existed reads as, and it has
+// to render as warn-only: a screen that showed it as blocking would claim a control
+// the server does not actually enforce.
+describe("enforcement", () => {
+  it("names both states, reading unspecified as warn only", () => {
+    expect(qualityEnforcementKey(QualityRuleEnforcement.BLOCK)).toBe(
+      "dataQuality.enforcement.block"
+    );
+    expect(qualityEnforcementKey(QualityRuleEnforcement.WARN_ONLY)).toBe(
+      "dataQuality.enforcement.warnOnly"
+    );
+    expect(qualityEnforcementKey(QualityRuleEnforcement.UNSPECIFIED)).toBe(
+      "dataQuality.enforcement.warnOnly"
+    );
+    expect(qualityEnforcementKey(99 as QualityRuleEnforcement)).toBe(
+      "dataQuality.enforcement.warnOnly"
+    );
   });
 });
 
@@ -1037,6 +1059,9 @@ describe("data quality vocabulary catalogs", () => {
     }
     for (const severity of enumValues(QualitySeverity)) {
       keys.push(qualitySeverityKey(severity));
+    }
+    for (const enforcement of enumValues(QualityRuleEnforcement)) {
+      keys.push(qualityEnforcementKey(enforcement));
     }
     for (const dimension of enumValues(QualityDimension)) {
       keys.push(qualityDimensionKey(dimension));

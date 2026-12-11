@@ -46,6 +46,7 @@ const (
 	DataQualityService_ExportQualityExecutions_FullMethodName              = "/metaxisdata.v1.DataQualityService/ExportQualityExecutions"
 	DataQualityService_ListQualityRuns_FullMethodName                      = "/metaxisdata.v1.DataQualityService/ListQualityRuns"
 	DataQualityService_GetQualityRun_FullMethodName                        = "/metaxisdata.v1.DataQualityService/GetQualityRun"
+	DataQualityService_GetQualityGate_FullMethodName                       = "/metaxisdata.v1.DataQualityService/GetQualityGate"
 	DataQualityService_ListQualityIssues_FullMethodName                    = "/metaxisdata.v1.DataQualityService/ListQualityIssues"
 	DataQualityService_GetQualityIssue_FullMethodName                      = "/metaxisdata.v1.DataQualityService/GetQualityIssue"
 	DataQualityService_ExportQualityIssues_FullMethodName                  = "/metaxisdata.v1.DataQualityService/ExportQualityIssues"
@@ -220,6 +221,12 @@ type DataQualityServiceClient interface {
 	ListQualityRuns(ctx context.Context, in *ListQualityRunsRequest, opts ...grpc.CallOption) (*ListQualityRunsResponse, error)
 	// Read one run: its target, state, verdict and counts.
 	GetQualityRun(ctx context.Context, in *GetQualityRunRequest, opts ...grpc.CallOption) (*QualityRun, error)
+	// Decide whether the requested targets may be used, from the newest results of
+	// their blocking checks. It runs nothing and writes nothing, so the answer is
+	// only as fresh as those results; max_age_seconds is how old a passing result
+	// may be and still count as a decision. A caller wired to this call is what
+	// blocks a pipeline — the server never cancels anything itself.
+	GetQualityGate(ctx context.Context, in *GetQualityGateRequest, opts ...grpc.CallOption) (*QualityGate, error)
 	// List quality issues, newest first.
 	ListQualityIssues(ctx context.Context, in *ListQualityIssuesRequest, opts ...grpc.CallOption) (*ListQualityIssuesResponse, error)
 	// Read one quality issue.
@@ -750,6 +757,16 @@ func (c *dataQualityServiceClient) GetQualityRun(ctx context.Context, in *GetQua
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(QualityRun)
 	err := c.cc.Invoke(ctx, DataQualityService_GetQualityRun_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *dataQualityServiceClient) GetQualityGate(ctx context.Context, in *GetQualityGateRequest, opts ...grpc.CallOption) (*QualityGate, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QualityGate)
+	err := c.cc.Invoke(ctx, DataQualityService_GetQualityGate_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1504,6 +1521,12 @@ type DataQualityServiceServer interface {
 	ListQualityRuns(context.Context, *ListQualityRunsRequest) (*ListQualityRunsResponse, error)
 	// Read one run: its target, state, verdict and counts.
 	GetQualityRun(context.Context, *GetQualityRunRequest) (*QualityRun, error)
+	// Decide whether the requested targets may be used, from the newest results of
+	// their blocking checks. It runs nothing and writes nothing, so the answer is
+	// only as fresh as those results; max_age_seconds is how old a passing result
+	// may be and still count as a decision. A caller wired to this call is what
+	// blocks a pipeline — the server never cancels anything itself.
+	GetQualityGate(context.Context, *GetQualityGateRequest) (*QualityGate, error)
 	// List quality issues, newest first.
 	ListQualityIssues(context.Context, *ListQualityIssuesRequest) (*ListQualityIssuesResponse, error)
 	// Read one quality issue.
@@ -1848,6 +1871,9 @@ func (UnimplementedDataQualityServiceServer) ListQualityRuns(context.Context, *L
 }
 func (UnimplementedDataQualityServiceServer) GetQualityRun(context.Context, *GetQualityRunRequest) (*QualityRun, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetQualityRun not implemented")
+}
+func (UnimplementedDataQualityServiceServer) GetQualityGate(context.Context, *GetQualityGateRequest) (*QualityGate, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetQualityGate not implemented")
 }
 func (UnimplementedDataQualityServiceServer) ListQualityIssues(context.Context, *ListQualityIssuesRequest) (*ListQualityIssuesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListQualityIssues not implemented")
@@ -2507,6 +2533,24 @@ func _DataQualityService_GetQualityRun_Handler(srv interface{}, ctx context.Cont
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(DataQualityServiceServer).GetQualityRun(ctx, req.(*GetQualityRunRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DataQualityService_GetQualityGate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetQualityGateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DataQualityServiceServer).GetQualityGate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DataQualityService_GetQualityGate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DataQualityServiceServer).GetQualityGate(ctx, req.(*GetQualityGateRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -3669,6 +3713,10 @@ var DataQualityService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetQualityRun",
 			Handler:    _DataQualityService_GetQualityRun_Handler,
+		},
+		{
+			MethodName: "GetQualityGate",
+			Handler:    _DataQualityService_GetQualityGate_Handler,
 		},
 		{
 			MethodName: "ListQualityIssues",

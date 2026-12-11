@@ -39,6 +39,10 @@ const (
 	ExitServerError = 5
 	// ExitTimeout is a deadline or a cancellation.
 	ExitTimeout = 6
+	// ExitGateFailed means a quality gate did not pass. It is its own code so a
+	// pipeline can tell "the data is not fit to use" from "the command could not
+	// run": the first must stop the run, the second may be retried.
+	ExitGateFailed = 7
 )
 
 // ExitCode maps an error onto its exit code. A nil error is success.
@@ -50,6 +54,10 @@ func ExitCode(err error) int {
 	var usage *UsageError
 	if errors.As(err, &usage) {
 		return ExitUsage
+	}
+	var gate *GateFailedError
+	if errors.As(err, &gate) {
+		return ExitGateFailed
 	}
 	var expired *SessionExpiredError
 	if errors.As(err, &expired) {
@@ -110,6 +118,9 @@ const (
 	// CodeServerRequired means no server address is configured yet. It names
 	// the one command that fixes it, so it gets its own code.
 	CodeServerRequired = "server_required"
+	// CodeGateFailed means a quality gate did not pass. The gate's own document is
+	// still on stdout; this code says the run must stop.
+	CodeGateFailed = "gate_failed"
 	// CodeDeviceSessionExpired means the device login has to be started again.
 	CodeDeviceSessionExpired = "device_session_expired"
 )
@@ -135,6 +146,28 @@ func (e *UsageError) WithHint(format string, args ...any) *UsageError {
 func (e *UsageError) WithCode(code string) *UsageError {
 	e.Code = code
 	return e
+}
+
+// GateFailedError reports that a quality gate did not pass. It is a result, not a
+// failure to run: the gate's own document still goes to stdout, and only the exit
+// code says the caller must stop.
+type GateFailedError struct {
+	Verdict string
+	// Undecided lists the checks that could not decide, so the message names what
+	// to look at instead of restating the verdict.
+	Undecided int
+}
+
+// Code is the stable error code an agent branches on, alongside the exit status.
+func (*GateFailedError) Code() string {
+	return CodeGateFailed
+}
+
+func (e *GateFailedError) Error() string {
+	if e.Undecided > 0 {
+		return fmt.Sprintf("the quality gate did not pass (%s): %d blocking check(s) could not decide", e.Verdict, e.Undecided)
+	}
+	return fmt.Sprintf("the quality gate did not pass (%s)", e.Verdict)
 }
 
 // SessionExpiredError is a device login that is gone: expired, denied, or no
@@ -183,11 +216,12 @@ type Client struct {
 	// Server is the normalized address the client talks to.
 	Server string
 
-	Auth     v1connect.AuthServiceClient
-	User     v1connect.UserServiceClient
-	Instance v1connect.InstanceServiceClient
-	Database v1connect.DatabaseServiceClient
-	Lineage  v1connect.LineageServiceClient
+	Auth        v1connect.AuthServiceClient
+	User        v1connect.UserServiceClient
+	Instance    v1connect.InstanceServiceClient
+	Database    v1connect.DatabaseServiceClient
+	Lineage     v1connect.LineageServiceClient
+	DataQuality v1connect.DataQualityServiceClient
 
 	// tokens is the live bearer token; a rotation replaces it for every later
 	// request in the same process.
@@ -293,14 +327,15 @@ func New(server string, options Options) (*Client, error) {
 	}
 
 	return &Client{
-		Server:   base,
-		tokens:   tokens,
-		session:  session,
-		Auth:     v1connect.NewAuthServiceClient(httpClient, base),
-		User:     v1connect.NewUserServiceClient(httpClient, base, clientOptions...),
-		Instance: v1connect.NewInstanceServiceClient(httpClient, base, clientOptions...),
-		Database: v1connect.NewDatabaseServiceClient(httpClient, base, clientOptions...),
-		Lineage:  v1connect.NewLineageServiceClient(httpClient, base, clientOptions...),
+		Server:      base,
+		tokens:      tokens,
+		session:     session,
+		Auth:        v1connect.NewAuthServiceClient(httpClient, base),
+		User:        v1connect.NewUserServiceClient(httpClient, base, clientOptions...),
+		Instance:    v1connect.NewInstanceServiceClient(httpClient, base, clientOptions...),
+		Database:    v1connect.NewDatabaseServiceClient(httpClient, base, clientOptions...),
+		Lineage:     v1connect.NewLineageServiceClient(httpClient, base, clientOptions...),
+		DataQuality: v1connect.NewDataQualityServiceClient(httpClient, base, clientOptions...),
 	}, nil
 }
 

@@ -20,6 +20,13 @@
               <Badge :variant="qualitySeverityVariant(rule.severity)">
                 {{ t(qualitySeverityKey(rule.severity)) }}
               </Badge>
+              <Badge
+                v-if="rule.enforcement === QualityRuleEnforcement.BLOCK"
+                variant="outline"
+                :title="t('dataQuality.enforcementHint')"
+              >
+                {{ t("dataQuality.enforcement.block") }}
+              </Badge>
               <Badge :variant="qualityRuleStateVariant(rule.state)">
                 {{ t(qualityRuleStateKey(rule.state)) }}
               </Badge>
@@ -644,6 +651,7 @@ import {
   QualityExecutionState,
   QualityFrequencyTier,
   type QualityRule,
+  QualityRuleEnforcement,
   QualityRuleSchema,
   QualityRuleState,
   type QualityRuleTrend,

@@ -90,6 +90,9 @@
                 <SelectItem value="severity">
                   {{ t("dataQuality.filterSeverity") }}
                 </SelectItem>
+                <SelectItem value="enforcement">
+                  {{ t("dataQuality.enforcement.field") }}
+                </SelectItem>
                 <SelectItem value="dimension">
                   {{ t("dataQuality.filterDimension") }}
                 </SelectItem>
@@ -148,6 +151,34 @@
               <SelectContent>
                 <SelectItem
                   v-for="option in severityOptions"
+                  :key="option.value"
+                  :value="String(option.value)"
+                >
+                  {{ t(option.key) }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div
+            v-if="field === 'enforcement'"
+            class="flex flex-col gap-1.5"
+          >
+            <Label for="dq-batch-edit-enforcement">
+              {{ t("dataQuality.enforcement.field") }}
+            </Label>
+            <Select v-model="enforcementValue">
+              <SelectTrigger
+                id="dq-batch-edit-enforcement"
+                class="w-full"
+              >
+                <SelectValue
+                  :placeholder="t('dataQuality.checks.batchEdit.mixedPlaceholder')"
+                />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem
+                  v-for="option in enforcementOptions"
                   :key="option.value"
                   :value="String(option.value)"
                 >
@@ -417,6 +448,7 @@ import {
   QualityEmptyBehavior,
   type QualityRule,
   type QualityRuleConfig,
+  QualityRuleEnforcement,
   QualityRuleSchema,
   QualityRuleState,
   QualityRuleType,
@@ -429,6 +461,7 @@ import type { User } from "@/types/proto-es/v1/user_service_pb";
 import {
   qualityDimensionKey,
   qualityEmptyBehaviorKey,
+  qualityEnforcementKey,
   qualityRuleStateKey,
   qualityRuleTypeKey,
   qualitySeverityKey,
@@ -470,6 +503,7 @@ const UNASSIGNED_OWNER = "__unassigned__";
 
 type BatchEditField =
   | "severity"
+  | "enforcement"
   | "dimension"
   | "state"
   | "owner"
@@ -502,6 +536,7 @@ const { formatError } = useErrorMessage();
 const snapshot = ref<QualityRule[]>([]);
 const field = ref<FieldChoice>("");
 const severityValue = ref("");
+const enforcementValue = ref("");
 const dimensionValue = ref("");
 const stateValue = ref("");
 const ownerValue = ref("");
@@ -529,6 +564,15 @@ const severityOptions: Array<{ value: QualitySeverity; key: string }> = [
   QualitySeverity.ERROR,
   QualitySeverity.CRITICAL,
 ].map((value) => ({ value, key: qualitySeverityKey(value) }));
+
+// UNSPECIFIED is not offered: it is what a rule written before enforcement existed
+// reads as, and every rule the server stores has a real value.
+const enforcementOptions: Array<{
+  value: QualityRuleEnforcement;
+  key: string;
+}> = [QualityRuleEnforcement.WARN_ONLY, QualityRuleEnforcement.BLOCK].map(
+  (value) => ({ value, key: qualityEnforcementKey(value) })
+);
 
 const dimensionOptions: Array<{ value: QualityDimension; key: string }> = [
   QualityDimension.COMPLETENESS,
@@ -648,6 +692,8 @@ const canSubmit = computed(() => {
   switch (field.value) {
     case "severity":
       return severityValue.value !== "";
+    case "enforcement":
+      return enforcementValue.value !== "";
     case "dimension":
       return dimensionValue.value !== "";
     case "state":
@@ -761,6 +807,7 @@ function reset() {
 /** Every value control back to "nothing chosen". */
 function fieldsReset() {
   severityValue.value = "";
+  enforcementValue.value = "";
   dimensionValue.value = "";
   stateValue.value = "";
   ownerValue.value = "";
@@ -785,6 +832,12 @@ function applyFieldDefaults() {
       severityValue.value = optionValue(
         agreedValue(snapshot.value.map((rule) => rule.severity)),
         severityOptions
+      );
+      break;
+    case "enforcement":
+      enforcementValue.value = optionValue(
+        agreedValue(snapshot.value.map((rule) => rule.enforcement)),
+        enforcementOptions
       );
       break;
     case "dimension":
@@ -873,6 +926,7 @@ function failureMessage(message: string): string {
 /** The scalar fields a batch can write through their own mask. */
 interface ScalarPatch {
   severity?: QualitySeverity;
+  enforcement?: QualityRuleEnforcement;
   dimension?: QualityDimension;
   state?: QualityRuleState;
   owner?: string;
@@ -914,6 +968,10 @@ function scalarPatch(): ScalarPatch {
     case "severity":
       return {
         severity: Number(severityValue.value) as QualitySeverity,
+      };
+    case "enforcement":
+      return {
+        enforcement: Number(enforcementValue.value) as QualityRuleEnforcement,
       };
     case "dimension":
       return {

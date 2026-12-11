@@ -979,6 +979,10 @@ CREATE TABLE IF NOT EXISTS quality_rule (
     target_meta_hash BYTEA,
     config JSONB NOT NULL DEFAULT '{}',
     severity INT2 NOT NULL,
+    -- What a failing result may do: 1 WARN_ONLY, 2 BLOCK. It is behavior, not part
+    -- of the definition, so changing it does not bump the revision. The quality
+    -- gate reads it; nothing else in the server acts on it.
+    enforcement INT2 NOT NULL DEFAULT 1,
     -- 1 ENABLED, 2 PAUSED, 3 ARCHIVED. Only ENABLED rules run on the target schedule.
     state INT2 NOT NULL DEFAULT 1,
     -- How often this check needs to run inside the target's schedule: 0 follows
@@ -1374,6 +1378,7 @@ COMMENT ON COLUMN quality_execution.target_path IS 'Stored as QualityTargetPath 
 COMMENT ON COLUMN quality_execution.thresholds IS 'Stored as QualityThresholds (proto/store/store/data_quality.proto)';
 COMMENT ON COLUMN quality_execution.sample IS 'Stored as QualityExecutionEvidence (proto/store/store/data_quality.proto)';
 COMMENT ON COLUMN quality_execution.state IS 'Lifecycle: 1 PENDING, 2 RUNNING, 3 COMPLETED, 4 ABANDONED';
+COMMENT ON COLUMN quality_rule.enforcement IS 'What a failing result may do: 1 WARN_ONLY, 2 BLOCK. Read by the quality gate only';
 COMMENT ON COLUMN quality_run.status IS 'Internal dispatch batch lifecycle: 1 PENDING, 2 RUNNING, 3 COMPLETED, 4 ABANDONED';
 COMMENT ON COLUMN column_profile.profile IS 'Stored as ColumnProfile (proto/store/store/data_quality.proto)';
 COMMENT ON COLUMN column_semantic_label.evidence IS 'Stored as SemanticLabelEvidence (proto/store/store/data_quality.proto)';

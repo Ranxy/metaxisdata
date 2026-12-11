@@ -30,6 +30,7 @@ type qualityRuleRowStub struct {
 	targetMetaHash []byte
 	config         []byte
 	severity       storepb.QualitySeverity
+	enforcement    storepb.QualityRuleEnforcement
 	state          storepb.QualityRuleState
 	frequencyTier  storepb.QualityFrequencyTier
 	ownerID        sql.NullInt32
@@ -47,8 +48,8 @@ type qualityRuleRowStub struct {
 }
 
 func (s qualityRuleRowStub) Scan(dest ...any) error {
-	if len(dest) != 26 {
-		return fmt.Errorf("quality rule stub got %d destinations, want 26", len(dest))
+	if len(dest) != 27 {
+		return fmt.Errorf("quality rule stub got %d destinations, want 27", len(dest))
 	}
 	*(dest[0].(*int64)) = s.id
 	*(dest[1].(*string)) = s.resourceID
@@ -62,20 +63,21 @@ func (s qualityRuleRowStub) Scan(dest ...any) error {
 	*(dest[9].(*[]byte)) = s.targetMetaHash
 	*(dest[10].(*[]byte)) = s.config
 	*(dest[11].(*storepb.QualitySeverity)) = s.severity
-	*(dest[12].(*storepb.QualityRuleState)) = s.state
-	*(dest[13].(*storepb.QualityFrequencyTier)) = s.frequencyTier
-	*(dest[14].(*sql.NullInt32)) = s.ownerID
-	*(dest[15].(*pq.StringArray)) = s.tags
-	*(dest[16].(*sql.NullTime)) = s.muteUntil
-	*(dest[17].(*int32)) = s.revision
-	*(dest[18].(*sql.NullInt32)) = s.createdBy
-	*(dest[19].(*sql.NullInt32)) = s.updatedBy
-	*(dest[20].(*time.Time)) = s.createdAt
-	*(dest[21].(*time.Time)) = s.updatedAt
-	*(dest[22].(*bool)) = s.deleted
-	*(dest[23].(*bool)) = s.manualLock
-	*(dest[24].(*pq.StringArray)) = s.pinnedFields
-	*(dest[25].(*int64)) = s.number
+	*(dest[12].(*storepb.QualityRuleEnforcement)) = s.enforcement
+	*(dest[13].(*storepb.QualityRuleState)) = s.state
+	*(dest[14].(*storepb.QualityFrequencyTier)) = s.frequencyTier
+	*(dest[15].(*sql.NullInt32)) = s.ownerID
+	*(dest[16].(*pq.StringArray)) = s.tags
+	*(dest[17].(*sql.NullTime)) = s.muteUntil
+	*(dest[18].(*int32)) = s.revision
+	*(dest[19].(*sql.NullInt32)) = s.createdBy
+	*(dest[20].(*sql.NullInt32)) = s.updatedBy
+	*(dest[21].(*time.Time)) = s.createdAt
+	*(dest[22].(*time.Time)) = s.updatedAt
+	*(dest[23].(*bool)) = s.deleted
+	*(dest[24].(*bool)) = s.manualLock
+	*(dest[25].(*pq.StringArray)) = s.pinnedFields
+	*(dest[26].(*int64)) = s.number
 	return nil
 }
 
@@ -162,6 +164,7 @@ func TestScanQualityRuleReadsJSONBAndNullableColumns(t *testing.T) {
 		targetMetaHash: []byte{0x01, 0x02},
 		config:         configJSON,
 		severity:       storepb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		enforcement:    storepb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_BLOCK,
 		state:          storepb.QualityRuleState_QUALITY_RULE_STATE_PAUSED,
 		ownerID:        sql.NullInt32{Int32: 7, Valid: true},
 		tags:           pq.StringArray{"pii", "core"},
@@ -183,6 +186,7 @@ func TestScanQualityRuleReadsJSONBAndNullableColumns(t *testing.T) {
 	require.Equal(t, []byte{0x01, 0x02}, msg.TargetMetaHash)
 	require.True(t, proto.Equal(config, msg.Config))
 	require.Equal(t, storepb.QualitySeverity_QUALITY_SEVERITY_ERROR, msg.Severity)
+	require.Equal(t, storepb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_BLOCK, msg.Enforcement)
 	require.Equal(t, storepb.QualityRuleState_QUALITY_RULE_STATE_PAUSED, msg.State)
 	require.Equal(t, int32(7), *msg.OwnerID)
 	require.Equal(t, []string{"pii", "core"}, msg.Tags)

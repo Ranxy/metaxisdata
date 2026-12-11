@@ -107,6 +107,35 @@ INSERT INTO daily (amount) SELECT amount FROM orders;
 SQL
 ```
 
+## Workflow: is this data fit to use
+
+A quality check announces its failures. A check someone marked as **blocking** can
+also stop a pipeline, and the command that asks is the gate.
+
+| Step | Command | Gives you |
+|---|---|---|
+| Ask the gate | `mxd quality gate --target <guid>` | PASSED, BLOCKED or UNDECIDED, with one row per blocking check |
+| Judge freshly loaded data | `mxd quality run --target <guid>` | runs the target's checks now, waits, then asks the same question |
+
+```bash
+# The target's own schedule already judged it; just read the answer.
+mxd quality gate --target '1;shop;;orders' --max-age 2h
+
+# The data was loaded a moment ago, so judge that data.
+mxd quality run --target '1;shop;;orders' --wait-timeout 10m
+```
+
+**UNDECIDED is not a pass.** It means nothing decided: a blocking check has never
+run, is paused, its newest result is older than `--max-age`, it judged an older
+revision of the check — or the target has no blocking check at all. A **failure is
+never invalidated by age**, so a FAIL from three days ago still exits 7.
+
+The document's `verdict` is the proto enum name (`QUALITY_GATE_VERDICT_BLOCKED`,
+`_PASSED`, `_UNDECIDED`), so match on that rather than on the short word.
+`--fail-on block` (the default) fails only on blocked; `--fail-on undecided` also
+fails on undecided, which is what a release step usually wants. `quality run` nests
+the same object under `gate`, next to the `executions` it waited for.
+
 ## Reading the output
 
 stdout is **exactly one JSON document**; progress, warnings and errors go to
@@ -182,7 +211,8 @@ those edges. An object whose SQL yields no column-level relation at all — a ba
 | 4 | `permission_denied` | the account lacks the permission | tell the user; do not retry |
 | 5 | `unavailable` | the server is not reachable | retry later; it is not a bad request |
 | 5 | `resource_exhausted` | rate limited | back off, do not retry immediately |
-| 6 | `timeout` | the request or `--login-timeout` ran out | retry, or raise `--timeout` |
+| 6 | `timeout` | the request, `--wait-timeout` or `--login-timeout` ran out | retry, or raise the timeout |
+| 7 | `gate_failed` | a blocking quality check failed, or nothing could decide under `--fail-on undecided` | stop the run; `gate.checks` (`quality run`) or `checks` (`quality gate`) names the check that decided it |
 
 Every failure is one JSON object on stderr: `{"error": {"code", "message",
 "hint"}}`. Read `code`; `hint` is written to be passed on to the user.
@@ -202,3 +232,7 @@ Every failure is one JSON object on stderr: `{"error": {"code", "message",
 - A table-level question ("what feeds this table") is answered by the collapsed
   graph, not by `is_temp` relations; `--direction up --depth 2` is usually
   enough.
+- `mxd quality gate` is a read: it runs nothing, so it answers about the newest
+  scheduled result. Use `mxd quality run` when the data changed since. Neither
+  command blocks anything by itself — the non-zero exit is what a scheduler acts
+  on, and `--fail-open` keeps infrastructure trouble from stopping a run.

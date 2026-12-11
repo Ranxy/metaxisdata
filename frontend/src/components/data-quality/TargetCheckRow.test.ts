@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { i18n } from "@/locales";
 import {
   QualityFrequencyTier,
+  QualityRuleEnforcement,
   QualityRuleSchema,
   QualityRuleState,
   QualityRuleType,
@@ -14,13 +15,17 @@ import {
 import { MetaType } from "@/types/proto-es/v1/database_service_pb";
 import TargetCheckRow from "./TargetCheckRow.vue";
 
-function ruleFixture(frequencyTier: QualityFrequencyTier) {
+function ruleFixture(
+  frequencyTier: QualityFrequencyTier,
+  enforcement: QualityRuleEnforcement = QualityRuleEnforcement.WARN_ONLY
+) {
   return create(QualityRuleSchema, {
     name: "workspaces/ws/qualityRules/rule-1",
     title: "Orders have rows",
     ruleType: QualityRuleType.ROW_COUNT,
     state: QualityRuleState.ENABLED,
     severity: QualitySeverity.ERROR,
+    enforcement,
     frequencyTier,
     target: create(QualityTargetSchema, {
       metaGuid: "inst1;db1;public;orders",
@@ -35,10 +40,13 @@ function ruleFixture(frequencyTier: QualityFrequencyTier) {
   });
 }
 
-function mountRow(frequencyTier: QualityFrequencyTier) {
+function mountRow(
+  frequencyTier: QualityFrequencyTier,
+  enforcement: QualityRuleEnforcement = QualityRuleEnforcement.WARN_ONLY
+) {
   return mount(TargetCheckRow, {
     props: {
-      rule: ruleFixture(frequencyTier),
+      rule: ruleFixture(frequencyTier, enforcement),
       issueCount: 0,
       canRun: false,
       canUpdate: false,
@@ -66,6 +74,28 @@ describe("TargetCheckRow", () => {
       label("dataQuality.frequencyTierLabel")
     );
     wrapper.unmount();
+  });
+
+  // The badge is the only place a check's second axis shows in a list. Rendering it
+  // for a warn-only check would claim an enforcement the gate does not apply.
+  it("badges a blocking check and leaves a warn-only one alone", () => {
+    const blocking = mountRow(
+      QualityFrequencyTier.UNSPECIFIED,
+      QualityRuleEnforcement.BLOCK
+    );
+    expect(blocking.text()).toContain(label("dataQuality.enforcement.block"));
+    expect(
+      blocking
+        .find(`[title="${label("dataQuality.enforcementHint")}"]`)
+        .exists()
+    ).toBe(true);
+    blocking.unmount();
+
+    const warnOnly = mountRow(QualityFrequencyTier.UNSPECIFIED);
+    expect(warnOnly.text()).not.toContain(
+      label("dataQuality.enforcement.block")
+    );
+    warnOnly.unmount();
   });
 
   it("badges a check that runs less often than its target", () => {

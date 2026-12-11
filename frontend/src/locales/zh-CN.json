@@ -819,6 +819,13 @@
       "pass": "判为通过",
       "unspecified": "未指定"
     },
+    "enforcement": {
+      "block": "阻断下游",
+      "field": "执行方式",
+      "label": "失败时",
+      "warnOnly": "仅告警"
+    },
+    "enforcementHint": "阻断检查决定流水线门禁是否放行；严重级别只决定告警的强度。",
     "engineVersion": "引擎版本",
     "error": "错误",
     "errorCode": {

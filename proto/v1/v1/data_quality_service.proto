@@ -291,6 +291,16 @@ service DataQualityService {
     option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.executions.list";
   }
 
+  // Decide whether the requested targets may be used, from the newest results of
+  // their blocking checks. It runs nothing and writes nothing, so the answer is
+  // only as fresh as those results; max_age_seconds is how old a passing result
+  // may be and still count as a decision. A caller wired to this call is what
+  // blocks a pipeline — the server never cancels anything itself.
+  rpc GetQualityGate(GetQualityGateRequest) returns (QualityGate) {
+    option (google.api.http) = {get: "/v1/{parent=workspaces/*}/qualityGate"};
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.rules.list";
+  }
+
   // List quality issues, newest first.
   rpc ListQualityIssues(ListQualityIssuesRequest) returns (ListQualityIssuesResponse) {
     option (google.api.http) = {get: "/v1/{parent=workspaces/*}/qualityIssues"};
@@ -964,6 +974,16 @@ enum QualitySeverity {
   QUALITY_SEVERITY_CRITICAL = 3;
 }
 
+// QualityRuleEnforcement is what a failing result is allowed to do. It is
+// orthogonal to QualitySeverity: severity decides how loudly the failure is
+// announced, enforcement decides whether it can stop anything.
+enum QualityRuleEnforcement {
+  // Reads as WARN_ONLY.
+  QUALITY_RULE_ENFORCEMENT_UNSPECIFIED = 0;
+  QUALITY_RULE_ENFORCEMENT_WARN_ONLY = 1;
+  QUALITY_RULE_ENFORCEMENT_BLOCK = 2;
+}
+
 // QualityStatus is the outcome of one rule execution. ERROR is not FAIL: ERROR
 // means the check could not be evaluated at all, FAIL means the data failed it.
 enum QualityStatus {
@@ -1326,6 +1346,12 @@ message QualityRule {
   // one shared sequence, is never reused, and is deliberately not the resource id
   // or the row id.
   int64 number = 24 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // What a failing result may do. UNSPECIFIED reads as WARN_ONLY, so a rule is
+  // harmless until someone decides it should not be. A BLOCK rule is what the
+  // target's gate reports on; it changes nothing about how the check runs, how
+  // loudly it alerts or whether it opens an issue.
+  QualityRuleEnforcement enforcement = 25;
 
   // Scheduling is a property of the target, not of one rule: see
   // QualityTargetSchedule and UpdateQualityTargetSchedule.
@@ -2127,6 +2153,85 @@ message GetQualityRunRequest {
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference) = {type: "metaxisdata/QualityRun"}
   ];
+}
+
+// QualityGateVerdict is the gate's answer. UNDECIDED exists because "nothing
+// decided" is not the same answer as "it passed": one is a missing signal, the
+// other is a signal.
+enum QualityGateVerdict {
+  QUALITY_GATE_VERDICT_UNSPECIFIED = 0;
+  // Every blocking check produced a current result and none of them failed.
+  QUALITY_GATE_VERDICT_PASSED = 1;
+  // At least one blocking check's newest result is FAIL.
+  QUALITY_GATE_VERDICT_BLOCKED = 2;
+  // Nothing failed, but at least one blocking check could not decide: it has no
+  // completed result, it is paused, its result is older than max_age_seconds, or
+  // its result judged an older revision of the rule. A target with no blocking
+  // check at all is UNDECIDED too — an ungated target has not passed, it has
+  // never been asked.
+  QUALITY_GATE_VERDICT_UNDECIDED = 3;
+}
+
+// QualityGateOutcome is what one blocking check contributed to the verdict.
+enum QualityGateOutcome {
+  QUALITY_GATE_OUTCOME_UNSPECIFIED = 0;
+  QUALITY_GATE_OUTCOME_PASS = 1;
+  QUALITY_GATE_OUTCOME_FAIL = 2;
+  QUALITY_GATE_OUTCOME_UNDECIDED = 3;
+}
+
+message GetQualityGateRequest {
+  // Format: workspaces/{workspace}. "workspaces/-" is the current workspace.
+  string parent = 1 [(google.api.field_behavior) = REQUIRED];
+
+  // The targets to decide, 1 to 50 metadata GUIDs. A GUID the metadata registry
+  // does not know is NOT_FOUND rather than a vacuous pass: a typo in a pipeline
+  // definition has to fail loudly, because the whole point of the call is to
+  // notice when nothing is watching.
+  repeated string target_guids = 2 [(google.api.field_behavior) = REQUIRED];
+
+  // How old a passing result may be and still count as a decision, in seconds. 0
+  // means age never invalidates a result. A FAIL is never invalidated by age.
+  int64 max_age_seconds = 3;
+}
+
+message QualityGate {
+  QualityGateVerdict verdict = 1;
+
+  // One entry per blocking check of the requested targets, whatever the verdict.
+  repeated QualityGateCheck checks = 2;
+
+  // How many blocking checks were read. Zero means nothing on these targets can
+  // block, which is UNDECIDED rather than a pass.
+  int32 blocking_check_count = 3;
+
+  // When the verdict was computed.
+  google.protobuf.Timestamp evaluate_time = 4;
+}
+
+// QualityGateCheck is one blocking check and the evidence behind its outcome.
+message QualityGateCheck {
+  string target_guid = 1;
+  MetaType meta_type = 2;
+  // Format: workspaces/{workspace}/qualityRules/{quality_rule}
+  string rule = 3 [(google.api.resource_reference) = {type: "metaxisdata/QualityRule"}];
+
+  string title = 4;
+  QualitySeverity severity = 5;
+  QualityGateOutcome outcome = 6;
+
+  // The newest completed result's verdict and when it finished. The status is
+  // absent when the check has never completed a run.
+  QualityStatus status = 7;
+  google.protobuf.Timestamp finish_time = 8;
+
+  // True when the newest result is not evidence about the current rule: it judged
+  // an older revision, or it is older than max_age_seconds. A stale FAIL still
+  // blocks, because a failure nobody rechecked is the last thing known about it.
+  bool stale = 9;
+
+  // True when the rule is paused: it is not running, so it cannot decide.
+  bool paused = 10;
 }
 
 // QualityIssue is the durable problem behind a rule's failures. A rule has at

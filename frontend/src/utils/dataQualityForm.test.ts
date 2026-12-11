@@ -16,6 +16,7 @@ import {
   QualityFrequencyTier,
   type QualityRule,
   QualityRuleConfigSchema,
+  QualityRuleEnforcement,
   QualityRuleSchema,
   QualityRuleState,
   QualityRuleType,
@@ -1365,6 +1366,54 @@ describe("update mask", () => {
     const none = snapshot();
     none.target = undefined;
     expect(computeUpdateMask(none, removed)).toEqual([]);
+  });
+});
+
+// Enforcement is behavior, not definition, but it still has to survive the two
+// conversions and the mask: a value that reaches the form and not the request is
+// exactly the defect this suite exists to catch.
+describe("enforcement", () => {
+  it("starts a new rule as warn only", () => {
+    expect(emptyRuleForm().enforcement).toBe(QualityRuleEnforcement.WARN_ONLY);
+  });
+
+  it("carries the stored value into the form and back into the rule", () => {
+    const stored = create(QualityRuleSchema, {
+      name: "workspaces/default/qualityRules/7",
+      ruleType: QualityRuleType.ROW_COUNT,
+      enforcement: QualityRuleEnforcement.BLOCK,
+    });
+    const form = ruleToForm(stored);
+    expect(form.enforcement).toBe(QualityRuleEnforcement.BLOCK);
+
+    form.enforcement = QualityRuleEnforcement.WARN_ONLY;
+    expect(formToRule(form).enforcement).toBe(QualityRuleEnforcement.WARN_ONLY);
+  });
+
+  // A rule written before enforcement existed carries zero, and the select has no
+  // blank state: opening it must show the state the server actually enforces.
+  it("reads a stored unspecified as warn only", () => {
+    const legacy = create(QualityRuleSchema, {
+      name: "workspaces/default/qualityRules/8",
+      ruleType: QualityRuleType.ROW_COUNT,
+    });
+    expect(ruleToForm(legacy).enforcement).toBe(
+      QualityRuleEnforcement.WARN_ONLY
+    );
+  });
+
+  it("puts the field in the update mask only when it changed", () => {
+    const base = {
+      form: validForm(QualityRuleType.ROW_COUNT),
+      target: { ...TARGET, columns: [] },
+    };
+    const next = {
+      form: validForm(QualityRuleType.ROW_COUNT),
+      target: { ...TARGET, columns: [] },
+    };
+    expect(computeUpdateMask(base, next)).toEqual([]);
+    next.form.enforcement = QualityRuleEnforcement.BLOCK;
+    expect(computeUpdateMask(base, next)).toEqual(["enforcement"]);
   });
 });
 

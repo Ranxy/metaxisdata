@@ -1739,6 +1739,33 @@
       ]
     },
     {
+      "id": "enforcement",
+      "category": "Data Quality",
+      "definition": "What a failing check is allowed to do. Orthogonal to severity: severity decides how loudly a failure is announced, enforcement decides whether the check can stop a caller that asks the gate.",
+      "translations": {
+        "en-US": "enforcement",
+        "zh-CN": "执行方式"
+      }
+    },
+    {
+      "id": "gate",
+      "category": "Data Quality",
+      "definition": "The read that decides whether a target may be used, from its blocking checks. It is a verdict a caller acts on, not something the server does to a pipeline.",
+      "translations": {
+        "en-US": "gate",
+        "zh-CN": "门禁"
+      }
+    },
+    {
+      "id": "blocking-check",
+      "category": "Data Quality",
+      "definition": "A check whose failure is allowed to stop a caller that asks the gate, because someone marked it that way.",
+      "translations": {
+        "en-US": "blocking check",
+        "zh-CN": "阻断检查"
+      }
+    },
+    {
       "id": "cron-expression",
       "category": "Data Quality",
       "definition": "A standard five-field expression (minute hour day-of-month month day-of-week) a target's schedule can run on instead of a fixed interval, evaluated in an IANA time zone.",

@@ -331,6 +331,64 @@ func (QualitySeverity) EnumDescriptor() ([]byte, []int) {
 	return file_store_data_quality_proto_rawDescGZIP(), []int{3}
 }
 
+// QualityRuleEnforcement is what a failing result is allowed to do. It is
+// orthogonal to QualitySeverity: severity decides how loudly the failure is
+// announced, enforcement decides whether it can stop anything.
+type QualityRuleEnforcement int32
+
+const (
+	QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_UNSPECIFIED QualityRuleEnforcement = 0
+	// Only records the result and raises the issue. This is the default, so every
+	// rule written before enforcement existed, and every rule nobody has thought
+	// about, is harmless.
+	QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_WARN_ONLY QualityRuleEnforcement = 1
+	// A failure blocks: the target's gate reports BLOCKED and a caller wired to it
+	// stops. Blocking is a decision the caller makes by asking the gate; nothing in
+	// the server kills a job on its own.
+	QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_BLOCK QualityRuleEnforcement = 2
+)
+
+// Enum value maps for QualityRuleEnforcement.
+var (
+	QualityRuleEnforcement_name = map[int32]string{
+		0: "QUALITY_RULE_ENFORCEMENT_UNSPECIFIED",
+		1: "QUALITY_RULE_ENFORCEMENT_WARN_ONLY",
+		2: "QUALITY_RULE_ENFORCEMENT_BLOCK",
+	}
+	QualityRuleEnforcement_value = map[string]int32{
+		"QUALITY_RULE_ENFORCEMENT_UNSPECIFIED": 0,
+		"QUALITY_RULE_ENFORCEMENT_WARN_ONLY":   1,
+		"QUALITY_RULE_ENFORCEMENT_BLOCK":       2,
+	}
+)
+
+func (x QualityRuleEnforcement) Enum() *QualityRuleEnforcement {
+	p := new(QualityRuleEnforcement)
+	*p = x
+	return p
+}
+
+func (x QualityRuleEnforcement) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QualityRuleEnforcement) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_data_quality_proto_enumTypes[4].Descriptor()
+}
+
+func (QualityRuleEnforcement) Type() protoreflect.EnumType {
+	return &file_store_data_quality_proto_enumTypes[4]
+}
+
+func (x QualityRuleEnforcement) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QualityRuleEnforcement.Descriptor instead.
+func (QualityRuleEnforcement) EnumDescriptor() ([]byte, []int) {
+	return file_store_data_quality_proto_rawDescGZIP(), []int{4}
+}
+
 // QualityStatus is the outcome of one rule execution. ERROR is not FAIL: ERROR
 // means the check could not be evaluated at all, FAIL means the data failed it.
 type QualityStatus int32
@@ -378,11 +436,11 @@ func (x QualityStatus) String() string {
 }
 
 func (QualityStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[4].Descriptor()
+	return file_store_data_quality_proto_enumTypes[5].Descriptor()
 }
 
 func (QualityStatus) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[4]
+	return &file_store_data_quality_proto_enumTypes[5]
 }
 
 func (x QualityStatus) Number() protoreflect.EnumNumber {
@@ -391,7 +449,7 @@ func (x QualityStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityStatus.Descriptor instead.
 func (QualityStatus) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{4}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{5}
 }
 
 // QualityExecutionTrigger is what started one execution. The internal dispatch
@@ -429,11 +487,11 @@ func (x QualityExecutionTrigger) String() string {
 }
 
 func (QualityExecutionTrigger) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[5].Descriptor()
+	return file_store_data_quality_proto_enumTypes[6].Descriptor()
 }
 
 func (QualityExecutionTrigger) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[5]
+	return &file_store_data_quality_proto_enumTypes[6]
 }
 
 func (x QualityExecutionTrigger) Number() protoreflect.EnumNumber {
@@ -442,7 +500,7 @@ func (x QualityExecutionTrigger) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityExecutionTrigger.Descriptor instead.
 func (QualityExecutionTrigger) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{5}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{6}
 }
 
 // QualityExecutionState is the lifecycle of one execution, separate from the
@@ -491,11 +549,11 @@ func (x QualityExecutionState) String() string {
 }
 
 func (QualityExecutionState) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[6].Descriptor()
+	return file_store_data_quality_proto_enumTypes[7].Descriptor()
 }
 
 func (QualityExecutionState) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[6]
+	return &file_store_data_quality_proto_enumTypes[7]
 }
 
 func (x QualityExecutionState) Number() protoreflect.EnumNumber {
@@ -504,7 +562,7 @@ func (x QualityExecutionState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityExecutionState.Descriptor instead.
 func (QualityExecutionState) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{6}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{7}
 }
 
 // QualityIssueStatus is the lifecycle state of an issue.
@@ -544,11 +602,11 @@ func (x QualityIssueStatus) String() string {
 }
 
 func (QualityIssueStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[7].Descriptor()
+	return file_store_data_quality_proto_enumTypes[8].Descriptor()
 }
 
 func (QualityIssueStatus) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[7]
+	return &file_store_data_quality_proto_enumTypes[8]
 }
 
 func (x QualityIssueStatus) Number() protoreflect.EnumNumber {
@@ -557,7 +615,7 @@ func (x QualityIssueStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityIssueStatus.Descriptor instead.
 func (QualityIssueStatus) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{7}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{8}
 }
 
 // QualityResolutionReason is why an issue was closed.
@@ -603,11 +661,11 @@ func (x QualityResolutionReason) String() string {
 }
 
 func (QualityResolutionReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[8].Descriptor()
+	return file_store_data_quality_proto_enumTypes[9].Descriptor()
 }
 
 func (QualityResolutionReason) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[8]
+	return &file_store_data_quality_proto_enumTypes[9]
 }
 
 func (x QualityResolutionReason) Number() protoreflect.EnumNumber {
@@ -616,7 +674,7 @@ func (x QualityResolutionReason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityResolutionReason.Descriptor instead.
 func (QualityResolutionReason) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{8}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{9}
 }
 
 // QualityRuleState is whether a rule is scheduled. ARCHIVED is the soft-delete
@@ -657,11 +715,11 @@ func (x QualityRuleState) String() string {
 }
 
 func (QualityRuleState) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[9].Descriptor()
+	return file_store_data_quality_proto_enumTypes[10].Descriptor()
 }
 
 func (QualityRuleState) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[9]
+	return &file_store_data_quality_proto_enumTypes[10]
 }
 
 func (x QualityRuleState) Number() protoreflect.EnumNumber {
@@ -670,7 +728,7 @@ func (x QualityRuleState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityRuleState.Descriptor instead.
 func (QualityRuleState) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{9}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{10}
 }
 
 // QualityFrequencyTier is how often one check needs to run inside its target's
@@ -713,11 +771,11 @@ func (x QualityFrequencyTier) String() string {
 }
 
 func (QualityFrequencyTier) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[10].Descriptor()
+	return file_store_data_quality_proto_enumTypes[11].Descriptor()
 }
 
 func (QualityFrequencyTier) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[10]
+	return &file_store_data_quality_proto_enumTypes[11]
 }
 
 func (x QualityFrequencyTier) Number() protoreflect.EnumNumber {
@@ -726,7 +784,7 @@ func (x QualityFrequencyTier) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityFrequencyTier.Descriptor instead.
 func (QualityFrequencyTier) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{10}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{11}
 }
 
 // QualityObservedKind is the unit of the observed value a result records.
@@ -772,11 +830,11 @@ func (x QualityObservedKind) String() string {
 }
 
 func (QualityObservedKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[11].Descriptor()
+	return file_store_data_quality_proto_enumTypes[12].Descriptor()
 }
 
 func (QualityObservedKind) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[11]
+	return &file_store_data_quality_proto_enumTypes[12]
 }
 
 func (x QualityObservedKind) Number() protoreflect.EnumNumber {
@@ -785,7 +843,7 @@ func (x QualityObservedKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityObservedKind.Descriptor instead.
 func (QualityObservedKind) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{11}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{12}
 }
 
 // QualityThresholdMetric selects what a count-type rule's threshold is compared
@@ -823,11 +881,11 @@ func (x QualityThresholdMetric) String() string {
 }
 
 func (QualityThresholdMetric) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[12].Descriptor()
+	return file_store_data_quality_proto_enumTypes[13].Descriptor()
 }
 
 func (QualityThresholdMetric) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[12]
+	return &file_store_data_quality_proto_enumTypes[13]
 }
 
 func (x QualityThresholdMetric) Number() protoreflect.EnumNumber {
@@ -836,7 +894,7 @@ func (x QualityThresholdMetric) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityThresholdMetric.Descriptor instead.
 func (QualityThresholdMetric) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{12}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{13}
 }
 
 // QualityThresholdMode is where a rule's bounds come from.
@@ -879,11 +937,11 @@ func (x QualityThresholdMode) String() string {
 }
 
 func (QualityThresholdMode) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[13].Descriptor()
+	return file_store_data_quality_proto_enumTypes[14].Descriptor()
 }
 
 func (QualityThresholdMode) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[13]
+	return &file_store_data_quality_proto_enumTypes[14]
 }
 
 func (x QualityThresholdMode) Number() protoreflect.EnumNumber {
@@ -892,7 +950,7 @@ func (x QualityThresholdMode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityThresholdMode.Descriptor instead.
 func (QualityThresholdMode) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{13}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{14}
 }
 
 // QualityBaselineSensitivity is how many spreads of history a baseline bound may
@@ -933,11 +991,11 @@ func (x QualityBaselineSensitivity) String() string {
 }
 
 func (QualityBaselineSensitivity) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[14].Descriptor()
+	return file_store_data_quality_proto_enumTypes[15].Descriptor()
 }
 
 func (QualityBaselineSensitivity) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[14]
+	return &file_store_data_quality_proto_enumTypes[15]
 }
 
 func (x QualityBaselineSensitivity) Number() protoreflect.EnumNumber {
@@ -946,7 +1004,7 @@ func (x QualityBaselineSensitivity) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityBaselineSensitivity.Descriptor instead.
 func (QualityBaselineSensitivity) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{14}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{15}
 }
 
 // QualityBaselineDirection is which side of the learned center a baseline bounds.
@@ -987,11 +1045,11 @@ func (x QualityBaselineDirection) String() string {
 }
 
 func (QualityBaselineDirection) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[15].Descriptor()
+	return file_store_data_quality_proto_enumTypes[16].Descriptor()
 }
 
 func (QualityBaselineDirection) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[15]
+	return &file_store_data_quality_proto_enumTypes[16]
 }
 
 func (x QualityBaselineDirection) Number() protoreflect.EnumNumber {
@@ -1000,7 +1058,7 @@ func (x QualityBaselineDirection) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityBaselineDirection.Descriptor instead.
 func (QualityBaselineDirection) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{15}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{16}
 }
 
 // QualityEmptyBehavior is what a rule does when the query succeeded but produced
@@ -1042,11 +1100,11 @@ func (x QualityEmptyBehavior) String() string {
 }
 
 func (QualityEmptyBehavior) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[16].Descriptor()
+	return file_store_data_quality_proto_enumTypes[17].Descriptor()
 }
 
 func (QualityEmptyBehavior) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[16]
+	return &file_store_data_quality_proto_enumTypes[17]
 }
 
 func (x QualityEmptyBehavior) Number() protoreflect.EnumNumber {
@@ -1055,7 +1113,7 @@ func (x QualityEmptyBehavior) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityEmptyBehavior.Descriptor instead.
 func (QualityEmptyBehavior) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{16}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{17}
 }
 
 // QualityComparison is how the observed value is compared with a threshold.
@@ -1105,11 +1163,11 @@ func (x QualityComparison) String() string {
 }
 
 func (QualityComparison) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[17].Descriptor()
+	return file_store_data_quality_proto_enumTypes[18].Descriptor()
 }
 
 func (QualityComparison) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[17]
+	return &file_store_data_quality_proto_enumTypes[18]
 }
 
 func (x QualityComparison) Number() protoreflect.EnumNumber {
@@ -1118,7 +1176,7 @@ func (x QualityComparison) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityComparison.Descriptor instead.
 func (QualityComparison) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{17}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{18}
 }
 
 // QualityFilterOperator is one comparison in a rule's AND filter.
@@ -1179,11 +1237,11 @@ func (x QualityFilterOperator) String() string {
 }
 
 func (QualityFilterOperator) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[18].Descriptor()
+	return file_store_data_quality_proto_enumTypes[19].Descriptor()
 }
 
 func (QualityFilterOperator) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[18]
+	return &file_store_data_quality_proto_enumTypes[19]
 }
 
 func (x QualityFilterOperator) Number() protoreflect.EnumNumber {
@@ -1192,7 +1250,7 @@ func (x QualityFilterOperator) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityFilterOperator.Descriptor instead.
 func (QualityFilterOperator) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{18}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{19}
 }
 
 // QualityComparisonOperator is the SQL comparison a cross-column rule applies
@@ -1242,11 +1300,11 @@ func (x QualityComparisonOperator) String() string {
 }
 
 func (QualityComparisonOperator) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[19].Descriptor()
+	return file_store_data_quality_proto_enumTypes[20].Descriptor()
 }
 
 func (QualityComparisonOperator) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[19]
+	return &file_store_data_quality_proto_enumTypes[20]
 }
 
 func (x QualityComparisonOperator) Number() protoreflect.EnumNumber {
@@ -1255,7 +1313,7 @@ func (x QualityComparisonOperator) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityComparisonOperator.Descriptor instead.
 func (QualityComparisonOperator) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{19}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{20}
 }
 
 // QualitySemanticType is the closed vocabulary a column may be labeled with. It
@@ -1354,11 +1412,11 @@ func (x QualitySemanticType) String() string {
 }
 
 func (QualitySemanticType) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[20].Descriptor()
+	return file_store_data_quality_proto_enumTypes[21].Descriptor()
 }
 
 func (QualitySemanticType) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[20]
+	return &file_store_data_quality_proto_enumTypes[21]
 }
 
 func (x QualitySemanticType) Number() protoreflect.EnumNumber {
@@ -1367,7 +1425,7 @@ func (x QualitySemanticType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualitySemanticType.Descriptor instead.
 func (QualitySemanticType) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{20}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{21}
 }
 
 // QualitySuggestionKind is what a suggestion proposes.
@@ -1404,11 +1462,11 @@ func (x QualitySuggestionKind) String() string {
 }
 
 func (QualitySuggestionKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[21].Descriptor()
+	return file_store_data_quality_proto_enumTypes[22].Descriptor()
 }
 
 func (QualitySuggestionKind) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[21]
+	return &file_store_data_quality_proto_enumTypes[22]
 }
 
 func (x QualitySuggestionKind) Number() protoreflect.EnumNumber {
@@ -1417,7 +1475,7 @@ func (x QualitySuggestionKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualitySuggestionKind.Descriptor instead.
 func (QualitySuggestionKind) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{21}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{22}
 }
 
 // QualitySuggestionStatus is where a suggestion is in the review queue.
@@ -1471,11 +1529,11 @@ func (x QualitySuggestionStatus) String() string {
 }
 
 func (QualitySuggestionStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[22].Descriptor()
+	return file_store_data_quality_proto_enumTypes[23].Descriptor()
 }
 
 func (QualitySuggestionStatus) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[22]
+	return &file_store_data_quality_proto_enumTypes[23]
 }
 
 func (x QualitySuggestionStatus) Number() protoreflect.EnumNumber {
@@ -1484,7 +1542,7 @@ func (x QualitySuggestionStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualitySuggestionStatus.Descriptor instead.
 func (QualitySuggestionStatus) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{22}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{23}
 }
 
 // QualitySuggestionSource is what produced a suggestion.
@@ -1530,11 +1588,11 @@ func (x QualitySuggestionSource) String() string {
 }
 
 func (QualitySuggestionSource) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[23].Descriptor()
+	return file_store_data_quality_proto_enumTypes[24].Descriptor()
 }
 
 func (QualitySuggestionSource) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[23]
+	return &file_store_data_quality_proto_enumTypes[24]
 }
 
 func (x QualitySuggestionSource) Number() protoreflect.EnumNumber {
@@ -1543,7 +1601,7 @@ func (x QualitySuggestionSource) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualitySuggestionSource.Descriptor instead.
 func (QualitySuggestionSource) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{23}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{24}
 }
 
 // QualityLabelSource is who asserted a column's semantic label.
@@ -1580,11 +1638,11 @@ func (x QualityLabelSource) String() string {
 }
 
 func (QualityLabelSource) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[24].Descriptor()
+	return file_store_data_quality_proto_enumTypes[25].Descriptor()
 }
 
 func (QualityLabelSource) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[24]
+	return &file_store_data_quality_proto_enumTypes[25]
 }
 
 func (x QualityLabelSource) Number() protoreflect.EnumNumber {
@@ -1593,7 +1651,7 @@ func (x QualityLabelSource) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityLabelSource.Descriptor instead.
 func (QualityLabelSource) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{24}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{25}
 }
 
 // QualityLabelStatus is whether a label is in effect.
@@ -1633,11 +1691,11 @@ func (x QualityLabelStatus) String() string {
 }
 
 func (QualityLabelStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[25].Descriptor()
+	return file_store_data_quality_proto_enumTypes[26].Descriptor()
 }
 
 func (QualityLabelStatus) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[25]
+	return &file_store_data_quality_proto_enumTypes[26]
 }
 
 func (x QualityLabelStatus) Number() protoreflect.EnumNumber {
@@ -1646,7 +1704,7 @@ func (x QualityLabelStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityLabelStatus.Descriptor instead.
 func (QualityLabelStatus) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{25}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{26}
 }
 
 // QualityAggregateFunction is the aggregate an aggregate or reconciliation rule
@@ -1700,11 +1758,11 @@ func (x QualityAggregateFunction) String() string {
 }
 
 func (QualityAggregateFunction) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[26].Descriptor()
+	return file_store_data_quality_proto_enumTypes[27].Descriptor()
 }
 
 func (QualityAggregateFunction) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[26]
+	return &file_store_data_quality_proto_enumTypes[27]
 }
 
 func (x QualityAggregateFunction) Number() protoreflect.EnumNumber {
@@ -1713,7 +1771,7 @@ func (x QualityAggregateFunction) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAggregateFunction.Descriptor instead.
 func (QualityAggregateFunction) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{26}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{27}
 }
 
 // QualityContractCriticality ranks a target for the plan's criticality and the
@@ -1756,11 +1814,11 @@ func (x QualityContractCriticality) String() string {
 }
 
 func (QualityContractCriticality) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[27].Descriptor()
+	return file_store_data_quality_proto_enumTypes[28].Descriptor()
 }
 
 func (QualityContractCriticality) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[27]
+	return &file_store_data_quality_proto_enumTypes[28]
 }
 
 func (x QualityContractCriticality) Number() protoreflect.EnumNumber {
@@ -1769,7 +1827,7 @@ func (x QualityContractCriticality) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityContractCriticality.Descriptor instead.
 func (QualityContractCriticality) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{27}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{28}
 }
 
 // QualityCoverageProperty is one kind of monitoring an intent promise or a plan
@@ -1826,11 +1884,11 @@ func (x QualityCoverageProperty) String() string {
 }
 
 func (QualityCoverageProperty) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[28].Descriptor()
+	return file_store_data_quality_proto_enumTypes[29].Descriptor()
 }
 
 func (QualityCoverageProperty) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[28]
+	return &file_store_data_quality_proto_enumTypes[29]
 }
 
 func (x QualityCoverageProperty) Number() protoreflect.EnumNumber {
@@ -1839,7 +1897,7 @@ func (x QualityCoverageProperty) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityCoverageProperty.Descriptor instead.
 func (QualityCoverageProperty) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{28}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{29}
 }
 
 // QualityContractIntentSource records who wrote the intent.
@@ -1879,11 +1937,11 @@ func (x QualityContractIntentSource) String() string {
 }
 
 func (QualityContractIntentSource) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[29].Descriptor()
+	return file_store_data_quality_proto_enumTypes[30].Descriptor()
 }
 
 func (QualityContractIntentSource) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[29]
+	return &file_store_data_quality_proto_enumTypes[30]
 }
 
 func (x QualityContractIntentSource) Number() protoreflect.EnumNumber {
@@ -1892,7 +1950,7 @@ func (x QualityContractIntentSource) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityContractIntentSource.Descriptor instead.
 func (QualityContractIntentSource) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{29}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{30}
 }
 
 // QualityCoverageSource records where one declaration came from. The numbers match
@@ -1930,11 +1988,11 @@ func (x QualityCoverageSource) String() string {
 }
 
 func (QualityCoverageSource) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[30].Descriptor()
+	return file_store_data_quality_proto_enumTypes[31].Descriptor()
 }
 
 func (QualityCoverageSource) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[30]
+	return &file_store_data_quality_proto_enumTypes[31]
 }
 
 func (x QualityCoverageSource) Number() protoreflect.EnumNumber {
@@ -1943,7 +2001,7 @@ func (x QualityCoverageSource) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityCoverageSource.Descriptor instead.
 func (QualityCoverageSource) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{30}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{31}
 }
 
 // QualityAgentSessionState is the durable lifecycle of one target's agent session.
@@ -1984,11 +2042,11 @@ func (x QualityAgentSessionState) String() string {
 }
 
 func (QualityAgentSessionState) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[31].Descriptor()
+	return file_store_data_quality_proto_enumTypes[32].Descriptor()
 }
 
 func (QualityAgentSessionState) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[31]
+	return &file_store_data_quality_proto_enumTypes[32]
 }
 
 func (x QualityAgentSessionState) Number() protoreflect.EnumNumber {
@@ -1997,7 +2055,7 @@ func (x QualityAgentSessionState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentSessionState.Descriptor instead.
 func (QualityAgentSessionState) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{31}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{32}
 }
 
 // QualityAgentSessionMode is what a wake does for the target. MONITOR reviews an
@@ -2036,11 +2094,11 @@ func (x QualityAgentSessionMode) String() string {
 }
 
 func (QualityAgentSessionMode) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[32].Descriptor()
+	return file_store_data_quality_proto_enumTypes[33].Descriptor()
 }
 
 func (QualityAgentSessionMode) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[32]
+	return &file_store_data_quality_proto_enumTypes[33]
 }
 
 func (x QualityAgentSessionMode) Number() protoreflect.EnumNumber {
@@ -2049,7 +2107,7 @@ func (x QualityAgentSessionMode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentSessionMode.Descriptor instead.
 func (QualityAgentSessionMode) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{32}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{33}
 }
 
 // QualityAgentSessionRole is the session's place in the agent tree. LEAD is the
@@ -2087,11 +2145,11 @@ func (x QualityAgentSessionRole) String() string {
 }
 
 func (QualityAgentSessionRole) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[33].Descriptor()
+	return file_store_data_quality_proto_enumTypes[34].Descriptor()
 }
 
 func (QualityAgentSessionRole) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[33]
+	return &file_store_data_quality_proto_enumTypes[34]
 }
 
 func (x QualityAgentSessionRole) Number() protoreflect.EnumNumber {
@@ -2100,7 +2158,7 @@ func (x QualityAgentSessionRole) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentSessionRole.Descriptor instead.
 func (QualityAgentSessionRole) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{33}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{34}
 }
 
 // QualityAgentActivityState is the stored runtime phase of one session. IDLE is 1
@@ -2148,11 +2206,11 @@ func (x QualityAgentActivityState) String() string {
 }
 
 func (QualityAgentActivityState) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[34].Descriptor()
+	return file_store_data_quality_proto_enumTypes[35].Descriptor()
 }
 
 func (QualityAgentActivityState) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[34]
+	return &file_store_data_quality_proto_enumTypes[35]
 }
 
 func (x QualityAgentActivityState) Number() protoreflect.EnumNumber {
@@ -2161,7 +2219,7 @@ func (x QualityAgentActivityState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentActivityState.Descriptor instead.
 func (QualityAgentActivityState) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{34}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{35}
 }
 
 // QualityAgentEnrollmentState is the queue state of one target in the runner's
@@ -2214,11 +2272,11 @@ func (x QualityAgentEnrollmentState) String() string {
 }
 
 func (QualityAgentEnrollmentState) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[35].Descriptor()
+	return file_store_data_quality_proto_enumTypes[36].Descriptor()
 }
 
 func (QualityAgentEnrollmentState) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[35]
+	return &file_store_data_quality_proto_enumTypes[36]
 }
 
 func (x QualityAgentEnrollmentState) Number() protoreflect.EnumNumber {
@@ -2227,7 +2285,7 @@ func (x QualityAgentEnrollmentState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentEnrollmentState.Descriptor instead.
 func (QualityAgentEnrollmentState) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{35}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{36}
 }
 
 // QualityAgentMessageRole is one entry in a session's conversation.
@@ -2278,11 +2336,11 @@ func (x QualityAgentMessageRole) String() string {
 }
 
 func (QualityAgentMessageRole) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[36].Descriptor()
+	return file_store_data_quality_proto_enumTypes[37].Descriptor()
 }
 
 func (QualityAgentMessageRole) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[36]
+	return &file_store_data_quality_proto_enumTypes[37]
 }
 
 func (x QualityAgentMessageRole) Number() protoreflect.EnumNumber {
@@ -2291,7 +2349,7 @@ func (x QualityAgentMessageRole) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentMessageRole.Descriptor instead.
 func (QualityAgentMessageRole) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{36}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{37}
 }
 
 // QualityAgentMessageAudience says who may read a message. OWNER rows are the
@@ -2329,11 +2387,11 @@ func (x QualityAgentMessageAudience) String() string {
 }
 
 func (QualityAgentMessageAudience) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[37].Descriptor()
+	return file_store_data_quality_proto_enumTypes[38].Descriptor()
 }
 
 func (QualityAgentMessageAudience) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[37]
+	return &file_store_data_quality_proto_enumTypes[38]
 }
 
 func (x QualityAgentMessageAudience) Number() protoreflect.EnumNumber {
@@ -2342,7 +2400,7 @@ func (x QualityAgentMessageAudience) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentMessageAudience.Descriptor instead.
 func (QualityAgentMessageAudience) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{37}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{38}
 }
 
 // QualityAgentMessageIntent classifies an agent-to-agent message.
@@ -2395,11 +2453,11 @@ func (x QualityAgentMessageIntent) String() string {
 }
 
 func (QualityAgentMessageIntent) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[38].Descriptor()
+	return file_store_data_quality_proto_enumTypes[39].Descriptor()
 }
 
 func (QualityAgentMessageIntent) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[38]
+	return &file_store_data_quality_proto_enumTypes[39]
 }
 
 func (x QualityAgentMessageIntent) Number() protoreflect.EnumNumber {
@@ -2408,7 +2466,7 @@ func (x QualityAgentMessageIntent) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentMessageIntent.Descriptor instead.
 func (QualityAgentMessageIntent) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{38}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{39}
 }
 
 // QualityAgentMessageOrigin says what produced a user or engine message.
@@ -2465,11 +2523,11 @@ func (x QualityAgentMessageOrigin) String() string {
 }
 
 func (QualityAgentMessageOrigin) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[39].Descriptor()
+	return file_store_data_quality_proto_enumTypes[40].Descriptor()
 }
 
 func (QualityAgentMessageOrigin) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[39]
+	return &file_store_data_quality_proto_enumTypes[40]
 }
 
 func (x QualityAgentMessageOrigin) Number() protoreflect.EnumNumber {
@@ -2478,7 +2536,7 @@ func (x QualityAgentMessageOrigin) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentMessageOrigin.Descriptor instead.
 func (QualityAgentMessageOrigin) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{39}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{40}
 }
 
 // QualityMemoryKind is what a memory records. Only deterministic asset facts are
@@ -2513,11 +2571,11 @@ func (x QualityMemoryKind) String() string {
 }
 
 func (QualityMemoryKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[40].Descriptor()
+	return file_store_data_quality_proto_enumTypes[41].Descriptor()
 }
 
 func (QualityMemoryKind) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[40]
+	return &file_store_data_quality_proto_enumTypes[41]
 }
 
 func (x QualityMemoryKind) Number() protoreflect.EnumNumber {
@@ -2526,7 +2584,7 @@ func (x QualityMemoryKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityMemoryKind.Descriptor instead.
 func (QualityMemoryKind) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{40}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{41}
 }
 
 // QualityMemoryStatus is where one memory stands. A superseded or expired memory is
@@ -2567,11 +2625,11 @@ func (x QualityMemoryStatus) String() string {
 }
 
 func (QualityMemoryStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[41].Descriptor()
+	return file_store_data_quality_proto_enumTypes[42].Descriptor()
 }
 
 func (QualityMemoryStatus) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[41]
+	return &file_store_data_quality_proto_enumTypes[42]
 }
 
 func (x QualityMemoryStatus) Number() protoreflect.EnumNumber {
@@ -2580,7 +2638,7 @@ func (x QualityMemoryStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityMemoryStatus.Descriptor instead.
 func (QualityMemoryStatus) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{41}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{42}
 }
 
 // QualityMemorySource records who wrote the memory. Asset facts are written by the
@@ -2615,11 +2673,11 @@ func (x QualityMemorySource) String() string {
 }
 
 func (QualityMemorySource) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[42].Descriptor()
+	return file_store_data_quality_proto_enumTypes[43].Descriptor()
 }
 
 func (QualityMemorySource) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[42]
+	return &file_store_data_quality_proto_enumTypes[43]
 }
 
 func (x QualityMemorySource) Number() protoreflect.EnumNumber {
@@ -2628,7 +2686,7 @@ func (x QualityMemorySource) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityMemorySource.Descriptor instead.
 func (QualityMemorySource) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{42}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{43}
 }
 
 // QualityContractChangeKind says which sections of a version changed against its
@@ -2673,11 +2731,11 @@ func (x QualityContractChangeKind) String() string {
 }
 
 func (QualityContractChangeKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_data_quality_proto_enumTypes[43].Descriptor()
+	return file_store_data_quality_proto_enumTypes[44].Descriptor()
 }
 
 func (QualityContractChangeKind) Type() protoreflect.EnumType {
-	return &file_store_data_quality_proto_enumTypes[43]
+	return &file_store_data_quality_proto_enumTypes[44]
 }
 
 func (x QualityContractChangeKind) Number() protoreflect.EnumNumber {
@@ -2686,7 +2744,7 @@ func (x QualityContractChangeKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityContractChangeKind.Descriptor instead.
 func (QualityContractChangeKind) EnumDescriptor() ([]byte, []int) {
-	return file_store_data_quality_proto_rawDescGZIP(), []int{43}
+	return file_store_data_quality_proto_rawDescGZIP(), []int{44}
 }
 
 // QualityBaseline configures the learned bounds of a BASELINE-mode rule. The
@@ -10197,7 +10255,11 @@ const file_store_data_quality_proto_rawDesc = "" +
 	"\x1cQUALITY_SEVERITY_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18QUALITY_SEVERITY_WARNING\x10\x01\x12\x1a\n" +
 	"\x16QUALITY_SEVERITY_ERROR\x10\x02\x12\x1d\n" +
-	"\x19QUALITY_SEVERITY_CRITICAL\x10\x03*\xd2\x01\n" +
+	"\x19QUALITY_SEVERITY_CRITICAL\x10\x03*\x8e\x01\n" +
+	"\x16QualityRuleEnforcement\x12(\n" +
+	"$QUALITY_RULE_ENFORCEMENT_UNSPECIFIED\x10\x00\x12&\n" +
+	"\"QUALITY_RULE_ENFORCEMENT_WARN_ONLY\x10\x01\x12\"\n" +
+	"\x1eQUALITY_RULE_ENFORCEMENT_BLOCK\x10\x02*\xd2\x01\n" +
 	"\rQualityStatus\x12\x1e\n" +
 	"\x1aQUALITY_STATUS_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13QUALITY_STATUS_PASS\x10\x01\x12\x17\n" +
@@ -10466,250 +10528,251 @@ func file_store_data_quality_proto_rawDescGZIP() []byte {
 	return file_store_data_quality_proto_rawDescData
 }
 
-var file_store_data_quality_proto_enumTypes = make([]protoimpl.EnumInfo, 44)
+var file_store_data_quality_proto_enumTypes = make([]protoimpl.EnumInfo, 45)
 var file_store_data_quality_proto_msgTypes = make([]protoimpl.MessageInfo, 75)
 var file_store_data_quality_proto_goTypes = []any{
 	(QualityRuleType)(0),                    // 0: metaxisdata.store.QualityRuleType
 	(QualityStandardCode)(0),                // 1: metaxisdata.store.QualityStandardCode
 	(QualityDimension)(0),                   // 2: metaxisdata.store.QualityDimension
 	(QualitySeverity)(0),                    // 3: metaxisdata.store.QualitySeverity
-	(QualityStatus)(0),                      // 4: metaxisdata.store.QualityStatus
-	(QualityExecutionTrigger)(0),            // 5: metaxisdata.store.QualityExecutionTrigger
-	(QualityExecutionState)(0),              // 6: metaxisdata.store.QualityExecutionState
-	(QualityIssueStatus)(0),                 // 7: metaxisdata.store.QualityIssueStatus
-	(QualityResolutionReason)(0),            // 8: metaxisdata.store.QualityResolutionReason
-	(QualityRuleState)(0),                   // 9: metaxisdata.store.QualityRuleState
-	(QualityFrequencyTier)(0),               // 10: metaxisdata.store.QualityFrequencyTier
-	(QualityObservedKind)(0),                // 11: metaxisdata.store.QualityObservedKind
-	(QualityThresholdMetric)(0),             // 12: metaxisdata.store.QualityThresholdMetric
-	(QualityThresholdMode)(0),               // 13: metaxisdata.store.QualityThresholdMode
-	(QualityBaselineSensitivity)(0),         // 14: metaxisdata.store.QualityBaselineSensitivity
-	(QualityBaselineDirection)(0),           // 15: metaxisdata.store.QualityBaselineDirection
-	(QualityEmptyBehavior)(0),               // 16: metaxisdata.store.QualityEmptyBehavior
-	(QualityComparison)(0),                  // 17: metaxisdata.store.QualityComparison
-	(QualityFilterOperator)(0),              // 18: metaxisdata.store.QualityFilterOperator
-	(QualityComparisonOperator)(0),          // 19: metaxisdata.store.QualityComparisonOperator
-	(QualitySemanticType)(0),                // 20: metaxisdata.store.QualitySemanticType
-	(QualitySuggestionKind)(0),              // 21: metaxisdata.store.QualitySuggestionKind
-	(QualitySuggestionStatus)(0),            // 22: metaxisdata.store.QualitySuggestionStatus
-	(QualitySuggestionSource)(0),            // 23: metaxisdata.store.QualitySuggestionSource
-	(QualityLabelSource)(0),                 // 24: metaxisdata.store.QualityLabelSource
-	(QualityLabelStatus)(0),                 // 25: metaxisdata.store.QualityLabelStatus
-	(QualityAggregateFunction)(0),           // 26: metaxisdata.store.QualityAggregateFunction
-	(QualityContractCriticality)(0),         // 27: metaxisdata.store.QualityContractCriticality
-	(QualityCoverageProperty)(0),            // 28: metaxisdata.store.QualityCoverageProperty
-	(QualityContractIntentSource)(0),        // 29: metaxisdata.store.QualityContractIntentSource
-	(QualityCoverageSource)(0),              // 30: metaxisdata.store.QualityCoverageSource
-	(QualityAgentSessionState)(0),           // 31: metaxisdata.store.QualityAgentSessionState
-	(QualityAgentSessionMode)(0),            // 32: metaxisdata.store.QualityAgentSessionMode
-	(QualityAgentSessionRole)(0),            // 33: metaxisdata.store.QualityAgentSessionRole
-	(QualityAgentActivityState)(0),          // 34: metaxisdata.store.QualityAgentActivityState
-	(QualityAgentEnrollmentState)(0),        // 35: metaxisdata.store.QualityAgentEnrollmentState
-	(QualityAgentMessageRole)(0),            // 36: metaxisdata.store.QualityAgentMessageRole
-	(QualityAgentMessageAudience)(0),        // 37: metaxisdata.store.QualityAgentMessageAudience
-	(QualityAgentMessageIntent)(0),          // 38: metaxisdata.store.QualityAgentMessageIntent
-	(QualityAgentMessageOrigin)(0),          // 39: metaxisdata.store.QualityAgentMessageOrigin
-	(QualityMemoryKind)(0),                  // 40: metaxisdata.store.QualityMemoryKind
-	(QualityMemoryStatus)(0),                // 41: metaxisdata.store.QualityMemoryStatus
-	(QualityMemorySource)(0),                // 42: metaxisdata.store.QualityMemorySource
-	(QualityContractChangeKind)(0),          // 43: metaxisdata.store.QualityContractChangeKind
-	(*QualityBaseline)(nil),                 // 44: metaxisdata.store.QualityBaseline
-	(*QualityTargetPath)(nil),               // 45: metaxisdata.store.QualityTargetPath
-	(*QualityFilter)(nil),                   // 46: metaxisdata.store.QualityFilter
-	(*QualityFilterClause)(nil),             // 47: metaxisdata.store.QualityFilterClause
-	(*QualityThresholds)(nil),               // 48: metaxisdata.store.QualityThresholds
-	(*QualityThresholdBaseline)(nil),        // 49: metaxisdata.store.QualityThresholdBaseline
-	(*QualityStatusCounts)(nil),             // 50: metaxisdata.store.QualityStatusCounts
-	(*QualityExecutionEvidence)(nil),        // 51: metaxisdata.store.QualityExecutionEvidence
-	(*SegmentObservation)(nil),              // 52: metaxisdata.store.SegmentObservation
-	(*SegmentRecord)(nil),                   // 53: metaxisdata.store.SegmentRecord
-	(*FailureSample)(nil),                   // 54: metaxisdata.store.FailureSample
-	(*ColumnValue)(nil),                     // 55: metaxisdata.store.ColumnValue
-	(*ColumnProfile)(nil),                   // 56: metaxisdata.store.ColumnProfile
-	(*ProfileValue)(nil),                    // 57: metaxisdata.store.ProfileValue
-	(*SemanticLabelEvidence)(nil),           // 58: metaxisdata.store.SemanticLabelEvidence
-	(*QualitySuggestionPayload)(nil),        // 59: metaxisdata.store.QualitySuggestionPayload
-	(*QualitySuggestionQueueSummary)(nil),   // 60: metaxisdata.store.QualitySuggestionQueueSummary
-	(*QualityRuleDraftConfig)(nil),          // 61: metaxisdata.store.QualityRuleDraftConfig
-	(*SemanticLabelSuggestion)(nil),         // 62: metaxisdata.store.SemanticLabelSuggestion
-	(*DataQualityLLMResult)(nil),            // 63: metaxisdata.store.DataQualityLLMResult
-	(*RuleDraftResult)(nil),                 // 64: metaxisdata.store.RuleDraftResult
-	(*ExplanationResult)(nil),               // 65: metaxisdata.store.ExplanationResult
-	(*ExplanationHypothesis)(nil),           // 66: metaxisdata.store.ExplanationHypothesis
-	(*QualityRuleConfig)(nil),               // 67: metaxisdata.store.QualityRuleConfig
-	(*QualityRuleSampling)(nil),             // 68: metaxisdata.store.QualityRuleSampling
-	(*RowCountConfig)(nil),                  // 69: metaxisdata.store.RowCountConfig
-	(*RowCountChangeConfig)(nil),            // 70: metaxisdata.store.RowCountChangeConfig
-	(*NullPercentConfig)(nil),               // 71: metaxisdata.store.NullPercentConfig
-	(*UniqueConfig)(nil),                    // 72: metaxisdata.store.UniqueConfig
-	(*UniqueCombinationConfig)(nil),         // 73: metaxisdata.store.UniqueCombinationConfig
-	(*AcceptedValuesConfig)(nil),            // 74: metaxisdata.store.AcceptedValuesConfig
-	(*AcceptedValuesQuery)(nil),             // 75: metaxisdata.store.AcceptedValuesQuery
-	(*SegmentCheckConfig)(nil),              // 76: metaxisdata.store.SegmentCheckConfig
-	(*RangeConfig)(nil),                     // 77: metaxisdata.store.RangeConfig
-	(*RegexConfig)(nil),                     // 78: metaxisdata.store.RegexConfig
-	(*StringLengthConfig)(nil),              // 79: metaxisdata.store.StringLengthConfig
-	(*ReferentialIntegrityConfig)(nil),      // 80: metaxisdata.store.ReferentialIntegrityConfig
-	(*CrossColumnConfig)(nil),               // 81: metaxisdata.store.CrossColumnConfig
-	(*FreshnessConfig)(nil),                 // 82: metaxisdata.store.FreshnessConfig
-	(*CustomSQLConfig)(nil),                 // 83: metaxisdata.store.CustomSQLConfig
-	(*CelExpressionConfig)(nil),             // 84: metaxisdata.store.CelExpressionConfig
-	(*StandardCodeConfig)(nil),              // 85: metaxisdata.store.StandardCodeConfig
-	(*QualityCodeTableValues)(nil),          // 86: metaxisdata.store.QualityCodeTableValues
-	(*SchemaDriftColumn)(nil),               // 87: metaxisdata.store.SchemaDriftColumn
-	(*SchemaDriftConfig)(nil),               // 88: metaxisdata.store.SchemaDriftConfig
-	(*GroupCheckConfig)(nil),                // 89: metaxisdata.store.GroupCheckConfig
-	(*AggregateConfig)(nil),                 // 90: metaxisdata.store.AggregateConfig
-	(*CrossTableReference)(nil),             // 91: metaxisdata.store.CrossTableReference
-	(*CrossTableConfig)(nil),                // 92: metaxisdata.store.CrossTableConfig
-	(*QualityLLMDiagnostic)(nil),            // 93: metaxisdata.store.QualityLLMDiagnostic
-	(*QualityContractIntentStatement)(nil),  // 94: metaxisdata.store.QualityContractIntentStatement
-	(*QualityContractIntentExemption)(nil),  // 95: metaxisdata.store.QualityContractIntentExemption
-	(*QualityContractIntent)(nil),           // 96: metaxisdata.store.QualityContractIntent
-	(*QualityContractSettings)(nil),         // 97: metaxisdata.store.QualityContractSettings
-	(*QualityContractPlanCoverage)(nil),     // 98: metaxisdata.store.QualityContractPlanCoverage
-	(*QualityContractPlanCadence)(nil),      // 99: metaxisdata.store.QualityContractPlanCadence
-	(*QualityAgentSessionEngineState)(nil),  // 100: metaxisdata.store.QualityAgentSessionEngineState
-	(*QualityAgentSessionContextUsage)(nil), // 101: metaxisdata.store.QualityAgentSessionContextUsage
-	(*QualityAgentSession)(nil),             // 102: metaxisdata.store.QualityAgentSession
-	(*QualityAgentEnrollment)(nil),          // 103: metaxisdata.store.QualityAgentEnrollment
-	(*QualityToolCall)(nil),                 // 104: metaxisdata.store.QualityToolCall
-	(*QualityToolCallList)(nil),             // 105: metaxisdata.store.QualityToolCallList
-	(*QualityAgentMessage)(nil),             // 106: metaxisdata.store.QualityAgentMessage
-	(*QualityMemoryEvidence)(nil),           // 107: metaxisdata.store.QualityMemoryEvidence
-	(*QualityMemoryEvidenceList)(nil),       // 108: metaxisdata.store.QualityMemoryEvidenceList
-	(*QualityContractPlan)(nil),             // 109: metaxisdata.store.QualityContractPlan
-	(*QualityContractSnapshot)(nil),         // 110: metaxisdata.store.QualityContractSnapshot
-	(*QualityContractCheck)(nil),            // 111: metaxisdata.store.QualityContractCheck
-	(*QualityAgentFieldPatch)(nil),          // 112: metaxisdata.store.QualityAgentFieldPatch
-	(*QualityAgentAskQuestionOption)(nil),   // 113: metaxisdata.store.QualityAgentAskQuestionOption
-	(*QualityAgentAskQuestion)(nil),         // 114: metaxisdata.store.QualityAgentAskQuestion
-	(*QualityAgentAskQuestionList)(nil),     // 115: metaxisdata.store.QualityAgentAskQuestionList
-	(*QualityAgentAskAnswer)(nil),           // 116: metaxisdata.store.QualityAgentAskAnswer
-	(*QualityAgentAskAnswerList)(nil),       // 117: metaxisdata.store.QualityAgentAskAnswerList
-	(*QualityAgentRequestChoice)(nil),       // 118: metaxisdata.store.QualityAgentRequestChoice
-	(*timestamppb.Timestamp)(nil),           // 119: google.protobuf.Timestamp
-	(MetaType)(0),                           // 120: metaxisdata.store.MetaType
+	(QualityRuleEnforcement)(0),             // 4: metaxisdata.store.QualityRuleEnforcement
+	(QualityStatus)(0),                      // 5: metaxisdata.store.QualityStatus
+	(QualityExecutionTrigger)(0),            // 6: metaxisdata.store.QualityExecutionTrigger
+	(QualityExecutionState)(0),              // 7: metaxisdata.store.QualityExecutionState
+	(QualityIssueStatus)(0),                 // 8: metaxisdata.store.QualityIssueStatus
+	(QualityResolutionReason)(0),            // 9: metaxisdata.store.QualityResolutionReason
+	(QualityRuleState)(0),                   // 10: metaxisdata.store.QualityRuleState
+	(QualityFrequencyTier)(0),               // 11: metaxisdata.store.QualityFrequencyTier
+	(QualityObservedKind)(0),                // 12: metaxisdata.store.QualityObservedKind
+	(QualityThresholdMetric)(0),             // 13: metaxisdata.store.QualityThresholdMetric
+	(QualityThresholdMode)(0),               // 14: metaxisdata.store.QualityThresholdMode
+	(QualityBaselineSensitivity)(0),         // 15: metaxisdata.store.QualityBaselineSensitivity
+	(QualityBaselineDirection)(0),           // 16: metaxisdata.store.QualityBaselineDirection
+	(QualityEmptyBehavior)(0),               // 17: metaxisdata.store.QualityEmptyBehavior
+	(QualityComparison)(0),                  // 18: metaxisdata.store.QualityComparison
+	(QualityFilterOperator)(0),              // 19: metaxisdata.store.QualityFilterOperator
+	(QualityComparisonOperator)(0),          // 20: metaxisdata.store.QualityComparisonOperator
+	(QualitySemanticType)(0),                // 21: metaxisdata.store.QualitySemanticType
+	(QualitySuggestionKind)(0),              // 22: metaxisdata.store.QualitySuggestionKind
+	(QualitySuggestionStatus)(0),            // 23: metaxisdata.store.QualitySuggestionStatus
+	(QualitySuggestionSource)(0),            // 24: metaxisdata.store.QualitySuggestionSource
+	(QualityLabelSource)(0),                 // 25: metaxisdata.store.QualityLabelSource
+	(QualityLabelStatus)(0),                 // 26: metaxisdata.store.QualityLabelStatus
+	(QualityAggregateFunction)(0),           // 27: metaxisdata.store.QualityAggregateFunction
+	(QualityContractCriticality)(0),         // 28: metaxisdata.store.QualityContractCriticality
+	(QualityCoverageProperty)(0),            // 29: metaxisdata.store.QualityCoverageProperty
+	(QualityContractIntentSource)(0),        // 30: metaxisdata.store.QualityContractIntentSource
+	(QualityCoverageSource)(0),              // 31: metaxisdata.store.QualityCoverageSource
+	(QualityAgentSessionState)(0),           // 32: metaxisdata.store.QualityAgentSessionState
+	(QualityAgentSessionMode)(0),            // 33: metaxisdata.store.QualityAgentSessionMode
+	(QualityAgentSessionRole)(0),            // 34: metaxisdata.store.QualityAgentSessionRole
+	(QualityAgentActivityState)(0),          // 35: metaxisdata.store.QualityAgentActivityState
+	(QualityAgentEnrollmentState)(0),        // 36: metaxisdata.store.QualityAgentEnrollmentState
+	(QualityAgentMessageRole)(0),            // 37: metaxisdata.store.QualityAgentMessageRole
+	(QualityAgentMessageAudience)(0),        // 38: metaxisdata.store.QualityAgentMessageAudience
+	(QualityAgentMessageIntent)(0),          // 39: metaxisdata.store.QualityAgentMessageIntent
+	(QualityAgentMessageOrigin)(0),          // 40: metaxisdata.store.QualityAgentMessageOrigin
+	(QualityMemoryKind)(0),                  // 41: metaxisdata.store.QualityMemoryKind
+	(QualityMemoryStatus)(0),                // 42: metaxisdata.store.QualityMemoryStatus
+	(QualityMemorySource)(0),                // 43: metaxisdata.store.QualityMemorySource
+	(QualityContractChangeKind)(0),          // 44: metaxisdata.store.QualityContractChangeKind
+	(*QualityBaseline)(nil),                 // 45: metaxisdata.store.QualityBaseline
+	(*QualityTargetPath)(nil),               // 46: metaxisdata.store.QualityTargetPath
+	(*QualityFilter)(nil),                   // 47: metaxisdata.store.QualityFilter
+	(*QualityFilterClause)(nil),             // 48: metaxisdata.store.QualityFilterClause
+	(*QualityThresholds)(nil),               // 49: metaxisdata.store.QualityThresholds
+	(*QualityThresholdBaseline)(nil),        // 50: metaxisdata.store.QualityThresholdBaseline
+	(*QualityStatusCounts)(nil),             // 51: metaxisdata.store.QualityStatusCounts
+	(*QualityExecutionEvidence)(nil),        // 52: metaxisdata.store.QualityExecutionEvidence
+	(*SegmentObservation)(nil),              // 53: metaxisdata.store.SegmentObservation
+	(*SegmentRecord)(nil),                   // 54: metaxisdata.store.SegmentRecord
+	(*FailureSample)(nil),                   // 55: metaxisdata.store.FailureSample
+	(*ColumnValue)(nil),                     // 56: metaxisdata.store.ColumnValue
+	(*ColumnProfile)(nil),                   // 57: metaxisdata.store.ColumnProfile
+	(*ProfileValue)(nil),                    // 58: metaxisdata.store.ProfileValue
+	(*SemanticLabelEvidence)(nil),           // 59: metaxisdata.store.SemanticLabelEvidence
+	(*QualitySuggestionPayload)(nil),        // 60: metaxisdata.store.QualitySuggestionPayload
+	(*QualitySuggestionQueueSummary)(nil),   // 61: metaxisdata.store.QualitySuggestionQueueSummary
+	(*QualityRuleDraftConfig)(nil),          // 62: metaxisdata.store.QualityRuleDraftConfig
+	(*SemanticLabelSuggestion)(nil),         // 63: metaxisdata.store.SemanticLabelSuggestion
+	(*DataQualityLLMResult)(nil),            // 64: metaxisdata.store.DataQualityLLMResult
+	(*RuleDraftResult)(nil),                 // 65: metaxisdata.store.RuleDraftResult
+	(*ExplanationResult)(nil),               // 66: metaxisdata.store.ExplanationResult
+	(*ExplanationHypothesis)(nil),           // 67: metaxisdata.store.ExplanationHypothesis
+	(*QualityRuleConfig)(nil),               // 68: metaxisdata.store.QualityRuleConfig
+	(*QualityRuleSampling)(nil),             // 69: metaxisdata.store.QualityRuleSampling
+	(*RowCountConfig)(nil),                  // 70: metaxisdata.store.RowCountConfig
+	(*RowCountChangeConfig)(nil),            // 71: metaxisdata.store.RowCountChangeConfig
+	(*NullPercentConfig)(nil),               // 72: metaxisdata.store.NullPercentConfig
+	(*UniqueConfig)(nil),                    // 73: metaxisdata.store.UniqueConfig
+	(*UniqueCombinationConfig)(nil),         // 74: metaxisdata.store.UniqueCombinationConfig
+	(*AcceptedValuesConfig)(nil),            // 75: metaxisdata.store.AcceptedValuesConfig
+	(*AcceptedValuesQuery)(nil),             // 76: metaxisdata.store.AcceptedValuesQuery
+	(*SegmentCheckConfig)(nil),              // 77: metaxisdata.store.SegmentCheckConfig
+	(*RangeConfig)(nil),                     // 78: metaxisdata.store.RangeConfig
+	(*RegexConfig)(nil),                     // 79: metaxisdata.store.RegexConfig
+	(*StringLengthConfig)(nil),              // 80: metaxisdata.store.StringLengthConfig
+	(*ReferentialIntegrityConfig)(nil),      // 81: metaxisdata.store.ReferentialIntegrityConfig
+	(*CrossColumnConfig)(nil),               // 82: metaxisdata.store.CrossColumnConfig
+	(*FreshnessConfig)(nil),                 // 83: metaxisdata.store.FreshnessConfig
+	(*CustomSQLConfig)(nil),                 // 84: metaxisdata.store.CustomSQLConfig
+	(*CelExpressionConfig)(nil),             // 85: metaxisdata.store.CelExpressionConfig
+	(*StandardCodeConfig)(nil),              // 86: metaxisdata.store.StandardCodeConfig
+	(*QualityCodeTableValues)(nil),          // 87: metaxisdata.store.QualityCodeTableValues
+	(*SchemaDriftColumn)(nil),               // 88: metaxisdata.store.SchemaDriftColumn
+	(*SchemaDriftConfig)(nil),               // 89: metaxisdata.store.SchemaDriftConfig
+	(*GroupCheckConfig)(nil),                // 90: metaxisdata.store.GroupCheckConfig
+	(*AggregateConfig)(nil),                 // 91: metaxisdata.store.AggregateConfig
+	(*CrossTableReference)(nil),             // 92: metaxisdata.store.CrossTableReference
+	(*CrossTableConfig)(nil),                // 93: metaxisdata.store.CrossTableConfig
+	(*QualityLLMDiagnostic)(nil),            // 94: metaxisdata.store.QualityLLMDiagnostic
+	(*QualityContractIntentStatement)(nil),  // 95: metaxisdata.store.QualityContractIntentStatement
+	(*QualityContractIntentExemption)(nil),  // 96: metaxisdata.store.QualityContractIntentExemption
+	(*QualityContractIntent)(nil),           // 97: metaxisdata.store.QualityContractIntent
+	(*QualityContractSettings)(nil),         // 98: metaxisdata.store.QualityContractSettings
+	(*QualityContractPlanCoverage)(nil),     // 99: metaxisdata.store.QualityContractPlanCoverage
+	(*QualityContractPlanCadence)(nil),      // 100: metaxisdata.store.QualityContractPlanCadence
+	(*QualityAgentSessionEngineState)(nil),  // 101: metaxisdata.store.QualityAgentSessionEngineState
+	(*QualityAgentSessionContextUsage)(nil), // 102: metaxisdata.store.QualityAgentSessionContextUsage
+	(*QualityAgentSession)(nil),             // 103: metaxisdata.store.QualityAgentSession
+	(*QualityAgentEnrollment)(nil),          // 104: metaxisdata.store.QualityAgentEnrollment
+	(*QualityToolCall)(nil),                 // 105: metaxisdata.store.QualityToolCall
+	(*QualityToolCallList)(nil),             // 106: metaxisdata.store.QualityToolCallList
+	(*QualityAgentMessage)(nil),             // 107: metaxisdata.store.QualityAgentMessage
+	(*QualityMemoryEvidence)(nil),           // 108: metaxisdata.store.QualityMemoryEvidence
+	(*QualityMemoryEvidenceList)(nil),       // 109: metaxisdata.store.QualityMemoryEvidenceList
+	(*QualityContractPlan)(nil),             // 110: metaxisdata.store.QualityContractPlan
+	(*QualityContractSnapshot)(nil),         // 111: metaxisdata.store.QualityContractSnapshot
+	(*QualityContractCheck)(nil),            // 112: metaxisdata.store.QualityContractCheck
+	(*QualityAgentFieldPatch)(nil),          // 113: metaxisdata.store.QualityAgentFieldPatch
+	(*QualityAgentAskQuestionOption)(nil),   // 114: metaxisdata.store.QualityAgentAskQuestionOption
+	(*QualityAgentAskQuestion)(nil),         // 115: metaxisdata.store.QualityAgentAskQuestion
+	(*QualityAgentAskQuestionList)(nil),     // 116: metaxisdata.store.QualityAgentAskQuestionList
+	(*QualityAgentAskAnswer)(nil),           // 117: metaxisdata.store.QualityAgentAskAnswer
+	(*QualityAgentAskAnswerList)(nil),       // 118: metaxisdata.store.QualityAgentAskAnswerList
+	(*QualityAgentRequestChoice)(nil),       // 119: metaxisdata.store.QualityAgentRequestChoice
+	(*timestamppb.Timestamp)(nil),           // 120: google.protobuf.Timestamp
+	(MetaType)(0),                           // 121: metaxisdata.store.MetaType
 }
 var file_store_data_quality_proto_depIdxs = []int32{
-	14,  // 0: metaxisdata.store.QualityBaseline.sensitivity:type_name -> metaxisdata.store.QualityBaselineSensitivity
-	15,  // 1: metaxisdata.store.QualityBaseline.direction:type_name -> metaxisdata.store.QualityBaselineDirection
-	47,  // 2: metaxisdata.store.QualityFilter.clauses:type_name -> metaxisdata.store.QualityFilterClause
-	18,  // 3: metaxisdata.store.QualityFilterClause.op:type_name -> metaxisdata.store.QualityFilterOperator
-	17,  // 4: metaxisdata.store.QualityThresholds.comparison:type_name -> metaxisdata.store.QualityComparison
-	16,  // 5: metaxisdata.store.QualityThresholds.on_empty:type_name -> metaxisdata.store.QualityEmptyBehavior
-	49,  // 6: metaxisdata.store.QualityThresholds.baseline:type_name -> metaxisdata.store.QualityThresholdBaseline
-	14,  // 7: metaxisdata.store.QualityThresholdBaseline.sensitivity:type_name -> metaxisdata.store.QualityBaselineSensitivity
-	15,  // 8: metaxisdata.store.QualityThresholdBaseline.direction:type_name -> metaxisdata.store.QualityBaselineDirection
-	54,  // 9: metaxisdata.store.QualityExecutionEvidence.samples:type_name -> metaxisdata.store.FailureSample
-	54,  // 10: metaxisdata.store.QualityExecutionEvidence.passing_samples:type_name -> metaxisdata.store.FailureSample
-	52,  // 11: metaxisdata.store.QualityExecutionEvidence.segments:type_name -> metaxisdata.store.SegmentObservation
-	53,  // 12: metaxisdata.store.SegmentObservation.observed:type_name -> metaxisdata.store.SegmentRecord
-	53,  // 13: metaxisdata.store.SegmentObservation.new_segments:type_name -> metaxisdata.store.SegmentRecord
-	53,  // 14: metaxisdata.store.SegmentObservation.disappeared:type_name -> metaxisdata.store.SegmentRecord
-	119, // 15: metaxisdata.store.SegmentRecord.last_seen:type_name -> google.protobuf.Timestamp
-	55,  // 16: metaxisdata.store.FailureSample.columns:type_name -> metaxisdata.store.ColumnValue
-	57,  // 17: metaxisdata.store.ColumnProfile.top_values:type_name -> metaxisdata.store.ProfileValue
-	61,  // 18: metaxisdata.store.QualitySuggestionPayload.rule:type_name -> metaxisdata.store.QualityRuleDraftConfig
-	62,  // 19: metaxisdata.store.QualitySuggestionPayload.label:type_name -> metaxisdata.store.SemanticLabelSuggestion
-	67,  // 20: metaxisdata.store.QualityRuleDraftConfig.config:type_name -> metaxisdata.store.QualityRuleConfig
+	15,  // 0: metaxisdata.store.QualityBaseline.sensitivity:type_name -> metaxisdata.store.QualityBaselineSensitivity
+	16,  // 1: metaxisdata.store.QualityBaseline.direction:type_name -> metaxisdata.store.QualityBaselineDirection
+	48,  // 2: metaxisdata.store.QualityFilter.clauses:type_name -> metaxisdata.store.QualityFilterClause
+	19,  // 3: metaxisdata.store.QualityFilterClause.op:type_name -> metaxisdata.store.QualityFilterOperator
+	18,  // 4: metaxisdata.store.QualityThresholds.comparison:type_name -> metaxisdata.store.QualityComparison
+	17,  // 5: metaxisdata.store.QualityThresholds.on_empty:type_name -> metaxisdata.store.QualityEmptyBehavior
+	50,  // 6: metaxisdata.store.QualityThresholds.baseline:type_name -> metaxisdata.store.QualityThresholdBaseline
+	15,  // 7: metaxisdata.store.QualityThresholdBaseline.sensitivity:type_name -> metaxisdata.store.QualityBaselineSensitivity
+	16,  // 8: metaxisdata.store.QualityThresholdBaseline.direction:type_name -> metaxisdata.store.QualityBaselineDirection
+	55,  // 9: metaxisdata.store.QualityExecutionEvidence.samples:type_name -> metaxisdata.store.FailureSample
+	55,  // 10: metaxisdata.store.QualityExecutionEvidence.passing_samples:type_name -> metaxisdata.store.FailureSample
+	53,  // 11: metaxisdata.store.QualityExecutionEvidence.segments:type_name -> metaxisdata.store.SegmentObservation
+	54,  // 12: metaxisdata.store.SegmentObservation.observed:type_name -> metaxisdata.store.SegmentRecord
+	54,  // 13: metaxisdata.store.SegmentObservation.new_segments:type_name -> metaxisdata.store.SegmentRecord
+	54,  // 14: metaxisdata.store.SegmentObservation.disappeared:type_name -> metaxisdata.store.SegmentRecord
+	120, // 15: metaxisdata.store.SegmentRecord.last_seen:type_name -> google.protobuf.Timestamp
+	56,  // 16: metaxisdata.store.FailureSample.columns:type_name -> metaxisdata.store.ColumnValue
+	58,  // 17: metaxisdata.store.ColumnProfile.top_values:type_name -> metaxisdata.store.ProfileValue
+	62,  // 18: metaxisdata.store.QualitySuggestionPayload.rule:type_name -> metaxisdata.store.QualityRuleDraftConfig
+	63,  // 19: metaxisdata.store.QualitySuggestionPayload.label:type_name -> metaxisdata.store.SemanticLabelSuggestion
+	68,  // 20: metaxisdata.store.QualityRuleDraftConfig.config:type_name -> metaxisdata.store.QualityRuleConfig
 	3,   // 21: metaxisdata.store.QualityRuleDraftConfig.severity:type_name -> metaxisdata.store.QualitySeverity
-	20,  // 22: metaxisdata.store.SemanticLabelSuggestion.label:type_name -> metaxisdata.store.QualitySemanticType
-	58,  // 23: metaxisdata.store.SemanticLabelSuggestion.evidence:type_name -> metaxisdata.store.SemanticLabelEvidence
+	21,  // 22: metaxisdata.store.SemanticLabelSuggestion.label:type_name -> metaxisdata.store.QualitySemanticType
+	59,  // 23: metaxisdata.store.SemanticLabelSuggestion.evidence:type_name -> metaxisdata.store.SemanticLabelEvidence
 	0,   // 24: metaxisdata.store.SemanticLabelSuggestion.suggested_rule_types:type_name -> metaxisdata.store.QualityRuleType
-	64,  // 25: metaxisdata.store.DataQualityLLMResult.rule_draft:type_name -> metaxisdata.store.RuleDraftResult
-	65,  // 26: metaxisdata.store.DataQualityLLMResult.explanation:type_name -> metaxisdata.store.ExplanationResult
-	61,  // 27: metaxisdata.store.RuleDraftResult.suggestions:type_name -> metaxisdata.store.QualityRuleDraftConfig
-	66,  // 28: metaxisdata.store.ExplanationResult.hypotheses:type_name -> metaxisdata.store.ExplanationHypothesis
-	69,  // 29: metaxisdata.store.QualityRuleConfig.row_count:type_name -> metaxisdata.store.RowCountConfig
-	70,  // 30: metaxisdata.store.QualityRuleConfig.row_count_change:type_name -> metaxisdata.store.RowCountChangeConfig
-	71,  // 31: metaxisdata.store.QualityRuleConfig.null_percent:type_name -> metaxisdata.store.NullPercentConfig
-	72,  // 32: metaxisdata.store.QualityRuleConfig.unique:type_name -> metaxisdata.store.UniqueConfig
-	73,  // 33: metaxisdata.store.QualityRuleConfig.unique_combination:type_name -> metaxisdata.store.UniqueCombinationConfig
-	74,  // 34: metaxisdata.store.QualityRuleConfig.accepted_values:type_name -> metaxisdata.store.AcceptedValuesConfig
-	77,  // 35: metaxisdata.store.QualityRuleConfig.range:type_name -> metaxisdata.store.RangeConfig
-	78,  // 36: metaxisdata.store.QualityRuleConfig.regex:type_name -> metaxisdata.store.RegexConfig
-	79,  // 37: metaxisdata.store.QualityRuleConfig.string_length:type_name -> metaxisdata.store.StringLengthConfig
-	80,  // 38: metaxisdata.store.QualityRuleConfig.referential_integrity:type_name -> metaxisdata.store.ReferentialIntegrityConfig
-	81,  // 39: metaxisdata.store.QualityRuleConfig.cross_column:type_name -> metaxisdata.store.CrossColumnConfig
-	82,  // 40: metaxisdata.store.QualityRuleConfig.freshness:type_name -> metaxisdata.store.FreshnessConfig
-	83,  // 41: metaxisdata.store.QualityRuleConfig.custom_sql:type_name -> metaxisdata.store.CustomSQLConfig
-	84,  // 42: metaxisdata.store.QualityRuleConfig.cel_expression:type_name -> metaxisdata.store.CelExpressionConfig
-	88,  // 43: metaxisdata.store.QualityRuleConfig.schema_drift:type_name -> metaxisdata.store.SchemaDriftConfig
-	89,  // 44: metaxisdata.store.QualityRuleConfig.group_check:type_name -> metaxisdata.store.GroupCheckConfig
-	90,  // 45: metaxisdata.store.QualityRuleConfig.aggregate:type_name -> metaxisdata.store.AggregateConfig
-	92,  // 46: metaxisdata.store.QualityRuleConfig.cross_table:type_name -> metaxisdata.store.CrossTableConfig
-	85,  // 47: metaxisdata.store.QualityRuleConfig.standard_code:type_name -> metaxisdata.store.StandardCodeConfig
-	76,  // 48: metaxisdata.store.QualityRuleConfig.segment_check:type_name -> metaxisdata.store.SegmentCheckConfig
-	12,  // 49: metaxisdata.store.QualityRuleConfig.threshold_metric:type_name -> metaxisdata.store.QualityThresholdMetric
-	46,  // 50: metaxisdata.store.QualityRuleConfig.filter:type_name -> metaxisdata.store.QualityFilter
-	16,  // 51: metaxisdata.store.QualityRuleConfig.on_empty:type_name -> metaxisdata.store.QualityEmptyBehavior
-	68,  // 52: metaxisdata.store.QualityRuleConfig.sampling:type_name -> metaxisdata.store.QualityRuleSampling
-	13,  // 53: metaxisdata.store.QualityRuleConfig.threshold_mode:type_name -> metaxisdata.store.QualityThresholdMode
-	44,  // 54: metaxisdata.store.QualityRuleConfig.baseline:type_name -> metaxisdata.store.QualityBaseline
-	75,  // 55: metaxisdata.store.AcceptedValuesConfig.query:type_name -> metaxisdata.store.AcceptedValuesQuery
-	19,  // 56: metaxisdata.store.CrossColumnConfig.op:type_name -> metaxisdata.store.QualityComparisonOperator
+	65,  // 25: metaxisdata.store.DataQualityLLMResult.rule_draft:type_name -> metaxisdata.store.RuleDraftResult
+	66,  // 26: metaxisdata.store.DataQualityLLMResult.explanation:type_name -> metaxisdata.store.ExplanationResult
+	62,  // 27: metaxisdata.store.RuleDraftResult.suggestions:type_name -> metaxisdata.store.QualityRuleDraftConfig
+	67,  // 28: metaxisdata.store.ExplanationResult.hypotheses:type_name -> metaxisdata.store.ExplanationHypothesis
+	70,  // 29: metaxisdata.store.QualityRuleConfig.row_count:type_name -> metaxisdata.store.RowCountConfig
+	71,  // 30: metaxisdata.store.QualityRuleConfig.row_count_change:type_name -> metaxisdata.store.RowCountChangeConfig
+	72,  // 31: metaxisdata.store.QualityRuleConfig.null_percent:type_name -> metaxisdata.store.NullPercentConfig
+	73,  // 32: metaxisdata.store.QualityRuleConfig.unique:type_name -> metaxisdata.store.UniqueConfig
+	74,  // 33: metaxisdata.store.QualityRuleConfig.unique_combination:type_name -> metaxisdata.store.UniqueCombinationConfig
+	75,  // 34: metaxisdata.store.QualityRuleConfig.accepted_values:type_name -> metaxisdata.store.AcceptedValuesConfig
+	78,  // 35: metaxisdata.store.QualityRuleConfig.range:type_name -> metaxisdata.store.RangeConfig
+	79,  // 36: metaxisdata.store.QualityRuleConfig.regex:type_name -> metaxisdata.store.RegexConfig
+	80,  // 37: metaxisdata.store.QualityRuleConfig.string_length:type_name -> metaxisdata.store.StringLengthConfig
+	81,  // 38: metaxisdata.store.QualityRuleConfig.referential_integrity:type_name -> metaxisdata.store.ReferentialIntegrityConfig
+	82,  // 39: metaxisdata.store.QualityRuleConfig.cross_column:type_name -> metaxisdata.store.CrossColumnConfig
+	83,  // 40: metaxisdata.store.QualityRuleConfig.freshness:type_name -> metaxisdata.store.FreshnessConfig
+	84,  // 41: metaxisdata.store.QualityRuleConfig.custom_sql:type_name -> metaxisdata.store.CustomSQLConfig
+	85,  // 42: metaxisdata.store.QualityRuleConfig.cel_expression:type_name -> metaxisdata.store.CelExpressionConfig
+	89,  // 43: metaxisdata.store.QualityRuleConfig.schema_drift:type_name -> metaxisdata.store.SchemaDriftConfig
+	90,  // 44: metaxisdata.store.QualityRuleConfig.group_check:type_name -> metaxisdata.store.GroupCheckConfig
+	91,  // 45: metaxisdata.store.QualityRuleConfig.aggregate:type_name -> metaxisdata.store.AggregateConfig
+	93,  // 46: metaxisdata.store.QualityRuleConfig.cross_table:type_name -> metaxisdata.store.CrossTableConfig
+	86,  // 47: metaxisdata.store.QualityRuleConfig.standard_code:type_name -> metaxisdata.store.StandardCodeConfig
+	77,  // 48: metaxisdata.store.QualityRuleConfig.segment_check:type_name -> metaxisdata.store.SegmentCheckConfig
+	13,  // 49: metaxisdata.store.QualityRuleConfig.threshold_metric:type_name -> metaxisdata.store.QualityThresholdMetric
+	47,  // 50: metaxisdata.store.QualityRuleConfig.filter:type_name -> metaxisdata.store.QualityFilter
+	17,  // 51: metaxisdata.store.QualityRuleConfig.on_empty:type_name -> metaxisdata.store.QualityEmptyBehavior
+	69,  // 52: metaxisdata.store.QualityRuleConfig.sampling:type_name -> metaxisdata.store.QualityRuleSampling
+	14,  // 53: metaxisdata.store.QualityRuleConfig.threshold_mode:type_name -> metaxisdata.store.QualityThresholdMode
+	45,  // 54: metaxisdata.store.QualityRuleConfig.baseline:type_name -> metaxisdata.store.QualityBaseline
+	76,  // 55: metaxisdata.store.AcceptedValuesConfig.query:type_name -> metaxisdata.store.AcceptedValuesQuery
+	20,  // 56: metaxisdata.store.CrossColumnConfig.op:type_name -> metaxisdata.store.QualityComparisonOperator
 	1,   // 57: metaxisdata.store.StandardCodeConfig.standard:type_name -> metaxisdata.store.QualityStandardCode
-	87,  // 58: metaxisdata.store.SchemaDriftConfig.expected_columns:type_name -> metaxisdata.store.SchemaDriftColumn
-	26,  // 59: metaxisdata.store.AggregateConfig.function:type_name -> metaxisdata.store.QualityAggregateFunction
-	120, // 60: metaxisdata.store.CrossTableReference.meta_type:type_name -> metaxisdata.store.MetaType
-	45,  // 61: metaxisdata.store.CrossTableReference.path:type_name -> metaxisdata.store.QualityTargetPath
-	26,  // 62: metaxisdata.store.CrossTableConfig.left_function:type_name -> metaxisdata.store.QualityAggregateFunction
-	26,  // 63: metaxisdata.store.CrossTableConfig.right_function:type_name -> metaxisdata.store.QualityAggregateFunction
-	91,  // 64: metaxisdata.store.CrossTableConfig.reference:type_name -> metaxisdata.store.CrossTableReference
-	46,  // 65: metaxisdata.store.CrossTableConfig.right_filter:type_name -> metaxisdata.store.QualityFilter
-	28,  // 66: metaxisdata.store.QualityContractIntentStatement.property:type_name -> metaxisdata.store.QualityCoverageProperty
-	28,  // 67: metaxisdata.store.QualityContractIntentExemption.property:type_name -> metaxisdata.store.QualityCoverageProperty
-	27,  // 68: metaxisdata.store.QualityContractIntent.criticality:type_name -> metaxisdata.store.QualityContractCriticality
-	94,  // 69: metaxisdata.store.QualityContractIntent.statements:type_name -> metaxisdata.store.QualityContractIntentStatement
-	95,  // 70: metaxisdata.store.QualityContractIntent.exemptions:type_name -> metaxisdata.store.QualityContractIntentExemption
-	29,  // 71: metaxisdata.store.QualityContractIntent.source:type_name -> metaxisdata.store.QualityContractIntentSource
-	46,  // 72: metaxisdata.store.QualityContractSettings.filter:type_name -> metaxisdata.store.QualityFilter
+	88,  // 58: metaxisdata.store.SchemaDriftConfig.expected_columns:type_name -> metaxisdata.store.SchemaDriftColumn
+	27,  // 59: metaxisdata.store.AggregateConfig.function:type_name -> metaxisdata.store.QualityAggregateFunction
+	121, // 60: metaxisdata.store.CrossTableReference.meta_type:type_name -> metaxisdata.store.MetaType
+	46,  // 61: metaxisdata.store.CrossTableReference.path:type_name -> metaxisdata.store.QualityTargetPath
+	27,  // 62: metaxisdata.store.CrossTableConfig.left_function:type_name -> metaxisdata.store.QualityAggregateFunction
+	27,  // 63: metaxisdata.store.CrossTableConfig.right_function:type_name -> metaxisdata.store.QualityAggregateFunction
+	92,  // 64: metaxisdata.store.CrossTableConfig.reference:type_name -> metaxisdata.store.CrossTableReference
+	47,  // 65: metaxisdata.store.CrossTableConfig.right_filter:type_name -> metaxisdata.store.QualityFilter
+	29,  // 66: metaxisdata.store.QualityContractIntentStatement.property:type_name -> metaxisdata.store.QualityCoverageProperty
+	29,  // 67: metaxisdata.store.QualityContractIntentExemption.property:type_name -> metaxisdata.store.QualityCoverageProperty
+	28,  // 68: metaxisdata.store.QualityContractIntent.criticality:type_name -> metaxisdata.store.QualityContractCriticality
+	95,  // 69: metaxisdata.store.QualityContractIntent.statements:type_name -> metaxisdata.store.QualityContractIntentStatement
+	96,  // 70: metaxisdata.store.QualityContractIntent.exemptions:type_name -> metaxisdata.store.QualityContractIntentExemption
+	30,  // 71: metaxisdata.store.QualityContractIntent.source:type_name -> metaxisdata.store.QualityContractIntentSource
+	47,  // 72: metaxisdata.store.QualityContractSettings.filter:type_name -> metaxisdata.store.QualityFilter
 	3,   // 73: metaxisdata.store.QualityContractSettings.default_severity:type_name -> metaxisdata.store.QualitySeverity
-	96,  // 74: metaxisdata.store.QualityContractSettings.intent:type_name -> metaxisdata.store.QualityContractIntent
-	28,  // 75: metaxisdata.store.QualityContractPlanCoverage.property:type_name -> metaxisdata.store.QualityCoverageProperty
-	30,  // 76: metaxisdata.store.QualityContractPlanCoverage.source:type_name -> metaxisdata.store.QualityCoverageSource
-	119, // 77: metaxisdata.store.QualityAgentSessionContextUsage.measured_at:type_name -> google.protobuf.Timestamp
-	31,  // 78: metaxisdata.store.QualityAgentSession.state:type_name -> metaxisdata.store.QualityAgentSessionState
-	100, // 79: metaxisdata.store.QualityAgentSession.engine_state:type_name -> metaxisdata.store.QualityAgentSessionEngineState
-	119, // 80: metaxisdata.store.QualityAgentSession.next_wake_at:type_name -> google.protobuf.Timestamp
-	119, // 81: metaxisdata.store.QualityAgentSession.lease_until:type_name -> google.protobuf.Timestamp
-	119, // 82: metaxisdata.store.QualityAgentSession.created_at:type_name -> google.protobuf.Timestamp
-	119, // 83: metaxisdata.store.QualityAgentSession.updated_at:type_name -> google.protobuf.Timestamp
-	119, // 84: metaxisdata.store.QualityAgentSession.archived_at:type_name -> google.protobuf.Timestamp
-	32,  // 85: metaxisdata.store.QualityAgentSession.mode:type_name -> metaxisdata.store.QualityAgentSessionMode
-	101, // 86: metaxisdata.store.QualityAgentSession.context_usage:type_name -> metaxisdata.store.QualityAgentSessionContextUsage
-	33,  // 87: metaxisdata.store.QualityAgentSession.role:type_name -> metaxisdata.store.QualityAgentSessionRole
-	119, // 88: metaxisdata.store.QualityAgentSession.last_reviewed_at:type_name -> google.protobuf.Timestamp
-	34,  // 89: metaxisdata.store.QualityAgentSession.activity_state:type_name -> metaxisdata.store.QualityAgentActivityState
-	119, // 90: metaxisdata.store.QualityAgentSession.activity_at:type_name -> google.protobuf.Timestamp
-	35,  // 91: metaxisdata.store.QualityAgentEnrollment.state:type_name -> metaxisdata.store.QualityAgentEnrollmentState
-	32,  // 92: metaxisdata.store.QualityAgentEnrollment.mode:type_name -> metaxisdata.store.QualityAgentSessionMode
-	119, // 93: metaxisdata.store.QualityAgentEnrollment.last_triaged_at:type_name -> google.protobuf.Timestamp
-	119, // 94: metaxisdata.store.QualityAgentEnrollment.next_review_at:type_name -> google.protobuf.Timestamp
-	119, // 95: metaxisdata.store.QualityAgentEnrollment.discovered_at:type_name -> google.protobuf.Timestamp
-	119, // 96: metaxisdata.store.QualityAgentEnrollment.last_seen_at:type_name -> google.protobuf.Timestamp
-	119, // 97: metaxisdata.store.QualityAgentEnrollment.created_at:type_name -> google.protobuf.Timestamp
-	119, // 98: metaxisdata.store.QualityAgentEnrollment.updated_at:type_name -> google.protobuf.Timestamp
-	104, // 99: metaxisdata.store.QualityToolCallList.tool_calls:type_name -> metaxisdata.store.QualityToolCall
-	36,  // 100: metaxisdata.store.QualityAgentMessage.role:type_name -> metaxisdata.store.QualityAgentMessageRole
-	39,  // 101: metaxisdata.store.QualityAgentMessage.origin:type_name -> metaxisdata.store.QualityAgentMessageOrigin
-	105, // 102: metaxisdata.store.QualityAgentMessage.tool_calls:type_name -> metaxisdata.store.QualityToolCallList
-	119, // 103: metaxisdata.store.QualityAgentMessage.created_at:type_name -> google.protobuf.Timestamp
-	38,  // 104: metaxisdata.store.QualityAgentMessage.intent:type_name -> metaxisdata.store.QualityAgentMessageIntent
-	37,  // 105: metaxisdata.store.QualityAgentMessage.audience:type_name -> metaxisdata.store.QualityAgentMessageAudience
-	107, // 106: metaxisdata.store.QualityMemoryEvidenceList.evidence:type_name -> metaxisdata.store.QualityMemoryEvidence
-	98,  // 107: metaxisdata.store.QualityContractPlan.coverage:type_name -> metaxisdata.store.QualityContractPlanCoverage
-	99,  // 108: metaxisdata.store.QualityContractPlan.cadence:type_name -> metaxisdata.store.QualityContractPlanCadence
-	97,  // 109: metaxisdata.store.QualityContractSnapshot.settings:type_name -> metaxisdata.store.QualityContractSettings
-	111, // 110: metaxisdata.store.QualityContractSnapshot.checks:type_name -> metaxisdata.store.QualityContractCheck
-	109, // 111: metaxisdata.store.QualityContractSnapshot.plan:type_name -> metaxisdata.store.QualityContractPlan
+	97,  // 74: metaxisdata.store.QualityContractSettings.intent:type_name -> metaxisdata.store.QualityContractIntent
+	29,  // 75: metaxisdata.store.QualityContractPlanCoverage.property:type_name -> metaxisdata.store.QualityCoverageProperty
+	31,  // 76: metaxisdata.store.QualityContractPlanCoverage.source:type_name -> metaxisdata.store.QualityCoverageSource
+	120, // 77: metaxisdata.store.QualityAgentSessionContextUsage.measured_at:type_name -> google.protobuf.Timestamp
+	32,  // 78: metaxisdata.store.QualityAgentSession.state:type_name -> metaxisdata.store.QualityAgentSessionState
+	101, // 79: metaxisdata.store.QualityAgentSession.engine_state:type_name -> metaxisdata.store.QualityAgentSessionEngineState
+	120, // 80: metaxisdata.store.QualityAgentSession.next_wake_at:type_name -> google.protobuf.Timestamp
+	120, // 81: metaxisdata.store.QualityAgentSession.lease_until:type_name -> google.protobuf.Timestamp
+	120, // 82: metaxisdata.store.QualityAgentSession.created_at:type_name -> google.protobuf.Timestamp
+	120, // 83: metaxisdata.store.QualityAgentSession.updated_at:type_name -> google.protobuf.Timestamp
+	120, // 84: metaxisdata.store.QualityAgentSession.archived_at:type_name -> google.protobuf.Timestamp
+	33,  // 85: metaxisdata.store.QualityAgentSession.mode:type_name -> metaxisdata.store.QualityAgentSessionMode
+	102, // 86: metaxisdata.store.QualityAgentSession.context_usage:type_name -> metaxisdata.store.QualityAgentSessionContextUsage
+	34,  // 87: metaxisdata.store.QualityAgentSession.role:type_name -> metaxisdata.store.QualityAgentSessionRole
+	120, // 88: metaxisdata.store.QualityAgentSession.last_reviewed_at:type_name -> google.protobuf.Timestamp
+	35,  // 89: metaxisdata.store.QualityAgentSession.activity_state:type_name -> metaxisdata.store.QualityAgentActivityState
+	120, // 90: metaxisdata.store.QualityAgentSession.activity_at:type_name -> google.protobuf.Timestamp
+	36,  // 91: metaxisdata.store.QualityAgentEnrollment.state:type_name -> metaxisdata.store.QualityAgentEnrollmentState
+	33,  // 92: metaxisdata.store.QualityAgentEnrollment.mode:type_name -> metaxisdata.store.QualityAgentSessionMode
+	120, // 93: metaxisdata.store.QualityAgentEnrollment.last_triaged_at:type_name -> google.protobuf.Timestamp
+	120, // 94: metaxisdata.store.QualityAgentEnrollment.next_review_at:type_name -> google.protobuf.Timestamp
+	120, // 95: metaxisdata.store.QualityAgentEnrollment.discovered_at:type_name -> google.protobuf.Timestamp
+	120, // 96: metaxisdata.store.QualityAgentEnrollment.last_seen_at:type_name -> google.protobuf.Timestamp
+	120, // 97: metaxisdata.store.QualityAgentEnrollment.created_at:type_name -> google.protobuf.Timestamp
+	120, // 98: metaxisdata.store.QualityAgentEnrollment.updated_at:type_name -> google.protobuf.Timestamp
+	105, // 99: metaxisdata.store.QualityToolCallList.tool_calls:type_name -> metaxisdata.store.QualityToolCall
+	37,  // 100: metaxisdata.store.QualityAgentMessage.role:type_name -> metaxisdata.store.QualityAgentMessageRole
+	40,  // 101: metaxisdata.store.QualityAgentMessage.origin:type_name -> metaxisdata.store.QualityAgentMessageOrigin
+	106, // 102: metaxisdata.store.QualityAgentMessage.tool_calls:type_name -> metaxisdata.store.QualityToolCallList
+	120, // 103: metaxisdata.store.QualityAgentMessage.created_at:type_name -> google.protobuf.Timestamp
+	39,  // 104: metaxisdata.store.QualityAgentMessage.intent:type_name -> metaxisdata.store.QualityAgentMessageIntent
+	38,  // 105: metaxisdata.store.QualityAgentMessage.audience:type_name -> metaxisdata.store.QualityAgentMessageAudience
+	108, // 106: metaxisdata.store.QualityMemoryEvidenceList.evidence:type_name -> metaxisdata.store.QualityMemoryEvidence
+	99,  // 107: metaxisdata.store.QualityContractPlan.coverage:type_name -> metaxisdata.store.QualityContractPlanCoverage
+	100, // 108: metaxisdata.store.QualityContractPlan.cadence:type_name -> metaxisdata.store.QualityContractPlanCadence
+	98,  // 109: metaxisdata.store.QualityContractSnapshot.settings:type_name -> metaxisdata.store.QualityContractSettings
+	112, // 110: metaxisdata.store.QualityContractSnapshot.checks:type_name -> metaxisdata.store.QualityContractCheck
+	110, // 111: metaxisdata.store.QualityContractSnapshot.plan:type_name -> metaxisdata.store.QualityContractPlan
 	0,   // 112: metaxisdata.store.QualityContractCheck.rule_type:type_name -> metaxisdata.store.QualityRuleType
 	3,   // 113: metaxisdata.store.QualityContractCheck.severity:type_name -> metaxisdata.store.QualitySeverity
-	113, // 114: metaxisdata.store.QualityAgentAskQuestion.options:type_name -> metaxisdata.store.QualityAgentAskQuestionOption
-	114, // 115: metaxisdata.store.QualityAgentAskQuestionList.questions:type_name -> metaxisdata.store.QualityAgentAskQuestion
-	116, // 116: metaxisdata.store.QualityAgentAskAnswerList.answers:type_name -> metaxisdata.store.QualityAgentAskAnswer
-	113, // 117: metaxisdata.store.QualityAgentRequestChoice.options:type_name -> metaxisdata.store.QualityAgentAskQuestionOption
+	114, // 114: metaxisdata.store.QualityAgentAskQuestion.options:type_name -> metaxisdata.store.QualityAgentAskQuestionOption
+	115, // 115: metaxisdata.store.QualityAgentAskQuestionList.questions:type_name -> metaxisdata.store.QualityAgentAskQuestion
+	117, // 116: metaxisdata.store.QualityAgentAskAnswerList.answers:type_name -> metaxisdata.store.QualityAgentAskAnswer
+	114, // 117: metaxisdata.store.QualityAgentRequestChoice.options:type_name -> metaxisdata.store.QualityAgentAskQuestionOption
 	118, // [118:118] is the sub-list for method output_type
 	118, // [118:118] is the sub-list for method input_type
 	118, // [118:118] is the sub-list for extension type_name
@@ -10787,7 +10850,7 @@ func file_store_data_quality_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_store_data_quality_proto_rawDesc), len(file_store_data_quality_proto_rawDesc)),
-			NumEnums:      44,
+			NumEnums:      45,
 			NumMessages:   75,
 			NumExtensions: 0,
 			NumServices:   0,

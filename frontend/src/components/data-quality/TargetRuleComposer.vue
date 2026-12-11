@@ -284,6 +284,32 @@
                 </div>
 
                 <div class="flex flex-col gap-1.5">
+                  <Label for="dq-composer-enforcement">
+                    {{ t("dataQuality.enforcement.label") }}
+                  </Label>
+                  <Select
+                    :model-value="String(form.enforcement)"
+                    @update:model-value="setEnforcement"
+                  >
+                    <SelectTrigger id="dq-composer-enforcement">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem
+                        v-for="option in enforcementOptions"
+                        :key="option.value"
+                        :value="String(option.value)"
+                      >
+                        {{ t(option.key) }}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p class="text-xs text-muted-foreground">
+                    {{ t("dataQuality.enforcementHint") }}
+                  </p>
+                </div>
+
+                <div class="flex flex-col gap-1.5">
                   <Label for="dq-composer-dimension">
                     {{ t("dataQuality.filterDimension") }}
                   </Label>
@@ -658,6 +684,7 @@ import {
   QualityEmptyBehavior,
   QualityFrequencyTier,
   type QualityRule,
+  QualityRuleEnforcement,
   QualityRuleState,
   type QualityRuleTemplate,
   QualityRuleTemplateSchema,
@@ -673,6 +700,7 @@ import {
   QUALITY_FREQUENCY_TIER_OPTIONS,
   qualityDimensionKey,
   qualityEmptyBehaviorKey,
+  qualityEnforcementKey,
   qualityRuleTypeDescriptionKey,
   qualityRuleTypeKey,
   qualitySeverityKey,
@@ -1069,6 +1097,13 @@ const severityOptions = [
   QualitySeverity.CRITICAL,
 ].map((value) => ({ value, key: qualitySeverityKey(value) }));
 
+// Both states are offered; UNSPECIFIED is not a choice, it is what an older rule
+// reads as, and the form normalizes it to WARN_ONLY.
+const enforcementOptions = [
+  QualityRuleEnforcement.WARN_ONLY,
+  QualityRuleEnforcement.BLOCK,
+].map((value) => ({ value, key: qualityEnforcementKey(value) }));
+
 const title = computed(() => {
   const rule = props.rule;
   if (rule) {
@@ -1419,6 +1454,10 @@ function setDimension(value: unknown) {
 
 function setSeverity(value: unknown) {
   form.value.severity = Number(value) as QualitySeverity;
+}
+
+function setEnforcement(value: unknown) {
+  form.value.enforcement = Number(value) as QualityRuleEnforcement;
 }
 
 /**

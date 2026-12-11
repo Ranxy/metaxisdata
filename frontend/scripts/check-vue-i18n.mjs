@@ -95,6 +95,9 @@ export const DYNAMIC_PREFIXES = [
   // key a helper returns. The vocabulary test there asserts both catalogs.
   "dataQuality.status",
   "dataQuality.severity",
+  // qualityEnforcementKey() in src/utils/dataQuality.ts maps the enum to its label
+  // key; the batch editor and the check composer iterate the returned keys.
+  "dataQuality.enforcement",
   "dataQuality.dimension",
   "dataQuality.ruleType",
   "dataQuality.ruleState",

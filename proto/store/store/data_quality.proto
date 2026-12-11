@@ -99,6 +99,21 @@ enum QualitySeverity {
   QUALITY_SEVERITY_CRITICAL = 3;
 }
 
+// QualityRuleEnforcement is what a failing result is allowed to do. It is
+// orthogonal to QualitySeverity: severity decides how loudly the failure is
+// announced, enforcement decides whether it can stop anything.
+enum QualityRuleEnforcement {
+  QUALITY_RULE_ENFORCEMENT_UNSPECIFIED = 0;
+  // Only records the result and raises the issue. This is the default, so every
+  // rule written before enforcement existed, and every rule nobody has thought
+  // about, is harmless.
+  QUALITY_RULE_ENFORCEMENT_WARN_ONLY = 1;
+  // A failure blocks: the target's gate reports BLOCKED and a caller wired to it
+  // stops. Blocking is a decision the caller makes by asking the gate; nothing in
+  // the server kills a job on its own.
+  QUALITY_RULE_ENFORCEMENT_BLOCK = 2;
+}
+
 // QualityStatus is the outcome of one rule execution. ERROR is not FAIL: ERROR
 // means the check could not be evaluated at all, FAIL means the data failed it.
 enum QualityStatus {

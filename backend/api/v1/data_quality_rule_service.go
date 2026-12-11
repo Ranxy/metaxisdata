@@ -314,6 +314,10 @@ func (s *DataQualityService) createQualityRuleFromRequest(ctx context.Context, w
 	if ruleState == storepb.QualityRuleState_QUALITY_RULE_STATE_UNSPECIFIED {
 		ruleState = storepb.QualityRuleState_QUALITY_RULE_STATE_ENABLED
 	}
+	enforcement, err := qualityEnforcementFromV1(rule.GetEnforcement())
+	if err != nil {
+		return nil, nil, err
+	}
 	created, err := s.store.CreateQualityRule(ctx, &store.QualityRuleMessage{
 		ResourceID:     resourceID,
 		Title:          rule.GetTitle(),
@@ -326,6 +330,7 @@ func (s *DataQualityService) createQualityRuleFromRequest(ctx context.Context, w
 		TargetMetaHash: schemaHash,
 		Config:         config,
 		Severity:       storepb.QualitySeverity(rule.GetSeverity()),
+		Enforcement:    enforcement,
 		State:          ruleState,
 		FrequencyTier:  frequencyTier,
 		OwnerID:        ownerID,

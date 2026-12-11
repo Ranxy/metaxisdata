@@ -45,6 +45,22 @@ func qualityFrequencyTierFromV1(tier v1pb.QualityFrequencyTier) (storepb.Quality
 	}
 }
 
+// qualityEnforcementFromV1 validates a requested enforcement. UNSPECIFIED reads as
+// WARN_ONLY: a rule nobody has thought about must not be able to block anything,
+// which is also what keeps every rule written before enforcement existed harmless.
+func qualityEnforcementFromV1(enforcement v1pb.QualityRuleEnforcement) (storepb.QualityRuleEnforcement, error) {
+	switch enforcement {
+	case v1pb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_UNSPECIFIED,
+		v1pb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_WARN_ONLY:
+		return storepb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_WARN_ONLY, nil
+	case v1pb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_BLOCK:
+		return storepb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_BLOCK, nil
+	default:
+		return storepb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_WARN_ONLY,
+			connectErrorInvalid("unknown quality rule enforcement %d", enforcement)
+	}
+}
+
 // convertQualityFilterToV1 converts the store filter into its public shape.
 func convertQualityFilterToV1(filter *storepb.QualityFilter) *v1pb.QualityFilter {
 	if filter == nil {
@@ -288,6 +304,7 @@ func convertQualityRule(workspaceID string, rule *store.QualityRuleMessage) *v1p
 		Target:        convertQualityTargetFromRule(rule),
 		Config:        convertQualityRuleConfigToV1(rule.Config),
 		Severity:      v1pb.QualitySeverity(rule.Severity),
+		Enforcement:   v1pb.QualityRuleEnforcement(rule.Enforcement),
 		State:         v1pb.QualityRuleState(rule.State),
 		FrequencyTier: v1pb.QualityFrequencyTier(rule.FrequencyTier),
 		Owner:         formatQualityOwner(rule.OwnerID),
@@ -379,6 +396,17 @@ func parseQualityRuleUpdate(rule *v1pb.QualityRule, paths []string) (*qualityRul
 				return nil, connectErrorInvalid("severity is required")
 			}
 			update.Patch.Severity = &severity
+		case "enforcement":
+			// Unlike create, an explicit mask path cannot mean "leave it alone", so
+			// UNSPECIFIED is refused rather than read as WARN_ONLY.
+			if rule.GetEnforcement() == v1pb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_UNSPECIFIED {
+				return nil, connectErrorInvalid("enforcement is required")
+			}
+			enforcement, err := qualityEnforcementFromV1(rule.GetEnforcement())
+			if err != nil {
+				return nil, err
+			}
+			update.Patch.Enforcement = &enforcement
 		case "frequency_tier":
 			tier, err := qualityFrequencyTierFromV1(rule.GetFrequencyTier())
 			if err != nil {

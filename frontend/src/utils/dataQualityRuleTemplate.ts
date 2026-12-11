@@ -128,6 +128,10 @@ export function formToRuleTemplate(
     config.config.value.field = "";
     config.config.value.query = undefined;
   }
+  // Enforcement is deliberately not part of a template: whether a failure may stop
+  // anything is a decision about one target, and a template that carried it would arm
+  // a production gate once per table it is applied to. A rule created from a template
+  // starts as warn-only, like every other new rule.
   return create(QualityRuleTemplateSchema, {
     title: options.title.trim(),
     description: (options.description ?? "").trim(),

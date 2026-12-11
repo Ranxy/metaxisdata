@@ -230,6 +230,16 @@ export declare type QualityRule = Message<"metaxisdata.v1.QualityRule"> & {
    * @generated from field: int64 number = 24;
    */
   number: bigint;
+
+  /**
+   * What a failing result may do. UNSPECIFIED reads as WARN_ONLY, so a rule is
+   * harmless until someone decides it should not be. A BLOCK rule is what the
+   * target's gate reports on; it changes nothing about how the check runs, how
+   * loudly it alerts or whether it opens an issue.
+   *
+   * @generated from field: metaxisdata.v1.QualityRuleEnforcement enforcement = 25;
+   */
+  enforcement: QualityRuleEnforcement;
 };
 
 /**
@@ -2558,6 +2568,154 @@ export declare type GetQualityRunRequest = Message<"metaxisdata.v1.GetQualityRun
  * Use `create(GetQualityRunRequestSchema)` to create a new message.
  */
 export declare const GetQualityRunRequestSchema: GenMessage<GetQualityRunRequest>;
+
+/**
+ * @generated from message metaxisdata.v1.GetQualityGateRequest
+ */
+export declare type GetQualityGateRequest = Message<"metaxisdata.v1.GetQualityGateRequest"> & {
+  /**
+   * Format: workspaces/{workspace}. "workspaces/-" is the current workspace.
+   *
+   * @generated from field: string parent = 1;
+   */
+  parent: string;
+
+  /**
+   * The targets to decide, 1 to 50 metadata GUIDs. A GUID the metadata registry
+   * does not know is NOT_FOUND rather than a vacuous pass: a typo in a pipeline
+   * definition has to fail loudly, because the whole point of the call is to
+   * notice when nothing is watching.
+   *
+   * @generated from field: repeated string target_guids = 2;
+   */
+  targetGuids: string[];
+
+  /**
+   * How old a passing result may be and still count as a decision, in seconds. 0
+   * means age never invalidates a result. A FAIL is never invalidated by age.
+   *
+   * @generated from field: int64 max_age_seconds = 3;
+   */
+  maxAgeSeconds: bigint;
+};
+
+/**
+ * Describes the message metaxisdata.v1.GetQualityGateRequest.
+ * Use `create(GetQualityGateRequestSchema)` to create a new message.
+ */
+export declare const GetQualityGateRequestSchema: GenMessage<GetQualityGateRequest>;
+
+/**
+ * @generated from message metaxisdata.v1.QualityGate
+ */
+export declare type QualityGate = Message<"metaxisdata.v1.QualityGate"> & {
+  /**
+   * @generated from field: metaxisdata.v1.QualityGateVerdict verdict = 1;
+   */
+  verdict: QualityGateVerdict;
+
+  /**
+   * One entry per blocking check of the requested targets, whatever the verdict.
+   *
+   * @generated from field: repeated metaxisdata.v1.QualityGateCheck checks = 2;
+   */
+  checks: QualityGateCheck[];
+
+  /**
+   * How many blocking checks were read. Zero means nothing on these targets can
+   * block, which is UNDECIDED rather than a pass.
+   *
+   * @generated from field: int32 blocking_check_count = 3;
+   */
+  blockingCheckCount: number;
+
+  /**
+   * When the verdict was computed.
+   *
+   * @generated from field: google.protobuf.Timestamp evaluate_time = 4;
+   */
+  evaluateTime?: Timestamp;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityGate.
+ * Use `create(QualityGateSchema)` to create a new message.
+ */
+export declare const QualityGateSchema: GenMessage<QualityGate>;
+
+/**
+ * QualityGateCheck is one blocking check and the evidence behind its outcome.
+ *
+ * @generated from message metaxisdata.v1.QualityGateCheck
+ */
+export declare type QualityGateCheck = Message<"metaxisdata.v1.QualityGateCheck"> & {
+  /**
+   * @generated from field: string target_guid = 1;
+   */
+  targetGuid: string;
+
+  /**
+   * @generated from field: metaxisdata.v1.MetaType meta_type = 2;
+   */
+  metaType: MetaType;
+
+  /**
+   * Format: workspaces/{workspace}/qualityRules/{quality_rule}
+   *
+   * @generated from field: string rule = 3;
+   */
+  rule: string;
+
+  /**
+   * @generated from field: string title = 4;
+   */
+  title: string;
+
+  /**
+   * @generated from field: metaxisdata.v1.QualitySeverity severity = 5;
+   */
+  severity: QualitySeverity;
+
+  /**
+   * @generated from field: metaxisdata.v1.QualityGateOutcome outcome = 6;
+   */
+  outcome: QualityGateOutcome;
+
+  /**
+   * The newest completed result's verdict and when it finished. The status is
+   * absent when the check has never completed a run.
+   *
+   * @generated from field: metaxisdata.v1.QualityStatus status = 7;
+   */
+  status: QualityStatus;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp finish_time = 8;
+   */
+  finishTime?: Timestamp;
+
+  /**
+   * True when the newest result is not evidence about the current rule: it judged
+   * an older revision, or it is older than max_age_seconds. A stale FAIL still
+   * blocks, because a failure nobody rechecked is the last thing known about it.
+   *
+   * @generated from field: bool stale = 9;
+   */
+  stale: boolean;
+
+  /**
+   * True when the rule is paused: it is not running, so it cannot decide.
+   *
+   * @generated from field: bool paused = 10;
+   */
+  paused: boolean;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityGateCheck.
+ * Use `create(QualityGateCheckSchema)` to create a new message.
+ */
+export declare const QualityGateCheckSchema: GenMessage<QualityGateCheck>;
 
 /**
  * QualityIssue is the durable problem behind a rule's failures. A rule has at
@@ -12346,6 +12504,37 @@ export enum QualitySeverity {
 export declare const QualitySeveritySchema: GenEnum<QualitySeverity>;
 
 /**
+ * QualityRuleEnforcement is what a failing result is allowed to do. It is
+ * orthogonal to QualitySeverity: severity decides how loudly the failure is
+ * announced, enforcement decides whether it can stop anything.
+ *
+ * @generated from enum metaxisdata.v1.QualityRuleEnforcement
+ */
+export enum QualityRuleEnforcement {
+  /**
+   * Reads as WARN_ONLY.
+   *
+   * @generated from enum value: QUALITY_RULE_ENFORCEMENT_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: QUALITY_RULE_ENFORCEMENT_WARN_ONLY = 1;
+   */
+  WARN_ONLY = 1,
+
+  /**
+   * @generated from enum value: QUALITY_RULE_ENFORCEMENT_BLOCK = 2;
+   */
+  BLOCK = 2,
+}
+
+/**
+ * Describes the enum metaxisdata.v1.QualityRuleEnforcement.
+ */
+export declare const QualityRuleEnforcementSchema: GenEnum<QualityRuleEnforcement>;
+
+/**
  * QualityStatus is the outcome of one rule execution. ERROR is not FAIL: ERROR
  * means the check could not be evaluated at all, FAIL means the data failed it.
  *
@@ -13378,6 +13567,82 @@ export enum QualityReferenceKind {
  * Describes the enum metaxisdata.v1.QualityReferenceKind.
  */
 export declare const QualityReferenceKindSchema: GenEnum<QualityReferenceKind>;
+
+/**
+ * QualityGateVerdict is the gate's answer. UNDECIDED exists because "nothing
+ * decided" is not the same answer as "it passed": one is a missing signal, the
+ * other is a signal.
+ *
+ * @generated from enum metaxisdata.v1.QualityGateVerdict
+ */
+export enum QualityGateVerdict {
+  /**
+   * @generated from enum value: QUALITY_GATE_VERDICT_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Every blocking check produced a current result and none of them failed.
+   *
+   * @generated from enum value: QUALITY_GATE_VERDICT_PASSED = 1;
+   */
+  PASSED = 1,
+
+  /**
+   * At least one blocking check's newest result is FAIL.
+   *
+   * @generated from enum value: QUALITY_GATE_VERDICT_BLOCKED = 2;
+   */
+  BLOCKED = 2,
+
+  /**
+   * Nothing failed, but at least one blocking check could not decide: it has no
+   * completed result, it is paused, its result is older than max_age_seconds, or
+   * its result judged an older revision of the rule. A target with no blocking
+   * check at all is UNDECIDED too — an ungated target has not passed, it has
+   * never been asked.
+   *
+   * @generated from enum value: QUALITY_GATE_VERDICT_UNDECIDED = 3;
+   */
+  UNDECIDED = 3,
+}
+
+/**
+ * Describes the enum metaxisdata.v1.QualityGateVerdict.
+ */
+export declare const QualityGateVerdictSchema: GenEnum<QualityGateVerdict>;
+
+/**
+ * QualityGateOutcome is what one blocking check contributed to the verdict.
+ *
+ * @generated from enum metaxisdata.v1.QualityGateOutcome
+ */
+export enum QualityGateOutcome {
+  /**
+   * @generated from enum value: QUALITY_GATE_OUTCOME_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: QUALITY_GATE_OUTCOME_PASS = 1;
+   */
+  PASS = 1,
+
+  /**
+   * @generated from enum value: QUALITY_GATE_OUTCOME_FAIL = 2;
+   */
+  FAIL = 2,
+
+  /**
+   * @generated from enum value: QUALITY_GATE_OUTCOME_UNDECIDED = 3;
+   */
+  UNDECIDED = 3,
+}
+
+/**
+ * Describes the enum metaxisdata.v1.QualityGateOutcome.
+ */
+export declare const QualityGateOutcomeSchema: GenEnum<QualityGateOutcome>;
 
 /**
  * QualityTrendUnit is the unit of a trend's values and threshold bounds.
@@ -14821,6 +15086,20 @@ export declare const DataQualityService: GenService<{
     methodKind: "unary";
     input: typeof GetQualityRunRequestSchema;
     output: typeof QualityRunSchema;
+  },
+  /**
+   * Decide whether the requested targets may be used, from the newest results of
+   * their blocking checks. It runs nothing and writes nothing, so the answer is
+   * only as fresh as those results; max_age_seconds is how old a passing result
+   * may be and still count as a decision. A caller wired to this call is what
+   * blocks a pipeline — the server never cancels anything itself.
+   *
+   * @generated from rpc metaxisdata.v1.DataQualityService.GetQualityGate
+   */
+  getQualityGate: {
+    methodKind: "unary";
+    input: typeof GetQualityGateRequestSchema;
+    output: typeof QualityGateSchema;
   },
   /**
    * List quality issues, newest first.

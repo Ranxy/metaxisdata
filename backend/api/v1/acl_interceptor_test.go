@@ -393,6 +393,13 @@ var workspaceScopedWithTargetPermission = map[string]bool{
 	"/metaxisdata.v1.DataQualityService/GetQualityLLMUsage": true,
 }
 
+// targetScopedPermissions deliberately omits `rules.list`: ListQualityRules filters
+// by scope in its query rather than per target, while GetQualityGate declares the
+// same permission and checks each target in the handler. Neither belongs here,
+// because the permission is in the workspaceMember baseline — a member holds it for
+// every target, and the scoped authorizer answers with an unlimited scope set — so
+// neither method has a target a grant could narrow. A case asserting a narrower
+// boundary would be asserting a product decision nobody made.
 var targetScopedPermissions = map[string]bool{
 	"metaxisdata.dataQuality.rules.create":      true,
 	"metaxisdata.dataQuality.rules.update":      true,

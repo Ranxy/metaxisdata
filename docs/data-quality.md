@@ -319,6 +319,63 @@ shows in the history strip rather than as a fake zero. Bounds come from the exec
 edited since its last run says the band is not drawn; a row count change is plotted without a band, sampled points are marked, and the
 series stops at a check-type change.
 
+## Blocking a pipeline
+
+A failure has always been an announcement. Whether it can stop anything is a separate choice, made per check: **On failure** in the
+check editor reads *warn only* until someone changes it, and *block downstream* makes that check part of its target's gate.
+
+Severity and this setting answer different questions. Severity decides how loudly a failure is announced — the badge, the notification,
+the issue it opens. This decides whether the check has any say in a pipeline. A `CRITICAL` check that nobody marked blocking still
+alerts and still opens an issue; a blocking check with `WARNING` severity is quiet and can still stop a release. The check's row and
+drawer carry a badge for the checks that block, so the set is visible without opening the editor.
+
+The gate is a read, not an action. Nothing in the server cancels a job: a check that fails while nothing asks blocks nobody, and a
+caller wired to the gate is what stops a pipeline — an ordinary shell step in whatever scheduler you already use:
+
+```bash
+mxd quality gate --target '1;shop;;orders' --max-age 2h
+```
+
+It answers one of three ways, and the difference between the last two is the point:
+
+| Verdict | Meaning |
+| --- | --- |
+| `PASSED` | Every blocking check has a current result, and none of them failed. |
+| `BLOCKED` | At least one blocking check's newest result is `FAIL`. |
+| `UNDECIDED` | Nothing failed, but nothing decided either. |
+
+`UNDECIDED` is not a polite pass. It is the honest answer when a target has no blocking check at all, when a blocking check has never
+completed a run, when it is paused, when its newest result judged an older revision of the check, or when that result is older than
+`--max-age`. A gate that reported silence as health would let a table pass by having nothing watch it, which is the failure mode the
+feature exists to prevent.
+
+Two rules keep the answer honest as data and schedules drift:
+
+- **A failure is never forgotten, only superseded.** A `FAIL` from three days ago still blocks, because only a newer result replaces
+  it. A passing result does expire: `--max-age` (24 hours by default) is how old it may be and still count as a decision, and `0`
+  accepts any age. The asymmetry is deliberate — "I saw it broken" is evidence, and "I have not looked" is not evidence of health.
+- **A result about an older revision is not about the current check.** Tightening a bound and letting the previous `PASS` answer for
+  the new one is how a check quietly stops checking.
+
+`WARN` does not block, because it is inside the failure bounds by definition: it is announced, not enforced. `ERROR`, `SKIPPED` and
+`NOT_EVALUATED` do not block either, and they do not pass — a check that could not run, or had nothing to judge, leaves the gate
+undecided rather than green.
+
+Which verdicts fail the step is the caller's choice — `--fail-on` decides, and a release pipeline usually wants the strict setting
+while an alerting one wants the default. A failing verdict exits **7**, a status of its own, so a pipeline can tell "the data is not fit
+to use, do not retry" from "the command could not run, try again". `--fail-open` turns the second case into a success, and deliberately
+not the first, nor a wrong GUID: swallowing those would leave a gate quietly disarmed exactly where it is misconfigured. The flags and
+their defaults are in `mxd quality gate --help`.
+
+The gate reads the newest scheduled result. When the data has changed since, `mxd quality run --target <guid>` runs the target's
+enabled checks now, waits for them, and then asks the same question and maps the answer the same way — the command to put in a
+pipeline that has to judge the data it just loaded rather than yesterday's.
+
+Two consequences worth knowing before switching a check on. Marking it blocking takes effect on the next gate call, against the
+newest result already recorded — so a check whose last run failed blocks immediately, with no new run in between, and keeps blocking
+until something rechecks it. And pausing a blocking check keeps it in the gate as `UNDECIDED` rather than removing it; archiving the
+check is what removes it, because a control switched off for a migration is not a control that passed.
+
 ## Lineage impact and possible causes
 
 A failing check is one symptom; the question that follows is who depends on the table and what else may be wrong. The execution and
