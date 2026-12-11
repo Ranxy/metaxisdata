@@ -1,0 +1,165 @@
+name: TestLeadingWithBeforeDml_Table
+# A WITH clause standing before UPDATE or DELETE is MySQL syntax, and omni's MySQL
+# parser accepts it and then drops it: the statement parses with no CTE on it, so a
+# traversal that trusted the AST would read the CTE name as a stored table. The clause
+# is still in the text the analyzer holds, so it is read back out of that text and the
+# statement is analyzed the way a grammar that keeps the clause analyzes it — including
+# the expression text and the condition, which are still read at the offsets the
+# statement wrote them at.
+#
+# A WITH clause standing before INSERT is not MySQL syntax: the engine takes the clause
+# at the beginning of SELECT, UPDATE and DELETE only, and an INSERT carries it
+# immediately before its SELECT (reference manual, WITH). This grammar is more
+# permissive than the engine, so that shape parses here and keeps the reported gap
+# rather than being modelled as a statement MySQL would run.
+#
+# TiDB keeps all three clauses on the statement and MariaDB refuses the INSERT shape in
+# its own parser, which is why each of those dialects records its answer in its own
+# corpus and skip list.
+cases:
+    - name: a leading WITH clause feeds the UPDATE's assignment
+      sql: WITH c AS (SELECT a FROM t) UPDATE u SET b = (SELECT a FROM c)
+      expected_edges:
+        - from_table: t
+          from_field: a
+          to_table: u
+          to_field: b
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: PROJECT
+              expression: "(SELECTaFROMc)"
+
+    - name: a leading WITH clause feeds the DELETE's condition
+      sql: WITH c AS (SELECT id FROM a) DELETE FROM dst WHERE id IN (SELECT id FROM c)
+      expected_edges:
+        - from_table: dst
+          from_field: id
+          to_table: dst
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: "idIN(SELECTidFROMc)"
+        - from_table: a
+          from_field: id
+          to_table: dst
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: "idIN(SELECTidFROMc)"
+
+    # The clause may declare a CTE the statement never reads: registering it adds no
+    # edge, and the statement is analyzed on its own terms instead of keeping the gap
+    # the dropped clause used to cause. A constant assignment still records the row it
+    # rewrites, against the table's whole row.
+    - name: a clause whose CTE the statement never reads adds no edge
+      sql: WITH c AS (SELECT id FROM a) UPDATE d SET x = 1
+      expected_edges:
+        - from_table: d
+          from_field: "*"
+          to_table: d
+          to_field: x
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: PROJECT
+              expression: "1"
+
+    # The clause's own separators are whitespace and comments, and both may stand
+    # anywhere the grammar allows them: before the clause, between the keyword and the
+    # name it introduces, and between the clause and the statement it leads.
+    - name: a comment may stand anywhere around the clause
+      sql: /* lead */ WITH /* between */ c AS (SELECT a FROM t) /* clause end */ UPDATE u SET b = (SELECT a FROM c)
+      expected_edges:
+        - from_table: t
+          from_field: a
+          to_table: u
+          to_field: b
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: PROJECT
+              expression: "(SELECTaFROMc)"
+
+    - name: the clause may supply the table the UPDATE joins
+      sql: WITH c AS (SELECT a, b FROM t) UPDATE u JOIN c ON u.a = c.a SET u.b = c.b
+      expected_edges:
+        - from_table: t
+          from_field: b
+          to_table: u
+          to_field: b
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: PROJECT
+              expression: "c.b"
+
+    # The traversal already models a CTE built on the one declared before it; the
+    # recovery only has to hand it the clause in the order it was declared.
+    - name: a CTE may be built on the CTE declared before it
+      sql: WITH c AS (SELECT a FROM t), d (x) AS (SELECT a FROM c) UPDATE u SET b = (SELECT x FROM d) WHERE u.a = 1
+      expected_edges:
+        - from_table: t
+          from_field: a
+          to_table: u
+          to_field: b
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: PROJECT
+              expression: "(SELECTxFROMd)"
+
+    # A recursive CTE reads the rows it has produced so far rather than a stored
+    # relation, so only the anchor arm names a table.
+    - name: a recursive CTE keeps the anchor arm's source
+      sql: WITH RECURSIVE tree AS (SELECT id, parent_id FROM nodes WHERE parent_id IS NULL UNION ALL SELECT n.id, n.parent_id FROM nodes n JOIN tree t ON n.parent_id = t.id) UPDATE u SET b = (SELECT id FROM tree LIMIT 1) WHERE u.a = 1
+      expected_edges:
+        - from_table: nodes
+          from_field: id
+          to_table: u
+          to_field: b
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: PROJECT
+              expression: "(SELECTidFROMtreeLIMIT1)"
+
+    # An unaliased CTE column is named after the body text the statement holds, and
+    # this assignment names it back with a quoted identifier. The comment ahead of the
+    # clause is what makes the case bite: the edge exists only when the recovered
+    # clause's nodes still index the statement, so a recovery that parsed the clause as
+    # a string of its own — or re-spelled it — would name the CTE column from shifted
+    # text, and the reference would resolve to nothing.
+    - name: an unaliased CTE column keeps the name the statement spells
+      sql: /* leading */ WITH c AS (SELECT MAX(a) FROM t) UPDATE u SET b = (SELECT `MAX(a)` FROM c) WHERE u.a = 1
+      expected_edges:
+        - from_table: t
+          from_field: a
+          to_table: u
+          to_field: b
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: PROJECT
+              expression: "(SELECT`MAX(a)`FROMc)"
+
+    # The engine does not run this shape, so there is nothing to model; the clause is
+    # not recovered and the statement keeps the gap it reported before recovery existed.
+    - name: leading WITH before INSERT is a reported gap
+      sql: WITH c AS (SELECT id FROM a) INSERT INTO d (id) SELECT id FROM c
+      expect_error: true
+      error_contains: "not modelled: WITH before INSERT"
+      expected_edges: []

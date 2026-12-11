@@ -51,8 +51,9 @@ half-read statement through:
 
 - The recovery is a seam, so a dialect that needs none answers it with "nothing applies":
   the Doris family parses rewritten text and takes over the source (`recoverParseError`,
-  `rewriteQuery`, `adoptRewriteDetail`), and the MySQL family retries the statement
-  (`recoverStatement`).
+  `rewriteQuery`, `adoptRewriteDetail`), and the MySQL family has two — one for a
+  statement that failed to parse (`recoverStatement`) and one for a statement that parsed
+  but whose grammar dropped a leading `WITH` clause (`recoverLeadingWith`).
 - A rewrite is verified by re-parsing and applies whole or not at all. A rewrite that
   cannot put back what it took out leaves the statement's own failure in place, because a
   statement recovered only in part would answer a different question.

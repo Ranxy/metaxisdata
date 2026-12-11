@@ -53,3 +53,31 @@ cases:
       error_contains: 'not modelled: a routine body: CREATE PROCEDURE'
       expected_edges:
         []
+    # The same gap its PIVOT twin reports: a carried-through column is named by the source's
+    # column list alone, and a relation the catalog cannot describe contributes no guess for
+    # it.
+    - name: an unpivot grouping column the source cannot describe is reported
+      sql: SELECT id, val FROM t1 UNPIVOT (val FOR col IN (x, y)) u
+      expect_error: true
+      error_contains: 'unresolved reference in an output column: u.id'
+      expected_edges:
+        - from_table: t1
+          from_field: x
+          to_table: __result__
+          to_field: val
+          relation_type: indirect
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: PROJECT
+              expression: UNPIVOT(x,y)
+        - from_table: t1
+          from_field: y
+          to_table: __result__
+          to_field: val
+          relation_type: indirect
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: PROJECT
+              expression: UNPIVOT(x,y)

@@ -60,6 +60,12 @@ func (*Analyzer) recoverStatement() (*nodes.List, bool) {
 	return nil, false
 }
 
+// recoverLeadingWith reports that no clause is recovered here. This grammar keeps the
+// CTEs on the statement, so the traversal already holds them and never reaches this hook.
+func (*Analyzer) recoverLeadingWith(string) []*nodes.CommonTableExpr {
+	return nil
+}
+
 // valuesQueryPrimary returns the VALUES query primary of a select statement
 // (`SELECT * FROM (VALUES ROW(1)) v`), or nil when the statement has none. This
 // dialect's AST models the form as a field of SelectStmt.

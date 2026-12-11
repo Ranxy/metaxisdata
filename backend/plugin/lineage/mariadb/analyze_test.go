@@ -46,12 +46,11 @@ var knownParserGaps = map[string]gapKind{
 	"a derived table of VALUES rows reads a subquery row": gapRefused,
 	// MariaDB's grammar takes a WITH clause only before a query, and 12.3.3 refuses the
 	// clause before INSERT as well, so that statement hard-fails in production and the
-	// case stays refused. It runs the clause before UPDATE and DELETE, which the
-	// analyzer reads out of the statement text instead of reporting the shared corpus's
-	// gap; testdata/analyze asserts the lineage they produce.
+	// case stays refused. It runs the clause before UPDATE and DELETE, which both the
+	// recovery here and the shared corpus read out of the statement text; the shared
+	// corpus now asserts the lineage those shapes produce, so only the INSERT shape is
+	// left to explain.
 	"leading WITH before INSERT is a reported gap": gapRefused,
-	"leading WITH before UPDATE is a reported gap": gapModelled,
-	"leading WITH before DELETE is a reported gap": gapModelled,
 }
 
 // TestAnalyzeYAML runs the shared MySQL-family golden corpus through the MariaDB

@@ -81,6 +81,14 @@ func (a *Analyzer) recoverStatement() (*nodes.List, bool) {
 	return list, true
 }
 
+// recoverLeadingWith reports that no clause is recovered here. A statement that keeps a
+// leading WITH clause does not parse at all in this grammar, so the parse-error retry
+// above has already filled recoveredCTEs by the time the traversal runs; a statement that
+// did parse carries no such clause.
+func (*Analyzer) recoverLeadingWith(string) []*nodes.CommonTableExpr {
+	return nil
+}
+
 // valuesQueryPrimary returns the VALUES query primary of a select statement
 // (`SELECT * FROM (VALUES ROW(1)) v`), or nil when the statement has none. This
 // dialect's AST models the form as a field of SelectStmt, though its parser no

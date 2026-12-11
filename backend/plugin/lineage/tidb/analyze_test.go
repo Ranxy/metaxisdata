@@ -60,12 +60,13 @@ var knownParserGaps = map[string]gapKind{
 	"a CREATE FUNCTION body is a reported gap": gapRefused,
 	"a CREATE TRIGGER body is a reported gap":  gapRefused,
 	"a CREATE EVENT body is a reported gap":    gapRefused,
-	// The WITH clause is modelled on these statements, so the analyzer resolves it
-	// instead of recording the gap the other dialects record; the lineage it
-	// recovers is asserted in testdata/analyze.
+	// A leading WITH clause before INSERT is not MySQL syntax, so the shared corpus
+	// expects the reported gap. TiDB runs the shape and keeps the clause on the
+	// statement, so the analyzer models it instead; testdata/analyze asserts the
+	// lineage it produces. The UPDATE and DELETE shapes whose clause this dialect also
+	// keeps need no entry here: the shared corpus asserts the recovered lineage, which
+	// is the lineage this dialect produces from its AST.
 	"leading WITH before INSERT is a reported gap": gapModelled,
-	"leading WITH before UPDATE is a reported gap": gapModelled,
-	"leading WITH before DELETE is a reported gap": gapModelled,
 	// This one is not a parse failure: the pinned TiDB lexer silently reads an
 	// unterminated executable comment to the first `*/` and returns no error at all,
 	// where MySQL's and MariaDB's report `unterminated comment`. The analyzer can
