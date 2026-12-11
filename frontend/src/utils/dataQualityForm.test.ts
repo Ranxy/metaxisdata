@@ -2640,9 +2640,9 @@ describe("learned bounds", () => {
     form.config.minRows = "";
     form.config.maxRows = "";
     form.config.exactRows = "";
-    expect(
-      validateRuleForm(form, TARGET).map((issue) => issue.key)
-    ).toContain("dataQuality.editor.validation.rowCountBoundRequired");
+    expect(validateRuleForm(form, TARGET).map((issue) => issue.key)).toContain(
+      "dataQuality.editor.validation.rowCountBoundRequired"
+    );
   });
 
   it("round-trips the policy, including inheriting the workspace default", () => {
