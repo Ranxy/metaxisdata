@@ -196,3 +196,84 @@ func TestReplayRuleJudgesEveryPatchableConfig(t *testing.T) {
 
 // timeZero is the instant the evaluator ignores; the judge reads the observation, not the clock.
 func timeZero() (zero time.Time) { return zero }
+
+// replayBaselineUnique is a unique check that learns its bound, as a proposed definition would.
+func replayBaselineUnique(minSamples int32) *storepb.QualityRuleConfig {
+	return &storepb.QualityRuleConfig{
+		Config:        &storepb.QualityRuleConfig_Unique{Unique: &storepb.UniqueConfig{Column: "email"}},
+		ThresholdMode: storepb.QualityThresholdMode_QUALITY_THRESHOLD_MODE_BASELINE,
+		Baseline:      &storepb.QualityBaseline{MinSamples: minSamples},
+	}
+}
+
+// baselineRun is one judged execution at a known instant, so a walk-forward replay can order them.
+func baselineRun(id int64, at time.Time, status storepb.QualityStatus, duplicates int64) *store.QualityExecutionMessage {
+	execution := completedRun(id, status, float64(duplicates), true)
+	execution.StartedAt = at
+	execution.FailedRows = duplicates
+	return execution
+}
+
+// TestReplayRuleWalksALearnedBaselineForward pins the ordering rule: a run can only be judged
+// against the observations that preceded it, so replaying a learned baseline is a series of
+// growing windows rather than one window applied backwards.
+func TestReplayRuleWalksALearnedBaselineForward(t *testing.T) {
+	t.Parallel()
+
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	config := replayBaselineUnique(3)
+	// Five ordinary runs, then a spike. The first three cannot be judged (fewer than three prior
+	// observations); from the fourth a bound exists, and the spike must still fail.
+	var runs []*store.QualityExecutionMessage
+	for i := 0; i < 5; i++ {
+		runs = append(runs, baselineRun(int64(10+i), start.Add(time.Duration(i)*24*time.Hour),
+			storepb.QualityStatus_QUALITY_STATUS_PASS, 1))
+	}
+	runs = append(runs, baselineRun(20, start.Add(5*24*time.Hour), storepb.QualityStatus_QUALITY_STATUS_FAIL, 100))
+
+	replay := ReplayRule(storepb.QualityRuleType_QUALITY_RULE_TYPE_UNIQUE, config, runs)
+	require.Equal(t, 6, replay.Considered)
+	require.Equal(t, 3, replay.Unjudged, "the first three runs have no history to learn from")
+	require.Empty(t, replay.Loosened, "the spike still fails under the learned bound")
+	require.True(t, replay.Available)
+}
+
+// TestReplayRuleReportsALearnedBaselineAsUnverifiableWhenItJudgedNothing pins the honesty rule: a
+// proposal whose history is too short for every run proves nothing, and reporting it as available
+// evidence would let an unverified change pass a gate.
+func TestReplayRuleReportsALearnedBaselineAsUnverifiableWhenItJudgedNothing(t *testing.T) {
+	t.Parallel()
+
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	config := replayBaselineUnique(3)
+	runs := []*store.QualityExecutionMessage{
+		baselineRun(10, start, storepb.QualityStatus_QUALITY_STATUS_PASS, 1),
+		baselineRun(11, start.Add(24*time.Hour), storepb.QualityStatus_QUALITY_STATUS_PASS, 1),
+	}
+	replay := ReplayRule(storepb.QualityRuleType_QUALITY_RULE_TYPE_UNIQUE, config, runs)
+	require.Equal(t, 2, replay.Considered)
+	require.Equal(t, 2, replay.Unjudged)
+	require.False(t, replay.Available)
+}
+
+// TestReplayRuleKeepsASampledRunOutOfTheLearnedHistory pins the comparability rule: a run that read
+// part of the relation is not an observation a later full read can be judged against.
+func TestReplayRuleKeepsASampledRunOutOfTheLearnedHistory(t *testing.T) {
+	t.Parallel()
+
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	config := replayBaselineUnique(3)
+	sampled := baselineRun(10, start, storepb.QualityStatus_QUALITY_STATUS_PASS, 500)
+	sampled.Sampled = true
+	runs := []*store.QualityExecutionMessage{sampled}
+	for i := 0; i < 4; i++ {
+		runs = append(runs, baselineRun(int64(11+i), start.Add(time.Duration(i+1)*24*time.Hour),
+			storepb.QualityStatus_QUALITY_STATUS_PASS, 1))
+	}
+	replay := ReplayRule(storepb.QualityRuleType_QUALITY_RULE_TYPE_UNIQUE, config, runs)
+	require.Equal(t, 5, replay.Considered)
+	// The sampled run contributes no sample, so four runs are needed before three observations
+	// exist. Had the 500 counted, the fourth run would already have had three and the count would
+	// be three instead.
+	require.Equal(t, 4, replay.Unjudged)
+}
