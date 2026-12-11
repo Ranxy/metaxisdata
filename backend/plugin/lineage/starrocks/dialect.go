@@ -324,13 +324,64 @@ func (*Analyzer) collectColumnSources(expr nodes.Node, _ *scope.Scope) []columnS
 // key stays "1" and an alias stays the alias, because that is what the query
 // wrote. GROUP BY ... WITH ROLLUP has no representation here; the flag is not
 // part of a key list.
+//
+// A grouping set — `ROLLUP(a, b)`, `CUBE(a, b)` or `GROUPING SETS ((a, b), (a))` —
+// is a set of groupings rather than one key list, which the model cannot say, so
+// the item names every column it groups by. That is the answer Doris gives the same
+// query, and the two engines are the same traversal apart from this seam: recording
+// the node's own text named the grouped expression ("ROLLUP(a,b)") instead of the
+// columns in it, so the same statement answered differently on the two engines.
 func (a *Analyzer) groupByKeys(items []nodes.Node) []string {
 	if len(items) == 0 {
 		return nil
 	}
 	keys := make([]string, 0, len(items))
+	seen := make(map[string]struct{}, len(items))
+	// An item that renders to nothing — the empty set of
+	// `GROUPING SETS ((a), ())` — is a grouping with no column, so it contributes
+	// no key, and a column the query names twice is still one key.
+	add := func(names ...string) {
+		for _, name := range names {
+			if name == "" {
+				continue
+			}
+			if _, ok := seen[name]; ok {
+				continue
+			}
+			seen[name] = struct{}{}
+			keys = append(keys, name)
+		}
+	}
 	for _, item := range items {
-		keys = append(keys, a.exprTextOf(item))
+		switch grouped := item.(type) {
+		case *nodes.GroupingSetsExpr:
+			for _, set := range grouped.Sets {
+				add(a.nodeTexts(set)...)
+			}
+		case *nodes.FuncCallExpr:
+			name := strings.ToUpper(funcCallName(grouped))
+			if name != "ROLLUP" && name != "CUBE" {
+				add(a.exprTextOf(item))
+				continue
+			}
+			add(a.nodeTexts(grouped.Args)...)
+		default:
+			add(a.exprTextOf(item))
+		}
 	}
 	return keys
+}
+
+// nodeTexts renders a list of nodes in source order. A node with no usable source
+// span renders to nothing and is left out; the empty set of
+// `GROUPING SETS ((a), ())` reaches here as an empty list.
+func (a *Analyzer) nodeTexts(items []nodes.Node) []string {
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		if item == nil {
+			continue
+		}
+		out = append(out, a.exprTextOf(item))
+	}
+	return out
 }

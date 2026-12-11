@@ -125,9 +125,6 @@ found by probing.
   statements make the shape reachable on valid SQL. This is the one bullet below that is a
   stated rule rather than a gap: what it costs, and why the cost is accepted, is in the
   analyzers' [AGENTS.md](../../backend/plugin/lineage/AGENTS.md).
-- **`GROUPING SETS`/`ROLLUP`/`CUBE`** (StarRocks) — the aggregate carries the written
-  expression as its `group_keys` rather than the columns, where the Doris sibling
-  flattens them and the PostgreSQL and MSSQL dialects do the same.
 - **`UNPIVOT`'s grouping columns** (MSSQL) — the columns the statement passes through are
   not carried, so a reference to one reports `unresolved reference` and the lineage behind
   it is lost, while the value column records its own. The `FOR` column answers with no edge
