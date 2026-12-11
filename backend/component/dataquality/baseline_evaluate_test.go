@@ -321,3 +321,34 @@ func TestNormalizeBaselineOptionsFallsBackToTheWorkspaceDefaults(t *testing.T) {
 	}}, defaults)
 	require.Equal(t, BaselineMaxWindowDays, clamped.WindowDays)
 }
+
+// TestEvaluateReportsAFreshnessCheckWithoutATimestampAsNotEvaluated pins the
+// empty-data contract on the learned path: the static judge checks the timestamp
+// before the lag, so a learned bound must not read the zero lag as an observation
+// and pass a staleness check on a table that holds no rows.
+func TestEvaluateReportsAFreshnessCheckWithoutATimestampAsNotEvaluated(t *testing.T) {
+	t.Parallel()
+
+	config := &storepb.QualityRuleConfig{
+		Config:        &storepb.QualityRuleConfig_Freshness{Freshness: &storepb.FreshnessConfig{TimestampColumn: "created_at"}},
+		ThresholdMode: storepb.QualityThresholdMode_QUALITY_THRESHOLD_MODE_BASELINE,
+	}
+	state := Evaluate(RuleSnapshot{Type: storepb.QualityRuleType_QUALITY_RULE_TYPE_FRESHNESS, Config: config},
+		Observation{Observed: 0, BaselineStats: upperBoundStats(100, 200)}, time.Now())
+	require.Equal(t, storepb.QualityStatus_QUALITY_STATUS_NOT_EVALUATED, state.Status)
+}
+
+// TestEvaluateJudgesAFreshnessCheckWithATimestamp pins the other half: once there
+// is a timestamp, the lag is judged like any other one-sided quantity.
+func TestEvaluateJudgesAFreshnessCheckWithATimestamp(t *testing.T) {
+	t.Parallel()
+
+	config := &storepb.QualityRuleConfig{
+		Config:        &storepb.QualityRuleConfig_Freshness{Freshness: &storepb.FreshnessConfig{TimestampColumn: "created_at"}},
+		ThresholdMode: storepb.QualityThresholdMode_QUALITY_THRESHOLD_MODE_BASELINE,
+	}
+	observed := time.Now().Add(-10 * time.Minute)
+	state := Evaluate(RuleSnapshot{Type: storepb.QualityRuleType_QUALITY_RULE_TYPE_FRESHNESS, Config: config},
+		Observation{Observed: 9000, MaxTimestamp: &observed, BaselineStats: upperBoundStats(100, 200)}, time.Now())
+	require.Equal(t, storepb.QualityStatus_QUALITY_STATUS_FAIL, state.Status)
+}

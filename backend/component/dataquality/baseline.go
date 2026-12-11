@@ -357,8 +357,15 @@ func baselineTrendShape(ruleType storepb.QualityRuleType, config *storepb.Qualit
 // judgedQuantity is the quantity a check's verdict compares, in its trend unit.
 // It mirrors trendPointValue for a live observation, so the number the chart plots
 // and the number a learned bound judges are the same number.
-func judgedQuantity(unit TrendUnit, obs Observation) (float64, bool) {
+//
+// A freshness observation without a timestamp is missing data, not a zero lag: the
+// static judge checks the timestamp before it looks at the value, so the learned
+// path has to refuse it too or an empty table would pass a staleness check.
+func judgedQuantity(ruleType storepb.QualityRuleType, unit TrendUnit, obs Observation) (float64, bool) {
 	if obs.ObservedNull {
+		return 0, false
+	}
+	if ruleType == storepb.QualityRuleType_QUALITY_RULE_TYPE_FRESHNESS && obs.MaxTimestamp == nil {
 		return 0, false
 	}
 	switch unit {
@@ -443,7 +450,7 @@ func judgeWithBaseline(ruleType storepb.QualityRuleType, config *storepb.Quality
 		return ResultState{Status: storepb.QualityStatus_QUALITY_STATUS_ERROR, Thresholds: stats.thresholds(onEmpty)}
 	}
 	thresholds := stats.thresholds(onEmpty)
-	observed, ok := judgedQuantity(shape.Unit, obs)
+	observed, ok := judgedQuantity(ruleType, shape.Unit, obs)
 	if !ok {
 		return ResultState{
 			Status:     emptyStatus(onEmpty, storepb.QualityStatus_QUALITY_STATUS_NOT_EVALUATED),
