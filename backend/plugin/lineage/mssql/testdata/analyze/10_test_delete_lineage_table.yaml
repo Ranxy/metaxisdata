@@ -74,3 +74,88 @@ cases:
           transformations:
             - operation: DELETE
               condition: a = 1
+    # `deleted` names the row as the statement found it, and the INTO column list pairs the
+    # output expressions with the columns by position: an implementation that paired them
+    # by anything else would swap these two.
+    - name: delete output the deleted rows into an audit table
+      sql: DELETE FROM t OUTPUT deleted.a, deleted.id INTO audit (a, id)
+      catalog:
+        tables:
+          t: [id, a, b, j]
+          audit: [a, id]
+      expected_edges:
+        - from_table: t
+          from_field: a
+          to_table: audit
+          to_field: a
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+        - from_table: t
+          from_field: id
+          to_table: audit
+          to_field: id
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+    # `deleted.*` stands for every column of the deleted row, so it fills the whole INTO
+    # column list rather than its first entry. Reading the clause one item at a time paired
+    # the wildcard with the first column and dropped the rest without saying so.
+    - name: delete output the deleted row through a wildcard
+      sql: DELETE FROM t2 OUTPUT deleted.* INTO a2 (id, a)
+      catalog:
+        tables:
+          t2: [id, a]
+          a2: [id, a]
+      expected_edges:
+        - from_table: t2
+          from_field: id
+          to_table: a2
+          to_field: id
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+        - from_table: t2
+          from_field: a
+          to_table: a2
+          to_field: a
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+    # A wildcard the row cannot be expanded from is a gap, not an empty result: the columns
+    # it writes cannot be named, and pairing the item with one column would record a write
+    # the statement does not make.
+    - name: a wildcard output whose row the registry does not describe is reported
+      sql: DELETE FROM t2 OUTPUT deleted.* INTO a2 (id, a)
+      catalog:
+        tables:
+          a2: [id, a]
+      expect_error: true
+      error_contains: 'not modelled: an OUTPUT INTO wildcard the analyzer cannot expand: deleted.*'
+      expected_edges:
+        []
+    # A wildcard writes more columns than the INTO column list names, so no pairing fits. The
+    # statement is not one the engine runs; pairing the wildcard with the one column would
+    # record a write it does not make.
+    - name: a wildcard output whose columns outnumber the INTO column list is reported
+      sql: DELETE FROM t2 OUTPUT deleted.* INTO a2 (a)
+      catalog:
+        tables:
+          t2: [id, a]
+          a2: [a]
+      expect_error: true
+      error_contains: 'not modelled: an OUTPUT INTO wildcard the INTO column list does not cover: deleted.*'
+      expected_edges:
+        []
+    # Without an INTO column list there is no target column for the wildcard's columns to pair
+    # with, and the clause is reported rather than guessed at.
+    - name: a wildcard output into a table without a column list is reported
+      sql: DELETE FROM t2 OUTPUT deleted.* INTO a2
+      catalog:
+        tables:
+          t2: [id, a]
+          a2: [id, a]
+      expect_error: true
+      error_contains: 'not modelled: an OUTPUT INTO column the statement does not name: deleted.*'
+      expected_edges:
+        []

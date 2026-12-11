@@ -82,11 +82,30 @@ func uniqueColumnNames(names []string) bool {
 	return true
 }
 
+// answeringLineage returns the entries of a query-local relation's lineage that
+// answer a reference to column. A wildcard entry answers the columns the relation's
+// lineage could not name, but never a name the relation exposes without a source
+// column behind it — WITH ORDINALITY's ordinality — because forwarding the wildcard
+// would give that column a source it does not read.
+func answeringLineage(tableRef *scope.TableRef, column string) []model.ColumnRelation {
+	edges := model.AnsweringLineage(tableRef.Lineage, column)
+	if column == model.WildcardColumn || !tableRef.IsSourceLessColumn(column) {
+		return edges
+	}
+	named := edges[:0]
+	for _, edge := range edges {
+		if edge.Target.Name != model.WildcardColumn {
+			named = append(named, edge)
+		}
+	}
+	return named
+}
+
 // TraceThroughTableLineage records a query-local relation's own lineage against
 // the statement's result rows, combining each edge's transformations with the
 // ones the reference adds.
 func TraceThroughTableLineage(newEdge NewEdgeFunc, add AddEdgeFunc, tableRef *scope.TableRef, columnName, outputAlias string, transform []model.Transformation) {
-	for _, edge := range model.AnsweringLineage(tableRef.Lineage, columnName) {
+	for _, edge := range answeringLineage(tableRef, columnName) {
 		actualOutput := outputAlias
 		// For wildcard expansion, use the actual column name from the edge.
 		if columnName == model.WildcardColumn && outputAlias == model.WildcardColumn {
@@ -106,7 +125,7 @@ func TraceThroughTableLineage(newEdge NewEdgeFunc, add AddEdgeFunc, tableRef *sc
 // against a specific real target table, so an edge never names a CTE or a
 // derived-table alias as if it were a stored object.
 func TraceThroughTableLineageToTarget(newEdge NewEdgeFunc, add AddEdgeFunc, tableRef *scope.TableRef, columnName, targetQualifier, targetTable, targetColumn string, transform []model.Transformation) {
-	for _, edge := range model.AnsweringLineage(tableRef.Lineage, columnName) {
+	for _, edge := range answeringLineage(tableRef, columnName) {
 		actualTargetColumn := targetColumn
 		if columnName == model.WildcardColumn && targetColumn == model.WildcardColumn {
 			actualTargetColumn = edge.Target.Name
@@ -133,7 +152,7 @@ func FlattenTempSourceLineage(newEdge NewEdgeFunc, sp *scope.Scope, relation *sc
 }
 
 func appendFlattenedLineage(newEdge NewEdgeFunc, lineage *[]model.ColumnRelation, sp *scope.Scope, tableRef *scope.TableRef, columnName, targetTable, targetColumn string, transform []model.Transformation) {
-	for _, edge := range model.AnsweringLineage(tableRef.Lineage, columnName) {
+	for _, edge := range answeringLineage(tableRef, columnName) {
 		actualTarget := targetColumn
 		if columnName == model.WildcardColumn && targetColumn == model.WildcardColumn {
 			actualTarget = edge.Target.Name
@@ -169,7 +188,7 @@ func FlattenTempSources(sp *scope.Scope, ref scope.ColumnRef, relation *scope.Ta
 	}
 
 	var out []scope.ColumnSource
-	for _, edge := range model.AnsweringLineage(relation.Lineage, ref.Column) {
+	for _, edge := range answeringLineage(relation, ref.Column) {
 		combinedTransform := model.CombineTransformations(edge.Transformation, transform)
 		nested, ok := sp.FindRelation(scope.RelationKeyOf(edge.Source.Table))
 		if ok && (nested.IsCTE || nested.IsSubquery) {

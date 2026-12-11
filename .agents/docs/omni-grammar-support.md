@@ -118,43 +118,35 @@ faithful: Doris `NATURAL JOIN`, `LOAD … COLUMNS (…)`, `COPY INTO t FROM 's3:
 
 A grammar that reads a statement is not an analyzer that models it. These are the shapes
 the pin made reachable where the traversal answers with something weaker than its edges,
-found by probing; the ones marked *fixed* changed with this work.
+found by probing.
 
-- **`SUBMIT TASK … AS <statement>`** (StarRocks) — *fixed*: the task wraps the statement
-  that writes, so the traversal now dispatches into it and a scheduled INSERT or CTAS
-  reports the edges the same statement would report alone. Before, a scheduled write's
-  lineage disappeared with no diagnostic.
 - **`UPDATE … WHERE`** (StarRocks and Doris) — the predicate is never modelled, so a CTE
   the WHERE reads is dropped silently while DELETE models its own. The new readable
   `WITH`-prefixed statements make this under-reporting reachable on valid SQL.
 - **`GROUPING SETS`/`ROLLUP`/`CUBE`** (StarRocks) — the aggregate carries the written
   expression as its `group_keys` rather than the columns, where the Doris sibling
   flattens them and the PostgreSQL and MSSQL dialects do the same.
-- **`UNPIVOT`'s grouping columns** and **`OPENJSON`/`OPENXML … WITH (…)` columns**
-  (MSSQL) — declared by the statement, not exposed by the relation, so references to
-  them are unresolved and the columns behind them lose their edges.
-- **`OUTPUT … INTO <table>`** (MSSQL) — the analysis is `ok` with the target's own edge
-  and no edge to the table the rows are written to, and says nothing about it.
-- **A routine body** (MySQL family, MSSQL) — a stored routine that contains a SELECT
-  yields `ok`, no edges and no diagnostic; the statement kind is not modelled, which the
-  package's own rule says should be reported.
-- **A parenthesised materialized-view body with a `DISTRIBUTED BY … BUCKETS` header**
-  (Doris) — still refused, so `extractViewDDL` stays as its only reader, and it refuses
-  the whole statement when an identifier stands between the name and `AS`.
+- **`UNPIVOT`'s grouping columns** (MSSQL) — the columns the statement passes through are
+  not carried, so a reference to one reports `unresolved reference` and the lineage behind
+  it is lost, while the value column records its own. The `FOR` column answers with no edge
+  and no diagnostic, which is the right answer rather than a gap: it holds the *name* of a
+  source column rather than reading one, so there is no value dependency to record.
+- **`OPENJSON`/`OPENXML … WITH (…)` columns** (MSSQL) — declared by the statement, not
+  exposed by the relation, so references to them are unresolved and the columns behind
+  them lose their edges.
 - **A bare function alias** (PostgreSQL) — `SELECT u AS v FROM docs d, unnest(d.arr) AS u`
   emits `docs.u -> __result__.v`, a source column the table does not have. The alias names
   *both* the relation and its column, and the analyzer reads the name against the base
   table instead of the function's own relation, so the edge is fabricated rather than
-  missing — the one wrong answer in this list.
-- **A range function's column definition list** (PostgreSQL) —
-  `json_to_record(d.j) AS r(a int)`, `ROWS FROM (…)` and `json_each(d.j) AS e` all answer
-  `ok` with no edges and no diagnostic, because `RangeFunction.Coldeflist` is not read and
-  a two-element `ROWS FROM` item is not resolved to a relation.
-- **`DELETE … WHERE EXISTS`** (PostgreSQL) — the correlated columns live in the subquery's
-  `WHERE`, where `IN (subquery)` is read and `EXISTS (subquery)` is not, so the statement
-  answers `ok` with no edges at all.
-- **A routine or `DO` body** (PostgreSQL) — the same silent empty answer the MySQL family
-  and MSSQL give; MSSQL at least reports the routine body as a gap.
+  missing — the one wrong answer in this list. Which of the two answers the analysis gives
+  depends on the catalog: the fabrication needs a base table the catalog does not describe,
+  because a described one turns the reference into an `unresolved reference` diagnostic.
+- **A parenthesised materialized-view body behind a header clause** (Doris) — refused, so
+  `extractViewDDL` stays as its only reader, and it refuses the whole statement when a
+  clause it does not know stands between the name and `AS`. Only two headers reproduce the
+  refusal, both with a parenthesised body: `PARTITION BY (…)` and `DISTRIBUTED BY … BUCKETS`.
+  `COMMENT '…'` and `REFRESH …` before `AS` are read, and so is either header over an
+  unparenthesised body.
 
 ## Re-measuring
 

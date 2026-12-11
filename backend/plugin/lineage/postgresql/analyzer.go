@@ -60,6 +60,9 @@ const (
 	resultTableName   = model.ResultTableName
 	deletionFieldName = model.DeletionColumnName
 	wildcardColumn    = model.WildcardColumn
+	// ordinalityColumn is the name WITH ORDINALITY gives the row number it adds.
+	// The column reads no source column of the function's arguments.
+	ordinalityColumn = "ordinality"
 	// excludedRelationName is PostgreSQL's ON CONFLICT pseudo-relation holding
 	// the proposed row. It is not a metadata-registry object, so edges sourced
 	// from it can never resolve; its column resolves to the INSERT's own source
@@ -112,6 +115,12 @@ type Analyzer struct {
 	// used as `OVER w` keeps its PARTITION BY and ORDER BY there, where the walk
 	// over the expression cannot reach them.
 	namedWindows map[string]*pgast.WindowDef
+	// deleteCondition is set while a DELETE's condition is read. An EXISTS sublink
+	// carries no test expression — the comparison that decides it is written inside
+	// the subquery — so read as a subquery it answers with its output columns,
+	// which EXISTS never reads. What the deletion depends on is what the subquery's
+	// own clauses name.
+	deleteCondition bool
 }
 
 func Analyze(ctx context.Context, sql string, cat catalog.Provide) ([]model.ColumnRelation, error) {
@@ -194,6 +203,16 @@ func (a *Analyzer) processStmt(node pgast.Node) {
 		a.processCreateTableAsStmt(stmt)
 	case *pgast.CopyStmt:
 		a.processCopyStmt(stmt)
+	case *pgast.CreateFunctionStmt:
+		// A routine's body is a string the analyzer does not parse, so neither a
+		// SQL function nor a procedure names a relation it could follow. The MSSQL
+		// analyzer reports the same statement as a gap, which is what keeps an
+		// empty result from reading as a routine that has no lineage.
+		a.diagnostics.NotModelled("a routine body", routineStatementName(stmt))
+	case *pgast.DoStmt:
+		// A DO block is an anonymous routine body: its statements are text the
+		// analyzer cannot see.
+		a.diagnostics.NotModelled("a routine body", "DO")
 	case *pgast.MergeStmt:
 		// MERGE carries column lineage this analyzer does not model yet. Recording
 		// it as a gap keeps it from being read as a statement with none, which is
@@ -204,6 +223,20 @@ func (a *Analyzer) processStmt(node pgast.Node) {
 		// Statement kinds that carry no lineage are ignored, as in the MySQL
 		// analyzer.
 	}
+}
+
+// routineStatementName names a CREATE FUNCTION or CREATE PROCEDURE statement the
+// way it was written. omni parses both into one node and marks a procedure with an
+// isProcedure option, so the node type alone does not say which one it is.
+func routineStatementName(stmt *pgast.CreateFunctionStmt) string {
+	if stmt != nil && stmt.Options != nil {
+		for _, item := range stmt.Options.Items {
+			if option, ok := item.(*pgast.DefElem); ok && option.Defname == "isProcedure" {
+				return "CREATE PROCEDURE"
+			}
+		}
+	}
+	return "CREATE FUNCTION"
 }
 
 // processCopyStmt processes COPY. `COPY <table> FROM ...` loads a file into a
@@ -568,16 +601,34 @@ func (a *Analyzer) processTableExpr(node pgast.Node) {
 // its rows from its arguments, so each output column comes from the columns the
 // argument expression reads: `SELECT * FROM t, LATERAL unnest(t.arr) u` reports
 // `t.arr`, which used to be dropped with the whole function.
+//
+// The columns the relation exposes are the ones the item declares. A column
+// definition list names them and says how many the function returns —
+// `json_to_record(t.j) AS r(a int, b text)` exposes a and b — and inside
+// `ROWS FROM` each function carries its own list. A function with no list is
+// named after itself, which is the one name the analyzer can give an output
+// PostgreSQL does not describe here; a column of such a function's record is
+// answered by the argument instead, since that is where its value comes from.
 func (a *Analyzer) processRangeFunction(fn *pgast.RangeFunction) {
 	if fn == nil {
 		return
 	}
 
 	alias := ""
-	var declared []string
+	var aliasCols []string
 	if fn.Alias != nil {
 		alias = fn.Alias.Aliasname
-		declared = stringList(fn.Alias.Colnames)
+		aliasCols = stringList(fn.Alias.Colnames)
+	}
+	// The `AS (a int, b text)` form declares the columns on the FROM item itself
+	// rather than on an alias, and it names all of the one function's columns.
+	var itemDefs []string
+	if len(fn.Functions.Items) == 1 {
+		itemDefs = columnDefNames(fn.Coldeflist)
+	}
+	declared := aliasCols
+	if len(declared) == 0 {
+		declared = itemDefs
 	}
 	if alias == "" {
 		// An unaliased function is addressed by its own name.
@@ -588,18 +639,21 @@ func (a *Analyzer) processRangeFunction(fn *pgast.RangeFunction) {
 	}
 
 	sp := a.currentScope()
-	var (
-		columns []string
-		lineage = make([]model.ColumnRelation, 0)
-	)
-	for i, item := range fn.Functions.Items {
-		call := rangeFunctionCall(item)
-		if call == nil {
-			continue
+	columns := rangeFunctionColumns(fn, aliasCols, itemDefs)
+	lineage := make([]model.ColumnRelation, 0)
+	names := make([]string, 0, len(columns))
+	for _, column := range columns {
+		// A declared column is the one the function produces, and the argument is
+		// its source. An undeclared function's record columns are unknown, so the
+		// argument answers them too.
+		targets := [2]string{column.name}
+		targetsCount := 1
+		if !column.declared {
+			targets[1] = wildcardColumn
+			targetsCount = 2
 		}
-		column := rangeFunctionOutputName(call, declared, i)
-		columns = append(columns, column)
-		for _, argument := range call.Args.Items {
+		names = append(names, column.name)
+		for _, argument := range column.call.Args.Items {
 			for _, ref := range a.extractColumnsFromNode(argument, sp) {
 				resolutions, err := sp.ResolveColumnRefs(ref)
 				if err != nil {
@@ -607,32 +661,35 @@ func (a *Analyzer) processRangeFunction(fn *pgast.RangeFunction) {
 					continue
 				}
 				for _, res := range resolutions {
-					if a.flattenTempSourceLineage(sp, res.Relation, res.Ref.Column, alias, column, nil, &lineage) {
-						continue
+					for _, target := range targets[:targetsCount] {
+						if a.flattenTempSourceLineage(sp, res.Relation, res.Ref.Column, alias, target, nil, &lineage) {
+							continue
+						}
+						lineage = append(lineage, scope.NewSchemaLineageEdge(
+							res.Ref.Schema, res.Ref.Table, res.Ref.Column,
+							"", alias, target,
+							nil,
+							true,
+						))
 					}
-					lineage = append(lineage, scope.NewSchemaLineageEdge(
-						res.Ref.Schema, res.Ref.Table, res.Ref.Column,
-						"", alias, column,
-						nil,
-						true,
-					))
 				}
 			}
 		}
 	}
-	// WITH ORDINALITY adds a row number of its own, which no column produces.
-	// A declared column list already names it.
-	if fn.Ordinality && len(declared) <= len(columns) {
-		columns = append(columns, "ordinality")
-	}
-
 	tableRef := &scope.TableRef{
 		Table:      alias,
 		Alias:      alias,
 		IsSubquery: true,
 		Lineage:    lineage,
 	}
-	scope.AttachTempColumnLookup(tableRef, columns)
+	// WITH ORDINALITY adds a row number of its own, which no column produces. A
+	// declared column list already names it; otherwise it is exposed under its own
+	// name, and the wildcard an undeclared function forwards must not answer it.
+	if fn.Ordinality && len(declared) <= len(columns) {
+		names = append(names, ordinalityColumn)
+		tableRef.SetSourceLessColumns(ordinalityColumn)
+	}
+	scope.AttachTempColumnLookup(tableRef, names)
 	sp.AddTable(tableRef)
 }
 
@@ -730,29 +787,90 @@ func (a *Analyzer) processRangeTableFunc(fn *pgast.RangeTableFunc) {
 	sp.AddTable(tableRef)
 }
 
-// rangeFunctionCall extracts the call from one entry of a RangeFunction's list.
-// omni wraps each entry in a one-element list, and a ROWS FROM entry holds a
-// call as well.
-func rangeFunctionCall(item pgast.Node) *pgast.FuncCall {
-	switch t := item.(type) {
-	case *pgast.FuncCall:
-		return t
-	case *pgast.List:
-		if len(t.Items) == 1 {
-			if call, ok := t.Items[0].(*pgast.FuncCall); ok {
-				return call
-			}
+// rangeFunctionColumn is one column a function in FROM exposes, together with the
+// call whose arguments produce it. declared reports that the item names the
+// column, so the name is the one the function really produces rather than one the
+// analyzer had to invent.
+type rangeFunctionColumn struct {
+	name     string
+	call     *pgast.FuncCall
+	declared bool
+}
+
+// rangeFunctionColumns names the columns a function in FROM exposes, in order.
+// Each function inside `ROWS FROM` carries its own column definition list, a plain
+// function item's list is the one its own clause wrote, and a column no list names
+// falls back to the alias's column list positionally and then to the function's
+// name, which is what PostgreSQL calls the output of a function it does not
+// describe.
+func rangeFunctionColumns(fn *pgast.RangeFunction, aliasCols, itemDefs []string) []rangeFunctionColumn {
+	columns := make([]rangeFunctionColumn, 0, len(fn.Functions.Items))
+	for _, item := range fn.Functions.Items {
+		call, own := rangeFunctionEntry(item)
+		if call == nil {
+			continue
 		}
-	default:
-		// A ROWS FROM entry of any other shape names no call to trace.
+		if len(own) == 0 {
+			own = itemDefs
+		}
+		if len(own) > 0 {
+			for _, name := range own {
+				columns = append(columns, rangeFunctionColumn{name: name, call: call, declared: true})
+			}
+			continue
+		}
+		name := rangeFunctionOutputName(call, aliasCols, len(columns))
+		columns = append(columns, rangeFunctionColumn{
+			name:     name,
+			call:     call,
+			declared: len(columns) < len(aliasCols),
+		})
 	}
-	return nil
+	return columns
+}
+
+// rangeFunctionEntry reads one entry of a RangeFunction's list: the call it invokes
+// and the column definition list written beside it, which is where a ROWS FROM
+// item names its own columns. omni wraps each entry in a list, and one carrying a
+// column definition list holds the call first and the list after it.
+func rangeFunctionEntry(item pgast.Node) (*pgast.FuncCall, []string) {
+	if call, ok := item.(*pgast.FuncCall); ok {
+		return call, nil
+	}
+	entry, ok := item.(*pgast.List)
+	if !ok || len(entry.Items) == 0 {
+		return nil, nil
+	}
+	call, ok := entry.Items[0].(*pgast.FuncCall)
+	if !ok {
+		return nil, nil
+	}
+	for _, extra := range entry.Items[1:] {
+		if defs, ok := extra.(*pgast.List); ok {
+			return call, columnDefNames(defs)
+		}
+	}
+	return call, nil
+}
+
+// columnDefNames reads the columns a column definition list declares, in order.
+func columnDefNames(defs *pgast.List) []string {
+	if defs == nil {
+		return nil
+	}
+	names := make([]string, 0, len(defs.Items))
+	for _, item := range defs.Items {
+		if def, ok := item.(*pgast.ColumnDef); ok {
+			names = append(names, def.Colname)
+		}
+	}
+	return names
 }
 
 // rangeFunctionName is the name an unaliased function in FROM is addressed by.
 func rangeFunctionName(fn *pgast.RangeFunction) string {
 	for _, item := range fn.Functions.Items {
-		if call := rangeFunctionCall(item); call != nil {
+		if call, _ := rangeFunctionEntry(item); call != nil {
 			if names := stringList(call.Funcname); len(names) > 0 {
 				return names[len(names)-1]
 			}
@@ -1510,7 +1628,7 @@ func (a *Analyzer) processDeleteStmt(stmt *pgast.DeleteStmt) {
 	}
 
 	if stmt.WhereClause != nil {
-		conditionColumns := a.extractColumnsFromNode(stmt.WhereClause, a.currentScope())
+		conditionColumns := a.deleteConditionColumns(stmt.WhereClause, a.currentScope())
 		conditionText := normalizeExpressionText(a.exprTextOf(stmt.WhereClause))
 		sp := a.currentScope()
 
@@ -1542,6 +1660,16 @@ func (a *Analyzer) processDeleteStmt(stmt *pgast.DeleteStmt) {
 	}
 
 	a.processReturning(stmt.ReturningClause, stmt.Relation)
+}
+
+// deleteConditionColumns collects the columns a DELETE's condition depends on,
+// reading an EXISTS sublink by what its own clauses name (see deleteCondition).
+func (a *Analyzer) deleteConditionColumns(expr pgast.Node, sp *scope.Scope) []scope.ColumnRef {
+	previous := a.deleteCondition
+	a.deleteCondition = true
+	columns := a.extractColumnsFromNode(expr, sp)
+	a.deleteCondition = previous
+	return columns
 }
 
 // ---------------------------------------------------------------------------

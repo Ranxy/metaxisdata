@@ -1,0 +1,38 @@
+name: TestRoutineBodyLineage_Table
+# A routine's sources are its body's, and the body is a statement list the traversal
+# does not walk. The cases pin that the analysis says so instead of answering with no
+# edges: an empty result carrying no diagnostic reads as "this statement has no
+# lineage", which is the one answer the analyzer's contract forbids.
+#
+# What each dialect's grammar reads is the only difference between the three packages:
+# TiDB refuses every shape but CREATE PROCEDURE at the object keyword, and MariaDB
+# reads all four. A shape a dialect's grammar refuses is recorded in that dialect's
+# knownParserGaps, not by narrowing this corpus.
+cases:
+    # The body reads t, and none of it reaches the result: the body is not
+    # modelled, so the routine produces no edge of its own.
+    - name: a CREATE PROCEDURE body is a reported gap
+      sql: CREATE PROCEDURE p() BEGIN SELECT a FROM t; END
+      expect_error: true
+      error_contains: not modelled
+      expected_edges: []
+
+    - name: a CREATE FUNCTION body is a reported gap
+      sql: CREATE FUNCTION f() RETURNS INT RETURN (SELECT a FROM t)
+      expect_error: true
+      error_contains: not modelled
+      expected_edges: []
+
+    # A trigger body is a statement list too, and the INSERT ... SELECT it holds is
+    # exactly the lineage the analyzer does not resolve.
+    - name: a CREATE TRIGGER body is a reported gap
+      sql: CREATE TRIGGER trg AFTER INSERT ON t FOR EACH ROW BEGIN INSERT INTO log (a) SELECT a FROM u; END
+      expect_error: true
+      error_contains: not modelled
+      expected_edges: []
+
+    - name: a CREATE EVENT body is a reported gap
+      sql: CREATE EVENT ev ON SCHEDULE EVERY 1 HOUR DO INSERT INTO log (a) SELECT a FROM u
+      expect_error: true
+      error_contains: not modelled
+      expected_edges: []

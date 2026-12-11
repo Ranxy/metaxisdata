@@ -132,3 +132,340 @@ cases:
       expect_error: true
       error_contains: "unresolved reference in a DELETE condition: u.x"
       expected_edges: []
+
+    # An EXISTS sublink carries no test expression of its own — the comparison that
+    # decides it is written inside the subquery — so the columns it names are what
+    # the deletion depends on. The IN spelling of the same predicate already
+    # recorded both columns; the EXISTS spelling answered `ok` with no edge and no
+    # diagnostic, which read as a deletion that depends on nothing.
+    - name: DELETE with an EXISTS subquery
+      sql: DELETE FROM docs d WHERE EXISTS (SELECT 1 FROM other o WHERE o.id = d.id)
+      catalog:
+        tables:
+            docs:
+                - id
+                - arr
+                - j
+            other:
+                - id
+                - n
+      expected_edges:
+        - from_table: docs
+          from_field: id
+          to_table: docs
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: EXISTS (SELECT 1 FROM other o WHERE o.id = d.id)
+        - from_table: other
+          from_field: id
+          to_table: docs
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: EXISTS (SELECT 1 FROM other o WHERE o.id = d.id)
+    # The join key a USING list states by name decides the subquery's rows just as
+    # an ON condition does, so it reaches the deletion's columns the same way.
+    - name: DELETE with an EXISTS subquery joined by USING
+      sql: DELETE FROM docs d WHERE EXISTS (SELECT 1 FROM other o JOIN third t USING (id) WHERE o.n = d.j)
+      catalog:
+        tables:
+            docs:
+                - id
+                - j
+            other:
+                - id
+                - n
+            third:
+                - id
+      expected_edges:
+        - from_table: other
+          from_field: id
+          to_table: docs
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: EXISTS (SELECT 1 FROM other o JOIN third t USING (id) WHERE o.n = d.j)
+        - from_table: third
+          from_field: id
+          to_table: docs
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: EXISTS (SELECT 1 FROM other o JOIN third t USING (id) WHERE o.n = d.j)
+        - from_table: other
+          from_field: n
+          to_table: docs
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: EXISTS (SELECT 1 FROM other o JOIN third t USING (id) WHERE o.n = d.j)
+        - from_table: docs
+          from_field: j
+          to_table: docs
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: EXISTS (SELECT 1 FROM other o JOIN third t USING (id) WHERE o.n = d.j)
+    # A scalar subquery's value is what the comparison reads, so the columns that
+    # produce that value decide the deletion. Read as an EXISTS it answered with the
+    # subquery's predicates instead, and the compared value disappeared.
+    - name: DELETE with a scalar subquery in its condition
+      sql: DELETE FROM docs WHERE id = (SELECT o.id FROM other o)
+      catalog:
+        tables:
+            docs:
+                - id
+                - arr
+                - j
+            other:
+                - id
+                - n
+      expected_edges:
+        - from_table: docs
+          from_field: id
+          to_table: docs
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: id = (SELECT o.id FROM other o)
+        - from_table: other
+          from_field: id
+          to_table: docs
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: id = (SELECT o.id FROM other o)
+    # The ARRAY spelling is the same value subquery under another sublink type.
+    - name: DELETE with an ARRAY subquery in its condition
+      sql: DELETE FROM docs WHERE arr @> ARRAY(SELECT o.id FROM other o)
+      catalog:
+        tables:
+            docs:
+                - id
+                - arr
+                - j
+            other:
+                - id
+                - n
+      expected_edges:
+        - from_table: docs
+          from_field: arr
+          to_table: docs
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: arr @> ARRAY(SELECT o.id FROM other o)
+        - from_table: other
+          from_field: id
+          to_table: docs
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: arr @> ARRAY(SELECT o.id FROM other o)
+    # An EXISTS subquery depends on the columns its rows depend on, and an unused
+    # CTE's filter reaches nobody: the influence is bound to the definition, which
+    # no row source reads.
+    - name: DELETE with an EXISTS subquery holding an unreferenced CTE
+      sql: DELETE FROM docs d WHERE EXISTS (WITH unused AS (SELECT id FROM third WHERE third.flag = 1) SELECT 1 FROM other o)
+      catalog:
+        tables:
+            docs:
+                - id
+                - arr
+                - j
+            other:
+                - id
+                - n
+            third:
+                - id
+                - flag
+      expected_edges: []
+    # A referenced CTE's own conditions do shape the rows the EXISTS emits, and so
+    # the deletion.
+    - name: DELETE with an EXISTS subquery holding a referenced CTE
+      sql: DELETE FROM docs d WHERE EXISTS (WITH used AS (SELECT id FROM third WHERE third.flag = 1) SELECT 1 FROM used u WHERE u.id = d.id)
+      catalog:
+        tables:
+            docs:
+                - id
+                - arr
+                - j
+            third:
+                - id
+                - flag
+      expected_edges:
+        - from_table: third
+          from_field: flag
+          to_table: docs
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: EXISTS (WITH used AS (SELECT id FROM third WHERE third.flag = 1) SELECT 1 FROM used u WHERE u.id = d.id)
+        - from_table: third
+          from_field: id
+          to_table: docs
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: EXISTS (WITH used AS (SELECT id FROM third WHERE third.flag = 1) SELECT 1 FROM used u WHERE u.id = d.id)
+        - from_table: docs
+          from_field: id
+          to_table: docs
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: EXISTS (WITH used AS (SELECT id FROM third WHERE third.flag = 1) SELECT 1 FROM used u WHERE u.id = d.id)
+    # Each EXISTS level decides whether the one outside it has a row, so the inner
+    # subquery's conditions reach the deletion through the one that holds it.
+    - name: DELETE with nested EXISTS subqueries
+      sql: DELETE FROM docs d WHERE EXISTS (SELECT 1 FROM other o WHERE o.id = d.id AND EXISTS (SELECT 1 FROM third x WHERE x.id = o.id))
+      catalog:
+        tables:
+            docs:
+                - id
+                - arr
+                - j
+            other:
+                - id
+                - n
+            third:
+                - id
+                - flag
+      expected_edges:
+        - from_table: docs
+          from_field: id
+          to_table: docs
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: EXISTS (SELECT 1 FROM other o WHERE o.id = d.id AND EXISTS (SELECT 1 FROM third x WHERE x.id = o.id))
+        - from_table: other
+          from_field: id
+          to_table: docs
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: EXISTS (SELECT 1 FROM other o WHERE o.id = d.id AND EXISTS (SELECT 1 FROM third x WHERE x.id = o.id))
+        - from_table: third
+          from_field: id
+          to_table: docs
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: EXISTS (SELECT 1 FROM other o WHERE o.id = d.id AND EXISTS (SELECT 1 FROM third x WHERE x.id = o.id))
+    # NOT wraps the same sublink, and does not change which columns decide it.
+    - name: DELETE with NOT EXISTS
+      sql: DELETE FROM docs d WHERE NOT EXISTS (SELECT 1 FROM other o WHERE o.id = d.id)
+      catalog:
+        tables:
+            docs:
+                - id
+                - arr
+                - j
+            other:
+                - id
+                - n
+      expected_edges:
+        - from_table: docs
+          from_field: id
+          to_table: docs
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: NOT EXISTS (SELECT 1 FROM other o WHERE o.id = d.id)
+        - from_table: other
+          from_field: id
+          to_table: docs
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: NOT EXISTS (SELECT 1 FROM other o WHERE o.id = d.id)
+    # The compared value is what the condition reads even when the subquery also
+    # filters; the predicate is not a substitute for the value column.
+    - name: DELETE with a filtered scalar subquery in its condition
+      sql: DELETE FROM docs WHERE id = (SELECT o.id FROM other o WHERE o.flag = 1)
+      catalog:
+        tables:
+            docs:
+                - id
+                - arr
+                - j
+            other:
+                - id
+                - flag
+      expected_edges:
+        - from_table: docs
+          from_field: id
+          to_table: docs
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: id = (SELECT o.id FROM other o WHERE o.flag = 1)
+        - from_table: other
+          from_field: id
+          to_table: docs
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: id = (SELECT o.id FROM other o WHERE o.flag = 1)

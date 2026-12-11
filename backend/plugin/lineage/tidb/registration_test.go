@@ -58,16 +58,25 @@ func TestKnownParserGapsAreStillGaps(t *testing.T) {
 		suite, err := testutil.LoadLineageTestSuiteFromYAML(filepath.Join(sharedCorpusDir(), entry.Name()))
 		require.NoError(t, err)
 		for _, tc := range suite.Cases {
-			if !knownParserGaps[tc.Name] {
+			kind, skipped := knownParserGaps[tc.Name]
+			if !skipped {
 				continue
 			}
 			seen[tc.Name] = true
 			_, err := analyzeSQL(tc.SQL, tc.Catalog)
-			if tc.ExpectError {
-				require.NoError(t, err, "case %q now reports the error the corpus expects; remove it from knownParserGaps", tc.Name)
-				continue
+			switch kind {
+			case gapRefused:
+				// This dialect's grammar refuses the statement, which is the right
+				// answer for it; a parser that starts reading it would analyze SQL the
+				// engine rejects, and the corpus case would then be the one to run.
+				require.Error(t, err, "case %q parses now; remove it from knownParserGaps", tc.Name)
+			case gapModelled:
+				// The engine runs this statement and the analyzer models it, so the
+				// shared corpus's expected gap must not appear again.
+				require.NoError(t, err, "case %q reports a gap again; the modelling no longer stands", tc.Name)
+			default:
+				require.Failf(t, "unknown gap kind", "case %q records no direction", tc.Name)
 			}
-			require.Error(t, err, "case %q parses now; remove it from knownParserGaps", tc.Name)
 		}
 	}
 

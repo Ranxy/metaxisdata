@@ -188,6 +188,21 @@ func (a *Analyzer) AnalyzeRelations() ([]model.ColumnRelation, error) {
 		}
 	case *nodes.LoadDataStmt:
 		a.processLoadStatement(stmt)
+	case *nodes.CreateFunctionStmt:
+		// A routine's sources are its body's, and the body is a statement list of
+		// its own that this traversal does not walk. Resolving nothing would answer
+		// the statement as one without lineage, so it is reported as the gap it is.
+		kind := "CREATE FUNCTION"
+		if stmt.IsProcedure {
+			kind = "CREATE PROCEDURE"
+		}
+		a.diagnostics.NotModelled("a routine body", kind)
+	case *nodes.CreateTriggerStmt:
+		// Same for a trigger: its body's INSERT/UPDATE/DELETE is where the lineage
+		// lives, and it is not part of this traversal.
+		a.diagnostics.NotModelled("a trigger body", "CREATE TRIGGER")
+	case *nodes.CreateEventStmt:
+		a.diagnostics.NotModelled("an event body", "CREATE EVENT")
 	default:
 		// Statement kinds with no column lineage (DDL, maintenance, transactions)
 		// are ignored; there is nothing to resolve.

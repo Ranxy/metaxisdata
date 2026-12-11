@@ -61,6 +61,65 @@ cases:
           relation_type: direct
           has_transform: false
           is_temp: false
+    # The INTO form writes the rows instead of returning them, and that write used to be
+    # dropped. `inserted.a` names the column of the row being inserted, so the edge into
+    # `audit` reads `t.a` rather than the value it was computed from (`t1.b`).
+    - name: insert into an audit table through output
+      sql: INSERT INTO t (a) OUTPUT inserted.a INTO audit (a) SELECT b FROM t1
+      expected_edges:
+        - from_table: t1
+          from_field: b
+          to_table: t
+          to_field: a
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+        - from_table: t
+          from_field: a
+          to_table: audit
+          to_field: a
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+    # `inserted.*` stands for every column of the inserted row, so it fills the whole INTO
+    # column list rather than its first entry. Reading the clause one item at a time paired
+    # the wildcard with the first column and dropped the rest without saying so.
+    - name: insert output the written row through a wildcard
+      sql: INSERT INTO t2 (id, a) OUTPUT inserted.* INTO a2 (id, a) SELECT id, a FROM t
+      catalog:
+        tables:
+          t: [id, a]
+          t2: [id, a]
+          a2: [id, a]
+      expected_edges:
+        - from_table: t
+          from_field: id
+          to_table: t2
+          to_field: id
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+        - from_table: t
+          from_field: a
+          to_table: t2
+          to_field: a
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+        - from_table: t2
+          from_field: id
+          to_table: a2
+          to_field: id
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+        - from_table: t2
+          from_field: a
+          to_table: a2
+          to_field: a
+          relation_type: direct
+          has_transform: false
+          is_temp: false
     - name: insert into a table variable is reported as a gap
       sql: 'INSERT INTO @tv (a) SELECT b FROM t1'
       expect_error: true

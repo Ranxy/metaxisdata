@@ -91,7 +91,11 @@ func (a *Analyzer) extractColumnsFromNode(node pgast.Node, sp *scope.Scope) []sc
 				columns = append(columns, a.extractColumnsFromNode(x.Testexpr, sp)...)
 			}
 			if sel, ok := x.Subselect.(*pgast.SelectStmt); ok {
-				subqueries = append(subqueries, sel)
+				if a.deleteCondition && pgast.SubLinkType(x.SubLinkType) == pgast.EXISTS_SUBLINK {
+					columns = append(columns, a.existsConditionSources(sel, sp)...)
+				} else {
+					subqueries = append(subqueries, sel)
+				}
 			}
 			return false // the subselect is analyzed as a unit below
 		case *pgast.FuncCall:
@@ -146,6 +150,56 @@ func (a *Analyzer) subquerySources(sel *pgast.SelectStmt, sp *scope.Scope) []sco
 	var out []scope.ColumnRef
 	for _, col := range algorithm.ResolveOutputColumns(subScope, subScope.GetOutputColumns()) {
 		out = append(out, scope.Refs(col.Sources)...)
+	}
+	return out
+}
+
+// existsConditionSources returns the columns the rows an EXISTS subquery produces
+// depend on, resolved so the enclosing statement can use them without seeing the
+// subquery's relations. An EXISTS sublink has no test expression of its own — the
+// comparison that decides it is written inside the subquery — so read as a subquery
+// it would answer with its output columns, which EXISTS never reads. What the
+// enclosing condition depends on is what shaped the subquery's rows: the conditions
+// they were filtered by and the join keys they were matched on. With catalogs
+// docs(id) and other(id), `DELETE FROM docs d WHERE EXISTS (SELECT 1 FROM other o
+// WHERE o.id = d.id)` depends on docs.id and other.id, exactly as the
+// `d.id IN (SELECT o.id FROM other o)` spelling does.
+func (a *Analyzer) existsConditionSources(sel *pgast.SelectStmt, sp *scope.Scope) []scope.ColumnRef {
+	if sel == nil {
+		return nil
+	}
+	a.scopeStack = append(a.scopeStack, scope.NewScope(sp))
+	a.processSelectStmt(sel)
+	subScope := a.popScope()
+	if subScope == nil {
+		return nil
+	}
+	columns := a.conditionSources(subScope)
+	// The subquery's rows decide the enclosing predicate, so the influences that
+	// shaped them belong to the query that wrote the predicate.
+	a.influences.Inherit(subScope, sp)
+	return columns
+}
+
+// conditionSources resolves the columns a scope's rows depend on, as references an
+// enclosing scope can use without seeing the relations they were written against.
+// The influences are what to read: a condition written in a CTE body is bound to
+// the definition (Influences.BindCTE) and reaches a scope only when a row source
+// references it, so an unreferenced CTE contributes nothing.
+func (a *Analyzer) conditionSources(sp *scope.Scope) []scope.ColumnRef {
+	influences := a.influences.Of(sp)
+	out := make([]scope.ColumnRef, 0, len(influences))
+	for _, influence := range influences {
+		if influence.Relation != nil {
+			out = append(out, scope.Refs(algorithm.FlattenTempSources(sp, scope.ColumnRef{Column: influence.Column}, influence.Relation, nil))...)
+			continue
+		}
+		out = append(out, scope.ColumnRef{
+			Schema:   influence.Key.Qualifier,
+			Table:    influence.Key.Table,
+			Column:   influence.Key.Column,
+			Resolved: true,
+		})
 	}
 	return out
 }

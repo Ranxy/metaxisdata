@@ -143,6 +143,22 @@ cases:
       error_contains: 'a target the registry cannot address: the table variable @tv'
       expected_edges:
         []
+    # A delimited identifier is a stored object whatever its name spells, and a MERGE is the
+    # one statement whose target's offsets also cover its alias (`[@tv] AS t`): the written
+    # name is still the one the brackets delimit, not the alias that follows it.
+    - name: a merge target whose name begins with a sigil is a stored object when delimited
+      sql: 'MERGE INTO [@tv] AS t USING src AS s ON 1 = 1 WHEN MATCHED THEN DELETE;'
+      expected_edges:
+        - from_table: '@tv'
+          from_field: '*'
+          to_table: '@tv'
+          to_field: __deletion__
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: ''
     - name: merge into a temporary table is reported as a gap
       sql: 'MERGE INTO #stage USING src ON 1 = 1 WHEN NOT MATCHED BY SOURCE THEN DELETE;'
       expect_error: true
@@ -231,3 +247,43 @@ cases:
           transformations:
             - operation: FILTER
               condition: s.flag = 1
+    # A MERGE's OUTPUT clause takes the same path as the other data-modification
+    # statements': `inserted.a` names the merged row's own column, so the write into `audit`
+    # reads `tgt.a` even though this clause assigns `t.b`.
+    - name: merge writes an audit row through output
+      sql: MERGE INTO tgt AS t USING src AS s ON t.id = s.id WHEN MATCHED THEN UPDATE SET t.b = s.b OUTPUT inserted.a INTO audit (a);
+      expected_edges:
+        - from_table: src
+          from_field: b
+          to_table: tgt
+          to_field: b
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+        - from_table: tgt
+          from_field: id
+          to_table: tgt
+          to_field: ''
+          relation_type: join
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: JOIN
+              condition: t.id = s.id
+        - from_table: src
+          from_field: id
+          to_table: tgt
+          to_field: ''
+          relation_type: join
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: JOIN
+              condition: t.id = s.id
+        - from_table: tgt
+          from_field: a
+          to_table: audit
+          to_field: a
+          relation_type: direct
+          has_transform: false
+          is_temp: false

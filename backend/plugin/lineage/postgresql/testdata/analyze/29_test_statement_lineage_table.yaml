@@ -13,3 +13,23 @@ cases:
       expect_error: true
       error_contains: "not modelled: MERGE"
       expected_edges: []
+
+    # A routine body is SQL text the analyzer does not parse, so a CREATE
+    # FUNCTION, a CREATE PROCEDURE and a DO block name no relation it could
+    # follow. Answering `ok` with no edges made such a routine read as one with no
+    # lineage at all; the MSSQL analyzer reports the same shapes as a gap.
+    - name: a SQL function body is reported as not modelled
+      sql: CREATE FUNCTION doc_ids() RETURNS int AS $$ SELECT id FROM docs $$ LANGUAGE sql
+      expect_error: true
+      error_contains: "not modelled: a routine body: CREATE FUNCTION"
+      expected_edges: []
+    - name: a procedure body is reported as not modelled
+      sql: CREATE PROCEDURE touch_docs() LANGUAGE sql AS $$ SELECT 1 $$
+      expect_error: true
+      error_contains: "not modelled: a routine body: CREATE PROCEDURE"
+      expected_edges: []
+    - name: a DO block is reported as not modelled
+      sql: DO $$ BEGIN PERFORM 1; END $$
+      expect_error: true
+      error_contains: "not modelled: a routine body: DO"
+      expected_edges: []
