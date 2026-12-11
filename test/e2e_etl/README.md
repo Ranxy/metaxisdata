@@ -66,6 +66,7 @@ them, and the view each of their last hops copies returns one row per region
 | `mssql/20_dwd_ddl.sql`, `mssql/30_dwd_load.sql` | MSSQL-side dimension and fact, loaded with `MERGE` and an `INSERT … SELECT` over a window |
 | `mssql/40_dwd_views.sql`, `mssql/50_ads_views.sql` | the analysable MSSQL views: CTE joins, aggregates over windows, a wildcard, CUBE / ROLLUP / GROUPING SETS, PIVOT, CROSS APPLY |
 | `mssql/60_gap_fixtures.sql` | the shapes the analyzer is not expected to model, each left visible as a reported gap or a recorded failure |
+| `mssql/70_modelled_fixtures.sql` | the MSSQL shapes the analyzer models because the statement declares its columns: an `UNPIVOT`'s pass-through columns and an `OPENJSON … WITH` schema. `60_gap_fixtures.sql` is the mirror image — what it answers, and where it stops |
 | `starrocks/40_doris_serving_ddl.sql` | the StarRocks table the Doris hop loads, plus a view over it |
 | `doris/10_ods_ddl.sql` | landing tables for the PostgreSQL hop (a Stream Load needs them to exist) |
 | `doris/20_ads_ddl.sql` | the read-only user the copy out of Doris needs, a VARIANT/ARRAY source table, six analysable views and one async materialized view |
@@ -76,6 +77,7 @@ them, and the view each of their last hops copies returns one row per region
 | `tools/datax_lineage_mssql.py` | the DataX lineage plugin for `sqlserverreader` / `sqlserverwriter`, which the provider does not ship |
 | `tools/datax_lineage_doris.py` | the DataX lineage plugin for `doriswriter`, which the provider does not ship |
 | `tools/trigger_sync.py` | syncs instances, so the objects the chain just created are discovered and analysed |
+| `tools/trigger_manual_sql.py` | attaches the four DML statements no view body can hold — a leading `WITH` before an `UPDATE` and before a `DELETE`, a `DELETE … WHERE EXISTS`, an `UPDATE … OUTPUT … INTO` — and lets their analysis run |
 | `verify_chain.sql` | lineage-chain verification queries (run against the metadata DB) |
 | `run_chain.sh` | triggers the eight DAGs in order and waits for each (no cross-DAG dependencies exist, so firing them together can copy a half-loaded table) |
 
@@ -107,6 +109,7 @@ them, and the view each of their last hops copies returns one row per region
 ```bash
 MSSQL_SA_PASSWORD=… ./install.sh --bootstrap   # MySQL fixture + PG/MSSQL/Doris databases + DAGs + DataX jobs
 ./run_chain.sh                                 # e2e_01 … e2e_08, waiting on each
+python3 tools/trigger_manual_sql.py --email … --password …   # the four DML statements
 python3 tools/trigger_sync.py --email … --password … ms-sql-1 doris-dev-1 starrocks-dev-1
 ```
 
@@ -138,6 +141,12 @@ seconds before running `verify_chain.sql`.
 PGPASSWORD=dev psql -h localhost -U dev -d metaxisdata -f verify_chain.sql
 ```
 
+Re-running the chain after changing an analyzer is not enough on its own: an object is
+re-analysed when its definition changes, and a `CREATE OR REPLACE` that writes the same
+text leaves the fingerprint — and the stored lineage — where it was. Drop and recreate the
+object whose answer you want to re-check (or drop the whole fixture schema and rerun the
+chain from an empty registry) before reading the sections below.
+
 It answers, in order: edges per hop; the downstream closure of
 `mysql e2e_ods.orders`; the upstream column provenance of a StarRocks column
 (the same query twice — once for the GUID the metadata registry knows, once for
@@ -152,6 +161,22 @@ grouping keys, and that the two shapes the analyzer cannot model are reported in
 of guessed. Sections 4, 6, 15 and 21 must be empty. Section 22 pins the other side of
 that boundary: the parenthesised view body resolves, and its numbers turn red when a
 pin stops reading one again instead of leaving a view that silently has less lineage.
+
+Sections 33-39 are the shapes the analyzer answers because the statement declares what it
+produces rather than because a relation or a catalogue exposes it — the ones this fixture
+pins on the analyzer side of the boundary that `60_gap_fixtures.sql` and section 19 pin on
+the other. Section 33 reads the four DML statements `trigger_manual_sql.py` attached (a
+leading `WITH` before an `UPDATE` and before a `DELETE`, a `DELETE … WHERE EXISTS`, an
+`UPDATE … OUTPUT … INTO`), and 34 must be empty: a statement whose lineage was recovered
+must not also report a gap. Section 35 reads the four PostgreSQL views (`pg/50`) that used
+to carry nothing — a whole-row reference, a record function whose columns the alias
+declares, the same inside `ROWS FROM`, and `unnest … WITH ORDINALITY` — and 36 must be
+empty, because the row number `WITH ORDINALITY` adds reads no source column. Section 37
+reads the two MSSQL fixtures `70_modelled_fixtures.sql` creates (`UNPIVOT` pass-through
+columns, `OPENJSON … WITH`), and 38 pins the MSSQL gap set at the two documented shapes so
+a modelled fixture cannot add one and a gap fixture cannot quietly become modelled.
+Section 39 mirrors 28 for StarRocks: a grouping set's keys name columns, never the grouped
+expression.
 
 Sections 23-32 are the Doris hop's: the same per-pair count and same-name mapping,
 that the edge into StarRocks starts at the Doris view, that the analyzer resolved

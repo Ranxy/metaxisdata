@@ -100,6 +100,7 @@ with DAG(
     ads_views = apply_sql("50_ads_views.sql", "mssql_ads_views")
     # The boundary fixtures go last: they read the views the two steps above created.
     gap_fixtures = apply_sql("60_gap_fixtures.sql", "mssql_gap_fixtures")
+    modelled_fixtures = apply_sql("70_modelled_fixtures.sql", "mssql_modelled_fixtures")
 
     verify = BashOperator(
         task_id="verify_counts",
@@ -124,4 +125,4 @@ MSSQL_DB=e2e {SQLCMD} -q "
 
     ods_ddl >> sync_tasks >> dwd_ddl >> dwd_load
     dwd_load >> dwd_views >> ads_views >> gap_fixtures
-    gap_fixtures >> verify
+    gap_fixtures >> modelled_fixtures >> verify
