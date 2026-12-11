@@ -1399,8 +1399,8 @@ func (a *Analyzer) processOnConflict(onConflict *pgast.OnConflictClause, target 
 // processUpdateStmt processes an UPDATE statement.
 //
 // The statement records the columns each assignment reads, but not the WHERE and
-// FROM predicates that decide which rows are written. That is the shared
-// MySQL-family rule — predicate influence edges describe a SELECT-based
+// FROM predicates that decide which rows are written. That is the analyzers'
+// shared rule — predicate influence edges describe a SELECT-based
 // statement's row set, and only DELETE models a modification's row set, as
 // `__deletion__` — so no emitter runs for this statement's influences and the
 // ones its clauses collect are deliberately dropped with the statement. The

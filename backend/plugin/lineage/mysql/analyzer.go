@@ -190,10 +190,9 @@ func (a *Analyzer) recoverLeadingWith(statement string) []*nodes.CommonTableExpr
 }
 
 // leadingDMLHead returns the offset and spelling of the DML keyword that follows a
-// leading WITH clause, which is the first INSERT, UPDATE or DELETE standing outside every
-// parenthesis: inside one is a CTE body, and above them the clause only names CTEs and
-// separates them. A comment is not a token and a string literal or quoted identifier is
-// one token of its own, so none of them can be read as the statement's head.
+// leading WITH clause. A comment is not a token and a string literal or quoted identifier
+// is one token of its own, so the depth-zero test is what keeps a CTE body's own UPDATE,
+// or the word inside a literal, from being read as the statement's head.
 func leadingDMLHead(sql string, tokens []mysqlparser.Token) (offset int, keyword string, ok bool) {
 	depth := 0
 	for _, token := range tokens {
@@ -213,7 +212,6 @@ func leadingDMLHead(sql string, tokens []mysqlparser.Token) (offset int, keyword
 	return 0, "", false
 }
 
-// tokenText is a token's source text.
 func tokenText(sql string, token mysqlparser.Token) string {
 	if token.Loc < 0 || token.End > len(sql) || token.Loc > token.End {
 		return ""
@@ -445,10 +443,6 @@ func (a *Analyzer) processLeadingWith(statement string, ctes []*nodes.CommonTabl
 	if !hasLeadingWith(a.sql) {
 		return true
 	}
-	// The statement parsed but its AST carries no CTE, which is what a grammar that reads
-	// the clause and then drops it leaves behind. A dialect that can read it back out of
-	// the statement text does so here; one that cannot — or whose engine does not run the
-	// shape — answers with nothing, and the statement keeps the reported gap.
 	if ctes = a.recoverLeadingWith(statement); len(ctes) > 0 {
 		a.processCTEs(ctes)
 		return true
@@ -1775,6 +1769,13 @@ func (a *Analyzer) processDeleteStatement(stmt *nodes.DeleteStmt) {
 		}
 	}
 
+	if multi {
+		// A multi-table DELETE carries its predicate in the USING clause's join, which
+		// this traversal does not model: only the WHERE is read. Saying so keeps the
+		// statement from reading as a deletion that depends on its WHERE alone — and,
+		// without a WHERE, from reading as one that depends on nothing at all.
+		a.diagnostics.NotModelled("a DELETE join", "the USING clause decides which rows the statement removes")
+	}
 	if stmt.Where == nil {
 		return
 	}

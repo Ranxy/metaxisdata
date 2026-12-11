@@ -379,6 +379,75 @@ func tableWithColumns(name string, columns []string) *TableRef {
 	return ref
 }
 
+// TestScope_WholeRowReferences pins the rule an engine with a row type needs: a bare
+// name that owns no column and does name a relation reads that relation's whole row, and
+// every scope of the statement answers it the same way.
+func TestScope_WholeRowReferences(t *testing.T) {
+	documented := func() *Scope {
+		s := NewScope(nil)
+		s.SetWholeRowReferences(true)
+		s.AddTable(tableWithColumns("docs", []string{"id"}))
+		s.AddTable(&TableRef{Table: "u", Alias: "u"})
+		return s
+	}
+
+	t.Run("a name that owns no column but names a relation is its whole row", func(t *testing.T) {
+		resolved, err := documented().ResolveColumnRefs(ColumnRef{Column: "u"})
+		require.NoError(t, err)
+		require.Len(t, resolved, 1)
+		require.Equal(t, model.WildcardColumn, resolved[0].Ref.Column)
+		require.Equal(t, "u", resolved[0].Ref.Table)
+		require.NotNil(t, resolved[0].Relation)
+	})
+
+	t.Run("a column is answered before a relation of the same name", func(t *testing.T) {
+		resolved, err := documented().ResolveColumnRefs(ColumnRef{Column: "id"})
+		require.NoError(t, err)
+		require.Equal(t, "id", resolved[0].Ref.Column)
+	})
+
+	t.Run("a name that owns nothing keeps the reading the scope always had", func(t *testing.T) {
+		// The rule is a name resolving to a relation, not every name resolving to one.
+		s := NewScope(nil)
+		s.SetWholeRowReferences(true)
+		s.AddTable(tableWithColumns("docs", []string{"id"}))
+
+		resolved, err := s.ResolveColumnRefs(ColumnRef{Column: "nope"})
+		require.NoError(t, err)
+		require.Equal(t, "nope", resolved[0].Ref.Column)
+	})
+
+	t.Run("a dialect that does not set it reads a column", func(t *testing.T) {
+		s := NewScope(nil)
+		s.AddTable(&TableRef{Table: "u", Alias: "u"})
+
+		resolved, err := s.ResolveColumnRefs(ColumnRef{Column: "u"})
+		require.NoError(t, err)
+		require.Equal(t, "u", resolved[0].Ref.Column, "an engine without a row type has no whole row to read")
+	})
+
+	t.Run("a child scope inherits it", func(t *testing.T) {
+		child := NewScope(documented())
+		child.AddTable(tableWithColumns("other", []string{"id"}))
+
+		resolved, err := child.ResolveColumnRefs(ColumnRef{Column: "u"})
+		require.NoError(t, err)
+		require.Equal(t, model.WildcardColumn, resolved[0].Ref.Column)
+	})
+
+	t.Run("a scope that borrows another's definitions inherits it too", func(t *testing.T) {
+		// ON CONFLICT's scope has no relation parent, and the engine's name rules follow
+		// the statement rather than the relation namespace: the scope answers names the
+		// way the statement it belongs to does, for the relations it holds itself.
+		borrowed := NewScopeWithDefinitions(nil, documented())
+		borrowed.AddTable(&TableRef{Table: "docs", Alias: "docs"})
+
+		resolved, err := borrowed.ResolveColumnRefs(ColumnRef{Column: "docs"})
+		require.NoError(t, err)
+		require.Equal(t, model.WildcardColumn, resolved[0].Ref.Column)
+	})
+}
+
 // Several relations owning the name is not a guess to make: every one of them is
 // a real source, which is what a coalesced USING or NATURAL JOIN column looks
 // like.

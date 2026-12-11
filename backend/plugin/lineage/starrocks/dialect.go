@@ -326,11 +326,10 @@ func (*Analyzer) collectColumnSources(expr nodes.Node, _ *scope.Scope) []columnS
 // part of a key list.
 //
 // A grouping set — `ROLLUP(a, b)`, `CUBE(a, b)` or `GROUPING SETS ((a, b), (a))` —
-// is a set of groupings rather than one key list, which the model cannot say, so
-// the item names every column it groups by. That is the answer Doris gives the same
-// query, and the two engines are the same traversal apart from this seam: recording
-// the node's own text named the grouped expression ("ROLLUP(a,b)") instead of the
-// columns in it, so the same statement answered differently on the two engines.
+// is a set of groupings rather than one key list, which the model cannot say, so the
+// item names every column it groups by. This seam answers exactly as
+// `doris/grouping.go` does: the two engines share one traversal, so a difference here
+// is a difference in the same query's lineage.
 func (a *Analyzer) groupByKeys(items []nodes.Node) []string {
 	if len(items) == 0 {
 		return nil
@@ -372,9 +371,9 @@ func (a *Analyzer) groupByKeys(items []nodes.Node) []string {
 	return keys
 }
 
-// nodeTexts renders a list of nodes in source order. A node with no usable source
-// span renders to nothing and is left out; the empty set of
-// `GROUPING SETS ((a), ())` reaches here as an empty list.
+// nodeTexts renders a list of nodes in source order. A node with no usable source span
+// renders to nothing and is left out, which is how `GROUPING SETS ((a), ())`'s empty set
+// contributes no key.
 func (a *Analyzer) nodeTexts(items []nodes.Node) []string {
 	out := make([]string, 0, len(items))
 	for _, item := range items {

@@ -241,10 +241,6 @@ func (a *Analyzer) processLeadingWith(statement string, ctes []*nodes.CommonTabl
 	if !hasLeadingWith(a.sql) {
 		return true
 	}
-	// The statement parsed but its AST carries no CTE, which is what a grammar that reads
-	// the clause and then drops it leaves behind. A dialect that can read it back out of
-	// the statement text does so here; one that cannot — or whose engine does not run the
-	// shape — answers with nothing, and the statement keeps the reported gap.
 	if ctes = a.recoverLeadingWith(statement); len(ctes) > 0 {
 		a.processCTEs(ctes)
 		return true
@@ -1571,6 +1567,13 @@ func (a *Analyzer) processDeleteStatement(stmt *nodes.DeleteStmt) {
 		}
 	}
 
+	if multi {
+		// A multi-table DELETE carries its predicate in the USING clause's join, which
+		// this traversal does not model: only the WHERE is read. Saying so keeps the
+		// statement from reading as a deletion that depends on its WHERE alone — and,
+		// without a WHERE, from reading as one that depends on nothing at all.
+		a.diagnostics.NotModelled("a DELETE join", "the USING clause decides which rows the statement removes")
+	}
 	if stmt.Where == nil {
 		return
 	}

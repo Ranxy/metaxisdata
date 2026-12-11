@@ -158,6 +158,15 @@ cases:
 
     # The engine does not run this shape, so there is nothing to model; the clause is
     # not recovered and the statement keeps the gap it reported before recovery existed.
+    # The join decides which rows the statement removes, and the traversal does not
+    # model it. Without a WHERE this shape used to answer with no edge and no diagnostic,
+    # which reads as a deletion that depends on nothing.
+    - name: a multi-table DELETE reports the join it does not model
+      sql: DELETE u FROM u JOIN c ON u.a = c.a
+      expect_error: true
+      error_contains: "not modelled: a DELETE join"
+      expected_edges: []
+
     - name: leading WITH before INSERT is a reported gap
       sql: WITH c AS (SELECT id FROM a) INSERT INTO d (id) SELECT id FROM c
       expect_error: true

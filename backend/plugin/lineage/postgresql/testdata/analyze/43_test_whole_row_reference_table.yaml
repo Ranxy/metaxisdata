@@ -1,9 +1,9 @@
 name: TestWholeRowReferenceLineage_Table
 # PostgreSQL has a row type: a bare name that names no column but does name a relation
-# in scope reads that relation's whole row. The analyzer resolved such a name as a
-# column instead, and the three cases below were the three ways that went wrong — an
-# edge naming a column the table does not have, an unresolved reference, and a silent
-# empty answer for a derived table.
+# in scope reads that relation's whole row. The analyzer resolved such a name as a column
+# instead, and every way that went wrong is a case below — an edge naming a column the
+# table does not have, an unresolved reference, a silent empty answer for a derived
+# table, and a bare table alias read as a column of the table.
 cases:
     # The function's alias names the relation it introduced, so the row it reads is the
     # one the function produced, whose source is the record argument.
@@ -120,6 +120,42 @@ cases:
           from_field: d
           to_table: __result__
           to_field: d
+          relation_type: direct
+          has_transform: false
+          is_temp: true
+
+    # `ON CONFLICT`'s scope borrows the statement's CTE definitions and has no relation
+    # parent, so it inherits the engine's name rules by borrowing them too. Reading the
+    # row here used to name the column `docs.d`, which the table does not have.
+    - name: an ON CONFLICT clause reads its subquery's rows the same way
+      sql: INSERT INTO docs (id, n) VALUES (1, 0) ON CONFLICT (id) DO UPDATE SET n = (SELECT count(d) FROM docs d)
+      catalog:
+        tables:
+            docs:
+                - id
+                - arr
+                - n
+      expected_edges:
+        - from_table: docs
+          from_field: '*'
+          to_table: docs
+          to_field: n
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: PROJECT
+              expression: "(SELECT count(d) FROM docs d)"
+
+    # Without a catalog entry for the base table there is no column list to prefer, so
+    # the alias is the whole row rather than a column that happens to share its name.
+    - name: an aliased table reads its row with no catalog entry
+      sql: SELECT d AS whole FROM docs d
+      expected_edges:
+        - from_table: docs
+          from_field: '*'
+          to_table: __result__
+          to_field: whole
           relation_type: direct
           has_transform: false
           is_temp: true

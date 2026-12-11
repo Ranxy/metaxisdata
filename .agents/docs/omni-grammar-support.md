@@ -125,9 +125,6 @@ found by probing.
   statements make the shape reachable on valid SQL. This is the one bullet below that is a
   stated rule rather than a gap: what it costs, and why the cost is accepted, is in the
   analyzers' [AGENTS.md](../../backend/plugin/lineage/AGENTS.md).
-- **`UNPIVOT`'s `FOR` column** (MSSQL) — answers with no edge and no diagnostic, which is
-  the right answer rather than a gap: it holds the *name* of a source column rather than
-  reading one, so there is no value dependency to record.
 - **A parenthesised materialized-view body behind a header clause** (Doris) — refused, so
   `extractViewDDL` stays as its only reader, and it refuses the whole statement when a
   clause it does not know stands between the name and `AS`. Only two headers reproduce the

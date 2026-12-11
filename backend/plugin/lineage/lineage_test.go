@@ -159,15 +159,15 @@ func TestScriptParseErrorFailsWhole(t *testing.T) {
 // parsing the server's sentence. The rendered text stays the contract the corpus
 // and the stored version message rely on.
 //
-// The shape is a leading WITH clause before an INSERT, which MySQL does not accept:
-// the grammar reads it and drops it, and the analyzer reports it rather than inventing
-// a table for the CTE name. The same clause before an UPDATE or a DELETE is recovered
-// from the statement text, so neither reports a gap any more.
+// The shape is a routine body, which MySQL runs and the traversal does not walk, so the
+// statement reports a gap beside the edges the other statement produced. It has to be a
+// statement the engine accepts: a shape the engine refuses proves nothing about what the
+// analysis can carry.
 func TestPartialAnalysisReportsStructuredDiagnostics(t *testing.T) {
 	t.Parallel()
 
 	relations, err := analyzer.Analyze(context.Background(), storepb.Engine_MYSQL,
-		"SELECT id FROM a; WITH c AS (SELECT id FROM a) INSERT INTO dst (id) SELECT id FROM c")
+		"SELECT id FROM a; CREATE PROCEDURE p() BEGIN SELECT id FROM a; END")
 	require.True(t, hasScriptEdge(relations, "a", "id", model.ResultTableName, "id"),
 		"the other statement's edge must survive: %s", testutil.FormatRelations(relations))
 
@@ -175,11 +175,11 @@ func TestPartialAnalysisReportsStructuredDiagnostics(t *testing.T) {
 	require.ErrorAs(t, err, &unsupported)
 	require.Len(t, unsupported.Diagnostics, 1)
 	require.Equal(t, model.DiagnosticNotModelled, unsupported.Diagnostics[0].Category)
-	require.Equal(t, "WITH before INSERT", unsupported.Diagnostics[0].Subject)
+	require.Equal(t, "a routine body", unsupported.Diagnostics[0].Subject)
 	require.Zero(t, unsupported.Diagnostics[0].Reference)
-	require.Contains(t, unsupported.Diagnostics[0].Detail, "drops the CTE")
+	require.Contains(t, unsupported.Diagnostics[0].Detail, "CREATE PROCEDURE")
 	require.Zero(t, unsupported.Omitted)
-	require.Contains(t, unsupported.Error(), "not modelled: WITH before INSERT")
+	require.Contains(t, unsupported.Error(), "not modelled: a routine body")
 }
 
 // hasScriptEdge reports whether an edge connects the two named columns.
