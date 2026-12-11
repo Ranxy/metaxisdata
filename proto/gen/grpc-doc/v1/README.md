@@ -368,6 +368,7 @@
     - [GetQualityContractRevisionRequest](#metaxisdata-v1-GetQualityContractRevisionRequest)
     - [GetQualityContractRevisionResponse](#metaxisdata-v1-GetQualityContractRevisionResponse)
     - [GetQualityExecutionRequest](#metaxisdata-v1-GetQualityExecutionRequest)
+    - [GetQualityGateRequest](#metaxisdata-v1-GetQualityGateRequest)
     - [GetQualityIssueRequest](#metaxisdata-v1-GetQualityIssueRequest)
     - [GetQualityLLMUsageRequest](#metaxisdata-v1-GetQualityLLMUsageRequest)
     - [GetQualityOverviewRequest](#metaxisdata-v1-GetQualityOverviewRequest)
@@ -485,6 +486,8 @@
     - [QualityExecutionSummary](#metaxisdata-v1-QualityExecutionSummary)
     - [QualityFilter](#metaxisdata-v1-QualityFilter)
     - [QualityFilterClause](#metaxisdata-v1-QualityFilterClause)
+    - [QualityGate](#metaxisdata-v1-QualityGate)
+    - [QualityGateCheck](#metaxisdata-v1-QualityGateCheck)
     - [QualityImpactAsset](#metaxisdata-v1-QualityImpactAsset)
     - [QualityIssue](#metaxisdata-v1-QualityIssue)
     - [QualityIssueReference](#metaxisdata-v1-QualityIssueReference)
@@ -598,6 +601,8 @@
     - [QualityExecutionTrigger](#metaxisdata-v1-QualityExecutionTrigger)
     - [QualityFilterOperator](#metaxisdata-v1-QualityFilterOperator)
     - [QualityFrequencyTier](#metaxisdata-v1-QualityFrequencyTier)
+    - [QualityGateOutcome](#metaxisdata-v1-QualityGateOutcome)
+    - [QualityGateVerdict](#metaxisdata-v1-QualityGateVerdict)
     - [QualityIssueStatus](#metaxisdata-v1-QualityIssueStatus)
     - [QualityLabelSource](#metaxisdata-v1-QualityLabelSource)
     - [QualityLabelStatus](#metaxisdata-v1-QualityLabelStatus)
@@ -606,6 +611,7 @@
     - [QualityPlanState](#metaxisdata-v1-QualityPlanState)
     - [QualityReferenceKind](#metaxisdata-v1-QualityReferenceKind)
     - [QualityResolutionReason](#metaxisdata-v1-QualityResolutionReason)
+    - [QualityRuleEnforcement](#metaxisdata-v1-QualityRuleEnforcement)
     - [QualityRuleState](#metaxisdata-v1-QualityRuleState)
     - [QualityRuleType](#metaxisdata-v1-QualityRuleType)
     - [QualitySemanticType](#metaxisdata-v1-QualitySemanticType)
@@ -6781,6 +6787,23 @@ GetQualityAgentUsageRequest reads one agent&#39;s model-token consumption.
 
 
 
+<a name="metaxisdata-v1-GetQualityGateRequest"></a>
+
+### GetQualityGateRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| parent | [string](#string) |  | Format: workspaces/{workspace}. &#34;workspaces/-&#34; is the current workspace. |
+| target_guids | [string](#string) | repeated | The targets to decide, 1 to 50 metadata GUIDs. A GUID the metadata registry does not know is NOT_FOUND rather than a vacuous pass: a typo in a pipeline definition has to fail loudly, because the whole point of the call is to notice when nothing is watching. |
+| max_age_seconds | [int64](#int64) |  | How old a passing result may be and still count as a decision, in seconds. 0 means age never invalidates a result. A FAIL is never invalidated by age. |
+
+
+
+
+
+
 <a name="metaxisdata-v1-GetQualityIssueRequest"></a>
 
 ### GetQualityIssueRequest
@@ -9165,6 +9188,48 @@ QualityFilterClause is one comparison in a QualityFilter.
 
 
 
+<a name="metaxisdata-v1-QualityGate"></a>
+
+### QualityGate
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| verdict | [QualityGateVerdict](#metaxisdata-v1-QualityGateVerdict) |  |  |
+| checks | [QualityGateCheck](#metaxisdata-v1-QualityGateCheck) | repeated | One entry per blocking check of the requested targets, whatever the verdict. |
+| blocking_check_count | [int32](#int32) |  | How many blocking checks were read. Zero means nothing on these targets can block, which is UNDECIDED rather than a pass. |
+| evaluate_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When the verdict was computed. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-QualityGateCheck"></a>
+
+### QualityGateCheck
+QualityGateCheck is one blocking check and the evidence behind its outcome.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| target_guid | [string](#string) |  |  |
+| meta_type | [MetaType](#metaxisdata-v1-MetaType) |  |  |
+| rule | [string](#string) |  | Format: workspaces/{workspace}/qualityRules/{quality_rule} |
+| title | [string](#string) |  |  |
+| severity | [QualitySeverity](#metaxisdata-v1-QualitySeverity) |  |  |
+| outcome | [QualityGateOutcome](#metaxisdata-v1-QualityGateOutcome) |  |  |
+| status | [QualityStatus](#metaxisdata-v1-QualityStatus) |  | The newest completed result&#39;s verdict and when it finished. The status is absent when the check has never completed a run. |
+| finish_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| stale | [bool](#bool) |  | True when the newest result is not evidence about the current rule: it judged an older revision, or it is older than max_age_seconds. A stale FAIL still blocks, because a failure nobody rechecked is the last thing known about it. |
+| paused | [bool](#bool) |  | True when the rule is paused: it is not running, so it cannot decide. |
+
+
+
+
+
+
 <a name="metaxisdata-v1-QualityImpactAsset"></a>
 
 ### QualityImpactAsset
@@ -9474,6 +9539,7 @@ QualityRule is one data quality check.
 | manual_lock | [bool](#bool) |  | A person manages this check. The agent may still read it and propose changes, but it never rewrites it: the lock is the explicit, revocable way to take a check out of the agent&#39;s reach, and the only one — editing a check never creates a lock. |
 | pinned_fields | [string](#string) | repeated | Config paths a person pinned, in dotted form (&#34;range.min&#34;). A pin on a parent path covers everything below it. Both this and manual_lock are head-only metadata: they are not part of the definition and write no revision. |
 | number | [int64](#int64) |  | The public citation number an owner writes as &#34;#42&#34;. It is allocated from the one shared sequence, is never reused, and is deliberately not the resource id or the row id. |
+| enforcement | [QualityRuleEnforcement](#metaxisdata-v1-QualityRuleEnforcement) |  | What a failing result may do. UNSPECIFIED reads as WARN_ONLY, so a rule is harmless until someone decides it should not be. A BLOCK rule is what the target&#39;s gate reports on; it changes nothing about how the check runs, how loudly it alerts or whether it opens an issue. |
 
 
 
@@ -11337,6 +11403,36 @@ scheduled runs only; a manual run always runs the check.
 
 
 
+<a name="metaxisdata-v1-QualityGateOutcome"></a>
+
+### QualityGateOutcome
+QualityGateOutcome is what one blocking check contributed to the verdict.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_GATE_OUTCOME_UNSPECIFIED | 0 |  |
+| QUALITY_GATE_OUTCOME_PASS | 1 |  |
+| QUALITY_GATE_OUTCOME_FAIL | 2 |  |
+| QUALITY_GATE_OUTCOME_UNDECIDED | 3 |  |
+
+
+
+<a name="metaxisdata-v1-QualityGateVerdict"></a>
+
+### QualityGateVerdict
+QualityGateVerdict is the gate&#39;s answer. UNDECIDED exists because &#34;nothing
+decided&#34; is not the same answer as &#34;it passed&#34;: one is a missing signal, the
+other is a signal.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_GATE_VERDICT_UNSPECIFIED | 0 |  |
+| QUALITY_GATE_VERDICT_PASSED | 1 | Every blocking check produced a current result and none of them failed. |
+| QUALITY_GATE_VERDICT_BLOCKED | 2 | At least one blocking check&#39;s newest result is FAIL. |
+| QUALITY_GATE_VERDICT_UNDECIDED | 3 | Nothing failed, but at least one blocking check could not decide: it has no completed result, it is paused, its result is older than max_age_seconds, or its result judged an older revision of the rule. A target with no blocking check at all is UNDECIDED too — an ungated target has not passed, it has never been asked. |
+
+
+
 <a name="metaxisdata-v1-QualityIssueStatus"></a>
 
 ### QualityIssueStatus
@@ -11455,6 +11551,21 @@ QualityResolutionReason is why an issue was closed.
 | QUALITY_RESOLUTION_REASON_NO_ACTION_NEEDED | 3 |  |
 | QUALITY_RESOLUTION_REASON_DUPLICATE | 4 |  |
 | QUALITY_RESOLUTION_REASON_AUTO_RECOVERED | 5 |  |
+
+
+
+<a name="metaxisdata-v1-QualityRuleEnforcement"></a>
+
+### QualityRuleEnforcement
+QualityRuleEnforcement is what a failing result is allowed to do. It is
+orthogonal to QualitySeverity: severity decides how loudly the failure is
+announced, enforcement decides whether it can stop anything.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_RULE_ENFORCEMENT_UNSPECIFIED | 0 | Reads as WARN_ONLY. |
+| QUALITY_RULE_ENFORCEMENT_WARN_ONLY | 1 |  |
+| QUALITY_RULE_ENFORCEMENT_BLOCK | 2 |  |
 
 
 
@@ -11788,6 +11899,7 @@ Rows are read page by page, so the file is not a consistent snapshot: a row writ
 No (google.api.http) annotation: this is a server-streaming method, and the REST gateway cannot carry one. The browser reaches the Connect endpoint directly, the way it does for ExplainSQL. |
 | ListQualityRuns | [ListQualityRunsRequest](#metaxisdata-v1-ListQualityRunsRequest) | [ListQualityRunsResponse](#metaxisdata-v1-ListQualityRunsResponse) | List runs, newest first. A run is one dispatch batch that belongs to one target: the executions one scheduler tick or one manual request planned for that target. Runs are the batch-level read model the execution directory groups by target; the run itself carries the target and its counts. |
 | GetQualityRun | [GetQualityRunRequest](#metaxisdata-v1-GetQualityRunRequest) | [QualityRun](#metaxisdata-v1-QualityRun) | Read one run: its target, state, verdict and counts. |
+| GetQualityGate | [GetQualityGateRequest](#metaxisdata-v1-GetQualityGateRequest) | [QualityGate](#metaxisdata-v1-QualityGate) | Decide whether the requested targets may be used, from the newest results of their blocking checks. It runs nothing and writes nothing, so the answer is only as fresh as those results; max_age_seconds is how old a passing result may be and still count as a decision. A caller wired to this call is what blocks a pipeline — the server never cancels anything itself. |
 | ListQualityIssues | [ListQualityIssuesRequest](#metaxisdata-v1-ListQualityIssuesRequest) | [ListQualityIssuesResponse](#metaxisdata-v1-ListQualityIssuesResponse) | List quality issues, newest first. |
 | GetQualityIssue | [GetQualityIssueRequest](#metaxisdata-v1-GetQualityIssueRequest) | [QualityIssue](#metaxisdata-v1-QualityIssue) | Read one quality issue. |
 | ExportQualityIssues | [ExportQualityIssuesRequest](#metaxisdata-v1-ExportQualityIssuesRequest) | [ExportQualityDataChunk](#metaxisdata-v1-ExportQualityDataChunk) stream | Export the issues the same filters select as ListQualityIssues as one CSV document, streamed in slices. This is a file download, not a list: it stops at max_rows and reports the running row count on every slice.

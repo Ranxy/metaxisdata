@@ -112,6 +112,9 @@ const (
 	// DataQualityServiceGetQualityRunProcedure is the fully-qualified name of the DataQualityService's
 	// GetQualityRun RPC.
 	DataQualityServiceGetQualityRunProcedure = "/metaxisdata.v1.DataQualityService/GetQualityRun"
+	// DataQualityServiceGetQualityGateProcedure is the fully-qualified name of the DataQualityService's
+	// GetQualityGate RPC.
+	DataQualityServiceGetQualityGateProcedure = "/metaxisdata.v1.DataQualityService/GetQualityGate"
 	// DataQualityServiceListQualityIssuesProcedure is the fully-qualified name of the
 	// DataQualityService's ListQualityIssues RPC.
 	DataQualityServiceListQualityIssuesProcedure = "/metaxisdata.v1.DataQualityService/ListQualityIssues"
@@ -393,6 +396,12 @@ type DataQualityServiceClient interface {
 	ListQualityRuns(context.Context, *connect.Request[v1.ListQualityRunsRequest]) (*connect.Response[v1.ListQualityRunsResponse], error)
 	// Read one run: its target, state, verdict and counts.
 	GetQualityRun(context.Context, *connect.Request[v1.GetQualityRunRequest]) (*connect.Response[v1.QualityRun], error)
+	// Decide whether the requested targets may be used, from the newest results of
+	// their blocking checks. It runs nothing and writes nothing, so the answer is
+	// only as fresh as those results; max_age_seconds is how old a passing result
+	// may be and still count as a decision. A caller wired to this call is what
+	// blocks a pipeline — the server never cancels anything itself.
+	GetQualityGate(context.Context, *connect.Request[v1.GetQualityGateRequest]) (*connect.Response[v1.QualityGate], error)
 	// List quality issues, newest first.
 	ListQualityIssues(context.Context, *connect.Request[v1.ListQualityIssuesRequest]) (*connect.Response[v1.ListQualityIssuesResponse], error)
 	// Read one quality issue.
@@ -819,6 +828,12 @@ func NewDataQualityServiceClient(httpClient connect.HTTPClient, baseURL string, 
 			connect.WithSchema(dataQualityServiceMethods.ByName("GetQualityRun")),
 			connect.WithClientOptions(opts...),
 		),
+		getQualityGate: connect.NewClient[v1.GetQualityGateRequest, v1.QualityGate](
+			httpClient,
+			baseURL+DataQualityServiceGetQualityGateProcedure,
+			connect.WithSchema(dataQualityServiceMethods.ByName("GetQualityGate")),
+			connect.WithClientOptions(opts...),
+		),
 		listQualityIssues: connect.NewClient[v1.ListQualityIssuesRequest, v1.ListQualityIssuesResponse](
 			httpClient,
 			baseURL+DataQualityServiceListQualityIssuesProcedure,
@@ -1210,6 +1225,7 @@ type dataQualityServiceClient struct {
 	exportQualityExecutions              *connect.Client[v1.ExportQualityExecutionsRequest, v1.ExportQualityDataChunk]
 	listQualityRuns                      *connect.Client[v1.ListQualityRunsRequest, v1.ListQualityRunsResponse]
 	getQualityRun                        *connect.Client[v1.GetQualityRunRequest, v1.QualityRun]
+	getQualityGate                       *connect.Client[v1.GetQualityGateRequest, v1.QualityGate]
 	listQualityIssues                    *connect.Client[v1.ListQualityIssuesRequest, v1.ListQualityIssuesResponse]
 	getQualityIssue                      *connect.Client[v1.GetQualityIssueRequest, v1.QualityIssue]
 	exportQualityIssues                  *connect.Client[v1.ExportQualityIssuesRequest, v1.ExportQualityDataChunk]
@@ -1400,6 +1416,11 @@ func (c *dataQualityServiceClient) ListQualityRuns(ctx context.Context, req *con
 // GetQualityRun calls metaxisdata.v1.DataQualityService.GetQualityRun.
 func (c *dataQualityServiceClient) GetQualityRun(ctx context.Context, req *connect.Request[v1.GetQualityRunRequest]) (*connect.Response[v1.QualityRun], error) {
 	return c.getQualityRun.CallUnary(ctx, req)
+}
+
+// GetQualityGate calls metaxisdata.v1.DataQualityService.GetQualityGate.
+func (c *dataQualityServiceClient) GetQualityGate(ctx context.Context, req *connect.Request[v1.GetQualityGateRequest]) (*connect.Response[v1.QualityGate], error) {
+	return c.getQualityGate.CallUnary(ctx, req)
 }
 
 // ListQualityIssues calls metaxisdata.v1.DataQualityService.ListQualityIssues.
@@ -1809,6 +1830,12 @@ type DataQualityServiceHandler interface {
 	ListQualityRuns(context.Context, *connect.Request[v1.ListQualityRunsRequest]) (*connect.Response[v1.ListQualityRunsResponse], error)
 	// Read one run: its target, state, verdict and counts.
 	GetQualityRun(context.Context, *connect.Request[v1.GetQualityRunRequest]) (*connect.Response[v1.QualityRun], error)
+	// Decide whether the requested targets may be used, from the newest results of
+	// their blocking checks. It runs nothing and writes nothing, so the answer is
+	// only as fresh as those results; max_age_seconds is how old a passing result
+	// may be and still count as a decision. A caller wired to this call is what
+	// blocks a pipeline — the server never cancels anything itself.
+	GetQualityGate(context.Context, *connect.Request[v1.GetQualityGateRequest]) (*connect.Response[v1.QualityGate], error)
 	// List quality issues, newest first.
 	ListQualityIssues(context.Context, *connect.Request[v1.ListQualityIssuesRequest]) (*connect.Response[v1.ListQualityIssuesResponse], error)
 	// Read one quality issue.
@@ -2231,6 +2258,12 @@ func NewDataQualityServiceHandler(svc DataQualityServiceHandler, opts ...connect
 		connect.WithSchema(dataQualityServiceMethods.ByName("GetQualityRun")),
 		connect.WithHandlerOptions(opts...),
 	)
+	dataQualityServiceGetQualityGateHandler := connect.NewUnaryHandler(
+		DataQualityServiceGetQualityGateProcedure,
+		svc.GetQualityGate,
+		connect.WithSchema(dataQualityServiceMethods.ByName("GetQualityGate")),
+		connect.WithHandlerOptions(opts...),
+	)
 	dataQualityServiceListQualityIssuesHandler := connect.NewUnaryHandler(
 		DataQualityServiceListQualityIssuesProcedure,
 		svc.ListQualityIssues,
@@ -2645,6 +2678,8 @@ func NewDataQualityServiceHandler(svc DataQualityServiceHandler, opts ...connect
 			dataQualityServiceListQualityRunsHandler.ServeHTTP(w, r)
 		case DataQualityServiceGetQualityRunProcedure:
 			dataQualityServiceGetQualityRunHandler.ServeHTTP(w, r)
+		case DataQualityServiceGetQualityGateProcedure:
+			dataQualityServiceGetQualityGateHandler.ServeHTTP(w, r)
 		case DataQualityServiceListQualityIssuesProcedure:
 			dataQualityServiceListQualityIssuesHandler.ServeHTTP(w, r)
 		case DataQualityServiceGetQualityIssueProcedure:
@@ -2876,6 +2911,10 @@ func (UnimplementedDataQualityServiceHandler) ListQualityRuns(context.Context, *
 
 func (UnimplementedDataQualityServiceHandler) GetQualityRun(context.Context, *connect.Request[v1.GetQualityRunRequest]) (*connect.Response[v1.QualityRun], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.DataQualityService.GetQualityRun is not implemented"))
+}
+
+func (UnimplementedDataQualityServiceHandler) GetQualityGate(context.Context, *connect.Request[v1.GetQualityGateRequest]) (*connect.Response[v1.QualityGate], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.DataQualityService.GetQualityGate is not implemented"))
 }
 
 func (UnimplementedDataQualityServiceHandler) ListQualityIssues(context.Context, *connect.Request[v1.ListQualityIssuesRequest]) (*connect.Response[v1.ListQualityIssuesResponse], error) {

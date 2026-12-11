@@ -673,6 +673,10 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.store.QualityRuleEnforcement"><span class="badge">E</span>QualityRuleEnforcement</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.store.QualityRuleState"><span class="badge">E</span>QualityRuleState</a>
                 </li>
               
@@ -7492,6 +7496,39 @@ accepted range expressed as a pass band.</p></td>
                 <td>QUALITY_RESOLUTION_REASON_AUTO_RECOVERED</td>
                 <td>5</td>
                 <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.QualityRuleEnforcement">QualityRuleEnforcement</h3>
+        <p>QualityRuleEnforcement is what a failing result is allowed to do. It is</p><p>orthogonal to QualitySeverity: severity decides how loudly the failure is</p><p>announced, enforcement decides whether it can stop anything.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>QUALITY_RULE_ENFORCEMENT_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_RULE_ENFORCEMENT_WARN_ONLY</td>
+                <td>1</td>
+                <td><p>Only records the result and raises the issue. This is the default, so every
+rule written before enforcement existed, and every rule nobody has thought
+about, is harmless.</p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_RULE_ENFORCEMENT_BLOCK</td>
+                <td>2</td>
+                <td><p>A failure blocks: the target&#39;s gate reports BLOCKED and a caller wired to it
+stops. Blocking is a decision the caller makes by asking the gate; nothing in
+the server kills a job on its own.</p></td>
               </tr>
             
           </tbody>

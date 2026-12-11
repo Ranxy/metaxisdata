@@ -1228,3 +1228,64 @@ func TestAcquireQualityConnectionSharesTheInstanceBudget(t *testing.T) {
 	_, err = service.acquireQualityConnection(context.Background(), nil, "the dry run", time.Second)
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 }
+
+// Enforcement is behavior, not definition: it has to reach the store patch without
+// bumping the revision, and an explicit mask path cannot mean "leave it alone".
+func TestParseQualityRuleUpdateEnforcementIsHeadOnly(t *testing.T) {
+	t.Parallel()
+
+	update, err := parseQualityRuleUpdate(&v1pb.QualityRule{
+		Enforcement: v1pb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_BLOCK,
+	}, []string{"enforcement"})
+	require.NoError(t, err)
+	require.NotNil(t, update.Patch.Enforcement)
+	require.Equal(t, storepb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_BLOCK, *update.Patch.Enforcement)
+	require.False(t, update.DefinitionChanged, "enforcement is not part of the definition")
+
+	_, err = parseQualityRuleUpdate(&v1pb.QualityRule{}, []string{"enforcement"})
+	require.Error(t, err, "an explicit enforcement mask path needs a value")
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+
+	_, err = parseQualityRuleUpdate(&v1pb.QualityRule{
+		Enforcement: v1pb.QualityRuleEnforcement(99),
+	}, []string{"enforcement"})
+	require.Error(t, err)
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+}
+
+// A rule created without an opinion about enforcement must not be able to block a
+// pipeline, which is also what keeps every pre-existing rule harmless on upgrade.
+func TestCreateEnforcementDefaultsToWarnOnly(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name      string
+		requested v1pb.QualityRuleEnforcement
+		want      storepb.QualityRuleEnforcement
+	}{
+		{
+			name:      "unspecified reads as warn only",
+			requested: v1pb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_UNSPECIFIED,
+			want:      storepb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_WARN_ONLY,
+		},
+		{
+			name:      "warn only stays warn only",
+			requested: v1pb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_WARN_ONLY,
+			want:      storepb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_WARN_ONLY,
+		},
+		{
+			name:      "block stays block",
+			requested: v1pb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_BLOCK,
+			want:      storepb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_BLOCK,
+		},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			enforcement, err := qualityEnforcementFromV1(testCase.requested)
+			require.NoError(t, err)
+			require.Equal(t, testCase.want, enforcement)
+		})
+	}
+}
