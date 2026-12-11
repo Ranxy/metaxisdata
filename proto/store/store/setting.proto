@@ -4,6 +4,7 @@ package metaxisdata.store;
 
 import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
+import "store/data_quality.proto";
 import "store/llm.proto";
 
 option go_package = "generated-go/store";
@@ -188,6 +189,13 @@ message DataQualitySetting {
   int32 agent_report_daily_count = 38;
   // Report bytes one agent may publish per rolling day (default 32 MiB, range 1 MiB-256 MiB).
   int64 agent_report_daily_bytes = 39;
+
+  // The defaults a check's learned baseline falls back to when the check itself
+  // leaves the policy unset. Zero and UNSPECIFIED each mean the server default,
+  // so an unset field never narrows the policy.
+  QualityBaselineSensitivity default_baseline_sensitivity = 40;
+  int32 default_baseline_window_days = 41;
+  int32 default_baseline_min_samples = 42;
 }
 
 // QualityDigestSetting is the stored form of the weekly data quality digest

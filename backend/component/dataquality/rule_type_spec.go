@@ -47,6 +47,15 @@ type ruleTypeSpec struct {
 	// EngineRefusals lists engines that cannot run this type, with the save-time
 	// reason (Supported).
 	EngineRefusals map[storepb.Engine]string
+	// ThresholdPaths are the dotted paths into the config that carry a decision
+	// bound rather than a measurement input, e.g. "null_percent.max_null_pct".
+	// SameMeasurement ignores them: editing a bound must not restart a check's
+	// baseline, while editing what the check measures must.
+	ThresholdPaths []string
+	// BaselineRefusal is why this type cannot learn its bounds from history. An
+	// empty value means it can. A type that is refused here reports the reason at
+	// save time instead of accepting a config whose bounds nothing would compute.
+	BaselineRefusal string
 	// Percent reports whether threshold_metric PERCENT has a denominator for this
 	// type (ruleTypeAllowsPercent).
 	Percent bool
@@ -129,27 +138,30 @@ func ruleTypeSpecForConfig(config *storepb.QualityRuleConfig) (ruleTypeSpec, boo
 // proto enum order.
 var ruleTypeSpecs = []ruleTypeSpec{
 	{
-		Type:      storepb.QualityRuleType_QUALITY_RULE_TYPE_ROW_COUNT,
-		Dimension: storepb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS,
-		Trend:     trendRowCountShape,
-		Title:     "row count",
-		Arm:       armRowCount,
-		Views:     true,
-		Compiler:  compileRowCount,
+		Type:           storepb.QualityRuleType_QUALITY_RULE_TYPE_ROW_COUNT,
+		ThresholdPaths: []string{"row_count.min_rows", "row_count.max_rows", "row_count.exact_rows", "row_count.warn_min_rows", "row_count.warn_max_rows"},
+		Dimension:      storepb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS,
+		Trend:          trendRowCountShape,
+		Title:          "row count",
+		Arm:            armRowCount,
+		Views:          true,
+		Compiler:       compileRowCount,
 		Validator: func(_ ResolvedTarget, config *storepb.QualityRuleConfig) error {
-			return validateRowCountConfig(config.GetRowCount())
+			return validateRowCountConfig(config.GetRowCount(), thresholdsRequired(config))
 		},
 		Judge:   evaluateRowCount,
 		Observe: observeRowCount,
 	},
 	{
-		Type:      storepb.QualityRuleType_QUALITY_RULE_TYPE_ROW_COUNT_CHANGE,
-		Dimension: storepb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS,
-		Trend:     trendRowCountChangeShape,
-		Title:     "row count change",
-		Arm:       armRowCountChange,
-		Views:     true,
-		Compiler:  compileRowCountChange,
+		Type:            storepb.QualityRuleType_QUALITY_RULE_TYPE_ROW_COUNT_CHANGE,
+		ThresholdPaths:  []string{"row_count_change.max_increase_pct", "row_count_change.max_decrease_pct", "row_count_change.warn_increase_pct", "row_count_change.warn_decrease_pct"},
+		BaselineRefusal: "it already compares a row count with an earlier observation, so a learned bound would be a second baseline over the same measurement",
+		Dimension:       storepb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS,
+		Trend:           trendRowCountChangeShape,
+		Title:           "row count change",
+		Arm:             armRowCountChange,
+		Views:           true,
+		Compiler:        compileRowCountChange,
 		Validator: func(_ ResolvedTarget, config *storepb.QualityRuleConfig) error {
 			return validateRowCountChangeConfig(config.GetRowCountChange())
 		},
@@ -157,12 +169,13 @@ var ruleTypeSpecs = []ruleTypeSpec{
 		Observe: observeRowCount,
 	},
 	{
-		Type:      storepb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT,
-		Dimension: storepb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS,
-		Sampling:  true,
-		Trend:     trendNullPercentShape,
-		Title:     "null percent",
-		Arm:       armNullPercent,
+		Type:           storepb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT,
+		ThresholdPaths: []string{"null_percent.max_null_count", "null_percent.warn_null_count", "null_percent.max_null_pct", "null_percent.warn_null_pct"},
+		Dimension:      storepb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS,
+		Sampling:       true,
+		Trend:          trendNullPercentShape,
+		Title:          "null percent",
+		Arm:            armNullPercent,
 		CheckedColumn: func(config *storepb.QualityRuleConfig) string {
 			return strings.TrimSpace(config.GetNullPercent().GetColumn())
 		},
@@ -171,7 +184,7 @@ var ruleTypeSpecs = []ruleTypeSpec{
 		},
 		Compiler: compileNullPercent,
 		Validator: func(target ResolvedTarget, config *storepb.QualityRuleConfig) error {
-			return validateNullPercentConfig(target, config.GetNullPercent())
+			return validateNullPercentConfig(target, config.GetNullPercent(), thresholdsRequired(config))
 		},
 		Judge:      evaluateNullPercent,
 		Sample:     sampleNullPercent,
@@ -180,12 +193,13 @@ var ruleTypeSpecs = []ruleTypeSpec{
 		LabelDraft: labelDraftNullPercent,
 	},
 	{
-		Type:      storepb.QualityRuleType_QUALITY_RULE_TYPE_UNIQUE,
-		Dimension: storepb.QualityDimension_QUALITY_DIMENSION_UNIQUENESS,
-		Sampling:  true,
-		Trend:     trendPercentCapableShape,
-		Title:     "unique",
-		Arm:       armUnique,
+		Type:           storepb.QualityRuleType_QUALITY_RULE_TYPE_UNIQUE,
+		ThresholdPaths: []string{"unique.fail_threshold", "unique.warn_threshold"},
+		Dimension:      storepb.QualityDimension_QUALITY_DIMENSION_UNIQUENESS,
+		Sampling:       true,
+		Trend:          trendPercentCapableShape,
+		Title:          "unique",
+		Arm:            armUnique,
 		CheckedColumn: func(config *storepb.QualityRuleConfig) string {
 			return strings.TrimSpace(config.GetUnique().GetColumn())
 		},
@@ -216,12 +230,13 @@ var ruleTypeSpecs = []ruleTypeSpec{
 		LabelDraft:  labelDraftUnique,
 	},
 	{
-		Type:      storepb.QualityRuleType_QUALITY_RULE_TYPE_UNIQUE_COMBINATION,
-		Dimension: storepb.QualityDimension_QUALITY_DIMENSION_UNIQUENESS,
-		Sampling:  true,
-		Trend:     trendPercentCapableShape,
-		Title:     "unique combination",
-		Arm:       armUniqueCombination,
+		Type:           storepb.QualityRuleType_QUALITY_RULE_TYPE_UNIQUE_COMBINATION,
+		ThresholdPaths: []string{"unique_combination.fail_threshold", "unique_combination.warn_threshold"},
+		Dimension:      storepb.QualityDimension_QUALITY_DIMENSION_UNIQUENESS,
+		Sampling:       true,
+		Trend:          trendPercentCapableShape,
+		Title:          "unique combination",
+		Arm:            armUniqueCombination,
 		IdentityColumns: func(config *storepb.QualityRuleConfig) []string {
 			return config.GetUniqueCombination().GetColumns()
 		},
@@ -248,12 +263,13 @@ var ruleTypeSpecs = []ruleTypeSpec{
 		LabelDraft:  labelDraftUniqueCombination,
 	},
 	{
-		Type:      storepb.QualityRuleType_QUALITY_RULE_TYPE_ACCEPTED_VALUES,
-		Dimension: storepb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
-		Sampling:  true,
-		Trend:     trendPercentCapableShape,
-		Title:     "accepted values",
-		Arm:       armAcceptedValues,
+		Type:           storepb.QualityRuleType_QUALITY_RULE_TYPE_ACCEPTED_VALUES,
+		ThresholdPaths: []string{"accepted_values.fail_threshold", "accepted_values.warn_threshold"},
+		Dimension:      storepb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
+		Sampling:       true,
+		Trend:          trendPercentCapableShape,
+		Title:          "accepted values",
+		Arm:            armAcceptedValues,
 		CheckedColumn: func(config *storepb.QualityRuleConfig) string {
 			return strings.TrimSpace(config.GetAcceptedValues().GetColumn())
 		},
@@ -291,12 +307,13 @@ var ruleTypeSpecs = []ruleTypeSpec{
 		LabelDraft:  labelDraftAcceptedValues,
 	},
 	{
-		Type:      storepb.QualityRuleType_QUALITY_RULE_TYPE_RANGE,
-		Dimension: storepb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
-		Sampling:  true,
-		Trend:     trendPercentCapableShape,
-		Title:     "range",
-		Arm:       armRange,
+		Type:           storepb.QualityRuleType_QUALITY_RULE_TYPE_RANGE,
+		ThresholdPaths: []string{"range.fail_threshold", "range.warn_threshold"},
+		Dimension:      storepb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
+		Sampling:       true,
+		Trend:          trendPercentCapableShape,
+		Title:          "range",
+		Arm:            armRange,
 		CheckedColumn: func(config *storepb.QualityRuleConfig) string {
 			return strings.TrimSpace(config.GetRange().GetColumn())
 		},
@@ -320,12 +337,13 @@ var ruleTypeSpecs = []ruleTypeSpec{
 		LabelDraft:  labelDraftRange,
 	},
 	{
-		Type:      storepb.QualityRuleType_QUALITY_RULE_TYPE_REGEX,
-		Dimension: storepb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
-		Sampling:  true,
-		Trend:     trendPercentCapableShape,
-		Title:     "format",
-		Arm:       armRegex,
+		Type:           storepb.QualityRuleType_QUALITY_RULE_TYPE_REGEX,
+		ThresholdPaths: []string{"regex.fail_threshold", "regex.warn_threshold"},
+		Dimension:      storepb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
+		Sampling:       true,
+		Trend:          trendPercentCapableShape,
+		Title:          "format",
+		Arm:            armRegex,
 		CheckedColumn: func(config *storepb.QualityRuleConfig) string {
 			return strings.TrimSpace(config.GetRegex().GetColumn())
 		},
@@ -363,12 +381,13 @@ var ruleTypeSpecs = []ruleTypeSpec{
 		LabelDraft: labelDraftRegex,
 	},
 	{
-		Type:      storepb.QualityRuleType_QUALITY_RULE_TYPE_STRING_LENGTH,
-		Dimension: storepb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
-		Sampling:  true,
-		Trend:     trendPercentCapableShape,
-		Title:     "string length",
-		Arm:       armStringLength,
+		Type:           storepb.QualityRuleType_QUALITY_RULE_TYPE_STRING_LENGTH,
+		ThresholdPaths: []string{"string_length.fail_threshold", "string_length.warn_threshold"},
+		Dimension:      storepb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
+		Sampling:       true,
+		Trend:          trendPercentCapableShape,
+		Title:          "string length",
+		Arm:            armStringLength,
 		CheckedColumn: func(config *storepb.QualityRuleConfig) string {
 			return strings.TrimSpace(config.GetStringLength().GetColumn())
 		},
@@ -392,11 +411,12 @@ var ruleTypeSpecs = []ruleTypeSpec{
 		LabelDraft:  labelDraftStringLength,
 	},
 	{
-		Type:      storepb.QualityRuleType_QUALITY_RULE_TYPE_REFERENTIAL_INTEGRITY,
-		Dimension: storepb.QualityDimension_QUALITY_DIMENSION_CONSISTENCY,
-		Trend:     trendPercentCapableShape,
-		Title:     "referential integrity",
-		Arm:       armReferentialIntegrity,
+		Type:           storepb.QualityRuleType_QUALITY_RULE_TYPE_REFERENTIAL_INTEGRITY,
+		ThresholdPaths: []string{"referential_integrity.fail_threshold", "referential_integrity.warn_threshold"},
+		Dimension:      storepb.QualityDimension_QUALITY_DIMENSION_CONSISTENCY,
+		Trend:          trendPercentCapableShape,
+		Title:          "referential integrity",
+		Arm:            armReferentialIntegrity,
 		CheckedColumn: func(config *storepb.QualityRuleConfig) string {
 			return strings.TrimSpace(config.GetReferentialIntegrity().GetChildColumn())
 		},
@@ -429,12 +449,13 @@ var ruleTypeSpecs = []ruleTypeSpec{
 		Observe:     countObservation,
 	},
 	{
-		Type:      storepb.QualityRuleType_QUALITY_RULE_TYPE_CROSS_COLUMN,
-		Dimension: storepb.QualityDimension_QUALITY_DIMENSION_CONSISTENCY,
-		Sampling:  true,
-		Trend:     trendPercentCapableShape,
-		Title:     "cross column",
-		Arm:       armCrossColumn,
+		Type:           storepb.QualityRuleType_QUALITY_RULE_TYPE_CROSS_COLUMN,
+		ThresholdPaths: []string{"cross_column.fail_threshold", "cross_column.warn_threshold"},
+		Dimension:      storepb.QualityDimension_QUALITY_DIMENSION_CONSISTENCY,
+		Sampling:       true,
+		Trend:          trendPercentCapableShape,
+		Title:          "cross column",
+		Arm:            armCrossColumn,
 		IdentityColumns: func(config *storepb.QualityRuleConfig) []string {
 			cross := config.GetCrossColumn()
 			return twoColumns(cross.GetLeftColumn(), cross.GetRightColumn())
@@ -471,11 +492,12 @@ var ruleTypeSpecs = []ruleTypeSpec{
 		Observe:     countObservation,
 	},
 	{
-		Type:      storepb.QualityRuleType_QUALITY_RULE_TYPE_FRESHNESS,
-		Dimension: storepb.QualityDimension_QUALITY_DIMENSION_TIMELINESS,
-		Trend:     trendFreshnessShape,
-		Title:     "freshness",
-		Arm:       armFreshness,
+		Type:           storepb.QualityRuleType_QUALITY_RULE_TYPE_FRESHNESS,
+		ThresholdPaths: []string{"freshness.max_lag_seconds", "freshness.warn_lag_seconds"},
+		Dimension:      storepb.QualityDimension_QUALITY_DIMENSION_TIMELINESS,
+		Trend:          trendFreshnessShape,
+		Title:          "freshness",
+		Arm:            armFreshness,
 		CheckedColumn: func(config *storepb.QualityRuleConfig) string {
 			return strings.TrimSpace(config.GetFreshness().GetTimestampColumn())
 		},
@@ -485,18 +507,19 @@ var ruleTypeSpecs = []ruleTypeSpec{
 		Views:    true,
 		Compiler: compileFreshness,
 		Validator: func(target ResolvedTarget, config *storepb.QualityRuleConfig) error {
-			return validateFreshnessConfig(target, config.GetFreshness())
+			return validateFreshnessConfig(target, config.GetFreshness(), thresholdsRequired(config))
 		},
 		Judge:      evaluateFreshness,
 		Observe:    freshnessObservation,
 		LabelDraft: labelDraftFreshness,
 	},
 	{
-		Type:      storepb.QualityRuleType_QUALITY_RULE_TYPE_CUSTOM_SQL,
-		Dimension: storepb.QualityDimension_QUALITY_DIMENSION_ACCURACY,
-		Trend:     trendCustomSQLShape,
-		Title:     "custom SQL",
-		Arm:       armCustomSQL,
+		Type:           storepb.QualityRuleType_QUALITY_RULE_TYPE_CUSTOM_SQL,
+		ThresholdPaths: []string{"custom_sql.fail_threshold", "custom_sql.warn_threshold"},
+		Dimension:      storepb.QualityDimension_QUALITY_DIMENSION_ACCURACY,
+		Trend:          trendCustomSQLShape,
+		Title:          "custom SQL",
+		Arm:            armCustomSQL,
 		Discriminators: func(config *storepb.QualityRuleConfig) []string {
 			custom := config.GetCustomSql()
 			if custom == nil {
@@ -518,11 +541,12 @@ var ruleTypeSpecs = []ruleTypeSpec{
 		Observe:   observeCustomSQL,
 	},
 	{
-		Type:      storepb.QualityRuleType_QUALITY_RULE_TYPE_CEL_EXPRESSION,
-		Dimension: storepb.QualityDimension_QUALITY_DIMENSION_ACCURACY,
-		Trend:     trendPercentCapableShape,
-		Title:     "expression",
-		Arm:       armCELExpression,
+		Type:           storepb.QualityRuleType_QUALITY_RULE_TYPE_CEL_EXPRESSION,
+		ThresholdPaths: []string{"cel_expression.fail_threshold", "cel_expression.warn_threshold"},
+		Dimension:      storepb.QualityDimension_QUALITY_DIMENSION_ACCURACY,
+		Trend:          trendPercentCapableShape,
+		Title:          "expression",
+		Arm:            armCELExpression,
 		IdentityColumns: func(config *storepb.QualityRuleConfig) []string {
 			return config.GetCelExpression().GetColumns()
 		},
@@ -546,8 +570,9 @@ var ruleTypeSpecs = []ruleTypeSpec{
 		Validator:   validateCELExpressionConfig,
 	},
 	{
-		Type:      storepb.QualityRuleType_QUALITY_RULE_TYPE_SCHEMA_DRIFT,
-		Dimension: storepb.QualityDimension_QUALITY_DIMENSION_CONSISTENCY,
+		Type:            storepb.QualityRuleType_QUALITY_RULE_TYPE_SCHEMA_DRIFT,
+		BaselineRefusal: "it observes the column list, which has no numeric observation to learn a bound from",
+		Dimension:       storepb.QualityDimension_QUALITY_DIMENSION_CONSISTENCY,
 		// schema_drift observes the registry rather than a numeric value, so it has no trend.
 		Arm:   armSchemaDrift,
 		Views: true,
@@ -574,11 +599,12 @@ var ruleTypeSpecs = []ruleTypeSpec{
 		},
 	},
 	{
-		Type:      storepb.QualityRuleType_QUALITY_RULE_TYPE_GROUP_CHECK,
-		Dimension: storepb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS,
-		Sampling:  true,
-		Trend:     trendPercentCapableShape,
-		Arm:       armGroupCheck,
+		Type:           storepb.QualityRuleType_QUALITY_RULE_TYPE_GROUP_CHECK,
+		ThresholdPaths: []string{"group_check.fail_threshold", "group_check.warn_threshold"},
+		Dimension:      storepb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS,
+		Sampling:       true,
+		Trend:          trendPercentCapableShape,
+		Arm:            armGroupCheck,
 		IdentityColumns: func(config *storepb.QualityRuleConfig) []string {
 			return config.GetGroupCheck().GetColumns()
 		},
@@ -597,11 +623,12 @@ var ruleTypeSpecs = []ruleTypeSpec{
 		Observe:     observeGroupCheck,
 	},
 	{
-		Type:      storepb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE,
-		Dimension: storepb.QualityDimension_QUALITY_DIMENSION_ACCURACY,
-		Sampling:  true,
-		Trend:     trendAggregateShape,
-		Arm:       armAggregate,
+		Type:           storepb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE,
+		ThresholdPaths: []string{"aggregate.min", "aggregate.max", "aggregate.warn_min", "aggregate.warn_max"},
+		Dimension:      storepb.QualityDimension_QUALITY_DIMENSION_ACCURACY,
+		Sampling:       true,
+		Trend:          trendAggregateShape,
+		Arm:            armAggregate,
 		CheckedColumn: func(config *storepb.QualityRuleConfig) string {
 			return strings.TrimSpace(config.GetAggregate().GetColumn())
 		},
@@ -625,10 +652,12 @@ var ruleTypeSpecs = []ruleTypeSpec{
 		Observe:   observeAggregate,
 	},
 	{
-		Type:      storepb.QualityRuleType_QUALITY_RULE_TYPE_CROSS_TABLE,
-		Dimension: storepb.QualityDimension_QUALITY_DIMENSION_CONSISTENCY,
-		Trend:     trendCrossTableShape,
-		Arm:       armCrossTable,
+		Type:            storepb.QualityRuleType_QUALITY_RULE_TYPE_CROSS_TABLE,
+		ThresholdPaths:  []string{"cross_table.tolerance"},
+		BaselineRefusal: "its verdict is a difference between two aggregates with its own tolerance, so a learned bound and that tolerance would compound",
+		Dimension:       storepb.QualityDimension_QUALITY_DIMENSION_CONSISTENCY,
+		Trend:           trendCrossTableShape,
+		Arm:             armCrossTable,
 		IdentityColumns: func(config *storepb.QualityRuleConfig) []string {
 			cross := config.GetCrossTable()
 			return twoColumns(cross.GetLeftColumn(), cross.GetRightColumn())
@@ -660,11 +689,12 @@ var ruleTypeSpecs = []ruleTypeSpec{
 		Observe:   observeCrossTable,
 	},
 	{
-		Type:      storepb.QualityRuleType_QUALITY_RULE_TYPE_STANDARD_CODE,
-		Dimension: storepb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
-		Trend:     trendPercentCapableShape,
-		Title:     "standard code",
-		Arm:       armStandardCode,
+		Type:           storepb.QualityRuleType_QUALITY_RULE_TYPE_STANDARD_CODE,
+		ThresholdPaths: []string{"standard_code.fail_threshold", "standard_code.warn_threshold"},
+		Dimension:      storepb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
+		Trend:          trendPercentCapableShape,
+		Title:          "standard code",
+		Arm:            armStandardCode,
 		CheckedColumn: func(config *storepb.QualityRuleConfig) string {
 			return strings.TrimSpace(config.GetStandardCode().GetColumn())
 		},
@@ -694,10 +724,11 @@ var ruleTypeSpecs = []ruleTypeSpec{
 		LabelDraft:  labelDraftStandardCode,
 	},
 	{
-		Type:      storepb.QualityRuleType_QUALITY_RULE_TYPE_SEGMENT_CHECK,
-		Dimension: storepb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS,
-		Trend:     trendPercentCapableShape,
-		Arm:       armSegmentCheck,
+		Type:            storepb.QualityRuleType_QUALITY_RULE_TYPE_SEGMENT_CHECK,
+		BaselineRefusal: "its observation is the set of segments that disappeared, which is not a scalar to bound",
+		Dimension:       storepb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS,
+		Trend:           trendPercentCapableShape,
+		Arm:             armSegmentCheck,
 		IdentityColumns: func(config *storepb.QualityRuleConfig) []string {
 			return config.GetSegmentCheck().GetColumns()
 		},

@@ -49,6 +49,7 @@
     - [QualityAgentSession](#metaxisdata-store-QualityAgentSession)
     - [QualityAgentSessionContextUsage](#metaxisdata-store-QualityAgentSessionContextUsage)
     - [QualityAgentSessionEngineState](#metaxisdata-store-QualityAgentSessionEngineState)
+    - [QualityBaseline](#metaxisdata-store-QualityBaseline)
     - [QualityCodeTableValues](#metaxisdata-store-QualityCodeTableValues)
     - [QualityContractCheck](#metaxisdata-store-QualityContractCheck)
     - [QualityContractIntent](#metaxisdata-store-QualityContractIntent)
@@ -72,6 +73,7 @@
     - [QualitySuggestionPayload](#metaxisdata-store-QualitySuggestionPayload)
     - [QualitySuggestionQueueSummary](#metaxisdata-store-QualitySuggestionQueueSummary)
     - [QualityTargetPath](#metaxisdata-store-QualityTargetPath)
+    - [QualityThresholdBaseline](#metaxisdata-store-QualityThresholdBaseline)
     - [QualityThresholds](#metaxisdata-store-QualityThresholds)
     - [QualityToolCall](#metaxisdata-store-QualityToolCall)
     - [QualityToolCallList](#metaxisdata-store-QualityToolCallList)
@@ -103,6 +105,8 @@
     - [QualityAgentSessionRole](#metaxisdata-store-QualityAgentSessionRole)
     - [QualityAgentSessionState](#metaxisdata-store-QualityAgentSessionState)
     - [QualityAggregateFunction](#metaxisdata-store-QualityAggregateFunction)
+    - [QualityBaselineDirection](#metaxisdata-store-QualityBaselineDirection)
+    - [QualityBaselineSensitivity](#metaxisdata-store-QualityBaselineSensitivity)
     - [QualityComparison](#metaxisdata-store-QualityComparison)
     - [QualityComparisonOperator](#metaxisdata-store-QualityComparisonOperator)
     - [QualityContractChangeKind](#metaxisdata-store-QualityContractChangeKind)
@@ -134,6 +138,7 @@
     - [QualitySuggestionSource](#metaxisdata-store-QualitySuggestionSource)
     - [QualitySuggestionStatus](#metaxisdata-store-QualitySuggestionStatus)
     - [QualityThresholdMetric](#metaxisdata-store-QualityThresholdMetric)
+    - [QualityThresholdMode](#metaxisdata-store-QualityThresholdMode)
   
 - [store/openlineage.proto](#store_openlineage-proto)
     - [OpenLineageRunSummary](#metaxisdata-store-OpenLineageRunSummary)
@@ -1139,6 +1144,27 @@ quality_agent_session.engine_state: deterministic-wake bookkeeping only.
 
 
 
+<a name="metaxisdata-store-QualityBaseline"></a>
+
+### QualityBaseline
+QualityBaseline configures the learned bounds of a BASELINE-mode rule. The
+zeros all mean &#34;use the workspace default&#34;, so a rule saved with this message
+empty still has one definition.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| sensitivity | [QualityBaselineSensitivity](#metaxisdata-store-QualityBaselineSensitivity) |  |  |
+| direction | [QualityBaselineDirection](#metaxisdata-store-QualityBaselineDirection) |  | Which side to bound. Ignored by a one-sided rule type, which is always upper. |
+| window_days | [int32](#int32) |  | How far back the observations may be. 0 reads as the workspace default. |
+| min_samples | [int32](#int32) |  | How many observations the bounds need before they judge anything. Below it the rule reports NOT_EVALUATED. 0 reads as the workspace default. |
+| reset_after_unix_ms | [int64](#int64) |  | Observations started before this instant are ignored, so a person can drop a history the data no longer resembles. It is head-only metadata: setting it does not change the definition and does not write a revision. |
+
+
+
+
+
+
 <a name="metaxisdata-store-QualityCodeTableValues"></a>
 
 ### QualityCodeTableValues
@@ -1492,6 +1518,8 @@ behavior and the count/percent metric are shared by every type.
 | on_empty | [QualityEmptyBehavior](#metaxisdata-store-QualityEmptyBehavior) |  |  |
 | timeout_seconds | [int32](#int32) |  | How long one query of this rule may run, in seconds. 0 means the server default (60); the accepted range is 1-300. |
 | sampling | [QualityRuleSampling](#metaxisdata-store-QualityRuleSampling) |  | How much of the target relation the rule reads. Absent means every row the filter selects. |
+| threshold_mode | [QualityThresholdMode](#metaxisdata-store-QualityThresholdMode) |  | Where the bounds come from. UNSPECIFIED reads as STATIC. |
+| baseline | [QualityBaseline](#metaxisdata-store-QualityBaseline) |  | The learned-bounds settings, read only in BASELINE mode. |
 
 
 
@@ -1620,6 +1648,32 @@ the rule was saved. It is not the identity: the GUID plus its meta type is.
 
 
 
+<a name="metaxisdata-store-QualityThresholdBaseline"></a>
+
+### QualityThresholdBaseline
+QualityThresholdBaseline is the evidence behind a learned bound, so a result
+can be explained after the rule&#39;s history moved on.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| median | [double](#double) |  |  |
+| mad | [double](#double) |  | The median absolute deviation, before the normal-consistency factor. It is stored raw so a reader can redo the arithmetic the bound came from. |
+| sample_size | [int32](#int32) |  | How many observations the bounds were derived from. |
+| window_start_unix_ms | [int64](#int64) |  |  |
+| window_end_unix_ms | [int64](#int64) |  |  |
+| sensitivity | [QualityBaselineSensitivity](#metaxisdata-store-QualityBaselineSensitivity) |  |  |
+| direction | [QualityBaselineDirection](#metaxisdata-store-QualityBaselineDirection) |  |  |
+| fail_lower | [double](#double) | optional | The bounds that actually judged this execution. A side the direction does not bound is unset. |
+| fail_upper | [double](#double) | optional |  |
+| warn_lower | [double](#double) | optional |  |
+| warn_upper | [double](#double) | optional |  |
+
+
+
+
+
+
 <a name="metaxisdata-store-QualityThresholds"></a>
 
 ### QualityThresholds
@@ -1637,6 +1691,7 @@ the lower and upper bounds are.
 | fail_value_upper | [double](#double) | optional |  |
 | comparison | [QualityComparison](#metaxisdata-store-QualityComparison) |  |  |
 | on_empty | [QualityEmptyBehavior](#metaxisdata-store-QualityEmptyBehavior) |  |  |
+| baseline | [QualityThresholdBaseline](#metaxisdata-store-QualityThresholdBaseline) |  | The baseline this execution judged with. Set only for a BASELINE-mode rule, and only when the bounds were actually learned; a cold-start execution records no bounds and reports NOT_EVALUATED. |
 
 
 
@@ -2184,6 +2239,36 @@ PERCENTILE only for an aggregate rule.
 
 
 
+<a name="metaxisdata-store-QualityBaselineDirection"></a>
+
+### QualityBaselineDirection
+QualityBaselineDirection is which side of the learned center a baseline bounds.
+A rule type that can only get worse in one direction ignores this field.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_BASELINE_DIRECTION_UNSPECIFIED | 0 |  |
+| QUALITY_BASELINE_DIRECTION_UPPER | 1 |  |
+| QUALITY_BASELINE_DIRECTION_LOWER | 2 |  |
+| QUALITY_BASELINE_DIRECTION_BOTH | 3 |  |
+
+
+
+<a name="metaxisdata-store-QualityBaselineSensitivity"></a>
+
+### QualityBaselineSensitivity
+QualityBaselineSensitivity is how many spreads of history a baseline bound may
+deviate before it reports a warning or a failure.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_BASELINE_SENSITIVITY_UNSPECIFIED | 0 |  |
+| QUALITY_BASELINE_SENSITIVITY_LOOSE | 1 |  |
+| QUALITY_BASELINE_SENSITIVITY_STANDARD | 2 |  |
+| QUALITY_BASELINE_SENSITIVITY_STRICT | 3 |  |
+
+
+
 <a name="metaxisdata-store-QualityComparison"></a>
 
 ### QualityComparison
@@ -2718,6 +2803,19 @@ against: the number of failed rows, or failed rows divided by total rows.
 | QUALITY_THRESHOLD_METRIC_UNSPECIFIED | 0 |  |
 | QUALITY_THRESHOLD_METRIC_COUNT | 1 |  |
 | QUALITY_THRESHOLD_METRIC_PERCENT | 2 |  |
+
+
+
+<a name="metaxisdata-store-QualityThresholdMode"></a>
+
+### QualityThresholdMode
+QualityThresholdMode is where a rule&#39;s bounds come from.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_THRESHOLD_MODE_UNSPECIFIED | 0 |  |
+| QUALITY_THRESHOLD_MODE_STATIC | 1 | The bounds the config carries are the bounds the rule judges with. This is the default, so a stored config written before the mode existed keeps behaving exactly as it did. |
+| QUALITY_THRESHOLD_MODE_BASELINE | 2 | The bounds are learned from the rule&#39;s own recent observations. The config&#39;s threshold fields are not read in this mode; they are kept so switching back to STATIC restores them. |
 
 
  
@@ -4873,6 +4971,9 @@ Largest file one upload may store, bytes (default 4 MiB, range 64 KiB-4 MiB). |
 | report_public_links_enabled | [bool](#bool) |  | Whether the workspace allows anonymous public links to reports (default off). |
 | agent_report_daily_count | [int32](#int32) |  | Reports one agent may publish per rolling day (default 10, range 1-50). |
 | agent_report_daily_bytes | [int64](#int64) |  | Report bytes one agent may publish per rolling day (default 32 MiB, range 1 MiB-256 MiB). |
+| default_baseline_sensitivity | [QualityBaselineSensitivity](#metaxisdata-store-QualityBaselineSensitivity) |  | The defaults a check&#39;s learned baseline falls back to when the check itself leaves the policy unset. Zero and UNSPECIFIED each mean the server default, so an unset field never narrows the policy. |
+| default_baseline_window_days | [int32](#int32) |  |  |
+| default_baseline_min_samples | [int32](#int32) |  |  |
 
 
 

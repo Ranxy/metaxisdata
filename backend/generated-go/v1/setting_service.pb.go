@@ -25,6 +25,62 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// QualityBaselineSensitivity is how many spreads of history a learned data
+// quality bound may deviate before it reports a warning or a failure. It is
+// declared here because the workspace default lives in DataQualitySetting; the
+// check-level message in data_quality_service.proto reuses it.
+type QualityBaselineSensitivity int32
+
+const (
+	QualityBaselineSensitivity_QUALITY_BASELINE_SENSITIVITY_UNSPECIFIED QualityBaselineSensitivity = 0
+	QualityBaselineSensitivity_QUALITY_BASELINE_SENSITIVITY_LOOSE       QualityBaselineSensitivity = 1
+	QualityBaselineSensitivity_QUALITY_BASELINE_SENSITIVITY_STANDARD    QualityBaselineSensitivity = 2
+	QualityBaselineSensitivity_QUALITY_BASELINE_SENSITIVITY_STRICT      QualityBaselineSensitivity = 3
+)
+
+// Enum value maps for QualityBaselineSensitivity.
+var (
+	QualityBaselineSensitivity_name = map[int32]string{
+		0: "QUALITY_BASELINE_SENSITIVITY_UNSPECIFIED",
+		1: "QUALITY_BASELINE_SENSITIVITY_LOOSE",
+		2: "QUALITY_BASELINE_SENSITIVITY_STANDARD",
+		3: "QUALITY_BASELINE_SENSITIVITY_STRICT",
+	}
+	QualityBaselineSensitivity_value = map[string]int32{
+		"QUALITY_BASELINE_SENSITIVITY_UNSPECIFIED": 0,
+		"QUALITY_BASELINE_SENSITIVITY_LOOSE":       1,
+		"QUALITY_BASELINE_SENSITIVITY_STANDARD":    2,
+		"QUALITY_BASELINE_SENSITIVITY_STRICT":      3,
+	}
+)
+
+func (x QualityBaselineSensitivity) Enum() *QualityBaselineSensitivity {
+	p := new(QualityBaselineSensitivity)
+	*p = x
+	return p
+}
+
+func (x QualityBaselineSensitivity) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QualityBaselineSensitivity) Descriptor() protoreflect.EnumDescriptor {
+	return file_v1_setting_service_proto_enumTypes[0].Descriptor()
+}
+
+func (QualityBaselineSensitivity) Type() protoreflect.EnumType {
+	return &file_v1_setting_service_proto_enumTypes[0]
+}
+
+func (x QualityBaselineSensitivity) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QualityBaselineSensitivity.Descriptor instead.
+func (QualityBaselineSensitivity) EnumDescriptor() ([]byte, []int) {
+	return file_v1_setting_service_proto_rawDescGZIP(), []int{0}
+}
+
 // SMTPEncryption is the transport security of the SMTP connection.
 type SMTPEncryption int32
 
@@ -65,11 +121,11 @@ func (x SMTPEncryption) String() string {
 }
 
 func (SMTPEncryption) Descriptor() protoreflect.EnumDescriptor {
-	return file_v1_setting_service_proto_enumTypes[0].Descriptor()
+	return file_v1_setting_service_proto_enumTypes[1].Descriptor()
 }
 
 func (SMTPEncryption) Type() protoreflect.EnumType {
-	return &file_v1_setting_service_proto_enumTypes[0]
+	return &file_v1_setting_service_proto_enumTypes[1]
 }
 
 func (x SMTPEncryption) Number() protoreflect.EnumNumber {
@@ -78,7 +134,7 @@ func (x SMTPEncryption) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SMTPEncryption.Descriptor instead.
 func (SMTPEncryption) EnumDescriptor() ([]byte, []int) {
-	return file_v1_setting_service_proto_rawDescGZIP(), []int{0}
+	return file_v1_setting_service_proto_rawDescGZIP(), []int{1}
 }
 
 // SMTPAuthentication is the login mechanism of the SMTP connection.
@@ -122,11 +178,11 @@ func (x SMTPAuthentication) String() string {
 }
 
 func (SMTPAuthentication) Descriptor() protoreflect.EnumDescriptor {
-	return file_v1_setting_service_proto_enumTypes[1].Descriptor()
+	return file_v1_setting_service_proto_enumTypes[2].Descriptor()
 }
 
 func (SMTPAuthentication) Type() protoreflect.EnumType {
-	return &file_v1_setting_service_proto_enumTypes[1]
+	return &file_v1_setting_service_proto_enumTypes[2]
 }
 
 func (x SMTPAuthentication) Number() protoreflect.EnumNumber {
@@ -135,7 +191,7 @@ func (x SMTPAuthentication) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SMTPAuthentication.Descriptor instead.
 func (SMTPAuthentication) EnumDescriptor() ([]byte, []int) {
-	return file_v1_setting_service_proto_rawDescGZIP(), []int{1}
+	return file_v1_setting_service_proto_rawDescGZIP(), []int{2}
 }
 
 // DayOfWeek is an ISO 8601 weekday: 1 is Monday and 7 is Sunday.
@@ -187,11 +243,11 @@ func (x DayOfWeek) String() string {
 }
 
 func (DayOfWeek) Descriptor() protoreflect.EnumDescriptor {
-	return file_v1_setting_service_proto_enumTypes[2].Descriptor()
+	return file_v1_setting_service_proto_enumTypes[3].Descriptor()
 }
 
 func (DayOfWeek) Type() protoreflect.EnumType {
-	return &file_v1_setting_service_proto_enumTypes[2]
+	return &file_v1_setting_service_proto_enumTypes[3]
 }
 
 func (x DayOfWeek) Number() protoreflect.EnumNumber {
@@ -200,7 +256,7 @@ func (x DayOfWeek) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use DayOfWeek.Descriptor instead.
 func (DayOfWeek) EnumDescriptor() ([]byte, []int) {
-	return file_v1_setting_service_proto_rawDescGZIP(), []int{2}
+	return file_v1_setting_service_proto_rawDescGZIP(), []int{3}
 }
 
 type WorkspaceProfileSetting struct {
@@ -439,8 +495,15 @@ type DataQualitySetting struct {
 	// How many report bytes one agent may publish in a rolling day. Zero means the
 	// default (32 MiB); accepted range 0 or 1 MiB-256 MiB.
 	AgentReportDailyBytes int64 `protobuf:"varint,39,opt,name=agent_report_daily_bytes,json=agentReportDailyBytes,proto3" json:"agent_report_daily_bytes,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// The defaults a check's learned baseline falls back to when the check itself
+	// leaves the policy unset. Zero and UNSPECIFIED each mean the server default
+	// (STANDARD sensitivity, a 14-day window, seven observations), so an unset
+	// field never narrows the policy a check inherits.
+	DefaultBaselineSensitivity QualityBaselineSensitivity `protobuf:"varint,40,opt,name=default_baseline_sensitivity,json=defaultBaselineSensitivity,proto3,enum=metaxisdata.v1.QualityBaselineSensitivity" json:"default_baseline_sensitivity,omitempty"`
+	DefaultBaselineWindowDays  int32                      `protobuf:"varint,41,opt,name=default_baseline_window_days,json=defaultBaselineWindowDays,proto3" json:"default_baseline_window_days,omitempty"`
+	DefaultBaselineMinSamples  int32                      `protobuf:"varint,42,opt,name=default_baseline_min_samples,json=defaultBaselineMinSamples,proto3" json:"default_baseline_min_samples,omitempty"`
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
 }
 
 func (x *DataQualitySetting) Reset() {
@@ -637,6 +700,27 @@ func (x *DataQualitySetting) GetAgentReportDailyCount() int32 {
 func (x *DataQualitySetting) GetAgentReportDailyBytes() int64 {
 	if x != nil {
 		return x.AgentReportDailyBytes
+	}
+	return 0
+}
+
+func (x *DataQualitySetting) GetDefaultBaselineSensitivity() QualityBaselineSensitivity {
+	if x != nil {
+		return x.DefaultBaselineSensitivity
+	}
+	return QualityBaselineSensitivity_QUALITY_BASELINE_SENSITIVITY_UNSPECIFIED
+}
+
+func (x *DataQualitySetting) GetDefaultBaselineWindowDays() int32 {
+	if x != nil {
+		return x.DefaultBaselineWindowDays
+	}
+	return 0
+}
+
+func (x *DataQualitySetting) GetDefaultBaselineMinSamples() int32 {
+	if x != nil {
+		return x.DefaultBaselineMinSamples
 	}
 	return 0
 }
@@ -1613,7 +1697,7 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\x17sso_email_identity_idps\x18\n" +
 	" \x03(\tR\x14ssoEmailIdentityIdps\x12E\n" +
 	"\fdata_quality\x18\v \x01(\v2\".metaxisdata.v1.DataQualitySettingR\vdataQualityJ\x04\b\a\x10\bJ\x04\b\t\x10\n" +
-	"R\x1dallowed_llm_provider_profilesR\x18allow_sso_email_identity\"\xbc\x0f\n" +
+	"R\x1dallowed_llm_provider_profilesR\x18allow_sso_email_identity\"\xac\x11\n" +
 	"\x12DataQualitySetting\x12.\n" +
 	"\x13enable_llm_analysis\x18\x01 \x01(\bR\x11enableLlmAnalysis\x120\n" +
 	"\x14llm_provider_profile\x18\x02 \x01(\tR\x12llmProviderProfile\x12,\n" +
@@ -1639,7 +1723,10 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\x1bagent_file_daily_byte_limit\x18$ \x01(\x03R\x17agentFileDailyByteLimit\x12=\n" +
 	"\x1breport_public_links_enabled\x18% \x01(\bR\x18reportPublicLinksEnabled\x127\n" +
 	"\x18agent_report_daily_count\x18& \x01(\x05R\x15agentReportDailyCount\x127\n" +
-	"\x18agent_report_daily_bytes\x18' \x01(\x03R\x15agentReportDailyBytesJ\x04\b\x0e\x10\x0fJ\x04\b\x10\x10\x11J\x04\b\x11\x10\x12J\x04\b\x12\x10\x13J\x04\b\x13\x10\x14J\x04\b\x14\x10\x15J\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1bJ\x04\b\x1b\x10\x1cJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\x16agent_autonomy_enabledR\x16agent_runner_databasesR\x1bagent_runner_goals_per_hourR!agent_runner_max_concurrent_goalsR\x1cagent_runner_tokens_per_hourR\x1bagent_runner_wakes_per_hourR$agent_runner_max_concurrent_sessionsR&agent_runner_compaction_trigger_tokensR\x1eagent_runner_idle_wake_secondsR&agent_runner_auto_investigate_failuresR\x18agent_runner_auto_enrollR&agent_runner_max_new_sessions_per_hourR agent_runner_max_active_sessionsR agent_runner_dormant_review_daysR!agent_runner_event_budget_percent\"\x9b\x01\n" +
+	"\x18agent_report_daily_bytes\x18' \x01(\x03R\x15agentReportDailyBytes\x12l\n" +
+	"\x1cdefault_baseline_sensitivity\x18( \x01(\x0e2*.metaxisdata.v1.QualityBaselineSensitivityR\x1adefaultBaselineSensitivity\x12?\n" +
+	"\x1cdefault_baseline_window_days\x18) \x01(\x05R\x19defaultBaselineWindowDays\x12?\n" +
+	"\x1cdefault_baseline_min_samples\x18* \x01(\x05R\x19defaultBaselineMinSamplesJ\x04\b\x0e\x10\x0fJ\x04\b\x10\x10\x11J\x04\b\x11\x10\x12J\x04\b\x12\x10\x13J\x04\b\x13\x10\x14J\x04\b\x14\x10\x15J\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1bJ\x04\b\x1b\x10\x1cJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\x16agent_autonomy_enabledR\x16agent_runner_databasesR\x1bagent_runner_goals_per_hourR!agent_runner_max_concurrent_goalsR\x1cagent_runner_tokens_per_hourR\x1bagent_runner_wakes_per_hourR$agent_runner_max_concurrent_sessionsR&agent_runner_compaction_trigger_tokensR\x1eagent_runner_idle_wake_secondsR&agent_runner_auto_investigate_failuresR\x18agent_runner_auto_enrollR&agent_runner_max_new_sessions_per_hourR agent_runner_max_active_sessionsR agent_runner_dormant_review_daysR!agent_runner_event_budget_percent\"\x9b\x01\n" +
 	"\x14QualityDigestSetting\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x129\n" +
 	"\vday_of_week\x18\x02 \x01(\x0e2\x19.metaxisdata.v1.DayOfWeekR\tdayOfWeek\x12\x12\n" +
@@ -1695,7 +1782,12 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\x1eUpdateQuietHoursSettingRequest\x12@\n" +
 	"\asetting\x18\x01 \x01(\v2!.metaxisdata.v1.QuietHoursSettingB\x03\xe0A\x02R\asetting\x12;\n" +
 	"\vupdate_mask\x18\x02 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
-	"updateMask*\x86\x01\n" +
+	"updateMask*\xc6\x01\n" +
+	"\x1aQualityBaselineSensitivity\x12,\n" +
+	"(QUALITY_BASELINE_SENSITIVITY_UNSPECIFIED\x10\x00\x12&\n" +
+	"\"QUALITY_BASELINE_SENSITIVITY_LOOSE\x10\x01\x12)\n" +
+	"%QUALITY_BASELINE_SENSITIVITY_STANDARD\x10\x02\x12'\n" +
+	"#QUALITY_BASELINE_SENSITIVITY_STRICT\x10\x03*\x86\x01\n" +
 	"\x0eSMTPEncryption\x12\x1f\n" +
 	"\x1bSMTP_ENCRYPTION_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14SMTP_ENCRYPTION_NONE\x10\x01\x12\x1c\n" +
@@ -1739,80 +1831,82 @@ func file_v1_setting_service_proto_rawDescGZIP() []byte {
 	return file_v1_setting_service_proto_rawDescData
 }
 
-var file_v1_setting_service_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_v1_setting_service_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
 var file_v1_setting_service_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_v1_setting_service_proto_goTypes = []any{
-	(SMTPEncryption)(0),                          // 0: metaxisdata.v1.SMTPEncryption
-	(SMTPAuthentication)(0),                      // 1: metaxisdata.v1.SMTPAuthentication
-	(DayOfWeek)(0),                               // 2: metaxisdata.v1.DayOfWeek
-	(*WorkspaceProfileSetting)(nil),              // 3: metaxisdata.v1.WorkspaceProfileSetting
-	(*DataQualitySetting)(nil),                   // 4: metaxisdata.v1.DataQualitySetting
-	(*QualityDigestSetting)(nil),                 // 5: metaxisdata.v1.QualityDigestSetting
-	(*GetWorkspaceProfileSettingRequest)(nil),    // 6: metaxisdata.v1.GetWorkspaceProfileSettingRequest
-	(*UpdateWorkspaceProfileSettingRequest)(nil), // 7: metaxisdata.v1.UpdateWorkspaceProfileSettingRequest
-	(*GetDebugConfigRequest)(nil),                // 8: metaxisdata.v1.GetDebugConfigRequest
-	(*GetDebugConfigResponse)(nil),               // 9: metaxisdata.v1.GetDebugConfigResponse
-	(*UpdateDebugConfigRequest)(nil),             // 10: metaxisdata.v1.UpdateDebugConfigRequest
-	(*UpdateDebugConfigResponse)(nil),            // 11: metaxisdata.v1.UpdateDebugConfigResponse
-	(*EmailSetting)(nil),                         // 12: metaxisdata.v1.EmailSetting
-	(*SMTPConfig)(nil),                           // 13: metaxisdata.v1.SMTPConfig
-	(*GetEmailSettingRequest)(nil),               // 14: metaxisdata.v1.GetEmailSettingRequest
-	(*UpdateEmailSettingRequest)(nil),            // 15: metaxisdata.v1.UpdateEmailSettingRequest
-	(*SendTestEmailRequest)(nil),                 // 16: metaxisdata.v1.SendTestEmailRequest
-	(*SendTestEmailResponse)(nil),                // 17: metaxisdata.v1.SendTestEmailResponse
-	(*QuietHoursSetting)(nil),                    // 18: metaxisdata.v1.QuietHoursSetting
-	(*QuietWindow)(nil),                          // 19: metaxisdata.v1.QuietWindow
-	(*MaintenanceWindow)(nil),                    // 20: metaxisdata.v1.MaintenanceWindow
-	(*GetQuietHoursSettingRequest)(nil),          // 21: metaxisdata.v1.GetQuietHoursSettingRequest
-	(*UpdateQuietHoursSettingRequest)(nil),       // 22: metaxisdata.v1.UpdateQuietHoursSettingRequest
-	(*LlmProviderModelRef)(nil),                  // 23: metaxisdata.v1.LlmProviderModelRef
-	(*durationpb.Duration)(nil),                  // 24: google.protobuf.Duration
-	(*fieldmaskpb.FieldMask)(nil),                // 25: google.protobuf.FieldMask
-	(*timestamppb.Timestamp)(nil),                // 26: google.protobuf.Timestamp
+	(QualityBaselineSensitivity)(0),              // 0: metaxisdata.v1.QualityBaselineSensitivity
+	(SMTPEncryption)(0),                          // 1: metaxisdata.v1.SMTPEncryption
+	(SMTPAuthentication)(0),                      // 2: metaxisdata.v1.SMTPAuthentication
+	(DayOfWeek)(0),                               // 3: metaxisdata.v1.DayOfWeek
+	(*WorkspaceProfileSetting)(nil),              // 4: metaxisdata.v1.WorkspaceProfileSetting
+	(*DataQualitySetting)(nil),                   // 5: metaxisdata.v1.DataQualitySetting
+	(*QualityDigestSetting)(nil),                 // 6: metaxisdata.v1.QualityDigestSetting
+	(*GetWorkspaceProfileSettingRequest)(nil),    // 7: metaxisdata.v1.GetWorkspaceProfileSettingRequest
+	(*UpdateWorkspaceProfileSettingRequest)(nil), // 8: metaxisdata.v1.UpdateWorkspaceProfileSettingRequest
+	(*GetDebugConfigRequest)(nil),                // 9: metaxisdata.v1.GetDebugConfigRequest
+	(*GetDebugConfigResponse)(nil),               // 10: metaxisdata.v1.GetDebugConfigResponse
+	(*UpdateDebugConfigRequest)(nil),             // 11: metaxisdata.v1.UpdateDebugConfigRequest
+	(*UpdateDebugConfigResponse)(nil),            // 12: metaxisdata.v1.UpdateDebugConfigResponse
+	(*EmailSetting)(nil),                         // 13: metaxisdata.v1.EmailSetting
+	(*SMTPConfig)(nil),                           // 14: metaxisdata.v1.SMTPConfig
+	(*GetEmailSettingRequest)(nil),               // 15: metaxisdata.v1.GetEmailSettingRequest
+	(*UpdateEmailSettingRequest)(nil),            // 16: metaxisdata.v1.UpdateEmailSettingRequest
+	(*SendTestEmailRequest)(nil),                 // 17: metaxisdata.v1.SendTestEmailRequest
+	(*SendTestEmailResponse)(nil),                // 18: metaxisdata.v1.SendTestEmailResponse
+	(*QuietHoursSetting)(nil),                    // 19: metaxisdata.v1.QuietHoursSetting
+	(*QuietWindow)(nil),                          // 20: metaxisdata.v1.QuietWindow
+	(*MaintenanceWindow)(nil),                    // 21: metaxisdata.v1.MaintenanceWindow
+	(*GetQuietHoursSettingRequest)(nil),          // 22: metaxisdata.v1.GetQuietHoursSettingRequest
+	(*UpdateQuietHoursSettingRequest)(nil),       // 23: metaxisdata.v1.UpdateQuietHoursSettingRequest
+	(*LlmProviderModelRef)(nil),                  // 24: metaxisdata.v1.LlmProviderModelRef
+	(*durationpb.Duration)(nil),                  // 25: google.protobuf.Duration
+	(*fieldmaskpb.FieldMask)(nil),                // 26: google.protobuf.FieldMask
+	(*timestamppb.Timestamp)(nil),                // 27: google.protobuf.Timestamp
 }
 var file_v1_setting_service_proto_depIdxs = []int32{
-	23, // 0: metaxisdata.v1.WorkspaceProfileSetting.allowed_llm_provider_models:type_name -> metaxisdata.v1.LlmProviderModelRef
-	4,  // 1: metaxisdata.v1.WorkspaceProfileSetting.data_quality:type_name -> metaxisdata.v1.DataQualitySetting
-	24, // 2: metaxisdata.v1.DataQualitySetting.default_schedule_interval:type_name -> google.protobuf.Duration
-	5,  // 3: metaxisdata.v1.DataQualitySetting.weekly_digest:type_name -> metaxisdata.v1.QualityDigestSetting
-	2,  // 4: metaxisdata.v1.QualityDigestSetting.day_of_week:type_name -> metaxisdata.v1.DayOfWeek
-	3,  // 5: metaxisdata.v1.UpdateWorkspaceProfileSettingRequest.setting:type_name -> metaxisdata.v1.WorkspaceProfileSetting
-	25, // 6: metaxisdata.v1.UpdateWorkspaceProfileSettingRequest.update_mask:type_name -> google.protobuf.FieldMask
-	13, // 7: metaxisdata.v1.EmailSetting.smtp:type_name -> metaxisdata.v1.SMTPConfig
-	0,  // 8: metaxisdata.v1.SMTPConfig.encryption:type_name -> metaxisdata.v1.SMTPEncryption
-	1,  // 9: metaxisdata.v1.SMTPConfig.authentication:type_name -> metaxisdata.v1.SMTPAuthentication
-	12, // 10: metaxisdata.v1.UpdateEmailSettingRequest.setting:type_name -> metaxisdata.v1.EmailSetting
-	25, // 11: metaxisdata.v1.UpdateEmailSettingRequest.update_mask:type_name -> google.protobuf.FieldMask
-	19, // 12: metaxisdata.v1.QuietHoursSetting.windows:type_name -> metaxisdata.v1.QuietWindow
-	20, // 13: metaxisdata.v1.QuietHoursSetting.maintenance_windows:type_name -> metaxisdata.v1.MaintenanceWindow
-	2,  // 14: metaxisdata.v1.QuietWindow.days:type_name -> metaxisdata.v1.DayOfWeek
-	26, // 15: metaxisdata.v1.MaintenanceWindow.start:type_name -> google.protobuf.Timestamp
-	26, // 16: metaxisdata.v1.MaintenanceWindow.end:type_name -> google.protobuf.Timestamp
-	18, // 17: metaxisdata.v1.UpdateQuietHoursSettingRequest.setting:type_name -> metaxisdata.v1.QuietHoursSetting
-	25, // 18: metaxisdata.v1.UpdateQuietHoursSettingRequest.update_mask:type_name -> google.protobuf.FieldMask
-	6,  // 19: metaxisdata.v1.SettingService.GetWorkspaceProfileSetting:input_type -> metaxisdata.v1.GetWorkspaceProfileSettingRequest
-	7,  // 20: metaxisdata.v1.SettingService.UpdateWorkspaceProfileSetting:input_type -> metaxisdata.v1.UpdateWorkspaceProfileSettingRequest
-	8,  // 21: metaxisdata.v1.SettingService.GetDebugConfig:input_type -> metaxisdata.v1.GetDebugConfigRequest
-	10, // 22: metaxisdata.v1.SettingService.UpdateDebugConfig:input_type -> metaxisdata.v1.UpdateDebugConfigRequest
-	14, // 23: metaxisdata.v1.SettingService.GetEmailSetting:input_type -> metaxisdata.v1.GetEmailSettingRequest
-	15, // 24: metaxisdata.v1.SettingService.UpdateEmailSetting:input_type -> metaxisdata.v1.UpdateEmailSettingRequest
-	16, // 25: metaxisdata.v1.SettingService.SendTestEmail:input_type -> metaxisdata.v1.SendTestEmailRequest
-	21, // 26: metaxisdata.v1.SettingService.GetQuietHoursSetting:input_type -> metaxisdata.v1.GetQuietHoursSettingRequest
-	22, // 27: metaxisdata.v1.SettingService.UpdateQuietHoursSetting:input_type -> metaxisdata.v1.UpdateQuietHoursSettingRequest
-	3,  // 28: metaxisdata.v1.SettingService.GetWorkspaceProfileSetting:output_type -> metaxisdata.v1.WorkspaceProfileSetting
-	3,  // 29: metaxisdata.v1.SettingService.UpdateWorkspaceProfileSetting:output_type -> metaxisdata.v1.WorkspaceProfileSetting
-	9,  // 30: metaxisdata.v1.SettingService.GetDebugConfig:output_type -> metaxisdata.v1.GetDebugConfigResponse
-	11, // 31: metaxisdata.v1.SettingService.UpdateDebugConfig:output_type -> metaxisdata.v1.UpdateDebugConfigResponse
-	12, // 32: metaxisdata.v1.SettingService.GetEmailSetting:output_type -> metaxisdata.v1.EmailSetting
-	12, // 33: metaxisdata.v1.SettingService.UpdateEmailSetting:output_type -> metaxisdata.v1.EmailSetting
-	17, // 34: metaxisdata.v1.SettingService.SendTestEmail:output_type -> metaxisdata.v1.SendTestEmailResponse
-	18, // 35: metaxisdata.v1.SettingService.GetQuietHoursSetting:output_type -> metaxisdata.v1.QuietHoursSetting
-	18, // 36: metaxisdata.v1.SettingService.UpdateQuietHoursSetting:output_type -> metaxisdata.v1.QuietHoursSetting
-	28, // [28:37] is the sub-list for method output_type
-	19, // [19:28] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	24, // 0: metaxisdata.v1.WorkspaceProfileSetting.allowed_llm_provider_models:type_name -> metaxisdata.v1.LlmProviderModelRef
+	5,  // 1: metaxisdata.v1.WorkspaceProfileSetting.data_quality:type_name -> metaxisdata.v1.DataQualitySetting
+	25, // 2: metaxisdata.v1.DataQualitySetting.default_schedule_interval:type_name -> google.protobuf.Duration
+	6,  // 3: metaxisdata.v1.DataQualitySetting.weekly_digest:type_name -> metaxisdata.v1.QualityDigestSetting
+	0,  // 4: metaxisdata.v1.DataQualitySetting.default_baseline_sensitivity:type_name -> metaxisdata.v1.QualityBaselineSensitivity
+	3,  // 5: metaxisdata.v1.QualityDigestSetting.day_of_week:type_name -> metaxisdata.v1.DayOfWeek
+	4,  // 6: metaxisdata.v1.UpdateWorkspaceProfileSettingRequest.setting:type_name -> metaxisdata.v1.WorkspaceProfileSetting
+	26, // 7: metaxisdata.v1.UpdateWorkspaceProfileSettingRequest.update_mask:type_name -> google.protobuf.FieldMask
+	14, // 8: metaxisdata.v1.EmailSetting.smtp:type_name -> metaxisdata.v1.SMTPConfig
+	1,  // 9: metaxisdata.v1.SMTPConfig.encryption:type_name -> metaxisdata.v1.SMTPEncryption
+	2,  // 10: metaxisdata.v1.SMTPConfig.authentication:type_name -> metaxisdata.v1.SMTPAuthentication
+	13, // 11: metaxisdata.v1.UpdateEmailSettingRequest.setting:type_name -> metaxisdata.v1.EmailSetting
+	26, // 12: metaxisdata.v1.UpdateEmailSettingRequest.update_mask:type_name -> google.protobuf.FieldMask
+	20, // 13: metaxisdata.v1.QuietHoursSetting.windows:type_name -> metaxisdata.v1.QuietWindow
+	21, // 14: metaxisdata.v1.QuietHoursSetting.maintenance_windows:type_name -> metaxisdata.v1.MaintenanceWindow
+	3,  // 15: metaxisdata.v1.QuietWindow.days:type_name -> metaxisdata.v1.DayOfWeek
+	27, // 16: metaxisdata.v1.MaintenanceWindow.start:type_name -> google.protobuf.Timestamp
+	27, // 17: metaxisdata.v1.MaintenanceWindow.end:type_name -> google.protobuf.Timestamp
+	19, // 18: metaxisdata.v1.UpdateQuietHoursSettingRequest.setting:type_name -> metaxisdata.v1.QuietHoursSetting
+	26, // 19: metaxisdata.v1.UpdateQuietHoursSettingRequest.update_mask:type_name -> google.protobuf.FieldMask
+	7,  // 20: metaxisdata.v1.SettingService.GetWorkspaceProfileSetting:input_type -> metaxisdata.v1.GetWorkspaceProfileSettingRequest
+	8,  // 21: metaxisdata.v1.SettingService.UpdateWorkspaceProfileSetting:input_type -> metaxisdata.v1.UpdateWorkspaceProfileSettingRequest
+	9,  // 22: metaxisdata.v1.SettingService.GetDebugConfig:input_type -> metaxisdata.v1.GetDebugConfigRequest
+	11, // 23: metaxisdata.v1.SettingService.UpdateDebugConfig:input_type -> metaxisdata.v1.UpdateDebugConfigRequest
+	15, // 24: metaxisdata.v1.SettingService.GetEmailSetting:input_type -> metaxisdata.v1.GetEmailSettingRequest
+	16, // 25: metaxisdata.v1.SettingService.UpdateEmailSetting:input_type -> metaxisdata.v1.UpdateEmailSettingRequest
+	17, // 26: metaxisdata.v1.SettingService.SendTestEmail:input_type -> metaxisdata.v1.SendTestEmailRequest
+	22, // 27: metaxisdata.v1.SettingService.GetQuietHoursSetting:input_type -> metaxisdata.v1.GetQuietHoursSettingRequest
+	23, // 28: metaxisdata.v1.SettingService.UpdateQuietHoursSetting:input_type -> metaxisdata.v1.UpdateQuietHoursSettingRequest
+	4,  // 29: metaxisdata.v1.SettingService.GetWorkspaceProfileSetting:output_type -> metaxisdata.v1.WorkspaceProfileSetting
+	4,  // 30: metaxisdata.v1.SettingService.UpdateWorkspaceProfileSetting:output_type -> metaxisdata.v1.WorkspaceProfileSetting
+	10, // 31: metaxisdata.v1.SettingService.GetDebugConfig:output_type -> metaxisdata.v1.GetDebugConfigResponse
+	12, // 32: metaxisdata.v1.SettingService.UpdateDebugConfig:output_type -> metaxisdata.v1.UpdateDebugConfigResponse
+	13, // 33: metaxisdata.v1.SettingService.GetEmailSetting:output_type -> metaxisdata.v1.EmailSetting
+	13, // 34: metaxisdata.v1.SettingService.UpdateEmailSetting:output_type -> metaxisdata.v1.EmailSetting
+	18, // 35: metaxisdata.v1.SettingService.SendTestEmail:output_type -> metaxisdata.v1.SendTestEmailResponse
+	19, // 36: metaxisdata.v1.SettingService.GetQuietHoursSetting:output_type -> metaxisdata.v1.QuietHoursSetting
+	19, // 37: metaxisdata.v1.SettingService.UpdateQuietHoursSetting:output_type -> metaxisdata.v1.QuietHoursSetting
+	29, // [29:38] is the sub-list for method output_type
+	20, // [20:29] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_v1_setting_service_proto_init() }
@@ -1827,7 +1921,7 @@ func file_v1_setting_service_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_setting_service_proto_rawDesc), len(file_v1_setting_service_proto_rawDesc)),
-			NumEnums:      3,
+			NumEnums:      4,
 			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   1,

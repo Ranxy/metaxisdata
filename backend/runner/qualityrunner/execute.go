@@ -449,6 +449,13 @@ func (r *Runner) executeOne(ctx context.Context, planned *store.QualityExecution
 		if baseline != nil {
 			observation.Baseline = &baseline.Value
 		}
+	} else if dataquality.ThresholdMode(snapshot.Config) == storepb.QualityThresholdMode_QUALITY_THRESHOLD_MODE_BASELINE {
+		// A learned bound replaces the check's static thresholds. It is read here,
+		// after the observation and before the verdict, because the bound depends on
+		// the history the executions table holds and nothing else. A nil result means
+		// the history is too short: the evaluator reports NOT_EVALUATED rather than
+		// judging against a bound nothing measured.
+		observation.BaselineStats = r.baselineStats(ctx, snapshot, time.Now().UTC())
 	}
 	state := dataquality.Evaluate(*snapshot, observation, time.Now().UTC())
 	// The good-vs-bad comparison is kept only when there is a failure to compare

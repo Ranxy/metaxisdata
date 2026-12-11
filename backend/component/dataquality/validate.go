@@ -209,6 +209,9 @@ func ValidateConfig(target ResolvedTarget, ruleType storepb.QualityRuleType, con
 	if err := validateSampling(target, ruleType, config.GetSampling()); err != nil {
 		return err
 	}
+	if err := validateBaselineConfig(ruleType, config); err != nil {
+		return err
+	}
 
 	spec, ok := ruleTypeSpecFor(ruleType)
 	if !ok {
@@ -345,11 +348,13 @@ func validateFilter(target ResolvedTarget, filter *storepb.QualityFilter) error 
 // exclusive with min/max (the evaluator gives exact precedence, so combining them
 // would silently ignore a configured bound), and the warn bounds sit inside the
 // fail bounds, where a warning can actually fire before the failure.
-func validateRowCountConfig(config *storepb.RowCountConfig) error {
+func validateRowCountConfig(config *storepb.RowCountConfig, requireBound bool) error {
 	if config == nil {
 		return invalidConfig("the row-count config is missing")
 	}
-	if config.MinRows == nil && config.MaxRows == nil && config.ExactRows == nil {
+	// A baseline-mode check learns its bounds, so it may carry none. Every other
+	// check needs at least one, or it has nothing to compare the count with.
+	if requireBound && config.MinRows == nil && config.MaxRows == nil && config.ExactRows == nil {
 		return invalidConfig("a row-count rule needs at least one of min_rows, max_rows or exact_rows")
 	}
 	if config.ExactRows != nil {
@@ -433,7 +438,7 @@ func validateRowCountChangeConfig(config *storepb.RowCountChangeConfig) error {
 // one of the count and percentage families is configured (they measure different
 // things and the evaluator picks one), the family carries its fail level, and the
 // warn level is inside the fail level.
-func validateNullPercentConfig(target ResolvedTarget, config *storepb.NullPercentConfig) error {
+func validateNullPercentConfig(target ResolvedTarget, config *storepb.NullPercentConfig, requireBound bool) error {
 	if config == nil {
 		return invalidConfig("the null-percent config is missing")
 	}
@@ -458,8 +463,13 @@ func validateNullPercentConfig(target ResolvedTarget, config *storepb.NullPercen
 	switch {
 	case countForm && percentForm:
 		return invalidConfig("null_percent uses max_null_count or max_null_pct, not both")
-	case !countForm && !percentForm:
+	case !countForm && !percentForm && requireBound:
 		return invalidConfig("null_percent needs max_null_count or max_null_pct")
+	}
+	if !countForm && !percentForm {
+		// A baseline-mode check learns its bound, so there is no static pair to
+		// validate and the unit follows the default (the percentage).
+		return nil
 	}
 	if countForm {
 		if config.MaxNullCount == nil {
@@ -988,14 +998,14 @@ func validateComparisonOperator(op storepb.QualityComparisonOperator) error {
 // validateFreshnessConfig checks the freshness rule: a temporal column, a positive
 // fail lag, and a non-negative warn lag that is strictly smaller (a warn lag equal
 // to the fail lag could never be reported: the fail check runs first).
-func validateFreshnessConfig(target ResolvedTarget, config *storepb.FreshnessConfig) error {
+func validateFreshnessConfig(target ResolvedTarget, config *storepb.FreshnessConfig, requireBound bool) error {
 	if config == nil {
 		return invalidConfig("the freshness config is missing")
 	}
 	if err := validateTemporalColumn(target, config.GetTimestampColumn()); err != nil {
 		return err
 	}
-	if config.GetMaxLagSeconds() <= 0 {
+	if requireBound && config.GetMaxLagSeconds() <= 0 {
 		return invalidConfig("max_lag_seconds must be greater than zero")
 	}
 	if config.WarnLagSeconds != nil {
@@ -1188,6 +1198,7 @@ func validateGroupCheckConfig(target ResolvedTarget, config *storepb.QualityRule
 // carries a 0–100 percentile, the function's column type fits, and the interval
 // bounds nest properly.
 func validateAggregateConfig(target ResolvedTarget, config *storepb.QualityRuleConfig) error {
+	requireBound := thresholdsRequired(config)
 	aggregate := config.GetAggregate()
 	if aggregate == nil {
 		return invalidConfig("the aggregate config is missing")
@@ -1220,7 +1231,7 @@ func validateAggregateConfig(target ResolvedTarget, config *storepb.QualityRuleC
 	if err := validateAggregateColumnKind(column, function); err != nil {
 		return err
 	}
-	return validateAggregateBounds(aggregate)
+	return validateAggregateBounds(aggregate, requireBound)
 }
 
 // validateAggregateColumnKind enforces an aggregate function's column-type
@@ -1286,8 +1297,11 @@ func aggregateFunctionName(function storepb.QualityAggregateFunction) string {
 // validateAggregateBounds checks the fail interval and the warn interval nested
 // inside it: at least one fail bound, finite values, min ≤ max, and each warn
 // bound inside the fail interval so a warning can actually fire before a failure.
-func validateAggregateBounds(aggregate *storepb.AggregateConfig) error {
-	if aggregate.Min == nil && aggregate.Max == nil {
+func validateAggregateBounds(aggregate *storepb.AggregateConfig, requireBound bool) error {
+	if aggregate == nil {
+		return invalidConfig("the aggregate config is missing")
+	}
+	if requireBound && aggregate.Min == nil && aggregate.Max == nil {
 		return invalidConfig("an aggregate rule needs min or max")
 	}
 	for _, bound := range []struct {

@@ -216,6 +216,20 @@ func normalizeDataQualitySetting(dataQuality *v1pb.DataQualitySetting) (*storepb
 	if value := dataQuality.GetAgentReportDailyBytes(); value != 0 && (value < dataquality.MinAgentReportDailyBytes || value > dataquality.MaxAgentReportDailyBytes) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("agent_report_daily_bytes must be 0 or between %d and %d", dataquality.MinAgentReportDailyBytes, dataquality.MaxAgentReportDailyBytes))
 	}
+	switch dataQuality.GetDefaultBaselineSensitivity() {
+	case v1pb.QualityBaselineSensitivity_QUALITY_BASELINE_SENSITIVITY_UNSPECIFIED,
+		v1pb.QualityBaselineSensitivity_QUALITY_BASELINE_SENSITIVITY_LOOSE,
+		v1pb.QualityBaselineSensitivity_QUALITY_BASELINE_SENSITIVITY_STANDARD,
+		v1pb.QualityBaselineSensitivity_QUALITY_BASELINE_SENSITIVITY_STRICT:
+	default:
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("default_baseline_sensitivity is not a known sensitivity"))
+	}
+	if value := dataQuality.GetDefaultBaselineWindowDays(); value < 0 || value > dataquality.BaselineMaxWindowDays {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("default_baseline_window_days must be between 0 and %d", dataquality.BaselineMaxWindowDays))
+	}
+	if value := dataQuality.GetDefaultBaselineMinSamples(); value != 0 && (value < dataquality.BaselineMinSamplesFloor || value > dataquality.BaselineMaxSamples) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("default_baseline_min_samples must be 0 or between %d and %d", dataquality.BaselineMinSamplesFloor, dataquality.BaselineMaxSamples))
+	}
 	timeZone := strings.TrimSpace(dataQuality.GetTimeZone())
 	if err := dataquality.ValidateTimeZone(timeZone); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
@@ -267,6 +281,9 @@ func normalizeDataQualitySetting(dataQuality *v1pb.DataQualitySetting) (*storepb
 		AgentFileDailyByteLimit:           dataQuality.GetAgentFileDailyByteLimit(),
 		AgentReportDailyCount:             dataQuality.GetAgentReportDailyCount(),
 		AgentReportDailyBytes:             dataQuality.GetAgentReportDailyBytes(),
+		DefaultBaselineSensitivity:        storepb.QualityBaselineSensitivity(dataQuality.GetDefaultBaselineSensitivity()),
+		DefaultBaselineWindowDays:         dataQuality.GetDefaultBaselineWindowDays(),
+		DefaultBaselineMinSamples:         dataQuality.GetDefaultBaselineMinSamples(),
 	}
 	if interval != nil {
 		result.DefaultScheduleInterval = durationpb.New(intervalDuration)
@@ -325,6 +342,9 @@ func convertDataQualitySetting(dataQuality *storepb.DataQualitySetting) *v1pb.Da
 		AgentFileDailyByteLimit:           dataQuality.GetAgentFileDailyByteLimit(),
 		AgentReportDailyCount:             dataQuality.GetAgentReportDailyCount(),
 		AgentReportDailyBytes:             dataQuality.GetAgentReportDailyBytes(),
+		DefaultBaselineSensitivity:        v1pb.QualityBaselineSensitivity(dataQuality.GetDefaultBaselineSensitivity()),
+		DefaultBaselineWindowDays:         dataQuality.GetDefaultBaselineWindowDays(),
+		DefaultBaselineMinSamples:         dataQuality.GetDefaultBaselineMinSamples(),
 	}
 }
 
@@ -366,6 +386,9 @@ func resolveDataQualitySetting(setting *storepb.WorkspaceProfileSetting) *storep
 		AgentFileDailyByteLimit:           resolved.FileLimits.DailyBytes,
 		AgentReportDailyCount:             int32(resolved.ReportLimits.DailyCount),
 		AgentReportDailyBytes:             resolved.ReportLimits.DailyBytes,
+		DefaultBaselineSensitivity:        resolved.BaselineDefaults.Sensitivity,
+		DefaultBaselineWindowDays:         int32(resolved.BaselineDefaults.WindowDays),
+		DefaultBaselineMinSamples:         int32(resolved.BaselineDefaults.MinSamples),
 	}
 }
 

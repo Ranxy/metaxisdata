@@ -624,8 +624,14 @@ type DataQualitySetting struct {
 	AgentReportDailyCount int32 `protobuf:"varint,38,opt,name=agent_report_daily_count,json=agentReportDailyCount,proto3" json:"agent_report_daily_count,omitempty"`
 	// Report bytes one agent may publish per rolling day (default 32 MiB, range 1 MiB-256 MiB).
 	AgentReportDailyBytes int64 `protobuf:"varint,39,opt,name=agent_report_daily_bytes,json=agentReportDailyBytes,proto3" json:"agent_report_daily_bytes,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// The defaults a check's learned baseline falls back to when the check itself
+	// leaves the policy unset. Zero and UNSPECIFIED each mean the server default,
+	// so an unset field never narrows the policy.
+	DefaultBaselineSensitivity QualityBaselineSensitivity `protobuf:"varint,40,opt,name=default_baseline_sensitivity,json=defaultBaselineSensitivity,proto3,enum=metaxisdata.store.QualityBaselineSensitivity" json:"default_baseline_sensitivity,omitempty"`
+	DefaultBaselineWindowDays  int32                      `protobuf:"varint,41,opt,name=default_baseline_window_days,json=defaultBaselineWindowDays,proto3" json:"default_baseline_window_days,omitempty"`
+	DefaultBaselineMinSamples  int32                      `protobuf:"varint,42,opt,name=default_baseline_min_samples,json=defaultBaselineMinSamples,proto3" json:"default_baseline_min_samples,omitempty"`
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
 }
 
 func (x *DataQualitySetting) Reset() {
@@ -822,6 +828,27 @@ func (x *DataQualitySetting) GetAgentReportDailyCount() int32 {
 func (x *DataQualitySetting) GetAgentReportDailyBytes() int64 {
 	if x != nil {
 		return x.AgentReportDailyBytes
+	}
+	return 0
+}
+
+func (x *DataQualitySetting) GetDefaultBaselineSensitivity() QualityBaselineSensitivity {
+	if x != nil {
+		return x.DefaultBaselineSensitivity
+	}
+	return QualityBaselineSensitivity_QUALITY_BASELINE_SENSITIVITY_UNSPECIFIED
+}
+
+func (x *DataQualitySetting) GetDefaultBaselineWindowDays() int32 {
+	if x != nil {
+		return x.DefaultBaselineWindowDays
+	}
+	return 0
+}
+
+func (x *DataQualitySetting) GetDefaultBaselineMinSamples() int32 {
+	if x != nil {
+		return x.DefaultBaselineMinSamples
 	}
 	return 0
 }
@@ -1317,7 +1344,7 @@ var File_store_setting_proto protoreflect.FileDescriptor
 
 const file_store_setting_proto_rawDesc = "" +
 	"\n" +
-	"\x13store/setting.proto\x12\x11metaxisdata.store\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x0fstore/llm.proto\"\x95\x06\n" +
+	"\x13store/setting.proto\x12\x11metaxisdata.store\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x18store/data_quality.proto\x1a\x0fstore/llm.proto\"\x95\x06\n" +
 	"\x17WorkspaceProfileSetting\x12!\n" +
 	"\fexternal_url\x18\x01 \x01(\tR\vexternalUrl\x12'\n" +
 	"\x0fdisallow_signup\x18\x02 \x01(\bR\x0edisallowSignup\x12\x18\n" +
@@ -1349,7 +1376,7 @@ const file_store_setting_proto_rawDesc = "" +
 	"\x05color\x18\x04 \x01(\tR\x05color\x1a7\n" +
 	"\tTagsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xbf\x0f\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb2\x11\n" +
 	"\x12DataQualitySetting\x12.\n" +
 	"\x13enable_llm_analysis\x18\x01 \x01(\bR\x11enableLlmAnalysis\x120\n" +
 	"\x14llm_provider_profile\x18\x02 \x01(\tR\x12llmProviderProfile\x12,\n" +
@@ -1375,7 +1402,10 @@ const file_store_setting_proto_rawDesc = "" +
 	"\x1bagent_file_daily_byte_limit\x18$ \x01(\x03R\x17agentFileDailyByteLimit\x12=\n" +
 	"\x1breport_public_links_enabled\x18% \x01(\bR\x18reportPublicLinksEnabled\x127\n" +
 	"\x18agent_report_daily_count\x18& \x01(\x05R\x15agentReportDailyCount\x127\n" +
-	"\x18agent_report_daily_bytes\x18' \x01(\x03R\x15agentReportDailyBytesJ\x04\b\x0e\x10\x0fJ\x04\b\x10\x10\x11J\x04\b\x11\x10\x12J\x04\b\x12\x10\x13J\x04\b\x13\x10\x14J\x04\b\x14\x10\x15J\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1bJ\x04\b\x1b\x10\x1cJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\x16agent_autonomy_enabledR\x16agent_runner_databasesR\x1bagent_runner_goals_per_hourR!agent_runner_max_concurrent_goalsR\x1cagent_runner_tokens_per_hourR\x1bagent_runner_wakes_per_hourR$agent_runner_max_concurrent_sessionsR&agent_runner_compaction_trigger_tokensR\x1eagent_runner_idle_wake_secondsR&agent_runner_auto_investigate_failuresR\x18agent_runner_auto_enrollR&agent_runner_max_new_sessions_per_hourR agent_runner_max_active_sessionsR agent_runner_dormant_review_daysR!agent_runner_event_budget_percent\"\x9e\x01\n" +
+	"\x18agent_report_daily_bytes\x18' \x01(\x03R\x15agentReportDailyBytes\x12o\n" +
+	"\x1cdefault_baseline_sensitivity\x18( \x01(\x0e2-.metaxisdata.store.QualityBaselineSensitivityR\x1adefaultBaselineSensitivity\x12?\n" +
+	"\x1cdefault_baseline_window_days\x18) \x01(\x05R\x19defaultBaselineWindowDays\x12?\n" +
+	"\x1cdefault_baseline_min_samples\x18* \x01(\x05R\x19defaultBaselineMinSamplesJ\x04\b\x0e\x10\x0fJ\x04\b\x10\x10\x11J\x04\b\x11\x10\x12J\x04\b\x12\x10\x13J\x04\b\x13\x10\x14J\x04\b\x14\x10\x15J\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1bJ\x04\b\x1b\x10\x1cJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\x16agent_autonomy_enabledR\x16agent_runner_databasesR\x1bagent_runner_goals_per_hourR!agent_runner_max_concurrent_goalsR\x1cagent_runner_tokens_per_hourR\x1bagent_runner_wakes_per_hourR$agent_runner_max_concurrent_sessionsR&agent_runner_compaction_trigger_tokensR\x1eagent_runner_idle_wake_secondsR&agent_runner_auto_investigate_failuresR\x18agent_runner_auto_enrollR&agent_runner_max_new_sessions_per_hourR agent_runner_max_active_sessionsR agent_runner_dormant_review_daysR!agent_runner_event_budget_percent\"\x9e\x01\n" +
 	"\x14QualityDigestSetting\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12<\n" +
 	"\vday_of_week\x18\x02 \x01(\x0e2\x1c.metaxisdata.store.DayOfWeekR\tdayOfWeek\x12\x12\n" +
@@ -1471,7 +1501,8 @@ var file_store_setting_proto_goTypes = []any{
 	nil,                                    // 15: metaxisdata.store.EnvironmentSetting.Environment.TagsEntry
 	(*LlmProviderModelRef)(nil),            // 16: metaxisdata.store.LlmProviderModelRef
 	(*durationpb.Duration)(nil),            // 17: google.protobuf.Duration
-	(*timestamppb.Timestamp)(nil),          // 18: google.protobuf.Timestamp
+	(QualityBaselineSensitivity)(0),        // 18: metaxisdata.store.QualityBaselineSensitivity
+	(*timestamppb.Timestamp)(nil),          // 19: google.protobuf.Timestamp
 }
 var file_store_setting_proto_depIdxs = []int32{
 	16, // 0: metaxisdata.store.WorkspaceProfileSetting.allowed_llm_provider_models:type_name -> metaxisdata.store.LlmProviderModelRef
@@ -1480,21 +1511,22 @@ var file_store_setting_proto_depIdxs = []int32{
 	14, // 3: metaxisdata.store.EnvironmentSetting.environments:type_name -> metaxisdata.store.EnvironmentSetting.Environment
 	17, // 4: metaxisdata.store.DataQualitySetting.default_schedule_interval:type_name -> google.protobuf.Duration
 	8,  // 5: metaxisdata.store.DataQualitySetting.weekly_digest:type_name -> metaxisdata.store.QualityDigestSetting
-	3,  // 6: metaxisdata.store.QualityDigestSetting.day_of_week:type_name -> metaxisdata.store.DayOfWeek
-	10, // 7: metaxisdata.store.EmailSetting.smtp:type_name -> metaxisdata.store.EmailSMTPConfig
-	1,  // 8: metaxisdata.store.EmailSMTPConfig.encryption:type_name -> metaxisdata.store.EmailSMTPEncryption
-	2,  // 9: metaxisdata.store.EmailSMTPConfig.authentication:type_name -> metaxisdata.store.EmailSMTPAuthentication
-	12, // 10: metaxisdata.store.QuietHoursSetting.windows:type_name -> metaxisdata.store.QuietWindow
-	13, // 11: metaxisdata.store.QuietHoursSetting.maintenance_windows:type_name -> metaxisdata.store.MaintenanceWindow
-	3,  // 12: metaxisdata.store.QuietWindow.days:type_name -> metaxisdata.store.DayOfWeek
-	18, // 13: metaxisdata.store.MaintenanceWindow.start:type_name -> google.protobuf.Timestamp
-	18, // 14: metaxisdata.store.MaintenanceWindow.end:type_name -> google.protobuf.Timestamp
-	15, // 15: metaxisdata.store.EnvironmentSetting.Environment.tags:type_name -> metaxisdata.store.EnvironmentSetting.Environment.TagsEntry
-	16, // [16:16] is the sub-list for method output_type
-	16, // [16:16] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	18, // 6: metaxisdata.store.DataQualitySetting.default_baseline_sensitivity:type_name -> metaxisdata.store.QualityBaselineSensitivity
+	3,  // 7: metaxisdata.store.QualityDigestSetting.day_of_week:type_name -> metaxisdata.store.DayOfWeek
+	10, // 8: metaxisdata.store.EmailSetting.smtp:type_name -> metaxisdata.store.EmailSMTPConfig
+	1,  // 9: metaxisdata.store.EmailSMTPConfig.encryption:type_name -> metaxisdata.store.EmailSMTPEncryption
+	2,  // 10: metaxisdata.store.EmailSMTPConfig.authentication:type_name -> metaxisdata.store.EmailSMTPAuthentication
+	12, // 11: metaxisdata.store.QuietHoursSetting.windows:type_name -> metaxisdata.store.QuietWindow
+	13, // 12: metaxisdata.store.QuietHoursSetting.maintenance_windows:type_name -> metaxisdata.store.MaintenanceWindow
+	3,  // 13: metaxisdata.store.QuietWindow.days:type_name -> metaxisdata.store.DayOfWeek
+	19, // 14: metaxisdata.store.MaintenanceWindow.start:type_name -> google.protobuf.Timestamp
+	19, // 15: metaxisdata.store.MaintenanceWindow.end:type_name -> google.protobuf.Timestamp
+	15, // 16: metaxisdata.store.EnvironmentSetting.Environment.tags:type_name -> metaxisdata.store.EnvironmentSetting.Environment.TagsEntry
+	17, // [17:17] is the sub-list for method output_type
+	17, // [17:17] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_store_setting_proto_init() }
@@ -1502,6 +1534,7 @@ func file_store_setting_proto_init() {
 	if File_store_setting_proto != nil {
 		return
 	}
+	file_store_data_quality_proto_init()
 	file_store_llm_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{

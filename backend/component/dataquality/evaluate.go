@@ -26,6 +26,17 @@ func Evaluate(rule RuleSnapshot, obs Observation, _ time.Time) ResultState {
 	if !ok {
 		return ResultState{Status: storepb.QualityStatus_QUALITY_STATUS_ERROR}
 	}
+	// A learned bound replaces the type's own judge entirely: the verdict compares
+	// the judged quantity with bounds history produced, and no per-type threshold
+	// function is consulted. A type that refuses a baseline is judged statically
+	// even if a stored config claims otherwise, which is the only reading that
+	// cannot invent a bound nothing computed.
+	if baselineModeActive(rule.Config) {
+		if obs.BaselineStats == nil {
+			return coldStartResult(rule.Config)
+		}
+		return judgeWithBaseline(rule.Type, rule.Config, obs, *obs.BaselineStats)
+	}
 	if spec.Judge != nil {
 		return spec.Judge(rule.Config, obs, onEmpty)
 	}

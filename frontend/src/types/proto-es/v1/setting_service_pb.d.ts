@@ -325,6 +325,26 @@ export declare type DataQualitySetting = Message<"metaxisdata.v1.DataQualitySett
    * @generated from field: int64 agent_report_daily_bytes = 39;
    */
   agentReportDailyBytes: bigint;
+
+  /**
+   * The defaults a check's learned baseline falls back to when the check itself
+   * leaves the policy unset. Zero and UNSPECIFIED each mean the server default
+   * (STANDARD sensitivity, a 14-day window, seven observations), so an unset
+   * field never narrows the policy a check inherits.
+   *
+   * @generated from field: metaxisdata.v1.QualityBaselineSensitivity default_baseline_sensitivity = 40;
+   */
+  defaultBaselineSensitivity: QualityBaselineSensitivity;
+
+  /**
+   * @generated from field: int32 default_baseline_window_days = 41;
+   */
+  defaultBaselineWindowDays: number;
+
+  /**
+   * @generated from field: int32 default_baseline_min_samples = 42;
+   */
+  defaultBaselineMinSamples: number;
 };
 
 /**
@@ -779,6 +799,41 @@ export declare type UpdateQuietHoursSettingRequest = Message<"metaxisdata.v1.Upd
  * Use `create(UpdateQuietHoursSettingRequestSchema)` to create a new message.
  */
 export declare const UpdateQuietHoursSettingRequestSchema: GenMessage<UpdateQuietHoursSettingRequest>;
+
+/**
+ * QualityBaselineSensitivity is how many spreads of history a learned data
+ * quality bound may deviate before it reports a warning or a failure. It is
+ * declared here because the workspace default lives in DataQualitySetting; the
+ * check-level message in data_quality_service.proto reuses it.
+ *
+ * @generated from enum metaxisdata.v1.QualityBaselineSensitivity
+ */
+export enum QualityBaselineSensitivity {
+  /**
+   * @generated from enum value: QUALITY_BASELINE_SENSITIVITY_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: QUALITY_BASELINE_SENSITIVITY_LOOSE = 1;
+   */
+  LOOSE = 1,
+
+  /**
+   * @generated from enum value: QUALITY_BASELINE_SENSITIVITY_STANDARD = 2;
+   */
+  STANDARD = 2,
+
+  /**
+   * @generated from enum value: QUALITY_BASELINE_SENSITIVITY_STRICT = 3;
+   */
+  STRICT = 3,
+}
+
+/**
+ * Describes the enum metaxisdata.v1.QualityBaselineSensitivity.
+ */
+export declare const QualityBaselineSensitivitySchema: GenEnum<QualityBaselineSensitivity>;
 
 /**
  * SMTPEncryption is the transport security of the SMTP connection.

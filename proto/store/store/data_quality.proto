@@ -190,6 +190,55 @@ enum QualityThresholdMetric {
   QUALITY_THRESHOLD_METRIC_PERCENT = 2;
 }
 
+// QualityThresholdMode is where a rule's bounds come from.
+enum QualityThresholdMode {
+  QUALITY_THRESHOLD_MODE_UNSPECIFIED = 0;
+  // The bounds the config carries are the bounds the rule judges with. This is
+  // the default, so a stored config written before the mode existed keeps
+  // behaving exactly as it did.
+  QUALITY_THRESHOLD_MODE_STATIC = 1;
+  // The bounds are learned from the rule's own recent observations. The config's
+  // threshold fields are not read in this mode; they are kept so switching back
+  // to STATIC restores them.
+  QUALITY_THRESHOLD_MODE_BASELINE = 2;
+}
+
+// QualityBaselineSensitivity is how many spreads of history a baseline bound may
+// deviate before it reports a warning or a failure.
+enum QualityBaselineSensitivity {
+  QUALITY_BASELINE_SENSITIVITY_UNSPECIFIED = 0;
+  QUALITY_BASELINE_SENSITIVITY_LOOSE = 1;
+  QUALITY_BASELINE_SENSITIVITY_STANDARD = 2;
+  QUALITY_BASELINE_SENSITIVITY_STRICT = 3;
+}
+
+// QualityBaselineDirection is which side of the learned center a baseline bounds.
+// A rule type that can only get worse in one direction ignores this field.
+enum QualityBaselineDirection {
+  QUALITY_BASELINE_DIRECTION_UNSPECIFIED = 0;
+  QUALITY_BASELINE_DIRECTION_UPPER = 1;
+  QUALITY_BASELINE_DIRECTION_LOWER = 2;
+  QUALITY_BASELINE_DIRECTION_BOTH = 3;
+}
+
+// QualityBaseline configures the learned bounds of a BASELINE-mode rule. The
+// zeros all mean "use the workspace default", so a rule saved with this message
+// empty still has one definition.
+message QualityBaseline {
+  QualityBaselineSensitivity sensitivity = 1;
+  // Which side to bound. Ignored by a one-sided rule type, which is always upper.
+  QualityBaselineDirection direction = 2;
+  // How far back the observations may be. 0 reads as the workspace default.
+  int32 window_days = 3;
+  // How many observations the bounds need before they judge anything. Below it
+  // the rule reports NOT_EVALUATED. 0 reads as the workspace default.
+  int32 min_samples = 4;
+  // Observations started before this instant are ignored, so a person can drop a
+  // history the data no longer resembles. It is head-only metadata: setting it
+  // does not change the definition and does not write a revision.
+  int64 reset_after_unix_ms = 5;
+}
+
 // QualityEmptyBehavior is what a rule does when the query succeeded but produced
 // nothing to judge: no rows at all, a NULL timestamp, no baseline to compare
 // with. The default is NOT_EVALUATED so an empty table never looks like a pass.
@@ -366,6 +415,31 @@ message QualityThresholds {
   optional double fail_value_upper = 4;
   QualityComparison comparison = 5;
   QualityEmptyBehavior on_empty = 6;
+  // The baseline this execution judged with. Set only for a BASELINE-mode rule,
+  // and only when the bounds were actually learned; a cold-start execution
+  // records no bounds and reports NOT_EVALUATED.
+  QualityThresholdBaseline baseline = 7;
+}
+
+// QualityThresholdBaseline is the evidence behind a learned bound, so a result
+// can be explained after the rule's history moved on.
+message QualityThresholdBaseline {
+  double median = 1;
+  // The median absolute deviation, before the normal-consistency factor. It is
+  // stored raw so a reader can redo the arithmetic the bound came from.
+  double mad = 2;
+  // How many observations the bounds were derived from.
+  int32 sample_size = 3;
+  int64 window_start_unix_ms = 4;
+  int64 window_end_unix_ms = 5;
+  QualityBaselineSensitivity sensitivity = 6;
+  QualityBaselineDirection direction = 7;
+  // The bounds that actually judged this execution. A side the direction does
+  // not bound is unset.
+  optional double fail_lower = 8;
+  optional double fail_upper = 9;
+  optional double warn_lower = 10;
+  optional double warn_upper = 11;
 }
 
 // QualityStatusCounts is the six-state tally of a set of executions.
@@ -645,6 +719,10 @@ message QualityRuleConfig {
   // How much of the target relation the rule reads. Absent means every row the
   // filter selects.
   QualityRuleSampling sampling = 32;
+  // Where the bounds come from. UNSPECIFIED reads as STATIC.
+  QualityThresholdMode threshold_mode = 33;
+  // The learned-bounds settings, read only in BASELINE mode.
+  QualityBaseline baseline = 34;
 }
 
 // QualityRuleSampling bounds how much of the target relation one execution

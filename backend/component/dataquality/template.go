@@ -426,7 +426,7 @@ func validateTemplateThresholds(spec ruleTypeSpec, config *storepb.QualityRuleCo
 	}
 	switch spec.Type {
 	case storepb.QualityRuleType_QUALITY_RULE_TYPE_ROW_COUNT:
-		return validateRowCountConfig(config.GetRowCount())
+		return validateRowCountConfig(config.GetRowCount(), true)
 	case storepb.QualityRuleType_QUALITY_RULE_TYPE_ROW_COUNT_CHANGE:
 		return validateRowCountChangeConfig(config.GetRowCountChange())
 	case storepb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT:
@@ -574,7 +574,7 @@ func validateTemplateAggregate(config *storepb.AggregateConfig) error {
 	} else if config.Percentile != nil {
 		return invalidConfig("percentile is only used by the PERCENTILE function")
 	}
-	return validateAggregateBounds(config)
+	return validateAggregateBounds(config, true)
 }
 
 // validateTemplateCrossTable mirrors the target-free half of

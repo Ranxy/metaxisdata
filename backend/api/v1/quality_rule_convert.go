@@ -135,6 +135,58 @@ func convertQualityThresholdsToV1(thresholds *storepb.QualityThresholds) *v1pb.Q
 		FailValueUpper: copyPtr(thresholds.FailValueUpper),
 		Comparison:     v1pb.QualityComparison(thresholds.GetComparison()),
 		OnEmpty:        v1pb.QualityEmptyBehavior(thresholds.GetOnEmpty()),
+		Baseline:       convertQualityThresholdBaselineToV1(thresholds.GetBaseline()),
+	}
+}
+
+// convertQualityThresholdBaselineToV1 converts the learned bound a result was
+// judged with. The bounds themselves are already on the parent snapshot; this
+// message is the evidence behind them.
+func convertQualityThresholdBaselineToV1(baseline *storepb.QualityThresholdBaseline) *v1pb.QualityThresholdBaseline {
+	if baseline == nil {
+		return nil
+	}
+	return &v1pb.QualityThresholdBaseline{
+		Median:            baseline.GetMedian(),
+		Mad:               baseline.GetMad(),
+		SampleSize:        baseline.GetSampleSize(),
+		WindowStartUnixMs: baseline.GetWindowStartUnixMs(),
+		WindowEndUnixMs:   baseline.GetWindowEndUnixMs(),
+		Sensitivity:       v1pb.QualityBaselineSensitivity(baseline.GetSensitivity()),
+		Direction:         v1pb.QualityBaselineDirection(baseline.GetDirection()),
+		FailLower:         copyPtr(baseline.FailLower),
+		FailUpper:         copyPtr(baseline.FailUpper),
+		WarnLower:         copyPtr(baseline.WarnLower),
+		WarnUpper:         copyPtr(baseline.WarnUpper),
+	}
+}
+
+// convertQualityBaselineToV1 converts a check's learned-bound settings.
+func convertQualityBaselineToV1(baseline *storepb.QualityBaseline) *v1pb.QualityBaseline {
+	if baseline == nil {
+		return nil
+	}
+	return &v1pb.QualityBaseline{
+		Sensitivity:      v1pb.QualityBaselineSensitivity(baseline.GetSensitivity()),
+		Direction:        v1pb.QualityBaselineDirection(baseline.GetDirection()),
+		WindowDays:       baseline.GetWindowDays(),
+		MinSamples:       baseline.GetMinSamples(),
+		ResetAfterUnixMs: baseline.GetResetAfterUnixMs(),
+	}
+}
+
+// convertQualityBaselineFromV1 converts a check's learned-bound settings into the
+// stored shape.
+func convertQualityBaselineFromV1(baseline *v1pb.QualityBaseline) *storepb.QualityBaseline {
+	if baseline == nil {
+		return nil
+	}
+	return &storepb.QualityBaseline{
+		Sensitivity:      storepb.QualityBaselineSensitivity(baseline.GetSensitivity()),
+		Direction:        storepb.QualityBaselineDirection(baseline.GetDirection()),
+		WindowDays:       baseline.GetWindowDays(),
+		MinSamples:       baseline.GetMinSamples(),
+		ResetAfterUnixMs: baseline.GetResetAfterUnixMs(),
 	}
 }
 
@@ -552,6 +604,8 @@ func convertQualityRuleConfigToV1(config *storepb.QualityRuleConfig) *v1pb.Quali
 		OnEmpty:         v1pb.QualityEmptyBehavior(config.GetOnEmpty()),
 		TimeoutSeconds:  config.GetTimeoutSeconds(),
 		Sampling:        convertQualityRuleSamplingToV1(config.GetSampling()),
+		ThresholdMode:   v1pb.QualityThresholdMode(config.GetThresholdMode()),
+		Baseline:        convertQualityBaselineToV1(config.GetBaseline()),
 	}
 	switch arm := config.GetConfig().(type) {
 	case *storepb.QualityRuleConfig_RowCount:
@@ -759,6 +813,8 @@ func convertQualityRuleConfigFromV1(config *v1pb.QualityRuleConfig) *storepb.Qua
 		OnEmpty:         storepb.QualityEmptyBehavior(config.GetOnEmpty()),
 		TimeoutSeconds:  config.GetTimeoutSeconds(),
 		Sampling:        convertQualityRuleSamplingFromV1(config.GetSampling()),
+		ThresholdMode:   storepb.QualityThresholdMode(config.GetThresholdMode()),
+		Baseline:        convertQualityBaselineFromV1(config.GetBaseline()),
 	}
 	switch arm := config.GetConfig().(type) {
 	case *v1pb.QualityRuleConfig_RowCount:

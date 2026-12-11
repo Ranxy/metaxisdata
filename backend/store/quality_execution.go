@@ -884,6 +884,63 @@ func (s *Store) ListRecentJudgedQualityExecutions(ctx context.Context, ruleID in
 	return scanQualityExecutions(rows)
 }
 
+// qualityExecutionBaselineStatement reads the judged observations a learned bound
+// is derived from. A row is an observation only when it reached a verdict and kept
+// a measurement, so ERROR / SKIPPED / NOT_EVALUATED rows are excluded. A sampled or
+// truncated row measured part of the relation, which is not comparable with a row
+// that measured all of it, so both are excluded too.
+const qualityExecutionBaselineStatement = `
+	SELECT ` + qualityExecutionColumns + `
+	FROM quality_execution
+	WHERE rule_id = $1 AND target_guid = $2 AND target_type = $3
+		AND state = $4
+		AND status IN ($5, $6, $7)
+		AND observed_value IS NOT NULL
+		AND sampled = FALSE
+		AND truncated = FALSE
+		AND started_at >= $8 AND started_at < $9
+		AND rule_revision = ANY($10::int[])
+	ORDER BY started_at DESC, id DESC
+	LIMIT $11
+`
+
+// ListBaselineObservationExecutions returns the judged observations of one rule
+// against one target inside a window, newest first, limited to the revisions whose
+// definition measures the same quantity. The revisions are the caller's verdict on
+// comparability (dataquality.SameMeasurement); this read only selects the rows.
+func (s *Store) ListBaselineObservationExecutions(ctx context.Context, ruleID int64, target MetaGUIDKey, windowStart, windowEnd time.Time, revisions []int32, limit int) ([]*QualityExecutionMessage, error) {
+	if ruleID <= 0 {
+		return nil, common.Errorf(common.Invalid, "a quality rule id is required")
+	}
+	if target.GUID == "" {
+		return nil, common.Errorf(common.Invalid, "a quality target is required")
+	}
+	if len(revisions) == 0 {
+		return nil, nil
+	}
+	if limit <= 0 {
+		return nil, common.Errorf(common.Invalid, "a baseline observation limit must be positive")
+	}
+	rows, err := s.GetDB().QueryContext(ctx, qualityExecutionBaselineStatement,
+		ruleID,
+		target.GUID,
+		int16(target.ObjectType),
+		storepb.QualityExecutionState_QUALITY_EXECUTION_STATE_COMPLETED,
+		int16(storepb.QualityStatus_QUALITY_STATUS_PASS),
+		int16(storepb.QualityStatus_QUALITY_STATUS_WARN),
+		int16(storepb.QualityStatus_QUALITY_STATUS_FAIL),
+		windowStart,
+		windowEnd,
+		revisions,
+		limit,
+	)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to list baseline quality executions")
+	}
+	defer rows.Close()
+	return scanQualityExecutions(rows)
+}
+
 // qualityExecutionLatestStatement selects the newest completed execution of each
 // rule in one statement. DISTINCT ON (rule_id) with the matching ORDER BY prefix
 // is what keeps this one index scan per rule instead of one query per rule.
