@@ -380,19 +380,39 @@ func (r *Resolver) listInstances(ctx context.Context) ([]*store.InstanceMessage,
 //	"mysql://myhost:3306"        -> ("myhost", "3306", "")
 //	"bigquery"                   -> ("bigquery", "", "")
 //	"s3://bucket"                -> ("", "", "")
+//
+// databaseNamespaceSchemes are the schemes that name a database connection rather
+// than an object store. parseNamespace and datasetTypeFromNamespace both read this
+// one set: when they were written as two lists, a scheme could be parsed as a
+// connection while its dataset type stayed "unknown".
+var databaseNamespaceSchemes = map[string]bool{
+	"postgres": true, "postgresql": true, "mysql": true, "mssql": true,
+	"clickhouse": true, "snowflake": true, "oracle": true, "tidb": true,
+	"mariadb": true, "redshift": true, "starrocks": true, "doris": true,
+	"cockroachdb": true, "trino": true, "hive": true, "spark": true,
+}
+
+// namespaceScheme is a namespace's scheme without the driver a SQLAlchemy URL spells
+// after a `+` (`postgresql+psycopg2://…`). The driver is not part of what the
+// namespace names, so both readers look at the base scheme.
+func namespaceScheme(scheme string) string {
+	if i := strings.IndexByte(scheme, '+'); i > 0 {
+		return scheme[:i]
+	}
+	return scheme
+}
+
 func parseNamespace(namespace string) (host, port, database string) {
 	u, err := url.Parse(namespace)
 	if err != nil {
 		return "", "", ""
 	}
 
-	scheme := strings.ToLower(u.Scheme)
-	switch scheme {
-	case "postgres", "postgresql", "mysql", "mssql", "clickhouse", "snowflake",
-		"oracle", "tidb", "mariadb", "redshift", "starrocks", "doris",
-		"cockroachdb", "trino", "hive", "spark":
+	scheme := namespaceScheme(strings.ToLower(u.Scheme))
+	switch {
+	case databaseNamespaceSchemes[scheme]:
 		// Database connection namespace — fall through.
-	case "bigquery":
+	case scheme == "bigquery":
 		// BigQuery uses "bigquery" scheme. The host portion (if present) may be
 		// a project ID; the path may encode the dataset.
 		bqHost := u.Hostname()
@@ -404,7 +424,7 @@ func parseNamespace(namespace string) (host, port, database string) {
 			bqDB = strings.TrimPrefix(u.Path, "/")
 		}
 		return bqHost, "", bqDB
-	case "":
+	case scheme == "":
 		// Bare namespace like "bigquery" or "default" (common in Airflow).
 		if strings.EqualFold(namespace, "bigquery") {
 			return "bigquery", "", ""
@@ -511,13 +531,13 @@ func isMySQLLike(engine storepb.Engine) bool {
 	}
 }
 
-// inferDatasetType guesses the dataset type from the namespace scheme.
+// datasetTypeFromNamespace guesses the dataset type from the namespace scheme.
 func datasetTypeFromNamespace(namespace string) string {
 	u, err := url.Parse(namespace)
 	if err != nil {
 		return "unknown"
 	}
-	scheme := strings.ToLower(u.Scheme)
+	scheme := namespaceScheme(strings.ToLower(u.Scheme))
 	switch {
 	case scheme == "s3" || scheme == "s3a" || scheme == "s3n":
 		return "s3"
@@ -535,9 +555,7 @@ func datasetTypeFromNamespace(namespace string) string {
 		return "hive"
 	case scheme == "spark":
 		return "spark"
-	case strings.Contains(scheme, "postgres") || strings.Contains(scheme, "mysql") ||
-		strings.Contains(scheme, "mssql") || strings.Contains(scheme, "oracle") ||
-		strings.Contains(scheme, "snowflake"):
+	case databaseNamespaceSchemes[scheme]:
 		return "database"
 	default:
 		// Bare namespace like "bigquery" (no scheme).
