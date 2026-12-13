@@ -47,11 +47,7 @@ func (a *Analyzer) processSelect(stmt *nodes.SelectStmt) {
 	a.processFrom(stmt.From)
 
 	if stmt.ArrayJoin != nil {
-		// ARRAY JOIN expands one column into rows: the array it names is a source of
-		// the rows, so its columns are influences rather than output columns.
-		for _, expr := range stmt.ArrayJoin.Exprs {
-			a.collectPredicates(expr, sp, model.NewFunctionTransformation("ARRAY JOIN", a.exprTextOf(expr), a.argumentTexts(expr)), false)
-		}
+		a.processArrayJoin(stmt.ArrayJoin, sp)
 	}
 	// PREWHERE runs before WHERE and is ClickHouse's own filter, so the two are the
 	// same influence on the rows: a traversal that reads only WHERE drops half of a
@@ -84,6 +80,77 @@ func (a *Analyzer) processSelect(stmt *nodes.SelectStmt) {
 	}
 
 	a.generateEdges(sp)
+}
+
+// ---------------------------------------------------------------------------
+// ARRAY JOIN
+// ---------------------------------------------------------------------------
+
+// processArrayJoin records the columns an `ARRAY JOIN expr [AS name]` introduces.
+//
+// The clause expands an array into rows and adds one column per entry, named by its alias
+// or, without one, by the name the engine derives from the expression — the select list's
+// own rule. What it introduces is a source of whatever reads it: measured on 26.3.77.6,
+// `SELECT tag FROM t ARRAY JOIN tags AS tag` answers the array's elements; an unqualified
+// reference to the introduced name shadows a stored column of the same name (`SELECT x`
+// after `ARRAY JOIN a AS x` answers the element, and `SELECT tags` after `ARRAY JOIN tags`
+// answers the element too); a qualified `t.x` still reads the stored column; and `*` never
+// includes the introduced column.
+//
+// The names therefore become one query-local relation with the array expressions' columns
+// behind them, and the row-set influence the clause has is recorded beside it: the join
+// decides how many rows a source row becomes as well as the value it contributes.
+func (a *Analyzer) processArrayJoin(clause *nodes.ArrayJoinClause, sp *scope.Scope) {
+	if clause == nil || sp == nil || len(clause.Exprs) == 0 {
+		return
+	}
+	alias := a.nextQueryLocalName()
+	names := make([]string, 0, len(clause.Exprs))
+	a.pushScope()
+	joined := a.currentScope()
+	for _, entry := range clause.Exprs {
+		if nodeOrNil(entry) == nil {
+			continue
+		}
+		expr := joinedExpression(entry)
+		exprText := a.exprTextOf(expr)
+		name := joinedColumnName(entry, expr, exprText)
+		transform := model.NewFunctionTransformation("ARRAY JOIN", exprText, a.argumentTexts(expr))
+		a.collectPredicates(expr, sp, transform, false)
+		joined.AddOutputColumn(scope.OutputColumn{
+			Alias:   name,
+			Sources: scope.NewColumnSources(a.extractColumns(expr, sp), []model.Transformation{transform}),
+		})
+		names = append(names, name)
+	}
+	lineage := a.tempTableLineage(joined, names, alias)
+	a.popScope()
+	if len(names) == 0 {
+		return
+	}
+	tableRef := &scope.TableRef{Table: alias, Alias: alias, IsSubquery: true, Lineage: lineage}
+	relations := a.queryLocalFor(sp)
+	for _, name := range names {
+		relations.joined[name] = tableRef
+	}
+}
+
+// joinedExpression returns the array expression an ARRAY JOIN entry expands.
+func joinedExpression(entry nodes.Expr) nodes.Expr {
+	if alias, ok := nodeOrNil(entry).(*nodes.AliasExpr); ok && nodeOrNil(alias.Expr) != nil {
+		return alias.Expr
+	}
+	return entry
+}
+
+// joinedColumnName returns the name an ARRAY JOIN entry introduces: its alias when it has
+// one, and otherwise the name the engine derives from the expression, which is the rule the
+// select list follows.
+func joinedColumnName(entry nodes.Expr, expr nodes.Expr, exprText string) string {
+	if alias, ok := nodeOrNil(entry).(*nodes.AliasExpr); ok && alias.Alias != "" {
+		return alias.Alias
+	}
+	return inferredColumnAlias(expr, exprText)
 }
 
 // processWith analyzes the statement's WITH list.
@@ -146,7 +213,7 @@ func (a *Analyzer) processSetOperation(query *nodes.SelectUnionStmt) {
 		armTransforms = append(armTransforms, setOpChain(query.Ops, i))
 		if i == 0 {
 			a.processSetOpArm(item)
-			allColumns = append(allColumns, algorithm.ResolveOutputColumns(baseScope, baseScope.GetOutputColumns()))
+			allColumns = append(allColumns, algorithm.ResolveOutputColumns(baseScope, a.flattenQueryLocalSources(baseScope)))
 			continue
 		}
 		// An arm beyond the first starts a relation namespace of its own: the first
@@ -160,11 +227,36 @@ func (a *Analyzer) processSetOperation(query *nodes.SelectUnionStmt) {
 		// The arm's rows are part of the merged result, so its predicates reach the
 		// operation's output.
 		a.influences.Inherit(tempScope, baseScope)
-		allColumns = append(allColumns, algorithm.ResolveOutputColumns(tempScope, tempScope.GetOutputColumns()))
+		allColumns = append(allColumns, algorithm.ResolveOutputColumns(tempScope, a.flattenQueryLocalSources(tempScope)))
 	}
 
 	algorithm.MergeSetOpColumns(baseScope, allColumns, armTransforms)
 	a.generateEdges(baseScope)
+}
+
+// flattenQueryLocalSources replaces a source that addresses a relation the query cannot
+// name with the stored columns behind it, before the shared set-operation step resolves an
+// arm's columns. That step resolves against the scope alone, and those relations are
+// deliberately not in it, so handing it an unresolved reference would either lose the
+// arm's lineage or bind the name to an unrelated relation.
+func (a *Analyzer) flattenQueryLocalSources(sp *scope.Scope) []scope.OutputColumn {
+	columns := sp.GetOutputColumns()
+	for i := range columns {
+		if len(columns[i].Sources) == 0 {
+			continue
+		}
+		sources := make([]scope.ColumnSource, 0, len(columns[i].Sources))
+		for _, source := range columns[i].Sources {
+			relation, ok := a.lookupQueryLocal(sp, source.Ref)
+			if !ok {
+				sources = append(sources, source)
+				continue
+			}
+			sources = append(sources, algorithm.FlattenTempSources(sp, source.Ref, relation, source.Transform)...)
+		}
+		columns[i].Sources = sources
+	}
+	return columns
 }
 
 // setOpChain renders the operators that combine arm i into the merged result.
@@ -315,7 +407,7 @@ func (a *Analyzer) processDerivedTable(table *nodes.TableExpr) {
 
 	alias := table.Alias
 	if alias == "" {
-		alias = a.nextSubqueryAlias()
+		alias = a.nextQueryLocalName()
 	}
 	declared := table.ColumnAliases
 	names := scope.OutputColumnNames(declared, subScope.GetOutputColumns())
@@ -592,7 +684,7 @@ func (a *Analyzer) generateEdges(sp *scope.Scope) {
 	}
 	for _, output := range sp.GetOutputColumns() {
 		for _, source := range output.Sources {
-			resolutions, err := sp.ResolveColumnRefs(source.Ref)
+			resolutions, err := a.resolveColumnRefs(sp, source.Ref)
 			if err != nil {
 				a.diagnostics.Unresolved("an output column", source.Ref)
 				continue
@@ -727,7 +819,7 @@ func (a *Analyzer) emitTargetEdges(sp *scope.Scope, targetDatabase, targetTable 
 			continue
 		}
 		for _, source := range output.Sources {
-			resolutions, err := sp.ResolveColumnRefs(source.Ref)
+			resolutions, err := a.resolveColumnRefs(sp, source.Ref)
 			if err != nil {
 				a.diagnostics.Unresolved("an output target", source.Ref)
 				continue
@@ -762,8 +854,22 @@ func (a *Analyzer) collectPredicates(expr nodes.Node, sp *scope.Scope, transform
 		return
 	}
 	for _, ref := range a.extractColumns(expr, sp) {
-		a.influences.Resolve(sp, ref, transform, resolveAliases)
+		a.recordInfluence(sp, ref, transform, resolveAliases)
 	}
+}
+
+// recordInfluence records one predicate column against the rows the scope produces.
+//
+// A reference to a relation the query cannot name is answered here, because the influence
+// store resolves every reference against the scope: handed one of those, it would report a
+// gap for the subquery's columns and bind an ARRAY JOIN's introduced name to a stored
+// column of the same name, which is not the value the predicate reads.
+func (a *Analyzer) recordInfluence(sp *scope.Scope, ref scope.ColumnRef, transform model.Transformation, resolveAliases bool) {
+	if relation, ok := a.lookupQueryLocal(sp, ref); ok {
+		a.influences.Add(sp, algorithm.Influence{Relation: relation, Column: ref.Column, Transform: transform})
+		return
+	}
+	a.influences.Resolve(sp, ref, transform, resolveAliases)
 }
 
 // emitPredicateInfluences adds one edge per predicate column of sp to the rows the

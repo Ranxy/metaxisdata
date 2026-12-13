@@ -82,7 +82,27 @@ var recoveryRules = []recoveryRule{
 	// reported rather than dropped in silence.
 	{
 		apply: func(a *Analyzer, tokens []nodes.Token) ([][2]int, bool) {
-			span, clause, ok := clauseSpan(tokens, "REFRESH", materializedViewHeaderEnders)
+			view, materialized, ok := viewHeader(tokens)
+			if !ok || !materialized {
+				// Only a materialized view has a refresh schedule, so a `refresh` written
+				// anywhere else is a name rather than this clause. Measured on 26.3.77.6:
+				// the server refuses `REFRESH` on a plain view.
+				return nil, false
+			}
+			body, ok := bodyASPosition(tokens, view)
+			if !ok {
+				return nil, false
+			}
+			// The clause is `REFRESH EVERY …` or `REFRESH AFTER …`; the keyword alone is a
+			// name (`ORDER BY refresh`), not a schedule.
+			start, ok := topLevelKeywordBefore(tokens, "REFRESH", "EVERY", body)
+			if !ok {
+				start, ok = topLevelKeywordBefore(tokens, "REFRESH", "AFTER", body)
+			}
+			if !ok {
+				return nil, false
+			}
+			span, clause, ok := clauseSpanFrom(tokens, start, materializedViewHeaderEnders)
 			if !ok {
 				return nil, false
 			}
@@ -96,26 +116,43 @@ var recoveryRules = []recoveryRule{
 		},
 	},
 	// `DEFINER = default SQL SECURITY DEFINER` — the access-control tail the server writes
-	// into every stored definition it rewrites. It names a user, never a relation.
+	// into every stored definition it rewrites. It names a user, never a relation, and it
+	// sits before the body's own `AS`.
+	//
+	// Both clauses have a spelling no identifier shares, and the rule requires it: `DEFINER`
+	// is followed by `=`, and `SQL` by `SECURITY`. Without that, an identifier spelled
+	// `sql` was taken for the clause — `CREATE MATERIALIZED VIEW mv REFRESH EVERY 10 MINUTE
+	// AS SELECT sql AS s FROM t_sql`, which the server accepts and stores with the body
+	// unchanged, was blanked from that `sql` to the next `AS` and parsed as `SELECT AS s`,
+	// which omni reads as an identifier, so the analysis answered `t_sql.AS -> mv.s` with
+	// no diagnostic. `ORDER BY sql` in a materialized view's header is a second spelling of
+	// the same collision, measured through system.tables.create_table_query on 26.3.77.6.
+	//
+	// Either clause can appear without the other: the server rewrites `DEFINER = u` to
+	// `DEFINER = u SQL SECURITY DEFINER` but stores `SQL SECURITY INVOKER` alone. Blanking
+	// from the earlier of the two to the body's `AS` removes exactly the access-control
+	// tail in every one of those shapes.
 	{
 		apply: func(_ *Analyzer, tokens []nodes.Token) ([][2]int, bool) {
-			// `DEFINER = default SQL SECURITY DEFINER` is one clause, and either keyword can
-			// stand first, so the clause starts at whichever one appears first: blanking only
-			// the second would leave the first half of it in the statement.
-			start := len(tokens)
-			for _, keyword := range []string{"DEFINER", "SQL"} {
-				if position, ok := topLevelToken(tokens, keyword); ok && position < start {
-					start = position
-				}
-			}
-			if start == len(tokens) {
-				return nil, false
-			}
-			span, _, ok := clauseSpanFrom(tokens, start, sqlSecurityEnders)
+			view, _, ok := viewHeader(tokens)
 			if !ok {
 				return nil, false
 			}
-			return [][2]int{span}, true
+			body, ok := bodyASPosition(tokens, view)
+			if !ok {
+				return nil, false
+			}
+			start := len(tokens)
+			if position, ok := topLevelKeywordBefore(tokens, "DEFINER", "=", body); ok {
+				start = position
+			}
+			if position, ok := topLevelKeywordBefore(tokens, "SQL", "SECURITY", body); ok && position < start {
+				start = position
+			}
+			if start >= body {
+				return nil, false
+			}
+			return [][2]int{{tokens[start].Pos, tokens[body].Pos}}, true
 		},
 	},
 	// `CREATE MATERIALIZED VIEW name AS SELECT …` with neither TO nor ENGINE. The server
@@ -124,17 +161,17 @@ var recoveryRules = []recoveryRule{
 	// Reachable only through manual SQL: the stored definition always carries an ENGINE.
 	{
 		apply: func(_ *Analyzer, tokens []nodes.Token) ([][2]int, bool) {
-			position, ok := topLevelToken(tokens, "MATERIALIZED")
-			if !ok {
+			view, materialized, ok := viewHeader(tokens)
+			if !ok || !materialized {
 				return nil, false
 			}
-			for _, token := range tokens[position:] {
+			for _, token := range tokens[view:] {
 				switch strings.ToUpper(token.Raw) {
 				case "TO", "ENGINE":
 					// A materialized view with its own target or engine is not this shape.
 					return nil, false
 				case "AS":
-					return [][2]int{{tokens[position].Pos, tokens[position].End}}, true
+					return [][2]int{{tokens[view-1].Pos, tokens[view-1].End}}, true
 				}
 			}
 			return nil, false
@@ -288,10 +325,7 @@ func insertTarget(tokens []nodes.Token) (*recoveredTarget, bool) {
 
 // Clause enders, by the token that starts the next clause of the same header. `(` is
 // included because a materialized view's column list follows the refresh clause directly.
-var (
-	materializedViewHeaderEnders = endersOf("(", "TO", "ENGINE", "AS", "SETTINGS", "DEFINER", "SQL", "POPULATE", "COMMENT")
-	sqlSecurityEnders            = endersOf("(", "AS", "TO", "ENGINE", "SETTINGS", "POPULATE", "COMMENT")
-)
+var materializedViewHeaderEnders = endersOf("(", "TO", "ENGINE", "AS", "SETTINGS", "DEFINER", "SQL", "POPULATE", "COMMENT")
 
 // enders is the set of tokens that end a clause.
 type enders map[string]bool
@@ -311,17 +345,6 @@ func (e enders) has(raw string) bool {
 		return e["("]
 	}
 	return e[strings.ToUpper(raw)]
-}
-
-// clauseSpan returns the byte span of the depth-0 clause that starts with the named
-// keyword, and the clause's text. A keyword that does not appear, or that has no ender
-// after it, yields false so the rule does not apply.
-func clauseSpan(tokens []nodes.Token, keyword string, stop enders) ([2]int, string, bool) {
-	start, ok := topLevelToken(tokens, keyword)
-	if !ok {
-		return [2]int{}, "", false
-	}
-	return clauseSpanFrom(tokens, start, stop)
 }
 
 // clauseSpanFrom returns the byte span of the clause that starts at the given token index.
@@ -378,27 +401,87 @@ func topLevelToken(tokens []nodes.Token, keyword string) (int, bool) {
 	return 0, false
 }
 
+// topLevelKeywordBefore returns the index of the first depth-0 token that spells keyword
+// and is followed immediately by next, searching only before limit.
+//
+// The second token is what tells a clause from an identifier that happens to be spelled the
+// same way: `DEFINER = user` and `SQL SECURITY …` are the access-control clauses, while
+// `ORDER BY sql` and `SELECT definer` name columns. Both identifiers reach a statement's
+// header (`CREATE MATERIALIZED VIEW m (sql String) ENGINE = MergeTree ORDER BY sql …` is a
+// view the server creates, measured on 26.3.77.6), so a search for the bare word found one
+// of them and blanked a clause that was not there.
+func topLevelKeywordBefore(tokens []nodes.Token, keyword, next string, limit int) (int, bool) {
+	depth := 0
+	for i := 0; i < len(tokens) && i < limit; i++ {
+		switch tokens[i].Raw {
+		case "(":
+			depth++
+		case ")":
+			depth--
+		default:
+			if depth == 0 && strings.EqualFold(tokens[i].Raw, keyword) &&
+				i+1 < limit && strings.EqualFold(tokens[i+1].Raw, next) {
+				return i, true
+			}
+		}
+	}
+	return 0, false
+}
+
+// bodyASPosition returns the index of the `AS` that opens a view statement's body. A view
+// header states no other top-level `AS` — the body's own select-list aliases all follow it —
+// so the first one at depth 0 is the body's.
+func bodyASPosition(tokens []nodes.Token, from int) (int, bool) {
+	depth := 0
+	for i := from; i < len(tokens); i++ {
+		switch tokens[i].Raw {
+		case "(":
+			depth++
+		case ")":
+			depth--
+		default:
+			if depth == 0 && strings.EqualFold(tokens[i].Raw, "AS") {
+				return i, true
+			}
+		}
+	}
+	return 0, false
+}
+
 // tablePositions are the tokens a relation can follow in a query.
 var tablePositions = map[string]bool{"FROM": true, "JOIN": true, ",": true, "(": true}
 
 // viewKeywordPosition returns the index of the VIEW keyword that opens a CREATE or
 // ATTACH statement, so a statement that merely mentions a view is not rewritten.
 func viewKeywordPosition(tokens []nodes.Token) (int, bool) {
+	view, _, ok := viewHeader(tokens)
+	return view, ok
+}
+
+// viewHeader reports the index of the VIEW keyword that opens a CREATE or ATTACH statement
+// and whether the statement declares a materialized view. Every recovery rule that blanks a
+// header clause is defined only for this shape, so a statement that merely mentions the
+// words is not rewritten.
+//
+// The spellings are the ones the server accepts: `CREATE VIEW`, `CREATE OR REPLACE VIEW`
+// and `CREATE MATERIALIZED VIEW`, plus their ATTACH forms. Measured on 26.3.77.6:
+// `CREATE OR REPLACE MATERIALIZED VIEW` is a syntax error, so it is not a shape to read.
+func viewHeader(tokens []nodes.Token) (int, bool, bool) {
 	if len(tokens) == 0 || (!strings.EqualFold(tokens[0].Raw, "CREATE") && !strings.EqualFold(tokens[0].Raw, "ATTACH")) {
-		return 0, false
+		return 0, false, false
 	}
 	spelled := func(position int, keyword string) bool {
 		return position < len(tokens) && strings.EqualFold(tokens[position].Raw, keyword)
 	}
 	switch {
 	case spelled(1, "VIEW"):
-		return 1, true
+		return 1, false, true
 	case spelled(1, "MATERIALIZED") && spelled(2, "VIEW"):
-		return 2, true
+		return 2, true, true
 	case spelled(1, "OR") && spelled(2, "REPLACE") && spelled(3, "VIEW"):
-		return 3, true
+		return 3, false, true
 	default:
-		return 0, false
+		return 0, false, false
 	}
 }
 

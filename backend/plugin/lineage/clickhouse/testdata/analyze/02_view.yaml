@@ -155,3 +155,22 @@ cases:
           transformations:
             - operation: FILTER
               condition: amt > 0
+    - name: the access-control tail is matched by its own spelling, not by a column named sql
+      sql: CREATE MATERIALIZED VIEW rv.mv_sql REFRESH EVERY 10 MINUTE AS SELECT sql AS s, definer AS d FROM rv.t_sql
+      expected_edges:
+        - from_database: rv
+          from_table: t_sql
+          from_field: sql
+          to_database: rv
+          to_table: mv_sql
+          to_field: s
+          is_temp: false
+          relation_type: direct
+        - from_database: rv
+          from_table: t_sql
+          from_field: definer
+          to_database: rv
+          to_table: mv_sql
+          to_field: d
+          is_temp: false
+          relation_type: direct

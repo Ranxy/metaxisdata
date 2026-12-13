@@ -204,6 +204,34 @@ func TestQueryEdges(t *testing.T) {
 			},
 		},
 		{
+			// An arm's source columns are resolved before the operation merges them, so an
+			// expression subquery in the first arm keeps its own source and transformation.
+			name: "an expression subquery in the first union arm",
+			sql:  "SELECT (SELECT max(amt) FROM paid) AS m UNION ALL SELECT id FROM orders",
+			want: []string{
+				"paid.amt -> __result__.m [UNION,AGGREGATE,PROJECT]",
+				"orders.id -> __result__.m [UNION]",
+			},
+		},
+		{
+			// The same for an arm beyond the first, which has a relation namespace of its own.
+			name: "an expression subquery in a later union arm",
+			sql:  "SELECT id FROM orders UNION ALL SELECT (SELECT max(amt) FROM paid) AS m",
+			want: []string{
+				"orders.id -> __result__.id [UNION]",
+				"paid.amt -> __result__.id [UNION,AGGREGATE,PROJECT]",
+			},
+		},
+		{
+			name: "a joined column in a union arm keeps its source",
+			sql:  "SELECT tag FROM orders ARRAY JOIN tags AS tag UNION ALL SELECT id FROM paid",
+			want: []string{
+				"orders.tags -> __result__.tag [UNION,FUNCTION]",
+				"paid.id -> __result__.tag [UNION]",
+				"orders.tags -> __result__.__rows__ [FUNCTION]",
+			},
+		},
+		{
 			name: "a CTE is traced through to its source",
 			sql:  "WITH p AS (SELECT id, amt FROM orders WHERE amt > 0) SELECT id FROM p",
 			want: []string{
@@ -233,6 +261,92 @@ func TestQueryEdges(t *testing.T) {
 	}
 }
 
+// expressionSubqueryCatalog describes the two relations the subquery cases read. A
+// catalog makes the expansion concrete: `*` names one output column per column, so a
+// relation the analysis invented for a subquery shows up as an edge instead of a
+// wildcard.
+var expressionSubqueryCatalog = fakeCatalog{
+	"acc.orders": {"id", "tags"},
+	"acc.paid":   {"id", "amt"},
+}
+
+// A subquery written inside an expression is not a FROM item. The relation this analysis
+// invents for it exists only to trace that expression's columns, and registering it in the
+// outer scope let `*` expand it, let a table-wide aggregate depend on it, and let an
+// unqualified name bind to it — so the analysis answered output columns the query never
+// selects. MySQL answers the first statement below with the same four edges this pins.
+func TestExpressionSubqueriesDoNotAddOutputColumns(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a star expands the FROM relations only", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{
+			"acc.orders.* -> __result__.id []",
+			"acc.orders.* -> __result__.tags []",
+			"acc.orders.id -> __result__.__rows__ [FILTER]",
+			"acc.paid.id -> __result__.__rows__ [FILTER]",
+		}, edgeSet(t, "SELECT * FROM acc.orders WHERE id IN (SELECT id FROM acc.paid)", expressionSubqueryCatalog))
+	})
+
+	t.Run("a table-wide aggregate depends on the FROM relations only", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{
+			"acc.orders.* -> __result__.n [AGGREGATE]",
+			"acc.orders.id -> __result__.__rows__ [FILTER]",
+			"acc.paid.id -> __result__.__rows__ [FILTER]",
+		}, edgeSet(t, "SELECT count() AS n FROM acc.orders WHERE id IN (SELECT id FROM acc.paid)", expressionSubqueryCatalog))
+	})
+
+	t.Run("a scalar subquery beside a star contributes its own output", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{
+			"acc.paid.amt -> __result__.m [AGGREGATE,PROJECT]",
+			"acc.orders.* -> __result__.id []",
+			"acc.orders.* -> __result__.tags []",
+		}, edgeSet(t, "SELECT (SELECT max(amt) FROM acc.paid) AS m, * FROM acc.orders", expressionSubqueryCatalog))
+	})
+
+	t.Run("an unqualified name does not bind to the subquery's relation", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{
+			"acc.orders.id -> __result__.id []",
+			"acc.orders.id -> __result__.__rows__ [FILTER]",
+			"acc.paid.id -> __result__.__rows__ [FILTER]",
+		}, edgeSet(t, "SELECT id FROM acc.orders WHERE id IN (SELECT id FROM acc.paid)", expressionSubqueryCatalog))
+	})
+}
+
+// A lambda's parameters are its own binding, not columns of the query. ClickHouse reads
+// the column `tags` in `arrayMap(x -> x + 1, tags)` and no column `x`: a relation that
+// owns an `x` was read through the lambda, which recorded an edge for a value the query
+// never reads, and a relation that owns none produced an unresolved gap that turned the
+// whole analysis into a partial one.
+func TestLambdaParametersAreNotColumns(t *testing.T) {
+	t.Parallel()
+
+	// Every parameter name is also described as a column, so a parameter read as a column
+	// shows up as an edge rather than as a gap.
+	cat := fakeCatalog{"acc.orders": {"id", "tags", "x", "y"}}
+
+	t.Run("arrayMap", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{"acc.orders.tags -> __result__.mapped [FUNCTION]"},
+			edgeSet(t, "SELECT arrayMap(x -> x + 1, tags) AS mapped FROM acc.orders", cat))
+	})
+
+	t.Run("arrayFilter", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{"acc.orders.tags -> __result__.kept [FUNCTION]"},
+			edgeSet(t, "SELECT arrayFilter(x -> x > 1, tags) AS kept FROM acc.orders", cat))
+	})
+
+	t.Run("a nested lambda keeps the outer parameters bound", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{"acc.orders.tags -> __result__.mapped [FUNCTION]"},
+			edgeSet(t, "SELECT arrayMap(x -> arrayMap(y -> x + y, tags), tags) AS mapped FROM acc.orders", cat))
+	})
+}
+
 // ClickHouse spells a qualified column and a named-tuple member with the same dot, and
 // the parser cannot tell them apart. The analyzer decides by the FROM relations, which is
 // the only place the answer exists.
@@ -256,6 +370,63 @@ func TestDottedReferenceDisambiguation(t *testing.T) {
 		// `t` is a column of a tuple type, not a relation, so `t.a.b` reads column t.
 		require.Equal(t, []string{"orders.t -> __result__.b []"},
 			edgeSet(t, "SELECT t.a.b FROM orders", nil))
+	})
+}
+
+// An ARRAY JOIN introduces a column of its own, and that column is a source of whatever
+// reads it. Measured on ClickHouse 26.3.77.6: the introduced name answers the array's
+// elements; it shadows a stored column of the same name for an unqualified reference;
+// a qualified `t.name` still reads the stored column; and `*` never includes it.
+func TestArrayJoinIntroducesColumns(t *testing.T) {
+	t.Parallel()
+
+	// `tag` is described as a column too, so a reference to the introduced name has to
+	// choose between the join and the stored column.
+	tagCatalog := fakeCatalog{"acc.orders": {"id", "tag", "tags"}}
+
+	t.Run("an alias names the introduced column", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{
+			"acc.orders.tags -> __result__.tag [FUNCTION]",
+			"acc.orders.tags -> __result__.__rows__ [FUNCTION]",
+		}, edgeSet(t, "SELECT tag FROM acc.orders ARRAY JOIN tags AS tag", tagCatalog))
+	})
+
+	t.Run("without an alias the array's own name is introduced", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{
+			"acc.orders.tags -> __result__.tags [FUNCTION]",
+			"acc.orders.tags -> __result__.__rows__ [FUNCTION]",
+		}, edgeSet(t, "SELECT tags FROM acc.orders ARRAY JOIN tags", tagCatalog))
+	})
+
+	t.Run("every entry of a multi-column join contributes its own source", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{
+			"acc.orders.a -> __result__.x [FUNCTION]",
+			"acc.orders.b -> __result__.y [FUNCTION]",
+			"acc.orders.a -> __result__.__rows__ [FUNCTION]",
+			"acc.orders.b -> __result__.__rows__ [FUNCTION]",
+		}, edgeSet(t, "SELECT x, y FROM acc.orders ARRAY JOIN a AS x, b AS y",
+			fakeCatalog{"acc.orders": {"id", "a", "b", "x"}}))
+	})
+
+	t.Run("a qualified reference still reads the stored column", func(t *testing.T) {
+		t.Parallel()
+		// Measured on 26.3.77.6: `SELECT t.tag FROM t ARRAY JOIN t.tags AS tag` answers the
+		// stored column, so the shadow covers unqualified references only.
+		require.Equal(t, []string{
+			"acc.orders.tag -> __result__.tag []",
+			"acc.orders.tags -> __result__.__rows__ [FUNCTION]",
+		}, edgeSet(t, "SELECT t.tag FROM acc.orders t ARRAY JOIN t.tags AS tag", tagCatalog))
+	})
+
+	t.Run("a view's body maps the joined column onto the view", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{
+			"acc.orders.tags -> acc.v.tag [FUNCTION]",
+			"acc.orders.tags -> acc.v.__rows__ [FUNCTION]",
+		}, edgeSet(t, "CREATE VIEW acc.v AS SELECT tag FROM acc.orders ARRAY JOIN tags AS tag", tagCatalog))
 	})
 }
 
@@ -490,6 +661,62 @@ func TestRefreshableMaterializedViewIsRecovered(t *testing.T) {
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "refresh trigger")
 		require.Len(t, relations, 1)
+	})
+}
+
+// A recovery rule applies only to the statement shape it was written for, and it blanks a
+// clause it recognized rather than the first token that happened to be spelled like one.
+//
+// The access-control tail is `DEFINER = user` and `SQL SECURITY …`, both before the body's
+// `AS`. Searching for a bare `SQL` found a column named `sql` instead: the server accepts
+// `CREATE MATERIALIZED VIEW mv … AS SELECT sql AS s …` and stores the body unchanged
+// (measured on 26.3.77.6 through system.tables.create_table_query), but the rewrite blanked
+// `sql AS`, omni read the bare `AS` as an identifier, and the analysis answered
+// `t_sql.AS -> mv.s` with no diagnostic.
+func TestRecoveryRulesMatchTheirStatementShape(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a refreshable view whose body selects a column named sql", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{
+			"acc.t_sql.sql -> acc.mv.s []",
+			"acc.t_sql.definer -> acc.mv.d []",
+		}, edgeSet(t, "CREATE MATERIALIZED VIEW acc.mv REFRESH EVERY 10 MINUTE AS SELECT sql AS s, definer AS d FROM acc.t_sql", nil))
+	})
+
+	t.Run("a body that opens with WITH", func(t *testing.T) {
+		t.Parallel()
+		// The select list names the introduced column `sql`, aliased from the CTE's `id`.
+		require.Equal(t, []string{"acc.t_sql.id -> acc.mv.s []"},
+			edgeSet(t, "CREATE MATERIALIZED VIEW acc.mv REFRESH EVERY 10 MINUTE AS WITH c AS (SELECT id AS sql FROM acc.t_sql) SELECT sql AS s FROM c", nil))
+	})
+
+	t.Run("a header column named sql is not the access-control clause", func(t *testing.T) {
+		t.Parallel()
+		// The server creates this view: `ORDER BY sql` names the body's output column, and
+		// the access-control tail follows it.
+		sql := "CREATE MATERIALIZED VIEW acc.mv (`sql` String) ENGINE = MergeTree ORDER BY sql " +
+			"SETTINGS index_granularity = 8192 DEFINER = default SQL SECURITY DEFINER AS SELECT sql FROM acc.t_sql"
+		require.Equal(t, []string{"acc.t_sql.sql -> acc.mv.sql []"}, edgeSet(t, sql, nil))
+	})
+
+	t.Run("a statement that is not a view keeps its sql column", func(t *testing.T) {
+		t.Parallel()
+		// The leading-WITH INSERT recovery is the one that applies here; blanking the
+		// select list's `sql` left no edge at all.
+		require.Equal(t, []string{"acc.t_sql.sql -> acc.dst.s []"},
+			edgeSet(t, "WITH c AS (SELECT sql FROM acc.t_sql) INSERT INTO acc.dst SELECT sql AS s FROM c", nil))
+	})
+
+	t.Run("an access-control clause stands without the other", func(t *testing.T) {
+		t.Parallel()
+		// The server stores `SQL SECURITY INVOKER` alone for a view created that way, and
+		// rewrites a bare `DEFINER` to carry both. The rule matches each by its own spelling,
+		// so neither shape is left unreadable.
+		require.Equal(t, []string{"acc.t_sql.id -> acc.v.id []"},
+			edgeSet(t, "CREATE VIEW acc.v SQL SECURITY INVOKER AS SELECT id FROM acc.t_sql", nil))
+		require.Equal(t, []string{"acc.t_sql.id -> acc.v.id []"},
+			edgeSet(t, "CREATE VIEW acc.v DEFINER = default AS SELECT id FROM acc.t_sql", nil))
 	})
 }
 
