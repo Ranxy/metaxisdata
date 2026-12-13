@@ -199,14 +199,15 @@ func (s *InstanceService) CreateInstance(ctx context.Context, req *connect.Reque
 // enum also carries reserved values that no driver answers, so creation must
 // reject them instead of storing an instance that can never be opened.
 var supportedStoreEngines = map[storepb.Engine]bool{
-	storepb.Engine_MYSQL:     true,
-	storepb.Engine_POSTGRES:  true,
-	storepb.Engine_TIDB:      true,
-	storepb.Engine_MARIADB:   true,
-	storepb.Engine_OCEANBASE: true,
-	storepb.Engine_STARROCKS: true,
-	storepb.Engine_DORIS:     true,
-	storepb.Engine_MSSQL:     true,
+	storepb.Engine_MYSQL:      true,
+	storepb.Engine_POSTGRES:   true,
+	storepb.Engine_TIDB:       true,
+	storepb.Engine_MARIADB:    true,
+	storepb.Engine_OCEANBASE:  true,
+	storepb.Engine_STARROCKS:  true,
+	storepb.Engine_DORIS:      true,
+	storepb.Engine_MSSQL:      true,
+	storepb.Engine_CLICKHOUSE: true,
 }
 
 func isSupportedStoreEngine(engine storepb.Engine) bool {

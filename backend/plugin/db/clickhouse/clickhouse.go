@@ -1,0 +1,280 @@
+// Package clickhouse is the plugin for the ClickHouse driver.
+//
+// ClickHouse addresses objects as database.table, so this driver follows the
+// MySQL family: the database is the metadata layer's database and the schema
+// segment of an object's GUID is empty. That is what lets the OpenLineage
+// resolver, the data-quality target resolver and the lineage analysis context
+// work for it once their engine lists name it.
+package clickhouse
+
+import (
+	"context"
+	"database/sql"
+	"net"
+	"strconv"
+	"strings"
+	"time"
+
+	clickhouse "github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/pkg/errors"
+	"go.uber.org/multierr"
+	"golang.org/x/crypto/ssh"
+
+	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
+	"github.com/Ranxy/metaxisdata/backend/plugin/db"
+	"github.com/Ranxy/metaxisdata/backend/plugin/db/util"
+)
+
+var (
+	_ db.Driver                 = (*Driver)(nil)
+	_ db.ObjectDefinitionReader = (*Driver)(nil)
+	_ db.ReadOnlyQueryer        = (*Driver)(nil)
+)
+
+// protocolParam is the extra-connection-parameter that selects the wire
+// protocol. Native TCP is the default because a ClickHouse server always
+// exposes it; HTTP is opt-in, for a deployment that fronts ClickHouse with a
+// proxy or terminates TLS at a gateway.
+const protocolParam = "protocol"
+
+// defaultMaxExecutionTime bounds one server-side statement, in seconds. The
+// server default is unlimited, so a catalog read against a pathological schema
+// could otherwise hold a connection until the client gives up.
+const defaultMaxExecutionTime = 300
+
+func init() {
+	db.Register(storepb.Engine_CLICKHOUSE, newDriver)
+}
+
+// Driver is the ClickHouse driver.
+type Driver struct {
+	db           *sql.DB
+	databaseName string
+	sshClient    *ssh.Client
+}
+
+func newDriver() db.Driver {
+	return &Driver{}
+}
+
+// Open opens a ClickHouse driver.
+//
+// The connection is not verified here: a server that is down, a rejected login
+// and a database that does not exist all surface on the first statement. Ping
+// runs one, which is what the "test connection" path relies on.
+func (d *Driver) Open(ctx context.Context, _ storepb.Engine, connCfg db.ConnectionConfig) (db.Driver, error) {
+	opts, sshClient, err := buildOptions(ctx, connCfg)
+	if err != nil {
+		return nil, err
+	}
+	// OpenDB cannot fail: it builds a database/sql handle around the client and
+	// defers every connection decision to the first query. The options are
+	// validated here, which is where a bad protocol or TLS material is caught.
+	db := clickhouse.OpenDB(opts)
+	db.SetMaxOpenConns(50)
+	db.SetMaxIdleConns(15)
+	db.SetConnMaxLifetime(2 * time.Hour)
+
+	d.db = db
+	d.databaseName = databaseName(connCfg)
+	if sshClient != nil {
+		d.sshClient = sshClient
+	}
+	return d, nil
+}
+
+// buildOptions translates the platform's data source into the client options.
+// It returns the SSH client alongside them because the caller owns its lifetime.
+func buildOptions(ctx context.Context, connCfg db.ConnectionConfig) (*clickhouse.Options, *ssh.Client, error) {
+	ds := connCfg.DataSource
+	if ds == nil {
+		return nil, nil, errors.New("data source must be set")
+	}
+	params := ds.GetExtraConnectionParameters()
+	opts := &clickhouse.Options{
+		Addr: []string{net.JoinHostPort(ds.GetHost(), ds.GetPort())},
+		Auth: clickhouse.Auth{
+			Database: databaseName(connCfg),
+			Username: ds.GetUsername(),
+			Password: connCfg.Password,
+		},
+		Settings:    make(clickhouse.Settings, len(params)+1),
+		DialTimeout: 10 * time.Second,
+	}
+
+	for key, value := range params {
+		if key == protocolParam {
+			continue
+		}
+		opts.Settings[key] = settingValue(value)
+	}
+	if _, ok := opts.Settings["max_execution_time"]; !ok {
+		opts.Settings["max_execution_time"] = defaultMaxExecutionTime
+	}
+
+	switch strings.ToLower(strings.TrimSpace(params[protocolParam])) {
+	case "", "native", "tcp":
+		opts.Protocol = clickhouse.Native
+	case "http", "https":
+		opts.Protocol = clickhouse.HTTP
+	default:
+		return nil, nil, errors.Errorf("unknown %s %q: use native or http", protocolParam, params[protocolParam])
+	}
+
+	tlsCfg, err := util.GetTLSConfig(ds)
+	if err != nil {
+		return nil, nil, errors.Wrap(err, "failed to build the TLS config")
+	}
+	opts.TLS = tlsCfg
+
+	var sshClient *ssh.Client
+	if ds.GetSshHost() != "" {
+		sshClient, err = util.GetSSHClient(ctx, ds)
+		if err != nil {
+			return nil, nil, err
+		}
+		// The bastion reaches the server at the address it knows, so the
+		// tunnelled dial ignores the address the client would have used.
+		target := net.JoinHostPort(ds.GetHost(), ds.GetPort())
+		opts.DialContext = func(dialCtx context.Context, _ string) (net.Conn, error) {
+			return util.DialThroughTunnel(dialCtx, sshClient, "tcp", target)
+		}
+	}
+	return opts, sshClient, nil
+}
+
+// settingValue reads one extra connection parameter as the typed value the
+// server expects. A ClickHouse setting has a declared type and rejects a string
+// spelling for a numeric setting, so an integer or boolean is converted rather
+// than passed through.
+func settingValue(raw string) any {
+	value := strings.TrimSpace(raw)
+	if parsed, err := strconv.ParseInt(value, 10, 64); err == nil {
+		return parsed
+	}
+	if parsed, err := strconv.ParseFloat(value, 64); err == nil {
+		return parsed
+	}
+	if parsed, err := strconv.ParseBool(value); err == nil {
+		return parsed
+	}
+	return raw
+}
+
+// Ping runs one statement instead of leaning on the protocol's ping. The native
+// ping only proves the server answers; a data source that names a database the
+// server does not have fails on the first real statement with UNKNOWN_DATABASE,
+// so a ping that reported success for it would be a lie.
+func (d *Driver) Ping(ctx context.Context) error {
+	var one uint8
+	return d.db.QueryRowContext(ctx, "SELECT 1").Scan(&one)
+}
+
+// GetDB gets the database.
+func (d *Driver) GetDB() *sql.DB {
+	return d.db
+}
+
+// Close closes the driver.
+func (d *Driver) Close(context.Context) error {
+	var err error
+	if d.db != nil {
+		err = multierr.Append(err, d.db.Close())
+		d.db = nil
+	}
+	if d.sshClient != nil {
+		err = multierr.Append(err, d.sshClient.Close())
+		d.sshClient = nil
+	}
+	return err
+}
+
+// getVersion gets the server version as the server spells it.
+func (d *Driver) getVersion(ctx context.Context) (string, error) {
+	const query = "SELECT version()"
+	var version string
+	if err := d.db.QueryRowContext(ctx, query).Scan(&version); err != nil {
+		return "", util.FormatErrorWithQuery(err, query)
+	}
+	return version, nil
+}
+
+// databaseName resolves the database the connection is scoped to. A schema sync
+// opens the driver per database, so the connection context wins; the data
+// source's own value is the instance-level fallback.
+func databaseName(connCfg db.ConnectionConfig) string {
+	if name := connCfg.ConnectionContext.DatabaseName; name != "" {
+		return name
+	}
+	return connCfg.DataSource.GetDatabase()
+}
+
+// systemDatabase reports whether name is one of the server's own catalogs.
+//
+// ClickHouse publishes its information schema under two spellings
+// (`information_schema` and `INFORMATION_SCHEMA`) and a login may see both, so
+// the comparison folds case. `system` is excluded by name rather than by engine:
+// 22 of its objects are ordinary MergeTree tables, so their engine cannot tell
+// them from a user's table.
+func systemDatabase(name string) bool {
+	switch strings.ToLower(name) {
+	case "system", "information_schema":
+		return true
+	default:
+		return false
+	}
+}
+
+// quoteIdentifier quotes one identifier with backticks, which ClickHouse accepts
+// and which the rest of the MySQL-wire family already uses.
+func quoteIdentifier(name string) string {
+	return "`" + strings.ReplaceAll(name, "`", "``") + "`"
+}
+
+// sanitizeNUL removes U+0000 from a catalog string. The metadata store writes
+// these values as JSONB, and PostgreSQL rejects `\u0000` outright, so one
+// NUL-terminated comment would fail the whole database's sync.
+func sanitizeNUL(s string) string {
+	if !strings.ContainsRune(s, 0) {
+		return s
+	}
+	return strings.ReplaceAll(s, "\x00", "")
+}
+
+// splitKeyExpressions splits a ClickHouse key expression list at its own top-level
+// commas. A sorting key is a list of expressions ("id, toDate(ts)"), so a plain
+// comma split would cut a function call in half and store two keys the server
+// never had.
+func splitKeyExpressions(s string) []string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil
+	}
+	var (
+		parts []string
+		depth int
+		quote rune
+		start int
+	)
+	for i, r := range s {
+		switch {
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			}
+		case r == '\'' || r == '"' || r == '`':
+			quote = r
+		case r == '(' || r == '[':
+			depth++
+		case r == ')' || r == ']':
+			depth--
+		case r == ',' && depth == 0:
+			parts = append(parts, strings.TrimSpace(s[start:i]))
+			start = i + 1
+		default:
+			// An ordinary character opens nothing, closes nothing and separates
+			// nothing.
+		}
+	}
+	return append(parts, strings.TrimSpace(s[start:]))
+}
