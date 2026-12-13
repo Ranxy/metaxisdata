@@ -80,16 +80,15 @@ func sampleSelect(dialect Dialect, names []string) string {
 	return strings.Join(quoted, ", ")
 }
 
-// sampleColumns builds the select list of a failed-row sample: the target's
-// primary-key columns first, so the sampled row can be identified, then the
-// columns that explain the failure. Duplicates are dropped because a checked
-// column can be part of the key. The comparison is exact on purpose: both lists
-// carry the registry's spelling, and PostgreSQL can hold two columns whose names
-// differ only by case.
+// sampleColumns builds the select list of a failed-row sample: the target's locator
+// columns first, so the sampled row can be identified, then the columns that explain
+// the failure. Duplicates are dropped because a checked column can be part of the
+// locator. The comparison is exact on purpose: both lists carry the registry's
+// spelling, and PostgreSQL can hold two columns whose names differ only by case.
 func sampleColumns(target ResolvedTarget, checked ...string) []string {
-	names := make([]string, 0, len(target.KeyColumns)+len(checked))
-	seen := make(map[string]struct{}, len(target.KeyColumns)+len(checked))
-	for _, group := range [][]string{target.KeyColumns, checked} {
+	names := make([]string, 0, len(target.LocatorColumns)+len(checked))
+	seen := make(map[string]struct{}, len(target.LocatorColumns)+len(checked))
+	for _, group := range [][]string{target.LocatorColumns, checked} {
 		for _, name := range group {
 			if _, ok := seen[name]; ok {
 				continue

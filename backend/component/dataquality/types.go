@@ -129,6 +129,15 @@ func classifyColumnTypeForEngine(engine storepb.Engine, columnType string) Colum
 // Nullable(LowCardinality(T)) outright ("Nested type LowCardinality(String) cannot
 // be inside Nullable type"), and system.columns.type keeps the author's spelling
 // verbatim.
+//
+// SimpleAggregateFunction(<fn>, <T>) unwraps to <T>, because a column of that type
+// holds a plain value of the wrapped type and ClickHouse answers the wrapped type's
+// operators on it. Measured on 26.3: min, max, =, <, GROUP BY and uniqExact all
+// succeed on SimpleAggregateFunction(sum, UInt64); lengthUTF8, match, LIKE and
+// min/max succeed on SimpleAggregateFunction(anyLast, String); and on
+// SimpleAggregateFunction(anyLast, Enum8(...)) match succeeds while length reports
+// Code: 43, exactly as on a bare Enum8. AggregateFunction(<fn>, <T>) is deliberately
+// not unwrapped: it keeps an aggregate state, so min() and = report Code: 43 there.
 func clickhouseUnwrapType(raw string) string {
 	name := strings.TrimSpace(raw)
 	for {
@@ -138,10 +147,54 @@ func clickhouseUnwrapType(raw string) string {
 			name = strings.TrimSpace(name[len("nullable(") : len(name)-1])
 		case strings.HasPrefix(lower, "lowcardinality(") && strings.HasSuffix(name, ")"):
 			name = strings.TrimSpace(name[len("lowcardinality(") : len(name)-1])
+		case strings.HasPrefix(lower, "simpleaggregatefunction(") && strings.HasSuffix(name, ")"):
+			inner, ok := clickhouseSimpleAggregateInnerType(name)
+			if !ok {
+				return name
+			}
+			name = inner
 		default:
 			return name
 		}
 	}
+}
+
+// clickhouseSimpleAggregateInnerType returns the second argument of
+// SimpleAggregateFunction(<fn>, <T>), which is the type the column actually holds.
+// It looks for the first comma outside parentheses and quotes, so a parameterized
+// function name and a wrapped type that itself contains commas (an Enum8 label list)
+// both stay whole. A spelling it cannot read comes back unparsed, and the capability
+// table then gives it no operators rather than guessing.
+func clickhouseSimpleAggregateInnerType(name string) (string, bool) {
+	const prefix = "simpleaggregatefunction("
+	depth := 0
+	quoted := false
+	for index := len(prefix); index < len(name)-1; index++ {
+		character := name[index]
+		if character == '\'' {
+			quoted = !quoted
+			continue
+		}
+		if quoted {
+			// An escape inside a quoted label hides the next character, which may be
+			// a comma or a parenthesis.
+			if character == '\\' {
+				index++
+			}
+			continue
+		}
+		if character == '(' {
+			depth++
+		}
+		if character == ')' {
+			depth--
+		}
+		if character == ',' && depth == 0 {
+			inner := strings.TrimSpace(name[index+1 : len(name)-1])
+			return inner, inner != ""
+		}
+	}
+	return "", false
 }
 
 // clickhouseColumnKind classifies a ClickHouse type by its base spelling.
@@ -219,10 +272,18 @@ type ResolvedTarget struct {
 	Table string
 	// Columns are the relation's columns in registry order.
 	Columns []ColumnInfo
-	// KeyColumns are the primary-key columns in key order, as far as the registry
-	// records them. A failure sample selects them first so a sampled row can be
-	// identified; it is empty when the engine or the sync did not record a key.
+	// KeyColumns are the primary-key columns in key order. The engine enforces the
+	// key unique, so a uniqueness check on one of these columns could never fail; the
+	// recommendation pass skips them for that reason. It is empty when the engine or
+	// the sync recorded no key constraint.
 	KeyColumns []string
+	// LocatorColumns are the columns a failure sample selects first so a sampled row
+	// can be identified. They equal KeyColumns except on an engine that records a row
+	// locator without a uniqueness constraint: ClickHouse keeps a MergeTree's sorting
+	// key here, and a sorting key lets a value repeat, so it locates a row without
+	// naming it. Only the sample compiler and executor read this field; a uniqueness
+	// check must read KeyColumns instead.
+	LocatorColumns []string
 	// MetaHash is the registry hash of the target when it was read.
 	MetaHash []byte
 }

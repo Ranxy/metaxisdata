@@ -43,6 +43,7 @@ func compileTestTarget(engine storepb.Engine) ResolvedTarget {
 		Table:              "orders",
 		Columns:            compileTestColumns(engine),
 		KeyColumns:         []string{"id"},
+		LocatorColumns:     []string{"id"},
 	}
 }
 

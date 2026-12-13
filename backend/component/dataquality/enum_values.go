@@ -40,21 +40,11 @@ func enumValuesFromType(columnType string) []string {
 }
 
 // clickHouseEnumBody returns the body of a ClickHouse enum type, unwrapping the
-// constructors an enum is commonly declared behind.
+// constructors an enum is commonly declared behind. It shares clickhouseUnwrapType
+// with type classification, so a wrapper that classifies through to the enum (for
+// example SimpleAggregateFunction(anyLast, Enum8(...))) also exposes its labels.
 func clickHouseEnumBody(columnType string) (string, bool) {
-	inner := columnType
-	for unwrapped := true; unwrapped; {
-		unwrapped = false
-		// Unwrap any stacking of these constructors: the type string comes from an
-		// external catalog, so both orders are handled even though the server accepts
-		// only LowCardinality(Nullable(T)) and rejects the reverse nesting.
-		for _, wrapper := range []string{"Nullable(", "LowCardinality("} {
-			if len(inner) > len(wrapper)+1 && strings.EqualFold(inner[:len(wrapper)], wrapper) && strings.HasSuffix(inner, ")") {
-				inner = strings.TrimSpace(inner[len(wrapper) : len(inner)-1])
-				unwrapped = true
-			}
-		}
-	}
+	inner := clickhouseUnwrapType(columnType)
 	for _, name := range []string{"Enum8(", "Enum16("} {
 		if len(inner) > len(name)+1 && strings.EqualFold(inner[:len(name)], name) && strings.HasSuffix(inner, ")") {
 			return inner[len(name) : len(inner)-1], true

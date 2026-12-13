@@ -8,9 +8,9 @@ import (
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 )
 
-// primaryKeyColumns feeds the failure sample's row identity, so it must keep the
-// key order, use the registry's own spelling, understand the way each engine
-// prints an index key, and refuse a key that is not a plain column.
+// primaryKeyColumns reports the key the engine enforces unique, so it must keep the
+// key order, use the registry's own spelling, understand the way each engine prints an
+// index key, and refuse a key that is not a plain column.
 func TestPrimaryKeyColumns(t *testing.T) {
 	t.Parallel()
 
@@ -67,9 +67,10 @@ func TestPrimaryKeyColumns(t *testing.T) {
 	}, storepb.MetaType_EXTERNAL_TABLE, columns))
 }
 
-// A ClickHouse table declares no key constraint, so its sorting key is the only recorded row
-// identity: the failure sample uses it to locate the offending rows.
-func TestPrimaryKeyColumnsFallsBackToTheSortingKey(t *testing.T) {
+// A ClickHouse table declares no key constraint, so its sorting key locates a sampled
+// row without making a value unique. It must reach LocatorColumns and never KeyColumns:
+// the recommendation pass skips KeyColumns precisely because the engine enforces it.
+func TestTargetKeyColumnsSeparateTheSortingKeyFromTheUniqueKey(t *testing.T) {
 	t.Parallel()
 
 	columns := []ColumnInfo{{Name: "id"}, {Name: "ts"}, {Name: "amount"}}
@@ -79,13 +80,22 @@ func TestPrimaryKeyColumnsFallsBackToTheSortingKey(t *testing.T) {
 	}}}
 
 	// A functional sorting key names no column, so it is skipped rather than guessed at.
-	require.Equal(t, []string{"id"}, primaryKeyColumns(metadata, storepb.MetaType_TABLE, columns))
+	keyColumns, locatorColumns := targetKeyColumns(metadata, storepb.MetaType_TABLE, columns)
+	require.Nil(t, keyColumns)
+	require.Equal(t, []string{"id"}, locatorColumns)
 
-	// A recorded primary index still wins over the sorting key.
+	// A recorded primary index is the enforced key, and it locates the sample too.
 	metadata.GetTableMetadata().Indexes = []*storepb.IndexMetadata{{
 		Name:        "pk",
 		Expressions: []string{"amount"},
 		Primary:     true,
 	}}
-	require.Equal(t, []string{"amount"}, primaryKeyColumns(metadata, storepb.MetaType_TABLE, columns))
+	keyColumns, locatorColumns = targetKeyColumns(metadata, storepb.MetaType_TABLE, columns)
+	require.Equal(t, []string{"amount"}, keyColumns)
+	require.Equal(t, []string{"amount"}, locatorColumns)
+
+	// A relation with neither a key nor a sorting key carries neither list.
+	keyColumns, locatorColumns = targetKeyColumns(&storepb.StoredMetadata{}, storepb.MetaType_TABLE, columns)
+	require.Nil(t, keyColumns)
+	require.Nil(t, locatorColumns)
 }

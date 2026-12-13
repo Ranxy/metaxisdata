@@ -43,6 +43,9 @@ func TestEnumValuesFromType(t *testing.T) {
 		{name: "ClickHouse low cardinality nullable enum", raw: "LowCardinality(Nullable(Enum8('a' = 1, 'b' = 2)))", want: []string{"a", "b"}},
 		// ClickHouse backslash-escapes an embedded quote rather than doubling it.
 		{name: "ClickHouse escaped quote", raw: `Enum8('it\'s done' = 1)`, want: []string{"it's done"}},
+		{name: "ClickHouse simple aggregate enum", raw: "SimpleAggregateFunction(anyLast, Enum8('a' = 1, 'b' = 2))", want: []string{"a", "b"}},
+		{name: "ClickHouse nullable simple aggregate enum", raw: "SimpleAggregateFunction(anyLast, Nullable(Enum8('x' = 1)))", want: []string{"x"}},
+		{name: "ClickHouse simple aggregate of a non-enum", raw: "SimpleAggregateFunction(sum, UInt64)", wantNil: true},
 		{name: "ClickHouse enum with no labels", raw: "Enum8()", wantNil: true},
 		{name: "a ClickHouse type that is not an enum", raw: "LowCardinality(String)", wantNil: true},
 	}

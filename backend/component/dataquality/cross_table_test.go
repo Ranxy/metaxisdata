@@ -49,7 +49,8 @@ func crossReferenceTarget(engine storepb.Engine, instance, database string) Reso
 			{Name: "status", Type: "varchar(32)", Kind: ColumnKindString},
 			{Name: "created_at", Type: "timestamp", Kind: ColumnKindTemporal},
 		},
-		KeyColumns: []string{"id"},
+		KeyColumns:     []string{"id"},
+		LocatorColumns: []string{"id"},
 	}
 }
 

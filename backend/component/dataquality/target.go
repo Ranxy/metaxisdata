@@ -109,6 +109,7 @@ func ResolveTarget(ctx context.Context, s *store.Store, guid string, metaType st
 		Schema:   schemaName,
 		Object:   objectName,
 	}
+	keyColumns, locatorColumns := targetKeyColumns(resource.Metadata, metaType, columns)
 	target := ResolvedTarget{
 		Target: Target{
 			GUID:     guid,
@@ -121,7 +122,8 @@ func ResolveTarget(ctx context.Context, s *store.Store, guid string, metaType st
 		Schema:             schemaName,
 		Table:              objectName,
 		Columns:            columns,
-		KeyColumns:         primaryKeyColumns(resource.Metadata, metaType, columns),
+		KeyColumns:         keyColumns,
+		LocatorColumns:     locatorColumns,
 		MetaHash:           resource.MetaHash,
 	}
 	enrichColumnEnumValues(ctx, s, &target)
@@ -182,10 +184,9 @@ func mysqlEnumComparison(engine storepb.Engine, column *storepb.ColumnMetadata) 
 
 // primaryKeyColumns returns the primary-key columns of a registered relation in
 // key order, spelled the way the registry spells its columns. Only an index key
-// that names a plain column counts: a functional key has no column to select.
-// The failure sample uses the key to identify a sampled row; a relation whose
-// sync recorded no primary key returns nil, and the sample keeps the checked
-// columns only.
+// that names a plain column counts: a functional key has no column to select. A
+// relation whose sync recorded no primary key returns nil, because the engine then
+// enforces no uniqueness, and a uniqueness check on its columns is worth proposing.
 func primaryKeyColumns(metadata *storepb.StoredMetadata, metaType storepb.MetaType, columns []ColumnInfo) []string {
 	var indexes []*storepb.IndexMetadata
 	switch metaType {
@@ -223,10 +224,28 @@ func primaryKeyColumns(metadata *storepb.StoredMetadata, metaType storepb.MetaTy
 		}
 		return nil
 	}
-	return sortingKeyColumns(metadata.GetTableMetadata().GetSortingKeys(), columns)
+	return nil
 }
 
-// sortingKeyColumns is the fallback for a table whose engine records no key constraint.
+// targetKeyColumns returns both column lists a resolved target carries: the key the
+// engine enforces as unique, and the columns that locate a sampled row. They differ
+// only where an engine records a row locator without a uniqueness constraint:
+// ClickHouse keeps a MergeTree's sorting key in the sorting-key field, and duplicate
+// sorting keys are accepted, so the sorting key may locate a row but must never make
+// a uniqueness check look redundant.
+func targetKeyColumns(metadata *storepb.StoredMetadata, metaType storepb.MetaType, columns []ColumnInfo) (keyColumns, locatorColumns []string) {
+	keys := primaryKeyColumns(metadata, metaType, columns)
+	if len(keys) > 0 {
+		return keys, keys
+	}
+	if metaType != storepb.MetaType_TABLE {
+		return nil, nil
+	}
+	return nil, sortingKeyColumns(metadata.GetTableMetadata().GetSortingKeys(), columns)
+}
+
+// sortingKeyColumns translates a table's recorded sorting keys into the columns they
+// name, for the engines whose sync records no key constraint.
 //
 // ClickHouse has none: a MergeTree table declares the order its rows are stored in, and the
 // registry keeps that as sorting keys. A sorting key does not identify a row uniquely — a

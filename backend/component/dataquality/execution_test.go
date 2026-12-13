@@ -485,10 +485,10 @@ func TestExecuteFetchesFailedRowSamples(t *testing.T) {
 	require.False(t, execution.Sampled)
 }
 
-// A sample widened with the row's key columns retries without them when the
+// A sample widened with the row's locator columns retries without them when the
 // database refuses the wider statement, so a stale or unreadable key in the
 // registry does not cost the execution all of its evidence.
-func TestExecuteSampleFallsBackWithoutKeyColumns(t *testing.T) {
+func TestExecuteSampleFallsBackWithoutLocatorColumns(t *testing.T) {
 	t.Parallel()
 
 	config := &storepb.QualityRuleConfig{Config: &storepb.QualityRuleConfig_NullPercent{
@@ -519,7 +519,7 @@ func TestExecuteSampleFallsBackWithoutKeyColumns(t *testing.T) {
 	require.True(t, execution.Evidence.GetSamples()[0].GetColumns()[0].GetIsNull())
 }
 
-// A timed-out sample is not retried without the key columns: the key is not what
+// A timed-out sample is not retried without the locator columns: they are not what
 // made the statement slow, and a retry would spend the query budget twice.
 func TestExecuteSampleDoesNotRetryAfterTimeout(t *testing.T) {
 	t.Parallel()

@@ -453,6 +453,11 @@ var dorisTypeCapabilities = map[string]columnCapabilities{
 // length() is its element count, so it must never stand in for a character
 // length. A type this build does not know gets no operators at all, because a
 // wrong guess fails the whole statement.
+//
+// SimpleAggregateFunction(<fn>, <T>) never reaches this switch: clickhouseUnwrapType
+// reduces it to <T>, whose case then decides, because the server answers those
+// operators on the wrapped value. AggregateFunction(<fn>, <T>) is listed below as
+// its own case: it keeps an aggregate state and is not comparable.
 func clickhouseStringCapabilities(raw string) columnCapabilities {
 	switch columnTypeBaseName(clickhouseUnwrapType(raw)) {
 	case "string", "fixedstring":

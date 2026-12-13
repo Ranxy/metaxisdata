@@ -146,17 +146,20 @@ func TestCompileFailureRowsCoversEveryRuleType(t *testing.T) {
 	}
 }
 
-// TestCompileFailureRowsWithoutKeyColumns keeps the sample shape independent of
-// whether the registry knows a primary key: without one the checked columns are
-// all there is, and a checked column that is part of the key is not repeated.
-func TestCompileFailureRowsWithoutKeyColumns(t *testing.T) {
+// TestCompileFailureRowsSampleUsesTheLocatorColumns pins which column list the sample
+// reads. A ClickHouse sorting key is a row locator without a uniqueness constraint, so
+// it reaches LocatorColumns while KeyColumns stays empty; a compiler that read
+// KeyColumns instead would drop the locator the sample exists to carry.
+func TestCompileFailureRowsSampleUsesTheLocatorColumns(t *testing.T) {
 	t.Parallel()
 
 	dialect := mustDialect(t, storepb.Engine_MYSQL)
 	target := compileTestTarget(storepb.Engine_MYSQL)
-	target.KeyColumns = nil
+	// A key the engine enforces, but no locator: the sample keeps the checked columns.
+	target.KeyColumns = []string{"id"}
+	target.LocatorColumns = nil
 	config := &storepb.QualityRuleConfig{Config: &storepb.QualityRuleConfig_NullPercent{
-		NullPercent: &storepb.NullPercentConfig{Column: "id", MaxNullPct: proto.Float64(5)},
+		NullPercent: &storepb.NullPercentConfig{Column: "email", MaxNullPct: proto.Float64(5)},
 	}}
 	query, err := CompileFailureRows(CompileInput{
 		Dialect: dialect,
@@ -165,12 +168,12 @@ func TestCompileFailureRowsWithoutKeyColumns(t *testing.T) {
 		Config:  config,
 	}, 20)
 	require.NoError(t, err)
-	require.Equal(t, []string{"id"}, query.Columns)
-	require.Equal(t, "SELECT `id` FROM `shop`.`orders` WHERE (`id` IS NULL) LIMIT 20", query.SQL)
+	require.Equal(t, []string{"email"}, query.Columns)
+	require.Equal(t, "SELECT `email` FROM `shop`.`orders` WHERE (`email` IS NULL) LIMIT 20", query.SQL)
 
-	// With the key known it leads the sample in key order, and the checked column
-	// is not repeated just because it is also part of the key.
-	target.KeyColumns = []string{"id", "email"}
+	// With locator columns they lead the sample in their order, and the checked column
+	// is not repeated just because it is also part of the locator.
+	target.LocatorColumns = []string{"id", "email"}
 	query, err = CompileFailureRows(CompileInput{
 		Dialect: dialect,
 		Target:  target,
@@ -179,7 +182,7 @@ func TestCompileFailureRowsWithoutKeyColumns(t *testing.T) {
 	}, 20)
 	require.NoError(t, err)
 	require.Equal(t, []string{"id", "email"}, query.Columns)
-	require.Equal(t, "SELECT `id`, `email` FROM `shop`.`orders` WHERE (`id` IS NULL) LIMIT 20", query.SQL)
+	require.Equal(t, "SELECT `id`, `email` FROM `shop`.`orders` WHERE (`email` IS NULL) LIMIT 20", query.SQL)
 }
 
 // TestCompileFailureRowsShapes pins the complete SQL of the representative rule

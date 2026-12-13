@@ -56,6 +56,23 @@ func TestClickHouseColumnCapabilities(t *testing.T) {
 		{typeName: "Tuple(String, UInt8)", kind: ColumnKindString, comparison: true, groupedByKind: true},
 		// An aggregate state groups but is not comparable and has no MIN/MAX.
 		{typeName: "AggregateFunction(sum, UInt64)", kind: ColumnKindString, groupedByKind: true},
+		// A SimpleAggregateFunction column holds a plain value of the type it wraps and
+		// the server answers that type's operators on it, so none of the wrapper's
+		// spelling may reach the capability table. The measurements behind each row are
+		// recorded on clickhouseUnwrapType.
+		{typeName: "SimpleAggregateFunction(sum, UInt64)", kind: ColumnKindNumeric},
+		{typeName: "SimpleAggregateFunction(sum, Nullable(UInt64))", kind: ColumnKindNumeric},
+		// The wrapped type carries its own commas; taking the wrong one would leave a
+		// fragment that classifies as text.
+		{typeName: "SimpleAggregateFunction(max, Decimal(10, 2))", kind: ColumnKindNumeric},
+		{typeName: "SimpleAggregateFunction(max, DateTime64(3))", kind: ColumnKindTemporal},
+		{typeName: "SimpleAggregateFunction(anyLast, String)", kind: ColumnKindString, regex: true, length: true, comparison: true, extrema: true, valueCollate: true},
+		{typeName: "SimpleAggregateFunction(anyLast, Nullable(String))", kind: ColumnKindString, regex: true, length: true, comparison: true, extrema: true, valueCollate: true},
+		{typeName: "SimpleAggregateFunction(anyLast, Enum8('a' = 1, 'b' = 2))", kind: ColumnKindString, regex: true, length: false, comparison: true, extrema: true, valueCollate: true},
+		{typeName: "SimpleAggregateFunction(groupArrayArray, Array(UInt64))", kind: ColumnKindString, groupedByKind: true},
+		// A spelling it cannot parse keeps the wrapper as the base name and so gains no
+		// operators, rather than being guessed at.
+		{typeName: "SimpleAggregateFunction(sum)", kind: ColumnKindString},
 		// A type this build does not know gets no operators at all.
 		{typeName: "JSON", kind: ColumnKindString},
 		{typeName: "Nothing", kind: ColumnKindString},
