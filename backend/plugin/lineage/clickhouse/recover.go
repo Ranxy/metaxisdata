@@ -1,0 +1,302 @@
+package clickhouse
+
+import (
+	"strings"
+
+	nodes "github.com/bytebase/omni/clickhouse/parser"
+)
+
+// This file recovers the statements the pinned grammar refuses but the server runs.
+//
+// Every recovery blanks the unsupported span with spaces and re-parses. One byte becomes
+// one byte, so every offset the parsed AST reports still names the text the statement holds
+// — which is what lets the analyzer keep reading expression text out of the original
+// statement while the parser reads a rewritten one. A rewrite applies whole or not at all:
+// the driver below keeps a rewrite only when it makes the statement parse, and leaves the
+// original failure in place otherwise.
+//
+// Only respellings live here. A clause that carries lineage and is dropped would have to
+// report a `not modelled` diagnostic; a clause that names no column (a refresh schedule, a
+// definer) carries none and needs no note.
+
+// recoverStatement rewrites a statement the grammar refused into one it reads. It reports
+// false when no rule applies, leaving the caller's parse failure in place.
+func (a *Analyzer) recoverStatement() ([]nodes.Statement, bool) {
+	tokens, err := nodes.Tokenize(a.sql)
+	if err != nil {
+		return nil, false
+	}
+	// The rules are applied together, not one at a time: a stored refreshable materialized
+	// view carries both a refresh clause and a definer, and blanking either alone still
+	// leaves a statement the grammar refuses. Their spans name disjoint clauses of one
+	// header, so the union is the rewrite each of them was designed for.
+	var (
+		spans [][2]int
+		notes []func(*Analyzer)
+	)
+	for _, rule := range recoveryRules {
+		found, ok := rule.apply(a, tokens)
+		if !ok {
+			continue
+		}
+		spans = append(spans, found...)
+		if rule.note != nil {
+			notes = append(notes, rule.note)
+		}
+	}
+	if len(spans) == 0 {
+		return nil, false
+	}
+	rewritten := blanked(a.sql, spans)
+	// A stored application statement carries `?` placeholders inside its body, so the
+	// recovered text may need the other rewrite as well.
+	if respelt, ok := respellPlaceholders(rewritten); ok {
+		rewritten = respelt
+	}
+	statements, err := nodes.Parse(rewritten)
+	if err != nil {
+		return nil, false
+	}
+	for _, note := range notes {
+		note(a)
+	}
+	return statements, true
+}
+
+// recoveryRule blanks the spans it recognizes in one statement shape.
+type recoveryRule struct {
+	apply func(*Analyzer, []nodes.Token) ([][2]int, bool)
+	// note records what the rewrite dropped, for a rule whose blanked span could have held
+	// something the analyzer would otherwise have modelled.
+	note func(*Analyzer)
+}
+
+// recoveryRules are tried in order, and the first one whose rewrite parses wins. Their
+// order follows the server's own statement grammar so a statement that needs two of them
+// (a refreshable materialized view also carrying a definer) is reached by the last of the
+// rules it needs.
+var recoveryRules = []recoveryRule{
+	// `CREATE MATERIALIZED VIEW … REFRESH EVERY 1 MINUTE …` — the refreshable form, which
+	// the server has written since 24.x. The clause decides when the view recomputes and
+	// names no column; `DEPENDS ON t` inside it names relations, so that detail is
+	// reported rather than dropped in silence.
+	{
+		apply: func(a *Analyzer, tokens []nodes.Token) ([][2]int, bool) {
+			span, clause, ok := clauseSpan(tokens, "REFRESH", materializedViewHeaderEnders)
+			if !ok {
+				return nil, false
+			}
+			a.refreshClause = clause
+			return [][2]int{span}, true
+		},
+		note: func(a *Analyzer) {
+			if strings.Contains(strings.ToUpper(a.refreshClause), "DEPENDS") {
+				a.diagnostics.NotModelled("a materialized view's refresh trigger", "REFRESH … DEPENDS ON")
+			}
+		},
+	},
+	// `DEFINER = default SQL SECURITY DEFINER` — the access-control tail the server writes
+	// into every stored definition it rewrites. It names a user, never a relation.
+	{
+		apply: func(_ *Analyzer, tokens []nodes.Token) ([][2]int, bool) {
+			// `DEFINER = default SQL SECURITY DEFINER` is one clause, and either keyword can
+			// stand first, so the clause starts at whichever one appears first: blanking only
+			// the second would leave the first half of it in the statement.
+			start := len(tokens)
+			for _, keyword := range []string{"DEFINER", "SQL"} {
+				if position, ok := topLevelToken(tokens, keyword); ok && position < start {
+					start = position
+				}
+			}
+			if start == len(tokens) {
+				return nil, false
+			}
+			span, _, ok := clauseSpanFrom(tokens, start, sqlSecurityEnders)
+			if !ok {
+				return nil, false
+			}
+			return [][2]int{span}, true
+		},
+	},
+	// `CREATE MATERIALIZED VIEW name AS SELECT …` with neither TO nor ENGINE. The server
+	// accepts it and stores it as a view over its own implicit storage, which is the same
+	// lineage answer a view has, so the keyword is blanked rather than the clause invented.
+	// Reachable only through manual SQL: the stored definition always carries an ENGINE.
+	{
+		apply: func(_ *Analyzer, tokens []nodes.Token) ([][2]int, bool) {
+			position, ok := topLevelToken(tokens, "MATERIALIZED")
+			if !ok {
+				return nil, false
+			}
+			for _, token := range tokens[position:] {
+				switch strings.ToUpper(token.Raw) {
+				case "TO", "ENGINE":
+					// A materialized view with its own target or engine is not this shape.
+					return nil, false
+				case "AS":
+					return [][2]int{{tokens[position].Pos, tokens[position].End}}, true
+				}
+			}
+			return nil, false
+		},
+	},
+	// `FROM db.v(1)` — a parameterized view behind a database qualifier. The grammar reads
+	// the call but not the qualifier, so the qualifier is blanked: the relation then takes
+	// its database from the analysis context, and a qualifier naming a different database
+	// is reported rather than silently attributed to the context's.
+	{
+		apply: func(a *Analyzer, tokens []nodes.Token) ([][2]int, bool) {
+			for i, token := range tokens {
+				if token.Raw != "(" || i < 3 {
+					continue
+				}
+				qualified, ok := qualifiedTablePosition(tokens, i-3)
+				if !ok {
+					continue
+				}
+				a.viewDatabase = qualified
+				// The span covers the qualifier and its dot; the view keeps its own name.
+				return [][2]int{{tokens[i-3].Pos, tokens[i-1].Pos}}, true
+			}
+			return nil, false
+		},
+		note: func(a *Analyzer) {
+			// The blanked qualifier leaves the relation to take its database from the analysis
+			// context, which is only the database the statement named when the two agree.
+			if a.viewDatabase == "" || a.contextDatabase == "" {
+				return
+			}
+			if !strings.EqualFold(a.viewDatabase, a.contextDatabase) {
+				a.diagnostics.UnresolvedQualifier("a parameterized view", a.viewDatabase)
+			}
+		},
+	},
+}
+
+// Clause enders, by the token that starts the next clause of the same header. `(` is
+// included because a materialized view's column list follows the refresh clause directly.
+var (
+	materializedViewHeaderEnders = endersOf("(", "TO", "ENGINE", "AS", "SETTINGS", "DEFINER", "SQL", "POPULATE", "COMMENT")
+	sqlSecurityEnders            = endersOf("(", "AS", "TO", "ENGINE", "SETTINGS", "POPULATE", "COMMENT")
+)
+
+// enders is the set of tokens that end a clause.
+type enders map[string]bool
+
+// endersOf builds a clause-ender set. A parenthesized column list ends a clause too, so
+// `(` is named by its own token text rather than by a keyword.
+func endersOf(tokens ...string) enders {
+	set := make(enders, len(tokens))
+	for _, token := range tokens {
+		set[token] = true
+	}
+	return set
+}
+
+func (e enders) has(raw string) bool {
+	if raw == "(" {
+		return e["("]
+	}
+	return e[strings.ToUpper(raw)]
+}
+
+// clauseSpan returns the byte span of the depth-0 clause that starts with the named
+// keyword, and the clause's text. A keyword that does not appear, or that has no ender
+// after it, yields false so the rule does not apply.
+func clauseSpan(tokens []nodes.Token, keyword string, stop enders) ([2]int, string, bool) {
+	start, ok := topLevelToken(tokens, keyword)
+	if !ok {
+		return [2]int{}, "", false
+	}
+	return clauseSpanFrom(tokens, start, stop)
+}
+
+// clauseSpanFrom returns the byte span of the clause that starts at the given token index.
+func clauseSpanFrom(tokens []nodes.Token, start int, stop enders) ([2]int, string, bool) {
+	depth := 0
+	for i := start; i < len(tokens); i++ {
+		token := tokens[i]
+		switch token.Raw {
+		case "(":
+			depth++
+		case ")":
+			depth--
+		default:
+			// `SQL SECURITY` is two tokens; the ender list names the first of them.
+			if i > start && depth == 0 && stop.has(token.Raw) {
+				return [2]int{tokens[start].Pos, token.Pos}, clauseText(tokens[start:], token.Pos), true
+			}
+		}
+		if depth < 0 {
+			return [2]int{}, "", false
+		}
+	}
+	return [2]int{}, "", false
+}
+
+// clauseText is the text of a clause, from its first token up to the ender.
+func clauseText(tokens []nodes.Token, end int) string {
+	var builder strings.Builder
+	for _, token := range tokens {
+		if token.Pos >= end {
+			break
+		}
+		_, _ = builder.WriteString(token.Raw)
+		_ = builder.WriteByte(' ')
+	}
+	return builder.String()
+}
+
+// topLevelToken returns the index of the first depth-0 token spelled like keyword.
+func topLevelToken(tokens []nodes.Token, keyword string) (int, bool) {
+	depth := 0
+	for i, token := range tokens {
+		switch token.Raw {
+		case "(":
+			depth++
+		case ")":
+			depth--
+		default:
+			if depth == 0 && strings.EqualFold(token.Raw, keyword) {
+				return i, true
+			}
+		}
+	}
+	return 0, false
+}
+
+// tablePositions are the tokens a relation can follow in a query.
+var tablePositions = map[string]bool{"FROM": true, "JOIN": true, ",": true, "(": true}
+
+// qualifiedTablePosition reports whether tokens[i] begins a qualified name that is followed
+// by a call, and returns the qualifier it found.
+func qualifiedTablePosition(tokens []nodes.Token, i int) (string, bool) {
+	if i < 0 || i+2 >= len(tokens) {
+		return "", false
+	}
+	qualifier, dot, name := tokens[i], tokens[i+1], tokens[i+2]
+	if dot.Raw != "." || !isNameToken(qualifier) || !isNameToken(name) {
+		return "", false
+	}
+	if i > 0 && !tablePositions[strings.ToUpper(tokens[i-1].Raw)] {
+		return "", false
+	}
+	return qualifier.Val, true
+}
+
+// isNameToken reports whether the token can be one segment of an object name.
+func isNameToken(token nodes.Token) bool {
+	return token.Type == nodes.TokIdent || token.Type == nodes.TokQuotedIdent
+}
+
+// blanked returns a copy of the statement with every byte of the given spans replaced by a
+// space, so the offsets of everything that survives still name the text it was written with.
+func blanked(sql string, spans [][2]int) string {
+	out := []byte(sql)
+	for _, span := range spans {
+		for i := span[0]; i < span[1] && i < len(out); i++ {
+			out[i] = ' '
+		}
+	}
+	return string(out)
+}

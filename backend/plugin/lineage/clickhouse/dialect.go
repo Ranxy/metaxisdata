@@ -119,12 +119,23 @@ type Analyzer struct {
 	// subquerySeq names scalar subqueries and unaliased derived tables. The name never
 	// reaches an edge; it exists so each query-local relation has an address.
 	subquerySeq int
+
+	// contextDatabase is the database the analyzed object lives in. A recovery that blanks a
+	// qualifier can only be trusted when the qualifier agreed with it.
+	contextDatabase string
+	// refreshClause holds the materialized view's refresh clause while a recovered
+	// statement is examined, so its DEPENDS ON details can be reported.
+	refreshClause string
+	// viewDatabase holds the database qualifier a recovered `db.v(1)` call carried, so a
+	// qualifier naming another database is reported instead of being attributed to the
+	// analysis context's.
+	viewDatabase string
 }
 
 // NewAnalyzer creates a ClickHouse lineage analyzer for a single statement.
 func NewAnalyzer(ctx context.Context, sql string, provide catalog.Provide) *Analyzer {
 	diagnostics := algorithm.NewDiagnostics()
-	return &Analyzer{
+	analyzer := &Analyzer{
 		ctx:           ctx,
 		sql:           sql,
 		scopeStack:    []*scope.Scope{scope.NewScope(nil)},
@@ -134,6 +145,10 @@ func NewAnalyzer(ctx context.Context, sql string, provide catalog.Provide) *Anal
 		diagnostics:   diagnostics,
 		scalarAliases: make(map[string]nodes.Expr),
 	}
+	if analysisContext, ok := catalog.GetAnalysisContext(ctx); ok {
+		analyzer.contextDatabase = analysisContext.Database
+	}
+	return analyzer
 }
 
 // AnalyzeRelations parses the SQL and returns its column relations.
@@ -144,20 +159,12 @@ func NewAnalyzer(ctx context.Context, sql string, provide catalog.Provide) *Anal
 func (a *Analyzer) AnalyzeRelations() ([]model.ColumnRelation, error) {
 	statements, err := nodes.Parse(a.sql)
 	if err != nil {
-		// The application-SQL path stores a statement with every literal replaced by `?`,
-		// and hands the analyzer that text. ClickHouse's own parameters are
-		// `{name:Type}` and its grammar refuses a bare `?` where an expression belongs, so
-		// a stored statement containing any literal would otherwise be unanalyzable. The
-		// retry respells each placeholder into a constant; it reports no gap, because it
-		// only respells a token.
-		if respelt, ok := a.respellPlaceholders(); ok {
-			if retried, retryErr := nodes.Parse(respelt); retryErr == nil {
-				statements, err = retried, nil
-			}
+		if recovered, ok := a.reparse(); ok {
+			statements, err = recovered, nil
 		}
-		if err != nil {
-			return nil, errors.Wrap(err, "failed to parse ClickHouse SQL")
-		}
+	}
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to parse ClickHouse SQL")
 	}
 	if len(statements) != 1 {
 		return nil, errors.Errorf("expected exactly 1 statement, got %d", len(statements))
@@ -237,6 +244,22 @@ func (a *Analyzer) currentScope() *scope.Scope {
 	return a.scopeStack[len(a.scopeStack)-1]
 }
 
+// reparse retries a statement the first parse refused. Both rewrites this dialect owns are
+// respellings, so neither changes the offsets the analysis reads expression text at.
+func (a *Analyzer) reparse() ([]nodes.Statement, bool) {
+	// The application-SQL path stores a statement with every literal replaced by `?`, and
+	// hands the analyzer that text. ClickHouse's own parameters are `{name:Type}` and its
+	// grammar refuses a bare `?` where an expression belongs, so a stored statement
+	// containing any literal would otherwise be unanalyzable.
+	if respelt, ok := respellPlaceholders(a.sql); ok {
+		if statements, err := nodes.Parse(respelt); err == nil {
+			return statements, true
+		}
+	}
+	// A shape the pinned grammar refuses and the server runs.
+	return a.recoverStatement()
+}
+
 // respellPlaceholders rewrites each `?` placeholder into a one-byte literal and reports
 // whether it found any.
 //
@@ -244,8 +267,8 @@ func (a *Analyzer) currentScope() *scope.Scope {
 // the expression text this analysis reads is the statement's own. Only token positions the
 // lexer reports as `?` are touched, so a question mark inside a string literal is left
 // alone.
-func (a *Analyzer) respellPlaceholders() (string, bool) {
-	tokens, err := nodes.Tokenize(a.sql)
+func respellPlaceholders(sql string) (string, bool) {
+	tokens, err := nodes.Tokenize(sql)
 	if err != nil {
 		return "", false
 	}
@@ -255,7 +278,7 @@ func (a *Analyzer) respellPlaceholders() (string, bool) {
 			continue
 		}
 		if respelt == nil {
-			respelt = []byte(a.sql)
+			respelt = []byte(sql)
 		}
 		respelt[token.Pos] = '0'
 	}

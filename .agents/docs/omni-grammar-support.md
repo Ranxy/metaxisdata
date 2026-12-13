@@ -102,10 +102,10 @@ last column says `hard-fail` is one no analyzer has recovered yet;
 | MariaDB | `WITH c AS (…) UPDATE u SET b = (SELECT … FROM c) WHERE …` | updates the row | recovered: the clause is read out of the statement and its CTEs modelled |
 | MariaDB | `WITH c AS (…) DELETE FROM u WHERE u.a IN (SELECT …)` | deletes the row | recovered the same way |
 | MSSQL | `SELECT * FROM @tv.fn()` | parses | hard-fail |
-| ClickHouse | `CREATE MATERIALIZED VIEW … REFRESH EVERY 1 MINUTE AS …` | refreshes the view | hard-fail |
-| ClickHouse | `CREATE LIVE VIEW …`, `CREATE WINDOW VIEW …` | returns rows | hard-fail |
+| ClickHouse | `CREATE MATERIALIZED VIEW … REFRESH EVERY 1 MINUTE … AS …` | refreshes the view | recovered: the refresh clause and the `DEFINER … SQL SECURITY …` tail are blanked, and a `DEPENDS ON` inside the clause is reported |
+| ClickHouse | `CREATE MATERIALIZED VIEW name AS …`, with neither `TO` nor `ENGINE` | stores the rows itself | recovered: the keyword is blanked, which leaves a view — the same lineage answer |
+| ClickHouse | `FROM db.v(1)`, a parameterized view behind a database qualifier | returns rows | recovered: the qualifier is blanked, and reported when it named another database |
 | ClickHouse | `WITH c AS (…) INSERT INTO t SELECT …` | inserts the rows | hard-fail |
-| ClickHouse | `FROM db.v(1)`, a parameterized view behind a database qualifier | returns rows | hard-fail |
 
 A recovery approximates only where the statement cannot be read otherwise, and reports
 that as a `not modelled` diagnostic: Doris's recursive CTE keeps the anchor arm, the arm
@@ -130,7 +130,10 @@ The refusals that *match* the engine are not losses, and the ledger records them
 faithful: Doris `NATURAL JOIN`, `LOAD … COLUMNS (…)`, `COPY INTO t FROM 's3://…'` and
 `explode(arr)` in FROM; StarRocks `insert()`, a recursive CTE, a wider `QUALIFY`,
 `LOAD … COLUMNS (…)` and `MERGE`; TiDB `SOUNDS LIKE`; MariaDB `->`, `->>` and
-`VALUES ROW((SELECT …))`.
+`VALUES ROW((SELECT …))`; ClickHouse `CREATE LIVE VIEW` (26.3 dropped the object kind, so
+the server answers `SYNTAX_ERROR` and omni's refusal is faithful) and `CREATE WINDOW VIEW`
+(the server cannot create one — the feature is blocked behind `allow_experimental_analyzer`
+— so there is no engine truth to measure a refusal against).
 
 ## What the analyzer does with newly readable syntax
 

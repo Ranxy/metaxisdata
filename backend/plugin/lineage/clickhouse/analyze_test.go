@@ -360,3 +360,96 @@ func TestIdentifiersAreCaseSensitive(t *testing.T) {
 	require.Equal(t, []string{"orders.id -> __result__.id []"},
 		edgeSet(t, "SELECT id FROM orders", cat))
 }
+
+// A refreshable materialized view is how ClickHouse writes the feature from 24.x on, and
+// the pinned grammar refuses it. The recovery blanks the refresh clause and the
+// access-control tail the server appends, so the body is read as an ordinary view over its
+// own storage.
+func TestRefreshableMaterializedViewIsRecovered(t *testing.T) {
+	t.Parallel()
+
+	t.Run("the statement as written", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{
+			"rv.src.id -> rv.mv.id []",
+			"rv.src.amt -> rv.mv.amt []",
+		}, edgeSet(t, "CREATE MATERIALIZED VIEW rv.mv REFRESH EVERY 1 MINUTE AS SELECT id, amt FROM rv.src", nil))
+	})
+
+	t.Run("the definition the server stores", func(t *testing.T) {
+		t.Parallel()
+		sql := "CREATE MATERIALIZED VIEW rv.mv REFRESH EVERY 1 MINUTE (`id` UInt64, `amt` Int64) " +
+			"ENGINE = MergeTree ORDER BY tuple() SETTINGS index_granularity = 8192 " +
+			"DEFINER = default SQL SECURITY DEFINER AS SELECT id, amt FROM rv.src"
+		require.Equal(t, []string{
+			"rv.src.id -> rv.mv.id []",
+			"rv.src.amt -> rv.mv.amt []",
+		}, edgeSet(t, sql, nil))
+	})
+
+	t.Run("a refresh trigger that names relations is reported", func(t *testing.T) {
+		t.Parallel()
+		// DEPENDS ON names the tables whose inserts trigger the refresh. The clause has to go
+		// for the statement to parse, so the detail is a gap rather than a silent drop.
+		sql := "CREATE MATERIALIZED VIEW rv.mv REFRESH EVERY 1 MINUTE DEPENDS ON rv.src AS SELECT id FROM rv.src"
+		ctx := catalog.WithAnalysisContext(context.Background(), catalog.AnalysisContext{InstanceID: "ins1", Database: "rv"})
+		relations, err := Analyze(ctx, sql, nil)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "refresh trigger")
+		require.Len(t, relations, 1)
+	})
+}
+
+// A materialized view with neither a TO target nor an ENGINE is accepted by the server and
+// stores its own rows, which is the same answer a view has — so the keyword is blanked
+// rather than a clause invented.
+func TestBareMaterializedViewIsRecovered(t *testing.T) {
+	t.Parallel()
+
+	require.Equal(t, []string{
+		"rv.src.id -> rv.mv_bare.id []",
+		"rv.src.amt -> rv.mv_bare.amt []",
+	}, edgeSet(t, "CREATE MATERIALIZED VIEW rv.mv_bare AS SELECT id, amt FROM rv.src", nil))
+}
+
+// A parameterized view called behind a database qualifier is a relation. The qualifier is
+// blanked for the statement to parse, so it is only trusted when it named the database the
+// analysis is already in.
+func TestParameterizedViewBehindAQualifier(t *testing.T) {
+	t.Parallel()
+
+	// The helper analyzes inside `acc`, so the qualifier has to name `acc` for the recovery
+	// to be trusted.
+	require.Equal(t, []string{"pv.id -> __result__.id []"},
+		edgeSet(t, "SELECT id FROM acc.pv(5)", nil))
+
+	t.Run("a qualifier naming another database is reported", func(t *testing.T) {
+		t.Parallel()
+		ctx := catalog.WithAnalysisContext(context.Background(), catalog.AnalysisContext{InstanceID: "ins1", Database: "acc"})
+		_, err := Analyze(ctx, "SELECT id FROM other.pv(5)", nil)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "other")
+	})
+}
+
+// A recovery must not turn a statement nobody can read into a partial answer: the original
+// failure stands when no rewrite applies.
+func TestRecoveryLeavesAnUnreadableStatementFailing(t *testing.T) {
+	t.Parallel()
+
+	ctx := catalog.WithAnalysisContext(context.Background(), catalog.AnalysisContext{InstanceID: "ins1", Database: "rv"})
+	_, err := Analyze(ctx, "SELECT FROM WHERE", nil)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "syntax error")
+}
+
+// A live view is refused by the analyzer because the server refuses it too: ClickHouse 26.3
+// dropped the object kind, so the refusal is faithful rather than a coverage gap.
+func TestLiveViewIsRefusedLikeTheServer(t *testing.T) {
+	t.Parallel()
+
+	ctx := catalog.WithAnalysisContext(context.Background(), catalog.AnalysisContext{InstanceID: "ins1", Database: "rv"})
+	_, err := Analyze(ctx, "CREATE LIVE VIEW rv.lv AS SELECT id FROM rv.src", nil)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "syntax error")
+}
