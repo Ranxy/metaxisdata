@@ -8,6 +8,8 @@ import RuleConfigForm from "@/components/data-quality/RuleConfigForm.vue";
 import { Select } from "@/components/ui/select";
 import { i18n } from "@/locales";
 import { useAuthStore } from "@/store/modules/auth";
+import { useInstanceStore } from "@/store/modules/instance";
+import { Engine } from "@/types/proto-es/v1/common_pb";
 import {
   QualityDimension,
   QualityRuleConfigSchema,
@@ -21,6 +23,10 @@ import {
   SemanticLabelSuggestionSchema,
 } from "@/types/proto-es/v1/data_quality_service_pb";
 import { MetaType } from "@/types/proto-es/v1/database_service_pb";
+import {
+  type Instance,
+  InstanceSchema,
+} from "@/types/proto-es/v1/instance_service_pb";
 import { UserSchema } from "@/types/proto-es/v1/user_service_pb";
 import BatchCreateRulesDialog from "./BatchCreateRulesDialog.vue";
 
@@ -46,17 +52,18 @@ vi.mock("@/api/database", () => ({
 }));
 
 const TABLE = "inst1;db1;public;orders";
+const CH_TABLE = "inst2;analytics;;events";
 const DRAFT_ONE = "workspaces/ws/qualitySuggestions/draft-1";
 const DRAFT_TWO = "workspaces/ws/qualitySuggestions/draft-2";
 
-function draftSuggestion(name: string, title: string) {
+function draftSuggestion(name: string, title: string, guid = TABLE) {
   return create(QualitySuggestionSchema, {
     name,
     kind: QualitySuggestionKind.RULE_DRAFT,
     status: QualitySuggestionStatus.PENDING,
     source: QualitySuggestionSource.NATURAL_LANGUAGE,
     target: create(QualityTargetSchema, {
-      metaGuid: TABLE,
+      metaGuid: guid,
       metaType: MetaType.TABLE,
     }),
     payload: {
@@ -101,11 +108,17 @@ async function mountDialog(
   suggestions = [
     draftSuggestion(DRAFT_ONE, "Orders should have rows"),
     draftSuggestion(DRAFT_TWO, "Orders must stay fresh"),
-  ]
+  ],
+  instances: Instance[] = []
 ) {
   const pinia = createPinia();
   setActivePinia(pinia);
   useAuthStore().user = create(UserSchema, { permissions: [] });
+  // A loaded cache keeps the engine lookup off the network: the dialog reads it
+  // to resolve each row's target engine.
+  const instanceStore = useInstanceStore();
+  instanceStore.instances = instances;
+  instanceStore.loaded = true;
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -359,6 +372,43 @@ describe("BatchCreateRulesDialog", () => {
     expect(href).toContain("/data-quality/targets/inst1/db1/public/orders");
     expect(href).toContain("metaType=4");
     expect(href).toContain("check=workspaces/ws/qualityRules/rule-1");
+    wrapper.unmount();
+  });
+
+  it("hands each row the engine of its own target, not one shared engine", async () => {
+    const wrapper = await mountDialog(
+      [
+        draftSuggestion(DRAFT_ONE, "Orders should have rows"),
+        draftSuggestion(DRAFT_TWO, "Events must stay fresh", CH_TABLE),
+      ],
+      [
+        create(InstanceSchema, {
+          name: "instances/inst1",
+          engine: Engine.POSTGRES,
+        }),
+        create(InstanceSchema, {
+          name: "instances/inst2",
+          engine: Engine.CLICKHOUSE,
+        }),
+      ]
+    );
+    await flushPromises();
+
+    for (const button of document.body.querySelectorAll<HTMLElement>(
+      '[role="dialog"] button[aria-expanded="false"]'
+    )) {
+      button.click();
+    }
+    await flushPromises();
+
+    // A batch can span engines, and each row edits its own config: the row's
+    // own engine decides the options, so a mixed batch does not narrow the
+    // PostgreSQL row to what ClickHouse can compute.
+    expect(
+      wrapper
+        .findAllComponents(RuleConfigForm)
+        .map((form) => form.props("engine"))
+    ).toEqual([Engine.POSTGRES, Engine.CLICKHOUSE]);
     wrapper.unmount();
   });
 });

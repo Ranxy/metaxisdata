@@ -320,23 +320,12 @@
                     <SelectValue :placeholder="t('instanceManagement.selectEngine')" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem :value="String(Engine.MYSQL)">
-                      MySQL
-                    </SelectItem>
-                    <SelectItem :value="String(Engine.POSTGRES)">
-                      PostgreSQL
-                    </SelectItem>
-                    <SelectItem :value="String(Engine.MSSQL)">
-                      SQL Server
-                    </SelectItem>
-                    <SelectItem :value="String(Engine.STARROCKS)">
-                      StarRocks
-                    </SelectItem>
-                    <SelectItem :value="String(Engine.DORIS)">
-                      Doris
-                    </SelectItem>
-                    <SelectItem :value="String(Engine.CLICKHOUSE)">
-                      ClickHouse
+                    <SelectItem
+                      v-for="engine in SUPPORTED_ENGINES"
+                      :key="engine"
+                      :value="String(engine)"
+                    >
+                      {{ engineLabel(engine) }}
                     </SelectItem>
                   </SelectContent>
                 </Select>
@@ -657,6 +646,7 @@ import {
   engineIcon,
   engineLabel,
   engineTextClass,
+  SUPPORTED_ENGINES,
 } from "@/utils/engine";
 
 const { t, locale } = useI18n();

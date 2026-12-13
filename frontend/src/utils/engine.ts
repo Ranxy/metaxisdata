@@ -80,6 +80,26 @@ const ENGINE_STYLES: Partial<Record<Engine, EngineStyle>> = {
   },
 };
 
+/**
+ * The engines the server has a driver for — its `supportedStoreEngines` set, in
+ * the order the styles above group them. Every picker reads this one list (the
+ * instance form's engine field and the database filter), so a new engine is
+ * added once: an engine offered here that no server driver answers would be a
+ * choice whose creation is refused, and one missing here is an instance nobody
+ * can create from the UI.
+ */
+export const SUPPORTED_ENGINES: readonly Engine[] = [
+  Engine.MYSQL,
+  Engine.POSTGRES,
+  Engine.TIDB,
+  Engine.MARIADB,
+  Engine.OCEANBASE,
+  Engine.STARROCKS,
+  Engine.DORIS,
+  Engine.MSSQL,
+  Engine.CLICKHOUSE,
+];
+
 const FALLBACK_STYLE: EngineStyle = {
   label: "Unknown",
   icon: "DB",
