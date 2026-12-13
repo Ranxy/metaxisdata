@@ -26,7 +26,9 @@
 
 ## Breadth
 
-Unique engine-validated statements per grammar, and how many each pin read:
+Unique engine-validated statements per grammar, and how many each pin read. A statement
+is one row's every field after the rule column, joined back together with tabs: some
+statements contain a tab, and splitting on it would count two of them as one.
 
 | Engine | Rows | Previous pin | This pin | Gained | Refused by both | Lost |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -37,8 +39,8 @@ Unique engine-validated statements per grammar, and how many each pin read:
 | StarRocks | 3,974 | 2,754 (69.3%) | 3,974 (100%) | 1,220 | 0 | 0 |
 | Doris | 3,660 | 3,034 (82.9%) | 3,660 (100%) | 626 | 0 | 0 |
 | MSSQL | 2,490 | 1,773 (71.2%) | 2,490 (100%) | 717 | 0 | 0 |
-| ClickHouse | 4,765 | — | 4,765 (100%) | 4,765 | 0 | 0 |
-| **All** | **62,787** | **47,189 (75.2%)** | **62,741 (99.9%)** | **15,570** | **28** | **18** |
+| ClickHouse | 1,688 | — | 1,688 (100%) | 1,688 | 0 | 0 |
+| **All** | **59,710** | **47,189 (79.0%)** | **59,664 (99.9%)** | **12,493** | **28** | **18** |
 
 ClickHouse is a dash rather than a count in the previous column: the grammar does not
 exist at the previous pin, so every row of it is gained.
@@ -106,19 +108,23 @@ last column says `hard-fail` is one no analyzer has recovered yet;
 | ClickHouse | `CREATE MATERIALIZED VIEW name AS …`, with neither `TO` nor `ENGINE` | stores the rows itself | recovered: the keyword is blanked, which leaves a view — the same lineage answer |
 | ClickHouse | `FROM db.v(1)`, a parameterized view behind a database qualifier | returns rows | recovered: the qualifier is blanked, and reported when it named another database |
 | ClickHouse | `WITH c AS (…) INSERT INTO t [(cols)] SELECT …` | inserts the rows | recovered: the `INSERT INTO …` head is blanked and the rest read as the query it already is, with the target taken from the blanked span |
+| ClickHouse | `CREATE VIEW v (a, b) AS …`, a column list with no type per entry | renames the view's columns by position | recovered: the list is blanked and its names are applied to the body's output columns in order |
 
 A recovery approximates only where the statement cannot be read otherwise, and reports
 that as a `not modelled` diagnostic: Doris's recursive CTE keeps the anchor arm, the arm
 the data really comes from, because keeping the whole clause would make the traversal read
 the self-reference as a stored relation and emit edges from a table nobody reads.
 
-ClickHouse's four refusals are invisible to the compatibility corpus, and that is worth
+Most of ClickHouse's refusals are invisible to the compatibility corpus, and that is worth
 knowing for every engine here. `compat.tsv` carries one row per alternative of the engine's
 own ANTLR grammar, and that grammar has no `REFRESH`, no `LIVE` or `WINDOW` view and no
 leading `WITH … INSERT`, so those constructs have no row to be measured on: the 100% above
-is agreement with a grammar that is itself incomplete. The four shapes were found by running
+is agreement with a grammar that is itself incomplete. The shapes were found by running
 them on the pinned server, not by reading the corpus, which is the only way a shape the
-official grammar omits can ever surface.
+official grammar omits can ever surface. The column list is the same story one level down:
+the grammar reads a parenthesized list only as a table schema, whose every entry needs a
+type, so the bare form the engine accepts never reaches the corpus as an alternative of
+its own.
 
 Two more changes are not refusals but still lose information:
 
@@ -132,8 +138,9 @@ faithful: Doris `NATURAL JOIN`, `LOAD … COLUMNS (…)`, `COPY INTO t FROM 's3:
 `LOAD … COLUMNS (…)` and `MERGE`; TiDB `SOUNDS LIKE`; MariaDB `->`, `->>` and
 `VALUES ROW((SELECT …))`; ClickHouse `CREATE LIVE VIEW` (26.3 dropped the object kind, so
 the server answers `SYNTAX_ERROR` and omni's refusal is faithful) and `CREATE WINDOW VIEW`
-(the server cannot create one — the feature is blocked behind `allow_experimental_analyzer`
-— so there is no engine truth to measure a refusal against).
+(the server cannot create one — the feature is blocked behind
+`allow_experimental_window_view` — so there is no engine truth to measure a refusal
+against).
 
 ## What the analyzer does with newly readable syntax
 
