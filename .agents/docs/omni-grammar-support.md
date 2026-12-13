@@ -37,7 +37,11 @@ Unique engine-validated statements per grammar, and how many each pin read:
 | StarRocks | 3,974 | 2,754 (69.3%) | 3,974 (100%) | 1,220 | 0 | 0 |
 | Doris | 3,660 | 3,034 (82.9%) | 3,660 (100%) | 626 | 0 | 0 |
 | MSSQL | 2,490 | 1,773 (71.2%) | 2,490 (100%) | 717 | 0 | 0 |
-| **All** | **58,022** | **47,189 (81.3%)** | **57,976 (99.9%)** | **10,805** | **28** | **18** |
+| ClickHouse | 4,765 | — | 4,765 (100%) | 4,765 | 0 | 0 |
+| **All** | **62,787** | **47,189 (75.2%)** | **62,741 (99.9%)** | **15,570** | **28** | **18** |
+
+ClickHouse is a dash rather than a count in the previous column: the grammar does not
+exist at the previous pin, so every row of it is gained.
 
 The 28 MySQL rows the pin still refuses are one thing, not 28: the grammar resolves a
 collation name while it parses (`checkCollation`) and answers MySQL's 1273 for a name
@@ -83,7 +87,9 @@ Engine-valid statements the pinned grammar refuses. A refusal is a hard failure 
 edges, so the analyzer recovers these instead of answering with a partial reading; what a
 recovery may and may not do is in the analyzers' own
 [AGENTS.md](../../backend/plugin/lineage/AGENTS.md). Every recovered shape carries a case
-in its dialect's corpus, so a pin that starts reading it turns that case red.
+in its dialect's corpus, so a pin that starts reading it turns that case red. A row whose
+last column says `hard-fail` is one no analyzer has recovered yet;
+[backend-open-items.md](backend-open-items.md) tracks it.
 
 | Engine | Shape | Engine | Analyzer |
 | --- | --- | --- | --- |
@@ -96,11 +102,23 @@ in its dialect's corpus, so a pin that starts reading it turns that case red.
 | MariaDB | `WITH c AS (…) UPDATE u SET b = (SELECT … FROM c) WHERE …` | updates the row | recovered: the clause is read out of the statement and its CTEs modelled |
 | MariaDB | `WITH c AS (…) DELETE FROM u WHERE u.a IN (SELECT …)` | deletes the row | recovered the same way |
 | MSSQL | `SELECT * FROM @tv.fn()` | parses | hard-fail |
+| ClickHouse | `CREATE MATERIALIZED VIEW … REFRESH EVERY 1 MINUTE AS …` | refreshes the view | hard-fail |
+| ClickHouse | `CREATE LIVE VIEW …`, `CREATE WINDOW VIEW …` | returns rows | hard-fail |
+| ClickHouse | `WITH c AS (…) INSERT INTO t SELECT …` | inserts the rows | hard-fail |
+| ClickHouse | `FROM db.v(1)`, a parameterized view behind a database qualifier | returns rows | hard-fail |
 
 A recovery approximates only where the statement cannot be read otherwise, and reports
 that as a `not modelled` diagnostic: Doris's recursive CTE keeps the anchor arm, the arm
 the data really comes from, because keeping the whole clause would make the traversal read
 the self-reference as a stored relation and emit edges from a table nobody reads.
+
+ClickHouse's four refusals are invisible to the compatibility corpus, and that is worth
+knowing for every engine here. `compat.tsv` carries one row per alternative of the engine's
+own ANTLR grammar, and that grammar has no `REFRESH`, no `LIVE` or `WINDOW` view and no
+leading `WITH … INSERT`, so those constructs have no row to be measured on: the 100% above
+is agreement with a grammar that is itself incomplete. The four shapes were found by running
+them on the pinned server, not by reading the corpus, which is the only way a shape the
+official grammar omits can ever surface.
 
 Two more changes are not refusals but still lose information:
 
