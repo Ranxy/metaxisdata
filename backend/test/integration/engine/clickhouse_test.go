@@ -116,7 +116,7 @@ func assertClickHouseObjectDefinition(t *testing.T, run *engineRun) {
 	require.Contains(t, tableDDL, "ENGINE = MergeTree")
 	require.Contains(t, tableDDL, "ORDER BY")
 
-	mvGUID := run.fixture.guid("mv_user_order")
+	mvGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_MATERIALIZED_VIEW, "mv_user_order")
 	mvDDL := run.env.GetSchemaString(run.ctx, t, mvGUID, v1pb.MetaType_MATERIALIZED_VIEW)
 	require.Contains(t, mvDDL, "MATERIALIZED VIEW")
 	require.Contains(t, mvDDL, "TO ")
