@@ -279,6 +279,7 @@
       :column-details="columnDetails"
       :field-errors="fieldErrors"
       :thresholds-hidden="thresholdsHidden"
+      :engine="engine"
     />
     <CrossTableConfig
       v-else-if="ruleType === QualityRuleType.CROSS_TABLE"
@@ -320,6 +321,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import type { Engine } from "@/types/proto-es/v1/common_pb";
 import {
   QualityBaselineDirection,
   QualityRuleType,
@@ -376,6 +378,8 @@ const props = withDefaults(
     columnDetails?: TargetColumnDetail[];
     /** Inline errors keyed by config field, from the editor's pre-flight check. */
     fieldErrors?: Record<string, string>;
+    /** The target's engine, where a config section offers engine-specific options. */
+    engine?: Engine;
   }>(),
   { columnDetails: () => [], fieldErrors: () => ({}) }
 );

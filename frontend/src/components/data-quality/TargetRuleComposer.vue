@@ -383,6 +383,7 @@
                 v-model:baseline="form.baseline"
                 :rule-type="form.ruleType"
                 :column-details="columns"
+                :engine="engine"
               />
               <!-- Editing an existing check only: a new one has no history to
                    derive a threshold from. -->
@@ -1009,7 +1010,7 @@ const manageTemplateError = ref("");
 
 /** The check types the target can watch, in catalogue order. */
 const checkGroups = computed(() => {
-  const allowed = allowedRuleTypes(props.metaType);
+  const allowed = allowedRuleTypes(props.metaType, engine.value);
   return CHECK_GROUPS.map((group) => ({
     id: group.id,
     types: group.types.filter((ruleType) => allowed.includes(ruleType)),
@@ -1024,7 +1025,7 @@ const builtInTemplateGroups = computed(() => {
   if (isEdit.value || props.suggestion) {
     return [];
   }
-  const allowed = allowedRuleTypes(props.metaType);
+  const allowed = allowedRuleTypes(props.metaType, engine.value);
   return RULE_TEMPLATE_GROUPS.map((group) => ({
     id: group.id,
     labelKey: group.labelKey,
@@ -1045,7 +1046,7 @@ const workspaceTemplatesError = ref(false);
  * built-in it could not use.
  */
 const workspaceTemplates = computed<RuleTemplate[]>(() => {
-  const allowed = allowedRuleTypes(props.metaType);
+  const allowed = allowedRuleTypes(props.metaType, engine.value);
   return workspaceTemplateMessages.value
     .filter((template) => allowed.includes(template.ruleType))
     .map(templateToCatalogueItem);
@@ -1124,7 +1125,7 @@ const suggestionTitle = computed(
 
 /** The type a create starts on: the workspace's scope, else the target default. */
 function initialRuleType(): QualityRuleType {
-  const allowed = allowedRuleTypes(props.metaType);
+  const allowed = allowedRuleTypes(props.metaType, engine.value);
   const preferred =
     props.scope === "column"
       ? QualityRuleType.NULL_PERCENT

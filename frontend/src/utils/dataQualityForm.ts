@@ -124,9 +124,10 @@ export const MAX_SAMPLE_MAX_ROWS = 10_000_000;
 /**
  * The engines whose own sampling clause can express a share of the rows.
  * Mirrors the server's availability rule: MySQL/TiDB/MariaDB/OceanBase have no
- * query-level sampling clause at all, and Doris/StarRocks sample tablets — Doris
- * reads every row while tablet statistics are missing — so those engines only ever
- * offer a row limit.
+ * query-level sampling clause at all, Doris/StarRocks sample tablets — Doris
+ * reads every row while tablet statistics are missing — and ClickHouse's SAMPLE
+ * needs the table to declare SAMPLE BY. Those engines only ever offer a row
+ * limit.
  */
 export const PERCENT_SAMPLING_ENGINES: readonly Engine[] = [
   Engine.POSTGRES,
@@ -154,6 +155,33 @@ export const AGGREGATE_FUNCTIONS: QualityAggregateFunction[] = [
   QualityAggregateFunction.STDDEV,
   QualityAggregateFunction.PERCENTILE,
 ];
+
+/**
+ * The engines whose aggregate rule can compute a percentile. Mirrors the
+ * server's `aggregateFunctionSupported`: only PostgreSQL and SQL Server have a
+ * percentile-cont aggregate, so ClickHouse and the MySQL family refuse the
+ * function at save time.
+ */
+export const PERCENTILE_AGGREGATE_ENGINES: readonly Engine[] = [
+  Engine.POSTGRES,
+  Engine.MSSQL,
+];
+
+/**
+ * The aggregate functions the editor offers for a target. An unknown engine is
+ * not treated as a refusal: the caller has just not learned it yet, and hiding a
+ * stored function then would drop the value the rule already carries.
+ */
+export function aggregateFunctionsFor(
+  engine: Engine | undefined
+): QualityAggregateFunction[] {
+  if (engine === undefined || PERCENTILE_AGGREGATE_ENGINES.includes(engine)) {
+    return AGGREGATE_FUNCTIONS;
+  }
+  return AGGREGATE_FUNCTIONS.filter(
+    (fn) => fn !== QualityAggregateFunction.PERCENTILE
+  );
+}
 
 /** The aggregates one side of a cross-table rule may use. */
 export const CROSS_TABLE_FUNCTIONS: QualityAggregateFunction[] = [
@@ -239,16 +267,33 @@ export const RULE_TYPES_BY_META_TYPE: Partial<
 };
 
 /**
+ * The rule types an engine refuses outright, mirroring the server's
+ * `RuleTypeSpec.EngineRefusals`. ClickHouse has no foreign keys, so it cannot
+ * check a column against a parent relation's values.
+ */
+const ENGINE_REFUSED_RULE_TYPES: Partial<
+  Record<Engine, readonly QualityRuleType[]>
+> = {
+  [Engine.CLICKHOUSE]: [QualityRuleType.REFERENTIAL_INTEGRITY],
+};
+
+/**
  * The rule types the editor may offer for a target; every type when there is no
- * target yet. Never mutate the returned array.
+ * target yet. An unknown engine refuses nothing. Never mutate the returned
+ * array.
  */
 export function allowedRuleTypes(
-  metaType: MetaType | undefined
+  metaType: MetaType | undefined,
+  engine?: Engine
 ): QualityRuleType[] {
-  return (
+  const types =
     (metaType !== undefined && RULE_TYPES_BY_META_TYPE[metaType]) ||
-    EDITABLE_RULE_TYPES
-  );
+    EDITABLE_RULE_TYPES;
+  const refused =
+    engine === undefined ? undefined : ENGINE_REFUSED_RULE_TYPES[engine];
+  return refused
+    ? types.filter((ruleType) => !refused.includes(ruleType))
+    : types;
 }
 
 /**

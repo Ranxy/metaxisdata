@@ -463,6 +463,16 @@ describe("TargetRuleComposer", () => {
     wrapper.unmount();
   });
 
+  it("leaves out the check the target's engine refuses", async () => {
+    const wrapper = await mountComposer({ engine: Engine.CLICKHOUSE });
+    await flushPromises();
+
+    // ClickHouse has no foreign keys, so its checks cannot reach a parent relation.
+    expect(typeButton(QualityRuleType.REFERENTIAL_INTEGRITY)).toBeUndefined();
+    expect(typeButton(QualityRuleType.ROW_COUNT)).toBeDefined();
+    wrapper.unmount();
+  });
+
   it("creates the rule on the fixed target and reports it to the page", async () => {
     const created = create(QualityRuleSchema, {
       name: CREATED,

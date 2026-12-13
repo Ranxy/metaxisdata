@@ -31,6 +31,8 @@ import { MetaType } from "@/types/proto-es/v1/database_service_pb";
 import { QualityBaselineSensitivity } from "@/types/proto-es/v1/setting_service_pb";
 import type { RuleFormState, TargetSelection } from "./dataQualityForm";
 import {
+  AGGREGATE_FUNCTIONS,
+  aggregateFunctionsFor,
   allowedRuleTypes,
   applyThresholdSuggestion,
   buildFilter,
@@ -395,6 +397,38 @@ describe("rule type catalogs", () => {
     ]) {
       expect(allowedRuleTypes(MetaType.VIEW)).not.toContain(ruleType);
     }
+  });
+
+  it("leaves out the rule types the engine refuses", () => {
+    expect(allowedRuleTypes(MetaType.TABLE, Engine.CLICKHOUSE)).toEqual(
+      EDITABLE_RULE_TYPES.filter(
+        (ruleType) => ruleType !== QualityRuleType.REFERENTIAL_INTEGRITY
+      )
+    );
+    // An engine without a refusal keeps the whole catalogue, and so does one the
+    // workspace has not learned yet.
+    expect(allowedRuleTypes(MetaType.TABLE, Engine.MYSQL)).toEqual(
+      EDITABLE_RULE_TYPES
+    );
+    expect(allowedRuleTypes(MetaType.TABLE)).toEqual(EDITABLE_RULE_TYPES);
+  });
+
+  it("offers a percentile only on the engines whose aggregate has one", () => {
+    const withoutPercentile = AGGREGATE_FUNCTIONS.filter(
+      (fn) => fn !== QualityAggregateFunction.PERCENTILE
+    );
+    for (const engine of [Engine.CLICKHOUSE, Engine.MYSQL, Engine.DORIS]) {
+      expect(aggregateFunctionsFor(engine), String(engine)).toEqual(
+        withoutPercentile
+      );
+    }
+    for (const engine of [Engine.POSTGRES, Engine.MSSQL]) {
+      expect(aggregateFunctionsFor(engine), String(engine)).toEqual(
+        AGGREGATE_FUNCTIONS
+      );
+    }
+    // A target whose engine has not loaded keeps every function.
+    expect(aggregateFunctionsFor(undefined)).toEqual(AGGREGATE_FUNCTIONS);
   });
 
   it("keeps on_empty out of the types whose verdict it cannot change", () => {
@@ -2309,6 +2343,7 @@ describe("execution settings", () => {
       Engine.OCEANBASE,
       Engine.STARROCKS,
       Engine.DORIS,
+      Engine.CLICKHOUSE,
       Engine.ENGINE_UNSPECIFIED,
     ]) {
       expect(
