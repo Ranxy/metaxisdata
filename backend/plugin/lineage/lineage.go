@@ -37,7 +37,11 @@ var (
 // — so a definition version 2 stored as a failure stores its edges again, and the
 // expression text it reports is the text the statement was written with. The
 // per-engine detail is in .agents/docs/omni-grammar-support.md.
-const AnalyzerVersion = "3"
+//
+// Version 4 registers ClickHouse, which had no analyzer before it, so every object of
+// that engine is analyzed for the first time and every other engine's answer is
+// unchanged.
+const AnalyzerVersion = "4"
 
 // UnsupportedStatementError reports a *partial* analysis: SQL that parsed but
 // contains something the analyzer could not represent — a statement shape it does

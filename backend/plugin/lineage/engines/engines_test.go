@@ -24,6 +24,7 @@ var supported = []storepb.Engine{
 	storepb.Engine_STARROCKS,
 	storepb.Engine_DORIS,
 	storepb.Engine_MSSQL,
+	storepb.Engine_CLICKHOUSE,
 }
 
 // unanalyzable are the engines that have a driver but deliberately no analyzer:
