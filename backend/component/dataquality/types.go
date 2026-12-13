@@ -123,9 +123,12 @@ func classifyColumnTypeForEngine(engine storepb.Engine, columnType string) Colum
 
 // clickhouseUnwrapType strips the type constructors that add no operators of their
 // own. ClickHouse writes nullability into the type rather than into a column flag,
-// so "Nullable(UInt64)" must classify as a number; it may also nest them in either
-// order, because the server normalises "Nullable(LowCardinality(String))" to the
-// other spelling.
+// so "Nullable(UInt64)" must classify as a number. Accepting either nesting order
+// is defensive rather than a server guarantee: LowCardinality(Nullable(T)) is the
+// only legal order for these two constructors, the server rejects
+// Nullable(LowCardinality(T)) outright ("Nested type LowCardinality(String) cannot
+// be inside Nullable type"), and system.columns.type keeps the author's spelling
+// verbatim.
 func clickhouseUnwrapType(raw string) string {
 	name := strings.TrimSpace(raw)
 	for {

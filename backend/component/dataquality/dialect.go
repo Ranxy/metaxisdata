@@ -261,7 +261,13 @@ func (d clickhouseDialect) QuoteTable(target ResolvedTarget) (string, error) {
 // which the compiler emits for this dialect.
 func (clickhouseDialect) SupportsRegex() bool { return true }
 
-func (clickhouseDialect) LengthExpr(column string) string { return "length(" + column + ")" }
+// LengthExpr renders lengthUTF8 rather than length: length() counts bytes, and
+// this interface promises characters, so a non-ASCII value would be measured
+// against the wrong bound without any error. FixedString reports its width either
+// way.
+func (clickhouseDialect) LengthExpr(column string) string {
+	return "lengthUTF8(" + column + ")"
+}
 
 func (clickhouseDialect) LimitClause(n int) string { return fmt.Sprintf("LIMIT %d", n) }
 

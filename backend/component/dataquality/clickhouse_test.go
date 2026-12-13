@@ -1,7 +1,6 @@
 package dataquality
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -34,8 +33,9 @@ func TestClickHouseColumnCapabilities(t *testing.T) {
 		// Nullability is written into the type, so it must not change the kind.
 		{typeName: "Nullable(String)", kind: ColumnKindString, regex: true, length: true, comparison: true, extrema: true, valueCollate: true},
 		{typeName: "LowCardinality(Nullable(String))", kind: ColumnKindString, regex: true, length: true, comparison: true, extrema: true, valueCollate: true},
-		// An enum takes match() but not length(): the two operators are not the
-		// same set, which is the easiest thing to get wrong here.
+		// An enum takes match() but neither character-length function (length() and
+		// lengthUTF8() both report ILLEGAL_TYPE_OF_ARGUMENT): the two operators are
+		// not the same set, which is the easiest thing to get wrong here.
 		{typeName: "Enum8('a' = 1, 'b' = 2)", kind: ColumnKindString, regex: true, length: false, comparison: true, extrema: true, valueCollate: true},
 		// A numeric column is numeric even when nullable, so no text operator
 		// reaches it.
@@ -163,7 +163,4 @@ func TestClickHouseCustomSQL(t *testing.T) {
 func TestClickHouseIsSingleContainer(t *testing.T) {
 	t.Parallel()
 	require.True(t, isMySQLWireEngine(storepb.Engine_CLICKHOUSE))
-
-	target := ResolvedTarget{Engine: storepb.Engine_CLICKHOUSE, Database: "acc", Table: "orders"}
-	require.Equal(t, "acc", strings.TrimSpace(target.Database))
 }

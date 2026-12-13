@@ -45,7 +45,9 @@ func clickHouseEnumBody(columnType string) (string, bool) {
 	inner := columnType
 	for unwrapped := true; unwrapped; {
 		unwrapped = false
-		// The constructors nest in either order, so each pass may expose another one.
+		// Unwrap any stacking of these constructors: the type string comes from an
+		// external catalog, so both orders are handled even though the server accepts
+		// only LowCardinality(Nullable(T)) and rejects the reverse nesting.
 		for _, wrapper := range []string{"Nullable(", "LowCardinality("} {
 			if len(inner) > len(wrapper)+1 && strings.EqualFold(inner[:len(wrapper)], wrapper) && strings.HasSuffix(inner, ")") {
 				inner = strings.TrimSpace(inner[len(wrapper) : len(inner)-1])

@@ -15,13 +15,14 @@ import (
 const compileTestGUID = "instances/ins1;shop;public;orders"
 
 // compileTestTarget is the relation the golden cases observe: a table with at
-// least one column of every kind the compilers distinguish. MySQL and StarRocks
-// have no schema segment, so the schema is empty there.
+// least one column of every kind the compilers distinguish. MySQL, StarRocks and
+// ClickHouse have no schema segment, so the schema is empty there.
 func compileTestTarget(engine storepb.Engine) ResolvedTarget {
-	// MySQL and StarRocks have no schema segment; PostgreSQL and MSSQL qualify the
-	// table with one.
+	// MySQL, StarRocks and ClickHouse have no schema segment; PostgreSQL and MSSQL
+	// qualify the table with one.
 	schema := "public"
-	if engine == storepb.Engine_MYSQL || engine == storepb.Engine_STARROCKS {
+	if engine == storepb.Engine_MYSQL || engine == storepb.Engine_STARROCKS ||
+		engine == storepb.Engine_CLICKHOUSE {
 		schema = ""
 	}
 	return ResolvedTarget{
@@ -40,18 +41,39 @@ func compileTestTarget(engine storepb.Engine) ResolvedTarget {
 		Database:           "shop",
 		Schema:             schema,
 		Table:              "orders",
-		Columns: []ColumnInfo{
-			{Name: "id", Type: "bigint", Kind: ColumnKindNumeric},
-			{Name: "email", Type: "varchar(255)", Kind: ColumnKindString},
-			{Name: "amount", Type: "decimal(10,2)", Kind: ColumnKindNumeric},
-			{Name: "created_at", Type: "timestamp", Kind: ColumnKindTemporal},
-			{Name: "status", Type: "varchar(32)", Kind: ColumnKindString},
-			{Name: "qty", Type: "int", Kind: ColumnKindNumeric},
-			{Name: "price", Type: "decimal(12,2)", Kind: ColumnKindNumeric},
-			{Name: "updated_at", Type: "datetime", Kind: ColumnKindTemporal},
-			{Name: "name", Type: "varchar(100)", Kind: ColumnKindString},
-		},
-		KeyColumns: []string{"id"},
+		Columns:            compileTestColumns(engine),
+		KeyColumns:         []string{"id"},
+	}
+}
+
+// compileTestColumns is the golden table's column list in the engine's own type
+// spellings. The capability tables are allow-lists keyed by the spelling the
+// syncer stores, so the kind alone would leave every ClickHouse string column
+// without the length and equality operators the goldens exercise.
+func compileTestColumns(engine storepb.Engine) []ColumnInfo {
+	if engine == storepb.Engine_CLICKHOUSE {
+		return []ColumnInfo{
+			{Name: "id", Type: "Int64", Kind: ColumnKindNumeric},
+			{Name: "email", Type: "String", Kind: ColumnKindString},
+			{Name: "amount", Type: "Decimal(10, 2)", Kind: ColumnKindNumeric},
+			{Name: "created_at", Type: "DateTime64(3)", Kind: ColumnKindTemporal},
+			{Name: "status", Type: "LowCardinality(String)", Kind: ColumnKindString},
+			{Name: "qty", Type: "Int32", Kind: ColumnKindNumeric},
+			{Name: "price", Type: "Decimal(12, 2)", Kind: ColumnKindNumeric},
+			{Name: "updated_at", Type: "DateTime", Kind: ColumnKindTemporal},
+			{Name: "name", Type: "String", Kind: ColumnKindString},
+		}
+	}
+	return []ColumnInfo{
+		{Name: "id", Type: "bigint", Kind: ColumnKindNumeric},
+		{Name: "email", Type: "varchar(255)", Kind: ColumnKindString},
+		{Name: "amount", Type: "decimal(10,2)", Kind: ColumnKindNumeric},
+		{Name: "created_at", Type: "timestamp", Kind: ColumnKindTemporal},
+		{Name: "status", Type: "varchar(32)", Kind: ColumnKindString},
+		{Name: "qty", Type: "int", Kind: ColumnKindNumeric},
+		{Name: "price", Type: "decimal(12,2)", Kind: ColumnKindNumeric},
+		{Name: "updated_at", Type: "datetime", Kind: ColumnKindTemporal},
+		{Name: "name", Type: "varchar(100)", Kind: ColumnKindString},
 	}
 }
 
@@ -60,16 +82,17 @@ func compileTestTarget(engine storepb.Engine) ResolvedTarget {
 // the dialect helpers, so a quoting or placeholder change actually fails the
 // test instead of being mirrored by both sides.
 type compileGolden struct {
-	name        string
-	ruleType    storepb.QualityRuleType
-	config      *storepb.QualityRuleConfig
-	filter      Filter
-	wantArgs    []any
-	wantColumns []string
-	wantKind    QueryKind
-	mysqlSQL    string
-	postgresSQL string
-	mssqlSQL    string
+	name          string
+	ruleType      storepb.QualityRuleType
+	config        *storepb.QualityRuleConfig
+	filter        Filter
+	wantArgs      []any
+	wantColumns   []string
+	wantKind      QueryKind
+	mysqlSQL      string
+	postgresSQL   string
+	mssqlSQL      string
+	clickhouseSQL string
 }
 
 // compileRuleGoldens covers the twelve rule types whose SQL comes from the shared
@@ -86,11 +109,12 @@ func compileRuleGoldens() []compileGolden {
 			config: &storepb.QualityRuleConfig{Config: &storepb.QualityRuleConfig_RowCount{
 				RowCount: &storepb.RowCountConfig{MinRows: proto.Int64(1)},
 			}},
-			wantColumns: []string{"total_rows"},
-			wantKind:    QueryAggregate,
-			mysqlSQL:    "SELECT COUNT(*) AS total_rows FROM `shop`.`orders`",
-			postgresSQL: `SELECT COUNT(*) AS total_rows FROM "public"."orders"`,
-			mssqlSQL:    "SELECT COUNT(*) AS total_rows FROM [public].[orders]",
+			wantColumns:   []string{"total_rows"},
+			wantKind:      QueryAggregate,
+			mysqlSQL:      "SELECT COUNT(*) AS total_rows FROM `shop`.`orders`",
+			postgresSQL:   `SELECT COUNT(*) AS total_rows FROM "public"."orders"`,
+			mssqlSQL:      "SELECT COUNT(*) AS total_rows FROM [public].[orders]",
+			clickhouseSQL: "SELECT COUNT(*) AS total_rows FROM `shop`.`orders`",
 		},
 		{
 			name:     "row_count_change",
@@ -98,11 +122,12 @@ func compileRuleGoldens() []compileGolden {
 			config: &storepb.QualityRuleConfig{Config: &storepb.QualityRuleConfig_RowCountChange{
 				RowCountChange: &storepb.RowCountChangeConfig{MaxIncreasePct: proto.Float64(10)},
 			}},
-			wantColumns: []string{"total_rows"},
-			wantKind:    QueryAggregate,
-			mysqlSQL:    "SELECT COUNT(*) AS total_rows FROM `shop`.`orders`",
-			postgresSQL: `SELECT COUNT(*) AS total_rows FROM "public"."orders"`,
-			mssqlSQL:    "SELECT COUNT(*) AS total_rows FROM [public].[orders]",
+			wantColumns:   []string{"total_rows"},
+			wantKind:      QueryAggregate,
+			mysqlSQL:      "SELECT COUNT(*) AS total_rows FROM `shop`.`orders`",
+			postgresSQL:   `SELECT COUNT(*) AS total_rows FROM "public"."orders"`,
+			mssqlSQL:      "SELECT COUNT(*) AS total_rows FROM [public].[orders]",
+			clickhouseSQL: "SELECT COUNT(*) AS total_rows FROM `shop`.`orders`",
 		},
 		{
 			name:     "null_percent",
@@ -118,6 +143,8 @@ func compileRuleGoldens() []compileGolden {
 				`AS failed_rows FROM "public"."orders"`,
 			mssqlSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN [email] IS NULL THEN 1 ELSE 0 END) " +
 				"AS failed_rows FROM [public].[orders]",
+			clickhouseSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN `email` IS NULL THEN 1 ELSE 0 END) " +
+				"AS failed_rows FROM `shop`.`orders`",
 		},
 		{
 			name:     "unique",
@@ -142,6 +169,11 @@ func compileRuleGoldens() []compileGolden {
 				"COALESCE(SUM(cnt), 0) AS total_rows FROM (SELECT [email], COUNT(*) AS cnt, " +
 				"CASE WHEN [email] IS NOT NULL THEN 1 ELSE 0 END AS __dq_keyed FROM [public].[orders] " +
 				"GROUP BY [email]) dq",
+			clickhouseSQL: "SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN cnt - 1 ELSE 0 END), 0) " +
+				"AS failed_rows, COUNT(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN 1 END) AS duplicate_groups, " +
+				"COALESCE(SUM(cnt), 0) AS total_rows FROM (SELECT `email`, COUNT(*) AS cnt, " +
+				"CASE WHEN `email` IS NOT NULL THEN 1 ELSE 0 END AS __dq_keyed FROM `shop`.`orders` " +
+				"GROUP BY `email`) dq",
 		},
 		{
 			name:     "unique_combination",
@@ -166,6 +198,11 @@ func compileRuleGoldens() []compileGolden {
 				"COALESCE(SUM(cnt), 0) AS total_rows FROM (SELECT [amount], [status], COUNT(*) AS cnt, " +
 				"CASE WHEN [amount] IS NOT NULL AND [status] IS NOT NULL THEN 1 ELSE 0 END AS __dq_keyed " +
 				"FROM [public].[orders] GROUP BY [amount], [status]) dq",
+			clickhouseSQL: "SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN cnt - 1 ELSE 0 END), 0) " +
+				"AS failed_rows, COUNT(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN 1 END) AS duplicate_groups, " +
+				"COALESCE(SUM(cnt), 0) AS total_rows FROM (SELECT `amount`, `status`, COUNT(*) AS cnt, " +
+				"CASE WHEN `amount` IS NOT NULL AND `status` IS NOT NULL THEN 1 ELSE 0 END AS __dq_keyed " +
+				"FROM `shop`.`orders` GROUP BY `amount`, `status`) dq",
 		},
 		{
 			name:     "accepted_values",
@@ -182,6 +219,8 @@ func compileRuleGoldens() []compileGolden {
 				`THEN 1 ELSE 0 END) AS failed_rows FROM "public"."orders"`,
 			mssqlSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN [status] IS NULL OR [status] NOT IN (@p1, @p2) " +
 				"THEN 1 ELSE 0 END) AS failed_rows FROM [public].[orders]",
+			clickhouseSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN `status` IS NULL OR `status` NOT IN (?, ?) " +
+				"THEN 1 ELSE 0 END) AS failed_rows FROM `shop`.`orders`",
 		},
 		{
 			name:     "accepted_values_field",
@@ -200,6 +239,9 @@ func compileRuleGoldens() []compileGolden {
 			mssqlSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN [status] IS NULL OR [status] NOT IN " +
 				"(SELECT [name] FROM [public].[orders] WHERE [name] IS NOT NULL) " +
 				"THEN 1 ELSE 0 END) AS failed_rows FROM [public].[orders]",
+			clickhouseSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN `status` IS NULL OR `status` NOT IN " +
+				"(SELECT `name` FROM `shop`.`orders` WHERE `name` IS NOT NULL) " +
+				"THEN 1 ELSE 0 END) AS failed_rows FROM `shop`.`orders`",
 		},
 		{
 			name:     "accepted_values_query",
@@ -224,6 +266,9 @@ func compileRuleGoldens() []compileGolden {
 			mssqlSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN [status] IS NULL OR [status] NOT IN " +
 				"(SELECT dq_values.[name] FROM (SELECT DISTINCT name FROM orders\n) dq_values " +
 				"WHERE dq_values.[name] IS NOT NULL) THEN 1 ELSE 0 END) AS failed_rows FROM [public].[orders]",
+			clickhouseSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN `status` IS NULL OR `status` NOT IN " +
+				"(SELECT dq_values.`name` FROM (SELECT DISTINCT name FROM orders\n) dq_values " +
+				"WHERE dq_values.`name` IS NOT NULL) THEN 1 ELSE 0 END) AS failed_rows FROM `shop`.`orders`",
 		},
 		{
 			name:     "range",
@@ -240,6 +285,8 @@ func compileRuleGoldens() []compileGolden {
 				`THEN 1 ELSE 0 END) AS failed_rows FROM "public"."orders"`,
 			mssqlSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN [amount] <= @p1 OR [amount] >= @p2 " +
 				"THEN 1 ELSE 0 END) AS failed_rows FROM [public].[orders]",
+			clickhouseSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN `amount` <= ? OR `amount` >= ? " +
+				"THEN 1 ELSE 0 END) AS failed_rows FROM `shop`.`orders`",
 		},
 		{
 			name:     "string_length",
@@ -256,6 +303,8 @@ func compileRuleGoldens() []compileGolden {
 				`THEN 1 ELSE 0 END) AS failed_rows FROM "public"."orders"`,
 			mssqlSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN LEN([email]) < @p1 OR LEN([email]) > @p2 " +
 				"THEN 1 ELSE 0 END) AS failed_rows FROM [public].[orders]",
+			clickhouseSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN lengthUTF8(`email`) < ? " +
+				"OR lengthUTF8(`email`) > ? THEN 1 ELSE 0 END) AS failed_rows FROM `shop`.`orders`",
 		},
 		{
 			name:     "referential_integrity",
@@ -278,6 +327,9 @@ func compileRuleGoldens() []compileGolden {
 			mssqlSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN c.[status] IS NULL OR p.[code] IS NULL " +
 				"THEN 1 ELSE 0 END) AS failed_rows FROM (SELECT * FROM [public].[orders]) c " +
 				"LEFT JOIN [public].[customer_status] p ON c.[status] = p.[code]",
+			clickhouseSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN c.`status` IS NULL OR p.`code` IS NULL " +
+				"THEN 1 ELSE 0 END) AS failed_rows FROM (SELECT * FROM `shop`.`orders`) c " +
+				"LEFT JOIN `shop`.`customer_status` p ON c.`status` = p.`code`",
 		},
 		{
 			name:     "cross_column",
@@ -297,6 +349,8 @@ func compileRuleGoldens() []compileGolden {
 				`THEN 1 ELSE 0 END) AS failed_rows FROM "public"."orders"`,
 			mssqlSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN NOT ([qty] >= [amount]) " +
 				"THEN 1 ELSE 0 END) AS failed_rows FROM [public].[orders]",
+			clickhouseSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN NOT (`qty` >= `amount`) " +
+				"THEN 1 ELSE 0 END) AS failed_rows FROM `shop`.`orders`",
 		},
 		{
 			name:     "freshness",
@@ -316,6 +370,8 @@ func compileRuleGoldens() []compileGolden {
 				`EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - MAX("created_at"))) AS lag_seconds FROM "public"."orders"`,
 			mssqlSQL: "SELECT COUNT(*) AS total_rows, MAX([created_at]) AS max_ts, " +
 				"DATEDIFF(SECOND, MAX([created_at]), SYSUTCDATETIME()) AS lag_seconds FROM [public].[orders]",
+			clickhouseSQL: "SELECT COUNT(*) AS total_rows, MAX(`created_at`) AS max_ts, " +
+				"dateDiff('second', MAX(`created_at`), now()) AS lag_seconds FROM `shop`.`orders`",
 		},
 		{
 			name:     "custom_sql",
@@ -329,11 +385,12 @@ func compileRuleGoldens() []compileGolden {
 			filter: Filter{Clauses: []FilterClause{
 				{Column: "status", Op: FilterEQ, Values: []string{"paid"}},
 			}},
-			wantColumns: []string{"failed_rows"},
-			wantKind:    QueryAggregate,
-			mysqlSQL:    "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0) dq",
-			postgresSQL: "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0) dq",
-			mssqlSQL:    "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0) dq",
+			wantColumns:   []string{"failed_rows"},
+			wantKind:      QueryAggregate,
+			mysqlSQL:      "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0) dq",
+			postgresSQL:   "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0) dq",
+			mssqlSQL:      "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0) dq",
+			clickhouseSQL: "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0) dq",
 		},
 	}
 }
@@ -353,6 +410,7 @@ func compileTestDialects(golden compileGolden) []struct {
 		{name: "mysql", value: storepb.Engine_MYSQL, want: golden.mysqlSQL},
 		{name: "postgres", value: storepb.Engine_POSTGRES, want: golden.postgresSQL},
 		{name: "mssql", value: storepb.Engine_MSSQL, want: golden.mssqlSQL},
+		{name: "clickhouse", value: storepb.Engine_CLICKHOUSE, want: golden.clickhouseSQL},
 	}
 }
 
