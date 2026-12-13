@@ -54,6 +54,8 @@ func DialectFor(engine storepb.Engine) (Dialect, error) {
 		return postgresDialect{}, nil
 	case storepb.Engine_MSSQL:
 		return mssqlDialect{}, nil
+	case storepb.Engine_CLICKHOUSE:
+		return clickhouseDialect{}, nil
 	case storepb.Engine_ENGINE_UNSPECIFIED:
 		return nil, errors.New("the target instance has no engine")
 	default:
@@ -223,3 +225,63 @@ func (mssqlDialect) SampledRelation(table string, percent float64) (string, erro
 
 // SupportsTableSample is always true for SQL Server.
 func (mssqlDialect) SupportsTableSample() bool { return true }
+
+// clickhouseDialect is ClickHouse: backtick identifiers, `?` placeholders
+// interpolated by the client, LIMIT, and `match()` for regular expressions.
+//
+// The placeholder is `?` because the compiler produces positional arguments and
+// clickhouse-go substitutes each one into the statement text before sending it
+// (it does not use a server-side prepare). The one constraint that follows: a
+// statement's own text must not contain a bare `?`, so a literal question mark
+// has to be bound as an argument rather than written into the SQL.
+type clickhouseDialect struct{}
+
+func (clickhouseDialect) Name() string { return "CLICKHOUSE" }
+
+func (clickhouseDialect) QuoteIdentifier(identifier string) string {
+	return "`" + strings.ReplaceAll(identifier, "`", "``") + "`"
+}
+
+func (clickhouseDialect) Placeholder(_ int) string { return "?" }
+
+// QuoteTable renders `database`.`table`. ClickHouse has no schema segment, so a
+// non-empty schema is the caller's error rather than something to silently drop:
+// it means the target was resolved for the wrong engine.
+func (d clickhouseDialect) QuoteTable(target ResolvedTarget) (string, error) {
+	if target.Schema != "" {
+		return "", errors.Errorf("engine %s has no schema segment for target %q", d.Name(), target.GUID)
+	}
+	if target.Database == "" || target.Table == "" {
+		return "", errors.New("the target database and table names are required")
+	}
+	return d.QuoteIdentifier(target.Database) + "." + d.QuoteIdentifier(target.Table), nil
+}
+
+// SupportsRegex is true: ClickHouse spells the operator `match(column, pattern)`,
+// which the compiler emits for this dialect.
+func (clickhouseDialect) SupportsRegex() bool { return true }
+
+func (clickhouseDialect) LengthExpr(column string) string { return "length(" + column + ")" }
+
+func (clickhouseDialect) LimitClause(n int) string { return fmt.Sprintf("LIMIT %d", n) }
+
+// BoundedRelation renders a bounded derived relation; ClickHouse takes LIMIT in
+// the derived SELECT.
+func (clickhouseDialect) BoundedRelation(table, where string, maxRows int64) (string, error) {
+	if maxRows <= 0 {
+		return "", errors.New("the sample row limit must be positive")
+	}
+	return "(SELECT * FROM " + table + where + " LIMIT " + strconv.FormatInt(maxRows, 10) + ") dq", nil
+}
+
+// SampledRelation refuses ClickHouse. `SAMPLE` needs the table to declare SAMPLE
+// BY, is a granule-level approximation rather than a row sample, and cannot be
+// attached to a subquery — so a rule that reported sampled=true could be reading
+// every row. A bounded read is the honest substitute.
+func (clickhouseDialect) SampledRelation(_ string, _ float64) (string, error) {
+	return "", errors.New("engine CLICKHOUSE has no statement-level sampling clause")
+}
+
+// SupportsTableSample is false because SAMPLE requires a per-table SAMPLE BY
+// clause that no rule can assume.
+func (clickhouseDialect) SupportsTableSample() bool { return false }

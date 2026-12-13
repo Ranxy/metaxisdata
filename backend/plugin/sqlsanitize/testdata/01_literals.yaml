@@ -54,12 +54,17 @@ cases:
     text: SELECT price FROM items WHERE price > ?
     canonical: SELECT price FROM items WHERE price > ?
 
+  # ClickHouse reads a dot after a keyword as a dot, the way its own Lexer.cpp does — `SELECT
+  # .1` is a syntax error there — so the leading-dot spelling is pinned for the engines whose
+  # grammar starts a number at a dot. The parenthesized form is in 09_dialects.yaml.
   - name: a leading dot decimal
+    engine: [mysql, postgres, mssql, starrocks, doris]
     sql: SELECT .5 AS half
     text: SELECT ? AS half
     canonical: SELECT ? AS half
 
   - name: a leading dot decimal with an exponent
+    engine: [mysql, postgres, mssql, starrocks, doris]
     sql: SELECT .5e3 AS big
     text: SELECT ? AS big
     canonical: SELECT ? AS big

@@ -20,8 +20,9 @@ import (
 
 // The YAML corpus in testdata is this package's contract. Each case pins, for one
 // statement, the stored text and the canonical form exactly; a case that names no engine
-// runs under all four dialects, because nothing in N1-N5 is allowed to depend on which
-// lexer produced the tokens.
+// runs under every dialect, because nothing in N1-N5 is allowed to depend on which lexer
+// produced the tokens. A statement one dialect's lexer cannot read at all names the
+// engines that can, and the difference is written out in 09_dialects.yaml.
 //
 // Pinning the canonical form pins the fingerprint too, and that is how the corpus states
 // the two halves of the deduplication contract without a second mechanism: statements
@@ -34,11 +35,12 @@ import (
 // the canonical form's hash, sanitizing the stored text again changes nothing, and the
 // analyzable form has no placeholder left in it.
 var yamlEngines = map[string]storepb.Engine{
-	"mysql":     storepb.Engine_MYSQL,
-	"postgres":  storepb.Engine_POSTGRES,
-	"starrocks": storepb.Engine_STARROCKS,
-	"doris":     storepb.Engine_DORIS,
-	"mssql":     storepb.Engine_MSSQL,
+	"mysql":      storepb.Engine_MYSQL,
+	"postgres":   storepb.Engine_POSTGRES,
+	"starrocks":  storepb.Engine_STARROCKS,
+	"doris":      storepb.Engine_DORIS,
+	"mssql":      storepb.Engine_MSSQL,
+	"clickhouse": storepb.Engine_CLICKHOUSE,
 }
 
 // everyEngine is the order an unpinned case runs in, so a failure lists the dialects in
@@ -49,6 +51,7 @@ var everyEngine = []storepb.Engine{
 	storepb.Engine_STARROCKS,
 	storepb.Engine_DORIS,
 	storepb.Engine_MSSQL,
+	storepb.Engine_CLICKHOUSE,
 }
 
 func engineName(engine storepb.Engine) string {
@@ -61,6 +64,8 @@ func engineName(engine storepb.Engine) string {
 		return "starrocks"
 	case storepb.Engine_DORIS:
 		return "doris"
+	case storepb.Engine_CLICKHOUSE:
+		return "clickhouse"
 	default:
 		return engine.String()
 	}

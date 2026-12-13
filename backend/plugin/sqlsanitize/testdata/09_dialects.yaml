@@ -67,3 +67,29 @@ cases:
     sql: SELECT \ FROM t
     text: SELECT \ FROM t
     canonical: SELECT \ FROM t
+
+  # ClickHouse quotes an identifier with a double quote, where the MySQL family reads the
+  # same spelling as a string: the token is one either way, and whether it is a literal is
+  # the whole difference. A lexer that fell through to the MySQL family's lost the name.
+  - name: a double quoted identifier in clickhouse
+    engine: clickhouse
+    sql: SELECT "Weird Col" FROM t WHERE a = 'x'
+    text: SELECT "Weird Col" FROM t WHERE a = ?
+    canonical: SELECT "Weird Col" FROM t WHERE a = ?
+
+  # ClickHouse starts a number at a dot only where a number can begin — after `(`, never
+  # after a keyword — so the same literal is one token here and two after SELECT.
+  - name: a leading dot decimal in parentheses in clickhouse
+    engine: clickhouse
+    sql: SELECT (.5) AS half
+    text: SELECT (?) AS half
+    canonical: SELECT ( ? ) AS half
+
+  # ClickHouse spells a raw string `$tag$…$tag$` — the same shape PostgreSQL calls a
+  # dollar-quoted string, but the MySQL lexer reads the `$`-led run as one identifier and
+  # would leave the literal in the stored text.
+  - name: a raw string in clickhouse
+    engine: clickhouse
+    sql: SELECT $tag$body$tag$ AS s
+    text: SELECT ? AS s
+    canonical: SELECT ? AS s

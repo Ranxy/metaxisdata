@@ -1,8 +1,10 @@
 package dataquality
 
 import (
+	"fmt"
 	"strings"
 
+	clickhouseparser "github.com/bytebase/omni/clickhouse/parser"
 	dorisast "github.com/bytebase/omni/doris/ast"
 	dorisparser "github.com/bytebase/omni/doris/parser"
 	omnimssql "github.com/bytebase/omni/mssql"
@@ -60,11 +62,53 @@ func ValidateCustomSQL(engine storepb.Engine, sql string) error {
 		return validateStarRocksCustomSQL(parseable)
 	case storepb.Engine_DORIS:
 		return validateDorisCustomSQL(parseable)
+	case storepb.Engine_CLICKHOUSE:
+		return validateClickHouseCustomSQL(parseable)
 	case storepb.Engine_ENGINE_UNSPECIFIED:
 		return invalidConfig("the target instance has no engine, so its custom SQL cannot be parsed")
 	default:
 		return invalidConfig("engine %s has no custom SQL parser", engine)
 	}
+}
+
+// validateClickHouseCustomSQL parses with omni's ClickHouse parser and accepts
+// exactly one read-only query.
+//
+// "Read-only" is the parser's query node, not the statement's verb: an
+// INSERT ... SELECT or a CREATE ... AS SELECT is a different node and is refused
+// there. A SELECT ... INTO OUTFILE does parse as a query, so its output clause is
+// checked separately — the server would write a file rather than return a count.
+func validateClickHouseCustomSQL(statement string) (err error) {
+	// omni's lexers panic on a few malformed inputs (see
+	// .agents/docs/omni-upstream-defects.md); a save must fail cleanly rather than
+	// take the request goroutine down.
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = invalidConfig("the ClickHouse SQL parser failed on this statement: %v", recovered)
+		}
+	}()
+
+	list, parseErr := clickhouseparser.Parse(statement)
+	if parseErr != nil {
+		return invalidConfig("custom SQL does not parse as ClickHouse SQL: %v", parseErr)
+	}
+	if len(list) != 1 {
+		return invalidConfig("custom SQL must be exactly one statement, got %d", len(list))
+	}
+	query, ok := list[0].(*clickhouseparser.SelectUnionStmt)
+	if !ok {
+		return invalidConfig("custom SQL must be a single SELECT or WITH ... SELECT, got %s", clickhouseStatementName(list[0]))
+	}
+	if query.Output != nil && query.Output.Outfile != "" {
+		return invalidConfig("custom SQL must not write its result: SELECT ... INTO OUTFILE is not allowed")
+	}
+	return nil
+}
+
+// clickhouseStatementName names a statement in an error message, without the
+// package qualifier the Go type name carries.
+func clickhouseStatementName(statement clickhouseparser.Statement) string {
+	return strings.TrimPrefix(fmt.Sprintf("%T", statement), "*parser.")
 }
 
 // validateMySQLCustomSQL parses with omni's MySQL parser, which also covers TiDB,

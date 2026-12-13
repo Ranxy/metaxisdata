@@ -83,6 +83,13 @@ cases:
     sql: SELECT 1 /* unterminated
     expect_error: true
 
+  # ClickHouse reports its own lex errors, so a statement it could not finish is refused
+  # rather than stored with the tail the lexer abandoned.
+  - name: an unterminated string in clickhouse
+    engine: clickhouse
+    sql: SELECT 'unterminated
+    expect_error: true
+
   # A versioned executable comment is code, not a comment: the MySQL lexer reads its body in
   # place now, but the `/*!40101` opener and the `*/` closer are not tokens, so the gaps that
   # hold them cannot be reproduced and the statement is refused rather than stored with one

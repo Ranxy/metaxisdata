@@ -31,18 +31,18 @@ cases:
     text: SELECT a FROM t WHERE b = ?
     canonical: SELECT a FROM t WHERE b = ?
 
-  # `#` is a line comment in MySQL alone: StarRocks has no rule for it and drops the byte
-  # the way its server does, so the word after it is a token and the gap between them holds
-  # a byte no rule of this package classified; Doris reports it as a lex error. Both are
-  # refused, in 08_refusals.yaml.
+  # `#` is a line comment in the MySQL family and in ClickHouse: StarRocks has no rule for
+  # it and drops the byte the way its server does, so the word after it is a token and the
+  # gap between them holds a byte no rule of this package classified; Doris reports it as a
+  # lex error. Both are refused, in 08_refusals.yaml.
   - name: a hash comment in mysql
-    engine: mysql
+    engine: [mysql, clickhouse]
     sql: "SELECT a # hash\nFROM t"
     text: "SELECT a \nFROM t"
     canonical: SELECT a FROM t
 
   - name: a hash comment at the end of the statement in mysql
-    engine: mysql
+    engine: [mysql, clickhouse]
     sql: "SELECT a FROM t # hidden"
     text: SELECT a FROM t
     canonical: SELECT a FROM t
@@ -96,6 +96,14 @@ cases:
   # so the whole spelling is one comment and only the spaces around it survive.
   - name: a nested block comment in doris
     engine: doris
+    sql: SELECT 1 /* a /* b */ */ AS c
+    text: SELECT ?   AS c
+    canonical: SELECT ? AS c
+
+  # ClickHouse nests a block comment too. Reading the first `*/` as its end — which the
+  # MySQL lexer does — leaves the outer close behind as two tokens in the stored text.
+  - name: a nested block comment in clickhouse
+    engine: clickhouse
     sql: SELECT 1 /* a /* b */ */ AS c
     text: SELECT ?   AS c
     canonical: SELECT ? AS c

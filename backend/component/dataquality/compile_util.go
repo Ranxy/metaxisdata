@@ -315,19 +315,26 @@ func compileCrossColumnFailure(left, right string, op storepb.QualityComparisonO
 	}
 }
 
-// compileRegexNotMatch returns the dialect's not-matches operator. MSSQL has no
-// regular-expression operator at all, so it is rejected even though the support
-// table already refuses regex rules for it: the compiler must not silently emit a
-// wrong query if it is called directly.
-func compileRegexNotMatch(dialect Dialect) (string, error) {
+// compileRegexNotMatchPredicate renders the comparison that keeps a row whose value
+// does not match the pattern.
+//
+// It takes the column and the placeholder rather than returning an operator
+// because ClickHouse spells the test as a function call — "NOT match(col, ?)" —
+// which cannot be written infix. An engine with no regular-expression operator at
+// all is rejected here even though the support table already refuses regex rules
+// for it: the compiler must not silently emit a wrong query if it is called
+// directly.
+func compileRegexNotMatchPredicate(dialect Dialect, column, placeholder string) (string, error) {
 	if !dialect.SupportsRegex() {
 		return "", invalidConfig("%s has no regular-expression operator; use custom SQL", dialect.Name())
 	}
 	switch dialect.(type) {
 	case postgresDialect:
-		return "!~", nil
+		return column + " !~ " + placeholder, nil
 	case mysqlDialect:
-		return "NOT REGEXP", nil
+		return column + " NOT REGEXP " + placeholder, nil
+	case clickhouseDialect:
+		return "NOT match(" + column + ", " + placeholder + ")", nil
 	default:
 		return "", invalidConfig("%s has no regular-expression operator; use custom SQL", dialect.Name())
 	}
@@ -344,6 +351,10 @@ func compileFreshnessLagExpr(dialect Dialect, maxTimestamp string) (string, erro
 		return "TIMESTAMPDIFF(SECOND, " + maxTimestamp + ", NOW())", nil
 	case mssqlDialect:
 		return "DATEDIFF(SECOND, " + maxTimestamp + ", SYSUTCDATETIME())", nil
+	case clickhouseDialect:
+		// dateDiff keeps the comparison inside the target database, so a clock
+		// difference between the server and the engine cannot skew the verdict.
+		return "dateDiff('second', " + maxTimestamp + ", now())", nil
 	default:
 		return "", invalidConfig("%s has no freshness expression", dialect.Name())
 	}
@@ -394,6 +405,10 @@ func aggregateExpression(dialect Dialect, function storepb.QualityAggregateFunct
 			return "STDEV(" + quotedColumn + ")", nil
 		case mysqlDialect, postgresDialect:
 			return "STDDEV(" + quotedColumn + ")", nil
+		case clickhouseDialect:
+			// ClickHouse spells the sample standard deviation out; its bare
+			// "stddev" is an alias for this one.
+			return "stddevSamp(" + quotedColumn + ")", nil
 		default:
 			return "", invalidConfig("%s has no standard-deviation aggregate", dialect.Name())
 		}

@@ -492,9 +492,10 @@ func splitDatasetName(engine storepb.Engine, datasetName string) (database, sche
 
 // isMySQLLike reports whether the engine addresses objects as database.table
 // (rather than schema.table). Every MySQL-wire engine behaves that way,
-// including OceanBase, StarRocks and Doris: a synced StarRocks table lives at
-// "<instance>;<database>;;<table>", so a two-part producer name is a database
-// and a table, never a schema and a table.
+// including OceanBase, StarRocks and Doris, and so does ClickHouse, which is not
+// MySQL-wire but has no schema segment either: a synced StarRocks or ClickHouse
+// table lives at "<instance>;<database>;;<table>", so a two-part producer name is
+// a database and a table, never a schema and a table.
 func isMySQLLike(engine storepb.Engine) bool {
 	switch engine {
 	case storepb.Engine_MYSQL,
@@ -502,7 +503,8 @@ func isMySQLLike(engine storepb.Engine) bool {
 		storepb.Engine_MARIADB,
 		storepb.Engine_OCEANBASE,
 		storepb.Engine_STARROCKS,
-		storepb.Engine_DORIS:
+		storepb.Engine_DORIS,
+		storepb.Engine_CLICKHOUSE:
 		return true
 	default:
 		return false
