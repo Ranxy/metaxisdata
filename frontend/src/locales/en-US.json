@@ -2465,7 +2465,7 @@
     "passwordPlaceholder": "Database password",
     "passwordRequired": "Password is required",
     "port": "Port",
-    "portPlaceholder": "e.g., 3306 or 5432",
+    "portPlaceholder": "e.g., 3306, 5432 or 9000",
     "portRequired": "Port is required",
     "readOnlyDataSources": "Read-Only Data Sources (Optional)",
     "readOnlyNode": "Read-Only Node",

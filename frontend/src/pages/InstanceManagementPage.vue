@@ -335,6 +335,9 @@
                     <SelectItem :value="String(Engine.DORIS)">
                       Doris
                     </SelectItem>
+                    <SelectItem :value="String(Engine.CLICKHOUSE)">
+                      ClickHouse
+                    </SelectItem>
                   </SelectContent>
                 </Select>
                 <p

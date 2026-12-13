@@ -18,6 +18,7 @@ const ENGINES = [
   Engine.STARROCKS,
   Engine.DORIS,
   Engine.MSSQL,
+  Engine.CLICKHOUSE,
 ];
 
 describe("engine presentation", () => {
@@ -44,7 +45,7 @@ describe("engine presentation", () => {
 });
 
 describe("isSchemaLessEngine", () => {
-  it("treats the MySQL family as schema-less and PostgreSQL/MSSQL as not", () => {
+  it("treats the database-is-the-schema engines as schema-less", () => {
     for (const engine of [
       Engine.MYSQL,
       Engine.TIDB,
@@ -52,6 +53,7 @@ describe("isSchemaLessEngine", () => {
       Engine.OCEANBASE,
       Engine.STARROCKS,
       Engine.DORIS,
+      Engine.CLICKHOUSE,
     ]) {
       expect(isSchemaLessEngine(engine)).toBe(true);
     }

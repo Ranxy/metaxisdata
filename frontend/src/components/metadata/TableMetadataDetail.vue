@@ -242,6 +242,7 @@ import {
   MetaType,
   type TableMetadata,
 } from "@/types/proto-es/v1/database_service_pb";
+import { isSchemaLessEngine } from "@/utils/engine";
 import { formatBytes, formatNumber } from "@/utils/format";
 import { guidToRouteParams } from "@/utils/guid";
 import ExpandableText from "./ExpandableText.vue";
@@ -377,16 +378,10 @@ watch(
   { immediate: true }
 );
 
-const isMySQLFamily = computed(() => {
-  if (!props.instanceEngine) return false;
-  return (
-    props.instanceEngine === Engine.MYSQL ||
-    props.instanceEngine === Engine.MARIADB ||
-    props.instanceEngine === Engine.TIDB ||
-    props.instanceEngine === Engine.STARROCKS ||
-    props.instanceEngine === Engine.DORIS
-  );
-});
+/** An engine whose tables report a storage engine worth a fact in the meta line. */
+const isSchemaLess = computed(() =>
+  isSchemaLessEngine(props.instanceEngine ?? undefined)
+);
 
 const isPostgres = computed(() => props.instanceEngine === Engine.POSTGRES);
 
@@ -402,7 +397,7 @@ const metaLine = computed(() => {
   }
 
   const facts: Array<[string, string]> = [];
-  if (isMySQLFamily.value) {
+  if (isSchemaLess.value) {
     facts.push([t("metadataBrowser.engine"), props.table.engine || "-"]);
   }
   if (isPostgres.value) {
