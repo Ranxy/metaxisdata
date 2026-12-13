@@ -71,6 +71,13 @@ const ENGINE_STYLES: Partial<Record<Engine, EngineStyle>> = {
     textClass: "text-danger",
     badgeClass: "bg-danger-subtle text-danger",
   },
+  [Engine.CLICKHOUSE]: {
+    label: "ClickHouse",
+    icon: "CH",
+    bgClass: "bg-warning-subtle",
+    textClass: "text-warning",
+    badgeClass: "bg-warning-subtle text-warning",
+  },
 };
 
 const FALLBACK_STYLE: EngineStyle = {
@@ -110,7 +117,8 @@ export function engineBadgeClass(engine?: Engine): string {
  * Engines with no real schema level: a table lives directly under its database.
  * MySQL's `schema` is a synonym for database, and the TiDB/StarRocks/Doris/
  * OceanBase family follows it, so asking the user to pick a schema would only
- * offer an empty level.
+ * offer an empty level. ClickHouse names a database where the others name a
+ * schema, so it is schema-less too.
  */
 const SCHEMA_LESS_ENGINES: ReadonlySet<Engine> = new Set([
   Engine.MYSQL,
@@ -119,6 +127,7 @@ const SCHEMA_LESS_ENGINES: ReadonlySet<Engine> = new Set([
   Engine.OCEANBASE,
   Engine.STARROCKS,
   Engine.DORIS,
+  Engine.CLICKHOUSE,
 ]);
 
 export function isSchemaLessEngine(engine: Engine | undefined): boolean {

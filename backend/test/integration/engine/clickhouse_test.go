@@ -1,0 +1,225 @@
+//go:build integration
+
+package engine
+
+import (
+	"context"
+	"testing"
+
+	"connectrpc.com/connect"
+	"github.com/stretchr/testify/require"
+
+	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
+	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
+	"github.com/Ranxy/metaxisdata/backend/store"
+	integrationenv "github.com/Ranxy/metaxisdata/backend/test/integration/env"
+)
+
+func TestClickHouseConformanceRealServerIntegration(t *testing.T) {
+	source := integrationenv.StartEngineSource(t, storepb.Engine_CLICKHOUSE)
+	run := runEngineConformance(t, source, engineFixture{
+		Engine:            storepb.Engine_CLICKHOUSE,
+		Setup:             setupClickHouseFixture,
+		NoLineageAnalyzer: true,
+	})
+
+	t.Run("column metadata keeps type spelling and nullability", func(t *testing.T) {
+		assertClickHouseColumnMetadata(t, run)
+	})
+	t.Run("materialized view is registered under its own object type", func(t *testing.T) {
+		assertClickHouseMaterializedView(t, run)
+	})
+	t.Run("object definition is the server's own statement", func(t *testing.T) {
+		assertClickHouseObjectDefinition(t, run)
+	})
+	t.Run("data quality rules execute against the engine", func(t *testing.T) {
+		assertClickHouseQuality(t, run)
+	})
+	t.Run("an unsupported sampling method is rejected at save time", func(t *testing.T) {
+		assertClickHouseRejectsPercentSampling(t, run)
+	})
+	// ClickHouse has no lineage analyzer yet, so there is no manual-SQL lineage
+	// subtest here: the shared harness asserts the recorded skip instead of the
+	// view's edges. The change that registers an analyzer adds that subtest.
+}
+
+func setupClickHouseFixture(ctx context.Context, t *testing.T, source integrationenv.EngineSource, database string) {
+	t.Helper()
+
+	for _, statement := range []string{
+		clickhouseUsersDDL,
+		clickhouseOrdersDDL,
+		clickhouseMaterializedViewTargetDDL,
+		clickhouseUsersSeed,
+		clickhouseOrdersSeed,
+		clickhouseViewDDL,
+		clickhouseMaterializedViewDDL,
+	} {
+		require.NoError(t, source.Exec(ctx, database, statement))
+	}
+}
+
+func assertClickHouseColumnMetadata(t *testing.T, run *engineRun) {
+	t.Helper()
+
+	users := run.env.GetMetadata(run.ctx, t, run.usersGUID, v1pb.MetaType_TABLE).GetTableMetadata()
+	require.Equal(t, []string{"id", "name", "age"}, columnNames(users.GetColumns()))
+	require.Equal(t, "UInt32", users.GetColumns()[0].GetType())
+	require.False(t, users.GetColumns()[0].GetNullable())
+	require.Equal(t, "String", users.GetColumns()[1].GetType())
+	require.False(t, users.GetColumns()[1].GetNullable())
+	require.Equal(t, "UInt8", users.GetColumns()[2].GetType())
+	require.False(t, users.GetColumns()[2].GetNullable())
+
+	orders := run.env.GetMetadata(run.ctx, t, run.ordersGUID, v1pb.MetaType_TABLE).GetTableMetadata()
+	require.Len(t, orders.GetColumns(), 5)
+	// ClickHouse writes nullability into the type and spells a decimal with a
+	// space after the comma; both are the server's spellings, not the generic
+	// SQL ones.
+	require.Equal(t, "Decimal(10, 2)", orders.GetColumns()[2].GetType())
+	require.False(t, orders.GetColumns()[2].GetNullable())
+	note := noteColumn(orders.GetColumns())
+	require.NotNil(t, note)
+	require.Equal(t, "Nullable(String)", note.GetType())
+	require.True(t, note.GetNullable())
+	require.Equal(t, "DateTime", orders.GetColumns()[4].GetType())
+	require.False(t, orders.GetColumns()[4].GetNullable())
+}
+
+func assertClickHouseMaterializedView(t *testing.T, run *engineRun) {
+	t.Helper()
+
+	mvGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_MATERIALIZED_VIEW, "mv_user_order")
+	require.Equal(t, run.fixture.guid("mv_user_order"), mvGUID)
+
+	// ClickHouse names the kind of an object in its engine, and a materialized
+	// view is the one kind that must never be filed as an ordinary table: it is
+	// neither readable as one nor counted as one.
+	tableType := storepb.MetaType_TABLE
+	asTable, err := run.env.Store.GetMetaRegistry(run.ctx, &store.FindMetaRegistryResourceMessage{
+		GUID:       &mvGUID,
+		ObjectType: &tableType,
+	})
+	require.NoError(t, err)
+	require.Nil(t, asTable, "a materialized view must not be registered as a table")
+
+	mv := run.env.GetMetadata(run.ctx, t, mvGUID, v1pb.MetaType_MATERIALIZED_VIEW).GetMaterializedViewMetadata()
+	require.Equal(t, []string{"user_id", "user_name", "order_amount"}, columnNames(mv.GetColumns()))
+}
+
+func assertClickHouseObjectDefinition(t *testing.T, run *engineRun) {
+	t.Helper()
+
+	// The metadata cannot express an engine or a sorting key, so a definition
+	// rebuilt from it loses both; the stored definition is the server's own.
+	tableDDL := run.env.GetSchemaString(run.ctx, t, run.usersGUID, v1pb.MetaType_TABLE)
+	require.Contains(t, tableDDL, "ENGINE = MergeTree")
+	require.Contains(t, tableDDL, "ORDER BY")
+
+	mvGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_MATERIALIZED_VIEW, "mv_user_order")
+	mvDDL := run.env.GetSchemaString(run.ctx, t, mvGUID, v1pb.MetaType_MATERIALIZED_VIEW)
+	require.Contains(t, mvDDL, "MATERIALIZED VIEW")
+	require.Contains(t, mvDDL, "TO ")
+	require.Contains(t, mvDDL, "mv_user_order_target")
+}
+
+func assertClickHouseQuality(t *testing.T, run *engineRun) {
+	t.Helper()
+
+	rowCount := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_ROW_COUNT,
+		v1pb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS, v1pb.QualitySeverity_QUALITY_SEVERITY_WARNING,
+		run.usersGUID, qualityRowCountConfig(2))
+	nullCount := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT,
+		v1pb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		run.ordersGUID, qualityNullPercentConfig("note"))
+
+	executions := run.runQualityRules(t, rowCount, nullCount)
+	byRule := make(map[string]*v1pb.QualityExecution, len(executions))
+	for _, execution := range executions {
+		byRule[execution.GetRule()] = run.waitForQualityExecution(t, execution.GetName())
+	}
+
+	require.Equal(t, v1pb.QualityStatus_QUALITY_STATUS_PASS, byRule[rowCount.GetName()].GetOutcome())
+	require.Equal(t, int64(2), byRule[rowCount.GetName()].GetTotalRows())
+
+	// orders.note carries one NULL out of three rows, and the rule allows none.
+	nulls := byRule[nullCount.GetName()]
+	require.Equal(t, v1pb.QualityStatus_QUALITY_STATUS_FAIL, nulls.GetOutcome())
+	require.Equal(t, int64(1), nulls.GetFailedRows())
+	require.Equal(t, int64(3), nulls.GetTotalRows())
+}
+
+// ClickHouse's SAMPLE clause needs a per-table SAMPLE BY declaration and samples
+// granules rather than rows, so a percentage sample is refused before it could
+// silently read every row.
+func assertClickHouseRejectsPercentSampling(t *testing.T, run *engineRun) {
+	t.Helper()
+
+	_, err := run.qualityClient().CreateQualityRule(run.ctx, engineAuthorizedRequest(run.env.AdminToken(), &v1pb.CreateQualityRuleRequest{
+		Parent: "workspaces/-",
+		Rule: &v1pb.QualityRule{
+			Title:     "percentage sampling is unsupported",
+			Dimension: v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
+			RuleType:  v1pb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT,
+			Target:    &v1pb.QualityTarget{MetaGuid: run.ordersGUID, MetaType: v1pb.MetaType_TABLE},
+			Config: &v1pb.QualityRuleConfig{
+				Config: &v1pb.QualityRuleConfig_NullPercent{NullPercent: &v1pb.NullPercentConfig{
+					Column: "note", MaxNullCount: qualityPtr(int64(0)),
+				}},
+				Sampling: &v1pb.QualityRuleSampling{
+					Method: &v1pb.QualityRuleSampling_Percent{Percent: 10},
+				},
+			},
+			Severity: v1pb.QualitySeverity_QUALITY_SEVERITY_WARNING,
+		},
+	}))
+	require.Error(t, err)
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), "a sampling method the engine cannot run is refused at save time")
+	require.Contains(t, err.Error(), "cannot sample by percentage")
+}
+
+const clickhouseUsersDDL = `
+CREATE TABLE users (
+  id UInt32,
+  name String,
+  age UInt8
+) ENGINE = MergeTree ORDER BY id;`
+
+const clickhouseOrdersDDL = `
+CREATE TABLE orders (
+  id UInt32,
+  user_id UInt32,
+  amount Decimal(10,2),
+  note Nullable(String),
+  created_at DateTime
+) ENGINE = MergeTree ORDER BY id;`
+
+// A materialized view with an explicit TO target stores its rows in a table the
+// caller names; the view itself only carries the transformation.
+const clickhouseMaterializedViewTargetDDL = `
+CREATE TABLE mv_user_order_target (
+  user_id UInt32,
+  user_name String,
+  order_amount Decimal(10,2)
+) ENGINE = MergeTree ORDER BY user_id;`
+
+const clickhouseUsersSeed = `
+INSERT INTO users (id, name, age) VALUES (1, 'alice', 31), (2, 'bob', 25);`
+
+const clickhouseOrdersSeed = `
+INSERT INTO orders (id, user_id, amount, note, created_at) VALUES
+  (1, 1, 9.99, NULL, '2026-01-01 00:00:00'),
+  (2, 2, 19.99, 'second', '2026-01-02 00:00:00'),
+  (3, 1, 29.99, 'third', '2026-01-03 00:00:00');`
+
+const clickhouseViewDDL = `
+CREATE VIEW user_order_view AS
+SELECT u.id AS user_id, u.name AS user_name, o.amount AS order_amount
+FROM users u
+JOIN orders o ON u.id = o.user_id;`
+
+const clickhouseMaterializedViewDDL = `
+CREATE MATERIALIZED VIEW mv_user_order TO mv_user_order_target AS
+SELECT u.id AS user_id, u.name AS user_name, o.amount AS order_amount
+FROM users u
+JOIN orders o ON u.id = o.user_id;`

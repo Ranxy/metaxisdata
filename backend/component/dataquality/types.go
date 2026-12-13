@@ -100,6 +100,12 @@ func ClassifyColumnType(columnType string) ColumnKind {
 // boolean parameter cannot be coerced to them.
 func classifyColumnTypeForEngine(engine storepb.Engine, columnType string) ColumnKind {
 	raw := strings.ToLower(strings.TrimSpace(columnType))
+	if engine == storepb.Engine_CLICKHOUSE {
+		// Nullable(T) and LowCardinality(T) carry no operators of their own: a
+		// Nullable(UInt64) is numeric and a LowCardinality(Nullable(String)) is
+		// text, so the wrapper is stripped before the base kind is decided.
+		return clickhouseColumnKind(columnTypeBaseName(clickhouseUnwrapType(columnType)))
+	}
 	if engine == storepb.Engine_POSTGRES {
 		switch {
 		case columnTypeBaseName(raw) == "bit":
@@ -113,6 +119,49 @@ func classifyColumnTypeForEngine(engine storepb.Engine, columnType string) Colum
 		}
 	}
 	return ClassifyColumnType(columnType)
+}
+
+// clickhouseUnwrapType strips the type constructors that add no operators of their
+// own. ClickHouse writes nullability into the type rather than into a column flag,
+// so "Nullable(UInt64)" must classify as a number; it may also nest them in either
+// order, because the server normalises "Nullable(LowCardinality(String))" to the
+// other spelling.
+func clickhouseUnwrapType(raw string) string {
+	name := strings.TrimSpace(raw)
+	for {
+		lower := strings.ToLower(name)
+		switch {
+		case strings.HasPrefix(lower, "nullable(") && strings.HasSuffix(name, ")"):
+			name = strings.TrimSpace(name[len("nullable(") : len(name)-1])
+		case strings.HasPrefix(lower, "lowcardinality(") && strings.HasSuffix(name, ")"):
+			name = strings.TrimSpace(name[len("lowcardinality(") : len(name)-1])
+		default:
+			return name
+		}
+	}
+}
+
+// clickhouseColumnKind classifies a ClickHouse type by its base spelling.
+// ClickHouse names every width explicitly ("UInt64", "Int256", "DateTime64"), none
+// of which the engine-neutral base-name table knows, so the spelling is matched
+// here rather than guessed there.
+func clickhouseColumnKind(base string) ColumnKind {
+	switch base {
+	case "uint8", "uint16", "uint32", "uint64", "uint128", "uint256",
+		"int8", "int16", "int32", "int64", "int128", "int256",
+		"float32", "float64", "bfloat16",
+		"decimal", "decimal32", "decimal64", "decimal128", "decimal256":
+		return ColumnKindNumeric
+	case "date", "date32", "datetime", "datetime64":
+		return ColumnKindTemporal
+	case "bool":
+		return ColumnKindBoolean
+	default:
+		// A string, an array, a map, a tuple, a JSON document, an enum, a UUID or a
+		// type this build does not know: the capability table decides what each one
+		// supports, and an unknown one is given no operators there.
+		return ColumnKindString
+	}
 }
 
 // columnTypeBaseName reduces an engine type string to its base name: precision

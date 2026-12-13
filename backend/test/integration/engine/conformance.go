@@ -27,6 +27,12 @@ type engineFixture struct {
 	Engine storepb.Engine
 	Schema string
 	Setup  func(context.Context, *testing.T, integrationenv.EngineSource, string)
+	// NoLineageAnalyzer says the engine ships without a lineage analyzer. The
+	// scenario then asserts the skip the runner records — a version row carrying
+	// the reason and no edges — instead of the view's column edges. A future
+	// analyzer deletes the flag and the scenario asserts the edges like every
+	// other engine.
+	NoLineageAnalyzer bool
 
 	instanceID string
 	database   string
@@ -121,14 +127,26 @@ func runEngineConformance(t *testing.T, source integrationenv.EngineSource, fixt
 	require.Contains(t, viewDDL, "user_order_view")
 
 	version := waitForLineageVersion(ctx, t, viewGUID)
-	require.Nil(t, version.ErrorMessage, "unexpected lineage analysis error: %v", version.ErrorMessage)
+	if fixture.NoLineageAnalyzer {
+		require.NotNil(t, version.ErrorMessage, "an engine without an analyzer must record why analysis was skipped")
+		require.Contains(t, *version.ErrorMessage, "no lineage analyzer")
+		viewType := storepb.MetaType_VIEW
+		edges, err := metadataEnv.Store.ListColumnLineage(ctx, &store.FindColumnLineageMessage{
+			MetaGUID: &viewGUID,
+			MetaType: &viewType,
+		})
+		require.NoError(t, err)
+		require.Empty(t, edges, "an engine without an analyzer must not produce guessed edges")
+	} else {
+		require.Nil(t, version.ErrorMessage, "unexpected lineage analysis error: %v", version.ErrorMessage)
 
-	relations := metadataEnv.WaitForContextLineage(ctx, t, viewGUID, v1pb.MetaType_VIEW, func(relations []*v1pb.LineageRelation) bool {
-		return hasAPILineageEdge(relations, usersGUID, "id", viewGUID, "user_id") &&
-			hasAPILineageEdge(relations, usersGUID, "name", viewGUID, "user_name") &&
-			hasAPILineageEdge(relations, ordersGUID, "amount", viewGUID, "order_amount")
-	})
-	require.NotEmpty(t, relations)
+		relations := metadataEnv.WaitForContextLineage(ctx, t, viewGUID, v1pb.MetaType_VIEW, func(relations []*v1pb.LineageRelation) bool {
+			return hasAPILineageEdge(relations, usersGUID, "id", viewGUID, "user_id") &&
+				hasAPILineageEdge(relations, usersGUID, "name", viewGUID, "user_name") &&
+				hasAPILineageEdge(relations, ordersGUID, "amount", viewGUID, "order_amount")
+		})
+		require.NotEmpty(t, relations)
+	}
 
 	return &engineRun{
 		ctx:        ctx,

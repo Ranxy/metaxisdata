@@ -328,10 +328,6 @@ func compileRegex(input CompileInput) (CompiledQuery, error) {
 	if pattern == "" {
 		return CompiledQuery{}, invalidConfig("a regex rule needs a pattern")
 	}
-	operator, err := compileRegexNotMatch(input.Dialect)
-	if err != nil {
-		return CompiledQuery{}, err
-	}
 	if err := compileValidateCountThresholds(input.Config, config.FailThreshold, config.WarnThreshold); err != nil {
 		return CompiledQuery{}, err
 	}
@@ -343,7 +339,11 @@ func compileRegex(input CompileInput) (CompiledQuery, error) {
 	args := newCompileArgs(input.Dialect, filterArgs)
 	placeholder := args.add(pattern)
 	qualified := qualify(input.Dialect, column.Name)
-	condition := qualified + " IS NULL OR " + qualified + " " + operator + " " + placeholder
+	notMatch, err := compileRegexNotMatchPredicate(input.Dialect, qualified, placeholder)
+	if err != nil {
+		return CompiledQuery{}, err
+	}
+	condition := qualified + " IS NULL OR " + notMatch
 	return compileCountSelect(relation, where, condition, args.values()), nil
 }
 

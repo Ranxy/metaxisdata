@@ -463,6 +463,31 @@ describe("TargetRuleComposer", () => {
     wrapper.unmount();
   });
 
+  it("carries the target's engine into the aggregate function list", async () => {
+    const wrapper = await mountComposer({ engine: Engine.CLICKHOUSE });
+    await flushPromises();
+    typeButton(QualityRuleType.AGGREGATE)?.click();
+    await flushPromises();
+
+    // The dialog renders through a portal, so the control is not in `wrapper`.
+    document.body
+      .querySelector<HTMLElement>("#dq-config-aggregate-function")
+      ?.dispatchEvent(
+        new MouseEvent("pointerdown", { bubbles: true, button: 0 })
+      );
+    await flushPromises();
+    const options = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].map((option) => option.textContent?.trim());
+    // ClickHouse has no percentile-cont aggregate, so the form the composer
+    // hands this target's engine to does not offer the function.
+    expect(options).not.toContain(
+      label("dataQuality.aggregateFunction.percentile")
+    );
+    expect(options).toContain(label("dataQuality.aggregateFunction.sum"));
+    wrapper.unmount();
+  });
+
   it("creates the rule on the fixed target and reports it to the page", async () => {
     const created = create(QualityRuleSchema, {
       name: CREATED,

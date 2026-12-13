@@ -30,12 +30,22 @@ func TestBuildSQL(t *testing.T) {
 		wantDef     string
 		wantWrapped string
 	}{
-		// One golden per quoting family. The parse test below wraps a reserved name
-		// and parses it for every registered engine, MariaDB and the
-		// StarRocks/Doris pair included.
+		// One golden per quoting family, plus ClickHouse: it spells an identifier in the
+		// backtick family, but its real definitions arrive as whole CREATE statements, so
+		// only this golden reaches the wrapper. The parse test below wraps a reserved name
+		// and parses it for every registered engine, MariaDB and the StarRocks/Doris pair
+		// included.
 		{
 			name:        "mysql view uses backticks",
 			engine:      storepb.Engine_MYSQL,
+			metaType:    storepb.MetaType_VIEW,
+			resource:    &store.MetaRegistryResource{Metadata: &storepb.StoredMetadata{Type: &storepb.StoredMetadata_ViewMetadata{ViewMetadata: &storepb.ViewMetadata{Definition: "SELECT id FROM users"}}}},
+			wantDef:     "SELECT id FROM users",
+			wantWrapped: "CREATE VIEW `active_users` AS SELECT id FROM users",
+		},
+		{
+			name:        "clickhouse view uses backticks",
+			engine:      storepb.Engine_CLICKHOUSE,
 			metaType:    storepb.MetaType_VIEW,
 			resource:    &store.MetaRegistryResource{Metadata: &storepb.StoredMetadata{Type: &storepb.StoredMetadata_ViewMetadata{ViewMetadata: &storepb.ViewMetadata{Definition: "SELECT id FROM users"}}}},
 			wantDef:     "SELECT id FROM users",

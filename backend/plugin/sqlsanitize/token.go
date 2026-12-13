@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	omnich "github.com/bytebase/omni/clickhouse/parser"
 	omnidoris "github.com/bytebase/omni/doris/parser"
 	omnimssql "github.com/bytebase/omni/mssql/parser"
 	omnimysql "github.com/bytebase/omni/mysql/parser"
@@ -109,6 +110,22 @@ func tokenSpans(engine storepb.Engine, sql string) []span {
 			}
 			spans = append(spans, trimTrailingSpace(sql, span{t.Loc, t.End}))
 		}
+	// ClickHouse's lexer is not the MySQL family's: it reads `#` as a line comment, nests
+	// block comments, and spells a quoted identifier `"…"` or `` `…` `` where the MySQL
+	// family reads `"…"` as a string. Falling through to the MySQL lexer would therefore
+	// replace an identifier with `?` and hand back the tail of a nested comment, both of
+	// which are stored as if correct. It also reports its own lex errors, so a statement
+	// it could not finish is refused the way a StarRocks or Doris one is.
+	case storepb.Engine_CLICKHOUSE:
+		tokens, err := omnich.Tokenize(sql)
+		if err != nil {
+			return nil
+		}
+		for _, t := range tokens {
+			if t.End > t.Pos {
+				spans = append(spans, trimTrailingSpace(sql, span{t.Pos, t.End}))
+			}
+		}
 	default:
 		l := omnimysql.NewLexer(sql)
 		for i := 0; i <= len(sql); i++ {
@@ -136,17 +153,18 @@ func isPlaceholder(raw string) bool {
 // isLiteral decides from the token's raw source text alone. The rules it encodes:
 //
 //	'...'            string literal everywhere
-//	"..."            string in the MySQL family and StarRocks, quoted identifier in PostgreSQL
-//	                 and in T-SQL, whose connections default to QUOTED_IDENTIFIER ON
+//	"..."            string in the MySQL family and StarRocks, quoted identifier in PostgreSQL,
+//	                 T-SQL (whose connections default to QUOTED_IDENTIFIER ON) and ClickHouse
 //	[...]            quoted identifier: T-SQL hands it back whole, brackets included
-//	`...`            quoted identifier (MySQL family, StarRocks)
+//	`...`            quoted identifier (MySQL family, StarRocks, ClickHouse)
 //	#...             a temporary table's name in T-SQL, a line comment in the MySQL family
+//	                 and in ClickHouse
 //	123 / 1.5 / .5   numeric literal, including the leading-dot spelling
 //	$12.50 £10 €7     T-SQL money literals: a currency symbol and an optionally signed number
 //	$action           T-SQL pseudo-column, not a literal
 //	0x1f              T-SQL binary literal
 //	x'..' b'..'      prefixed literals: one lexer token that starts with a letter
-//	$$..$$ $tag$..$  PostgreSQL dollar-quoted string
+//	$$..$$ $tag$..$  PostgreSQL dollar-quoted string, and ClickHouse's raw string
 //	$1               PostgreSQL placeholder, not a literal
 //	?                the wire placeholder itself, left alone
 //	1_000 1a         DIGIT_IDENTIFIERs in the MySQL family and StarRocks, not numbers
@@ -163,7 +181,7 @@ func isLiteral(engine storepb.Engine, raw string) bool {
 	case '\'':
 		return true
 	case '"':
-		return engine != storepb.Engine_POSTGRES && engine != storepb.Engine_MSSQL
+		return engine != storepb.Engine_POSTGRES && engine != storepb.Engine_MSSQL && engine != storepb.Engine_CLICKHOUSE
 	case '[':
 		// A bracketed identifier, which is the only way T-SQL spells a name that holds a
 		// space or a reserved word. Its text can contain a quote — `[it's]` — so the
@@ -229,15 +247,15 @@ func tSQLMoneyLiteral(raw string) bool {
 // (StarRocks drops a stray `#` or backslash, as the engine does), and a MySQL executable
 // comment, whose `/*!` opener and `*/` closer are not tokens at all.
 //
-// `#` is a line comment only in the MySQL family. T-SQL starts a temporary table's name
-// with it, PostgreSQL uses it as an operator, and StarRocks and Doris drop it.
+// `#` is a line comment in the MySQL family and in ClickHouse. T-SQL starts a temporary
+// table's name with it, PostgreSQL uses it as an operator, and StarRocks and Doris drop it.
 func stripComments(engine storepb.Engine, gap string) (string, bool) {
 	var b strings.Builder
 	b.Grow(len(gap))
 	for i := 0; i < len(gap); {
 		switch {
 		case strings.HasPrefix(gap[i:], "--"),
-			mysqlFamily(engine) && strings.HasPrefix(gap[i:], "#"):
+			hashLineComment(engine) && strings.HasPrefix(gap[i:], "#"):
 			nl := strings.IndexByte(gap[i:], '\n')
 			if nl < 0 {
 				return b.String(), true
@@ -265,14 +283,23 @@ func stripComments(engine storepb.Engine, gap string) (string, bool) {
 
 // mysqlFamily reports the dialects whose statements the MySQL lexer tokenizes, which is
 // what tokenSpans falls back to: MySQL itself and the engines the product serves through
-// it.
+// it. ClickHouse is not one of them: it has its own lexer, which is why a missing branch
+// used to corrupt a `"…"` identifier rather than fail.
 func mysqlFamily(engine storepb.Engine) bool {
 	switch engine {
-	case storepb.Engine_POSTGRES, storepb.Engine_MSSQL, storepb.Engine_STARROCKS, storepb.Engine_DORIS:
+	case storepb.Engine_POSTGRES, storepb.Engine_MSSQL, storepb.Engine_STARROCKS, storepb.Engine_DORIS,
+		storepb.Engine_CLICKHOUSE:
 		return false
 	default:
 		return true
 	}
+}
+
+// hashLineComment reports the dialects whose lexer reads `#` as a line comment: the MySQL
+// family and ClickHouse. It is narrower than that pair's other shared behavior because
+// `/*!` is an executable comment in the MySQL family and an ordinary one in ClickHouse.
+func hashLineComment(engine storepb.Engine) bool {
+	return mysqlFamily(engine) || engine == storepb.Engine_CLICKHOUSE
 }
 
 // digitLeadingName reports the dialects whose lexer reads `1a` or `1_000` as one name
@@ -332,10 +359,10 @@ func isHexDigit(c byte) bool {
 }
 
 // blockCommentEnd returns the length of the block comment starting at s, or -1 when it is
-// never closed. PostgreSQL, T-SQL and Doris nest block comments, so stopping at the first
-// `*/` would leave the rest of the comment in the stored text. The MySQL family and StarRocks
-// do not nest: their lexers ended the comment at the first `*/`, so a gap between tokens
-// never holds a nested one.
+// never closed. PostgreSQL, T-SQL, Doris and ClickHouse nest block comments, so stopping at
+// the first `*/` would leave the rest of the comment in the stored text. The MySQL family
+// and StarRocks do not nest: their lexers ended the comment at the first `*/`, so a gap
+// between tokens never holds a nested one.
 func blockCommentEnd(s string) int {
 	depth := 0
 	for i := 0; i+1 < len(s); {

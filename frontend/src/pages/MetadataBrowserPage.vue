@@ -411,6 +411,7 @@ import {
 } from "@/types/proto-es/v1/database_service_pb";
 import type { Instance } from "@/types/proto-es/v1/instance_service_pb";
 import { isQualitySignalMetaType } from "@/utils/dataQualitySignal";
+import { isSchemaLessEngine } from "@/utils/engine";
 import { errorCode } from "@/utils/error";
 import { guidSegmentsToRouteParams, routeParamToGuid } from "@/utils/guid";
 import { lineageAssetView } from "@/utils/lineageAsset";
@@ -828,7 +829,7 @@ const pageDescription = computed(() => {
 
 /**
  * The type of the node this page shows below the root, used for the singular
- * badge next to its title. A MySQL-family instance has no schema segment in the
+ * badge next to its title. A schema-less instance has no schema segment in the
  * URL, so the third segment is already an object there and the badge is left off
  * rather than mislabelling a table as a schema.
  */
@@ -837,7 +838,7 @@ const levelMetaType = computed<MetaType | null>(() => {
   const depth = nodeSegments.value.length;
   if (depth === 1) return MetaType.INSTANCE;
   if (depth === 2) return MetaType.DATABASE;
-  if (depth === 3 && !isMySQLInstance.value) return MetaType.SCHEMA;
+  if (depth === 3 && !isSchemaLessInstance.value) return MetaType.SCHEMA;
   return null;
 });
 
@@ -867,7 +868,7 @@ function formatGuidLabel(guid: string): string {
 
 const guidSegments = computed(() => {
   if (!currentGuid.value) return [];
-  // keep empty string segment (MySQL empty schema)
+  // Keep the empty string segment a schema-less engine has in place of a schema.
   return currentGuid.value.split(";");
 });
 
@@ -889,7 +890,7 @@ const breadcrumbItems = computed(() => {
     ];
   }
 
-  // Hide MySQL empty schema segment from breadcrumb display, but keep
+  // Hide a schema-less engine's empty schema segment from breadcrumb display, but keep
   // navigation working by preserving original guid indices.
   const segments = guidSegments.value;
   if (segments.length === 0)
@@ -910,23 +911,17 @@ const breadcrumbItems = computed(() => {
     items[items.length - 1].label = leafName;
   }
 
-  if (!isMySQLInstance.value) return items;
+  if (!isSchemaLessInstance.value) return items;
 
-  // MySQL-family has no real schemas; the implicit empty schema should not be shown.
+  // A schema-less engine has no real schemas; the implicit empty schema should not be shown.
   // The schema position is index 2: instance;database;schema;...
   return items.filter((it) => !(it.guidIndex === 2 && it.label === ""));
 });
 
-const isMySQLInstance = computed(() => {
-  if (!currentInstanceEngine.value) return false;
-  return (
-    currentInstanceEngine.value === Engine.MYSQL ||
-    currentInstanceEngine.value === Engine.MARIADB ||
-    currentInstanceEngine.value === Engine.TIDB ||
-    currentInstanceEngine.value === Engine.STARROCKS ||
-    currentInstanceEngine.value === Engine.DORIS
-  );
-});
+/** A table there lives directly under its database, with no schema segment. */
+const isSchemaLessInstance = computed(() =>
+  isSchemaLessEngine(currentInstanceEngine.value ?? undefined)
+);
 
 const activeGroup = computed(() => {
   if (!activeMetaType.value) return null;
@@ -992,12 +987,12 @@ function showSearchSignal(result: MetadataChild): boolean {
 }
 
 function getEffectiveParentGuidForListing(): string {
-  // MySQL-family special case: objects are under an "empty schema".
+  // Schema-less special case: objects are under an "empty schema".
   // The backend expects the parent guid to include the trailing semicolon
   // (e.g. "instances/x;databases/y;") to list tables/views directly.
   const base = currentGuid.value;
   if (!base) return "";
-  if (!isMySQLInstance.value) return base;
+  if (!isSchemaLessInstance.value) return base;
   if (guidSegments.value.length === 2 && !base.endsWith(";")) {
     return `${base};`;
   }
@@ -1027,7 +1022,7 @@ async function fetchCurrentInstanceEngineIfNeeded() {
     const inst = await getInstance(`instances/${instanceIdFromGuid.value}`);
     currentInstanceEngine.value = inst.engine;
   } catch {
-    // Non-fatal: engine detection only affects MySQL empty schema handling.
+    // Non-fatal: engine detection only affects the empty schema handling.
   }
 }
 
@@ -1165,26 +1160,26 @@ function handleSelectMetadata(item: StoredMetadata, metaType: MetaType) {
   const name = getMetadataName(item);
   const newSegments = [...guidSegments.value];
 
-  // Preserve MySQL implicit empty schema segment.
-  const hadMySQLEmptySchema =
-    isMySQLInstance.value &&
+  // Preserve the implicit empty schema segment a schema-less engine has.
+  const hadEmptySchema =
+    isSchemaLessInstance.value &&
     guidSegments.value.length >= 3 &&
     guidSegments.value[2] === "";
 
-  // Normalize by trimming only trailing empties; for MySQL we re-add the implicit
-  // schema placeholder if it was part of the current guid.
+  // Normalize by trimming only trailing empties; re-add the implicit schema
+  // placeholder if it was part of the current guid.
   while (newSegments.length > 0 && newSegments[newSegments.length - 1] === "") {
     newSegments.pop();
   }
-  if (hadMySQLEmptySchema && newSegments.length === 2) {
+  if (hadEmptySchema && newSegments.length === 2) {
     newSegments.push("");
   }
 
-  // If we're at MySQL database-level (instance;database) but listing children of
+  // If we're at database level (instance;database) but listing children of
   // the implicit empty schema, we must include the empty schema segment in the URL
   // so subsequent navigation has a correct guid.
   if (
-    isMySQLInstance.value &&
+    isSchemaLessInstance.value &&
     guidSegments.value.length === 2 &&
     metaType !== MetaType.DATABASE
   ) {
@@ -1193,8 +1188,8 @@ function handleSelectMetadata(item: StoredMetadata, metaType: MetaType) {
 
   newSegments.push(name);
 
-  // MySQL special: when navigating from database -> children, add empty schema.
-  if (metaType === MetaType.DATABASE && isMySQLInstance.value) {
+  // Schema-less engines: when navigating from database -> children, add empty schema.
+  if (metaType === MetaType.DATABASE && isSchemaLessInstance.value) {
     newSegments.push("");
   }
 

@@ -8,6 +8,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 
+	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 )
 
@@ -322,4 +323,39 @@ func TestResolveObjectResolvesASchemaSegment(t *testing.T) {
 		ObjectRef{Instance: "prod", Database: "shop", Schema: "public", Name: "orders"}, v1pb.MetaType_TABLE)
 	require.NoError(t, err)
 	require.Equal(t, "1;shop;;public;orders", resolved.GUID)
+}
+
+// TestTwoLevelEnginesAddressDatabaseTable pins the addressing rule the explain tools' object
+// lookup depends on: an engine whose objects are database.table has a two-part name with no
+// schema, so reading it as schema.table builds a GUID no synced row holds. StarRocks, Doris
+// and ClickHouse were all missing from the list, and the lookup then failed with "no object
+// found" instead of naming a table that exists.
+func TestTwoLevelEnginesAddressDatabaseTable(t *testing.T) {
+	t.Parallel()
+
+	for _, engine := range []storepb.Engine{
+		storepb.Engine_MYSQL,
+		storepb.Engine_TIDB,
+		storepb.Engine_MARIADB,
+		storepb.Engine_OCEANBASE,
+		storepb.Engine_STARROCKS,
+		storepb.Engine_DORIS,
+		storepb.Engine_CLICKHOUSE,
+	} {
+		require.True(t, isMySQLEngine(engine), "%s addresses objects as database.table", engine)
+	}
+	for _, engine := range []storepb.Engine{
+		storepb.Engine_POSTGRES,
+		storepb.Engine_MSSQL,
+		storepb.Engine_ENGINE_UNSPECIFIED,
+	} {
+		require.False(t, isMySQLEngine(engine), "%s addresses objects as schema.table", engine)
+	}
+
+	// What the rule buys: a synced ClickHouse table lives at "<instance>;<database>;;<table>",
+	// so `db1.t` has to keep its first part as the database.
+	id := resolveObjectIdentifier("db1.t", "inst", isMySQLEngine(storepb.Engine_CLICKHOUSE))
+	require.Equal(t, "db1", id.Database)
+	require.Empty(t, id.Schema)
+	require.Equal(t, "t", id.Name)
 }

@@ -930,11 +930,14 @@ func validateCrossTableReference(target, reference ResolvedTarget, config *store
 }
 
 // isMySQLWireEngine reports whether the engine shares the MySQL naming convention
-// (one container, no schema segment).
+// (one container, no schema segment). ClickHouse belongs here for its naming even
+// though it speaks its own protocol: it addresses objects as database.table and
+// has no schema level.
 func isMySQLWireEngine(engine storepb.Engine) bool {
 	switch engine {
 	case storepb.Engine_MYSQL, storepb.Engine_TIDB, storepb.Engine_MARIADB,
-		storepb.Engine_OCEANBASE, storepb.Engine_STARROCKS, storepb.Engine_DORIS:
+		storepb.Engine_OCEANBASE, storepb.Engine_STARROCKS, storepb.Engine_DORIS,
+		storepb.Engine_CLICKHOUSE:
 		return true
 	default:
 		return false

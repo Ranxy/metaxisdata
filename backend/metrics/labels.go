@@ -30,6 +30,8 @@ func engineLabel(engine storepb.Engine) string {
 		return "starrocks"
 	case storepb.Engine_DORIS:
 		return "doris"
+	case storepb.Engine_CLICKHOUSE:
+		return "clickhouse"
 	default:
 		return "unknown"
 	}

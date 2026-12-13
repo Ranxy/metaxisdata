@@ -12,7 +12,11 @@ import (
 	"testing"
 	"time"
 
+	// Register the ClickHouse native driver for the ClickHouse source and its
+	// direct readiness, fixture and drop SQL.
+	_ "github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/docker/go-connections/nat"
+
 	// Register the MySQL driver for the MySQL-wire sources (MySQL, MariaDB,
 	// TiDB, StarRocks, Doris).
 	"github.com/go-sql-driver/mysql"
@@ -34,11 +38,16 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/test/integration/dockerutil"
 )
 
-// mssqlSAPassword is a test-only credential for the throwaway container. It is
-// not a secret and never reaches a deployment.
+// Test-only credentials for the throwaway containers. They are not secrets and
+// never reach a deployment.
 const (
 	mssqlSAUser     = "sa"
 	mssqlSAPassword = "Integration!Passw0rd"
+
+	// The ClickHouse image creates the default account and refuses a network
+	// login without a password.
+	clickhouseUser     = "default"
+	clickhousePassword = "Integration!Passw0rd"
 )
 
 // EngineSource is the source database one engine conformance scenario runs
@@ -74,6 +83,8 @@ func StartEngineSource(t *testing.T, engine storepb.Engine) EngineSource {
 		return startStarRocksSource(context.Background(), t)
 	case storepb.Engine_DORIS:
 		return startDorisSource(context.Background(), t)
+	case storepb.Engine_CLICKHOUSE:
+		return startClickHouseSource(context.Background(), t)
 	default:
 		t.Fatalf("engine %s has no standalone source starter", engine)
 		return EngineSource{}
@@ -369,6 +380,46 @@ func startDorisSource(ctx context.Context, t *testing.T) EngineSource {
 	return source
 }
 
+func startClickHouseSource(ctx context.Context, t *testing.T) EngineSource {
+	t.Helper()
+
+	source := EngineSource{
+		Engine:   storepb.Engine_CLICKHOUSE,
+		User:     getenvDefault(integrationClickHouseUserEnv, clickhouseUser),
+		Password: getenvDefault(integrationClickHousePasswordEnv, clickhousePassword),
+		Database: os.Getenv(integrationClickHouseDBEnv),
+	}
+	if host := os.Getenv(integrationClickHouseHostEnv); host != "" {
+		source.Host = host
+		source.Port = os.Getenv(integrationClickHousePortEnv)
+		requireEngineReady(ctx, t, source)
+		return source
+	}
+
+	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+		ContainerRequest: testcontainers.ContainerRequest{
+			Image:        clickhouseImage,
+			Env:          map[string]string{"CLICKHOUSE_PASSWORD": source.Password},
+			ExposedPorts: []string{"9000/tcp"},
+			// The native port accepts TCP before the server answers a query, so
+			// readiness runs one through the driver the source itself uses.
+			WaitingFor: wait.ForSQL("9000/tcp", "clickhouse", func(host string, port nat.Port) string {
+				return clickhouseDSN(host, port.Port(), "", source.User, source.Password)
+			}).WithStartupTimeout(180 * time.Second),
+		},
+		Started: true,
+	})
+	if err != nil {
+		skipOrFailContainerStart(t, "ClickHouse", err)
+	}
+	t.Cleanup(func() {
+		_ = container.Terminate(context.Background())
+	})
+	source.Host, source.Port = containerHostPort(ctx, t, container, "9000/tcp")
+	requireEngineReady(ctx, t, source)
+	return source
+}
+
 func containerHostPort(ctx context.Context, t *testing.T, container testcontainers.Container, port string) (string, string) {
 	t.Helper()
 
@@ -516,6 +567,13 @@ func (s EngineSource) Ping(ctx context.Context) error {
 		return err
 	}
 	defer db.Close()
+	// A native ClickHouse ping only proves the server answered the handshake, and
+	// the server accepts connections before it serves queries, so the readiness
+	// wait runs a real statement — the same thing the driver's own Ping does.
+	if s.Engine == storepb.Engine_CLICKHOUSE {
+		var one uint8
+		return db.QueryRowContext(ctx, "SELECT 1").Scan(&one)
+	}
 	return db.PingContext(ctx)
 }
 
@@ -563,7 +621,7 @@ func (s EngineSource) ExecStatements(ctx context.Context, database string, state
 func (s EngineSource) CreateDatabase(ctx context.Context, name string) error {
 	switch s.Engine {
 	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_TIDB,
-		storepb.Engine_STARROCKS, storepb.Engine_DORIS:
+		storepb.Engine_STARROCKS, storepb.Engine_DORIS, storepb.Engine_CLICKHOUSE:
 		return s.Exec(ctx, "", "CREATE DATABASE IF NOT EXISTS "+quoteMySQLIdentifier(name))
 	case storepb.Engine_POSTGRES:
 		return s.createPostgresDatabase(ctx, name)
@@ -619,7 +677,7 @@ func (s EngineSource) createMSSQLDatabase(ctx context.Context, name string) erro
 func (s EngineSource) DropDatabase(ctx context.Context, name string) error {
 	switch s.Engine {
 	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_TIDB,
-		storepb.Engine_STARROCKS, storepb.Engine_DORIS:
+		storepb.Engine_STARROCKS, storepb.Engine_DORIS, storepb.Engine_CLICKHOUSE:
 		return s.Exec(ctx, "", "DROP DATABASE IF EXISTS "+quoteMySQLIdentifier(name))
 	case storepb.Engine_POSTGRES:
 		return s.dropPostgresDatabase(ctx, name)
@@ -697,9 +755,26 @@ func (s EngineSource) open(database string) (*sql.DB, error) {
 		return sql.Open("mysql", config.FormatDSN())
 	case storepb.Engine_POSTGRES:
 		return sql.Open("pgx", s.postgresSourceDSN(database))
+	case storepb.Engine_CLICKHOUSE:
+		return sql.Open("clickhouse", clickhouseDSN(s.Host, s.Port, database, s.User, s.Password))
 	default:
 		return nil, errors.Errorf("engine %s has no standalone source connection", s.Engine)
 	}
+}
+
+// clickhouseDSN builds the native-protocol DSN for a ClickHouse source. ClickHouse
+// has no schema level, so the database is the path segment; an empty one leaves
+// the server's default database.
+func clickhouseDSN(host, port, database, user, password string) string {
+	u := url.URL{
+		Scheme: "clickhouse",
+		User:   url.UserPassword(user, password),
+		Host:   net.JoinHostPort(host, port),
+	}
+	if database != "" {
+		u.Path = "/" + database
+	}
+	return u.String()
 }
 
 // postgresSourceDSN builds a DSN from this source's own credentials. The

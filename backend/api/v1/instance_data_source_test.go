@@ -198,14 +198,15 @@ func TestIsSupportedStoreEngine(t *testing.T) {
 	t.Parallel()
 
 	supported := map[storepb.Engine]bool{
-		storepb.Engine_MYSQL:     true,
-		storepb.Engine_POSTGRES:  true,
-		storepb.Engine_TIDB:      true,
-		storepb.Engine_MARIADB:   true,
-		storepb.Engine_OCEANBASE: true,
-		storepb.Engine_STARROCKS: true,
-		storepb.Engine_DORIS:     true,
-		storepb.Engine_MSSQL:     true,
+		storepb.Engine_MYSQL:      true,
+		storepb.Engine_POSTGRES:   true,
+		storepb.Engine_TIDB:       true,
+		storepb.Engine_MARIADB:    true,
+		storepb.Engine_OCEANBASE:  true,
+		storepb.Engine_STARROCKS:  true,
+		storepb.Engine_DORIS:      true,
+		storepb.Engine_MSSQL:      true,
+		storepb.Engine_CLICKHOUSE: true,
 	}
 	for number, name := range storepb.Engine_name {
 		engine := storepb.Engine(number)

@@ -106,6 +106,8 @@ func stringCapabilities(engine storepb.Engine, name string) columnCapabilities {
 		return starrocksStringCapabilities(name)
 	case storepb.Engine_DORIS:
 		return dorisStringCapabilities(name)
+	case storepb.Engine_CLICKHOUSE:
+		return clickhouseStringCapabilities(name)
 	default:
 		// An engine without a dialect is refused before a rule compiles.
 		return columnCapabilities{}
@@ -440,6 +442,46 @@ var dorisTypeCapabilities = map[string]columnCapabilities{
 	"char": textCapabilities, "varchar": textCapabilities, "string": textCapabilities,
 	"text": textCapabilities,
 	"json": {grouping: true, regex: true, length: true},
+}
+
+// clickhouseStringCapabilities decides one ClickHouse type that classified as a
+// string.
+//
+// The table is measured rather than assumed, and the two text operators are not
+// interchangeable: an Enum8 takes match() but length() reports
+// ILLEGAL_TYPE_OF_ARGUMENT on it, and UUID/IPv4/IPv6 take neither. An array's
+// length() is its element count, so it must never stand in for a character
+// length. A type this build does not know gets no operators at all, because a
+// wrong guess fails the whole statement.
+func clickhouseStringCapabilities(raw string) columnCapabilities {
+	switch columnTypeBaseName(clickhouseUnwrapType(raw)) {
+	case "string", "fixedstring":
+		return textCapabilities
+	case "enum8", "enum16":
+		return columnCapabilities{
+			comparison: true, grouping: true, countDistinct: true,
+			regex: true, extrema: true, orderable: true, valueComparison: true, text: true,
+		}
+	case "array", "map":
+		// Grouping and COUNT(DISTINCT) work, but a scalar literal cannot be bound
+		// to either, so no equality, range or text rule applies.
+		return columnCapabilities{grouping: true, countDistinct: true}
+	case "tuple":
+		return columnCapabilities{comparison: true, grouping: true, countDistinct: true}
+	case "aggregatefunction":
+		// An aggregate state groups and counts distinctly, but it is not
+		// comparable and has no MIN/MAX.
+		return columnCapabilities{grouping: true, countDistinct: true}
+	case "uuid", "ipv4", "ipv6":
+		// Ordered and groupable, but neither match() nor length() accepts them.
+		return columnCapabilities{
+			comparison: true, grouping: true, countDistinct: true,
+			extrema: true, orderable: true, valueComparison: true,
+		}
+	default:
+		// JSON, and any type this build does not recognize: no operators.
+		return columnCapabilities{}
+	}
 }
 
 // requireRegexColumn resolves a column and requires regular-expression support.

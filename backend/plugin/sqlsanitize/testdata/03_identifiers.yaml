@@ -64,7 +64,11 @@ cases:
     text: SELECT t.a,b FROM t
     canonical: SELECT t . a , b FROM t
 
+  # An unquoted name in ClickHouse is ASCII — its lexer spells identifiers `a-z`, `A-Z`, `_`,
+  # digits — so this statement only lexes for the other engines; ClickHouse's own form of it
+  # is in 08_refusals.yaml.
   - name: a non-ascii identifier
+    engine: [mysql, postgres, mssql, starrocks, doris]
     sql: SELECT 名前 FROM t
     text: SELECT 名前 FROM t
     canonical: SELECT 名前 FROM t

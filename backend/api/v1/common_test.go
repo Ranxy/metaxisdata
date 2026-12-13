@@ -85,6 +85,7 @@ func TestConvertEngineRoundTrip(t *testing.T) {
 		storepb.Engine_OCEANBASE,
 		storepb.Engine_STARROCKS,
 		storepb.Engine_DORIS,
+		storepb.Engine_CLICKHOUSE,
 	} {
 		require.Equal(t, engine, convertEngine(convertToEngine(engine)))
 	}

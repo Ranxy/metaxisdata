@@ -313,10 +313,6 @@ func regexSamplePlan(input CompileInput) (rowSamplePlan, error) {
 	if err != nil {
 		return rowSamplePlan{}, err
 	}
-	operator, err := compileRegexNotMatch(input.Dialect)
-	if err != nil {
-		return rowSamplePlan{}, err
-	}
 	relation, where, filterArgs, err := scanRelation(input)
 	if err != nil {
 		return rowSamplePlan{}, err
@@ -327,7 +323,11 @@ func regexSamplePlan(input CompileInput) (rowSamplePlan, error) {
 		relation: relation, where: where, filterArgs: filterArgs,
 		columns: sampleColumns(input.Target, column.Name),
 		predicate: func(args *sampleArgs) (string, error) {
-			return qualified + " IS NULL OR " + qualified + " " + operator + " " + args.add(pattern), nil
+			notMatch, err := compileRegexNotMatchPredicate(input.Dialect, qualified, args.add(pattern))
+			if err != nil {
+				return "", err
+			}
+			return qualified + " IS NULL OR " + notMatch, nil
 		},
 	}, nil
 }

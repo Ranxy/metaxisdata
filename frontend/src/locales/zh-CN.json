@@ -2465,7 +2465,7 @@
     "passwordPlaceholder": "数据库密码",
     "passwordRequired": "密码不能为空",
     "port": "端口",
-    "portPlaceholder": "例如：3306 或 5432",
+    "portPlaceholder": "例如：3306、5432 或 9000",
     "portRequired": "端口不能为空",
     "readOnlyDataSources": "只读数据源（可选）",
     "readOnlyNode": "只读节点",

@@ -11,14 +11,16 @@
       @update:model-value="(value) => (config.aggregateColumn = String(value))"
     />
     <div class="flex flex-col gap-1.5">
-      <Label>{{ t("dataQuality.editor.aggregateFunction") }}</Label>
+      <Label for="dq-config-aggregate-function">
+        {{ t("dataQuality.editor.aggregateFunction") }}
+      </Label>
       <Select v-model="aggregateFunctionModel">
-        <SelectTrigger>
+        <SelectTrigger id="dq-config-aggregate-function">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
           <SelectItem
-            v-for="fn in AGGREGATE_FUNCTIONS"
+            v-for="fn in aggregateFunctions"
             :key="fn"
             :value="String(fn)"
           >
@@ -91,10 +93,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import type { Engine } from "@/types/proto-es/v1/common_pb";
 import { QualityAggregateFunction } from "@/types/proto-es/v1/data_quality_service_pb";
 import { qualityAggregateFunctionKey } from "@/utils/dataQuality";
 import {
-  AGGREGATE_FUNCTIONS,
+  aggregateFunctionsFor,
   type RuleConfigForm,
 } from "@/utils/dataQualityForm";
 import CheckboxField from "../CheckboxField.vue";
@@ -105,13 +108,19 @@ import {
   requiredFor,
 } from "./ruleConfigField";
 
-withDefaults(defineProps<RuleConfigSectionProps>(), {
-  columnDetails: () => [],
-  fieldErrors: () => ({}),
-});
+const props = withDefaults(
+  defineProps<RuleConfigSectionProps & { engine?: Engine }>(),
+  {
+    columnDetails: () => [],
+    fieldErrors: () => ({}),
+  }
+);
 
 const config = defineModel<RuleConfigForm>({ required: true });
 const { t } = useI18n();
+
+/** A percentile is offered only where the engine's aggregate can compute one. */
+const aggregateFunctions = computed(() => aggregateFunctionsFor(props.engine));
 
 const aggregateFunctionModel = computed({
   get: () =>

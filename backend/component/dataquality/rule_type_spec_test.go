@@ -344,6 +344,7 @@ func TestRuleTypeSpecSupportedMatrix(t *testing.T) {
 		storepb.Engine_MSSQL,
 		storepb.Engine_STARROCKS,
 		storepb.Engine_DORIS,
+		storepb.Engine_CLICKHOUSE,
 	}
 	for _, spec := range ruleTypeSpecs {
 		for _, engine := range engines {

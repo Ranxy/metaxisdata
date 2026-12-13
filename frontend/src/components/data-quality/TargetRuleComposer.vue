@@ -383,6 +383,7 @@
                 v-model:baseline="form.baseline"
                 :rule-type="form.ruleType"
                 :column-details="columns"
+                :engine="engine"
               />
               <!-- Editing an existing check only: a new one has no history to
                    derive a threshold from. -->
