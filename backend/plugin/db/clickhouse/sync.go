@@ -3,8 +3,10 @@ package clickhouse
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 	"strings"
 
+	"github.com/Ranxy/metaxisdata/backend/common/log"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/plugin/db"
 	"github.com/Ranxy/metaxisdata/backend/plugin/db/util"
@@ -166,6 +168,81 @@ func newColumnMetadata(name string, position int32, defaultExpression sql.NullSt
 	return column
 }
 
+// syncIndexes reads the data-skipping indexes of every table in the database.
+//
+// A MergeTree table's only index is a data-skipping index; its `ORDER BY`/`PRIMARY KEY` is
+// the sorting key, which the table already carries as such. One query covers the whole
+// database, so a table with several indexes costs no extra round trip.
+func (d *Driver) syncIndexes(ctx context.Context) (map[string][]*storepb.IndexMetadata, error) {
+	const query = `
+		SELECT table, name, expr, type
+		FROM system.data_skipping_indices
+		WHERE database = ?
+		ORDER BY table, name`
+	rows, err := d.db.QueryContext(ctx, query, d.databaseName)
+	if err != nil {
+		return nil, util.FormatErrorWithQuery(err, query)
+	}
+	defer rows.Close()
+
+	indexes := make(map[string][]*storepb.IndexMetadata)
+	for rows.Next() {
+		var table, name, expr, indexType string
+		if err := rows.Scan(&table, &name, &expr, &indexType); err != nil {
+			return nil, err
+		}
+		// `expr` is the index's definition, which may name a column or an arbitrary
+		// expression, so it is stored the way an index's expressions are.
+		indexes[table] = append(indexes[table], &storepb.IndexMetadata{
+			Name:        sanitizeNUL(name),
+			Expressions: []string{sanitizeNUL(expr)},
+			Type:        sanitizeNUL(indexType),
+		})
+	}
+	return indexes, rows.Err()
+}
+
+// syncPartitions reads the partitions that currently hold rows.
+//
+// A partition exists only once something has been written to it, so a table that is empty
+// or was just created legitimately reports none. Reading system.parts needs a system-table
+// grant a hardened deployment may withhold, so a refused read leaves the partitions empty
+// rather than failing the sync: the partition list is an addition to the metadata, and
+// losing it must not cost the tables themselves.
+func (d *Driver) syncPartitions(ctx context.Context) map[string][]*storepb.TablePartitionMetadata {
+	const query = `
+		SELECT table, partition
+		FROM system.parts
+		WHERE database = ? AND active
+		GROUP BY table, partition
+		ORDER BY table, partition`
+	rows, err := d.db.QueryContext(ctx, query, d.databaseName)
+	if err != nil {
+		slog.Debug("failed to read the table partitions",
+			slog.String("database", d.databaseName), log.WithError(err))
+		return nil
+	}
+	defer rows.Close()
+
+	partitions := make(map[string][]*storepb.TablePartitionMetadata)
+	for rows.Next() {
+		var table, partition string
+		if err := rows.Scan(&table, &partition); err != nil {
+			slog.Debug("failed to read a table partition",
+				slog.String("database", d.databaseName), log.WithError(err))
+			return partitions
+		}
+		partitions[table] = append(partitions[table], &storepb.TablePartitionMetadata{
+			Name: sanitizeNUL(partition),
+		})
+	}
+	if err := rows.Err(); err != nil {
+		slog.Debug("stopped reading the table partitions",
+			slog.String("database", d.databaseName), log.WithError(err))
+	}
+	return partitions
+}
+
 // syncObjects reads every object of the database and files it under the field its
 // engine belongs to.
 func (d *Driver) syncObjects(ctx context.Context, schemaMetadata *storepb.SchemaMetadata, columns map[string][]*storepb.ColumnMetadata) error {
@@ -185,6 +262,12 @@ func (d *Driver) syncObjects(ctx context.Context, schemaMetadata *storepb.Schema
 		FROM system.tables
 		WHERE database = ? AND is_temporary = 0 AND NOT startsWith(name, '.inner_id.')
 		ORDER BY name`
+	indexes, err := d.syncIndexes(ctx)
+	if err != nil {
+		return err
+	}
+	partitions := d.syncPartitions(ctx)
+
 	rows, err := d.db.QueryContext(ctx, query, d.databaseName)
 	if err != nil {
 		return util.FormatErrorWithQuery(err, query)
@@ -226,6 +309,8 @@ func (d *Driver) syncObjects(ctx context.Context, schemaMetadata *storepb.Schema
 				Name:        name,
 				Engine:      sanitizeNUL(engine),
 				SortingKeys: splitKeyExpressions(sanitizeNUL(sortingKey)),
+				Indexes:     indexes[name],
+				Partitions:  partitions[name],
 				Comment:     sanitizeNUL(comment),
 				Columns:     objectColumns,
 			}
