@@ -408,3 +408,23 @@ The Doris analyzer's recovery rewrites were written for the shapes above, and th
 - **The sanitizer's placeholders now take the type each grammar requires.** A `LIMIT`/`OFFSET` and a StarRocks `QUALIFY` comparison take an integer, so a placeholder there becomes `0` rather than a quoted literal — the new grammars reject a string, and the engines answer 1064 for one. That also fixes statements the old pin stored under a wrong form: a digit-led name in the MySQL family and StarRocks (`1_000`) is one token, MySQL's `||` is one operator, and a Doris block comment nests. Because the canonical text changes for statements already stored, `sqlsanitize.Version` moved from 1 to 2, which is what the constant's own contract requires once a deployment holds rows (v0.1.1 was the first release to carry this package).
 - **Stored lineage is recomputed because `lineage.AnalyzerVersion` moved from 1 to 3** — once for this pin, and once for the lineage the recovery layer below restores. The runner re-analyzes an object whose stored version differs from the build's, which is how the output changes above reach a deployment that already holds lineage; the metadata hash alone would keep the version 1 result for every definition whose SQL did not change. Re-analysis of the whole e2e chain under this pin reproduced the version 1 graph on every object except the MSSQL view whose body the old pin refused, which now yields its three columns (14.2); the rest of the table- and column-level output is identical.
 - **The sanitizer refuses a byte it cannot classify** instead of copying it into the stored text. A StarRocks statement with a stray `#` or backslash outside a string or comment is refused, where the engine drops the byte and runs the statement: the old pin stored `SELECT a FROM t` for `SELECT a FROM t # hidden`, a statement the engine never ran. MySQL executable comments are still refused, now for a stated reason rather than because the lexer reported an error.
+
+## 15. ClickHouse parser: two shapes the server runs and the grammar refuses
+
+Found while adding the ClickHouse dialect. Both were executed on the pinned
+`clickhouse/clickhouse-server:26.3.77.6` container the dialect targets, not on the release the
+grammar names.
+
+- **A `$` inside an identifier is refused by the lexer, and the server accepts it.**
+  `SELECT a$b FROM t` and `SELECT 1 AS a$b` run and answer a column named `a$b`, while
+  `clickhouse/parser.Tokenize` stops with `unexpected '$'`. The sanitizer therefore refuses the
+  statement (`ErrUnlexable`, never stored) rather than corrupting it, which is the safe half of
+  the contract; the cost is that an application statement using such a name is not recorded at
+  all. Nothing in this repository should try to lex it — the root cause is the tokenizer.
+- **A view's column list must carry a type per entry.** `CREATE VIEW v (a, b) AS SELECT x, y FROM t`
+  is accepted by the server, which renames the body's output columns by position, while
+  `clickhouse/parser` answers `expected identifier, got ","` — its column-definition rule always
+  expects a type. The dialect recovers the bare form by blanking the list and applying its names
+  by position (see [omni-grammar-support.md](omni-grammar-support.md)); the stored form the server
+  writes back carries both lists (`(a UInt64, b Int64) (a, b)`), which the same rewrite reduces to
+  the typed list the grammar reads.
