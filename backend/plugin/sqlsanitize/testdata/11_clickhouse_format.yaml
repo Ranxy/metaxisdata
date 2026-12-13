@@ -1,0 +1,100 @@
+name: ClickHouseFormatData
+# A ClickHouse INSERT may state its rows after a format name instead of in a VALUES list, and
+# the tail is then data in that format's own syntax rather than expressions. The ClickHouse
+# lexer reads those bytes as ordinary tokens — a double-quoted JSON value is a quoted
+# identifier there, a CSV field is a name or a number — so the token rules would copy the
+# values through. The whole tail becomes one placeholder instead, because no token ends it:
+# a `;` inside CSV data belongs to the data.
+#
+# Values is the one format whose tail is SQL, and it keeps the token rules. Analyzable puts
+# its neutral literal where the block was — `INSERT INTO t FORMAT CSV '?'` — which no
+# grammar takes, so analysis of such a statement fails and is reported rather than guessed
+# at.
+cases:
+  - name: a json each row block
+    engine: clickhouse
+    sql: 'INSERT INTO t FORMAT JSONEachRow {"name":"alice","age":30}'
+    text: INSERT INTO t FORMAT JSONEachRow ?
+    canonical: INSERT INTO t FORMAT JSONEachRow ?
+    analyzable: INSERT INTO t FORMAT JSONEachRow '?'
+
+  # Same statement, other values: both canonical forms are written here identically, so the
+  # two fingerprints are one row.
+  - name: a json each row block holding other values
+    engine: clickhouse
+    sql: 'INSERT INTO t FORMAT JSONEachRow {"name":"bob","age":31}'
+    text: INSERT INTO t FORMAT JSONEachRow ?
+    canonical: INSERT INTO t FORMAT JSONEachRow ?
+
+  - name: a csv block whose field holds a comma
+    engine: clickhouse
+    sql: |-
+      INSERT INTO t FORMAT CSV
+      "x,y",1
+    text: |-
+      INSERT INTO t FORMAT CSV
+      ?
+    canonical: INSERT INTO t FORMAT CSV ?
+
+  # The semicolon is data, not a statement boundary: the package is handed one statement.
+  - name: a csv block holding a semicolon
+    engine: clickhouse
+    sql: |-
+      INSERT INTO t FORMAT CSV
+      1,2;3,4
+    text: |-
+      INSERT INTO t FORMAT CSV
+      ?
+    canonical: INSERT INTO t FORMAT CSV ?
+
+  - name: a tsv block of bare words
+    engine: clickhouse
+    sql: "INSERT INTO t FORMAT TSV\nfoo\tbar"
+    text: "INSERT INTO t FORMAT TSV\n?"
+    canonical: INSERT INTO t FORMAT TSV ?
+
+  # The block keeps the line break that separated it from the format name; with no separator
+  # at all, one space keeps the placeholder from fusing with the name.
+  - name: a block written against the format name
+    engine: clickhouse
+    sql: 'INSERT INTO t FORMAT JSONEachRow{"a":"b"}'
+    text: INSERT INTO t FORMAT JSONEachRow ?
+    canonical: INSERT INTO t FORMAT JSONEachRow ?
+
+  - name: a block for an insert into a table function
+    engine: clickhouse
+    sql: |-
+      INSERT INTO FUNCTION remote('h', db.t) FORMAT JSONEachRow {"a":"b"}
+    text: INSERT INTO FUNCTION remote(?, db.t) FORMAT JSONEachRow ?
+    canonical: INSERT INTO FUNCTION remote ( ? , db . t ) FORMAT JSONEachRow ?
+
+  # The keyword is matched case-insensitively and copied verbatim, as N3 requires.
+  - name: a lowercase format keyword
+    engine: clickhouse
+    sql: "INSERT INTO t format CSV\n1,2"
+    text: "INSERT INTO t format CSV\n?"
+    canonical: INSERT INTO t format CSV ?
+
+  - name: a values block keeps the expression list
+    engine: clickhouse
+    sql: INSERT INTO t FORMAT Values (1, 'a')
+    text: INSERT INTO t FORMAT Values (?, ?)
+    canonical: INSERT INTO t FORMAT Values ( ? , ? )
+
+  - name: a format name with no block
+    engine: clickhouse
+    sql: INSERT INTO t FORMAT CSV
+    text: INSERT INTO t FORMAT CSV
+    canonical: INSERT INTO t FORMAT CSV
+
+  # FORMAT is not reserved, so both of these name a column and carry no data block.
+  - name: an insert that selects a format column
+    engine: clickhouse
+    sql: INSERT INTO t SELECT format FROM s
+    text: INSERT INTO t SELECT format FROM s
+    canonical: INSERT INTO t SELECT format FROM s
+
+  - name: a select naming a format column
+    sql: SELECT format FROM t
+    text: SELECT format FROM t
+    canonical: SELECT format FROM t

@@ -287,6 +287,25 @@ func TestFingerprintIgnoresWhitespace(t *testing.T) {
 	require.Equal(t, tight.Canonical, loose.Canonical)
 }
 
+// TestSanitizeFingerprintIgnoresAClickHouseFormatBlock pins the two things a report of one
+// statement with other rows must not change: the stored text keeps no value, and the
+// fingerprint is the same. Before the data block was replaced as a whole, the ClickHouse
+// lexer read a JSON string value as a quoted identifier, so `alice` was copied into the
+// stored text and every value produced a fingerprint of its own.
+func TestSanitizeFingerprintIgnoresAClickHouseFormatBlock(t *testing.T) {
+	t.Parallel()
+
+	first, err := Sanitize(storepb.Engine_CLICKHOUSE, `INSERT INTO t FORMAT JSONEachRow {"name":"alice","age":30}`)
+	require.NoError(t, err)
+	second, err := Sanitize(storepb.Engine_CLICKHOUSE, `INSERT INTO t FORMAT JSONEachRow {"name":"bob","age":31}`)
+	require.NoError(t, err)
+
+	require.NotContains(t, first.Text, "alice")
+	require.NotContains(t, first.Text, "30")
+	require.Equal(t, first.Text, second.Text)
+	require.Equal(t, first.Fingerprint, second.Fingerprint)
+}
+
 // TestAnalyzableGivesATypeLengthAnInteger pins a position that is part of a type rather
 // than a value. `nvarchar(50)` and `decimal(18,2)` take an integer, and a string there is
 // a syntax error on every dialect, so a type's parentheses were a position where
