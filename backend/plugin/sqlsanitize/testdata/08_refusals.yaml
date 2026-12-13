@@ -90,6 +90,16 @@ cases:
     sql: SELECT 'unterminated
     expect_error: true
 
+  # A ClickHouse data block is recovered only from the tokens before it, so the head has to be
+  # readable. Here the lexer stops on a table name it cannot spell, and no clause is reachable
+  # past that byte: the block must not be replaced by skipping bytes no rule inspected.
+  - name: an unreadable head before a clickhouse data block
+    engine: clickhouse
+    sql: |-
+      INSERT INTO 名前 FORMAT CSV
+      1,2
+    expect_error: true
+
   # The ClickHouse lexer spells an unquoted name in ASCII, and the server agrees: it answers
   # `Unrecognized token` for the first character here. So the name is a character no rule
   # accepts and the statement is refused. 03_identifiers.yaml pins the lexers that do read it

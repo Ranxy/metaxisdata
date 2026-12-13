@@ -21,8 +21,15 @@
 // format's own syntax rather than as expressions. N1 covers that block as a whole — it
 // becomes one placeholder — because no token rule can read a value in it: a JSON string is
 // a quoted name to that lexer, and a CSV field or a TSV word is a name or a number.
-// `FORMAT Values` is the exception, its block being the values list the token rules already
-// rewrite.
+//
+// The block is replaced even when the lexer stops inside it, which a payload that is not
+// SQL can make it do: the tokens before the block are real, so the boundary is found among
+// them and every byte after it is replaced without being read. `FORMAT Values` is the one
+// block the token rules rewrite, and only in its unquoted spelling; a quoted name is read
+// as a data block, which loses the list's arity rather than a value. Every other block is
+// stored as that one placeholder, which Analyzable turns into the neutral literal;
+// ClickHouse's grammar reads a token there as the block's raw data, so the statement still
+// parses and is stored, with no source column recorded for the rows it carries.
 //
 // Any later change to these rules must bump Version, so that a deployment can tell
 // which rows were fingerprinted under which rules.
@@ -109,10 +116,6 @@ func Sanitize(engine storepb.Engine, sql string) (Statement, error) {
 	if !utf8.ValidString(sql) {
 		return Statement{}, ErrUnlexable
 	}
-	spans := tokenSpans(engine, sql)
-	if len(spans) == 0 {
-		return Statement{}, ErrUnlexable
-	}
 	// Only the bytes inside a token are ever inspected: a statement is stored as its tokens
 	// plus the whitespace and comments between them. Anything else a lexer hands back — a
 	// tail it abandoned (an unterminated string in PostgreSQL is not a token at all, and
@@ -122,7 +125,15 @@ func Sanitize(engine storepb.Engine, sql string) (Statement, error) {
 	//
 	// A ClickHouse data block is not SQL, so it cannot go through the token rules at all;
 	// what precedes it is rewritten normally and the block is then replaced as one span.
-	dataStart, tokensBefore := clickHouseFormatData(engine, sql, spans)
+	// The lexer may stop inside that block, which is why a statement it could not finish is
+	// sanitizable when the bytes up to the block were read.
+	spans := tokenSpans(engine, sql)
+	var dataStart, tokensBefore int
+	if len(spans) > 0 {
+		dataStart, tokensBefore = clickHouseFormatData(engine, sql, spans)
+	} else if spans, dataStart, tokensBefore = clickHouseFormatDataAfterStop(engine, sql); len(spans) == 0 {
+		return Statement{}, ErrUnlexable
+	}
 	var text string
 	var ok bool
 	if dataStart < 0 {
@@ -338,18 +349,23 @@ func rewriteLiterals(engine storepb.Engine, sql string, spans []span) (string, b
 // ends it (a `;` inside CSV data belongs to the data), so the rest of the statement is the
 // block.
 //
-// Analyzable then puts its neutral literal where the block was, and no grammar takes a
-// literal there: analysis of such a statement fails and is reported as not modelled. That
-// failure is the honest outcome; inventing a block the application never sent would not be.
+// Only an INSERT carries a data block. ClickHouse also accepts a WITH prefix in front of the
+// INSERT — `WITH 1 AS x INSERT INTO t FORMAT …` — so the statement's head is either INSERT
+// or that prefix, and a query body before the INSERT means the statement is a read whose
+// `format` names a column.
+//
+// Analyzable puts its neutral literal where the block was. ClickHouse's grammar takes a
+// token after the format name as the block's raw data rather than as an expression, so such
+// a statement parses and is stored, and the analysis records no source column for the rows
+// the block carries: they came from a payload, not from a column.
 func clickHouseFormatData(engine storepb.Engine, sql string, spans []span) (int, int) {
 	if engine != storepb.Engine_CLICKHOUSE {
 		return -1, 0
 	}
-	// Only an INSERT carries a data block; in a query body a `format` is an ordinary name.
-	if !strings.EqualFold(sql[spans[0].loc:spans[0].end], "INSERT") {
-		return -1, 0
-	}
 	depth := 0
+	// writing is set once the statement's own INSERT has been read. Before that, only a
+	// leading WITH prefix may precede it.
+	writing := false
 	for i, s := range spans {
 		raw := sql[s.loc:s.end]
 		// The parentheses matter only for the depth: a FORMAT inside one is an argument, not
@@ -365,6 +381,25 @@ func clickHouseFormatData(engine storepb.Engine, sql string, spans []span) (int,
 		if depth != 0 {
 			continue
 		}
+		if !writing {
+			switch {
+			case i == 0 && strings.EqualFold(raw, "WITH"):
+				// A WITH prefix: its bindings are expressions, and one of them may be named
+				// `format` without opening a data block.
+				continue
+			case strings.EqualFold(raw, "INSERT"):
+				writing = true
+				continue
+			case i == 0:
+				// The statement's first word is neither INSERT nor a WITH prefix.
+				return -1, 0
+			case queryBodyKeyword(raw):
+				// A query body before the INSERT: `WITH … SELECT` reads, it does not write.
+				return -1, 0
+			default:
+				continue
+			}
+		}
 		// A query body makes this the INSERT … SELECT form, where a `format` after SELECT is
 		// a column name and the statement has no data block at all.
 		if queryBodyKeyword(raw) {
@@ -373,21 +408,53 @@ func clickHouseFormatData(engine storepb.Engine, sql string, spans []span) (int,
 		if !strings.EqualFold(raw, "FORMAT") {
 			continue
 		}
+		// A `format` with no name after it, or followed by something that cannot be a name,
+		// is a table or a column named `format` rather than the clause, so the scan keeps
+		// looking: `INSERT INTO format (a) FORMAT CSV` is a real statement, and cutting it at
+		// the first `format` would leave its data block to the token rules.
 		if i+1 == len(spans) {
-			return -1, 0
+			continue
 		}
 		name := sql[spans[i+1].loc:spans[i+1].end]
-		if !formatName(engine, name) {
-			return -1, 0
+		// A format is never named FORMAT, so a name spelled that way is the keyword itself,
+		// read after a table or column called `format`.
+		if strings.EqualFold(name, "FORMAT") || !formatName(engine, name) {
+			continue
 		}
 		// Values is the one format whose block is SQL: a values list, which the token rules
-		// already rewrite, and whose shape is part of the statement's identity.
+		// already rewrite, and whose shape is part of the statement's identity. Only the
+		// unquoted spelling reaches this test, so a quoted `Values` is replaced as a data
+		// block: the server runs that body as SQL expressions, and the placeholder costs the
+		// list's arity rather than a value.
 		if strings.EqualFold(name, "values") {
 			return -1, 0
 		}
 		return spans[i+1].end, i + 2
 	}
 	return -1, 0
+}
+
+// clickHouseFormatDataAfterStop recovers the data block of a ClickHouse statement the lexer
+// could not read to its end.
+//
+// A data block is written in another format, so the byte the lexer stopped on is very often
+// inside it — a CSV field with an apostrophe, a non-ASCII value, a binary payload. The tokens
+// before the block are real, so the same rule that locates the block in a fully read
+// statement locates it here, and the block has to begin before the byte the lexer stopped on:
+// a statement whose own head could not be read has no boundary to trust and is refused.
+func clickHouseFormatDataAfterStop(engine storepb.Engine, sql string) ([]span, int, int) {
+	if engine != storepb.Engine_CLICKHOUSE {
+		return nil, 0, 0
+	}
+	spans, stopped := clickHouseTokenSpans(sql)
+	if stopped < 0 || len(spans) == 0 {
+		return nil, 0, 0
+	}
+	dataStart, tokensBefore := clickHouseFormatData(engine, sql, spans)
+	if dataStart < 0 || dataStart > stopped {
+		return nil, 0, 0
+	}
+	return spans[:tokensBefore], dataStart, tokensBefore
 }
 
 // formatName reports a token that can name an inline data format. ClickHouse spells one as

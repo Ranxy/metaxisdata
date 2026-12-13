@@ -295,15 +295,53 @@ func TestFingerprintIgnoresWhitespace(t *testing.T) {
 func TestSanitizeFingerprintIgnoresAClickHouseFormatBlock(t *testing.T) {
 	t.Parallel()
 
-	first, err := Sanitize(storepb.Engine_CLICKHOUSE, `INSERT INTO t FORMAT JSONEachRow {"name":"alice","age":30}`)
-	require.NoError(t, err)
-	second, err := Sanitize(storepb.Engine_CLICKHOUSE, `INSERT INTO t FORMAT JSONEachRow {"name":"bob","age":31}`)
-	require.NoError(t, err)
+	shapes := []struct {
+		name   string
+		first  string
+		second string
+		values []string
+	}{
+		{
+			name:   "a json object after the format name",
+			first:  `INSERT INTO t FORMAT JSONEachRow {"name":"alice","age":30}`,
+			second: `INSERT INTO t FORMAT JSONEachRow {"name":"bob","age":31}`,
+			values: []string{"alice", "30", "bob", "31"},
+		},
+		{
+			// ClickHouse writes an INSERT behind a WITH prefix as well. While the block rule
+			// required an INSERT first, this shape reached the token rules and stored the
+			// payload.
+			name:   "a block behind a with prefix",
+			first:  `WITH 1 AS x INSERT INTO t FORMAT JSONEachRow {"name":"alice"}`,
+			second: `WITH 1 AS x INSERT INTO t FORMAT JSONEachRow {"name":"bob"}`,
+			values: []string{"alice", "bob"},
+		},
+		{
+			// The lexer stops on the apostrophe and the block is still replaced: without the
+			// recovery, a payload like this one could not be reported at all.
+			name:   "a block the lexer stops inside",
+			first:  "INSERT INTO t FORMAT CSV\nO'Brien,1",
+			second: "INSERT INTO t FORMAT CSV\nSmith,2",
+			values: []string{"O'Brien", "Smith"},
+		},
+	}
 
-	require.NotContains(t, first.Text, "alice")
-	require.NotContains(t, first.Text, "30")
-	require.Equal(t, first.Text, second.Text)
-	require.Equal(t, first.Fingerprint, second.Fingerprint)
+	for _, shape := range shapes {
+		t.Run(shape.name, func(t *testing.T) {
+			t.Parallel()
+
+			first, err := Sanitize(storepb.Engine_CLICKHOUSE, shape.first)
+			require.NoError(t, err)
+			second, err := Sanitize(storepb.Engine_CLICKHOUSE, shape.second)
+			require.NoError(t, err)
+
+			for _, value := range shape.values {
+				require.NotContains(t, first.Text, value)
+			}
+			require.Equal(t, first.Text, second.Text)
+			require.Equal(t, first.Fingerprint, second.Fingerprint)
+		})
+	}
 }
 
 // TestAnalyzableGivesATypeLengthAnInteger pins a position that is part of a type rather
