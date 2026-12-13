@@ -12,7 +12,6 @@ import (
 	"crypto/tls"
 	"database/sql"
 	"net"
-	"strconv"
 	"strings"
 	"time"
 
@@ -107,7 +106,14 @@ func buildOptions(ctx context.Context, connCfg db.ConnectionConfig) (*clickhouse
 		if key == protocolParam {
 			continue
 		}
-		opts.Settings[key] = settingValue(value)
+		// clickhouse-go sends a setting as the string spelling of its value on
+		// both transports: Settings.Encode in lib/proto writes
+		// fmt.Sprint(Setting.Value), and the HTTP transport sets it as a query
+		// parameter the same way. The operator's text is therefore what the
+		// server reads, and a numeric setting accepts it — log_comment takes
+		// "123" exactly as it takes int64(123) — so the value is passed through
+		// unconverted.
+		opts.Settings[key] = value
 	}
 	if _, ok := opts.Settings["max_execution_time"]; !ok {
 		opts.Settings["max_execution_time"] = defaultMaxExecutionTime
@@ -206,24 +212,6 @@ func tunnelDial(dial dialThroughTunnelFunc, target string, cfg *tls.Config) func
 	}
 }
 
-// settingValue reads one extra connection parameter as the typed value the
-// server expects. A ClickHouse setting has a declared type and rejects a string
-// spelling for a numeric setting, so an integer or boolean is converted rather
-// than passed through.
-func settingValue(raw string) any {
-	value := strings.TrimSpace(raw)
-	if parsed, err := strconv.ParseInt(value, 10, 64); err == nil {
-		return parsed
-	}
-	if parsed, err := strconv.ParseFloat(value, 64); err == nil {
-		return parsed
-	}
-	if parsed, err := strconv.ParseBool(value); err == nil {
-		return parsed
-	}
-	return raw
-}
-
 // Ping runs one statement instead of leaning on the protocol's ping. The native
 // ping only proves the server answers; a data source that names a database the
 // server does not have fails on the first real statement with UNKNOWN_DATABASE,
@@ -312,26 +300,41 @@ func splitKeyExpressions(s string) []string {
 		return nil
 	}
 	var (
-		parts []string
-		depth int
-		quote rune
-		start int
+		parts   []string
+		depth   int
+		quote   rune
+		escaped bool
+		start   int
 	)
 	for i, r := range s {
-		switch {
-		case quote != 0:
-			if r == quote {
+		if quote != 0 {
+			switch {
+			case escaped:
+				escaped = false
+			case r == '\\':
+				// ClickHouse escapes a quote inside a quoted literal with a
+				// backslash (concat('it\'s, x')), so the character after one
+				// belongs to the literal rather than ending it.
+				escaped = true
+			case r == quote:
 				quote = 0
+			default:
+				// Any other character inside the literal is part of it.
 			}
-		case r == '\'' || r == '"' || r == '`':
+			continue
+		}
+		switch r {
+		case '\'', '"', '`':
 			quote = r
-		case r == '(' || r == '[':
+		case '(', '[':
 			depth++
-		case r == ')' || r == ']':
+		case ')', ']':
 			depth--
-		case r == ',' && depth == 0:
-			parts = append(parts, strings.TrimSpace(s[start:i]))
-			start = i + 1
+		case ',':
+			if depth == 0 {
+				parts = append(parts, strings.TrimSpace(s[start:i]))
+				start = i + 1
+			}
 		default:
 			// An ordinary character opens nothing, closes nothing and separates
 			// nothing.

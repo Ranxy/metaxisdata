@@ -81,6 +81,11 @@ func TestSplitKeyExpressions(t *testing.T) {
 		{"arrayJoin([1, 2])", []string{"arrayJoin([1, 2])"}},
 		{"concat('a,b', c)", []string{"concat('a,b', c)"}},
 		{"`odd,name`", []string{"`odd,name`"}},
+		// The backslash escapes the quote, so the comma after `it\'s` is part
+		// of the literal rather than a separator.
+		{"concat('it\\'s, x'), id", []string{"concat('it\\'s, x')", "id"}},
+		// The escaped backslash does not escape the quote that follows it.
+		{"'a\\\\', b", []string{"'a\\\\'", "b"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.in, func(t *testing.T) {
@@ -402,6 +407,56 @@ func partitionNames(partitions []*storepb.TablePartitionMetadata) []string {
 	return names
 }
 
+// A dictionary is neither a table nor a view, and the registry models neither
+// its DDL nor its layout, so the sync leaves it out of the table list instead of
+// publishing an object the server defines with CREATE DICTIONARY as a table.
+// system.tables reports it as engine='Dictionary', which is what the skip keys
+// on; the ordinary table of the same database still arrives.
+func TestSyncDBSchemaSkipsADictionary(t *testing.T) {
+	t.Parallel()
+
+	columns := catalogResult{
+		columns: []string{"table", "name", "position", "type", "default_kind", "default_expression", "comment"},
+		rows: [][]driver.Value{
+			{"d1", "id", int64(1), "UInt64", "", "", ""},
+			{"orders", "id", int64(1), "UInt64", "", "", ""},
+		},
+	}
+	tables := catalogResult{
+		columns: []string{"name", "engine", "sorting_key", "comment", "total_rows", "total_bytes", "create_table_query"},
+		rows: [][]driver.Value{
+			{"d1", "Dictionary", "", "", nil, nil, "CREATE DICTIONARY d1 ..."},
+			{"orders", "MergeTree", "id", "", int64(2), int64(100), "CREATE TABLE orders ..."},
+		},
+	}
+	d := &Driver{databaseName: "db", db: sql.OpenDB(catalogConnector{
+		respond: func(query string) catalogResult {
+			switch {
+			case strings.Contains(query, "FROM system.columns"):
+				return columns
+			case strings.Contains(query, "FROM system.tables"):
+				return tables
+			case strings.Contains(query, "FROM system.data_skipping_indices"):
+				return catalogResult{columns: []string{"table", "name", "expr", "type"}}
+			case strings.Contains(query, "FROM system.parts"):
+				return catalogResult{columns: []string{"table", "partition", "partition_id"}}
+			default:
+				return catalogResult{err: errors.Errorf("unexpected query %q", query)}
+			}
+		},
+	})}
+	t.Cleanup(func() { _ = d.db.Close() })
+
+	metadata, err := d.SyncDBSchema(context.Background())
+	require.NoError(t, err)
+	require.Len(t, metadata.GetSchemas(), 1)
+	schema := metadata.GetSchemas()[0]
+	require.Empty(t, schema.GetViews())
+	require.Empty(t, schema.GetMaterializedViews())
+	require.Len(t, schema.GetTables(), 1)
+	require.Equal(t, "orders", schema.GetTables()[0].GetName())
+}
+
 // A missing grant is a deployment's to fix, so it is reported where an operator
 // looks; a failure of any other kind is not. Both are server codes, and the code
 // is the only stable discriminator.
@@ -414,17 +469,65 @@ func TestPermissionDenied(t *testing.T) {
 	require.False(t, permissionDenied(errors.New("connection refused")))
 }
 
-// A ClickHouse setting has a declared type and rejects a string spelling for a
-// numeric setting, so the parameter's value is converted where it can be.
-func TestSettingValue(t *testing.T) {
+// The server's answer is a code, and which transport carried it must not decide
+// whether the driver sees one. The native transport returns a typed exception;
+// the HTTP transport returns a plain error whose message is
+// `[HTTP <status>] response body: "<body>"` (executeRequest in conn_http.go),
+// so the code has to be read out of the body. Without that, an HTTP data source
+// loses every classification: a dropped database or object reads as an ordinary
+// failure and the mirror keeps a phantom row instead of recording the deletion.
+func TestEngineErrorCode(t *testing.T) {
 	t.Parallel()
 
-	require.Equal(t, int64(300), settingValue("300"))
-	require.Equal(t, int64(-1), settingValue(" -1 "))
-	require.Equal(t, 0.5, settingValue("0.5"))
-	require.Equal(t, true, settingValue("true"))
-	require.Equal(t, false, settingValue("false"))
-	require.Equal(t, "system", settingValue("system"))
+	tests := []struct {
+		name string
+		err  error
+		want int32
+	}{
+		{
+			name: "the native transport carries a typed exception",
+			err:  &clickhouse.Exception{Code: unknownDatabase, Message: "Database db does not exist"},
+			want: unknownDatabase,
+		},
+		{
+			name: "a wrapped typed exception is still read",
+			err:  errors.Wrap(&clickhouse.Exception{Code: cannotGetCreateTableQuery}, "SHOW CREATE failed"),
+			want: cannotGetCreateTableQuery,
+		},
+		{
+			// What the HTTP transport returns for a 404, body and trailing
+			// newline included.
+			name: "an HTTP 404 body states the code",
+			err: errors.New(`failed to query server hello: sendQuery: [HTTP 404] response body: "Code: 81. ` +
+				`DB::Exception: Database db does not exist. (UNKNOWN_DATABASE) (version 26.3.77.6 (official build))` + "\n" + `"`),
+			want: unknownDatabase,
+		},
+		{
+			name: "an HTTP 500 body states the code",
+			err: errors.New(`failed to execute query "SHOW CREATE TABLE ` + "`db`.`gone`" + `": ` +
+				`sendQuery: [HTTP 500] response body: "Code: 390. DB::Exception: Table db.gone doesn't exist. ` +
+				`(CANNOT_GET_CREATE_TABLE_QUERY) (version 26.3.77.6 (official build))` + "\n" + `"`),
+			want: cannotGetCreateTableQuery,
+		},
+		{
+			name: "an error that states no code reads as none",
+			err:  errors.New("connection reset by peer"),
+			want: 0,
+		},
+		{
+			// The period is the anchor: a body that quotes a query carrying the
+			// word Code does not state a code.
+			name: "a code-shaped number inside quoted text is not a code",
+			err:  errors.New(`[HTTP 500] response body: "DB::Exception: Syntax error at position 8 near 'Code: 81' (SYNTAX_ERROR)"`),
+			want: 0,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, engineErrorCode(tc.err))
+		})
+	}
 }
 
 // SyncDBSchema's contract asks a missing database to be reported as not-found, so
@@ -446,6 +549,14 @@ func TestDatabaseNotExistError(t *testing.T) {
 	// Wrapped exceptions are still recognized.
 	wrapped := databaseNotExistError("db", errors.Wrap(&clickhouse.Exception{Code: unknownDatabase}, "query failed"))
 	require.Equal(t, common.NotFound, common.ErrorCode(wrapped))
+
+	// The HTTP transport states the code in the body instead of a typed
+	// exception, and the database is just as gone: the mirror has to record the
+	// deletion there too.
+	overHTTP := databaseNotExistError("db", errors.New(
+		`failed to execute query "SELECT ...": [HTTP 404] response body: "Code: 81. `+
+			`DB::Exception: Database db does not exist. (UNKNOWN_DATABASE)"`))
+	require.Equal(t, common.NotFound, common.ErrorCode(overHTTP))
 }
 
 // An object dropped between the listing and the definition read has no definition
@@ -458,6 +569,12 @@ func TestObjectGone(t *testing.T) {
 	require.True(t, objectGone(&clickhouse.Exception{Code: cannotGetCreateTableQuery}))
 	require.False(t, objectGone(&clickhouse.Exception{Code: unknownDatabase}))
 	require.False(t, objectGone(errors.New("connection refused")))
+
+	// SHOW CREATE answers over HTTP with status 500 and the code in the body, so
+	// the object is gone there too and the caller must drop its stored DDL
+	// rather than record a failed read.
+	require.True(t, objectGone(errors.New(
+		`[HTTP 500] response body: "Code: 390. DB::Exception: Table db.gone doesn't exist. (CANNOT_GET_CREATE_TABLE_QUERY)"`)))
 }
 
 // databaseName prefers the connection context (a sync opens one driver per

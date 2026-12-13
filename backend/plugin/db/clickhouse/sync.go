@@ -14,11 +14,14 @@ import (
 
 // ClickHouse names the kind of a catalog object in system.tables.engine. A view
 // and a materialized view are the two the registry models separately; every
-// other engine (MergeTree, Log, Memory, Distributed, Dictionary, ...) is a
-// table.
+// other engine (MergeTree, Log, Memory, Distributed, ...) is a table. A
+// dictionary is neither — it is a lookup the server defines with CREATE
+// DICTIONARY — and the registry has no metadata model for one, so the sync
+// skips it instead of filing it as a table.
 const (
 	engineView             = "View"
 	engineMaterializedView = "MaterializedView"
+	engineDictionary       = "Dictionary"
 )
 
 // SyncInstance syncs the instance.
@@ -381,6 +384,16 @@ func (d *Driver) syncObjects(ctx context.Context, schemaMetadata *storepb.Schema
 				Comment:    sanitizeNUL(comment),
 				Columns:    objectColumns,
 			})
+		case engineDictionary:
+			// Filing a dictionary under Tables would publish an object whose
+			// DDL is CREATE DICTIONARY as a table: the metadata browser would
+			// list it beside the tables, and the data-quality target resolver
+			// would offer it as one. It is skipped instead, and the debug line
+			// records why, because an object missing without a trace cannot be
+			// told from one the sync lost.
+			slog.Debug("skipping a dictionary: the registry has no metadata model for one",
+				slog.String("database", d.databaseName), slog.String("object", name))
+			continue
 		default:
 			table := &storepb.TableMetadata{
 				Name:        name,
