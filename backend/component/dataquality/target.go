@@ -170,7 +170,10 @@ func metadataColumns(metadata *storepb.StoredMetadata, metaType storepb.MetaType
 // other engine (and a non-enum column) carries no such semantics, so it returns
 // false, false.
 func mysqlEnumComparison(engine storepb.Engine, column *storepb.ColumnMetadata) (caseInsensitive, errorMember bool) {
-	if !isMySQLWireEngine(engine) || enumValuesFromType(column.GetType()) == nil {
+	// ClickHouse reaches the predicate through the wire protocol but not the semantics: it
+	// compares a label byte for byte, it has no collation to decide case by, and it has no
+	// implicit empty member.
+	if engine == storepb.Engine_CLICKHOUSE || !isMySQLWireEngine(engine) || enumValuesFromType(column.GetType()) == nil {
 		return false, false
 	}
 	collation := strings.ToLower(strings.TrimSpace(column.GetCollation()))

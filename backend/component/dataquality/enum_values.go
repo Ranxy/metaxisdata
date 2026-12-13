@@ -16,21 +16,55 @@ import (
 // bounded.
 const maxEnumLabelsNamed = 32
 
-// enumValuesFromType returns the labels of an inline MySQL-family ENUM column
-// type, and nil for every other spelling. The registry stores the engine's
-// COLUMN_TYPE text verbatim, so the declared labels are recoverable from the type
-// without opening the target instance. The parser follows the engine's quoting:
-// labels are single-quoted, an embedded quote is doubled, and the characters the
-// engine cannot print are backslash-escaped.
+// enumValuesFromType returns the labels of an inline enum column type, and nil for
+// every other spelling. The registry stores the engine's declared type verbatim, so the
+// labels are recoverable from it without opening the target instance.
+//
+// Two spellings exist. The MySQL family declares a set of labels inline
+// (`enum('a','b')`); ClickHouse declares each label with its own number and may wrap the
+// type (`Enum8('a' = 1, 'b' = 2)`, `Nullable(Enum8(…))`, `LowCardinality(…)`). Both quote
+// a label with single quotes; MySQL doubles an embedded quote, ClickHouse backslash-escapes
+// it, and the shared reader accepts both.
 func enumValuesFromType(columnType string) []string {
 	trimmed := strings.TrimSpace(columnType)
+	if body, ok := clickHouseEnumBody(trimmed); ok {
+		return parseEnumLabels(body, true)
+	}
 	prefix, suffix := "enum(", ")"
 	if len(trimmed) <= len(prefix)+len(suffix) ||
 		!strings.EqualFold(trimmed[:len(prefix)], prefix) ||
 		!strings.HasSuffix(trimmed, suffix) {
 		return nil
 	}
-	body := trimmed[len(prefix) : len(trimmed)-len(suffix)]
+	return parseEnumLabels(trimmed[len(prefix):len(trimmed)-len(suffix)], false)
+}
+
+// clickHouseEnumBody returns the body of a ClickHouse enum type, unwrapping the
+// constructors an enum is commonly declared behind.
+func clickHouseEnumBody(columnType string) (string, bool) {
+	inner := columnType
+	for unwrapped := true; unwrapped; {
+		unwrapped = false
+		// The constructors nest in either order, so each pass may expose another one.
+		for _, wrapper := range []string{"Nullable(", "LowCardinality("} {
+			if len(inner) > len(wrapper)+1 && strings.EqualFold(inner[:len(wrapper)], wrapper) && strings.HasSuffix(inner, ")") {
+				inner = strings.TrimSpace(inner[len(wrapper) : len(inner)-1])
+				unwrapped = true
+			}
+		}
+	}
+	for _, name := range []string{"Enum8(", "Enum16("} {
+		if len(inner) > len(name)+1 && strings.EqualFold(inner[:len(name)], name) && strings.HasSuffix(inner, ")") {
+			return inner[len(name) : len(inner)-1], true
+		}
+	}
+	return "", false
+}
+
+// parseEnumLabels reads the comma-separated labels of an enum body. labeled is set for a
+// spelling that gives each label a number after it (`'a' = 1`), which is skipped: a label's
+// number never reaches a user-facing value list.
+func parseEnumLabels(body string, labeled bool) []string {
 	values := make([]string, 0, 4)
 	for index := 0; index < len(body); {
 		for index < len(body) && (body[index] == ' ' || body[index] == ',') {
@@ -86,12 +120,36 @@ func enumValuesFromType(columnType string) []string {
 		if !closed {
 			return nil
 		}
+		if labeled {
+			index = skipEnumNumber(body, index)
+		}
 		values = append(values, label.String())
 	}
 	if len(values) == 0 {
 		return nil
 	}
 	return values
+}
+
+// skipEnumNumber advances past the `= <integer>` that follows a ClickHouse enum label.
+func skipEnumNumber(body string, index int) int {
+	for index < len(body) && (body[index] == ' ' || body[index] == '\t') {
+		index++
+	}
+	if index >= len(body) || body[index] != '=' {
+		return index
+	}
+	index++
+	for index < len(body) && (body[index] == ' ' || body[index] == '\t') {
+		index++
+	}
+	if index < len(body) && (body[index] == '-' || body[index] == '+') {
+		index++
+	}
+	for index < len(body) && body[index] >= '0' && body[index] <= '9' {
+		index++
+	}
+	return index
 }
 
 // postgresUserDefinedType splits a PostgreSQL user-defined type spelling into the
