@@ -142,6 +142,10 @@ type Analyzer struct {
 	// read from the span the rewrite blanked: the grammar reads a column list only with a
 	// type per entry, and the list renames the body by position.
 	recoveredViewColumns []string
+	// recoveredCTEColumns holds the column names a recovered `WITH c(c1, c2) AS (…)`
+	// declares, read from the span the rewrite blanked: the grammar reads a CTE definition
+	// as `name AS (…)`, and the list names the columns a reference to the CTE uses.
+	recoveredCTEColumns map[string][]string
 }
 
 // NewAnalyzer creates a ClickHouse lineage analyzer for a single statement.

@@ -134,11 +134,132 @@ cases:
           to_field: r
           is_temp: false
           relation_type: direct
-    - name: a typed column list the body does not produce is a gap
+    # The server creates this view and DESCRIBE lists a, b, c, so those are the columns the
+    # registry holds; the body supplies their values in its own order. Measured on
+    # 26.3.77.6: `CREATE VIEW v (`a` UInt64) AS SELECT x` exposes `a` alone.
+    - name: a typed column list the body does not name is read by position
       sql: CREATE VIEW rv.v_broken (`a` UInt64, `b` UInt64, `c` UInt64) AS SELECT x, y, z FROM rv.src
-      expect_error: true
-      error_contains: not modelled
-      expected_edges: []
+      expected_edges:
+        - from_database: rv
+          from_table: src
+          from_field: x
+          to_database: rv
+          to_table: v_broken
+          to_field: a
+          is_temp: false
+          relation_type: direct
+        - from_database: rv
+          from_table: src
+          from_field: y
+          to_database: rv
+          to_table: v_broken
+          to_field: b
+          is_temp: false
+          relation_type: direct
+        - from_database: rv
+          from_table: src
+          from_field: z
+          to_database: rv
+          to_table: v_broken
+          to_field: c
+          is_temp: false
+          relation_type: direct
+    # The verbatim create_table_query of a view over unaliased expressions. The engine
+    # names such a column itself — `id + 1` is `plus(id, 1)` — so the declared names and
+    # the body's text never agree, and the list is the only source of the column names.
+    - name: the typed column list the server generates is read by position
+      sql: CREATE VIEW rv.v_expr (`plus(id, 1)` UInt64, `tup.a` UInt8) AS SELECT id + 1, tup.a FROM rv.t2
+      expected_edges:
+        - from_database: rv
+          from_table: t2
+          from_field: id
+          to_database: rv
+          to_table: v_expr
+          to_field: plus(id, 1)
+          is_temp: false
+          relation_type: indirect
+          transformations:
+            - operation: OPERATOR
+              expression: id + 1
+              op_type: +
+        - from_database: rv
+          from_table: t2
+          from_field: tup
+          to_database: rv
+          to_table: v_expr
+          to_field: tup.a
+          is_temp: false
+          relation_type: direct
+    # The materialized view the server stores for the same body.
+    - name: a stored materialized view's generated column names are read by position
+      sql: CREATE MATERIALIZED VIEW rv.mv_expr (`plus(id, 1)` UInt64, `tup.a` UInt8) ENGINE = MergeTree ORDER BY tuple() SETTINGS index_granularity = 8192 AS SELECT id + 1, tup.a FROM rv.t2
+      expected_edges:
+        - from_database: rv
+          from_table: t2
+          from_field: id
+          to_database: rv
+          to_table: mv_expr
+          to_field: plus(id, 1)
+          is_temp: false
+          relation_type: indirect
+          transformations:
+            - operation: OPERATOR
+              expression: id + 1
+              op_type: +
+        - from_database: rv
+          from_table: t2
+          from_field: tup
+          to_database: rv
+          to_table: mv_expr
+          to_field: tup.a
+          is_temp: false
+          relation_type: direct
+    # The materialized view the server stores for the same body; the list survives the
+    # REFRESH clause it follows.
+    - name: a stored refreshable materialized view keeps its column list
+      sql: CREATE MATERIALIZED VIEW rv.mv_refresh REFRESH EVERY 1 MINUTE (`plus(id, 1)` UInt64, `tup.a` UInt8) ENGINE = MergeTree ORDER BY tuple() SETTINGS index_granularity = 8192 DEFINER = default SQL SECURITY DEFINER AS SELECT id + 1, tup.a FROM rv.t2
+      expected_edges:
+        - from_database: rv
+          from_table: t2
+          from_field: id
+          to_database: rv
+          to_table: mv_refresh
+          to_field: plus(id, 1)
+          is_temp: false
+          relation_type: indirect
+          transformations:
+            - operation: OPERATOR
+              expression: id + 1
+              op_type: +
+        - from_database: rv
+          from_table: t2
+          from_field: tup
+          to_database: rv
+          to_table: mv_refresh
+          to_field: tup.a
+          is_temp: false
+          relation_type: direct
+    # The bare list a view is created with is stored behind the typed list the server
+    # generates, and the body the server writes is already renamed.
+    - name: a view created with a bare column list is recovered from its stored definition
+      sql: CREATE VIEW rv.v_bare (`a` UInt64, `b` UInt64) (a, b) AS SELECT x AS a, y AS b FROM rv.src
+      expected_edges:
+        - from_database: rv
+          from_table: src
+          from_field: x
+          to_database: rv
+          to_table: v_bare
+          to_field: a
+          is_temp: false
+          relation_type: direct
+        - from_database: rv
+          from_table: src
+          from_field: y
+          to_database: rv
+          to_table: v_bare
+          to_field: b
+          is_temp: false
+          relation_type: direct
     - name: a view's filter decides which rows the view holds
       sql: CREATE VIEW rv.v_filter AS SELECT id, amt FROM rv.src WHERE amt > 0
       expected_edges:
