@@ -366,6 +366,16 @@ func TestBuildGUID(t *testing.T) {
 			want:       "doris-dev-1;e2e_ods;;dwd_order_fact",
 		},
 		{
+			// ClickHouse has no schema segment either, so its dataset names are
+			// db.table for the same reason StarRocks' are.
+			name:       "clickhouse: db.table",
+			instanceID: "clickhouse-dev-1",
+			engine:     storepb.Engine_CLICKHOUSE,
+			dbOverride: "",
+			dataset:    "e2e_ods.dwd_order_fact",
+			want:       "clickhouse-dev-1;e2e_ods;;dwd_order_fact",
+		},
+		{
 			// The three-part form stays database.schema.table on any engine, so a
 			// producer that wants to be explicit still is.
 			name:       "starrocks: db.empty-schema.table",
@@ -415,6 +425,7 @@ func TestSplitDatasetName(t *testing.T) {
 	}{
 		{name: "mysql db.table", engine: storepb.Engine_MYSQL, dataset: "e2e_ods.orders", wantDB: "e2e_ods", wantTable: "orders"},
 		{name: "starrocks db.table", engine: storepb.Engine_STARROCKS, dataset: "e2e_ods.dwd_order_fact", wantDB: "e2e_ods", wantTable: "dwd_order_fact"},
+		{name: "clickhouse db.table", engine: storepb.Engine_CLICKHOUSE, dataset: "e2e_ods.dwd_order_fact", wantDB: "e2e_ods", wantTable: "dwd_order_fact"},
 		{name: "pg schema.table", engine: storepb.Engine_POSTGRES, dataset: "public.orders", wantSchema: "public", wantTable: "orders"},
 		{name: "pg db.schema.table", engine: storepb.Engine_POSTGRES, dataset: "e2e.e2e_dwd.dwd_order_fact", wantDB: "e2e", wantSchema: "e2e_dwd", wantTable: "dwd_order_fact"},
 		{name: "bare table", engine: storepb.Engine_POSTGRES, dataset: "orders", wantTable: "orders"},
@@ -508,6 +519,7 @@ func TestIsMySQLLike(t *testing.T) {
 	assert.True(t, isMySQLLike(storepb.Engine_OCEANBASE))
 	assert.True(t, isMySQLLike(storepb.Engine_STARROCKS))
 	assert.True(t, isMySQLLike(storepb.Engine_DORIS))
+	assert.True(t, isMySQLLike(storepb.Engine_CLICKHOUSE))
 	assert.False(t, isMySQLLike(storepb.Engine_POSTGRES))
 	assert.False(t, isMySQLLike(storepb.Engine_ENGINE_UNSPECIFIED))
 }

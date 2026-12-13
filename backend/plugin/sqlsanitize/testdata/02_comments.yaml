@@ -143,6 +143,14 @@ cases:
     text: SELECT   a FROM t
     canonical: SELECT a FROM t
 
+  # ClickHouse has no executable-comment form either: `/*!` opens an ordinary block comment,
+  # so its body goes with the comment. Only the MySQL family reads it as code.
+  - name: an executable comment is an ordinary comment in clickhouse
+    engine: clickhouse
+    sql: SELECT /*!40101 SET @a=1 */ a FROM t
+    text: SELECT   a FROM t
+    canonical: SELECT a FROM t
+
   - name: an unterminated block comment leaves nothing behind
     engine: [mysql, postgres]
     sql: SELECT 1 /* unterminated
