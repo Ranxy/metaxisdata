@@ -10172,6 +10172,7 @@ components:
                         - OCEANBASE
                         - STARROCKS
                         - DORIS
+                        - CLICKHOUSE
                     type: string
                     format: enum
                 sqlText:
@@ -13070,6 +13071,7 @@ components:
                         - OCEANBASE
                         - STARROCKS
                         - DORIS
+                        - CLICKHOUSE
                     type: string
                     format: enum
                 activation:
@@ -13118,6 +13120,7 @@ components:
                         - OCEANBASE
                         - STARROCKS
                         - DORIS
+                        - CLICKHOUSE
                     type: string
                     format: enum
                 engineVersion:

@@ -424,6 +424,7 @@ with metaxisdata.v1.Engine.
 | OCEANBASE | 14 |  |
 | STARROCKS | 15 |  |
 | DORIS | 16 |  |
+| CLICKHOUSE | 17 |  |
 
 
  
