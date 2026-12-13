@@ -37,6 +37,14 @@ func TestEnumValuesFromType(t *testing.T) {
 		{name: "empty enum", raw: "enum()", wantNil: true},
 		{name: "unterminated", raw: "enum('a'", wantNil: true},
 		{name: "unquoted label", raw: "enum(a,b)", wantNil: true},
+		{name: "ClickHouse Enum8", raw: "Enum8('new' = 1, 'done' = 2)", want: []string{"new", "done"}},
+		{name: "ClickHouse Enum16 with signed numbers", raw: "Enum16('neg' = -1, 'pos' = 300)", want: []string{"neg", "pos"}},
+		{name: "ClickHouse nullable enum", raw: "Nullable(Enum8('a' = 1))", want: []string{"a"}},
+		{name: "ClickHouse low cardinality nullable enum", raw: "LowCardinality(Nullable(Enum8('a' = 1, 'b' = 2)))", want: []string{"a", "b"}},
+		// ClickHouse backslash-escapes an embedded quote rather than doubling it.
+		{name: "ClickHouse escaped quote", raw: `Enum8('it\'s done' = 1)`, want: []string{"it's done"}},
+		{name: "ClickHouse enum with no labels", raw: "Enum8()", wantNil: true},
+		{name: "a ClickHouse type that is not an enum", raw: "LowCardinality(String)", wantNil: true},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -311,4 +319,22 @@ func TestReportableDraftRejection(t *testing.T) {
 
 	require.True(t, reportableDraftRejection(invalidConfig("bad value")))
 	require.False(t, reportableDraftRejection(common.Errorf(common.Internal, "store down")))
+}
+
+// ClickHouse reaches the data-quality package through the MySQL wire-protocol predicate, but
+// it compares an enum label exactly and has no implicit empty member: only the MySQL
+// family's collation decides case, and only a non-strict MySQL ENUM holds "".
+func TestClickHouseEnumComparisonIsExact(t *testing.T) {
+	t.Parallel()
+
+	column := &storepb.ColumnMetadata{Name: "status", Type: "Enum8('new' = 1)", Collation: ""}
+	caseInsensitive, errorMember := mysqlEnumComparison(storepb.Engine_CLICKHOUSE, column)
+	require.False(t, caseInsensitive, "a ClickHouse enum label is compared byte for byte")
+	require.False(t, errorMember, "a ClickHouse enum has no implicit empty member")
+
+	// The MySQL spelling keeps its collation semantics.
+	mysqlColumn := &storepb.ColumnMetadata{Name: "status", Type: "enum('new')", Collation: "utf8mb4_general_ci"}
+	caseInsensitive, errorMember = mysqlEnumComparison(storepb.Engine_MYSQL, mysqlColumn)
+	require.True(t, caseInsensitive)
+	require.True(t, errorMember)
 }

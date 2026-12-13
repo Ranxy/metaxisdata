@@ -11,6 +11,8 @@ import (
 
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
+	"github.com/Ranxy/metaxisdata/backend/plugin/db"
+	"github.com/Ranxy/metaxisdata/backend/plugin/db/clickhouse"
 	"github.com/Ranxy/metaxisdata/backend/store"
 	integrationenv "github.com/Ranxy/metaxisdata/backend/test/integration/env"
 )
@@ -24,6 +26,12 @@ func TestClickHouseConformanceRealServerIntegration(t *testing.T) {
 
 	t.Run("column metadata keeps type spelling and nullability", func(t *testing.T) {
 		assertClickHouseColumnMetadata(t, run)
+	})
+	t.Run("data-skipping index and partition are synced", func(t *testing.T) {
+		assertClickHouseIndexAndPartition(t, run)
+	})
+	t.Run("the HTTP interface carries the same metadata", func(t *testing.T) {
+		assertClickHouseHTTPTransport(t, source, run)
 	})
 	t.Run("materialized view is registered under its own object type", func(t *testing.T) {
 		assertClickHouseMaterializedView(t, run)
@@ -191,8 +199,9 @@ CREATE TABLE orders (
   user_id UInt32,
   amount Decimal(10,2),
   note Nullable(String),
-  created_at DateTime
-) ENGINE = MergeTree ORDER BY id;`
+  created_at DateTime,
+  INDEX idx_amount amount TYPE minmax GRANULARITY 1
+) ENGINE = MergeTree PARTITION BY toYYYYMM(created_at) ORDER BY id;`
 
 // A materialized view with an explicit TO target stores its rows in a table the
 // caller names; the view itself only carries the transformation.
@@ -205,6 +214,65 @@ CREATE TABLE mv_user_order_target (
 
 const clickhouseUsersSeed = `
 INSERT INTO users (id, name, age) VALUES (1, 'alice', 31), (2, 'bob', 25);`
+
+// assertClickHouseHTTPTransport dials the server's HTTP interface through the driver.
+//
+// The HTTP transport is the only way through a reverse proxy or ClickHouse Cloud, and it is
+// selected by a connection parameter rather than by the port. Nothing else drives it, so a
+// break here would leave that deployment shape silently unusable — and the transport picks
+// TLS by whether a config is present, which a parameter-level unit test cannot check.
+func assertClickHouseHTTPTransport(t *testing.T, source integrationenv.EngineSource, run *engineRun) {
+	t.Helper()
+
+	if source.HTTPPort == "" {
+		t.Skip("the ClickHouse source publishes no HTTP port")
+	}
+	driver := &clickhouse.Driver{}
+	opened, err := driver.Open(run.ctx, storepb.Engine_CLICKHOUSE, db.ConnectionConfig{
+		DataSource: &storepb.DataSource{
+			Host:     source.Host,
+			Port:     source.HTTPPort,
+			Username: source.User,
+			// `protocol=http` is what selects the HTTP transport; the port alone does not.
+			ExtraConnectionParameters: map[string]string{"protocol": "http"},
+		},
+		// The fixture's own database, not the metadata path the API addresses it by.
+		ConnectionContext: db.ConnectionContext{InstanceID: "clickhouse-http", DatabaseName: run.fixture.database},
+		Password:          source.Password,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = opened.Close(context.Background())
+	})
+
+	require.NoError(t, opened.Ping(run.ctx))
+	schema, err := opened.SyncDBSchema(run.ctx)
+	require.NoError(t, err)
+	require.Len(t, schema.Schemas, 1)
+	require.NotEmpty(t, schema.Schemas[0].Tables, "the HTTP transport must read the same catalog")
+}
+
+// assertClickHouseIndexAndPartition pins the two table facts a MergeTree table has that no
+// other engine spells the same way: its data-skipping index (its ORDER BY is the sorting key,
+// not an index) and the partitions that currently hold rows.
+func assertClickHouseIndexAndPartition(t *testing.T, run *engineRun) {
+	t.Helper()
+
+	orders := run.env.GetMetadata(run.ctx, t, run.ordersGUID, v1pb.MetaType_TABLE).GetTableMetadata()
+	require.Equal(t, []string{"id"}, orders.GetSortingKeys())
+
+	indexes := orders.GetIndexes()
+	require.Len(t, indexes, 1)
+	require.Equal(t, "idx_amount", indexes[0].GetName())
+	require.Equal(t, "minmax", indexes[0].GetType())
+	require.Equal(t, []string{"amount"}, indexes[0].GetExpressions())
+
+	// The seed writes its three rows into one month, so the table has exactly one partition,
+	// named the way the server names it.
+	partitions := orders.GetPartitions()
+	require.Len(t, partitions, 1)
+	require.Equal(t, "202601", partitions[0].GetName())
+}
 
 const clickhouseOrdersSeed = `
 INSERT INTO orders (id, user_id, amount, note, created_at) VALUES

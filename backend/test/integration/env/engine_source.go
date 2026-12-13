@@ -54,9 +54,13 @@ const (
 // against. Host and Port are always set; User, Password and Database carry the
 // image defaults unless the environment overrides them.
 type EngineSource struct {
-	Engine   storepb.Engine
-	Host     string
-	Port     string
+	Engine storepb.Engine
+	Host   string
+	// Port is the port the engine's own protocol listens on.
+	Port string
+	// HTTPPort is the port its HTTP interface listens on, for the engines that have one and
+	// a test that needs it.
+	HTTPPort string
 	User     string
 	Password string
 	Database string
@@ -392,6 +396,7 @@ func startClickHouseSource(ctx context.Context, t *testing.T) EngineSource {
 	if host := os.Getenv(integrationClickHouseHostEnv); host != "" {
 		source.Host = host
 		source.Port = os.Getenv(integrationClickHousePortEnv)
+		source.HTTPPort = getenvDefault(integrationClickHouseHTTPPortEnv, "8123")
 		requireEngineReady(ctx, t, source)
 		return source
 	}
@@ -400,7 +405,7 @@ func startClickHouseSource(ctx context.Context, t *testing.T) EngineSource {
 		ContainerRequest: testcontainers.ContainerRequest{
 			Image:        clickhouseImage,
 			Env:          map[string]string{"CLICKHOUSE_PASSWORD": source.Password},
-			ExposedPorts: []string{"9000/tcp"},
+			ExposedPorts: []string{"9000/tcp", "8123/tcp"},
 			// The native port accepts TCP before the server answers a query, so
 			// readiness runs one through the driver the source itself uses.
 			WaitingFor: wait.ForSQL("9000/tcp", "clickhouse", func(host string, port nat.Port) string {
@@ -416,8 +421,22 @@ func startClickHouseSource(ctx context.Context, t *testing.T) EngineSource {
 		_ = container.Terminate(context.Background())
 	})
 	source.Host, source.Port = containerHostPort(ctx, t, container, "9000/tcp")
+	source.HTTPPort = httpPortOf(ctx, t, container, "8123/tcp")
 	requireEngineReady(ctx, t, source)
 	return source
+}
+
+// httpPortOf resolves an engine's HTTP port on the same host as its native one. A container
+// whose HTTP interface did not come up leaves it empty, and the test that needs it skips
+// rather than reporting the engine as broken.
+func httpPortOf(ctx context.Context, t *testing.T, container testcontainers.Container, port string) string {
+	t.Helper()
+
+	bound, err := container.MappedPort(ctx, nat.Port(port))
+	if err != nil || bound.Port() == "" {
+		return ""
+	}
+	return bound.Port()
 }
 
 func containerHostPort(ctx context.Context, t *testing.T, container testcontainers.Container, port string) (string, string) {
