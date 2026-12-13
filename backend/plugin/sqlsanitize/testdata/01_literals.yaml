@@ -56,7 +56,7 @@ cases:
 
   # ClickHouse reads a dot after a keyword as a dot, the way its own Lexer.cpp does — `SELECT
   # .1` is a syntax error there — so the leading-dot spelling is pinned for the engines whose
-  # grammar starts a number at a dot. The parenthesized form is in 09_dialects.yaml.
+  # grammar starts a number at a dot. The ClickHouse forms of it are in 09_dialects.yaml.
   - name: a leading dot decimal
     engine: [mysql, postgres, mssql, starrocks, doris]
     sql: SELECT .5 AS half
@@ -176,6 +176,22 @@ cases:
     text: SELECT a FROM t WHERE b = ?
     canonical: SELECT a FROM t WHERE b = ?
 
+  # ClickHouse spells a server-side parameter `{name:Type}`. Its braces are tokens, so the
+  # rewrite leaves the parameter as written — a parameter is not a literal — and the name is
+  # part of the statement's identity: this case and the next are two rows, not one, which is
+  # why the name is not folded away.
+  - name: a clickhouse parameter placeholder
+    engine: clickhouse
+    sql: SELECT a FROM t WHERE b = {p:Int8}
+    text: SELECT a FROM t WHERE b = {p:Int8}
+    canonical: "SELECT a FROM t WHERE b = { p : Int8 }"
+
+  - name: another clickhouse parameter name
+    engine: clickhouse
+    sql: SELECT a FROM t WHERE b = {q:Int8}
+    text: SELECT a FROM t WHERE b = {q:Int8}
+    canonical: "SELECT a FROM t WHERE b = { q : Int8 }"
+
   - name: two literals in one predicate
     sql: SELECT a FROM t WHERE b = 'x' AND c = 2
     text: SELECT a FROM t WHERE b = ? AND c = ?
@@ -266,3 +282,14 @@ cases:
     sql: SELECT _utf8'x' AS s
     text: SELECT _utf8? AS s
     canonical: SELECT _utf8 ? AS s
+
+  # The members of a ClickHouse enum type are literals like any other, and `Enum8` is not one
+  # of the types whose parentheses hold a length, so the placeholder there becomes a string
+  # rather than a number — the shape the ClickHouse grammar still accepts, which is why the
+  # statement stays analyzable.
+  - name: a literal in an enum type in clickhouse
+    engine: clickhouse
+    sql: CREATE TABLE t (c Enum8('a' = 1))
+    text: CREATE TABLE t (c Enum8(? = ?))
+    canonical: CREATE TABLE t ( c Enum8 ( ? = ? ) )
+    analyzable: CREATE TABLE t (c Enum8('?' = '?'))

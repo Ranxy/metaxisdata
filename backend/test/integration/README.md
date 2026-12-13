@@ -16,6 +16,8 @@ When `INTEGRATION_POSTGRES_HOST`, `INTEGRATION_POSTGRES_PORT`, `INTEGRATION_MYSQ
 
 The engine conformance suite uses the same mode per engine. Each group is validated on its own: `INTEGRATION_MSSQL_HOST`/`INTEGRATION_MSSQL_PORT` point at a SQL Server source (`INTEGRATION_MSSQL_USER` default `sa`, `INTEGRATION_MSSQL_PASSWORD`, `INTEGRATION_MSSQL_DB` optional); `INTEGRATION_MARIADB_*`, `INTEGRATION_TIDB_*`, `INTEGRATION_STARROCKS_*` and `INTEGRATION_DORIS_*` point at those MySQL-wire sources (user `root`; MariaDB's image default password is `root`, the others' are empty); `INTEGRATION_CLICKHOUSE_HOST`/`INTEGRATION_CLICKHOUSE_PORT` point at a ClickHouse server's native TCP port (`INTEGRATION_CLICKHOUSE_USER` default `default`, `INTEGRATION_CLICKHOUSE_PASSWORD`, `INTEGRATION_CLICKHOUSE_DB` optional). The ClickHouse image refuses a passwordless network login, so the container is started with a test-only password, and readiness runs a real query rather than a port check. A StarRocks account other than `root` also needs the `OPERATE` or `NODE` privilege on `SYSTEM`, because the readiness wait runs `SHOW BACKENDS`. A suite that needs only the metadata PostgreSQL may set just `INTEGRATION_POSTGRES_*`; the source engine then starts with `testcontainers`. Setting one half of any group still fails fast.
 
+`INTEGRATION_CLICKHOUSE_HTTP_PORT` is optional and defaults to `8123`. It is the port the ClickHouse HTTP-transport subtest dials, so set it when the server's HTTP interface does not listen on the default. External mode always resolves a value, so a wrong port fails that subtest instead of skipping it; the skip only covers a container whose HTTP port could not be mapped.
+
 The runner harness still performs its readiness checks, PostgreSQL migration and MySQL schema seeding; only container creation is skipped. CI systems that provide database services directly use this mode. Setting only part of a group fails fast instead of silently mixing external services with `testcontainers`.
 
 ### Real model runs (opt-in)
@@ -67,9 +69,9 @@ engines' percentage sampling). SQL Server also covers a reported PIVOT gap that 
 drop-view/drop-database boundaries. StarRocks and Doris add an async materialized view, its captured `DISTRIBUTED BY` /
 `PARTITION BY` object DDL, and the no-schema object address. ClickHouse adds column types and nullability, data-quality
 execution, the percentage-sampling refusal, a materialized view with an explicit `TO` target, and the server's own
-`ENGINE = MergeTree ... ORDER BY` object DDL. It has no lineage analyzer yet, so its scenario asserts the recorded
-analysis skip — a version row carrying the reason and no edges — where the other engines assert the view's edges, and it
-has no manual-SQL lineage subtest. The next engine adds a fixture and a matrix row, not a second harness.
+`ENGINE = MergeTree ... ORDER BY` object DDL. Its scenario asserts the view's three column edges, the same contract every
+other engine meets, because the analyzer has a ClickHouse dialect; what it does not carry is a manual-SQL subtest of its
+own, a path the analyzer's unit corpus covers. The next engine adds a fixture and a matrix row, not a second harness.
 
 ```bash
 make test-integration-engine-mssql      # SQL Server only

@@ -482,8 +482,10 @@ func (b *recommendBuilder) addAcceptedValues(column recommendColumn) {
 }
 
 // addCandidateKey proposes a uniqueness check on a column the profile proves unique.
-// The primary key is skipped on purpose: the engine already enforces it, so a check
-// on it could never fail. A column with a label that promises identity is proposed
+// A key the engine enforces is skipped on purpose: a check on it could never fail.
+// KeyColumns carries only such keys; a ClickHouse sorting key is a row locator that
+// accepts duplicates, so the engine records it in LocatorColumns and it is proposed
+// like any other column. A column with a label that promises identity is proposed
 // too, because duplicates there are a finding, not a false alarm.
 func (b *recommendBuilder) addCandidateKey(column recommendColumn) {
 	if slices.Contains(b.target.KeyColumns, column.info.Name) {
@@ -568,6 +570,8 @@ func (b *recommendBuilder) addRange(column recommendColumn) {
 	if column.info.Kind != ColumnKindNumeric || !column.caps.extrema || profile == nil {
 		return
 	}
+	// A column the engine enforces unique takes a uniqueness check instead; the
+	// ClickHouse sorting key is a locator, not such a key, so it still gets a range.
 	if slices.Contains(b.target.KeyColumns, column.info.Name) ||
 		profile.GetTotalRows() < recommendRangeMinRows ||
 		profile.GetNullCount() == profile.GetTotalRows() {

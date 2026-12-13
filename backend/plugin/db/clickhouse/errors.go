@@ -2,14 +2,18 @@ package clickhouse
 
 import (
 	"errors"
+	"strconv"
+	"strings"
 
 	clickhouse "github.com/ClickHouse/clickhouse-go/v2"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
 )
 
-// The server exception codes this driver classifies. The message text is not
-// stable across releases, so a code is the only reliable discriminator.
+// The server exception codes this driver classifies. The wording of an
+// exception is not stable across releases, so a code is the discriminator; the
+// frame the server puts around it (`Code: <n>.`) is, which is what lets the
+// code be read out of a transport that returns the body as plain text.
 const (
 	// unknownDatabase is UNKNOWN_DATABASE: the named database does not exist.
 	unknownDatabase int32 = 81
@@ -25,14 +29,55 @@ const (
 	accessDenied int32 = 497
 )
 
+// exceptionCodePrefix opens the body the server writes for a failed request,
+// `Code: 81. DB::Exception: ...`. The HTTP transport keeps that body verbatim in
+// its error message (executeRequest in conn_http.go), so the code has to be
+// read back out of the text.
+const exceptionCodePrefix = "Code: "
+
 // engineErrorCode returns the server exception code carried by err, or 0 when
-// err did not come from the server.
+// err states none.
+//
+// The native transport returns the code as a *clickhouse.Exception; the HTTP
+// transport returns a plain error whose message embeds the response body
+// (`[HTTP 404] response body: "Code: 81. ..."`) and carries no exception type,
+// so the code is read from the message too. Without that path a database or
+// object the server reports as dropped over HTTP reads as an ordinary failure,
+// and the caller cannot mirror the deletion.
 func engineErrorCode(err error) int32 {
+	if err == nil {
+		return 0
+	}
 	var engineError *clickhouse.Exception
 	if errors.As(err, &engineError) {
 		return engineError.Code
 	}
-	return 0
+	return codeFromMessage(err.Error())
+}
+
+// codeFromMessage reads the first exception code stated in message, or 0.
+//
+// The anchor is `Code: <digits>.`, period included: a message that quotes a
+// number or reproduces part of a query (`SELECT 'Code: 81'`) states no code,
+// and reading one there would classify an unrelated failure as a missing
+// object.
+func codeFromMessage(message string) int32 {
+	for {
+		_, rest, found := strings.Cut(message, exceptionCodePrefix)
+		if !found {
+			return 0
+		}
+		end := 0
+		for end < len(rest) && rest[end] >= '0' && rest[end] <= '9' {
+			end++
+		}
+		if end > 0 && end < len(rest) && rest[end] == '.' {
+			if code, err := strconv.ParseInt(rest[:end], 10, 32); err == nil {
+				return int32(code)
+			}
+		}
+		message = rest
+	}
 }
 
 // objectGone reports whether err means the object no longer exists, which a

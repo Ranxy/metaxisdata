@@ -247,10 +247,10 @@ var recoveryRules = []recoveryRule{
 			return [][2]int{{tokens[insert].Pos, tokens[queryStart].Pos}}, true
 		},
 	},
-	// `FROM db.v(1)` — a parameterized view behind a database qualifier. The grammar reads
-	// the call but not the qualifier, so the qualifier is blanked: the relation then takes
-	// its database from the analysis context, and a qualifier naming a different database
-	// is reported rather than silently attributed to the context's.
+	// `FROM db.pv(threshold = 5)` — a parameterized view behind a database qualifier. The
+	// grammar reads the call but not the qualifier, so the qualifier is blanked: the
+	// relation then takes its database from the analysis context, and a qualifier naming a
+	// different database is reported rather than silently attributed to the context's.
 	{
 		apply: func(a *Analyzer, tokens []nodes.Token) ([][2]int, bool) {
 			for i, token := range tokens {

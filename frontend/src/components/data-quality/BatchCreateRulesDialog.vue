@@ -259,6 +259,7 @@
                 v-model:baseline="row.form.baseline"
                   :rule-type="row.form.ruleType"
                   :column-details="row.columns"
+                  :engine="row.engine"
                 />
               </div>
             </div>
@@ -323,6 +324,8 @@ import {
 } from "@/components/ui/select";
 import { useErrorMessage } from "@/composables/useErrorHandler";
 import { notify } from "@/lib/notify";
+import { useInstanceStore } from "@/store/modules/instance";
+import type { Engine } from "@/types/proto-es/v1/common_pb";
 import {
   type BatchCreateQualityRuleResult,
   QualityDimension,
@@ -347,6 +350,7 @@ import {
   MAX_SUGGESTION_BATCH,
   type SuggestionBatchOverrides,
   suggestionTargetLabel,
+  suggestionTargetPath,
   suggestionToEditorPrefill,
   summarizeBatchResults,
 } from "@/utils/dataQualitySuggestion";
@@ -378,6 +382,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const { formatError } = useErrorMessage();
+const instanceStore = useInstanceStore();
 
 const severityOptions: Array<{ value: QualitySeverity; key: string }> = [
   { value: Severity.WARNING, key: "dataQuality.severity.warning" },
@@ -403,6 +408,12 @@ interface BatchRow {
   severityTouched: boolean;
   expanded: boolean;
   columns: TargetColumnDetail[];
+  /**
+   * The row target's engine, once the instance cache answered. A batch may span
+   * several engines, and each row edits its own config, so the engine is the
+   * row's own — not one shared by the dialog.
+   */
+  engine?: Engine;
 }
 
 const severity = ref("keep");
@@ -496,6 +507,31 @@ function reset() {
     });
   }
   void loadColumns();
+  void loadRowEngines();
+}
+
+/**
+ * Resolve each row's target engine from the instance cache so the config form
+ * hides the options that engine refuses — a percentile aggregate on a
+ * ClickHouse target, for one. A suggestion's target carries no path snapshot, so
+ * the instance is the GUID's first segment. A row whose engine stays unknown
+ * keeps every option: the server remains the authority on the save, and a failed
+ * load must not narrow the editor.
+ */
+async function loadRowEngines() {
+  try {
+    await instanceStore.ensureLoaded();
+  } catch {
+    return;
+  }
+  for (const row of rows.value) {
+    const instance = suggestionTargetPath(
+      row.suggestion.target?.metaGuid ?? ""
+    ).instance;
+    row.engine = instance
+      ? instanceStore.byName(`instances/${instance}`)?.engine
+      : undefined;
+  }
 }
 
 /**

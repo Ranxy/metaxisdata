@@ -38,13 +38,27 @@ cases:
           to_field: amt
           is_temp: false
           relation_type: direct
+    # The server takes a parameterized view's arguments by name only: `rv.pv(threshold =
+    # 5)` is accepted and the positional `rv.pv(5)` answers UNKNOWN_QUERY_PARAMETER
+    # (measured on 26.3.77.6).
     - name: a parameterized view behind a database qualifier is a relation
-      sql: SELECT id FROM rv.pv(5)
+      sql: SELECT id FROM rv.pv(threshold = 5)
       expected_edges:
         - from_table: pv
           from_field: id
           to_table: __result__
           to_field: id
+          is_temp: true
+          relation_type: direct
+    # The parameter name is a binding, not a column of the relation, so the wildcard
+    # expands to the relation's columns alone.
+    - name: a parameterized view's named parameter binds rather than reads a column
+      sql: SELECT * FROM rv.pv(threshold = 5)
+      expected_edges:
+        - from_table: pv
+          from_field: "*"
+          to_table: __result__
+          to_field: "*"
           is_temp: true
           relation_type: direct
     - name: a CTE list in front of an INSERT is read as the query it already is

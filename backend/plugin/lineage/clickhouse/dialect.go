@@ -131,9 +131,9 @@ type Analyzer struct {
 	// refreshClause holds the materialized view's refresh clause while a recovered
 	// statement is examined, so its DEPENDS ON details can be reported.
 	refreshClause string
-	// viewDatabase holds the database qualifier a recovered `db.v(1)` call carried, so a
-	// qualifier naming another database is reported instead of being attributed to the
-	// analysis context's.
+	// viewDatabase holds the database qualifier a recovered `db.pv(threshold = 5)` call
+	// carried, so a qualifier naming another database is reported instead of being
+	// attributed to the analysis context's.
 	viewDatabase string
 	// recoveredInsert is the target a recovered `WITH … INSERT` writes into, read from the
 	// span the rewrite blanked.

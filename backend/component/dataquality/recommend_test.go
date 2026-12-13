@@ -175,6 +175,37 @@ func TestRecommendChecksCandidateKey(t *testing.T) {
 	require.Equal(t, float64(0), unique.Config.GetUnique().GetFailThreshold())
 }
 
+// TestRecommendProposesAUniqueCheckOnAClickHouseSortingKey pins the split between the
+// enforced key and the sample locator. A MergeTree sorting key accepts duplicates, so a
+// resolved ClickHouse target records it in LocatorColumns only, and the pass still
+// proposes a uniqueness check on the column; a builder that skipped KeyColumns alone
+// would silently drop exactly the columns most likely to need the check.
+func TestRecommendProposesAUniqueCheckOnAClickHouseSortingKey(t *testing.T) {
+	t.Parallel()
+
+	columns := []ColumnInfo{{Name: "event_id", Type: "UInt64", Kind: ColumnKindNumeric}}
+	metadata := &storepb.StoredMetadata{Type: &storepb.StoredMetadata_TableMetadata{TableMetadata: &storepb.TableMetadata{
+		Name:        "events",
+		SortingKeys: []string{"event_id"},
+	}}}
+	keyColumns, locatorColumns := targetKeyColumns(metadata, storepb.MetaType_TABLE, columns)
+	require.Empty(t, keyColumns)
+	target := recommendTestTarget(columns...)
+	target.Engine = storepb.Engine_CLICKHOUSE
+	target.KeyColumns = keyColumns
+	target.LocatorColumns = locatorColumns
+	profiles := map[string]*storepb.ColumnProfile{
+		"event_id": recommendTestProfile(0, recommendTestRows),
+	}
+	recommendations := recommendChecksForTest(t, recommendTestInput(target, profiles))
+
+	unique := recommendFind(recommendations, storepb.QualityRuleType_QUALITY_RULE_TYPE_UNIQUE)
+	require.NotNil(t, unique)
+	require.Equal(t, "event_id", unique.Config.GetUnique().GetColumn())
+	// The sample still locates the row by the sorting key.
+	require.Equal(t, []string{"event_id"}, target.LocatorColumns)
+}
+
 // A standard-shaped label is a deterministic standard-code candidate: the
 // standard follows from the label, and no threshold is guessed.
 func TestRecommendChecksStandardCode(t *testing.T) {

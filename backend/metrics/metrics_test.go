@@ -276,10 +276,29 @@ func TestNilMetricsIsNoop(t *testing.T) {
 func TestLabelMappings(t *testing.T) {
 	t.Parallel()
 
-	require.Equal(t, "mysql", engineLabel(storepb.Engine_MYSQL))
-	require.Equal(t, "postgres", engineLabel(storepb.Engine_POSTGRES))
-	require.Equal(t, "mssql", engineLabel(storepb.Engine_MSSQL))
-	require.Equal(t, "clickhouse", engineLabel(storepb.Engine_CLICKHOUSE))
+	// Every engine the server supports must have its own label: the registry scan is
+	// what turns a forgotten case red when the enum grows, while a hand-written list of
+	// cases stays green. UNSPECIFIED has no engine to name.
+	for value, name := range storepb.Engine_name {
+		engine := storepb.Engine(value)
+		if engine == storepb.Engine_ENGINE_UNSPECIFIED {
+			continue
+		}
+		label := engineLabel(engine)
+		require.NotEqualf(t, "unknown", label, "engine %s has no label case", name)
+		require.NotEmptyf(t, label, "engine %s has no label case", name)
+	}
+	// The exact spellings are part of the scraped contract, so they are pinned rather
+	// than merely checked to be distinct: "postgres", never "postgresql".
+	for engine, want := range map[storepb.Engine]string{
+		storepb.Engine_MYSQL:      "mysql",
+		storepb.Engine_POSTGRES:   "postgres",
+		storepb.Engine_MSSQL:      "mssql",
+		storepb.Engine_CLICKHOUSE: "clickhouse",
+		storepb.Engine_DORIS:      "doris",
+	} {
+		require.Equal(t, want, engineLabel(engine), "label of %s", engine)
+	}
 	require.Equal(t, "unknown", engineLabel(storepb.Engine_ENGINE_UNSPECIFIED))
 
 	require.Equal(t, "materialized_view", analysisMetaTypeLabel(storepb.MetaType_MATERIALIZED_VIEW))

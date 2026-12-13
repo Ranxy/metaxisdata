@@ -7,6 +7,7 @@ import {
   engineLabel,
   engineTextClass,
   isSchemaLessEngine,
+  SUPPORTED_ENGINES,
 } from "./engine";
 
 const ENGINES = [
@@ -27,6 +28,10 @@ describe("engine presentation", () => {
       expect(engineLabel(engine)).not.toBe("Unknown");
       expect(engineIcon(engine)).not.toBe("DB");
     }
+  });
+
+  it("offers every styled engine in every picker, and nothing else", () => {
+    expect(new Set(SUPPORTED_ENGINES)).toEqual(new Set(ENGINES));
   });
 
   it("colors the badge pill and the avatar consistently", () => {

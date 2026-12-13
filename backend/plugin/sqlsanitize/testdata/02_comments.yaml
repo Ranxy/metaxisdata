@@ -172,7 +172,7 @@ cases:
     canonical: SELECT "a/*b*/" FROM t
 
   - name: a backtick identifier holding a block comment marker
-    engine: [mysql, starrocks, doris]
+    engine: [mysql, starrocks, doris, clickhouse]
     sql: SELECT `a/*b*/` FROM t
     text: SELECT `a/*b*/` FROM t
     canonical: SELECT `a/*b*/` FROM t

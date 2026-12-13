@@ -216,7 +216,11 @@ import { useInstanceStore } from "@/store/modules/instance";
 import { Engine } from "@/types/proto-es/v1/common_pb";
 import type { Database as DatabaseType } from "@/types/proto-es/v1/database_service_pb";
 import { formatDateTime, formatRelativeTime } from "@/utils/datetime";
-import { engineBadgeClass, engineLabel } from "@/utils/engine";
+import {
+  engineBadgeClass,
+  engineLabel,
+  SUPPORTED_ENGINES,
+} from "@/utils/engine";
 import { guidSegmentsToRouteParams } from "@/utils/guid";
 import { stateBadgeVariant, stateLabel } from "@/utils/state";
 
@@ -238,23 +242,12 @@ const syncingDatabases = ref<Record<string, boolean>>({});
 const currentFilters = ref<ActiveFilter[]>([]);
 const pageSize = ref(50);
 
-/**
- * The engines this build can filter by. The server maps only these v1 values to
- * a store engine and answers "unknown engine" for any other, so the filter
- * offers exactly this set; a removed engine left in the list would be a choice
- * whose selection fails the request.
- */
-const engineOptions = [
-  Engine.MYSQL,
-  Engine.POSTGRES,
-  Engine.CLICKHOUSE,
-  Engine.TIDB,
-  Engine.MSSQL,
-  Engine.MARIADB,
-  Engine.OCEANBASE,
-  Engine.STARROCKS,
-  Engine.DORIS,
-].map((engine) => ({ value: Engine[engine], label: engineLabel(engine) }));
+// The server maps only the engines it has a driver for to a store engine and
+// answers "unknown engine" for any other, so the filter offers exactly that set.
+const engineOptions = SUPPORTED_ENGINES.map((engine) => ({
+  value: Engine[engine],
+  label: engineLabel(engine),
+}));
 
 function escapeCelValue(value: string): string {
   return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');

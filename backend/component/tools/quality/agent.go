@@ -85,7 +85,11 @@ type TableContextColumn struct {
 	Type     string `json:"type"`
 	Nullable bool   `json:"nullable"`
 	Comment  string `json:"comment,omitempty"`
-	Key      bool   `json:"key,omitempty"`
+	// Key reports that the engine enforces uniqueness on this column, which is what
+	// lets the model skip suggesting a check the engine already makes. A column that
+	// merely locates a row is not one: ClickHouse's sorting key accepts duplicates,
+	// so it is a locator the failure sample uses and not a key here.
+	Key bool `json:"key,omitempty"`
 	// EnumValues are the labels of an enum-typed column, when the registry names
 	// them. It lets the model write accepted values from the declared set instead
 	// of guessing one.

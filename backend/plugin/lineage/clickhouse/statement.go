@@ -119,12 +119,20 @@ func (a *Analyzer) processInsert(stmt *nodes.InsertStmt) {
 // targetColumnsFor resolves the columns an INSERT fills. A declared list wins; without
 // one the columns are the target's own, in registry order, which is what makes
 // `INSERT INTO t SELECT …` name the right fields.
+//
+// A target the registry does not describe leaves those names unknown. The mapping then
+// falls back to the query's own output names, which are not the target's — so the guess
+// is reported rather than passed off as a known target. The edges still record what the
+// statement reads and which relation it writes; the note says which names were taken
+// from the query because the target's were unavailable.
 func (a *Analyzer) targetColumnsFor(database, table string, declared []string) []string {
 	if len(declared) > 0 {
 		return declared
 	}
 	meta := a.catalogTable(&scope.TableRef{Schema: database, Table: table})
 	if meta == nil {
+		a.diagnostics.NotModelled("an insert target whose columns the registry does not describe",
+			model.ObjectIdentifier{Database: database, Name: table}.FullName())
 		return nil
 	}
 	names := make([]string, 0, len(meta.Columns))
@@ -249,9 +257,16 @@ func (a *Analyzer) emitAssignmentEdges(assignments []*nodes.AssignmentExpr, data
 // targetColumnsRead returns the target table's own columns an expression reads.
 //
 // A mutation's expression resolves against the row being modified, so an unqualified
-// name is a column of the target and a qualified one has to name the target itself. A
-// reference to another relation — a subquery inside the predicate — is not modelled:
-// the statement's edges describe what happens to the target's rows.
+// name is a column of the target, and a reference that names another relation is not
+// modelled: a ClickHouse mutation modifies one table, so the only way it reads one is a
+// subquery, and the model has no field for a row set another relation decided.
+//
+// Such a reference is reported rather than skipped. Dropping it left
+// `ALTER TABLE a DELETE WHERE x IN (SELECT x FROM b)` reading as a deletion whose only
+// input is `a.x`; a multi-table DELETE's join is reported for the same reason
+// (backend/plugin/lineage/AGENTS.md). Modelling `b.x -> a.__deletion__` was the
+// alternative, and it would name b's column as a source of a's rows without the
+// transformation or the join that produced it.
 func (a *Analyzer) targetColumnsRead(expr nodes.Node, database, table string) []scope.ColumnRef {
 	if nodeOrNil(expr) == nil {
 		return nil
@@ -260,9 +275,11 @@ func (a *Analyzer) targetColumnsRead(expr nodes.Node, database, table string) []
 	out := make([]scope.ColumnRef, 0, len(refs))
 	for _, ref := range refs {
 		if ref.Table != "" && ref.Table != table {
+			a.diagnostics.NotModelled("a mutation that reads another relation", mutationRefName(ref))
 			continue
 		}
 		if ref.Schema != "" && database != "" && ref.Schema != database {
+			a.diagnostics.NotModelled("a mutation that reads another relation", mutationRefName(ref))
 			continue
 		}
 		ref.Table = table
@@ -271,7 +288,39 @@ func (a *Analyzer) targetColumnsRead(expr nodes.Node, database, table string) []
 		}
 		out = append(out, ref)
 	}
+	// The subquery itself is never walked: a mutation's expression is read without a
+	// scope, because its unqualified names belong to the target's row rather than to a
+	// FROM relation. Its columns would otherwise vanish with nothing said about them.
+	if containsSubquery(expr) {
+		a.diagnostics.NotModelled("a mutation that reads a subquery", "")
+	}
 	return out
+}
+
+// mutationRefName names a reference the way the statement wrote it, so a gap points at
+// the relation the mutation read rather than at the target's column.
+func mutationRefName(ref scope.ColumnRef) string {
+	switch {
+	case ref.Schema != "":
+		return ref.Schema + "." + ref.Table + "." + ref.Column
+	case ref.Table != "":
+		return ref.Table + "." + ref.Column
+	default:
+		return ref.Column
+	}
+}
+
+// containsSubquery reports whether an expression holds a subquery. A mutation's
+// expression is walked without a scope, so a subquery's columns are not resolved there;
+// the caller reports the gap instead.
+func containsSubquery(expr nodes.Node) bool {
+	found := false
+	walkNodes(expr, func(node nodes.Node) {
+		if _, ok := node.(*nodes.SubqueryExpr); ok {
+			found = true
+		}
+	})
+	return found
 }
 
 // ---------------------------------------------------------------------------
