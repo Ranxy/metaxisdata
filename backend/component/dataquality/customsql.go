@@ -2,6 +2,7 @@ package dataquality
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 
 	clickhouseparser "github.com/bytebase/omni/clickhouse/parser"
@@ -78,6 +79,13 @@ func ValidateCustomSQL(engine storepb.Engine, sql string) error {
 // INSERT ... SELECT or a CREATE ... AS SELECT is a different node and is refused
 // there. A SELECT ... INTO OUTFILE does parse as a query, so its output clause is
 // checked separately — the server would write a file rather than return a count.
+//
+// The two ways ClickHouse asks for a substituted value are refused too. A
+// {name:Type} query parameter and a literal `?` both expect the client to supply
+// something, and a check runs its statement with no bound values at all (the
+// compiled statement carries an empty argument list), so either one fails on
+// every run: the parameter as Code 456 "Substitution `v` is not set", the `?` as
+// Code 62 or the driver's "have no arg for param ?".
 func validateClickHouseCustomSQL(statement string) (err error) {
 	// omni's lexers panic on a few malformed inputs (see
 	// .agents/docs/omni-upstream-defects.md); a save must fail cleanly rather than
@@ -87,6 +95,10 @@ func validateClickHouseCustomSQL(statement string) (err error) {
 			err = invalidConfig("the ClickHouse SQL parser failed on this statement: %v", recovered)
 		}
 	}()
+
+	if err := rejectClickHouseQuestionMark(statement); err != nil {
+		return err
+	}
 
 	list, parseErr := clickhouseparser.Parse(statement)
 	if parseErr != nil {
@@ -102,6 +114,9 @@ func validateClickHouseCustomSQL(statement string) (err error) {
 	if query.Output != nil && query.Output.Outfile != "" {
 		return invalidConfig("custom SQL must not write its result: SELECT ... INTO OUTFILE is not allowed")
 	}
+	if param := firstClickHouseQueryParam(query); param != nil {
+		return invalidConfig("custom SQL must not use the ClickHouse query parameter %s: a check binds no values, so ClickHouse cannot substitute it and the statement fails on every run; write the value into the statement itself, as in WHERE status = 'paid'", clickhouseParamText(statement, param))
+	}
 	return nil
 }
 
@@ -109,6 +124,70 @@ func validateClickHouseCustomSQL(statement string) (err error) {
 // package qualifier the Go type name carries.
 func clickhouseStatementName(statement clickhouseparser.Statement) string {
 	return strings.TrimPrefix(fmt.Sprintf("%T", statement), "*parser.")
+}
+
+// rejectClickHouseQuestionMark refuses a literal `?` in the statement text.
+// clickhouse-go interpolates `?` on the client, so a `?` that survives to the
+// driver is read as a value placeholder: with no argument it reaches the server as
+// a syntax error (Code 62), and once any argument is bound it becomes the driver's
+// "have no arg for param ?". A `?` inside a string literal, a quoted identifier or
+// a comment is text, and only the lexer tells the two apart.
+func rejectClickHouseQuestionMark(statement string) error {
+	lexer := clickhouseparser.NewLexer(statement)
+	for {
+		token := lexer.NextToken()
+		if token.Type == clickhouseparser.TokQuestion {
+			return invalidConfig("custom SQL must not contain a literal ?: the ClickHouse driver reads it as a client-side placeholder, so the statement fails on every run; write the value into the statement itself")
+		}
+		if token.Type == clickhouseparser.TokEOF || token.Type == clickhouseparser.TokIllegal {
+			// A lexical error is reported by the parse, with its own position.
+			return nil
+		}
+	}
+}
+
+// firstClickHouseQueryParam returns the first query parameter under a parsed
+// statement, or nil. omni's ClickHouse parser exposes no walk visitor, so this
+// reflects over the node structs instead of restating their inventory. The AST
+// holds pointers, slices and structs only; an unexported field is a source span
+// and holds no child, which is why skipping it loses nothing.
+func firstClickHouseQueryParam(node clickhouseparser.Node) *clickhouseparser.ParamExpr {
+	var param *clickhouseparser.ParamExpr
+	var walk func(value reflect.Value)
+	walk = func(value reflect.Value) {
+		if param != nil {
+			return
+		}
+		switch value.Kind() {
+		case reflect.Interface, reflect.Pointer:
+			if value.IsNil() {
+				return
+			}
+			if found, ok := value.Interface().(*clickhouseparser.ParamExpr); ok {
+				param = found
+				return
+			}
+			walk(value.Elem())
+		case reflect.Slice, reflect.Array:
+			for index := 0; index < value.Len(); index++ {
+				walk(value.Index(index))
+			}
+		case reflect.Struct:
+			for index := 0; index < value.NumField(); index++ {
+				if field := value.Field(index); field.CanInterface() {
+					walk(field)
+				}
+			}
+		default:
+		}
+	}
+	walk(reflect.ValueOf(node))
+	return param
+}
+
+// clickhouseParamText renders a query parameter exactly as it was written.
+func clickhouseParamText(statement string, param *clickhouseparser.ParamExpr) string {
+	return statement[param.StartPos():param.EndPos()]
 }
 
 // validateMySQLCustomSQL parses with omni's MySQL parser, which also covers TiDB,

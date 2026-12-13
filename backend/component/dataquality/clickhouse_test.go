@@ -129,6 +129,14 @@ func TestClickHouseCustomSQL(t *testing.T) {
 		"SELECT count(*) FROM t",
 		"WITH x AS (SELECT 1 AS a) SELECT a FROM x",
 		"SELECT a FROM t UNION ALL SELECT a FROM u",
+		// A `?` in a string literal or a comment is text the driver passes
+		// through, not the client-side placeholder.
+		"SELECT count(*) FROM t WHERE s = 'ok?'",
+		"SELECT count(*) FROM t WHERE s = '?'",
+		"-- what?\nSELECT 1",
+		"SELECT 1 /* ? */",
+		// Likewise a brace pair inside a string is text, not a query parameter.
+		"SELECT count(*) FROM t WHERE s = '{v:String}'",
 	}
 	for _, statement := range accepted {
 		t.Run("accepts "+statement, func(t *testing.T) {
@@ -148,6 +156,15 @@ func TestClickHouseCustomSQL(t *testing.T) {
 		// Parses as a query, but the server would write a file instead of
 		// returning a count.
 		"SELECT 1 INTO OUTFILE '/tmp/x'",
+		// A query parameter is substituted only from a value the client sends,
+		// and a check sends none: the server answers Code 456 on every run.
+		"SELECT count(*) FROM t WHERE s = {v:String}",
+		"SELECT {v:Int64} + 1",
+		"SELECT count(*) FROM t WHERE s = {v:Map(String, String)}",
+		"SELECT count(*) FROM {tbl:Identifier}",
+		// A literal `?` is the driver's placeholder syntax.
+		"SELECT ? FROM t",
+		"SELECT '?' AS q, ? AS v",
 	}
 	for _, statement := range refused {
 		t.Run("refuses "+statement, func(t *testing.T) {
@@ -156,6 +173,28 @@ func TestClickHouseCustomSQL(t *testing.T) {
 			require.Error(t, err)
 		})
 	}
+}
+
+// The save error names the parameter as the user wrote it and says what to do
+// instead, because the fix is an edit to the statement and nothing else.
+func TestClickHouseCustomSQLQueryParamErrorIsActionable(t *testing.T) {
+	t.Parallel()
+
+	err := ValidateCustomSQL(storepb.Engine_CLICKHOUSE, "SELECT count(*) FROM t WHERE s = {v:String}")
+	require.Error(t, err)
+	require.ErrorContains(t, err, "{v:String}")
+	require.ErrorContains(t, err, "write the value into the statement")
+}
+
+// The `?` gate is lexical and answers before the parser, so the error names the
+// driver's placeholder contract rather than a syntax error. The grammar rejects
+// this shape on its own today; the case pins the gate as the one that fires.
+func TestClickHouseCustomSQLRejectsQuestionMarkPlaceholder(t *testing.T) {
+	t.Parallel()
+
+	err := ValidateCustomSQL(storepb.Engine_CLICKHOUSE, "SELECT ? AS v FROM t")
+	require.Error(t, err)
+	require.ErrorContains(t, err, "client-side placeholder")
 }
 
 // The naming convention, not the wire protocol, is what these engines share: a
