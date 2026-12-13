@@ -276,16 +276,14 @@ func databaseName(connCfg db.ConnectionConfig) string {
 //
 // ClickHouse publishes its information schema under two spellings
 // (`information_schema` and `INFORMATION_SCHEMA`) and a login may see both, so
-// the comparison folds case. `system` is excluded by name rather than by engine:
-// 22 of its objects are ordinary MergeTree tables, so their engine cannot tell
-// them from a user's table.
+// that comparison folds case. `system` is compared exactly, because it is
+// case-sensitive like every other database name: `CREATE DATABASE System`
+// succeeds and the user's `System` then sits beside the server's `system`, so
+// folding the case here would silently drop the user's database. It is excluded
+// by name rather than by engine: 22 of its objects are ordinary MergeTree tables,
+// so their engine cannot tell them from a user's table.
 func systemDatabase(name string) bool {
-	switch strings.ToLower(name) {
-	case "system", "information_schema":
-		return true
-	default:
-		return false
-	}
+	return name == "system" || strings.EqualFold(name, "information_schema")
 }
 
 // quoteIdentifier quotes one identifier with backticks, which ClickHouse accepts

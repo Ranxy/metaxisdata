@@ -10,11 +10,13 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/pem"
 	"io"
 	"math/big"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -33,15 +35,31 @@ import (
 
 // The server's own catalogs have to be excluded by name: 22 objects under
 // `system` are ordinary MergeTree tables, so the engine cannot tell them from a
-// user's, and a login may see information_schema spelled either way.
+// user's. `system` is matched exactly, because CREATE DATABASE System succeeds and
+// the user's database then sits beside the server's; the information schema really
+// does appear under both spellings.
 func TestSystemDatabase(t *testing.T) {
 	t.Parallel()
 
-	for _, name := range []string{"system", "SYSTEM", "information_schema", "INFORMATION_SCHEMA"} {
-		assert.True(t, systemDatabase(name), "%s is the server's", name)
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{name: "system", want: true},
+		{name: "information_schema", want: true},
+		{name: "INFORMATION_SCHEMA", want: true},
+		{name: "SYSTEM", want: false},
+		{name: "System", want: false},
+		{name: "default", want: false},
+		{name: "acc", want: false},
+		{name: "system_logs", want: false},
+		{name: "information", want: false},
 	}
-	for _, name := range []string{"default", "acc", "system_logs", "information"} {
-		assert.False(t, systemDatabase(name), "%s is a user database", name)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, systemDatabase(tc.name))
+		})
 	}
 }
 
@@ -72,35 +90,96 @@ func TestSplitKeyExpressions(t *testing.T) {
 	}
 }
 
-// A column's default and its generation are different facts, and ClickHouse
-// reports both through column_default: only `extra` says which one it is. Reading
-// it wrong would show a MATERIALIZED column as a column with a default.
+// A column's nullability, default and generation are different facts that a
+// system.columns row states in two strings, and reading either one wrong is
+// silent: the column still appears, carrying the wrong flags. Each case uses a
+// spelling or default_kind the server actually returns.
 func TestNewColumnMetadata(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		defaultVal sql.NullString
-		nullable   bool
-		extra      string
-		wantKind   storepb.GenerationMetadata_Type
-		wantExpr   string
-		wantDeft   string
+		name         string
+		columnType   string
+		defaultKind  string
+		expression   string
+		wantNullable bool
+		wantKind     storepb.GenerationMetadata_Type
+		wantExpr     string
+		wantDefault  string
 	}{
-		{name: "plain", extra: ""},
-		{name: "default", defaultVal: sql.NullString{String: "'x'", Valid: true}, extra: "DEFAULT_GENERATED", wantDeft: "'x'"},
-		{name: "default function", defaultVal: sql.NullString{String: "now()", Valid: true}, extra: "DEFAULT_GENERATED", wantDeft: "now()"},
-		{name: "materialized", defaultVal: sql.NullString{String: "1", Valid: true}, extra: "STORED GENERATED", wantKind: storepb.GenerationMetadata_TYPE_STORED, wantExpr: "1"},
-		{name: "alias", defaultVal: sql.NullString{String: "id * 2", Valid: true}, extra: "VIRTUAL GENERATED", wantKind: storepb.GenerationMetadata_TYPE_VIRTUAL, wantExpr: "id * 2"},
+		{
+			name:       "a plain column is not nullable and has no default",
+			columnType: "UInt64",
+		},
+		{
+			name:         "Nullable(T) accepts NULL",
+			columnType:   "Nullable(UInt8)",
+			wantNullable: true,
+		},
+		{
+			// information_schema.columns reported is_nullable=0 for this spelling
+			// even though the server stores NULL in it, so the type has to be read.
+			name:         "LowCardinality(Nullable(T)) accepts NULL",
+			columnType:   "LowCardinality(Nullable(String))",
+			wantNullable: true,
+		},
+		{
+			// Only the elements are nullable: the server stores NULL in the column
+			// as an empty array and refuses CAST(NULL AS Array(...)).
+			name:       "Array(Nullable(T)) is not nullable itself",
+			columnType: "Array(Nullable(String))",
+		},
+		{
+			// The same wrapper that carries a nullable type also carries a
+			// non-nullable one, so peeling it must not imply NULL.
+			name:       "LowCardinality(T) is not nullable",
+			columnType: "LowCardinality(String)",
+		},
+		{
+			name:        "DEFAULT is a default, not a generation",
+			columnType:  "DateTime",
+			defaultKind: "DEFAULT",
+			expression:  "now()",
+			wantDefault: "now()",
+		},
+		{
+			// What information_schema.columns called STORED GENERATED.
+			name:        "MATERIALIZED is a stored generation",
+			columnType:  "Int32",
+			defaultKind: "MATERIALIZED",
+			expression:  "1 + 1",
+			wantKind:    storepb.GenerationMetadata_TYPE_STORED,
+			wantExpr:    "1 + 1",
+		},
+		{
+			// What information_schema.columns called VIRTUAL GENERATED.
+			name:        "ALIAS is a virtual generation",
+			columnType:  "Int32",
+			defaultKind: "ALIAS",
+			expression:  "id * 2",
+			wantKind:    storepb.GenerationMetadata_TYPE_VIRTUAL,
+			wantExpr:    "id * 2",
+		},
+		{
+			// The expression is the one the server synthesizes, and the text
+			// information_schema.columns also presented as the column's default.
+			name:        "EPHEMERAL keeps its expression as a default",
+			columnType:  "String",
+			defaultKind: "EPHEMERAL",
+			expression:  "defaultValueOfTypeName('String')",
+			wantDefault: "defaultValueOfTypeName('String')",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			column := newColumnMetadata("c", 3, tc.defaultVal, tc.nullable, "Nullable(String)", "", tc.extra)
+			column := newColumnMetadata("c", 3, tc.columnType, tc.defaultKind, tc.expression, "the comment")
 			require.Equal(t, "c", column.GetName())
 			require.Equal(t, int32(3), column.GetPosition())
-			require.Equal(t, "Nullable(String)", column.GetType())
-			require.Equal(t, tc.wantDeft, column.GetDefault())
+			require.Equal(t, tc.columnType, column.GetType())
+			require.Equal(t, "the comment", column.GetComment())
+			require.Equal(t, tc.wantNullable, column.GetNullable())
+			require.Equal(t, tc.wantDefault, column.GetDefault())
 			if tc.wantKind == storepb.GenerationMetadata_TYPE_UNSPECIFIED {
 				require.Nil(t, column.GetGeneration())
 				return
@@ -110,6 +189,229 @@ func TestNewColumnMetadata(t *testing.T) {
 			require.Equal(t, tc.wantExpr, column.GetGeneration().GetExpression())
 		})
 	}
+}
+
+// SyncDBSchema's index and partition lists are additions to the metadata: a
+// minimal-privilege account (GRANT SELECT ON db.*) gets Code 497 for both system
+// tables, and the driver used to fail the whole sync on the index read while
+// swallowing the partition read's identical failure. Which read ran first decided
+// whether the database synced at all, so both now behave the same way — except
+// for the columns, which the tables cannot be described without.
+func TestSyncDBSchemaKeepsTablesWhenOptionalMetadataIsDenied(t *testing.T) {
+	t.Parallel()
+
+	denied := &clickhouse.Exception{Code: accessDenied, Message: "Not enough privileges"}
+	columns := catalogResult{
+		columns: []string{"table", "name", "position", "type", "default_kind", "default_expression", "comment"},
+		rows:    [][]driver.Value{{"t", "id", int64(1), "UInt64", "", "", ""}},
+	}
+	tables := catalogResult{
+		columns: []string{"name", "engine", "sorting_key", "comment", "total_rows", "total_bytes", "create_table_query"},
+		rows:    [][]driver.Value{{"t", "MergeTree", "id", "", nil, nil, "CREATE TABLE t ..."}},
+	}
+	indexes := catalogResult{
+		columns: []string{"table", "name", "expr", "type"},
+		rows:    [][]driver.Value{{"t", "idx_s", "s", "bloom_filter"}},
+	}
+	// A table without PARTITION BY reports one synthetic part whose partition_id
+	// is 'all'. The case serves that row beside a real partition of the same table,
+	// so one assertion pins both that the synthetic part is dropped and that a real
+	// one survives.
+	partitions := catalogResult{
+		columns: []string{"table", "partition", "partition_id"},
+		rows: [][]driver.Value{
+			{"t", "tuple()", syntheticPartitionID},
+			{"t", "202401", "202401"},
+		},
+	}
+
+	tests := []struct {
+		name           string
+		columns        catalogResult
+		indexes        catalogResult
+		partitions     catalogResult
+		wantErr        bool
+		wantIndexes    []string
+		wantPartitions []string
+	}{
+		{
+			name:           "both optional reads succeed",
+			columns:        columns,
+			indexes:        indexes,
+			partitions:     partitions,
+			wantIndexes:    []string{"idx_s"},
+			wantPartitions: []string{"202401"},
+		},
+		{
+			name:           "a denied index read leaves the indexes empty",
+			columns:        columns,
+			indexes:        catalogResult{err: denied},
+			partitions:     partitions,
+			wantPartitions: []string{"202401"},
+		},
+		{
+			name:        "a denied partition read leaves the partitions empty",
+			columns:     columns,
+			indexes:     indexes,
+			partitions:  catalogResult{err: denied},
+			wantIndexes: []string{"idx_s"},
+		},
+		{
+			name:       "a failure that is not a denial is not fatal either",
+			columns:    columns,
+			indexes:    catalogResult{err: errors.New("connection reset")},
+			partitions: catalogResult{err: errors.New("connection reset")},
+		},
+		{
+			// The table list cannot be described without its columns, so this read
+			// still fails the sync; the case pins that the optional handling did not
+			// swallow a required one.
+			name:    "a denied column read is still fatal",
+			columns: catalogResult{err: denied},
+			wantErr: true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := &Driver{databaseName: "db", db: sql.OpenDB(catalogConnector{
+				respond: func(query string) catalogResult {
+					switch {
+					case strings.Contains(query, "FROM system.columns"):
+						return tc.columns
+					case strings.Contains(query, "FROM system.tables"):
+						return tables
+					case strings.Contains(query, "FROM system.data_skipping_indices"):
+						return tc.indexes
+					case strings.Contains(query, "FROM system.parts"):
+						return tc.partitions
+					default:
+						return catalogResult{err: errors.Errorf("unexpected query %q", query)}
+					}
+				},
+			})}
+			t.Cleanup(func() { _ = d.db.Close() })
+
+			metadata, err := d.SyncDBSchema(context.Background())
+			if tc.wantErr {
+				require.Nil(t, metadata)
+				require.Equal(t, accessDenied, engineErrorCode(err))
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, metadata.GetSchemas(), 1)
+			require.Len(t, metadata.GetSchemas()[0].GetTables(), 1)
+			table := metadata.GetSchemas()[0].GetTables()[0]
+			require.Equal(t, "t", table.GetName())
+			require.Len(t, table.GetColumns(), 1)
+			require.Equal(t, "id", table.GetColumns()[0].GetName())
+			require.Equal(t, tc.wantIndexes, indexNames(table.GetIndexes()))
+			require.Equal(t, tc.wantPartitions, partitionNames(table.GetPartitions()))
+		})
+	}
+}
+
+// catalogResult is one canned answer to a catalog query the fake driver serves.
+type catalogResult struct {
+	columns []string
+	rows    [][]driver.Value
+	err     error
+}
+
+// catalogConnector serves SyncDBSchema's catalog queries from canned answers, so
+// the optional-metadata handling is testable without a server.
+type catalogConnector struct {
+	respond func(query string) catalogResult
+}
+
+func (c catalogConnector) Connect(context.Context) (driver.Conn, error) {
+	return &catalogConn{respond: c.respond}, nil
+}
+
+func (catalogConnector) Driver() driver.Driver {
+	return catalogDriver{}
+}
+
+type catalogDriver struct{}
+
+func (catalogDriver) Open(string) (driver.Conn, error) {
+	return nil, errors.New("the fake driver is opened through sql.OpenDB")
+}
+
+type catalogConn struct {
+	respond func(query string) catalogResult
+}
+
+func (*catalogConn) Prepare(string) (driver.Stmt, error) {
+	return nil, errors.New("the fake connection answers queries only")
+}
+
+func (*catalogConn) Close() error {
+	return nil
+}
+
+func (*catalogConn) Begin() (driver.Tx, error) {
+	return nil, errors.New("the fake connection has no transactions")
+}
+
+func (c *catalogConn) QueryContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Rows, error) {
+	result := c.respond(query)
+	if result.err != nil {
+		return nil, result.err
+	}
+	return &catalogRows{columns: result.columns, rows: result.rows}, nil
+}
+
+// catalogRows hands the canned values to database/sql one row at a time.
+type catalogRows struct {
+	columns []string
+	rows    [][]driver.Value
+	next    int
+}
+
+func (r *catalogRows) Columns() []string {
+	return r.columns
+}
+
+func (*catalogRows) Close() error {
+	return nil
+}
+
+func (r *catalogRows) Next(dest []driver.Value) error {
+	if r.next >= len(r.rows) {
+		return io.EOF
+	}
+	copy(dest, r.rows[r.next])
+	r.next++
+	return nil
+}
+
+func indexNames(indexes []*storepb.IndexMetadata) []string {
+	var names []string
+	for _, index := range indexes {
+		names = append(names, index.GetName())
+	}
+	return names
+}
+
+func partitionNames(partitions []*storepb.TablePartitionMetadata) []string {
+	var names []string
+	for _, partition := range partitions {
+		names = append(names, partition.GetName())
+	}
+	return names
+}
+
+// A missing grant is a deployment's to fix, so it is reported where an operator
+// looks; a failure of any other kind is not. Both are server codes, and the code
+// is the only stable discriminator.
+func TestPermissionDenied(t *testing.T) {
+	t.Parallel()
+
+	require.True(t, permissionDenied(&clickhouse.Exception{Code: accessDenied}))
+	require.True(t, permissionDenied(errors.Wrap(&clickhouse.Exception{Code: accessDenied}, "query failed")))
+	require.False(t, permissionDenied(&clickhouse.Exception{Code: unknownTable}))
+	require.False(t, permissionDenied(errors.New("connection refused")))
 }
 
 // A ClickHouse setting has a declared type and rejects a string spelling for a

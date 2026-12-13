@@ -91,25 +91,24 @@ func (d *Driver) SyncDBSchema(ctx context.Context) (metadata *storepb.DatabaseSc
 
 // syncColumns reads every column of the database, grouped by object name.
 //
-// information_schema.columns is the source rather than system.columns because
-// only it states nullability as a boolean: system.columns has no is_nullable, and
-// deriving it from the type spelling would misread LowCardinality(Nullable(...))
-// or Array(Nullable(...)). Its data_type is byte-identical to system.columns.type,
-// which is the spelling the data-quality type tables match on.
+// system.columns is the source, not information_schema.columns. The information
+// schema needs an explicit grant the rest of the sync does not: an account
+// holding only `GRANT SELECT ON db.*` reads system.columns and system.tables but
+// fails information_schema.columns with Code 497 ACCESS_DENIED, which used to
+// fail the whole database's sync under a minimal-privilege deployment.
 func (d *Driver) syncColumns(ctx context.Context) (map[string][]*storepb.ColumnMetadata, error) {
 	const query = `
 		SELECT
-			table_name,
-			column_name,
-			ordinal_position,
-			column_default,
-			is_nullable,
-			data_type,
-			column_comment,
-			extra
-		FROM information_schema.columns
-		WHERE table_schema = ?
-		ORDER BY table_name, ordinal_position`
+			table,
+			name,
+			position,
+			type,
+			default_kind,
+			default_expression,
+			comment
+		FROM system.columns
+		WHERE database = ?
+		ORDER BY table, position`
 	rows, err := d.db.QueryContext(ctx, query, d.databaseName)
 	if err != nil {
 		return nil, util.FormatErrorWithQuery(err, query)
@@ -119,17 +118,17 @@ func (d *Driver) syncColumns(ctx context.Context) (map[string][]*storepb.ColumnM
 	columns := make(map[string][]*storepb.ColumnMetadata)
 	for rows.Next() {
 		var (
-			tableName, columnName, columnType, comment, extra string
-			position                                          int32
-			defaultExpression                                 sql.NullString
-			nullable                                          uint8
+			tableName, columnName, columnType string
+			defaultKind, defaultExpression    string
+			comment                           string
+			position                          int32
 		)
-		if err := rows.Scan(&tableName, &columnName, &position, &defaultExpression,
-			&nullable, &columnType, &comment, &extra); err != nil {
-			return nil, err
+		if err := rows.Scan(&tableName, &columnName, &position, &columnType,
+			&defaultKind, &defaultExpression, &comment); err != nil {
+			return nil, util.FormatErrorWithQuery(err, query)
 		}
 		columns[tableName] = append(columns[tableName], newColumnMetadata(
-			columnName, position, defaultExpression, nullable == 1, columnType, comment, extra))
+			columnName, position, columnType, defaultKind, defaultExpression, comment))
 	}
 	if err := rows.Err(); err != nil {
 		return nil, util.FormatErrorWithQuery(err, query)
@@ -137,30 +136,32 @@ func (d *Driver) syncColumns(ctx context.Context) (map[string][]*storepb.ColumnM
 	return columns, nil
 }
 
-// newColumnMetadata builds one column from an information_schema.columns row.
-// It is a function of the row rather than inline code so the field mapping — in
-// particular nullability and the generated-column flag the registry stores — is
-// testable without a database.
-func newColumnMetadata(name string, position int32, defaultExpression sql.NullString, nullable bool, columnType, comment, extra string) *storepb.ColumnMetadata {
+// newColumnMetadata builds one column from a system.columns row. It is a function
+// of the row rather than inline code so the field mapping — in particular
+// nullability and the generated-column flag the registry stores — is testable
+// without a database.
+//
+// default_kind states why the column computes itself: DEFAULT, MATERIALIZED,
+// ALIAS or EPHEMERAL. Only MATERIALIZED and ALIAS are generations in the
+// registry's model; a DEFAULT (and an EPHEMERAL, whose expression the server
+// synthesizes the same way information_schema.columns presented it) is a plain
+// default, which is the behavior this mapping has always had.
+func newColumnMetadata(name string, position int32, columnType, defaultKind, defaultExpression, comment string) *storepb.ColumnMetadata {
 	column := &storepb.ColumnMetadata{
 		Name:     sanitizeNUL(name),
 		Position: position,
-		Nullable: nullable,
+		Nullable: columnNullable(columnType),
 		Type:     sanitizeNUL(columnType),
 		Comment:  sanitizeNUL(comment),
 	}
-	expression := ""
-	if defaultExpression.Valid {
-		expression = sanitizeNUL(defaultExpression.String)
-	}
-	// ClickHouse reports a computed column in `extra` and its expression in
-	// column_default, where a plain default also lands. A MATERIALIZED column
-	// stores its value, an ALIAS column is computed on read; neither has a
-	// default of its own, so the expression belongs to the generation.
-	switch {
-	case strings.Contains(extra, "STORED"):
+	expression := sanitizeNUL(defaultExpression)
+	// A MATERIALIZED column stores its value, an ALIAS column is computed on
+	// read; neither has a default of its own, so the expression belongs to the
+	// generation.
+	switch defaultKind {
+	case "MATERIALIZED":
 		column.Generation = &storepb.GenerationMetadata{Type: storepb.GenerationMetadata_TYPE_STORED, Expression: expression}
-	case strings.Contains(extra, "VIRTUAL"):
+	case "ALIAS":
 		column.Generation = &storepb.GenerationMetadata{Type: storepb.GenerationMetadata_TYPE_VIRTUAL, Expression: expression}
 	default:
 		column.Default = expression
@@ -168,12 +169,55 @@ func newColumnMetadata(name string, position int32, defaultExpression sql.NullSt
 	return column
 }
 
+// columnNullable reports whether a column whose system.columns.type is
+// columnType accepts NULL.
+//
+// system.columns has no is_nullable, so the type spelling is the only source.
+// Only the outermost wrappers may be peeled, and only two of them can make the
+// column nullable:
+//   - Nullable(T) accepts NULL;
+//   - LowCardinality(Nullable(T)) accepts NULL, and the server returns that
+//     spelling verbatim rather than an equivalent one. The reverse spelling is
+//     not a type: Nullable(LowCardinality(String)) is refused with Code 43
+//     "Nested type LowCardinality(String) cannot be inside Nullable type";
+//   - Array(Nullable(T)) does not, even though its inner type is nullable:
+//     only the elements accept NULL, and the server rejects
+//     CAST(NULL AS Array(...)) with Code 70 "Cannot convert NULL to a
+//     non-nullable type". That is why the check reads the wrappers from the
+//     outside instead of searching the whole spelling for "Nullable(".
+//
+// information_schema.columns reported is_nullable=0 for
+// LowCardinality(Nullable(String)), so its answer was wrong exactly where the
+// spelling has to be read instead.
+func columnNullable(columnType string) bool {
+	for {
+		typeName, rest, ok := strings.Cut(columnType, "(")
+		if !ok || !strings.HasSuffix(rest, ")") {
+			return false
+		}
+		switch typeName {
+		case "Nullable":
+			return true
+		case "LowCardinality":
+			columnType = strings.TrimSpace(strings.TrimSuffix(rest, ")"))
+		default:
+			return false
+		}
+	}
+}
+
 // syncIndexes reads the data-skipping indexes of every table in the database.
 //
 // A MergeTree table's only index is a data-skipping index; its `ORDER BY`/`PRIMARY KEY` is
 // the sorting key, which the table already carries as such. One query covers the whole
 // database, so a table with several indexes costs no extra round trip.
-func (d *Driver) syncIndexes(ctx context.Context) (map[string][]*storepb.IndexMetadata, error) {
+//
+// system.data_skipping_indices needs an explicit grant: an account holding only
+// `GRANT SELECT ON db.*` reads it with Code 497 ACCESS_DENIED, the same answer
+// system.parts gives. The list only annotates a table, so a refused read leaves
+// it empty and is reported rather than returned — losing the indexes must not
+// cost the tables.
+func (d *Driver) syncIndexes(ctx context.Context) map[string][]*storepb.IndexMetadata {
 	const query = `
 		SELECT table, name, expr, type
 		FROM system.data_skipping_indices
@@ -181,7 +225,8 @@ func (d *Driver) syncIndexes(ctx context.Context) (map[string][]*storepb.IndexMe
 		ORDER BY table, name`
 	rows, err := d.db.QueryContext(ctx, query, d.databaseName)
 	if err != nil {
-		return nil, util.FormatErrorWithQuery(err, query)
+		logOptionalMetadataFailure(indexesMetadata, d.databaseName, util.FormatErrorWithQuery(err, query))
+		return nil
 	}
 	defer rows.Close()
 
@@ -189,7 +234,8 @@ func (d *Driver) syncIndexes(ctx context.Context) (map[string][]*storepb.IndexMe
 	for rows.Next() {
 		var table, name, expr, indexType string
 		if err := rows.Scan(&table, &name, &expr, &indexType); err != nil {
-			return nil, err
+			logOptionalMetadataFailure(indexesMetadata, d.databaseName, util.FormatErrorWithQuery(err, query))
+			return indexes
 		}
 		// `expr` is the index's definition, which may name a column or an arbitrary
 		// expression, so it is stored the way an index's expressions are.
@@ -199,7 +245,10 @@ func (d *Driver) syncIndexes(ctx context.Context) (map[string][]*storepb.IndexMe
 			Type:        sanitizeNUL(indexType),
 		})
 	}
-	return indexes, rows.Err()
+	if err := rows.Err(); err != nil {
+		logOptionalMetadataFailure(indexesMetadata, d.databaseName, util.FormatErrorWithQuery(err, query))
+	}
+	return indexes
 }
 
 // syncPartitions reads the partitions that currently hold rows.
@@ -209,38 +258,69 @@ func (d *Driver) syncIndexes(ctx context.Context) (map[string][]*storepb.IndexMe
 // grant a hardened deployment may withhold, so a refused read leaves the partitions empty
 // rather than failing the sync: the partition list is an addition to the metadata, and
 // losing it must not cost the tables themselves.
+//
+// An unpartitioned table is not partition-less in system.parts: every table without
+// PARTITION BY reports one synthetic part whose partition is `tuple()` and whose
+// partition_id is `all`. A partition id is the partition key's own value and the
+// server refuses a constant partition key (Code 44 "Partition key cannot contain
+// constants"), so `all` never names a real partition and is skipped instead of being
+// reported as one.
 func (d *Driver) syncPartitions(ctx context.Context) map[string][]*storepb.TablePartitionMetadata {
 	const query = `
-		SELECT table, partition
+		SELECT table, partition, partition_id
 		FROM system.parts
 		WHERE database = ? AND active
-		GROUP BY table, partition
+		GROUP BY table, partition, partition_id
 		ORDER BY table, partition`
 	rows, err := d.db.QueryContext(ctx, query, d.databaseName)
 	if err != nil {
-		slog.Debug("failed to read the table partitions",
-			slog.String("database", d.databaseName), log.WithError(err))
+		logOptionalMetadataFailure(partitionsMetadata, d.databaseName, util.FormatErrorWithQuery(err, query))
 		return nil
 	}
 	defer rows.Close()
 
 	partitions := make(map[string][]*storepb.TablePartitionMetadata)
 	for rows.Next() {
-		var table, partition string
-		if err := rows.Scan(&table, &partition); err != nil {
-			slog.Debug("failed to read a table partition",
-				slog.String("database", d.databaseName), log.WithError(err))
+		var table, partition, partitionID string
+		if err := rows.Scan(&table, &partition, &partitionID); err != nil {
+			logOptionalMetadataFailure(partitionsMetadata, d.databaseName, util.FormatErrorWithQuery(err, query))
 			return partitions
+		}
+		if partitionID == syntheticPartitionID {
+			continue
 		}
 		partitions[table] = append(partitions[table], &storepb.TablePartitionMetadata{
 			Name: sanitizeNUL(partition),
 		})
 	}
 	if err := rows.Err(); err != nil {
-		slog.Debug("stopped reading the table partitions",
-			slog.String("database", d.databaseName), log.WithError(err))
+		logOptionalMetadataFailure(partitionsMetadata, d.databaseName, util.FormatErrorWithQuery(err, query))
 	}
 	return partitions
+}
+
+// The two pieces of catalog metadata the sync treats as additions: losing either
+// one leaves a complete table list, so neither read may fail the sync.
+const (
+	indexesMetadata    = "the data-skipping indexes"
+	partitionsMetadata = "the table partitions"
+	// syntheticPartitionID is the partition_id system.parts gives the single part
+	// of a table without PARTITION BY.
+	syntheticPartitionID = "all"
+)
+
+// logOptionalMetadataFailure reports a failed read of optional catalog metadata.
+// A missing grant is the operator's to fix — the account must be granted SELECT
+// on the system table — so it is a warning; any other failure is a debug line.
+// Neither path changes the sync's outcome, which is why the caller keeps going
+// with an empty result.
+func logOptionalMetadataFailure(kind, database string, err error) {
+	if permissionDenied(err) {
+		slog.Warn("failed to read "+kind+"; the account needs SELECT on the system table",
+			slog.String("database", database), log.WithError(err))
+		return
+	}
+	slog.Debug("failed to read "+kind, slog.String("database", database), log.WithError(err))
 }
 
 // syncObjects reads every object of the database and files it under the field its
@@ -262,10 +342,7 @@ func (d *Driver) syncObjects(ctx context.Context, schemaMetadata *storepb.Schema
 		FROM system.tables
 		WHERE database = ? AND is_temporary = 0 AND NOT startsWith(name, '.inner_id.')
 		ORDER BY name`
-	indexes, err := d.syncIndexes(ctx)
-	if err != nil {
-		return err
-	}
+	indexes := d.syncIndexes(ctx)
 	partitions := d.syncPartitions(ctx)
 
 	rows, err := d.db.QueryContext(ctx, query, d.databaseName)

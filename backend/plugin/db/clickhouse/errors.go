@@ -18,6 +18,11 @@ const (
 	// cannotGetCreateTableQuery is what SHOW CREATE raises for an object that was
 	// dropped after it was listed.
 	cannotGetCreateTableQuery int32 = 390
+	// accessDenied is ACCESS_DENIED: the account may not read the object. A
+	// system table such as system.parts or system.data_skipping_indices needs an
+	// explicit GRANT SELECT ON system.<table>; an account holding only the user
+	// database's rows gets this code for them.
+	accessDenied int32 = 497
 )
 
 // engineErrorCode returns the server exception code carried by err, or 0 when
@@ -40,6 +45,13 @@ func objectGone(err error) bool {
 	default:
 		return false
 	}
+}
+
+// permissionDenied reports whether err means the account may not read the
+// object. Unlike a missing object, this is a deployment's grant to fix, so the
+// sync reports it where an operator looks rather than only in the debug log.
+func permissionDenied(err error) bool {
+	return engineErrorCode(err) == accessDenied
 }
 
 // databaseNotExistError turns "the database is gone" into the not-found shape
