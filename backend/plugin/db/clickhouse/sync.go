@@ -176,13 +176,19 @@ func newColumnMetadata(name string, position int32, columnType, defaultKind, def
 // columnType accepts NULL.
 //
 // system.columns has no is_nullable, so the type spelling is the only source.
-// Only the outermost wrappers may be peeled, and only two of them can make the
+// Only the outermost wrappers may be peeled, and only three of them can make the
 // column nullable:
 //   - Nullable(T) accepts NULL;
 //   - LowCardinality(Nullable(T)) accepts NULL, and the server returns that
 //     spelling verbatim rather than an equivalent one. The reverse spelling is
 //     not a type: Nullable(LowCardinality(String)) is refused with Code 43
 //     "Nested type LowCardinality(String) cannot be inside Nullable type";
+//   - SimpleAggregateFunction(<function>, Nullable(T)) stores T's value in the
+//     column, so the column accepts NULL exactly when T does. The server returns
+//     the spelling verbatim (`SimpleAggregateFunction(anyLast, Nullable(String))`)
+//     and an INSERT of NULL into it succeeds. Its first argument is the function
+//     name, so the value type is the second top-level argument — splitting on the
+//     first comma would cut a value type such as Decimal(10, 2) in half;
 //   - Array(Nullable(T)) does not, even though its inner type is nullable:
 //     only the elements accept NULL, and the server rejects
 //     CAST(NULL AS Array(...)) with Code 70 "Cannot convert NULL to a
@@ -198,11 +204,18 @@ func columnNullable(columnType string) bool {
 		if !ok || !strings.HasSuffix(rest, ")") {
 			return false
 		}
+		argument := strings.TrimSpace(strings.TrimSuffix(rest, ")"))
 		switch typeName {
 		case "Nullable":
 			return true
 		case "LowCardinality":
-			columnType = strings.TrimSpace(strings.TrimSuffix(rest, ")"))
+			columnType = argument
+		case "SimpleAggregateFunction":
+			arguments := splitKeyExpressions(argument)
+			if len(arguments) != 2 {
+				return false
+			}
+			columnType = arguments[1]
 		default:
 			return false
 		}
@@ -313,17 +326,28 @@ const (
 )
 
 // logOptionalMetadataFailure reports a failed read of optional catalog metadata.
-// A missing grant is the operator's to fix — the account must be granted SELECT
-// on the system table — so it is a warning; any other failure is a debug line.
-// Neither path changes the sync's outcome, which is why the caller keeps going
-// with an empty result.
+//
+// Every failure is a warning, not a debug line. Neither read changes the sync's
+// outcome — the caller keeps going with an empty list — so this line is the
+// only trace of the loss, and the server's default log level is Info: a debug
+// line here means an account that cannot read system.parts or
+// system.data_skipping_indices silently publishes a database with no partitions
+// and no indexes while the sync reports success.
+//
+// An account without the system-table grant produces one pair of warnings per
+// database per scan. That is accepted rather than deduplicated: the volume is
+// bounded by the database count, the state is a deployment's to fix, and
+// suppressing repeats would also hide the first failure after a recovery.
+// A missing grant names the fix because it is the common cause; any other
+// failure (a killed query, a memory limit, a broken proxy) still names what was
+// lost.
 func logOptionalMetadataFailure(kind, database string, err error) {
+	attrs := []any{slog.String("database", database), log.WithError(err)}
 	if permissionDenied(err) {
-		slog.Warn("failed to read "+kind+"; the account needs SELECT on the system table",
-			slog.String("database", database), log.WithError(err))
+		slog.Warn("failed to read "+kind+"; the account needs SELECT on the system table, so they will be empty", attrs...)
 		return
 	}
-	slog.Debug("failed to read "+kind, slog.String("database", database), log.WithError(err))
+	slog.Warn("failed to read "+kind+"; they will be empty", attrs...)
 }
 
 // syncObjects reads every object of the database and files it under the field its

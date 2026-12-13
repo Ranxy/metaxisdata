@@ -13,6 +13,7 @@ import (
 	"database/sql/driver"
 	"encoding/pem"
 	"io"
+	"log/slog"
 	"math/big"
 	"net"
 	"strconv"
@@ -35,9 +36,10 @@ import (
 
 // The server's own catalogs have to be excluded by name: 22 objects under
 // `system` are ordinary MergeTree tables, so the engine cannot tell them from a
-// user's. `system` is matched exactly, because CREATE DATABASE System succeeds and
-// the user's database then sits beside the server's; the information schema really
-// does appear under both spellings.
+// user's. Every name is matched exactly, because CREATE DATABASE System and
+// CREATE DATABASE Information_Schema both succeed and the user's database then
+// sits beside the server's; the information schema really does appear under both
+// of its spellings.
 func TestSystemDatabase(t *testing.T) {
 	t.Parallel()
 
@@ -50,6 +52,8 @@ func TestSystemDatabase(t *testing.T) {
 		{name: "INFORMATION_SCHEMA", want: true},
 		{name: "SYSTEM", want: false},
 		{name: "System", want: false},
+		{name: "Information_Schema", want: false},
+		{name: "Information_schema", want: false},
 		{name: "default", want: false},
 		{name: "acc", want: false},
 		{name: "system_logs", want: false},
@@ -139,6 +143,32 @@ func TestNewColumnMetadata(t *testing.T) {
 			// non-nullable one, so peeling it must not imply NULL.
 			name:       "LowCardinality(T) is not nullable",
 			columnType: "LowCardinality(String)",
+		},
+		{
+			// A SimpleAggregateFunction column stores the aggregate's value type,
+			// so it accepts NULL exactly when that type does; the server returned
+			// this spelling and stored NULL in the column.
+			name:         "SimpleAggregateFunction(fn, Nullable(T)) accepts NULL",
+			columnType:   "SimpleAggregateFunction(anyLast, Nullable(String))",
+			wantNullable: true,
+		},
+		{
+			name:       "SimpleAggregateFunction(fn, T) is not nullable",
+			columnType: "SimpleAggregateFunction(sum, UInt64)",
+		},
+		{
+			// The value type keeps its own wrappers, so peeling stops only after
+			// both of them were read.
+			name:         "SimpleAggregateFunction(fn, LowCardinality(Nullable(T))) accepts NULL",
+			columnType:   "SimpleAggregateFunction(anyLast, LowCardinality(Nullable(String)))",
+			wantNullable: true,
+		},
+		{
+			// The comma inside the value type is not the one before it, so a
+			// second argument read by cutting at the first comma would be
+			// "Decimal(10" rather than the whole type.
+			name:       "SimpleAggregateFunction(fn, Decimal(10, 2)) is not nullable",
+			columnType: "SimpleAggregateFunction(anyLast, Decimal(10, 2))",
 		},
 		{
 			name:        "DEFAULT is a default, not a generation",
@@ -314,6 +344,139 @@ func TestSyncDBSchemaKeepsTablesWhenOptionalMetadataIsDenied(t *testing.T) {
 			require.Equal(t, tc.wantPartitions, partitionNames(table.GetPartitions()))
 		})
 	}
+}
+
+// The optional reads never fail the sync, so their log line is the only trace of
+// the loss: without it an operator sees a database whose indexes or partitions
+// are empty while the sync reports success. The server's default level is Info,
+// so both a denied read and any other failure have to be a warning.
+func TestSyncDBSchemaWarnsWhenAnOptionalReadFails(t *testing.T) {
+	t.Parallel()
+
+	capture := &logCapture{}
+	previous := slog.Default()
+	slog.SetDefault(slog.New(capture))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	columns := catalogResult{
+		columns: []string{"table", "name", "position", "type", "default_kind", "default_expression", "comment"},
+		rows:    [][]driver.Value{{"t", "id", int64(1), "UInt64", "", "", ""}},
+	}
+	tables := catalogResult{
+		columns: []string{"name", "engine", "sorting_key", "comment", "total_rows", "total_bytes", "create_table_query"},
+		rows:    [][]driver.Value{{"t", "MergeTree", "id", "", nil, nil, "CREATE TABLE t ..."}},
+	}
+
+	tests := []struct {
+		name       string
+		indexes    catalogResult
+		partitions catalogResult
+		wantWarn   bool
+	}{
+		{
+			name:       "a denied read is a warning",
+			indexes:    catalogResult{err: &clickhouse.Exception{Code: accessDenied}},
+			partitions: catalogResult{err: &clickhouse.Exception{Code: accessDenied}},
+			wantWarn:   true,
+		},
+		{
+			// A memory limit, a killed query or a broken proxy states a code that
+			// is no denial; it still loses the list, so it is still a warning.
+			name:       "a failure that is not a denial is a warning too",
+			indexes:    catalogResult{err: errors.New(`[HTTP 500] response body: "Code: 241. DB::Exception: Memory limit exceeded"`)},
+			partitions: catalogResult{err: errors.New("connection reset by peer")},
+			wantWarn:   true,
+		},
+		{
+			name: "a successful read logs nothing",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// The database name filters the capture: other tests in the package
+			// run in parallel and log through the same global handler.
+			database := t.Name()
+			d := &Driver{databaseName: database, db: sql.OpenDB(catalogConnector{
+				respond: func(query string) catalogResult {
+					switch {
+					case strings.Contains(query, "FROM system.columns"):
+						return columns
+					case strings.Contains(query, "FROM system.tables"):
+						return tables
+					case strings.Contains(query, "FROM system.data_skipping_indices"):
+						return tc.indexes
+					case strings.Contains(query, "FROM system.parts"):
+						return tc.partitions
+					default:
+						return catalogResult{err: errors.Errorf("unexpected query %q", query)}
+					}
+				},
+			})}
+			t.Cleanup(func() { _ = d.db.Close() })
+
+			metadata, err := d.SyncDBSchema(context.Background())
+			require.NoError(t, err)
+			require.Len(t, metadata.GetSchemas()[0].GetTables(), 1)
+
+			warnings := capture.warningsFor(database)
+			if tc.wantWarn {
+				require.Positive(t, warnings,
+					"a failed optional read has to reach an operator at the server's default log level")
+				return
+			}
+			require.Zero(t, warnings, "a read that succeeded has nothing to report")
+		})
+	}
+}
+
+// logCapture collects every record a test needs to assert a level on. The
+// package's parallel tests share the global handler it is installed as, and the
+// assertions filter by an attribute only the test's own records carry.
+type logCapture struct {
+	mu      sync.Mutex
+	records []slog.Record
+}
+
+func (*logCapture) Enabled(context.Context, slog.Level) bool { return true }
+
+func (c *logCapture) Handle(_ context.Context, record slog.Record) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.records = append(c.records, record.Clone())
+	return nil
+}
+
+// WithAttrs and WithGroup return the same handler: the helper under test states
+// its attributes on the record itself, and the assertions filter on those.
+func (c *logCapture) WithAttrs([]slog.Attr) slog.Handler { return c }
+
+func (c *logCapture) WithGroup(string) slog.Handler { return c }
+
+// warningsFor counts the warning records whose database attribute is database.
+func (c *logCapture) warningsFor(database string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	count := 0
+	for _, record := range c.records {
+		if record.Level != slog.LevelWarn || !hasStringAttr(record, "database", database) {
+			continue
+		}
+		count++
+	}
+	return count
+}
+
+func hasStringAttr(record slog.Record, key, value string) bool {
+	found := false
+	record.Attrs(func(attr slog.Attr) bool {
+		if attr.Key == key && attr.Value.Kind() == slog.KindString && attr.Value.String() == value {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
 }
 
 // catalogResult is one canned answer to a catalog query the fake driver serves.
@@ -515,11 +678,35 @@ func TestEngineErrorCode(t *testing.T) {
 			want: 0,
 		},
 		{
-			// The period is the anchor: a body that quotes a query carrying the
-			// word Code does not state a code.
+			// The body has to open with the frame: one that quotes a query
+			// carrying the word Code does not state a code.
 			name: "a code-shaped number inside quoted text is not a code",
 			err:  errors.New(`[HTTP 500] response body: "DB::Exception: Syntax error at position 8 near 'Code: 81' (SYNTAX_ERROR)"`),
 			want: 0,
+		},
+		{
+			// The driver quotes the executed query into its own errors
+			// (util.FormatErrorWithQuery), so a query text carrying `Code: 81.`
+			// must not be read as the server's answer: it would turn a transport
+			// failure into "the database was dropped".
+			name: "a code-shaped number in the driver's own error text is not a code",
+			err:  errors.New(`failed to execute query "SELECT 'Code: 81.'": connection reset by peer`),
+			want: 0,
+		},
+		{
+			// Same for an object name: SHOW CREATE interpolates the identifier
+			// into the query text.
+			name: "a code-shaped number in an object name is not a code",
+			err:  errors.New("failed to execute query \"SHOW CREATE TABLE `db`.`Code: 390. x`\": connection refused"),
+			want: 0,
+		},
+		{
+			// The body's opening frame is the answer even when its own exception
+			// message quotes another code later on.
+			name: "the body's opening frame wins over a code quoted inside it",
+			err: errors.New(`[HTTP 500] response body: "Code: 62. DB::Exception: Syntax error near 'Code: 81.' ` +
+				`(SYNTAX_ERROR)"`),
+			want: 62,
 		},
 	}
 	for _, tc := range tests {
@@ -545,6 +732,14 @@ func TestDatabaseNotExistError(t *testing.T) {
 	// as "the database was dropped".
 	denied := errors.New("access denied")
 	require.Equal(t, denied, databaseNotExistError("db", denied))
+
+	// A query text that carries `Code: 81.` is not a statement of the code: the
+	// driver quotes the query into its own error, and only the HTTP body frame
+	// states a server code. Reading it would delete a database's mirror on a
+	// transport failure.
+	reset := databaseNotExistError("db", errors.New(
+		`failed to execute query "SELECT 'Code: 81.'": connection reset by peer`))
+	require.NotEqual(t, common.NotFound, common.ErrorCode(reset))
 
 	// Wrapped exceptions are still recognized.
 	wrapped := databaseNotExistError("db", errors.Wrap(&clickhouse.Exception{Code: unknownDatabase}, "query failed"))
@@ -575,6 +770,11 @@ func TestObjectGone(t *testing.T) {
 	// rather than record a failed read.
 	require.True(t, objectGone(errors.New(
 		`[HTTP 500] response body: "Code: 390. DB::Exception: Table db.gone doesn't exist. (CANNOT_GET_CREATE_TABLE_QUERY)"`)))
+
+	// A failed read whose query text names an object containing `Code: 390.` is
+	// not a gone object: only the HTTP body frame states the server's code.
+	require.False(t, objectGone(errors.New(
+		"failed to execute query \"SHOW CREATE TABLE `db`.`Code: 390. x`\": connection refused")))
 }
 
 // databaseName prefers the connection context (a sync opens one driver per
@@ -644,6 +844,39 @@ func TestBuildOptionsProtocol(t *testing.T) {
 	}
 }
 
+// Every setting the operator states has to reach the server as the text they
+// wrote, and a statement whose context carries no deadline needs the default
+// server-side cap when they state none. clickhouse-go serializes a setting with
+// fmt.Sprint on both transports, so passing the operator's text through
+// unconverted is what the server reads; a regression that dropped the copy or
+// the default would otherwise be silent.
+func TestBuildOptionsSettings(t *testing.T) {
+	t.Parallel()
+
+	settingsFor := func(params map[string]string) clickhouse.Settings {
+		t.Helper()
+		opts, _, err := buildOptions(context.Background(), db.ConnectionConfig{
+			DataSource: &storepb.DataSource{
+				Host: "127.0.0.1", Port: "9000", Username: "default",
+				ExtraConnectionParameters: params,
+			},
+		})
+		require.NoError(t, err)
+		return opts.Settings
+	}
+
+	settings := settingsFor(map[string]string{"max_threads": "2"})
+	require.Equal(t, "2", settings["max_threads"], "the operator's text is sent verbatim")
+	require.Equal(t, defaultMaxExecutionTime, settings["max_execution_time"],
+		"a statement whose context carries no deadline still needs the default server-side cap")
+	_, isSetting := settings[protocolParam]
+	require.False(t, isSetting, "protocol selects the transport; it is not a server setting")
+
+	// An explicit cap wins over the default.
+	settings = settingsFor(map[string]string{"max_execution_time": "5"})
+	require.Equal(t, "5", settings["max_execution_time"])
+}
+
 // clickhouse-go's native dial takes its Options.DialContext branch before it
 // looks at Options.TLS (see `dial` in conn.go), so a data source that combines
 // use_ssl with an SSH tunnel would send the password and every query in clear
@@ -698,9 +931,14 @@ func TestNativeTLSWrapsTheTunnelConnection(t *testing.T) {
 }
 
 // The HTTP transport is not affected by the native dial's defect: dialHttp hands
-// Options.TLS to http.Transport.TLSClientConfig and also wraps DialContext, so
-// the library keeps ownership of TLS there and the driver must not wrap the
+// Options.TLS to http.Transport.TLSClientConfig and also overrides DialContext,
+// so the library keeps ownership of TLS there and the driver must not wrap the
 // tunnel a second time.
+//
+// Looking at the options cannot show that a second layer is absent, so the guard
+// drives one real HTTPS request through the tunnel and reads the first byte the
+// server decrypts: the request's method, not the ClientHello of another
+// handshake.
 func TestHTTPTLSStaysWithTheLibraryWhenTunnelled(t *testing.T) {
 	t.Parallel()
 
@@ -708,10 +946,14 @@ func TestHTTPTLSStaysWithTheLibraryWhenTunnelled(t *testing.T) {
 	defer cancel()
 
 	bastion := startTestBastion(t)
+	probe := startTLSListenerProbe(t)
+	_, port, err := net.SplitHostPort(probe.addr)
+	require.NoError(t, err)
+
 	opts, sshClient, err := buildOptions(ctx, db.ConnectionConfig{
 		DataSource: &storepb.DataSource{
 			Host:                      "127.0.0.1",
-			Port:                      "8443",
+			Port:                      port,
 			Username:                  "default",
 			UseSsl:                    true,
 			SshHost:                   bastion.host,
@@ -726,6 +968,18 @@ func TestHTTPTLSStaysWithTheLibraryWhenTunnelled(t *testing.T) {
 	require.Equal(t, clickhouse.HTTP, opts.Protocol)
 	require.NotNil(t, opts.TLS, "the HTTP transport applies the TLS config itself")
 	require.NotNil(t, opts.DialContext, "the connection still goes through the tunnel")
+
+	// The probe never answers, so the request fails; the byte it saw is what the
+	// assertion is about.
+	database := clickhouse.OpenDB(opts)
+	t.Cleanup(func() { _ = database.Close() })
+	_ = database.PingContext(ctx)
+
+	result := <-probe.result
+	require.NoError(t, result.err)
+	require.True(t, result.firstByte == 'P' || result.firstByte == 'G',
+		"the decrypted stream has to start with the HTTP request's method, not a second TLS ClientHello; got %#x",
+		result.firstByte)
 }
 
 // A TLS handshake that does not complete must release the tunnel connection: the
@@ -942,6 +1196,46 @@ func startTLSProbe(t *testing.T) *tlsProbe {
 			return
 		}
 		probe.result <- tlsProbeResult{firstByte: first[0], sni: sni}
+	}()
+	return probe
+}
+
+// tlsListenerProbe is a one-shot TLS server that reports the first byte of the
+// application stream the client wrote after the handshake. The listener decrypts
+// for the test, so a connection encrypted twice shows up as 0x16 (the second
+// handshake's ClientHello) instead of the application's first byte.
+type tlsListenerProbe struct {
+	addr   string
+	result chan tlsProbeResult
+}
+
+func startTLSListenerProbe(t *testing.T) *tlsListenerProbe {
+	t.Helper()
+
+	cert, _ := testTLSCertificate(t)
+	raw, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	listener := tls.NewListener(raw, &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		MinVersion:   tls.VersionTLS12,
+	})
+	t.Cleanup(func() { _ = listener.Close() })
+
+	probe := &tlsListenerProbe{addr: listener.Addr().String(), result: make(chan tlsProbeResult, 1)}
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			probe.result <- tlsProbeResult{err: err}
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+		var app [1]byte
+		if _, err := io.ReadFull(conn, app[:]); err != nil {
+			probe.result <- tlsProbeResult{err: err}
+			return
+		}
+		probe.result <- tlsProbeResult{firstByte: app[0]}
 	}()
 	return probe
 }
