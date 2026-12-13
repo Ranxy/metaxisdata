@@ -28,9 +28,8 @@ func (f fakeCatalog) GetTable(_ context.Context, id model.ObjectIdentifier) (*ca
 	return meta, nil
 }
 
-// analyze renders one statement's edges as "source -> target [operations]", which is
-// the shape a reader can check against the SQL rather than against the AST.
-func edgeSet(t *testing.T, sql string, cat catalog.Provide) []string {
+// analyzeRelations analyzes one statement in database `acc` and returns its edges.
+func analyzeRelations(t *testing.T, sql string, cat catalog.Provide) []model.ColumnRelation {
 	t.Helper()
 	ctx := catalog.WithAnalysisContext(context.Background(), catalog.AnalysisContext{
 		InstanceID: "ins1",
@@ -38,10 +37,31 @@ func edgeSet(t *testing.T, sql string, cat catalog.Provide) []string {
 	})
 	relations, err := Analyze(ctx, sql, cat)
 	require.NoError(t, err, "analysis of %q", sql)
+	return relations
+}
+
+// edgeSet renders one statement's edges as "source -> target [operations]", which is
+// the shape a reader can check against the SQL rather than against the AST.
+func edgeSet(t *testing.T, sql string, cat catalog.Provide) []string {
+	t.Helper()
+	relations := analyzeRelations(t, sql, cat)
 	out := make([]string, 0, len(relations))
 	for _, relation := range relations {
 		out = append(out, fmt.Sprintf("%s -> %s [%s]",
 			edgeName(relation.Source), edgeName(relation.Target), operations(relation.Transformation)))
+	}
+	return out
+}
+
+// edgeSetWithTemp renders the same shape with the target's temporary flag, which is
+// the field a consumer reads to tell a stored target from the statement's own result.
+func edgeSetWithTemp(t *testing.T, sql string) []string {
+	t.Helper()
+	relations := analyzeRelations(t, sql, nil)
+	out := make([]string, 0, len(relations))
+	for _, relation := range relations {
+		out = append(out, fmt.Sprintf("%s -> %s [%s] is_temp=%t",
+			edgeName(relation.Source), edgeName(relation.Target), operations(relation.Transformation), relation.IsTemp))
 	}
 	return out
 }
@@ -264,14 +284,87 @@ func TestMaterializedViewTargetsTheTableItFeeds(t *testing.T) {
 		sql := "CREATE MATERIALIZED VIEW acc.mv ENGINE = MergeTree ORDER BY id AS SELECT id FROM acc.orders"
 		require.Equal(t, []string{"acc.orders.id -> acc.mv.id []"}, edgeSet(t, sql, nil))
 	})
+}
 
-	t.Run("a view's declared column list renames the targets", func(t *testing.T) {
+// A view's declared column list is read two ways, and only the untyped form is
+// positional. A typed list matches the body's output columns by name; a bare-name list
+// renames them by position.
+func TestViewColumnLists(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a typed list names the body's output columns", func(t *testing.T) {
 		t.Parallel()
-		sql := "CREATE VIEW acc.v (`a` UInt64, `b` Nullable(Decimal(10, 2))) AS SELECT id, amt FROM acc.orders"
+		// The declaration only orders the view's columns: v.z is orders.z although z is
+		// declared first, so a positional reading would move every source.
+		sql := "CREATE VIEW acc.v (`z` UInt64, `y` UInt64, `x` UInt64) AS SELECT x, y, z FROM acc.orders"
 		require.Equal(t, []string{
-			"acc.orders.id -> acc.v.a []",
-			"acc.orders.amt -> acc.v.b []",
+			"acc.orders.x -> acc.v.x []",
+			"acc.orders.y -> acc.v.y []",
+			"acc.orders.z -> acc.v.z []",
 		}, edgeSet(t, sql, nil))
+	})
+
+	t.Run("a typed list the body does not produce is a gap", func(t *testing.T) {
+		t.Parallel()
+		// The server creates this view and every query against it answers
+		// UNKNOWN_IDENTIFIER, so there is no target column to name.
+		ctx := catalog.WithAnalysisContext(context.Background(), catalog.AnalysisContext{InstanceID: "ins1", Database: "acc"})
+		relations, err := Analyze(ctx,
+			"CREATE VIEW acc.v (`a` UInt64, `b` Nullable(Decimal(10, 2))) AS SELECT id, amt FROM acc.orders", nil)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "not modelled")
+		require.Empty(t, relations, "a broken view must not be guessed by position")
+	})
+
+	t.Run("an untyped list renames the body's columns", func(t *testing.T) {
+		t.Parallel()
+		// The pinned grammar reads a column list only with a type per entry, so the
+		// recovery blanks it and the engine's positional rename is applied.
+		sql := "CREATE VIEW acc.v (`p`, `q`, `r`) AS SELECT x, y, z FROM acc.orders"
+		require.Equal(t, []string{
+			"acc.orders.x -> acc.v.p []",
+			"acc.orders.y -> acc.v.q []",
+			"acc.orders.z -> acc.v.r []",
+		}, edgeSet(t, sql, nil))
+	})
+}
+
+// A predicate decides the rows of the object the statement writes, and only the
+// statement's own result is temporary. A consumer that keeps temporary targets out of
+// the graph drops every predicate of a view, materialized view or INSERT otherwise.
+func TestPredicateEdgesMarkOnlyTheResultTemporary(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a bare select's filter reaches its own result", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{
+			"acc.orders.id -> __result__.id [] is_temp=true",
+			"acc.orders.amt -> __result__.__rows__ [FILTER] is_temp=true",
+		}, edgeSetWithTemp(t, "SELECT id FROM acc.orders WHERE amt > 0"))
+	})
+
+	t.Run("a view's filter reaches the stored view", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{
+			"acc.orders.id -> acc.v.id [] is_temp=false",
+			"acc.orders.amt -> acc.v.__rows__ [FILTER] is_temp=false",
+		}, edgeSetWithTemp(t, "CREATE VIEW acc.v AS SELECT id FROM acc.orders WHERE amt > 0"))
+	})
+
+	t.Run("a materialized view's filter reaches the table it feeds", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{
+			"acc.orders.id -> acc.paid.id [] is_temp=false",
+			"acc.orders.amt -> acc.paid.__rows__ [FILTER] is_temp=false",
+		}, edgeSetWithTemp(t, "CREATE MATERIALIZED VIEW acc.mv TO acc.paid AS SELECT id FROM acc.orders WHERE amt > 0"))
+	})
+
+	t.Run("an insert's filter reaches the written table", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{
+			"acc.orders.id -> acc.paid.id [] is_temp=false",
+			"acc.orders.amt -> acc.paid.__rows__ [FILTER] is_temp=false",
+		}, edgeSetWithTemp(t, "INSERT INTO acc.paid (id) SELECT id FROM acc.orders WHERE amt > 0"))
 	})
 }
 

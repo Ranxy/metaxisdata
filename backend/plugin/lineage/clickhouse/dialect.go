@@ -133,6 +133,10 @@ type Analyzer struct {
 	// recoveredInsert is the target a recovered `WITH … INSERT` writes into, read from the
 	// span the rewrite blanked.
 	recoveredInsert *recoveredTarget
+	// recoveredViewColumns is the column list a recovered `CREATE VIEW v (c1, c2)` declares,
+	// read from the span the rewrite blanked: the grammar reads a column list only with a
+	// type per entry, and the list renames the body by position.
+	recoveredViewColumns []string
 }
 
 // NewAnalyzer creates a ClickHouse lineage analyzer for a single statement.
@@ -196,7 +200,7 @@ func (a *Analyzer) dispatch(stmt nodes.Statement) {
 			a.inTargetContext = true
 			a.processQuery(query)
 			a.inTargetContext = false
-			a.generateEdgesForTarget(a.currentScope(), target.Database, target.Table,
+			a.generateEdgesForPositionalTarget(a.currentScope(), target.Database, target.Table,
 				a.targetColumnsFor(target.Database, target.Table, target.Columns))
 			return
 		}

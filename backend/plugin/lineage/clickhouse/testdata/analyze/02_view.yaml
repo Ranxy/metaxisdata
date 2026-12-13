@@ -66,3 +66,92 @@ cases:
           to_field: amount
           is_temp: false
           relation_type: direct
+    - name: a typed column list names the body's output columns
+      sql: CREATE VIEW rv.v_names (`z` UInt64, `y` UInt64, `x` UInt64) AS SELECT x, y, z FROM rv.src
+      expected_edges:
+        - from_database: rv
+          from_table: src
+          from_field: x
+          to_database: rv
+          to_table: v_names
+          to_field: x
+          is_temp: false
+          relation_type: direct
+        - from_database: rv
+          from_table: src
+          from_field: y
+          to_database: rv
+          to_table: v_names
+          to_field: y
+          is_temp: false
+          relation_type: direct
+        - from_database: rv
+          from_table: src
+          from_field: z
+          to_database: rv
+          to_table: v_names
+          to_field: z
+          is_temp: false
+          relation_type: direct
+    - name: an untyped column list renames the body's output columns by position
+      sql: CREATE VIEW rv.v_renamed (`p`, `q`, `r`) AS SELECT x, y, z FROM rv.src
+      expected_edges:
+        - from_database: rv
+          from_table: src
+          from_field: x
+          to_database: rv
+          to_table: v_renamed
+          to_field: p
+          is_temp: false
+          relation_type: direct
+        - from_database: rv
+          from_table: src
+          from_field: y
+          to_database: rv
+          to_table: v_renamed
+          to_field: q
+          is_temp: false
+          relation_type: direct
+        - from_database: rv
+          from_table: src
+          from_field: z
+          to_database: rv
+          to_table: v_renamed
+          to_field: r
+          is_temp: false
+          relation_type: direct
+    - name: a typed column list the body does not produce is a gap
+      sql: CREATE VIEW rv.v_broken (`a` UInt64, `b` UInt64, `c` UInt64) AS SELECT x, y, z FROM rv.src
+      expect_error: true
+      error_contains: not modelled
+      expected_edges: []
+    - name: a view's filter decides which rows the view holds
+      sql: CREATE VIEW rv.v_filter AS SELECT id, amt FROM rv.src WHERE amt > 0
+      expected_edges:
+        - from_database: rv
+          from_table: src
+          from_field: id
+          to_database: rv
+          to_table: v_filter
+          to_field: id
+          is_temp: false
+          relation_type: direct
+        - from_database: rv
+          from_table: src
+          from_field: amt
+          to_database: rv
+          to_table: v_filter
+          to_field: amt
+          is_temp: false
+          relation_type: direct
+        - from_database: rv
+          from_table: src
+          from_field: amt
+          to_database: rv
+          to_table: v_filter
+          to_field: ''
+          is_temp: false
+          relation_type: indirect
+          transformations:
+            - operation: FILTER
+              condition: amt > 0

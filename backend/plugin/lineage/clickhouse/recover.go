@@ -140,6 +140,33 @@ var recoveryRules = []recoveryRule{
 			return nil, false
 		},
 	},
+	// `CREATE VIEW v (c1, c2, …) AS SELECT …` — a column list with no type per entry. The
+	// grammar reads a parenthesized list only as a table schema, whose every entry needs a
+	// type, so the engine's form is refused. It renames the body by position, so its names
+	// are read out of the blanked span and carried on the analyzer: dropping them would
+	// put every column of the view under the body's own name.
+	{
+		apply: func(a *Analyzer, tokens []nodes.Token) ([][2]int, bool) {
+			view, ok := viewKeywordPosition(tokens)
+			if !ok {
+				return nil, false
+			}
+			for i := view + 1; i < len(tokens); i++ {
+				switch raw := tokens[i].Raw; {
+				case raw == "(":
+					names, end, ok := bareNameList(tokens, i)
+					if !ok {
+						return nil, false
+					}
+					a.recoveredViewColumns = names
+					return [][2]int{{tokens[i].Pos, tokens[end].End}}, true
+				case strings.EqualFold(raw, "AS"), strings.EqualFold(raw, "TO"), strings.EqualFold(raw, "ENGINE"):
+					return nil, false
+				}
+			}
+			return nil, false
+		},
+	},
 	// `WITH c AS (…) INSERT INTO t [(cols)] SELECT …` — a CTE list in front of a write. The
 	// grammar refuses the INSERT head but reads `WITH … SELECT` perfectly, so the head is
 	// blanked and the rest is read as the query it already is; the target the span held
@@ -353,6 +380,54 @@ func topLevelToken(tokens []nodes.Token, keyword string) (int, bool) {
 
 // tablePositions are the tokens a relation can follow in a query.
 var tablePositions = map[string]bool{"FROM": true, "JOIN": true, ",": true, "(": true}
+
+// viewKeywordPosition returns the index of the VIEW keyword that opens a CREATE or
+// ATTACH statement, so a statement that merely mentions a view is not rewritten.
+func viewKeywordPosition(tokens []nodes.Token) (int, bool) {
+	if len(tokens) == 0 || (!strings.EqualFold(tokens[0].Raw, "CREATE") && !strings.EqualFold(tokens[0].Raw, "ATTACH")) {
+		return 0, false
+	}
+	spelled := func(position int, keyword string) bool {
+		return position < len(tokens) && strings.EqualFold(tokens[position].Raw, keyword)
+	}
+	switch {
+	case spelled(1, "VIEW"):
+		return 1, true
+	case spelled(1, "MATERIALIZED") && spelled(2, "VIEW"):
+		return 2, true
+	case spelled(1, "OR") && spelled(2, "REPLACE") && spelled(3, "VIEW"):
+		return 3, true
+	default:
+		return 0, false
+	}
+}
+
+// bareNameList reads the parenthesized list of bare names that opens at the given
+// token, and returns the names with the index of the closing parenthesis. A list with
+// anything but a comma between two names — a type, a default — is one the grammar
+// already reads, so it reports false.
+func bareNameList(tokens []nodes.Token, open int) ([]string, int, bool) {
+	var names []string
+	for position := open + 1; position < len(tokens); {
+		if !isNameToken(tokens[position]) {
+			return nil, 0, false
+		}
+		names = append(names, tokens[position].Val)
+		position++
+		if position >= len(tokens) {
+			return nil, 0, false
+		}
+		switch tokens[position].Raw {
+		case ",":
+			position++
+		case ")":
+			return names, position, true
+		default:
+			return nil, 0, false
+		}
+	}
+	return nil, 0, false
+}
 
 // qualifiedTablePosition reports whether tokens[i] begins a qualified name that is followed
 // by a call, and returns the qualifier it found.

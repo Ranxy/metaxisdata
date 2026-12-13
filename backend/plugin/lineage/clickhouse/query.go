@@ -615,18 +615,116 @@ func (a *Analyzer) generateEdges(sp *scope.Scope) {
 	a.emitPredicateInfluences(sp, "", resultTableName)
 }
 
-// generateEdgesForTarget maps a scope's output columns onto the columns of the object a
-// statement writes. A column list declared on the statement wins over the query's own
-// output name, which is what makes `CREATE VIEW v (a, b) AS SELECT x, y` name the right
-// targets.
-func (a *Analyzer) generateEdgesForTarget(sp *scope.Scope, targetDatabase, targetTable string, targetColumns []string) {
+// generateEdgesForPositionalTarget maps a scope's output columns onto the columns of
+// an object the statement fills in the query's own order. `INSERT INTO t (a, b)
+// SELECT x, y` and `CREATE TABLE t AS SELECT x, y` both write the i-th output column
+// into the i-th target column, so the mapping is positional here and only here.
+func (a *Analyzer) generateEdgesForPositionalTarget(sp *scope.Scope, targetDatabase, targetTable string, targetColumns []string) {
+	a.emitTargetEdges(sp, targetDatabase, targetTable, func(index int, output scope.OutputColumn) (string, bool) {
+		if index < len(targetColumns) {
+			return targetColumns[index], true
+		}
+		return output.Alias, true
+	})
+}
+
+// generateEdgesForViewTarget maps a view's or materialized view's body onto the
+// columns the object exposes.
+//
+// A declared column list is not positional there. ClickHouse gives its two forms
+// different meanings, measured on 26.3.77.6 through system.tables.create_table_query:
+//
+//   - `CREATE VIEW v (z UInt64, y UInt64, x UInt64) AS SELECT x, y, z` stores the
+//     body unchanged, and each declared column takes the body output column of the
+//     same name: v.z is src.z even though z is declared first. The list only orders
+//     the view's columns. A declared name the body never produces leaves a view the
+//     server creates but cannot query (UNKNOWN_IDENTIFIER), so it is reported rather
+//     than mapped by position.
+//   - `CREATE VIEW v (p, q, r) AS SELECT x, y, z` renames by position: the server
+//     stores the body as `SELECT x AS p, y AS q, z AS r`.
+//
+// Without a list the view exposes the body's own output names.
+func (a *Analyzer) generateEdgesForViewTarget(sp *scope.Scope, targetDatabase, targetTable string, declared *viewColumnList) {
+	if sp == nil {
+		return
+	}
+	targetColumn := func(_ int, output scope.OutputColumn) (string, bool) {
+		return output.Alias, true
+	}
+	if declared != nil {
+		switch {
+		case !declared.typed:
+			names := declared.names
+			targetColumn = func(index int, output scope.OutputColumn) (string, bool) {
+				if index < len(names) {
+					return names[index], true
+				}
+				return output.Alias, true
+			}
+		default:
+			if !a.typedColumnListNamesTheBody(sp, targetDatabase, targetTable, declared.names) {
+				return
+			}
+		}
+	}
+	a.emitTargetEdges(sp, targetDatabase, targetTable, targetColumn)
+}
+
+// typedColumnListNamesTheBody reports whether a typed column list names exactly the
+// body's output columns, in either direction.
+//
+// The server stores a typed view's body as written, so a declared name the body never
+// produces leaves a view it creates but cannot query. Naming the edges such a view
+// would have means guessing the server's behaviour, so the mismatch is reported and
+// no target edge is recorded.
+func (a *Analyzer) typedColumnListNamesTheBody(sp *scope.Scope, targetDatabase, targetTable string, declared []string) bool {
+	outputs := sp.GetOutputColumns()
+	declaredSet := make(map[string]bool, len(declared))
+	for _, name := range declared {
+		declaredSet[name] = true
+	}
+	produced := make(map[string]bool, len(outputs))
+	for _, output := range outputs {
+		produced[output.Alias] = true
+	}
+	var unproduced, undeclared []string
+	for _, name := range declared {
+		if !produced[name] {
+			unproduced = append(unproduced, name)
+		}
+	}
+	for _, output := range outputs {
+		if !declaredSet[output.Alias] {
+			undeclared = append(undeclared, output.Alias)
+		}
+	}
+	if len(unproduced) == 0 && len(undeclared) == 0 {
+		return true
+	}
+	var problems []string
+	if len(unproduced) > 0 {
+		problems = append(problems, "no body output column is named "+strings.Join(unproduced, ", "))
+	}
+	if len(undeclared) > 0 {
+		problems = append(problems, "the body outputs "+strings.Join(undeclared, ", ")+" which the list does not declare")
+	}
+	a.diagnostics.NotModelled("a view whose typed column list and body output columns disagree",
+		model.ObjectIdentifier{Database: targetDatabase, Name: targetTable}.FullName()+": "+strings.Join(problems, "; "))
+	return false
+}
+
+// emitTargetEdges records the scope's output columns against the columns of a stored
+// object. targetColumn names the column output index writes, and reports false when
+// the declaration states no target for it; guessing a name would name a column the
+// object does not have.
+func (a *Analyzer) emitTargetEdges(sp *scope.Scope, targetDatabase, targetTable string, targetColumn func(index int, output scope.OutputColumn) (string, bool)) {
 	if sp == nil {
 		return
 	}
 	for i, output := range sp.GetOutputColumns() {
-		targetColumn := output.Alias
-		if i < len(targetColumns) {
-			targetColumn = targetColumns[i]
+		column, ok := targetColumn(i, output)
+		if !ok {
+			continue
 		}
 		for _, source := range output.Sources {
 			resolutions, err := sp.ResolveColumnRefs(source.Ref)
@@ -637,12 +735,12 @@ func (a *Analyzer) generateEdgesForTarget(sp *scope.Scope, targetDatabase, targe
 			for _, res := range resolutions {
 				res = a.canonicalResolution(res)
 				if res.Relation != nil && (res.Relation.IsCTE || res.Relation.IsSubquery) {
-					a.traceThroughTableLineageToTarget(res.Relation, res.Ref.Column, targetDatabase, targetTable, targetColumn, source.Transform)
+					a.traceThroughTableLineageToTarget(res.Relation, res.Ref.Column, targetDatabase, targetTable, column, source.Transform)
 					continue
 				}
 				a.addRelation(scope.NewLineageEdge(
 					res.Ref.Schema, res.Ref.Table, res.Ref.Column,
-					targetDatabase, targetTable, targetColumn,
+					targetDatabase, targetTable, column,
 					source.Transform,
 					false,
 				))
@@ -671,8 +769,12 @@ func (a *Analyzer) collectPredicates(expr nodes.Node, sp *scope.Scope, transform
 // emitPredicateInfluences adds one edge per predicate column of sp to the rows the
 // statement produces. The target column is empty: a predicate decides which rows are
 // emitted, not the value of any one column.
+//
+// The target is temporary exactly when it is the statement's own result. A view,
+// materialized view, INSERT or CTAS writes a stored object, and a consumer that keeps
+// temporary targets out of the graph drops every predicate of those statements.
 func (a *Analyzer) emitPredicateInfluences(sp *scope.Scope, targetDatabase, targetTable string) {
-	a.influences.Emit(sp, targetDatabase, targetTable, true, algorithm.Emitter{
+	a.influences.Emit(sp, targetDatabase, targetTable, targetTable == resultTableName, algorithm.Emitter{
 		Trace:   a.traceThroughTableLineageToTarget,
 		AddEdge: a.addRelation,
 		NewEdge: scope.NewLineageEdge,
