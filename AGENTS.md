@@ -16,7 +16,7 @@ This file is the router: it holds only rules that apply across the whole reposit
 
 ## What Metaxisdata Is
 
-Metaxisdata is a self-hosted data governance and metadata platform. It connects to MySQL/TiDB and PostgreSQL instances, syncs their schema into a metadata registry, derives table- and column-level lineage (both from SQL definitions and from ingested OpenLineage events), and uses LLM-backed tools to explain SQL. A deployment is a single Go server binary backed by PostgreSQL; the frontend is a Vue 3 SPA that talks to the server over ConnectRPC.
+Metaxisdata is a self-hosted data governance and metadata platform. It connects to SQL database instances — MySQL, TiDB, MariaDB, OceanBase, StarRocks and Doris on the MySQL family, PostgreSQL, SQL Server, and ClickHouse — syncs their schema into a metadata registry, derives table- and column-level lineage (both from SQL definitions and from ingested OpenLineage events), and uses LLM-backed tools to explain SQL. A deployment is a single Go server binary backed by PostgreSQL; the frontend is a Vue 3 SPA that talks to the server over ConnectRPC.
 
 Product surface (routes in `frontend/src/router/index.ts`, sidebar in `frontend/src/components/layout/AppSidebar.vue`):
 

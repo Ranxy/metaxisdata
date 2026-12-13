@@ -172,7 +172,8 @@ zone** (Settings → Data Quality, UTC by default), so `created_at >= ${today-7d
 in filter values and custom-SQL text and are refused anywhere else; a value is either a literal or one whole variable.
 - **Sampling**: *No sampling* (the default), *By row limit* ("read at most N rows of the filtered relation") or *By percentage* ("read
 approximately P% of the table"). *By percentage* is offered for PostgreSQL and SQL Server tables only: MySQL-family engines have no
-table-sampling clause and Doris/StarRocks sample storage units unreliably, so those tables and views offer the row limit only. A
+table-sampling clause, Doris/StarRocks sample storage units unreliably, and ClickHouse's `SAMPLE` needs the table itself to declare a
+sampling key and returns granules rather than rows, so those tables and views offer the row limit only. A
 sampled execution is marked as sampled and judged on the sample.
 - **Query timeout**: how long one query of this check may run, 1–300 seconds; empty means the 60-second default. A target's scan batch
 still ends after 15 minutes.
@@ -194,7 +195,7 @@ standard — which then requires both its own algorithm and membership), *Allow 
 *Sample rows* (0 keeps the default of 10,000; 1–100,000) and failure and warning thresholds in failing rows or percent of rows. A
 percentage threshold divides by the rows the sample read; the check's sample is its own, and an empty sample follows the empty-data
 setting.
-- **Engines and objects**: it runs on MySQL/TiDB/MariaDB/OceanBase, PostgreSQL, SQL Server, StarRocks and Doris. It is a column-level
+- **Engines and objects**: it runs on MySQL/TiDB/MariaDB/OceanBase, PostgreSQL, SQL Server, StarRocks, Doris and ClickHouse. It is a column-level
 check, so a view or materialized view cannot carry it.
 - **Labels**: the five standards are also semantic labels. Once a column carries one, *Recommend checks* proposes a pending
 standard-code check for that standard; nothing is created or enabled until a person accepts it.
