@@ -49,6 +49,7 @@ func TestClickHouseColumnCapabilities(t *testing.T) {
 		// Neither text operator accepts these, but they compare and order.
 		{typeName: "UUID", kind: ColumnKindString, comparison: true, extrema: true, valueCollate: true},
 		{typeName: "IPv4", kind: ColumnKindString, comparison: true, extrema: true, valueCollate: true},
+		{typeName: "IPv6", kind: ColumnKindString, comparison: true, extrema: true, valueCollate: true},
 		// An array's length() is its element count, so no text rule may use it,
 		// and a scalar cannot be bound to it.
 		{typeName: "Array(String)", kind: ColumnKindString, groupedByKind: true},
@@ -57,9 +58,9 @@ func TestClickHouseColumnCapabilities(t *testing.T) {
 		// An aggregate state groups but is not comparable and has no MIN/MAX.
 		{typeName: "AggregateFunction(sum, UInt64)", kind: ColumnKindString, groupedByKind: true},
 		// A SimpleAggregateFunction column holds a plain value of the type it wraps and
-		// the server answers that type's operators on it, so none of the wrapper's
-		// spelling may reach the capability table. The measurements behind each row are
-		// recorded on clickhouseUnwrapType.
+		// the server answers that type's operators on it, so a wrapper whose second
+		// argument is readable must not reach the capability table. The measurements
+		// behind each row are recorded on clickhouseUnwrapType.
 		{typeName: "SimpleAggregateFunction(sum, UInt64)", kind: ColumnKindNumeric},
 		{typeName: "SimpleAggregateFunction(sum, Nullable(UInt64))", kind: ColumnKindNumeric},
 		// The wrapped type carries its own commas; taking the wrong one would leave a
@@ -73,6 +74,9 @@ func TestClickHouseColumnCapabilities(t *testing.T) {
 		// A spelling it cannot parse keeps the wrapper as the base name and so gains no
 		// operators, rather than being guessed at.
 		{typeName: "SimpleAggregateFunction(sum)", kind: ColumnKindString},
+		// Neither does an empty function name, which the server rejects with a syntax
+		// error; unwrapping it would claim the column is a plain String.
+		{typeName: "SimpleAggregateFunction(, String)", kind: ColumnKindString},
 		// A type this build does not know gets no operators at all.
 		{typeName: "JSON", kind: ColumnKindString},
 		{typeName: "Nothing", kind: ColumnKindString},
@@ -146,6 +150,10 @@ func TestClickHouseCustomSQL(t *testing.T) {
 		"SELECT count(*) FROM t",
 		"WITH x AS (SELECT 1 AS a) SELECT a FROM x",
 		"SELECT a FROM t UNION ALL SELECT a FROM u",
+		// ClickHouse's ternary operator is a `?` the grammar reads, and the driver
+		// passes a statement with no arguments through unchanged.
+		"SELECT 1 ? 2 : 3",
+		"SELECT count(*) FROM t WHERE id > 0 ? 1 : 0",
 		// A `?` in a string literal or a comment is text the driver passes
 		// through, not the client-side placeholder.
 		"SELECT count(*) FROM t WHERE s = 'ok?'",
@@ -203,15 +211,30 @@ func TestClickHouseCustomSQLQueryParamErrorIsActionable(t *testing.T) {
 	require.ErrorContains(t, err, "write the value into the statement")
 }
 
-// The `?` gate is lexical and answers before the parser, so the error names the
-// driver's placeholder contract rather than a syntax error. The grammar rejects
-// this shape on its own today; the case pins the gate as the one that fires.
+// A refused `?` is explained as the driver's placeholder rather than left as the
+// parser's syntax error, because the message names the contract the statement has to
+// satisfy. The gate runs after the failed parse, so a `?` inside a string literal must
+// not make it answer for a later `?` that is text too.
 func TestClickHouseCustomSQLRejectsQuestionMarkPlaceholder(t *testing.T) {
 	t.Parallel()
 
-	err := ValidateCustomSQL(storepb.Engine_CLICKHOUSE, "SELECT ? AS v FROM t")
-	require.Error(t, err)
-	require.ErrorContains(t, err, "client-side placeholder")
+	tests := []struct {
+		name      string
+		statement string
+	}{
+		{name: "selected as a value", statement: "SELECT ? FROM t"},
+		{name: "compared to a column", statement: "SELECT * FROM t WHERE id = ?"},
+		{name: "after a quoted question mark", statement: "SELECT '?' AS q, ? AS v"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			err := ValidateCustomSQL(storepb.Engine_CLICKHOUSE, test.statement)
+			require.Error(t, err)
+			require.ErrorContains(t, err, "client-side placeholder")
+			require.NotContains(t, err.Error(), "unexpected token")
+		})
+	}
 }
 
 // The naming convention, not the wire protocol, is what these engines share: a

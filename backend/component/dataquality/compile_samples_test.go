@@ -19,13 +19,42 @@ type sampleTestEngine struct {
 	tableSQL string
 }
 
-// sampleTestEngines covers the three dialect families; StarRocks and TiDB share
+// sampleTestEngines covers one engine per dialect family; StarRocks and TiDB share
 // the MySQL-wire dialect, whose rendering the compiler goldens already pin.
 func sampleTestEngines() []sampleTestEngine {
 	return []sampleTestEngine{
 		{name: "mysql", engine: storepb.Engine_MYSQL, tableSQL: "`shop`.`orders`"},
 		{name: "postgres", engine: storepb.Engine_POSTGRES, tableSQL: `"public"."orders"`},
 		{name: "mssql", engine: storepb.Engine_MSSQL, tableSQL: "[public].[orders]"},
+		{name: "clickhouse", engine: storepb.Engine_CLICKHOUSE, tableSQL: "`shop`.`orders`"},
+	}
+}
+
+// clickhouseSampleSQL pins the complete failed-row statement ClickHouse must render
+// for each rule type. The matrix below checks the shape every dialect shares; this
+// map is written out literally because the sample is what reaches the server, and
+// ClickHouse's backtick quoting, its NOT-prefixed predicates and its LIMIT form are
+// exactly what a rendering change would break. An empty string marks a rule type
+// whose aggregate has no failed-row sample.
+func clickhouseSampleSQL() map[string]string {
+	return map[string]string{
+		"row_count":          "",
+		"row_count_change":   "",
+		"freshness":          "",
+		"null_percent":       "SELECT `id`, `email` FROM `shop`.`orders` WHERE (`email` IS NULL) LIMIT 20",
+		"unique":             "SELECT `email` FROM `shop`.`orders` WHERE `email` IS NOT NULL GROUP BY `email` HAVING COUNT(*) > 1 LIMIT 20",
+		"unique_combination": "SELECT `amount`, `status` FROM `shop`.`orders` WHERE `amount` IS NOT NULL AND `status` IS NOT NULL GROUP BY `amount`, `status` HAVING COUNT(*) > 1 LIMIT 20",
+		"accepted_values":    "SELECT `id`, `status` FROM `shop`.`orders` WHERE (`status` IS NULL OR `status` NOT IN (?, ?)) LIMIT 20",
+		"accepted_values_field": "SELECT `id`, `status` FROM `shop`.`orders` WHERE (`status` IS NULL OR `status` NOT IN " +
+			"(SELECT `name` FROM `shop`.`orders` WHERE `name` IS NOT NULL)) LIMIT 20",
+		"accepted_values_query": "SELECT `id`, `status` FROM `shop`.`orders` WHERE (`status` IS NULL OR `status` NOT IN " +
+			"(SELECT dq_values.`name` FROM (SELECT DISTINCT name FROM orders\n) dq_values " +
+			"WHERE dq_values.`name` IS NOT NULL)) LIMIT 20",
+		"range":                 "SELECT `id`, `amount` FROM `shop`.`orders` WHERE (`amount` <= ? OR `amount` >= ?) LIMIT 20",
+		"string_length":         "SELECT `id`, `email` FROM `shop`.`orders` WHERE (lengthUTF8(`email`) < ? OR lengthUTF8(`email`) > ?) LIMIT 20",
+		"referential_integrity": "SELECT c.`id`, c.`email`, c.`amount`, c.`created_at`, c.`status`, c.`qty`, c.`price`, c.`updated_at`, c.`name` FROM (SELECT * FROM `shop`.`orders`) c LEFT JOIN `shop`.`customer_status` p ON c.`status` = p.`code` WHERE (c.`status` IS NULL OR p.`code` IS NULL) LIMIT 20",
+		"cross_column":          "SELECT `id`, `qty`, `amount` FROM `shop`.`orders` WHERE (NOT (`qty` >= `amount`)) LIMIT 20",
+		"custom_sql":            "SELECT * FROM (SELECT * FROM orders WHERE amount < 0) dq LIMIT 20",
 	}
 }
 
@@ -108,6 +137,10 @@ func sampleArgsFor(name string) []any {
 func TestCompileFailureRowsCoversEveryRuleType(t *testing.T) {
 	t.Parallel()
 
+	// clickhouseSampleSQL has one entry per rule type, so a rule type added without
+	// one fails here instead of being compared against the empty string.
+	require.Len(t, clickhouseSampleSQL(), len(compileRuleGoldens()))
+
 	for _, golden := range compileRuleGoldens() {
 		for _, engineCase := range sampleTestEngines() {
 			t.Run(golden.name+"/"+engineCase.name, func(t *testing.T) {
@@ -124,6 +157,9 @@ func TestCompileFailureRowsCoversEveryRuleType(t *testing.T) {
 				query, err := CompileFailureRows(input, 20)
 				require.NoError(t, err)
 
+				if engineCase.engine == storepb.Engine_CLICKHOUSE {
+					require.Equal(t, clickhouseSampleSQL()[golden.name], query.SQL)
+				}
 				if query.SQL == "" {
 					// row_count, row_count_change and freshness have no failing
 					// row: the caller skips the sample rather than showing one.
@@ -305,7 +341,7 @@ func compileRegexGolden() compileGolden {
 func TestCompileFailureRowsRegex(t *testing.T) {
 	t.Parallel()
 
-	for _, engine := range []storepb.Engine{storepb.Engine_MYSQL, storepb.Engine_POSTGRES} {
+	for _, engine := range []storepb.Engine{storepb.Engine_MYSQL, storepb.Engine_POSTGRES, storepb.Engine_CLICKHOUSE} {
 		t.Run(engine.String(), func(t *testing.T) {
 			t.Parallel()
 			dialect, err := DialectFor(engine)

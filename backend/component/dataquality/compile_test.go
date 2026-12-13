@@ -445,7 +445,8 @@ func TestCompileRuleGoldens(t *testing.T) {
 
 // TestCompileRegexGoldens keeps MSSQL out of the matrix: it is the one engine
 // without a regular-expression operator, and the support table rejects the rule
-// before it can be compiled.
+// before it can be compiled. ClickHouse spells the operator as the match() function
+// with its own negated form, so it needs a literal line here like every other family.
 func TestCompileRegexGoldens(t *testing.T) {
 	t.Parallel()
 
@@ -457,6 +458,8 @@ func TestCompileRegexGoldens(t *testing.T) {
 			"THEN 1 ELSE 0 END) AS failed_rows FROM `shop`.`orders`",
 		storepb.Engine_POSTGRES: `SELECT COUNT(*) AS total_rows, SUM(CASE WHEN "email" IS NULL OR "email" !~ $1 ` +
 			`THEN 1 ELSE 0 END) AS failed_rows FROM "public"."orders"`,
+		storepb.Engine_CLICKHOUSE: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN `email` IS NULL OR NOT match(`email`, ?) " +
+			"THEN 1 ELSE 0 END) AS failed_rows FROM `shop`.`orders`",
 	}
 	for engine, wantSQL := range want {
 		t.Run(engine.String(), func(t *testing.T) {

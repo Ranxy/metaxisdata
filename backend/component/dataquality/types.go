@@ -163,8 +163,11 @@ func clickhouseUnwrapType(raw string) string {
 // SimpleAggregateFunction(<fn>, <T>), which is the type the column actually holds.
 // It looks for the first comma outside parentheses and quotes, so a parameterized
 // function name and a wrapped type that itself contains commas (an Enum8 label list)
-// both stay whole. A spelling it cannot read comes back unparsed, and the capability
-// table then gives it no operators rather than guessing.
+// both stay whole. A spelling it cannot read — no comma, an empty second argument, or
+// an empty function name — comes back unparsed, and the capability table then gives it
+// no operators rather than guessing. The empty function name is not a spelling the
+// server records: SimpleAggregateFunction(, String) is a syntax error there, so
+// unwrapping it would describe a column the engine cannot hold.
 func clickhouseSimpleAggregateInnerType(name string) (string, bool) {
 	const prefix = "simpleaggregatefunction("
 	depth := 0
@@ -190,6 +193,9 @@ func clickhouseSimpleAggregateInnerType(name string) (string, bool) {
 			depth--
 		}
 		if character == ',' && depth == 0 {
+			if strings.TrimSpace(name[len(prefix):index]) == "" {
+				return "", false
+			}
 			inner := strings.TrimSpace(name[index+1 : len(name)-1])
 			return inner, inner != ""
 		}
