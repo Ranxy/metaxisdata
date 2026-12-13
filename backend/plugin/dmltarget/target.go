@@ -55,6 +55,13 @@ func Targets(engine storepb.Engine, sql string) ([]model.ObjectIdentifier, error
 		return dorisTargets(sql)
 	case storepb.Engine_MSSQL:
 		return mssqlTargets(sql)
+	// ClickHouse addresses objects like the MySQL family (database.table, no schema) and its
+	// INSERT, UPDATE and DELETE syntax is that grammar's, so the same reader answers it. The
+	// shapes only ClickHouse has — `ALTER TABLE ... DELETE WHERE`, `INSERT ... FORMAT` — are
+	// not MySQL syntax, so that reader reports a parse error instead of naming a table it did
+	// not read, which is the answer this package owes for a statement it cannot attribute.
+	case storepb.Engine_CLICKHOUSE:
+		return mysqlTargets(sql)
 	default:
 		return mysqlTargets(sql)
 	}

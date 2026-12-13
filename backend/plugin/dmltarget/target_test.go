@@ -57,6 +57,13 @@ func TestTargetsCoversEveryZeroRelationWrite(t *testing.T) {
 		{"doris three part name", storepb.Engine_DORIS, "INSERT INTO catalog1.db1.t (a) VALUES (1)", "db1.t", false},
 		{"doris quoted identifier", storepb.Engine_DORIS, "INSERT INTO `t` (`a`) VALUES (1)", "t", false},
 		{"doris bare delete", storepb.Engine_DORIS, "DELETE FROM t", "t", false},
+		{"clickhouse single row", storepb.Engine_CLICKHOUSE, "INSERT INTO t (a, b) VALUES (1, 2)", "t", false},
+		{"clickhouse many rows", storepb.Engine_CLICKHOUSE, "INSERT INTO t VALUES (1), (2)", "t", false},
+		{"clickhouse insert select", storepb.Engine_CLICKHOUSE, "INSERT INTO t SELECT id FROM src", "t", false},
+		{"clickhouse qualified", storepb.Engine_CLICKHOUSE, "INSERT INTO db1.t (a) VALUES (1)", "db1.t", false},
+		{"clickhouse quoted identifier", storepb.Engine_CLICKHOUSE, "INSERT INTO `t` (`a`) VALUES (1)", "t", false},
+		{"clickhouse constant delete", storepb.Engine_CLICKHOUSE, "DELETE FROM t WHERE 1 = 1", "t", false},
+		{"clickhouse constant update", storepb.Engine_CLICKHOUSE, "UPDATE t SET a = 1, b = 2 WHERE 1 = 1", "t", false},
 		{"mssql single row", storepb.Engine_MSSQL, "INSERT INTO t (a, b) VALUES (1, 2)", "t", false},
 		{"mssql many rows", storepb.Engine_MSSQL, "INSERT INTO t (a, b) VALUES (1, 2), (3, 4)", "t", false},
 		{"mssql bracketed names", storepb.Engine_MSSQL, "INSERT INTO [dbo].[t] ([a]) VALUES (1)", "dbo.t", false},
@@ -158,6 +165,7 @@ func TestTargetsRefusesWhatItCannotName(t *testing.T) {
 		{storepb.Engine_POSTGRES, "SELECT a FROM t"},
 		{storepb.Engine_STARROCKS, "SELECT a FROM t"},
 		{storepb.Engine_DORIS, "SELECT a FROM t"},
+		{storepb.Engine_CLICKHOUSE, "SELECT a FROM t"},
 		{storepb.Engine_MSSQL, "SELECT a FROM t"},
 		{storepb.Engine_MSSQL, "TRUNCATE TABLE t"},
 		// Neither a table variable nor a `#temp` table is a registry object, so there is no
@@ -170,5 +178,27 @@ func TestTargetsRefusesWhatItCannotName(t *testing.T) {
 		got, err := dmltarget.Targets(c.engine, c.sql)
 		require.ErrorIs(t, err, dmltarget.ErrNoTarget, "%s %s", c.engine, c.sql)
 		require.Nil(t, got)
+	}
+}
+
+// TestTargetsRefusesClickHouseOnlySyntax pins the boundary of answering ClickHouse with the
+// MySQL reader: the shapes only ClickHouse has are outside that grammar, so the answer is an
+// error rather than a table named from a guess. The caller reads any error as "not a
+// writable target", so these yield no edge instead of a wrong one. A ClickHouse reader of
+// its own would turn this test red, which is the decision it should force.
+func TestTargetsRefusesClickHouseOnlySyntax(t *testing.T) {
+	t.Parallel()
+
+	for _, sql := range []string{
+		// ClickHouse's mutation syntax, and its canonical `"…"` identifier quoting, which
+		// the MySQL grammar reads as a string where a name belongs.
+		"ALTER TABLE t DELETE WHERE a = 1",
+		"ALTER TABLE t UPDATE a = 1 WHERE b = 2",
+		`INSERT INTO "t" (a) VALUES (1)`,
+		`INSERT INTO t FORMAT JSONEachRow {"a":1}`,
+	} {
+		got, err := dmltarget.Targets(storepb.Engine_CLICKHOUSE, sql)
+		require.Error(t, err, sql)
+		require.Nil(t, got, sql)
 	}
 }

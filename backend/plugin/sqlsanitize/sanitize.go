@@ -44,6 +44,11 @@ const (
 	// identifier, MySQL's `||` is one operator, and a block comment in Doris nests. The
 	// canonical text of those statements — and so their fingerprint — therefore differs
 	// from what version 1 stored.
+	//
+	// Adding a dialect is not a change of rules, so it does not bump this: N1-N5 stay as
+	// they are, and a dialect that had no rows before cannot be holding a stale
+	// fingerprint. Reading one of those rules differently for an engine already in use is
+	// a change, and so is any change to what the rules produce for it.
 	Version = 2
 
 	// Placeholder is the wire and stored form of every literal. Applications send
