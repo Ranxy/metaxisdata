@@ -11,6 +11,8 @@ import (
 
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
+	"github.com/Ranxy/metaxisdata/backend/plugin/db"
+	"github.com/Ranxy/metaxisdata/backend/plugin/db/clickhouse"
 	"github.com/Ranxy/metaxisdata/backend/store"
 	integrationenv "github.com/Ranxy/metaxisdata/backend/test/integration/env"
 )
@@ -27,6 +29,9 @@ func TestClickHouseConformanceRealServerIntegration(t *testing.T) {
 	})
 	t.Run("data-skipping index and partition are synced", func(t *testing.T) {
 		assertClickHouseIndexAndPartition(t, run)
+	})
+	t.Run("the HTTP interface carries the same metadata", func(t *testing.T) {
+		assertClickHouseHTTPTransport(t, source, run)
 	})
 	t.Run("materialized view is registered under its own object type", func(t *testing.T) {
 		assertClickHouseMaterializedView(t, run)
@@ -209,6 +214,43 @@ CREATE TABLE mv_user_order_target (
 
 const clickhouseUsersSeed = `
 INSERT INTO users (id, name, age) VALUES (1, 'alice', 31), (2, 'bob', 25);`
+
+// assertClickHouseHTTPTransport dials the server's HTTP interface through the driver.
+//
+// The HTTP transport is the only way through a reverse proxy or ClickHouse Cloud, and it is
+// selected by a connection parameter rather than by the port. Nothing else drives it, so a
+// break here would leave that deployment shape silently unusable — and the transport picks
+// TLS by whether a config is present, which a parameter-level unit test cannot check.
+func assertClickHouseHTTPTransport(t *testing.T, source integrationenv.EngineSource, run *engineRun) {
+	t.Helper()
+
+	if source.HTTPPort == "" {
+		t.Skip("the ClickHouse source publishes no HTTP port")
+	}
+	driver := &clickhouse.Driver{}
+	opened, err := driver.Open(run.ctx, storepb.Engine_CLICKHOUSE, db.ConnectionConfig{
+		DataSource: &storepb.DataSource{
+			Host:     source.Host,
+			Port:     source.HTTPPort,
+			Username: source.User,
+			// `protocol=http` is what selects the HTTP transport; the port alone does not.
+			ExtraConnectionParameters: map[string]string{"protocol": "http"},
+		},
+		// The fixture's own database, not the metadata path the API addresses it by.
+		ConnectionContext: db.ConnectionContext{InstanceID: "clickhouse-http", DatabaseName: run.fixture.database},
+		Password:          source.Password,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = opened.Close(context.Background())
+	})
+
+	require.NoError(t, opened.Ping(run.ctx))
+	schema, err := opened.SyncDBSchema(run.ctx)
+	require.NoError(t, err)
+	require.Len(t, schema.Schemas, 1)
+	require.NotEmpty(t, schema.Schemas[0].Tables, "the HTTP transport must read the same catalog")
+}
 
 // assertClickHouseIndexAndPartition pins the two table facts a MergeTree table has that no
 // other engine spells the same way: its data-skipping index (its ORDER BY is the sorting key,

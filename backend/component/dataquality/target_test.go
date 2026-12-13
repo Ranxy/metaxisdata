@@ -66,3 +66,26 @@ func TestPrimaryKeyColumns(t *testing.T) {
 		},
 	}, storepb.MetaType_EXTERNAL_TABLE, columns))
 }
+
+// A ClickHouse table declares no key constraint, so its sorting key is the only recorded row
+// identity: the failure sample uses it to locate the offending rows.
+func TestPrimaryKeyColumnsFallerBackToTheSortingKey(t *testing.T) {
+	t.Parallel()
+
+	columns := []ColumnInfo{{Name: "id"}, {Name: "ts"}, {Name: "amount"}}
+	metadata := &storepb.StoredMetadata{Type: &storepb.StoredMetadata_TableMetadata{TableMetadata: &storepb.TableMetadata{
+		Name:        "parted",
+		SortingKeys: []string{"id", "toYYYYMM(ts)"},
+	}}}
+
+	// A functional sorting key names no column, so it is skipped rather than guessed at.
+	require.Equal(t, []string{"id"}, primaryKeyColumns(metadata, storepb.MetaType_TABLE, columns))
+
+	// A recorded primary index still wins over the sorting key.
+	metadata.GetTableMetadata().Indexes = []*storepb.IndexMetadata{{
+		Name:        "pk",
+		Expressions: []string{"amount"},
+		Primary:     true,
+	}}
+	require.Equal(t, []string{"amount"}, primaryKeyColumns(metadata, storepb.MetaType_TABLE, columns))
+}

@@ -223,7 +223,37 @@ func primaryKeyColumns(metadata *storepb.StoredMetadata, metaType storepb.MetaTy
 		}
 		return nil
 	}
-	return nil
+	return sortingKeyColumns(metadata.GetTableMetadata().GetSortingKeys(), columns)
+}
+
+// sortingKeyColumns is the fallback for a table whose engine records no key constraint.
+//
+// ClickHouse has none: a MergeTree table declares the order its rows are stored in, and the
+// registry keeps that as sorting keys. A sorting key does not identify a row uniquely — a
+// value may repeat — so it locates a failure sample rather than naming its row, but that is
+// still more than no columns at all. Only the ClickHouse sync fills the field, so no other
+// engine reaches this path.
+func sortingKeyColumns(sortingKeys []string, columns []ColumnInfo) []string {
+	if len(sortingKeys) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(sortingKeys))
+	for _, expression := range sortingKeys {
+		name, ok := indexColumnName(expression)
+		if !ok {
+			continue
+		}
+		for _, column := range columns {
+			if column.Name == name {
+				keys = append(keys, column.Name)
+				break
+			}
+		}
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	return keys
 }
 
 // indexColumnName reduces one index key expression to the column it names. The

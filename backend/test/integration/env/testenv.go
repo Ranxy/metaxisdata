@@ -61,6 +61,7 @@ const (
 	integrationDorisDBEnv            = "INTEGRATION_DORIS_DB"
 	integrationClickHouseHostEnv     = "INTEGRATION_CLICKHOUSE_HOST"
 	integrationClickHousePortEnv     = "INTEGRATION_CLICKHOUSE_PORT"
+	integrationClickHouseHTTPPortEnv = "INTEGRATION_CLICKHOUSE_HTTP_PORT"
 	integrationClickHouseUserEnv     = "INTEGRATION_CLICKHOUSE_USER"
 	integrationClickHousePasswordEnv = "INTEGRATION_CLICKHOUSE_PASSWORD"
 	integrationClickHouseDBEnv       = "INTEGRATION_CLICKHOUSE_DB"
