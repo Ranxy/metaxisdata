@@ -267,33 +267,16 @@ export const RULE_TYPES_BY_META_TYPE: Partial<
 };
 
 /**
- * The rule types an engine refuses outright, mirroring the server's
- * `RuleTypeSpec.EngineRefusals`. ClickHouse has no foreign keys, so it cannot
- * check a column against a parent relation's values.
- */
-const ENGINE_REFUSED_RULE_TYPES: Partial<
-  Record<Engine, readonly QualityRuleType[]>
-> = {
-  [Engine.CLICKHOUSE]: [QualityRuleType.REFERENTIAL_INTEGRITY],
-};
-
-/**
  * The rule types the editor may offer for a target; every type when there is no
- * target yet. An unknown engine refuses nothing. Never mutate the returned
- * array.
+ * target yet. Never mutate the returned array.
  */
 export function allowedRuleTypes(
-  metaType: MetaType | undefined,
-  engine?: Engine
+  metaType: MetaType | undefined
 ): QualityRuleType[] {
-  const types =
+  return (
     (metaType !== undefined && RULE_TYPES_BY_META_TYPE[metaType]) ||
-    EDITABLE_RULE_TYPES;
-  const refused =
-    engine === undefined ? undefined : ENGINE_REFUSED_RULE_TYPES[engine];
-  return refused
-    ? types.filter((ruleType) => !refused.includes(ruleType))
-    : types;
+    EDITABLE_RULE_TYPES
+  );
 }
 
 /**

@@ -399,20 +399,6 @@ describe("rule type catalogs", () => {
     }
   });
 
-  it("leaves out the rule types the engine refuses", () => {
-    expect(allowedRuleTypes(MetaType.TABLE, Engine.CLICKHOUSE)).toEqual(
-      EDITABLE_RULE_TYPES.filter(
-        (ruleType) => ruleType !== QualityRuleType.REFERENTIAL_INTEGRITY
-      )
-    );
-    // An engine without a refusal keeps the whole catalogue, and so does one the
-    // workspace has not learned yet.
-    expect(allowedRuleTypes(MetaType.TABLE, Engine.MYSQL)).toEqual(
-      EDITABLE_RULE_TYPES
-    );
-    expect(allowedRuleTypes(MetaType.TABLE)).toEqual(EDITABLE_RULE_TYPES);
-  });
-
   it("offers a percentile only on the engines whose aggregate has one", () => {
     const withoutPercentile = AGGREGATE_FUNCTIONS.filter(
       (fn) => fn !== QualityAggregateFunction.PERCENTILE

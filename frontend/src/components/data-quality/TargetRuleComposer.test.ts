@@ -463,13 +463,28 @@ describe("TargetRuleComposer", () => {
     wrapper.unmount();
   });
 
-  it("leaves out the check the target's engine refuses", async () => {
+  it("carries the target's engine into the aggregate function list", async () => {
     const wrapper = await mountComposer({ engine: Engine.CLICKHOUSE });
     await flushPromises();
+    typeButton(QualityRuleType.AGGREGATE)?.click();
+    await flushPromises();
 
-    // ClickHouse has no foreign keys, so its checks cannot reach a parent relation.
-    expect(typeButton(QualityRuleType.REFERENTIAL_INTEGRITY)).toBeUndefined();
-    expect(typeButton(QualityRuleType.ROW_COUNT)).toBeDefined();
+    // The dialog renders through a portal, so the control is not in `wrapper`.
+    document.body
+      .querySelector<HTMLElement>("#dq-config-aggregate-function")
+      ?.dispatchEvent(
+        new MouseEvent("pointerdown", { bubbles: true, button: 0 })
+      );
+    await flushPromises();
+    const options = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].map((option) => option.textContent?.trim());
+    // ClickHouse has no percentile-cont aggregate, so the form the composer
+    // hands this target's engine to does not offer the function.
+    expect(options).not.toContain(
+      label("dataQuality.aggregateFunction.percentile")
+    );
+    expect(options).toContain(label("dataQuality.aggregateFunction.sum"));
     wrapper.unmount();
   });
 
