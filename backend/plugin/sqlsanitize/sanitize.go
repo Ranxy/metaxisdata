@@ -16,6 +16,14 @@
 // N1-N3 shape both forms; N4 and N5 shape the fingerprint alone, so the stored text keeps
 // what the application wrote. Nothing else folds: an operator and a placeholder count are
 // part of a statement's identity. See fold.go.
+//
+// A ClickHouse `INSERT … FORMAT <name>` states its rows after the format name, in that
+// format's own syntax rather than as expressions. N1 covers that block as a whole — it
+// becomes one placeholder — because no token rule can read a value in it: a JSON string is
+// a quoted name to that lexer, and a CSV field or a TSV word is a name or a number.
+// `FORMAT Values` is the exception, its block being the values list the token rules already
+// rewrite.
+//
 // Any later change to these rules must bump Version, so that a deployment can tell
 // which rows were fingerprinted under which rules.
 //
@@ -28,6 +36,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
@@ -110,7 +119,20 @@ func Sanitize(engine storepb.Engine, sql string) (Statement, error) {
 	// `SELECT 'a` would store the literal) or a byte it dropped between two tokens instead of
 	// tokenizing it — is a byte no rule looked at. A statement that cannot be tokenized to
 	// its end is a statement that cannot be sanitized.
-	text, ok := rewriteLiterals(engine, sql, spans)
+	//
+	// A ClickHouse data block is not SQL, so it cannot go through the token rules at all;
+	// what precedes it is rewritten normally and the block is then replaced as one span.
+	dataStart, tokensBefore := clickHouseFormatData(engine, sql, spans)
+	var text string
+	var ok bool
+	if dataStart < 0 {
+		text, ok = rewriteLiterals(engine, sql, spans)
+	} else {
+		text, ok = rewriteLiterals(engine, sql[:dataStart], spans[:tokensBefore])
+		if ok {
+			text += formatData(sql[dataStart:])
+		}
+	}
 	if !ok {
 		return Statement{}, ErrUnlexable
 	}
@@ -301,6 +323,109 @@ func rewriteLiterals(engine storepb.Engine, sql string, spans []span) (string, b
 		_, _ = b.WriteString(gap)
 	}
 	return b.String(), true
+}
+
+// clickHouseFormatData locates the data block of a ClickHouse `INSERT … FORMAT <name>`
+// statement: the offset where the block begins, and the number of tokens that precede it.
+// It reports -1 for every other statement, including one that merely names a column
+// `format`.
+//
+// ClickHouse can state an INSERT's rows after a format name instead of in a VALUES list,
+// and the tail is then data in that format's own syntax: `{"name":"alice"}` in
+// JSONEachRow, `"x,y",1` in CSV, bare words in TSV. The ClickHouse lexer reads those bytes
+// as ordinary tokens — a double-quoted value is a quoted identifier there — so a rule that
+// walks tokens copies the values through as names. Nothing in the tail is SQL, and no token
+// ends it (a `;` inside CSV data belongs to the data), so the rest of the statement is the
+// block.
+//
+// Analyzable then puts its neutral literal where the block was, and no grammar takes a
+// literal there: analysis of such a statement fails and is reported as not modelled. That
+// failure is the honest outcome; inventing a block the application never sent would not be.
+func clickHouseFormatData(engine storepb.Engine, sql string, spans []span) (int, int) {
+	if engine != storepb.Engine_CLICKHOUSE {
+		return -1, 0
+	}
+	// Only an INSERT carries a data block; in a query body a `format` is an ordinary name.
+	if !strings.EqualFold(sql[spans[0].loc:spans[0].end], "INSERT") {
+		return -1, 0
+	}
+	depth := 0
+	for i, s := range spans {
+		raw := sql[s.loc:s.end]
+		// The parentheses matter only for the depth: a FORMAT inside one is an argument, not
+		// the clause that starts a data block.
+		if raw == "(" {
+			depth++
+			continue
+		}
+		if raw == ")" {
+			depth--
+			continue
+		}
+		if depth != 0 {
+			continue
+		}
+		// A query body makes this the INSERT … SELECT form, where a `format` after SELECT is
+		// a column name and the statement has no data block at all.
+		if queryBodyKeyword(raw) {
+			return -1, 0
+		}
+		if !strings.EqualFold(raw, "FORMAT") {
+			continue
+		}
+		if i+1 == len(spans) {
+			return -1, 0
+		}
+		name := sql[spans[i+1].loc:spans[i+1].end]
+		if !formatName(engine, name) {
+			return -1, 0
+		}
+		// Values is the one format whose block is SQL: a values list, which the token rules
+		// already rewrite, and whose shape is part of the statement's identity.
+		if strings.EqualFold(name, "values") {
+			return -1, 0
+		}
+		return spans[i+1].end, i + 2
+	}
+	return -1, 0
+}
+
+// formatName reports a token that can name an inline data format. ClickHouse spells one as
+// an identifier (`JSONEachRow`, `CSV`, `TSV`, `RowBinary`) or quotes it; a literal, the
+// placeholder or punctuation cannot appear there, and reading one as a name would cut a
+// statement that carries no data.
+func formatName(engine storepb.Engine, raw string) bool {
+	if raw == "" || isLiteral(engine, raw) || isPlaceholder(raw) {
+		return false
+	}
+	if raw[0] == '"' || raw[0] == '`' {
+		return true
+	}
+	r, _ := utf8.DecodeRuneInString(raw)
+	return unicode.IsLetter(r) || r == '_'
+}
+
+// queryBodyKeyword reports a word that opens a query body. A ClickHouse INSERT takes its
+// rows from a data block only when it inserts values; with a body, a `format` names a column
+// being read or written.
+func queryBodyKeyword(raw string) bool {
+	return strings.EqualFold(raw, "SELECT") || strings.EqualFold(raw, "VALUES") ||
+		strings.EqualFold(raw, "WITH")
+}
+
+// formatData replaces a data block with Placeholder. The whitespace that separated the block
+// from the format name is kept — `FORMAT TSV\n…` keeps its line break — and a block written
+// with none gets one space, so the placeholder never fuses with the name. A block that holds
+// only whitespace, or nothing, is left as written: it holds no value to hide.
+func formatData(data string) string {
+	rest := strings.TrimLeft(data, " \t\r\n\f\v")
+	if rest == "" {
+		return data
+	}
+	if separator := data[:len(data)-len(rest)]; separator != "" {
+		return separator + Placeholder
+	}
+	return " " + Placeholder
 }
 
 // canonicalForm turns the stored text into the fingerprint's input: its tokens joined by single

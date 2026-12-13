@@ -47,11 +47,7 @@ func (a *Analyzer) processSelect(stmt *nodes.SelectStmt) {
 	a.processFrom(stmt.From)
 
 	if stmt.ArrayJoin != nil {
-		// ARRAY JOIN expands one column into rows: the array it names is a source of
-		// the rows, so its columns are influences rather than output columns.
-		for _, expr := range stmt.ArrayJoin.Exprs {
-			a.collectPredicates(expr, sp, model.NewFunctionTransformation("ARRAY JOIN", a.exprTextOf(expr), a.argumentTexts(expr)), false)
-		}
+		a.processArrayJoin(stmt.ArrayJoin, sp)
 	}
 	// PREWHERE runs before WHERE and is ClickHouse's own filter, so the two are the
 	// same influence on the rows: a traversal that reads only WHERE drops half of a
@@ -84,6 +80,77 @@ func (a *Analyzer) processSelect(stmt *nodes.SelectStmt) {
 	}
 
 	a.generateEdges(sp)
+}
+
+// ---------------------------------------------------------------------------
+// ARRAY JOIN
+// ---------------------------------------------------------------------------
+
+// processArrayJoin records the columns an `ARRAY JOIN expr [AS name]` introduces.
+//
+// The clause expands an array into rows and adds one column per entry, named by its alias
+// or, without one, by the name the engine derives from the expression — the select list's
+// own rule. What it introduces is a source of whatever reads it: measured on 26.3.77.6,
+// `SELECT tag FROM t ARRAY JOIN tags AS tag` answers the array's elements; an unqualified
+// reference to the introduced name shadows a stored column of the same name (`SELECT x`
+// after `ARRAY JOIN a AS x` answers the element, and `SELECT tags` after `ARRAY JOIN tags`
+// answers the element too); a qualified `t.x` still reads the stored column; and `*` never
+// includes the introduced column.
+//
+// The names therefore become one query-local relation with the array expressions' columns
+// behind them, and the row-set influence the clause has is recorded beside it: the join
+// decides how many rows a source row becomes as well as the value it contributes.
+func (a *Analyzer) processArrayJoin(clause *nodes.ArrayJoinClause, sp *scope.Scope) {
+	if clause == nil || sp == nil || len(clause.Exprs) == 0 {
+		return
+	}
+	alias := a.nextQueryLocalName()
+	names := make([]string, 0, len(clause.Exprs))
+	a.pushScope()
+	joined := a.currentScope()
+	for _, entry := range clause.Exprs {
+		if nodeOrNil(entry) == nil {
+			continue
+		}
+		expr := joinedExpression(entry)
+		exprText := a.exprTextOf(expr)
+		name := joinedColumnName(entry, expr, exprText)
+		transform := model.NewFunctionTransformation("ARRAY JOIN", exprText, a.argumentTexts(expr))
+		a.collectPredicates(expr, sp, transform, false)
+		joined.AddOutputColumn(scope.OutputColumn{
+			Alias:   name,
+			Sources: scope.NewColumnSources(a.extractColumns(expr, sp), []model.Transformation{transform}),
+		})
+		names = append(names, name)
+	}
+	lineage := a.tempTableLineage(joined, names, alias)
+	a.popScope()
+	if len(names) == 0 {
+		return
+	}
+	tableRef := &scope.TableRef{Table: alias, Alias: alias, IsSubquery: true, Lineage: lineage}
+	relations := a.queryLocalFor(sp)
+	for _, name := range names {
+		relations.joined[name] = tableRef
+	}
+}
+
+// joinedExpression returns the array expression an ARRAY JOIN entry expands.
+func joinedExpression(entry nodes.Expr) nodes.Expr {
+	if alias, ok := nodeOrNil(entry).(*nodes.AliasExpr); ok && nodeOrNil(alias.Expr) != nil {
+		return alias.Expr
+	}
+	return entry
+}
+
+// joinedColumnName returns the name an ARRAY JOIN entry introduces: its alias when it has
+// one, and otherwise the name the engine derives from the expression, which is the rule the
+// select list follows.
+func joinedColumnName(entry nodes.Expr, expr nodes.Expr, exprText string) string {
+	if alias, ok := nodeOrNil(entry).(*nodes.AliasExpr); ok && alias.Alias != "" {
+		return alias.Alias
+	}
+	return inferredColumnAlias(expr, exprText)
 }
 
 // processWith analyzes the statement's WITH list.
@@ -146,7 +213,7 @@ func (a *Analyzer) processSetOperation(query *nodes.SelectUnionStmt) {
 		armTransforms = append(armTransforms, setOpChain(query.Ops, i))
 		if i == 0 {
 			a.processSetOpArm(item)
-			allColumns = append(allColumns, algorithm.ResolveOutputColumns(baseScope, baseScope.GetOutputColumns()))
+			allColumns = append(allColumns, algorithm.ResolveOutputColumns(baseScope, a.flattenQueryLocalSources(baseScope)))
 			continue
 		}
 		// An arm beyond the first starts a relation namespace of its own: the first
@@ -160,11 +227,36 @@ func (a *Analyzer) processSetOperation(query *nodes.SelectUnionStmt) {
 		// The arm's rows are part of the merged result, so its predicates reach the
 		// operation's output.
 		a.influences.Inherit(tempScope, baseScope)
-		allColumns = append(allColumns, algorithm.ResolveOutputColumns(tempScope, tempScope.GetOutputColumns()))
+		allColumns = append(allColumns, algorithm.ResolveOutputColumns(tempScope, a.flattenQueryLocalSources(tempScope)))
 	}
 
 	algorithm.MergeSetOpColumns(baseScope, allColumns, armTransforms)
 	a.generateEdges(baseScope)
+}
+
+// flattenQueryLocalSources replaces a source that addresses a relation the query cannot
+// name with the stored columns behind it, before the shared set-operation step resolves an
+// arm's columns. That step resolves against the scope alone, and those relations are
+// deliberately not in it, so handing it an unresolved reference would either lose the
+// arm's lineage or bind the name to an unrelated relation.
+func (a *Analyzer) flattenQueryLocalSources(sp *scope.Scope) []scope.OutputColumn {
+	columns := sp.GetOutputColumns()
+	for i := range columns {
+		if len(columns[i].Sources) == 0 {
+			continue
+		}
+		sources := make([]scope.ColumnSource, 0, len(columns[i].Sources))
+		for _, source := range columns[i].Sources {
+			relation, ok := a.lookupQueryLocal(sp, source.Ref)
+			if !ok {
+				sources = append(sources, source)
+				continue
+			}
+			sources = append(sources, algorithm.FlattenTempSources(sp, source.Ref, relation, source.Transform)...)
+		}
+		columns[i].Sources = sources
+	}
+	return columns
 }
 
 // setOpChain renders the operators that combine arm i into the merged result.
@@ -315,7 +407,7 @@ func (a *Analyzer) processDerivedTable(table *nodes.TableExpr) {
 
 	alias := table.Alias
 	if alias == "" {
-		alias = a.nextSubqueryAlias()
+		alias = a.nextQueryLocalName()
 	}
 	declared := table.ColumnAliases
 	names := scope.OutputColumnNames(declared, subScope.GetOutputColumns())
@@ -592,7 +684,7 @@ func (a *Analyzer) generateEdges(sp *scope.Scope) {
 	}
 	for _, output := range sp.GetOutputColumns() {
 		for _, source := range output.Sources {
-			resolutions, err := sp.ResolveColumnRefs(source.Ref)
+			resolutions, err := a.resolveColumnRefs(sp, source.Ref)
 			if err != nil {
 				a.diagnostics.Unresolved("an output column", source.Ref)
 				continue
@@ -615,21 +707,119 @@ func (a *Analyzer) generateEdges(sp *scope.Scope) {
 	a.emitPredicateInfluences(sp, "", resultTableName)
 }
 
-// generateEdgesForTarget maps a scope's output columns onto the columns of the object a
-// statement writes. A column list declared on the statement wins over the query's own
-// output name, which is what makes `CREATE VIEW v (a, b) AS SELECT x, y` name the right
-// targets.
-func (a *Analyzer) generateEdgesForTarget(sp *scope.Scope, targetDatabase, targetTable string, targetColumns []string) {
+// generateEdgesForPositionalTarget maps a scope's output columns onto the columns of
+// an object the statement fills in the query's own order. `INSERT INTO t (a, b)
+// SELECT x, y` and `CREATE TABLE t AS SELECT x, y` both write the i-th output column
+// into the i-th target column, so the mapping is positional here and only here.
+func (a *Analyzer) generateEdgesForPositionalTarget(sp *scope.Scope, targetDatabase, targetTable string, targetColumns []string) {
+	a.emitTargetEdges(sp, targetDatabase, targetTable, func(index int, output scope.OutputColumn) (string, bool) {
+		if index < len(targetColumns) {
+			return targetColumns[index], true
+		}
+		return output.Alias, true
+	})
+}
+
+// generateEdgesForViewTarget maps a view's or materialized view's body onto the
+// columns the object exposes.
+//
+// A declared column list is not positional there. ClickHouse gives its two forms
+// different meanings, measured on 26.3.77.6 through system.tables.create_table_query:
+//
+//   - `CREATE VIEW v (z UInt64, y UInt64, x UInt64) AS SELECT x, y, z` stores the
+//     body unchanged, and each declared column takes the body output column of the
+//     same name: v.z is src.z even though z is declared first. The list only orders
+//     the view's columns. A declared name the body never produces leaves a view the
+//     server creates but cannot query (UNKNOWN_IDENTIFIER), so it is reported rather
+//     than mapped by position.
+//   - `CREATE VIEW v (p, q, r) AS SELECT x, y, z` renames by position: the server
+//     stores the body as `SELECT x AS p, y AS q, z AS r`.
+//
+// Without a list the view exposes the body's own output names.
+func (a *Analyzer) generateEdgesForViewTarget(sp *scope.Scope, targetDatabase, targetTable string, declared *viewColumnList) {
+	if sp == nil {
+		return
+	}
+	targetColumn := func(_ int, output scope.OutputColumn) (string, bool) {
+		return output.Alias, true
+	}
+	if declared != nil {
+		switch {
+		case !declared.typed:
+			names := declared.names
+			targetColumn = func(index int, output scope.OutputColumn) (string, bool) {
+				if index < len(names) {
+					return names[index], true
+				}
+				return output.Alias, true
+			}
+		default:
+			if !a.typedColumnListNamesTheBody(sp, targetDatabase, targetTable, declared.names) {
+				return
+			}
+		}
+	}
+	a.emitTargetEdges(sp, targetDatabase, targetTable, targetColumn)
+}
+
+// typedColumnListNamesTheBody reports whether a typed column list names exactly the
+// body's output columns, in either direction.
+//
+// The server stores a typed view's body as written, so a declared name the body never
+// produces leaves a view it creates but cannot query. Naming the edges such a view
+// would have means guessing the server's behaviour, so the mismatch is reported and
+// no target edge is recorded.
+func (a *Analyzer) typedColumnListNamesTheBody(sp *scope.Scope, targetDatabase, targetTable string, declared []string) bool {
+	outputs := sp.GetOutputColumns()
+	declaredSet := make(map[string]bool, len(declared))
+	for _, name := range declared {
+		declaredSet[name] = true
+	}
+	produced := make(map[string]bool, len(outputs))
+	for _, output := range outputs {
+		produced[output.Alias] = true
+	}
+	var unproduced, undeclared []string
+	for _, name := range declared {
+		if !produced[name] {
+			unproduced = append(unproduced, name)
+		}
+	}
+	for _, output := range outputs {
+		if !declaredSet[output.Alias] {
+			undeclared = append(undeclared, output.Alias)
+		}
+	}
+	if len(unproduced) == 0 && len(undeclared) == 0 {
+		return true
+	}
+	var problems []string
+	if len(unproduced) > 0 {
+		problems = append(problems, "no body output column is named "+strings.Join(unproduced, ", "))
+	}
+	if len(undeclared) > 0 {
+		problems = append(problems, "the body outputs "+strings.Join(undeclared, ", ")+" which the list does not declare")
+	}
+	a.diagnostics.NotModelled("a view whose typed column list and body output columns disagree",
+		model.ObjectIdentifier{Database: targetDatabase, Name: targetTable}.FullName()+": "+strings.Join(problems, "; "))
+	return false
+}
+
+// emitTargetEdges records the scope's output columns against the columns of a stored
+// object. targetColumn names the column output index writes, and reports false when
+// the declaration states no target for it; guessing a name would name a column the
+// object does not have.
+func (a *Analyzer) emitTargetEdges(sp *scope.Scope, targetDatabase, targetTable string, targetColumn func(index int, output scope.OutputColumn) (string, bool)) {
 	if sp == nil {
 		return
 	}
 	for i, output := range sp.GetOutputColumns() {
-		targetColumn := output.Alias
-		if i < len(targetColumns) {
-			targetColumn = targetColumns[i]
+		column, ok := targetColumn(i, output)
+		if !ok {
+			continue
 		}
 		for _, source := range output.Sources {
-			resolutions, err := sp.ResolveColumnRefs(source.Ref)
+			resolutions, err := a.resolveColumnRefs(sp, source.Ref)
 			if err != nil {
 				a.diagnostics.Unresolved("an output target", source.Ref)
 				continue
@@ -637,12 +827,12 @@ func (a *Analyzer) generateEdgesForTarget(sp *scope.Scope, targetDatabase, targe
 			for _, res := range resolutions {
 				res = a.canonicalResolution(res)
 				if res.Relation != nil && (res.Relation.IsCTE || res.Relation.IsSubquery) {
-					a.traceThroughTableLineageToTarget(res.Relation, res.Ref.Column, targetDatabase, targetTable, targetColumn, source.Transform)
+					a.traceThroughTableLineageToTarget(res.Relation, res.Ref.Column, targetDatabase, targetTable, column, source.Transform)
 					continue
 				}
 				a.addRelation(scope.NewLineageEdge(
 					res.Ref.Schema, res.Ref.Table, res.Ref.Column,
-					targetDatabase, targetTable, targetColumn,
+					targetDatabase, targetTable, column,
 					source.Transform,
 					false,
 				))
@@ -664,15 +854,33 @@ func (a *Analyzer) collectPredicates(expr nodes.Node, sp *scope.Scope, transform
 		return
 	}
 	for _, ref := range a.extractColumns(expr, sp) {
-		a.influences.Resolve(sp, ref, transform, resolveAliases)
+		a.recordInfluence(sp, ref, transform, resolveAliases)
 	}
+}
+
+// recordInfluence records one predicate column against the rows the scope produces.
+//
+// A reference to a relation the query cannot name is answered here, because the influence
+// store resolves every reference against the scope: handed one of those, it would report a
+// gap for the subquery's columns and bind an ARRAY JOIN's introduced name to a stored
+// column of the same name, which is not the value the predicate reads.
+func (a *Analyzer) recordInfluence(sp *scope.Scope, ref scope.ColumnRef, transform model.Transformation, resolveAliases bool) {
+	if relation, ok := a.lookupQueryLocal(sp, ref); ok {
+		a.influences.Add(sp, algorithm.Influence{Relation: relation, Column: ref.Column, Transform: transform})
+		return
+	}
+	a.influences.Resolve(sp, ref, transform, resolveAliases)
 }
 
 // emitPredicateInfluences adds one edge per predicate column of sp to the rows the
 // statement produces. The target column is empty: a predicate decides which rows are
 // emitted, not the value of any one column.
+//
+// The target is temporary exactly when it is the statement's own result. A view,
+// materialized view, INSERT or CTAS writes a stored object, and a consumer that keeps
+// temporary targets out of the graph drops every predicate of those statements.
 func (a *Analyzer) emitPredicateInfluences(sp *scope.Scope, targetDatabase, targetTable string) {
-	a.influences.Emit(sp, targetDatabase, targetTable, true, algorithm.Emitter{
+	a.influences.Emit(sp, targetDatabase, targetTable, targetTable == resultTableName, algorithm.Emitter{
 		Trace:   a.traceThroughTableLineageToTarget,
 		AddEdge: a.addRelation,
 		NewEdge: scope.NewLineageEdge,

@@ -69,7 +69,7 @@ func TestPrimaryKeyColumns(t *testing.T) {
 
 // A ClickHouse table declares no key constraint, so its sorting key is the only recorded row
 // identity: the failure sample uses it to locate the offending rows.
-func TestPrimaryKeyColumnsFallerBackToTheSortingKey(t *testing.T) {
+func TestPrimaryKeyColumnsFallsBackToTheSortingKey(t *testing.T) {
 	t.Parallel()
 
 	columns := []ColumnInfo{{Name: "id"}, {Name: "ts"}, {Name: "amount"}}

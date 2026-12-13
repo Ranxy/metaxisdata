@@ -625,6 +625,7 @@ never delivered are reclaimed after a day.
 | `ERROR(NO_READ_ONLY_SOURCE)` | The instance has no read-only data source, or it was removed. |
 | `ERROR(UNSUPPORTED)` | The engine cannot express the check, a named column was dropped, or the saved configuration is no longer accepted after an upgrade. |
 | A dry run fails with a parameter or SQL error | The message shows the compiled SQL and bound values; check that filters and bounds match the column's type. |
+| A ClickHouse custom SQL cannot be saved | The statement uses a `{name:Type}` query parameter or a literal `?`. A check binds no values, so ClickHouse would fail on every run; write the value into the statement itself. |
 | A value is rejected as "not a label of the enum type" | The column is an enum: use one of the labels the message lists. An enum changed recently may need the instance re-synced first. |
 | Checks never run | The check is paused or archived, the instance is gone, or the daily execution ceiling was reached (**Run now** still works). |
 | A cron expression is rejected | It must be five fields, two occurrences at least 15 minutes apart, fire within five years, and use a valid IANA zone. |

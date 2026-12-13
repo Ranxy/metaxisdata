@@ -146,11 +146,64 @@ func buildOptions(ctx context.Context, connCfg db.ConnectionConfig) (*clickhouse
 		// The bastion reaches the server at the address it knows, so the
 		// tunnelled dial ignores the address the client would have used.
 		target := net.JoinHostPort(ds.GetHost(), ds.GetPort())
-		opts.DialContext = func(dialCtx context.Context, _ string) (net.Conn, error) {
-			return util.DialThroughTunnel(dialCtx, sshClient, "tcp", target)
+		dial := func(dialCtx context.Context, network, addr string) (net.Conn, error) {
+			return util.DialThroughTunnel(dialCtx, sshClient, network, addr)
+		}
+		if opts.Protocol == clickhouse.Native && opts.TLS != nil {
+			// clickhouse-go's native dial takes its Options.DialContext branch
+			// before it looks at Options.TLS (see `dial` in conn.go), so the
+			// library never encrypts a connection this driver opened through the
+			// tunnel: the password and every query would travel in clear text
+			// from the bastion to the server while the operator believed use_ssl
+			// made the connection private. The driver therefore wraps the tunnel
+			// connection in TLS itself (tunnelDial), and clears Options.TLS since
+			// a TLS config the library ignores would tell the next reader that
+			// the library encrypts this branch.
+			//
+			// The HTTP transport has no such gap: dialHttp hands Options.TLS to
+			// http.Transport.TLSClientConfig and also wraps DialContext, so both
+			// apply there and wrapping it here as well would encrypt twice.
+			cfg := opts.TLS
+			if cfg.ServerName == "" {
+				// The tunnelled dial is addressed to the bastion's view of the
+				// server, so a handshake that trusted the dial address would
+				// verify the certificate against the wrong host.
+				cfg.ServerName = ds.GetHost()
+			}
+			opts.DialContext = tunnelDial(dial, target, cfg)
+			opts.TLS = nil
+		} else {
+			opts.DialContext = tunnelDial(dial, target, nil)
 		}
 	}
 	return opts, sshClient, nil
+}
+
+// dialThroughTunnelFunc is util.DialThroughTunnel's signature.
+type dialThroughTunnelFunc func(ctx context.Context, network, addr string) (net.Conn, error)
+
+// tunnelDial returns the DialContext clickhouse-go uses for a tunnelled
+// connection. When cfg is non-nil the tunnel connection is wrapped in TLS here,
+// because the library does not do it for this branch: the native dial switches
+// on Options.DialContext before it considers Options.TLS. A failed handshake
+// closes the tunnel connection, which is an SSH channel the bastion counts
+// against its session limit.
+func tunnelDial(dial dialThroughTunnelFunc, target string, cfg *tls.Config) func(ctx context.Context, _ string) (net.Conn, error) {
+	return func(ctx context.Context, _ string) (net.Conn, error) {
+		raw, err := dial(ctx, "tcp", target)
+		if err != nil {
+			return nil, err
+		}
+		if cfg == nil {
+			return raw, nil
+		}
+		conn := tls.Client(raw, cfg)
+		if err := conn.HandshakeContext(ctx); err != nil {
+			_ = raw.Close()
+			return nil, errors.Wrapf(err, "failed to complete the TLS handshake with %s through the SSH tunnel", target)
+		}
+		return conn, nil
+	}
 }
 
 // settingValue reads one extra connection parameter as the typed value the
@@ -223,16 +276,14 @@ func databaseName(connCfg db.ConnectionConfig) string {
 //
 // ClickHouse publishes its information schema under two spellings
 // (`information_schema` and `INFORMATION_SCHEMA`) and a login may see both, so
-// the comparison folds case. `system` is excluded by name rather than by engine:
-// 22 of its objects are ordinary MergeTree tables, so their engine cannot tell
-// them from a user's table.
+// that comparison folds case. `system` is compared exactly, because it is
+// case-sensitive like every other database name: `CREATE DATABASE System`
+// succeeds and the user's `System` then sits beside the server's `system`, so
+// folding the case here would silently drop the user's database. It is excluded
+// by name rather than by engine: 22 of its objects are ordinary MergeTree tables,
+// so their engine cannot tell them from a user's table.
 func systemDatabase(name string) bool {
-	switch strings.ToLower(name) {
-	case "system", "information_schema":
-		return true
-	default:
-		return false
-	}
+	return name == "system" || strings.EqualFold(name, "information_schema")
 }
 
 // quoteIdentifier quotes one identifier with backticks, which ClickHouse accepts

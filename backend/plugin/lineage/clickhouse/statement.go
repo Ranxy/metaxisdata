@@ -32,7 +32,7 @@ func (a *Analyzer) processCreateView(stmt *nodes.CreateViewStmt) {
 	a.inTargetContext = true
 	a.processQuery(stmt.Subquery)
 	a.inTargetContext = false
-	a.generateEdgesForTarget(a.currentScope(), targetDatabase, targetTable, tableElementNames(stmt.Columns))
+	a.generateEdgesForViewTarget(a.currentScope(), targetDatabase, targetTable, viewColumns(stmt, a.recoveredViewColumns))
 }
 
 // viewTarget names the relation a view's rows land in.
@@ -74,7 +74,7 @@ func (a *Analyzer) processCreateTable(stmt *nodes.CreateTableStmt) {
 	a.inTargetContext = true
 	a.processQuery(stmt.Subquery)
 	a.inTargetContext = false
-	a.generateEdgesForTarget(a.currentScope(), stmt.Database, stmt.Name, tableElementNames(stmt.Columns))
+	a.generateEdgesForPositionalTarget(a.currentScope(), stmt.Database, stmt.Name, tableElementNames(stmt.Columns))
 }
 
 // ---------------------------------------------------------------------------
@@ -107,7 +107,7 @@ func (a *Analyzer) processInsert(stmt *nodes.InsertStmt) {
 		a.inTargetContext = true
 		a.processQuery(stmt.Select)
 		a.inTargetContext = false
-		a.generateEdgesForTarget(a.currentScope(), database, table, targetColumns)
+		a.generateEdgesForPositionalTarget(a.currentScope(), database, table, targetColumns)
 	case len(stmt.Values) > 0, stmt.Format != "", stmt.Data != "":
 		// Every column comes from a literal or from the raw payload, so no source column
 		// reaches the target. Nothing to record, and nothing missing.
@@ -294,8 +294,37 @@ func splitQualifiedName(name string) (database, table string) {
 	}
 }
 
+// viewColumnList is the column list a view declaration states, when it states one.
+type viewColumnList struct {
+	// names are the declared names, in the order the declaration writes them.
+	names []string
+	// typed reports that every entry carries a type, which decides whether the engine
+	// reads the list by name or by position (see generateEdgesForViewTarget).
+	typed bool
+}
+
+// viewColumns reads the column list a view or materialized view declares. The pinned
+// grammar reads a column definition only with a type per entry, so a list of bare
+// names is recovered from the statement's own text and arrives through recovered.
+func viewColumns(stmt *nodes.CreateViewStmt, recovered []string) *viewColumnList {
+	if len(stmt.Columns) == 0 {
+		if len(recovered) == 0 {
+			return nil
+		}
+		return &viewColumnList{names: recovered}
+	}
+	declared := &viewColumnList{names: tableElementNames(stmt.Columns), typed: true}
+	for _, element := range stmt.Columns {
+		if element == nil || element.Type == nil {
+			// A list without a type per entry renames by position.
+			declared.typed = false
+		}
+	}
+	return declared
+}
+
 // tableElementNames returns the names a column definition list declares, which is the
-// column list a view or a created table states.
+// positional column list a created table states.
 func tableElementNames(elements []*nodes.TableElement) []string {
 	if len(elements) == 0 {
 		return nil

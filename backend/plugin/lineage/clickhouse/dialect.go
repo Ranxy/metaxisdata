@@ -116,9 +116,14 @@ type Analyzer struct {
 	// inSetOpArm suppresses an arm's own result edges: the merged operation emits them
 	// once.
 	inSetOpArm bool
-	// subquerySeq names scalar subqueries and unaliased derived tables. The name never
-	// reaches an edge; it exists so each query-local relation has an address.
-	subquerySeq int
+	// queryLocalSeq names the relations this analysis invents. The name never reaches an
+	// edge; it exists so each query-local relation has an address.
+	queryLocalSeq int
+	// queryLocal holds, per scope, the relations an expression reads through but cannot
+	// name: a subquery's synthetic relation and the relation an ARRAY JOIN expands. They
+	// are deliberately not in the scope — see resolveColumnRefs — so this is the only way
+	// to reach them.
+	queryLocal map[*scope.Scope]*queryLocalRelations
 
 	// contextDatabase is the database the analyzed object lives in. A recovery that blanks a
 	// qualifier can only be trusted when the qualifier agreed with it.
@@ -133,6 +138,10 @@ type Analyzer struct {
 	// recoveredInsert is the target a recovered `WITH … INSERT` writes into, read from the
 	// span the rewrite blanked.
 	recoveredInsert *recoveredTarget
+	// recoveredViewColumns is the column list a recovered `CREATE VIEW v (c1, c2)` declares,
+	// read from the span the rewrite blanked: the grammar reads a column list only with a
+	// type per entry, and the list renames the body by position.
+	recoveredViewColumns []string
 }
 
 // NewAnalyzer creates a ClickHouse lineage analyzer for a single statement.
@@ -147,6 +156,7 @@ func NewAnalyzer(ctx context.Context, sql string, provide catalog.Provide) *Anal
 		influences:    algorithm.NewInfluences(diagnostics),
 		diagnostics:   diagnostics,
 		scalarAliases: make(map[string]nodes.Expr),
+		queryLocal:    make(map[*scope.Scope]*queryLocalRelations),
 	}
 	if analysisContext, ok := catalog.GetAnalysisContext(ctx); ok {
 		analyzer.contextDatabase = analysisContext.Database
@@ -196,7 +206,7 @@ func (a *Analyzer) dispatch(stmt nodes.Statement) {
 			a.inTargetContext = true
 			a.processQuery(query)
 			a.inTargetContext = false
-			a.generateEdgesForTarget(a.currentScope(), target.Database, target.Table,
+			a.generateEdgesForPositionalTarget(a.currentScope(), target.Database, target.Table,
 				a.targetColumnsFor(target.Database, target.Table, target.Columns))
 			return
 		}
@@ -336,7 +346,7 @@ func (a *Analyzer) tempTableLineage(sp *scope.Scope, names []string, targetName 
 			colName = "column"
 		}
 		for _, source := range col.Sources {
-			resolutions, err := sp.ResolveColumnRefs(source.Ref)
+			resolutions, err := a.resolveColumnRefs(sp, source.Ref)
 			if err != nil {
 				a.diagnostics.Unresolved("a temporary relation", source.Ref)
 				continue

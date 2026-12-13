@@ -2,13 +2,31 @@ package clickhouse
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"database/sql"
+	"database/sql/driver"
+	"encoding/pem"
+	"io"
+	"math/big"
+	"net"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	clickhouse "github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/ssh"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
@@ -17,15 +35,31 @@ import (
 
 // The server's own catalogs have to be excluded by name: 22 objects under
 // `system` are ordinary MergeTree tables, so the engine cannot tell them from a
-// user's, and a login may see information_schema spelled either way.
+// user's. `system` is matched exactly, because CREATE DATABASE System succeeds and
+// the user's database then sits beside the server's; the information schema really
+// does appear under both spellings.
 func TestSystemDatabase(t *testing.T) {
 	t.Parallel()
 
-	for _, name := range []string{"system", "SYSTEM", "information_schema", "INFORMATION_SCHEMA"} {
-		assert.True(t, systemDatabase(name), "%s is the server's", name)
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{name: "system", want: true},
+		{name: "information_schema", want: true},
+		{name: "INFORMATION_SCHEMA", want: true},
+		{name: "SYSTEM", want: false},
+		{name: "System", want: false},
+		{name: "default", want: false},
+		{name: "acc", want: false},
+		{name: "system_logs", want: false},
+		{name: "information", want: false},
 	}
-	for _, name := range []string{"default", "acc", "system_logs", "information"} {
-		assert.False(t, systemDatabase(name), "%s is a user database", name)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, systemDatabase(tc.name))
+		})
 	}
 }
 
@@ -56,35 +90,96 @@ func TestSplitKeyExpressions(t *testing.T) {
 	}
 }
 
-// A column's default and its generation are different facts, and ClickHouse
-// reports both through column_default: only `extra` says which one it is. Reading
-// it wrong would show a MATERIALIZED column as a column with a default.
+// A column's nullability, default and generation are different facts that a
+// system.columns row states in two strings, and reading either one wrong is
+// silent: the column still appears, carrying the wrong flags. Each case uses a
+// spelling or default_kind the server actually returns.
 func TestNewColumnMetadata(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		defaultVal sql.NullString
-		nullable   bool
-		extra      string
-		wantKind   storepb.GenerationMetadata_Type
-		wantExpr   string
-		wantDeft   string
+		name         string
+		columnType   string
+		defaultKind  string
+		expression   string
+		wantNullable bool
+		wantKind     storepb.GenerationMetadata_Type
+		wantExpr     string
+		wantDefault  string
 	}{
-		{name: "plain", extra: ""},
-		{name: "default", defaultVal: sql.NullString{String: "'x'", Valid: true}, extra: "DEFAULT_GENERATED", wantDeft: "'x'"},
-		{name: "default function", defaultVal: sql.NullString{String: "now()", Valid: true}, extra: "DEFAULT_GENERATED", wantDeft: "now()"},
-		{name: "materialized", defaultVal: sql.NullString{String: "1", Valid: true}, extra: "STORED GENERATED", wantKind: storepb.GenerationMetadata_TYPE_STORED, wantExpr: "1"},
-		{name: "alias", defaultVal: sql.NullString{String: "id * 2", Valid: true}, extra: "VIRTUAL GENERATED", wantKind: storepb.GenerationMetadata_TYPE_VIRTUAL, wantExpr: "id * 2"},
+		{
+			name:       "a plain column is not nullable and has no default",
+			columnType: "UInt64",
+		},
+		{
+			name:         "Nullable(T) accepts NULL",
+			columnType:   "Nullable(UInt8)",
+			wantNullable: true,
+		},
+		{
+			// information_schema.columns reported is_nullable=0 for this spelling
+			// even though the server stores NULL in it, so the type has to be read.
+			name:         "LowCardinality(Nullable(T)) accepts NULL",
+			columnType:   "LowCardinality(Nullable(String))",
+			wantNullable: true,
+		},
+		{
+			// Only the elements are nullable: the server stores NULL in the column
+			// as an empty array and refuses CAST(NULL AS Array(...)).
+			name:       "Array(Nullable(T)) is not nullable itself",
+			columnType: "Array(Nullable(String))",
+		},
+		{
+			// The same wrapper that carries a nullable type also carries a
+			// non-nullable one, so peeling it must not imply NULL.
+			name:       "LowCardinality(T) is not nullable",
+			columnType: "LowCardinality(String)",
+		},
+		{
+			name:        "DEFAULT is a default, not a generation",
+			columnType:  "DateTime",
+			defaultKind: "DEFAULT",
+			expression:  "now()",
+			wantDefault: "now()",
+		},
+		{
+			// What information_schema.columns called STORED GENERATED.
+			name:        "MATERIALIZED is a stored generation",
+			columnType:  "Int32",
+			defaultKind: "MATERIALIZED",
+			expression:  "1 + 1",
+			wantKind:    storepb.GenerationMetadata_TYPE_STORED,
+			wantExpr:    "1 + 1",
+		},
+		{
+			// What information_schema.columns called VIRTUAL GENERATED.
+			name:        "ALIAS is a virtual generation",
+			columnType:  "Int32",
+			defaultKind: "ALIAS",
+			expression:  "id * 2",
+			wantKind:    storepb.GenerationMetadata_TYPE_VIRTUAL,
+			wantExpr:    "id * 2",
+		},
+		{
+			// The expression is the one the server synthesizes, and the text
+			// information_schema.columns also presented as the column's default.
+			name:        "EPHEMERAL keeps its expression as a default",
+			columnType:  "String",
+			defaultKind: "EPHEMERAL",
+			expression:  "defaultValueOfTypeName('String')",
+			wantDefault: "defaultValueOfTypeName('String')",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			column := newColumnMetadata("c", 3, tc.defaultVal, tc.nullable, "Nullable(String)", "", tc.extra)
+			column := newColumnMetadata("c", 3, tc.columnType, tc.defaultKind, tc.expression, "the comment")
 			require.Equal(t, "c", column.GetName())
 			require.Equal(t, int32(3), column.GetPosition())
-			require.Equal(t, "Nullable(String)", column.GetType())
-			require.Equal(t, tc.wantDeft, column.GetDefault())
+			require.Equal(t, tc.columnType, column.GetType())
+			require.Equal(t, "the comment", column.GetComment())
+			require.Equal(t, tc.wantNullable, column.GetNullable())
+			require.Equal(t, tc.wantDefault, column.GetDefault())
 			if tc.wantKind == storepb.GenerationMetadata_TYPE_UNSPECIFIED {
 				require.Nil(t, column.GetGeneration())
 				return
@@ -94,6 +189,229 @@ func TestNewColumnMetadata(t *testing.T) {
 			require.Equal(t, tc.wantExpr, column.GetGeneration().GetExpression())
 		})
 	}
+}
+
+// SyncDBSchema's index and partition lists are additions to the metadata: a
+// minimal-privilege account (GRANT SELECT ON db.*) gets Code 497 for both system
+// tables, and the driver used to fail the whole sync on the index read while
+// swallowing the partition read's identical failure. Which read ran first decided
+// whether the database synced at all, so both now behave the same way — except
+// for the columns, which the tables cannot be described without.
+func TestSyncDBSchemaKeepsTablesWhenOptionalMetadataIsDenied(t *testing.T) {
+	t.Parallel()
+
+	denied := &clickhouse.Exception{Code: accessDenied, Message: "Not enough privileges"}
+	columns := catalogResult{
+		columns: []string{"table", "name", "position", "type", "default_kind", "default_expression", "comment"},
+		rows:    [][]driver.Value{{"t", "id", int64(1), "UInt64", "", "", ""}},
+	}
+	tables := catalogResult{
+		columns: []string{"name", "engine", "sorting_key", "comment", "total_rows", "total_bytes", "create_table_query"},
+		rows:    [][]driver.Value{{"t", "MergeTree", "id", "", nil, nil, "CREATE TABLE t ..."}},
+	}
+	indexes := catalogResult{
+		columns: []string{"table", "name", "expr", "type"},
+		rows:    [][]driver.Value{{"t", "idx_s", "s", "bloom_filter"}},
+	}
+	// A table without PARTITION BY reports one synthetic part whose partition_id
+	// is 'all'. The case serves that row beside a real partition of the same table,
+	// so one assertion pins both that the synthetic part is dropped and that a real
+	// one survives.
+	partitions := catalogResult{
+		columns: []string{"table", "partition", "partition_id"},
+		rows: [][]driver.Value{
+			{"t", "tuple()", syntheticPartitionID},
+			{"t", "202401", "202401"},
+		},
+	}
+
+	tests := []struct {
+		name           string
+		columns        catalogResult
+		indexes        catalogResult
+		partitions     catalogResult
+		wantErr        bool
+		wantIndexes    []string
+		wantPartitions []string
+	}{
+		{
+			name:           "both optional reads succeed",
+			columns:        columns,
+			indexes:        indexes,
+			partitions:     partitions,
+			wantIndexes:    []string{"idx_s"},
+			wantPartitions: []string{"202401"},
+		},
+		{
+			name:           "a denied index read leaves the indexes empty",
+			columns:        columns,
+			indexes:        catalogResult{err: denied},
+			partitions:     partitions,
+			wantPartitions: []string{"202401"},
+		},
+		{
+			name:        "a denied partition read leaves the partitions empty",
+			columns:     columns,
+			indexes:     indexes,
+			partitions:  catalogResult{err: denied},
+			wantIndexes: []string{"idx_s"},
+		},
+		{
+			name:       "a failure that is not a denial is not fatal either",
+			columns:    columns,
+			indexes:    catalogResult{err: errors.New("connection reset")},
+			partitions: catalogResult{err: errors.New("connection reset")},
+		},
+		{
+			// The table list cannot be described without its columns, so this read
+			// still fails the sync; the case pins that the optional handling did not
+			// swallow a required one.
+			name:    "a denied column read is still fatal",
+			columns: catalogResult{err: denied},
+			wantErr: true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := &Driver{databaseName: "db", db: sql.OpenDB(catalogConnector{
+				respond: func(query string) catalogResult {
+					switch {
+					case strings.Contains(query, "FROM system.columns"):
+						return tc.columns
+					case strings.Contains(query, "FROM system.tables"):
+						return tables
+					case strings.Contains(query, "FROM system.data_skipping_indices"):
+						return tc.indexes
+					case strings.Contains(query, "FROM system.parts"):
+						return tc.partitions
+					default:
+						return catalogResult{err: errors.Errorf("unexpected query %q", query)}
+					}
+				},
+			})}
+			t.Cleanup(func() { _ = d.db.Close() })
+
+			metadata, err := d.SyncDBSchema(context.Background())
+			if tc.wantErr {
+				require.Nil(t, metadata)
+				require.Equal(t, accessDenied, engineErrorCode(err))
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, metadata.GetSchemas(), 1)
+			require.Len(t, metadata.GetSchemas()[0].GetTables(), 1)
+			table := metadata.GetSchemas()[0].GetTables()[0]
+			require.Equal(t, "t", table.GetName())
+			require.Len(t, table.GetColumns(), 1)
+			require.Equal(t, "id", table.GetColumns()[0].GetName())
+			require.Equal(t, tc.wantIndexes, indexNames(table.GetIndexes()))
+			require.Equal(t, tc.wantPartitions, partitionNames(table.GetPartitions()))
+		})
+	}
+}
+
+// catalogResult is one canned answer to a catalog query the fake driver serves.
+type catalogResult struct {
+	columns []string
+	rows    [][]driver.Value
+	err     error
+}
+
+// catalogConnector serves SyncDBSchema's catalog queries from canned answers, so
+// the optional-metadata handling is testable without a server.
+type catalogConnector struct {
+	respond func(query string) catalogResult
+}
+
+func (c catalogConnector) Connect(context.Context) (driver.Conn, error) {
+	return &catalogConn{respond: c.respond}, nil
+}
+
+func (catalogConnector) Driver() driver.Driver {
+	return catalogDriver{}
+}
+
+type catalogDriver struct{}
+
+func (catalogDriver) Open(string) (driver.Conn, error) {
+	return nil, errors.New("the fake driver is opened through sql.OpenDB")
+}
+
+type catalogConn struct {
+	respond func(query string) catalogResult
+}
+
+func (*catalogConn) Prepare(string) (driver.Stmt, error) {
+	return nil, errors.New("the fake connection answers queries only")
+}
+
+func (*catalogConn) Close() error {
+	return nil
+}
+
+func (*catalogConn) Begin() (driver.Tx, error) {
+	return nil, errors.New("the fake connection has no transactions")
+}
+
+func (c *catalogConn) QueryContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Rows, error) {
+	result := c.respond(query)
+	if result.err != nil {
+		return nil, result.err
+	}
+	return &catalogRows{columns: result.columns, rows: result.rows}, nil
+}
+
+// catalogRows hands the canned values to database/sql one row at a time.
+type catalogRows struct {
+	columns []string
+	rows    [][]driver.Value
+	next    int
+}
+
+func (r *catalogRows) Columns() []string {
+	return r.columns
+}
+
+func (*catalogRows) Close() error {
+	return nil
+}
+
+func (r *catalogRows) Next(dest []driver.Value) error {
+	if r.next >= len(r.rows) {
+		return io.EOF
+	}
+	copy(dest, r.rows[r.next])
+	r.next++
+	return nil
+}
+
+func indexNames(indexes []*storepb.IndexMetadata) []string {
+	var names []string
+	for _, index := range indexes {
+		names = append(names, index.GetName())
+	}
+	return names
+}
+
+func partitionNames(partitions []*storepb.TablePartitionMetadata) []string {
+	var names []string
+	for _, partition := range partitions {
+		names = append(names, partition.GetName())
+	}
+	return names
+}
+
+// A missing grant is a deployment's to fix, so it is reported where an operator
+// looks; a failure of any other kind is not. Both are server codes, and the code
+// is the only stable discriminator.
+func TestPermissionDenied(t *testing.T) {
+	t.Parallel()
+
+	require.True(t, permissionDenied(&clickhouse.Exception{Code: accessDenied}))
+	require.True(t, permissionDenied(errors.Wrap(&clickhouse.Exception{Code: accessDenied}, "query failed")))
+	require.False(t, permissionDenied(&clickhouse.Exception{Code: unknownTable}))
+	require.False(t, permissionDenied(errors.New("connection refused")))
 }
 
 // A ClickHouse setting has a declared type and rejects a string spelling for a
@@ -207,4 +525,355 @@ func TestBuildOptionsProtocol(t *testing.T) {
 			require.Equal(t, tc.wantTLS, opts.TLS != nil)
 		})
 	}
+}
+
+// clickhouse-go's native dial takes its Options.DialContext branch before it
+// looks at Options.TLS (see `dial` in conn.go), so a data source that combines
+// use_ssl with an SSH tunnel would send the password and every query in clear
+// text from the bastion to the server. The driver has to encrypt the tunnel
+// connection itself: the first byte the server receives is a TLS ClientHello
+// (0x16), not a native ClickHouse packet.
+func TestNativeTLSWrapsTheTunnelConnection(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	bastion := startTestBastion(t)
+	probe := startTLSProbe(t)
+	_, port, err := net.SplitHostPort(probe.addr)
+	require.NoError(t, err)
+
+	opts, sshClient, err := buildOptions(ctx, db.ConnectionConfig{
+		DataSource: &storepb.DataSource{
+			Host:                 "localhost",
+			Port:                 port,
+			Username:             "default",
+			UseSsl:               true,
+			VerifyTlsCertificate: true,
+			SslCa:                probe.certPEM,
+			SshHost:              bastion.host,
+			SshPort:              bastion.port,
+			SshHostKey:           ssh.FingerprintSHA256(bastion.hostKey),
+		},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sshClient.Close() })
+
+	// The library ignores Options.TLS for a DialContext connection, so leaving it
+	// set would describe encryption that does not happen.
+	require.Nil(t, opts.TLS, "the library does not apply Options.TLS to the tunnel branch")
+	require.NotNil(t, opts.DialContext)
+
+	conn, err := opts.DialContext(ctx, opts.Addr[0])
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+
+	// A native client's first packet starts with 0x00; through the returned
+	// connection it has to arrive inside the TLS record stream.
+	_, err = conn.Write([]byte{0x00})
+	require.NoError(t, err)
+
+	result := <-probe.result
+	require.NoError(t, result.err)
+	require.Equal(t, byte(0x16), result.firstByte, "the server has to receive a TLS ClientHello")
+	require.Equal(t, "localhost", result.sni, "the handshake has to be addressed to the data source's host, not the bastion")
+}
+
+// The HTTP transport is not affected by the native dial's defect: dialHttp hands
+// Options.TLS to http.Transport.TLSClientConfig and also wraps DialContext, so
+// the library keeps ownership of TLS there and the driver must not wrap the
+// tunnel a second time.
+func TestHTTPTLSStaysWithTheLibraryWhenTunnelled(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	bastion := startTestBastion(t)
+	opts, sshClient, err := buildOptions(ctx, db.ConnectionConfig{
+		DataSource: &storepb.DataSource{
+			Host:                      "127.0.0.1",
+			Port:                      "8443",
+			Username:                  "default",
+			UseSsl:                    true,
+			SshHost:                   bastion.host,
+			SshPort:                   bastion.port,
+			SshHostKey:                ssh.FingerprintSHA256(bastion.hostKey),
+			ExtraConnectionParameters: map[string]string{"protocol": "https"},
+		},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sshClient.Close() })
+
+	require.Equal(t, clickhouse.HTTP, opts.Protocol)
+	require.NotNil(t, opts.TLS, "the HTTP transport applies the TLS config itself")
+	require.NotNil(t, opts.DialContext, "the connection still goes through the tunnel")
+}
+
+// A TLS handshake that does not complete must release the tunnel connection: the
+// SSH channel is a bastion session held against the instance's limit.
+func TestTunnelDialClosesTheTunnelWhenTheHandshakeFails(t *testing.T) {
+	t.Parallel()
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		_ = conn.Close()
+	}()
+
+	rawConn, err := net.Dial("tcp", listener.Addr().String())
+	require.NoError(t, err)
+	raw := &trackedConn{Conn: rawConn}
+	dial := func(context.Context, string, string) (net.Conn, error) {
+		return raw, nil
+	}
+
+	conn, err := tunnelDial(dial, listener.Addr().String(), &tls.Config{InsecureSkipVerify: true})(context.Background(), listener.Addr().String())
+	require.Error(t, err)
+	require.Nil(t, conn)
+	require.True(t, raw.closed.Load(), "the failed handshake has to close the tunnel connection")
+}
+
+// testBastion is an in-process SSH server that forwards direct-tcpip channels to
+// the address the driver asks for, which is what a bastion does for the drivers.
+type testBastion struct {
+	host    string
+	port    string
+	hostKey ssh.PublicKey
+	wg      sync.WaitGroup
+	mu      sync.Mutex
+	clients []*ssh.ServerConn
+}
+
+func startTestBastion(t *testing.T) *testBastion {
+	t.Helper()
+
+	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	signer, err := ssh.NewSignerFromKey(privateKey)
+	require.NoError(t, err)
+
+	config := &ssh.ServerConfig{NoClientAuth: true}
+	config.AddHostKey(signer)
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	host, port, err := net.SplitHostPort(listener.Addr().String())
+	require.NoError(t, err)
+
+	bastion := &testBastion{host: host, port: port, hostKey: signer.PublicKey()}
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			bastion.wg.Add(1)
+			go bastion.serve(conn, config)
+		}
+	}()
+	t.Cleanup(func() {
+		_ = listener.Close()
+		bastion.mu.Lock()
+		for _, client := range bastion.clients {
+			_ = client.Close()
+		}
+		bastion.mu.Unlock()
+		done := make(chan struct{})
+		go func() {
+			bastion.wg.Wait()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+		}
+	})
+	return bastion
+}
+
+func (b *testBastion) serve(conn net.Conn, config *ssh.ServerConfig) {
+	defer b.wg.Done()
+	serverConn, chans, reqs, err := ssh.NewServerConn(conn, config)
+	if err != nil {
+		_ = conn.Close()
+		return
+	}
+	b.mu.Lock()
+	b.clients = append(b.clients, serverConn)
+	b.mu.Unlock()
+	defer func() { _ = serverConn.Close() }()
+
+	go ssh.DiscardRequests(reqs)
+	for newChannel := range chans {
+		go forwardTestChannel(newChannel)
+	}
+}
+
+func forwardTestChannel(newChannel ssh.NewChannel) {
+	if newChannel.ChannelType() != "direct-tcpip" {
+		_ = newChannel.Reject(ssh.UnknownChannelType, "only direct-tcpip is supported")
+		return
+	}
+	var payload struct {
+		DestAddr   string
+		DestPort   uint32
+		OriginAddr string
+		OriginPort uint32
+	}
+	if err := ssh.Unmarshal(newChannel.ExtraData(), &payload); err != nil {
+		_ = newChannel.Reject(ssh.ConnectionFailed, err.Error())
+		return
+	}
+	target, err := net.Dial("tcp", net.JoinHostPort(payload.DestAddr, strconv.Itoa(int(payload.DestPort))))
+	if err != nil {
+		_ = newChannel.Reject(ssh.ConnectionFailed, err.Error())
+		return
+	}
+	channel, channelReqs, err := newChannel.Accept()
+	if err != nil {
+		_ = target.Close()
+		return
+	}
+	go ssh.DiscardRequests(channelReqs)
+	go func() {
+		defer channel.Close()
+		defer target.Close()
+		_, _ = io.Copy(target, channel)
+	}()
+	go func() {
+		defer channel.Close()
+		defer target.Close()
+		_, _ = io.Copy(channel, target)
+	}()
+}
+
+// tlsProbe is a one-shot TLS server. It reports the first byte the client sent,
+// which is 0x16 for a TLS ClientHello, and the handshake's SNI.
+type tlsProbe struct {
+	addr    string
+	certPEM string
+	result  chan tlsProbeResult
+}
+
+type tlsProbeResult struct {
+	firstByte byte
+	sni       string
+	err       error
+}
+
+func startTLSProbe(t *testing.T) *tlsProbe {
+	t.Helper()
+
+	cert, certPEM := testTLSCertificate(t)
+	listener, err := net.Listen("tcp", "localhost:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+
+	probe := &tlsProbe{
+		addr:    listener.Addr().String(),
+		certPEM: certPEM,
+		result:  make(chan tlsProbeResult, 1),
+	}
+	var sni string
+	config := &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		MinVersion:   tls.VersionTLS12,
+		GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+			sni = hello.ServerName
+			return nil, nil
+		},
+	}
+	go func() {
+		raw, err := listener.Accept()
+		if err != nil {
+			probe.result <- tlsProbeResult{err: err}
+			return
+		}
+		defer func() { _ = raw.Close() }()
+		_ = raw.SetReadDeadline(time.Now().Add(10 * time.Second))
+
+		var first [1]byte
+		if _, err := io.ReadFull(raw, first[:]); err != nil {
+			probe.result <- tlsProbeResult{err: err}
+			return
+		}
+		// A first byte other than 0x16 is not a TLS handshake, so there is
+		// nothing to complete; report what arrived instead of waiting out the
+		// handshake deadline.
+		if first[0] != 0x16 {
+			probe.result <- tlsProbeResult{firstByte: first[0]}
+			return
+		}
+		conn := tls.Server(&prefixConn{Conn: raw, prefix: first[:]}, config)
+		if err := conn.HandshakeContext(context.Background()); err != nil {
+			probe.result <- tlsProbeResult{firstByte: first[0], sni: sni, err: err}
+			return
+		}
+		// One application byte proves the native protocol travels inside the TLS
+		// record stream.
+		var app [1]byte
+		_ = raw.SetReadDeadline(time.Now().Add(10 * time.Second))
+		if _, err := io.ReadFull(conn, app[:]); err != nil {
+			probe.result <- tlsProbeResult{firstByte: first[0], sni: sni, err: err}
+			return
+		}
+		probe.result <- tlsProbeResult{firstByte: first[0], sni: sni}
+	}()
+	return probe
+}
+
+// prefixConn replays the byte read to detect the ClientHello before the TLS
+// server consumes the stream.
+type prefixConn struct {
+	net.Conn
+	prefix []byte
+}
+
+func (c *prefixConn) Read(p []byte) (int, error) {
+	if len(c.prefix) > 0 {
+		n := copy(p, c.prefix)
+		c.prefix = c.prefix[n:]
+		return n, nil
+	}
+	return c.Conn.Read(p)
+}
+
+func testTLSCertificate(t *testing.T) (tls.Certificate, string) {
+	t.Helper()
+
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	template := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "localhost"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		DNSNames:              []string{"localhost"},
+		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	require.NoError(t, err)
+	cert := tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+	return cert, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+}
+
+type trackedConn struct {
+	net.Conn
+	closed atomic.Bool
+}
+
+func (c *trackedConn) Close() error {
+	c.closed.Store(true)
+	return c.Conn.Close()
 }

@@ -151,6 +151,15 @@ func TestParseNamespace(t *testing.T) {
 			wantPort:  "7077",
 			wantDB:    "default",
 		},
+		{
+			// A SQLAlchemy URL names the driver after a `+`; the driver is not part
+			// of the namespace.
+			name:      "a namespace with a driver suffix",
+			namespace: "postgresql+psycopg2://pg:5432/mydb",
+			wantHost:  "pg",
+			wantPort:  "5432",
+			wantDB:    "mydb",
+		},
 	}
 
 	for _, tt := range tests {
@@ -543,6 +552,16 @@ func TestInferDatasetType(t *testing.T) {
 		{"snowflake://account/db", "database"},
 		{"oracle://host:1521/db", "database"},
 		{"mssql://host:1433/db", "database"},
+		{"clickhouse://host:8123/db", "database"},
+		{"clickhouse://host:9000/db", "database"},
+		{"tidb://host:4000/db", "database"},
+		{"mariadb://host:3306/db", "database"},
+		{"starrocks://host:9030/db", "database"},
+		{"doris://host:9030/db", "database"},
+		{"trino://host:8080/db", "database"},
+		{"redshift://host:5439/db", "database"},
+		// A driver suffix is not part of what the namespace names.
+		{"postgresql+psycopg2://host:5432/db", "database"},
 		{"unknown://host", "unknown"},
 		{"ftp://host/path", "unknown"},
 		{"", "unknown"},
@@ -558,6 +577,16 @@ func TestInferDatasetType(t *testing.T) {
 			got := InferDatasetType(tt.namespace)
 			assert.Equal(t, tt.want, got)
 		})
+	}
+}
+
+// A scheme parseNamespace reads as a database connection must also have a dataset
+// type: the two lists answer the same question about the same namespace, and while
+// they were written separately one could grow a scheme the other did not know.
+func TestEveryDatabaseNamespaceSchemeHasADatasetType(t *testing.T) {
+	for scheme := range databaseNamespaceSchemes {
+		got := InferDatasetType(scheme + "://host:1/db")
+		assert.NotEqual(t, "unknown", got, "scheme %q", scheme)
 	}
 }
 

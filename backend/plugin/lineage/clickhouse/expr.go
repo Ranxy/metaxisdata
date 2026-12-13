@@ -194,91 +194,110 @@ func (a *Analyzer) extractColumns(expr nodes.Node, sp *scope.Scope) []scope.Colu
 
 // walkExpr appends the column references of one expression.
 func (a *Analyzer) walkExpr(expr nodes.Node, sp *scope.Scope, refs *[]scope.ColumnRef) {
+	a.walkExprBinding(expr, sp, nil, refs)
+}
+
+// walkExprBinding appends the column references of one expression, carrying the names an
+// enclosing lambda binds: a reference to one of them is the binding, not a column of the
+// query.
+//
+// ClickHouse binds a lambda's parameters for that lambda's body only. Measured on
+// 26.3.77.6: `SELECT arrayMap(x -> x + 1, tags) FROM t` reads the column `tags` and no
+// column `x` — the statement is accepted against a table that has no `x`. Reading `x` as a
+// column recorded a phantom edge for a table that happens to own one and an unresolved gap
+// for every other table, which turned the whole analysis into a partial one.
+func (a *Analyzer) walkExprBinding(expr nodes.Node, sp *scope.Scope, bound []string, refs *[]scope.ColumnRef) {
 	switch x := unwrapParens(expr).(type) {
 	case *nodes.IdentExpr:
+		// A bound name is the lambda's own value, even when a column or a WITH alias in
+		// scope carries the same name: the engine's binding shadows the outer one.
+		if isBoundName(x, bound) {
+			return
+		}
 		a.appendIdentifier(x, sp, refs)
 	case *nodes.LiteralExpr, *nodes.TopClause:
 	case *nodes.AliasExpr:
-		a.walkExpr(x.Expr, sp, refs)
+		a.walkExprBinding(x.Expr, sp, bound, refs)
 	case *nodes.UnaryExpr:
-		a.walkExpr(x.Expr, sp, refs)
+		a.walkExprBinding(x.Expr, sp, bound, refs)
 	case *nodes.TernaryExpr:
-		a.walkExpr(x.Cond, sp, refs)
-		a.walkExpr(x.Then, sp, refs)
-		a.walkExpr(x.Else, sp, refs)
+		a.walkExprBinding(x.Cond, sp, bound, refs)
+		a.walkExprBinding(x.Then, sp, bound, refs)
+		a.walkExprBinding(x.Else, sp, bound, refs)
 	case *nodes.BinaryExpr:
-		a.walkExpr(x.Left, sp, refs)
-		a.walkExpr(x.Right, sp, refs)
+		a.walkExprBinding(x.Left, sp, bound, refs)
+		a.walkExprBinding(x.Right, sp, bound, refs)
 	case *nodes.FuncCallExpr:
 		for _, param := range x.Params {
-			a.walkExpr(param, sp, refs)
+			a.walkExprBinding(param, sp, bound, refs)
 		}
 		for _, arg := range x.Args {
-			a.walkExpr(arg, sp, refs)
+			a.walkExprBinding(arg, sp, bound, refs)
 		}
 		if x.Over != nil {
 			for _, part := range x.Over.PartitionBy {
-				a.walkExpr(part, sp, refs)
+				a.walkExprBinding(part, sp, bound, refs)
 			}
 			for _, item := range x.Over.OrderBy {
 				if item != nil {
-					a.walkExpr(item.Expr, sp, refs)
+					a.walkExprBinding(item.Expr, sp, bound, refs)
 				}
 			}
 		}
 	case *nodes.CastExpr:
-		a.walkExpr(x.Expr, sp, refs)
+		a.walkExprBinding(x.Expr, sp, bound, refs)
 	case *nodes.CaseExpr:
-		a.walkExpr(x.Operand, sp, refs)
+		a.walkExprBinding(x.Operand, sp, bound, refs)
 		for _, when := range x.Whens {
-			a.walkExpr(when.Cond, sp, refs)
-			a.walkExpr(when.Then, sp, refs)
+			a.walkExprBinding(when.Cond, sp, bound, refs)
+			a.walkExprBinding(when.Then, sp, bound, refs)
 		}
-		a.walkExpr(x.Else, sp, refs)
+		a.walkExprBinding(x.Else, sp, bound, refs)
 	case *nodes.BetweenExpr:
-		a.walkExpr(x.Expr, sp, refs)
-		a.walkExpr(x.Low, sp, refs)
-		a.walkExpr(x.High, sp, refs)
+		a.walkExprBinding(x.Expr, sp, bound, refs)
+		a.walkExprBinding(x.Low, sp, bound, refs)
+		a.walkExprBinding(x.High, sp, bound, refs)
 	case *nodes.InExpr:
-		a.walkExpr(x.Left, sp, refs)
-		a.walkExpr(x.Right, sp, refs)
+		a.walkExprBinding(x.Left, sp, bound, refs)
+		a.walkExprBinding(x.Right, sp, bound, refs)
 	case *nodes.LikeExpr:
-		a.walkExpr(x.Left, sp, refs)
-		a.walkExpr(x.Right, sp, refs)
+		a.walkExprBinding(x.Left, sp, bound, refs)
+		a.walkExprBinding(x.Right, sp, bound, refs)
 	case *nodes.IsNullExpr:
-		a.walkExpr(x.Expr, sp, refs)
+		a.walkExprBinding(x.Expr, sp, bound, refs)
 	case *nodes.ArrayExpr:
 		for _, item := range x.Items {
-			a.walkExpr(item, sp, refs)
+			a.walkExprBinding(item, sp, bound, refs)
 		}
 	case *nodes.TupleExpr:
 		for _, item := range x.Items {
-			a.walkExpr(item, sp, refs)
+			a.walkExprBinding(item, sp, bound, refs)
 		}
 	case *nodes.IndexExpr:
-		a.walkExpr(x.Expr, sp, refs)
-		a.walkExpr(x.Index, sp, refs)
+		a.walkExprBinding(x.Expr, sp, bound, refs)
+		a.walkExprBinding(x.Index, sp, bound, refs)
 	case *nodes.TupleAccessExpr:
-		appendTupleAccess(x, sp, refs)
+		appendTupleAccess(x, sp, bound, refs)
 	case *nodes.SubqueryExpr:
 		*refs = append(*refs, a.subquerySources(x, sp)...)
 	case *nodes.StarExpr:
 		// A wildcard names no single column; the select list expands it instead.
 	case *nodes.LambdaExpr:
-		// The lambda's parameters are its own bindings, not columns of the query; only
-		// the body can read one.
-		a.walkExpr(x.Body, sp, refs)
+		// The parameters bind for the body, and a nested lambda adds to them rather than
+		// replacing them: `x -> arrayMap(y -> x + y, tags)` reads `tags` and both
+		// parameters.
+		a.walkExprBinding(x.Body, sp, extendBindings(bound, x.Params), refs)
 	case *nodes.IntervalExpr:
-		a.walkExpr(x.Value, sp, refs)
+		a.walkExprBinding(x.Value, sp, bound, refs)
 	case *nodes.ExtractExpr:
-		a.walkExpr(x.From, sp, refs)
+		a.walkExprBinding(x.From, sp, bound, refs)
 	case *nodes.TrimExpr:
-		a.walkExpr(x.Chars, sp, refs)
-		a.walkExpr(x.From, sp, refs)
+		a.walkExprBinding(x.Chars, sp, bound, refs)
+		a.walkExprBinding(x.From, sp, bound, refs)
 	case *nodes.SubstringExpr:
-		a.walkExpr(x.Expr, sp, refs)
-		a.walkExpr(x.From, sp, refs)
-		a.walkExpr(x.For, sp, refs)
+		a.walkExprBinding(x.Expr, sp, bound, refs)
+		a.walkExprBinding(x.From, sp, bound, refs)
+		a.walkExprBinding(x.For, sp, bound, refs)
 	case *nodes.ParamExpr, *nodes.TypeExpr:
 		// A query parameter `{name:Type}` is not a table or a column, and a type is not
 		// a value.
@@ -286,6 +305,37 @@ func (a *Analyzer) walkExpr(expr nodes.Node, sp *scope.Scope, refs *[]scope.Colu
 		// A node this build does not know contributes no reference; a statement whose
 		// output depends on it is resolved as far as the traversal reaches.
 	}
+}
+
+// extendBindings appends a lambda's parameters to the names already bound. The copy is
+// what keeps two sibling lambdas from writing into one backing array.
+func extendBindings(bound, params []string) []string {
+	if len(params) == 0 {
+		return bound
+	}
+	extended := make([]string, len(bound), len(bound)+len(params))
+	copy(extended, bound)
+	return append(extended, params...)
+}
+
+// isBoundName reports whether an unqualified identifier names one of the lambda parameters
+// in scope.
+func isBoundName(ident *nodes.IdentExpr, bound []string) bool {
+	if ident == nil || len(ident.Parts) != 1 {
+		return false
+	}
+	return isBound(ident.Parts[0], bound)
+}
+
+// isBound reports whether a name is one of the lambda parameters in scope. A parameter is
+// compared byte for byte, like every other ClickHouse identifier.
+func isBound(candidate string, bound []string) bool {
+	for _, name := range bound {
+		if name == candidate {
+			return true
+		}
+	}
+	return false
 }
 
 // appendIdentifier records one identifier reference, expanding a statement's scalar
@@ -314,9 +364,13 @@ func (a *Analyzer) appendIdentifier(ident *nodes.IdentExpr, sp *scope.Scope, ref
 // query's relations, so it is decided here: a path whose second-to-last part names a
 // relation in scope is a qualified column, and any other path is a member of a tuple the
 // first part names, whose column is the source.
-func appendTupleAccess(access *nodes.TupleAccessExpr, sp *scope.Scope, refs *[]scope.ColumnRef) {
+func appendTupleAccess(access *nodes.TupleAccessExpr, sp *scope.Scope, bound []string, refs *[]scope.ColumnRef) {
 	parts, ok := identifierParts(access)
 	if !ok || len(parts) == 0 {
+		return
+	}
+	// A member of a lambda parameter is part of that value, not a column.
+	if isBoundPath(parts, bound) {
 		return
 	}
 	if sp != nil && len(parts) >= 2 {
@@ -328,6 +382,14 @@ func appendTupleAccess(access *nodes.TupleAccessExpr, sp *scope.Scope, refs *[]s
 	// `tuple_col.field` and `tuple_col.a.b`: the base column is what the query reads; the
 	// member path only selects part of its value.
 	*refs = append(*refs, scope.ColumnRef{Column: parts[0]})
+}
+
+// isBoundPath reports whether a dotted path starts at a lambda parameter.
+func isBoundPath(parts []string, bound []string) bool {
+	if len(parts) == 0 {
+		return false
+	}
+	return isBound(parts[0], bound)
 }
 
 // identifierParts flattens a dotted access into its segments, innermost first.
@@ -389,15 +451,20 @@ func (a *Analyzer) subquerySources(sub *nodes.SubqueryExpr, sp *scope.Scope) []s
 	a.influences.Inherit(subScope, sp)
 
 	names := scope.OutputColumnNames(nil, subScope.GetOutputColumns())
-	alias := a.nextSubqueryAlias()
+	alias := a.nextQueryLocalName()
 	tableRef := &scope.TableRef{
 		Table:      alias,
 		Alias:      alias,
 		IsSubquery: true,
 		Lineage:    a.tempTableLineage(subScope, names, alias),
 	}
-	scope.AttachTempColumnLookup(tableRef, names)
-	sp.AddTable(tableRef)
+	// The relation stays out of the scope. It is an address for references this analysis
+	// generates, not a name the engine knows: ClickHouse has no relation `__local1`, and a
+	// scope holding one let `SELECT *` expand it into an output column no query produces
+	// (`SELECT * FROM orders WHERE id IN (SELECT id FROM paid)` gained
+	// `paid.id -> __result__.id`, measured against MySQL on the same statement) and let a
+	// table-wide aggregate depend on it. resolveColumnRefs answers the references instead.
+	a.queryLocalFor(sp).subqueries[alias] = tableRef
 
 	refs := make([]scope.ColumnRef, 0, len(names))
 	for _, name := range names {
@@ -406,11 +473,69 @@ func (a *Analyzer) subquerySources(sub *nodes.SubqueryExpr, sp *scope.Scope) []s
 	return refs
 }
 
-// nextSubqueryAlias names a scalar subquery's query-local relation. The name never
-// reaches an edge; it exists so the relation has somewhere to be addressed.
-func (a *Analyzer) nextSubqueryAlias() string {
-	a.subquerySeq++
-	return "__subquery" + itoa(a.subquerySeq)
+// queryLocalRelations holds the relations this analysis invents to carry an expression's
+// lineage. None of them is a name the statement can write: the alias is made up, and the
+// ARRAY JOIN names are the columns the clause introduces rather than relations.
+type queryLocalRelations struct {
+	// subqueries maps the alias given to an expression subquery to the relation it
+	// describes.
+	subqueries map[string]*scope.TableRef
+	// joined maps a column name an ARRAY JOIN introduces to the relation the clause
+	// expands it from.
+	joined map[string]*scope.TableRef
+}
+
+// queryLocalFor returns the query-local relations of one scope, creating the record on
+// first use.
+func (a *Analyzer) queryLocalFor(sp *scope.Scope) *queryLocalRelations {
+	relations, ok := a.queryLocal[sp]
+	if !ok {
+		relations = &queryLocalRelations{
+			subqueries: make(map[string]*scope.TableRef),
+			joined:     make(map[string]*scope.TableRef),
+		}
+		a.queryLocal[sp] = relations
+	}
+	return relations
+}
+
+// lookupQueryLocal returns the query-local relation a reference addresses, searching the
+// enclosing scopes the way the resolver searches them for an unqualified name.
+func (a *Analyzer) lookupQueryLocal(sp *scope.Scope, ref scope.ColumnRef) (*scope.TableRef, bool) {
+	for current := sp; current != nil; current = current.Parent() {
+		relations, ok := a.queryLocal[current]
+		if !ok {
+			continue
+		}
+		if ref.Table != "" {
+			if relation, ok := relations.subqueries[ref.Table]; ok {
+				return relation, true
+			}
+			continue
+		}
+		if relation, ok := relations.joined[ref.Column]; ok {
+			return relation, true
+		}
+	}
+	return nil, false
+}
+
+// resolveColumnRefs resolves a column reference against a scope, answering the references
+// that address a relation the query cannot name. A scalar subquery's relation is reachable
+// no other way; an ARRAY JOIN's column shadows a stored column of the same name, so it has
+// to be answered before the scope's own relations are asked.
+func (a *Analyzer) resolveColumnRefs(sp *scope.Scope, ref scope.ColumnRef) ([]scope.ResolvedColumn, error) {
+	if relation, ok := a.lookupQueryLocal(sp, ref); ok {
+		return []scope.ResolvedColumn{{Ref: ref, Relation: relation}}, nil
+	}
+	return sp.ResolveColumnRefs(ref)
+}
+
+// nextQueryLocalName names a query-local relation. The name never reaches an edge; it
+// exists so the relation has somewhere to be addressed.
+func (a *Analyzer) nextQueryLocalName() string {
+	a.queryLocalSeq++
+	return "__local" + itoa(a.queryLocalSeq)
 }
 
 func itoa(value int) string {
