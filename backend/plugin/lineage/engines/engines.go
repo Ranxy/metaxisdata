@@ -13,6 +13,7 @@ package engines
 
 import (
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage"
+	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/clickhouse"
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/doris"
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/mariadb"
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/mssql"
@@ -37,5 +38,6 @@ func Registrations() []lineage.EngineRegistration {
 		starrocks.Registration(),
 		doris.Registration(),
 		mssql.Registration(),
+		clickhouse.Registration(),
 	}
 }

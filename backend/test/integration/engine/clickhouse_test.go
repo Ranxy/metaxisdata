@@ -18,9 +18,8 @@ import (
 func TestClickHouseConformanceRealServerIntegration(t *testing.T) {
 	source := integrationenv.StartEngineSource(t, storepb.Engine_CLICKHOUSE)
 	run := runEngineConformance(t, source, engineFixture{
-		Engine:            storepb.Engine_CLICKHOUSE,
-		Setup:             setupClickHouseFixture,
-		NoLineageAnalyzer: true,
+		Engine: storepb.Engine_CLICKHOUSE,
+		Setup:  setupClickHouseFixture,
 	})
 
 	t.Run("column metadata keeps type spelling and nullability", func(t *testing.T) {
@@ -38,9 +37,10 @@ func TestClickHouseConformanceRealServerIntegration(t *testing.T) {
 	t.Run("an unsupported sampling method is rejected at save time", func(t *testing.T) {
 		assertClickHouseRejectsPercentSampling(t, run)
 	})
-	// ClickHouse has no lineage analyzer yet, so there is no manual-SQL lineage
-	// subtest here: the shared harness asserts the recorded skip instead of the
-	// view's edges. The change that registers an analyzer adds that subtest.
+	// The shared harness asserts the view's column edges, which is the same contract
+	// every other engine meets. The manual-SQL subtest next to this one is written
+	// against the MySQL wire's own text, so ClickHouse's manual-SQL path is covered by
+	// the analyzer's unit tests instead.
 }
 
 func setupClickHouseFixture(ctx context.Context, t *testing.T, source integrationenv.EngineSource, database string) {

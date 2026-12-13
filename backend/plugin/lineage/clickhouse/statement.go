@@ -1,0 +1,311 @@
+package clickhouse
+
+import (
+	"strings"
+
+	nodes "github.com/bytebase/omni/clickhouse/parser"
+
+	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/model"
+	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/scope"
+)
+
+// ---------------------------------------------------------------------------
+// CREATE VIEW / CREATE MATERIALIZED VIEW
+// ---------------------------------------------------------------------------
+
+// processCreateView analyzes the body of a CREATE VIEW or CREATE MATERIALIZED VIEW and
+// maps its output columns onto the relation the rows land in.
+//
+// A materialized view is a write trigger, not a stored query: its body runs on every
+// insert into the source table and writes into a target. With a TO clause that target
+// is the named table; without one it is the view's own implicit storage, which the
+// engine keeps under the view's name. Either way the edges name the table that gains
+// the rows, never the statement's own result.
+func (a *Analyzer) processCreateView(stmt *nodes.CreateViewStmt) {
+	if stmt == nil || stmt.Subquery == nil {
+		return
+	}
+	targetDatabase, targetTable, ok := viewTarget(stmt)
+	if !ok {
+		return
+	}
+	a.inTargetContext = true
+	a.processQuery(stmt.Subquery)
+	a.inTargetContext = false
+	a.generateEdgesForTarget(a.currentScope(), targetDatabase, targetTable, tableElementNames(stmt.Columns))
+}
+
+// viewTarget names the relation a view's rows land in.
+func viewTarget(stmt *nodes.CreateViewStmt) (database, table string, ok bool) {
+	if stmt.Materialized && stmt.ToTable != "" {
+		database, table = splitQualifiedName(stmt.ToTable)
+		// `TO t` inside `CREATE MATERIALIZED VIEW db.mv` names the view's own database.
+		if database == "" {
+			database = stmt.Database
+		}
+		return database, table, table != ""
+	}
+	return stmt.Database, stmt.Name, stmt.Name != ""
+}
+
+// ---------------------------------------------------------------------------
+// CREATE TABLE
+// ---------------------------------------------------------------------------
+
+// processCreateTable analyzes a table-creating statement that fills the table from a
+// query: `CREATE TABLE t ENGINE = … AS SELECT …` and `CREATE TABLE t AS other_table`.
+//
+// The plain form — a column list and an engine — carries no lineage, and neither does
+// `CREATE TABLE t AS remote(…)`, whose rows come from a function this analysis cannot
+// name.
+func (a *Analyzer) processCreateTable(stmt *nodes.CreateTableStmt) {
+	if stmt == nil {
+		return
+	}
+	if stmt.AsFunc != nil {
+		a.diagnostics.NotModelled("a relation a table function builds", stmt.AsFunc.Name)
+		return
+	}
+	if stmt.Subquery == nil {
+		// `CREATE TABLE t AS other` copies the other table's structure and no rows, and a
+		// column list with an engine creates an empty table.
+		return
+	}
+	a.inTargetContext = true
+	a.processQuery(stmt.Subquery)
+	a.inTargetContext = false
+	a.generateEdgesForTarget(a.currentScope(), stmt.Database, stmt.Name, tableElementNames(stmt.Columns))
+}
+
+// ---------------------------------------------------------------------------
+// INSERT
+// ---------------------------------------------------------------------------
+
+// processInsert analyzes INSERT … SELECT and INSERT … VALUES.
+//
+// A SELECT source maps its output columns onto the target's columns positionally. A
+// VALUES source contributes no source column — every value is a literal — so the
+// statement records no edge, which is the honest answer rather than a gap.
+func (a *Analyzer) processInsert(stmt *nodes.InsertStmt) {
+	if stmt == nil {
+		return
+	}
+	if stmt.Func != nil {
+		// INSERT INTO FUNCTION reads a query but writes to a table function, so there is
+		// no stored object to name as the target. Its reads are still the statement's.
+		a.diagnostics.NotModelled("a target a table function names", stmt.Func.Name)
+		return
+	}
+	database, table := stmt.Database, stmt.Table
+	if table == "" {
+		return
+	}
+	targetColumns := a.targetColumnsFor(database, table, stmt.Columns)
+
+	switch {
+	case stmt.Select != nil:
+		a.inTargetContext = true
+		a.processQuery(stmt.Select)
+		a.inTargetContext = false
+		a.generateEdgesForTarget(a.currentScope(), database, table, targetColumns)
+	case len(stmt.Values) > 0, stmt.Format != "", stmt.Data != "":
+		// Every column comes from a literal or from the raw payload, so no source column
+		// reaches the target. Nothing to record, and nothing missing.
+	default:
+		// `INSERT INTO t () VALUES ()` and its relatives write no column.
+	}
+}
+
+// targetColumnsFor resolves the columns an INSERT fills. A declared list wins; without
+// one the columns are the target's own, in registry order, which is what makes
+// `INSERT INTO t SELECT …` name the right fields.
+func (a *Analyzer) targetColumnsFor(database, table string, declared []string) []string {
+	if len(declared) > 0 {
+		return declared
+	}
+	meta := a.catalogTable(&scope.TableRef{Schema: database, Table: table})
+	if meta == nil {
+		return nil
+	}
+	names := make([]string, 0, len(meta.Columns))
+	for _, column := range meta.Columns {
+		names = append(names, column.Name)
+	}
+	return names
+}
+
+// ---------------------------------------------------------------------------
+// Mutations
+// ---------------------------------------------------------------------------
+
+// processDelete analyzes the lightweight `DELETE FROM t WHERE …` statement.
+//
+// A deletion writes no column of the target: its predicate decides which rows the
+// table loses. Those columns therefore reach the model's deletion field, which is the
+// only column a deletion has (see backend/plugin/lineage/AGENTS.md).
+func (a *Analyzer) processDelete(stmt *nodes.DeleteStmt) {
+	if stmt == nil {
+		return
+	}
+	database, table := splitQualifiedName(stmt.Table)
+	if table == "" {
+		return
+	}
+	a.emitDeletionEdges(stmt.Where, database, table)
+}
+
+// processUpdate analyzes the lightweight `UPDATE t SET … WHERE …` statement.
+//
+// Only the assignments are modelled: an update's predicate is not, because the model
+// has no column an unwritten row-set influence could reach. That is the rule every
+// dialect follows, not a ClickHouse gap.
+func (a *Analyzer) processUpdate(stmt *nodes.UpdateStmt) {
+	if stmt == nil {
+		return
+	}
+	database, table := splitQualifiedName(stmt.Table)
+	if table == "" {
+		return
+	}
+	a.emitAssignmentEdges(stmt.Assignments, database, table)
+}
+
+// processAlterTable analyzes the ALTER TABLE forms that modify rows.
+//
+// `ALTER TABLE … DELETE WHERE …` and `ALTER TABLE … UPDATE … WHERE …` are the mutation
+// statements ClickHouse had before the lightweight forms, and they carry the same
+// meaning: the DELETE clause selects the rows that go, the UPDATE clause assigns
+// values. Every other alter clause — adding a column, moving a partition, changing a
+// codec — changes structure and carries no column lineage.
+func (a *Analyzer) processAlterTable(stmt *nodes.AlterTableStmt) {
+	if stmt == nil {
+		return
+	}
+	database, table := stmt.Database, stmt.Table
+	if table == "" {
+		return
+	}
+	for _, clause := range stmt.Clauses {
+		if clause == nil {
+			continue
+		}
+		switch strings.ToUpper(clause.Action) {
+		case "DELETE":
+			a.emitDeletionEdges(clause.Where, database, table)
+		case "UPDATE":
+			a.emitAssignmentEdges(clause.Assignments, database, table)
+		default:
+			// A structural clause.
+		}
+	}
+}
+
+// emitDeletionEdges records one edge per column the deletion's predicate reads, against
+// the target's deletion field.
+func (a *Analyzer) emitDeletionEdges(where nodes.Node, database, table string) {
+	if nodeOrNil(where) == nil {
+		return
+	}
+	transform := []model.Transformation{model.NewDeleteTransformation(a.exprTextOf(where))}
+	for _, ref := range a.targetColumnsRead(where, database, table) {
+		a.addRelation(scope.NewLineageEdge(
+			ref.Schema, table, ref.Column,
+			database, table, deletionFieldName,
+			transform,
+			false,
+		))
+	}
+}
+
+// emitAssignmentEdges records the sources of every column an update assigns.
+//
+// An assignment reads the row it writes, so `SET n = n + 1` makes the target column its
+// own source. That is a real edge: the new value depends on the old one.
+func (a *Analyzer) emitAssignmentEdges(assignments []*nodes.AssignmentExpr, database, table string) {
+	for _, assignment := range assignments {
+		if assignment == nil || assignment.Column == "" || nodeOrNil(assignment.Value) == nil {
+			continue
+		}
+		exprText := a.exprTextOf(assignment.Value)
+		transform := []model.Transformation{a.classifyExpression(assignment.Value)}
+		sources := a.targetColumnsRead(assignment.Value, database, table)
+		if len(sources) == 0 {
+			// A constant assignment writes the column from nothing; that is not a gap but
+			// also not an edge.
+			continue
+		}
+		for _, ref := range sources {
+			a.addRelation(scope.NewLineageEdge(
+				ref.Schema, table, ref.Column,
+				database, table, assignment.Column,
+				transform,
+				false,
+			))
+		}
+		_ = exprText
+	}
+}
+
+// targetColumnsRead returns the target table's own columns an expression reads.
+//
+// A mutation's expression resolves against the row being modified, so an unqualified
+// name is a column of the target and a qualified one has to name the target itself. A
+// reference to another relation — a subquery inside the predicate — is not modelled:
+// the statement's edges describe what happens to the target's rows.
+func (a *Analyzer) targetColumnsRead(expr nodes.Node, database, table string) []scope.ColumnRef {
+	if nodeOrNil(expr) == nil {
+		return nil
+	}
+	refs := a.extractColumns(expr, nil)
+	out := make([]scope.ColumnRef, 0, len(refs))
+	for _, ref := range refs {
+		if ref.Table != "" && ref.Table != table {
+			continue
+		}
+		if ref.Schema != "" && database != "" && ref.Schema != database {
+			continue
+		}
+		ref.Table = table
+		if ref.Schema == "" {
+			ref.Schema = database
+		}
+		out = append(out, ref)
+	}
+	return out
+}
+
+// ---------------------------------------------------------------------------
+// Names
+// ---------------------------------------------------------------------------
+
+// splitQualifiedName splits a possibly-qualified object name into its database and table
+// segments, with any quoting removed. ClickHouse has no schema level, so a three-part
+// name cannot occur in a stored statement.
+func splitQualifiedName(name string) (database, table string) {
+	parts := strings.Split(strings.TrimSpace(name), ".")
+	clean := func(part string) string {
+		return strings.Trim(part, "`\"[] ")
+	}
+	switch len(parts) {
+	case 1:
+		return "", clean(parts[0])
+	default:
+		return clean(parts[len(parts)-2]), clean(parts[len(parts)-1])
+	}
+}
+
+// tableElementNames returns the names a column definition list declares, which is the
+// column list a view or a created table states.
+func tableElementNames(elements []*nodes.TableElement) []string {
+	if len(elements) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(elements))
+	for _, element := range elements {
+		if element == nil || element.Name == "" {
+			continue
+		}
+		names = append(names, element.Name)
+	}
+	return names
+}

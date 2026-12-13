@@ -1,6 +1,7 @@
 package clickhouse
 
 import (
+	"context"
 	"database/sql"
 	"testing"
 
@@ -151,4 +152,59 @@ func TestDatabaseName(t *testing.T) {
 	require.Equal(t, "from_database", databaseName(perDatabase))
 	instanceLevel := db.ConnectionConfig{DataSource: ds}
 	require.Equal(t, "from_source", databaseName(instanceLevel))
+}
+
+// TestBuildOptionsProtocol pins which transport each `protocol` value selects.
+//
+// The client picks HTTPS over HTTP by the presence of a TLS config, not by the
+// protocol value, so `https` is only HTTPS if this driver gives it one: a nil config
+// dials the plaintext transport, sending the credentials in the clear while the
+// operator believed the connection was encrypted.
+func TestBuildOptionsProtocol(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		params     map[string]string
+		wantProto  clickhouse.Protocol
+		wantTLS    bool
+		wantErrMsg string
+	}{
+		{name: "the default is the native protocol", wantProto: clickhouse.Native},
+		{
+			name:      "http selects the HTTP transport without TLS",
+			params:    map[string]string{"protocol": "http"},
+			wantProto: clickhouse.HTTP,
+		},
+		{
+			name:      "https selects the HTTP transport with TLS",
+			params:    map[string]string{"protocol": "https"},
+			wantProto: clickhouse.HTTP,
+			wantTLS:   true,
+		},
+		{
+			name:       "an unknown protocol is refused",
+			params:     map[string]string{"protocol": "grpc"},
+			wantErrMsg: "unknown",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			opts, _, err := buildOptions(context.Background(), db.ConnectionConfig{
+				DataSource: &storepb.DataSource{
+					Host: "127.0.0.1", Port: "9000", Username: "default",
+					ExtraConnectionParameters: tc.params,
+				},
+			})
+			if tc.wantErrMsg != "" {
+				require.Error(t, err)
+				require.Contains(t, err.Error(), tc.wantErrMsg)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.wantProto, opts.Protocol)
+			require.Equal(t, tc.wantTLS, opts.TLS != nil)
+		})
+	}
 }

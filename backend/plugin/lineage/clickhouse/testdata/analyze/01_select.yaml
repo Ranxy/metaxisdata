@@ -1,0 +1,114 @@
+name: ClickHouseSelect
+cases:
+    - name: a qualified column is a copy of it
+      sql: SELECT users.id, users.name FROM users
+      expected_edges:
+        - from_table: users
+          from_field: id
+          to_table: __result__
+          to_field: id
+          is_temp: true
+          relation_type: direct
+        - from_table: users
+          from_field: name
+          to_table: __result__
+          to_field: name
+          is_temp: true
+          relation_type: direct
+    - name: a table alias qualifies the column
+      sql: SELECT o.id AS order_id FROM orders o
+      expected_edges:
+        - from_table: orders
+          from_field: id
+          to_table: __result__
+          to_field: order_id
+          is_temp: true
+          relation_type: direct
+    - name: a database and a table qualify the column
+      sql: SELECT db.orders.id AS order_id FROM db.orders
+      expected_edges:
+        - from_database: db
+          from_table: orders
+          from_field: id
+          to_table: __result__
+          to_field: order_id
+          is_temp: true
+          relation_type: direct
+    - name: a filter decides which rows the query emits
+      sql: SELECT id AS order_id FROM orders WHERE amount > 10
+      expected_edges:
+        - from_table: orders
+          from_field: id
+          to_table: __result__
+          to_field: order_id
+          is_temp: true
+          relation_type: direct
+        - from_table: orders
+          from_field: amount
+          to_table: __result__
+          to_field: ''
+          is_temp: true
+          relation_type: indirect
+          transformations:
+            - operation: FILTER
+              condition: amount > 10
+    - name: a join condition decides the rows
+      sql: SELECT o.id AS order_id FROM orders o JOIN users u ON o.uid = u.id
+      expected_edges:
+        - from_table: orders
+          from_field: id
+          to_table: __result__
+          to_field: order_id
+          is_temp: true
+          relation_type: direct
+        - from_table: orders
+          from_field: uid
+          to_table: __result__
+          to_field: ''
+          is_temp: true
+          relation_type: join
+          transformations:
+            - operation: JOIN
+              condition: o.uid = u.id
+        - from_table: users
+          from_field: id
+          to_table: __result__
+          to_field: ''
+          is_temp: true
+          relation_type: join
+          transformations:
+            - operation: JOIN
+              condition: o.uid = u.id
+    - name: a CTE is traced through to its source
+      sql: WITH p AS (SELECT id, amount FROM orders WHERE amount > 0) SELECT id AS order_id FROM p
+      expected_edges:
+        - from_table: orders
+          from_field: id
+          to_table: __result__
+          to_field: order_id
+          is_temp: true
+          relation_type: direct
+        - from_table: orders
+          from_field: amount
+          to_table: __result__
+          to_field: ''
+          is_temp: true
+          relation_type: indirect
+          transformations:
+            - operation: FILTER
+              condition: amount > 0
+    - name: a materialized view writes into the table it feeds
+      sql: CREATE MATERIALIZED VIEW mv TO paid AS SELECT id, amount FROM orders
+      expected_edges:
+        - from_table: orders
+          from_field: id
+          to_table: paid
+          to_field: id
+          is_temp: false
+          relation_type: direct
+        - from_table: orders
+          from_field: amount
+          to_table: paid
+          to_field: amount
+          is_temp: false
+          relation_type: direct

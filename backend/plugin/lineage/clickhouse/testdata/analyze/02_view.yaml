@@ -1,0 +1,68 @@
+name: ClickHouseView
+cases:
+    - name: a refreshable materialized view is read through its refresh clause
+      sql: CREATE MATERIALIZED VIEW rv.mv REFRESH EVERY 1 MINUTE (`id` UInt64, `amt` Int64) ENGINE = MergeTree ORDER BY tuple() DEFINER = default SQL SECURITY DEFINER AS SELECT id, amt FROM rv.src
+      expected_edges:
+        - from_table: src
+          from_database: rv
+          from_field: id
+          to_table: mv
+          to_database: rv
+          to_field: id
+          is_temp: false
+          relation_type: direct
+        - from_table: src
+          from_database: rv
+          from_field: amt
+          to_table: mv
+          to_database: rv
+          to_field: amt
+          is_temp: false
+          relation_type: direct
+    - name: a materialized view with neither TO nor ENGINE stores its own rows
+      sql: CREATE MATERIALIZED VIEW rv.mv_bare AS SELECT id, amt FROM rv.src
+      expected_edges:
+        - from_table: src
+          from_database: rv
+          from_field: id
+          to_table: mv_bare
+          to_database: rv
+          to_field: id
+          is_temp: false
+          relation_type: direct
+        - from_table: src
+          from_database: rv
+          from_field: amt
+          to_table: mv_bare
+          to_database: rv
+          to_field: amt
+          is_temp: false
+          relation_type: direct
+    - name: a parameterized view behind a database qualifier is a relation
+      sql: SELECT id FROM rv.pv(5)
+      expected_edges:
+        - from_table: pv
+          from_field: id
+          to_table: __result__
+          to_field: id
+          is_temp: true
+          relation_type: direct
+    - name: a CTE list in front of an INSERT is read as the query it already is
+      sql: WITH c AS (SELECT id, amt FROM rv.src) INSERT INTO rv.dst (oid, amount) SELECT id, amt FROM c
+      expected_edges:
+        - from_table: src
+          from_database: rv
+          from_field: id
+          to_table: dst
+          to_database: rv
+          to_field: oid
+          is_temp: false
+          relation_type: direct
+        - from_table: src
+          from_database: rv
+          from_field: amt
+          to_table: dst
+          to_database: rv
+          to_field: amount
+          is_temp: false
+          relation_type: direct

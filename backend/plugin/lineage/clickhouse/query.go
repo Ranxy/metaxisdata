@@ -1,0 +1,680 @@
+package clickhouse
+
+import (
+	"strings"
+
+	nodes "github.com/bytebase/omni/clickhouse/parser"
+
+	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/algorithm"
+	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/catalog"
+	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/model"
+	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/scope"
+)
+
+// ---------------------------------------------------------------------------
+// Query expressions
+// ---------------------------------------------------------------------------
+
+// processQuery analyzes one query expression: a single SELECT or a set operation.
+func (a *Analyzer) processQuery(query *nodes.SelectUnionStmt) {
+	if query == nil {
+		return
+	}
+	if len(query.Items) == 1 && len(query.Ops) == 0 {
+		a.processSelect(query.Items[0])
+		return
+	}
+	a.processSetOperation(query)
+}
+
+// processSelect analyzes one SELECT.
+//
+// The clauses are walked in the order the engine evaluates them where that order
+// matters: WITH before FROM (a CTE is named from the FROM clause), FROM before the
+// predicates (a condition resolves against the relations), and the select list
+// before HAVING and QUALIFY (which may name a select-list alias).
+func (a *Analyzer) processSelect(stmt *nodes.SelectStmt) {
+	if stmt == nil {
+		return
+	}
+	// A parenthesized query arrives as a nested union on the item.
+	if stmt.Nested != nil {
+		a.processQuery(stmt.Nested)
+		return
+	}
+	sp := a.currentScope()
+	a.processWith(stmt.With)
+	a.processFrom(stmt.From)
+
+	if stmt.ArrayJoin != nil {
+		// ARRAY JOIN expands one column into rows: the array it names is a source of
+		// the rows, so its columns are influences rather than output columns.
+		for _, expr := range stmt.ArrayJoin.Exprs {
+			a.collectPredicates(expr, sp, model.NewFunctionTransformation("ARRAY JOIN", a.exprTextOf(expr), a.argumentTexts(expr)), false)
+		}
+	}
+	// PREWHERE runs before WHERE and is ClickHouse's own filter, so the two are the
+	// same influence on the rows: a traversal that reads only WHERE drops half of a
+	// typical ClickHouse query's predicate columns.
+	a.collectPredicates(stmt.Prewhere, sp, model.NewFilterTransformation(a.exprTextOf(stmt.Prewhere)), false)
+	a.collectPredicates(stmt.Where, sp, model.NewFilterTransformation(a.exprTextOf(stmt.Where)), false)
+
+	a.processTargetList(stmt.Columns, sp, a.groupKeysOf(stmt.GroupBy))
+
+	// HAVING and QUALIFY may name a select-list alias; the influence then belongs to the
+	// sources behind that alias.
+	a.collectPredicates(stmt.Having, sp, model.NewFilterTransformation(a.exprTextOf(stmt.Having)), true)
+	a.collectPredicates(stmt.Qualify, sp, model.NewFilterTransformation(a.exprTextOf(stmt.Qualify)), true)
+
+	// A named window's own PARTITION BY / ORDER BY reads columns that decide the frame
+	// each row falls in, even though the clause produces no column of its own.
+	for _, window := range stmt.Windows {
+		if window == nil || window.Spec == nil {
+			continue
+		}
+		for _, part := range window.Spec.PartitionBy {
+			a.collectPredicates(part, sp, model.NewWindowTransformation(window.Name, a.exprTextOf(part), a.partitionKeys(window.Spec), a.orderKeys(window.Spec)), false)
+		}
+		for _, item := range window.Spec.OrderBy {
+			if item == nil {
+				continue
+			}
+			a.collectPredicates(item.Expr, sp, model.NewWindowTransformation(window.Name, a.exprTextOf(item.Expr), a.partitionKeys(window.Spec), a.orderKeys(window.Spec)), false)
+		}
+	}
+
+	a.generateEdges(sp)
+}
+
+// processWith analyzes the statement's WITH list.
+//
+// ClickHouse allows a WITH item to be a subquery (the older CTE spelling) or an
+// expression (`WITH 1 AS x`). A subquery becomes a query-local relation; an
+// expression becomes a scalar alias whose reference is expanded into the columns the
+// expression reads.
+func (a *Analyzer) processWith(list []*nodes.WithExpr) {
+	for _, item := range list {
+		if item == nil || item.Alias == "" {
+			continue
+		}
+		if item.Subquery == nil {
+			if nodeOrNil(item.Expr) != nil {
+				a.scalarAliases[item.Alias] = item.Expr
+			}
+			continue
+		}
+		a.processCTE(item)
+	}
+}
+
+// processCTE analyzes one subquery WITH item: its body runs in a nested scope and its
+// output columns become a lineage the outer query traces through.
+//
+// The definition is registered in the body's own scope before the body is analyzed so
+// a recursive reference resolves to the relation being built rather than to a stored
+// table that happens to share the name; the fixpoint is not modelled, which leaves
+// such a reference with no sources instead of a wrong edge.
+func (a *Analyzer) processCTE(item *nodes.WithExpr) {
+	definition := &scope.CTEDefinition{Name: item.Alias}
+	a.pushScope()
+	a.currentScope().AddCTE(definition)
+	a.processQuery(item.Subquery)
+	cteScope := a.popScope()
+	if cteScope == nil {
+		return
+	}
+	// The body's influences belong to the CTE's rows: they reach the statement only if
+	// it references the CTE.
+	a.influences.BindCTE(definition, cteScope)
+	names := scope.OutputColumnNames(nil, cteScope.GetOutputColumns())
+	definition.Columns = names
+	definition.Lineage = a.tempTableLineage(cteScope, names, item.Alias)
+	a.currentScope().AddCTE(definition)
+}
+
+// processSetOperation handles UNION / INTERSECT / EXCEPT by analyzing every arm and
+// merging their output columns positionally.
+func (a *Analyzer) processSetOperation(query *nodes.SelectUnionStmt) {
+	if len(query.Items) == 0 {
+		return
+	}
+	baseScope := a.currentScope()
+	allColumns := make([][]scope.OutputColumn, 0, len(query.Items))
+	armTransforms := make([][]model.Transformation, 0, len(query.Items))
+
+	for i, item := range query.Items {
+		armTransforms = append(armTransforms, setOpChain(query.Ops, i))
+		if i == 0 {
+			a.processSetOpArm(item)
+			allColumns = append(allColumns, algorithm.ResolveOutputColumns(baseScope, baseScope.GetOutputColumns()))
+			continue
+		}
+		// An arm beyond the first starts a relation namespace of its own: the first
+		// arm's FROM relations are not visible in it, while the CTEs the statement
+		// declared still are.
+		tempScope := scope.NewScopeWithDefinitions(baseScope.Parent(), baseScope)
+		original := a.currentScope()
+		a.scopeStack[len(a.scopeStack)-1] = tempScope
+		a.processSetOpArm(item)
+		a.scopeStack[len(a.scopeStack)-1] = original
+		// The arm's rows are part of the merged result, so its predicates reach the
+		// operation's output.
+		a.influences.Inherit(tempScope, baseScope)
+		allColumns = append(allColumns, algorithm.ResolveOutputColumns(tempScope, tempScope.GetOutputColumns()))
+	}
+
+	algorithm.MergeSetOpColumns(baseScope, allColumns, armTransforms)
+	a.generateEdges(baseScope)
+}
+
+// setOpChain renders the operators that combine arm i into the merged result.
+//
+// Arm 0 carries the first operator as well: `A UNION ALL B` produced its row through the
+// union, so both arms are labelled with it, not just the second. An arm is combined by
+// the operator that joins it and by every later one, which is the left-associative
+// reading of `A op1 B op2 C`.
+func setOpChain(ops []string, arm int) []model.Transformation {
+	if len(ops) == 0 {
+		return nil
+	}
+	start := arm - 1
+	if start < 0 {
+		start = 0
+	}
+	if start >= len(ops) {
+		start = len(ops) - 1
+	}
+	chain := make([]model.Transformation, 0, len(ops)-start)
+	for _, op := range ops[start:] {
+		if transform, ok := setOpTransformation(op); ok {
+			chain = append(chain, transform)
+		}
+	}
+	return chain
+}
+
+// setOpTransformation maps one ClickHouse set operator onto its transformation.
+func setOpTransformation(op string) (model.Transformation, bool) {
+	upper := strings.ToUpper(op)
+	all := strings.Contains(upper, "ALL")
+	switch {
+	case strings.HasPrefix(upper, "UNION"):
+		return model.NewUnionTransformation(all), true
+	case strings.HasPrefix(upper, "INTERSECT"):
+		return model.NewIntersectTransformation(all), true
+	case strings.HasPrefix(upper, "EXCEPT"):
+		return model.NewExceptTransformation(all), true
+	default:
+		return model.Transformation{}, false
+	}
+}
+
+// processSetOpArm analyzes one arm with the arm's own result edges suppressed, because
+// the merged operation emits them once.
+func (a *Analyzer) processSetOpArm(item *nodes.SelectStmt) {
+	previous := a.inSetOpArm
+	a.inSetOpArm = true
+	a.processSelect(item)
+	a.inSetOpArm = previous
+}
+
+// ---------------------------------------------------------------------------
+// FROM
+// ---------------------------------------------------------------------------
+
+// processFrom walks a JOIN tree: the relations are registered first, so that a join
+// condition's columns can be resolved against them.
+func (a *Analyzer) processFrom(join *nodes.JoinExpr) {
+	if join == nil {
+		return
+	}
+	a.processFrom(join.Left)
+	a.processFrom(join.Right)
+	if join.Table != nil {
+		a.processTableExpr(join.Table)
+	}
+	for _, condition := range join.On {
+		a.collectPredicates(condition, a.currentScope(),
+			model.NewJoinTransformation(a.exprTextOf(condition)), false)
+	}
+	// USING names the shared column on both sides; it is not an expression, so it is
+	// resolved per relation rather than through the expression walker.
+	// An unqualified name resolves to every relation that exposes it, which is what a
+	// USING column means: the join reads it on both sides.
+	for _, expr := range join.Using {
+		ident, ok := unwrapParens(expr).(*nodes.IdentExpr)
+		if !ok || len(ident.Parts) == 0 {
+			continue
+		}
+		name := ident.Parts[len(ident.Parts)-1]
+		a.collectPredicates(&nodes.IdentExpr{Parts: []string{name}}, a.currentScope(),
+			model.NewJoinTransformation("USING "+name), false)
+	}
+}
+
+// processTableExpr registers one table source.
+func (a *Analyzer) processTableExpr(table *nodes.TableExpr) {
+	if table == nil {
+		return
+	}
+	switch {
+	case table.Subquery != nil:
+		a.processDerivedTable(table)
+	case table.Func != nil:
+		a.processTableFunction(table)
+	case table.TableParam != nil || table.DatabaseParam != nil:
+		// A parameterized view whose table is a query parameter (`{tbl:Identifier}`) is
+		// chosen at execution time, so no relation can be named.
+		a.diagnostics.NotModelled("a relation named by a query parameter", table.Table)
+	case table.Table != "":
+		a.addBaseTable(table)
+	default:
+		// A source that names no relation.
+	}
+}
+
+// addBaseTable registers a stored relation, or the CTE it names, in the current scope.
+func (a *Analyzer) addBaseTable(table *nodes.TableExpr) {
+	// A CTE is query-local and only ever named from a FROM clause, and a qualified name
+	// always names a stored relation: `db.t` must not be read as a CTE named t.
+	if table.Database == "" {
+		if cte, ok := a.currentScope().FindCTE(table.Table); ok {
+			// Reading the CTE's rows carries the predicates that shaped them here.
+			a.influences.InheritCTE(a.currentScope(), cte)
+			tableRef := &scope.TableRef{
+				Table:   table.Table,
+				Alias:   table.Alias,
+				IsCTE:   true,
+				Lineage: cte.Lineage,
+			}
+			scope.AttachTempColumnLookup(tableRef, cte.Columns)
+			a.currentScope().AddTable(tableRef)
+			return
+		}
+	}
+
+	tableRef := &scope.TableRef{Schema: table.Database, Table: table.Table, Alias: table.Alias}
+	a.attachColumnLookup(tableRef)
+	a.currentScope().AddTable(tableRef)
+}
+
+// processDerivedTable analyzes a `FROM (SELECT …)` and registers its output columns as
+// a query-local relation.
+func (a *Analyzer) processDerivedTable(table *nodes.TableExpr) {
+	if table == nil || table.Subquery == nil {
+		return
+	}
+	a.pushScope()
+	a.processQuery(table.Subquery)
+	subScope := a.popScope()
+	if subScope == nil {
+		return
+	}
+	// The derived table's rows are part of the enclosing query's rows.
+	a.influences.Inherit(subScope, a.currentScope())
+
+	alias := table.Alias
+	if alias == "" {
+		alias = a.nextSubqueryAlias()
+	}
+	declared := table.ColumnAliases
+	names := scope.OutputColumnNames(declared, subScope.GetOutputColumns())
+	tableRef := &scope.TableRef{
+		Table:      alias,
+		Alias:      alias,
+		IsSubquery: true,
+		Lineage:    a.tempTableLineage(subScope, names, alias),
+	}
+	scope.AttachTempColumnLookup(tableRef, names)
+	a.currentScope().AddTable(tableRef)
+}
+
+// tableFunctions that read data this analysis cannot name: a file, an object store, a
+// remote server, a table family matched by pattern, or a dictionary. The call is a
+// relation, but no stored object behind it can be recorded.
+var unresolvedTableFunctions = map[string]bool{
+	"URL": true, "FILE": true, "S3": true, "S3CLUSTER": true, "GCS": true,
+	"HDFS": true, "AZUREBLOBSTORAGE": true, "REMOTE": true, "REMOTESECURE": true,
+	"CLUSTER": true, "CLUSTERALLREPLICAS": true, "MERGE": true, "VIEW": true,
+	"DICTIONARY": true, "INPUT": true, "MYSQL": true, "POSTGRESQL": true,
+	"SQLITE": true, "JDBC": true, "ODBC": true,
+}
+
+// processTableFunction registers a table function.
+//
+// A function that generates rows from nothing (`numbers`, `zeros`) reads no relation.
+// A function that reads data this analysis cannot name is reported as a gap. A
+// parameterized view (`v(1)`) names a stored view, so its call is treated as that
+// relation.
+func (a *Analyzer) processTableFunction(table *nodes.TableExpr) {
+	call := table.Func
+	if call == nil {
+		return
+	}
+	name := strings.ToUpper(call.Name)
+	switch {
+	case name == "NUMBERS" || name == "NUMBERS_MT" || name == "ZEROS" || name == "ZEROS_MT" || name == "GENERATERANDOM":
+		// Rows generated from constants read no relation.
+		return
+	case unresolvedTableFunctions[name]:
+		a.diagnostics.NotModelled("a relation a table function builds", call.Name)
+		return
+	}
+	// A parameterized view: the call's name is the view and its arguments are the view's
+	// parameters, which are not columns of the query.
+	tableRef := &scope.TableRef{Schema: table.Database, Table: call.Name, Alias: table.Alias}
+	if len(table.ColumnAliases) > 0 {
+		scope.AttachTempColumnLookup(tableRef, table.ColumnAliases)
+	}
+	a.attachColumnLookup(tableRef)
+	a.currentScope().AddTable(tableRef)
+	// The arguments are values the view is parameterized with, so the columns they read
+	// still influence the rows the call produces.
+	for _, arg := range call.Args {
+		a.collectPredicates(arg, a.currentScope(),
+			model.NewFunctionTransformation(call.Name, a.exprTextOf(arg), a.argumentTexts(call.Args...)), false)
+	}
+}
+
+// attachColumnLookup lets the resolver disambiguate an unqualified column with catalog
+// metadata, wherever the reference is resolved.
+func (a *Analyzer) attachColumnLookup(tableRef *scope.TableRef) {
+	if a.catalog == nil {
+		return
+	}
+	var (
+		names  []string
+		loaded bool
+	)
+	tableRef.SetColumnLookup(func() []string {
+		if loaded {
+			return names
+		}
+		loaded = true
+		meta := a.catalogTable(tableRef)
+		if meta == nil {
+			return nil
+		}
+		names = make([]string, 0, len(meta.Columns))
+		for _, column := range meta.Columns {
+			names = append(names, column.Name)
+		}
+		return names
+	})
+}
+
+// catalogTable looks a base table up in the registry, at most once per analysis. A
+// failed lookup leaves the relation's columns unknown — the analysis falls back to a
+// wildcard edge — and is reported as a gap, because swallowing it would make a catalog
+// outage produce a result indistinguishable from a complete one.
+func (a *Analyzer) catalogTable(tableRef *scope.TableRef) *catalog.TableMeta {
+	if a.catalog == nil || tableRef == nil {
+		return nil
+	}
+	// ClickHouse has no schema level, so the qualifier the relation carries is its
+	// database.
+	id := model.ObjectIdentifier{Database: tableRef.Schema, Name: tableRef.Table}
+	meta, err := a.catalog.GetTable(a.ctx, id)
+	if err != nil {
+		a.diagnostics.CatalogUnavailable(id.FullName(), err)
+		return nil
+	}
+	return meta
+}
+
+// ---------------------------------------------------------------------------
+// Select list
+// ---------------------------------------------------------------------------
+
+// processTargetList turns the select list into output columns.
+func (a *Analyzer) processTargetList(items []nodes.Expr, sp *scope.Scope, groupKeys []string) {
+	for _, item := range items {
+		if nodeOrNil(item) == nil {
+			continue
+		}
+		switch x := item.(type) {
+		case *nodes.AliasExpr:
+			a.processTarget(x.Expr, x.Alias, true, sp, groupKeys)
+		case *nodes.StarExpr:
+			a.processStar(x, sp)
+		default:
+			a.processTarget(item, "", false, sp, groupKeys)
+		}
+	}
+}
+
+// processTarget turns one select item into an output column.
+func (a *Analyzer) processTarget(expr nodes.Node, alias string, aliased bool, sp *scope.Scope, groupKeys []string) {
+	if nodeOrNil(expr) == nil {
+		return
+	}
+	if star, ok := unwrapParens(expr).(*nodes.StarExpr); ok {
+		a.processStar(star, sp)
+		return
+	}
+	sp.AddOutputColumn(a.outputColumnFor(expr, alias, aliased, sp, groupKeys))
+}
+
+// processStar expands `*` against every relation in scope, honouring ClickHouse's
+// EXCEPT and REPLACE transforms.
+func (a *Analyzer) processStar(star *nodes.StarExpr, sp *scope.Scope) {
+	if star != nil && len(star.Qualifier) > 0 {
+		a.processTableWildcard(star, sp)
+		return
+	}
+	for _, tableRef := range sp.Tables() {
+		if a.expandWildcardWithCatalog(tableRef, sp, star) {
+			continue
+		}
+		if algorithm.ExpandQueryLocalWildcard(sp, tableRef, star.Except) {
+			continue
+		}
+		sp.AddOutputColumn(scope.OutputColumn{
+			Alias:   wildcardColumn,
+			Sources: scope.NewColumnSources([]scope.ColumnRef{queryLocalWildcardSourceRef(tableRef)}, nil),
+		})
+	}
+}
+
+// processTableWildcard expands `t.*` against the named relation.
+func (a *Analyzer) processTableWildcard(star *nodes.StarExpr, sp *scope.Scope) {
+	qualifier := star.Qualifier
+	name := qualifier[len(qualifier)-1]
+	tableRef, ok := sp.FindTable(name)
+	if !ok {
+		a.diagnostics.UnresolvedQualifier("a wildcard qualifier", strings.Join(qualifier, "."))
+		return
+	}
+	if a.expandWildcardWithCatalog(tableRef, sp, star) {
+		return
+	}
+	if algorithm.ExpandQueryLocalWildcard(sp, tableRef, star.Except) {
+		return
+	}
+	sp.AddOutputColumn(scope.OutputColumn{
+		Alias:   wildcardColumn,
+		Sources: scope.NewColumnSources([]scope.ColumnRef{queryLocalWildcardSourceRef(tableRef)}, nil),
+	})
+}
+
+// queryLocalWildcardSourceRef builds the source reference for a `*` expansion of one
+// FROM relation. A base table is already fully identified, so its reference is marked
+// resolved; a CTE or a derived table stays unresolved so the temporary-relation trace
+// can find it by its scope key.
+func queryLocalWildcardSourceRef(tableRef *scope.TableRef) scope.ColumnRef {
+	if tableRef.IsSubquery || tableRef.IsCTE {
+		return scope.QueryLocalColumnRef(tableRef, wildcardColumn)
+	}
+	return scope.WildcardSourceRef(tableRef)
+}
+
+// expandWildcardWithCatalog expands a wildcard from catalog metadata, reporting false
+// when no metadata is available so the caller falls back to a bulk wildcard edge.
+func (a *Analyzer) expandWildcardWithCatalog(tableRef *scope.TableRef, sp *scope.Scope, star *nodes.StarExpr) bool {
+	if a.catalog == nil || tableRef.IsSubquery || tableRef.IsCTE {
+		return false
+	}
+	meta := a.catalogTable(tableRef)
+	if meta == nil || len(meta.Columns) == 0 {
+		return false
+	}
+	excluded := map[string]bool{}
+	if star != nil {
+		for _, name := range star.Except {
+			excluded[name] = true
+		}
+	}
+	for _, column := range meta.Columns {
+		if excluded[column.Name] {
+			continue
+		}
+		sp.AddOutputColumn(scope.OutputColumn{
+			Alias:   column.Name,
+			Sources: scope.NewColumnSources([]scope.ColumnRef{scope.WildcardSourceRef(tableRef)}, nil),
+		})
+	}
+	return true
+}
+
+// outputColumnFor builds the output column one expression produces.
+func (a *Analyzer) outputColumnFor(expr nodes.Node, alias string, aliased bool, sp *scope.Scope, groupKeys []string) scope.OutputColumn {
+	exprText := a.exprTextOf(expr)
+	if !aliased {
+		alias = inferredColumnAlias(expr, exprText)
+	}
+	sources := a.extractColumns(expr, sp)
+	derived := isExpressionDerived(expr)
+	// A dotted path that resolves to exactly one column is a copy of it: `o.id` copies
+	// column id, and `t.a.b` copies column t's member. Arriving as a tuple access makes it
+	// look computed, so the shape alone cannot decide it.
+	if derived && isBareIdentifierPath(expr) && len(sources) == 1 {
+		derived = false
+	}
+
+	// A table-wide aggregate such as count() depends on the rows of every relation in
+	// scope even though it names no column. Any other source-less expression (a
+	// literal, now()) depends on no column and must not invent one.
+	if derived && len(sources) == 0 && isAggregate(expr) {
+		for _, tableRef := range sp.Tables() {
+			sources = append(sources, queryLocalWildcardSourceRef(tableRef))
+		}
+	}
+
+	output := scope.OutputColumn{
+		Alias:     alias,
+		Sources:   scope.NewColumnSources(sources, nil),
+		IsDerived: derived,
+	}
+	if derived {
+		transform := []model.Transformation{a.classifyExpression(expr)}
+		// The keys are attached only when the item contains a group aggregate, so the
+		// field never claims a column was aggregated when it was only projected.
+		if len(groupKeys) > 0 && isAggregate(expr) {
+			for i := range transform {
+				transform[i].GroupKeys = groupKeys
+			}
+		}
+		output.SetTransform(transform)
+	}
+	return output
+}
+
+// ---------------------------------------------------------------------------
+// Edge generation
+// ---------------------------------------------------------------------------
+
+// generateEdges records the scope's output columns against the statement's own result.
+// Only the root query emits them: a DDL body maps its columns onto the object it
+// creates, and a set-operation arm is emitted by the merged operation.
+func (a *Analyzer) generateEdges(sp *scope.Scope) {
+	if a.inTargetContext || a.inSetOpArm || sp == nil || sp.Parent() != nil {
+		return
+	}
+	for _, output := range sp.GetOutputColumns() {
+		for _, source := range output.Sources {
+			resolutions, err := sp.ResolveColumnRefs(source.Ref)
+			if err != nil {
+				a.diagnostics.Unresolved("an output column", source.Ref)
+				continue
+			}
+			for _, res := range resolutions {
+				res = a.canonicalResolution(res)
+				if res.Relation != nil && (res.Relation.IsCTE || res.Relation.IsSubquery) {
+					a.traceThroughTableLineage(res.Relation, res.Ref.Column, output.Alias, source.Transform)
+					continue
+				}
+				a.addRelation(scope.NewLineageEdge(
+					res.Ref.Schema, res.Ref.Table, res.Ref.Column,
+					"", resultTableName, output.Alias,
+					source.Transform,
+					true, // __result__ is always temporary
+				))
+			}
+		}
+	}
+	a.emitPredicateInfluences(sp, "", resultTableName)
+}
+
+// generateEdgesForTarget maps a scope's output columns onto the columns of the object a
+// statement writes. A column list declared on the statement wins over the query's own
+// output name, which is what makes `CREATE VIEW v (a, b) AS SELECT x, y` name the right
+// targets.
+func (a *Analyzer) generateEdgesForTarget(sp *scope.Scope, targetDatabase, targetTable string, targetColumns []string) {
+	if sp == nil {
+		return
+	}
+	for i, output := range sp.GetOutputColumns() {
+		targetColumn := output.Alias
+		if i < len(targetColumns) {
+			targetColumn = targetColumns[i]
+		}
+		for _, source := range output.Sources {
+			resolutions, err := sp.ResolveColumnRefs(source.Ref)
+			if err != nil {
+				a.diagnostics.Unresolved("an output target", source.Ref)
+				continue
+			}
+			for _, res := range resolutions {
+				res = a.canonicalResolution(res)
+				if res.Relation != nil && (res.Relation.IsCTE || res.Relation.IsSubquery) {
+					a.traceThroughTableLineageToTarget(res.Relation, res.Ref.Column, targetDatabase, targetTable, targetColumn, source.Transform)
+					continue
+				}
+				a.addRelation(scope.NewLineageEdge(
+					res.Ref.Schema, res.Ref.Table, res.Ref.Column,
+					targetDatabase, targetTable, targetColumn,
+					source.Transform,
+					false,
+				))
+			}
+		}
+	}
+	a.emitPredicateInfluences(sp, targetDatabase, targetTable)
+}
+
+// ---------------------------------------------------------------------------
+// Predicates
+// ---------------------------------------------------------------------------
+
+// collectPredicates records every column a predicate reads as an influence on the rows
+// the current scope produces. resolveAliases is set for a clause that may name a
+// select-list alias, as HAVING and QUALIFY may.
+func (a *Analyzer) collectPredicates(expr nodes.Node, sp *scope.Scope, transform model.Transformation, resolveAliases bool) {
+	if nodeOrNil(expr) == nil || sp == nil {
+		return
+	}
+	for _, ref := range a.extractColumns(expr, sp) {
+		a.influences.Resolve(sp, ref, transform, resolveAliases)
+	}
+}
+
+// emitPredicateInfluences adds one edge per predicate column of sp to the rows the
+// statement produces. The target column is empty: a predicate decides which rows are
+// emitted, not the value of any one column.
+func (a *Analyzer) emitPredicateInfluences(sp *scope.Scope, targetDatabase, targetTable string) {
+	a.influences.Emit(sp, targetDatabase, targetTable, true, algorithm.Emitter{
+		Trace:   a.traceThroughTableLineageToTarget,
+		AddEdge: a.addRelation,
+		NewEdge: scope.NewLineageEdge,
+	})
+}
