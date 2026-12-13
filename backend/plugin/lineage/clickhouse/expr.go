@@ -277,7 +277,7 @@ func (a *Analyzer) walkExprBinding(expr nodes.Node, sp *scope.Scope, bound []str
 		a.walkExprBinding(x.Expr, sp, bound, refs)
 		a.walkExprBinding(x.Index, sp, bound, refs)
 	case *nodes.TupleAccessExpr:
-		appendTupleAccess(x, sp, bound, refs)
+		a.appendTupleAccess(x, sp, bound, refs)
 	case *nodes.SubqueryExpr:
 		*refs = append(*refs, a.subquerySources(x, sp)...)
 	case *nodes.StarExpr:
@@ -362,11 +362,23 @@ func (a *Analyzer) appendIdentifier(ident *nodes.IdentExpr, sp *scope.Scope, ref
 // its parser resolves the ambiguity the only way it can: `o.id` arrives as a
 // TupleAccessExpr whose base is `o`. Which one it is cannot be decided without the
 // query's relations, so it is decided here: a path whose second-to-last part names a
-// relation in scope is a qualified column, and any other path is a member of a tuple the
-// first part names, whose column is the source.
-func appendTupleAccess(access *nodes.TupleAccessExpr, sp *scope.Scope, bound []string, refs *[]scope.ColumnRef) {
+// relation in scope is a qualified column; a path that starts at a relation but whose
+// next part does not name one selects a member of that relation's column (`o.tup.1`
+// reads the column `tup` of `o`); and any other path is a member of a tuple the first
+// part names, whose column is the source.
+func (a *Analyzer) appendTupleAccess(access *nodes.TupleAccessExpr, sp *scope.Scope, bound []string, refs *[]scope.ColumnRef) {
 	parts, ok := identifierParts(access)
-	if !ok || len(parts) == 0 {
+	if !ok {
+		// The path's base is an expression rather than a name: `tuple(x, y).1`,
+		// `(x, y).1`, `CAST(… AS Tuple(…)).1`, `if(c, (x, y), (y, x)).1`. Selecting a
+		// member reads part of the value that expression computed and no column of its
+		// own, so the value is walked as it stands. Dropping it here left the output
+		// column with no source and no gap, which reads as a column computed from
+		// nothing.
+		a.walkExprBinding(access.Expr, sp, bound, refs)
+		return
+	}
+	if len(parts) == 0 {
 		return
 	}
 	// A member of a lambda parameter is part of that value, not a column.
@@ -374,9 +386,25 @@ func appendTupleAccess(access *nodes.TupleAccessExpr, sp *scope.Scope, bound []s
 		return
 	}
 	if sp != nil && len(parts) >= 2 {
+		// `o.id` and `db.orders.id`: the segment before the column names the relation.
 		if _, found := sp.FindTable(parts[len(parts)-2]); found {
 			*refs = append(*refs, columnRefFromParts(parts))
 			return
+		}
+		// `o.tup.1` and `o.tup.a`: the path starts at a relation and selects a member of
+		// one of its tuple columns. Reading the first segment as the column named the
+		// relation itself, which the engine has no column for.
+		if _, found := sp.FindTable(parts[0]); found {
+			*refs = append(*refs, scope.ColumnRef{Table: parts[0], Column: parts[1]})
+			return
+		}
+		// `db.orders.tup.1`: the same, for a relation the statement qualified with its
+		// database.
+		if len(parts) >= 3 {
+			if _, found := sp.FindRelation(scope.RelationKey{Qualifier: parts[0], Name: parts[1]}); found {
+				*refs = append(*refs, scope.ColumnRef{Schema: parts[0], Table: parts[1], Column: parts[2]})
+				return
+			}
 		}
 	}
 	// `tuple_col.field` and `tuple_col.a.b`: the base column is what the query reads; the

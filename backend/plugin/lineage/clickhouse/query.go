@@ -436,8 +436,8 @@ var unresolvedTableFunctions = map[string]bool{
 //
 // A function that generates rows from nothing (`numbers`, `zeros`) reads no relation.
 // A function that reads data this analysis cannot name is reported as a gap. A
-// parameterized view (`v(1)`) names a stored view, so its call is treated as that
-// relation.
+// parameterized view (`v(threshold = 5)`) names a stored view, so its call is treated as
+// that relation.
 func (a *Analyzer) processTableFunction(table *nodes.TableExpr) {
 	call := table.Func
 	if call == nil {
@@ -452,20 +452,40 @@ func (a *Analyzer) processTableFunction(table *nodes.TableExpr) {
 		a.diagnostics.NotModelled("a relation a table function builds", call.Name)
 		return
 	}
-	// A parameterized view: the call's name is the view and its arguments are the view's
-	// parameters, which are not columns of the query.
+	// A parameterized view: the call's name is the view and its arguments bind the view's
+	// parameters. The server takes a parameter by name — measured on 26.3.77.6,
+	// `SELECT * FROM db.pv(threshold = 5)` is accepted while the positional
+	// `db.pv(5)` answers UNKNOWN_QUERY_PARAMETER — so the name on the left of the `=` is
+	// the view's parameter, not a column: reading it recorded a phantom `pv.threshold`.
+	// The value may still hold a subquery, whose columns decide the parameter and
+	// therefore the rows the call produces, so only the binding name is skipped.
 	tableRef := &scope.TableRef{Schema: table.Database, Table: call.Name, Alias: table.Alias}
 	if len(table.ColumnAliases) > 0 {
 		scope.AttachTempColumnLookup(tableRef, table.ColumnAliases)
 	}
 	a.attachColumnLookup(tableRef)
 	a.currentScope().AddTable(tableRef)
-	// The arguments are values the view is parameterized with, so the columns they read
-	// still influence the rows the call produces.
 	for _, arg := range call.Args {
-		a.collectPredicates(arg, a.currentScope(),
-			model.NewFunctionTransformation(call.Name, a.exprTextOf(arg), a.argumentTexts(call.Args...)), false)
+		value := parameterValue(arg)
+		a.collectPredicates(value, a.currentScope(),
+			model.NewFunctionTransformation(call.Name, a.exprTextOf(arg), a.argumentTexts(value)), false)
 	}
+}
+
+// parameterValue returns the value an argument binds a parameter to. A named argument
+// arrives as `name = value`; the name is the view's parameter rather than an expression,
+// so only the value is walked. Anything else is an argument the statement wrote without
+// a name, which the server refuses for a parameterized view and which is still walked so
+// the reference it holds is not dropped in silence.
+func parameterValue(arg nodes.Expr) nodes.Expr {
+	binding, ok := unwrapParens(arg).(*nodes.BinaryExpr)
+	if !ok || binding.Op != "=" {
+		return arg
+	}
+	if name, ok := unwrapParens(binding.Left).(*nodes.IdentExpr); ok && len(name.Parts) == 1 {
+		return binding.Right
+	}
+	return arg
 }
 
 // attachColumnLookup lets the resolver disambiguate an unqualified column with catalog

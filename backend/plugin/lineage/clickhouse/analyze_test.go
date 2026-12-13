@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
+	"github.com/Ranxy/metaxisdata/backend/plugin/lineage"
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/catalog"
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/model"
 )
@@ -57,13 +58,32 @@ func edgeSet(t *testing.T, sql string, cat catalog.Provide) []string {
 // the field a consumer reads to tell a stored target from the statement's own result.
 func edgeSetWithTemp(t *testing.T, sql string) []string {
 	t.Helper()
-	relations := analyzeRelations(t, sql, nil)
+	return edgeStringsWithTemp(analyzeRelations(t, sql, nil))
+}
+
+// edgeStringsWithTemp renders edges as "source -> target [operations] is_temp=…" so a
+// case that also expects a gap can assert the edges without the helper refusing it.
+func edgeStringsWithTemp(relations []model.ColumnRelation) []string {
 	out := make([]string, 0, len(relations))
 	for _, relation := range relations {
 		out = append(out, fmt.Sprintf("%s -> %s [%s] is_temp=%t",
 			edgeName(relation.Source), edgeName(relation.Target), operations(relation.Transformation), relation.IsTemp))
 	}
 	return out
+}
+
+// analyzeWithGap analyzes one statement that reports a gap and returns the edges beside
+// that error, so a case asserts both what the analysis found and what it said it could
+// not represent.
+func analyzeWithGap(t *testing.T, sql string) ([]model.ColumnRelation, error) {
+	t.Helper()
+	ctx := catalog.WithAnalysisContext(context.Background(), catalog.AnalysisContext{
+		InstanceID: "ins1",
+		Database:   "acc",
+	})
+	relations, err := Analyze(ctx, sql, nil)
+	require.Error(t, err, "analysis of %q", sql)
+	return relations, err
 }
 
 func edgeName(column model.Column) string {
@@ -371,6 +391,51 @@ func TestDottedReferenceDisambiguation(t *testing.T) {
 		require.Equal(t, []string{"orders.t -> __result__.b []"},
 			edgeSet(t, "SELECT t.a.b FROM orders", nil))
 	})
+
+	t.Run("a qualified member of a tuple column reads the column", func(t *testing.T) {
+		t.Parallel()
+		// `o.tup.1` selects a member of the tuple column `tup` of relation `o`. The
+		// segment before the member names no relation, and reading the first one as the
+		// column named the relation itself: `acc.txy.o -> __result__.t1`.
+		require.Equal(t, []string{"acc.txy.tup -> __result__.t1 []"},
+			edgeSet(t, "SELECT o.tup.1 AS t1 FROM acc.txy o", nil))
+		require.Equal(t, []string{"acc.txy.tup -> __result__.b []"},
+			edgeSet(t, "SELECT o.tup.b FROM acc.txy o", nil))
+	})
+
+	t.Run("a database-qualified member of a tuple column", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{"acc.txy.tup -> __result__.t1 []"},
+			edgeSet(t, "SELECT acc.txy.tup.1 AS t1 FROM acc.txy", nil))
+	})
+}
+
+// A member access on a tuple the query computes reads the columns that produced the
+// tuple; it selects part of the value and adds no column of its own. The path's base is
+// an expression rather than a name, so the reference cannot be flattened into one, and
+// skipping it left the output column with no source and no gap — an output column
+// computed from nothing.
+func TestTupleMemberAccessOnAComputedValue(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		sql  string
+	}{
+		{name: "a tuple constructor", sql: "SELECT tuple(x, y).1 AS pick FROM acc.txy"},
+		{name: "a parenthesized tuple", sql: "SELECT (x, y).1 AS pick FROM acc.txy"},
+		{name: "a cast tuple", sql: "SELECT CAST((x, y) AS Tuple(a Int32, b Int32)).1 AS pick FROM acc.txy"},
+		{name: "a conditional tuple", sql: "SELECT if(x > 0, (x, y), (y, x)).1 AS pick FROM acc.txy"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, []string{
+				"acc.txy.x -> __result__.pick [PROJECT]",
+				"acc.txy.y -> __result__.pick [PROJECT]",
+			}, edgeSet(t, tc.sql, nil))
+		})
+	}
 }
 
 // An ARRAY JOIN introduces a column of its own, and that column is a source of whatever
@@ -592,6 +657,63 @@ func TestUpdateRecordsAssignments(t *testing.T) {
 	require.Equal(t, []string{"orders.amt -> orders.total [OPERATOR]"}, edgeSet(t, sql, nil))
 }
 
+// A mutation modifies one table, so a predicate that reads another relation can only do
+// it through a subquery, and the model has no field for a row set another relation
+// decided. Dropping it in silence left
+// `ALTER TABLE a DELETE WHERE x IN (SELECT x FROM b)` reading as a deletion whose only
+// input is a.x. The gap is reported instead, the same answer
+// backend/plugin/lineage/AGENTS.md gives a multi-table DELETE's join.
+func TestMutationReadsAnotherRelationAreReported(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a delete predicate that reads a subquery", func(t *testing.T) {
+		t.Parallel()
+		relations, err := analyzeWithGap(t, "ALTER TABLE acc.a DELETE WHERE x IN (SELECT x FROM acc.b)")
+		require.Contains(t, err.Error(), "subquery")
+		require.Equal(t, []string{"acc.a.x -> acc.a.__deletion__ [DELETE] is_temp=false"},
+			edgeStringsWithTemp(relations))
+	})
+
+	t.Run("an update assignment that reads a subquery", func(t *testing.T) {
+		t.Parallel()
+		relations, err := analyzeWithGap(t, "ALTER TABLE acc.a UPDATE x = (SELECT max(x) FROM acc.b) WHERE id > 0")
+		require.Contains(t, err.Error(), "subquery")
+		require.Empty(t, relations)
+	})
+
+	// The two statements a mutation does model keep their answer, so the new gap cannot
+	// be caught by refusing the whole statement class.
+	t.Run("the target's own columns are still modelled", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{"acc.a.x -> acc.a.__deletion__ [DELETE]"},
+			edgeSet(t, "ALTER TABLE acc.a DELETE WHERE x < 0", nil))
+		require.Equal(t, []string{"acc.a.x -> acc.a.y [OPERATOR]"},
+			edgeSet(t, "ALTER TABLE acc.a UPDATE y = x + 1 WHERE id > 0", nil))
+	})
+}
+
+// An INSERT without a column list takes the target's own columns, and the registry is
+// where they come from. A target the registry does not describe leaves the mapping to
+// fall back to the query's output names, which are not the target's, so the guess is
+// reported: the edges still name the relation written, and the gap says the column names
+// were taken from the query.
+func TestInsertTargetWithoutRegistryColumnsIsReported(t *testing.T) {
+	t.Parallel()
+
+	relations, err := analyzeWithGap(t, "INSERT INTO acc.missing SELECT id, amt FROM acc.orders")
+	require.Contains(t, err.Error(), "acc.missing")
+	require.Equal(t, []string{
+		"acc.orders.id -> acc.missing.id [] is_temp=false",
+		"acc.orders.amt -> acc.missing.amt [] is_temp=false",
+	}, edgeStringsWithTemp(relations))
+
+	t.Run("a declared column list needs no registry lookup", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{"acc.orders.id -> acc.missing.oid []"},
+			edgeSet(t, "INSERT INTO acc.missing (oid) SELECT id FROM acc.orders", nil))
+	})
+}
+
 // A relation this analysis cannot name is reported as a gap, so an empty result never
 // reads as "this statement has no lineage".
 func TestUnnamedRelationIsReportedAsAGap(t *testing.T) {
@@ -600,7 +722,9 @@ func TestUnnamedRelationIsReportedAsAGap(t *testing.T) {
 	ctx := catalog.WithAnalysisContext(context.Background(), catalog.AnalysisContext{InstanceID: "ins1", Database: "acc"})
 	_, err := Analyze(ctx, "SELECT count() FROM url('http://example/x.csv')", nil)
 	require.Error(t, err)
-	var unsupported interface{ Error() string }
+	// The error has to be the partial-analysis one, not merely an error: an assertion
+	// against `interface{ Error() string }` accepts every error and pins nothing.
+	var unsupported *lineage.UnsupportedStatementError
 	require.ErrorAs(t, err, &unsupported)
 	require.Contains(t, err.Error(), "table function")
 }
@@ -703,9 +827,11 @@ func TestRecoveryRulesMatchTheirStatementShape(t *testing.T) {
 	t.Run("a statement that is not a view keeps its sql column", func(t *testing.T) {
 		t.Parallel()
 		// The leading-WITH INSERT recovery is the one that applies here; blanking the
-		// select list's `sql` left no edge at all.
+		// select list's `sql` left no edge at all. The write states no column list, so
+		// the registry supplies the target column.
 		require.Equal(t, []string{"acc.t_sql.sql -> acc.dst.s []"},
-			edgeSet(t, "WITH c AS (SELECT sql FROM acc.t_sql) INSERT INTO acc.dst SELECT sql AS s FROM c", nil))
+			edgeSet(t, "WITH c AS (SELECT sql FROM acc.t_sql) INSERT INTO acc.dst SELECT sql AS s FROM c",
+				fakeCatalog{"acc.dst": {"s"}}))
 	})
 
 	t.Run("an access-control clause stands without the other", func(t *testing.T) {
@@ -739,14 +865,24 @@ func TestParameterizedViewBehindAQualifier(t *testing.T) {
 	t.Parallel()
 
 	// The helper analyzes inside `acc`, so the qualifier has to name `acc` for the recovery
-	// to be trusted.
+	// to be trusted. The server takes a parameterized view's arguments by name only —
+	// measured on 26.3.77.6, `acc.pv(threshold = 5)` is accepted and the positional
+	// `acc.pv(5)` answers UNKNOWN_QUERY_PARAMETER — so the case pins the named form.
 	require.Equal(t, []string{"pv.id -> __result__.id []"},
-		edgeSet(t, "SELECT id FROM acc.pv(5)", nil))
+		edgeSet(t, "SELECT id FROM acc.pv(threshold = 5)", nil))
+
+	t.Run("the parameter binds rather than reads a column", func(t *testing.T) {
+		t.Parallel()
+		// `threshold` names the view's parameter, not a column of the relation: reading
+		// the whole binding recorded `pv.threshold -> __result__.__rows__`.
+		require.Equal(t, []string{"pv.* -> __result__.* []"},
+			edgeSet(t, "SELECT * FROM acc.pv(threshold = 5)", nil))
+	})
 
 	t.Run("a qualifier naming another database is reported", func(t *testing.T) {
 		t.Parallel()
 		ctx := catalog.WithAnalysisContext(context.Background(), catalog.AnalysisContext{InstanceID: "ins1", Database: "acc"})
-		_, err := Analyze(ctx, "SELECT id FROM other.pv(5)", nil)
+		_, err := Analyze(ctx, "SELECT id FROM other.pv(threshold = 5)", nil)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "other")
 	})
@@ -790,18 +926,22 @@ func TestLeadingWithBeforeInsertIsRecovered(t *testing.T) {
 
 	t.Run("the CTE's predicate still reaches the written rows", func(t *testing.T) {
 		t.Parallel()
+		// The write states no column list, so its target columns come from the registry;
+		// supplying it keeps this case pinning the recovered head alone.
+		cat := fakeCatalog{"rv.dst": {"id", "amt"}}
 		require.Equal(t, []string{
 			"rv.src.id -> rv.dst.id []",
 			"rv.src.amt -> rv.dst.amt []",
 			"rv.src.amt -> rv.dst.__rows__ [FILTER]",
-		}, edgeSet(t, "WITH c AS (SELECT id, amt FROM rv.src WHERE amt > 0) INSERT INTO rv.dst SELECT id, amt FROM c", nil))
+		}, edgeSet(t, "WITH c AS (SELECT id, amt FROM rv.src WHERE amt > 0) INSERT INTO rv.dst SELECT id, amt FROM c", cat))
 	})
 
 	t.Run("a plain insert is untouched", func(t *testing.T) {
 		t.Parallel()
+		cat := fakeCatalog{"rv.dst": {"id", "amt"}}
 		require.Equal(t, []string{
 			"rv.src.id -> rv.dst.id []",
 			"rv.src.amt -> rv.dst.amt []",
-		}, edgeSet(t, "INSERT INTO rv.dst SELECT id, amt FROM rv.src", nil))
+		}, edgeSet(t, "INSERT INTO rv.dst SELECT id, amt FROM rv.src", cat))
 	})
 }
