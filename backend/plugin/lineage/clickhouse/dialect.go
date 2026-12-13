@@ -130,6 +130,9 @@ type Analyzer struct {
 	// qualifier naming another database is reported instead of being attributed to the
 	// analysis context's.
 	viewDatabase string
+	// recoveredInsert is the target a recovered `WITH … INSERT` writes into, read from the
+	// span the rewrite blanked.
+	recoveredInsert *recoveredTarget
 }
 
 // NewAnalyzer creates a ClickHouse lineage analyzer for a single statement.
@@ -186,6 +189,19 @@ func (a *Analyzer) partialOrComplete() ([]model.ColumnRelation, error) {
 
 // dispatch routes a parsed statement to its analyzer.
 func (a *Analyzer) dispatch(stmt nodes.Statement) {
+	// A recovered `WITH … INSERT` parses as the query alone, so the target the rewrite
+	// blanked is mapped here rather than by an InsertStmt.
+	if target := a.recoveredInsert; target != nil {
+		if query, ok := stmt.(*nodes.SelectUnionStmt); ok {
+			a.inTargetContext = true
+			a.processQuery(query)
+			a.inTargetContext = false
+			a.generateEdgesForTarget(a.currentScope(), target.Database, target.Table,
+				a.targetColumnsFor(target.Database, target.Table, target.Columns))
+			return
+		}
+	}
+
 	switch s := stmt.(type) {
 	case *nodes.SelectUnionStmt:
 		a.processQuery(s)

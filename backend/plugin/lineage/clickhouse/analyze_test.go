@@ -453,3 +453,35 @@ func TestLiveViewIsRefusedLikeTheServer(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "syntax error")
 }
+
+// A CTE list in front of a write is refused by the grammar, and the write is the whole
+// point of the statement: the recovery blanks the INSERT head and reads the rest as the
+// query it already is, carrying the target on the analyzer.
+func TestLeadingWithBeforeInsertIsRecovered(t *testing.T) {
+	t.Parallel()
+
+	t.Run("the target comes from the blanked head", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{
+			"rv.src.id -> rv.dst.oid []",
+			"rv.src.amt -> rv.dst.amount []",
+		}, edgeSet(t, "WITH c AS (SELECT id, amt FROM rv.src) INSERT INTO rv.dst (oid, amount) SELECT id, amt FROM c", nil))
+	})
+
+	t.Run("the CTE's predicate still reaches the written rows", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{
+			"rv.src.id -> rv.dst.id []",
+			"rv.src.amt -> rv.dst.amt []",
+			"rv.src.amt -> rv.dst.__rows__ [FILTER]",
+		}, edgeSet(t, "WITH c AS (SELECT id, amt FROM rv.src WHERE amt > 0) INSERT INTO rv.dst SELECT id, amt FROM c", nil))
+	})
+
+	t.Run("a plain insert is untouched", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{
+			"rv.src.id -> rv.dst.id []",
+			"rv.src.amt -> rv.dst.amt []",
+		}, edgeSet(t, "INSERT INTO rv.dst SELECT id, amt FROM rv.src", nil))
+	})
+}

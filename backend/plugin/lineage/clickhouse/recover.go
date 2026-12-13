@@ -140,6 +140,49 @@ var recoveryRules = []recoveryRule{
 			return nil, false
 		},
 	},
+	// `WITH c AS (…) INSERT INTO t [(cols)] SELECT …` — a CTE list in front of a write. The
+	// grammar refuses the INSERT head but reads `WITH … SELECT` perfectly, so the head is
+	// blanked and the rest is read as the query it already is; the target the span held
+	// travels on the analyzer because the parsed statement no longer mentions it.
+	{
+		apply: func(a *Analyzer, tokens []nodes.Token) ([][2]int, bool) {
+			insert, ok := topLevelToken(tokens, "INSERT")
+			if !ok {
+				return nil, false
+			}
+			// Only a statement that opened with WITH reaches here: the head is what the
+			// grammar cannot read, not the write itself.
+			if with, ok := topLevelToken(tokens, "WITH"); !ok || with > insert {
+				return nil, false
+			}
+			queryStart := -1
+			depth := 0
+			for i := insert + 1; i < len(tokens); i++ {
+				switch tokens[i].Raw {
+				case "(":
+					depth++
+				case ")":
+					depth--
+				default:
+					if depth == 0 && (strings.EqualFold(tokens[i].Raw, "SELECT") || strings.EqualFold(tokens[i].Raw, "WITH")) {
+						queryStart = i
+					}
+				}
+				if queryStart >= 0 {
+					break
+				}
+			}
+			if queryStart < 0 {
+				return nil, false
+			}
+			target, ok := insertTarget(tokens[insert:queryStart])
+			if !ok {
+				return nil, false
+			}
+			a.recoveredInsert = target
+			return [][2]int{{tokens[insert].Pos, tokens[queryStart].Pos}}, true
+		},
+	},
 	// `FROM db.v(1)` — a parameterized view behind a database qualifier. The grammar reads
 	// the call but not the qualifier, so the qualifier is blanked: the relation then takes
 	// its database from the analysis context, and a qualifier naming a different database
@@ -171,6 +214,49 @@ var recoveryRules = []recoveryRule{
 			}
 		},
 	},
+}
+
+// recoveredTarget is the relation a recovered INSERT writes into, read from the span the
+// rewrite blanked.
+type recoveredTarget struct {
+	Database string
+	Table    string
+	Columns  []string
+}
+
+// insertTarget reads `INSERT INTO [db.]t [(cols)]` out of the tokens a rewrite blanked.
+func insertTarget(tokens []nodes.Token) (*recoveredTarget, bool) {
+	position := 0
+	for position < len(tokens) && strings.EqualFold(tokens[position].Raw, "INSERT") {
+		position++
+	}
+	for position < len(tokens) && (strings.EqualFold(tokens[position].Raw, "INTO") || strings.EqualFold(tokens[position].Raw, "TABLE")) {
+		position++
+	}
+	if position >= len(tokens) {
+		return nil, false
+	}
+	target := &recoveredTarget{}
+	name := tokens[position]
+	if !isNameToken(name) {
+		return nil, false
+	}
+	target.Table = name.Val
+	position++
+	if position+1 < len(tokens) && tokens[position].Raw == "." && isNameToken(tokens[position+1]) {
+		target.Database = target.Table
+		target.Table = tokens[position+1].Val
+		position += 2
+	}
+	if position >= len(tokens) || tokens[position].Raw != "(" {
+		return target, target.Table != ""
+	}
+	for position++; position < len(tokens) && tokens[position].Raw != ")"; position++ {
+		if isNameToken(tokens[position]) {
+			target.Columns = append(target.Columns, tokens[position].Val)
+		}
+	}
+	return target, target.Table != ""
 }
 
 // Clause enders, by the token that starts the next clause of the same header. `(` is

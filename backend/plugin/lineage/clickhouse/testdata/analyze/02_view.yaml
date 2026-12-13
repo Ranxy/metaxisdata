@@ -47,3 +47,22 @@ cases:
           to_field: id
           is_temp: true
           relation_type: direct
+    - name: a CTE list in front of an INSERT is read as the query it already is
+      sql: WITH c AS (SELECT id, amt FROM rv.src) INSERT INTO rv.dst (oid, amount) SELECT id, amt FROM c
+      expected_edges:
+        - from_table: src
+          from_database: rv
+          from_field: id
+          to_table: dst
+          to_database: rv
+          to_field: oid
+          is_temp: false
+          relation_type: direct
+        - from_table: src
+          from_database: rv
+          from_field: amt
+          to_table: dst
+          to_database: rv
+          to_field: amount
+          is_temp: false
+          relation_type: direct

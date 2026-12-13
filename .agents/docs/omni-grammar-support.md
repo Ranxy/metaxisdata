@@ -105,7 +105,7 @@ last column says `hard-fail` is one no analyzer has recovered yet;
 | ClickHouse | `CREATE MATERIALIZED VIEW … REFRESH EVERY 1 MINUTE … AS …` | refreshes the view | recovered: the refresh clause and the `DEFINER … SQL SECURITY …` tail are blanked, and a `DEPENDS ON` inside the clause is reported |
 | ClickHouse | `CREATE MATERIALIZED VIEW name AS …`, with neither `TO` nor `ENGINE` | stores the rows itself | recovered: the keyword is blanked, which leaves a view — the same lineage answer |
 | ClickHouse | `FROM db.v(1)`, a parameterized view behind a database qualifier | returns rows | recovered: the qualifier is blanked, and reported when it named another database |
-| ClickHouse | `WITH c AS (…) INSERT INTO t SELECT …` | inserts the rows | hard-fail |
+| ClickHouse | `WITH c AS (…) INSERT INTO t [(cols)] SELECT …` | inserts the rows | recovered: the `INSERT INTO …` head is blanked and the rest read as the query it already is, with the target taken from the blanked span |
 
 A recovery approximates only where the statement cannot be read otherwise, and reports
 that as a `not modelled` diagnostic: Doris's recursive CTE keeps the anchor arm, the arm
