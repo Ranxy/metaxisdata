@@ -9,6 +9,7 @@ package clickhouse
 
 import (
 	"context"
+	"crypto/tls"
 	"database/sql"
 	"net"
 	"strconv"
@@ -112,18 +113,27 @@ func buildOptions(ctx context.Context, connCfg db.ConnectionConfig) (*clickhouse
 		opts.Settings["max_execution_time"] = defaultMaxExecutionTime
 	}
 
-	switch strings.ToLower(strings.TrimSpace(params[protocolParam])) {
+	protocol := strings.ToLower(strings.TrimSpace(params[protocolParam]))
+	switch protocol {
 	case "", "native", "tcp":
 		opts.Protocol = clickhouse.Native
 	case "http", "https":
 		opts.Protocol = clickhouse.HTTP
 	default:
-		return nil, nil, errors.Errorf("unknown %s %q: use native or http", protocolParam, params[protocolParam])
+		return nil, nil, errors.Errorf("unknown %s %q: use native, http or https", protocolParam, params[protocolParam])
 	}
 
 	tlsCfg, err := util.GetTLSConfig(ds)
 	if err != nil {
 		return nil, nil, errors.Wrap(err, "failed to build the TLS config")
+	}
+	if protocol == "https" && tlsCfg == nil {
+		// The driver picks HTTPS over HTTP by the presence of a TLS config, so a nil one
+		// would dial `protocol=https` in the clear — credentials included, while the operator
+		// believed the connection was encrypted. The scheme therefore brings its own config,
+		// which verifies the server against the system roots; a deployment with a private CA
+		// states it through `use_ssl`, whose config wins.
+		tlsCfg = &tls.Config{MinVersion: tls.VersionTLS12}
 	}
 	opts.TLS = tlsCfg
 
