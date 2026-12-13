@@ -118,24 +118,95 @@ func identifierOf(ident *nodes.IdentExpr) (scope.ColumnRef, bool) {
 	}
 }
 
-// inferredColumnAlias names an unaliased select item the way the engine reports it:
-// a column reference contributes its own name, however it was qualified, and every
-// other expression contributes its source text. The choice is made on the node,
-// never on the text, so an expression that merely contains a dot does not acquire a
-// qualified-looking name.
-func inferredColumnAlias(expr nodes.Node, exprText string) string {
+// inferredColumnAlias names an unaliased select item the way the engine reports it.
+//
+// A plain column reference contributes its own name, however it was qualified. A dotted
+// path keeps the member path and drops the relation it was read through, because that is
+// what the engine stores in the view's column list. Measured on 26.3.77.6 through
+// system.tables.create_table_query: `tup.a` is stored as `tup.a`, `o.tup.a` as `tup.a`,
+// `t.a.b` as `t.a.b`, `o.id` as `id`, and a positional member — `tup.1`, `o.tup.1` — as
+// `tupleElement(tup, 1)`. Naming such an item after its last segment put a column in the
+// graph the engine never reports.
+//
+// sp is the scope the item is read in. A nil scope names an ARRAY JOIN entry, which the
+// engine names after the path's last segment.
+func inferredColumnAlias(expr nodes.Node, sp *scope.Scope, exprText string) string {
 	switch x := unwrapParens(expr).(type) {
 	case *nodes.IdentExpr:
 		if len(x.Parts) > 0 {
 			return x.Parts[len(x.Parts)-1]
 		}
 	case *nodes.TupleAccessExpr:
-		// The engine names a dotted select item after its last segment, whether the dot
-		// qualified a column (`o.id` is `id`) or selected a tuple member (`t.a.b` is `b`).
-		return x.Member
+		return tuplePathName(x, sp, exprText)
 	default:
 	}
 	return exprText
+}
+
+// tuplePathName names one dotted select item.
+func tuplePathName(access *nodes.TupleAccessExpr, sp *scope.Scope, exprText string) string {
+	parts, ok := identifierParts(access)
+	if !ok || len(parts) == 0 {
+		return exprText
+	}
+	if sp == nil {
+		return parts[len(parts)-1]
+	}
+	if members, ok := memberPathAfterRelation(parts, sp); ok {
+		parts = members
+	}
+	return tupleMemberName(parts)
+}
+
+// memberPathAfterRelation drops the relation a dotted path was read through, using the
+// same disambiguation appendTupleAccess makes: the segment before the column names a
+// relation, or the path starts at one. A path that names no relation is a member of a
+// tuple the first segment names, and keeps every segment.
+func memberPathAfterRelation(parts []string, sp *scope.Scope) ([]string, bool) {
+	if len(parts) < 2 {
+		return nil, false
+	}
+	if _, found := sp.FindTable(parts[len(parts)-2]); found {
+		return parts[len(parts)-1:], true
+	}
+	if _, found := sp.FindTable(parts[0]); found {
+		return parts[1:], true
+	}
+	if len(parts) >= 3 {
+		if _, found := sp.FindRelation(scope.RelationKey{Qualifier: parts[0], Name: parts[1]}); found {
+			return parts[2:], true
+		}
+	}
+	return nil, false
+}
+
+// tupleMemberName joins a tuple path the way the engine names it: named members keep
+// their dots, and a positional member becomes the tupleElement call the engine folds it
+// into.
+func tupleMemberName(parts []string) string {
+	name := parts[0]
+	for _, member := range parts[1:] {
+		if isPositionalMember(member) {
+			name = "tupleElement(" + name + ", " + member + ")"
+			continue
+		}
+		name += "." + member
+	}
+	return name
+}
+
+// isPositionalMember reports whether a tuple path segment is written as a number, which
+// is what makes the engine read it as a position rather than as a member's name.
+func isPositionalMember(segment string) bool {
+	if segment == "" {
+		return false
+	}
+	for _, digit := range segment {
+		if digit < '0' || digit > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // ---------------------------------------------------------------------------

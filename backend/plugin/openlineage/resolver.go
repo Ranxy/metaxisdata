@@ -373,23 +373,21 @@ func (r *Resolver) listInstances(ctx context.Context) ([]*store.InstanceMessage,
 	return instances, nil
 }
 
-// parseNamespace extracts host, port, and optional database from an OpenLineage namespace URL.
-// Examples:
-//
-//	"postgres://myhost:5432/mydb" -> ("myhost", "5432", "mydb")
-//	"mysql://myhost:3306"        -> ("myhost", "3306", "")
-//	"bigquery"                   -> ("bigquery", "", "")
-//	"s3://bucket"                -> ("", "", "")
-//
 // databaseNamespaceSchemes are the schemes that name a database connection rather
 // than an object store. parseNamespace and datasetTypeFromNamespace both read this
 // one set: when they were written as two lists, a scheme could be parsed as a
 // connection while its dataset type stayed "unknown".
+//
+// mysql2 is one spelling of such a connection rather than a separate engine: it is the
+// Node MySQL driver's protocol name, which some tools put in the URL (3scale documents its
+// external-MySQL connection string that way, and Bun's SQL runtime accepts it beside
+// `mysql://`). The substring rule this set replaced read it as a database as well.
 var databaseNamespaceSchemes = map[string]bool{
 	"postgres": true, "postgresql": true, "mysql": true, "mssql": true,
 	"clickhouse": true, "snowflake": true, "oracle": true, "tidb": true,
 	"mariadb": true, "redshift": true, "starrocks": true, "doris": true,
 	"cockroachdb": true, "trino": true, "hive": true, "spark": true,
+	"mysql2": true,
 }
 
 // namespaceScheme is a namespace's scheme without the driver a SQLAlchemy URL spells
@@ -402,6 +400,13 @@ func namespaceScheme(scheme string) string {
 	return scheme
 }
 
+// parseNamespace extracts host, port, and optional database from an OpenLineage namespace URL.
+// Examples:
+//
+//	"postgres://myhost:5432/mydb" -> ("myhost", "5432", "mydb")
+//	"mysql://myhost:3306"        -> ("myhost", "3306", "")
+//	"bigquery"                   -> ("bigquery", "", "")
+//	"s3://bucket"                -> ("", "", "")
 func parseNamespace(namespace string) (host, port, database string) {
 	u, err := url.Parse(namespace)
 	if err != nil {

@@ -271,9 +271,24 @@ func (a *Analyzer) targetColumnsRead(expr nodes.Node, database, table string) []
 	if nodeOrNil(expr) == nil {
 		return nil
 	}
-	refs := a.extractColumns(expr, nil)
+	// The target's row is the only relation a mutation has, and resolving against it is
+	// what lets a qualified reference be recognized. Reading the expression without a
+	// scope collapsed `b.x` into the bare name `b` and then recorded it as a column of the
+	// target, so the branch below that reports a reference to another relation could not
+	// be reached at all.
+	mutationScope := scope.NewScope(nil)
+	mutationScope.AddTable(&scope.TableRef{Schema: database, Table: table})
+	targetColumns := a.describedColumns(database, table)
+
+	refs := a.extractColumns(expr, mutationScope)
 	out := make([]scope.ColumnRef, 0, len(refs))
 	for _, ref := range refs {
+		if _, ok := a.lookupQueryLocal(mutationScope, ref); ok {
+			// A subquery's columns are named by the subquery's own analysis, and the
+			// `not modelled` note at the end of this function says so. Keeping them here
+			// would name the synthetic relation this analysis invented for the subquery.
+			continue
+		}
 		if ref.Table != "" && ref.Table != table {
 			a.diagnostics.NotModelled("a mutation that reads another relation", mutationRefName(ref))
 			continue
@@ -282,19 +297,42 @@ func (a *Analyzer) targetColumnsRead(expr nodes.Node, database, table string) []
 			a.diagnostics.NotModelled("a mutation that reads another relation", mutationRefName(ref))
 			continue
 		}
+		// A dotted path whose base names neither a relation nor a column of the target —
+		// `b.x` in `ALTER TABLE a … WHERE b.x = 1` — resolves to its base segment alone.
+		// The reference cannot be attributed, so it is reported; recording the base as a
+		// column of the target put `a.b` in the graph, a column the table does not have.
+		// Measured on 26.3.77.6: the server refuses such a statement (Code 47).
+		if ref.Table == "" && ref.Schema == "" && targetColumns != nil && !targetColumns[ref.Column] {
+			a.diagnostics.NotModelled("a mutation that reads another relation", ref.Column)
+			continue
+		}
 		ref.Table = table
 		if ref.Schema == "" {
 			ref.Schema = database
 		}
 		out = append(out, ref)
 	}
-	// The subquery itself is never walked: a mutation's expression is read without a
-	// scope, because its unqualified names belong to the target's row rather than to a
-	// FROM relation. Its columns would otherwise vanish with nothing said about them.
+	// The subquery itself is never modelled: its unqualified names belong to whatever the
+	// subquery selects from rather than to the target's row. Its columns would otherwise
+	// vanish with nothing said about them.
 	if containsSubquery(expr) {
 		a.diagnostics.NotModelled("a mutation that reads a subquery", "")
 	}
 	return out
+}
+
+// describedColumns returns the target's column names, or nil when the registry does not
+// describe it.
+func (a *Analyzer) describedColumns(database, table string) map[string]bool {
+	meta := a.catalogTable(&scope.TableRef{Schema: database, Table: table})
+	if meta == nil || len(meta.Columns) == 0 {
+		return nil
+	}
+	names := make(map[string]bool, len(meta.Columns))
+	for _, column := range meta.Columns {
+		names[column.Name] = true
+	}
+	return names
 }
 
 // mutationRefName names a reference the way the statement wrote it, so a gap points at

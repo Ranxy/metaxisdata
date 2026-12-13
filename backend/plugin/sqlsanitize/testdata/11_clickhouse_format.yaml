@@ -6,10 +6,18 @@ name: ClickHouseFormatData
 # values through. The whole tail becomes one placeholder instead, because no token ends it:
 # a `;` inside CSV data belongs to the data.
 #
-# Values is the one format whose tail is SQL, and it keeps the token rules. Analyzable puts
-# its neutral literal where the block was — `INSERT INTO t FORMAT CSV '?'` — which no
-# grammar takes, so analysis of such a statement fails and is reported rather than guessed
-# at.
+# The payload is not SQL, so the lexer can stop inside it: a CSV field holding an apostrophe,
+# a non-ASCII value or a binary byte is a byte that lexer cannot read. The tokens before the
+# block are real either way, so the block is still replaced; only a statement whose own head
+# the lexer cannot read is refused.
+#
+# Values is the one format whose tail is SQL, and it keeps the token rules — in its unquoted
+# spelling. A quoted `Values` is read as a data block like any other, which loses the list's
+# arity rather than a value; the server runs that body as SQL expressions.
+#
+# Analyzable puts a neutral string literal where the block was, and ClickHouse's grammar reads
+# a token after the format name as the block's raw data rather than as an expression: the
+# statement parses and is stored, and the analysis records no source column for the block.
 cases:
   - name: a json each row block
     engine: clickhouse
@@ -53,6 +61,44 @@ cases:
     text: "INSERT INTO t FORMAT TSV\n?"
     canonical: INSERT INTO t FORMAT TSV ?
 
+  # ClickHouse writes an INSERT behind a WITH prefix too, and the block belongs to the INSERT
+  # wherever it sits.
+  - name: a json each row block behind a with expression
+    engine: clickhouse
+    sql: 'WITH 1 AS x INSERT INTO t FORMAT JSONEachRow {"name":"alice"}'
+    text: WITH ? AS x INSERT INTO t FORMAT JSONEachRow ?
+    canonical: WITH ? AS x INSERT INTO t FORMAT JSONEachRow ?
+
+  - name: a tsv block behind a with query
+    engine: clickhouse
+    sql: "WITH c AS (SELECT id, name FROM s) INSERT INTO t FORMAT TSV\nalice\tbob"
+    text: "WITH c AS (SELECT id, name FROM s) INSERT INTO t FORMAT TSV\n?"
+    canonical: WITH c AS ( SELECT id , name FROM s ) INSERT INTO t FORMAT TSV ?
+
+  # The lexer stops on the apostrophe, on the non-ASCII value and on the control byte; the
+  # block is replaced all the same, which is what keeps a common CSV or TSV payload storable.
+  - name: a csv block holding an apostrophe
+    engine: clickhouse
+    sql: |-
+      INSERT INTO t FORMAT CSV
+      O'Brien,1
+    text: |-
+      INSERT INTO t FORMAT CSV
+      ?
+    canonical: INSERT INTO t FORMAT CSV ?
+
+  - name: a tsv block holding a non-ascii value
+    engine: clickhouse
+    sql: "INSERT INTO t FORMAT TSV\n名前\t1"
+    text: "INSERT INTO t FORMAT TSV\n?"
+    canonical: INSERT INTO t FORMAT TSV ?
+
+  - name: a binary block of control bytes
+    engine: clickhouse
+    sql: "INSERT INTO t FORMAT RowBinary\n\x01\x02"
+    text: "INSERT INTO t FORMAT RowBinary\n?"
+    canonical: INSERT INTO t FORMAT RowBinary ?
+
   # The block keeps the line break that separated it from the format name; with no separator
   # at all, one space keeps the placeholder from fusing with the name.
   - name: a block written against the format name
@@ -86,6 +132,28 @@ cases:
     sql: INSERT INTO t FORMAT CSV
     text: INSERT INTO t FORMAT CSV
     canonical: INSERT INTO t FORMAT CSV
+
+  # `format` is not reserved, so a table may be called that. A `format` that cannot open a
+  # clause is a name, and the scan goes on to the clause after it.
+  - name: a block for a table named format
+    engine: clickhouse
+    sql: |-
+      INSERT INTO format (a) FORMAT CSV
+      abc,def
+    text: |-
+      INSERT INTO format (a) FORMAT CSV
+      ?
+    canonical: INSERT INTO format ( a ) FORMAT CSV ?
+
+  - name: a block behind a table named format and no column list
+    engine: clickhouse
+    sql: |-
+      INSERT INTO format FORMAT CSV
+      abc,def
+    text: |-
+      INSERT INTO format FORMAT CSV
+      ?
+    canonical: INSERT INTO format FORMAT CSV ?
 
   # FORMAT is not reserved, so both of these name a column and carry no data block.
   - name: an insert that selects a format column

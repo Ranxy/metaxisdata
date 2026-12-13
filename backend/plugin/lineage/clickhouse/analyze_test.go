@@ -41,29 +41,21 @@ func analyzeRelations(t *testing.T, sql string, cat catalog.Provide) []model.Col
 	return relations
 }
 
-// edgeSet renders one statement's edges as "source -> target [operations]", which is
-// the shape a reader can check against the SQL rather than against the AST.
+// edgeSet renders one statement's edges as "source -> target [operations] is_temp=…",
+// which is the shape a reader can check against the SQL rather than against the AST.
+//
+// The temporary flag is part of every line. A consumer reads it to tell a stored target
+// from the statement's own result, so a statement that writes a table has to pin it just
+// as firmly as a bare SELECT does; comparing it only in the SELECT cases left every
+// view, materialized view, INSERT and mutation free to flip it.
 func edgeSet(t *testing.T, sql string, cat catalog.Provide) []string {
 	t.Helper()
-	relations := analyzeRelations(t, sql, cat)
-	out := make([]string, 0, len(relations))
-	for _, relation := range relations {
-		out = append(out, fmt.Sprintf("%s -> %s [%s]",
-			edgeName(relation.Source), edgeName(relation.Target), operations(relation.Transformation)))
-	}
-	return out
+	return edgeStrings(analyzeRelations(t, sql, cat))
 }
 
-// edgeSetWithTemp renders the same shape with the target's temporary flag, which is
-// the field a consumer reads to tell a stored target from the statement's own result.
-func edgeSetWithTemp(t *testing.T, sql string) []string {
-	t.Helper()
-	return edgeStringsWithTemp(analyzeRelations(t, sql, nil))
-}
-
-// edgeStringsWithTemp renders edges as "source -> target [operations] is_temp=…" so a
-// case that also expects a gap can assert the edges without the helper refusing it.
-func edgeStringsWithTemp(relations []model.ColumnRelation) []string {
+// edgeStrings renders already-analyzed edges, so a case that also expects a gap can
+// assert the edges without the helper refusing the error.
+func edgeStrings(relations []model.ColumnRelation) []string {
 	out := make([]string, 0, len(relations))
 	for _, relation := range relations {
 		out = append(out, fmt.Sprintf("%s -> %s [%s] is_temp=%t",
@@ -172,55 +164,55 @@ func TestQueryEdges(t *testing.T) {
 		{
 			name: "copy a column",
 			sql:  "SELECT id FROM orders",
-			want: []string{"orders.id -> __result__.id []"},
+			want: []string{"orders.id -> __result__.id [] is_temp=true"},
 		},
 		{
 			name: "a computed column is a projection",
 			sql:  "SELECT id + 1 AS next FROM orders",
-			want: []string{"orders.id -> __result__.next [OPERATOR]"},
+			want: []string{"orders.id -> __result__.next [OPERATOR] is_temp=true"},
 		},
 		{
 			name: "a join reads both sides and its condition decides rows",
 			sql:  "SELECT o.id, u.name FROM orders o JOIN users u ON o.uid = u.id",
 			want: []string{
-				"orders.id -> __result__.id []",
-				"users.name -> __result__.name []",
-				"orders.uid -> __result__.__rows__ [JOIN]",
-				"users.id -> __result__.__rows__ [JOIN]",
+				"orders.id -> __result__.id [] is_temp=true",
+				"users.name -> __result__.name [] is_temp=true",
+				"orders.uid -> __result__.__rows__ [JOIN] is_temp=true",
+				"users.id -> __result__.__rows__ [JOIN] is_temp=true",
 			},
 		},
 		{
 			name: "PREWHERE is a filter too",
 			sql:  "SELECT id FROM orders PREWHERE amt > 1",
 			want: []string{
-				"orders.id -> __result__.id []",
-				"orders.amt -> __result__.__rows__ [FILTER]",
+				"orders.id -> __result__.id [] is_temp=true",
+				"orders.amt -> __result__.__rows__ [FILTER] is_temp=true",
 			},
 		},
 		{
 			name: "a table-wide aggregate depends on the relation",
 			sql:  "SELECT count() AS n FROM orders",
-			want: []string{"orders.* -> __result__.n [AGGREGATE]"},
+			want: []string{"orders.* -> __result__.n [AGGREGATE] is_temp=true"},
 		},
 		{
 			name: "a named window's keys shape its frame",
 			sql:  "SELECT row_number() OVER (PARTITION BY uid) AS rn FROM orders",
-			want: []string{"orders.uid -> __result__.rn [WINDOW]"},
+			want: []string{"orders.uid -> __result__.rn [WINDOW] is_temp=true"},
 		},
 		{
 			name: "QUALIFY filters after the window",
 			sql:  "SELECT id FROM orders QUALIFY row_number() OVER (PARTITION BY uid) = 1",
 			want: []string{
-				"orders.id -> __result__.id []",
-				"orders.uid -> __result__.__rows__ [FILTER]",
+				"orders.id -> __result__.id [] is_temp=true",
+				"orders.uid -> __result__.__rows__ [FILTER] is_temp=true",
 			},
 		},
 		{
 			name: "both union arms are labelled",
 			sql:  "SELECT id FROM orders UNION ALL SELECT id FROM paid",
 			want: []string{
-				"orders.id -> __result__.id [UNION]",
-				"paid.id -> __result__.id [UNION]",
+				"orders.id -> __result__.id [UNION] is_temp=true",
+				"paid.id -> __result__.id [UNION] is_temp=true",
 			},
 		},
 		{
@@ -229,8 +221,8 @@ func TestQueryEdges(t *testing.T) {
 			name: "an expression subquery in the first union arm",
 			sql:  "SELECT (SELECT max(amt) FROM paid) AS m UNION ALL SELECT id FROM orders",
 			want: []string{
-				"paid.amt -> __result__.m [UNION,AGGREGATE,PROJECT]",
-				"orders.id -> __result__.m [UNION]",
+				"paid.amt -> __result__.m [UNION,AGGREGATE,PROJECT] is_temp=true",
+				"orders.id -> __result__.m [UNION] is_temp=true",
 			},
 		},
 		{
@@ -238,38 +230,93 @@ func TestQueryEdges(t *testing.T) {
 			name: "an expression subquery in a later union arm",
 			sql:  "SELECT id FROM orders UNION ALL SELECT (SELECT max(amt) FROM paid) AS m",
 			want: []string{
-				"orders.id -> __result__.id [UNION]",
-				"paid.amt -> __result__.id [UNION,AGGREGATE,PROJECT]",
+				"orders.id -> __result__.id [UNION] is_temp=true",
+				"paid.amt -> __result__.id [UNION,AGGREGATE,PROJECT] is_temp=true",
 			},
 		},
 		{
 			name: "a joined column in a union arm keeps its source",
 			sql:  "SELECT tag FROM orders ARRAY JOIN tags AS tag UNION ALL SELECT id FROM paid",
 			want: []string{
-				"orders.tags -> __result__.tag [UNION,FUNCTION]",
-				"paid.id -> __result__.tag [UNION]",
-				"orders.tags -> __result__.__rows__ [FUNCTION]",
+				"orders.tags -> __result__.tag [UNION,FUNCTION] is_temp=true",
+				"paid.id -> __result__.tag [UNION] is_temp=true",
+				"orders.tags -> __result__.__rows__ [FUNCTION] is_temp=true",
 			},
 		},
 		{
 			name: "a CTE is traced through to its source",
 			sql:  "WITH p AS (SELECT id, amt FROM orders WHERE amt > 0) SELECT id FROM p",
 			want: []string{
-				"orders.id -> __result__.id []",
-				"orders.amt -> __result__.__rows__ [FILTER]",
+				"orders.id -> __result__.id [] is_temp=true",
+				"orders.amt -> __result__.__rows__ [FILTER] is_temp=true",
 			},
 		},
 		{
 			name: "a scalar subquery contributes its own source",
 			sql:  "SELECT (SELECT max(amt) FROM paid) AS top FROM orders",
-			want: []string{"paid.amt -> __result__.top [AGGREGATE,PROJECT]"},
+			want: []string{"paid.amt -> __result__.top [AGGREGATE,PROJECT] is_temp=true"},
 		},
 		{
 			name: "a scalar WITH alias is an expression, not a column",
 			sql:  "WITH 1 AS one SELECT id FROM orders WHERE uid = one",
 			want: []string{
-				"orders.id -> __result__.id []",
-				"orders.uid -> __result__.__rows__ [FILTER]",
+				"orders.id -> __result__.id [] is_temp=true",
+				"orders.uid -> __result__.__rows__ [FILTER] is_temp=true",
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, edgeSet(t, tc.sql, nil))
+		})
+	}
+}
+
+// A set operation merges its arms after each arm resolves its own sources, and the
+// qualifier a source carries has to survive the merge. A source read through a
+// query-local relation — a derived table, a CTE, an expression subquery, an ARRAY JOIN's
+// introduced column — lost its database on the way out, so `db.orders` was recorded as
+// `orders` and bound in the registry to whichever database happened to hold that name.
+func TestDatabaseQualifiersSurviveSetOperations(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		sql  string
+		want []string
+	}{
+		{
+			name: "a derived table in the first arm",
+			sql:  "SELECT id FROM (SELECT id FROM db.orders) d UNION ALL SELECT id FROM db2.orders",
+			want: []string{
+				"db.orders.id -> __result__.id [UNION] is_temp=true",
+				"db2.orders.id -> __result__.id [UNION] is_temp=true",
+			},
+		},
+		{
+			name: "a CTE in the first arm",
+			sql:  "WITH p AS (SELECT id, amt FROM db.orders) SELECT id FROM p UNION ALL SELECT id FROM db2.orders",
+			want: []string{
+				"db.orders.id -> __result__.id [UNION] is_temp=true",
+				"db2.orders.id -> __result__.id [UNION] is_temp=true",
+			},
+		},
+		{
+			name: "an ARRAY JOIN's introduced column",
+			sql:  "SELECT tag FROM acc.orders ARRAY JOIN tags AS tag UNION ALL SELECT id FROM acc.paid",
+			want: []string{
+				"acc.orders.tags -> __result__.tag [UNION,FUNCTION] is_temp=true",
+				"acc.paid.id -> __result__.tag [UNION] is_temp=true",
+				"acc.orders.tags -> __result__.__rows__ [FUNCTION] is_temp=true",
+			},
+		},
+		{
+			name: "an expression subquery",
+			sql:  "SELECT (SELECT max(amt) FROM db.orders) AS m UNION ALL SELECT id FROM db2.orders",
+			want: []string{
+				"db.orders.amt -> __result__.m [UNION,AGGREGATE,PROJECT] is_temp=true",
+				"db2.orders.id -> __result__.m [UNION] is_temp=true",
 			},
 		},
 	}
@@ -301,37 +348,37 @@ func TestExpressionSubqueriesDoNotAddOutputColumns(t *testing.T) {
 	t.Run("a star expands the FROM relations only", func(t *testing.T) {
 		t.Parallel()
 		require.Equal(t, []string{
-			"acc.orders.* -> __result__.id []",
-			"acc.orders.* -> __result__.tags []",
-			"acc.orders.id -> __result__.__rows__ [FILTER]",
-			"acc.paid.id -> __result__.__rows__ [FILTER]",
+			"acc.orders.* -> __result__.id [] is_temp=true",
+			"acc.orders.* -> __result__.tags [] is_temp=true",
+			"acc.orders.id -> __result__.__rows__ [FILTER] is_temp=true",
+			"acc.paid.id -> __result__.__rows__ [FILTER] is_temp=true",
 		}, edgeSet(t, "SELECT * FROM acc.orders WHERE id IN (SELECT id FROM acc.paid)", expressionSubqueryCatalog))
 	})
 
 	t.Run("a table-wide aggregate depends on the FROM relations only", func(t *testing.T) {
 		t.Parallel()
 		require.Equal(t, []string{
-			"acc.orders.* -> __result__.n [AGGREGATE]",
-			"acc.orders.id -> __result__.__rows__ [FILTER]",
-			"acc.paid.id -> __result__.__rows__ [FILTER]",
+			"acc.orders.* -> __result__.n [AGGREGATE] is_temp=true",
+			"acc.orders.id -> __result__.__rows__ [FILTER] is_temp=true",
+			"acc.paid.id -> __result__.__rows__ [FILTER] is_temp=true",
 		}, edgeSet(t, "SELECT count() AS n FROM acc.orders WHERE id IN (SELECT id FROM acc.paid)", expressionSubqueryCatalog))
 	})
 
 	t.Run("a scalar subquery beside a star contributes its own output", func(t *testing.T) {
 		t.Parallel()
 		require.Equal(t, []string{
-			"acc.paid.amt -> __result__.m [AGGREGATE,PROJECT]",
-			"acc.orders.* -> __result__.id []",
-			"acc.orders.* -> __result__.tags []",
+			"acc.paid.amt -> __result__.m [AGGREGATE,PROJECT] is_temp=true",
+			"acc.orders.* -> __result__.id [] is_temp=true",
+			"acc.orders.* -> __result__.tags [] is_temp=true",
 		}, edgeSet(t, "SELECT (SELECT max(amt) FROM acc.paid) AS m, * FROM acc.orders", expressionSubqueryCatalog))
 	})
 
 	t.Run("an unqualified name does not bind to the subquery's relation", func(t *testing.T) {
 		t.Parallel()
 		require.Equal(t, []string{
-			"acc.orders.id -> __result__.id []",
-			"acc.orders.id -> __result__.__rows__ [FILTER]",
-			"acc.paid.id -> __result__.__rows__ [FILTER]",
+			"acc.orders.id -> __result__.id [] is_temp=true",
+			"acc.orders.id -> __result__.__rows__ [FILTER] is_temp=true",
+			"acc.paid.id -> __result__.__rows__ [FILTER] is_temp=true",
 		}, edgeSet(t, "SELECT id FROM acc.orders WHERE id IN (SELECT id FROM acc.paid)", expressionSubqueryCatalog))
 	})
 }
@@ -350,19 +397,19 @@ func TestLambdaParametersAreNotColumns(t *testing.T) {
 
 	t.Run("arrayMap", func(t *testing.T) {
 		t.Parallel()
-		require.Equal(t, []string{"acc.orders.tags -> __result__.mapped [FUNCTION]"},
+		require.Equal(t, []string{"acc.orders.tags -> __result__.mapped [FUNCTION] is_temp=true"},
 			edgeSet(t, "SELECT arrayMap(x -> x + 1, tags) AS mapped FROM acc.orders", cat))
 	})
 
 	t.Run("arrayFilter", func(t *testing.T) {
 		t.Parallel()
-		require.Equal(t, []string{"acc.orders.tags -> __result__.kept [FUNCTION]"},
+		require.Equal(t, []string{"acc.orders.tags -> __result__.kept [FUNCTION] is_temp=true"},
 			edgeSet(t, "SELECT arrayFilter(x -> x > 1, tags) AS kept FROM acc.orders", cat))
 	})
 
 	t.Run("a nested lambda keeps the outer parameters bound", func(t *testing.T) {
 		t.Parallel()
-		require.Equal(t, []string{"acc.orders.tags -> __result__.mapped [FUNCTION]"},
+		require.Equal(t, []string{"acc.orders.tags -> __result__.mapped [FUNCTION] is_temp=true"},
 			edgeSet(t, "SELECT arrayMap(x -> arrayMap(y -> x + y, tags), tags) AS mapped FROM acc.orders", cat))
 	})
 }
@@ -375,20 +422,20 @@ func TestDottedReferenceDisambiguation(t *testing.T) {
 
 	t.Run("a qualifier that names a relation is a column", func(t *testing.T) {
 		t.Parallel()
-		require.Equal(t, []string{"orders.id -> __result__.id []"},
+		require.Equal(t, []string{"orders.id -> __result__.id [] is_temp=true"},
 			edgeSet(t, "SELECT o.id FROM orders o", nil))
 	})
 
 	t.Run("a database and a table qualify the column", func(t *testing.T) {
 		t.Parallel()
-		require.Equal(t, []string{"db.orders.id -> __result__.id []"},
+		require.Equal(t, []string{"db.orders.id -> __result__.id [] is_temp=true"},
 			edgeSet(t, "SELECT db.orders.id FROM db.orders", nil))
 	})
 
 	t.Run("an unqualified path is a tuple member", func(t *testing.T) {
 		t.Parallel()
 		// `t` is a column of a tuple type, not a relation, so `t.a.b` reads column t.
-		require.Equal(t, []string{"orders.t -> __result__.b []"},
+		require.Equal(t, []string{"orders.t -> __result__.t.a.b [] is_temp=true"},
 			edgeSet(t, "SELECT t.a.b FROM orders", nil))
 	})
 
@@ -397,16 +444,28 @@ func TestDottedReferenceDisambiguation(t *testing.T) {
 		// `o.tup.1` selects a member of the tuple column `tup` of relation `o`. The
 		// segment before the member names no relation, and reading the first one as the
 		// column named the relation itself: `acc.txy.o -> __result__.t1`.
-		require.Equal(t, []string{"acc.txy.tup -> __result__.t1 []"},
+		require.Equal(t, []string{"acc.txy.tup -> __result__.t1 [] is_temp=true"},
 			edgeSet(t, "SELECT o.tup.1 AS t1 FROM acc.txy o", nil))
-		require.Equal(t, []string{"acc.txy.tup -> __result__.b []"},
+		require.Equal(t, []string{"acc.txy.tup -> __result__.tup.b [] is_temp=true"},
 			edgeSet(t, "SELECT o.tup.b FROM acc.txy o", nil))
 	})
 
 	t.Run("a database-qualified member of a tuple column", func(t *testing.T) {
 		t.Parallel()
-		require.Equal(t, []string{"acc.txy.tup -> __result__.t1 []"},
+		require.Equal(t, []string{"acc.txy.tup -> __result__.t1 [] is_temp=true"},
 			edgeSet(t, "SELECT acc.txy.tup.1 AS t1 FROM acc.txy", nil))
+	})
+
+	t.Run("an unaliased tuple member keeps the name the engine reports", func(t *testing.T) {
+		t.Parallel()
+		// Measured on 26.3.77.6 through system.tables.create_table_query: `tup.a` is
+		// stored as the column `tup.a`, `o.tup.a` as `tup.a` and `tup.1` as the
+		// `tupleElement(tup, 1)` call the engine folds it into. Naming the item after its
+		// last segment put a column in the graph that the view does not have.
+		require.Equal(t, []string{"acc.txy.tup -> __result__.tup.a [] is_temp=true"},
+			edgeSet(t, "SELECT tup.a FROM acc.txy", nil))
+		require.Equal(t, []string{"acc.txy.tup -> __result__.tupleElement(tup, 1) [] is_temp=true"},
+			edgeSet(t, "SELECT tup.1 FROM acc.txy", nil))
 	})
 }
 
@@ -431,8 +490,8 @@ func TestTupleMemberAccessOnAComputedValue(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			require.Equal(t, []string{
-				"acc.txy.x -> __result__.pick [PROJECT]",
-				"acc.txy.y -> __result__.pick [PROJECT]",
+				"acc.txy.x -> __result__.pick [PROJECT] is_temp=true",
+				"acc.txy.y -> __result__.pick [PROJECT] is_temp=true",
 			}, edgeSet(t, tc.sql, nil))
 		})
 	}
@@ -452,26 +511,26 @@ func TestArrayJoinIntroducesColumns(t *testing.T) {
 	t.Run("an alias names the introduced column", func(t *testing.T) {
 		t.Parallel()
 		require.Equal(t, []string{
-			"acc.orders.tags -> __result__.tag [FUNCTION]",
-			"acc.orders.tags -> __result__.__rows__ [FUNCTION]",
+			"acc.orders.tags -> __result__.tag [FUNCTION] is_temp=true",
+			"acc.orders.tags -> __result__.__rows__ [FUNCTION] is_temp=true",
 		}, edgeSet(t, "SELECT tag FROM acc.orders ARRAY JOIN tags AS tag", tagCatalog))
 	})
 
 	t.Run("without an alias the array's own name is introduced", func(t *testing.T) {
 		t.Parallel()
 		require.Equal(t, []string{
-			"acc.orders.tags -> __result__.tags [FUNCTION]",
-			"acc.orders.tags -> __result__.__rows__ [FUNCTION]",
+			"acc.orders.tags -> __result__.tags [FUNCTION] is_temp=true",
+			"acc.orders.tags -> __result__.__rows__ [FUNCTION] is_temp=true",
 		}, edgeSet(t, "SELECT tags FROM acc.orders ARRAY JOIN tags", tagCatalog))
 	})
 
 	t.Run("every entry of a multi-column join contributes its own source", func(t *testing.T) {
 		t.Parallel()
 		require.Equal(t, []string{
-			"acc.orders.a -> __result__.x [FUNCTION]",
-			"acc.orders.b -> __result__.y [FUNCTION]",
-			"acc.orders.a -> __result__.__rows__ [FUNCTION]",
-			"acc.orders.b -> __result__.__rows__ [FUNCTION]",
+			"acc.orders.a -> __result__.x [FUNCTION] is_temp=true",
+			"acc.orders.b -> __result__.y [FUNCTION] is_temp=true",
+			"acc.orders.a -> __result__.__rows__ [FUNCTION] is_temp=true",
+			"acc.orders.b -> __result__.__rows__ [FUNCTION] is_temp=true",
 		}, edgeSet(t, "SELECT x, y FROM acc.orders ARRAY JOIN a AS x, b AS y",
 			fakeCatalog{"acc.orders": {"id", "a", "b", "x"}}))
 	})
@@ -481,16 +540,16 @@ func TestArrayJoinIntroducesColumns(t *testing.T) {
 		// Measured on 26.3.77.6: `SELECT t.tag FROM t ARRAY JOIN t.tags AS tag` answers the
 		// stored column, so the shadow covers unqualified references only.
 		require.Equal(t, []string{
-			"acc.orders.tag -> __result__.tag []",
-			"acc.orders.tags -> __result__.__rows__ [FUNCTION]",
+			"acc.orders.tag -> __result__.tag [] is_temp=true",
+			"acc.orders.tags -> __result__.__rows__ [FUNCTION] is_temp=true",
 		}, edgeSet(t, "SELECT t.tag FROM acc.orders t ARRAY JOIN t.tags AS tag", tagCatalog))
 	})
 
 	t.Run("a view's body maps the joined column onto the view", func(t *testing.T) {
 		t.Parallel()
 		require.Equal(t, []string{
-			"acc.orders.tags -> acc.v.tag [FUNCTION]",
-			"acc.orders.tags -> acc.v.__rows__ [FUNCTION]",
+			"acc.orders.tags -> acc.v.tag [FUNCTION] is_temp=false",
+			"acc.orders.tags -> acc.v.__rows__ [FUNCTION] is_temp=false",
 		}, edgeSet(t, "CREATE VIEW acc.v AS SELECT tag FROM acc.orders ARRAY JOIN tags AS tag", tagCatalog))
 	})
 }
@@ -504,21 +563,21 @@ func TestMaterializedViewTargetsTheTableItFeeds(t *testing.T) {
 		t.Parallel()
 		sql := "CREATE MATERIALIZED VIEW acc.mv TO acc.paid AS SELECT id, amt FROM acc.orders"
 		require.Equal(t, []string{
-			"acc.orders.id -> acc.paid.id []",
-			"acc.orders.amt -> acc.paid.amt []",
+			"acc.orders.id -> acc.paid.id [] is_temp=false",
+			"acc.orders.amt -> acc.paid.amt [] is_temp=false",
 		}, edgeSet(t, sql, nil))
 	})
 
 	t.Run("TO without a database uses the view's own", func(t *testing.T) {
 		t.Parallel()
 		sql := "CREATE MATERIALIZED VIEW acc.mv TO paid AS SELECT id FROM acc.orders"
-		require.Equal(t, []string{"acc.orders.id -> acc.paid.id []"}, edgeSet(t, sql, nil))
+		require.Equal(t, []string{"acc.orders.id -> acc.paid.id [] is_temp=false"}, edgeSet(t, sql, nil))
 	})
 
 	t.Run("without TO the view's own storage receives them", func(t *testing.T) {
 		t.Parallel()
 		sql := "CREATE MATERIALIZED VIEW acc.mv ENGINE = MergeTree ORDER BY id AS SELECT id FROM acc.orders"
-		require.Equal(t, []string{"acc.orders.id -> acc.mv.id []"}, edgeSet(t, sql, nil))
+		require.Equal(t, []string{"acc.orders.id -> acc.mv.id [] is_temp=false"}, edgeSet(t, sql, nil))
 	})
 }
 
@@ -534,22 +593,36 @@ func TestViewColumnLists(t *testing.T) {
 		// declared first, so a positional reading would move every source.
 		sql := "CREATE VIEW acc.v (`z` UInt64, `y` UInt64, `x` UInt64) AS SELECT x, y, z FROM acc.orders"
 		require.Equal(t, []string{
-			"acc.orders.x -> acc.v.x []",
-			"acc.orders.y -> acc.v.y []",
-			"acc.orders.z -> acc.v.z []",
+			"acc.orders.x -> acc.v.x [] is_temp=false",
+			"acc.orders.y -> acc.v.y [] is_temp=false",
+			"acc.orders.z -> acc.v.z [] is_temp=false",
 		}, edgeSet(t, sql, nil))
 	})
 
-	t.Run("a typed list the body does not produce is a gap", func(t *testing.T) {
+	t.Run("a typed list the body does not name is positional", func(t *testing.T) {
 		t.Parallel()
-		// The server creates this view and every query against it answers
-		// UNKNOWN_IDENTIFIER, so there is no target column to name.
-		ctx := catalog.WithAnalysisContext(context.Background(), catalog.AnalysisContext{InstanceID: "ins1", Database: "acc"})
-		relations, err := Analyze(ctx,
-			"CREATE VIEW acc.v (`a` UInt64, `b` Nullable(Decimal(10, 2))) AS SELECT id, amt FROM acc.orders", nil)
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "not modelled")
-		require.Empty(t, relations, "a broken view must not be guessed by position")
+		// The server creates this view and lists `a`, `b` in DESCRIBE, so those are the
+		// columns the registry holds; the body supplies their values in its own order.
+		// Measured on 26.3.77.6: `CREATE VIEW v (`a` UInt64) AS SELECT x` exposes `a`
+		// alone, and the list the engine generates for an unaliased expression is named
+		// the way the engine reports it, which the body's text does not spell.
+		sql := "CREATE VIEW acc.v (`a` UInt64, `b` Nullable(Decimal(10, 2))) AS SELECT id, amt FROM acc.orders"
+		require.Equal(t, []string{
+			"acc.orders.id -> acc.v.a [] is_temp=false",
+			"acc.orders.amt -> acc.v.b [] is_temp=false",
+		}, edgeSet(t, sql, nil))
+	})
+
+	t.Run("the typed list the server generates is read by position", func(t *testing.T) {
+		t.Parallel()
+		// The verbatim create_table_query of a view whose items are unaliased
+		// expressions: the declared names are the engine's own, and the body's text names
+		// the same columns differently, so only the positions agree.
+		sql := "CREATE VIEW rv.v_expr (`plus(id, 1)` UInt64, `tup.a` UInt8) AS SELECT id + 1, tup.a FROM rv.t2"
+		require.Equal(t, []string{
+			"rv.t2.id -> rv.v_expr.plus(id, 1) [OPERATOR] is_temp=false",
+			"rv.t2.tup -> rv.v_expr.tup.a [] is_temp=false",
+		}, edgeSet(t, sql, nil))
 	})
 
 	t.Run("an untyped list renames the body's columns", func(t *testing.T) {
@@ -558,9 +631,9 @@ func TestViewColumnLists(t *testing.T) {
 		// recovery blanks it and the engine's positional rename is applied.
 		sql := "CREATE VIEW acc.v (`p`, `q`, `r`) AS SELECT x, y, z FROM acc.orders"
 		require.Equal(t, []string{
-			"acc.orders.x -> acc.v.p []",
-			"acc.orders.y -> acc.v.q []",
-			"acc.orders.z -> acc.v.r []",
+			"acc.orders.x -> acc.v.p [] is_temp=false",
+			"acc.orders.y -> acc.v.q [] is_temp=false",
+			"acc.orders.z -> acc.v.r [] is_temp=false",
 		}, edgeSet(t, sql, nil))
 	})
 }
@@ -576,7 +649,7 @@ func TestPredicateEdgesMarkOnlyTheResultTemporary(t *testing.T) {
 		require.Equal(t, []string{
 			"acc.orders.id -> __result__.id [] is_temp=true",
 			"acc.orders.amt -> __result__.__rows__ [FILTER] is_temp=true",
-		}, edgeSetWithTemp(t, "SELECT id FROM acc.orders WHERE amt > 0"))
+		}, edgeSet(t, "SELECT id FROM acc.orders WHERE amt > 0", nil))
 	})
 
 	t.Run("a view's filter reaches the stored view", func(t *testing.T) {
@@ -584,7 +657,7 @@ func TestPredicateEdgesMarkOnlyTheResultTemporary(t *testing.T) {
 		require.Equal(t, []string{
 			"acc.orders.id -> acc.v.id [] is_temp=false",
 			"acc.orders.amt -> acc.v.__rows__ [FILTER] is_temp=false",
-		}, edgeSetWithTemp(t, "CREATE VIEW acc.v AS SELECT id FROM acc.orders WHERE amt > 0"))
+		}, edgeSet(t, "CREATE VIEW acc.v AS SELECT id FROM acc.orders WHERE amt > 0", nil))
 	})
 
 	t.Run("a materialized view's filter reaches the table it feeds", func(t *testing.T) {
@@ -592,7 +665,7 @@ func TestPredicateEdgesMarkOnlyTheResultTemporary(t *testing.T) {
 		require.Equal(t, []string{
 			"acc.orders.id -> acc.paid.id [] is_temp=false",
 			"acc.orders.amt -> acc.paid.__rows__ [FILTER] is_temp=false",
-		}, edgeSetWithTemp(t, "CREATE MATERIALIZED VIEW acc.mv TO acc.paid AS SELECT id FROM acc.orders WHERE amt > 0"))
+		}, edgeSet(t, "CREATE MATERIALIZED VIEW acc.mv TO acc.paid AS SELECT id FROM acc.orders WHERE amt > 0", nil))
 	})
 
 	t.Run("an insert's filter reaches the written table", func(t *testing.T) {
@@ -600,7 +673,7 @@ func TestPredicateEdgesMarkOnlyTheResultTemporary(t *testing.T) {
 		require.Equal(t, []string{
 			"acc.orders.id -> acc.paid.id [] is_temp=false",
 			"acc.orders.amt -> acc.paid.__rows__ [FILTER] is_temp=false",
-		}, edgeSetWithTemp(t, "INSERT INTO acc.paid (id) SELECT id FROM acc.orders WHERE amt > 0"))
+		}, edgeSet(t, "INSERT INTO acc.paid (id) SELECT id FROM acc.orders WHERE amt > 0", nil))
 	})
 }
 
@@ -612,8 +685,8 @@ func TestWriteTargets(t *testing.T) {
 	t.Run("INSERT with a column list", func(t *testing.T) {
 		t.Parallel()
 		require.Equal(t, []string{
-			"orders.id -> paid.oid []",
-			"orders.amt -> paid.amount []",
+			"orders.id -> paid.oid [] is_temp=false",
+			"orders.amt -> paid.amount [] is_temp=false",
 		}, edgeSet(t, "INSERT INTO paid (oid, amount) SELECT id, amt FROM orders", nil))
 	})
 
@@ -621,8 +694,8 @@ func TestWriteTargets(t *testing.T) {
 		t.Parallel()
 		cat := fakeCatalog{"paid": {"oid", "amount"}}
 		require.Equal(t, []string{
-			"orders.id -> paid.oid []",
-			"orders.amt -> paid.amount []",
+			"orders.id -> paid.oid [] is_temp=false",
+			"orders.amt -> paid.amount [] is_temp=false",
 		}, edgeSet(t, "INSERT INTO paid SELECT id, amt FROM orders", cat))
 	})
 
@@ -634,7 +707,7 @@ func TestWriteTargets(t *testing.T) {
 	t.Run("CREATE TABLE AS SELECT fills the created table", func(t *testing.T) {
 		t.Parallel()
 		sql := "CREATE TABLE acc.copy ENGINE = MergeTree ORDER BY tuple() AS SELECT id FROM acc.orders"
-		require.Equal(t, []string{"acc.orders.id -> acc.copy.id []"}, edgeSet(t, sql, nil))
+		require.Equal(t, []string{"acc.orders.id -> acc.copy.id [] is_temp=false"}, edgeSet(t, sql, nil))
 	})
 }
 
@@ -643,7 +716,7 @@ func TestWriteTargets(t *testing.T) {
 func TestDeletionsRecordTheDeletionField(t *testing.T) {
 	t.Parallel()
 
-	want := []string{"orders.amt -> orders.__deletion__ [DELETE]"}
+	want := []string{"orders.amt -> orders.__deletion__ [DELETE] is_temp=false"}
 	require.Equal(t, want, edgeSet(t, "DELETE FROM orders WHERE amt < 0", nil))
 	require.Equal(t, want, edgeSet(t, "ALTER TABLE orders DELETE WHERE amt < 0", nil))
 }
@@ -654,7 +727,7 @@ func TestUpdateRecordsAssignments(t *testing.T) {
 	t.Parallel()
 
 	sql := "ALTER TABLE orders UPDATE total = amt * 2 WHERE id > 0"
-	require.Equal(t, []string{"orders.amt -> orders.total [OPERATOR]"}, edgeSet(t, sql, nil))
+	require.Equal(t, []string{"orders.amt -> orders.total [OPERATOR] is_temp=false"}, edgeSet(t, sql, nil))
 }
 
 // A mutation modifies one table, so a predicate that reads another relation can only do
@@ -671,7 +744,7 @@ func TestMutationReadsAnotherRelationAreReported(t *testing.T) {
 		relations, err := analyzeWithGap(t, "ALTER TABLE acc.a DELETE WHERE x IN (SELECT x FROM acc.b)")
 		require.Contains(t, err.Error(), "subquery")
 		require.Equal(t, []string{"acc.a.x -> acc.a.__deletion__ [DELETE] is_temp=false"},
-			edgeStringsWithTemp(relations))
+			edgeStrings(relations))
 	})
 
 	t.Run("an update assignment that reads a subquery", func(t *testing.T) {
@@ -685,10 +758,39 @@ func TestMutationReadsAnotherRelationAreReported(t *testing.T) {
 	// be caught by refusing the whole statement class.
 	t.Run("the target's own columns are still modelled", func(t *testing.T) {
 		t.Parallel()
-		require.Equal(t, []string{"acc.a.x -> acc.a.__deletion__ [DELETE]"},
+		require.Equal(t, []string{"acc.a.x -> acc.a.__deletion__ [DELETE] is_temp=false"},
 			edgeSet(t, "ALTER TABLE acc.a DELETE WHERE x < 0", nil))
-		require.Equal(t, []string{"acc.a.x -> acc.a.y [OPERATOR]"},
+		require.Equal(t, []string{"acc.a.x -> acc.a.y [OPERATOR] is_temp=false"},
 			edgeSet(t, "ALTER TABLE acc.a UPDATE y = x + 1 WHERE id > 0", nil))
+	})
+
+	// A dotted path is either a member of one of the target's tuple columns or a
+	// qualified reference, and the registry is what tells them apart. Reading the path
+	// without a scope collapsed it to its first segment and recorded that as a column of
+	// the target, so the reference was neither modelled nor reported.
+	t.Run("a reference the target has no column for is reported", func(t *testing.T) {
+		t.Parallel()
+		ctx := catalog.WithAnalysisContext(context.Background(), catalog.AnalysisContext{InstanceID: "ins1", Database: "acc"})
+		relations, err := Analyze(ctx, "ALTER TABLE acc.a DELETE WHERE b.x = 1",
+			fakeCatalog{"acc.a": {"x", "y", "id"}})
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "another relation")
+		require.Empty(t, relations, "a mutation must not invent a column of the target")
+	})
+
+	t.Run("a member of one of the target's tuple columns is not another relation", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{"acc.a.tup -> acc.a.y [PROJECT] is_temp=false"},
+			edgeSet(t, "ALTER TABLE acc.a UPDATE y = tup.a WHERE x > 0",
+				fakeCatalog{"acc.a": {"x", "y", "id", "tup"}}))
+	})
+
+	t.Run("a reference qualified with the target itself is the target's column", func(t *testing.T) {
+		t.Parallel()
+		// Resolving the expression against the target's row is what lets this be read at
+		// all; without a scope the first segment `a` was taken for a column of `acc.a`.
+		require.Equal(t, []string{"acc.a.x -> acc.a.__deletion__ [DELETE] is_temp=false"},
+			edgeSet(t, "ALTER TABLE acc.a DELETE WHERE a.x = 1", fakeCatalog{"acc.a": {"x", "y", "id"}}))
 	})
 }
 
@@ -705,11 +807,11 @@ func TestInsertTargetWithoutRegistryColumnsIsReported(t *testing.T) {
 	require.Equal(t, []string{
 		"acc.orders.id -> acc.missing.id [] is_temp=false",
 		"acc.orders.amt -> acc.missing.amt [] is_temp=false",
-	}, edgeStringsWithTemp(relations))
+	}, edgeStrings(relations))
 
 	t.Run("a declared column list needs no registry lookup", func(t *testing.T) {
 		t.Parallel()
-		require.Equal(t, []string{"acc.orders.id -> acc.missing.oid []"},
+		require.Equal(t, []string{"acc.orders.id -> acc.missing.oid [] is_temp=false"},
 			edgeSet(t, "INSERT INTO acc.missing (oid) SELECT id FROM acc.orders", nil))
 	})
 }
@@ -745,7 +847,7 @@ func TestIdentifiersAreCaseSensitive(t *testing.T) {
 	t.Parallel()
 
 	cat := fakeCatalog{"orders": {"ID"}}
-	require.Equal(t, []string{"orders.id -> __result__.id []"},
+	require.Equal(t, []string{"orders.id -> __result__.id [] is_temp=true"},
 		edgeSet(t, "SELECT id FROM orders", cat))
 }
 
@@ -759,8 +861,8 @@ func TestRefreshableMaterializedViewIsRecovered(t *testing.T) {
 	t.Run("the statement as written", func(t *testing.T) {
 		t.Parallel()
 		require.Equal(t, []string{
-			"rv.src.id -> rv.mv.id []",
-			"rv.src.amt -> rv.mv.amt []",
+			"rv.src.id -> rv.mv.id [] is_temp=false",
+			"rv.src.amt -> rv.mv.amt [] is_temp=false",
 		}, edgeSet(t, "CREATE MATERIALIZED VIEW rv.mv REFRESH EVERY 1 MINUTE AS SELECT id, amt FROM rv.src", nil))
 	})
 
@@ -770,8 +872,8 @@ func TestRefreshableMaterializedViewIsRecovered(t *testing.T) {
 			"ENGINE = MergeTree ORDER BY tuple() SETTINGS index_granularity = 8192 " +
 			"DEFINER = default SQL SECURITY DEFINER AS SELECT id, amt FROM rv.src"
 		require.Equal(t, []string{
-			"rv.src.id -> rv.mv.id []",
-			"rv.src.amt -> rv.mv.amt []",
+			"rv.src.id -> rv.mv.id [] is_temp=false",
+			"rv.src.amt -> rv.mv.amt [] is_temp=false",
 		}, edgeSet(t, sql, nil))
 	})
 
@@ -803,15 +905,15 @@ func TestRecoveryRulesMatchTheirStatementShape(t *testing.T) {
 	t.Run("a refreshable view whose body selects a column named sql", func(t *testing.T) {
 		t.Parallel()
 		require.Equal(t, []string{
-			"acc.t_sql.sql -> acc.mv.s []",
-			"acc.t_sql.definer -> acc.mv.d []",
+			"acc.t_sql.sql -> acc.mv.s [] is_temp=false",
+			"acc.t_sql.definer -> acc.mv.d [] is_temp=false",
 		}, edgeSet(t, "CREATE MATERIALIZED VIEW acc.mv REFRESH EVERY 10 MINUTE AS SELECT sql AS s, definer AS d FROM acc.t_sql", nil))
 	})
 
 	t.Run("a body that opens with WITH", func(t *testing.T) {
 		t.Parallel()
 		// The select list names the introduced column `sql`, aliased from the CTE's `id`.
-		require.Equal(t, []string{"acc.t_sql.id -> acc.mv.s []"},
+		require.Equal(t, []string{"acc.t_sql.id -> acc.mv.s [] is_temp=false"},
 			edgeSet(t, "CREATE MATERIALIZED VIEW acc.mv REFRESH EVERY 10 MINUTE AS WITH c AS (SELECT id AS sql FROM acc.t_sql) SELECT sql AS s FROM c", nil))
 	})
 
@@ -821,7 +923,7 @@ func TestRecoveryRulesMatchTheirStatementShape(t *testing.T) {
 		// the access-control tail follows it.
 		sql := "CREATE MATERIALIZED VIEW acc.mv (`sql` String) ENGINE = MergeTree ORDER BY sql " +
 			"SETTINGS index_granularity = 8192 DEFINER = default SQL SECURITY DEFINER AS SELECT sql FROM acc.t_sql"
-		require.Equal(t, []string{"acc.t_sql.sql -> acc.mv.sql []"}, edgeSet(t, sql, nil))
+		require.Equal(t, []string{"acc.t_sql.sql -> acc.mv.sql [] is_temp=false"}, edgeSet(t, sql, nil))
 	})
 
 	t.Run("a statement that is not a view keeps its sql column", func(t *testing.T) {
@@ -829,7 +931,7 @@ func TestRecoveryRulesMatchTheirStatementShape(t *testing.T) {
 		// The leading-WITH INSERT recovery is the one that applies here; blanking the
 		// select list's `sql` left no edge at all. The write states no column list, so
 		// the registry supplies the target column.
-		require.Equal(t, []string{"acc.t_sql.sql -> acc.dst.s []"},
+		require.Equal(t, []string{"acc.t_sql.sql -> acc.dst.s [] is_temp=false"},
 			edgeSet(t, "WITH c AS (SELECT sql FROM acc.t_sql) INSERT INTO acc.dst SELECT sql AS s FROM c",
 				fakeCatalog{"acc.dst": {"s"}}))
 	})
@@ -839,9 +941,9 @@ func TestRecoveryRulesMatchTheirStatementShape(t *testing.T) {
 		// The server stores `SQL SECURITY INVOKER` alone for a view created that way, and
 		// rewrites a bare `DEFINER` to carry both. The rule matches each by its own spelling,
 		// so neither shape is left unreadable.
-		require.Equal(t, []string{"acc.t_sql.id -> acc.v.id []"},
+		require.Equal(t, []string{"acc.t_sql.id -> acc.v.id [] is_temp=false"},
 			edgeSet(t, "CREATE VIEW acc.v SQL SECURITY INVOKER AS SELECT id FROM acc.t_sql", nil))
-		require.Equal(t, []string{"acc.t_sql.id -> acc.v.id []"},
+		require.Equal(t, []string{"acc.t_sql.id -> acc.v.id [] is_temp=false"},
 			edgeSet(t, "CREATE VIEW acc.v DEFINER = default AS SELECT id FROM acc.t_sql", nil))
 	})
 }
@@ -853,8 +955,8 @@ func TestBareMaterializedViewIsRecovered(t *testing.T) {
 	t.Parallel()
 
 	require.Equal(t, []string{
-		"rv.src.id -> rv.mv_bare.id []",
-		"rv.src.amt -> rv.mv_bare.amt []",
+		"rv.src.id -> rv.mv_bare.id [] is_temp=false",
+		"rv.src.amt -> rv.mv_bare.amt [] is_temp=false",
 	}, edgeSet(t, "CREATE MATERIALIZED VIEW rv.mv_bare AS SELECT id, amt FROM rv.src", nil))
 }
 
@@ -868,14 +970,14 @@ func TestParameterizedViewBehindAQualifier(t *testing.T) {
 	// to be trusted. The server takes a parameterized view's arguments by name only —
 	// measured on 26.3.77.6, `acc.pv(threshold = 5)` is accepted and the positional
 	// `acc.pv(5)` answers UNKNOWN_QUERY_PARAMETER — so the case pins the named form.
-	require.Equal(t, []string{"pv.id -> __result__.id []"},
+	require.Equal(t, []string{"pv.id -> __result__.id [] is_temp=true"},
 		edgeSet(t, "SELECT id FROM acc.pv(threshold = 5)", nil))
 
 	t.Run("the parameter binds rather than reads a column", func(t *testing.T) {
 		t.Parallel()
 		// `threshold` names the view's parameter, not a column of the relation: reading
 		// the whole binding recorded `pv.threshold -> __result__.__rows__`.
-		require.Equal(t, []string{"pv.* -> __result__.* []"},
+		require.Equal(t, []string{"pv.* -> __result__.* [] is_temp=true"},
 			edgeSet(t, "SELECT * FROM acc.pv(threshold = 5)", nil))
 	})
 
@@ -885,6 +987,78 @@ func TestParameterizedViewBehindAQualifier(t *testing.T) {
 		_, err := Analyze(ctx, "SELECT id FROM other.pv(threshold = 5)", nil)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "other")
+	})
+
+	t.Run("a call by position is a gap", func(t *testing.T) {
+		t.Parallel()
+		// The server takes a parameterized view's argument by name only: measured on
+		// 26.3.77.6, `SELECT id FROM pv(5)` answers Code 456 UNKNOWN_QUERY_PARAMETER. The
+		// edges the relation's columns do carry are kept, and the call is reported
+		// because it is a statement that never runs.
+		relations, err := analyzeWithGap(t, "SELECT id FROM acc.pv(5)")
+		require.Contains(t, err.Error(), "by position")
+		require.Equal(t, []string{"pv.id -> __result__.id [] is_temp=true"}, edgeStrings(relations))
+	})
+}
+
+// A `*` transformer changes the columns the wildcard exposes, and the analysis reads the
+// ones it can. Measured on 26.3.77.6: a bare name in `EXCEPT` removes that exact column,
+// while a string is a regular expression — `* EXCEPT ('id')` also removes `paid` and
+// `xid` — and `* APPLY (sum)` renames every column to `sum(<column>)`.
+func TestStarTransformers(t *testing.T) {
+	t.Parallel()
+
+	cat := fakeCatalog{"acc.orders": {"id", "paid", "xid", "plain"}}
+
+	t.Run("a bare name in EXCEPT is one column", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{
+			"acc.orders.* -> __result__.paid [] is_temp=true",
+			"acc.orders.* -> __result__.xid [] is_temp=true",
+			"acc.orders.* -> __result__.plain [] is_temp=true",
+		}, edgeSet(t, "SELECT * EXCEPT (id) FROM acc.orders", cat))
+	})
+
+	t.Run("a string in EXCEPT is a pattern", func(t *testing.T) {
+		t.Parallel()
+		// The whole point of reading it as a pattern: a name this analysis would keep is
+		// a column the engine does not report, and it reaches the registry that way.
+		require.Equal(t, []string{"acc.orders.* -> __result__.plain [] is_temp=true"},
+			edgeSet(t, "SELECT * EXCEPT ('id') FROM acc.orders", cat))
+	})
+
+	t.Run("a pattern that matches nothing keeps every column", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{
+			"acc.orders.* -> __result__.id [] is_temp=true",
+			"acc.orders.* -> __result__.paid [] is_temp=true",
+			"acc.orders.* -> __result__.xid [] is_temp=true",
+			"acc.orders.* -> __result__.plain [] is_temp=true",
+		}, edgeSet(t, "SELECT * EXCEPT ('^zzz') FROM acc.orders", cat))
+	})
+
+	t.Run("a qualified wildcard applies the exclusion too", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{
+			"acc.orders.* -> __result__.paid [] is_temp=true",
+			"acc.orders.* -> __result__.xid [] is_temp=true",
+			"acc.orders.* -> __result__.plain [] is_temp=true",
+		}, edgeSet(t, "SELECT o.* EXCEPT (id) FROM acc.orders o", cat))
+	})
+
+	t.Run("APPLY renames every column and is reported", func(t *testing.T) {
+		t.Parallel()
+		// The engine reports `sum(id)`, `sum(paid)` and so on; naming the wildcard's own
+		// columns would name columns the statement never produces.
+		relations, err := analyzeWithGap(t, "SELECT * APPLY (sum) FROM acc.orders")
+		require.Contains(t, err.Error(), "APPLY")
+		require.NotEmpty(t, relations)
+	})
+
+	t.Run("REPLACE is reported", func(t *testing.T) {
+		t.Parallel()
+		_, err := analyzeWithGap(t, "SELECT * REPLACE (paid + 1 AS paid) FROM acc.orders")
+		require.Contains(t, err.Error(), "REPLACE")
 	})
 }
 
@@ -919,8 +1093,8 @@ func TestLeadingWithBeforeInsertIsRecovered(t *testing.T) {
 	t.Run("the target comes from the blanked head", func(t *testing.T) {
 		t.Parallel()
 		require.Equal(t, []string{
-			"rv.src.id -> rv.dst.oid []",
-			"rv.src.amt -> rv.dst.amount []",
+			"rv.src.id -> rv.dst.oid [] is_temp=false",
+			"rv.src.amt -> rv.dst.amount [] is_temp=false",
 		}, edgeSet(t, "WITH c AS (SELECT id, amt FROM rv.src) INSERT INTO rv.dst (oid, amount) SELECT id, amt FROM c", nil))
 	})
 
@@ -930,9 +1104,9 @@ func TestLeadingWithBeforeInsertIsRecovered(t *testing.T) {
 		// supplying it keeps this case pinning the recovered head alone.
 		cat := fakeCatalog{"rv.dst": {"id", "amt"}}
 		require.Equal(t, []string{
-			"rv.src.id -> rv.dst.id []",
-			"rv.src.amt -> rv.dst.amt []",
-			"rv.src.amt -> rv.dst.__rows__ [FILTER]",
+			"rv.src.id -> rv.dst.id [] is_temp=false",
+			"rv.src.amt -> rv.dst.amt [] is_temp=false",
+			"rv.src.amt -> rv.dst.__rows__ [FILTER] is_temp=false",
 		}, edgeSet(t, "WITH c AS (SELECT id, amt FROM rv.src WHERE amt > 0) INSERT INTO rv.dst SELECT id, amt FROM c", cat))
 	})
 
@@ -940,8 +1114,53 @@ func TestLeadingWithBeforeInsertIsRecovered(t *testing.T) {
 		t.Parallel()
 		cat := fakeCatalog{"rv.dst": {"id", "amt"}}
 		require.Equal(t, []string{
-			"rv.src.id -> rv.dst.id []",
-			"rv.src.amt -> rv.dst.amt []",
+			"rv.src.id -> rv.dst.id [] is_temp=false",
+			"rv.src.amt -> rv.dst.amt [] is_temp=false",
 		}, edgeSet(t, "INSERT INTO rv.dst SELECT id, amt FROM rv.src", cat))
+	})
+}
+
+// A CTE may rename the columns its body exposes. The pinned grammar reads a CTE only as
+// `name AS (…)`, so the list is blanked and its names travel beside the rewrite; dropping
+// them would leave every reference to the CTE unresolved. Measured on 26.3.77.6: the
+// server accepts the query and reports the columns `a` and `b`.
+func TestCTEColumnListIsRecovered(t *testing.T) {
+	t.Parallel()
+
+	require.Equal(t, []string{
+		"rv.src.x -> __result__.a [] is_temp=true",
+		"rv.src.y -> __result__.b [] is_temp=true",
+	}, edgeSet(t, "WITH c(a, b) AS (SELECT x, y FROM rv.src) SELECT a, b FROM c", nil))
+
+	t.Run("a second CTE carries its own list", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{
+			"rv.src.x -> __result__.p [] is_temp=true",
+			"rv.src.y -> __result__.q [] is_temp=true",
+		}, edgeSet(t, "WITH c(a, b) AS (SELECT x, y FROM rv.src), d(p, q) AS (SELECT a, b FROM c) SELECT p, q FROM d", nil))
+	})
+
+	t.Run("the list names a wildcard's columns", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{
+			"rv.src.x -> __result__.a [] is_temp=true",
+			"rv.src.y -> __result__.b [] is_temp=true",
+		}, edgeSet(t, "WITH c(a, b) AS (SELECT x, y FROM rv.src) SELECT * FROM c", nil))
+	})
+
+	t.Run("a CTE without a list is untouched", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{"rv.src.x -> __result__.x [] is_temp=true"},
+			edgeSet(t, "WITH c AS (SELECT x FROM rv.src) SELECT x FROM c", nil))
+	})
+
+	// The list has to be one that renames a CTE, not any parenthesized name list that a
+	// comma happens to precede. Only an `AS (` after the group makes it a definition.
+	t.Run("a function call in a select list is not a CTE list", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{
+			"rv.src.x -> __result__.x [] is_temp=true",
+			"rv.src.y -> __result__.n [AGGREGATE] is_temp=true",
+		}, edgeSet(t, "SELECT x, count(y) AS n FROM rv.src GROUP BY x", nil))
 	})
 }

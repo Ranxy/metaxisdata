@@ -117,15 +117,11 @@ func tokenSpans(engine storepb.Engine, sql string) []span {
 	// which are stored as if correct. It also reports its own lex errors, so a statement
 	// it could not finish is refused the way a StarRocks or Doris one is.
 	case storepb.Engine_CLICKHOUSE:
-		tokens, err := omnich.Tokenize(sql)
-		if err != nil {
+		spans, stopped := clickHouseTokenSpans(sql)
+		if stopped >= 0 {
 			return nil
 		}
-		for _, t := range tokens {
-			if t.End > t.Pos {
-				spans = append(spans, trimTrailingSpace(sql, span{t.Pos, t.End}))
-			}
-		}
+		return spans
 	default:
 		l := omnimysql.NewLexer(sql)
 		for i := 0; i <= len(sql); i++ {
@@ -137,6 +133,30 @@ func tokenSpans(engine storepb.Engine, sql string) []span {
 		}
 	}
 	return spans
+}
+
+// clickHouseTokenSpans returns the tokens the ClickHouse lexer read and the offset of the
+// byte it could not read, or -1 when it read the statement to its end.
+//
+// The tokens before a lex error are real, which is what lets Sanitize replace a data block
+// the lexer stopped inside: a block is written in another format, so a byte the lexer cannot
+// read there says nothing about the statement that precedes it.
+func clickHouseTokenSpans(sql string) ([]span, int) {
+	l := omnich.NewLexer(sql)
+	spans := make([]span, 0, 64)
+	// A token consumes at least one byte, so the loop bound cannot cut off a real token; it
+	// only stops a lexer that fails to make progress.
+	for i := 0; i <= len(sql); i++ {
+		t := l.NextToken()
+		if t.Type == omnich.TokIllegal {
+			return spans, t.Pos
+		}
+		if t.Type == omnich.TokEOF || t.End <= t.Pos {
+			break
+		}
+		spans = append(spans, trimTrailingSpace(sql, span{t.Pos, t.End}))
+	}
+	return spans, -1
 }
 
 // dollarParam matches PostgreSQL's numbered placeholder, `$1`.

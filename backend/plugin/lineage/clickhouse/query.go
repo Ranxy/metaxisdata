@@ -1,6 +1,7 @@
 package clickhouse
 
 import (
+	"regexp"
 	"strings"
 
 	nodes "github.com/bytebase/omni/clickhouse/parser"
@@ -150,7 +151,7 @@ func joinedColumnName(entry nodes.Expr, expr nodes.Expr, exprText string) string
 	if alias, ok := nodeOrNil(entry).(*nodes.AliasExpr); ok && alias.Alias != "" {
 		return alias.Alias
 	}
-	return inferredColumnAlias(expr, exprText)
+	return inferredColumnAlias(expr, nil, exprText)
 }
 
 // processWith analyzes the statement's WITH list.
@@ -194,6 +195,11 @@ func (a *Analyzer) processCTE(item *nodes.WithExpr) {
 	// it references the CTE.
 	a.influences.BindCTE(definition, cteScope)
 	names := scope.OutputColumnNames(nil, cteScope.GetOutputColumns())
+	// A recovered `WITH c(a, b) AS (…)` renames the columns its body exposes, and the
+	// declared names are the ones a reference to the CTE uses.
+	if declared, ok := a.recoveredCTEColumns[item.Alias]; ok && len(declared) == len(names) {
+		names = declared
+	}
 	definition.Columns = names
 	definition.Lineage = a.tempTableLineage(cteScope, names, item.Alias)
 	a.currentScope().AddCTE(definition)
@@ -466,26 +472,33 @@ func (a *Analyzer) processTableFunction(table *nodes.TableExpr) {
 	a.attachColumnLookup(tableRef)
 	a.currentScope().AddTable(tableRef)
 	for _, arg := range call.Args {
-		value := parameterValue(arg)
+		value, named := parameterValue(arg)
+		if !named {
+			// An argument written without a parameter name is a call the server refuses:
+			// measured on 26.3.77.6, `SELECT id FROM pv(5)` answers Code 456
+			// UNKNOWN_QUERY_PARAMETER while `pv(threshold = 5)` succeeds. Analyzing it as
+			// an ordinary relation reported edges for a statement that never runs.
+			a.diagnostics.NotModelled("a parameterized view called by position", call.Name)
+			continue
+		}
 		a.collectPredicates(value, a.currentScope(),
 			model.NewFunctionTransformation(call.Name, a.exprTextOf(arg), a.argumentTexts(value)), false)
 	}
 }
 
-// parameterValue returns the value an argument binds a parameter to. A named argument
-// arrives as `name = value`; the name is the view's parameter rather than an expression,
-// so only the value is walked. Anything else is an argument the statement wrote without
-// a name, which the server refuses for a parameterized view and which is still walked so
-// the reference it holds is not dropped in silence.
-func parameterValue(arg nodes.Expr) nodes.Expr {
+// parameterValue returns the value an argument binds a parameter to, and reports whether
+// the argument named a parameter at all. A named argument arrives as `name = value`; the
+// name is the view's parameter rather than an expression, so only the value is walked.
+func parameterValue(arg nodes.Expr) (nodes.Expr, bool) {
 	binding, ok := unwrapParens(arg).(*nodes.BinaryExpr)
 	if !ok || binding.Op != "=" {
-		return arg
+		return nil, false
 	}
-	if name, ok := unwrapParens(binding.Left).(*nodes.IdentExpr); ok && len(name.Parts) == 1 {
-		return binding.Right
+	name, ok := unwrapParens(binding.Left).(*nodes.IdentExpr)
+	if !ok || len(name.Parts) != 1 {
+		return nil, false
 	}
-	return arg
+	return binding.Right, true
 }
 
 // attachColumnLookup lets the resolver disambiguate an unqualified column with catalog
@@ -567,24 +580,48 @@ func (a *Analyzer) processTarget(expr nodes.Node, alias string, aliased bool, sp
 	sp.AddOutputColumn(a.outputColumnFor(expr, alias, aliased, sp, groupKeys))
 }
 
-// processStar expands `*` against every relation in scope, honouring ClickHouse's
-// EXCEPT and REPLACE transforms.
+// processStar expands `*` against every relation in scope.
+//
+// ClickHouse lets a wildcard carry `EXCEPT`, `REPLACE` and `APPLY` transformers. Only
+// EXCEPT is modelled here; the other two change the name or the value of the columns the
+// wildcard exposes, and are reported by reportStarTransformers.
 func (a *Analyzer) processStar(star *nodes.StarExpr, sp *scope.Scope) {
+	a.reportStarTransformers(star)
 	if star != nil && len(star.Qualifier) > 0 {
 		a.processTableWildcard(star, sp)
 		return
 	}
+	except := newStarExcept(star)
 	for _, tableRef := range sp.Tables() {
-		if a.expandWildcardWithCatalog(tableRef, sp, star) {
+		if a.expandWildcardWithCatalog(tableRef, sp, except) {
 			continue
 		}
-		if algorithm.ExpandQueryLocalWildcard(sp, tableRef, star.Except) {
+		if algorithm.ExpandQueryLocalWildcard(sp, tableRef, except.namesFor(tableRef.ColumnNames())) {
 			continue
 		}
 		sp.AddOutputColumn(scope.OutputColumn{
 			Alias:   wildcardColumn,
 			Sources: scope.NewColumnSources([]scope.ColumnRef{queryLocalWildcardSourceRef(tableRef)}, nil),
 		})
+	}
+}
+
+// reportStarTransformers reports the wildcard transformers this analysis does not model.
+//
+// `* APPLY` and `* REPLACE` change what a wildcard exposes: measured on 26.3.77.6,
+// `SELECT * APPLY (sum) FROM (SELECT 1 AS a)` reports the column `sum(a)`, and
+// `* REPLACE (expr AS c)` makes c computed from expr. Naming the wildcard's columns as
+// the relation holds them would put a column in the graph the engine never reports, so
+// the shape is a gap rather than a silent approximation.
+func (a *Analyzer) reportStarTransformers(star *nodes.StarExpr) {
+	if star == nil {
+		return
+	}
+	for _, transformer := range star.Transformers {
+		if transformer == nil || transformer.Kind == "EXCEPT" {
+			continue
+		}
+		a.diagnostics.NotModelled("a wildcard transformer", "* "+transformer.Kind)
 	}
 }
 
@@ -597,16 +634,66 @@ func (a *Analyzer) processTableWildcard(star *nodes.StarExpr, sp *scope.Scope) {
 		a.diagnostics.UnresolvedQualifier("a wildcard qualifier", strings.Join(qualifier, "."))
 		return
 	}
-	if a.expandWildcardWithCatalog(tableRef, sp, star) {
+	except := newStarExcept(star)
+	if a.expandWildcardWithCatalog(tableRef, sp, except) {
 		return
 	}
-	if algorithm.ExpandQueryLocalWildcard(sp, tableRef, star.Except) {
+	if algorithm.ExpandQueryLocalWildcard(sp, tableRef, except.namesFor(tableRef.ColumnNames())) {
 		return
 	}
 	sp.AddOutputColumn(scope.OutputColumn{
 		Alias:   wildcardColumn,
 		Sources: scope.NewColumnSources([]scope.ColumnRef{queryLocalWildcardSourceRef(tableRef)}, nil),
 	})
+}
+
+// starExcept is the exclusion a `* EXCEPT` transformer applies, which ClickHouse reads two
+// ways: a bare name picks that column and a string is a regular expression. Measured on
+// 26.3.77.6: `* EXCEPT (id)` removes `id` alone, while `* EXCEPT ('id')` also removes
+// `paid` and `xid` and `* EXCEPT ('^id$')` removes `id` alone again.
+type starExcept struct {
+	names   []string
+	pattern *regexp.Regexp
+}
+
+func newStarExcept(star *nodes.StarExpr) starExcept {
+	if star == nil {
+		return starExcept{}
+	}
+	except := starExcept{names: star.Except}
+	if star.ExceptRe != "" {
+		// A pattern the engine refuses is a statement that does not run; the bare names
+		// the list also carries are still honoured.
+		if pattern, err := regexp.Compile(star.ExceptRe); err == nil {
+			except.pattern = pattern
+		}
+	}
+	return except
+}
+
+func (e starExcept) matches(column string) bool {
+	if e.pattern != nil && e.pattern.MatchString(column) {
+		return true
+	}
+	for _, name := range e.names {
+		if name == column {
+			return true
+		}
+	}
+	return false
+}
+
+// namesFor spells the exclusion as a name list, for the helper that expands a query-local
+// relation and matches names itself.
+func (e starExcept) namesFor(columns []string) []string {
+	excluded := make([]string, 0, len(e.names))
+	excluded = append(excluded, e.names...)
+	for _, column := range columns {
+		if e.matches(column) {
+			excluded = append(excluded, column)
+		}
+	}
+	return excluded
 }
 
 // queryLocalWildcardSourceRef builds the source reference for a `*` expansion of one
@@ -622,7 +709,7 @@ func queryLocalWildcardSourceRef(tableRef *scope.TableRef) scope.ColumnRef {
 
 // expandWildcardWithCatalog expands a wildcard from catalog metadata, reporting false
 // when no metadata is available so the caller falls back to a bulk wildcard edge.
-func (a *Analyzer) expandWildcardWithCatalog(tableRef *scope.TableRef, sp *scope.Scope, star *nodes.StarExpr) bool {
+func (a *Analyzer) expandWildcardWithCatalog(tableRef *scope.TableRef, sp *scope.Scope, except starExcept) bool {
 	if a.catalog == nil || tableRef.IsSubquery || tableRef.IsCTE {
 		return false
 	}
@@ -630,14 +717,8 @@ func (a *Analyzer) expandWildcardWithCatalog(tableRef *scope.TableRef, sp *scope
 	if meta == nil || len(meta.Columns) == 0 {
 		return false
 	}
-	excluded := map[string]bool{}
-	if star != nil {
-		for _, name := range star.Except {
-			excluded[name] = true
-		}
-	}
 	for _, column := range meta.Columns {
-		if excluded[column.Name] {
+		if except.matches(column.Name) {
 			continue
 		}
 		sp.AddOutputColumn(scope.OutputColumn{
@@ -652,7 +733,7 @@ func (a *Analyzer) expandWildcardWithCatalog(tableRef *scope.TableRef, sp *scope
 func (a *Analyzer) outputColumnFor(expr nodes.Node, alias string, aliased bool, sp *scope.Scope, groupKeys []string) scope.OutputColumn {
 	exprText := a.exprTextOf(expr)
 	if !aliased {
-		alias = inferredColumnAlias(expr, exprText)
+		alias = inferredColumnAlias(expr, sp, exprText)
 	}
 	sources := a.extractColumns(expr, sp)
 	derived := isExpressionDerived(expr)
@@ -743,17 +824,27 @@ func (a *Analyzer) generateEdgesForPositionalTarget(sp *scope.Scope, targetDatab
 // generateEdgesForViewTarget maps a view's or materialized view's body onto the
 // columns the object exposes.
 //
-// A declared column list is not positional there. ClickHouse gives its two forms
-// different meanings, measured on 26.3.77.6 through system.tables.create_table_query:
+// A declared column list names the target by name when the names agree, and by
+// position when they do not. Both were measured on 26.3.77.6 through
+// system.tables.create_table_query:
 //
-//   - `CREATE VIEW v (z UInt64, y UInt64, x UInt64) AS SELECT x, y, z` stores the
-//     body unchanged, and each declared column takes the body output column of the
-//     same name: v.z is src.z even though z is declared first. The list only orders
-//     the view's columns. A declared name the body never produces leaves a view the
-//     server creates but cannot query (UNKNOWN_IDENTIFIER), so it is reported rather
-//     than mapped by position.
-//   - `CREATE VIEW v (p, q, r) AS SELECT x, y, z` renames by position: the server
-//     stores the body as `SELECT x AS p, y AS q, z AS r`.
+//   - `CREATE VIEW v (z UInt64, y UInt64, x UInt64) AS SELECT x, y, z` stores the body
+//     unchanged, so each declared column takes the body output column of the same
+//     name: v.z is src.z even though z is declared first. The list only orders the
+//     view's columns, and a positional reading would move every source.
+//   - Every other list is positional: declared[i] takes the body's i-th output. The
+//     server writes the body the list implies — `CREATE VIEW v (p, q, r) AS SELECT
+//     x, y, z` is stored as `SELECT x AS p, …` — and the typed list a view's
+//     declaration carries is the one that names the view's columns.
+//
+// The positional form is the production path, not a degenerate input. The server
+// generates the typed list itself, naming an unaliased expression the way the engine
+// reports it: `id + 1` is stored as `plus(id, 1)` and `tup.1` as `tupleElement(tup,
+// 1)`, while this analysis names that output from the statement's own text. The two
+// name sets therefore disagree for every view that selects an expression without an
+// alias, and the declared names — in the body's own order, which the engine preserves
+// — are the columns the registry holds. Reading that disagreement as a gap discarded
+// every edge of such a view.
 //
 // Without a list the view exposes the body's own output names.
 func (a *Analyzer) generateEdgesForViewTarget(sp *scope.Scope, targetDatabase, targetTable string, declared *viewColumnList) {
@@ -764,65 +855,43 @@ func (a *Analyzer) generateEdgesForViewTarget(sp *scope.Scope, targetDatabase, t
 		return output.Alias, true
 	}
 	if declared != nil {
+		names := declared.names
+		byPosition := func(index int, output scope.OutputColumn) (string, bool) {
+			if index < len(names) {
+				return names[index], true
+			}
+			return output.Alias, true
+		}
 		switch {
 		case !declared.typed:
-			names := declared.names
-			targetColumn = func(index int, output scope.OutputColumn) (string, bool) {
-				if index < len(names) {
-					return names[index], true
-				}
-				return output.Alias, true
-			}
+			targetColumn = byPosition
+		case !declaredNamesMatchTheBody(sp, names):
+			targetColumn = byPosition
 		default:
-			if !a.typedColumnListNamesTheBody(sp, targetDatabase, targetTable, declared.names) {
-				return
-			}
+			// The names agree, so the list only orders the view's columns.
 		}
 	}
 	a.emitTargetEdges(sp, targetDatabase, targetTable, targetColumn)
 }
 
-// typedColumnListNamesTheBody reports whether a typed column list names exactly the
-// body's output columns, in either direction.
-//
-// The server stores a typed view's body as written, so a declared name the body never
-// produces leaves a view it creates but cannot query. Naming the edges such a view
-// would have means guessing the server's behaviour, so the mismatch is reported and
-// no target edge is recorded.
-func (a *Analyzer) typedColumnListNamesTheBody(sp *scope.Scope, targetDatabase, targetTable string, declared []string) bool {
+// declaredNamesMatchTheBody reports whether a declared column list names exactly the
+// body's output columns, which is the condition under which a typed list orders the
+// view's columns rather than renaming them.
+func declaredNamesMatchTheBody(sp *scope.Scope, declared []string) bool {
 	outputs := sp.GetOutputColumns()
+	if len(declared) != len(outputs) {
+		return false
+	}
 	declaredSet := make(map[string]bool, len(declared))
 	for _, name := range declared {
 		declaredSet[name] = true
 	}
-	produced := make(map[string]bool, len(outputs))
-	for _, output := range outputs {
-		produced[output.Alias] = true
-	}
-	var unproduced, undeclared []string
-	for _, name := range declared {
-		if !produced[name] {
-			unproduced = append(unproduced, name)
-		}
-	}
 	for _, output := range outputs {
 		if !declaredSet[output.Alias] {
-			undeclared = append(undeclared, output.Alias)
+			return false
 		}
 	}
-	if len(unproduced) == 0 && len(undeclared) == 0 {
-		return true
-	}
-	var problems []string
-	if len(unproduced) > 0 {
-		problems = append(problems, "no body output column is named "+strings.Join(unproduced, ", "))
-	}
-	if len(undeclared) > 0 {
-		problems = append(problems, "the body outputs "+strings.Join(undeclared, ", ")+" which the list does not declare")
-	}
-	a.diagnostics.NotModelled("a view whose typed column list and body output columns disagree",
-		model.ObjectIdentifier{Database: targetDatabase, Name: targetTable}.FullName()+": "+strings.Join(problems, "; "))
-	return false
+	return true
 }
 
 // emitTargetEdges records the scope's output columns against the columns of a stored

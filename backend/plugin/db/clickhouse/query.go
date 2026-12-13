@@ -2,9 +2,6 @@ package clickhouse
 
 import (
 	"context"
-	"database/sql"
-	"fmt"
-	"time"
 
 	"github.com/Ranxy/metaxisdata/backend/plugin/db"
 )
@@ -18,38 +15,24 @@ var _ db.ReadOnlyQueryer = (*Driver)(nil)
 // Go client accepts the option without doing anything with it. The guarantees
 // that do hold are the SELECT-only statement the rule compiler produces and the
 // read-only account the data source is expected to hold.
-func (d *Driver) QueryReadOnly(ctx context.Context, query string, args []any, opts db.QueryOptions) (*db.QueryResult, error) {
-	return db.RunReadOnlyQuery(ctx, d.db, query, args, opts, readOnlyQueryHooks(opts.Timeout))
-}
-
-// serverSideTimeoutGrace is how much later than the client deadline the
-// server-side statement cap is armed, for the reason the MySQL driver states:
-// arming both timers at the same instant makes the timeout report a race, and the
-// contract promises a deadline error rather than a truncated result. The client
-// deadline is the authority; the cap only bounds work the server keeps doing
-// after the client stops waiting.
-const serverSideTimeoutGrace = time.Second
-
-// readOnlyQueryHooks bounds a statement server-side with ClickHouse's
-// max_execution_time setting.
 //
-// A failure to set it is ignored on purpose: a login without the SET privilege
-// still runs its query, with the client deadline as the only guard, instead of
-// losing a result it was allowed to have.
-func readOnlyQueryHooks(timeout time.Duration) db.ReadOnlyQueryHooks {
-	if timeout <= 0 {
-		return db.ReadOnlyQueryHooks{}
-	}
-	seconds := (timeout + serverSideTimeoutGrace).Seconds()
-	return db.ReadOnlyQueryHooks{
-		Prepare: func(ctx context.Context, tx *sql.Tx) error {
-			_, _ = tx.ExecContext(ctx, fmt.Sprintf("SET max_execution_time = %g", seconds))
-			return nil
-		},
-		Cleanup: func(ctx context.Context, tx *sql.Tx) {
-			// The setting is session-scoped, so leaving it set would cap later
-			// queries that reuse this pooled connection.
-			_, _ = tx.ExecContext(ctx, "SET max_execution_time = 0")
-		},
-	}
+// There is deliberately no server-side timeout hook of our own: setting
+// max_execution_time inside the read-only transaction cannot bound the statement
+// that follows it. A per-query setting overrides the session's, and
+// clickhouse-go sends two: Options.Settings (which includes
+// defaultMaxExecutionTime) on every query, and, when the context carries a
+// deadline more than a second away, max_execution_time equal to the remaining
+// seconds plus five (queryOptions in context.go). A `SET` in the transaction is
+// therefore dead code. Measured on 26.3.77.6, a session `SET
+// max_execution_time = 1` followed by the driver's per-query setting let
+// `SELECT sleep(2)` run to completion, and a probe with a 15-second context
+// deadline sent `max_execution_time=19`.
+//
+// The server-side bound is therefore the caller's context deadline plus the
+// library's five-second grace when it set one, and defaultMaxExecutionTime when
+// the context is unbounded; the client deadline is what reports a timeout.
+// Making a hook of our own work would mean appending a SETTINGS clause to the
+// caller's statement, which the read-only contract does not do.
+func (d *Driver) QueryReadOnly(ctx context.Context, query string, args []any, opts db.QueryOptions) (*db.QueryResult, error) {
+	return db.RunReadOnlyQuery(ctx, d.db, query, args, opts, db.ReadOnlyQueryHooks{})
 }

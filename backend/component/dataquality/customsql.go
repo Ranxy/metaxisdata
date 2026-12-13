@@ -81,11 +81,14 @@ func ValidateCustomSQL(engine storepb.Engine, sql string) error {
 // checked separately — the server would write a file rather than return a count.
 //
 // The two ways ClickHouse asks for a substituted value are refused too. A
-// {name:Type} query parameter and a literal `?` both expect the client to supply
-// something, and a check runs its statement with no bound values at all (the
-// compiled statement carries an empty argument list), so either one fails on
-// every run: the parameter as Code 456 "Substitution `v` is not set", the `?` as
-// Code 62 or the driver's "have no arg for param ?".
+// {name:Type} query parameter is a node in the parsed statement; a literal `?` is
+// whatever the grammar could not read, because `cond ? a : b` is ClickHouse's
+// ternary operator and does parse. A check runs its statement with no bound values
+// at all (the compiled statement carries an empty argument list), so either form
+// fails on every run: the parameter as Code 456 "Substitution `v` is not set", the
+// placeholder as the server's syntax error Code 62. The ternary is not refused: the
+// driver's bind step returns a statement carrying no arguments unchanged, and the
+// server executes the ternary.
 func validateClickHouseCustomSQL(statement string) (err error) {
 	// omni's lexers panic on a few malformed inputs (see
 	// .agents/docs/omni-upstream-defects.md); a save must fail cleanly rather than
@@ -96,12 +99,14 @@ func validateClickHouseCustomSQL(statement string) (err error) {
 		}
 	}()
 
-	if err := rejectClickHouseQuestionMark(statement); err != nil {
-		return err
-	}
-
 	list, parseErr := clickhouseparser.Parse(statement)
 	if parseErr != nil {
+		// The parser accepts the ternary operator, so a `?` it rejected is the
+		// driver's placeholder. Naming that contract is more useful than the
+		// syntax error it produces; without a `?` the parse error is the answer.
+		if containsClickHouseQuestionMark(statement) {
+			return invalidConfig("custom SQL must not contain a literal ?: the ClickHouse driver reads it as a client-side placeholder, so the statement fails on every run; write the value into the statement itself")
+		}
 		return invalidConfig("custom SQL does not parse as ClickHouse SQL: %v", parseErr)
 	}
 	if len(list) != 1 {
@@ -126,22 +131,21 @@ func clickhouseStatementName(statement clickhouseparser.Statement) string {
 	return strings.TrimPrefix(fmt.Sprintf("%T", statement), "*parser.")
 }
 
-// rejectClickHouseQuestionMark refuses a literal `?` in the statement text.
-// clickhouse-go interpolates `?` on the client, so a `?` that survives to the
-// driver is read as a value placeholder: with no argument it reaches the server as
-// a syntax error (Code 62), and once any argument is bound it becomes the driver's
-// "have no arg for param ?". A `?` inside a string literal, a quoted identifier or
-// a comment is text, and only the lexer tells the two apart.
-func rejectClickHouseQuestionMark(statement string) error {
+// containsClickHouseQuestionMark reports whether a `?` appears in the statement text
+// outside a string literal, a quoted identifier and a comment, where only the lexer
+// can tell text from syntax. ClickHouse's `? :` ternary operator is such a `?`, so
+// this answers only after the parser has failed: a `?` the grammar could not read is
+// one the driver would bind as a client-side placeholder.
+func containsClickHouseQuestionMark(statement string) bool {
 	lexer := clickhouseparser.NewLexer(statement)
 	for {
 		token := lexer.NextToken()
 		if token.Type == clickhouseparser.TokQuestion {
-			return invalidConfig("custom SQL must not contain a literal ?: the ClickHouse driver reads it as a client-side placeholder, so the statement fails on every run; write the value into the statement itself")
+			return true
 		}
 		if token.Type == clickhouseparser.TokEOF || token.Type == clickhouseparser.TokIllegal {
 			// A lexical error is reported by the parse, with its own position.
-			return nil
+			return false
 		}
 	}
 }

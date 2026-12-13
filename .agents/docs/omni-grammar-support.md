@@ -35,7 +35,7 @@ statements contain a tab, and splitting on it would count two of them as one.
 | PostgreSQL | 6,891 | 6,459 (93.7%) | 6,891 (100%) | 432 | 0 | 0 |
 | MySQL | 3,249 | 2,572 (79.2%) | 3,203 (98.6%) | 649 | 28 | 18 |
 | TiDB | 34,837 | 28,361 (81.4%) | 34,837 (100%) | 6,476 | 0 | 0 |
-| MariaDB | 2,921 | 2,236 (76.6%) | 2,921 (100%) | 685 | 0 | 0 |
+| MariaDB | 2,921 | 2,236 (76.5%) | 2,921 (100%) | 685 | 0 | 0 |
 | StarRocks | 3,974 | 2,754 (69.3%) | 3,974 (100%) | 1,220 | 0 | 0 |
 | Doris | 3,660 | 3,034 (82.9%) | 3,660 (100%) | 626 | 0 | 0 |
 | MSSQL | 2,490 | 1,773 (71.2%) | 2,490 (100%) | 717 | 0 | 0 |
@@ -163,7 +163,8 @@ found by probing.
 ## Re-measuring
 
 The corpora are the dependency's, so the measurement needs no fixtures of ours: read
-`compat.tsv` from both pins' module caches and compare the parse verdicts, then feed the
-gained statements to the analyzer through a YAML case with a catalog. A shape the parser
-refuses needs the engine to settle whether it is a loss — a probe that only asks the
-parser will report a faithful narrowing as a regression.
+`compat.tsv` from the pinned pin's module cache — the previous pin does not ship one —
+feed each statement to both pins' parsers and compare the verdicts, then feed the gained
+statements to the analyzer through a YAML case with a catalog. A shape the parser refuses
+needs the engine to settle whether it is a loss — a probe that only asks the parser will
+report a faithful narrowing as a regression.

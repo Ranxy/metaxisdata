@@ -67,6 +67,14 @@ func TestParseNamespace(t *testing.T) {
 			wantDB:    "testdb",
 		},
 		{
+			// A MySQL connection whose URL names the Node driver's protocol.
+			name:      "mysql2",
+			namespace: "mysql2://myhost:3306/mydb",
+			wantHost:  "myhost",
+			wantPort:  "3306",
+			wantDB:    "mydb",
+		},
+		{
 			name:      "no port",
 			namespace: "postgres://myhost/mydb",
 			wantHost:  "myhost",
@@ -549,6 +557,7 @@ func TestInferDatasetType(t *testing.T) {
 		{"postgres://host:5432/db", "database"},
 		{"postgresql://host:5432/db", "database"},
 		{"mysql://host:3306/db", "database"},
+		{"mysql2://host:3306/db", "database"},
 		{"snowflake://account/db", "database"},
 		{"oracle://host:1521/db", "database"},
 		{"mssql://host:1433/db", "database"},

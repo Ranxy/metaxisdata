@@ -24,6 +24,11 @@ function instanceId(name: string): string {
   return name.split("/").pop() ?? name;
 }
 
+// The load in flight for each store. fetch() hands that same promise to every
+// caller that arrives while it runs, so a caller waiting on it reads a loaded
+// cache instead of the empty list a second ListInstances would have replaced.
+const loadsInFlight = new WeakMap<object, Promise<void>>();
+
 /**
  * Shared cache of the workspace instances.
  *
@@ -64,14 +69,31 @@ export const useInstanceStore = defineStore("instance", {
 
   actions: {
     async fetch(force = false) {
-      if (this.loading || (this.loaded && !force)) {
+      const inFlight = loadsInFlight.get(this);
+      if (inFlight) {
+        // A caller that arrives mid-load reads the cache the moment fetch()
+        // resolves, so it waits for the load rather than being handed the empty
+        // list. A forced refresh waits too, then re-reads below: the earlier
+        // read's failure is not its error to report.
+        if (force) {
+          await inFlight.catch(() => undefined);
+        } else {
+          await inFlight;
+        }
+      }
+      if (this.loaded && !force) {
         return;
       }
       this.loading = true;
-      try {
-        this.instances = await listAllInstances({ showDeleted: true });
+      const load = listAllInstances({ showDeleted: true }).then((instances) => {
+        this.instances = instances;
         this.loaded = true;
+      });
+      loadsInFlight.set(this, load);
+      try {
+        await load;
       } finally {
+        loadsInFlight.delete(this);
         this.loading = false;
       }
     },

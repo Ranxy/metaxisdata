@@ -1,8 +1,12 @@
 import { create } from "@bufbuild/protobuf";
+import { flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { State } from "@/types/proto-es/v1/common_pb";
-import { InstanceSchema } from "@/types/proto-es/v1/instance_service_pb";
+import {
+  type Instance,
+  InstanceSchema,
+} from "@/types/proto-es/v1/instance_service_pb";
 import { useInstanceStore } from "./instance";
 
 const mocks = vi.hoisted(() => ({
@@ -54,6 +58,34 @@ describe("instance store", () => {
     expect(mocks.listAllInstances).toHaveBeenCalledTimes(1);
     expect(mocks.listAllInstances).toHaveBeenCalledWith({ showDeleted: true });
     expect(store.instances).toHaveLength(3);
+  });
+
+  it("makes a caller that arrives mid-load wait for that load", async () => {
+    const store = useInstanceStore();
+    let land!: (instances: Instance[]) => void;
+    mocks.listAllInstances.mockReturnValue(
+      new Promise<Instance[]>((resolve) => {
+        land = resolve;
+      })
+    );
+
+    const started = store.fetch();
+    let waiterReturned = false;
+    const waited = store.ensureLoaded().then(() => {
+      waiterReturned = true;
+    });
+
+    // Both callers are parked on the one request in flight: the waiter cannot
+    // return before the cache it was promised is there.
+    await flushPromises();
+    expect(waiterReturned).toBe(false);
+    expect(mocks.listAllInstances).toHaveBeenCalledTimes(1);
+
+    land(ESTATE);
+    await Promise.all([started, waited]);
+
+    expect(store.loaded).toBe(true);
+    expect(store.byName("instances/prod")).toBeDefined();
   });
 
   it("refetches when asked to force", async () => {

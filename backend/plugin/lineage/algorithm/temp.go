@@ -192,13 +192,18 @@ func FlattenTempSources(sp *scope.Scope, ref scope.ColumnRef, relation *scope.Ta
 		combinedTransform := model.CombineTransformations(edge.Transformation, transform)
 		nested, ok := sp.FindRelation(scope.RelationKeyOf(edge.Source.Table))
 		if ok && (nested.IsCTE || nested.IsSubquery) {
-			nestedRef := scope.ColumnRef{Schema: edge.Source.Table.Schema, Table: edge.Source.Table.Name, Column: edge.Source.Name}
+			nestedRef := scope.ColumnRef{Schema: scope.RelationKeyOf(edge.Source.Table).Qualifier, Table: edge.Source.Table.Name, Column: edge.Source.Name}
 			out = append(out, FlattenTempSources(sp, nestedRef, nested, combinedTransform)...)
 			continue
 		}
 		out = append(out, scope.ColumnSource{
 			Ref: scope.ColumnRef{
-				Schema:   edge.Source.Table.Schema,
+				// The qualifier is the one the edge recorded, which is the identifier's
+				// database for a MySQL-family or ClickHouse statement and its schema for
+				// PostgreSQL. Reading only Schema dropped every database-qualified source,
+				// and a `db.orders` then bound in the registry as the other database's
+				// `orders`.
+				Schema:   scope.RelationKeyOf(edge.Source.Table).Qualifier,
 				Table:    edge.Source.Table.Name,
 				Column:   edge.Source.Name,
 				Resolved: true,

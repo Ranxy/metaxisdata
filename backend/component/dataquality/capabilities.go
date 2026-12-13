@@ -454,9 +454,11 @@ var dorisTypeCapabilities = map[string]columnCapabilities{
 // length. A type this build does not know gets no operators at all, because a
 // wrong guess fails the whole statement.
 //
-// SimpleAggregateFunction(<fn>, <T>) never reaches this switch: clickhouseUnwrapType
-// reduces it to <T>, whose case then decides, because the server answers those
-// operators on the wrapped value. AggregateFunction(<fn>, <T>) is listed below as
+// A SimpleAggregateFunction(<fn>, <T>) whose second argument this build can read
+// never reaches this switch: clickhouseUnwrapType reduces it to <T>, whose case then
+// decides, because the server answers those operators on the wrapped value. A spelling
+// it cannot read keeps the wrapper as the base name, so it lands in the default below
+// and gets no operators instead of a guess. AggregateFunction(<fn>, <T>) is listed as
 // its own case: it keeps an aggregate state and is not comparable.
 func clickhouseStringCapabilities(raw string) columnCapabilities {
 	switch columnTypeBaseName(clickhouseUnwrapType(raw)) {

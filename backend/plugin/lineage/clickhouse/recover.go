@@ -71,10 +71,11 @@ type recoveryRule struct {
 	note func(*Analyzer)
 }
 
-// recoveryRules are tried in order, and the first one whose rewrite parses wins. Their
-// order follows the server's own statement grammar so a statement that needs two of them
-// (a refreshable materialized view also carrying a definer) is reached by the last of the
-// rules it needs.
+// recoveryRules are applied together, not one at a time: every rule that recognizes its
+// span contributes to one rewrite, and the blanked spans are disjoint clauses of one
+// statement header. A statement that needs two of them — a refreshable materialized view
+// that also carries a definer, or the typed list the server writes in front of a bare one
+// — is reached by the union of the rules it needs, not by whichever rule matched last.
 var recoveryRules = []recoveryRule{
 	// `CREATE MATERIALIZED VIEW … REFRESH EVERY 1 MINUTE …` — the refreshable form, which
 	// the server has written since 24.x. The clause decides when the view recomputes and
@@ -182,6 +183,13 @@ var recoveryRules = []recoveryRule{
 	// type, so the engine's form is refused. It renames the body by position, so its names
 	// are read out of the blanked span and carried on the analyzer: dropping them would
 	// put every column of the view under the body's own name.
+	//
+	// A group the grammar does read is stepped over rather than taken as the end of the
+	// search. The server stores a bare list behind the typed list it generates itself —
+	// `CREATE VIEW v (`a` UInt64, `b` UInt64) (a, b) AS SELECT x AS a, y AS b …`, measured
+	// on 26.3.77.6 — so the bare list is not the first parenthesis in a synced definition.
+	// Stopping at the typed one left the whole definition unreadable, and every view
+	// created with a bare list had no lineage after a sync.
 	{
 		apply: func(a *Analyzer, tokens []nodes.Token) ([][2]int, bool) {
 			view, ok := viewKeywordPosition(tokens)
@@ -191,14 +199,19 @@ var recoveryRules = []recoveryRule{
 			for i := view + 1; i < len(tokens); i++ {
 				switch raw := tokens[i].Raw; {
 				case raw == "(":
-					names, end, ok := bareNameList(tokens, i)
+					if names, end, ok := bareNameList(tokens, i); ok {
+						a.recoveredViewColumns = names
+						return [][2]int{{tokens[i].Pos, tokens[end].End}}, true
+					}
+					end, ok := parenGroupEnd(tokens, i)
 					if !ok {
 						return nil, false
 					}
-					a.recoveredViewColumns = names
-					return [][2]int{{tokens[i].Pos, tokens[end].End}}, true
+					i = end
 				case strings.EqualFold(raw, "AS"), strings.EqualFold(raw, "TO"), strings.EqualFold(raw, "ENGINE"):
 					return nil, false
+				default:
+					// Any other token is a name or a value the header may hold.
 				}
 			}
 			return nil, false
@@ -245,6 +258,42 @@ var recoveryRules = []recoveryRule{
 			}
 			a.recoveredInsert = target
 			return [][2]int{{tokens[insert].Pos, tokens[queryStart].Pos}}, true
+		},
+	},
+	// `WITH c(c1, c2) AS (SELECT …)` — a CTE whose list renames the columns its body
+	// exposes. The grammar reads a CTE definition as `name AS (…)`, so the list is blanked
+	// and its names travel on the analyzer: they are the names a reference to the CTE
+	// uses, and dropping them would leave every such reference unresolved. Measured on
+	// 26.3.77.6: the server accepts the plain query and reports the columns `a` and `b`
+	// for `WITH c(a, b) AS (SELECT x, y FROM t) SELECT * FROM c`.
+	{
+		apply: func(a *Analyzer, tokens []nodes.Token) ([][2]int, bool) {
+			var spans [][2]int
+			for i := 1; i+1 < len(tokens); i++ {
+				if !isNameToken(tokens[i]) || tokens[i+1].Raw != "(" {
+					continue
+				}
+				// Only a name in a WITH list can carry this list, which keeps a function
+				// call in a select list from being taken for one.
+				previous := tokens[i-1].Raw
+				if !strings.EqualFold(previous, "WITH") && !strings.EqualFold(previous, "RECURSIVE") && previous != "," {
+					continue
+				}
+				names, end, ok := bareNameList(tokens, i+1)
+				if !ok || end+2 >= len(tokens) {
+					continue
+				}
+				// The group names a CTE's columns only when the definition's `AS (` follows.
+				if !strings.EqualFold(tokens[end+1].Raw, "AS") || tokens[end+2].Raw != "(" {
+					continue
+				}
+				if a.recoveredCTEColumns == nil {
+					a.recoveredCTEColumns = make(map[string][]string)
+				}
+				a.recoveredCTEColumns[tokens[i].Val] = names
+				spans = append(spans, [2]int{tokens[i+1].Pos, tokens[end].End})
+			}
+			return spans, len(spans) > 0
 		},
 	},
 	// `FROM db.pv(threshold = 5)` — a parameterized view behind a database qualifier. The
@@ -348,20 +397,27 @@ func (e enders) has(raw string) bool {
 }
 
 // clauseSpanFrom returns the byte span of the clause that starts at the given token index.
+//
+// The ender test runs before the grouping is counted. A clause is ended by the token that
+// opens the next one, and a column list opens with the `(` it is ended by: counting the
+// parenthesis first made that ender unreachable, so
+// `CREATE MATERIALIZED VIEW mv REFRESH EVERY 1 MINUTE (`id` UInt64) ENGINE = …` — the text
+// the server stores — blanked the column list along with the refresh clause and mapped the
+// body's columns under the names the body's text implies instead of the ones the view has.
 func clauseSpanFrom(tokens []nodes.Token, start int, stop enders) ([2]int, string, bool) {
 	depth := 0
 	for i := start; i < len(tokens); i++ {
 		token := tokens[i]
+		if i > start && depth == 0 && stop.has(token.Raw) {
+			return [2]int{tokens[start].Pos, token.Pos}, clauseText(tokens[start:], token.Pos), true
+		}
 		switch token.Raw {
 		case "(":
 			depth++
 		case ")":
 			depth--
 		default:
-			// `SQL SECURITY` is two tokens; the ender list names the first of them.
-			if i > start && depth == 0 && stop.has(token.Raw) {
-				return [2]int{tokens[start].Pos, token.Pos}, clauseText(tokens[start:], token.Pos), true
-			}
+			// A keyword or a value; the ender test already answered for the clause enders.
 		}
 		if depth < 0 {
 			return [2]int{}, "", false
@@ -510,6 +566,26 @@ func bareNameList(tokens []nodes.Token, open int) ([]string, int, bool) {
 		}
 	}
 	return nil, 0, false
+}
+
+// parenGroupEnd returns the index of the parenthesis that closes the group opening at
+// open, so a rule that is looking for one kind of list can step over another.
+func parenGroupEnd(tokens []nodes.Token, open int) (int, bool) {
+	depth := 0
+	for i := open; i < len(tokens); i++ {
+		switch tokens[i].Raw {
+		case "(":
+			depth++
+		case ")":
+			depth--
+			if depth == 0 {
+				return i, true
+			}
+		default:
+			// A name or a value inside the group.
+		}
+	}
+	return 0, false
 }
 
 // qualifiedTablePosition reports whether tokens[i] begins a qualified name that is followed
