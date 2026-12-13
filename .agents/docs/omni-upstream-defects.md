@@ -425,6 +425,7 @@ grammar names.
   is accepted by the server, which renames the body's output columns by position, while
   `clickhouse/parser` answers `expected identifier, got ","` — its column-definition rule always
   expects a type. The dialect recovers the bare form by blanking the list and applying its names
-  by position (see [omni-grammar-support.md](omni-grammar-support.md)); the stored form the server
-  writes back carries both lists (`(a UInt64, b Int64) (a, b)`), which the same rewrite reduces to
-  the typed list the grammar reads.
+  by position (see [omni-grammar-support.md](omni-grammar-support.md)). The stored form the server
+  writes back carries both lists — `(a UInt64, b Int64) (a, b)` — so the rewrite steps over the
+  typed list, blanks the bare one, and leaves the grammar-readable list behind; a rewrite that
+  stopped at the first `(` would leave the definition unparsable and the view without lineage.
