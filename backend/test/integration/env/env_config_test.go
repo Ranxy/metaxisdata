@@ -22,6 +22,8 @@ func TestValidateIntegrationEnv(t *testing.T) {
 		integrationStarRocksPortEnv,
 		integrationDorisHostEnv,
 		integrationDorisPortEnv,
+		integrationClickHouseHostEnv,
+		integrationClickHousePortEnv,
 	}
 	unset := func(t *testing.T) {
 		t.Helper()
@@ -85,6 +87,13 @@ func TestValidateIntegrationEnv(t *testing.T) {
 		unset(t)
 		t.Setenv(integrationDorisHostEnv, "127.0.0.1")
 		require.ErrorContains(t, ValidateIntegrationEnv(), integrationDorisPortEnv)
+		require.True(t, ExternalServicesConfigured())
+	})
+
+	t.Run("ClickHouse partial configuration fails fast", func(t *testing.T) {
+		unset(t)
+		t.Setenv(integrationClickHouseHostEnv, "127.0.0.1")
+		require.ErrorContains(t, ValidateIntegrationEnv(), integrationClickHousePortEnv)
 		require.True(t, ExternalServicesConfigured())
 	})
 
