@@ -85,11 +85,32 @@ cases:
     text: SELECT (?) AS half
     canonical: SELECT ( ? ) AS half
 
+  # The other side of that rule: after SELECT the dot is its own token and `5` is a number, so
+  # each is rewritten on its own and the stored text is `SELECT .? AS half` — a statement
+  # ClickHouse itself rejects. Every byte of it was tokenized, and Sanitize refuses what its
+  # lexer cannot walk, not what the engine would refuse; analysis is what keeps such a row
+  # out, since the placeholder becomes a string and `.'?'` is a syntax error there.
+  - name: a leading dot decimal after a keyword in clickhouse
+    engine: clickhouse
+    sql: SELECT .5 AS half
+    text: SELECT .? AS half
+    canonical: SELECT . ? AS half
+    analyzable: SELECT .'?' AS half
+
   # ClickHouse spells a raw string `$tag$…$tag$` — the same shape PostgreSQL calls a
   # dollar-quoted string, but the MySQL lexer reads the `$`-led run as one identifier and
   # would leave the literal in the stored text.
   - name: a raw string in clickhouse
     engine: clickhouse
     sql: SELECT $tag$body$tag$ AS s
+    text: SELECT ? AS s
+    canonical: SELECT ? AS s
+
+  # The untagged spelling is a raw string too — the tag between the `$$`s is empty — so the
+  # quote in its body is not a string boundary. PostgreSQL reads the same spelling as its own
+  # dollar-quoted string, so this statement is one row under both lexers.
+  - name: an untagged raw string in clickhouse
+    engine: clickhouse
+    sql: SELECT $$a 'quoted' body$$ AS s
     text: SELECT ? AS s
     canonical: SELECT ? AS s

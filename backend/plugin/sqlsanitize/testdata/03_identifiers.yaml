@@ -2,14 +2,17 @@ name: Identifiers
 # N3. Identifiers and keywords are copied verbatim — quotes and case included — and only the
 # spacing around them is the canonical form's business.
 cases:
-  - name: a backtick identifier in the mysql family
-    engine: [mysql, starrocks, doris]
+  # A backtick quotes a name in the MySQL family, StarRocks, Doris and ClickHouse: one token
+  # in each, so the rules copy the name through. PostgreSQL's lexer has no such token, so
+  # `a backtick is not an identifier in postgres` below pins what that leaves.
+  - name: a backtick identifier
+    engine: [mysql, starrocks, doris, clickhouse]
     sql: SELECT `odd name` FROM t
     text: SELECT `odd name` FROM t
     canonical: SELECT `odd name` FROM t
 
   - name: a backtick identifier holding the placeholder character
-    engine: [mysql, starrocks, doris]
+    engine: [mysql, starrocks, doris, clickhouse]
     sql: SELECT `wei?rd` FROM t
     text: SELECT `wei?rd` FROM t
     canonical: SELECT `wei?rd` FROM t
@@ -49,7 +52,7 @@ cases:
     canonical: SELECT ` wei ? rd ` FROM t
 
   - name: keywords used as a quoted identifier
-    engine: [mysql, starrocks, doris]
+    engine: [mysql, starrocks, doris, clickhouse]
     sql: SELECT `select`, `from` FROM t
     text: SELECT `select`, `from` FROM t
     canonical: SELECT `select` , `from` FROM t
