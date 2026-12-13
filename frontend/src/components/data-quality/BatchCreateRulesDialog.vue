@@ -514,9 +514,11 @@ function reset() {
  * Resolve each row's target engine from the instance cache so the config form
  * hides the options that engine refuses — a percentile aggregate on a
  * ClickHouse target, for one. A suggestion's target carries no path snapshot, so
- * the instance is the GUID's first segment. A row whose engine stays unknown
- * keeps every option: the server remains the authority on the save, and a failed
- * load must not narrow the editor.
+ * the instance is the GUID's first segment. The store waits for a load the page
+ * already started instead of handing back the empty cache, so a dialog opened
+ * mid-load still resolves every row. A row whose engine stays unknown keeps every
+ * option: the server remains the authority on the save, and a failed load must
+ * not narrow the editor.
  */
 async function loadRowEngines() {
   try {

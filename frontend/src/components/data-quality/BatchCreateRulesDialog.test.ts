@@ -40,6 +40,7 @@ const mocks = vi.hoisted(() => ({
   batchCreateQualityRules: vi.fn(),
   getQualityTarget: vi.fn(),
   listAllMetadata: vi.fn(),
+  listAllInstances: vi.fn(),
 }));
 
 vi.mock("@/api/data-quality", () => ({
@@ -49,6 +50,15 @@ vi.mock("@/api/data-quality", () => ({
 
 vi.mock("@/api/database", () => ({
   listAllMetadata: mocks.listAllMetadata,
+}));
+
+vi.mock("@/api/instance", () => ({
+  listAllInstances: mocks.listAllInstances,
+  createInstance: vi.fn(),
+  updateInstance: vi.fn(),
+  deleteInstance: vi.fn(),
+  undeleteInstance: vi.fn(),
+  syncInstance: vi.fn(),
 }));
 
 const TABLE = "inst1;db1;public;orders";
@@ -109,16 +119,24 @@ async function mountDialog(
     draftSuggestion(DRAFT_ONE, "Orders should have rows"),
     draftSuggestion(DRAFT_TWO, "Orders must stay fresh"),
   ],
-  instances: Instance[] = []
+  instances: Instance[] = [],
+  pendingLoad?: Promise<Instance[]>
 ) {
   const pinia = createPinia();
   setActivePinia(pinia);
   useAuthStore().user = create(UserSchema, { permissions: [] });
-  // A loaded cache keeps the engine lookup off the network: the dialog reads it
-  // to resolve each row's target engine.
   const instanceStore = useInstanceStore();
-  instanceStore.instances = instances;
-  instanceStore.loaded = true;
+  if (pendingLoad) {
+    // DataQualitySuggestionsPage starts this load on mount; the dialog opens
+    // while it is still in flight.
+    mocks.listAllInstances.mockReturnValue(pendingLoad);
+    void instanceStore.fetch();
+  } else {
+    // A loaded cache keeps the engine lookup off the network: the dialog reads
+    // it to resolve each row's target engine.
+    instanceStore.instances = instances;
+    instanceStore.loaded = true;
+  }
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -167,6 +185,9 @@ describe("BatchCreateRulesDialog", () => {
     localStorage.clear();
     vi.clearAllMocks();
     document.body.innerHTML = "";
+    // The loaded-cache path never asks for the estate; a fetch that slips
+    // through lands on an empty estate rather than an undefined response.
+    mocks.listAllInstances.mockResolvedValue([]);
     mocks.listAllMetadata.mockResolvedValue([
       {
         guid: `${TABLE};id`,
@@ -409,6 +430,44 @@ describe("BatchCreateRulesDialog", () => {
         .findAllComponents(RuleConfigForm)
         .map((form) => form.props("engine"))
     ).toEqual([Engine.POSTGRES, Engine.CLICKHOUSE]);
+    wrapper.unmount();
+  });
+
+  it("resolves each row's engine when the page's instance load was still in flight", async () => {
+    let land!: (instances: Instance[]) => void;
+    const pendingLoad = new Promise<Instance[]>((resolve) => {
+      land = resolve;
+    });
+    const wrapper = await mountDialog(
+      [draftSuggestion(DRAFT_ONE, "Events must stay fresh", CH_TABLE)],
+      [],
+      pendingLoad
+    );
+    await flushPromises();
+
+    land([
+      create(InstanceSchema, {
+        name: "instances/inst2",
+        engine: Engine.CLICKHOUSE,
+      }),
+    ]);
+    await flushPromises();
+
+    for (const button of document.body.querySelectorAll<HTMLElement>(
+      '[role="dialog"] button[aria-expanded="false"]'
+    )) {
+      button.click();
+    }
+    await flushPromises();
+
+    // The dialog joined the page's load instead of reading the empty cache it
+    // found, so the ClickHouse row never offers a percentile aggregate.
+    expect(mocks.listAllInstances).toHaveBeenCalledTimes(1);
+    expect(
+      wrapper
+        .findAllComponents(RuleConfigForm)
+        .map((form) => form.props("engine"))
+    ).toEqual([Engine.CLICKHOUSE]);
     wrapper.unmount();
   });
 });
