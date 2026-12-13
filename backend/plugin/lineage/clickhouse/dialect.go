@@ -144,7 +144,20 @@ func NewAnalyzer(ctx context.Context, sql string, provide catalog.Provide) *Anal
 func (a *Analyzer) AnalyzeRelations() ([]model.ColumnRelation, error) {
 	statements, err := nodes.Parse(a.sql)
 	if err != nil {
-		return nil, errors.Wrap(err, "failed to parse ClickHouse SQL")
+		// The application-SQL path stores a statement with every literal replaced by `?`,
+		// and hands the analyzer that text. ClickHouse's own parameters are
+		// `{name:Type}` and its grammar refuses a bare `?` where an expression belongs, so
+		// a stored statement containing any literal would otherwise be unanalyzable. The
+		// retry respells each placeholder into a constant; it reports no gap, because it
+		// only respells a token.
+		if respelt, ok := a.respellPlaceholders(); ok {
+			if retried, retryErr := nodes.Parse(respelt); retryErr == nil {
+				statements, err = retried, nil
+			}
+		}
+		if err != nil {
+			return nil, errors.Wrap(err, "failed to parse ClickHouse SQL")
+		}
 	}
 	if len(statements) != 1 {
 		return nil, errors.Errorf("expected exactly 1 statement, got %d", len(statements))
@@ -222,6 +235,34 @@ func (a *Analyzer) currentScope() *scope.Scope {
 		return nil
 	}
 	return a.scopeStack[len(a.scopeStack)-1]
+}
+
+// respellPlaceholders rewrites each `?` placeholder into a one-byte literal and reports
+// whether it found any.
+//
+// One byte replaces one byte, so every offset still names the text the statement holds and
+// the expression text this analysis reads is the statement's own. Only token positions the
+// lexer reports as `?` are touched, so a question mark inside a string literal is left
+// alone.
+func (a *Analyzer) respellPlaceholders() (string, bool) {
+	tokens, err := nodes.Tokenize(a.sql)
+	if err != nil {
+		return "", false
+	}
+	var respelt []byte
+	for _, token := range tokens {
+		if token.Type != nodes.TokQuestion || token.End-token.Pos != 1 {
+			continue
+		}
+		if respelt == nil {
+			respelt = []byte(a.sql)
+		}
+		respelt[token.Pos] = '0'
+	}
+	if respelt == nil {
+		return "", false
+	}
+	return string(respelt), true
 }
 
 // ---------------------------------------------------------------------------

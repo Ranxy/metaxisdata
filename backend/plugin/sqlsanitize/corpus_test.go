@@ -62,6 +62,7 @@ func TestSanitizedStatementsKeepTheirLineage(t *testing.T) {
 		"postgresql": storepb.Engine_POSTGRES,
 		"starrocks":  storepb.Engine_STARROCKS,
 		"mssql":      storepb.Engine_MSSQL,
+		"clickhouse": storepb.Engine_CLICKHOUSE,
 	}
 
 	var (

@@ -149,6 +149,19 @@ func isPlainColumnRef(expr nodes.Node) bool {
 	return ok
 }
 
+// isBareIdentifierPath reports whether the expression is nothing but a dotted name: an
+// identifier, or a path built from one. ClickHouse delivers `o.id` and `t.a.b` as nested
+// tuple accesses, so a qualified column copy arrives in the same shape a computed
+// expression would; the caller uses the extracted references to tell them apart.
+func isBareIdentifierPath(expr nodes.Node) bool {
+	switch unwrapParens(expr).(type) {
+	case *nodes.IdentExpr, *nodes.TupleAccessExpr:
+		return true
+	default:
+		return false
+	}
+}
+
 // isExpressionDerived reports whether the expression computes its value rather than
 // copying a column. A derived output column records a transformation; a copied one
 // is a direct edge.

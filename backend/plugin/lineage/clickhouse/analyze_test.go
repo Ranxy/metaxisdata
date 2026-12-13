@@ -143,8 +143,8 @@ func TestQueryEdges(t *testing.T) {
 			name: "a join reads both sides and its condition decides rows",
 			sql:  "SELECT o.id, u.name FROM orders o JOIN users u ON o.uid = u.id",
 			want: []string{
-				"orders.id -> __result__.id [PROJECT]",
-				"users.name -> __result__.name [PROJECT]",
+				"orders.id -> __result__.id []",
+				"users.name -> __result__.name []",
 				"orders.uid -> __result__.__rows__ [JOIN]",
 				"users.id -> __result__.__rows__ [JOIN]",
 			},
@@ -221,20 +221,20 @@ func TestDottedReferenceDisambiguation(t *testing.T) {
 
 	t.Run("a qualifier that names a relation is a column", func(t *testing.T) {
 		t.Parallel()
-		require.Equal(t, []string{"orders.id -> __result__.id [PROJECT]"},
+		require.Equal(t, []string{"orders.id -> __result__.id []"},
 			edgeSet(t, "SELECT o.id FROM orders o", nil))
 	})
 
 	t.Run("a database and a table qualify the column", func(t *testing.T) {
 		t.Parallel()
-		require.Equal(t, []string{"db.orders.id -> __result__.id [PROJECT]"},
+		require.Equal(t, []string{"db.orders.id -> __result__.id []"},
 			edgeSet(t, "SELECT db.orders.id FROM db.orders", nil))
 	})
 
 	t.Run("an unqualified path is a tuple member", func(t *testing.T) {
 		t.Parallel()
 		// `t` is a column of a tuple type, not a relation, so `t.a.b` reads column t.
-		require.Equal(t, []string{"orders.t -> __result__.b [PROJECT]"},
+		require.Equal(t, []string{"orders.t -> __result__.b []"},
 			edgeSet(t, "SELECT t.a.b FROM orders", nil))
 	})
 }

@@ -544,6 +544,12 @@ func (a *Analyzer) outputColumnFor(expr nodes.Node, alias string, aliased bool, 
 	}
 	sources := a.extractColumns(expr, sp)
 	derived := isExpressionDerived(expr)
+	// A dotted path that resolves to exactly one column is a copy of it: `o.id` copies
+	// column id, and `t.a.b` copies column t's member. Arriving as a tuple access makes it
+	// look computed, so the shape alone cannot decide it.
+	if derived && isBareIdentifierPath(expr) && len(sources) == 1 {
+		derived = false
+	}
 
 	// A table-wide aggregate such as count() depends on the rows of every relation in
 	// scope even though it names no column. Any other source-less expression (a
