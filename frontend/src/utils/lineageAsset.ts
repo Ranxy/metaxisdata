@@ -1,5 +1,7 @@
 import type { ExternalDatasetInfo } from "@/types/proto-es/v1/lineage_service_pb";
 
+import { MANUAL_SQL_GUID_PREFIX } from "./guid";
+
 /**
  * How a lineage object is named: the scope it lives in, its own name, and the
  * path in between.
@@ -24,6 +26,28 @@ export const LINEAGE_SCOPE_COUNT = 6;
 /** Whether a GUID names a dataset outside every managed instance. */
 export function isExternalGuid(guid: string): boolean {
   return guid.startsWith(EXTERNAL_PREFIX);
+}
+
+/**
+ * The marker the server gives the file a data-loading statement reads — a
+ * `LOAD DATA`, a `COPY`. It is a source of edges, not an object of the catalog: no
+ * metadata row describes it, so nothing can be opened for it.
+ */
+export const FILE_SOURCE_NAME = "__file__";
+
+/** Whether a GUID names a file source rather than an object of the catalog. */
+export function isFileSourceGuid(guid: string): boolean {
+  const segments = guidSegments(guid);
+  return segments[segments.length - 1] === FILE_SOURCE_NAME;
+}
+
+/** The GUID's segments with the trailing empty ones dropped. */
+function guidSegments(guid: string): string[] {
+  const segments = guid.split(";");
+  while (segments.length > 0 && segments[segments.length - 1] === "") {
+    segments.pop();
+  }
+  return segments;
 }
 
 export interface LineageAssetView {
@@ -67,16 +91,22 @@ export function lineageAssetView(
 
   // A trailing empty segment carries no name — `instance;db;` is the database
   // `db`, not an unnamed object under it.
-  const segments = guid.split(";");
-  while (segments.length > 0 && segments[segments.length - 1] === "") {
-    segments.pop();
-  }
+  const segments = guidSegments(guid);
+  const ownSegment = segments[segments.length - 1] ?? "";
+  const isFileSource = ownSegment === FILE_SOURCE_NAME;
 
   const scopeKey = segments[0] ?? "";
-  const name =
-    nameOverride ||
-    (segments.length <= 1 ? scopeKey : segments[segments.length - 1]);
-  const qualifier = segments.slice(1, -1).filter(Boolean).join(".");
+  // A manual SQL entry's mirrored object is named after the entry with a prefix the
+  // server chose; the reader knows the entry by its name, not by the prefix.
+  const ownName = ownSegment.startsWith(MANUAL_SQL_GUID_PREFIX)
+    ? ownSegment.slice(MANUAL_SQL_GUID_PREFIX.length)
+    : ownSegment;
+  const name = nameOverride || (segments.length <= 1 ? scopeKey : ownName);
+  // A file source is not in the database its GUID mentions: the marker stands for a
+  // statement's input, so the path between the scope and it is empty.
+  const qualifier = isFileSource
+    ? ""
+    : segments.slice(1, -1).filter(Boolean).join(".");
   const scopeLabel = scopeTitles.get(scopeKey) || scopeKey;
 
   return {

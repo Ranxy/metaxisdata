@@ -2513,6 +2513,8 @@
     "fieldTrailHint": "The flow of the selected field across the nodes drawn here.",
     "fieldTrailRelationCount": "{count} relation | {count} relations",
     "fieldTrailTruncated": "The trail is longer than this view walks; expand the graph to follow it further.",
+    "fileSource": "File source",
+    "fileSourceName": "Input file",
     "filterOriginHint": "Click a source to show or hide its edges.",
     "fitView": "Fit View",
     "hideFields": "Hide fields",

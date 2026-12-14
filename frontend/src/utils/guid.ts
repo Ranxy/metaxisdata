@@ -51,6 +51,29 @@ export function parentGuid(guid: string): string {
   return separator < 0 ? "" : guid.slice(0, separator);
 }
 
+/** The prefix the server gives a manual SQL entry's mirrored object in a GUID. */
+export const MANUAL_SQL_GUID_PREFIX = "__manual_sql__/";
+
+/**
+ * The manual SQL entry a mirrored GUID stands for, named as
+ * `instances/{instance}/databases/{database}/manualSqls/{id}`, or null when the
+ * GUID names another object. The resource name is built from the instance, the
+ * database and the id, so the entry's display name never enters it.
+ */
+export function manualSqlResourceName(guid: string): string | null {
+  const segments = guid.split(";");
+  const own = segments[segments.length - 1] ?? "";
+  if (!own.startsWith(MANUAL_SQL_GUID_PREFIX)) {
+    return null;
+  }
+  const [instance, database] = segments;
+  const id = own.slice(MANUAL_SQL_GUID_PREFIX.length);
+  if (!instance || !database || !id) {
+    return null;
+  }
+  return `instances/${instance}/databases/${database}/manualSqls/${id}`;
+}
+
 /**
  * Reverses `EscapeGUIDPart`: the separator first, then the escape character, so
  * a name written as `a%3Bb` comes back as `a;b` and a literal `%3B` survives.

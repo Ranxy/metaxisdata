@@ -211,7 +211,7 @@
           <Button
             variant="outline"
             size="sm"
-            :disabled="summary.isExternal"
+            :disabled="!definitionReadable"
             @click="emit('open-schema', summary.guid)"
           >
             <Code class="mr-1 size-3.5" />
@@ -235,7 +235,7 @@
           <Button
             variant="outline"
             size="sm"
-            :disabled="summary.isExternal"
+            :disabled="!definitionReadable"
             @click="emit('open-metadata')"
           >
             {{ t("openlineage.openMetadata") }}
@@ -317,6 +317,11 @@ export interface NodeDetailSummary {
   scopeLabel: string;
   scopeColor: string;
   isExternal: boolean;
+  /**
+   * Whether the object is the file a data-loading statement reads. It has no row in
+   * the metadata registry, so neither its definition nor its metadata page exists.
+   */
+  isFileSource: boolean;
   metaTypeLabel: string;
   upstreamCount: number;
   downstreamCount: number;
@@ -382,6 +387,15 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+
+/**
+ * Whether the panel can open the object at all. A dataset outside every instance
+ * and a file source both sit outside the metadata registry, so the two buttons that
+ * open it would navigate to a page that cannot resolve.
+ */
+const definitionReadable = computed(
+  () => !props.summary?.isExternal && !props.summary?.isFileSource
+);
 
 const trailSides = computed(() => {
   const trail = props.fieldTrail;

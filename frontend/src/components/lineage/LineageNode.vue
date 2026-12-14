@@ -34,7 +34,11 @@
           <component
             :is="nodeIcon"
             class="size-3.5 shrink-0"
-            :class="isExternal ? 'text-warning' : 'text-muted-foreground'"
+            :class="
+              isExternal || isFileSource
+                ? 'text-warning'
+                : 'text-muted-foreground'
+            "
           />
         </div>
 
@@ -88,7 +92,7 @@
           class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t py-1.5 pl-2.5 pr-2"
         >
           <button
-            v-if="!data.upstreamExpanded"
+            v-if="canExpandUpstream && !data.upstreamExpanded"
             class="inline-flex min-h-6 cursor-pointer items-center rounded px-1.5 py-0.5 text-[11px] text-primary transition-colors hover:bg-accent hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             @click.stop="$emit('expand', data.guid, 'upstream')"
           >
@@ -145,7 +149,7 @@
               </ContextMenuLabel>
               <ContextMenuSeparator />
               <ContextMenuItem
-                :disabled="data.kind === 'external'"
+                :disabled="!canViewSchema"
                 @select="$emit('view-schema', data.guid)"
               >
                 <Code class="size-3.5 text-muted-foreground" />
@@ -199,7 +203,7 @@
       </ContextMenuLabel>
       <ContextMenuSeparator />
       <ContextMenuItem
-        :disabled="data.kind === 'external'"
+        :disabled="!canViewSchema"
         @select="$emit('view-schema', data.guid)"
       >
         <Code class="size-3.5 text-muted-foreground" />
@@ -207,7 +211,7 @@
       </ContextMenuItem>
       <ContextMenuSeparator />
       <ContextMenuItem
-        v-if="!data.upstreamExpanded"
+        v-if="canExpandUpstream && !data.upstreamExpanded"
         @select="$emit('expand', data.guid, 'upstream')"
       >
         <ArrowUp class="size-3.5 text-muted-foreground" />
@@ -236,6 +240,7 @@ import {
   CloudIcon,
   Code,
   Columns3,
+  FileIcon,
   TableIcon,
   ViewIcon,
 } from "lucide-vue-next";
@@ -252,8 +257,11 @@ import {
 } from "@/components/ui/context-menu";
 import type { LineageDirection } from "@/lib/lineageGraph";
 
-/** What the node's icon shows; a dataset outside every instance is `external`. */
-export type LineageNodeKind = "table" | "view" | "external";
+/**
+ * What the node's icon shows: a dataset outside every instance is `external`, and a
+ * file a data-loading statement reads is `file`.
+ */
+export type LineageNodeKind = "table" | "view" | "external" | "file";
 
 export interface LineageNodeData {
   guid: string;
@@ -344,6 +352,15 @@ function canExpandColumn(column: string, direction: LineageDirection): boolean {
 
 const isExternal = computed(() => props.data.kind === "external");
 
+/** A file source is a starting point of the graph, not an object of the catalog. */
+const isFileSource = computed(() => props.data.kind === "file");
+
+/** Nothing reads a file source, so asking for its upstream would only draw nothing. */
+const canExpandUpstream = computed(() => !isFileSource.value);
+
+/** A file source has no definition to open: no metadata row describes it. */
+const canViewSchema = computed(() => !isExternal.value && !isFileSource.value);
+
 /**
  * A node on the trail is ringed and everything else steps back, so the eye
  * follows the field rather than the graph. While a trail is shown the ring means
@@ -370,6 +387,9 @@ const pathTitle = computed(() =>
 const nodeIcon = computed(() => {
   if (props.data.kind === "external") {
     return CloudIcon;
+  }
+  if (props.data.kind === "file") {
+    return FileIcon;
   }
   return props.data.kind === "view" ? ViewIcon : TableIcon;
 });

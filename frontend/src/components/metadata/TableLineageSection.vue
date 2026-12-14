@@ -207,6 +207,7 @@ import {
 import { guidToRouteParams } from "@/utils/guid";
 import {
   buildLineageScopeColors,
+  isFileSourceGuid,
   lineageAssetView,
   scopeColor,
 } from "@/utils/lineageAsset";
@@ -554,7 +555,14 @@ function originHintKey(origin: RelationOrigin): string {
 }
 
 function assetViewFor(guid: string, external?: ExternalDatasetInfo) {
-  return lineageAssetView(guid, scopeTitles.value, external);
+  return lineageAssetView(
+    guid,
+    scopeTitles.value,
+    external,
+    // The marker a data-loading statement uses for its input is the model's
+    // shorthand, not a name; the catalog's name for it is the one a reader sees.
+    isFileSourceGuid(guid) ? t("lineageGraph.fileSourceName") : undefined
+  );
 }
 
 // transformationText flattens the structured transformation steps into one
@@ -597,7 +605,9 @@ function buildMetadataRoute(
   metaType: MetaType,
   externalDataset?: ExternalDatasetInfo
 ): RouteLocationRaw | null {
-  if (!guid) return null;
+  // A file source has no metadata page: no row in the registry describes it, so the
+  // link would land on "not found". The row names it as text instead.
+  if (!guid || isFileSourceGuid(guid)) return null;
 
   const query: Record<string, string> = {};
   if (externalDataset) {

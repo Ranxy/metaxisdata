@@ -26,6 +26,7 @@ vi.mock("@/api/instance", () => ({ listAllInstances: mocks.listAllInstances }));
 const STATEMENT_GUID =
   "test-pg-1;metaxisdata;public;__application_sql__/mWjmPAyBvd7O1wSy";
 const TABLE_GUID = "test-pg-1;metaxisdata;public;explain_sql_cache";
+const FILE_SOURCE_GUID = "hive-dev-1;e2e_ods;;__file__";
 
 // The edge a constant INSERT produces: written by the reported statement, reaching the
 // table it writes.
@@ -36,6 +37,21 @@ function statementWritesTable(): LineageRelation {
     metaType: MetaType.APPLICATION_SQL,
     sourceGuid: STATEMENT_GUID,
     sourceType: MetaType.APPLICATION_SQL,
+    targetGuid: TABLE_GUID,
+    targetType: MetaType.TABLE,
+    relationType: RelationType.DIRECT,
+  });
+}
+
+// The edge a LOAD DATA produces: the statement reads a file, and the table is the
+// target. The file is the marker the model uses, not an object with a metadata row.
+function fileLoadsTable(): LineageRelation {
+  return create(LineageRelationSchema, {
+    id: 9001n,
+    metaGuid: FILE_SOURCE_GUID,
+    metaType: MetaType.UNSPECIFIED,
+    sourceGuid: FILE_SOURCE_GUID,
+    sourceType: MetaType.UNSPECIFIED,
     targetGuid: TABLE_GUID,
     targetType: MetaType.TABLE,
     relationType: RelationType.DIRECT,
@@ -111,5 +127,23 @@ describe("TableLineageSection", () => {
 
     expect(link.attributes("href")).toContain("explain_sql_cache");
     expect(link.attributes("href")).toContain(`metaType=${MetaType.TABLE}`);
+  });
+
+  // No metadata row describes a file source, so a link to its page would land on
+  // "not found" — the row names it as text instead.
+  it("names a file source without linking it", async () => {
+    const wrapper = await mountSection(TABLE_GUID, [fileLoadsTable()]);
+    const row = wrapper.find("tbody tr");
+
+    expect(row.text()).toContain(i18n.global.t("lineageGraph.fileSourceName"));
+    expect(row.text()).not.toContain("__file__");
+    // The row still links to the graph; what it must not link is the object itself.
+    expect(
+      row
+        .findAll("a")
+        .some((link) =>
+          link.text().includes(i18n.global.t("lineageGraph.fileSourceName"))
+        )
+    ).toBe(false);
   });
 });
