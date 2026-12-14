@@ -27,6 +27,7 @@ SELECT CASE
          WHEN source_guid LIKE 'test-pg-1%' AND target_guid LIKE 'doris-dev-1%' THEN '8 pg -> doris (DataX/OL)'
          WHEN source_guid LIKE 'doris-dev-1%' AND target_guid LIKE 'doris-dev-1%' THEN '9 doris internal (analyzer)'
          WHEN source_guid LIKE 'doris-dev-1%' AND target_guid LIKE 'starrocks%' THEN '10 doris -> starrocks (DataX/OL)'
+         WHEN source_guid LIKE 'hive-dev-1%' AND target_guid LIKE 'hive-dev-1%' THEN '11 hive internal (analyzer)'
          ELSE 'other'
        END AS hop,
        count(*) AS edges
@@ -322,6 +323,7 @@ SELECT CASE
          WHEN source_guid LIKE 'test-pg-1%' AND target_guid LIKE 'doris-dev-1%' THEN '8 pg -> doris (DataX/OL)'
          WHEN source_guid LIKE 'doris-dev-1%' AND target_guid LIKE 'doris-dev-1%' THEN '9 doris internal (analyzer)'
          WHEN source_guid LIKE 'doris-dev-1%' AND target_guid LIKE 'starrocks%' THEN '10 doris -> starrocks (DataX/OL)'
+         WHEN source_guid LIKE 'hive-dev-1%' AND target_guid LIKE 'hive-dev-1%' THEN '11 hive internal (analyzer)'
          ELSE 'other'
        END AS hop,
        count(*) AS edges
@@ -349,7 +351,9 @@ WHERE target_guid IN ('doris-dev-1;e2e_ods;;dwd_customer_360',
 -- shifted GUID outright.
 SELECT count(DISTINCT source_guid) AS sources,
        bool_and(source_guid = 'doris-dev-1;e2e_ads;;v_doris_kpi_daily') AS source_is_the_analyzer_view,
-       count(DISTINCT source_column || '|' || target_column) AS column_edges
+       -- The same column name may be written twice, once per target table, so the
+       -- target's GUID is part of what makes an edge distinct.
+       count(DISTINCT source_column || '|' || target_guid || '|' || target_column) AS column_edges
 FROM column_lineage
 WHERE target_guid = 'starrocks-dev-1;e2e_ods;;doris_kpi_daily';
 
@@ -541,9 +545,10 @@ WHERE cl.target_guid = 'starrocks-dev-1;e2e_ads;;v_sr_grouping_sets'
 
 \echo ''
 \echo '=== 40. the Hive hop: distinct edges per pair'
--- Only this hop's objects: the database pairs are the layers the views read across. A
--- row under "other" is an edge that left the instance or named an object of neither
--- fixture database.
+-- The three fixture databases are named explicitly, as section 26 does for Doris: a Hive
+-- instance also holds other databases (`default`, and whatever a reader left behind), and
+-- `hive-dev-1;%` would count their edges here. A row under "other" is an edge one of the
+-- fixture's objects produced that stayed inside none of the three layers.
 SELECT CASE
          WHEN source_guid LIKE 'hive-dev-1;e2e_ods;%' AND target_guid LIKE 'hive-dev-1;e2e_dwd;%' THEN '11 ods -> dwd (analyzer)'
          WHEN source_guid LIKE 'hive-dev-1;e2e_dwd;%' AND target_guid LIKE 'hive-dev-1;e2e_dwd;%' THEN '12 dwd -> dwd (analyzer)'
@@ -554,7 +559,8 @@ SELECT CASE
        count(*) AS edges
 FROM (SELECT DISTINCT source_guid, source_column, target_guid, target_column
       FROM column_lineage
-      WHERE source_guid LIKE 'hive-dev-1%' OR target_guid LIKE 'hive-dev-1%') e
+      WHERE (source_guid LIKE 'hive-dev-1;e2e_ods;%' OR source_guid LIKE 'hive-dev-1;e2e_dwd;%'
+             OR source_guid LIKE 'hive-dev-1;e2e_ads;%')) e
 GROUP BY 1 ORDER BY 1;
 
 \echo ''
@@ -602,14 +608,18 @@ ORDER BY 1, 2;
 \echo '=== 44. the attached Hive statements write every target they name'
 -- A load and a multi-insert are statements, not definitions: beeline reports nothing to
 -- OpenLineage, so attaching their text is the only coverage they have (section 33 lists
--- their edges). The multi-insert's one FROM clause feeds two tables, and the second write
--- used to be dropped whole - the target count is what catches that again, so this section
--- pins it rather than printing the edges a second time.
+-- their edges). An attached statement's edges reach the tables it writes through the
+-- entry itself, so the rows targeting `__manual_sql__/…` are left out here: what this
+-- section pins is that the insert writes one target in six columns and the multi-insert
+-- writes BOTH of its targets, the second of which used to be dropped whole.
 SELECT replace(split_part(meta_guid, ';', 4), '__manual_sql__/', '') AS statement,
        count(DISTINCT target_guid) AS targets,
-       count(DISTINCT source_column || '|' || target_column) AS column_edges
+       -- The same column name may be written twice, once per target table, so the
+       -- target's GUID is part of what makes an edge distinct.
+       count(DISTINCT source_column || '|' || target_guid || '|' || target_column) AS column_edges
 FROM column_lineage
 WHERE meta_guid LIKE 'hive-dev-1;%;;__manual_sql__/e2e-dml-hive-%'
+  AND target_guid NOT LIKE '%__manual_sql__%'
 GROUP BY 1 ORDER BY 1;
 
 \echo '=== 45. the landing load is the only Hive shape reported instead of read'

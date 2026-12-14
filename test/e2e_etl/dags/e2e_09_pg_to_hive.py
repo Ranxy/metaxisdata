@@ -75,9 +75,12 @@ with DAG(
 ) as dag:
     # The export runs before the tables exist: it only writes files, and 15_land.sql is
     # what hands them to Hive.
+    # A `bash_command` whose text ends with `.sh` is read as a template *file* rather than
+    # a command, so the tool is invoked through bash with its path quoted: the value then
+    # ends with a quote, and the task log names the script it ran.
     export_pg_tables = BashOperator(
         task_id="export_pg_serving_tables",
-        bash_command=f"set -euo pipefail; {E2E_ROOT}/tools/hive_pg_export.sh",
+        bash_command=f'set -euo pipefail; bash "{E2E_ROOT}/tools/hive_pg_export.sh"',
     )
 
     databases = hive_sql("00_bootstrap.sql", "hive_databases")

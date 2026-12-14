@@ -41,7 +41,7 @@ Metaxisdata's table- and column-level lineage end to end:
                                 │  e2e_09 (psql → CSV, then LOAD DATA into Hive)
                                 │         ▼
                                 │  ┌──────────────────────────────────────────────────────────┐
-                                │  │ Hive e2e_ods 3 tables   e2e_dwd 2 tables + 6 views       │
+                                │  │ Hive e2e_ods 3 tables   e2e_dwd 2 tables + 7 views       │
                                 │  │ Hive e2e_ads 2 views + 3 serving tables                  │
                                 │  └──────────────────────────────────────────────────────────┘
 ```
@@ -83,7 +83,7 @@ them, and the view each of their last hops copies returns one row per region
 | `hive/15_land.sql` | two `LOAD DATA` loads and the six seeded rows of the complex source |
 | `hive/20_dwd_ddl.sql` | the DWD tables (one partitioned on the event day) and the ADS serving tables |
 | `hive/30_dwd_load.sql` | `INSERT … SELECT` loads, one of them a dynamic partition write |
-| `hive/40_dwd_views.sql` | six analysable views: a join to a derived aggregate, a window over a group, the three complex types, both grouping-clause spellings, a set operation and a short CTE column list |
+| `hive/40_dwd_views.sql` | seven analysable views: a join to a derived aggregate, a window over a group, the three complex types, both grouping-clause spellings, a set operation and a short CTE column list |
 | `hive/50_ads_views.sql` | the terminal view and one over the grouping-sets view |
 | `hive/60_ads_load.sql` | the serving `INSERT … SELECT` and one multi-insert |
 | `datax/` | generated DataX job configs, one file per table and hop |

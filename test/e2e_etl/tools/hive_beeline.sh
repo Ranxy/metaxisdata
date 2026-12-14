@@ -29,7 +29,15 @@ usage() {
 case "${1:-}" in
   -q | --query)
     [ $# -ge 2 ] || usage
-    exec docker exec "$CONTAINER" beeline -u "$URL" --silent=true --outputformat=csv2 -e "$2"
+    # The beeline client's JVM prints two SLF4J binding warnings on every run. They are
+    # classpath noise rather than part of the answer, so they are dropped from stderr and
+    # everything else passes through, with the client's exit status kept.
+    err="$(mktemp)"
+    status=0
+    docker exec "$CONTAINER" beeline -u "$URL" --silent=true --outputformat=csv2 -e "$2" 2>"$err" || status=$?
+    grep -v '^SLF4J: ' "$err" >&2 || true
+    rm -f "$err"
+    exit "$status"
     ;;
   "" | -*)
     usage
