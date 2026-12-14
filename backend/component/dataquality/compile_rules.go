@@ -197,8 +197,10 @@ func compileUniqueQuery(input CompileInput, columns []string, countNulls bool) (
 		// A duplicate of NULL is not a duplicate in SQL uniqueness, so a group whose
 		// key holds a NULL is flagged and only fully-keyed groups count. The flag's
 		// alias must not collide with a real column of the target, which would make
-		// the outer reference ambiguous (and would also break all_columns).
-		keyedAlias := uniqueKeyedAlias(input.Target)
+		// the outer reference ambiguous (and would also break all_columns). It is
+		// quoted like every other identifier the compiler emits: an unquoted one
+		// starting with an underscore is not valid HiveQL.
+		keyedAlias := qualify(input.Dialect, uniqueKeyedAlias(input.Target))
 		keyed := make([]string, 0, len(quoted))
 		for _, column := range quoted {
 			keyed = append(keyed, column+" IS NOT NULL")
@@ -238,6 +240,12 @@ func compileAcceptedValues(input CompileInput) (CompiledQuery, error) {
 	relation, where, filterArgs, err := scanRelation(input)
 	if err != nil {
 		return CompiledQuery{}, err
+	}
+
+	// Hive refuses a subquery inside an aggregate argument, so a set that is itself a
+	// query is read through a join instead of a NOT IN subquery.
+	if _, hive := input.Dialect.(hiveDialect); hive && source != acceptedValuesList {
+		return acceptedValuesJoinForm(input, config, column, relation, where, filterArgs)
 	}
 
 	args := newCompileArgs(input.Dialect, filterArgs)
@@ -690,6 +698,11 @@ func compileAggregate(input CompileInput) (CompiledQuery, error) {
 		percentile := *config.Percentile
 		if percentile < 0 || percentile > 100 {
 			return CompiledQuery{}, invalidConfig("percentile %v is outside the accepted 0–100 range", percentile)
+		}
+		// A row stored before the endpoint rule existed still compiles, so the
+		// engine's own range is checked here as well as on save.
+		if err := percentileEndpointSupported(input.Target.Engine, percentile); err != nil {
+			return CompiledQuery{}, err
 		}
 		// PERCENTILE_CONT takes a fraction: 50th percentile is 0.5.
 		percentilePlaceholder = args.add(percentile / 100)

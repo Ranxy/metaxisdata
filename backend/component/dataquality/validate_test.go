@@ -43,7 +43,7 @@ func validationTarget(engine storepb.Engine) ResolvedTarget {
 			validationColumn("active", "boolean", true),
 		},
 	}
-	if !isMySQLWireEngine(engine) {
+	if !addressesTableByDatabase(engine) {
 		target.GUID = "inst1;app;public;orders"
 		target.Schema = "public"
 	}
@@ -804,4 +804,15 @@ func TestParentTableName(t *testing.T) {
 	schema, _, err = parentTableName(postgres, "PUBLIC.users")
 	require.NoError(t, err)
 	require.Equal(t, "public", schema, "the canonical schema is returned, not the author's casing")
+
+	// Hive addresses a table as database.table as well, although it is not MySQL-wire:
+	// the database is the container and the GUID keeps the schema position empty.
+	hive := validationTarget(storepb.Engine_HIVE) // Database "app", no schema segment.
+	schema, table, err = parentTableName(hive, "app.users")
+	require.NoError(t, err)
+	require.Equal(t, "", schema)
+	require.Equal(t, "users", table)
+	require.Equal(t, "inst1;app;;users", relatedTargetGUID(hive, schema, table))
+	_, _, err = parentTableName(hive, "other.users")
+	require.ErrorContains(t, err, "must be in the rule's database")
 }

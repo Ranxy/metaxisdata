@@ -15,14 +15,13 @@ import (
 const compileTestGUID = "instances/ins1;shop;public;orders"
 
 // compileTestTarget is the relation the golden cases observe: a table with at
-// least one column of every kind the compilers distinguish. MySQL, StarRocks and
-// ClickHouse have no schema segment, so the schema is empty there.
+// least one column of every kind the compilers distinguish. MySQL and StarRocks
+// have no schema segment, so the schema is empty there.
 func compileTestTarget(engine storepb.Engine) ResolvedTarget {
-	// MySQL, StarRocks and ClickHouse have no schema segment; PostgreSQL and MSSQL
-	// qualify the table with one.
+	// The engines that address a table as database.table have no schema segment;
+	// PostgreSQL and MSSQL qualify the table with one.
 	schema := "public"
-	if engine == storepb.Engine_MYSQL || engine == storepb.Engine_STARROCKS ||
-		engine == storepb.Engine_CLICKHOUSE {
+	if addressesTableByDatabase(engine) {
 		schema = ""
 	}
 	return ResolvedTarget{
@@ -94,6 +93,7 @@ type compileGolden struct {
 	postgresSQL   string
 	mssqlSQL      string
 	clickhouseSQL string
+	hiveSQL       string
 }
 
 // compileRuleGoldens covers the twelve rule types whose SQL comes from the shared
@@ -116,6 +116,7 @@ func compileRuleGoldens() []compileGolden {
 			postgresSQL:   `SELECT COUNT(*) AS total_rows FROM "public"."orders"`,
 			mssqlSQL:      "SELECT COUNT(*) AS total_rows FROM [public].[orders]",
 			clickhouseSQL: "SELECT COUNT(*) AS total_rows FROM `shop`.`orders`",
+			hiveSQL:       "SELECT COUNT(*) AS total_rows FROM `shop`.`orders`",
 		},
 		{
 			name:     "row_count_change",
@@ -129,6 +130,7 @@ func compileRuleGoldens() []compileGolden {
 			postgresSQL:   `SELECT COUNT(*) AS total_rows FROM "public"."orders"`,
 			mssqlSQL:      "SELECT COUNT(*) AS total_rows FROM [public].[orders]",
 			clickhouseSQL: "SELECT COUNT(*) AS total_rows FROM `shop`.`orders`",
+			hiveSQL:       "SELECT COUNT(*) AS total_rows FROM `shop`.`orders`",
 		},
 		{
 			name:     "null_percent",
@@ -146,6 +148,8 @@ func compileRuleGoldens() []compileGolden {
 				"AS failed_rows FROM [public].[orders]",
 			clickhouseSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN `email` IS NULL THEN 1 ELSE 0 END) " +
 				"AS failed_rows FROM `shop`.`orders`",
+			hiveSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN `email` IS NULL THEN 1 ELSE 0 END) " +
+				"AS failed_rows FROM `shop`.`orders`",
 		},
 		{
 			name:     "unique",
@@ -155,25 +159,30 @@ func compileRuleGoldens() []compileGolden {
 			}},
 			wantColumns: []string{"failed_rows", "duplicate_groups", "total_rows"},
 			wantKind:    QueryAggregate,
-			mysqlSQL: "SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN cnt - 1 ELSE 0 END), 0) " +
-				"AS failed_rows, COUNT(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN 1 END) AS duplicate_groups, " +
+			mysqlSQL: "SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND `__dq_keyed` = 1 THEN cnt - 1 ELSE 0 END), 0) " +
+				"AS failed_rows, COUNT(CASE WHEN cnt > 1 AND `__dq_keyed` = 1 THEN 1 END) AS duplicate_groups, " +
 				"COALESCE(SUM(cnt), 0) AS total_rows FROM (SELECT `email`, COUNT(*) AS cnt, " +
-				"CASE WHEN `email` IS NOT NULL THEN 1 ELSE 0 END AS __dq_keyed FROM `shop`.`orders` " +
+				"CASE WHEN `email` IS NOT NULL THEN 1 ELSE 0 END AS `__dq_keyed` FROM `shop`.`orders` " +
 				"GROUP BY `email`) dq",
-			postgresSQL: `SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN cnt - 1 ELSE 0 END), 0) ` +
-				`AS failed_rows, COUNT(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN 1 END) AS duplicate_groups, ` +
+			postgresSQL: `SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND "__dq_keyed" = 1 THEN cnt - 1 ELSE 0 END), 0) ` +
+				`AS failed_rows, COUNT(CASE WHEN cnt > 1 AND "__dq_keyed" = 1 THEN 1 END) AS duplicate_groups, ` +
 				`COALESCE(SUM(cnt), 0) AS total_rows FROM (SELECT "email", COUNT(*) AS cnt, ` +
-				`CASE WHEN "email" IS NOT NULL THEN 1 ELSE 0 END AS __dq_keyed FROM "public"."orders" ` +
+				`CASE WHEN "email" IS NOT NULL THEN 1 ELSE 0 END AS "__dq_keyed" FROM "public"."orders" ` +
 				`GROUP BY "email") dq`,
-			mssqlSQL: "SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN cnt - 1 ELSE 0 END), 0) " +
-				"AS failed_rows, COUNT(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN 1 END) AS duplicate_groups, " +
+			mssqlSQL: "SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND [__dq_keyed] = 1 THEN cnt - 1 ELSE 0 END), 0) " +
+				"AS failed_rows, COUNT(CASE WHEN cnt > 1 AND [__dq_keyed] = 1 THEN 1 END) AS duplicate_groups, " +
 				"COALESCE(SUM(cnt), 0) AS total_rows FROM (SELECT [email], COUNT(*) AS cnt, " +
-				"CASE WHEN [email] IS NOT NULL THEN 1 ELSE 0 END AS __dq_keyed FROM [public].[orders] " +
+				"CASE WHEN [email] IS NOT NULL THEN 1 ELSE 0 END AS [__dq_keyed] FROM [public].[orders] " +
 				"GROUP BY [email]) dq",
-			clickhouseSQL: "SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN cnt - 1 ELSE 0 END), 0) " +
-				"AS failed_rows, COUNT(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN 1 END) AS duplicate_groups, " +
+			clickhouseSQL: "SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND `__dq_keyed` = 1 THEN cnt - 1 ELSE 0 END), 0) " +
+				"AS failed_rows, COUNT(CASE WHEN cnt > 1 AND `__dq_keyed` = 1 THEN 1 END) AS duplicate_groups, " +
 				"COALESCE(SUM(cnt), 0) AS total_rows FROM (SELECT `email`, COUNT(*) AS cnt, " +
-				"CASE WHEN `email` IS NOT NULL THEN 1 ELSE 0 END AS __dq_keyed FROM `shop`.`orders` " +
+				"CASE WHEN `email` IS NOT NULL THEN 1 ELSE 0 END AS `__dq_keyed` FROM `shop`.`orders` " +
+				"GROUP BY `email`) dq",
+			hiveSQL: "SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND `__dq_keyed` = 1 THEN cnt - 1 ELSE 0 END), 0) " +
+				"AS failed_rows, COUNT(CASE WHEN cnt > 1 AND `__dq_keyed` = 1 THEN 1 END) AS duplicate_groups, " +
+				"COALESCE(SUM(cnt), 0) AS total_rows FROM (SELECT `email`, COUNT(*) AS cnt, " +
+				"CASE WHEN `email` IS NOT NULL THEN 1 ELSE 0 END AS `__dq_keyed` FROM `shop`.`orders` " +
 				"GROUP BY `email`) dq",
 		},
 		{
@@ -184,25 +193,30 @@ func compileRuleGoldens() []compileGolden {
 			}},
 			wantColumns: []string{"failed_rows", "duplicate_groups", "total_rows"},
 			wantKind:    QueryAggregate,
-			mysqlSQL: "SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN cnt - 1 ELSE 0 END), 0) " +
-				"AS failed_rows, COUNT(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN 1 END) AS duplicate_groups, " +
+			mysqlSQL: "SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND `__dq_keyed` = 1 THEN cnt - 1 ELSE 0 END), 0) " +
+				"AS failed_rows, COUNT(CASE WHEN cnt > 1 AND `__dq_keyed` = 1 THEN 1 END) AS duplicate_groups, " +
 				"COALESCE(SUM(cnt), 0) AS total_rows FROM (SELECT `amount`, `status`, COUNT(*) AS cnt, " +
-				"CASE WHEN `amount` IS NOT NULL AND `status` IS NOT NULL THEN 1 ELSE 0 END AS __dq_keyed " +
+				"CASE WHEN `amount` IS NOT NULL AND `status` IS NOT NULL THEN 1 ELSE 0 END AS `__dq_keyed` " +
 				"FROM `shop`.`orders` GROUP BY `amount`, `status`) dq",
-			postgresSQL: `SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN cnt - 1 ELSE 0 END), 0) ` +
-				`AS failed_rows, COUNT(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN 1 END) AS duplicate_groups, ` +
+			postgresSQL: `SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND "__dq_keyed" = 1 THEN cnt - 1 ELSE 0 END), 0) ` +
+				`AS failed_rows, COUNT(CASE WHEN cnt > 1 AND "__dq_keyed" = 1 THEN 1 END) AS duplicate_groups, ` +
 				`COALESCE(SUM(cnt), 0) AS total_rows FROM (SELECT "amount", "status", COUNT(*) AS cnt, ` +
-				`CASE WHEN "amount" IS NOT NULL AND "status" IS NOT NULL THEN 1 ELSE 0 END AS __dq_keyed ` +
+				`CASE WHEN "amount" IS NOT NULL AND "status" IS NOT NULL THEN 1 ELSE 0 END AS "__dq_keyed" ` +
 				`FROM "public"."orders" GROUP BY "amount", "status") dq`,
-			mssqlSQL: "SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN cnt - 1 ELSE 0 END), 0) " +
-				"AS failed_rows, COUNT(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN 1 END) AS duplicate_groups, " +
+			mssqlSQL: "SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND [__dq_keyed] = 1 THEN cnt - 1 ELSE 0 END), 0) " +
+				"AS failed_rows, COUNT(CASE WHEN cnt > 1 AND [__dq_keyed] = 1 THEN 1 END) AS duplicate_groups, " +
 				"COALESCE(SUM(cnt), 0) AS total_rows FROM (SELECT [amount], [status], COUNT(*) AS cnt, " +
-				"CASE WHEN [amount] IS NOT NULL AND [status] IS NOT NULL THEN 1 ELSE 0 END AS __dq_keyed " +
+				"CASE WHEN [amount] IS NOT NULL AND [status] IS NOT NULL THEN 1 ELSE 0 END AS [__dq_keyed] " +
 				"FROM [public].[orders] GROUP BY [amount], [status]) dq",
-			clickhouseSQL: "SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN cnt - 1 ELSE 0 END), 0) " +
-				"AS failed_rows, COUNT(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN 1 END) AS duplicate_groups, " +
+			clickhouseSQL: "SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND `__dq_keyed` = 1 THEN cnt - 1 ELSE 0 END), 0) " +
+				"AS failed_rows, COUNT(CASE WHEN cnt > 1 AND `__dq_keyed` = 1 THEN 1 END) AS duplicate_groups, " +
 				"COALESCE(SUM(cnt), 0) AS total_rows FROM (SELECT `amount`, `status`, COUNT(*) AS cnt, " +
-				"CASE WHEN `amount` IS NOT NULL AND `status` IS NOT NULL THEN 1 ELSE 0 END AS __dq_keyed " +
+				"CASE WHEN `amount` IS NOT NULL AND `status` IS NOT NULL THEN 1 ELSE 0 END AS `__dq_keyed` " +
+				"FROM `shop`.`orders` GROUP BY `amount`, `status`) dq",
+			hiveSQL: "SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND `__dq_keyed` = 1 THEN cnt - 1 ELSE 0 END), 0) " +
+				"AS failed_rows, COUNT(CASE WHEN cnt > 1 AND `__dq_keyed` = 1 THEN 1 END) AS duplicate_groups, " +
+				"COALESCE(SUM(cnt), 0) AS total_rows FROM (SELECT `amount`, `status`, COUNT(*) AS cnt, " +
+				"CASE WHEN `amount` IS NOT NULL AND `status` IS NOT NULL THEN 1 ELSE 0 END AS `__dq_keyed` " +
 				"FROM `shop`.`orders` GROUP BY `amount`, `status`) dq",
 		},
 		{
@@ -221,6 +235,10 @@ func compileRuleGoldens() []compileGolden {
 			mssqlSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN [status] IS NULL OR [status] NOT IN (@p1, @p2) " +
 				"THEN 1 ELSE 0 END) AS failed_rows FROM [public].[orders]",
 			clickhouseSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN `status` IS NULL OR `status` NOT IN (?, ?) " +
+				"THEN 1 ELSE 0 END) AS failed_rows FROM `shop`.`orders`",
+			// Hive has no bind variables, so the values are written into the statement
+			// instead of being bound.
+			hiveSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN `status` IS NULL OR `status` NOT IN ('paid', 'open') " +
 				"THEN 1 ELSE 0 END) AS failed_rows FROM `shop`.`orders`",
 		},
 		{
@@ -243,6 +261,12 @@ func compileRuleGoldens() []compileGolden {
 			clickhouseSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN `status` IS NULL OR `status` NOT IN " +
 				"(SELECT `name` FROM `shop`.`orders` WHERE `name` IS NOT NULL) " +
 				"THEN 1 ELSE 0 END) AS failed_rows FROM `shop`.`orders`",
+			// Hive refuses a subquery inside an aggregate argument (measured:
+			// CalciteSubquerySemanticException 10249), so the set is joined instead and the
+			// DISTINCT keeps a repeated accepted value from multiplying the checked row.
+			hiveSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN s.`name` IS NULL THEN 1 ELSE 0 END) AS failed_rows FROM " +
+				"(SELECT * FROM `shop`.`orders`\n) t LEFT JOIN (SELECT DISTINCT v.`name` FROM " +
+				"(SELECT `name` FROM `shop`.`orders` WHERE `name` IS NOT NULL\n) v\n) s ON t.`status` = s.`name`",
 		},
 		{
 			name:     "accepted_values_query",
@@ -270,6 +294,10 @@ func compileRuleGoldens() []compileGolden {
 			clickhouseSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN `status` IS NULL OR `status` NOT IN " +
 				"(SELECT dq_values.`name` FROM (SELECT DISTINCT name FROM orders\n) dq_values " +
 				"WHERE dq_values.`name` IS NOT NULL) THEN 1 ELSE 0 END) AS failed_rows FROM `shop`.`orders`",
+			hiveSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN s.`name` IS NULL THEN 1 ELSE 0 END) AS failed_rows FROM " +
+				"(SELECT * FROM `shop`.`orders`\n) t LEFT JOIN (SELECT DISTINCT v.`name` FROM " +
+				"(SELECT dq_values.`name` FROM (SELECT DISTINCT name FROM orders\n) dq_values " +
+				"WHERE dq_values.`name` IS NOT NULL\n) v\n) s ON t.`status` = s.`name`",
 		},
 		{
 			name:     "range",
@@ -287,6 +315,8 @@ func compileRuleGoldens() []compileGolden {
 			mssqlSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN [amount] <= @p1 OR [amount] >= @p2 " +
 				"THEN 1 ELSE 0 END) AS failed_rows FROM [public].[orders]",
 			clickhouseSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN `amount` <= ? OR `amount` >= ? " +
+				"THEN 1 ELSE 0 END) AS failed_rows FROM `shop`.`orders`",
+			hiveSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN `amount` <= 0 OR `amount` >= 100 " +
 				"THEN 1 ELSE 0 END) AS failed_rows FROM `shop`.`orders`",
 		},
 		{
@@ -306,6 +336,8 @@ func compileRuleGoldens() []compileGolden {
 				"THEN 1 ELSE 0 END) AS failed_rows FROM [public].[orders]",
 			clickhouseSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN lengthUTF8(`email`) < ? " +
 				"OR lengthUTF8(`email`) > ? THEN 1 ELSE 0 END) AS failed_rows FROM `shop`.`orders`",
+			hiveSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN LENGTH(`email`) < 3 OR LENGTH(`email`) > 64 " +
+				"THEN 1 ELSE 0 END) AS failed_rows FROM `shop`.`orders`",
 		},
 		{
 			name:     "referential_integrity",
@@ -331,6 +363,9 @@ func compileRuleGoldens() []compileGolden {
 			clickhouseSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN c.`status` IS NULL OR p.`code` IS NULL " +
 				"THEN 1 ELSE 0 END) AS failed_rows FROM (SELECT * FROM `shop`.`orders`) c " +
 				"LEFT JOIN `shop`.`customer_status` p ON c.`status` = p.`code`",
+			hiveSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN c.`status` IS NULL OR p.`code` IS NULL " +
+				"THEN 1 ELSE 0 END) AS failed_rows FROM (SELECT * FROM `shop`.`orders`) c " +
+				"LEFT JOIN `shop`.`customer_status` p ON c.`status` = p.`code`",
 		},
 		{
 			name:     "cross_column",
@@ -351,6 +386,8 @@ func compileRuleGoldens() []compileGolden {
 			mssqlSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN NOT ([qty] >= [amount]) " +
 				"THEN 1 ELSE 0 END) AS failed_rows FROM [public].[orders]",
 			clickhouseSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN NOT (`qty` >= `amount`) " +
+				"THEN 1 ELSE 0 END) AS failed_rows FROM `shop`.`orders`",
+			hiveSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN NOT (`qty` >= `amount`) " +
 				"THEN 1 ELSE 0 END) AS failed_rows FROM `shop`.`orders`",
 		},
 		{
@@ -373,6 +410,9 @@ func compileRuleGoldens() []compileGolden {
 				"DATEDIFF(SECOND, MAX([created_at]), SYSUTCDATETIME()) AS lag_seconds FROM [public].[orders]",
 			clickhouseSQL: "SELECT COUNT(*) AS total_rows, MAX(`created_at`) AS max_ts, " +
 				"dateDiff('second', MAX(`created_at`), now()) AS lag_seconds FROM `shop`.`orders`",
+			hiveSQL: "SELECT COUNT(*) AS total_rows, MAX(`created_at`) AS max_ts, " +
+				"unix_timestamp() - unix_timestamp(CAST(MAX(`created_at`) AS TIMESTAMP)) AS lag_seconds " +
+				"FROM `shop`.`orders`",
 		},
 		{
 			name:     "custom_sql",
@@ -392,6 +432,7 @@ func compileRuleGoldens() []compileGolden {
 			postgresSQL:   "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0) dq",
 			mssqlSQL:      "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0) dq",
 			clickhouseSQL: "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0) dq",
+			hiveSQL:       "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0) dq",
 		},
 	}
 }
@@ -412,7 +453,20 @@ func compileTestDialects(golden compileGolden) []struct {
 		{name: "postgres", value: storepb.Engine_POSTGRES, want: golden.postgresSQL},
 		{name: "mssql", value: storepb.Engine_MSSQL, want: golden.mssqlSQL},
 		{name: "clickhouse", value: storepb.Engine_CLICKHOUSE, want: golden.clickhouseSQL},
+		{name: "hive", value: storepb.Engine_HIVE, want: golden.hiveSQL},
 	}
+}
+
+// requireCompiledArgs pins a statement's argument list. A dialect with bind variables
+// collects the values; Hive has none and writes each value into the statement text, so
+// its list stays empty however many values the rule configured.
+func requireCompiledArgs(t *testing.T, engine storepb.Engine, want, got []any) {
+	t.Helper()
+	if engine == storepb.Engine_HIVE {
+		require.Empty(t, got, "Hive has no bind variables; every value is in the statement")
+		return
+	}
+	require.Equal(t, want, got)
 }
 
 // TestCompileRuleGoldens pins the complete SQL, arguments, result columns and
@@ -435,7 +489,7 @@ func TestCompileRuleGoldens(t *testing.T) {
 				})
 				require.NoError(t, err)
 				require.Equal(t, dialectCase.want, query.SQL)
-				require.Equal(t, golden.wantArgs, query.Args)
+				requireCompiledArgs(t, dialectCase.value, golden.wantArgs, query.Args)
 				require.Equal(t, golden.wantColumns, query.Columns)
 				require.Equal(t, golden.wantKind, query.Kind)
 			})
@@ -445,8 +499,7 @@ func TestCompileRuleGoldens(t *testing.T) {
 
 // TestCompileRegexGoldens keeps MSSQL out of the matrix: it is the one engine
 // without a regular-expression operator, and the support table rejects the rule
-// before it can be compiled. ClickHouse spells the operator as the match() function
-// with its own negated form, so it needs a literal line here like every other family.
+// before it can be compiled.
 func TestCompileRegexGoldens(t *testing.T) {
 	t.Parallel()
 
@@ -458,8 +511,12 @@ func TestCompileRegexGoldens(t *testing.T) {
 			"THEN 1 ELSE 0 END) AS failed_rows FROM `shop`.`orders`",
 		storepb.Engine_POSTGRES: `SELECT COUNT(*) AS total_rows, SUM(CASE WHEN "email" IS NULL OR "email" !~ $1 ` +
 			`THEN 1 ELSE 0 END) AS failed_rows FROM "public"."orders"`,
+		// ClickHouse spells the operator as the match() function, negated by NOT.
 		storepb.Engine_CLICKHOUSE: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN `email` IS NULL OR NOT match(`email`, ?) " +
 			"THEN 1 ELSE 0 END) AS failed_rows FROM `shop`.`orders`",
+		// Hive spells the operator RLIKE and inlines the pattern.
+		storepb.Engine_HIVE: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN `email` IS NULL OR `email` NOT RLIKE " +
+			"'^[^@]+@[^@]+$' THEN 1 ELSE 0 END) AS failed_rows FROM `shop`.`orders`",
 	}
 	for engine, wantSQL := range want {
 		t.Run(engine.String(), func(t *testing.T) {
@@ -474,7 +531,7 @@ func TestCompileRegexGoldens(t *testing.T) {
 			})
 			require.NoError(t, err)
 			require.Equal(t, wantSQL, query.SQL)
-			require.Equal(t, []any{"^[^@]+@[^@]+$"}, query.Args)
+			requireCompiledArgs(t, engine, []any{"^[^@]+@[^@]+$"}, query.Args)
 			require.Equal(t, []string{"total_rows", "failed_rows"}, query.Columns)
 		})
 	}
@@ -495,6 +552,7 @@ func TestCompileFilterVariants(t *testing.T) {
 		mysql    string
 		postgres string
 		mssql    string
+		hive     string
 	}{
 		{
 			name: "eq",
@@ -505,6 +563,7 @@ func TestCompileFilterVariants(t *testing.T) {
 			mysql:    "SELECT COUNT(*) AS total_rows FROM `shop`.`orders` WHERE `status` = ?",
 			postgres: `SELECT COUNT(*) AS total_rows FROM "public"."orders" WHERE "status" = $1`,
 			mssql:    "SELECT COUNT(*) AS total_rows FROM [public].[orders] WHERE [status] = @p1",
+			hive:     "SELECT COUNT(*) AS total_rows FROM `shop`.`orders` WHERE `status` = 'paid'",
 		},
 		{
 			name: "in",
@@ -515,6 +574,7 @@ func TestCompileFilterVariants(t *testing.T) {
 			mysql:    "SELECT COUNT(*) AS total_rows FROM `shop`.`orders` WHERE `status` IN (?, ?)",
 			postgres: `SELECT COUNT(*) AS total_rows FROM "public"."orders" WHERE "status" IN ($1, $2)`,
 			mssql:    "SELECT COUNT(*) AS total_rows FROM [public].[orders] WHERE [status] IN (@p1, @p2)",
+			hive:     "SELECT COUNT(*) AS total_rows FROM `shop`.`orders` WHERE `status` IN ('paid', 'open')",
 		},
 		{
 			name: "is null",
@@ -527,6 +587,7 @@ func TestCompileFilterVariants(t *testing.T) {
 			mysql:    "SELECT COUNT(*) AS total_rows FROM `shop`.`orders` WHERE `email` IS NULL",
 			postgres: `SELECT COUNT(*) AS total_rows FROM "public"."orders" WHERE "email" IS NULL`,
 			mssql:    "SELECT COUNT(*) AS total_rows FROM [public].[orders] WHERE [email] IS NULL",
+			hive:     "SELECT COUNT(*) AS total_rows FROM `shop`.`orders` WHERE `email` IS NULL",
 		},
 	}
 	for _, test := range tests {
@@ -540,6 +601,7 @@ func TestCompileFilterVariants(t *testing.T) {
 				{name: "mysql", engine: storepb.Engine_MYSQL, want: test.mysql},
 				{name: "postgres", engine: storepb.Engine_POSTGRES, want: test.postgres},
 				{name: "mssql", engine: storepb.Engine_MSSQL, want: test.mssql},
+				{name: "hive", engine: storepb.Engine_HIVE, want: test.hive},
 			} {
 				dialect, err := DialectFor(dialectCase.engine)
 				require.NoError(t, err)
@@ -552,8 +614,106 @@ func TestCompileFilterVariants(t *testing.T) {
 				})
 				require.NoError(t, err)
 				require.Equal(t, dialectCase.want, query.SQL, dialectCase.name)
-				require.Equal(t, test.wantArgs, query.Args, dialectCase.name)
+				requireCompiledArgs(t, dialectCase.engine, test.wantArgs, query.Args)
 			}
+		})
+	}
+}
+
+// TestCompileHiveAcceptedValuesHonorsAllowNull pins the NULL arm of the join form. The
+// shared form asks the question with `IS NULL OR ... NOT IN (subquery)`; the join form
+// asks it of the missing side of the join, so allowing NULL turns that arm into a guard
+// on the checked column instead.
+func TestCompileHiveAcceptedValuesHonorsAllowNull(t *testing.T) {
+	t.Parallel()
+
+	dialect := mustDialect(t, storepb.Engine_HIVE)
+	compile := func(allowNull bool) CompiledQuery {
+		query, err := Compile(CompileInput{
+			Dialect: dialect,
+			Target:  compileTestTarget(storepb.Engine_HIVE),
+			Type:    storepb.QualityRuleType_QUALITY_RULE_TYPE_ACCEPTED_VALUES,
+			Config: &storepb.QualityRuleConfig{Config: &storepb.QualityRuleConfig_AcceptedValues{
+				AcceptedValues: &storepb.AcceptedValuesConfig{
+					Column:    "status",
+					Field:     "name",
+					AllowNull: allowNull,
+				},
+			}},
+		})
+		require.NoError(t, err)
+		return query
+	}
+
+	violation := compile(false)
+	require.Contains(t, violation.SQL, "LEFT JOIN (SELECT DISTINCT v.`name` FROM")
+	require.Contains(t, violation.SQL, "SUM(CASE WHEN s.`name` IS NULL")
+	require.Contains(t, violation.SQL, "ON t.`status` = s.`name`")
+	require.Empty(t, violation.Args)
+
+	allowed := compile(true)
+	require.Contains(t, allowed.SQL, "SUM(CASE WHEN t.`status` IS NOT NULL AND s.`name` IS NULL")
+}
+
+// TestHiveLiteralsCarryTheirEscapes pins how a value reaches a Hive statement. The
+// lexer reads a backslash inside a quoted string as an escape character, so both the
+// quote and the backslash are escaped: a value that lost its backslashes would compare
+// as a different string, and a doubled quote is not an escape either — Hive drops the
+// first of the two instead of collapsing them, so a value holding it's arrives as its,
+// while the backslash form keeps both. Nothing is bound, so the argument list stays
+// empty.
+func TestHiveLiteralsCarryTheirEscapes(t *testing.T) {
+	t.Parallel()
+
+	rowCount := &storepb.QualityRuleConfig{Config: &storepb.QualityRuleConfig_RowCount{
+		RowCount: &storepb.RowCountConfig{MinRows: proto.Int64(1)},
+	}}
+	dialect, err := DialectFor(storepb.Engine_HIVE)
+	require.NoError(t, err)
+	target := compileTestTarget(storepb.Engine_HIVE)
+	// A boolean column is not part of the shared fixture; the value's own rendering is
+	// what this case is about.
+	target.Columns = append(target.Columns, ColumnInfo{Name: "active", Type: "boolean", Kind: ColumnKindBoolean})
+	tests := []struct {
+		name   string
+		filter Filter
+		want   string
+	}{
+		{
+			name:   "quote",
+			filter: Filter{Clauses: []FilterClause{{Column: "name", Op: FilterEQ, Values: []string{"it's"}}}},
+			want:   "SELECT COUNT(*) AS total_rows FROM `shop`.`orders` WHERE `name` = 'it\\'s'",
+		},
+		{
+			name:   "backslash",
+			filter: Filter{Clauses: []FilterClause{{Column: "name", Op: FilterEQ, Values: []string{`C:\tmp`}}}},
+			want:   "SELECT COUNT(*) AS total_rows FROM `shop`.`orders` WHERE `name` = 'C:\\\\tmp'",
+		},
+		{
+			name: "both in a list",
+			filter: Filter{Clauses: []FilterClause{{Column: "name", Op: FilterIN,
+				Values: []string{`a'b`, `c\d`}}}},
+			want: "SELECT COUNT(*) AS total_rows FROM `shop`.`orders` WHERE `name` IN ('a\\'b', 'c\\\\d')",
+		},
+		{
+			name:   "boolean",
+			filter: Filter{Clauses: []FilterClause{{Column: "active", Op: FilterEQ, Values: []string{"true"}}}},
+			want:   "SELECT COUNT(*) AS total_rows FROM `shop`.`orders` WHERE `active` = TRUE",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			query, err := Compile(CompileInput{
+				Dialect: dialect,
+				Target:  target,
+				Type:    storepb.QualityRuleType_QUALITY_RULE_TYPE_ROW_COUNT,
+				Config:  rowCount,
+				Filter:  test.filter,
+			})
+			require.NoError(t, err)
+			require.Equal(t, test.want, query.SQL)
+			require.Empty(t, query.Args)
 		})
 	}
 }
@@ -1086,7 +1246,7 @@ func TestCompileAllColumnUniqueUsesEveryColumn(t *testing.T) {
 		}},
 	})
 	require.NoError(t, err)
-	require.Equal(t, `SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN cnt - 1 ELSE 0 END), 0) AS failed_rows, COUNT(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN 1 END) AS duplicate_groups, COALESCE(SUM(cnt), 0) AS total_rows FROM (SELECT "id", "email", "amount", "created_at", "status", "qty", "price", "updated_at", "name", COUNT(*) AS cnt, CASE WHEN "id" IS NOT NULL AND "email" IS NOT NULL AND "amount" IS NOT NULL AND "created_at" IS NOT NULL AND "status" IS NOT NULL AND "qty" IS NOT NULL AND "price" IS NOT NULL AND "updated_at" IS NOT NULL AND "name" IS NOT NULL THEN 1 ELSE 0 END AS __dq_keyed FROM "public"."orders" GROUP BY "id", "email", "amount", "created_at", "status", "qty", "price", "updated_at", "name") dq`, query.SQL)
+	require.Equal(t, `SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND "__dq_keyed" = 1 THEN cnt - 1 ELSE 0 END), 0) AS failed_rows, COUNT(CASE WHEN cnt > 1 AND "__dq_keyed" = 1 THEN 1 END) AS duplicate_groups, COALESCE(SUM(cnt), 0) AS total_rows FROM (SELECT "id", "email", "amount", "created_at", "status", "qty", "price", "updated_at", "name", COUNT(*) AS cnt, CASE WHEN "id" IS NOT NULL AND "email" IS NOT NULL AND "amount" IS NOT NULL AND "created_at" IS NOT NULL AND "status" IS NOT NULL AND "qty" IS NOT NULL AND "price" IS NOT NULL AND "updated_at" IS NOT NULL AND "name" IS NOT NULL THEN 1 ELSE 0 END AS "__dq_keyed" FROM "public"."orders" GROUP BY "id", "email", "amount", "created_at", "status", "qty", "price", "updated_at", "name") dq`, query.SQL)
 }
 
 // TestCompileCountNullsKeepsNullKeys pins the count_nulls opt-in: only then is a
@@ -1131,28 +1291,28 @@ func TestCompileUniqueFilterArgsBindOnce(t *testing.T) {
 	}{
 		{
 			engine: storepb.Engine_MYSQL,
-			wantSQL: "SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN cnt - 1 ELSE 0 END), 0) " +
-				"AS failed_rows, COUNT(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN 1 END) AS duplicate_groups, " +
+			wantSQL: "SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND `__dq_keyed` = 1 THEN cnt - 1 ELSE 0 END), 0) " +
+				"AS failed_rows, COUNT(CASE WHEN cnt > 1 AND `__dq_keyed` = 1 THEN 1 END) AS duplicate_groups, " +
 				"COALESCE(SUM(cnt), 0) AS total_rows FROM (SELECT `email`, COUNT(*) AS cnt, " +
-				"CASE WHEN `email` IS NOT NULL THEN 1 ELSE 0 END AS __dq_keyed FROM `shop`.`orders` " +
+				"CASE WHEN `email` IS NOT NULL THEN 1 ELSE 0 END AS `__dq_keyed` FROM `shop`.`orders` " +
 				"WHERE `status` = ? AND `qty` >= ? GROUP BY `email`) dq",
 			wantArgs: []any{"paid", int64(3)},
 		},
 		{
 			engine: storepb.Engine_POSTGRES,
-			wantSQL: `SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN cnt - 1 ELSE 0 END), 0) ` +
-				`AS failed_rows, COUNT(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN 1 END) AS duplicate_groups, ` +
+			wantSQL: `SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND "__dq_keyed" = 1 THEN cnt - 1 ELSE 0 END), 0) ` +
+				`AS failed_rows, COUNT(CASE WHEN cnt > 1 AND "__dq_keyed" = 1 THEN 1 END) AS duplicate_groups, ` +
 				`COALESCE(SUM(cnt), 0) AS total_rows FROM (SELECT "email", COUNT(*) AS cnt, ` +
-				`CASE WHEN "email" IS NOT NULL THEN 1 ELSE 0 END AS __dq_keyed FROM "public"."orders" ` +
+				`CASE WHEN "email" IS NOT NULL THEN 1 ELSE 0 END AS "__dq_keyed" FROM "public"."orders" ` +
 				`WHERE "status" = $1 AND "qty" >= $2 GROUP BY "email") dq`,
 			wantArgs: []any{"paid", int64(3)},
 		},
 		{
 			engine: storepb.Engine_MSSQL,
-			wantSQL: "SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN cnt - 1 ELSE 0 END), 0) " +
-				"AS failed_rows, COUNT(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN 1 END) AS duplicate_groups, " +
+			wantSQL: "SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND [__dq_keyed] = 1 THEN cnt - 1 ELSE 0 END), 0) " +
+				"AS failed_rows, COUNT(CASE WHEN cnt > 1 AND [__dq_keyed] = 1 THEN 1 END) AS duplicate_groups, " +
 				"COALESCE(SUM(cnt), 0) AS total_rows FROM (SELECT [email], COUNT(*) AS cnt, " +
-				"CASE WHEN [email] IS NOT NULL THEN 1 ELSE 0 END AS __dq_keyed FROM [public].[orders] " +
+				"CASE WHEN [email] IS NOT NULL THEN 1 ELSE 0 END AS [__dq_keyed] FROM [public].[orders] " +
 				"WHERE [status] = @p1 AND [qty] >= @p2 GROUP BY [email]) dq",
 			wantArgs: []any{"paid", int64(3)},
 		},

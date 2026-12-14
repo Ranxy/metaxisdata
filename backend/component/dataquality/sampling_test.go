@@ -55,6 +55,15 @@ func TestDialectSamplingRelations(t *testing.T) {
 			percent:    "[public].[orders] TABLESAMPLE (10.5 PERCENT)",
 			wantSample: true,
 		},
+		{
+			// Hive takes LIMIT in the derived SELECT, and its TABLESAMPLE names a bucket
+			// fraction rather than a share of the rows.
+			engine:     storepb.Engine_HIVE,
+			table:      "`shop`.`orders`",
+			maxRows:    "(SELECT * FROM `shop`.`orders` LIMIT 1000) dq",
+			wantSample: false,
+			percentErr: "has no percentage table sample",
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.engine.String(), func(t *testing.T) {
@@ -81,7 +90,7 @@ func TestDialectSamplingRelations(t *testing.T) {
 func TestBoundedRelationRefusesANonPositiveLimit(t *testing.T) {
 	t.Parallel()
 
-	for _, engine := range []storepb.Engine{storepb.Engine_MYSQL, storepb.Engine_POSTGRES, storepb.Engine_MSSQL} {
+	for _, engine := range []storepb.Engine{storepb.Engine_MYSQL, storepb.Engine_POSTGRES, storepb.Engine_MSSQL, storepb.Engine_HIVE} {
 		dialect, err := DialectFor(engine)
 		require.NoError(t, err)
 		_, err = dialect.BoundedRelation("t", "", 0)
@@ -95,6 +104,7 @@ func TestValidateSampling(t *testing.T) {
 	mysql := compileTestTarget(storepb.Engine_MYSQL)
 	postgres := compileTestTarget(storepb.Engine_POSTGRES)
 	doris := compileTestTarget(storepb.Engine_DORIS)
+	hive := compileTestTarget(storepb.Engine_HIVE)
 	view := compileTestTarget(storepb.Engine_POSTGRES)
 	view.MetaType = storepb.MetaType_VIEW
 
@@ -177,6 +187,13 @@ func TestValidateSampling(t *testing.T) {
 			ruleType: storepb.QualityRuleType_QUALITY_RULE_TYPE_REGEX,
 			sampling: percentSampling(10),
 			wantErr:  "use a row limit instead",
+		},
+		{
+			name:     "percent on Hive is refused",
+			target:   hive,
+			ruleType: storepb.QualityRuleType_QUALITY_RULE_TYPE_REGEX,
+			sampling: percentSampling(10),
+			wantErr:  "use a row limit",
 		},
 		{
 			name:     "row count cannot be sampled",
@@ -296,9 +313,9 @@ func TestCompileSampledUnique(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
-	require.Equal(t, "SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN cnt - 1 ELSE 0 END), 0) AS failed_rows, "+
-		"COUNT(CASE WHEN cnt > 1 AND __dq_keyed = 1 THEN 1 END) AS duplicate_groups, COALESCE(SUM(cnt), 0) AS total_rows "+
-		"FROM (SELECT [email], COUNT(*) AS cnt, CASE WHEN [email] IS NOT NULL THEN 1 ELSE 0 END AS __dq_keyed "+
+	require.Equal(t, "SELECT COALESCE(SUM(CASE WHEN cnt > 1 AND [__dq_keyed] = 1 THEN cnt - 1 ELSE 0 END), 0) AS failed_rows, "+
+		"COUNT(CASE WHEN cnt > 1 AND [__dq_keyed] = 1 THEN 1 END) AS duplicate_groups, COALESCE(SUM(cnt), 0) AS total_rows "+
+		"FROM (SELECT [email], COUNT(*) AS cnt, CASE WHEN [email] IS NOT NULL THEN 1 ELSE 0 END AS [__dq_keyed] "+
 		"FROM [public].[orders] TABLESAMPLE (10 PERCENT) GROUP BY [email]) dq", query.SQL)
 }
 
@@ -418,10 +435,10 @@ func TestCompileUniqueAliasAvoidsAColumnNamedLikeIt(t *testing.T) {
 	}
 
 	plain := compile("keyed")
-	require.Contains(t, plain.SQL, "AS __dq_keyed ")
-	require.Contains(t, plain.SQL, " AND __dq_keyed = 1")
+	require.Contains(t, plain.SQL, `AS "__dq_keyed" `)
+	require.Contains(t, plain.SQL, ` AND "__dq_keyed" = 1`)
 
 	shadowed := compile("__dq_keyed")
-	require.Contains(t, shadowed.SQL, "AS __dq_keyed_2")
-	require.Contains(t, shadowed.SQL, " AND __dq_keyed_2 = 1")
+	require.Contains(t, shadowed.SQL, `AS "__dq_keyed_2"`)
+	require.Contains(t, shadowed.SQL, ` AND "__dq_keyed_2" = 1`)
 }

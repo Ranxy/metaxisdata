@@ -40,6 +40,7 @@ func TestValidateCustomSQLAcceptsReadOnlyQueries(t *testing.T) {
 		storepb.Engine_DORIS,
 		storepb.Engine_POSTGRES,
 		storepb.Engine_MSSQL,
+		storepb.Engine_HIVE,
 	}
 	queries := []string{
 		"SELECT 1",
@@ -68,6 +69,14 @@ func TestValidateCustomSQLAcceptsReadOnlyQueries(t *testing.T) {
 	// A GO batch separator is not a statement; one SELECT plus GO is still one
 	// statement on T-SQL.
 	requireCustomSQLValid(t, storepb.Engine_MSSQL, "SELECT 1\nGO")
+
+	// Hive is the one engine whose derived table cannot carry a parenthesised query:
+	// the statement is a query, but the executor's `FROM (…) dq` wrapper would nest a
+	// second level of parentheses and Hive refuses that. The save path refuses the
+	// shape instead of storing a check that never runs.
+	requireCustomSQLInvalid(t, storepb.Engine_HIVE, "(SELECT 1)", "must not start with a parenthesis")
+	require.ErrorContains(t, ValidateCustomSQL(storepb.Engine_HIVE, "\n  (SELECT 1)"),
+		"must not start with a parenthesis")
 }
 
 // Every engine refuses the statement shapes the design lists: empty input, a
@@ -84,6 +93,7 @@ func TestValidateCustomSQLRejectsNonQueriesOnEveryEngine(t *testing.T) {
 		storepb.Engine_DORIS,
 		storepb.Engine_POSTGRES,
 		storepb.Engine_MSSQL,
+		storepb.Engine_HIVE,
 	}
 	rejected := []struct {
 		sql    string
@@ -158,6 +168,20 @@ func TestValidateCustomSQLRejectsUnsupportedEngines(t *testing.T) {
 
 	for _, engine := range []storepb.Engine{storepb.Engine_ENGINE_UNSPECIFIED, storepb.Engine(99)} {
 		requireCustomSQLInvalid(t, engine, "SELECT 1", "no parser for the engine")
+	}
+}
+
+// Hive has statements the other dialects lack, and they are engine-valid: LOAD DATA
+// writes a table from a file and EXPLAIN describes a plan. The rule executor wraps the
+// text in COUNT(*), so both are refused for being something other than a query.
+func TestValidateCustomSQLRejectsHiveStatementsThatAreNotQueries(t *testing.T) {
+	t.Parallel()
+
+	for _, statement := range []string{
+		"LOAD DATA INPATH '/tmp/orders' INTO TABLE orders",
+		"EXPLAIN SELECT 1",
+	} {
+		requireCustomSQLInvalid(t, storepb.Engine_HIVE, statement, "single SELECT")
 	}
 }
 

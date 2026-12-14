@@ -108,6 +108,8 @@ func stringCapabilities(engine storepb.Engine, name string) columnCapabilities {
 		return dorisStringCapabilities(name)
 	case storepb.Engine_CLICKHOUSE:
 		return clickhouseStringCapabilities(name)
+	case storepb.Engine_HIVE:
+		return hiveStringCapabilities(name)
 	default:
 		// An engine without a dialect is refused before a rule compiles.
 		return columnCapabilities{}
@@ -621,4 +623,38 @@ func comparableColumnTypes(left, right ColumnInfo, engine storepb.Engine) bool {
 		return true
 	}
 	return columnTypeBaseName(left.Type) == columnTypeBaseName(right.Type)
+}
+
+// hiveStringCapabilities decides one HiveQL type. Hive compares, groups and counts
+// distinct values of a complex type, but only a type without a map can be ordered or
+// reduced: the server answers "Cannot support comparison of map<> type or complex
+// type containing map<>" for MIN, MAX and ORDER BY, while equality, GROUP BY and
+// COUNT(DISTINCT) work.
+func hiveStringCapabilities(raw string) columnCapabilities {
+	// The array/map/struct spelling carries no parenthesis or space, so the base name
+	// of a complex type is the whole type and the prefix is what identifies it.
+	name := columnTypeBaseName(raw)
+	switch {
+	case name == "string", name == "varchar", name == "char":
+		return textCapabilities
+	case name == "binary":
+		return hiveBinaryCapabilities
+	case strings.HasPrefix(name, "array<"), strings.HasPrefix(name, "map<"), strings.HasPrefix(name, "struct<"):
+		capabilities := columnCapabilities{comparison: true, grouping: true, countDistinct: true}
+		if !strings.Contains(name, "map<") {
+			capabilities.extrema = true
+			capabilities.orderable = true
+		}
+		return capabilities
+	default:
+		return columnCapabilities{}
+	}
+}
+
+// hiveBinaryCapabilities is BINARY: it compares, groups, orders and measures by byte
+// length, and its values render as bytes rather than words. A regular expression is
+// not offered, because the operator matches text.
+var hiveBinaryCapabilities = columnCapabilities{
+	comparison: true, grouping: true, countDistinct: true, length: true,
+	extrema: true, orderable: true, binary: true,
 }

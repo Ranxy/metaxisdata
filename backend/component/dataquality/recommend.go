@@ -695,8 +695,8 @@ func (b *recommendBuilder) addReferentialChecks(columns []recommendColumn, metad
 // by the rule, so the candidate is dropped rather than saved as an always-error rule.
 func recommendParentInContainer(target ResolvedTarget, referencedSchema string) bool {
 	referencedSchema = strings.TrimSpace(referencedSchema)
-	if isMySQLWireEngine(target.Engine) {
-		// The MySQL family has no schema segment; the database is the container. A
+	if addressesTableByDatabase(target.Engine) {
+		// These engines have no schema segment; the database is the container. A
 		// referenced schema, when recorded, names that database.
 		return referencedSchema == "" || strings.EqualFold(referencedSchema, target.Database)
 	}

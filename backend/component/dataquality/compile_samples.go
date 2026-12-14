@@ -65,10 +65,16 @@ func newSampleArgs(dialect Dialect, filterArgs []any) *sampleArgs {
 	return &sampleArgs{dialect: dialect, values: values}
 }
 
-// add appends one argument and returns its placeholder.
+// add appends one argument and returns the text that binds it: the dialect's
+// placeholder, or the value itself on a dialect that writes its literals into the
+// statement.
 func (a *sampleArgs) add(value any) string {
+	text, literal := a.dialect.Bind(len(a.values)+1, value)
+	if literal {
+		return text
+	}
 	a.values = append(a.values, value)
-	return a.dialect.Placeholder(len(a.values))
+	return text
 }
 
 // sampleSelect renders the columns a sample returns, quoted for the dialect.

@@ -727,7 +727,7 @@ func relatedTableName(target ResolvedTarget, spec, role, ruleName string) (schem
 			return "", "", invalidConfig("%s %q is not a valid table name", role, spec)
 		}
 	}
-	if isMySQLWireEngine(target.Engine) {
+	if addressesTableByDatabase(target.Engine) {
 		switch len(parts) {
 		case 1:
 			return "", parts[0], nil
@@ -942,6 +942,14 @@ func isMySQLWireEngine(engine storepb.Engine) bool {
 	default:
 		return false
 	}
+}
+
+// addressesTableByDatabase reports whether a table is addressed as database.table:
+// the engine has one container level, the database, and nothing between it and its
+// objects. The MySQL family and Hive answer yes; PostgreSQL and SQL Server address a
+// table as schema.table inside a database the connection selects.
+func addressesTableByDatabase(engine storepb.Engine) bool {
+	return isMySQLWireEngine(engine) || engine == storepb.Engine_HIVE
 }
 
 // validateCrossColumnConfig checks the cross-column rule: two comparable columns of
@@ -1227,6 +1235,9 @@ func validateAggregateConfig(target ResolvedTarget, config *storepb.QualityRuleC
 		percentile := *aggregate.Percentile
 		if math.IsNaN(percentile) || math.IsInf(percentile, 0) || percentile < 0 || percentile > 100 {
 			return invalidConfig("percentile %v is outside the accepted 0–100 range", percentile)
+		}
+		if err := percentileEndpointSupported(target.Engine, percentile); err != nil {
+			return err
 		}
 	} else if aggregate.Percentile != nil {
 		return invalidConfig("percentile is only used by the PERCENTILE function")

@@ -152,6 +152,28 @@ func TestCapabilityMatrix(t *testing.T) {
 		{name: "doris json groups but cannot compare", engine: storepb.Engine_DORIS, columnType: "json",
 			want: capabilitySummary{grouping: true, regex: true, length: true}},
 		{name: "doris array", engine: storepb.Engine_DORIS, columnType: "array<int(11)>", want: capabilitySummary{}},
+		// Hive.
+		{name: "hive string", engine: storepb.Engine_HIVE, columnType: "string", want: text},
+		{name: "hive varchar", engine: storepb.Engine_HIVE, columnType: "varchar(10)", want: text},
+		{name: "hive char", engine: storepb.Engine_HIVE, columnType: "char(3)", want: text},
+		// A Hive decimal is a number, not a string-type row.
+		{name: "hive decimal", engine: storepb.Engine_HIVE, columnType: "decimal(10,2)",
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true}},
+		{name: "hive binary", engine: storepb.Engine_HIVE, columnType: "binary", want: capabilitySummary{
+			comparison: true, grouping: true, countDistinct: true, length: true, extrema: true, binary: true,
+		}},
+		// Hive compares, groups and counts a complex value; only a type without a map
+		// can be ordered or reduced, because the server refuses to compare a map.
+		{name: "hive array", engine: storepb.Engine_HIVE, columnType: "array<int>",
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true}},
+		{name: "hive struct", engine: storepb.Engine_HIVE, columnType: "struct<a:int,b:string>",
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true}},
+		{name: "hive map", engine: storepb.Engine_HIVE, columnType: "map<string,string>",
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true}},
+		{name: "hive array of map", engine: storepb.Engine_HIVE, columnType: "array<map<string,string>>",
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true}},
+		{name: "hive interval", engine: storepb.Engine_HIVE, columnType: "interval_year_month",
+			want: capabilitySummary{}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
