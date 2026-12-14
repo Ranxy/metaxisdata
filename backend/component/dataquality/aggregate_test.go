@@ -77,7 +77,7 @@ func TestAggregateSQLGoldens(t *testing.T) {
 	}
 	for _, test := range tests {
 		for _, engine := range []storepb.Engine{
-			storepb.Engine_MYSQL, storepb.Engine_POSTGRES, storepb.Engine_MSSQL,
+			storepb.Engine_MYSQL, storepb.Engine_POSTGRES, storepb.Engine_MSSQL, storepb.Engine_HIVE,
 		} {
 			t.Run(test.name+"/"+engine.String(), func(t *testing.T) {
 				t.Parallel()
@@ -96,6 +96,10 @@ func TestAggregateSQLGoldens(t *testing.T) {
 					wantSQL = test.pgSQL
 				case storepb.Engine_MSSQL:
 					wantSQL = test.mssqlSQL
+				case storepb.Engine_HIVE:
+					// Hive quotes like MySQL, and none of these aggregates takes a value,
+					// so its statement is the MySQL one.
+					wantSQL = test.mysqlSQL
 				default:
 					// MySQL is the rendering the initial value already names.
 				}
@@ -160,7 +164,46 @@ func TestAggregatePercentileSQL(t *testing.T) {
 		"OVER () AS observed FROM [public].[orders]", query.SQL)
 	require.Equal(t, []any{0.5}, query.Args)
 
-	// The MySQL family and StarRocks have no percentile-cont aggregate: the compiler
+	// Hive has only the approximate aggregate, and it takes the column first and the
+	// fraction second. Nothing is bound: the fraction is written into the statement.
+	dialect, err = DialectFor(storepb.Engine_HIVE)
+	require.NoError(t, err)
+	query, err = Compile(CompileInput{
+		Dialect: dialect,
+		Target:  compileTestTarget(storepb.Engine_HIVE),
+		Type:    storepb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE,
+		Config:  config,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "SELECT COUNT(*) AS total_rows, percentile_approx(`amount`, 0.5) AS observed "+
+		"FROM `shop`.`orders`", query.SQL)
+	require.Empty(t, query.Args)
+
+	// Hive's approximate aggregate takes its fraction strictly between 0 and 1, so the
+	// two ends of the 0–100 range are the column's minimum and maximum and have to be
+	// asked for as MIN and MAX. Both the save path and the compiler refuse them: a rule
+	// stored before this rule existed still compiles.
+	for _, endpoint := range []float64{0, 100} {
+		config.GetAggregate().Percentile = proto.Float64(endpoint)
+		_, err = Compile(CompileInput{
+			Dialect: dialect,
+			Target:  compileTestTarget(storepb.Engine_HIVE),
+			Type:    storepb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE,
+			Config:  config,
+		})
+		require.ErrorContains(t, err, "strictly between 0 and 100")
+
+		err = ValidateConfig(compileTestTarget(storepb.Engine_HIVE), storepb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE, config)
+		require.ErrorContains(t, err, "strictly between 0 and 100")
+
+		// The interpolating engines answer the endpoints, so the range stays open for
+		// them.
+		err = ValidateConfig(compileTestTarget(storepb.Engine_POSTGRES), storepb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE, config)
+		require.NoError(t, err)
+	}
+	config.GetAggregate().Percentile = proto.Float64(50)
+
+	// The MySQL family and StarRocks have no percentile aggregate: the compiler
 	// refuses it and validation reports the engine restriction.
 	for _, engine := range []storepb.Engine{storepb.Engine_MYSQL, storepb.Engine_STARROCKS} {
 		dialect, err := DialectFor(engine)
@@ -409,6 +452,7 @@ func TestAggregateSupport(t *testing.T) {
 		storepb.Engine_POSTGRES,
 		storepb.Engine_MSSQL,
 		storepb.Engine_STARROCKS,
+		storepb.Engine_HIVE,
 	} {
 		ok, reason := Supported(engine, storepb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE)
 		require.True(t, ok, reason)

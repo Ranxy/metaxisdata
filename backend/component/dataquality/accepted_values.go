@@ -195,6 +195,69 @@ func acceptedValuesFieldSet(input CompileInput, accepted *storepb.AcceptedValues
 	return "SELECT " + quoted + " FROM " + table + " WHERE " + quoted + " IS NOT NULL", nil
 }
 
+// acceptedValuesJoinForm renders an accepted-values rule whose set is a subquery for
+// an engine that refuses a subquery inside an aggregate argument. Hive 4 answers
+// CalciteSubquerySemanticException 10249 ("Subquery in UDAF is not allowed") for the
+// shape compileCountSelect produces, so the set becomes a left join of the checked
+// rows instead: a checked row whose set key is NULL is outside the set.
+//
+// The set is read DISTINCT — a repeated accepted value would otherwise match one
+// checked row more than once and inflate both counts — and the explicit IS NULL arm of
+// the shared condition is not needed: a NULL key never matches anything, so the
+// missing side of the join already answers it.
+func acceptedValuesJoinForm(input CompileInput, accepted *storepb.AcceptedValuesConfig, column ColumnInfo, relation, where string, filterArgs []any) (CompiledQuery, error) {
+	inner, setColumn, err := acceptedValuesSetRelation(input, accepted, column)
+	if err != nil {
+		return CompiledQuery{}, err
+	}
+	quotedSet := qualify(input.Dialect, setColumn)
+	set := "SELECT DISTINCT v." + quotedSet + " FROM (" + inner + "\n) v"
+	checked := "t." + qualify(input.Dialect, column.Name)
+	acceptedKey := "s." + quotedSet
+	condition := acceptedKey + " IS NULL"
+	if accepted.GetAllowNull() {
+		condition = checked + " IS NOT NULL AND " + condition
+	}
+	return CompiledQuery{
+		SQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN " + condition +
+			" THEN 1 ELSE 0 END) AS failed_rows FROM (SELECT * FROM " + relation + where +
+			"\n) t LEFT JOIN (" + set + "\n) s ON " + checked + " = " + acceptedKey,
+		Args:    filterArgs,
+		Kind:    QueryAggregate,
+		Columns: []string{"total_rows", "failed_rows"},
+	}, nil
+}
+
+// acceptedValuesSetRelation renders the set a field or query source names, together
+// with the column name the set is read by.
+func acceptedValuesSetRelation(input CompileInput, accepted *storepb.AcceptedValuesConfig, column ColumnInfo) (string, string, error) {
+	source, err := acceptedValuesSourceOf(accepted)
+	if err != nil {
+		return "", "", err
+	}
+	switch source {
+	case acceptedValuesField:
+		reference, err := acceptedValuesFieldColumn(input.Target, accepted, column)
+		if err != nil {
+			return "", "", err
+		}
+		set, err := acceptedValuesFieldSet(input, accepted, column)
+		if err != nil {
+			return "", "", err
+		}
+		return set, reference.Name, nil
+	case acceptedValuesQuery:
+		query := accepted.GetQuery()
+		set, err := acceptedValuesQuerySet(input, query)
+		if err != nil {
+			return "", "", err
+		}
+		return set, strings.TrimSpace(query.GetValueColumn()), nil
+	default:
+		return "", "", invalidConfig("an accepted-values join needs a field or query source")
+	}
+}
+
 // acceptedValuesQuerySet renders the subquery a query source names. The values
 // are read over the target's read-only data source, and the time variables are
 // rendered with the same rendering a custom SQL check uses, so the statement the

@@ -210,6 +210,17 @@ func CompileFilterAfter(dialect Dialect, target ResolvedTarget, filter Filter, o
 	return strings.Join(conditions, " AND "), args, nil
 }
 
+// bindFilterValue renders one comparison value and collects it unless the dialect
+// wrote it into the statement as a literal. offset is how many arguments an earlier
+// predicate in the same statement already bound.
+func bindFilterValue(dialect Dialect, value any, args *[]any, offset int) string {
+	text, literal := dialect.Bind(offset+len(*args)+1, value)
+	if !literal {
+		*args = append(*args, value)
+	}
+	return text
+}
+
 // renderFilterComparison renders one operator's predicate and appends its
 // arguments. offset is the number of arguments an earlier predicate in the same
 // statement already bound.
@@ -217,8 +228,7 @@ func renderFilterComparison(dialect Dialect, quoted string, op FilterOp, values 
 	if op == FilterIN || op == FilterNOTIN {
 		placeholders := make([]string, 0, len(values))
 		for _, value := range values {
-			*args = append(*args, value)
-			placeholders = append(placeholders, dialect.Placeholder(offset+len(*args)))
+			placeholders = append(placeholders, bindFilterValue(dialect, value, args, offset))
 		}
 		keyword := "IN"
 		if op == FilterNOTIN {
@@ -226,8 +236,7 @@ func renderFilterComparison(dialect Dialect, quoted string, op FilterOp, values 
 		}
 		return fmt.Sprintf("%s %s (%s)", quoted, keyword, strings.Join(placeholders, ", "))
 	}
-	*args = append(*args, values[0])
-	return quoted + " " + op.String() + " " + dialect.Placeholder(offset+len(*args))
+	return quoted + " " + op.String() + " " + bindFilterValue(dialect, values[0], args, offset)
 }
 
 // convertFilterValues converts the wire strings to typed arguments using the

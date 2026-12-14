@@ -18,8 +18,15 @@ type Dialect interface {
 	Name() string
 	// QuoteIdentifier quotes one identifier, escaping its quote character.
 	QuoteIdentifier(identifier string) string
-	// Placeholder returns the placeholder for the n-th (1-based) argument.
-	Placeholder(n int) string
+	// Bind renders the text that stands for one value in a statement: the engine's
+	// placeholder for the n-th (1-based) argument, or the value itself when the
+	// engine has no bind variables. The second result reports which, because only
+	// a bound value is collected for the driver.
+	Bind(n int, value any) (text string, literal bool)
+	// BindsByPosition reports whether arguments bind in the order they appear (?)
+	// rather than by an explicit number ($n / @pN). It orders the collected
+	// arguments; a dialect that binds nothing collects none.
+	BindsByPosition() bool
 	// QuoteTable renders the table a target names, qualified as the engine
 	// expects.
 	QuoteTable(target ResolvedTarget) (string, error)
@@ -56,6 +63,8 @@ func DialectFor(engine storepb.Engine) (Dialect, error) {
 		return mssqlDialect{}, nil
 	case storepb.Engine_CLICKHOUSE:
 		return clickhouseDialect{}, nil
+	case storepb.Engine_HIVE:
+		return hiveDialect{}, nil
 	case storepb.Engine_ENGINE_UNSPECIFIED:
 		return nil, errors.New("the target instance has no engine")
 	default:
@@ -76,7 +85,11 @@ func (mysqlDialect) QuoteIdentifier(identifier string) string {
 	return "`" + strings.ReplaceAll(identifier, "`", "``") + "`"
 }
 
-func (mysqlDialect) Placeholder(_ int) string { return "?" }
+func (mysqlDialect) Bind(_ int, _ any) (string, bool) { return "?", false }
+
+// BindsByPosition is true: the MySQL family reads its arguments in the order their
+// placeholders appear.
+func (mysqlDialect) BindsByPosition() bool { return true }
 
 // QuoteTable renders `database`.`table`. The MySQL family has no schema segment,
 // so a non-empty schema is the caller's error rather than something to silently
@@ -109,7 +122,10 @@ func (postgresDialect) QuoteIdentifier(identifier string) string {
 	return `"` + strings.ReplaceAll(identifier, `"`, `""`) + `"`
 }
 
-func (postgresDialect) Placeholder(n int) string { return fmt.Sprintf("$%d", n) }
+func (postgresDialect) Bind(n int, _ any) (string, bool) { return fmt.Sprintf("$%d", n), false }
+
+// BindsByPosition is false: PostgreSQL numbers its arguments in the statement.
+func (postgresDialect) BindsByPosition() bool { return false }
 
 // QuoteTable renders "schema"."table". The connection already selects the
 // database, so a database segment is not part of the SQL.
@@ -137,7 +153,10 @@ func (mssqlDialect) QuoteIdentifier(identifier string) string {
 	return "[" + strings.ReplaceAll(identifier, "]", "]]") + "]"
 }
 
-func (mssqlDialect) Placeholder(n int) string { return fmt.Sprintf("@p%d", n) }
+func (mssqlDialect) Bind(n int, _ any) (string, bool) { return fmt.Sprintf("@p%d", n), false }
+
+// BindsByPosition is false: T-SQL numbers its arguments in the statement.
+func (mssqlDialect) BindsByPosition() bool { return false }
 
 // QuoteTable renders [schema].[table]. The connection selects the database.
 func (d mssqlDialect) QuoteTable(target ResolvedTarget) (string, error) {
@@ -242,7 +261,11 @@ func (clickhouseDialect) QuoteIdentifier(identifier string) string {
 	return "`" + strings.ReplaceAll(identifier, "`", "``") + "`"
 }
 
-func (clickhouseDialect) Placeholder(_ int) string { return "?" }
+func (clickhouseDialect) Bind(_ int, _ any) (string, bool) { return "?", false }
+
+// BindsByPosition is true: ClickHouse reads its arguments in the order their
+// placeholders appear.
+func (clickhouseDialect) BindsByPosition() bool { return true }
 
 // QuoteTable renders `database`.`table`. ClickHouse has no schema segment, so a
 // non-empty schema is the caller's error rather than something to silently drop:
@@ -291,3 +314,106 @@ func (clickhouseDialect) SampledRelation(_ string, _ float64) (string, error) {
 // SupportsTableSample is false because SAMPLE requires a per-table SAMPLE BY
 // clause that no rule can assume.
 func (clickhouseDialect) SupportsTableSample() bool { return false }
+
+// hiveDialect is HiveQL. It quotes with backticks and addresses a table as
+// `database`.`table`, and it is the one dialect with no bind variables: HiveServer2
+// fills none, so every value is written into the statement text and the argument
+// list stays empty.
+type hiveDialect struct{}
+
+func (hiveDialect) Name() string { return "HIVE" }
+
+func (hiveDialect) QuoteIdentifier(identifier string) string {
+	return "`" + strings.ReplaceAll(identifier, "`", "``") + "`"
+}
+
+// Bind renders the value itself: a statement reaches the server with its literals in
+// place.
+func (hiveDialect) Bind(_ int, value any) (string, bool) { return hiveLiteral(value), true }
+
+// BindsByPosition is false. Hive binds nothing, so no argument is collected and the
+// answer orders an empty list.
+func (hiveDialect) BindsByPosition() bool { return false }
+
+// QuoteTable renders `database`.`table`. Hive has no schema level between a database
+// and its objects, so a non-empty schema means the target was resolved for the wrong
+// engine.
+func (d hiveDialect) QuoteTable(target ResolvedTarget) (string, error) {
+	if target.Schema != "" {
+		return "", errors.Errorf("engine %s has no schema segment for target %q", d.Name(), target.GUID)
+	}
+	if target.Database == "" || target.Table == "" {
+		return "", errors.New("the target database and table names are required")
+	}
+	return d.QuoteIdentifier(target.Database) + "." + d.QuoteIdentifier(target.Table), nil
+}
+
+func (hiveDialect) SupportsRegex() bool { return true }
+
+func (hiveDialect) LengthExpr(column string) string { return "LENGTH(" + column + ")" }
+
+func (hiveDialect) LimitClause(n int) string { return fmt.Sprintf("LIMIT %d", n) }
+
+// BoundedRelation renders a bounded derived relation; Hive takes LIMIT in the
+// derived SELECT.
+func (hiveDialect) BoundedRelation(table, where string, maxRows int64) (string, error) {
+	if maxRows <= 0 {
+		return "", errors.New("the sample row limit must be positive")
+	}
+	return "(SELECT * FROM " + table + where + " LIMIT " + strconv.FormatInt(maxRows, 10) + ") dq", nil
+}
+
+// SampledRelation refuses every percentage. Hive's TABLESAMPLE names a bucket
+// fraction (`TABLESAMPLE(BUCKET n OUT OF m ON col)`), not a share of the rows: its
+// percentage form is rejected unless the table is bucketed, so a rule that recorded
+// sampled=true would have read a different number of rows than it promised.
+func (hiveDialect) SampledRelation(_ string, _ float64) (string, error) {
+	return "", errors.New("Hive has no percentage table sample; use a row limit")
+}
+
+// SupportsTableSample is false: a bucket fraction cannot express a percentage.
+func (hiveDialect) SupportsTableSample() bool { return false }
+
+// hiveLiteral renders one value as HiveQL. Only the kinds compileValueArg and
+// convertFilterValue produce reach it — a number, a boolean and the two strings — and
+// the fallback quotes anything else rather than dropping it.
+func hiveLiteral(value any) string {
+	switch typed := value.(type) {
+	case int64:
+		return strconv.FormatInt(typed, 10)
+	case float64:
+		return formatSamplePercent(typed)
+	case bool:
+		if typed {
+			return "TRUE"
+		}
+		return "FALSE"
+	case string:
+		return hiveStringLiteral(typed)
+	default:
+		return hiveStringLiteral(fmt.Sprint(typed))
+	}
+}
+
+// hiveStringLiteral quotes one string for HiveQL. The quote and the backslash are
+// both escaped: the lexer reads a backslash inside a quoted string as an escape
+// character, so an unescaped one swallows the character after it — a filter value
+// holding a Windows path or a regular-expression class arrived with its backslashes
+// eaten. The quote is written as \' rather than doubled because doubling does not
+// round-trip here: Hive drops the first of the two quotes instead of collapsing them
+// into one, so a value holding it's arrives as its, while the backslash form keeps both
+// the quote and the character after it. Measured on 4.0.1.
+func hiveStringLiteral(value string) string {
+	var builder strings.Builder
+	builder.Grow(len(value) + 2)
+	_ = builder.WriteByte('\'')
+	for index := 0; index < len(value); index++ {
+		character := value[index]
+		if character == '\'' || character == '\\' {
+			_ = builder.WriteByte('\\')
+		}
+		_ = builder.WriteByte(character)
+	}
+	_ = builder.WriteByte('\'')
+	return builder.String()
+}

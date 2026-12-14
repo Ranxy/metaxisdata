@@ -65,27 +65,16 @@ func newCompileArgs(dialect Dialect, filterArgs []any) *compileArgs {
 	return &compileArgs{dialect: dialect, filterArgs: filterArgs}
 }
 
-// add appends one config argument and returns the placeholder that binds it.
+// add appends one config argument and returns the text that binds it: the dialect's
+// placeholder for a bound value, or the value itself on a dialect that writes its
+// literals into the statement.
 func (a *compileArgs) add(value any) string {
-	a.configArgs = append(a.configArgs, value)
-	if a.positional() {
-		return a.dialect.Placeholder(len(a.configArgs))
+	text, literal := a.dialect.Bind(len(a.filterArgs)+len(a.configArgs)+1, value)
+	if literal {
+		return text
 	}
-	return a.dialect.Placeholder(len(a.filterArgs) + len(a.configArgs))
-}
-
-// positional reports whether the dialect binds arguments by their order in the
-// SQL text rather than by an explicit number.
-func (a *compileArgs) positional() bool {
-	return compilePositional(a.dialect)
-}
-
-// compilePositional reports whether a dialect binds arguments by their order in
-// the SQL text (?) instead of by an explicit number ($n / @pN). A statement that
-// repeats a predicate must pass a positional dialect's arguments once per
-// occurrence but may reuse a numbered placeholder.
-func compilePositional(dialect Dialect) bool {
-	return dialect.Placeholder(1) == dialect.Placeholder(2)
+	a.configArgs = append(a.configArgs, value)
+	return text
 }
 
 // values returns the argument slice in the order the driver expects.
@@ -94,7 +83,7 @@ func (a *compileArgs) values() []any {
 		return nil
 	}
 	values := make([]any, 0, len(a.filterArgs)+len(a.configArgs))
-	if a.positional() {
+	if a.dialect.BindsByPosition() {
 		values = append(values, a.configArgs...)
 		return append(values, a.filterArgs...)
 	}
@@ -335,6 +324,8 @@ func compileRegexNotMatchPredicate(dialect Dialect, column, placeholder string) 
 		return column + " NOT REGEXP " + placeholder, nil
 	case clickhouseDialect:
 		return "NOT match(" + column + ", " + placeholder + ")", nil
+	case hiveDialect:
+		return column + " NOT RLIKE " + placeholder, nil
 	default:
 		return "", invalidConfig("%s has no regular-expression operator; use custom SQL", dialect.Name())
 	}
@@ -355,6 +346,11 @@ func compileFreshnessLagExpr(dialect Dialect, maxTimestamp string) (string, erro
 		// dateDiff keeps the comparison inside the target database, so a clock
 		// difference between the server and the engine cannot skew the verdict.
 		return "dateDiff('second', " + maxTimestamp + ", now())", nil
+	case hiveDialect:
+		// unix_timestamp() reads the current time and unix_timestamp(timestamp) reads a
+		// stored one, both as epoch seconds in the session's zone, so the difference is
+		// the lag the rule measures.
+		return "unix_timestamp() - unix_timestamp(CAST(" + maxTimestamp + " AS TIMESTAMP))", nil
 	default:
 		return "", invalidConfig("%s has no freshness expression", dialect.Name())
 	}
@@ -387,6 +383,11 @@ func compileParentTable(dialect Dialect, target ResolvedTarget, spec string) (st
 // other function. The engine spellings differ only for standard deviation
 // (PostgreSQL/MySQL STDDEV, SQL Server STDEV) and for the percentile-cont form
 // (T-SQL requires OVER ()).
+//
+// Hive has no interpolating percentile for a column that is not an integer, so its
+// percentile is the server's approximate aggregate: percentile_approx resolves the
+// value from a histogram of the server's default bucket count instead of interpolating
+// between two observed values.
 func aggregateExpression(dialect Dialect, function storepb.QualityAggregateFunction, quotedColumn, percentilePlaceholder string) (string, error) {
 	switch function {
 	case storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_COUNT:
@@ -403,7 +404,7 @@ func aggregateExpression(dialect Dialect, function storepb.QualityAggregateFunct
 		switch dialect.(type) {
 		case mssqlDialect:
 			return "STDEV(" + quotedColumn + ")", nil
-		case mysqlDialect, postgresDialect:
+		case mysqlDialect, postgresDialect, hiveDialect:
 			return "STDDEV(" + quotedColumn + ")", nil
 		case clickhouseDialect:
 			// ClickHouse spells the sample standard deviation out; its bare
@@ -421,6 +422,8 @@ func aggregateExpression(dialect Dialect, function storepb.QualityAggregateFunct
 			return "PERCENTILE_CONT(" + percentilePlaceholder + ") WITHIN GROUP (ORDER BY " + quotedColumn + ")", nil
 		case mssqlDialect:
 			return "PERCENTILE_CONT(" + percentilePlaceholder + ") WITHIN GROUP (ORDER BY " + quotedColumn + ") OVER ()", nil
+		case hiveDialect:
+			return "percentile_approx(" + quotedColumn + ", " + percentilePlaceholder + ")", nil
 		default:
 			return "", invalidConfig("%s has no percentile aggregate", dialect.Name())
 		}

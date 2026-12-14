@@ -27,6 +27,7 @@ func sampleTestEngines() []sampleTestEngine {
 		{name: "postgres", engine: storepb.Engine_POSTGRES, tableSQL: `"public"."orders"`},
 		{name: "mssql", engine: storepb.Engine_MSSQL, tableSQL: "[public].[orders]"},
 		{name: "clickhouse", engine: storepb.Engine_CLICKHOUSE, tableSQL: "`shop`.`orders`"},
+		{name: "hive", engine: storepb.Engine_HIVE, tableSQL: "`shop`.`orders`"},
 	}
 }
 
@@ -73,6 +74,11 @@ func requireSamplePlaceholders(t *testing.T, engine storepb.Engine, sql string, 
 		require.NotContains(t, sql, fmt.Sprintf("$%d", len(args)+1))
 	case storepb.Engine_MSSQL:
 		require.Equal(t, len(args), strings.Count(sql, "@p"))
+	case storepb.Engine_HIVE:
+		// Hive has no bind variables: every value is written into the text, so
+		// nothing is collected and no placeholder appears.
+		require.Empty(t, args)
+		require.NotContains(t, sql, "?")
 	default:
 		require.Equal(t, len(args), strings.Count(sql, "?"))
 	}
@@ -169,7 +175,7 @@ func TestCompileFailureRowsCoversEveryRuleType(t *testing.T) {
 				}
 				require.Equal(t, QuerySample, query.Kind)
 				require.Equal(t, sampleColumnsFor(t, golden.name), query.Columns)
-				require.Equal(t, sampleArgsFor(golden.name), query.Args)
+				requireCompiledArgs(t, engineCase.engine, sampleArgsFor(golden.name), query.Args)
 				if golden.name != "custom_sql" {
 					// custom_sql's sample is the user's own statement, which owns
 					// the FROM clause and is not rewritten to the target table.
@@ -341,7 +347,7 @@ func compileRegexGolden() compileGolden {
 func TestCompileFailureRowsRegex(t *testing.T) {
 	t.Parallel()
 
-	for _, engine := range []storepb.Engine{storepb.Engine_MYSQL, storepb.Engine_POSTGRES, storepb.Engine_CLICKHOUSE} {
+	for _, engine := range []storepb.Engine{storepb.Engine_MYSQL, storepb.Engine_POSTGRES, storepb.Engine_CLICKHOUSE, storepb.Engine_HIVE} {
 		t.Run(engine.String(), func(t *testing.T) {
 			t.Parallel()
 			dialect, err := DialectFor(engine)
@@ -353,7 +359,7 @@ func TestCompileFailureRowsRegex(t *testing.T) {
 				Config:  compileRegexGolden().config,
 			}, 20)
 			require.NoError(t, err)
-			require.Equal(t, []any{"^[^@]+@[^@]+$"}, query.Args)
+			requireCompiledArgs(t, engine, []any{"^[^@]+@[^@]+$"}, query.Args)
 			requireSamplePlaceholders(t, engine, query.SQL, query.Args)
 			require.Contains(t, query.SQL, " IS NULL OR ")
 		})

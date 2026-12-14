@@ -8,6 +8,7 @@ import (
 	clickhouseparser "github.com/bytebase/omni/clickhouse/parser"
 	dorisast "github.com/bytebase/omni/doris/ast"
 	dorisparser "github.com/bytebase/omni/doris/parser"
+	hiveparser "github.com/bytebase/omni/hive/parser"
 	omnimssql "github.com/bytebase/omni/mssql"
 	mssqlast "github.com/bytebase/omni/mssql/ast"
 	mysqlast "github.com/bytebase/omni/mysql/ast"
@@ -65,6 +66,8 @@ func ValidateCustomSQL(engine storepb.Engine, sql string) error {
 		return validateDorisCustomSQL(parseable)
 	case storepb.Engine_CLICKHOUSE:
 		return validateClickHouseCustomSQL(parseable)
+	case storepb.Engine_HIVE:
+		return validateHiveCustomSQL(parseable)
 	case storepb.Engine_ENGINE_UNSPECIFIED:
 		return invalidConfig("the target instance has no engine, so its custom SQL cannot be parsed")
 	default:
@@ -476,4 +479,49 @@ func mssqlStatementName(node mssqlast.Node) string {
 	default:
 		return "a non-SELECT statement"
 	}
+}
+
+// validateHiveCustomSQL parses with omni's HiveQL parser, which validates a statement
+// and states what kind it is but keeps no tree — the kind is all this check needs.
+// Only a query is accepted: the executor wraps the text in COUNT(*), and a statement
+// that writes or loads a file would change the table instead of observing it.
+//
+// The statement is parsed without its trailing terminator, which is what the executor
+// hands the wrapper: the text sits inside parentheses there, where a semicolon would
+// be a parse error. The stored text is untouched.
+func validateHiveCustomSQL(statement string) (err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = invalidConfig("the HiveQL parser failed on this statement: %v", recovered)
+		}
+	}()
+
+	// The executor embeds this text as a derived table. Hive's derived table cannot
+	// carry a query that brings its own parentheses — `(SELECT 1)` is a valid
+	// statement, but `FROM ((SELECT 1)) dq` is a parse error — so the wrapper would
+	// turn a statement that runs into one that never does.
+	if strings.HasPrefix(strings.TrimLeft(statement, " \t\r\n"), "(") {
+		return invalidConfig("custom SQL must not start with a parenthesis on Hive: the check embeds the statement in its own parentheses, and Hive rejects a derived table that nests another")
+	}
+
+	count := 0
+	for _, segment := range hiveparser.Split(statement) {
+		if !segment.Empty() {
+			count++
+		}
+	}
+	if count != 1 {
+		return invalidConfig("custom SQL must be exactly one statement, got %d", count)
+	}
+	parsed, parseErr := hiveparser.Parse(strings.TrimRight(statement, "; \t\r\n"))
+	if parseErr != nil {
+		return invalidConfig("custom SQL does not parse as HiveQL: %v", parseErr)
+	}
+	if parsed == nil || parsed.Statement == nil {
+		return invalidConfig("custom SQL must be a single SELECT or WITH ... SELECT")
+	}
+	if parsed.Statement.Kind != hiveparser.StmtQuery {
+		return invalidConfig("custom SQL must be a single SELECT or WITH ... SELECT, got a %s statement", parsed.Statement.Kind)
+	}
+	return nil
 }
