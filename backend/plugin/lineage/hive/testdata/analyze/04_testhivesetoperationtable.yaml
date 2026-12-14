@@ -1,0 +1,211 @@
+name: TestHiveSetOperationTable
+cases:
+    - name: union all keeps both arms
+      sql: 'SELECT id FROM a UNION ALL SELECT id FROM b'
+      expected_edges:
+        - from_table: a
+          from_field: 'id'
+          to_table: __result__
+          to_field: 'id'
+          relation_type: union
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: UNION
+              all: true
+        - from_table: b
+          from_field: 'id'
+          to_table: __result__
+          to_field: 'id'
+          relation_type: union
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: UNION
+              all: true
+
+    - name: union removes duplicates and says so
+      sql: 'SELECT id FROM a UNION SELECT id FROM b'
+      expected_edges:
+        - from_table: a
+          from_field: 'id'
+          to_table: __result__
+          to_field: 'id'
+          relation_type: union
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: UNION
+        - from_table: b
+          from_field: 'id'
+          to_table: __result__
+          to_field: 'id'
+          relation_type: union
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: UNION
+
+    - name: three arms
+      sql: 'SELECT id FROM a UNION ALL SELECT id FROM b UNION ALL SELECT id FROM c'
+      expected_edges:
+        - from_table: a
+          from_field: 'id'
+          to_table: __result__
+          to_field: 'id'
+          relation_type: union
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: UNION
+              all: true
+        - from_table: b
+          from_field: 'id'
+          to_table: __result__
+          to_field: 'id'
+          relation_type: union
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: UNION
+              all: true
+        - from_table: c
+          from_field: 'id'
+          to_table: __result__
+          to_field: 'id'
+          relation_type: union
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: UNION
+              all: true
+
+    - name: a parenthesised arm
+      sql: '(SELECT id FROM a) UNION ALL (SELECT id FROM b)'
+      expected_edges:
+        - from_table: a
+          from_field: 'id'
+          to_table: __result__
+          to_field: 'id'
+          relation_type: union
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: UNION
+              all: true
+        - from_table: b
+          from_field: 'id'
+          to_table: __result__
+          to_field: 'id'
+          relation_type: union
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: UNION
+              all: true
+
+
+    - name: intersect binds tighter than the union to its left
+      sql: 'SELECT id FROM a UNION ALL SELECT id FROM b INTERSECT SELECT id FROM c'
+      expected_edges:
+        - from_table: a
+          from_field: 'id'
+          to_table: __result__
+          to_field: 'id'
+          relation_type: union
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: UNION
+              all: true
+        - from_table: b
+          from_field: 'id'
+          to_table: __result__
+          to_field: 'id'
+          relation_type: union
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: UNION
+              all: true
+            - operation: INTERSECT
+        - from_table: c
+          from_field: 'id'
+          to_table: __result__
+          to_field: 'id'
+          relation_type: union
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: UNION
+              all: true
+            - operation: INTERSECT
+
+    - name: intersect binds tighter than the union to its right
+      sql: 'SELECT id FROM a INTERSECT SELECT id FROM b UNION ALL SELECT id FROM c'
+      expected_edges:
+        - from_table: a
+          from_field: 'id'
+          to_table: __result__
+          to_field: 'id'
+          relation_type: union
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: UNION
+              all: true
+            - operation: INTERSECT
+        - from_table: b
+          from_field: 'id'
+          to_table: __result__
+          to_field: 'id'
+          relation_type: union
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: UNION
+              all: true
+            - operation: INTERSECT
+        - from_table: c
+          from_field: 'id'
+          to_table: __result__
+          to_field: 'id'
+          relation_type: union
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: UNION
+              all: true
+
+    - name: intersect binds tighter than except
+      sql: 'SELECT id FROM a EXCEPT SELECT id FROM b INTERSECT SELECT id FROM c'
+      expected_edges:
+        - from_table: a
+          from_field: 'id'
+          to_table: __result__
+          to_field: 'id'
+          relation_type: except
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: EXCEPT
+        - from_table: b
+          from_field: 'id'
+          to_table: __result__
+          to_field: 'id'
+          relation_type: except
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: EXCEPT
+            - operation: INTERSECT
+        - from_table: c
+          from_field: 'id'
+          to_table: __result__
+          to_field: 'id'
+          relation_type: except
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: EXCEPT
+            - operation: INTERSECT

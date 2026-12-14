@@ -41,6 +41,7 @@ var yamlEngines = map[string]storepb.Engine{
 	"doris":      storepb.Engine_DORIS,
 	"mssql":      storepb.Engine_MSSQL,
 	"clickhouse": storepb.Engine_CLICKHOUSE,
+	"hive":       storepb.Engine_HIVE,
 }
 
 // everyEngine is the order an unpinned case runs in, so a failure lists the dialects in
@@ -52,6 +53,7 @@ var everyEngine = []storepb.Engine{
 	storepb.Engine_DORIS,
 	storepb.Engine_MSSQL,
 	storepb.Engine_CLICKHOUSE,
+	storepb.Engine_HIVE,
 }
 
 func engineName(engine storepb.Engine) string {
@@ -66,6 +68,8 @@ func engineName(engine storepb.Engine) string {
 		return "doris"
 	case storepb.Engine_CLICKHOUSE:
 		return "clickhouse"
+	case storepb.Engine_HIVE:
+		return "hive"
 	default:
 		return engine.String()
 	}

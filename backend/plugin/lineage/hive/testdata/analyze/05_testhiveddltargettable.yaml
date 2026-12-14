@@ -1,0 +1,284 @@
+name: TestHiveDdlTargetTable
+cases:
+    - name: a view maps its query onto the view
+      sql: 'CREATE VIEW v AS SELECT o.user_id AS user_id, u.name AS user_name, o.amount AS order_amount FROM orders o JOIN users u ON o.user_id = u.id'
+      expected_edges:
+        - from_table: orders
+          from_field: 'user_id'
+          to_table: v
+          to_field: 'user_id'
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+        - from_table: users
+          from_field: 'name'
+          to_table: v
+          to_field: 'user_name'
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+        - from_table: orders
+          from_field: 'amount'
+          to_table: v
+          to_field: 'order_amount'
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+        - from_table: orders
+          from_field: 'user_id'
+          to_table: v
+          to_field: ''
+          relation_type: join
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: JOIN
+              condition: 'o.user_id = u.id'
+        - from_table: users
+          from_field: 'id'
+          to_table: v
+          to_field: ''
+          relation_type: join
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: JOIN
+              condition: 'o.user_id = u.id'
+
+    - name: a view with a declared column list
+      sql: 'CREATE VIEW v (a, b) AS SELECT id, label FROM simple'
+      expected_edges:
+        - from_table: simple
+          from_field: 'id'
+          to_table: v
+          to_field: 'a'
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+        - from_table: simple
+          from_field: 'label'
+          to_table: v
+          to_field: 'b'
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+
+    - name: a view with an or replace
+      sql: 'CREATE OR REPLACE VIEW v AS SELECT id FROM users'
+      expected_edges:
+        - from_table: users
+          from_field: 'id'
+          to_table: v
+          to_field: 'id'
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+
+    - name: a database-qualified view
+      sql: 'CREATE VIEW db1.v AS SELECT id FROM users'
+      expected_edges:
+        - from_table: users
+          from_field: 'id'
+          to_table: v
+          to_database: db1
+          to_field: 'id'
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+
+    - name: a table created from a query
+      sql: 'CREATE TABLE t STORED AS PARQUET AS SELECT id, label FROM simple'
+      expected_edges:
+        - from_table: simple
+          from_field: 'id'
+          to_table: t
+          to_field: 'id'
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+        - from_table: simple
+          from_field: 'label'
+          to_table: t
+          to_field: 'label'
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+
+    - name: an insert overwrite reads its source
+      sql: 'INSERT OVERWRITE TABLE t SELECT id FROM s'
+      expected_edges:
+        - from_table: s
+          from_field: 'id'
+          to_table: t
+          to_field: 'id'
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+
+    - name: an insert into with a column list
+      sql: 'INSERT INTO TABLE t (a, b) SELECT id, label FROM s'
+      expected_edges:
+        - from_table: s
+          from_field: 'id'
+          to_table: t
+          to_field: 'a'
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+        - from_table: s
+          from_field: 'label'
+          to_table: t
+          to_field: 'b'
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+
+    - name: an update writes the assigned expression
+      sql: 'UPDATE t SET a = c + 1 WHERE t.id = 1'
+      expected_edges:
+        - from_table: t
+          from_field: 'c'
+          to_table: t
+          to_field: 'a'
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: OPERATOR
+              expression: 'c + 1'
+              op_type: ADDITION
+
+    - name: a delete records the row set it removes
+      sql: 'DELETE FROM t WHERE id > 0'
+      expected_edges:
+        - from_table: t
+          from_field: 'id'
+          to_table: t
+          to_field: '__deletion__'
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: DELETE
+              condition: 'id > 0'
+
+    - name: an unnamed output takes the name the registry holds
+      sql: 'CREATE VIEW v_star AS SELECT id, name, id + 1 FROM src'
+      catalog:
+        tables:
+          src: [id, name]
+          # The third item is the registry's name for it: measured on 4.0.1, the column a
+          # view creates for the third item after two plain ones is `_c2`, not `_c1`.
+          v_star: [id, name, '_c2']
+      expected_edges:
+        - from_table: src
+          from_field: 'id'
+          to_table: v_star
+          to_field: 'id'
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+        - from_table: src
+          from_field: 'name'
+          to_table: v_star
+          to_field: 'name'
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+        - from_table: src
+          from_field: 'id'
+          to_table: v_star
+          to_field: '_c2'
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: OPERATOR
+              expression: 'id + 1'
+              op_type: ADDITION
+
+    - name: an unaliased window column takes the name the registry holds
+      sql: 'CREATE VIEW v_win AS SELECT row_number() OVER (ORDER BY id), sum(amount) OVER () FROM src'
+      catalog:
+        tables:
+          src: [id, amount]
+          v_win: ['_c0', 'sum_window_1']
+      expected_edges:
+        - from_table: src
+          from_field: 'id'
+          to_table: v_win
+          to_field: '_c0'
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: WINDOW
+              function_name: ROW_NUMBER
+              expression: 'row_number() OVER (ORDER BY id)'
+        - from_table: src
+          from_field: 'amount'
+          to_table: v_win
+          to_field: 'sum_window_1'
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: WINDOW
+              function_name: SUM
+              expression: 'sum(amount) OVER ()'
+
+    - name: a struct field is a column's field and not a qualifier
+      sql: 'CREATE VIEW v_struct AS SELECT addr.city FROM src'
+      catalog:
+        tables:
+          src: [addr]
+          v_struct: [city]
+      expected_edges:
+        - from_table: src
+          from_field: 'addr'
+          to_table: v_struct
+          to_field: 'city'
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+
+    - name: a view may name a column with a keyword
+      sql: 'CREATE VIEW v_kw (type) AS SELECT id FROM src'
+      expected_edges:
+        - from_table: src
+          from_field: 'id'
+          to_table: v_kw
+          to_field: 'type'
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+
+    - name: a from-first multi insert writes every target
+      sql: 'FROM src INSERT OVERWRITE TABLE t1 SELECT id, name'
+      catalog:
+        tables:
+          src: [id, name]
+          t1: [id, name]
+      expected_edges:
+        - from_table: src
+          from_field: 'id'
+          to_table: t1
+          to_field: 'id'
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+        - from_table: src
+          from_field: 'name'
+          to_table: t1
+          to_field: 'name'
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+
+    - name: a plain create table has no lineage to report
+      sql: 'CREATE TABLE t (a int)'
+      expected_edges: []
+
+    - name: an insert of a values list writes no column from another object
+      sql: 'INSERT INTO t (a, b) VALUES (1, 2)'
+      expected_edges: []

@@ -8,13 +8,16 @@
 // engines it needs.
 //
 // OceanBase is deliberately absent: the runner records a per-object skip for it
-// rather than analyzing its SQL with another engine's grammar.
+// rather than analyzing its SQL with another engine's grammar. Hive reads its own
+// grammar directly from the token stream, because the pinned parser validates
+// HiveQL without building a tree to walk.
 package engines
 
 import (
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage"
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/clickhouse"
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/doris"
+	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/hive"
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/mariadb"
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/mssql"
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/mysql"
@@ -39,5 +42,6 @@ func Registrations() []lineage.EngineRegistration {
 		doris.Registration(),
 		mssql.Registration(),
 		clickhouse.Registration(),
+		hive.Registration(),
 	}
 }

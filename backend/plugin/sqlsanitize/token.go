@@ -7,6 +7,7 @@ import (
 
 	omnich "github.com/bytebase/omni/clickhouse/parser"
 	omnidoris "github.com/bytebase/omni/doris/parser"
+	omnihive "github.com/bytebase/omni/hive/parser"
 	omnimssql "github.com/bytebase/omni/mssql/parser"
 	omnimysql "github.com/bytebase/omni/mysql/parser"
 	omnipg "github.com/bytebase/omni/pg/parser"
@@ -122,6 +123,22 @@ func tokenSpans(engine storepb.Engine, sql string) []span {
 			return nil
 		}
 		return spans
+	case storepb.Engine_HIVE:
+		// Hive's own lexer keeps its backtick identifiers, quoted strings and `--`
+		// and `/* */` comments whole. It is used rather than the MySQL-family
+		// fallback because Hive has no `#` line comment and no `/*!` executable
+		// comment, so the fallback would leave a comment in the statement.
+		l := omnihive.NewLexer(sql)
+		for i := 0; i <= len(sql); i++ {
+			t := l.NextToken()
+			if l.Err() != nil {
+				return nil
+			}
+			if t.Type == 0 || t.Loc.End <= t.Loc.Start {
+				break
+			}
+			spans = append(spans, trimTrailingSpace(sql, span{t.Loc.Start, t.Loc.End}))
+		}
 	default:
 		l := omnimysql.NewLexer(sql)
 		for i := 0; i <= len(sql); i++ {
@@ -303,12 +320,12 @@ func stripComments(engine storepb.Engine, gap string) (string, bool) {
 
 // mysqlFamily reports the dialects whose statements the MySQL lexer tokenizes, which is
 // what tokenSpans falls back to: MySQL itself and the engines the product serves through
-// it. ClickHouse is not one of them: it has its own lexer, which is why a missing branch
-// used to corrupt a `"…"` identifier rather than fail.
+// it. ClickHouse and Hive are not among them: each has its own lexer, which is why a
+// missing branch used to corrupt a `"…"` identifier rather than fail.
 func mysqlFamily(engine storepb.Engine) bool {
 	switch engine {
 	case storepb.Engine_POSTGRES, storepb.Engine_MSSQL, storepb.Engine_STARROCKS, storepb.Engine_DORIS,
-		storepb.Engine_CLICKHOUSE:
+		storepb.Engine_CLICKHOUSE, storepb.Engine_HIVE:
 		return false
 	default:
 		return true
