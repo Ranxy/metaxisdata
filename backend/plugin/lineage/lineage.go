@@ -41,7 +41,28 @@ var (
 // Version 4 registers ClickHouse, which had no analyzer before it, so every object of
 // that engine is analyzed for the first time and every other engine's answer is
 // unchanged.
-const AnalyzerVersion = "4"
+// Version 5 registers Hive: the pinned Hive grammar validates a statement but keeps no tree, so its
+// dialect parses the token stream itself. A statement that previously stored "engine
+// HIVE has no lineage analyzer" now stores its edges. Version 6 reads Hive's
+// unnamed outputs back from the registry instead of inventing `_c<position>`, which
+// named a column the engine never created for a `SELECT *, expr` view, an unaliased
+// window and a struct field; those objects store their edges again under the names
+// the metastore holds. Version 7 analyses three Hive shapes it used to report as
+// gaps: an expression subquery contributes the columns it reads, a query body is read
+// as a precedence tree so each set operation binds only the arms it combines, and an
+// `INSERT … VALUES` writes rows without reading a relation and is understood rather
+// than unmodelled. A definition that stored only a wildcard attribution from an
+// enclosing relation — or a whole-chain attribution for arms an operation does not
+// bind — stores the exact edges instead. Version 8 fixes four Hive answers that were
+// wrong rather than missing: a `JOIN … USING` column of a derived table or a CTE is
+// carried once, so a declared column list maps onto the columns the view has instead of
+// onto every column after it shifted by one; a bare reference to that merged column reads
+// one column of each joined relation instead of whichever the scope happened to pick; the
+// name of an unnamed output the registry cannot report is left out instead of written
+// down as a column the object does not have; and an `OVER w` reads the keys its `WINDOW`
+// clause defines rather than the window's name as a column. A statement that stored one
+// of those edges stores the corrected ones.
+const AnalyzerVersion = "8"
 
 // UnsupportedStatementError reports a *partial* analysis: SQL that parsed but
 // contains something the analyzer could not represent — a statement shape it does

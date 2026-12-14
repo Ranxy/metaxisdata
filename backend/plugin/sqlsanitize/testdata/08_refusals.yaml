@@ -121,3 +121,9 @@ cases:
     engine: mysql
     sql: SELECT /*!40101 SET @a=1 */ a FROM t
     expect_error: true
+
+  # Hive has no `#` line comment, so the byte is one the lexer cannot account for.
+  - name: a hash comment in hive
+    engine: hive
+    sql: 'SELECT a # not a hive comment'
+    expect_error: true

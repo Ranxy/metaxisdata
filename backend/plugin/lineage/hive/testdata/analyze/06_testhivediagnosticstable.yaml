@@ -1,0 +1,43 @@
+name: TestHiveDiagnosticsTable
+cases:
+    - name: a load data is not modelled
+      sql: "LOAD DATA INPATH '/tmp/x' INTO TABLE t"
+      expect_error: true
+      error_contains: 'not modelled'
+
+    - name: an unnamed output of an object the registry cannot name is reported, not written down
+      # The registry did not answer with the view's columns, so `_c0` is a name this
+      # analyzer invented. Recording it would put a column in the graph the view does not
+      # have, so the position is left out and the gap is reported.
+      sql: 'CREATE VIEW v AS SELECT row_number() OVER (ORDER BY id), sum(amount) OVER () FROM src'
+      expect_error: true
+      error_contains: 'not modelled'
+      expected_edges: []
+
+    - name: a keyword spelling a column of an undescribed relation is reported
+      # Without a registry nothing can say whether `type` is a column or part of the
+      # expression, and the word is the whole expression, so it is a column the analyzer
+      # cannot attribute: reported rather than dropped.
+      sql: 'SELECT type FROM src'
+      expect_error: true
+      error_contains: 'not modelled'
+      expected_edges: []
+
+    - name: a window a statement does not define is reported
+      # The names of an undefined window are unknown, so the value's keys cannot be read;
+      # the column it aggregates still carries its edge.
+      sql: 'SELECT sum(amount) OVER w FROM t'
+      expect_error: true
+      error_contains: 'not modelled'
+      expected_edges:
+        - from_table: t
+          from_field: 'amount'
+          to_table: __result__
+          to_field: '_c0'
+          relation_type: indirect
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: WINDOW
+              function_name: SUM
+              expression: 'sum(amount) OVER w'

@@ -114,3 +114,24 @@ cases:
     sql: SELECT $$a 'quoted' body$$ AS s
     text: SELECT ? AS s
     canonical: SELECT ? AS s
+  # Hive's lexer is its own, and so are its comment rules: `/*! … */` is an ordinary
+  # block comment there rather than the executable one MySQL recognises, so the MySQL
+  # family's rule would refuse a statement Hive runs.
+  - name: an executable-looking comment in hive
+    engine: hive
+    sql: SELECT a /*! hint */ FROM t
+    text: SELECT a   FROM t
+    canonical: SELECT a FROM t
+
+  - name: a line comment in hive
+    engine: hive
+    sql: "SELECT a FROM t -- trailing\n"
+    text: SELECT a FROM t
+    canonical: SELECT a FROM t
+
+  # Hive keeps a backtick-quoted identifier as one token, exactly as written.
+  - name: a quoted identifier in hive
+    engine: hive
+    sql: SELECT `Mixed` FROM t
+    text: SELECT `Mixed` FROM t
+    canonical: SELECT `Mixed` FROM t

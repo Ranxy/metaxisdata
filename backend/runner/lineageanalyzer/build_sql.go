@@ -56,12 +56,12 @@ func buildSQL(name string, engine storepb.Engine, metaType storepb.MetaType, res
 	switch engine {
 	// The MySQL family, including StarRocks and Doris, quotes identifiers with
 	// backticks. MariaDB shares the MySQL driver and its views keep a bare query
-	// body, so it needs the same quoting as MySQL. ClickHouse spells a quoted
-	// identifier the same way, and its stored definition is a complete CREATE
-	// statement, so isCompleteStatement returns before this switch; the case is
-	// defence, keeping a bare body it ever received correctly wrapped.
-	case storepb.Engine_MYSQL, storepb.Engine_TIDB, storepb.Engine_MARIADB, storepb.Engine_DORIS, storepb.Engine_STARROCKS,
-		storepb.Engine_CLICKHOUSE:
+	// body, so it needs the same quoting as MySQL. ClickHouse and Hive spell a
+	// quoted identifier the same way, and each stores a complete CREATE statement,
+	// so isCompleteStatement returns before this switch; the cases are defence,
+	// keeping a bare body one of them ever received correctly wrapped.
+	case storepb.Engine_MYSQL, storepb.Engine_TIDB, storepb.Engine_MARIADB, storepb.Engine_DORIS,
+		storepb.Engine_STARROCKS, storepb.Engine_CLICKHOUSE, storepb.Engine_HIVE:
 		identifier = "`" + strings.ReplaceAll(name, "`", "``") + "`"
 	case storepb.Engine_POSTGRES:
 		identifier = `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
