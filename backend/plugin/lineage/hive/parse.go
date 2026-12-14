@@ -671,15 +671,11 @@ func (p *parser) parseSelect() (*selectStmt, error) {
 		if !p.acceptWord("BY") {
 			return nil, errors.New("GROUP without BY")
 		}
-		for {
-			group := p.scanExpression(expressionStop(groupByEndKeywords()))
-			if group.valid() {
-				stmt.groupBy = append(stmt.groupBy, group)
-			}
-			if !p.acceptType(hiveparser.TokComma) {
-				break
-			}
+		grouped, err := p.parseGroupBy()
+		if err != nil {
+			return nil, err
 		}
+		stmt.groupBy = grouped
 	}
 	if p.acceptWord("HAVING") {
 		stmt.having = p.scanExpression(expressionStop(queryEndKeywords()))
@@ -1126,6 +1122,11 @@ func (p *parser) skipToQueryEnd() {
 		if isSetOperation(token) {
 			return
 		}
+		// The next write of a `FROM … INSERT … INSERT …` statement starts its own query,
+		// so a query that ends before it must hand the cursor back rather than skip it.
+		if isWord(token, "INSERT") {
+			return
+		}
 		p.next()
 	}
 }
@@ -1385,9 +1386,115 @@ func queryEndKeywords() map[string]bool {
 	)
 }
 
+// parseGroupBy reads the grouping expressions after GROUP BY. Hive writes a grouping
+// specification five ways — `a, b WITH ROLLUP`, `a, b WITH CUBE`, `ROLLUP(a, b)`,
+// `CUBE(a, b)` and `GROUPING SETS ((a, b), (a), ())` — and in every one the keys the
+// aggregate records are the expressions the groupings name. The clause's own words are
+// not columns, so reading `WITH ROLLUP` as part of the last key would put a name in the
+// registry's transformation that the engine never groups by.
+func (p *parser) parseGroupBy() ([]*exprSpan, error) {
+	var keys []*exprSpan
+	for {
+		switch {
+		case p.atWord("GROUPING") && isWord(p.peekAt(1), "SETS"):
+			p.next() // GROUPING
+			p.next() // SETS
+			grouped, err := p.parseGroupingSpec()
+			if err != nil {
+				return nil, err
+			}
+			keys = append(keys, grouped...)
+		case p.atGroupingFunction():
+			p.next() // ROLLUP or CUBE
+			grouped, err := p.parseGroupingSpec()
+			if err != nil {
+				return nil, err
+			}
+			keys = append(keys, grouped...)
+		default:
+			group := p.scanExpression(p.groupByStop())
+			if group.valid() {
+				keys = append(keys, group)
+			}
+		}
+		if !p.acceptType(hiveparser.TokComma) {
+			break
+		}
+	}
+	// `WITH ROLLUP` and `WITH CUBE` name no column of their own: the keys above are the
+	// groupings they expand, and the clause is read only so the next one starts where it
+	// really does.
+	if p.acceptWord("WITH") {
+		p.acceptWord("ROLLUP")
+		p.acceptWord("CUBE")
+	}
+	return keys, nil
+}
+
+// groupByStop ends one grouping expression: at the next clause or comma, and before the
+// `GROUPING SETS` specification that `GROUP BY a, b GROUPING SETS (…)` writes after the
+// key list. A `GROUPING` that is not followed by SETS is an expression, so it is read as
+// one rather than cut off.
+func (p *parser) groupByStop() exprStop {
+	stop := expressionStop(groupByEndKeywords())
+	return func(token hiveparser.Token) bool {
+		if stop(token) {
+			return true
+		}
+		return isWord(token, "GROUPING") && isWord(p.peekAt(1), "SETS")
+	}
+}
+
+// atGroupingFunction reports whether the cursor is at `ROLLUP(…)` or `CUBE(…)`, which is a
+// grouping specification rather than a call in the grouping list.
+func (p *parser) atGroupingFunction() bool {
+	if !p.atWord("ROLLUP") && !p.atWord("CUBE") {
+		return false
+	}
+	return p.peekAt(1).Type == hiveparser.TokLParen
+}
+
+// parseGroupingSpec reads one grouping specification's parenthesised list and returns the
+// expressions it groups by: `((a, b), (a), ())` names a, b and nothing for the empty
+// grouping, and `(a, b)` names a and b. The same expression may appear in several
+// groupings, and the caller records it once.
+func (p *parser) parseGroupingSpec() ([]*exprSpan, error) {
+	if !p.atType(hiveparser.TokLParen) {
+		return nil, errors.New("a grouping specification without a grouping list")
+	}
+	p.next()
+	var keys []*exprSpan
+	for {
+		if p.atEOF() {
+			return nil, errors.New("an unterminated grouping specification")
+		}
+		if p.acceptType(hiveparser.TokRParen) {
+			return keys, nil
+		}
+		if p.acceptType(hiveparser.TokComma) {
+			continue
+		}
+		if p.atType(hiveparser.TokLParen) {
+			inner, err := p.parseGroupingSpec()
+			if err != nil {
+				return nil, err
+			}
+			keys = append(keys, inner...)
+			continue
+		}
+		group := p.scanExpression(expressionStop(nil))
+		if group.valid() {
+			keys = append(keys, group)
+		}
+	}
+}
+
 // groupByEndKeywords end one grouping expression.
 func groupByEndKeywords() map[string]bool {
-	return wordSet("HAVING", "WINDOW", "ORDER", "CLUSTER", "DISTRIBUTE", "SORT", "LIMIT", "LATERAL", "INSERT")
+	return wordSet(
+		"HAVING", "WINDOW", "ORDER", "CLUSTER", "DISTRIBUTE", "SORT", "LIMIT", "LATERAL",
+		"INSERT", "WITH",
+	)
 }
 
 // fromItemStopKeywords end a FROM item.
