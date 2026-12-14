@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { Select, SelectItem } from "@/components/ui/select";
 import { i18n } from "@/locales";
+import { MetaType } from "@/types/proto-es/v1/database_service_pb";
 import { ExplainSQLResponseSchema } from "@/types/proto-es/v1/explain_sql_service_pb";
 import ExplainSQLPage from "./ExplainSQLPage.vue";
 
@@ -13,11 +14,16 @@ const mocks = vi.hoisted(() => ({
   explainSQL: vi.fn(),
   listProfiles: vi.fn(),
   getWorkspaceProfileSetting: vi.fn(),
+  searchMetadata: vi.fn(
+    async (): Promise<{
+      results: Array<{ guid: string; metaType: MetaType }>;
+    }> => ({ results: [] })
+  ),
 }));
 
 vi.mock("@/api/explain", () => ({ explainSQL: mocks.explainSQL }));
 vi.mock("@/api/database", () => ({
-  searchMetadata: vi.fn(async () => ({ results: [] })),
+  searchMetadata: mocks.searchMetadata,
   listMetadata: vi.fn(async () => ({})),
   getSchemaString: vi.fn(async () => ({ schema: "" })),
 }));
@@ -57,7 +63,16 @@ function hanging(chunks: ReturnType<typeof content>[]) {
 async function mountPage() {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: "/explain-sql", component: ExplainSQLPage }],
+    routes: [
+      { path: "/explain-sql", component: ExplainSQLPage },
+      // The selected object links back to its metadata page; this page test
+      // only needs the destination to resolve.
+      {
+        path: "/metadata/:guid+",
+        name: "MetadataDetail",
+        component: { template: "<div />" },
+      },
+    ],
   });
   await router.push("/explain-sql");
   await router.isReady();
@@ -194,6 +209,31 @@ describe("ExplainSQLPage", () => {
 
     await typeCustomSQL(wrapper);
     expect(explainButton(wrapper)?.attributes("disabled")).toBeUndefined();
+  });
+
+  it("names a schema-less object's context without a blank level", async () => {
+    // A Hive, ClickHouse and MySQL-family GUID keeps the schema position as an
+    // empty segment, and joining every segment showed it as `db / / table`.
+    mocks.searchMetadata.mockResolvedValue({
+      results: [
+        {
+          guid: "hive-dev-1;e2e_ods;;dwd_customer_360",
+          metaType: MetaType.TABLE,
+        },
+      ],
+    });
+    const wrapper = await mountPage();
+    await wrapper.find('input[type="search"]').setValue("dwd");
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    await flushPromises();
+    const result = wrapper
+      .findAll("button")
+      .find((button) => button.text().includes("dwd_customer_360"));
+    expect(result).toBeDefined();
+    await result?.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("hive-dev-1 / e2e_ods / dwd_customer_360");
   });
 
   it("offers only the (profile, model) pairs the workspace allowlist permits", async () => {

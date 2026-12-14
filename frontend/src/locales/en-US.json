@@ -1299,7 +1299,7 @@
     },
     "ruleTypeDescription": {
       "acceptedValues": "Checks that a column's values all come from an accepted list.",
-      "aggregate": "Aggregates a column (sum, average, extremes and so on) and checks the value against a range. PERCENTILE is available on PostgreSQL and SQL Server only.",
+      "aggregate": "Aggregates a column (sum, average, extremes and so on) and checks the value against a range. PERCENTILE is available on PostgreSQL, SQL Server and Hive; on Hive it is approximate.",
       "celExpression": "Evaluates a CEL expression over a sample of rows.",
       "crossColumn": "Checks that two columns in the same row satisfy a comparison.",
       "crossTable": "Reconciles one aggregate of this table with one of another table, for example their row-count difference.",
