@@ -61,8 +61,16 @@ var (
 // name of an unnamed output the registry cannot report is left out instead of written
 // down as a column the object does not have; and an `OVER w` reads the keys its `WINDOW`
 // clause defines rather than the window's name as a column. A statement that stored one
-// of those edges stores the corrected ones.
-const AnalyzerVersion = "8"
+// of those edges stores the corrected ones. Version 9 fixes three Hive answers that were
+// wrong rather than missing: a relation qualified with another database is a relation of
+// that database (refusing the qualifier failed the whole analysis with an unresolved
+// relation, and the metastore qualifies every relation of a stored definition, so every
+// Hive view that read another database stored no lineage at all); every write of a
+// `FROM … INSERT … INSERT …` statement is read rather than only the first, because the
+// query after it used to be skipped whole; and a grouping specification's own words are no
+// longer part of the last key, so `GROUP BY a, b WITH ROLLUP` records a and b instead of
+// `b WITH ROLLUP`. Those objects store the edges the statement has.
+const AnalyzerVersion = "9"
 
 // UnsupportedStatementError reports a *partial* analysis: SQL that parsed but
 // contains something the analyzer could not represent — a statement shape it does

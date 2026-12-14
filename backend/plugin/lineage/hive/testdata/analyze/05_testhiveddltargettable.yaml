@@ -253,12 +253,17 @@ cases:
           has_transform: false
           is_temp: false
 
+    # The statement shape Hive expresses and no view body can hold: one FROM clause
+    # feeding several writes. Every write has to be read, because the shared clause is the
+    # only place its columns are registered and a statement that answered one target would
+    # leave the others with no lineage at all.
     - name: a from-first multi insert writes every target
-      sql: 'FROM src INSERT OVERWRITE TABLE t1 SELECT id, name'
+      sql: 'FROM src INSERT OVERWRITE TABLE t1 SELECT id, name INSERT INTO TABLE t2 SELECT id, id + 1 AS next_id'
       catalog:
         tables:
           src: [id, name]
           t1: [id, name]
+          t2: [id, next_id]
       expected_edges:
         - from_table: src
           from_field: 'id'
@@ -274,6 +279,24 @@ cases:
           relation_type: direct
           has_transform: false
           is_temp: false
+        - from_table: src
+          from_field: 'id'
+          to_table: t2
+          to_field: 'id'
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+        - from_table: src
+          from_field: 'id'
+          to_table: t2
+          to_field: 'next_id'
+          relation_type: indirect
+          has_transform: true
+          is_temp: false
+          transformations:
+            - operation: OPERATOR
+              expression: 'id + 1'
+              op_type: ADDITION
 
     - name: a plain create table has no lineage to report
       sql: 'CREATE TABLE t (a int)'

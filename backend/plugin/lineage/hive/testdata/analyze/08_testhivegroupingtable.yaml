@@ -1,0 +1,139 @@
+name: TestHiveGroupingTable
+cases:
+    # Hive writes a grouping specification five ways, and in every one the keys an
+    # aggregate records are the expressions the groupings name. The clause's own words
+    # are not columns: recording `WITH ROLLUP` or a whole `GROUPING SETS (…)` list as the
+    # last key put a name in the registry's transformation that the engine never groups by.
+    - name: a with rollup names the keys before the clause
+      sql: 'SELECT region, tag, count(*) AS events FROM facts GROUP BY region, tag WITH ROLLUP'
+      catalog:
+        tables:
+          facts: [region, tag]
+      expected_edges:
+        - from_table: facts
+          from_field: 'region'
+          to_table: __result__
+          to_field: 'region'
+          relation_type: direct
+          has_transform: false
+          is_temp: true
+        - from_table: facts
+          from_field: 'tag'
+          to_table: __result__
+          to_field: 'tag'
+          relation_type: direct
+          has_transform: false
+          is_temp: true
+        - from_table: facts
+          from_field: '*'
+          to_table: __result__
+          to_field: 'events'
+          relation_type: group
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: AGGREGATE
+              function_name: COUNT
+              expression: 'count(*)'
+              group_keys: ['region', 'tag']
+
+    - name: a with cube keeps the clause out of its keys
+      sql: 'SELECT region, tag, sum(amount) AS amount FROM facts GROUP BY region, tag WITH CUBE'
+      catalog:
+        tables:
+          facts: [region, tag, amount]
+      expected_edges:
+        - from_table: facts
+          from_field: 'region'
+          to_table: __result__
+          to_field: 'region'
+          relation_type: direct
+          has_transform: false
+          is_temp: true
+        - from_table: facts
+          from_field: 'tag'
+          to_table: __result__
+          to_field: 'tag'
+          relation_type: direct
+          has_transform: false
+          is_temp: true
+        - from_table: facts
+          from_field: 'amount'
+          to_table: __result__
+          to_field: 'amount'
+          relation_type: group
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: AGGREGATE
+              function_name: SUM
+              expression: 'sum(amount)'
+              group_keys: ['region', 'tag']
+
+    # The same clause after a key list: the list ends before the specification, so the
+    # last key is the column and not "tag GROUPING SETS (…)".
+    - name: a grouping sets clause after a key list names the keys
+      sql: 'SELECT region, tag, count(*) AS events FROM facts GROUP BY region, tag GROUPING SETS ((region, tag), (region), ())'
+      catalog:
+        tables:
+          facts: [region, tag]
+      expected_edges:
+        - from_table: facts
+          from_field: 'region'
+          to_table: __result__
+          to_field: 'region'
+          relation_type: direct
+          has_transform: false
+          is_temp: true
+        - from_table: facts
+          from_field: 'tag'
+          to_table: __result__
+          to_field: 'tag'
+          relation_type: direct
+          has_transform: false
+          is_temp: true
+        - from_table: facts
+          from_field: '*'
+          to_table: __result__
+          to_field: 'events'
+          relation_type: group
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: AGGREGATE
+              function_name: COUNT
+              expression: 'count(*)'
+              group_keys: ['region', 'tag']
+
+    - name: a rollup call names its arguments
+      sql: 'SELECT region, tag, count(*) AS events FROM facts GROUP BY ROLLUP(region, tag)'
+      catalog:
+        tables:
+          facts: [region, tag]
+      expected_edges:
+        - from_table: facts
+          from_field: 'region'
+          to_table: __result__
+          to_field: 'region'
+          relation_type: direct
+          has_transform: false
+          is_temp: true
+        - from_table: facts
+          from_field: 'tag'
+          to_table: __result__
+          to_field: 'tag'
+          relation_type: direct
+          has_transform: false
+          is_temp: true
+        - from_table: facts
+          from_field: '*'
+          to_table: __result__
+          to_field: 'events'
+          relation_type: group
+          has_transform: true
+          is_temp: true
+          transformations:
+            - operation: AGGREGATE
+              function_name: COUNT
+              expression: 'count(*)'
+              group_keys: ['region', 'tag']

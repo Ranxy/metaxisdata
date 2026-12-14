@@ -1,6 +1,7 @@
 package hive
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -59,4 +60,31 @@ func TestCatalogExpandsAStar(t *testing.T) {
 	require.Len(t, relations, 2)
 	require.Equal(t, "id", relations[0].Target.Name)
 	require.Equal(t, "name", relations[1].Target.Name)
+}
+
+// TestACrossDatabaseRelationResolves pins that a view in one database may read a table
+// of another. The metastore qualifies every relation of a stored definition with its
+// database, so a view over the landing database is the ordinary shape of a Hive
+// warehouse; refusing a qualifier that differed from the analyzed object's own database
+// failed the whole analysis with an unresolved relation and left such a view with no
+// lineage at all. The analysis context's database is the default for an unqualified name
+// only, and the catalog is what applies it.
+func TestACrossDatabaseRelationResolves(t *testing.T) {
+	t.Parallel()
+
+	cat := testutil.NewMemoryCatalogProvide()
+	cat.AddTable(&catalog.TableMeta{
+		ID:      model.ObjectIdentifier{Database: "e2e_ods", Name: "orders"},
+		Columns: []catalog.ColumnMeta{{Name: "id"}, {Name: "amount"}},
+	})
+
+	ctx := catalog.WithAnalysisContext(context.Background(), catalog.AnalysisContext{
+		InstanceID: "ins1",
+		Database:   "e2e_dwd",
+	})
+	relations, err := NewAnalyzer(ctx, "CREATE VIEW v AS SELECT o.id, o.amount FROM e2e_ods.orders o", cat).AnalyzeRelations()
+	require.NoError(t, err)
+	require.Len(t, relations, 2)
+	require.Equal(t, model.ObjectIdentifier{Database: "e2e_ods", Name: "orders"}, relations[0].Source.Table)
+	require.Equal(t, []string{"id", "amount"}, []string{relations[0].Target.Name, relations[1].Target.Name})
 }

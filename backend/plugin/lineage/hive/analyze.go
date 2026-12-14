@@ -32,11 +32,6 @@ type Analyzer struct {
 	influences  *algorithm.Influences
 	diagnostics *algorithm.Diagnostics
 
-	// contextDatabase is the database of the object being analyzed. A name written
-	// with a database qualifier has to agree with it, because the registry fills the
-	// instance in and a disagreeing qualifier would name another object.
-	contextDatabase string
-
 	// inTargetContext suppresses result edges while a statement's query is analyzed:
 	// its columns are mapped onto the object the statement writes instead.
 	inTargetContext bool
@@ -79,9 +74,6 @@ func NewAnalyzer(ctx context.Context, sql string, catalogProvide catalog.Provide
 		diagnostics:       diagnostics,
 		generatedAliases:  map[string]struct{}{},
 		mergedJoinColumns: map[string][]scope.ColumnRef{},
-	}
-	if analysisContext, ok := catalog.GetAnalysisContext(ctx); ok {
-		analyzer.contextDatabase = analysisContext.Database
 	}
 	return analyzer
 }
@@ -297,10 +289,18 @@ func (a *Analyzer) groupKeys(exprs []*exprSpan) []string {
 		return nil
 	}
 	keys := make([]string, 0, len(exprs))
+	seen := make(map[string]struct{}, len(exprs))
 	for _, expr := range exprs {
-		if text := a.expressionText(expr); text != "" {
-			keys = append(keys, text)
+		text := a.expressionText(expr)
+		if text == "" {
+			continue
 		}
+		// A grouping set names its keys once, however many of its groupings repeat one.
+		if _, ok := seen[text]; ok {
+			continue
+		}
+		seen[text] = struct{}{}
+		keys = append(keys, text)
 	}
 	return keys
 }
@@ -578,12 +578,14 @@ func fromItemRelationNames(input *fromItem) []string {
 }
 
 // addTable registers a base table or a reference to a common table expression.
+//
+// A name's qualifier is the database the relation lives in, and nothing requires it to
+// be the analyzed object's own database: a Hive view routinely reads a table of another
+// database, and the metastore qualifies every relation of a stored definition with its
+// database. An unqualified name is the analysis context's database, which the catalog
+// fills in.
 func (a *Analyzer) addTable(ref *tableRef) {
 	if ref == nil || ref.name.empty() {
-		return
-	}
-	if !a.databaseMatches(ref.name.qualifier()) {
-		a.diagnostics.UnresolvedQualifier("a relation", strings.Join(ref.name.parts, "."))
 		return
 	}
 	// Only an unqualified name can name a query-local relation.
@@ -1068,13 +1070,6 @@ func offersColumn(names []string, column string) bool {
 // addEdge records one relation, dropping exact duplicates.
 func (a *Analyzer) addEdge(relation model.ColumnRelation) {
 	a.edges.Add(relation)
-}
-
-// databaseMatches reports whether a name's database qualifier can be recorded. The
-// registry fills the instance in, so a qualifier that disagrees with the analysis
-// context names a different database than the object being analyzed.
-func (a *Analyzer) databaseMatches(database string) bool {
-	return database == "" || a.contextDatabase == "" || database == a.contextDatabase
 }
 
 // canonicalRelation replaces a relation's name with the spelling the registry holds,
