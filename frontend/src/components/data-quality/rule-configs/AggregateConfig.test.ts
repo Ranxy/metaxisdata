@@ -37,9 +37,14 @@ async function functionOptions(engine?: Engine) {
 
 describe("AggregateConfig", () => {
   it("offers every aggregate, percentile included, where the engine has one", async () => {
-    expect(await functionOptions(Engine.POSTGRES)).toContain(
-      String(QualityAggregateFunction.PERCENTILE)
-    );
+    // Hive's is approximate but still a percentile the server compiles, so the
+    // editor has to offer it — the note above the field, not a missing option,
+    // is what states the difference.
+    for (const engine of [Engine.POSTGRES, Engine.MSSQL, Engine.HIVE]) {
+      expect(await functionOptions(engine), String(engine)).toContain(
+        String(QualityAggregateFunction.PERCENTILE)
+      );
+    }
   });
 
   it("leaves the percentile out on an engine whose aggregate has no such function", async () => {

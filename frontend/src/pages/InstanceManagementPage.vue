@@ -327,9 +327,6 @@
                     >
                       {{ engineLabel(engine) }}
                     </SelectItem>
-                    <SelectItem :value="String(Engine.HIVE)">
-                      Hive
-                    </SelectItem>
                   </SelectContent>
                 </Select>
                 <p

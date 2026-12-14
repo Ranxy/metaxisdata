@@ -209,6 +209,7 @@ import {
   Unlock,
 } from "lucide-vue-next";
 import { getApplicationSQL } from "@/api/application";
+import { getManualSQL } from "@/api/database";
 import AppLoading from "@/components/common/AppLoading.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import LineageLegend, {
@@ -272,10 +273,15 @@ import type {
 } from "@/types/proto-es/v1/lineage_service_pb";
 import { formatDateTime } from "@/utils/datetime";
 import { extractErrorMessage } from "@/utils/error";
-import { guidToRouteParams, routeParamToGuid } from "@/utils/guid";
+import {
+  guidToRouteParams,
+  manualSqlResourceName,
+  routeParamToGuid,
+} from "@/utils/guid";
 import {
   buildLineageScopeColors,
   isExternalGuid,
+  isFileSourceGuid,
   type LineageAssetView,
   lineageAssetView,
   scopeColor,
@@ -462,6 +468,7 @@ const selectedNodeSummary = computed(() => {
 
   const counts = lineageCountFor(selectedNodeGuid.value);
   const view = assetViewFor(selectedNodeGuid.value);
+  const isFileSource = isFileSourceGuid(selectedNodeGuid.value);
 
   return {
     guid: selectedNodeGuid.value,
@@ -471,11 +478,16 @@ const selectedNodeSummary = computed(() => {
     scopeColor: scopeColor(scopeColorMap.value, view.scopeKey),
     isRoot: selectedNodeGuid.value === currentGuid.value,
     isExternal: view.isExternal,
+    isFileSource,
     metaTypeValue,
-    metaTypeLabel: metaTypeLabel(metaTypeValue, t),
+    metaTypeLabel: isFileSource
+      ? t("lineageGraph.fileSource")
+      : metaTypeLabel(metaTypeValue, t),
     upstreamCount: counts.upstream,
     downstreamCount: counts.downstream,
-    columns: collectColumnsForGuid(selectedNodeGuid.value),
+    // A file source is written as the whole row (`*`), so it has no named fields to
+    // offer; the wildcard is the analyzer's marker, not a column a reader can pick.
+    columns: isFileSource ? [] : collectColumnsForGuid(selectedNodeGuid.value),
     externalNamespace: externalInfo?.namespace ?? "",
     externalDatasetType: externalInfo?.datasetType ?? "",
   };
@@ -576,6 +588,7 @@ const canOpenSelectedNodeColumnLineage = computed(() => {
 
   return (
     !selectedNodeSummary.value.isExternal &&
+    !selectedNodeSummary.value.isFileSource &&
     selectedNodeSummary.value.columns.length > 0
   );
 });
@@ -628,6 +641,15 @@ const selectedNodeRelatedRuns = computed<NodeRunSummary[]>(() => {
   );
 });
 
+/**
+ * The display name of an object the catalog cannot name. A file source is the
+ * marker `__file__`, the model's shorthand rather than a name; every other object
+ * is named by the GUID or by the server, so this contributes nothing.
+ */
+function fileSourceName(guid: string): string | undefined {
+  return isFileSourceGuid(guid) ? t("lineageGraph.fileSourceName") : undefined;
+}
+
 /** The scope, name and path of one object, from the instance titles and the
  * external dataset metadata the graph has gathered so far. */
 function assetViewFor(guid: string): LineageAssetView {
@@ -645,37 +667,47 @@ function assetViewFor(guid: string): LineageAssetView {
     guid,
     scopeTitles.value,
     externalDatasetMap.value.get(guid),
-    guidNameMap.value.get(guid)
+    guidNameMap.value.get(guid) ?? fileSourceName(guid)
   );
 }
 
 /**
- * Records the meta types the relations carry, and asks for a statement's label the
- * first time one appears. A node that is never drawn is never resolved.
+ * Records the meta types the relations carry, and asks for the label of a node the
+ * GUID cannot name, the first time it appears. A node that is never drawn is never
+ * resolved.
  */
 function recordGuids(relations: LineageRelation[]) {
   for (const rel of relations) {
     if (rel.sourceType && !guidMetaTypeMap.value.has(rel.sourceGuid)) {
       guidMetaTypeMap.value.set(rel.sourceGuid, rel.sourceType);
-      void resolveStatementName(rel.sourceGuid, rel.sourceType);
+      void resolveObjectLabel(rel.sourceGuid, rel.sourceType);
     }
     if (rel.targetType && !guidMetaTypeMap.value.has(rel.targetGuid)) {
       guidMetaTypeMap.value.set(rel.targetGuid, rel.targetType);
-      void resolveStatementName(rel.targetGuid, rel.targetType);
+      void resolveObjectLabel(rel.targetGuid, rel.targetType);
     }
   }
 }
 
-async function resolveStatementName(guid: string, metaType: MetaType) {
-  if (metaType !== MetaType.APPLICATION_SQL) return;
+/**
+ * A statement's label comes from the server, not from its GUID: a reported one ends
+ * in a generated id, and a manual one is mirrored as `__manual_sql__/<id>`, which is
+ * the entry's identifier rather than the title its owner gave it.
+ */
+async function resolveObjectLabel(guid: string, metaType: MetaType) {
+  if (
+    metaType !== MetaType.APPLICATION_SQL &&
+    metaType !== MetaType.MANUAL_SQL
+  ) {
+    return;
+  }
   if (guidNameMap.value.has(guid) || pendingNameFetch.has(guid)) return;
   pendingNameFetch.add(guid);
   try {
-    const statement = await getApplicationSQL(guid);
-    // The relations this page draws from carry no name, so a statement node's label has to
-    // be fetched. `statementLabel` is the same rule the server fills the mirror's name
-    // with, so a node reads like the breadcrumb above it.
-    const label = statementLabel(statement.sqlText);
+    const label =
+      metaType === MetaType.APPLICATION_SQL
+        ? await applicationSqlLabel(guid)
+        : await manualSqlLabel(guid);
     if (label) {
       // A new Map so the ref is seen to change: the view is computed from it.
       const next = new Map(guidNameMap.value);
@@ -685,12 +717,28 @@ async function resolveStatementName(guid: string, metaType: MetaType) {
   } catch (e: unknown) {
     // A label is cosmetic; the node still draws from its GUID.
     console.error(
-      `Failed to resolve the statement label for ${guid}:`,
+      `Failed to resolve the label for ${guid}:`,
       extractErrorMessage(e)
     );
   } finally {
     pendingNameFetch.delete(guid);
   }
+}
+
+/** The first line of a reported statement, the rule the server names the mirror by. */
+async function applicationSqlLabel(guid: string): Promise<string> {
+  const statement = await getApplicationSQL(guid);
+  return statementLabel(statement.sqlText);
+}
+
+/** The title of the manual SQL entry a mirrored object stands for, else its name. */
+async function manualSqlLabel(guid: string): Promise<string> {
+  const name = manualSqlResourceName(guid);
+  if (!name) {
+    return "";
+  }
+  const entry = await getManualSQL(name);
+  return entry.title || entry.name;
 }
 
 /**
@@ -718,7 +766,14 @@ function miniMapNodeColor(node: GraphNode): string {
   return data?.scopeColor ?? "hsl(var(--muted-foreground))";
 }
 
-function nodeKind(metaType: MetaType, external: boolean): LineageNodeKind {
+function nodeKind(
+  guid: string,
+  metaType: MetaType,
+  external: boolean
+): LineageNodeKind {
+  if (isFileSourceGuid(guid)) {
+    return "file";
+  }
   if (
     external ||
     metaType === MetaType.EXTERNAL_DATASET ||
@@ -776,7 +831,7 @@ function openOpenLineageRun(guid: string) {
 
 /** Opens the same schema overlay the metadata pages show, for one node. */
 function openSchemaFor(guid: string) {
-  if (!guid || isExternalGuid(guid)) {
+  if (!guid || isExternalGuid(guid) || isFileSourceGuid(guid)) {
     return;
   }
   const view = assetViewFor(guid);
@@ -789,7 +844,11 @@ function openSchemaFor(guid: string) {
 }
 
 function openSelectedNodeMetadata() {
-  if (!selectedNodeSummary.value || selectedNodeSummary.value.isExternal) {
+  if (
+    !selectedNodeSummary.value ||
+    selectedNodeSummary.value.isExternal ||
+    selectedNodeSummary.value.isFileSource
+  ) {
     return;
   }
 
@@ -887,6 +946,7 @@ function nodeDataFor(guid: string): LineageNodeData {
   // guessed from the GUID, which cannot name a MySQL object's level.
   const metaTypeValue =
     guidMetaTypeMap.value.get(guid) ?? fallbackMetaType(guid);
+  const isFileSource = isFileSourceGuid(guid);
 
   return {
     guid,
@@ -895,14 +955,18 @@ function nodeDataFor(guid: string): LineageNodeData {
     scopeColor: scopeColor(scopeColorMap.value, view.scopeKey),
     qualifier: view.qualifier,
     fullLabel: view.fullLabel,
-    typeLabel: metaTypeLabel(metaTypeValue, t),
-    kind: nodeKind(metaTypeValue, view.isExternal),
+    typeLabel: isFileSource
+      ? t("lineageGraph.fileSource")
+      : metaTypeLabel(metaTypeValue, t),
+    kind: nodeKind(guid, metaTypeValue, view.isExternal),
     isRoot: guid === currentGuid.value,
     upstreamExpanded: isDirectionExpanded(guid, "upstream"),
     downstreamExpanded: isDirectionExpanded(guid, "downstream"),
     upstreamCount: counts.upstream,
     downstreamCount: counts.downstream,
-    columns: collectColumnsForGuid(guid),
+    // The wildcard a data-loading statement's edge carries is not a field a reader
+    // can pick, so a file source has no field list.
+    columns: isFileSource ? [] : collectColumnsForGuid(guid),
     selectedColumn:
       selectedColumnGuid.value === guid ? selectedColumnName.value : null,
     fieldsVisible: fieldsVisibleGuids.value.has(guid),
@@ -1397,8 +1461,11 @@ async function initializeGraph() {
   // GUID the first time it appears" — so the root, which is on screen from the first
   // frame, has to ask for its own label here. Without this the one node the reader is
   // looking at was the one node drawn from its GUID.
-  if (currentMetaType.value === MetaType.APPLICATION_SQL) {
-    void resolveStatementName(currentGuid.value, currentMetaType.value);
+  if (
+    currentMetaType.value === MetaType.APPLICATION_SQL ||
+    currentMetaType.value === MetaType.MANUAL_SQL
+  ) {
+    void resolveObjectLabel(currentGuid.value, currentMetaType.value);
   }
   // A failed instance list leaves the nodes labelled by instance id; it must not
   // cost the whole graph.

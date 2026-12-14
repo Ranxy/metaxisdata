@@ -15,6 +15,7 @@ function summary(
     scopeLabel: "prod / shop",
     scopeColor: "#64748b",
     isExternal: false,
+    isFileSource: false,
     metaTypeLabel: "Table",
     upstreamCount: 3,
     downstreamCount: 2,
@@ -72,6 +73,27 @@ describe("LineageNodeDetailPanel", () => {
       external
         .findAll("button")
         .some((button) => button.attributes("disabled") !== undefined)
+    ).toBe(true);
+  });
+
+  // A file source is a source of edges, not an object of the catalog: no metadata row
+  // describes it, so both buttons that open that row would land on "not found".
+  it("refuses to open a file source's definition or metadata page", () => {
+    const wrapper = mountPanel({ summary: summary({ isFileSource: true }) });
+    const disabled = wrapper
+      .findAll("button")
+      .filter((button) => button.attributes("disabled") !== undefined)
+      .map((button) => button.text());
+
+    expect(
+      disabled.some((text) =>
+        text.includes(i18n.global.t("metadataBrowser.viewSchema"))
+      )
+    ).toBe(true);
+    expect(
+      disabled.some((text) =>
+        text.includes(i18n.global.t("openlineage.openMetadata"))
+      )
     ).toBe(true);
   });
 

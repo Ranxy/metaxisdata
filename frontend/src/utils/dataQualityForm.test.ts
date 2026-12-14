@@ -408,7 +408,7 @@ describe("rule type catalogs", () => {
         withoutPercentile
       );
     }
-    for (const engine of [Engine.POSTGRES, Engine.MSSQL]) {
+    for (const engine of [Engine.POSTGRES, Engine.MSSQL, Engine.HIVE]) {
       expect(aggregateFunctionsFor(engine), String(engine)).toEqual(
         AGGREGATE_FUNCTIONS
       );

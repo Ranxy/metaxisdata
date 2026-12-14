@@ -620,10 +620,20 @@ async function loadProviders() {
   }
 }
 
+/**
+ * The context path of a GUID. The empty segment a schema-less engine (the MySQL
+ * family, ClickHouse, Hive) keeps in place of the schema is a position, not a
+ * level, so joining every segment would put a blank crumb between two
+ * separators.
+ */
+function displayPath(parts: string[]): string {
+  return parts.filter(Boolean).join(" / ");
+}
+
 async function loadMetaByGuid(guid: string, metaType: MetaType) {
   const parts = guid.split(";");
   const name = parts[parts.length - 1] ?? guid;
-  const path = parts.join(" / ");
+  const path = displayPath(parts);
 
   selectedMeta.value = {
     guid,
@@ -686,7 +696,7 @@ async function doSearch(q: string) {
         // object's own name.
         name: parts[parts.length - 1] ?? guid,
         type: metaTypeLabel(r.metaType, t),
-        path: parts.join(" / "),
+        path: displayPath(parts),
         metaType: r.metaType,
       });
     }

@@ -5,6 +5,7 @@ import {
   buildScopeColorMap,
   compareScopeKeys,
   isExternalGuid,
+  isFileSourceGuid,
   lineageAssetView,
   scopeColor,
 } from "./lineageAsset";
@@ -236,5 +237,47 @@ describe("buildLineageScopeColors", () => {
       externalOf: () => undefined,
     });
     expect([...map.keys()]).toEqual(["external:unknown-producer"]);
+  });
+});
+
+describe("isFileSourceGuid", () => {
+  it("recognizes the marker the data-loading statements use", () => {
+    expect(isFileSourceGuid("hive-dev-1;e2e_ods;;__file__")).toBe(true);
+    expect(isFileSourceGuid("mysql-dev-1;shop;__file__")).toBe(true);
+  });
+
+  it("leaves every catalog object alone", () => {
+    expect(isFileSourceGuid("hive-dev-1;e2e_ods;;dwd_customer_360")).toBe(
+      false
+    );
+    expect(isFileSourceGuid("mysql-dev-1;shop;__file__2")).toBe(false);
+  });
+});
+
+describe("lineageAssetView of a file source", () => {
+  it("uses the name the caller supplies and drops the database path", () => {
+    const view = lineageAssetView(
+      "hive-dev-1;e2e_ods;;__file__",
+      titles,
+      undefined,
+      "Input file"
+    );
+
+    expect(view.name).toBe("Input file");
+    expect(view.qualifier).toBe("");
+    expect(view.scopeKey).toBe("hive-dev-1");
+    expect(view.isExternal).toBe(false);
+  });
+});
+
+describe("lineageAssetView of a manual SQL mirror", () => {
+  it("drops the server's prefix from the entry's name", () => {
+    const view = lineageAssetView(
+      "test-pg-1;e2e;public;__manual_sql__/landing",
+      titles
+    );
+
+    expect(view.name).toBe("landing");
+    expect(view.qualifier).toBe("e2e.public");
   });
 });

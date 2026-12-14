@@ -1299,7 +1299,7 @@
     },
     "ruleTypeDescription": {
       "acceptedValues": "检查字段取值是否都在允许值列表内。",
-      "aggregate": "对字段求聚合值（和、均值、极值等）并检查区间。PERCENTILE 仅 PostgreSQL 和 SQL Server 支持。",
+      "aggregate": "对字段求聚合值（和、均值、极值等）并检查区间。PERCENTILE 在 PostgreSQL、SQL Server 和 Hive 上可用；Hive 上为近似值。",
       "celExpression": "用 CEL 表达式在采样行上逐行判定。",
       "crossColumn": "检查同一行里两个字段是否满足指定比较关系。",
       "crossTable": "比较两张表的聚合结果，例如行数差。",
@@ -2513,6 +2513,8 @@
     "fieldTrailHint": "所选字段在当前画布已绘制节点上的流向。",
     "fieldTrailRelationCount": "{count} 条关系",
     "fieldTrailTruncated": "链路超出本次遍历上限，展开图后可以继续追踪。",
+    "fileSource": "文件源",
+    "fileSourceName": "输入文件",
     "filterOriginHint": "点击来源即可显示或隐藏对应的连线。",
     "fitView": "适应视图",
     "hideFields": "收起字段",

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   guidSegmentsToRouteParams,
   guidToRouteParams,
+  manualSqlResourceName,
   parentGuid,
   routeParamToGuid,
 } from "./guid";
@@ -124,5 +125,23 @@ describe("parentGuid", () => {
 
   it("does not decode an escaped name", () => {
     expect(parentGuid("inst;a%3Bb;public;orders")).toBe("inst;a%3Bb;public");
+  });
+});
+
+describe("manualSqlResourceName", () => {
+  it("names the entry a mirror GUID stands for", () => {
+    expect(
+      manualSqlResourceName("hive-dev-1;e2e_ods;;__manual_sql__/landing")
+    ).toBe("instances/hive-dev-1/databases/e2e_ods/manualSqls/landing");
+    expect(
+      manualSqlResourceName("test-pg-1;e2e;public;__manual_sql__/landing")
+    ).toBe("instances/test-pg-1/databases/e2e/manualSqls/landing");
+  });
+
+  it("returns null for every other object", () => {
+    expect(
+      manualSqlResourceName("hive-dev-1;e2e_ods;;dwd_customer_360")
+    ).toBeNull();
+    expect(manualSqlResourceName("hive-dev-1;e2e_ods")).toBeNull();
   });
 });
