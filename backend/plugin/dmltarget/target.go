@@ -71,24 +71,30 @@ func Targets(engine storepb.Engine, sql string) ([]model.ObjectIdentifier, error
 }
 
 // hiveWritePrefix holds the words a Hive write puts between its keyword and the object
-// it writes, so the name is the first token that is not one of them.
+// it writes, so the name is the first token that is not one of them. A `LOAD DATA` clause
+// puts its file path there too, and a path is a string literal rather than a name.
 var hiveWritePrefix = map[hiveparser.TokenType]bool{
-	hiveparser.KW_INTO:      true,
-	hiveparser.KW_OVERWRITE: true,
-	hiveparser.KW_TABLE:     true,
-	hiveparser.KW_FROM:      true,
-	hiveparser.KW_IF:        true,
-	hiveparser.KW_NOT:       true,
-	hiveparser.KW_EXISTS:    true,
+	hiveparser.KW_INTO:          true,
+	hiveparser.KW_OVERWRITE:     true,
+	hiveparser.KW_TABLE:         true,
+	hiveparser.KW_FROM:          true,
+	hiveparser.KW_IF:            true,
+	hiveparser.KW_NOT:           true,
+	hiveparser.KW_EXISTS:        true,
+	hiveparser.KW_DATA:          true,
+	hiveparser.KW_LOCAL:         true,
+	hiveparser.KW_INPATH:        true,
+	hiveparser.TokStringLiteral: true,
 }
 
 // hiveTargets reads every object a HiveQL statement writes from its tokens.
 //
 // The pinned Hive grammar validates a statement but keeps no tree, so this walks the
 // token stream instead. Hive writes with `INSERT [INTO|OVERWRITE] [TABLE] name`,
-// `UPDATE name` or `DELETE FROM name`, and a `FROM … INSERT …` script repeats the
-// INSERT form once per target, so a statement can write several objects. The three
-// keywords are compared by token type, so one inside a string literal is not a write.
+// `UPDATE name`, `DELETE FROM name` or `LOAD DATA … INTO TABLE name`, and a
+// `FROM … INSERT …` script repeats the INSERT form once per target, so a statement can
+// write several objects. The keywords are compared by token type, so one inside a string
+// literal is not a write.
 func hiveTargets(sql string) ([]model.ObjectIdentifier, error) {
 	lexer := hiveparser.NewLexer(sql)
 	targets := make([]model.ObjectIdentifier, 0, 1)
@@ -101,7 +107,7 @@ func hiveTargets(sql string) ([]model.ObjectIdentifier, error) {
 			return many(targets)
 		}
 		switch token.Type {
-		case hiveparser.KW_INSERT, hiveparser.KW_UPDATE, hiveparser.KW_DELETE:
+		case hiveparser.KW_INSERT, hiveparser.KW_UPDATE, hiveparser.KW_DELETE, hiveparser.KW_LOAD:
 			targets = hiveTargetAfter(lexer, targets)
 		default:
 		}

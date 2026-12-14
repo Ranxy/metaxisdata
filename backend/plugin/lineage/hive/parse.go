@@ -38,6 +38,7 @@ type statement struct {
 	multi  *multiInsert
 	update *updateDef
 	delete *deleteDef
+	load   *loadData
 }
 
 // createDef is CREATE [OR REPLACE] [MATERIALIZED] VIEW … AS query or
@@ -81,6 +82,11 @@ type updateDef struct {
 type assignment struct {
 	column string
 	value  *exprSpan
+}
+
+// loadData is LOAD DATA [LOCAL] INPATH 'file' [OVERWRITE] INTO TABLE target [PARTITION (…)].
+type loadData struct {
+	name objectName
 }
 
 // deleteDef is DELETE FROM target [WHERE …].
@@ -287,7 +293,7 @@ func (p *parser) parseStatement() (*statement, error) {
 	case p.atWord("MERGE"):
 		return nil, errors.New("MERGE is not modelled")
 	case p.atWord("LOAD"):
-		return nil, errors.New("LOAD DATA is not modelled")
+		return p.parseLoadData()
 	default:
 		// A statement that writes no table and reads none: DDL, permissions,
 		// transactions, SET and the like.
@@ -498,6 +504,35 @@ func (p *parser) parseDelete() (*statement, error) {
 		deleted.where = p.scanExpression(expressionStop(queryEndKeywords()))
 	}
 	return &statement{delete: deleted}, nil
+}
+
+// parseLoadData parses Hive's LOAD DATA, the statement that puts a file's rows into a
+// table: LOAD DATA [LOCAL] INPATH 'path' [OVERWRITE] INTO TABLE name [PARTITION (…)],
+// where the partition values are constants. The file names no relation, so what the
+// analyzer records is the target and the fact that a file filled it.
+func (p *parser) parseLoadData() (*statement, error) {
+	p.next() // LOAD
+	if !p.acceptWord("DATA") {
+		return nil, errors.New("LOAD without DATA")
+	}
+	load := &loadData{}
+	p.acceptWord("LOCAL")
+	p.acceptWord("INPATH")
+	if p.atType(hiveparser.TokStringLiteral) {
+		p.next() // the file path
+	}
+	p.acceptWord("OVERWRITE")
+	p.acceptWord("INTO")
+	p.acceptWord("TABLE")
+	name, err := p.parseObjectName()
+	if err != nil {
+		return nil, err
+	}
+	load.name = name
+	if p.acceptWord("PARTITION") {
+		p.skipParenBlock()
+	}
+	return &statement{load: load}, nil
 }
 
 // parseQuery parses common table expressions and the query body they introduce.

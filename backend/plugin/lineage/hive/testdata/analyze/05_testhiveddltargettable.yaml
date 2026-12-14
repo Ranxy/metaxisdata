@@ -298,6 +298,32 @@ cases:
               expression: 'id + 1'
               op_type: ADDITION
 
+    # Hive's load is the way rows enter a warehouse, and it is the one writer whose source
+    # is a file rather than a relation. The model names that source once, for every engine
+    # that has the statement: `__file__` reading the table's whole row.
+    - name: a load data fills the table from a file
+      sql: "LOAD DATA INPATH '/warehouse/stage/orders' INTO TABLE orders"
+      expected_edges:
+        - from_table: __file__
+          from_field: '*'
+          to_table: orders
+          to_field: '*'
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+
+    - name: a local load names its target and its partition writes constants
+      sql: "LOAD DATA LOCAL INPATH '/tmp/e2e_etl_hive/dwd_customer_360' OVERWRITE INTO TABLE db1.events PARTITION (dt = '2026-04-07')"
+      expected_edges:
+        - from_table: __file__
+          from_field: '*'
+          to_table: events
+          to_database: db1
+          to_field: '*'
+          relation_type: direct
+          has_transform: false
+          is_temp: false
+
     - name: a plain create table has no lineage to report
       sql: 'CREATE TABLE t (a int)'
       expected_edges: []
