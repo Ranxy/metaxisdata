@@ -97,6 +97,10 @@ WITH refs AS (
 SELECT r.guid
 FROM refs r
 WHERE r.guid NOT LIKE 'external:%'
+  -- `__file__` is the model's marker for a statement's file source, the relation a
+  -- data-loading statement names when it reads no table. It is not an object in any
+  -- engine's registry, so it is not a name a producer invented.
+  AND split_part(r.guid, ';', 4) <> '__file__'
   AND NOT EXISTS (SELECT 1 FROM meta_registry_resource m WHERE m.guid = r.guid)
 ORDER BY 1;
 
@@ -606,12 +610,12 @@ ORDER BY 1, 2;
 
 \echo ''
 \echo '=== 44. the attached Hive statements write every target they name'
--- A load and a multi-insert are statements, not definitions: beeline reports nothing to
--- OpenLineage, so attaching their text is the only coverage they have (section 33 lists
--- their edges). An attached statement's edges reach the tables it writes through the
+-- A load, an insert and a multi-insert are statements, not definitions: beeline reports
+-- nothing to OpenLineage, so attaching their text is the only coverage they have (section 33
+-- lists their edges). An attached statement's edges reach the tables it writes through the
 -- entry itself, so the rows targeting `__manual_sql__/…` are left out here: what this
--- section pins is that the insert writes one target in six columns and the multi-insert
--- writes BOTH of its targets, the second of which used to be dropped whole.
+-- section pins is the insert's one target in six columns, the multi-insert's BOTH targets —
+-- the second of which used to be dropped whole — and the load's single file edge.
 SELECT replace(split_part(meta_guid, ';', 4), '__manual_sql__/', '') AS statement,
        count(DISTINCT target_guid) AS targets,
        -- The same column name may be written twice, once per target table, so the
@@ -622,20 +626,24 @@ WHERE meta_guid LIKE 'hive-dev-1;%;;__manual_sql__/e2e-dml-hive-%'
   AND target_guid NOT LIKE '%__manual_sql__%'
 GROUP BY 1 ORDER BY 1;
 
-\echo '=== 45. the landing load is the only Hive shape reported instead of read'
--- The first number is 1: LOAD DATA maps a file's fields onto a table's columns by
--- position and names no relation, so the analyzer records a gap rather than an edge, and
--- that gap is the hop's documented boundary. The second is 0: no analysed Hive object of
--- this fixture may carry one, or a view silently lost its lineage instead of failing.
-SELECT (SELECT count(*) FROM column_lineage_version
-        WHERE meta_guid = 'hive-dev-1;e2e_ods;;__manual_sql__/e2e-hive-load-data'
-          AND error_message IS NOT NULL) AS the_landing_load_reports_a_gap,
+\echo '=== 45. the landing load is read as a file source'
+-- A file names no relation, so the model has one source for a data-loading statement:
+-- `__file__`, the same marker PostgreSQL's COPY and MySQL's LOAD DATA record. The attached
+-- load therefore reaches its landing table through two edges — the file onto the statement,
+-- the statement onto the table — and all three numbers are what says the landing step is in
+-- the graph: one file edge, one edge into the landing table, and no analysed Hive object
+-- reporting a gap, because a view that lost its lineage silently is what that catches.
+-- `PARTITION (…)` values are constants of the statement and add no edge of their own.
+SELECT (SELECT count(DISTINCT source_column || '|' || target_column) FROM column_lineage
+        WHERE source_guid = 'hive-dev-1;e2e_ods;;__file__'
+          AND target_guid LIKE 'hive-dev-1;e2e_ods;;__manual_sql__/e2e-dml-hive-load%') AS file_edges,
+       (SELECT count(DISTINCT source_column || '|' || target_column) FROM column_lineage
+        WHERE meta_guid = 'hive-dev-1;e2e_ods;;__manual_sql__/e2e-dml-hive-load'
+          AND target_guid = 'hive-dev-1;e2e_ods;;dwd_customer_360') AS edges_into_the_landing_table,
        (SELECT count(*) FROM column_lineage_version
         WHERE split_part(meta_guid, ';', 1) = 'hive-dev-1'
-          AND meta_guid NOT LIKE '%__manual_sql__%'
           AND error_message IS NOT NULL) AS analysed_hive_objects_with_a_gap;
 
-\echo ''
 \echo '=== 46. the CTE rename and the partition column reach the views over them'
 -- Two shapes the hop adds. `WITH scored (cid, cname) AS (…)` renames the first two body
 -- columns and leaves the rest as the body aliased them, so `top_customer` reads

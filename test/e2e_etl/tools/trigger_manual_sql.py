@@ -120,15 +120,14 @@ SHAPES = [
         ),
     },
     {
-        "id": "e2e-hive-load-data",
-        "title": "A Hive landing load, which the analyzer reports instead of reading",
+        "id": "e2e-dml-hive-load",
+        "title": "A Hive landing load, whose source is a file rather than a relation",
         "instance": "hive-dev-1",
         "database": "e2e_ods",
         "schema": "",
-        # The id is deliberately not `e2e-dml-`: this shape is the hop's documented
-        # boundary. The file's fields map onto the table's columns by position and name no
-        # relation, so there is nothing to draw an edge from, and the analyzer says so
-        # instead of guessing. Section 45 pins that answer.
+        # The hop's landing step. A file names no relation, so the model has one source for
+        # it: the edge is `__file__` reading the table's whole row, the shape PostgreSQL's
+        # `COPY` and MySQL's `LOAD DATA` record. Section 45 pins that edge.
         "sql": (
             "LOAD DATA LOCAL INPATH '/tmp/e2e_etl_hive/dwd_customer_360' "
             "INTO TABLE e2e_ods.dwd_customer_360"

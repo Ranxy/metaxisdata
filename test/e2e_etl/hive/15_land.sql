@@ -1,12 +1,12 @@
 -- Hive e2e_ods: the two loads this hop is fed by, and the seed of the complex
 -- source.
 --
--- LOAD DATA is the boundary of this hop, and it is the one statement the Hive
--- analyzer reports instead of reading: the file's fields map onto the table's
--- columns positionally with no relation to name, so there is nothing to draw an
--- edge from. The two landing tables are therefore where the Hive graph starts,
--- and verify_chain.sql pins that boundary rather than pretending the load has
--- lineage. tools/hive_pg_export.sh put the files here.
+-- A load names no relation: the file's fields map onto the table's columns
+-- positionally. The analyzer records that as the file source every engine shares —
+-- `__file__` reading the table — so the landing tables' rows are attributed to the
+-- CSV tools/hive_pg_export.sh wrote, and verify_chain.sql pins that edge. A beeline
+-- run reports nothing to OpenLineage, so the statement reaches the analyzer through
+-- tools/trigger_manual_sql.py.
 --
 -- Apply with tools/hive_beeline.sh 15_land.sql.
 

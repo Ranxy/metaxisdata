@@ -11,7 +11,7 @@ Like the MSSQL hop, beeline reports nothing to OpenLineage: no event, no SQL fac
 this hop contributes to the lineage is the objects themselves. The definition analyzer
 reads the views after a schema sync stores them, which is why the views here are the
 interesting part, and tools/trigger_manual_sql.py attaches the statements no view body
-can hold -- the two loads and the multi-insert.
+can hold -- the landing load, the serving insert and the multi-insert.
 """
 
 from __future__ import annotations
