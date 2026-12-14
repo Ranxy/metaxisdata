@@ -3,6 +3,7 @@
 --     -> StarRocks e2e_ods/e2e_ads  and  -> MSSQL e2e(e2e_ods/e2e_dwd/e2e_ads)
 --     -> StarRocks e2e_ods/e2e_ads (from the MSSQL view)
 --     -> Doris e2e_ods/e2e_ads  and  -> StarRocks e2e_ods/e2e_ads (from the Doris view)
+--     -> Hive e2e_ods/e2e_dwd/e2e_ads (a file drop, then the HiveQL layer)
 --
 -- Run against the metaxisdata metadata database:
 --   PGPASSWORD=dev psql -h localhost -U dev -d metaxisdata -f verify_chain.sql
@@ -26,6 +27,7 @@ SELECT CASE
          WHEN source_guid LIKE 'test-pg-1%' AND target_guid LIKE 'doris-dev-1%' THEN '8 pg -> doris (DataX/OL)'
          WHEN source_guid LIKE 'doris-dev-1%' AND target_guid LIKE 'doris-dev-1%' THEN '9 doris internal (analyzer)'
          WHEN source_guid LIKE 'doris-dev-1%' AND target_guid LIKE 'starrocks%' THEN '10 doris -> starrocks (DataX/OL)'
+         WHEN source_guid LIKE 'hive-dev-1%' AND target_guid LIKE 'hive-dev-1%' THEN '11 hive internal (analyzer)'
          ELSE 'other'
        END AS hop,
        count(*) AS edges
@@ -321,6 +323,7 @@ SELECT CASE
          WHEN source_guid LIKE 'test-pg-1%' AND target_guid LIKE 'doris-dev-1%' THEN '8 pg -> doris (DataX/OL)'
          WHEN source_guid LIKE 'doris-dev-1%' AND target_guid LIKE 'doris-dev-1%' THEN '9 doris internal (analyzer)'
          WHEN source_guid LIKE 'doris-dev-1%' AND target_guid LIKE 'starrocks%' THEN '10 doris -> starrocks (DataX/OL)'
+         WHEN source_guid LIKE 'hive-dev-1%' AND target_guid LIKE 'hive-dev-1%' THEN '11 hive internal (analyzer)'
          ELSE 'other'
        END AS hop,
        count(*) AS edges
@@ -348,7 +351,9 @@ WHERE target_guid IN ('doris-dev-1;e2e_ods;;dwd_customer_360',
 -- shifted GUID outright.
 SELECT count(DISTINCT source_guid) AS sources,
        bool_and(source_guid = 'doris-dev-1;e2e_ads;;v_doris_kpi_daily') AS source_is_the_analyzer_view,
-       count(DISTINCT source_column || '|' || target_column) AS column_edges
+       -- The same column name may be written twice, once per target table, so the
+       -- target's GUID is part of what makes an edge distinct.
+       count(DISTINCT source_column || '|' || target_guid || '|' || target_column) AS column_edges
 FROM column_lineage
 WHERE target_guid = 'starrocks-dev-1;e2e_ods;;doris_kpi_daily';
 
@@ -462,6 +467,7 @@ FROM column_lineage cl
 WHERE cl.meta_guid LIKE 'mysql-dev-1;e2e_ods;;__manual_sql__/e2e-dml-%'
    OR cl.meta_guid LIKE 'test-pg-1;e2e;e2e_dwd;__manual_sql__/e2e-dml-%'
    OR cl.meta_guid LIKE 'ms-sql-1;e2e;e2e_dwd;__manual_sql__/e2e-dml-%'
+   OR cl.meta_guid LIKE 'hive-dev-1;%;;__manual_sql__/e2e-dml-%'
 ORDER BY 1, 2, 3;
 
 \echo ''
@@ -528,3 +534,115 @@ CROSS JOIN LATERAL jsonb_array_elements_text(t.value -> 'group_keys') AS key
 WHERE cl.target_guid = 'starrocks-dev-1;e2e_ads;;v_sr_grouping_sets'
   AND t.value ->> 'operation' = 'AGGREGATE'
   AND (key LIKE 'ROLLUP%' OR key LIKE 'CUBE%' OR key LIKE 'GROUPING SETS%');
+
+-- Sections 40-45 are the Hive hop's. Two facts shape them: a Hive object is addressed by
+-- three parts (instance;database;;name), because Hive has no schema level below a database
+-- and the driver is opened on one database; and the hop into Hive is a file drop, because
+-- DataX ships neither a Hive reader nor a Hive writer. So the edges this hop can carry are
+-- the ones its own statements have - the views the definition analyzer reads and the two
+-- statements tools/trigger_manual_sql.py attaches - and the landing load is the one shape
+-- that stays unread.
+
+\echo ''
+\echo '=== 40. the Hive hop: distinct edges per pair'
+-- The three fixture databases are named explicitly, as section 26 does for Doris: a Hive
+-- instance also holds other databases (`default`, and whatever a reader left behind), and
+-- `hive-dev-1;%` would count their edges here. A row under "other" is an edge one of the
+-- fixture's objects produced that stayed inside none of the three layers.
+SELECT CASE
+         WHEN source_guid LIKE 'hive-dev-1;e2e_ods;%' AND target_guid LIKE 'hive-dev-1;e2e_dwd;%' THEN '11 ods -> dwd (analyzer)'
+         WHEN source_guid LIKE 'hive-dev-1;e2e_dwd;%' AND target_guid LIKE 'hive-dev-1;e2e_dwd;%' THEN '12 dwd -> dwd (analyzer)'
+         WHEN source_guid LIKE 'hive-dev-1;e2e_dwd;%' AND target_guid LIKE 'hive-dev-1;e2e_ads;%' THEN '13 dwd -> ads (analyzer)'
+         WHEN source_guid LIKE 'hive-dev-1;e2e_ads;%' AND target_guid LIKE 'hive-dev-1;e2e_ads;%' THEN '14 ads internal (analyzer)'
+         ELSE 'other'
+       END AS hop,
+       count(*) AS edges
+FROM (SELECT DISTINCT source_guid, source_column, target_guid, target_column
+      FROM column_lineage
+      WHERE (source_guid LIKE 'hive-dev-1;e2e_ods;%' OR source_guid LIKE 'hive-dev-1;e2e_dwd;%'
+             OR source_guid LIKE 'hive-dev-1;e2e_ads;%')) e
+GROUP BY 1 ORDER BY 1;
+
+\echo ''
+\echo '=== 41. no Hive object is addressed with a schema segment'
+-- Must be empty. Hive has one schema per database, so a GUID whose third segment is not
+-- empty names an object the sync never registers, and every edge through it would point
+-- at a node the metadata browser cannot open.
+SELECT DISTINCT guid FROM (
+  SELECT source_guid AS guid FROM column_lineage WHERE source_guid LIKE 'hive-dev-1%'
+  UNION
+  SELECT target_guid FROM column_lineage WHERE target_guid LIKE 'hive-dev-1%'
+) g
+WHERE split_part(guid, ';', 1) = 'hive-dev-1'
+  AND split_part(guid, ';', 3) <> ''
+ORDER BY 1;
+
+\echo ''
+\echo '=== 42. a MAP subscript, a STRUCT field and an exploded ARRAY each read one column'
+-- The three types no other engine in this chain has. `props['tier']` and `props['name']`
+-- select inside one column, so that column is the whole source of the value; the STRUCT
+-- field is the struct column; and the LATERAL VIEW's declared column comes from the array
+-- it exploded. Four edges, one source column each.
+SELECT cl.source_guid, cl.source_column, cl.target_column
+FROM column_lineage cl
+WHERE cl.meta_guid = 'hive-dev-1;e2e_dwd;;v_event_props'
+  AND cl.target_column IN ('tier', 'user_name', 'amount', 'tag')
+ORDER BY 1, 2, 3;
+
+\echo ''
+\echo '=== 43. no Hive grouping key names the grouped expression'
+-- Must be empty. `GROUP BY a, b WITH ROLLUP`, `… WITH CUBE`, `ROLLUP(a, b)` and
+-- `GROUPING SETS (…)` group by columns; a key carrying the clause's own words names
+-- something the engine never groups by, and the two hop views are what used to record it.
+SELECT DISTINCT cl.target_guid, k.group_key
+FROM column_lineage cl
+CROSS JOIN LATERAL jsonb_array_elements(cl.transformation) AS t(value)
+CROSS JOIN LATERAL jsonb_array_elements_text(t.value -> 'group_keys') AS k(group_key)
+WHERE cl.target_guid IN ('hive-dev-1;e2e_dwd;;v_event_fact_rollup',
+                         'hive-dev-1;e2e_dwd;;v_customer_segment_rollup',
+                         'hive-dev-1;e2e_ads;;v_hive_kpi_daily')
+  AND k.group_key ~* '(rollup|cube|grouping[_ ]?sets)'
+ORDER BY 1, 2;
+
+\echo ''
+\echo '=== 44. the attached Hive statements write every target they name'
+-- A load and a multi-insert are statements, not definitions: beeline reports nothing to
+-- OpenLineage, so attaching their text is the only coverage they have (section 33 lists
+-- their edges). An attached statement's edges reach the tables it writes through the
+-- entry itself, so the rows targeting `__manual_sql__/…` are left out here: what this
+-- section pins is that the insert writes one target in six columns and the multi-insert
+-- writes BOTH of its targets, the second of which used to be dropped whole.
+SELECT replace(split_part(meta_guid, ';', 4), '__manual_sql__/', '') AS statement,
+       count(DISTINCT target_guid) AS targets,
+       -- The same column name may be written twice, once per target table, so the
+       -- target's GUID is part of what makes an edge distinct.
+       count(DISTINCT source_column || '|' || target_guid || '|' || target_column) AS column_edges
+FROM column_lineage
+WHERE meta_guid LIKE 'hive-dev-1;%;;__manual_sql__/e2e-dml-hive-%'
+  AND target_guid NOT LIKE '%__manual_sql__%'
+GROUP BY 1 ORDER BY 1;
+
+\echo '=== 45. the landing load is the only Hive shape reported instead of read'
+-- The first number is 1: LOAD DATA maps a file's fields onto a table's columns by
+-- position and names no relation, so the analyzer records a gap rather than an edge, and
+-- that gap is the hop's documented boundary. The second is 0: no analysed Hive object of
+-- this fixture may carry one, or a view silently lost its lineage instead of failing.
+SELECT (SELECT count(*) FROM column_lineage_version
+        WHERE meta_guid = 'hive-dev-1;e2e_ods;;__manual_sql__/e2e-hive-load-data'
+          AND error_message IS NOT NULL) AS the_landing_load_reports_a_gap,
+       (SELECT count(*) FROM column_lineage_version
+        WHERE split_part(meta_guid, ';', 1) = 'hive-dev-1'
+          AND meta_guid NOT LIKE '%__manual_sql__%'
+          AND error_message IS NOT NULL) AS analysed_hive_objects_with_a_gap;
+
+\echo ''
+\echo '=== 46. the CTE rename and the partition column reach the views over them'
+-- Two shapes the hop adds. `WITH scored (cid, cname) AS (…)` renames the first two body
+-- columns and leaves the rest as the body aliased them, so `top_customer` reads
+-- `customer_name`; and a partitioned table's partition column is a column of the table, so
+-- the view over the fact table reads `dt` from it rather than from nowhere.
+SELECT DISTINCT cl.source_guid, cl.source_column, cl.target_guid, cl.target_column
+FROM column_lineage cl
+WHERE (cl.meta_guid = 'hive-dev-1;e2e_dwd;;v_customer_pipeline' AND cl.target_column = 'top_customer')
+   OR (cl.meta_guid = 'hive-dev-1;e2e_dwd;;v_event_fact_rollup' AND cl.target_column = 'dt')
+ORDER BY 1, 2, 4;

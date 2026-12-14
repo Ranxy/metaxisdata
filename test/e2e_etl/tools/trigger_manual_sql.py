@@ -33,6 +33,8 @@ import urllib.request
 
 # One entry per shape. `parent` names the instance and database the statement's
 # unqualified names resolve against; `schema` is the search path the analyzer uses.
+# A Hive entry names the database its target lives in and leaves `schema` empty: Hive has
+# no schema below a database, and every relation the statements write is qualified anyway.
 SHAPES = [
     {
         "id": "e2e-dml-with-update",
@@ -85,6 +87,51 @@ SHAPES = [
         "sql": (
             "UPDATE e2e_dwd.fact_daily_sales SET units = units "
             "OUTPUT inserted.units INTO e2e_ads.kpi_audit (units)"
+        ),
+    },
+    {
+        "id": "e2e-dml-hive-insert",
+        "title": "A Hive table written from a select",
+        "instance": "hive-dev-1",
+        "database": "e2e_ads",
+        "schema": "",
+        # The serving load of the last hop: the view's columns map onto the table's. A
+        # load is a statement, and beeline reports nothing to OpenLineage, so attaching it
+        # is the only way the analyzer's reading of it is covered at all.
+        "sql": (
+            "INSERT INTO e2e_ads.ads_kpi_daily SELECT region, net_line_amount, "
+            "customer_count, region_pool, top_rank, revenue_band FROM e2e_ads.v_hive_kpi_daily"
+        ),
+    },
+    {
+        "id": "e2e-dml-hive-multi-insert",
+        "title": "A Hive statement whose one FROM clause feeds two tables",
+        "instance": "hive-dev-1",
+        "database": "e2e_ads",
+        "schema": "",
+        # Hive's multi-insert: no view body holds a statement with two targets, and the
+        # second write used to be dropped. Section 44 reads both.
+        "sql": (
+            "FROM e2e_dwd.dwd_event_fact "
+            "INSERT INTO e2e_ads.ads_event_daily SELECT dt, count(*) AS events, "
+            "sum(amount) AS amount GROUP BY dt "
+            "INSERT INTO e2e_ads.ads_event_tag SELECT tag, tier, count(*) AS events, "
+            "sum(amount) AS amount GROUP BY tag, tier"
+        ),
+    },
+    {
+        "id": "e2e-hive-load-data",
+        "title": "A Hive landing load, which the analyzer reports instead of reading",
+        "instance": "hive-dev-1",
+        "database": "e2e_ods",
+        "schema": "",
+        # The id is deliberately not `e2e-dml-`: this shape is the hop's documented
+        # boundary. The file's fields map onto the table's columns by position and name no
+        # relation, so there is nothing to draw an edge from, and the analyzer says so
+        # instead of guessing. Section 45 pins that answer.
+        "sql": (
+            "LOAD DATA LOCAL INPATH '/tmp/e2e_etl_hive/dwd_customer_360' "
+            "INTO TABLE e2e_ods.dwd_customer_360"
         ),
     },
 ]

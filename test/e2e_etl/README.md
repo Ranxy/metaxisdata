@@ -1,6 +1,6 @@
-# e2e lineage fixture: MySQL → PostgreSQL → StarRocks / MSSQL / Doris
+# e2e lineage fixture: MySQL → PostgreSQL → StarRocks / MSSQL / Doris / Hive
 
-A reproducible, five-engine ETL chain whose only purpose is to exercise
+A reproducible, six-engine ETL chain whose only purpose is to exercise
 Metaxisdata's table- and column-level lineage end to end:
 
 ```
@@ -37,6 +37,13 @@ Metaxisdata's table- and column-level lineage end to end:
                                 │  │ Doris e2e_ads 6 views +  │  │  .doris_kpi_daily + 1 view   │
                                 │  │  1 async matview         │  └──────────────────────────────┘
                                 │  └──────────────────────────┘
+                                │
+                                │  e2e_09 (psql → CSV, then LOAD DATA into Hive)
+                                │         ▼
+                                │  ┌──────────────────────────────────────────────────────────┐
+                                │  │ Hive e2e_ods 3 tables   e2e_dwd 2 tables + 7 views       │
+                                │  │ Hive e2e_ads 2 views + 3 serving tables                  │
+                                │  └──────────────────────────────────────────────────────────┘
 ```
 
 Row counts are deterministic (seed `20260407`): 300 customers, 100 products,
@@ -44,7 +51,8 @@ Row counts are deterministic (seed `20260407`): 300 customers, 100 products,
 12 sales reps; the DWD/ADS layers derive 2 000 order-fact rows, 300 customer
 rows and 1 921 daily-sales rows. The MSSQL and Doris hops land 300 + 1 921 of
 them, and the view each of their last hops copies returns one row per region
-(3 in both cases).
+(3 in both cases). The Hive hop lands the same 300 + 1 921, explodes 6 seeded events into
+10 fact rows, and its terminal view returns one row per region (6).
 
 ## Layout
 
@@ -70,16 +78,26 @@ them, and the view each of their last hops copies returns one row per region
 | `starrocks/40_doris_serving_ddl.sql` | the StarRocks table the Doris hop loads, plus a view over it |
 | `doris/10_ods_ddl.sql` | landing tables for the PostgreSQL hop (a Stream Load needs them to exist) |
 | `doris/20_ads_ddl.sql` | the read-only user the copy out of Doris needs, a VARIANT/ARRAY source table, six analysable views and one async materialized view |
+| `hive/00_bootstrap.sql` | the three databases of the Hive hop |
+| `hive/10_ods_ddl.sql` | the two landing tables (plain text, one CSV field per column) and the MAP/ARRAY/STRUCT source |
+| `hive/15_land.sql` | two `LOAD DATA` loads and the six seeded rows of the complex source |
+| `hive/20_dwd_ddl.sql` | the DWD tables (one partitioned on the event day) and the ADS serving tables |
+| `hive/30_dwd_load.sql` | `INSERT … SELECT` loads, one of them a dynamic partition write |
+| `hive/40_dwd_views.sql` | seven analysable views: a join to a derived aggregate, a window over a group, the three complex types, both grouping-clause spellings, a set operation and a short CTE column list |
+| `hive/50_ads_views.sql` | the terminal view and one over the grouping-sets view |
+| `hive/60_ads_load.sql` | the serving `INSERT … SELECT` and one multi-insert |
 | `datax/` | generated DataX job configs, one file per table and hop |
-| `dags/` | the eight Airflow DAGs |
+| `dags/` | the nine Airflow DAGs |
 | `tools/gen_mysql_seed.py`, `tools/gen_datax_jobs.py`, `tools/make_ol_key.py` | generators |
 | `tools/mssql_sqlcmd.sh` | runs T-SQL in the local MSSQL container, credential from the environment |
 | `tools/datax_lineage_mssql.py` | the DataX lineage plugin for `sqlserverreader` / `sqlserverwriter`, which the provider does not ship |
 | `tools/datax_lineage_doris.py` | the DataX lineage plugin for `doriswriter`, which the provider does not ship |
+| `tools/hive_beeline.sh` | runs HiveQL in the local HiveServer2 container, the way `mssql_sqlcmd.sh` runs T-SQL in SQL Server's |
+| `tools/hive_pg_export.sh` | writes the two PostgreSQL serving tables as CSV and copies them into the Hive container, where `LOAD DATA` reads them |
 | `tools/trigger_sync.py` | syncs instances, so the objects the chain just created are discovered and analysed |
 | `tools/trigger_manual_sql.py` | attaches the four DML statements no view body can hold — a leading `WITH` before an `UPDATE` and before a `DELETE`, a `DELETE … WHERE EXISTS`, an `UPDATE … OUTPUT … INTO` — and lets their analysis run |
 | `verify_chain.sql` | lineage-chain verification queries (run against the metadata DB) |
-| `run_chain.sh` | triggers the eight DAGs in order and waits for each (no cross-DAG dependencies exist, so firing them together can copy a half-loaded table) |
+| `run_chain.sh` | triggers the nine DAGs in order and waits for each (no cross-DAG dependencies exist, so firing them together can copy a half-loaded table) |
 
 ## Prerequisites
 
@@ -98,6 +116,12 @@ them, and the view each of their last hops copies returns one row per region
   that connection from `MSSQL_SA_PASSWORD` when it is set. No password is committed:
   the DataX job configs under `datax/` are deployed without one and `install.sh`
   fills it into the deployed copies.
+- A HiveServer2 container (`hive-hiveserver2`) with its metastore, registered in
+  Metaxisdata as `hive-dev-1` (127.0.0.1:10000, user `root`, no password). The hop runs
+  `beeline` inside that container, and `tools/hive_pg_export.sh` copies its CSV files into
+  it, so the container's name is the only thing the fixture assumes; `HIVE_CONTAINER`
+  overrides it. A deployment whose warehouse is on HDFS works the same way, because
+  nothing here reads the warehouse's files directly.
 - The Doris containers `doris-fe` and `doris-be`
   (`apache/doris:fe-4.1.4` / `be-4.1.4`, one of each). The FE's MySQL-protocol port
   is published as 9031 and its HTTP port as 8031; Stream Load is the HTTP one. The
@@ -107,33 +131,37 @@ them, and the view each of their last hops copies returns one row per region
 ## Run
 
 ```bash
-MSSQL_SA_PASSWORD=… ./install.sh --bootstrap   # MySQL fixture + PG/MSSQL/Doris databases + DAGs + DataX jobs
-./run_chain.sh                                 # e2e_01 … e2e_08, waiting on each
-python3 tools/trigger_manual_sql.py --email … --password …   # the four DML statements
-python3 tools/trigger_sync.py --email … --password … ms-sql-1 doris-dev-1 starrocks-dev-1
+MSSQL_SA_PASSWORD=… ./install.sh --bootstrap   # MySQL fixture + PG/MSSQL/Doris/Hive databases + DAGs + DataX jobs
+./run_chain.sh                                 # e2e_01 … e2e_09, waiting on each
+python3 tools/trigger_sync.py --email … --password …          # every instance: what the chain created
+python3 tools/trigger_manual_sql.py --email … --password …    # the attached statements
 ```
 
-`run_chain.sh` takes a few minutes, fails loudly on the first non-success task and
+`run_chain.sh` takes several minutes, fails loudly on the first non-success task and
 prints the per-DAG duration. Equivalent by hand:
 
 ```bash
 cd /home/ran/pycode/airflow
 uv run airflow dags unpause e2e_01_mysql_to_pg   # only if dags_are_paused_at_creation=True
-uv run airflow dags trigger e2e_01_mysql_to_pg   # wait for success, then e2e_02 … e2e_08
+uv run airflow dags trigger e2e_01_mysql_to_pg   # wait for success, then e2e_02 … e2e_09
 ```
 
 Each DAG ends in a `verify_counts` task that prints both sides of its hop, so the
 Airflow task log is itself the reconciliation evidence. Re-running is safe: the
 DataX hops delete/truncate their targets first, and every SQL script is idempotent.
 
-The last step is not optional: the platform only analyses what a schema sync has
+The sync is not optional: the platform only analyses what a schema sync has
 registered, and an instance with no sync interval is never synced on its own — the
 MSSQL instance has none, so the `e2e` database and its views stay invisible until
-something syncs `ms-sql-1`. `tools/trigger_sync.py` is that something. The two hops
-that end on StarRocks (`e2e_06`, `e2e_08`) also create tables and views there, so
-`starrocks-dev-1` is named too: it carries a sync interval, but waiting out the
-interval is not the same as a gate. The analysis runs behind the sync; give it a few
-seconds before running `verify_chain.sql`.
+something syncs `ms-sql-1`. `tools/trigger_sync.py` is that something, and it runs
+before the statements are attached: a `CREATE DATABASE` the chain made is a database
+no sync has seen, and an attached statement over an object the registry does not hold
+resolves its source to nothing. Syncing every instance also reaches `hive-dev-1`,
+which the Hive hop creates three databases on. The two hops that end on StarRocks
+(`e2e_06`, `e2e_08`) also create tables and views there, so `starrocks-dev-1` is named
+too: it carries a sync interval, but waiting out the interval is not the same as a
+gate. The analysis runs behind the sync and behind each attached statement; give it a
+few seconds before running `verify_chain.sql`.
 
 ## Verify lineage
 
@@ -186,6 +214,14 @@ to the column they read, that a short declared column list on a CTE is exposed
 positionally, and that no Doris edge is addressed with a schema segment. Sections 24,
 28, 31 and 32 must be empty.
 
+Sections 40-46 are the Hive hop's: the edges per database pair, that no Hive object
+carries a schema segment, that a MAP subscript, a STRUCT field and an exploded ARRAY each
+read the one column they select inside, that no grouping key names the grouped expression,
+that the two attached statements write every target they name, that the landing `LOAD
+DATA` is the hop's only reported gap, and that the short CTE column list and the partition
+column reach the views over them. Sections 41, 43 and the second number of 45 must be
+empty.
+
 ## The MSSQL hop
 
 Everything else in the chain addresses a relation with `<instance>;<database>;<schema>;<name>`
@@ -236,6 +272,38 @@ recovers it), a CTE with a short declared column list, `GROUP BY ROLLUP(...)`, a
 window rank over an aggregate, an async materialized view, and a view over that
 matview and another view as the object the last hop copies.
 
+## The Hive hop
+
+Hive is the one engine no DataX job reaches, and the fixture records that rather than
+working around it. DataX ships no Hive reader and no Hive writer, and HiveServer2 speaks
+the Hive Thrift protocol rather than a SQL wire protocol a rdbms plugin could drive, so
+the hop into Hive is a file drop: `tools/hive_pg_export.sh` writes the two serving tables
+as CSV, copies them into the container, and `15_land.sql` loads them with `LOAD DATA`.
+Everything after that runs through `tools/hive_beeline.sh`.
+
+That boundary is written down where a reader will trip over it:
+
+| Object | What the run records |
+| --- | --- |
+| the landing `LOAD DATA` | a file's fields map onto a table's columns by position and name no relation, so the analyzer reports `not modelled` instead of an edge (section 45). The two landing tables are where the Hive graph starts |
+| `GROUP BY GROUPING SETS ((…), (…))` with no key list before it | valid HiveQL the pinned grammar refuses, so a view written that way stores an error rather than a partial answer; `GROUP BY a, b GROUPING SETS (…)` parses and is what the fixture uses |
+
+Four engine facts shape the fixture:
+
+| Fact | What it means here |
+| --- | --- |
+| Hive has no schema level below a database | an object is `<instance>;<database>;;<name>`, and a view's stored definition qualifies every relation with its database — so the layer reads across `e2e_ods`, `e2e_dwd` and `e2e_ads` by name, and a qualifier that names another database is a relation of that database |
+| A `LOAD DATA` reads delimited text, and the CSV writer quotes only when it must | the export tool checks the file's shape — a quoted field, or a row with the wrong number of fields — and fails loudly, because either one lands without the engine complaining |
+| A managed table is an external table in Hive 4, and partition columns are columns | the fact table is partitioned on the event day and loaded with a dynamic partition write; `e2e_dwd.dwd_event_fact.dt` is a column of the table the view over it reads |
+| `MAP`, `ARRAY` and `STRUCT` have no equivalent in this chain's other engines | `event_props` is Hive's own source, inserted rather than loaded, and its views exercise a subscript, a field and a `LATERAL VIEW explode` |
+
+The analysable layer is engine-valid SQL only. Its shapes are the ones this dialect
+adds: a join to a derived aggregate across databases, a window over a grouped clause, a
+MAP subscript and a STRUCT field, an ARRAY exploded by a LATERAL VIEW, `GROUP BY … WITH
+ROLLUP` and `GROUPING SETS`, a `UNION ALL` of two views, a CTE with a short declared
+column list, a partitioned fact table, and a multi-insert whose one FROM clause feeds two
+tables.
+
 ## Deliberate complexity
 
 The transforms are not decoration — each construct is there to be either
@@ -248,4 +316,7 @@ StarRocks async materialized views over landed tables. The MSSQL side adds a
 `MERGE` upsert, `CUBE`/`ROLLUP`/`GROUPING SETS`, `PIVOT`, `CROSS APPLY`, a table
 hint behind an alias, and a wildcard view over the dimension table. The Doris side
 adds `VARIANT` subcolumn paths, an ARRAY `LATERAL VIEW`, `ROLLUP` over the landed
-tables, and an async materialized view read through a view by the last hop.
+tables, and an async materialized view read through a view by the last hop. The Hive side
+adds the three complex types as columns, both grouping-clause spellings, a partitioned
+fact table loaded with a dynamic partition write, a multi-insert, and a file drop where
+every other hop has a DataX job.
