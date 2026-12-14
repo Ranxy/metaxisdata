@@ -12,6 +12,10 @@ import (
 	"testing"
 	"time"
 
+	// Register the Hive driver: gohive implements database/sql, so the source's
+	// readiness and fixture SQL stay on the same shape as every other engine's.
+	_ "github.com/beltran/gohive/v2"
+
 	// Register the ClickHouse native driver for the ClickHouse source and its
 	// direct readiness, fixture and drop SQL.
 	_ "github.com/ClickHouse/clickhouse-go/v2"
@@ -89,6 +93,8 @@ func StartEngineSource(t *testing.T, engine storepb.Engine) EngineSource {
 		return startDorisSource(context.Background(), t)
 	case storepb.Engine_CLICKHOUSE:
 		return startClickHouseSource(context.Background(), t)
+	case storepb.Engine_HIVE:
+		return startHiveSource(context.Background(), t)
 	default:
 		t.Fatalf("engine %s has no standalone source starter", engine)
 		return EngineSource{}
@@ -384,6 +390,49 @@ func startDorisSource(ctx context.Context, t *testing.T) EngineSource {
 	return source
 }
 
+func startHiveSource(ctx context.Context, t *testing.T) EngineSource {
+	t.Helper()
+
+	source := EngineSource{
+		Engine:   storepb.Engine_HIVE,
+		User:     getenvDefault(integrationHiveUserEnv, "root"),
+		Password: getenvDefault(integrationHivePasswordEnv, ""),
+		Database: os.Getenv(integrationHiveDBEnv),
+	}
+	if host := os.Getenv(integrationHiveHostEnv); host != "" {
+		source.Host = host
+		source.Port = os.Getenv(integrationHivePortEnv)
+		requireEngineReady(ctx, t, source)
+		return source
+	}
+
+	// One container serves the whole engine: the image runs HiveServer2 on an
+	// in-process Derby metastore. The wait is on the server accepting a session, not
+	// on the port opening, because a port that answers before the metastore is ready
+	// fails DESCRIBE with an error a caller cannot tell from a real one.
+	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+		ContainerRequest: testcontainers.ContainerRequest{
+			Image:        hiveImage,
+			ExposedPorts: []string{"10000/tcp"},
+			Env: map[string]string{
+				"SERVICE_NAME": "hiveserver2",
+				"DB_DRIVER":    "derby",
+			},
+			WaitingFor: wait.ForLog("Hive Session ID").WithStartupTimeout(300 * time.Second),
+		},
+		Started: true,
+	})
+	if err != nil {
+		skipOrFailContainerStart(t, "Hive", err)
+	}
+	t.Cleanup(func() {
+		_ = container.Terminate(context.Background())
+	})
+	source.Host, source.Port = containerHostPort(ctx, t, container, "10000/tcp")
+	requireEngineReady(ctx, t, source)
+	return source
+}
+
 func startClickHouseSource(ctx context.Context, t *testing.T) EngineSource {
 	t.Helper()
 
@@ -646,6 +695,8 @@ func (s EngineSource) CreateDatabase(ctx context.Context, name string) error {
 		return s.createPostgresDatabase(ctx, name)
 	case storepb.Engine_MSSQL:
 		return s.createMSSQLDatabase(ctx, name)
+	case storepb.Engine_HIVE:
+		return s.Exec(ctx, "", "CREATE DATABASE IF NOT EXISTS "+quoteMySQLIdentifier(name))
 	default:
 		return errors.Errorf("engine %s has no standalone database creation", s.Engine)
 	}
@@ -702,6 +753,10 @@ func (s EngineSource) DropDatabase(ctx context.Context, name string) error {
 		return s.dropPostgresDatabase(ctx, name)
 	case storepb.Engine_MSSQL:
 		return s.dropMSSQLDatabase(ctx, name)
+	case storepb.Engine_HIVE:
+		// CASCADE is required to drop a database that still holds tables, which is
+		// exactly the state a scenario leaves it in.
+		return s.Exec(ctx, "", "DROP DATABASE IF EXISTS "+quoteMySQLIdentifier(name)+" CASCADE")
 	default:
 		return errors.Errorf("engine %s has no standalone database drop", s.Engine)
 	}
@@ -772,6 +827,8 @@ func (s EngineSource) open(database string) (*sql.DB, error) {
 		config.MultiStatements = true
 		config.ParseTime = true
 		return sql.Open("mysql", config.FormatDSN())
+	case storepb.Engine_HIVE:
+		return sql.Open("hive", s.hiveDSN(database))
 	case storepb.Engine_POSTGRES:
 		return sql.Open("pgx", s.postgresSourceDSN(database))
 	case storepb.Engine_CLICKHOUSE:
@@ -793,6 +850,27 @@ func clickhouseDSN(host, port, database, user, password string) string {
 	if database != "" {
 		u.Path = "/" + database
 	}
+	return u.String()
+}
+
+// hiveDSN builds the connection string gohive's database/sql driver parses. The
+// plain SASL exchange is the one a HiveServer2 answering without Kerberos takes;
+// a deployment that needs another mechanism sets it here.
+func (s EngineSource) hiveDSN(database string) string {
+	query := url.Values{}
+	query.Set("auth", "NONE")
+	u := url.URL{
+		Scheme:   "hive",
+		User:     url.UserPassword(s.User, s.Password),
+		Host:     net.JoinHostPort(s.Host, s.Port),
+		RawQuery: query.Encode(),
+	}
+	// gohive's DSN parser requires a database, so an empty one means Hive's own
+	// default rather than no path at all.
+	if database == "" {
+		database = "default"
+	}
+	u.Path = "/" + database
 	return u.String()
 }
 

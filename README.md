@@ -4,9 +4,9 @@
 
 Metaxisdata is a self-hosted data governance and metadata platform. It connects
 to SQL database instances — MySQL, TiDB, MariaDB, OceanBase, StarRocks and Doris
-on the MySQL family, PostgreSQL, SQL Server, and ClickHouse — syncs their schemas
-into a searchable metadata registry, and derives table- and column-level lineage
-from SQL definitions and ingested OpenLineage events.
+on the MySQL family, PostgreSQL, SQL Server, ClickHouse and Apache Hive — syncs
+their schemas into a searchable metadata registry, and derives table- and
+column-level lineage from SQL definitions and ingested OpenLineage events.
 
 ## Features
 

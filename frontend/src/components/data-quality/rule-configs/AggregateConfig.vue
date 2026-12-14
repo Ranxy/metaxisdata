@@ -34,8 +34,14 @@
       v-model="config.percentile"
       type="number"
       :label="t('dataQuality.editor.percentile')"
-      :hint="t('dataQuality.editor.percentileHint')"
+      :hint="percentileHint"
     />
+    <p
+      v-if="approximatePercentile"
+      class="text-sm text-muted-foreground sm:col-span-2"
+    >
+      {{ t("dataQuality.editor.percentileApproximateHint") }}
+    </p>
     <FormField
       v-if="!thresholdsHidden"
       v-model="config.aggMin"
@@ -93,7 +99,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type { Engine } from "@/types/proto-es/v1/common_pb";
+import { Engine } from "@/types/proto-es/v1/common_pb";
 import { QualityAggregateFunction } from "@/types/proto-es/v1/data_quality_service_pb";
 import { qualityAggregateFunctionKey } from "@/utils/dataQuality";
 import {
@@ -108,19 +114,44 @@ import {
   requiredFor,
 } from "./ruleConfigField";
 
-const props = withDefaults(
-  defineProps<RuleConfigSectionProps & { engine?: Engine }>(),
-  {
-    columnDetails: () => [],
-    fieldErrors: () => ({}),
-  }
-);
+const props = withDefaults(defineProps<RuleConfigSectionProps>(), {
+  columnDetails: () => [],
+  fieldErrors: () => ({}),
+});
 
 const config = defineModel<RuleConfigForm>({ required: true });
 const { t } = useI18n();
 
 /** A percentile is offered only where the engine's aggregate can compute one. */
 const aggregateFunctions = computed(() => aggregateFunctionsFor(props.engine));
+
+/**
+ * Whether the chosen percentile is the engine's approximate one. Hive has no
+ * interpolating percentile for a non-integer column, so the observed value is a value
+ * from the column rather than a midpoint, and the check's bounds are read against
+ * that. The note states it before the rule is saved, not only in the operator
+ * guide.
+ */
+const approximatePercentile = computed(
+  () =>
+    props.engine === Engine.HIVE &&
+    aggregateFunctionModel.value === String(QualityAggregateFunction.PERCENTILE)
+);
+
+/**
+ * The percentile range the engine answers. Hive's approximate aggregate takes its
+ * fraction strictly between 0 and 1, so its range ends at 1 and 99 with the extremes
+ * left to MIN and MAX; the interpolating engines answer 0 and 100. Stating the range
+ * before the rule is saved keeps the difference from arriving as a refusal after a
+ * save that looked fine.
+ */
+const percentileHint = computed(() =>
+  t(
+    approximatePercentile.value
+      ? "dataQuality.editor.percentileHiveHint"
+      : "dataQuality.editor.percentileHint"
+  )
+);
 
 const aggregateFunctionModel = computed({
   get: () =>

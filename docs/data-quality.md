@@ -51,6 +51,9 @@ sample follows the same setting.
 - **Row count change**: compares the current row count with the most recent completed execution that measured a non-zero count within
 seven days and two target intervals (for cron, twice the nominal interval). The first run only records the baseline, so it reports
 `NOT_EVALUATED` and the comparison starts with the second run; a new check defaults *empty data* to pass.
+- **Aggregate** bounds one value of one column: sum, average, minimum, maximum, standard deviation, or a percentile. On Apache Hive
+the percentile is the server's approximate aggregate, so the value the check records is one of the column's values rather than an
+interpolation between two, and the server resolves it from a histogram of the rows.
 - **Filters** narrow the rows the check reads (structured AND conditions only); write custom SQL for more. A contract filter is ANDed on
 top.
 - **Accepted values** takes its set from a fixed list (at most 200 values), another column of the same table, or a single-column query
@@ -175,6 +178,9 @@ approximately P% of the table"). *By percentage* is offered for PostgreSQL and S
 table-sampling clause, Doris/StarRocks sample storage units unreliably, and ClickHouse's `SAMPLE` needs the table itself to declare a
 sampling key and returns granules rather than rows, so those tables and views offer the row limit only. A
 sampled execution is marked as sampled and judged on the sample.
+table-sampling clause, Doris/StarRocks sample storage units unreliably, and Hive's `TABLESAMPLE` names a bucket fraction rather than a
+share of the rows, so those tables and views offer the row limit only. A sampled execution is marked as sampled and judged on the
+sample.
 - **Query timeout**: how long one query of this check may run, 1–300 seconds; empty means the 60-second default. A target's scan batch
 still ends after 15 minutes.
 
@@ -197,6 +203,8 @@ percentage threshold divides by the rows the sample read; the check's sample is 
 setting.
 - **Engines and objects**: it runs on MySQL/TiDB/MariaDB/OceanBase, PostgreSQL, SQL Server, StarRocks, Doris and ClickHouse. It is a column-level
 check, so a view or materialized view cannot carry it.
+- **Engines and objects**: it runs on MySQL/TiDB/MariaDB/OceanBase, PostgreSQL, SQL Server, StarRocks, Doris and Apache Hive. It is a
+column-level check, so a view or materialized view cannot carry it.
 - **Labels**: the five standards are also semantic labels. Once a column carries one, *Recommend checks* proposes a pending
 standard-code check for that standard; nothing is created or enabled until a person accepts it.
 - **Workspace code tables**: a code table is a named list of accepted codes you maintain in Settings → Data Quality (one code per line,

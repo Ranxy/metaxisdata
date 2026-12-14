@@ -24,6 +24,8 @@ func TestValidateIntegrationEnv(t *testing.T) {
 		integrationDorisPortEnv,
 		integrationClickHouseHostEnv,
 		integrationClickHousePortEnv,
+		integrationHiveHostEnv,
+		integrationHivePortEnv,
 	}
 	unset := func(t *testing.T) {
 		t.Helper()
@@ -59,6 +61,12 @@ func TestValidateIntegrationEnv(t *testing.T) {
 		t.Setenv(integrationMySQLHostEnv, "127.0.0.1")
 		require.ErrorContains(t, ValidateIntegrationEnv(), integrationMySQLPortEnv)
 		require.True(t, ExternalServicesConfigured())
+	})
+
+	t.Run("a half-configured Hive source fails fast", func(t *testing.T) {
+		unset(t)
+		t.Setenv(integrationHivePortEnv, "10000")
+		require.ErrorContains(t, ValidateIntegrationEnv(), integrationHiveHostEnv)
 	})
 
 	t.Run("one engine can be external on its own", func(t *testing.T) {

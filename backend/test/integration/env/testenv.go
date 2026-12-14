@@ -16,13 +16,16 @@ import (
 )
 
 const (
-	postgresImage   = "postgres:16-alpine"
-	mysqlImage      = "mysql:8.4"
-	mariadbImage    = "mariadb:11.4"
-	tidbImage       = "pingcap/tidb:v8.5.3"
-	starrocksImage  = "starrocks/allin1-ubuntu:4.1-latest"
-	dorisImage      = "apache/doris:all-in-one-4.1.3"
-	mssqlImage      = "mcr.microsoft.com/mssql/server:2019-latest"
+	postgresImage  = "postgres:16-alpine"
+	mysqlImage     = "mysql:8.4"
+	mariadbImage   = "mariadb:11.4"
+	tidbImage      = "pingcap/tidb:v8.5.3"
+	starrocksImage = "starrocks/allin1-ubuntu:4.1-latest"
+	dorisImage     = "apache/doris:all-in-one-4.1.3"
+	mssqlImage     = "mcr.microsoft.com/mssql/server:2019-latest"
+	// The image runs HiveServer2 on an in-process Derby metastore with
+	// SERVICE_NAME=hiveserver2 and DB_DRIVER=derby, so one container is enough.
+	hiveImage       = "apache/hive:4.0.1"
 	clickhouseImage = "clickhouse/clickhouse-server:26.3"
 
 	integrationPostgresHostEnv       = "INTEGRATION_POSTGRES_HOST"
@@ -65,6 +68,11 @@ const (
 	integrationClickHouseUserEnv     = "INTEGRATION_CLICKHOUSE_USER"
 	integrationClickHousePasswordEnv = "INTEGRATION_CLICKHOUSE_PASSWORD"
 	integrationClickHouseDBEnv       = "INTEGRATION_CLICKHOUSE_DB"
+	integrationHiveHostEnv           = "INTEGRATION_HIVE_HOST"
+	integrationHivePortEnv           = "INTEGRATION_HIVE_PORT"
+	integrationHiveUserEnv           = "INTEGRATION_HIVE_USER"
+	integrationHivePasswordEnv       = "INTEGRATION_HIVE_PASSWORD"
+	integrationHiveDBEnv             = "INTEGRATION_HIVE_DB"
 )
 
 // integrationServiceGroup is one database an external-service deployment can
@@ -83,6 +91,7 @@ var integrationServiceGroups = []integrationServiceGroup{
 	{hostEnv: integrationStarRocksHostEnv, portEnv: integrationStarRocksPortEnv},
 	{hostEnv: integrationDorisHostEnv, portEnv: integrationDorisPortEnv},
 	{hostEnv: integrationClickHouseHostEnv, portEnv: integrationClickHousePortEnv},
+	{hostEnv: integrationHiveHostEnv, portEnv: integrationHivePortEnv},
 }
 
 // ErrDockerUnavailable reports that no Docker-compatible container runtime could

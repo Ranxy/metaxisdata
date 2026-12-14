@@ -61,9 +61,9 @@ const VIEW_GUID = "instance-1;shop;public;orders_view";
 
 const Dummy = { template: "<div />" };
 
-function tableMetadata(name: string) {
+function tableMetadata(name: string, schema = "public") {
   return create(StoredMetadataSchema, {
-    guid: `instance-1;shop;public;${name}`,
+    guid: `instance-1;shop;${schema};${name}`,
     type: {
       case: "tableMetadata",
       value: create(TableMetadataSchema, {
@@ -283,5 +283,70 @@ describe("MetadataBrowserPage trust signals", () => {
     // not claim "not monitored" for an object nobody asked the server about.
     const badge = wrapper.findComponent(QualitySignalBadge);
     expect(badge.exists() ? badge.text() : "").toBe("");
+  });
+});
+
+describe("MetadataBrowserPage on a schema-less Hive instance", () => {
+  beforeEach(() => {
+    // Hive is not MySQL-wire, but it has no schema level either: a table lives
+    // directly under its metastore database.
+    mocks.getInstance.mockResolvedValue(
+      create(InstanceSchema, { title: "hive", engine: Engine.HIVE })
+    );
+    mocks.listMetadata.mockResolvedValue({
+      typesStoredMetadata: [
+        { metaType: MetaType.TABLE, list: [tableMetadata("orders", "")] },
+      ],
+    });
+    mocks.getMetadata.mockResolvedValue({
+      metadata: tableMetadata("orders", ""),
+    });
+  });
+
+  // The database's children live under the implicit empty schema, so the list
+  // request has to carry the trailing `;`. Without it the server returns the
+  // database's one unnamed schema row and no table is ever reachable.
+  it("lists a Hive database's tables under the empty schema's parent GUID", async () => {
+    await mountPage({
+      name: "MetadataDetail",
+      params: { guid: ["instance-1", "shop"] },
+    });
+
+    expect(mocks.listMetadata).toHaveBeenCalledWith(
+      expect.objectContaining({ parentGuid: "instance-1;shop;" })
+    );
+  });
+
+  // Selecting a table drops the empty schema segment, so the detail request asks
+  // for `instance-1;shop;orders` — a row that does not exist — and comes back
+  // NotFound.
+  it("routes a Hive table with the empty schema segment in its GUID", async () => {
+    const { wrapper, router } = await mountPage({
+      name: "MetadataDetail",
+      params: { guid: ["instance-1", "shop"] },
+    });
+
+    const row = wrapper.find("tbody tr");
+    expect(row.exists()).toBe(true);
+    await row.trigger("click");
+    await flushPromises();
+
+    // `~` is the route encoding of the empty segment; the GUID is
+    // `instance-1;shop;;orders`.
+    expect(router.currentRoute.value.params.guid).toEqual([
+      "instance-1",
+      "shop",
+      "~",
+      "orders",
+    ]);
+    expect(router.currentRoute.value.query.metaType).toBe(
+      String(MetaType.TABLE)
+    );
+
+    // The empty segment is bookkeeping, not a level: it must not turn into a
+    // clickable "(default)" crumb.
+    expect(wrapper.text()).not.toContain(
+      i18n.global.t("metadataBrowser.defaultSchema")
+    );
   });
 });

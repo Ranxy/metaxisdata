@@ -1,3 +1,4 @@
+import type { Engine } from "@/types/proto-es/v1/common_pb";
 import type { QualityRuleType } from "@/types/proto-es/v1/data_quality_service_pb";
 import type { TargetColumnDetail } from "@/utils/dataQualityForm";
 import { isFieldRequired } from "@/utils/dataQualitySchema";
@@ -7,6 +8,12 @@ export interface RuleConfigSectionProps {
   ruleType: QualityRuleType;
   /** The target's columns; only the schema-drift snapshot reads them. */
   columnDetails?: TargetColumnDetail[];
+  /**
+   * The target's engine, or undefined until the instance list has loaded. A section
+   * reads it to say what the engine does differently; it never decides what the form
+   * accepts, which is the server's call.
+   */
+  engine?: Engine;
   /** Inline errors keyed by config field, from the editor's pre-flight check. */
   fieldErrors?: Record<string, string>;
   /**

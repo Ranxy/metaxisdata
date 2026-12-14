@@ -277,9 +277,9 @@
       v-model="config"
       :rule-type="ruleType"
       :column-details="columnDetails"
+      :engine="engine"
       :field-errors="fieldErrors"
       :thresholds-hidden="thresholdsHidden"
-      :engine="engine"
     />
     <CrossTableConfig
       v-else-if="ruleType === QualityRuleType.CROSS_TABLE"
@@ -376,10 +376,10 @@ const props = withDefaults(
     ruleType: QualityRuleType;
     /** Used by the schema-drift snapshot's "fill from target" action. */
     columnDetails?: TargetColumnDetail[];
+    /** The target's engine, for a section that describes what it does differently. */
+    engine?: Engine;
     /** Inline errors keyed by config field, from the editor's pre-flight check. */
     fieldErrors?: Record<string, string>;
-    /** The target's engine, where a config section offers engine-specific options. */
-    engine?: Engine;
   }>(),
   { columnDetails: () => [], fieldErrors: () => ({}) }
 );
