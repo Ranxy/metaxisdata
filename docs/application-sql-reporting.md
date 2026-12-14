@@ -55,7 +55,7 @@ Content-Type: application/json
 | --- | --- | --- |
 | `instance` | yes | `instances/{id}`. The instance the application connects to. It must already be registered in this deployment. |
 | `database` | yes | The database the statements run against. |
-| `schema` | for PostgreSQL | The schema unqualified table names resolve against. Omit it for the MySQL family. |
+| `schema` | for PostgreSQL | The schema unqualified table names resolve against. Omit it for a schema-less engine — the MySQL family and Apache Hive. |
 | `reportId` | no | An opaque string, unique per report. See retries below. |
 | `statements[].sql` | yes | One statement, literals replaced by `?`. |
 | `statements[].count` | no | How many times it ran since the last report. Defaults to 1. |

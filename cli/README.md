@@ -87,9 +87,9 @@ not discover cross-environment relations that are absent from the metadata.
 
 ### Where the GUIDs come from
 
-Do not construct a GUID by hand: the segment layout differs per engine (the
-MySQL-family schema segment is empty, PostgreSQL needs it). Copy the values the
-server reports.
+Do not construct a GUID by hand: the segment layout differs per engine (the schema
+segment is empty on the MySQL family and on Apache Hive, and PostgreSQL needs it).
+Copy the values the server reports.
 
 ```console
 $ mxd database list --instance 1          # each row carries "guid", e.g. "1;shop"

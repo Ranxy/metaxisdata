@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { i18n } from "@/locales";
 import { useAuthStore } from "@/store/modules/auth";
+import { Engine } from "@/types/proto-es/v1/common_pb";
 import {
   QualityStatus,
   QualityTargetSchema,
@@ -35,9 +36,10 @@ function signal(): QualityTargetSummary {
   });
 }
 
-function table() {
+function table(engine = "") {
   return create(TableMetadataSchema, {
     name: "orders",
+    engine,
     columns: [
       create(ColumnMetadataSchema, { name: "id", type: "bigint", position: 1 }),
     ],
@@ -46,7 +48,8 @@ function table() {
 
 async function mountDetail(
   qualitySignal?: QualityTargetSummary,
-  guid?: string
+  guid?: string,
+  options: { instanceEngine?: Engine; tableEngine?: string } = {}
 ) {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -66,7 +69,8 @@ async function mountDetail(
   useAuthStore().user = create(UserSchema, { permissions: PERMISSIONS });
   return mount(TableMetadataDetail, {
     props: {
-      table: table(),
+      table: table(options.tableEngine),
+      instanceEngine: options.instanceEngine,
       guid,
       qualitySignal,
       qualityState: "ready",
@@ -104,5 +108,19 @@ describe("TableMetadataDetail quality signal", () => {
     expect(wrapper.find("a[href*='/data-quality/targets/']").exists()).toBe(
       false
     );
+  });
+});
+
+describe("TableMetadataDetail table facts", () => {
+  // A Hive table's `engine` is its storage format, captured by the driver. It
+  // used to be gated on a MySQL-family list that excluded Hive, so the value was
+  // stored, asserted by the sync integration test, and never shown.
+  it("renders a Hive table's storage format", async () => {
+    const wrapper = await mountDetail(undefined, "inst1;shop;;orders", {
+      instanceEngine: Engine.HIVE,
+      tableEngine: "PARQUET",
+    });
+
+    expect(wrapper.text()).toContain(`${t("metadataBrowser.engine")} PARQUET`);
   });
 });

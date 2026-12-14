@@ -168,6 +168,7 @@ PG_URL='postgres://<user>:<password>@<db-host>:5432/<database>?sslmode=disable' 
 - 要备份的是数据库，而不是容器：容器不挂载任何卷，也不保存本地状态。
 - 镜像需要一个可写路径 `/tmp`，MSSQL 驱动会用到其中的临时文件。加固部署请使用 `--read-only --tmpfs /tmp`；裸的 `--read-only` 会移除镜像里唯一可写的目录。
 - 入口脚本把上述环境变量映射为服务端 flag，其余命令参数原样向后传递。显式参数优先于映射来的参数，因此 `docker run … ghcr.io/ranxy/metaxisdata:latest --debug` 依然有效。
+- **Apache Hive** 通过 HiveServer2（默认端口 10000）以 `SHOW` 和 `DESCRIBE` 语句读取，因此同步不保存分区列表，也不会生成迁移 DDL。列可空性取自表声明的 `NOT NULL` 约束，其余列都允许 NULL。它同样拒绝 SSH 隧道，因为客户端没有暴露 dialer：请转发一个本地端口，并在数据源里填转发后的地址。`auth`、`transport`、`http_path` 与 `service` 通过实例 API 的连接参数设置，界面上没有对应表单；`auth` 设为 `KERBEROS` 会被拒绝，因为本构建不支持 Kerberos。数据质量检查覆盖哪些引擎见 [data-quality.md](data-quality.md)。
 
 ## 4. 用反向代理终止 HTTPS
 

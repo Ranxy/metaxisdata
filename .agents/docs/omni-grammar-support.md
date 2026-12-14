@@ -29,6 +29,10 @@
 Unique engine-validated statements per grammar, and how many each pin read. A statement
 is one row's every field after the rule column, joined back together with tabs: some
 statements contain a tab, and splitting on it would count two of them as one.
+Unique engine-validated statements per grammar, and how many each pin read. The table
+covers the grammars whose tree an analyzer walks. The Hive grammar ships an acceptance
+record of its own, counted in the Hive section below rather than here: its analyzer reads
+the token stream, so the two comparisons answer different questions and do not add up.
 
 | Engine | Rows | Previous pin | This pin | Gained | Refused by both | Lost |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -51,6 +55,20 @@ its table lacks, so `ALTER DATABASE COLLATE utf8mb4` is refused on the name rath
 read as SQL. MySQL refuses those statements too, which is why they count as neither
 coverage nor loss. The 18 "lost" rows are the same lookup applied to statements the
 previous pin happened to read.
+
+## Hive
+
+Hive is the one engine whose analyzer does not walk an omni tree: `hive/parser` validates
+a statement and keeps no AST, so `backend/plugin/lineage/hive` reads the token stream into
+a tree of its own. The breadth table above therefore does not describe Hive's analyzer, and
+a statement Hive runs but that tree cannot represent is a reported gap rather than a wrong
+edge — `hive/analyze_test.go`'s corpus and `backend-open-items.md` list the shapes.
+
+The grammar's own acceptance record is what the token stream rests on: the Hive package
+ships a corpus of 8,719 statements taken from Hive 4.0.1's grammar and records agreement
+with the engine on every one at this pin (`hive/parser/testdata/README.md`). Re-check that
+record after a bump, then the analyzer's own corpus, which is where a lost token kind shows
+up as a changed edge.
 
 ## What the upgrade made readable
 

@@ -2,7 +2,7 @@
 
 # Metaxisdata
 
-Metaxisdata 是一个自托管的数据治理与元数据平台。它连接 SQL 数据库实例 —— MySQL 系列的 MySQL、TiDB、MariaDB、OceanBase、StarRocks 与 Doris，以及 PostgreSQL、SQL Server 与 ClickHouse —— 把它们的 schema 同步进一个可搜索的元数据注册中心，并从 SQL 定义和摄入的 OpenLineage 事件中推导表级与列级血缘。
+Metaxisdata 是一个自托管的数据治理与元数据平台。它连接 SQL 数据库实例 —— MySQL 系列的 MySQL、TiDB、MariaDB、OceanBase、StarRocks 与 Doris，以及 PostgreSQL、SQL Server、ClickHouse 与 Apache Hive —— 把它们的 schema 同步进一个可搜索的元数据注册中心，并从 SQL 定义和摄入的 OpenLineage 事件中推导表级与列级血缘。
 
 ## 功能
 

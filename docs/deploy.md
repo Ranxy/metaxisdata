@@ -284,6 +284,16 @@ one server process there is no second replica to sum with.
   `X-Robots-Tag: noindex` and `Referrer-Policy: no-referrer`, and its request
   path has the token redacted in the server log. See
   [security-posture.md](security-posture.md).
+- **Apache Hive** is read through HiveServer2 (port 10000 by default) with `SHOW`
+  and `DESCRIBE` statements, which is why its sync stores no partition list and
+  why no migration DDL is generated for it. A column's nullability is what the
+  table declares through a `NOT NULL` constraint; every other column accepts
+  NULL. It also refuses an SSH tunnel, because its client exposes no dialer:
+  forward a local port and name the forwarded address in the data source
+  instead. `auth`, `transport`, `http_path` and `service` are set through the
+  instance API's connection parameters rather than a form, an `auth` of
+  `KERBEROS` is refused because this build has no Kerberos support, and
+  [data-quality.md](data-quality.md) covers which engines quality checks run on.
 
 ## 4. Terminate HTTPS in a reverse proxy
 

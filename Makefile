@@ -1,4 +1,4 @@
-.PHONY: run build build-release build-cli build-embed build-binary frontend-dist docker-build docker-build-dev docker-up docker-down test-integration-smoke test-integration-migrator test-integration-mysql test-integration-data-quality test-integration-quality-agent test-integration-quality-agent-scale test-integration-engine test-integration-engine-mssql test-integration-engine-mariadb test-integration-engine-tidb test-integration-engine-starrocks test-integration-engine-doris test-integration-engine-clickhouse test-integration-lineage-chain test-integration-shuffle test-integration-compile test-integration
+.PHONY: run build build-release build-cli build-embed build-binary frontend-dist docker-build docker-build-dev docker-up docker-down test-integration-smoke test-integration-migrator test-integration-mysql test-integration-data-quality test-integration-quality-agent test-integration-quality-agent-scale test-integration-engine test-integration-engine-mssql test-integration-engine-mariadb test-integration-engine-tidb test-integration-engine-starrocks test-integration-engine-doris test-integration-engine-clickhouse test-integration-engine-hive test-integration-lineage-chain test-integration-shuffle test-integration-compile test-integration
 
 # Build metadata baked into the binary: `metaxisdata --version` and the SPA's
 # user menu read it, so a binary built here can be matched to a commit. The
@@ -115,6 +115,10 @@ test-integration-engine-doris:
 
 test-integration-engine-clickhouse:
 	go test -v -count=1 -timeout=20m -tags=integration -run '^TestClickHouseConformanceRealServerIntegration$$' ./backend/test/integration/engine
+# Hive's image starts HiveServer2 on an in-process Derby metastore, so one
+# container serves the scenario; it takes about two minutes to accept a session.
+test-integration-engine-hive:
+	go test -v -count=1 -timeout=20m -tags=integration -run '^TestHiveConformanceRealServerIntegration$$' ./backend/test/integration/engine
 
 # The cross-engine OpenLineage chain: a producer edge from MySQL into PostgreSQL,
 # the analyzer edge inside PostgreSQL, and a second producer edge into SQL Server,

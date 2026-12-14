@@ -21,8 +21,8 @@ Rules for the Go server. Repo-wide rules live in the root [AGENTS.md](../AGENTS.
 | `backend/component/tools/quality/` | The read-only data-quality tool bodies MCP runs, plus the built-in agent's product-only tools and deterministic write helpers (`agent.go`) |
 | `backend/component/state/` | In-memory server state (token-revocation cache over the `revoked_token` table, per-instance connection limiter, pending device logins, request budgets) |
 | `backend/metrics/` | Prometheus instruments, enum-to-label mapping and the process registry; the dedicated endpoint and HTTP/RPC middleware live in `backend/server/` |
-| `backend/plugin/db/` | `db.Driver` interface and the MySQL-wire, PostgreSQL, MSSQL and ClickHouse drivers (`mysql`, `pg`, `mssql`, `starrocks` — the last serving StarRocks and Doris — and `clickhouse`) |
-| `backend/plugin/schema/` | Schema sync, diff, and migration-DDL generation (MySQL/PG/MSSQL; StarRocks/Doris are not registered) |
+| `backend/plugin/db/` | `db.Driver` interface and the MySQL-wire, PostgreSQL, MSSQL, ClickHouse and Hive drivers (`mysql`, `pg`, `mssql`, `starrocks` — the last serving StarRocks and Doris — `clickhouse`, and `hive` over HiveServer2 through gohive) |
+| `backend/plugin/schema/` | Schema sync, diff, and migration-DDL generation (MySQL/PG/MSSQL; StarRocks, Doris, ClickHouse and Hive are not registered) |
 | `backend/plugin/lineage/` | Table/column lineage analyzers, catalog, scope resolution — see [plugin/lineage/AGENTS.md](plugin/lineage/AGENTS.md) |
 | `backend/plugin/openlineage/` | OpenLineage event parsing, processing, resolution, and Airflow links |
 | `backend/plugin/idp/` | Identity providers — OAuth2 only (the OIDC/LDAP config surface is reserved, not implemented) |

@@ -20,6 +20,7 @@ const ENGINES = [
   Engine.DORIS,
   Engine.MSSQL,
   Engine.CLICKHOUSE,
+  Engine.HIVE,
 ];
 
 describe("engine presentation", () => {
@@ -59,6 +60,7 @@ describe("isSchemaLessEngine", () => {
       Engine.STARROCKS,
       Engine.DORIS,
       Engine.CLICKHOUSE,
+      Engine.HIVE,
     ]) {
       expect(isSchemaLessEngine(engine)).toBe(true);
     }

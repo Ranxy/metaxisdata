@@ -75,6 +75,8 @@ jobs:
             timeout: 30
           - engine: clickhouse
             test: '^TestClickHouseConformanceRealServerIntegration$'
+          - engine: hive
+            test: '^TestHiveConformanceRealServerIntegration$'
             timeout: 30
           - engine: oceanbase
             test: '^TestOceanBaseLineageIsSkippedRealServerIntegration$'
