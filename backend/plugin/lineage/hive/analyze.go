@@ -18,6 +18,10 @@ const (
 	resultTableName   = model.ResultTableName
 	deletionFieldName = model.DeletionColumnName
 	wildcardColumn    = model.WildcardColumn
+	// fileSourceName is the source marker a data-loading statement's edges carry, shared
+	// with the MySQL family, PostgreSQL's COPY and MSSQL's load so every engine names a
+	// statement's file the same way.
+	fileSourceName = model.FileSourceName
 )
 
 // Analyzer analyzes one HiveQL statement.
@@ -131,9 +135,31 @@ func (a *Analyzer) dispatch(statement *statement) {
 		a.processUpdate(statement.update)
 	case statement.delete != nil:
 		a.processDelete(statement.delete)
+	case statement.load != nil:
+		a.processLoadData(statement.load)
 	default:
 		// A statement that writes and reads no table: DDL, permissions, SET.
 	}
+}
+
+// processLoadData records that a table's rows came from a file. Hive's LOAD DATA is the way
+// rows enter a warehouse — a landing hop is a file drop — and the file names no relation, so
+// the model has one source for it: the edge is `__file__ → target`, the shape PostgreSQL's
+// COPY and MySQL's LOAD DATA record.
+//
+// Hive writes no target column list, so the file fills the table's row and the edge is the
+// wildcard one. A `PARTITION (col = value)` clause writes constants, which read no relation
+// and so add no edge of their own.
+func (a *Analyzer) processLoadData(load *loadData) {
+	if load == nil || load.name.empty() {
+		return
+	}
+	a.addEdge(scope.NewLineageEdge(
+		"", fileSourceName, wildcardColumn,
+		load.name.qualifier(), load.name.last(), wildcardColumn,
+		nil,
+		load.name.last() == resultTableName,
+	))
 }
 
 // processQuery registers the query's common table expressions and analyzes its body.

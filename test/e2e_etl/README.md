@@ -217,10 +217,10 @@ positionally, and that no Doris edge is addressed with a schema segment. Section
 Sections 40-46 are the Hive hop's: the edges per database pair, that no Hive object
 carries a schema segment, that a MAP subscript, a STRUCT field and an exploded ARRAY each
 read the one column they select inside, that no grouping key names the grouped expression,
-that the two attached statements write every target they name, that the landing `LOAD
-DATA` is the hop's only reported gap, and that the short CTE column list and the partition
-column reach the views over them. Sections 41, 43 and the second number of 45 must be
-empty.
+that the attached statements write every target they name, that the landing `LOAD DATA` is
+read as the shared file source and no analysed Hive object reports a gap, and that the short
+CTE column list and the partition column reach the views over them. Sections 41 and 43 must
+be empty.
 
 ## The MSSQL hop
 
@@ -281,11 +281,14 @@ the hop into Hive is a file drop: `tools/hive_pg_export.sh` writes the two servi
 as CSV, copies them into the container, and `15_land.sql` loads them with `LOAD DATA`.
 Everything after that runs through `tools/hive_beeline.sh`.
 
-That boundary is written down where a reader will trip over it:
+The landing step is not a boundary: `LOAD DATA` names no relation, and the analyzer records
+that as the file source every engine shares — `__file__` reading the table — so the landing
+tables' rows are attributed to the CSV the export wrote and section 45 pins that edge.
+
+One shape is still a boundary, written down where a reader will trip over it:
 
 | Object | What the run records |
 | --- | --- |
-| the landing `LOAD DATA` | a file's fields map onto a table's columns by position and name no relation, so the analyzer reports `not modelled` instead of an edge (section 45). The two landing tables are where the Hive graph starts |
 | `GROUP BY GROUPING SETS ((…), (…))` with no key list before it | valid HiveQL the pinned grammar refuses, so a view written that way stores an error rather than a partial answer; `GROUP BY a, b GROUPING SETS (…)` parses and is what the fixture uses |
 
 Four engine facts shape the fixture:

@@ -84,6 +84,8 @@ func TestTargetsCoversEveryZeroRelationWrite(t *testing.T) {
 		{"hive update", storepb.Engine_HIVE, "UPDATE t SET a = 1 WHERE b = 2", "t", false},
 		{"hive bare delete", storepb.Engine_HIVE, "DELETE FROM t", "t", false},
 		{"hive constant delete", storepb.Engine_HIVE, "DELETE FROM db1.t WHERE 1 = 1", "db1.t", false},
+		{"hive load data", storepb.Engine_HIVE, "LOAD DATA INPATH '/stage/orders' INTO TABLE orders", "orders", false},
+		{"hive load data into a partition", storepb.Engine_HIVE, "LOAD DATA LOCAL INPATH '/stage/orders' OVERWRITE INTO TABLE db1.orders PARTITION (dt = 'x')", "db1.orders", false},
 	}
 
 	for _, c := range cases {

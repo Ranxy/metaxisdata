@@ -69,8 +69,12 @@ var (
 // `FROM … INSERT … INSERT …` statement is read rather than only the first, because the
 // query after it used to be skipped whole; and a grouping specification's own words are no
 // longer part of the last key, so `GROUP BY a, b WITH ROLLUP` records a and b instead of
-// `b WITH ROLLUP`. Those objects store the edges the statement has.
-const AnalyzerVersion = "9"
+// `b WITH ROLLUP`. Those objects store the edges the statement has. Version 10 reads Hive's
+// `LOAD DATA`, the statement that puts a file's rows into a table: the file names no
+// relation, so the edge is `__file__` reading the table, the shape PostgreSQL's `COPY` and
+// MySQL's `LOAD DATA` record. A definition that loads a table stored a diagnostic instead of
+// an edge and now stores the edge.
+const AnalyzerVersion = "10"
 
 // UnsupportedStatementError reports a *partial* analysis: SQL that parsed but
 // contains something the analyzer could not represent — a statement shape it does

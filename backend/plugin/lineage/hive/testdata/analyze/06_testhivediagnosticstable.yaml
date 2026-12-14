@@ -1,10 +1,5 @@
 name: TestHiveDiagnosticsTable
 cases:
-    - name: a load data is not modelled
-      sql: "LOAD DATA INPATH '/tmp/x' INTO TABLE t"
-      expect_error: true
-      error_contains: 'not modelled'
-
     - name: an unnamed output of an object the registry cannot name is reported, not written down
       # The registry did not answer with the view's columns, so `_c0` is a name this
       # analyzer invented. Recording it would put a column in the graph the view does not
