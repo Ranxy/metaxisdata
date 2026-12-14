@@ -425,6 +425,7 @@ with metaxisdata.v1.Engine.
 | STARROCKS | 15 |  |
 | DORIS | 16 |  |
 | CLICKHOUSE | 17 |  |
+| HIVE | 29 |  |
 
 
  

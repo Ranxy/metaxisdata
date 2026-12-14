@@ -22,6 +22,7 @@ import (
 
 	dorisast "github.com/bytebase/omni/doris/ast"
 	dorisparser "github.com/bytebase/omni/doris/parser"
+	hiveparser "github.com/bytebase/omni/hive/parser"
 	omnimssql "github.com/bytebase/omni/mssql"
 	mssqlnodes "github.com/bytebase/omni/mssql/ast"
 	mysqlnodes "github.com/bytebase/omni/mysql/ast"
@@ -62,9 +63,105 @@ func Targets(engine storepb.Engine, sql string) ([]model.ObjectIdentifier, error
 	// not read, which is the answer this package owes for a statement it cannot attribute.
 	case storepb.Engine_CLICKHOUSE:
 		return mysqlTargets(sql)
+	case storepb.Engine_HIVE:
+		return hiveTargets(sql)
 	default:
 		return mysqlTargets(sql)
 	}
+}
+
+// hiveWritePrefix holds the words a Hive write puts between its keyword and the object
+// it writes, so the name is the first token that is not one of them.
+var hiveWritePrefix = map[hiveparser.TokenType]bool{
+	hiveparser.KW_INTO:      true,
+	hiveparser.KW_OVERWRITE: true,
+	hiveparser.KW_TABLE:     true,
+	hiveparser.KW_FROM:      true,
+	hiveparser.KW_IF:        true,
+	hiveparser.KW_NOT:       true,
+	hiveparser.KW_EXISTS:    true,
+}
+
+// hiveTargets reads every object a HiveQL statement writes from its tokens.
+//
+// The pinned Hive grammar validates a statement but keeps no tree, so this walks the
+// token stream instead. Hive writes with `INSERT [INTO|OVERWRITE] [TABLE] name`,
+// `UPDATE name` or `DELETE FROM name`, and a `FROM … INSERT …` script repeats the
+// INSERT form once per target, so a statement can write several objects. The three
+// keywords are compared by token type, so one inside a string literal is not a write.
+func hiveTargets(sql string) ([]model.ObjectIdentifier, error) {
+	lexer := hiveparser.NewLexer(sql)
+	targets := make([]model.ObjectIdentifier, 0, 1)
+	for {
+		token := lexer.NextToken()
+		if lexer.Err() != nil {
+			return nil, lexer.Err()
+		}
+		if token.Type == hiveparser.TokEOF {
+			return many(targets)
+		}
+		switch token.Type {
+		case hiveparser.KW_INSERT, hiveparser.KW_UPDATE, hiveparser.KW_DELETE:
+			targets = hiveTargetAfter(lexer, targets)
+		default:
+		}
+	}
+}
+
+// hiveTargetAfter appends the name that follows the write keyword just read.
+func hiveTargetAfter(lexer *hiveparser.Lexer, targets []model.ObjectIdentifier) []model.ObjectIdentifier {
+	for {
+		token := lexer.NextToken()
+		if lexer.Err() != nil || token.Type == hiveparser.TokEOF {
+			return targets
+		}
+		if hiveWritePrefix[token.Type] {
+			continue
+		}
+		if token.Type != hiveparser.TokIdentifier {
+			// A spelling this reader does not recognize: the write stays
+			// unattributed rather than attributed to a guess.
+			return targets
+		}
+		if id, ok := hiveDottedName(lexer, token); ok {
+			targets = append(targets, id)
+		}
+		return targets
+	}
+}
+
+// hiveDottedName reads the rest of a dotted object name. A name's last two parts are
+// its database and its table: the registry holds no catalog level for Hive.
+func hiveDottedName(lexer *hiveparser.Lexer, first hiveparser.Token) (model.ObjectIdentifier, bool) {
+	parts := []string{hiveName(first)}
+	for {
+		token := lexer.NextToken()
+		if lexer.Err() != nil || token.Type != hiveparser.TokDot {
+			break
+		}
+		next := lexer.NextToken()
+		if next.Type != hiveparser.TokIdentifier {
+			break
+		}
+		parts = append(parts, hiveName(next))
+	}
+	switch len(parts) {
+	case 0:
+		return model.ObjectIdentifier{}, false
+	case 1:
+		return model.ObjectIdentifier{Name: parts[0]}, true
+	default:
+		return model.ObjectIdentifier{Database: parts[len(parts)-2], Name: parts[len(parts)-1]}, true
+	}
+}
+
+// hiveName is the name a token binds: Hive folds an unquoted identifier to lower case
+// and keeps a backtick-quoted one as written.
+func hiveName(token hiveparser.Token) string {
+	if token.Quoted {
+		return token.Str
+	}
+	return strings.ToLower(token.Str)
 }
 
 func mysqlTargets(sql string) ([]model.ObjectIdentifier, error) {

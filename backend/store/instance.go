@@ -371,6 +371,10 @@ func IsObjectCaseSensitive(instance *InstanceMessage) bool {
 	switch instance.Metadata.GetEngine() {
 	case storepb.Engine_TIDB:
 		return false
+	case storepb.Engine_HIVE:
+		// Hive folds an unquoted identifier to lowercase and resolves either spelling
+		// against the metastore, so a database lookup must not be case-sensitive.
+		return false
 	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE:
 		return instance.Metadata == nil || instance.Metadata.MysqlLowerCaseTableNames == 0
 	default:

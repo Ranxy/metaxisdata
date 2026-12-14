@@ -208,6 +208,7 @@ var supportedStoreEngines = map[storepb.Engine]bool{
 	storepb.Engine_DORIS:      true,
 	storepb.Engine_MSSQL:      true,
 	storepb.Engine_CLICKHOUSE: true,
+	storepb.Engine_HIVE:       true,
 }
 
 func isSupportedStoreEngine(engine storepb.Engine) bool {

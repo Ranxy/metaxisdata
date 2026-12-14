@@ -75,6 +75,15 @@ func TestTargetsCoversEveryZeroRelationWrite(t *testing.T) {
 		{"mssql select into a qualified table", storepb.Engine_MSSQL, "SELECT 1 INTO db1.dbo.t2", "db1.dbo.t2", false},
 		{"mssql bare delete", storepb.Engine_MSSQL, "DELETE FROM t", "t", false},
 		{"mssql constant delete", storepb.Engine_MSSQL, "DELETE FROM t WHERE 1 = 1", "t", false},
+		{"hive insert values", storepb.Engine_HIVE, "INSERT INTO t (a, b) VALUES (1, 2)", "t", false},
+		{"hive insert overwrite select", storepb.Engine_HIVE, "INSERT OVERWRITE TABLE db1.t SELECT 1", "db1.t", false},
+		{"hive insert into a partition", storepb.Engine_HIVE, "INSERT INTO db1.t PARTITION (dt = 'x') VALUES (1)", "db1.t", false},
+		{"hive insert if not exists", storepb.Engine_HIVE, "INSERT INTO TABLE IF NOT EXISTS t (a) VALUES (1)", "t", false},
+		{"hive three part name", storepb.Engine_HIVE, "INSERT INTO catalog1.db1.t (a) VALUES (1)", "db1.t", false},
+		{"hive quoted identifier", storepb.Engine_HIVE, "INSERT INTO `t` (`a`) VALUES (1)", "t", false},
+		{"hive update", storepb.Engine_HIVE, "UPDATE t SET a = 1 WHERE b = 2", "t", false},
+		{"hive bare delete", storepb.Engine_HIVE, "DELETE FROM t", "t", false},
+		{"hive constant delete", storepb.Engine_HIVE, "DELETE FROM db1.t WHERE 1 = 1", "db1.t", false},
 	}
 
 	for _, c := range cases {
@@ -89,6 +98,27 @@ func TestTargetsCoversEveryZeroRelationWrite(t *testing.T) {
 			require.Empty(t, got[0].InstanceID)
 		})
 	}
+}
+
+// TestHiveMultiInsertWritesEveryTarget pins that a FROM-first script, the shape Hive
+// writes several objects with, names each of them: the caller asks once per statement.
+func TestHiveMultiInsertWritesEveryTarget(t *testing.T) {
+	t.Parallel()
+
+	got, err := dmltarget.Targets(storepb.Engine_HIVE, "FROM src INSERT OVERWRITE TABLE t1 SELECT 1 INSERT OVERWRITE TABLE t2 SELECT 2")
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	require.Equal(t, "t1", got[0].FullName())
+	require.Equal(t, "t2", got[1].FullName())
+}
+
+// TestHiveSelectNamesNoTarget pins the other direction: a statement that only reads is
+// not attributed to a table, so a caller can keep classifying it as a read.
+func TestHiveSelectNamesNoTarget(t *testing.T) {
+	t.Parallel()
+
+	_, err := dmltarget.Targets(storepb.Engine_HIVE, "SELECT * FROM t")
+	require.ErrorIs(t, err, dmltarget.ErrNoTarget)
 }
 
 // TestTargetsIsOnlyAskedWhenTheAnalysisIsEmpty pins the boundary from the other side:

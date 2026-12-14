@@ -343,12 +343,12 @@ func (t *ExplainTools) getScopeEngine(ctx context.Context) (storepb.Engine, erro
 
 // isMySQLEngine reports whether names are addressed as database.table rather than
 // schema.table: the MySQL-wire engines, plus every engine synced without a schema
-// segment (StarRocks, Doris, ClickHouse), which is a wider set than the engines the
-// MySQL driver serves.
+// segment (StarRocks, Doris, ClickHouse, Hive), which is a wider set than the engines
+// the MySQL driver serves.
 func isMySQLEngine(engine storepb.Engine) bool {
 	switch engine {
 	case storepb.Engine_MYSQL, storepb.Engine_TIDB, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE,
-		storepb.Engine_STARROCKS, storepb.Engine_DORIS, storepb.Engine_CLICKHOUSE:
+		storepb.Engine_STARROCKS, storepb.Engine_DORIS, storepb.Engine_CLICKHOUSE, storepb.Engine_HIVE:
 		return true
 	default:
 		return false

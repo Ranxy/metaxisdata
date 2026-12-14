@@ -207,6 +207,7 @@ func TestIsSupportedStoreEngine(t *testing.T) {
 		storepb.Engine_DORIS:      true,
 		storepb.Engine_MSSQL:      true,
 		storepb.Engine_CLICKHOUSE: true,
+		storepb.Engine_HIVE:       true,
 	}
 	for number, name := range storepb.Engine_name {
 		engine := storepb.Engine(number)

@@ -334,3 +334,28 @@ func TestDecryptInstanceRejectsACiphertextMovedToAnotherRow(t *testing.T) {
 	}}}
 	require.Error(t, decryptInstance("inst-1", movedField, cipher))
 }
+
+// TestIsObjectCaseSensitivePinsTheEnginesWithoutACaseSensitiveLookup pins the one
+// property the GUID machinery reads: whether a database named `Shop` and one named
+// `shop` are the same object. Hive and TiDB fold an unquoted identifier, the MySQL
+// family follows its server flag, and everything else is case-sensitive.
+func TestIsObjectCaseSensitivePinsTheEnginesWithoutACaseSensitiveLookup(t *testing.T) {
+	t.Parallel()
+
+	for _, testCase := range []struct {
+		name     string
+		metadata *storepb.Instance
+		want     bool
+	}{
+		{"hive folds an unquoted identifier", &storepb.Instance{Engine: storepb.Engine_HIVE}, false},
+		{"tidb folds it", &storepb.Instance{Engine: storepb.Engine_TIDB}, false},
+		{"mysql follows the server flag", &storepb.Instance{Engine: storepb.Engine_MYSQL, MysqlLowerCaseTableNames: 0}, true},
+		{"mysql with the flag set folds it", &storepb.Instance{Engine: storepb.Engine_MYSQL, MysqlLowerCaseTableNames: 1}, false},
+		{"postgres does not fold it", &storepb.Instance{Engine: storepb.Engine_POSTGRES}, true},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, testCase.want, IsObjectCaseSensitive(&InstanceMessage{Metadata: testCase.metadata}))
+		})
+	}
+}

@@ -12,16 +12,18 @@ enum State {
 
 // Engine is the database engine of an instance. Only the engines the product
 // actually supports are kept: MySQL-compatible ones (MySQL, TiDB, MariaDB,
-// OceanBase, StarRocks, Doris), PostgreSQL, SQL Server and ClickHouse. The
+// OceanBase, StarRocks, Doris), PostgreSQL, SQL Server, ClickHouse and Apache
+// Hive. The
 // other removed values keep their numbers reserved so they can never be
 // silently reused for something else.
 enum Engine {
   ENGINE_UNSPECIFIED = 0;
 
   // 17 was never assigned to any engine and no stored row can carry it, so it
-  // is free for a new engine; the band below starts at 18.
+  // took ClickHouse; the band below starts at 18, and the first free number
+  // after it is what Hive holds.
   reserved 4 to 5, 7 to 12, 18 to 28;
-  reserved "SNOWFLAKE", "SQLITE", "MONGODB", "REDIS", "ORACLE", "SPANNER", "REDSHIFT", "HIVE", "ELASTICSEARCH", "BIGQUERY", "DYNAMODB", "DATABRICKS", "COCKROACHDB", "COSMOSDB", "TRINO", "CASSANDRA";
+  reserved "SNOWFLAKE", "SQLITE", "MONGODB", "REDIS", "ORACLE", "SPANNER", "REDSHIFT", "ELASTICSEARCH", "BIGQUERY", "DYNAMODB", "DATABRICKS", "COCKROACHDB", "COSMOSDB", "TRINO", "CASSANDRA";
 
   MSSQL = 1;
   MYSQL = 2;
@@ -32,4 +34,5 @@ enum Engine {
   STARROCKS = 15;
   DORIS = 16;
   CLICKHOUSE = 17;
+  HIVE = 29;
 }
