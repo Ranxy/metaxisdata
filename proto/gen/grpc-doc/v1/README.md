@@ -883,7 +883,8 @@
 ### Engine
 Engine is the database engine of an instance. Only the engines the product
 actually supports are kept: MySQL-compatible ones (MySQL, TiDB, MariaDB,
-OceanBase, StarRocks, Doris), PostgreSQL, SQL Server and ClickHouse. The
+OceanBase, StarRocks, Doris), PostgreSQL, SQL Server, ClickHouse and Apache
+Hive. The
 other removed values keep their numbers reserved so they can never be
 silently reused for something else.
 
@@ -899,6 +900,7 @@ silently reused for something else.
 | STARROCKS | 15 |  |
 | DORIS | 16 |  |
 | CLICKHOUSE | 17 |  |
+| HIVE | 29 |  |
 
 
 

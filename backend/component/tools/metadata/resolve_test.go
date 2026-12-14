@@ -10,6 +10,7 @@ import (
 
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
+	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/model"
 )
 
 // fakeReaders answers the three read calls the resolver uses, and fails a test
@@ -327,9 +328,9 @@ func TestResolveObjectResolvesASchemaSegment(t *testing.T) {
 
 // TestTwoLevelEnginesAddressDatabaseTable pins the addressing rule the explain tools' object
 // lookup depends on: an engine whose objects are database.table has a two-part name with no
-// schema, so reading it as schema.table builds a GUID no synced row holds. StarRocks, Doris
-// and ClickHouse were all missing from the list, and the lookup then failed with "no object
-// found" instead of naming a table that exists.
+// schema, so reading it as schema.table builds a GUID no synced row holds. StarRocks, Doris,
+// ClickHouse and Hive were all missing from the list, and the lookup then failed with "no
+// object found" instead of naming a table that exists.
 func TestTwoLevelEnginesAddressDatabaseTable(t *testing.T) {
 	t.Parallel()
 
@@ -341,6 +342,7 @@ func TestTwoLevelEnginesAddressDatabaseTable(t *testing.T) {
 		storepb.Engine_STARROCKS,
 		storepb.Engine_DORIS,
 		storepb.Engine_CLICKHOUSE,
+		storepb.Engine_HIVE,
 	} {
 		require.True(t, isMySQLEngine(engine), "%s addresses objects as database.table", engine)
 	}
@@ -358,4 +360,27 @@ func TestTwoLevelEnginesAddressDatabaseTable(t *testing.T) {
 	require.Equal(t, "db1", id.Database)
 	require.Empty(t, id.Schema)
 	require.Equal(t, "t", id.Name)
+}
+
+// TestASchemalessEngineAddressesANameAsDatabaseAndTable pins what a two-part name
+// means per engine. On Hive `shop.orders` is database `shop` and table `orders`; read
+// as a schema, it composes a GUID the registry never holds, so a tool call naming a
+// table that exists would answer NotFound. PostgreSQL keeps the first part a schema.
+func TestASchemalessEngineAddressesANameAsDatabaseAndTable(t *testing.T) {
+	t.Parallel()
+
+	for _, testCase := range []struct {
+		name   string
+		engine storepb.Engine
+		want   model.ObjectIdentifier
+	}{
+		{"hive", storepb.Engine_HIVE, model.ObjectIdentifier{Database: "shop", Name: "orders"}},
+		{"postgres", storepb.Engine_POSTGRES, model.ObjectIdentifier{Schema: "shop", Name: "orders"}},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			got := resolveObjectIdentifier("shop.orders", "", isMySQLEngine(testCase.engine))
+			require.Equal(t, testCase.want, got)
+		})
+	}
 }

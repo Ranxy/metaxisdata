@@ -299,6 +299,10 @@ func TestLabelMappings(t *testing.T) {
 	} {
 		require.Equal(t, want, engineLabel(engine), "label of %s", engine)
 	}
+	require.Equal(t, "mysql", engineLabel(storepb.Engine_MYSQL))
+	require.Equal(t, "postgres", engineLabel(storepb.Engine_POSTGRES))
+	require.Equal(t, "mssql", engineLabel(storepb.Engine_MSSQL))
+	require.Equal(t, "hive", engineLabel(storepb.Engine_HIVE))
 	require.Equal(t, "unknown", engineLabel(storepb.Engine_ENGINE_UNSPECIFIED))
 
 	require.Equal(t, "materialized_view", analysisMetaTypeLabel(storepb.MetaType_MATERIALIZED_VIEW))

@@ -10173,6 +10173,7 @@ components:
                         - STARROCKS
                         - DORIS
                         - CLICKHOUSE
+                        - HIVE
                     type: string
                     format: enum
                 sqlText:
@@ -13072,6 +13073,7 @@ components:
                         - STARROCKS
                         - DORIS
                         - CLICKHOUSE
+                        - HIVE
                     type: string
                     format: enum
                 activation:
@@ -13121,6 +13123,7 @@ components:
                         - STARROCKS
                         - DORIS
                         - CLICKHOUSE
+                        - HIVE
                     type: string
                     format: enum
                 engineVersion:

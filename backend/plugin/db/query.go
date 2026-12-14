@@ -146,6 +146,39 @@ func executeReadOnlyQuery(ctx context.Context, database *sql.DB, query string, a
 	return result, nil
 }
 
+// RunReadOnlyQueryWithoutTransaction is RunReadOnlyQuery for an engine that has no
+// client transaction. It runs the one statement and scans it through ScanRows, so
+// the measurement and the error passthrough a caller sees are the same as the
+// transactional variant's; only the engine decides which one runs.
+//
+// The read-only guarantee is what the caller compiled plus the account's grants:
+// there is no transaction to mark read-only, so a driver that reaches this function
+// must not be one whose statement could write.
+func RunReadOnlyQueryWithoutTransaction(ctx context.Context, database *sql.DB, query string, opts QueryOptions) (*QueryResult, error) {
+	startedAt := time.Now()
+	result, err := executeReadOnlyQueryWithoutTransaction(ctx, database, query, opts)
+	opts.Metrics.ObserveReadOnlyQuery(queryPurposeLabel(opts.Purpose), err == nil, time.Since(startedAt))
+	return result, err
+}
+
+// executeReadOnlyQueryWithoutTransaction is the body of the exported entry point,
+// split out so the whole execution is measured exactly once.
+func executeReadOnlyQueryWithoutTransaction(ctx context.Context, database *sql.DB, query string, opts QueryOptions) (*QueryResult, error) {
+	if database == nil {
+		return nil, errors.New("cannot run a query on a nil database handle")
+	}
+	if opts.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, opts.Timeout)
+		defer cancel()
+	}
+	rows, err := database.QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	return scanAndCloseRows(rows, opts)
+}
+
 // beginReadOnlyTx begins a read-only transaction, falling back to a plain one
 // when the driver refuses the read-only option. MSSQL has no read-only
 // transactions at all, and the MySQL-wire engines may not implement them, so on

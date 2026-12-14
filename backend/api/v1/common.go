@@ -77,6 +77,8 @@ func convertToEngine(engine storepb.Engine) v1pb.Engine {
 		return v1pb.Engine_MSSQL
 	case storepb.Engine_CLICKHOUSE:
 		return v1pb.Engine_CLICKHOUSE
+	case storepb.Engine_HIVE:
+		return v1pb.Engine_HIVE
 	default:
 	}
 	return v1pb.Engine_ENGINE_UNSPECIFIED
@@ -102,6 +104,8 @@ func convertEngine(engine v1pb.Engine) storepb.Engine {
 		return storepb.Engine_MSSQL
 	case v1pb.Engine_CLICKHOUSE:
 		return storepb.Engine_CLICKHOUSE
+	case v1pb.Engine_HIVE:
+		return storepb.Engine_HIVE
 	default:
 	}
 	return storepb.Engine_ENGINE_UNSPECIFIED

@@ -37,7 +37,8 @@ export declare const StateSchema: GenEnum<State>;
 /**
  * Engine is the database engine of an instance. Only the engines the product
  * actually supports are kept: MySQL-compatible ones (MySQL, TiDB, MariaDB,
- * OceanBase, StarRocks, Doris), PostgreSQL, SQL Server and ClickHouse. The
+ * OceanBase, StarRocks, Doris), PostgreSQL, SQL Server, ClickHouse and Apache
+ * Hive. The
  * other removed values keep their numbers reserved so they can never be
  * silently reused for something else.
  *
@@ -93,6 +94,11 @@ export enum Engine {
    * @generated from enum value: CLICKHOUSE = 17;
    */
   CLICKHOUSE = 17,
+
+  /**
+   * @generated from enum value: HIVE = 29;
+   */
+  HIVE = 29,
 }
 
 /**
