@@ -2,7 +2,7 @@
 # Deploy the e2e lineage fixture into the local Airflow home and (optionally)
 # bootstrap the database instances.
 #
-#   ./install.sh              # deploy DAGs + DataX jobs + fixtures
+#   ./install.sh              # deploy DAGs + DataX jobs + fixtures + the dbt environment
 #   ./install.sh --bootstrap  # also load the MySQL fixture and create the PG, MSSQL, Doris, Hive and ClickHouse databases
 #
 # Airflow Home is /home/ran/airflow; the fixture is deployed to
@@ -15,6 +15,8 @@
 # because a task process cannot read the metadata database itself. The passwords are
 # written into the deployed DataX job copies only: the copies under
 # test/e2e_etl/datax carry no credential, because this repository is public.
+# dbt reads the pg_e2e connection at task time and its profile file carries only
+# environment-variable names, so no credential is deployed for it either.
 set -euo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -22,6 +24,9 @@ AIRFLOW_HOME="${AIRFLOW_HOME:-/home/ran/airflow}"
 AIRFLOW_DIR="${AIRFLOW_DIR:-/home/ran/pycode/airflow}"
 DEST="$AIRFLOW_HOME/e2e_etl"
 DAGS_DIR="$AIRFLOW_HOME/dags"
+DBT_VENV="${DBT_VENV:-$DEST/.venv-dbt}"
+DBT_REQUIREMENTS="$SRC/dbt/requirements.txt"
+DBT_INDEX_URL="${DBT_INDEX_URL:-}"
 
 MYSQL_CONTAINER="${MYSQL_CONTAINER:-mysql8-db-1}"
 MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-rootadmin}"
@@ -213,6 +218,26 @@ print(f"   filled the ClickHouse password into {len(filled)} deployed jobs: {', 
 PY
 }
 
+# dbt_venv installs the pinned dbt CLI and its OpenLineage wrapper into a
+# virtualenv the DAG can call. dbt brings its own dependency tree, so it lives
+# beside the fixture rather than in the Airflow environment.
+dbt_venv() {
+  echo "== dbt virtualenv at $DBT_VENV"
+  if [ ! -x "$DBT_VENV/bin/dbt-ol" ] || [ ! -x "$DBT_VENV/bin/dbt" ]; then
+    rm -rf "$DBT_VENV"
+    uv venv --python 3.12 "$DBT_VENV" >/dev/null
+  fi
+  if [ -n "$DBT_INDEX_URL" ]; then
+    uv pip install --python "$DBT_VENV/bin/python" --index-url "$DBT_INDEX_URL" -q -r "$DBT_REQUIREMENTS"
+  else
+    uv pip install --python "$DBT_VENV/bin/python" -q -r "$DBT_REQUIREMENTS"
+  fi
+  # Import the packages instead of running `dbt --version`: the version command
+  # does its own PyPI lookup, which is not the network the deploy needs.
+  "$DBT_VENV/bin/python" -c 'import dbt.version, openlineage.dbt' >/dev/null
+  echo "   dbt CLI and openlineage-dbt installed"
+}
+
 MSSQL_PASSWORD="$(mssql_password)"
 CLICKHOUSE_PASSWORD="$(clickhouse_password)"
 
@@ -221,7 +246,7 @@ python3 "$SRC/tools/gen_datax_jobs.py" >/dev/null
 
 echo "== deploy fixtures to $DEST"
 mkdir -p "$DEST"
-for d in mysql pg starrocks mssql doris hive clickhouse datax tools; do
+for d in mysql pg starrocks mssql doris hive clickhouse datax tools dbt; do
   mkdir -p "$DEST/$d"
   cp -r "$SRC/$d/." "$DEST/$d/"
 done
@@ -230,6 +255,9 @@ echo "== deploy DAGs to $DAGS_DIR"
 mkdir -p "$DAGS_DIR"
 cp "$SRC"/dags/e2e_*.py "$DAGS_DIR/"
 cp "$SRC/verify_chain.sql" "$DEST/"
+
+echo "== dbt environment"
+dbt_venv
 
 echo "== MSSQL credentials"
 mssql_connection
@@ -260,6 +288,7 @@ Run order (all DAGs are manual, schedule=None):
   8) e2e_08_doris_transform  the Doris e2e_ads layer, then Doris e2e_ads.v_doris_kpi_daily -> StarRocks
   9) e2e_09_pg_to_hive    PG e2e_dwd/e2e_ads -> a CSV, LOAD DATA into Hive, then the HiveQL layer
  10) e2e_10_pg_to_clickhouse  PG e2e_dwd/e2e_ads -> ClickHouse e2e_ods, then the ClickHouse layer
+ 11) e2e_11_dbt_pg       PG e2e_ods -> dbt e2e_dbt (views, tables, incremental fact, tests)
 
 Trigger with:
   cd $AIRFLOW_DIR && uv run airflow dags trigger e2e_01_mysql_to_pg

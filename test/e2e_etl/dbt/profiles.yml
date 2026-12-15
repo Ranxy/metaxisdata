@@ -1,0 +1,14 @@
+# The DAG exports these variables from the Airflow pg_e2e connection at run
+# time. No credential belongs in this file or in the deployed copy.
+e2e_dbt:
+  target: e2e
+  outputs:
+    e2e:
+      type: postgres
+      host: "{{ env_var('DBT_PG_HOST') }}"
+      port: "{{ env_var('DBT_PG_PORT') | as_number }}"
+      user: "{{ env_var('DBT_PG_USER') }}"
+      password: "{{ env_var('DBT_PG_PASSWORD') }}"
+      dbname: "{{ env_var('DBT_PG_DBNAME', 'e2e') }}"
+      schema: e2e_dbt
+      threads: 1

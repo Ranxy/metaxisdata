@@ -1,0 +1,6 @@
+# Pinned dbt stack for the e2e_11 fixture. The adapter runs on dbt Core 1.x; the
+# OpenLineage wrapper does not install dbt itself.
+dbt-core==1.11.17
+dbt-postgres==1.11.0
+openlineage-dbt==1.56.0
+openlineage-python==1.56.0

@@ -1,7 +1,8 @@
-# e2e lineage fixture: MySQL → PostgreSQL → StarRocks / MSSQL / Doris / Hive / ClickHouse
+# e2e lineage fixture: MySQL → PostgreSQL → StarRocks / MSSQL / Doris / Hive / ClickHouse, plus a dbt branch
 
 A reproducible, seven-engine ETL chain whose only purpose is to exercise
-Metaxisdata's table- and column-level lineage end to end:
+Metaxisdata's table- and column-level lineage end to end, plus a terminal dbt
+branch on PostgreSQL:
 
 ```
                         Airflow (localhost:8080)
@@ -51,7 +52,16 @@ Metaxisdata's table- and column-level lineage end to end:
                                 │  │ ClickHouse e2e_ods 3 tables + 1 dictionary               │
                                 │  │ ClickHouse e2e_dwd 11 views                              │
                                 │  │ ClickHouse e2e_ads 3 targets + 3 matviews + 7 views      │
-                                │  └──────────────────────────────────────────────────────────┘
+                                 │  └──────────────────────────────────────────────────────────┘
+```
+
+The dbt branch is independent of the ten existing hops:
+
+```
+  e2e_11 (dbt, artifact OpenLineage)
+  PG e2e.e2e_ods ──▶ PG e2e.e2e_dbt
+    2 staging views + 1 dim table + 1 incremental fact + 1 mart view
+    dbt tests gate each build; the second build exercises the incremental path
 ```
 
 Row counts are deterministic (seed `20260407`): 300 customers, 100 products,
@@ -66,6 +76,9 @@ materialized views leave 3 rows in `ads_region_revenue`, 5 in `mv_customer_tier`
 `ads_daily_refresh`. The event views return 6 / 9 / 4 (`v_event_props` / `v_event_summary`
 / `v_event_rollup`), `v_customer_qualified` 21, `v_customer_gold` 183, `v_sales_union`
 793, `v_clickhouse_kpi_daily` 1 050, and the terminal `v_customer_value_high` 7.
+The dbt branch reads the same landing rows and builds 300 `dim_customers`,
+2 000 `fct_orders` and 1 921 `mart_daily_sales` rows; its second build leaves the
+incremental fact at 2 000 rows and both dbt test suites pass.
 
 ## Layout
 
@@ -107,7 +120,8 @@ materialized views leave 3 rows in `ads_region_revenue`, 5 in `mv_customer_tier`
 | `clickhouse/50_refresh_mv.sql` | the refreshable materialized view, created after the load; the DAG waits until its target carries 3 rows |
 | `clickhouse/60_gap_fixtures.sql` | the two wildcard-transformer gap views (`* APPLY`, `* REPLACE`) and the dictionary the sync skips |
 | `datax/` | generated DataX job configs, one file per table and hop |
-| `dags/` | the ten Airflow DAGs |
+| `dbt/` | dbt project for the PG branch: staging views, dim table, incremental fact, mart view, schema and singular tests, `profiles.yml`, pinned `requirements.txt` |
+| `dags/` | the eleven Airflow DAGs |
 | `tools/gen_mysql_seed.py`, `tools/gen_datax_jobs.py`, `tools/make_ol_key.py` | generators |
 | `tools/mssql_sqlcmd.sh` | runs T-SQL in the local MSSQL container, credential from the environment |
 | `tools/datax_lineage_mssql.py` | the DataX lineage plugin for `sqlserverreader` / `sqlserverwriter`, which the provider does not ship |
@@ -119,7 +133,7 @@ materialized views leave 3 rows in `ads_region_revenue`, 5 in `mv_customer_tier`
 | `tools/trigger_sync.py` | syncs instances, so the objects the chain just created are discovered and analysed |
 | `tools/trigger_manual_sql.py` | attaches the statements no view body can hold — the four MySQL/PostgreSQL/MSSQL DML ones, the three Hive ones and the four ClickHouse ones (two inserts, an `ALTER … UPDATE` and an `ALTER … DELETE`) — and lets their analysis run |
 | `verify_chain.sql` | lineage-chain verification queries (run against the metadata DB) |
-| `run_chain.sh` | triggers the ten DAGs in order and waits for each (no cross-DAG dependencies exist, so firing them together can copy a half-loaded table) |
+| `run_chain.sh` | triggers the eleven DAGs in order and waits for each (no cross-DAG dependencies exist, so firing them together can copy a half-loaded table; `e2e_11` is the terminal dbt branch) |
 
 ## Prerequisites
 
@@ -158,12 +172,18 @@ materialized views leave 3 rows in `ads_region_revenue`, 5 in `mv_customer_tier`
   DataX job configs under `datax/` are deployed without one and `install.sh` fills
   the deployed copies, and `tools/clickhouse_client.sh` forwards it through the
   environment. `CLICKHOUSE_CONTAINER` overrides the container name.
+- A dbt environment: `install.sh` creates `$AIRFLOW_HOME/e2e_etl/.venv-dbt` with
+  `uv` from `dbt/requirements.txt` (pinned dbt-core, dbt-postgres and
+  `openlineage-dbt`). It needs PyPI access on the first install. The DAG reads the
+  `pg_e2e` connection at task time (host, port, login, password and database), so
+  `dbt/profiles.yml` carries no credential. Set `DBT_INDEX_URL` to a PyPI mirror
+  when the default index is slow.
 
 ## Run
 
 ```bash
-MSSQL_SA_PASSWORD=… CLICKHOUSE_PASSWORD=… ./install.sh --bootstrap   # MySQL fixture + PG/MSSQL/Doris/Hive/ClickHouse databases + DAGs + DataX jobs
-./run_chain.sh                                 # e2e_01 … e2e_10, waiting on each
+MSSQL_SA_PASSWORD=… CLICKHOUSE_PASSWORD=… ./install.sh --bootstrap   # MySQL fixture + PG/MSSQL/Doris/Hive/ClickHouse databases + DAGs + DataX jobs + dbt environment
+./run_chain.sh                                 # e2e_01 … e2e_11, waiting on each
 python3 tools/trigger_sync.py --email … --password …          # every instance: what the chain created
 python3 tools/trigger_manual_sql.py --email … --password …    # the attached statements
 ```
@@ -174,8 +194,13 @@ prints the per-DAG duration. Equivalent by hand:
 ```bash
 cd /home/ran/pycode/airflow
 uv run airflow dags unpause e2e_01_mysql_to_pg   # only if dags_are_paused_at_creation=True
-uv run airflow dags trigger e2e_01_mysql_to_pg   # wait for success, then e2e_02 … e2e_10
+uv run airflow dags trigger e2e_01_mysql_to_pg   # wait for success, then e2e_02 … e2e_11
 ```
+
+`e2e_11_dbt_pg` is the terminal dbt branch: it only needs the `e2e_ods` tables
+`e2e_01` landed, and runs last so it cannot delay a DataX hop. Its two dbt builds
+are `dbt_build` and `dbt_build_incremental`; both emit OpenLineage events to the
+same server the DataX hops use.
 
 Each DAG ends in a `verify_counts` task that prints both sides of its hop, so the
 Airflow task log is itself the reconciliation evidence. Re-running is safe: the
@@ -208,8 +233,9 @@ text leaves the fingerprint — and the stored lineage — where it was. Drop an
 object whose answer you want to re-check (or drop the whole fixture schema and rerun the
 chain from an empty registry) before reading the sections below.
 
-It answers, in order: edges per hop; the downstream closure of
-`mysql e2e_ods.orders`; the upstream column provenance of a StarRocks column
+It answers, in order: edges per hop (the dbt branch has its own `2b` row); the
+downstream closure of `mysql e2e_ods.orders`, which now also reaches the dbt
+branch through the PostgreSQL landing tables; the upstream column provenance of a StarRocks column
 (the same query twice — once for the GUID the metadata registry knows, once for
 the GUID the DataX event actually wrote); lineage endpoints that are not
 registered objects (section 4: empty after the fixes — its `e2e` filter covers
@@ -219,7 +245,7 @@ design, which is why the ClickHouse port defect has its own gate in section 49);
 ingested target columns that do not exist on the target table; phantom CTE
 sources; analyzer failures (section 7: four rows are expected — the two MSSQL
 shapes sections 19-20 document and the two ClickHouse wildcard transformers
-section 55 documents).
+section 55 documents; the dbt views add none).
 
 Sections 14-22 are the MSSQL hop's: how many edges each pair carries, that the
 positional copy maps same-name columns, that the edge into StarRocks starts at the
@@ -281,6 +307,14 @@ gate, 53's lambda gate, 54's `* EXCEPT` summary (22 / true / true) and parameter
 gate, 55's gap count (2) and names, 56's dictionary row (0 0 0 0), 57 and 58's mapping and
 target gates are the assertions: the empty ones must be empty and the counted ones must
 read as documented.
+
+Sections 59-62 are the dbt branch's: the wrapper and five model tasks under
+integration `DBT` with two runs each, the model event edges being column-level from
+the producer's `columnLineage` facet with no table-level fallback, the three dbt
+views also carrying analyzer edges while the two dbt tables carry none, and every
+dbt run finishing with the `TEST` tasks recorded. The empty queries in those
+sections are the gates; the dbt tests are OpenLineage `TEST` runs, not Metaxisdata
+Data Quality rules.
 
 ## The MSSQL hop
 
@@ -418,6 +452,49 @@ alias because the output alias reuses the column name (`sum(s.order_count) AS
 order_count`): ClickHouse 26.3 rejects the unqualified spelling with
 `ILLEGAL_AGGREGATION`.
 
+## The dbt branch
+
+`e2e_11_dbt_pg` is a terminal branch over `e2e.e2e_ods`; it is not a DataX hop and
+does not touch `e2e_dwd`, `e2e_ads` or any other engine's tables. It exercises a
+second transform tool and a second OpenLineage producer:
+
+| Model | Materialization | What it does | Rows |
+| --- | --- | --- | --- |
+| `stg_customers` | view | selects the landing customers | 300 |
+| `stg_orders` | view | selects the landing orders | 2 000 |
+| `dim_customers` | table | joins `stg_customers` to the landing `regions` | 300 |
+| `fct_orders` | incremental | joins `stg_orders` with order-item, payment and refund aggregates; `unique_key` `order_id`, `delete+insert` | 2 000 |
+| `mart_daily_sales` | view | groups `fct_orders` by date, channel, region and currency | 1 921 |
+
+The schema tests and the two singular tests (`assert_mart_daily_sales_reconciles`,
+`assert_mart_daily_sales_unique`) run as part of `dbt build`; a failing test fails
+the Airflow task. The first build creates `fct_orders`; the second exercises
+`is_incremental()` and rewrites the 2026 order tail through
+`delete+insert`, leaving the same 2 000 rows. The model, test and wrapper events
+are sent in the default artifact mode with `openlineage-dbt`: the wrapper job is
+`e2e_dbt_build` in namespace `e2e-dbt`, model tasks are
+`e2e.e2e_dbt.e2e_dbt.<model>.build.run` (database, schema, project and model,
+as artifact mode names them), and tests are `TEST` tasks.
+
+dbt-ol sends to the ingestion endpoint directly, so the DAG passes the API key
+configured on the Airflow `[openlineage] transport` (the same key the
+Airflow/DataX events use). `OPENLINEAGE_API_KEY` in the scheduler environment
+overrides it; no key is stored in the repository.
+
+dbt compiles a model to its SELECT body, so the SQL facet names no stored target.
+The platform's OpenLineage path uses the output's `columnLineage` facet before the
+table-level fallback, which is what gives the dbt tables column-level event edges.
+The three views also get the PostgreSQL analyzer's column edges from their stored
+definitions after `trigger_sync.py`; the two tables have no stored definition and
+rely on the event edges. The wrapper, model and test facets are stored and visible
+through the OpenLineage APIs, but the platform has no dbt-specific UI or manifest
+ingestion, and dbt tests are not Metaxisdata Data Quality rules.
+
+The branch is deliberately limited to PostgreSQL: `openlineage-dbt` supports
+`postgres`, `clickhouse` and `sqlserver`, not MySQL, StarRocks, Doris or Hive.
+Snapshot, seed, exposure, structured-log and dbt Core v2 OTel coverage belong to a
+later phase; the current fixture uses the default artifact mode.
+
 ## Deliberate complexity
 
 The transforms are not decoration — each construct is there to be either
@@ -437,4 +514,7 @@ every other hop has a DataX job. The ClickHouse side adds a Map subscript, a Tup
 an `ARRAY JOIN` over a lambda, a parameterized view and its caller, `* EXCEPT`,
 `PREWHERE` + `WHERE`, `QUALIFY`, a window over an aggregate, a materialized view that
 feeds a target table and one that keeps its own storage, a refreshable materialized view,
-`* APPLY`/`* REPLACE` as reported gaps, and a dictionary the sync skips.
+`* APPLY`/`* REPLACE` as reported gaps, and a dictionary the sync skips. The dbt
+branch adds a compiled model graph with view, table, incremental and mart
+materializations, producer-side column lineage from a compiled SELECT, two dbt
+test suites and a second build that exercises the incremental path.

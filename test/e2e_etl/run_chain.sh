@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Run the ten-hop e2e chain in order, waiting for each DAG to finish.
+# Run the eleven-hop e2e chain in order, waiting for each DAG to finish.
 #
 # The hops are not wired together with cross-DAG dependencies: hop 3 reads the
 # PostgreSQL tables that hop 2 writes, hop 6 reads the MSSQL views that hop 5
 # creates, hop 8 reads the Doris tables hop 7 loads (its own first task creates the
 # views over them), and hops 9 and 10 export the same PostgreSQL tables hop 2
-# writes, so firing them concurrently can copy a half-loaded table.
+# writes, so firing them concurrently can copy a half-loaded table. Hop 11 is the
+# independent dbt branch over the e2e_ods tables hop 1 landed; it runs last so it
+# cannot delay a DataX hop.
 # This script makes the documented order executable.
 #
 #   ./run_chain.sh              # trigger and wait, fail on the first failure
@@ -18,7 +20,7 @@ STAMP="$(date +%Y%m%dT%H%M%S)"
 DAGS=(e2e_01_mysql_to_pg e2e_02_pg_transform e2e_03_pg_to_sr e2e_04_sr_transform
       e2e_05_pg_to_mssql e2e_06_mssql_to_sr
       e2e_07_pg_to_doris e2e_08_doris_transform e2e_09_pg_to_hive
-      e2e_10_pg_to_clickhouse)
+      e2e_10_pg_to_clickhouse e2e_11_dbt_pg)
 
 airflow() { (cd "$AIRFLOW_DIR" && uv run airflow "$@"); }
 
