@@ -149,6 +149,9 @@ func (s *Store) UpsertOpenLineageRuns(ctx context.Context, runs []*OpenLineageRu
 	// aggregate is folded in after the loop, so every task lock is held before
 	// the first dataset lock and the batch's lock order stays global.
 	replacements := make([]openLineageRunDatasetReplacement, 0, len(runs))
+	// A task's job->dataset edges are the union of its runs' resolved references;
+	// rebuild them once after every run of the batch has replaced its references.
+	tasksToRebuild := make(map[string]struct{}, len(runs))
 	for _, index := range taskLockOrder(runs) {
 		run := runs[index]
 		// The task lock has to be taken before the previous run is read, so the
@@ -195,6 +198,18 @@ func (s *Store) UpsertOpenLineageRuns(ctx context.Context, runs []*OpenLineageRu
 			return nil, err
 		}
 		persisted[index] = runPersisted
+		tasksToRebuild[run.TaskGUID] = struct{}{}
+	}
+
+	if len(tasksToRebuild) > 0 {
+		taskGUIDs := make([]string, 0, len(tasksToRebuild))
+		for taskGUID := range tasksToRebuild {
+			taskGUIDs = append(taskGUIDs, taskGUID)
+		}
+		slices.Sort(taskGUIDs)
+		if _, err := rebuildOpenLineageTaskLineageAt(ctx, tx, taskGUIDs); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := applyOpenLineageDatasetDeltas(ctx, tx, replacements); err != nil {

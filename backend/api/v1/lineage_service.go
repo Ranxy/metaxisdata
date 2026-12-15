@@ -61,15 +61,13 @@ func (s *LineageService) GetLineage(ctx context.Context, req *connect.Request[v1
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("guid is required"))
 	}
 
-	rootMeta, err := s.getLineageMeta(ctx, req.Msg.Guid, req.Msg.GetMetaType())
+	_, err := s.getLineageMeta(ctx, req.Msg.Guid, req.Msg.GetMetaType())
 	if err != nil {
 		return nil, err
 	}
 
 	response := &v1pb.GetLineageResponse{}
-	includeSource := shouldIncludeSource(req.Msg.GetLineageType())
-	includeTarget := shouldIncludeTarget(req.Msg.GetLineageType())
-	if !includeSource && !includeTarget {
+	if !shouldIncludeSource(req.Msg.GetLineageType()) && !shouldIncludeTarget(req.Msg.GetLineageType()) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid lineage type %v", req.Msg.GetLineageType()))
 	}
 
@@ -82,64 +80,41 @@ func (s *LineageService) GetLineage(ctx context.Context, req *connect.Request[v1
 	probe := offset.limit + 1
 	hasMore := false
 
-	isJobRoot := openlineage.IsJobGUID(req.Msg.Guid)
-	var jobSource, jobTarget []*v1pb.LineageRelation
-	if !isJobRoot && openLineageDatasetMetaType(v1pb.MetaType(rootMeta.ObjectType)) {
-		jobSource, jobTarget, err = s.openLineageDatasetJobRelations(ctx, req.Msg.Guid, v1pb.MetaType(rootMeta.ObjectType))
+	if shouldIncludeSource(req.Msg.GetLineageType()) {
+		find := &store.FindColumnLineageMessage{
+			TargetGUID: &req.Msg.Guid,
+			Limit:      &probe,
+			Offset:     &offset.offset,
+		}
+		lineages, err := s.store.ListColumnLineage(ctx, find)
 		if err != nil {
-			return nil, err
+			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to list source lineage for %q: %v", req.Msg.Guid, err))
+		}
+		if len(lineages) > offset.limit {
+			hasMore = true
+			lineages = lineages[:offset.limit]
+		}
+		for _, lineage := range lineages {
+			response.RelationsSource = append(response.RelationsSource, convertColumnLineage(lineage))
 		}
 	}
 
-	switch {
-	case isJobRoot:
-		source, target, err := s.openLineageJobRelations(ctx, req.Msg.Guid, includeSource, includeTarget)
+	if shouldIncludeTarget(req.Msg.GetLineageType()) {
+		find := &store.FindColumnLineageMessage{
+			SourceGUID: &req.Msg.Guid,
+			Limit:      &probe,
+			Offset:     &offset.offset,
+		}
+		lineages, err := s.store.ListColumnLineage(ctx, find)
 		if err != nil {
-			return nil, err
+			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to list target lineage for %q: %v", req.Msg.Guid, err))
 		}
-		response.RelationsSource, response.RelationsTarget, hasMore = openLineageJobLineagePage(source, target, offset)
-	case len(jobSource)+len(jobTarget) > 0:
-		response.RelationsSource, response.RelationsTarget, hasMore, err = s.datasetLineagePage(ctx, req.Msg.Guid, includeSource, includeTarget, offset, jobSource, jobTarget)
-		if err != nil {
-			return nil, err
+		if len(lineages) > offset.limit {
+			hasMore = true
+			lineages = lineages[:offset.limit]
 		}
-	default:
-		if includeSource {
-			find := &store.FindColumnLineageMessage{
-				TargetGUID: &req.Msg.Guid,
-				Limit:      &probe,
-				Offset:     &offset.offset,
-			}
-			lineages, err := s.store.ListColumnLineage(ctx, find)
-			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to list source lineage for %q: %v", req.Msg.Guid, err))
-			}
-			if len(lineages) > offset.limit {
-				hasMore = true
-				lineages = lineages[:offset.limit]
-			}
-			for _, lineage := range lineages {
-				response.RelationsSource = append(response.RelationsSource, convertColumnLineage(lineage))
-			}
-		}
-
-		if includeTarget {
-			find := &store.FindColumnLineageMessage{
-				SourceGUID: &req.Msg.Guid,
-				Limit:      &probe,
-				Offset:     &offset.offset,
-			}
-			lineages, err := s.store.ListColumnLineage(ctx, find)
-			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to list target lineage for %q: %v", req.Msg.Guid, err))
-			}
-			if len(lineages) > offset.limit {
-				hasMore = true
-				lineages = lineages[:offset.limit]
-			}
-			for _, lineage := range lineages {
-				response.RelationsTarget = append(response.RelationsTarget, convertColumnLineage(lineage))
-			}
+		for _, lineage := range lineages {
+			response.RelationsTarget = append(response.RelationsTarget, convertColumnLineage(lineage))
 		}
 	}
 
@@ -181,30 +156,6 @@ func (s *LineageService) GetLineageCounts(ctx context.Context, req *connect.Requ
 	counts, err := s.store.CountColumnLineageByGUID(ctx, guids)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to count lineage"))
-	}
-	for _, guid := range guids {
-		if openlineage.IsJobGUID(guid) {
-			count, err := s.openLineageJobCounts(ctx, guid)
-			if err != nil {
-				return nil, err
-			}
-			counts[guid] = count
-			continue
-		}
-		taskCounts, err := s.openLineageDatasetJobCounts(ctx, guid)
-		if err != nil {
-			return nil, err
-		}
-		if taskCounts == nil {
-			continue
-		}
-		count := counts[guid]
-		if count == nil {
-			count = &store.ColumnLineageCount{}
-			counts[guid] = count
-		}
-		count.Upstream += taskCounts.Upstream
-		count.Downstream += taskCounts.Downstream
 	}
 
 	return connect.NewResponse(&v1pb.GetLineageCountsResponse{

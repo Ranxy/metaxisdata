@@ -325,7 +325,20 @@ func reconcileOpenLineageTask(ctx context.Context, s *Store, tx *sql.Tx, taskGUI
 
 	if remaining > 0 {
 		// rebuildOpenLineageTask recomputes the aggregate from the remaining runs.
-		return s.rebuildOpenLineageTask(ctx, tx, taskGUID)
+		if err := s.rebuildOpenLineageTask(ctx, tx, taskGUID); err != nil {
+			return err
+		}
+		// The task's job->dataset edges are the union of the remaining runs'
+		// references; the deleted runs may have been their only source.
+		_, err := rebuildOpenLineageTaskLineageAt(ctx, tx, []string{taskGUID})
+		return err
+	}
+
+	// No run is left: the task and its registry row are about to disappear, and
+	// its job edges must disappear with them even if the task row was already gone.
+	if _, err := tx.ExecContext(ctx, openLineageTaskLineageDeleteQuery,
+		storepb.MetaType_OPENLINEAGE, pq.Array([]string{taskGUID})); err != nil {
+		return errors.Wrap(err, "failed to clear the removed openlineage task's job lineage")
 	}
 
 	var taskGUIDValue string

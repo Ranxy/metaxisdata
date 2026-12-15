@@ -463,6 +463,11 @@ CREATE TABLE openlineage_run_dataset (
     name TEXT NOT NULL,
     -- 'input' for a dataset the run read, 'output' for one it wrote.
     direction TEXT NOT NULL,
+    -- The dataset identity the ingestion resolver returned for this reference.
+    -- The store derives the task's job->dataset lineage from these without
+    -- re-running the resolver; legacy rows start empty and are backfilled.
+    dataset_guid TEXT COLLATE "C" NOT NULL DEFAULT '',
+    dataset_type INT2 NOT NULL DEFAULT 0,
     has_column_lineage BOOLEAN NOT NULL DEFAULT FALSE,
     schema_fields JSONB,
     column_lineage_fields JSONB,
@@ -477,10 +482,8 @@ CREATE UNIQUE INDEX idx_openlineage_run_dataset_unique ON openlineage_run_datase
 CREATE INDEX idx_openlineage_run_dataset_group ON openlineage_run_dataset(namespace, name, event_time DESC NULLS LAST);
 CREATE INDEX idx_openlineage_run_dataset_task ON openlineage_run_dataset(task_guid);
 CREATE INDEX idx_openlineage_run_dataset_event_time ON openlineage_run_dataset(event_time DESC NULLS LAST);
--- A dataset-rooted lineage graph resolves the jobs whose runs named the dataset
--- by its possible dataset names before confirming the identity; the name lookup
--- must not scan every persisted run.
-CREATE INDEX IF NOT EXISTS idx_openlineage_run_dataset_name ON openlineage_run_dataset(name);
+-- Backfill scans references written before resolved identities were stored.
+CREATE INDEX IF NOT EXISTS idx_openlineage_run_dataset_unresolved ON openlineage_run_dataset(namespace, name) WHERE dataset_guid = '';
 
 ALTER SEQUENCE openlineage_run_dataset_id_seq RESTART WITH 101;
 
@@ -547,6 +550,10 @@ CREATE TABLE openlineage_task (
     latest_source TEXT NOT NULL DEFAULT '',
     run_count INT4 NOT NULL DEFAULT 0,
     lineage_run_count INT4 NOT NULL DEFAULT 0,
+    -- Whether the task's job->dataset edges have been materialized from its
+    -- resolved run references. Legacy tasks start false and are rebuilt once by
+    -- the maintenance backfill; ingestion sets it when it rebuilds the edges.
+    job_lineage_ready BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

@@ -20,6 +20,11 @@ type lineageMeta struct {
 	Type storepb.MetaType
 }
 
+// jobLineageBackfillBatch bounds how many legacy dataset spellings or tasks one
+// backfill pass handles, so a large backlog cannot turn startup maintenance into
+// one unbounded transaction.
+const jobLineageBackfillBatch = 500
+
 // Processor handles incoming OpenLineage events and stores derived lineage.
 type Processor struct {
 	store    *store.Store
@@ -51,6 +56,77 @@ func NewProcessor(s *store.Store, lineageAnalyzer *lineage.Analyzer, reporter Un
 		revalidateSem: make(chan struct{}, 1),
 		metrics:       m,
 	}
+}
+
+// ResolveRunDatasets fills the resolved dataset identity on every reference of a
+// run before it is persisted. Persisting the identity with the reference is what
+// lets the store materialize the task's job->dataset lineage in the same
+// transaction as the run, without a resolver in the store's transaction.
+func (p *Processor) ResolveRunDatasets(ctx context.Context, run *store.OpenLineageRunMessage) error {
+	if run == nil {
+		return nil
+	}
+	type datasetKey struct {
+		namespace string
+		name      string
+	}
+	resolved := make(map[datasetKey]*ResolvedDataset, len(run.Datasets))
+	for _, ref := range run.Datasets {
+		key := datasetKey{namespace: ref.Namespace, name: ref.Name}
+		value, ok := resolved[key]
+		if !ok {
+			var err error
+			value, err = p.resolver.ResolveDataset(ctx, ref.Namespace, ref.Name)
+			if err != nil {
+				return errors.Wrapf(err, "failed to resolve OpenLineage dataset %s/%s", ref.Namespace, ref.Name)
+			}
+			resolved[key] = value
+		}
+		ref.DatasetGUID = value.GUID
+		ref.DatasetType = value.MetaType
+	}
+	return nil
+}
+
+// BackfillOpenLineageJobLineage resolves references written before resolved
+// identities were stored and materializes the job->dataset edges of tasks that
+// have none. It runs at startup and on the maintenance interval, so an existing
+// deployment gets the derived edges without replaying its events. The returned
+// counts are the references resolved and the tasks rebuilt; hasMore asks the
+// caller to keep draining.
+func (p *Processor) BackfillOpenLineageJobLineage(ctx context.Context, limit int) (resolved, rebuilt int, hasMore bool, err error) {
+	if limit <= 0 {
+		limit = jobLineageBackfillBatch
+	}
+	pairs, err := p.store.ListOpenLineageRunDatasetUnresolvedNames(ctx, limit)
+	if err != nil {
+		return 0, 0, false, err
+	}
+	for _, pair := range pairs {
+		value, resolveErr := p.resolver.ResolveDataset(ctx, pair.Namespace, pair.Name)
+		if resolveErr != nil {
+			return resolved, rebuilt, false, errors.Wrapf(resolveErr, "failed to resolve legacy OpenLineage dataset %s/%s", pair.Namespace, pair.Name)
+		}
+		if _, updateErr := p.store.UpdateOpenLineageRunDatasetResolution(ctx, pair.Namespace, pair.Name, value.GUID, value.MetaType); updateErr != nil {
+			return resolved, rebuilt, false, updateErr
+		}
+		resolved++
+	}
+	if len(pairs) >= limit {
+		return resolved, rebuilt, true, nil
+	}
+
+	tasks, err := p.store.ListOpenLineageTasksNeedingJobLineage(ctx, limit)
+	if err != nil {
+		return resolved, rebuilt, false, err
+	}
+	if len(tasks) > 0 {
+		if _, rebuildErr := p.store.RebuildOpenLineageTaskLineage(ctx, tasks); rebuildErr != nil {
+			return resolved, rebuilt, false, rebuildErr
+		}
+		rebuilt = len(tasks)
+	}
+	return resolved, rebuilt, len(tasks) >= limit, nil
 }
 
 // ProcessRunEvent derives lineage from a single OpenLineage RunEvent. The run is

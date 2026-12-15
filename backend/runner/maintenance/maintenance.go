@@ -85,12 +85,13 @@ const (
 // registry did not know when it was stored, and whose column claims a relation
 // that appeared later contradicts.
 //
-// Both methods revalidate one bounded batch: limit 0 asks for the
+// The methods revalidate or backfill one bounded batch: limit 0 asks for the
 // implementation's default batch, and hasMore reports whether the batch was full,
 // so a caller can keep calling to drain a larger backlog.
 type LineageRevalidator interface {
 	RevalidateUnresolvedLineage(ctx context.Context, limit int) (revalidated, stillUnknown int, hasMore bool, err error)
 	RevalidateContradictedColumnClaims(ctx context.Context, limit int) (revalidated, stillUnknown int, hasMore bool, err error)
+	BackfillOpenLineageJobLineage(ctx context.Context, limit int) (resolved, rebuilt int, hasMore bool, err error)
 }
 
 // maintenanceStore is the slice of *store.Store the pass needs. Narrowing it here
@@ -426,7 +427,8 @@ func rowCounts(counts map[string]int64) map[string]int64 {
 	rows := make(map[string]int64, len(counts))
 	for item, count := range counts {
 		switch item {
-		case "unresolved_lineage", "contradicted_column_claims":
+		case "unresolved_lineage", "contradicted_column_claims",
+			"openlineage_job_lineage_refs", "openlineage_job_lineage_tasks":
 			continue
 		default:
 			rows[item] = count
@@ -459,6 +461,26 @@ func pruneItem(ctx context.Context, summary *passSummary, item maintenanceItem) 
 func (r *Runner) revalidateIngestedLineage(ctx context.Context, summary *passSummary) {
 	if r.revalidator == nil {
 		return
+	}
+
+	// An existing deployment has OpenLineage runs whose dataset references predate
+	// resolved identities and whose job edges were never stored. Resolve those
+	// references and rebuild the missing job edges once; new ingestion maintains
+	// them in the same transaction as the run.
+	resolvedReferences, rebuiltTasks, truncatedBackfill, err := drainRevalidation(ctx, func(ctx context.Context) (int, int, bool, error) {
+		return r.revalidator.BackfillOpenLineageJobLineage(ctx, 0)
+	})
+	if err != nil {
+		summary.failed = append(summary.failed, "openlineage_job_lineage")
+		slog.Error("Failed to backfill OpenLineage job lineage", log.WithError(err))
+	}
+	if resolvedReferences > 0 || rebuiltTasks > 0 {
+		summary.counts["openlineage_job_lineage_refs"] = int64(resolvedReferences)
+		summary.counts["openlineage_job_lineage_tasks"] = int64(rebuiltTasks)
+		slog.Info("Backfilled OpenLineage job lineage",
+			slog.Int("resolvedReferences", resolvedReferences),
+			slog.Int("rebuiltTasks", rebuiltTasks),
+			slog.Bool("truncated", truncatedBackfill))
 	}
 
 	// Ingested lineage that named a relation the registry did not have is
