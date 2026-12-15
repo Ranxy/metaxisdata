@@ -67,7 +67,22 @@ func (s *LineageService) GetLineageGraph(ctx context.Context, req *connect.Reque
 			if openlineage.IsJobGUID(guid) {
 				return s.openLineageJobGraphEdges(ctx, guid, includeSource, includeTarget, remaining)
 			}
-			return s.fetchNodeEdges(ctx, guid, includeSource, includeTarget, remaining)
+			edges, err := s.fetchNodeEdges(ctx, guid, includeSource, includeTarget, remaining)
+			if err != nil {
+				return nil, err
+			}
+			datasetType, ok, err := s.openLineageDatasetMetaTypeForGUID(ctx, guid)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				return edges, nil
+			}
+			jobEdges, err := s.openLineageDatasetJobGraphEdges(ctx, guid, datasetType, includeSource, includeTarget, remaining-len(edges))
+			if err != nil {
+				return nil, err
+			}
+			return append(edges, jobEdges...), nil
 		})
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to expand the lineage graph of %q", root))

@@ -10,6 +10,7 @@ import (
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/Ranxy/metaxisdata/backend/common"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/model"
@@ -23,6 +24,14 @@ import (
 type openLineageJobDataset struct {
 	GUID      string
 	MetaType  v1pb.MetaType
+	Direction string
+}
+
+// openLineageDatasetJob is one job a dataset's runs belong to. Direction is the
+// dataset's relation to the job: "input" means the job reads the dataset and is
+// downstream of it; "output" means the job writes it and is upstream of it.
+type openLineageDatasetJob struct {
+	TaskGUID  string
 	Direction string
 }
 
@@ -81,38 +90,307 @@ func (s *LineageService) openLineageJobGraphEdges(ctx context.Context, jobGUID s
 		if len(edges) >= probe {
 			break
 		}
-		edge := &store.ColumnLineage{
-			MetaGUID:       jobGUID,
-			MetaType:       storepb.MetaType_OPENLINEAGE,
-			RelationType:   model.RelationTypeDirect,
-			UpdatedAt:      time.Now(),
-			SourceColumn:   "",
-			TargetColumn:   "",
-			Transformation: nil,
-		}
 		switch dataset.Direction {
 		case store.OpenLineageDatasetDirectionInput:
 			if !includeSource {
 				continue
 			}
-			edge.SourceGUID = dataset.GUID
-			edge.SourceType = storepb.MetaType(dataset.MetaType)
-			edge.TargetGUID = jobGUID
-			edge.TargetType = storepb.MetaType_OPENLINEAGE
+			edges = append(edges, buildOpenLineageJobStoreEdge(jobGUID, dataset.GUID, dataset.MetaType, dataset.Direction))
 		case store.OpenLineageDatasetDirectionOutput:
 			if !includeTarget {
 				continue
 			}
-			edge.SourceGUID = jobGUID
-			edge.SourceType = storepb.MetaType_OPENLINEAGE
-			edge.TargetGUID = dataset.GUID
-			edge.TargetType = storepb.MetaType(dataset.MetaType)
+			edges = append(edges, buildOpenLineageJobStoreEdge(jobGUID, dataset.GUID, dataset.MetaType, dataset.Direction))
 		default:
 			continue
 		}
-		edges = append(edges, edge)
 	}
 	return edges, nil
+}
+
+// openLineageDatasetJobs finds the jobs whose runs named a dataset. It is the
+// reverse lookup that lets a graph rooted at a dataset show the jobs that read
+// or wrote it, just as a graph rooted at a job shows its datasets.
+func (s *LineageService) openLineageDatasetJobs(ctx context.Context, datasetGUID string) ([]openLineageDatasetJob, error) {
+	if datasetGUID == "" {
+		return nil, nil
+	}
+
+	type jobKey struct {
+		taskGUID  string
+		direction string
+	}
+	seen := make(map[jobKey]struct{})
+	add := func(taskGUID, direction string) {
+		if taskGUID == "" {
+			return
+		}
+		switch direction {
+		case store.OpenLineageDatasetDirectionInput, store.OpenLineageDatasetDirectionOutput:
+			seen[jobKey{taskGUID: taskGUID, direction: direction}] = struct{}{}
+		default:
+			return
+		}
+	}
+
+	if openlineage.IsExternalGUID(datasetGUID) {
+		refs, err := s.store.ListOpenLineageDatasetJobReferencesByExternalGUID(ctx, datasetGUID)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list OpenLineage jobs for dataset %q", datasetGUID))
+		}
+		for _, ref := range refs {
+			add(ref.TaskGUID, ref.Direction)
+		}
+	} else {
+		names := openLineageDatasetNameCandidates(datasetGUID)
+		if len(names) == 0 {
+			return nil, nil
+		}
+		refs, err := s.store.ListOpenLineageDatasetJobReferencesByNames(ctx, names)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list OpenLineage jobs for dataset %q", datasetGUID))
+		}
+		resolver := openlineage.NewRequestScopedResolver(s.store)
+		for _, ref := range refs {
+			resolved, resolveErr := resolver.ResolveDatasetPreview(ctx, ref.Namespace, ref.Name)
+			if resolveErr != nil || resolved == nil || resolved.GUID != datasetGUID {
+				continue
+			}
+			add(ref.TaskGUID, ref.Direction)
+		}
+	}
+
+	jobs := make([]openLineageDatasetJob, 0, len(seen))
+	for key := range seen {
+		jobs = append(jobs, openLineageDatasetJob{TaskGUID: key.taskGUID, Direction: key.direction})
+	}
+	slices.SortFunc(jobs, func(a, b openLineageDatasetJob) int {
+		if a.TaskGUID != b.TaskGUID {
+			return strings.Compare(a.TaskGUID, b.TaskGUID)
+		}
+		return strings.Compare(a.Direction, b.Direction)
+	})
+	return jobs, nil
+}
+
+// openLineageDatasetJobRelations turns the jobs that touched a dataset into the
+// edges the dataset's graph draws: a job that wrote it is upstream, a job that
+// read it is downstream.
+func (s *LineageService) openLineageDatasetJobRelations(ctx context.Context, datasetGUID string, datasetType v1pb.MetaType) ([]*v1pb.LineageRelation, []*v1pb.LineageRelation, error) {
+	jobs, err := s.openLineageDatasetJobs(ctx, datasetGUID)
+	if err != nil {
+		return nil, nil, err
+	}
+	var source, target []*v1pb.LineageRelation
+	for _, job := range jobs {
+		relation := buildOpenLineageJobRelation(job.TaskGUID, openLineageJobDataset{
+			GUID:      datasetGUID,
+			MetaType:  datasetType,
+			Direction: job.Direction,
+		})
+		switch job.Direction {
+		case store.OpenLineageDatasetDirectionOutput:
+			source = append(source, relation)
+		case store.OpenLineageDatasetDirectionInput:
+			target = append(target, relation)
+		default:
+			continue
+		}
+	}
+	return source, target, nil
+}
+
+// openLineageDatasetJobCounts reports how many distinct jobs read and wrote a
+// dataset, which is what its graph node is labelled with.
+func (s *LineageService) openLineageDatasetJobCounts(ctx context.Context, datasetGUID string) (*store.ColumnLineageCount, error) {
+	jobs, err := s.openLineageDatasetJobs(ctx, datasetGUID)
+	if err != nil {
+		return nil, err
+	}
+	if len(jobs) == 0 {
+		return nil, nil
+	}
+	upstream := make(map[string]struct{}, len(jobs))
+	downstream := make(map[string]struct{}, len(jobs))
+	for _, job := range jobs {
+		switch job.Direction {
+		case store.OpenLineageDatasetDirectionOutput:
+			upstream[job.TaskGUID] = struct{}{}
+		case store.OpenLineageDatasetDirectionInput:
+			downstream[job.TaskGUID] = struct{}{}
+		default:
+			continue
+		}
+	}
+	return &store.ColumnLineageCount{
+		Upstream:   int32(len(upstream)),
+		Downstream: int32(len(downstream)),
+	}, nil
+}
+
+// openLineageDatasetJobGraphEdges converts the jobs around a dataset into graph
+// edges. A job that wrote the dataset is upstream; a job that read it is
+// downstream. The budget matches the stored-edge fetcher: at most budget+1 rows
+// so the traversal can tell truncation from an exact fit.
+func (s *LineageService) openLineageDatasetJobGraphEdges(ctx context.Context, datasetGUID string, datasetType v1pb.MetaType, includeSource, includeTarget bool, budget int) ([]*store.ColumnLineage, error) {
+	if budget < 0 {
+		return nil, nil
+	}
+	jobs, err := s.openLineageDatasetJobs(ctx, datasetGUID)
+	if err != nil {
+		return nil, err
+	}
+	probe := budget + 1
+	edges := make([]*store.ColumnLineage, 0, min(probe, len(jobs)))
+	for _, job := range jobs {
+		if len(edges) >= probe {
+			break
+		}
+		switch job.Direction {
+		case store.OpenLineageDatasetDirectionOutput:
+			if !includeSource {
+				continue
+			}
+		case store.OpenLineageDatasetDirectionInput:
+			if !includeTarget {
+				continue
+			}
+		default:
+			continue
+		}
+		edges = append(edges, buildOpenLineageJobStoreEdge(job.TaskGUID, datasetGUID, datasetType, job.Direction))
+	}
+	return edges, nil
+}
+
+// openLineageDatasetNameCandidates lists the spellings a producer may have used
+// for an internal dataset. The resolver maps a spelling to the GUID; a GUID does
+// not carry its namespace, so the reverse lookup narrows by these names and then
+// resolves each candidate to confirm the identity.
+func openLineageDatasetNameCandidates(guid string) []string {
+	parts := common.SplitMetaGUID(guid)
+	if len(parts) != 4 || parts[3] == "" {
+		return nil
+	}
+	database, schema, table := parts[1], parts[2], parts[3]
+	candidates := make([]string, 0, 5)
+	add := func(name string) {
+		if name == "" || slices.Contains(candidates, name) {
+			return
+		}
+		candidates = append(candidates, name)
+	}
+	if database != "" && schema != "" {
+		add(database + "." + schema + "." + table)
+	}
+	if schema != "" {
+		add(schema + "." + table)
+	}
+	if database != "" {
+		add(database + "." + table)
+		add(database + ".." + table)
+	}
+	add(table)
+	return candidates
+}
+
+// openLineageDatasetMetaTypeForGUID reports whether a lineage node is a dataset
+// whose graph should include the jobs that touched it.
+func (s *LineageService) openLineageDatasetMetaTypeForGUID(ctx context.Context, guid string) (v1pb.MetaType, bool, error) {
+	if openlineage.IsExternalGUID(guid) {
+		return v1pb.MetaType_EXTERNAL_DATASET, true, nil
+	}
+	if len(common.SplitMetaGUID(guid)) != 4 {
+		return 0, false, nil
+	}
+	meta, err := s.getLineageMeta(ctx, guid, 0)
+	if err != nil {
+		return 0, false, err
+	}
+	metaType := v1pb.MetaType(meta.ObjectType)
+	return metaType, openLineageDatasetMetaType(metaType), nil
+}
+
+func openLineageDatasetMetaType(metaType v1pb.MetaType) bool {
+	switch metaType {
+	case v1pb.MetaType_TABLE, v1pb.MetaType_VIEW, v1pb.MetaType_MATERIALIZED_VIEW, v1pb.MetaType_EXTERNAL_TABLE, v1pb.MetaType_EXTERNAL_DATASET:
+		return true
+	default:
+		return false
+	}
+}
+
+// buildOpenLineageJobStoreEdge is the stored form of the job↔dataset edge. The
+// direction is the dataset's relation to the job: an input edge runs dataset ->
+// job, an output edge runs job -> dataset.
+func buildOpenLineageJobStoreEdge(jobGUID, datasetGUID string, datasetType v1pb.MetaType, datasetDirection string) *store.ColumnLineage {
+	edge := &store.ColumnLineage{
+		MetaGUID:     jobGUID,
+		MetaType:     storepb.MetaType_OPENLINEAGE,
+		RelationType: model.RelationTypeDirect,
+		UpdatedAt:    time.Now(),
+	}
+	if datasetDirection == store.OpenLineageDatasetDirectionInput {
+		edge.SourceGUID = datasetGUID
+		edge.SourceType = storepb.MetaType(datasetType)
+		edge.TargetGUID = jobGUID
+		edge.TargetType = storepb.MetaType_OPENLINEAGE
+		return edge
+	}
+	edge.SourceGUID = jobGUID
+	edge.SourceType = storepb.MetaType_OPENLINEAGE
+	edge.TargetGUID = datasetGUID
+	edge.TargetType = storepb.MetaType(datasetType)
+	return edge
+}
+
+// datasetLineagePage combines the synthetic job edges (placed first) with the
+// stored dataset edges. The page window applies to the combined list, so an
+// offset inside the job list does not skip stored rows and an offset past it
+// lands in the stored rows.
+func (s *LineageService) datasetLineagePage(ctx context.Context, guid string, includeSource, includeTarget bool, offset *pageOffset, jobSource, jobTarget []*v1pb.LineageRelation) (source, target []*v1pb.LineageRelation, hasMore bool, err error) {
+	page := func(jobs []*v1pb.LineageRelation, find *store.FindColumnLineageMessage, direction string) ([]*v1pb.LineageRelation, bool, error) {
+		jobStart := min(offset.offset, len(jobs))
+		jobEnd := min(offset.offset+offset.limit, len(jobs))
+		pageJobs := jobs[jobStart:jobEnd]
+		remaining := offset.limit - len(pageJobs)
+		storedOffset := max(0, offset.offset-len(jobs))
+		probe := remaining + 1
+		find.Limit = &probe
+		find.Offset = &storedOffset
+		lineages, err := s.store.ListColumnLineage(ctx, find)
+		if err != nil {
+			return nil, false, connect.NewError(connect.CodeInternal, errors.Errorf("failed to list %s lineage for %q: %v", direction, guid, err))
+		}
+		storedHasMore := len(lineages) > remaining
+		if storedHasMore {
+			lineages = lineages[:remaining]
+		}
+		page := make([]*v1pb.LineageRelation, 0, len(pageJobs)+len(lineages))
+		page = append(page, pageJobs...)
+		for _, lineage := range lineages {
+			page = append(page, convertColumnLineage(lineage))
+		}
+		return page, jobEnd < len(jobs) || storedHasMore, nil
+	}
+
+	if includeSource {
+		relations, more, err := page(jobSource, &store.FindColumnLineageMessage{TargetGUID: &guid}, "source")
+		if err != nil {
+			return nil, nil, false, err
+		}
+		source = relations
+		hasMore = hasMore || more
+	}
+	if includeTarget {
+		relations, more, err := page(jobTarget, &store.FindColumnLineageMessage{SourceGUID: &guid}, "target")
+		if err != nil {
+			return nil, nil, false, err
+		}
+		target = relations
+		hasMore = hasMore || more
+	}
+	return source, target, hasMore, nil
 }
 
 // openLineageJobDatasets resolves the stored dataset references of one job or

@@ -477,6 +477,10 @@ CREATE UNIQUE INDEX idx_openlineage_run_dataset_unique ON openlineage_run_datase
 CREATE INDEX idx_openlineage_run_dataset_group ON openlineage_run_dataset(namespace, name, event_time DESC NULLS LAST);
 CREATE INDEX idx_openlineage_run_dataset_task ON openlineage_run_dataset(task_guid);
 CREATE INDEX idx_openlineage_run_dataset_event_time ON openlineage_run_dataset(event_time DESC NULLS LAST);
+-- A dataset-rooted lineage graph resolves the jobs whose runs named the dataset
+-- by its possible dataset names before confirming the identity; the name lookup
+-- must not scan every persisted run.
+CREATE INDEX IF NOT EXISTS idx_openlineage_run_dataset_name ON openlineage_run_dataset(name);
 
 ALTER SEQUENCE openlineage_run_dataset_id_seq RESTART WITH 101;
 

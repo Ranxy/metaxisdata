@@ -20,6 +20,7 @@ async function mountRun(rawPayload: string, airflowRunLogUrl = "") {
   mocks.getOpenLineageRun.mockResolvedValue(
     create(OpenLineageRunSchema, {
       guid: "run-1",
+      taskGuid: "task-1",
       jobName: "e2e_02_pg_transform.dwd_ddl",
       eventType: "COMPLETE",
       rawPayload,
@@ -186,7 +187,7 @@ describe("OpenLineageRunDetailPage", () => {
     expect(wrapper.text()).toContain("Open Run Log in Airflow");
   });
 
-  it("opens the graph for this run's datasets", async () => {
+  it("opens the graph for this run's task and datasets", async () => {
     const wrapper = await mountRun(
       JSON.stringify({
         inputs: [
@@ -213,7 +214,7 @@ describe("OpenLineageRunDetailPage", () => {
       wrapper.vm as unknown as { $router: ReturnType<typeof createRouter> }
     ).$router.currentRoute.value;
     expect(route.name).toBe("LineageGraph");
-    expect(route.params.guid).toEqual(["run-1"]);
+    expect(route.params.guid).toEqual(["task-1"]);
     expect(route.query.metaType).toBe("100");
   });
 

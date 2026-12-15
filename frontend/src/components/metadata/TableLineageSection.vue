@@ -194,6 +194,7 @@ import {
   type RelationOrigin,
   relationOrigin,
 } from "@/lib/lineageOrigin";
+import { visibleDatasetRelations } from "@/lib/lineageRelations";
 import { openlineageJobName, openlineageRunLabel } from "@/lib/openlineageRun";
 import { relationTypeKey } from "@/lib/relationType";
 import { useInstanceStore } from "@/store/modules/instance";
@@ -422,8 +423,14 @@ watch(
         guid,
         metaType: props.metaType,
       });
-      upstreamRelations.value = response.relationsSource;
-      downstreamRelations.value = response.relationsTarget;
+      upstreamRelations.value = visibleDatasetRelations(
+        response.relationsSource,
+        (relation) => relation.sourceType
+      );
+      downstreamRelations.value = visibleDatasetRelations(
+        response.relationsTarget,
+        (relation) => relation.targetType
+      );
       externalDatasets.value = response.externalDatasets;
     } catch (e) {
       upstreamRelations.value = [];

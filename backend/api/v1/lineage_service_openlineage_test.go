@@ -85,3 +85,60 @@ func TestOpenLineageJobLineagePage(t *testing.T) {
 	assert.Empty(t, target)
 	assert.False(t, hasMore)
 }
+
+func TestOpenLineageDatasetNameCandidates(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t,
+		[]string{"db.schema.table", "schema.table", "db.table", "db..table", "table"},
+		openLineageDatasetNameCandidates("inst;db;schema;table"),
+	)
+	assert.Equal(t,
+		[]string{"db.table", "db..table", "table"},
+		openLineageDatasetNameCandidates("inst;db;;table"),
+	)
+	assert.Nil(t, openLineageDatasetNameCandidates("openlineage:task:TEST:ns:job"))
+	assert.Nil(t, openLineageDatasetNameCandidates("inst;db;schema;table;column"))
+}
+
+func TestOpenLineageDatasetMetaType(t *testing.T) {
+	t.Parallel()
+
+	for _, metaType := range []v1pb.MetaType{
+		v1pb.MetaType_TABLE,
+		v1pb.MetaType_VIEW,
+		v1pb.MetaType_MATERIALIZED_VIEW,
+		v1pb.MetaType_EXTERNAL_TABLE,
+		v1pb.MetaType_EXTERNAL_DATASET,
+	} {
+		assert.True(t, openLineageDatasetMetaType(metaType), "meta type %v", metaType)
+	}
+	for _, metaType := range []v1pb.MetaType{
+		v1pb.MetaType_OPENLINEAGE,
+		v1pb.MetaType_DATABASE,
+		v1pb.MetaType_SCHEMA,
+		v1pb.MetaType_COLUMN,
+	} {
+		assert.False(t, openLineageDatasetMetaType(metaType), "meta type %v", metaType)
+	}
+}
+
+func TestBuildOpenLineageJobStoreEdge(t *testing.T) {
+	t.Parallel()
+
+	input := buildOpenLineageJobStoreEdge("task", "dataset", v1pb.MetaType_VIEW, store.OpenLineageDatasetDirectionInput)
+	require.NotNil(t, input)
+	assert.Equal(t, "dataset", input.SourceGUID)
+	assert.Equal(t, v1pb.MetaType_VIEW, v1pb.MetaType(input.SourceType))
+	assert.Equal(t, "task", input.TargetGUID)
+	assert.Equal(t, v1pb.MetaType_OPENLINEAGE, v1pb.MetaType(input.TargetType))
+	assert.Equal(t, v1pb.MetaType_OPENLINEAGE, v1pb.MetaType(input.MetaType))
+	assert.Equal(t, "task", input.MetaGUID)
+
+	output := buildOpenLineageJobStoreEdge("task", "dataset", v1pb.MetaType_VIEW, store.OpenLineageDatasetDirectionOutput)
+	require.NotNil(t, output)
+	assert.Equal(t, "task", output.SourceGUID)
+	assert.Equal(t, v1pb.MetaType_OPENLINEAGE, v1pb.MetaType(output.SourceType))
+	assert.Equal(t, "dataset", output.TargetGUID)
+	assert.Equal(t, v1pb.MetaType_VIEW, v1pb.MetaType(output.TargetType))
+}

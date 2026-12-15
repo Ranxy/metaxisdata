@@ -26,6 +26,10 @@ vi.mock("@/api/instance", () => ({ listAllInstances: mocks.listAllInstances }));
 const STATEMENT_GUID =
   "test-pg-1;metaxisdata;public;__application_sql__/mWjmPAyBvd7O1wSy";
 const TABLE_GUID = "test-pg-1;metaxisdata;public;explain_sql_cache";
+const UPSTREAM_GUID = "test-pg-1;metaxisdata;public;upstream_orders";
+const JOB_GUID = "openlineage:task:MODEL:test:orders.build.run";
+const RUN_1 = "openlineage:run:MODEL:test:orders.build.run:run-1";
+const RUN_2 = "openlineage:run:MODEL:test:orders.build.run:run-2";
 const FILE_SOURCE_GUID = "hive-dev-1;e2e_ods;;__file__";
 
 // The edge a constant INSERT produces: written by the reported statement, reaching the
@@ -58,9 +62,42 @@ function fileLoadsTable(): LineageRelation {
   });
 }
 
-async function mountSection(guid: string, relations: LineageRelation[]) {
+function runReadsTable(runGuid: string, id: bigint): LineageRelation {
+  return create(LineageRelationSchema, {
+    id,
+    metaGuid: runGuid,
+    metaType: MetaType.OPENLINEAGE,
+    sourceGuid: UPSTREAM_GUID,
+    sourceColumn: "channel",
+    sourceType: MetaType.TABLE,
+    targetGuid: TABLE_GUID,
+    targetColumn: "channel",
+    targetType: MetaType.TABLE,
+    relationType: RelationType.DIRECT,
+  });
+}
+
+function jobWritesTable(): LineageRelation {
+  return create(LineageRelationSchema, {
+    id: 77n,
+    metaGuid: JOB_GUID,
+    metaType: MetaType.OPENLINEAGE,
+    sourceGuid: JOB_GUID,
+    sourceType: MetaType.OPENLINEAGE,
+    targetGuid: TABLE_GUID,
+    targetType: MetaType.TABLE,
+    relationType: RelationType.DIRECT,
+  });
+}
+
+async function mountSection(
+  guid: string,
+  relations: LineageRelation[],
+  sourceRelations: LineageRelation[] = [],
+  expectedRows = 1
+) {
   mocks.getLineage.mockResolvedValue({
-    relationsSource: [],
+    relationsSource: sourceRelations,
     relationsTarget: relations,
     externalDatasets: [],
   });
@@ -86,7 +123,9 @@ async function mountSection(guid: string, relations: LineageRelation[]) {
     global: { plugins: [router, i18n, pinia] },
   });
   // One tick for the watcher's request, one for the render it triggers.
-  await vi.waitFor(() => expect(wrapper.findAll("tbody tr")).toHaveLength(1));
+  await vi.waitFor(() =>
+    expect(wrapper.findAll("tbody tr")).toHaveLength(expectedRows)
+  );
   return wrapper;
 }
 
@@ -145,5 +184,29 @@ describe("TableLineageSection", () => {
           link.text().includes(i18n.global.t("lineageGraph.fileSourceName"))
         )
     ).toBe(false);
+  });
+
+  // Two runs of one job repeat the same relation, and a job endpoint has no
+  // relation row of its own; listing either would make the table lie about how
+  // many distinct relations the object has.
+  it("collapses repeated runs and keeps job endpoints out of the relation table", async () => {
+    const wrapper = await mountSection(
+      TABLE_GUID,
+      [],
+      [
+        runReadsTable(RUN_1, 101n),
+        runReadsTable(RUN_2, 102n),
+        jobWritesTable(),
+        statementWritesTable(),
+      ],
+      2
+    );
+
+    const rows = wrapper.findAll("tbody tr").map((row) => row.text());
+    expect(rows).toHaveLength(2);
+    expect(rows.filter((row) => row.includes("upstream_orders"))).toHaveLength(
+      1
+    );
+    expect(wrapper.text()).not.toContain(JOB_GUID);
   });
 });
