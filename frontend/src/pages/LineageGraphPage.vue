@@ -248,6 +248,7 @@ import {
   nodeHeight,
   parseExpandDepth,
 } from "@/lib/lineageGraph";
+import { openLineageJobGuids } from "@/lib/lineageGraphJobs";
 import {
   settleNodeHeights as convergeNodeHeights,
   nodeHeightFor,
@@ -271,6 +272,7 @@ import type {
   ExternalDatasetInfo,
   LineageRelation,
 } from "@/types/proto-es/v1/lineage_service_pb";
+import { LineageType } from "@/types/proto-es/v1/lineage_service_pb";
 import { formatDateTime } from "@/utils/datetime";
 import { extractErrorMessage } from "@/utils/error";
 import {
@@ -1032,6 +1034,36 @@ function graphView(): Map<string, NodeLineageData> {
 }
 
 /**
+ * Materializes the job nodes on the canvas. A job is a transformation between
+ * its input and output datasets, not a data hop, so its direct dataset edges are
+ * drawn without consuming the depth control. Read-only jobs are already excluded
+ * by the data-lineage API; a check opened as its own root is kept.
+ */
+async function ensureJobNeighborhoods(directions: {
+  upstream: boolean;
+  downstream: boolean;
+}) {
+  const candidates = openLineageJobGuids(allGuidsIn(graphView())).filter(
+    (guid) => guid !== currentGuid.value
+  );
+  await Promise.all(
+    candidates.map(async (jobGuid) => {
+      if (
+        directions.downstream &&
+        !isDirectionExpanded(jobGuid, "downstream")
+      ) {
+        await fetchLineageForGuid(jobGuid, LineageType.TARGET);
+        expandedDirections.value.add(expansionKey(jobGuid, "downstream"));
+      }
+      if (directions.upstream && !isDirectionExpanded(jobGuid, "upstream")) {
+        await fetchLineageForGuid(jobGuid, LineageType.SOURCE);
+        expandedDirections.value.add(expansionKey(jobGuid, "upstream"));
+      }
+    })
+  );
+}
+
+/**
  * What one node's direction contributes to the canvas: every relation once the
  * node itself is expanded, only the ones a field-scoped expansion names while the
  * expansion is those fields', and nothing until something is expanded there.
@@ -1286,6 +1318,10 @@ async function handleExpandNode(guid: string, direction: LineageDirection) {
     frontier = Array.from(next);
   }
 
+  await ensureJobNeighborhoods({
+    upstream: direction === "upstream",
+    downstream: direction === "downstream",
+  });
   await rebuildGraph();
 
   if (revealed.size > 0) {
@@ -1490,6 +1526,7 @@ async function initializeGraph() {
     fetchLineageForGuid(currentGuid.value),
     instanceStore.ensureLoaded().catch(() => undefined),
   ]);
+  await ensureJobNeighborhoods({ upstream: true, downstream: true });
   await rebuildGraph();
   syncSelectedNodeVisibility();
   saveInitialSnapshot();

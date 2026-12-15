@@ -82,9 +82,10 @@ func (s *LineageService) GetLineage(ctx context.Context, req *connect.Request[v1
 
 	if shouldIncludeSource(req.Msg.GetLineageType()) {
 		find := &store.FindColumnLineageMessage{
-			TargetGUID: &req.Msg.Guid,
-			Limit:      &probe,
-			Offset:     &offset.offset,
+			TargetGUID:           &req.Msg.Guid,
+			Limit:                &probe,
+			Offset:               &offset.offset,
+			OmitReadOnlyJobPeers: true,
 		}
 		lineages, err := s.store.ListColumnLineage(ctx, find)
 		if err != nil {
@@ -101,9 +102,10 @@ func (s *LineageService) GetLineage(ctx context.Context, req *connect.Request[v1
 
 	if shouldIncludeTarget(req.Msg.GetLineageType()) {
 		find := &store.FindColumnLineageMessage{
-			SourceGUID: &req.Msg.Guid,
-			Limit:      &probe,
-			Offset:     &offset.offset,
+			SourceGUID:           &req.Msg.Guid,
+			Limit:                &probe,
+			Offset:               &offset.offset,
+			OmitReadOnlyJobPeers: true,
 		}
 		lineages, err := s.store.ListColumnLineage(ctx, find)
 		if err != nil {
@@ -153,7 +155,7 @@ func (s *LineageService) GetLineageCounts(ctx context.Context, req *connect.Requ
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("at most %d guids are allowed, got %d", maxLineageCountGuids, len(guids)))
 	}
 
-	counts, err := s.store.CountColumnLineageByGUID(ctx, guids)
+	counts, err := s.store.CountDataLineageByGUID(ctx, guids)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to count lineage"))
 	}

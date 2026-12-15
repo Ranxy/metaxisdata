@@ -297,3 +297,91 @@ func TestBuildLineageGraphDrawsTableLevelEdges(t *testing.T) {
 	require.Len(t, edges, 1)
 	require.Equal(t, map[string]int32{target: 0, statement: -1}, graphGUIDs(nodes))
 }
+
+func TestBuildLineageGraphExpandsJobOutputsAtTheJobDepth(t *testing.T) {
+	t.Parallel()
+
+	const (
+		root = "inst;db;public;input"
+		job  = "openlineage:task:MODEL:ns:build"
+		out  = "inst;db;public;output"
+	)
+	graph := &fakeGraph{edges: []*store.ColumnLineage{
+		edge(1, root, job),
+		edge(2, job, out),
+	}}
+
+	nodes, edges, depthReached, truncated, err := buildLineageGraph(context.Background(), root, 1,
+		lineageGraphLimits{nodes: 100, edges: 100}, graph.fetcher(true, true))
+	require.NoError(t, err)
+	require.False(t, truncated)
+	require.Equal(t, int32(1), depthReached)
+	require.Len(t, edges, 2)
+	require.Equal(t, map[string]int32{root: 0, job: 1, out: 1}, graphGUIDs(nodes))
+}
+
+func TestBuildLineageGraphDoesNotChargeJobsForDepth(t *testing.T) {
+	t.Parallel()
+
+	const (
+		root = "inst;db;public;input"
+		job1 = "openlineage:task:MODEL:ns:first"
+		mid  = "inst;db;public;mid"
+		job2 = "openlineage:task:MODEL:ns:second"
+		out  = "inst;db;public;output"
+	)
+	graph := &fakeGraph{edges: []*store.ColumnLineage{
+		edge(1, root, job1),
+		edge(2, job1, mid),
+		edge(3, mid, job2),
+		edge(4, job2, out),
+	}}
+
+	nodes, edges, depthReached, truncated, err := buildLineageGraph(context.Background(), root, 2,
+		lineageGraphLimits{nodes: 100, edges: 100}, graph.fetcher(true, true))
+	require.NoError(t, err)
+	require.False(t, truncated)
+	require.Equal(t, int32(2), depthReached)
+	require.Len(t, edges, 4)
+	require.Equal(t, map[string]int32{root: 0, job1: 1, mid: 1, job2: 2, out: 2}, graphGUIDs(nodes))
+}
+
+func TestBuildLineageGraphShowsJobInputsAtTheParentDepth(t *testing.T) {
+	t.Parallel()
+
+	const (
+		root  = "inst;db;public;input"
+		job   = "openlineage:task:MODEL:ns:build"
+		other = "inst;db;public;other_input"
+		out   = "inst;db;public;output"
+	)
+	graph := &fakeGraph{edges: []*store.ColumnLineage{
+		edge(1, root, job),
+		edge(2, job, out),
+		edge(3, other, job),
+	}}
+
+	nodes, edges, _, truncated, err := buildLineageGraph(context.Background(), root, 1,
+		lineageGraphLimits{nodes: 100, edges: 100}, graph.fetcher(true, true))
+	require.NoError(t, err)
+	require.False(t, truncated)
+	require.Len(t, edges, 3)
+	require.Equal(t, map[string]int32{root: 0, job: 1, out: 1, other: 0}, graphGUIDs(nodes))
+}
+
+func TestBuildLineageGraphKeepsReadOnlyJobAsRoot(t *testing.T) {
+	t.Parallel()
+
+	const (
+		root  = "openlineage:task:TEST:ns:check"
+		input = "inst;db;public;input"
+	)
+	graph := &fakeGraph{edges: []*store.ColumnLineage{edge(1, input, root)}}
+
+	nodes, edges, _, truncated, err := buildLineageGraph(context.Background(), root, 1,
+		lineageGraphLimits{nodes: 100, edges: 100}, graph.fetcher(true, true))
+	require.NoError(t, err)
+	require.False(t, truncated)
+	require.Len(t, edges, 1)
+	require.Equal(t, map[string]int32{root: 0, input: -1}, graphGUIDs(nodes))
+}
