@@ -89,7 +89,34 @@ func (s *OpenLineageService) GetOpenLineageTask(ctx context.Context, req *connec
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("openlineage task %q not found", req.Msg.GetName()))
 	}
 
-	return connect.NewResponse(convertOpenLineageTask(task)), nil
+	result := convertOpenLineageTask(task)
+	datasets, err := s.store.ListOpenLineageTaskDatasets(ctx, guid)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to list openlineage task datasets"))
+	}
+	attachOpenLineageTaskDatasets(result, datasets)
+	return connect.NewResponse(result), nil
+}
+
+// attachOpenLineageTaskDatasets fills the task detail's dataset lists from the
+// references its runs stored. The lists page does not read them, so only the
+// detail handler pays for the query.
+func attachOpenLineageTaskDatasets(task *v1pb.OpenLineageTask, datasets []*store.OpenLineageJobDataset) {
+	for _, dataset := range datasets {
+		item := &v1pb.OpenLineageTaskDataset{
+			Namespace: dataset.Namespace,
+			Name:      dataset.Name,
+			RunCount:  dataset.RunCount,
+		}
+		switch dataset.Direction {
+		case store.OpenLineageDatasetDirectionInput:
+			task.InputDatasets = append(task.InputDatasets, item)
+		case store.OpenLineageDatasetDirectionOutput:
+			task.OutputDatasets = append(task.OutputDatasets, item)
+		default:
+			continue
+		}
+	}
 }
 
 func (s *OpenLineageService) ListOpenLineageRuns(ctx context.Context, req *connect.Request[v1pb.ListOpenLineageRunsRequest]) (*connect.Response[v1pb.ListOpenLineageRunsResponse], error) {

@@ -447,8 +447,13 @@ type OpenLineageTask struct {
 	UpdatedAt          *timestamppb.Timestamp `protobuf:"bytes,20,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
 	AirflowDagUrl      string                 `protobuf:"bytes,21,opt,name=airflow_dag_url,json=airflowDagUrl,proto3" json:"airflow_dag_url,omitempty"`
 	LatestEventType    string                 `protobuf:"bytes,22,opt,name=latest_event_type,json=latestEventType,proto3" json:"latest_event_type,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// The input and output datasets the job's runs referenced, aggregated across
+	// runs and ordered by namespace and name. A task has no dataset lineage of its
+	// own, so this is what its detail page and lineage graph are built from.
+	InputDatasets  []*OpenLineageTaskDataset `protobuf:"bytes,23,rep,name=input_datasets,json=inputDatasets,proto3" json:"input_datasets,omitempty"`
+	OutputDatasets []*OpenLineageTaskDataset `protobuf:"bytes,24,rep,name=output_datasets,json=outputDatasets,proto3" json:"output_datasets,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *OpenLineageTask) Reset() {
@@ -635,6 +640,80 @@ func (x *OpenLineageTask) GetLatestEventType() string {
 	return ""
 }
 
+func (x *OpenLineageTask) GetInputDatasets() []*OpenLineageTaskDataset {
+	if x != nil {
+		return x.InputDatasets
+	}
+	return nil
+}
+
+func (x *OpenLineageTask) GetOutputDatasets() []*OpenLineageTaskDataset {
+	if x != nil {
+		return x.OutputDatasets
+	}
+	return nil
+}
+
+type OpenLineageTaskDataset struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	RunCount      int32                  `protobuf:"varint,3,opt,name=run_count,json=runCount,proto3" json:"run_count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenLineageTaskDataset) Reset() {
+	*x = OpenLineageTaskDataset{}
+	mi := &file_v1_openlineage_service_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenLineageTaskDataset) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenLineageTaskDataset) ProtoMessage() {}
+
+func (x *OpenLineageTaskDataset) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_openlineage_service_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenLineageTaskDataset.ProtoReflect.Descriptor instead.
+func (*OpenLineageTaskDataset) Descriptor() ([]byte, []int) {
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *OpenLineageTaskDataset) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+func (x *OpenLineageTaskDataset) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *OpenLineageTaskDataset) GetRunCount() int32 {
+	if x != nil {
+		return x.RunCount
+	}
+	return 0
+}
+
 type OpenLineageDatasetResource struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	Guid             string                 `protobuf:"bytes,1,opt,name=guid,proto3" json:"guid,omitempty"`
@@ -660,7 +739,7 @@ type OpenLineageDatasetResource struct {
 
 func (x *OpenLineageDatasetResource) Reset() {
 	*x = OpenLineageDatasetResource{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[3]
+	mi := &file_v1_openlineage_service_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -672,7 +751,7 @@ func (x *OpenLineageDatasetResource) String() string {
 func (*OpenLineageDatasetResource) ProtoMessage() {}
 
 func (x *OpenLineageDatasetResource) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[3]
+	mi := &file_v1_openlineage_service_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -685,7 +764,7 @@ func (x *OpenLineageDatasetResource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenLineageDatasetResource.ProtoReflect.Descriptor instead.
 func (*OpenLineageDatasetResource) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{3}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *OpenLineageDatasetResource) GetGuid() string {
@@ -791,7 +870,7 @@ type OpenLineageDatasetField struct {
 
 func (x *OpenLineageDatasetField) Reset() {
 	*x = OpenLineageDatasetField{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[4]
+	mi := &file_v1_openlineage_service_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -803,7 +882,7 @@ func (x *OpenLineageDatasetField) String() string {
 func (*OpenLineageDatasetField) ProtoMessage() {}
 
 func (x *OpenLineageDatasetField) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[4]
+	mi := &file_v1_openlineage_service_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -816,7 +895,7 @@ func (x *OpenLineageDatasetField) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenLineageDatasetField.ProtoReflect.Descriptor instead.
 func (*OpenLineageDatasetField) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{4}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *OpenLineageDatasetField) GetName() string {
@@ -864,7 +943,7 @@ type OpenLineageDatasetJobResource struct {
 
 func (x *OpenLineageDatasetJobResource) Reset() {
 	*x = OpenLineageDatasetJobResource{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[5]
+	mi := &file_v1_openlineage_service_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -876,7 +955,7 @@ func (x *OpenLineageDatasetJobResource) String() string {
 func (*OpenLineageDatasetJobResource) ProtoMessage() {}
 
 func (x *OpenLineageDatasetJobResource) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[5]
+	mi := &file_v1_openlineage_service_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -889,7 +968,7 @@ func (x *OpenLineageDatasetJobResource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenLineageDatasetJobResource.ProtoReflect.Descriptor instead.
 func (*OpenLineageDatasetJobResource) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{5}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *OpenLineageDatasetJobResource) GetTaskGuid() string {
@@ -974,7 +1053,7 @@ type OpenLineageDatasetRunResource struct {
 
 func (x *OpenLineageDatasetRunResource) Reset() {
 	*x = OpenLineageDatasetRunResource{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[6]
+	mi := &file_v1_openlineage_service_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -986,7 +1065,7 @@ func (x *OpenLineageDatasetRunResource) String() string {
 func (*OpenLineageDatasetRunResource) ProtoMessage() {}
 
 func (x *OpenLineageDatasetRunResource) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[6]
+	mi := &file_v1_openlineage_service_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -999,7 +1078,7 @@ func (x *OpenLineageDatasetRunResource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenLineageDatasetRunResource.ProtoReflect.Descriptor instead.
 func (*OpenLineageDatasetRunResource) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{6}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *OpenLineageDatasetRunResource) GetGuid() string {
@@ -1091,7 +1170,7 @@ type OpenLineageDatasetDetailResource struct {
 
 func (x *OpenLineageDatasetDetailResource) Reset() {
 	*x = OpenLineageDatasetDetailResource{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[7]
+	mi := &file_v1_openlineage_service_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1103,7 +1182,7 @@ func (x *OpenLineageDatasetDetailResource) String() string {
 func (*OpenLineageDatasetDetailResource) ProtoMessage() {}
 
 func (x *OpenLineageDatasetDetailResource) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[7]
+	mi := &file_v1_openlineage_service_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1116,7 +1195,7 @@ func (x *OpenLineageDatasetDetailResource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenLineageDatasetDetailResource.ProtoReflect.Descriptor instead.
 func (*OpenLineageDatasetDetailResource) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{7}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *OpenLineageDatasetDetailResource) GetDataset() *OpenLineageDatasetResource {
@@ -1165,7 +1244,7 @@ type ListOpenLineageTasksRequest struct {
 
 func (x *ListOpenLineageTasksRequest) Reset() {
 	*x = ListOpenLineageTasksRequest{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[8]
+	mi := &file_v1_openlineage_service_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1177,7 +1256,7 @@ func (x *ListOpenLineageTasksRequest) String() string {
 func (*ListOpenLineageTasksRequest) ProtoMessage() {}
 
 func (x *ListOpenLineageTasksRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[8]
+	mi := &file_v1_openlineage_service_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1190,7 +1269,7 @@ func (x *ListOpenLineageTasksRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOpenLineageTasksRequest.ProtoReflect.Descriptor instead.
 func (*ListOpenLineageTasksRequest) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{8}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ListOpenLineageTasksRequest) GetPageSize() int32 {
@@ -1259,7 +1338,7 @@ type ListOpenLineageDatasetsRequest struct {
 
 func (x *ListOpenLineageDatasetsRequest) Reset() {
 	*x = ListOpenLineageDatasetsRequest{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[9]
+	mi := &file_v1_openlineage_service_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1271,7 +1350,7 @@ func (x *ListOpenLineageDatasetsRequest) String() string {
 func (*ListOpenLineageDatasetsRequest) ProtoMessage() {}
 
 func (x *ListOpenLineageDatasetsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[9]
+	mi := &file_v1_openlineage_service_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1284,7 +1363,7 @@ func (x *ListOpenLineageDatasetsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOpenLineageDatasetsRequest.ProtoReflect.Descriptor instead.
 func (*ListOpenLineageDatasetsRequest) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{9}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ListOpenLineageDatasetsRequest) GetPageSize() int32 {
@@ -1352,7 +1431,7 @@ type GetOpenLineageDatasetRequest struct {
 
 func (x *GetOpenLineageDatasetRequest) Reset() {
 	*x = GetOpenLineageDatasetRequest{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[10]
+	mi := &file_v1_openlineage_service_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1364,7 +1443,7 @@ func (x *GetOpenLineageDatasetRequest) String() string {
 func (*GetOpenLineageDatasetRequest) ProtoMessage() {}
 
 func (x *GetOpenLineageDatasetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[10]
+	mi := &file_v1_openlineage_service_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1377,7 +1456,7 @@ func (x *GetOpenLineageDatasetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetOpenLineageDatasetRequest.ProtoReflect.Descriptor instead.
 func (*GetOpenLineageDatasetRequest) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{10}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *GetOpenLineageDatasetRequest) GetGuid() string {
@@ -1397,7 +1476,7 @@ type ListOpenLineageTasksResponse struct {
 
 func (x *ListOpenLineageTasksResponse) Reset() {
 	*x = ListOpenLineageTasksResponse{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[11]
+	mi := &file_v1_openlineage_service_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1409,7 +1488,7 @@ func (x *ListOpenLineageTasksResponse) String() string {
 func (*ListOpenLineageTasksResponse) ProtoMessage() {}
 
 func (x *ListOpenLineageTasksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[11]
+	mi := &file_v1_openlineage_service_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1422,7 +1501,7 @@ func (x *ListOpenLineageTasksResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOpenLineageTasksResponse.ProtoReflect.Descriptor instead.
 func (*ListOpenLineageTasksResponse) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{11}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ListOpenLineageTasksResponse) GetTasks() []*OpenLineageTask {
@@ -1449,7 +1528,7 @@ type ListOpenLineageDatasetsResponse struct {
 
 func (x *ListOpenLineageDatasetsResponse) Reset() {
 	*x = ListOpenLineageDatasetsResponse{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[12]
+	mi := &file_v1_openlineage_service_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1461,7 +1540,7 @@ func (x *ListOpenLineageDatasetsResponse) String() string {
 func (*ListOpenLineageDatasetsResponse) ProtoMessage() {}
 
 func (x *ListOpenLineageDatasetsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[12]
+	mi := &file_v1_openlineage_service_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1474,7 +1553,7 @@ func (x *ListOpenLineageDatasetsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOpenLineageDatasetsResponse.ProtoReflect.Descriptor instead.
 func (*ListOpenLineageDatasetsResponse) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{12}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ListOpenLineageDatasetsResponse) GetDatasets() []*OpenLineageDatasetResource {
@@ -1502,7 +1581,7 @@ type GetOpenLineageTaskRequest struct {
 
 func (x *GetOpenLineageTaskRequest) Reset() {
 	*x = GetOpenLineageTaskRequest{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[13]
+	mi := &file_v1_openlineage_service_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1514,7 +1593,7 @@ func (x *GetOpenLineageTaskRequest) String() string {
 func (*GetOpenLineageTaskRequest) ProtoMessage() {}
 
 func (x *GetOpenLineageTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[13]
+	mi := &file_v1_openlineage_service_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1527,7 +1606,7 @@ func (x *GetOpenLineageTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetOpenLineageTaskRequest.ProtoReflect.Descriptor instead.
 func (*GetOpenLineageTaskRequest) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{13}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *GetOpenLineageTaskRequest) GetName() string {
@@ -1557,7 +1636,7 @@ type ListOpenLineageRunsRequest struct {
 
 func (x *ListOpenLineageRunsRequest) Reset() {
 	*x = ListOpenLineageRunsRequest{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[14]
+	mi := &file_v1_openlineage_service_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1569,7 +1648,7 @@ func (x *ListOpenLineageRunsRequest) String() string {
 func (*ListOpenLineageRunsRequest) ProtoMessage() {}
 
 func (x *ListOpenLineageRunsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[14]
+	mi := &file_v1_openlineage_service_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1582,7 +1661,7 @@ func (x *ListOpenLineageRunsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOpenLineageRunsRequest.ProtoReflect.Descriptor instead.
 func (*ListOpenLineageRunsRequest) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{14}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ListOpenLineageRunsRequest) GetPageSize() int32 {
@@ -1658,7 +1737,7 @@ type ListOpenLineageRunsResponse struct {
 
 func (x *ListOpenLineageRunsResponse) Reset() {
 	*x = ListOpenLineageRunsResponse{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[15]
+	mi := &file_v1_openlineage_service_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1670,7 +1749,7 @@ func (x *ListOpenLineageRunsResponse) String() string {
 func (*ListOpenLineageRunsResponse) ProtoMessage() {}
 
 func (x *ListOpenLineageRunsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[15]
+	mi := &file_v1_openlineage_service_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1683,7 +1762,7 @@ func (x *ListOpenLineageRunsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOpenLineageRunsResponse.ProtoReflect.Descriptor instead.
 func (*ListOpenLineageRunsResponse) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{15}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ListOpenLineageRunsResponse) GetRuns() []*OpenLineageRun {
@@ -1711,7 +1790,7 @@ type GetOpenLineageRunRequest struct {
 
 func (x *GetOpenLineageRunRequest) Reset() {
 	*x = GetOpenLineageRunRequest{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[16]
+	mi := &file_v1_openlineage_service_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1723,7 +1802,7 @@ func (x *GetOpenLineageRunRequest) String() string {
 func (*GetOpenLineageRunRequest) ProtoMessage() {}
 
 func (x *GetOpenLineageRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[16]
+	mi := &file_v1_openlineage_service_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1736,7 +1815,7 @@ func (x *GetOpenLineageRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetOpenLineageRunRequest.ProtoReflect.Descriptor instead.
 func (*GetOpenLineageRunRequest) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{16}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *GetOpenLineageRunRequest) GetName() string {
@@ -1754,7 +1833,7 @@ type ListOpenLineageFilterOptionsRequest struct {
 
 func (x *ListOpenLineageFilterOptionsRequest) Reset() {
 	*x = ListOpenLineageFilterOptionsRequest{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[17]
+	mi := &file_v1_openlineage_service_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1766,7 +1845,7 @@ func (x *ListOpenLineageFilterOptionsRequest) String() string {
 func (*ListOpenLineageFilterOptionsRequest) ProtoMessage() {}
 
 func (x *ListOpenLineageFilterOptionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[17]
+	mi := &file_v1_openlineage_service_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1779,7 +1858,7 @@ func (x *ListOpenLineageFilterOptionsRequest) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use ListOpenLineageFilterOptionsRequest.ProtoReflect.Descriptor instead.
 func (*ListOpenLineageFilterOptionsRequest) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{17}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{18}
 }
 
 // One filterable value and how many records carry it. Each list is ordered by
@@ -1795,7 +1874,7 @@ type OpenLineageFilterOption struct {
 
 func (x *OpenLineageFilterOption) Reset() {
 	*x = OpenLineageFilterOption{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[18]
+	mi := &file_v1_openlineage_service_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1807,7 +1886,7 @@ func (x *OpenLineageFilterOption) String() string {
 func (*OpenLineageFilterOption) ProtoMessage() {}
 
 func (x *OpenLineageFilterOption) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[18]
+	mi := &file_v1_openlineage_service_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1820,7 +1899,7 @@ func (x *OpenLineageFilterOption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenLineageFilterOption.ProtoReflect.Descriptor instead.
 func (*OpenLineageFilterOption) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{18}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *OpenLineageFilterOption) GetValue() string {
@@ -1862,7 +1941,7 @@ type ListOpenLineageFilterOptionsResponse struct {
 
 func (x *ListOpenLineageFilterOptionsResponse) Reset() {
 	*x = ListOpenLineageFilterOptionsResponse{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[19]
+	mi := &file_v1_openlineage_service_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1874,7 +1953,7 @@ func (x *ListOpenLineageFilterOptionsResponse) String() string {
 func (*ListOpenLineageFilterOptionsResponse) ProtoMessage() {}
 
 func (x *ListOpenLineageFilterOptionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[19]
+	mi := &file_v1_openlineage_service_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1887,7 +1966,7 @@ func (x *ListOpenLineageFilterOptionsResponse) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use ListOpenLineageFilterOptionsResponse.ProtoReflect.Descriptor instead.
 func (*ListOpenLineageFilterOptionsResponse) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{19}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ListOpenLineageFilterOptionsResponse) GetJobNamespaces() []*OpenLineageFilterOption {
@@ -1963,7 +2042,7 @@ type CreateNamespaceMappingRequest struct {
 
 func (x *CreateNamespaceMappingRequest) Reset() {
 	*x = CreateNamespaceMappingRequest{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[20]
+	mi := &file_v1_openlineage_service_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1975,7 +2054,7 @@ func (x *CreateNamespaceMappingRequest) String() string {
 func (*CreateNamespaceMappingRequest) ProtoMessage() {}
 
 func (x *CreateNamespaceMappingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[20]
+	mi := &file_v1_openlineage_service_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1988,7 +2067,7 @@ func (x *CreateNamespaceMappingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateNamespaceMappingRequest.ProtoReflect.Descriptor instead.
 func (*CreateNamespaceMappingRequest) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{20}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *CreateNamespaceMappingRequest) GetMapping() *NamespaceMapping {
@@ -2012,7 +2091,7 @@ type ListNamespaceMappingsRequest struct {
 
 func (x *ListNamespaceMappingsRequest) Reset() {
 	*x = ListNamespaceMappingsRequest{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[21]
+	mi := &file_v1_openlineage_service_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2024,7 +2103,7 @@ func (x *ListNamespaceMappingsRequest) String() string {
 func (*ListNamespaceMappingsRequest) ProtoMessage() {}
 
 func (x *ListNamespaceMappingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[21]
+	mi := &file_v1_openlineage_service_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2037,7 +2116,7 @@ func (x *ListNamespaceMappingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNamespaceMappingsRequest.ProtoReflect.Descriptor instead.
 func (*ListNamespaceMappingsRequest) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{21}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ListNamespaceMappingsRequest) GetPageSize() int32 {
@@ -2066,7 +2145,7 @@ type ListNamespaceMappingsResponse struct {
 
 func (x *ListNamespaceMappingsResponse) Reset() {
 	*x = ListNamespaceMappingsResponse{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[22]
+	mi := &file_v1_openlineage_service_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2078,7 +2157,7 @@ func (x *ListNamespaceMappingsResponse) String() string {
 func (*ListNamespaceMappingsResponse) ProtoMessage() {}
 
 func (x *ListNamespaceMappingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[22]
+	mi := &file_v1_openlineage_service_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2091,7 +2170,7 @@ func (x *ListNamespaceMappingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNamespaceMappingsResponse.ProtoReflect.Descriptor instead.
 func (*ListNamespaceMappingsResponse) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{22}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ListNamespaceMappingsResponse) GetMappings() []*NamespaceMapping {
@@ -2121,7 +2200,7 @@ type UpdateNamespaceMappingRequest struct {
 
 func (x *UpdateNamespaceMappingRequest) Reset() {
 	*x = UpdateNamespaceMappingRequest{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[23]
+	mi := &file_v1_openlineage_service_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2133,7 +2212,7 @@ func (x *UpdateNamespaceMappingRequest) String() string {
 func (*UpdateNamespaceMappingRequest) ProtoMessage() {}
 
 func (x *UpdateNamespaceMappingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[23]
+	mi := &file_v1_openlineage_service_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2146,7 +2225,7 @@ func (x *UpdateNamespaceMappingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateNamespaceMappingRequest.ProtoReflect.Descriptor instead.
 func (*UpdateNamespaceMappingRequest) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{23}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *UpdateNamespaceMappingRequest) GetMapping() *NamespaceMapping {
@@ -2174,7 +2253,7 @@ type DeleteNamespaceMappingRequest struct {
 
 func (x *DeleteNamespaceMappingRequest) Reset() {
 	*x = DeleteNamespaceMappingRequest{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[24]
+	mi := &file_v1_openlineage_service_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2186,7 +2265,7 @@ func (x *DeleteNamespaceMappingRequest) String() string {
 func (*DeleteNamespaceMappingRequest) ProtoMessage() {}
 
 func (x *DeleteNamespaceMappingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[24]
+	mi := &file_v1_openlineage_service_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2199,7 +2278,7 @@ func (x *DeleteNamespaceMappingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteNamespaceMappingRequest.ProtoReflect.Descriptor instead.
 func (*DeleteNamespaceMappingRequest) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{24}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *DeleteNamespaceMappingRequest) GetName() string {
@@ -2231,7 +2310,7 @@ type APIKey struct {
 
 func (x *APIKey) Reset() {
 	*x = APIKey{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[25]
+	mi := &file_v1_openlineage_service_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2243,7 +2322,7 @@ func (x *APIKey) String() string {
 func (*APIKey) ProtoMessage() {}
 
 func (x *APIKey) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[25]
+	mi := &file_v1_openlineage_service_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2256,7 +2335,7 @@ func (x *APIKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use APIKey.ProtoReflect.Descriptor instead.
 func (*APIKey) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{25}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *APIKey) GetName() string {
@@ -2327,7 +2406,7 @@ type CreateAPIKeyRequest struct {
 
 func (x *CreateAPIKeyRequest) Reset() {
 	*x = CreateAPIKeyRequest{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[26]
+	mi := &file_v1_openlineage_service_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2339,7 +2418,7 @@ func (x *CreateAPIKeyRequest) String() string {
 func (*CreateAPIKeyRequest) ProtoMessage() {}
 
 func (x *CreateAPIKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[26]
+	mi := &file_v1_openlineage_service_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2352,7 +2431,7 @@ func (x *CreateAPIKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateAPIKeyRequest.ProtoReflect.Descriptor instead.
 func (*CreateAPIKeyRequest) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{26}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *CreateAPIKeyRequest) GetDescription() string {
@@ -2380,7 +2459,7 @@ type CreateAPIKeyResponse struct {
 
 func (x *CreateAPIKeyResponse) Reset() {
 	*x = CreateAPIKeyResponse{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[27]
+	mi := &file_v1_openlineage_service_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2392,7 +2471,7 @@ func (x *CreateAPIKeyResponse) String() string {
 func (*CreateAPIKeyResponse) ProtoMessage() {}
 
 func (x *CreateAPIKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[27]
+	mi := &file_v1_openlineage_service_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2405,7 +2484,7 @@ func (x *CreateAPIKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateAPIKeyResponse.ProtoReflect.Descriptor instead.
 func (*CreateAPIKeyResponse) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{27}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *CreateAPIKeyResponse) GetKey() string {
@@ -2436,7 +2515,7 @@ type ListAPIKeysRequest struct {
 
 func (x *ListAPIKeysRequest) Reset() {
 	*x = ListAPIKeysRequest{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[28]
+	mi := &file_v1_openlineage_service_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2448,7 +2527,7 @@ func (x *ListAPIKeysRequest) String() string {
 func (*ListAPIKeysRequest) ProtoMessage() {}
 
 func (x *ListAPIKeysRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[28]
+	mi := &file_v1_openlineage_service_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2461,7 +2540,7 @@ func (x *ListAPIKeysRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAPIKeysRequest.ProtoReflect.Descriptor instead.
 func (*ListAPIKeysRequest) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{28}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ListAPIKeysRequest) GetPageSize() int32 {
@@ -2490,7 +2569,7 @@ type ListAPIKeysResponse struct {
 
 func (x *ListAPIKeysResponse) Reset() {
 	*x = ListAPIKeysResponse{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[29]
+	mi := &file_v1_openlineage_service_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2502,7 +2581,7 @@ func (x *ListAPIKeysResponse) String() string {
 func (*ListAPIKeysResponse) ProtoMessage() {}
 
 func (x *ListAPIKeysResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[29]
+	mi := &file_v1_openlineage_service_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2515,7 +2594,7 @@ func (x *ListAPIKeysResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAPIKeysResponse.ProtoReflect.Descriptor instead.
 func (*ListAPIKeysResponse) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{29}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ListAPIKeysResponse) GetApiKeys() []*APIKey {
@@ -2543,7 +2622,7 @@ type RevokeAPIKeyRequest struct {
 
 func (x *RevokeAPIKeyRequest) Reset() {
 	*x = RevokeAPIKeyRequest{}
-	mi := &file_v1_openlineage_service_proto_msgTypes[30]
+	mi := &file_v1_openlineage_service_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2555,7 +2634,7 @@ func (x *RevokeAPIKeyRequest) String() string {
 func (*RevokeAPIKeyRequest) ProtoMessage() {}
 
 func (x *RevokeAPIKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_openlineage_service_proto_msgTypes[30]
+	mi := &file_v1_openlineage_service_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2568,7 +2647,7 @@ func (x *RevokeAPIKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeAPIKeyRequest.ProtoReflect.Descriptor instead.
 func (*RevokeAPIKeyRequest) Descriptor() ([]byte, []int) {
-	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{30}
+	return file_v1_openlineage_service_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *RevokeAPIKeyRequest) GetName() string {
@@ -2629,7 +2708,7 @@ const file_v1_openlineage_service_proto_rawDesc = "" +
 	"rawPayload\x12&\n" +
 	"\x0fairflow_dag_url\x18\x1a \x01(\tR\rairflowDagUrl\x12-\n" +
 	"\x13airflow_run_log_url\x18\x1b \x01(\tR\x10airflowRunLogUrl:7\xeaA4\n" +
-	"\x1ametaxisdata/OpenLineageRun\x12\x16openlineage/runs/{run}\"\xbc\a\n" +
+	"\x1ametaxisdata/OpenLineageRun\x12\x16openlineage/runs/{run}\"\xdc\b\n" +
 	"\x0fOpenLineageTask\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04guid\x18\x02 \x01(\tR\x04guid\x12#\n" +
@@ -2655,8 +2734,14 @@ const file_v1_openlineage_service_proto_rawDesc = "" +
 	"\n" +
 	"updated_at\x18\x14 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12&\n" +
 	"\x0fairflow_dag_url\x18\x15 \x01(\tR\rairflowDagUrl\x12*\n" +
-	"\x11latest_event_type\x18\x16 \x01(\tR\x0flatestEventType::\xeaA7\n" +
-	"\x1bmetaxisdata/OpenLineageTask\x12\x18openlineage/tasks/{task}\"\x95\x04\n" +
+	"\x11latest_event_type\x18\x16 \x01(\tR\x0flatestEventType\x12M\n" +
+	"\x0einput_datasets\x18\x17 \x03(\v2&.metaxisdata.v1.OpenLineageTaskDatasetR\rinputDatasets\x12O\n" +
+	"\x0foutput_datasets\x18\x18 \x03(\v2&.metaxisdata.v1.OpenLineageTaskDatasetR\x0eoutputDatasets::\xeaA7\n" +
+	"\x1bmetaxisdata/OpenLineageTask\x12\x18openlineage/tasks/{task}\"g\n" +
+	"\x16OpenLineageTaskDataset\x12\x1c\n" +
+	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
+	"\trun_count\x18\x03 \x01(\x05R\brunCount\"\x95\x04\n" +
 	"\x1aOpenLineageDatasetResource\x12\x12\n" +
 	"\x04guid\x18\x01 \x01(\tR\x04guid\x12\x1c\n" +
 	"\tnamespace\x18\x02 \x01(\tR\tnamespace\x12\x12\n" +
@@ -2856,114 +2941,117 @@ func file_v1_openlineage_service_proto_rawDescGZIP() []byte {
 }
 
 var file_v1_openlineage_service_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_v1_openlineage_service_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
+var file_v1_openlineage_service_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
 var file_v1_openlineage_service_proto_goTypes = []any{
 	(OpenLineageDatasetScope)(0),                 // 0: metaxisdata.v1.OpenLineageDatasetScope
 	(*NamespaceMapping)(nil),                     // 1: metaxisdata.v1.NamespaceMapping
 	(*OpenLineageRun)(nil),                       // 2: metaxisdata.v1.OpenLineageRun
 	(*OpenLineageTask)(nil),                      // 3: metaxisdata.v1.OpenLineageTask
-	(*OpenLineageDatasetResource)(nil),           // 4: metaxisdata.v1.OpenLineageDatasetResource
-	(*OpenLineageDatasetField)(nil),              // 5: metaxisdata.v1.OpenLineageDatasetField
-	(*OpenLineageDatasetJobResource)(nil),        // 6: metaxisdata.v1.OpenLineageDatasetJobResource
-	(*OpenLineageDatasetRunResource)(nil),        // 7: metaxisdata.v1.OpenLineageDatasetRunResource
-	(*OpenLineageDatasetDetailResource)(nil),     // 8: metaxisdata.v1.OpenLineageDatasetDetailResource
-	(*ListOpenLineageTasksRequest)(nil),          // 9: metaxisdata.v1.ListOpenLineageTasksRequest
-	(*ListOpenLineageDatasetsRequest)(nil),       // 10: metaxisdata.v1.ListOpenLineageDatasetsRequest
-	(*GetOpenLineageDatasetRequest)(nil),         // 11: metaxisdata.v1.GetOpenLineageDatasetRequest
-	(*ListOpenLineageTasksResponse)(nil),         // 12: metaxisdata.v1.ListOpenLineageTasksResponse
-	(*ListOpenLineageDatasetsResponse)(nil),      // 13: metaxisdata.v1.ListOpenLineageDatasetsResponse
-	(*GetOpenLineageTaskRequest)(nil),            // 14: metaxisdata.v1.GetOpenLineageTaskRequest
-	(*ListOpenLineageRunsRequest)(nil),           // 15: metaxisdata.v1.ListOpenLineageRunsRequest
-	(*ListOpenLineageRunsResponse)(nil),          // 16: metaxisdata.v1.ListOpenLineageRunsResponse
-	(*GetOpenLineageRunRequest)(nil),             // 17: metaxisdata.v1.GetOpenLineageRunRequest
-	(*ListOpenLineageFilterOptionsRequest)(nil),  // 18: metaxisdata.v1.ListOpenLineageFilterOptionsRequest
-	(*OpenLineageFilterOption)(nil),              // 19: metaxisdata.v1.OpenLineageFilterOption
-	(*ListOpenLineageFilterOptionsResponse)(nil), // 20: metaxisdata.v1.ListOpenLineageFilterOptionsResponse
-	(*CreateNamespaceMappingRequest)(nil),        // 21: metaxisdata.v1.CreateNamespaceMappingRequest
-	(*ListNamespaceMappingsRequest)(nil),         // 22: metaxisdata.v1.ListNamespaceMappingsRequest
-	(*ListNamespaceMappingsResponse)(nil),        // 23: metaxisdata.v1.ListNamespaceMappingsResponse
-	(*UpdateNamespaceMappingRequest)(nil),        // 24: metaxisdata.v1.UpdateNamespaceMappingRequest
-	(*DeleteNamespaceMappingRequest)(nil),        // 25: metaxisdata.v1.DeleteNamespaceMappingRequest
-	(*APIKey)(nil),                               // 26: metaxisdata.v1.APIKey
-	(*CreateAPIKeyRequest)(nil),                  // 27: metaxisdata.v1.CreateAPIKeyRequest
-	(*CreateAPIKeyResponse)(nil),                 // 28: metaxisdata.v1.CreateAPIKeyResponse
-	(*ListAPIKeysRequest)(nil),                   // 29: metaxisdata.v1.ListAPIKeysRequest
-	(*ListAPIKeysResponse)(nil),                  // 30: metaxisdata.v1.ListAPIKeysResponse
-	(*RevokeAPIKeyRequest)(nil),                  // 31: metaxisdata.v1.RevokeAPIKeyRequest
-	(*timestamppb.Timestamp)(nil),                // 32: google.protobuf.Timestamp
-	(MetaType)(0),                                // 33: metaxisdata.v1.MetaType
-	(*fieldmaskpb.FieldMask)(nil),                // 34: google.protobuf.FieldMask
-	(*emptypb.Empty)(nil),                        // 35: google.protobuf.Empty
+	(*OpenLineageTaskDataset)(nil),               // 4: metaxisdata.v1.OpenLineageTaskDataset
+	(*OpenLineageDatasetResource)(nil),           // 5: metaxisdata.v1.OpenLineageDatasetResource
+	(*OpenLineageDatasetField)(nil),              // 6: metaxisdata.v1.OpenLineageDatasetField
+	(*OpenLineageDatasetJobResource)(nil),        // 7: metaxisdata.v1.OpenLineageDatasetJobResource
+	(*OpenLineageDatasetRunResource)(nil),        // 8: metaxisdata.v1.OpenLineageDatasetRunResource
+	(*OpenLineageDatasetDetailResource)(nil),     // 9: metaxisdata.v1.OpenLineageDatasetDetailResource
+	(*ListOpenLineageTasksRequest)(nil),          // 10: metaxisdata.v1.ListOpenLineageTasksRequest
+	(*ListOpenLineageDatasetsRequest)(nil),       // 11: metaxisdata.v1.ListOpenLineageDatasetsRequest
+	(*GetOpenLineageDatasetRequest)(nil),         // 12: metaxisdata.v1.GetOpenLineageDatasetRequest
+	(*ListOpenLineageTasksResponse)(nil),         // 13: metaxisdata.v1.ListOpenLineageTasksResponse
+	(*ListOpenLineageDatasetsResponse)(nil),      // 14: metaxisdata.v1.ListOpenLineageDatasetsResponse
+	(*GetOpenLineageTaskRequest)(nil),            // 15: metaxisdata.v1.GetOpenLineageTaskRequest
+	(*ListOpenLineageRunsRequest)(nil),           // 16: metaxisdata.v1.ListOpenLineageRunsRequest
+	(*ListOpenLineageRunsResponse)(nil),          // 17: metaxisdata.v1.ListOpenLineageRunsResponse
+	(*GetOpenLineageRunRequest)(nil),             // 18: metaxisdata.v1.GetOpenLineageRunRequest
+	(*ListOpenLineageFilterOptionsRequest)(nil),  // 19: metaxisdata.v1.ListOpenLineageFilterOptionsRequest
+	(*OpenLineageFilterOption)(nil),              // 20: metaxisdata.v1.OpenLineageFilterOption
+	(*ListOpenLineageFilterOptionsResponse)(nil), // 21: metaxisdata.v1.ListOpenLineageFilterOptionsResponse
+	(*CreateNamespaceMappingRequest)(nil),        // 22: metaxisdata.v1.CreateNamespaceMappingRequest
+	(*ListNamespaceMappingsRequest)(nil),         // 23: metaxisdata.v1.ListNamespaceMappingsRequest
+	(*ListNamespaceMappingsResponse)(nil),        // 24: metaxisdata.v1.ListNamespaceMappingsResponse
+	(*UpdateNamespaceMappingRequest)(nil),        // 25: metaxisdata.v1.UpdateNamespaceMappingRequest
+	(*DeleteNamespaceMappingRequest)(nil),        // 26: metaxisdata.v1.DeleteNamespaceMappingRequest
+	(*APIKey)(nil),                               // 27: metaxisdata.v1.APIKey
+	(*CreateAPIKeyRequest)(nil),                  // 28: metaxisdata.v1.CreateAPIKeyRequest
+	(*CreateAPIKeyResponse)(nil),                 // 29: metaxisdata.v1.CreateAPIKeyResponse
+	(*ListAPIKeysRequest)(nil),                   // 30: metaxisdata.v1.ListAPIKeysRequest
+	(*ListAPIKeysResponse)(nil),                  // 31: metaxisdata.v1.ListAPIKeysResponse
+	(*RevokeAPIKeyRequest)(nil),                  // 32: metaxisdata.v1.RevokeAPIKeyRequest
+	(*timestamppb.Timestamp)(nil),                // 33: google.protobuf.Timestamp
+	(MetaType)(0),                                // 34: metaxisdata.v1.MetaType
+	(*fieldmaskpb.FieldMask)(nil),                // 35: google.protobuf.FieldMask
+	(*emptypb.Empty)(nil),                        // 36: google.protobuf.Empty
 }
 var file_v1_openlineage_service_proto_depIdxs = []int32{
-	32, // 0: metaxisdata.v1.NamespaceMapping.created_at:type_name -> google.protobuf.Timestamp
-	32, // 1: metaxisdata.v1.NamespaceMapping.updated_at:type_name -> google.protobuf.Timestamp
-	32, // 2: metaxisdata.v1.OpenLineageRun.event_time:type_name -> google.protobuf.Timestamp
-	32, // 3: metaxisdata.v1.OpenLineageRun.created_at:type_name -> google.protobuf.Timestamp
-	32, // 4: metaxisdata.v1.OpenLineageRun.updated_at:type_name -> google.protobuf.Timestamp
-	32, // 5: metaxisdata.v1.OpenLineageTask.latest_event_time:type_name -> google.protobuf.Timestamp
-	32, // 6: metaxisdata.v1.OpenLineageTask.created_at:type_name -> google.protobuf.Timestamp
-	32, // 7: metaxisdata.v1.OpenLineageTask.updated_at:type_name -> google.protobuf.Timestamp
-	33, // 8: metaxisdata.v1.OpenLineageDatasetResource.resolved_meta_type:type_name -> metaxisdata.v1.MetaType
-	32, // 9: metaxisdata.v1.OpenLineageDatasetResource.last_seen:type_name -> google.protobuf.Timestamp
-	32, // 10: metaxisdata.v1.OpenLineageDatasetJobResource.last_seen:type_name -> google.protobuf.Timestamp
-	32, // 11: metaxisdata.v1.OpenLineageDatasetRunResource.event_time:type_name -> google.protobuf.Timestamp
-	4,  // 12: metaxisdata.v1.OpenLineageDatasetDetailResource.dataset:type_name -> metaxisdata.v1.OpenLineageDatasetResource
-	5,  // 13: metaxisdata.v1.OpenLineageDatasetDetailResource.schema_fields:type_name -> metaxisdata.v1.OpenLineageDatasetField
-	6,  // 14: metaxisdata.v1.OpenLineageDatasetDetailResource.related_jobs:type_name -> metaxisdata.v1.OpenLineageDatasetJobResource
-	7,  // 15: metaxisdata.v1.OpenLineageDatasetDetailResource.recent_runs:type_name -> metaxisdata.v1.OpenLineageDatasetRunResource
-	0,  // 16: metaxisdata.v1.ListOpenLineageDatasetsRequest.dataset_scope:type_name -> metaxisdata.v1.OpenLineageDatasetScope
-	3,  // 17: metaxisdata.v1.ListOpenLineageTasksResponse.tasks:type_name -> metaxisdata.v1.OpenLineageTask
-	4,  // 18: metaxisdata.v1.ListOpenLineageDatasetsResponse.datasets:type_name -> metaxisdata.v1.OpenLineageDatasetResource
-	2,  // 19: metaxisdata.v1.ListOpenLineageRunsResponse.runs:type_name -> metaxisdata.v1.OpenLineageRun
-	19, // 20: metaxisdata.v1.ListOpenLineageFilterOptionsResponse.job_namespaces:type_name -> metaxisdata.v1.OpenLineageFilterOption
-	19, // 21: metaxisdata.v1.ListOpenLineageFilterOptionsResponse.job_types:type_name -> metaxisdata.v1.OpenLineageFilterOption
-	19, // 22: metaxisdata.v1.ListOpenLineageFilterOptionsResponse.event_types:type_name -> metaxisdata.v1.OpenLineageFilterOption
-	19, // 23: metaxisdata.v1.ListOpenLineageFilterOptionsResponse.dataset_namespaces:type_name -> metaxisdata.v1.OpenLineageFilterOption
-	19, // 24: metaxisdata.v1.ListOpenLineageFilterOptionsResponse.integrations:type_name -> metaxisdata.v1.OpenLineageFilterOption
-	19, // 25: metaxisdata.v1.ListOpenLineageFilterOptionsResponse.sources:type_name -> metaxisdata.v1.OpenLineageFilterOption
-	1,  // 26: metaxisdata.v1.CreateNamespaceMappingRequest.mapping:type_name -> metaxisdata.v1.NamespaceMapping
-	1,  // 27: metaxisdata.v1.ListNamespaceMappingsResponse.mappings:type_name -> metaxisdata.v1.NamespaceMapping
-	1,  // 28: metaxisdata.v1.UpdateNamespaceMappingRequest.mapping:type_name -> metaxisdata.v1.NamespaceMapping
-	34, // 29: metaxisdata.v1.UpdateNamespaceMappingRequest.update_mask:type_name -> google.protobuf.FieldMask
-	32, // 30: metaxisdata.v1.APIKey.created_at:type_name -> google.protobuf.Timestamp
-	32, // 31: metaxisdata.v1.APIKey.last_used_at:type_name -> google.protobuf.Timestamp
-	32, // 32: metaxisdata.v1.APIKey.revoked_at:type_name -> google.protobuf.Timestamp
-	26, // 33: metaxisdata.v1.CreateAPIKeyResponse.api_key:type_name -> metaxisdata.v1.APIKey
-	26, // 34: metaxisdata.v1.ListAPIKeysResponse.api_keys:type_name -> metaxisdata.v1.APIKey
-	9,  // 35: metaxisdata.v1.OpenLineageService.ListOpenLineageTasks:input_type -> metaxisdata.v1.ListOpenLineageTasksRequest
-	10, // 36: metaxisdata.v1.OpenLineageService.ListOpenLineageDatasets:input_type -> metaxisdata.v1.ListOpenLineageDatasetsRequest
-	11, // 37: metaxisdata.v1.OpenLineageService.GetOpenLineageDataset:input_type -> metaxisdata.v1.GetOpenLineageDatasetRequest
-	14, // 38: metaxisdata.v1.OpenLineageService.GetOpenLineageTask:input_type -> metaxisdata.v1.GetOpenLineageTaskRequest
-	15, // 39: metaxisdata.v1.OpenLineageService.ListOpenLineageRuns:input_type -> metaxisdata.v1.ListOpenLineageRunsRequest
-	17, // 40: metaxisdata.v1.OpenLineageService.GetOpenLineageRun:input_type -> metaxisdata.v1.GetOpenLineageRunRequest
-	18, // 41: metaxisdata.v1.OpenLineageService.ListOpenLineageFilterOptions:input_type -> metaxisdata.v1.ListOpenLineageFilterOptionsRequest
-	21, // 42: metaxisdata.v1.OpenLineageService.CreateNamespaceMapping:input_type -> metaxisdata.v1.CreateNamespaceMappingRequest
-	22, // 43: metaxisdata.v1.OpenLineageService.ListNamespaceMappings:input_type -> metaxisdata.v1.ListNamespaceMappingsRequest
-	24, // 44: metaxisdata.v1.OpenLineageService.UpdateNamespaceMapping:input_type -> metaxisdata.v1.UpdateNamespaceMappingRequest
-	25, // 45: metaxisdata.v1.OpenLineageService.DeleteNamespaceMapping:input_type -> metaxisdata.v1.DeleteNamespaceMappingRequest
-	27, // 46: metaxisdata.v1.OpenLineageService.CreateAPIKey:input_type -> metaxisdata.v1.CreateAPIKeyRequest
-	29, // 47: metaxisdata.v1.OpenLineageService.ListAPIKeys:input_type -> metaxisdata.v1.ListAPIKeysRequest
-	31, // 48: metaxisdata.v1.OpenLineageService.RevokeAPIKey:input_type -> metaxisdata.v1.RevokeAPIKeyRequest
-	12, // 49: metaxisdata.v1.OpenLineageService.ListOpenLineageTasks:output_type -> metaxisdata.v1.ListOpenLineageTasksResponse
-	13, // 50: metaxisdata.v1.OpenLineageService.ListOpenLineageDatasets:output_type -> metaxisdata.v1.ListOpenLineageDatasetsResponse
-	8,  // 51: metaxisdata.v1.OpenLineageService.GetOpenLineageDataset:output_type -> metaxisdata.v1.OpenLineageDatasetDetailResource
-	3,  // 52: metaxisdata.v1.OpenLineageService.GetOpenLineageTask:output_type -> metaxisdata.v1.OpenLineageTask
-	16, // 53: metaxisdata.v1.OpenLineageService.ListOpenLineageRuns:output_type -> metaxisdata.v1.ListOpenLineageRunsResponse
-	2,  // 54: metaxisdata.v1.OpenLineageService.GetOpenLineageRun:output_type -> metaxisdata.v1.OpenLineageRun
-	20, // 55: metaxisdata.v1.OpenLineageService.ListOpenLineageFilterOptions:output_type -> metaxisdata.v1.ListOpenLineageFilterOptionsResponse
-	1,  // 56: metaxisdata.v1.OpenLineageService.CreateNamespaceMapping:output_type -> metaxisdata.v1.NamespaceMapping
-	23, // 57: metaxisdata.v1.OpenLineageService.ListNamespaceMappings:output_type -> metaxisdata.v1.ListNamespaceMappingsResponse
-	1,  // 58: metaxisdata.v1.OpenLineageService.UpdateNamespaceMapping:output_type -> metaxisdata.v1.NamespaceMapping
-	35, // 59: metaxisdata.v1.OpenLineageService.DeleteNamespaceMapping:output_type -> google.protobuf.Empty
-	28, // 60: metaxisdata.v1.OpenLineageService.CreateAPIKey:output_type -> metaxisdata.v1.CreateAPIKeyResponse
-	30, // 61: metaxisdata.v1.OpenLineageService.ListAPIKeys:output_type -> metaxisdata.v1.ListAPIKeysResponse
-	35, // 62: metaxisdata.v1.OpenLineageService.RevokeAPIKey:output_type -> google.protobuf.Empty
-	49, // [49:63] is the sub-list for method output_type
-	35, // [35:49] is the sub-list for method input_type
-	35, // [35:35] is the sub-list for extension type_name
-	35, // [35:35] is the sub-list for extension extendee
-	0,  // [0:35] is the sub-list for field type_name
+	33, // 0: metaxisdata.v1.NamespaceMapping.created_at:type_name -> google.protobuf.Timestamp
+	33, // 1: metaxisdata.v1.NamespaceMapping.updated_at:type_name -> google.protobuf.Timestamp
+	33, // 2: metaxisdata.v1.OpenLineageRun.event_time:type_name -> google.protobuf.Timestamp
+	33, // 3: metaxisdata.v1.OpenLineageRun.created_at:type_name -> google.protobuf.Timestamp
+	33, // 4: metaxisdata.v1.OpenLineageRun.updated_at:type_name -> google.protobuf.Timestamp
+	33, // 5: metaxisdata.v1.OpenLineageTask.latest_event_time:type_name -> google.protobuf.Timestamp
+	33, // 6: metaxisdata.v1.OpenLineageTask.created_at:type_name -> google.protobuf.Timestamp
+	33, // 7: metaxisdata.v1.OpenLineageTask.updated_at:type_name -> google.protobuf.Timestamp
+	4,  // 8: metaxisdata.v1.OpenLineageTask.input_datasets:type_name -> metaxisdata.v1.OpenLineageTaskDataset
+	4,  // 9: metaxisdata.v1.OpenLineageTask.output_datasets:type_name -> metaxisdata.v1.OpenLineageTaskDataset
+	34, // 10: metaxisdata.v1.OpenLineageDatasetResource.resolved_meta_type:type_name -> metaxisdata.v1.MetaType
+	33, // 11: metaxisdata.v1.OpenLineageDatasetResource.last_seen:type_name -> google.protobuf.Timestamp
+	33, // 12: metaxisdata.v1.OpenLineageDatasetJobResource.last_seen:type_name -> google.protobuf.Timestamp
+	33, // 13: metaxisdata.v1.OpenLineageDatasetRunResource.event_time:type_name -> google.protobuf.Timestamp
+	5,  // 14: metaxisdata.v1.OpenLineageDatasetDetailResource.dataset:type_name -> metaxisdata.v1.OpenLineageDatasetResource
+	6,  // 15: metaxisdata.v1.OpenLineageDatasetDetailResource.schema_fields:type_name -> metaxisdata.v1.OpenLineageDatasetField
+	7,  // 16: metaxisdata.v1.OpenLineageDatasetDetailResource.related_jobs:type_name -> metaxisdata.v1.OpenLineageDatasetJobResource
+	8,  // 17: metaxisdata.v1.OpenLineageDatasetDetailResource.recent_runs:type_name -> metaxisdata.v1.OpenLineageDatasetRunResource
+	0,  // 18: metaxisdata.v1.ListOpenLineageDatasetsRequest.dataset_scope:type_name -> metaxisdata.v1.OpenLineageDatasetScope
+	3,  // 19: metaxisdata.v1.ListOpenLineageTasksResponse.tasks:type_name -> metaxisdata.v1.OpenLineageTask
+	5,  // 20: metaxisdata.v1.ListOpenLineageDatasetsResponse.datasets:type_name -> metaxisdata.v1.OpenLineageDatasetResource
+	2,  // 21: metaxisdata.v1.ListOpenLineageRunsResponse.runs:type_name -> metaxisdata.v1.OpenLineageRun
+	20, // 22: metaxisdata.v1.ListOpenLineageFilterOptionsResponse.job_namespaces:type_name -> metaxisdata.v1.OpenLineageFilterOption
+	20, // 23: metaxisdata.v1.ListOpenLineageFilterOptionsResponse.job_types:type_name -> metaxisdata.v1.OpenLineageFilterOption
+	20, // 24: metaxisdata.v1.ListOpenLineageFilterOptionsResponse.event_types:type_name -> metaxisdata.v1.OpenLineageFilterOption
+	20, // 25: metaxisdata.v1.ListOpenLineageFilterOptionsResponse.dataset_namespaces:type_name -> metaxisdata.v1.OpenLineageFilterOption
+	20, // 26: metaxisdata.v1.ListOpenLineageFilterOptionsResponse.integrations:type_name -> metaxisdata.v1.OpenLineageFilterOption
+	20, // 27: metaxisdata.v1.ListOpenLineageFilterOptionsResponse.sources:type_name -> metaxisdata.v1.OpenLineageFilterOption
+	1,  // 28: metaxisdata.v1.CreateNamespaceMappingRequest.mapping:type_name -> metaxisdata.v1.NamespaceMapping
+	1,  // 29: metaxisdata.v1.ListNamespaceMappingsResponse.mappings:type_name -> metaxisdata.v1.NamespaceMapping
+	1,  // 30: metaxisdata.v1.UpdateNamespaceMappingRequest.mapping:type_name -> metaxisdata.v1.NamespaceMapping
+	35, // 31: metaxisdata.v1.UpdateNamespaceMappingRequest.update_mask:type_name -> google.protobuf.FieldMask
+	33, // 32: metaxisdata.v1.APIKey.created_at:type_name -> google.protobuf.Timestamp
+	33, // 33: metaxisdata.v1.APIKey.last_used_at:type_name -> google.protobuf.Timestamp
+	33, // 34: metaxisdata.v1.APIKey.revoked_at:type_name -> google.protobuf.Timestamp
+	27, // 35: metaxisdata.v1.CreateAPIKeyResponse.api_key:type_name -> metaxisdata.v1.APIKey
+	27, // 36: metaxisdata.v1.ListAPIKeysResponse.api_keys:type_name -> metaxisdata.v1.APIKey
+	10, // 37: metaxisdata.v1.OpenLineageService.ListOpenLineageTasks:input_type -> metaxisdata.v1.ListOpenLineageTasksRequest
+	11, // 38: metaxisdata.v1.OpenLineageService.ListOpenLineageDatasets:input_type -> metaxisdata.v1.ListOpenLineageDatasetsRequest
+	12, // 39: metaxisdata.v1.OpenLineageService.GetOpenLineageDataset:input_type -> metaxisdata.v1.GetOpenLineageDatasetRequest
+	15, // 40: metaxisdata.v1.OpenLineageService.GetOpenLineageTask:input_type -> metaxisdata.v1.GetOpenLineageTaskRequest
+	16, // 41: metaxisdata.v1.OpenLineageService.ListOpenLineageRuns:input_type -> metaxisdata.v1.ListOpenLineageRunsRequest
+	18, // 42: metaxisdata.v1.OpenLineageService.GetOpenLineageRun:input_type -> metaxisdata.v1.GetOpenLineageRunRequest
+	19, // 43: metaxisdata.v1.OpenLineageService.ListOpenLineageFilterOptions:input_type -> metaxisdata.v1.ListOpenLineageFilterOptionsRequest
+	22, // 44: metaxisdata.v1.OpenLineageService.CreateNamespaceMapping:input_type -> metaxisdata.v1.CreateNamespaceMappingRequest
+	23, // 45: metaxisdata.v1.OpenLineageService.ListNamespaceMappings:input_type -> metaxisdata.v1.ListNamespaceMappingsRequest
+	25, // 46: metaxisdata.v1.OpenLineageService.UpdateNamespaceMapping:input_type -> metaxisdata.v1.UpdateNamespaceMappingRequest
+	26, // 47: metaxisdata.v1.OpenLineageService.DeleteNamespaceMapping:input_type -> metaxisdata.v1.DeleteNamespaceMappingRequest
+	28, // 48: metaxisdata.v1.OpenLineageService.CreateAPIKey:input_type -> metaxisdata.v1.CreateAPIKeyRequest
+	30, // 49: metaxisdata.v1.OpenLineageService.ListAPIKeys:input_type -> metaxisdata.v1.ListAPIKeysRequest
+	32, // 50: metaxisdata.v1.OpenLineageService.RevokeAPIKey:input_type -> metaxisdata.v1.RevokeAPIKeyRequest
+	13, // 51: metaxisdata.v1.OpenLineageService.ListOpenLineageTasks:output_type -> metaxisdata.v1.ListOpenLineageTasksResponse
+	14, // 52: metaxisdata.v1.OpenLineageService.ListOpenLineageDatasets:output_type -> metaxisdata.v1.ListOpenLineageDatasetsResponse
+	9,  // 53: metaxisdata.v1.OpenLineageService.GetOpenLineageDataset:output_type -> metaxisdata.v1.OpenLineageDatasetDetailResource
+	3,  // 54: metaxisdata.v1.OpenLineageService.GetOpenLineageTask:output_type -> metaxisdata.v1.OpenLineageTask
+	17, // 55: metaxisdata.v1.OpenLineageService.ListOpenLineageRuns:output_type -> metaxisdata.v1.ListOpenLineageRunsResponse
+	2,  // 56: metaxisdata.v1.OpenLineageService.GetOpenLineageRun:output_type -> metaxisdata.v1.OpenLineageRun
+	21, // 57: metaxisdata.v1.OpenLineageService.ListOpenLineageFilterOptions:output_type -> metaxisdata.v1.ListOpenLineageFilterOptionsResponse
+	1,  // 58: metaxisdata.v1.OpenLineageService.CreateNamespaceMapping:output_type -> metaxisdata.v1.NamespaceMapping
+	24, // 59: metaxisdata.v1.OpenLineageService.ListNamespaceMappings:output_type -> metaxisdata.v1.ListNamespaceMappingsResponse
+	1,  // 60: metaxisdata.v1.OpenLineageService.UpdateNamespaceMapping:output_type -> metaxisdata.v1.NamespaceMapping
+	36, // 61: metaxisdata.v1.OpenLineageService.DeleteNamespaceMapping:output_type -> google.protobuf.Empty
+	29, // 62: metaxisdata.v1.OpenLineageService.CreateAPIKey:output_type -> metaxisdata.v1.CreateAPIKeyResponse
+	31, // 63: metaxisdata.v1.OpenLineageService.ListAPIKeys:output_type -> metaxisdata.v1.ListAPIKeysResponse
+	36, // 64: metaxisdata.v1.OpenLineageService.RevokeAPIKey:output_type -> google.protobuf.Empty
+	51, // [51:65] is the sub-list for method output_type
+	37, // [37:51] is the sub-list for method input_type
+	37, // [37:37] is the sub-list for extension type_name
+	37, // [37:37] is the sub-list for extension extendee
+	0,  // [0:37] is the sub-list for field type_name
 }
 
 func init() { file_v1_openlineage_service_proto_init() }
@@ -2979,7 +3067,7 @@ func file_v1_openlineage_service_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_openlineage_service_proto_rawDesc), len(file_v1_openlineage_service_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   31,
+			NumMessages:   32,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

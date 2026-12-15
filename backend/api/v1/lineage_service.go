@@ -80,7 +80,13 @@ func (s *LineageService) GetLineage(ctx context.Context, req *connect.Request[v1
 	probe := offset.limit + 1
 	hasMore := false
 
-	if shouldIncludeSource(req.Msg.GetLineageType()) {
+	if openlineage.IsJobGUID(req.Msg.Guid) {
+		source, target, err := s.openLineageJobRelations(ctx, req.Msg.Guid, shouldIncludeSource(req.Msg.GetLineageType()), shouldIncludeTarget(req.Msg.GetLineageType()))
+		if err != nil {
+			return nil, err
+		}
+		response.RelationsSource, response.RelationsTarget, hasMore = openLineageJobLineagePage(source, target, offset)
+	} else if shouldIncludeSource(req.Msg.GetLineageType()) {
 		find := &store.FindColumnLineageMessage{
 			TargetGUID: &req.Msg.Guid,
 			Limit:      &probe,
@@ -99,7 +105,7 @@ func (s *LineageService) GetLineage(ctx context.Context, req *connect.Request[v1
 		}
 	}
 
-	if shouldIncludeTarget(req.Msg.GetLineageType()) {
+	if !openlineage.IsJobGUID(req.Msg.Guid) && shouldIncludeTarget(req.Msg.GetLineageType()) {
 		find := &store.FindColumnLineageMessage{
 			SourceGUID: &req.Msg.Guid,
 			Limit:      &probe,
@@ -156,6 +162,16 @@ func (s *LineageService) GetLineageCounts(ctx context.Context, req *connect.Requ
 	counts, err := s.store.CountColumnLineageByGUID(ctx, guids)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to count lineage"))
+	}
+	for _, guid := range guids {
+		if !openlineage.IsJobGUID(guid) {
+			continue
+		}
+		count, err := s.openLineageJobCounts(ctx, guid)
+		if err != nil {
+			return nil, err
+		}
+		counts[guid] = count
 	}
 
 	return connect.NewResponse(&v1pb.GetLineageCountsResponse{

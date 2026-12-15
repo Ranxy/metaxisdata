@@ -192,6 +192,17 @@ message OpenLineageTask {
   google.protobuf.Timestamp updated_at = 20;
   string airflow_dag_url = 21;
   string latest_event_type = 22;
+  // The input and output datasets the job's runs referenced, aggregated across
+  // runs and ordered by namespace and name. A task has no dataset lineage of its
+  // own, so this is what its detail page and lineage graph are built from.
+  repeated OpenLineageTaskDataset input_datasets = 23;
+  repeated OpenLineageTaskDataset output_datasets = 24;
+}
+
+message OpenLineageTaskDataset {
+  string namespace = 1;
+  string name = 2;
+  int32 run_count = 3;
 }
 
 enum OpenLineageDatasetScope {

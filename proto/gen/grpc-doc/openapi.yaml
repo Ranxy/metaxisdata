@@ -15161,6 +15161,28 @@ components:
                     type: string
                 latestEventType:
                     type: string
+                inputDatasets:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/OpenLineageTaskDataset'
+                    description: |-
+                        The input and output datasets the job's runs referenced, aggregated across
+                         runs and ordered by namespace and name. A task has no dataset lineage of its
+                         own, so this is what its detail page and lineage graph are built from.
+                outputDatasets:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/OpenLineageTaskDataset'
+        OpenLineageTaskDataset:
+            type: object
+            properties:
+                namespace:
+                    type: string
+                name:
+                    type: string
+                runCount:
+                    type: integer
+                    format: int32
         PauseQualityAgentRequest:
             required:
                 - name
