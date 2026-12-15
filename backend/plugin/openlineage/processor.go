@@ -136,29 +136,72 @@ func openLineageTableEdgeCount(lineages []*store.ColumnLineage) int {
 }
 
 // sqlFacetLineage derives lineage from the SQL an event carries, through the
-// statement-scoped analyzers. A producer that attached SQL also states its own
-// column lineage, and that facet is a run-level guess - one facet copied onto
-// every output, columns attributed by name across the whole input set - so it is
-// not used.
+// statement-scoped analyzers. When that SQL names no stored relation - a compiled
+// query such as a dbt model body has no target table - the output's own
+// columnLineage facet is used before the run's input/output datasets are kept as
+// table-level edges. The facet is a fallback only after the analyzer could not
+// anchor the statement, not a substitute for SQL the analyzer can resolve.
 //
-// When the SQL cannot be analyzed the run-level dependency is still real, so it
-// is kept as table-level edges instead of falling back to the guess.
+// When neither the SQL nor a column facet yields an edge, the run-level
+// dependency is still real, so it is kept as table-level edges.
 func (p *Processor) sqlFacetLineage(ctx context.Context, event *RunEvent, meta lineageMeta) ([]*store.ColumnLineage, error) {
 	if lineages, ok := p.analyzeEventSQL(ctx, event, meta); ok {
 		return lineages, nil
 	}
 
-	lineages, err := p.tableLevelLineage(ctx, event, meta)
+	lineages, usedFacet, err := p.columnFacetThenTableLineage(ctx, event, meta)
 	if err != nil {
 		return nil, err
 	}
-	slog.Warn("stored table-level lineage because the event's SQL could not be analyzed",
-		"jobNamespace", event.Job.Namespace,
-		"jobName", event.Job.Name,
-		"runId", event.Run.RunID,
-		"edges", len(lineages),
-	)
+	if !usedFacet {
+		slog.Warn("stored table-level lineage because the event's SQL could not be analyzed",
+			"jobNamespace", event.Job.Namespace,
+			"jobName", event.Job.Name,
+			"runId", event.Run.RunID,
+			"edges", len(lineages),
+		)
+	}
 	return lineages, nil
+}
+
+// columnFacetThenTableLineage keeps the output column mapping a producer
+// attached for a statement whose SQL named no stored target: dbt, for example,
+// compiles a model to its SELECT and states the output mapping on the output
+// dataset. An output without a usable column facet falls back to the table-level
+// edge between its inputs and the output. usedFacet reports whether any output
+// contributed column edges, so the caller warns only when the whole event
+// degraded to table-level.
+func (p *Processor) columnFacetThenTableLineage(ctx context.Context, event *RunEvent, meta lineageMeta) ([]*store.ColumnLineage, bool, error) {
+	lineages := make([]*store.ColumnLineage, 0)
+	usedFacet := false
+	for i := range event.Outputs {
+		output := &event.Outputs[i]
+		if hasColumnLineageFacet(output) {
+			outputLineages, err := p.processOutputDataset(ctx, output, meta)
+			if err != nil {
+				return nil, false, errors.Wrapf(err, "failed to process output column lineage facet for %s/%s", output.Namespace, output.Name)
+			}
+			if len(outputLineages) > 0 {
+				lineages = append(lineages, outputLineages...)
+				usedFacet = true
+				continue
+			}
+		}
+
+		outputLineages, err := p.processTableLevelLineage(ctx, event.Inputs, output, meta)
+		if err != nil {
+			return nil, false, errors.Wrapf(err, "failed to process table-level lineage for %s/%s", output.Namespace, output.Name)
+		}
+		lineages = append(lineages, outputLineages...)
+	}
+	return lineages, usedFacet, nil
+}
+
+// hasColumnLineageFacet reports whether an output dataset carries a usable
+// column mapping: either field-level or dataset-level references.
+func hasColumnLineageFacet(output *Dataset) bool {
+	return output.Facets.ColumnLineage != nil &&
+		(len(output.Facets.ColumnLineage.Fields) > 0 || len(output.Facets.ColumnLineage.Dataset) > 0)
 }
 
 // facetLineage derives lineage from the datasets and facets the producer
@@ -167,11 +210,9 @@ func (p *Processor) facetLineage(ctx context.Context, event *RunEvent, meta line
 	var lineages []*store.ColumnLineage
 
 	for _, output := range event.Outputs {
-		hasColumnLineage := output.Facets.ColumnLineage != nil && len(output.Facets.ColumnLineage.Fields) > 0
-		hasDatasetLineage := output.Facets.ColumnLineage != nil && len(output.Facets.ColumnLineage.Dataset) > 0
 		hasInputs := len(event.Inputs) > 0
 
-		if hasColumnLineage || hasDatasetLineage {
+		if hasColumnLineageFacet(&output) {
 			outputLineages, err := p.processOutputDataset(ctx, &output, meta)
 			if err != nil {
 				slog.Error("failed to process OpenLineage output dataset",
@@ -217,20 +258,6 @@ func (p *Processor) facetLineage(ctx context.Context, event *RunEvent, meta line
 		lineages = append(lineages, outputLineages...)
 	}
 
-	return lineages, nil
-}
-
-// tableLevelLineage keeps the run-level dependencies an event states (it read
-// these datasets and wrote those) without asserting any column mapping.
-func (p *Processor) tableLevelLineage(ctx context.Context, event *RunEvent, meta lineageMeta) ([]*store.ColumnLineage, error) {
-	var lineages []*store.ColumnLineage
-	for i := range event.Outputs {
-		outputLineages, err := p.processTableLevelLineage(ctx, event.Inputs, &event.Outputs[i], meta)
-		if err != nil {
-			return nil, errors.Wrapf(err, "failed to process table-level lineage for %s/%s", event.Outputs[i].Namespace, event.Outputs[i].Name)
-		}
-		lineages = append(lineages, outputLineages...)
-	}
 	return lineages, nil
 }
 
