@@ -123,18 +123,24 @@ func TestCrossEngineOpenLineageChainRealServerIntegration(t *testing.T) {
 			[]chainDataset{mysqlOrders}, postgresArchive, chainColumns),
 		buildRunEvent(jobNamespace, jobPostgresToMSSQL, "run-postgres-to-mssql", eventTime.Add(time.Minute),
 			[]chainDataset{postgresView}, mssqlLedger, chainColumns),
-		// A check reads the archive without producing a dataset. Its job edge is
+		// A check reads two datasets without producing one. Its job edges are
 		// job lineage, not data lineage, so it must not enter the graph, counts
-		// or relation lists below.
+		// or relation lists below; reading orders as well as the archive also
+		// proves it cannot bridge the graph through its second input.
 		buildCheckRunEvent(jobNamespace, jobArchiveCheck, "run-archive-check", eventTime.Add(2*time.Minute),
-			[]chainDataset{postgresArchive}),
+			[]chainDataset{postgresArchive, mysqlOrders}),
 	)
 
 	waitForIngestedEdges(ctx, t, postgresArchiveGUID, len(chainColumns))
 	waitForIngestedEdges(ctx, t, mssqlLedgerGUID, len(chainColumns))
-	checkEdges := waitForTaskLineageEdges(ctx, t, jobArchiveCheckGUID, 1)
-	require.Equal(t, postgresArchiveGUID, checkEdges[0].SourceGUID)
-	require.Equal(t, jobArchiveCheckGUID, checkEdges[0].TargetGUID)
+	checkEdges := waitForTaskLineageEdges(ctx, t, jobArchiveCheckGUID, 2)
+	checkInputs := make(map[string]struct{}, len(checkEdges))
+	for _, checkEdge := range checkEdges {
+		require.Equal(t, jobArchiveCheckGUID, checkEdge.TargetGUID)
+		checkInputs[checkEdge.SourceGUID] = struct{}{}
+	}
+	require.Contains(t, checkInputs, postgresArchiveGUID)
+	require.Contains(t, checkInputs, mysqlOrdersGUID)
 	requireTaskJobEdges(ctx, t, jobMySQLToPostgresGUID, mysqlOrdersGUID, storepb.MetaType_TABLE, postgresArchiveGUID, storepb.MetaType_TABLE)
 	requireTaskJobEdges(ctx, t, jobPostgresToMSSQLGUID, postgresViewGUID, storepb.MetaType_VIEW, mssqlLedgerGUID, storepb.MetaType_TABLE)
 
@@ -198,7 +204,7 @@ func TestCrossEngineOpenLineageChainRealServerIntegration(t *testing.T) {
 	}
 	counts := metadataEnv.GetLineageCounts(ctx, t, []string{postgresArchiveGUID, jobArchiveCheckGUID})
 	require.Equal(t, int32(1), counts[0].GetDownstreamCount(), "the archive's only data-lineage downstream is the view; the check is hidden")
-	require.Equal(t, int32(1), counts[1].GetUpstreamCount(), "a check's own graph still counts the dataset it reads")
+	require.Equal(t, int32(2), counts[1].GetUpstreamCount(), "a check's own graph still counts the datasets it reads")
 
 	version, err := metadataEnv.Store.GetColumnLineageVersion(ctx, postgresViewGUID, storepb.MetaType_VIEW)
 	require.NoError(t, err)

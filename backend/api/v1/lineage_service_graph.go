@@ -61,23 +61,14 @@ func (s *LineageService) GetLineageGraph(ctx context.Context, req *connect.Reque
 	defer cancel()
 
 	root := req.Msg.GetGuid()
-	limits := lineageGraphLimits{nodes: maxLineageGraphNodes, edges: maxLineageGraphEdges}
 	nodes, edges, depthReached, truncated, err := buildLineageGraph(fetchCtx, root, depth,
-		limits,
+		lineageGraphLimits{nodes: maxLineageGraphNodes, edges: maxLineageGraphEdges},
 		func(ctx context.Context, guid string, remaining int) ([]*store.ColumnLineage, error) {
-			return s.fetchNodeEdges(ctx, guid, includeSource, includeTarget, remaining)
+			return s.fetchNodeEdges(ctx, guid, includeSource, includeTarget, remaining, true)
 		})
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to expand the lineage graph of %q", root))
 	}
-	nodes, edges, jobTruncated, err := materializeJobLineageGraph(fetchCtx, nodes, edges, root, includeSource, includeTarget, limits,
-		func(ctx context.Context, jobGUID string, budget int) ([]*store.ColumnLineage, error) {
-			return s.fetchNodeEdges(ctx, jobGUID, true, true, budget)
-		})
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to materialize the job lineage of %q", root))
-	}
-	truncated = truncated || jobTruncated
 
 	response := &v1pb.GetLineageGraphResponse{
 		RootGuid:     root,
@@ -183,6 +174,88 @@ func buildLineageGraph(ctx context.Context, root string, depth int, limits linea
 				}
 				edges = append(edges, edge)
 
+				// An OpenLineage job is a transformation, not a data hop. Its
+				// dataset peers are drawn at the job's data level, and the job
+				// itself is never placed in the next frontier, so a job cannot
+				// consume a depth level or become a terminal node at the
+				// requested frontier.
+				if peer != root && openlineage.IsTaskGUID(peer) {
+					if _, ok := visited[peer]; ok {
+						continue
+					}
+					if len(nodes) >= limits.nodes {
+						return nodes, edges, depthReached, true, nil
+					}
+					visited[peer] = struct{}{}
+					jobNode := &lineageGraphNode{guid: peer, distance: distance}
+					nodes = append(nodes, jobNode)
+
+					remaining := limits.edges - len(edges)
+					if remaining <= 0 {
+						return nodes, edges, depthReached, true, nil
+					}
+					jobEdges, err := fetch(ctx, peer, remaining)
+					if err != nil {
+						if ctx.Err() != nil {
+							return nodes, edges, depthReached, true, nil //nolint:nilerr // an exhausted budget is reported as truncation
+						}
+						return nil, nil, 0, false, err
+					}
+					// The edge that discovered the job tells which side is the
+					// job's input side: parent -> job means the job is downstream
+					// of the parent, so its outputs share the job's distance and
+					// its other inputs share the parent's.
+					jobDownstream := edge.TargetGUID == peer
+					for _, jobEdge := range jobEdges {
+						var jobPeer string
+						var jobIsSource bool
+						switch {
+						case jobEdge.SourceGUID == peer && jobEdge.TargetGUID != peer:
+							jobPeer, jobIsSource = jobEdge.TargetGUID, true
+						case jobEdge.TargetGUID == peer && jobEdge.SourceGUID != peer:
+							jobPeer, jobIsSource = jobEdge.SourceGUID, false
+						default:
+							continue
+						}
+						var jobPeerDistance int32
+						switch {
+						case jobDownstream && jobIsSource:
+							jobPeerDistance = jobNode.distance
+						case jobDownstream:
+							jobPeerDistance = jobNode.distance - 1
+						case jobIsSource:
+							jobPeerDistance = jobNode.distance + 1
+						default:
+							jobPeerDistance = jobNode.distance
+						}
+
+						if len(edges) >= limits.edges {
+							return nodes, edges, depthReached, true, nil
+						}
+						if key := columnLineageKey(jobEdge); key != "" {
+							if _, ok := seenEdges[key]; ok {
+								continue
+							}
+							seenEdges[key] = struct{}{}
+						}
+						edges = append(edges, jobEdge)
+
+						if _, ok := visited[jobPeer]; ok {
+							continue
+						}
+						if len(nodes) >= limits.nodes {
+							return nodes, edges, depthReached, true, nil
+						}
+						visited[jobPeer] = struct{}{}
+						discovered := &lineageGraphNode{guid: jobPeer, distance: jobPeerDistance}
+						nodes = append(nodes, discovered)
+						if absDistance(jobPeerDistance) > absDistance(node.distance) {
+							next = append(next, discovered)
+						}
+					}
+					continue
+				}
+
 				if _, ok := visited[peer]; ok {
 					continue
 				}
@@ -208,6 +281,13 @@ func buildLineageGraph(ctx context.Context, root string, depth int, limits linea
 	return nodes, edges, depthReached, false, nil
 }
 
+func absDistance(distance int32) int32 {
+	if distance < 0 {
+		return -distance
+	}
+	return distance
+}
+
 // columnLineageKey identifies an edge by its endpoints rather than by its row
 // id, so the same relation fetched from both ends is collapsed even when it is
 // stored as two rows for two analyzed objects.
@@ -221,7 +301,7 @@ func columnLineageKey(edge *store.ColumnLineage) string {
 // fetchNodeEdges walks every page of one object's column lineage in the
 // requested directions. The store puts no ceiling on how many edges a single
 // object may have, so the traversal's own limits are what bounds the work.
-func (s *LineageService) fetchNodeEdges(ctx context.Context, guid string, includeSource, includeTarget bool, budget int) ([]*store.ColumnLineage, error) {
+func (s *LineageService) fetchNodeEdges(ctx context.Context, guid string, includeSource, includeTarget bool, budget int, omitReadOnlyJobPeers bool) ([]*store.ColumnLineage, error) {
 	if budget < 0 {
 		return nil, nil
 	}
@@ -229,14 +309,20 @@ func (s *LineageService) fetchNodeEdges(ctx context.Context, guid string, includ
 	var edges []*store.ColumnLineage
 	if includeSource {
 		// Upstream means the object is the target of the edge.
-		found, err := s.listColumnLineage(ctx, &store.FindColumnLineageMessage{TargetGUID: &guid}, probe)
+		found, err := s.listColumnLineage(ctx, &store.FindColumnLineageMessage{
+			TargetGUID:           &guid,
+			OmitReadOnlyJobPeers: omitReadOnlyJobPeers,
+		}, probe)
 		if err != nil {
 			return nil, err
 		}
 		edges = append(edges, found...)
 	}
 	if includeTarget && len(edges) < probe {
-		found, err := s.listColumnLineage(ctx, &store.FindColumnLineageMessage{SourceGUID: &guid}, probe-len(edges))
+		found, err := s.listColumnLineage(ctx, &store.FindColumnLineageMessage{
+			SourceGUID:           &guid,
+			OmitReadOnlyJobPeers: omitReadOnlyJobPeers,
+		}, probe-len(edges))
 		if err != nil {
 			return nil, err
 		}
@@ -255,14 +341,15 @@ func (s *LineageService) listColumnLineage(ctx context.Context, find *store.Find
 		limit := min(maxLineagePageSize, budget-len(all))
 		probe := limit + 1
 		page, err := s.store.ListColumnLineage(ctx, &store.FindColumnLineageMessage{
-			MetaGUID:     find.MetaGUID,
-			MetaType:     find.MetaType,
-			SourceGUID:   find.SourceGUID,
-			SourceColumn: find.SourceColumn,
-			TargetGUID:   find.TargetGUID,
-			TargetColumn: find.TargetColumn,
-			Limit:        &probe,
-			Offset:       &offset,
+			MetaGUID:             find.MetaGUID,
+			MetaType:             find.MetaType,
+			SourceGUID:           find.SourceGUID,
+			SourceColumn:         find.SourceColumn,
+			TargetGUID:           find.TargetGUID,
+			TargetColumn:         find.TargetColumn,
+			Limit:                &probe,
+			Offset:               &offset,
+			OmitReadOnlyJobPeers: find.OmitReadOnlyJobPeers,
 		})
 		if err != nil {
 			return nil, err

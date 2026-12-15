@@ -321,19 +321,27 @@ func (s *Store) ListColumnLineage(ctx context.Context, find *FindColumnLineageMe
 	}
 	if find.OmitReadOnlyJobPeers && (find.SourceGUID != nil || find.TargetGUID != nil) {
 		args = append(args, storepb.MetaType_OPENLINEAGE)
-		readOnlyJobs := fmt.Sprintf(`
-			SELECT t.guid FROM openlineage_task t
-			WHERE NOT EXISTS (
-				SELECT 1 FROM column_lineage out
-				WHERE out.meta_guid = t.guid
-				  AND out.meta_type = $%d
-				  AND out.source_guid = t.guid
-			)`, len(args))
+		metaArg := fmt.Sprintf("$%d", len(args))
+		readOnlyPeer := func(column string) string {
+			return fmt.Sprintf(`
+				NOT EXISTS (
+					SELECT 1 FROM openlineage_task t
+					WHERE t.guid = %s
+					  AND t.job_lineage_ready
+					  AND NOT EXISTS (
+						SELECT 1 FROM column_lineage out
+						WHERE out.meta_guid = t.guid
+						  AND out.meta_type = %s
+						  AND out.source_guid = t.guid
+						  AND out.target_guid <> t.guid
+					  )
+				)`, column, metaArg)
+		}
 		if find.SourceGUID != nil {
-			where = append(where, fmt.Sprintf("target_guid NOT IN (%s)", readOnlyJobs))
+			where = append(where, readOnlyPeer("target_guid"))
 		}
 		if find.TargetGUID != nil {
-			where = append(where, fmt.Sprintf("source_guid NOT IN (%s)", readOnlyJobs))
+			where = append(where, readOnlyPeer("source_guid"))
 		}
 	}
 
@@ -425,21 +433,26 @@ func (s *Store) CountDataLineageByGUID(ctx context.Context, guids []string) (map
 		return counts, nil
 	}
 
-	const readOnlyJobs = `
-		SELECT t.guid FROM openlineage_task t
-		WHERE NOT EXISTS (
-			SELECT 1 FROM column_lineage out
-			WHERE out.meta_guid = t.guid
-			  AND out.meta_type = $2
-			  AND out.source_guid = t.guid
+	const readOnlyPeer = `
+		NOT EXISTS (
+			SELECT 1 FROM openlineage_task t
+			WHERE t.guid = %s
+			  AND t.job_lineage_ready
+			  AND NOT EXISTS (
+				SELECT 1 FROM column_lineage out
+				WHERE out.meta_guid = t.guid
+				  AND out.meta_type = $2
+				  AND out.source_guid = t.guid
+				  AND out.target_guid <> t.guid
+			  )
 		)`
 
 	upstream, err := s.countColumnLineageBy(ctx, fmt.Sprintf(`
 		SELECT target_guid, COUNT(DISTINCT source_guid)
 		FROM column_lineage
 		WHERE target_guid = ANY($1)
-		  AND source_guid NOT IN (%s)
-		GROUP BY target_guid`, readOnlyJobs), pq.Array(guids), storepb.MetaType_OPENLINEAGE)
+		  AND %s
+		GROUP BY target_guid`, fmt.Sprintf(readOnlyPeer, "source_guid")), pq.Array(guids), storepb.MetaType_OPENLINEAGE)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to count upstream data lineage")
 	}
@@ -451,8 +464,8 @@ func (s *Store) CountDataLineageByGUID(ctx context.Context, guids []string) (map
 		SELECT source_guid, COUNT(DISTINCT target_guid)
 		FROM column_lineage
 		WHERE source_guid = ANY($1)
-		  AND target_guid NOT IN (%s)
-		GROUP BY source_guid`, readOnlyJobs), pq.Array(guids), storepb.MetaType_OPENLINEAGE)
+		  AND %s
+		GROUP BY source_guid`, fmt.Sprintf(readOnlyPeer, "target_guid")), pq.Array(guids), storepb.MetaType_OPENLINEAGE)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to count downstream data lineage")
 	}
