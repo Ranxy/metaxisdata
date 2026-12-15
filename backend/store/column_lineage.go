@@ -43,6 +43,12 @@ type FindColumnLineageMessage struct {
 	TargetColumn *string
 	Limit        *int
 	Offset       *int
+	// OmitReadOnlyJobPeers hides edges whose non-root endpoint is a read-only
+	// OpenLineage job (a task with no output dataset). Data lineage answers
+	// what produces what; checks that only read a dataset are job lineage and
+	// would otherwise appear as terminal nodes. A call rooted at such a job
+	// still sees its own inputs, because only the far endpoint is filtered.
+	OmitReadOnlyJobPeers bool
 }
 
 // ColumnLineageVersion tracks the analysis state per object.
@@ -313,6 +319,23 @@ func (s *Store) ListColumnLineage(ctx context.Context, find *FindColumnLineageMe
 		where = append(where, fmt.Sprintf("target_guid = $%d", len(args)+1))
 		args = append(args, *v)
 	}
+	if find.OmitReadOnlyJobPeers && (find.SourceGUID != nil || find.TargetGUID != nil) {
+		args = append(args, storepb.MetaType_OPENLINEAGE)
+		readOnlyJobs := fmt.Sprintf(`
+			SELECT t.guid FROM openlineage_task t
+			WHERE NOT EXISTS (
+				SELECT 1 FROM column_lineage out
+				WHERE out.meta_guid = t.guid
+				  AND out.meta_type = $%d
+				  AND out.source_guid = t.guid
+			)`, len(args))
+		if find.SourceGUID != nil {
+			where = append(where, fmt.Sprintf("target_guid NOT IN (%s)", readOnlyJobs))
+		}
+		if find.TargetGUID != nil {
+			where = append(where, fmt.Sprintf("source_guid NOT IN (%s)", readOnlyJobs))
+		}
+	}
 
 	query := fmt.Sprintf(`
 		SELECT id, meta_guid, meta_type, source_guid, source_column, source_type, target_guid, target_column, target_type, relation_type, transformation, updated_at
@@ -365,7 +388,7 @@ func (s *Store) CountColumnLineageByGUID(ctx context.Context, guids []string) (m
 		SELECT target_guid, COUNT(DISTINCT source_guid)
 		FROM column_lineage
 		WHERE target_guid = ANY($1)
-		GROUP BY target_guid`, guids)
+		GROUP BY target_guid`, pq.Array(guids))
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to count upstream lineage")
 	}
@@ -377,7 +400,7 @@ func (s *Store) CountColumnLineageByGUID(ctx context.Context, guids []string) (m
 		SELECT source_guid, COUNT(DISTINCT target_guid)
 		FROM column_lineage
 		WHERE source_guid = ANY($1)
-		GROUP BY source_guid`, guids)
+		GROUP BY source_guid`, pq.Array(guids))
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to count downstream lineage")
 	}
@@ -392,16 +415,68 @@ func (s *Store) CountColumnLineageByGUID(ctx context.Context, guids []string) (m
 	return counts, nil
 }
 
+// CountDataLineageByGUID is CountColumnLineageByGUID without edges whose peer
+// is a read-only OpenLineage job. The graph hides those jobs and must not label
+// a dataset with arrows it does not draw; a read-only root still counts its own
+// inputs because the filter applies to the peer, not the requested object.
+func (s *Store) CountDataLineageByGUID(ctx context.Context, guids []string) (map[string]*ColumnLineageCount, error) {
+	counts := make(map[string]*ColumnLineageCount, len(guids))
+	if len(guids) == 0 {
+		return counts, nil
+	}
+
+	const readOnlyJobs = `
+		SELECT t.guid FROM openlineage_task t
+		WHERE NOT EXISTS (
+			SELECT 1 FROM column_lineage out
+			WHERE out.meta_guid = t.guid
+			  AND out.meta_type = $2
+			  AND out.source_guid = t.guid
+		)`
+
+	upstream, err := s.countColumnLineageBy(ctx, fmt.Sprintf(`
+		SELECT target_guid, COUNT(DISTINCT source_guid)
+		FROM column_lineage
+		WHERE target_guid = ANY($1)
+		  AND source_guid NOT IN (%s)
+		GROUP BY target_guid`, readOnlyJobs), pq.Array(guids), storepb.MetaType_OPENLINEAGE)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to count upstream data lineage")
+	}
+	for guid, count := range upstream {
+		counts[guid] = &ColumnLineageCount{Upstream: count}
+	}
+
+	downstream, err := s.countColumnLineageBy(ctx, fmt.Sprintf(`
+		SELECT source_guid, COUNT(DISTINCT target_guid)
+		FROM column_lineage
+		WHERE source_guid = ANY($1)
+		  AND target_guid NOT IN (%s)
+		GROUP BY source_guid`, readOnlyJobs), pq.Array(guids), storepb.MetaType_OPENLINEAGE)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to count downstream data lineage")
+	}
+	for guid, count := range downstream {
+		if existing, ok := counts[guid]; ok {
+			existing.Downstream = count
+			continue
+		}
+		counts[guid] = &ColumnLineageCount{Downstream: count}
+	}
+
+	return counts, nil
+}
+
 // countColumnLineageBy runs one grouped count and keys the result by the guid
 // the query groups on.
-func (s *Store) countColumnLineageBy(ctx context.Context, query string, guids []string) (map[string]int32, error) {
-	rows, err := s.GetDB().QueryContext(ctx, query, pq.Array(guids))
+func (s *Store) countColumnLineageBy(ctx context.Context, query string, args ...any) (map[string]int32, error) {
+	rows, err := s.GetDB().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	counts := make(map[string]int32, len(guids))
+	counts := make(map[string]int32)
 	for rows.Next() {
 		var guid string
 		var count int32

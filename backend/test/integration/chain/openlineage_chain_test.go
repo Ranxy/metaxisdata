@@ -44,6 +44,7 @@ func TestCrossEngineOpenLineageChainRealServerIntegration(t *testing.T) {
 		jobNamespace       = "integration-chain"
 		jobMySQLToPostgres = "chain-mysql-to-postgres"
 		jobPostgresToMSSQL = "chain-postgres-to-mssql"
+		jobArchiveCheck    = "chain-archive-check"
 	)
 
 	ctx := context.Background()
@@ -90,6 +91,7 @@ func TestCrossEngineOpenLineageChainRealServerIntegration(t *testing.T) {
 	mssqlLedgerGUID := common.BuildMetaGUID(mssqlInstanceID, mssqlDatabase, "dbo", "orders_ledger")
 	jobMySQLToPostgresGUID := openlineage.BuildOpenLineageTaskGUID(jobNamespace, jobMySQLToPostgres, "UNSPECIFIED")
 	jobPostgresToMSSQLGUID := openlineage.BuildOpenLineageTaskGUID(jobNamespace, jobPostgresToMSSQL, "UNSPECIFIED")
+	jobArchiveCheckGUID := openlineage.BuildOpenLineageTaskGUID(jobNamespace, jobArchiveCheck, "UNSPECIFIED")
 
 	waitForRegistryEntry(ctx, t, mysqlOrdersGUID, storepb.MetaType_TABLE)
 	waitForRegistryEntry(ctx, t, postgresArchiveGUID, storepb.MetaType_TABLE)
@@ -121,10 +123,18 @@ func TestCrossEngineOpenLineageChainRealServerIntegration(t *testing.T) {
 			[]chainDataset{mysqlOrders}, postgresArchive, chainColumns),
 		buildRunEvent(jobNamespace, jobPostgresToMSSQL, "run-postgres-to-mssql", eventTime.Add(time.Minute),
 			[]chainDataset{postgresView}, mssqlLedger, chainColumns),
+		// A check reads the archive without producing a dataset. Its job edge is
+		// job lineage, not data lineage, so it must not enter the graph, counts
+		// or relation lists below.
+		buildCheckRunEvent(jobNamespace, jobArchiveCheck, "run-archive-check", eventTime.Add(2*time.Minute),
+			[]chainDataset{postgresArchive}),
 	)
 
 	waitForIngestedEdges(ctx, t, postgresArchiveGUID, len(chainColumns))
 	waitForIngestedEdges(ctx, t, mssqlLedgerGUID, len(chainColumns))
+	checkEdges := waitForTaskLineageEdges(ctx, t, jobArchiveCheckGUID, 1)
+	require.Equal(t, postgresArchiveGUID, checkEdges[0].SourceGUID)
+	require.Equal(t, jobArchiveCheckGUID, checkEdges[0].TargetGUID)
 	requireTaskJobEdges(ctx, t, jobMySQLToPostgresGUID, mysqlOrdersGUID, storepb.MetaType_TABLE, postgresArchiveGUID, storepb.MetaType_TABLE)
 	requireTaskJobEdges(ctx, t, jobPostgresToMSSQLGUID, postgresViewGUID, storepb.MetaType_VIEW, mssqlLedgerGUID, storepb.MetaType_TABLE)
 
@@ -163,11 +173,13 @@ func TestCrossEngineOpenLineageChainRealServerIntegration(t *testing.T) {
 		expectedEdges[edgeKey{postgresArchiveGUID, column, postgresViewGUID, column}] = struct{}{}
 		expectedEdges[edgeKey{postgresViewGUID, column, mssqlLedgerGUID, column}] = struct{}{}
 	}
-	// The jobs that read or wrote these datasets are graph nodes too: the first
-	// job sits between orders and its archive, and the second job reads the view.
+	// Jobs are transparent for depth: a job shows its inputs and outputs even at
+	// the depth frontier, so the second job reaches its ledger at its own level
+	// instead of looking like a terminal node.
 	expectedEdges[edgeKey{mysqlOrdersGUID, "", jobMySQLToPostgresGUID, ""}] = struct{}{}
 	expectedEdges[edgeKey{jobMySQLToPostgresGUID, "", postgresArchiveGUID, ""}] = struct{}{}
 	expectedEdges[edgeKey{postgresViewGUID, "", jobPostgresToMSSQLGUID, ""}] = struct{}{}
+	expectedEdges[edgeKey{jobPostgresToMSSQLGUID, "", mssqlLedgerGUID, ""}] = struct{}{}
 	actualEdges := make(map[edgeKey]struct{}, len(graph.GetEdges()))
 	for _, edge := range graph.GetEdges() {
 		key := edgeKey{edge.GetSourceGuid(), edge.GetSourceColumn(), edge.GetTargetGuid(), edge.GetTargetColumn()}
@@ -179,6 +191,14 @@ func TestCrossEngineOpenLineageChainRealServerIntegration(t *testing.T) {
 	require.Len(t, actualEdges, len(expectedEdges), "every hop must carry every column")
 
 	require.Empty(t, graph.GetExternalDatasets(), "every dataset of the chain must resolve to a registered object")
+
+	archiveLineage := metadataEnv.GetLineage(ctx, t, postgresArchiveGUID, v1pb.MetaType_TABLE, v1pb.LineageType_LINEAGE_TYPE_UNSPECIFIED)
+	for _, relation := range archiveLineage.GetRelationsTarget() {
+		require.NotEqual(t, jobArchiveCheckGUID, relation.GetTargetGuid(), "a read-only check must not be a data-lineage relation")
+	}
+	counts := metadataEnv.GetLineageCounts(ctx, t, []string{postgresArchiveGUID, jobArchiveCheckGUID})
+	require.Equal(t, int32(1), counts[0].GetDownstreamCount(), "the archive's only data-lineage downstream is the view; the check is hidden")
+	require.Equal(t, int32(1), counts[1].GetUpstreamCount(), "a check's own graph still counts the dataset it reads")
 
 	version, err := metadataEnv.Store.GetColumnLineageVersion(ctx, postgresViewGUID, storepb.MetaType_VIEW)
 	require.NoError(t, err)
@@ -299,6 +319,26 @@ func waitForIngestedEdges(ctx context.Context, t *testing.T, targetGUID string, 
 	require.Len(t, edges, want, "target %s has unexpected ingested edges", targetGUID)
 }
 
+func waitForTaskLineageEdges(ctx context.Context, t *testing.T, taskGUID string, want int) []*store.ColumnLineage {
+	t.Helper()
+
+	metaType := storepb.MetaType_OPENLINEAGE
+	var edges []*store.ColumnLineage
+	require.Eventually(t, func() bool {
+		all, err := metadataEnv.Store.ListColumnLineage(ctx, &store.FindColumnLineageMessage{
+			MetaGUID: &taskGUID,
+			MetaType: &metaType,
+		})
+		if err != nil {
+			return false
+		}
+		edges = all
+		return len(all) >= want
+	}, 30*time.Second, 500*time.Millisecond, "task %s did not materialize %d job edges", taskGUID, want)
+	require.Len(t, edges, want, "task %s has unexpected job edges", taskGUID)
+	return edges
+}
+
 // requireTaskJobEdges asserts that an ingested run materialized its job's
 // dataset edges at ingestion, under the task GUID the graph reads. The graph
 // assertions cover the resulting nodes; this checks the stored rows themselves.
@@ -400,6 +440,31 @@ func buildRunEvent(
 				"columnLineage": map[string]any{"fields": fields},
 			},
 		}},
+	}
+}
+
+// buildCheckRunEvent is a COMPLETE run with inputs but no outputs, the shape a
+// dbt test or any read-only check reports.
+func buildCheckRunEvent(
+	jobNamespace, jobName, runID string,
+	at time.Time,
+	inputs []chainDataset,
+) map[string]any {
+	inputDatasets := make([]map[string]any, 0, len(inputs))
+	for _, input := range inputs {
+		inputDatasets = append(inputDatasets, map[string]any{
+			"namespace": input.namespace,
+			"name":      input.name,
+		})
+	}
+
+	return map[string]any{
+		"eventType": "COMPLETE",
+		"eventTime": at.Format(time.RFC3339Nano),
+		"run":       map[string]any{"runId": runID},
+		"job":       map[string]any{"namespace": jobNamespace, "name": jobName},
+		"producer":  "integration-chain",
+		"inputs":    inputDatasets,
 	}
 }
 

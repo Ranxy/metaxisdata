@@ -61,14 +61,23 @@ func (s *LineageService) GetLineageGraph(ctx context.Context, req *connect.Reque
 	defer cancel()
 
 	root := req.Msg.GetGuid()
+	limits := lineageGraphLimits{nodes: maxLineageGraphNodes, edges: maxLineageGraphEdges}
 	nodes, edges, depthReached, truncated, err := buildLineageGraph(fetchCtx, root, depth,
-		lineageGraphLimits{nodes: maxLineageGraphNodes, edges: maxLineageGraphEdges},
+		limits,
 		func(ctx context.Context, guid string, remaining int) ([]*store.ColumnLineage, error) {
 			return s.fetchNodeEdges(ctx, guid, includeSource, includeTarget, remaining)
 		})
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to expand the lineage graph of %q", root))
 	}
+	nodes, edges, jobTruncated, err := materializeJobLineageGraph(fetchCtx, nodes, edges, root, includeSource, includeTarget, limits,
+		func(ctx context.Context, jobGUID string, budget int) ([]*store.ColumnLineage, error) {
+			return s.fetchNodeEdges(ctx, jobGUID, true, true, budget)
+		})
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to materialize the job lineage of %q", root))
+	}
+	truncated = truncated || jobTruncated
 
 	response := &v1pb.GetLineageGraphResponse{
 		RootGuid:     root,

@@ -83,3 +83,38 @@ func (e *ServiceEnv) GetLineageGraph(
 	require.NoError(t, err)
 	return resp.Msg
 }
+
+// GetLineage returns the one-hop relations of one object through the public API.
+func (e *ServiceEnv) GetLineage(
+	ctx context.Context,
+	t *testing.T,
+	guid string,
+	metaType v1pb.MetaType,
+	lineageType v1pb.LineageType,
+) *v1pb.GetLineageResponse {
+	t.Helper()
+
+	resp, err := e.lineageClient.GetLineage(ctx, authorizedRequest(e.token, &v1pb.GetLineageRequest{
+		Guid:        guid,
+		MetaType:    metaType,
+		LineageType: lineageType,
+	}))
+	require.NoError(t, err)
+	return resp.Msg
+}
+
+// GetLineageCounts returns the graph-degree aggregate for guids through the
+// public API.
+func (e *ServiceEnv) GetLineageCounts(
+	ctx context.Context,
+	t *testing.T,
+	guids []string,
+) []*v1pb.LineageCount {
+	t.Helper()
+
+	resp, err := e.lineageClient.GetLineageCounts(ctx, authorizedRequest(e.token, &v1pb.GetLineageCountsRequest{
+		Guids: guids,
+	}))
+	require.NoError(t, err)
+	return resp.Msg.GetCounts()
+}

@@ -249,6 +249,10 @@ import {
   parseExpandDepth,
 } from "@/lib/lineageGraph";
 import {
+  isHiddenOpenLineageJob,
+  openLineageJobGuids,
+} from "@/lib/lineageGraphJobs";
+import {
   settleNodeHeights as convergeNodeHeights,
   nodeHeightFor,
 } from "@/lib/lineageLayout";
@@ -271,6 +275,7 @@ import type {
   ExternalDatasetInfo,
   LineageRelation,
 } from "@/types/proto-es/v1/lineage_service_pb";
+import { LineageType } from "@/types/proto-es/v1/lineage_service_pb";
 import { formatDateTime } from "@/utils/datetime";
 import { extractErrorMessage } from "@/utils/error";
 import {
@@ -1019,16 +1024,76 @@ function allGuidsIn(view: Map<string, NodeLineageData>): Set<string> {
  * affordance — for a node nobody asked to expand.
  */
 function graphView(): Map<string, NodeLineageData> {
+  const hiddenJobs = new Set<string>();
+  for (const [guid, data] of nodeDataMap.value) {
+    if (isHiddenOpenLineageJob(guid, data, currentGuid.value)) {
+      hiddenJobs.add(guid);
+    }
+  }
+  const visibleRelations = (relations: LineageRelation[]) =>
+    relations.filter(
+      (relation) =>
+        !hiddenJobs.has(relation.sourceGuid) &&
+        !hiddenJobs.has(relation.targetGuid)
+    );
+
   const view = new Map<string, NodeLineageData>();
   for (const [guid, data] of nodeDataMap.value) {
+    if (hiddenJobs.has(guid)) {
+      continue;
+    }
     view.set(guid, {
-      upstream: directionView(guid, "upstream", data.upstream),
-      downstream: directionView(guid, "downstream", data.downstream),
+      upstream: visibleRelations(
+        directionView(guid, "upstream", data.upstream)
+      ),
+      downstream: visibleRelations(
+        directionView(guid, "downstream", data.downstream)
+      ),
       upstreamLoaded: data.upstreamLoaded,
       downstreamLoaded: data.downstreamLoaded,
     });
   }
   return view;
+}
+
+/**
+ * Materializes the job nodes on the canvas. A job is a transformation between
+ * its input and output datasets, not a data hop, so its direct dataset edges are
+ * drawn without consuming the depth control. A job with no output is a check or
+ * read-only task: it is fetched only far enough to learn that and then hidden by
+ * graphView, so it cannot become a terminal node in the data lineage graph.
+ */
+async function ensureJobNeighborhoods(directions: {
+  upstream: boolean;
+  downstream: boolean;
+}) {
+  const candidates = openLineageJobGuids(allGuidsIn(graphView()));
+  for (const jobGuid of candidates) {
+    if (jobGuid === currentGuid.value) {
+      continue;
+    }
+    if (
+      isHiddenOpenLineageJob(
+        jobGuid,
+        nodeDataMap.value.get(jobGuid),
+        currentGuid.value
+      )
+    ) {
+      continue;
+    }
+    if (directions.downstream && !isDirectionExpanded(jobGuid, "downstream")) {
+      await fetchLineageForGuid(jobGuid, LineageType.TARGET);
+      expandedDirections.value.add(expansionKey(jobGuid, "downstream"));
+    }
+    const data = getNodeLineageData(jobGuid);
+    if (data.downstreamLoaded && data.downstream.length === 0) {
+      continue;
+    }
+    if (directions.upstream && !isDirectionExpanded(jobGuid, "upstream")) {
+      await fetchLineageForGuid(jobGuid, LineageType.SOURCE);
+      expandedDirections.value.add(expansionKey(jobGuid, "upstream"));
+    }
+  }
 }
 
 /**
@@ -1286,6 +1351,10 @@ async function handleExpandNode(guid: string, direction: LineageDirection) {
     frontier = Array.from(next);
   }
 
+  await ensureJobNeighborhoods({
+    upstream: direction === "upstream",
+    downstream: direction === "downstream",
+  });
   await rebuildGraph();
 
   if (revealed.size > 0) {
@@ -1490,6 +1559,7 @@ async function initializeGraph() {
     fetchLineageForGuid(currentGuid.value),
     instanceStore.ensureLoaded().catch(() => undefined),
   ]);
+  await ensureJobNeighborhoods({ upstream: true, downstream: true });
   await rebuildGraph();
   syncSelectedNodeVisibility();
   saveInitialSnapshot();
