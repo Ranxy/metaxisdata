@@ -74,3 +74,16 @@ func TestBuildOpenLineageGUIDEncodesTheDelimiter(t *testing.T) {
 	withColonInName := BuildOpenLineageTaskGUID("b", "c:job", "type")
 	require.NotEqual(t, withColonInNamespace, withColonInName)
 }
+
+func TestIsJobGUID(t *testing.T) {
+	t.Parallel()
+
+	require.True(t, IsJobGUID(BuildOpenLineageTaskGUID("ns", "job", "MODEL")))
+	require.True(t, IsJobGUID(BuildOpenLineageRunGUID("ns", "job", "MODEL", "run-1")))
+	require.True(t, IsTaskGUID("openlineage:task:TEST:ns:job"))
+	require.True(t, IsRunGUID("openlineage:run:TEST:ns:job:run-1"))
+	require.False(t, IsTaskGUID("openlineage:run:TEST:ns:job:run-1"))
+	require.False(t, IsRunGUID("openlineage:task:TEST:ns:job"))
+	require.False(t, IsJobGUID("inst;db;schema;table"))
+	require.False(t, IsJobGUID("external:namespace:name"))
+}

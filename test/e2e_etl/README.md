@@ -308,13 +308,15 @@ gate, 55's gap count (2) and names, 56's dictionary row (0 0 0 0), 57 and 58's m
 target gates are the assertions: the empty ones must be empty and the counted ones must
 read as documented.
 
-Sections 59-62 are the dbt branch's: the wrapper and five model tasks under
+Sections 59-63 are the dbt branch's: the wrapper and five model tasks under
 integration `DBT` with two runs each, the model event edges being column-level from
 the producer's `columnLineage` facet with no table-level fallback, the three dbt
-views also carrying analyzer edges while the two dbt tables carry none, and every
-dbt run finishing with the `TEST` tasks recorded. The empty queries in those
-sections are the gates; the dbt tests are OpenLineage `TEST` runs, not Metaxisdata
-Data Quality rules.
+views also carrying analyzer edges while the two dbt tables carry none, every dbt
+run finishing with the `TEST` tasks recorded, and the task datasets that back the
+job graphs: `fct_orders` reads its four declared inputs and writes itself, the
+uniqueness test reads the mart it asserts, and the wrapper JOB references none. The
+empty queries in those sections are the gates; the dbt tests are OpenLineage `TEST`
+runs, not Metaxisdata Data Quality rules.
 
 ## The MSSQL hop
 

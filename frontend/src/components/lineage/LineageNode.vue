@@ -281,6 +281,8 @@ export interface LineageNodeData {
   fullLabel: string;
   /** The object's translated type, e.g. `Table`, `View`, `External dataset`. */
   typeLabel: string;
+  /** Whether the object has a definition the schema dialog can render. */
+  canViewSchema: boolean;
   kind: LineageNodeKind;
   isRoot: boolean;
   /** Whether that direction's neighbours are already part of the graph. */
@@ -358,8 +360,8 @@ const isFileSource = computed(() => props.data.kind === "file");
 /** Nothing reads a file source, so asking for its upstream would only draw nothing. */
 const canExpandUpstream = computed(() => !isFileSource.value);
 
-/** A file source has no definition to open: no metadata row describes it. */
-const canViewSchema = computed(() => !isExternal.value && !isFileSource.value);
+/** Only schema-bearing objects have a definition to open. */
+const canViewSchema = computed(() => props.data.canViewSchema);
 
 /**
  * A node on the trail is ringed and everything else steps back, so the eye

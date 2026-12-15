@@ -64,6 +64,9 @@ func (s *LineageService) GetLineageGraph(ctx context.Context, req *connect.Reque
 	nodes, edges, depthReached, truncated, err := buildLineageGraph(fetchCtx, root, depth,
 		lineageGraphLimits{nodes: maxLineageGraphNodes, edges: maxLineageGraphEdges},
 		func(ctx context.Context, guid string, remaining int) ([]*store.ColumnLineage, error) {
+			if openlineage.IsJobGUID(guid) {
+				return s.openLineageJobGraphEdges(ctx, guid, includeSource, includeTarget, remaining)
+			}
 			return s.fetchNodeEdges(ctx, guid, includeSource, includeTarget, remaining)
 		})
 	if err != nil {

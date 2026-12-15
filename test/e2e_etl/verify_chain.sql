@@ -1353,3 +1353,62 @@ FROM openlineage_task
 WHERE job_namespace = 'e2e-dbt'
   AND integration = 'DBT'
   AND job_type = 'TEST';
+
+\echo ''
+\echo '=== 63. dbt job lineage: task datasets back the job graph and detail'
+-- The graph and task detail derive a job's lineage from openlineage_run_dataset,
+-- not from column_lineage: a job node connects to the datasets its runs
+-- referenced. fct_orders reads its four declared inputs and writes itself; the
+-- uniqueness test reads the mart it asserts; the wrapper JOB references none.
+SELECT t.job_name, rd.direction, rd.name, count(DISTINCT r.run_id) AS runs
+FROM openlineage_task t
+JOIN openlineage_run r ON r.task_guid = t.guid
+JOIN openlineage_run_dataset rd ON rd.run_pk = r.id
+WHERE t.job_namespace = 'e2e-dbt'
+  AND t.job_name IN (
+    'e2e.e2e_dbt.e2e_dbt.fct_orders.build.run',
+    'test.e2e_dbt.assert_mart_daily_sales_unique'
+  )
+GROUP BY 1, 2, 3
+ORDER BY 1, 2, 3;
+
+-- Must be empty: a dbt MODEL/TEST task with no referenced dataset.
+SELECT t.job_type, t.job_name
+FROM openlineage_task t
+LEFT JOIN openlineage_run_dataset rd ON rd.task_guid = t.guid
+WHERE t.job_namespace = 'e2e-dbt'
+  AND t.job_type IN ('MODEL', 'TEST')
+  AND rd.id IS NULL
+ORDER BY 1, 2;
+
+-- Must be empty: the wrapper JOB must not claim a dataset of its own.
+SELECT t.job_name, rd.direction, rd.name
+FROM openlineage_task t
+JOIN openlineage_run_dataset rd ON rd.task_guid = t.guid
+WHERE t.job_namespace = 'e2e-dbt'
+  AND t.job_type = 'JOB'
+ORDER BY 1, 2, 3;
+
+-- Must be empty: a declared fct_orders or assertion dataset is missing or
+-- reported in the wrong direction. These are the edges the job graph draws.
+WITH expected(job_name, direction, name) AS (
+  VALUES
+    ('e2e.e2e_dbt.e2e_dbt.fct_orders.build.run', 'input', 'e2e.e2e_dbt.stg_orders'),
+    ('e2e.e2e_dbt.e2e_dbt.fct_orders.build.run', 'input', 'e2e.e2e_ods.order_items'),
+    ('e2e.e2e_dbt.e2e_dbt.fct_orders.build.run', 'input', 'e2e.e2e_ods.payments'),
+    ('e2e.e2e_dbt.e2e_dbt.fct_orders.build.run', 'input', 'e2e.e2e_ods.refunds'),
+    ('e2e.e2e_dbt.e2e_dbt.fct_orders.build.run', 'output', 'e2e.e2e_dbt.fct_orders'),
+    ('test.e2e_dbt.assert_mart_daily_sales_unique', 'input', 'e2e.e2e_dbt.mart_daily_sales')
+)
+SELECT e.job_name, e.direction, e.name
+FROM expected e
+WHERE NOT EXISTS (
+  SELECT 1
+  FROM openlineage_task t
+  JOIN openlineage_run_dataset rd ON rd.task_guid = t.guid
+  WHERE t.job_namespace = 'e2e-dbt'
+    AND t.job_name = e.job_name
+    AND rd.direction = e.direction
+    AND rd.name = e.name
+)
+ORDER BY 1, 2, 3;

@@ -122,3 +122,19 @@ func BuildOpenLineageTaskGUID(namespace, name, jobType string) string {
 func BuildOpenLineageRunGUID(namespace, name, jobType, runID string) string {
 	return buildOpenLineageScopedGUID(openLineageRunGUIDPrefix, jobType, namespace, name, runID)
 }
+
+// IsTaskGUID reports whether a GUID names an aggregated OpenLineage job.
+func IsTaskGUID(guid string) bool {
+	return strings.HasPrefix(guid, openLineageTaskGUIDPrefix)
+}
+
+// IsRunGUID reports whether a GUID names a persisted OpenLineage run.
+func IsRunGUID(guid string) bool {
+	return strings.HasPrefix(guid, openLineageRunGUIDPrefix)
+}
+
+// IsJobGUID reports whether a GUID names an OpenLineage job or run: an object
+// whose lineage is its input and output datasets rather than stored column edges.
+func IsJobGUID(guid string) bool {
+	return IsTaskGUID(guid) || IsRunGUID(guid)
+}

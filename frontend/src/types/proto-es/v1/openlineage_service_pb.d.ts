@@ -328,6 +328,20 @@ export declare type OpenLineageTask = Message<"metaxisdata.v1.OpenLineageTask"> 
    * @generated from field: string latest_event_type = 22;
    */
   latestEventType: string;
+
+  /**
+   * The input and output datasets the job's runs referenced, aggregated across
+   * runs and ordered by namespace and name. A task has no dataset lineage of its
+   * own, so this is what its detail page and lineage graph are built from.
+   *
+   * @generated from field: repeated metaxisdata.v1.OpenLineageTaskDataset input_datasets = 23;
+   */
+  inputDatasets: OpenLineageTaskDataset[];
+
+  /**
+   * @generated from field: repeated metaxisdata.v1.OpenLineageTaskDataset output_datasets = 24;
+   */
+  outputDatasets: OpenLineageTaskDataset[];
 };
 
 /**
@@ -335,6 +349,32 @@ export declare type OpenLineageTask = Message<"metaxisdata.v1.OpenLineageTask"> 
  * Use `create(OpenLineageTaskSchema)` to create a new message.
  */
 export declare const OpenLineageTaskSchema: GenMessage<OpenLineageTask>;
+
+/**
+ * @generated from message metaxisdata.v1.OpenLineageTaskDataset
+ */
+export declare type OpenLineageTaskDataset = Message<"metaxisdata.v1.OpenLineageTaskDataset"> & {
+  /**
+   * @generated from field: string namespace = 1;
+   */
+  namespace: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: int32 run_count = 3;
+   */
+  runCount: number;
+};
+
+/**
+ * Describes the message metaxisdata.v1.OpenLineageTaskDataset.
+ * Use `create(OpenLineageTaskDatasetSchema)` to create a new message.
+ */
+export declare const OpenLineageTaskDatasetSchema: GenMessage<OpenLineageTaskDataset>;
 
 /**
  * @generated from message metaxisdata.v1.OpenLineageDatasetResource

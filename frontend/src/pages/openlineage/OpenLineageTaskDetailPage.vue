@@ -57,7 +57,11 @@
             <CardDescription>{{ t("openlineage.nextActionsDescription") }}</CardDescription>
           </CardHeader>
           <CardContent class="flex flex-col gap-3">
-            <Button variant="outline" @click="openGraph">
+            <Button
+              variant="outline"
+              :disabled="!hasRelatedDatasets"
+              @click="openGraph"
+            >
               {{ t("openlineage.openGraph") }}
             </Button>
             <Button variant="outline" @click="openEvents">
@@ -286,7 +290,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useErrorHandler } from "@/composables/useErrorHandler";
-import { aggregateOpenLineageDatasets } from "@/lib/openlineage";
 import type {
   OpenLineageRun,
   OpenLineageTask,
@@ -331,16 +334,20 @@ const latestLineageRun = computed(() => {
   return runs.value.find((run) => run.hasLineage) ?? null;
 });
 
-const relatedDatasets = computed(() => {
-  return aggregateOpenLineageDatasets(runs.value);
-});
-
 const relatedInputDatasets = computed(() => {
-  return relatedDatasets.value.inputs;
+  return task.value?.inputDatasets ?? [];
 });
 
 const relatedOutputDatasets = computed(() => {
-  return relatedDatasets.value.outputs;
+  return task.value?.outputDatasets ?? [];
+});
+
+/** A job graph is its datasets and their lineage; without one there is nothing to draw. */
+const hasRelatedDatasets = computed(() => {
+  return (
+    relatedInputDatasets.value.length > 0 ||
+    relatedOutputDatasets.value.length > 0
+  );
 });
 
 function formatTimestamp(ts: Timestamp | undefined): string {
@@ -373,7 +380,7 @@ function goBackToJobs() {
 }
 
 function openGraph() {
-  if (!task.value?.guid) {
+  if (!task.value?.guid || !hasRelatedDatasets.value) {
     return;
   }
 

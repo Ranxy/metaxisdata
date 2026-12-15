@@ -821,6 +821,7 @@
     - [OpenLineageFilterOption](#metaxisdata-v1-OpenLineageFilterOption)
     - [OpenLineageRun](#metaxisdata-v1-OpenLineageRun)
     - [OpenLineageTask](#metaxisdata-v1-OpenLineageTask)
+    - [OpenLineageTaskDataset](#metaxisdata-v1-OpenLineageTaskDataset)
     - [RevokeAPIKeyRequest](#metaxisdata-v1-RevokeAPIKeyRequest)
     - [UpdateNamespaceMappingRequest](#metaxisdata-v1-UpdateNamespaceMappingRequest)
   
@@ -15051,6 +15052,25 @@ first and the answer stays bounded.
 | updated_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | airflow_dag_url | [string](#string) |  |  |
 | latest_event_type | [string](#string) |  |  |
+| input_datasets | [OpenLineageTaskDataset](#metaxisdata-v1-OpenLineageTaskDataset) | repeated | The input and output datasets the job&#39;s runs referenced, aggregated across runs and ordered by namespace and name. A task has no dataset lineage of its own, so this is what its detail page and lineage graph are built from. |
+| output_datasets | [OpenLineageTaskDataset](#metaxisdata-v1-OpenLineageTaskDataset) | repeated |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-OpenLineageTaskDataset"></a>
+
+### OpenLineageTaskDataset
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| namespace | [string](#string) |  |  |
+| name | [string](#string) |  |  |
+| run_count | [int32](#int32) |  |  |
 
 
 

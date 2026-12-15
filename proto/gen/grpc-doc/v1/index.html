@@ -3374,6 +3374,10 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.v1.OpenLineageTaskDataset"><span class="badge">M</span>OpenLineageTaskDataset</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.RevokeAPIKeyRequest"><span class="badge">M</span>RevokeAPIKeyRequest</a>
                 </li>
               
@@ -44093,6 +44097,60 @@ Format: openlineage/tasks/{guid} </p></td>
                 <tr>
                   <td>latest_event_type</td>
                   <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>input_datasets</td>
+                  <td><a href="#metaxisdata.v1.OpenLineageTaskDataset">OpenLineageTaskDataset</a></td>
+                  <td>repeated</td>
+                  <td><p>The input and output datasets the job&#39;s runs referenced, aggregated across
+runs and ordered by namespace and name. A task has no dataset lineage of its
+own, so this is what its detail page and lineage graph are built from. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>output_datasets</td>
+                  <td><a href="#metaxisdata.v1.OpenLineageTaskDataset">OpenLineageTaskDataset</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.OpenLineageTaskDataset">OpenLineageTaskDataset</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>namespace</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>run_count</td>
+                  <td><a href="#int32">int32</a></td>
                   <td></td>
                   <td><p> </p></td>
                 </tr>
