@@ -1,6 +1,7 @@
 package openlineage
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/catalog"
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/model"
+	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
 func TestSqlFacetQuery(t *testing.T) {
@@ -109,4 +111,77 @@ func TestMapAnalyzedRelationsDefaultsTransformations(t *testing.T) {
 	assert.NotNil(t, lineages[0].Transformation, "a stored edge carries an empty transformation list, never nil")
 	assert.Empty(t, lineages[0].Transformation)
 	assert.Equal(t, "i;d;;a", lineages[0].SourceGUID)
+}
+
+// A compiled query such as a dbt model states the output column mapping on its
+// output dataset but names no target relation the SQL analyzer can anchor. The
+// producer's column facet is preferred to the coarse table-level edge.
+func TestColumnFacetThenTableLineageUsesOutputColumnFacet(t *testing.T) {
+	t.Parallel()
+
+	processor := dbtFallbackTestProcessor()
+	meta := lineageMeta{GUID: "openlineage:run:test", Type: storepb.MetaType_OPENLINEAGE}
+	namespace := "postgres://127.0.0.1:5432"
+	event := &RunEvent{
+		Inputs: []Dataset{{Namespace: namespace, Name: "e2e.e2e_ods.customers"}},
+		Outputs: []Dataset{{
+			Namespace: namespace,
+			Name:      "e2e.e2e_dbt.dim_customers",
+			Facets: DatasetFacets{ColumnLineage: &ColumnLineageFacet{
+				Fields: map[string]ColumnLineageField{
+					"customer_id": {InputFields: []InputField{{
+						Namespace: namespace,
+						Name:      "e2e.e2e_ods.customers",
+						Field:     "customer_id",
+					}}},
+				},
+			}},
+		}},
+	}
+
+	lineages, usedFacet, err := processor.columnFacetThenTableLineage(context.Background(), event, meta)
+	require.NoError(t, err)
+	require.True(t, usedFacet)
+	require.Len(t, lineages, 1)
+	assert.Equal(t, "test-pg-1;e2e;e2e_ods;customers", lineages[0].SourceGUID)
+	assert.Equal(t, "customer_id", lineages[0].SourceColumn)
+	assert.Equal(t, "test-pg-1;e2e;e2e_dbt;dim_customers", lineages[0].TargetGUID)
+	assert.Equal(t, "customer_id", lineages[0].TargetColumn)
+	assert.Equal(t, meta.GUID, lineages[0].MetaGUID)
+	assert.Equal(t, storepb.MetaType_OPENLINEAGE, lineages[0].MetaType)
+}
+
+// The fallback keeps the table-level edge when the output states no column
+// mapping, so a producer that only says "I read this and wrote that" still
+// records its dependency.
+func TestColumnFacetThenTableLineageFallsBackToTableLevel(t *testing.T) {
+	t.Parallel()
+
+	processor := dbtFallbackTestProcessor()
+	meta := lineageMeta{GUID: "openlineage:run:test", Type: storepb.MetaType_OPENLINEAGE}
+	namespace := "postgres://127.0.0.1:5432"
+	event := &RunEvent{
+		Inputs: []Dataset{{Namespace: namespace, Name: "e2e.e2e_ods.orders"}},
+		Outputs: []Dataset{{
+			Namespace: namespace,
+			Name:      "e2e.e2e_dbt.fct_orders",
+		}},
+	}
+
+	lineages, usedFacet, err := processor.columnFacetThenTableLineage(context.Background(), event, meta)
+	require.NoError(t, err)
+	require.False(t, usedFacet)
+	require.Len(t, lineages, 1)
+	assert.Equal(t, "test-pg-1;e2e;e2e_ods;orders", lineages[0].SourceGUID)
+	assert.Equal(t, "test-pg-1;e2e;e2e_dbt;fct_orders", lineages[0].TargetGUID)
+	assert.Empty(t, lineages[0].SourceColumn)
+	assert.Empty(t, lineages[0].TargetColumn)
+}
+
+func dbtFallbackTestProcessor() *Processor {
+	instance := fakeInstance(storepb.Engine_POSTGRES, "test-pg-1", "127.0.0.1", "5432", "e2e")
+	return &Processor{resolver: NewResolver(&fakeResolutionStore{
+		instances:     []*store.InstanceMessage{instance},
+		instancesByID: map[string]*store.InstanceMessage{"test-pg-1": instance},
+	}, nil)}
 }
