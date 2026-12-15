@@ -7,7 +7,7 @@ import {
   LineageRelationSchema,
   RelationType,
 } from "@/types/proto-es/v1/lineage_service_pb";
-import { visibleDatasetRelations } from "./lineageRelations";
+import { visibleLineageRelations } from "./lineageRelations";
 
 const RUN_1 = "openlineage:run:MODEL:ns:orders.build:run-1";
 const RUN_2 = "openlineage:run:MODEL:ns:orders.build:run-2";
@@ -34,9 +34,7 @@ function relation(
   });
 }
 
-const sourceType = (item: LineageRelation) => item.sourceType;
-
-describe("visibleDatasetRelations", () => {
+describe("visibleLineageRelations", () => {
   it("keeps the latest of two runs of one job", () => {
     const first = relation({
       id: 1n,
@@ -49,7 +47,7 @@ describe("visibleDatasetRelations", () => {
       updatedAt: create(TimestampSchema, { seconds: 2n }),
     });
 
-    const rows = visibleDatasetRelations([first, second], sourceType);
+    const rows = visibleLineageRelations([first, second]);
 
     expect(rows).toHaveLength(1);
     expect(rows[0].id).toBe(2n);
@@ -62,12 +60,8 @@ describe("visibleDatasetRelations", () => {
     });
     const unstamped = relation({ id: 2n });
 
-    expect(
-      visibleDatasetRelations([stamped, unstamped], sourceType)[0].id
-    ).toBe(1n);
-    expect(
-      visibleDatasetRelations([unstamped, stamped], sourceType)[0].id
-    ).toBe(1n);
+    expect(visibleLineageRelations([stamped, unstamped])[0].id).toBe(1n);
+    expect(visibleLineageRelations([unstamped, stamped])[0].id).toBe(1n);
   });
 
   it("compares sub-second timestamps", () => {
@@ -80,84 +74,79 @@ describe("visibleDatasetRelations", () => {
       updatedAt: create(TimestampSchema, { seconds: 1n, nanos: 6 }),
     });
 
-    expect(visibleDatasetRelations([earlier, later], sourceType)[0].id).toBe(
-      2n
-    );
-    expect(visibleDatasetRelations([later, earlier], sourceType)[0].id).toBe(
-      2n
-    );
+    expect(visibleLineageRelations([earlier, later])[0].id).toBe(2n);
+    expect(visibleLineageRelations([later, earlier])[0].id).toBe(2n);
   });
 
   it("keeps a different job writing the same relation", () => {
-    const rows = visibleDatasetRelations(
-      [relation({ metaGuid: RUN_1 }), relation({ metaGuid: OTHER_RUN })],
-      sourceType
-    );
+    const rows = visibleLineageRelations([
+      relation({ metaGuid: RUN_1 }),
+      relation({ metaGuid: OTHER_RUN }),
+    ]);
 
     expect(rows).toHaveLength(2);
   });
 
   it("keeps a same-named job in another namespace", () => {
-    const rows = visibleDatasetRelations(
-      [
-        relation({ metaGuid: RUN_1 }),
-        relation({ metaGuid: SAME_NAME_OTHER_NAMESPACE }),
-      ],
-      sourceType
-    );
+    const rows = visibleLineageRelations([
+      relation({ metaGuid: RUN_1 }),
+      relation({ metaGuid: SAME_NAME_OTHER_NAMESPACE }),
+    ]);
 
     expect(rows).toHaveLength(2);
   });
 
   it("keeps the SQL analyzer row beside the OpenLineage row", () => {
-    const rows = visibleDatasetRelations(
-      [
-        relation({ metaGuid: RUN_1 }),
-        relation({
-          metaGuid: "test-pg;db;public;tgt",
-          metaType: MetaType.TABLE,
-          sourceType: MetaType.TABLE,
-        }),
-      ],
-      sourceType
-    );
+    const rows = visibleLineageRelations([
+      relation({ metaGuid: RUN_1 }),
+      relation({
+        metaGuid: "test-pg;db;public;tgt",
+        metaType: MetaType.TABLE,
+        sourceType: MetaType.TABLE,
+      }),
+    ]);
 
     expect(rows).toHaveLength(2);
   });
 
-  it("drops a relation whose related endpoint is a job", () => {
-    const rows = visibleDatasetRelations(
-      [
-        relation({}),
-        relation({
-          metaGuid: JOB,
-          sourceGuid: JOB,
-          sourceType: MetaType.OPENLINEAGE,
-        }),
-      ],
-      sourceType
-    );
+  it("keeps a relation whose related endpoint is a job", () => {
+    const rows = visibleLineageRelations([
+      relation({}),
+      relation({
+        metaGuid: JOB,
+        sourceGuid: JOB,
+        sourceType: MetaType.OPENLINEAGE,
+      }),
+    ]);
+
+    expect(rows).toHaveLength(2);
+    expect(rows[1].sourceGuid).toBe(JOB);
+  });
+
+  it("keeps an OpenLineage relation whose job identity cannot be parsed", () => {
+    const rows = visibleLineageRelations([
+      relation({
+        metaGuid: "openlineage:unknown",
+        metaType: MetaType.OPENLINEAGE,
+      }),
+    ]);
 
     expect(rows).toHaveLength(1);
-    expect(rows[0].sourceGuid).toBe("src");
   });
 
   it("keeps relations whose transformation differs", () => {
-    const rows = visibleDatasetRelations(
-      [
-        relation({
-          transformations: [
-            { operation: "DIRECT", expression: "a + b", functionName: "" },
-          ],
-        }),
-        relation({
-          transformations: [
-            { operation: "DIRECT", expression: "a - b", functionName: "" },
-          ],
-        }),
-      ],
-      sourceType
-    );
+    const rows = visibleLineageRelations([
+      relation({
+        transformations: [
+          { operation: "DIRECT", expression: "a + b", functionName: "" },
+        ],
+      }),
+      relation({
+        transformations: [
+          { operation: "DIRECT", expression: "a - b", functionName: "" },
+        ],
+      }),
+    ]);
 
     expect(rows).toHaveLength(2);
   });

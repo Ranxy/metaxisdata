@@ -1,5 +1,5 @@
 import { relationOrigin } from "@/lib/lineageOrigin";
-import { MetaType } from "@/types/proto-es/v1/database_service_pb";
+import { parseOpenLineageJob } from "@/lib/openlineageRun";
 import type { LineageRelation } from "@/types/proto-es/v1/lineage_service_pb";
 
 type Transformations = LineageRelation["transformations"];
@@ -25,14 +25,17 @@ function writerKey(relation: LineageRelation): string {
   if (origin === "openlineage") {
     // The run id distinguishes executions of one job, not the relation it wrote;
     // collapsing by job keeps a second build from listing the same row again.
-    // The prefix keeps the job's namespace and type, so same-named jobs are
-    // still separate writers.
-    const runSeparator = relation.metaGuid.lastIndexOf(":");
-    const jobPrefix =
-      runSeparator > 0
-        ? relation.metaGuid.slice(0, runSeparator)
-        : relation.metaGuid;
-    return `openlineage:${jobPrefix}`;
+    // The job's type and namespace keep same-named jobs separate writers, and a
+    // task GUID (which has no run id) maps to the same key as its runs.
+    const job = parseOpenLineageJob(relation.metaGuid);
+    if (job) {
+      return `openlineage:${JSON.stringify([
+        job.jobType,
+        job.namespace,
+        job.jobName,
+      ])}`;
+    }
+    return `openlineage:${relation.metaGuid}`;
   }
   return `${origin}:${relation.metaGuid}`;
 }
@@ -56,21 +59,15 @@ function isNewerRelation(
 }
 
 /**
- * Rows for a dataset's relation lists. Job endpoints are graph context, and a
- * job's runs repeat the same dataset relations: drop the endpoints and keep one
- * row per relation and writer, preferring the latest run. The caller passes the
- * related side's type so an upstream list filters on `sourceType` and a
- * downstream list on `targetType`.
+ * Rows for a dataset's relation lists. A job's runs repeat the same dataset
+ * relations, so keep one row per relation and writer, preferring the latest
+ * run. Job endpoints are first-class lineage rows and stay in the list.
  */
-export function visibleDatasetRelations(
-  relations: LineageRelation[],
-  relatedType: (relation: LineageRelation) => MetaType
+export function visibleLineageRelations(
+  relations: LineageRelation[]
 ): LineageRelation[] {
   const byKey = new Map<string, LineageRelation>();
   for (const relation of relations) {
-    if (relatedType(relation) === MetaType.OPENLINEAGE) {
-      continue;
-    }
     const key = [
       relation.sourceGuid,
       relation.sourceColumn,

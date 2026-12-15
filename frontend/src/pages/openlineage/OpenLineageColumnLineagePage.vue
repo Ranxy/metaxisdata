@@ -196,7 +196,7 @@ import {
   originLabelKey,
   relationOrigin,
 } from "@/lib/lineageOrigin";
-import { visibleDatasetRelations } from "@/lib/lineageRelations";
+import { visibleLineageRelations } from "@/lib/lineageRelations";
 import { openlineageRunLabel, parseOpenLineageRun } from "@/lib/openlineageRun";
 import { relationTypeKey } from "@/lib/relationType";
 import { useInstanceStore } from "@/store/modules/instance";
@@ -304,21 +304,15 @@ const scopedDownstreamRelations = computed(() => {
   );
 });
 
-// The right-hand evidence lists describe dataset relations: job endpoints are
-// graph context, and two runs of one job repeat the same relation. Related runs
+// Two runs of one job repeat the same relation, so the evidence lists keep one
+// row per job and relation; job nodes are lineage rows of their own. Related runs
 // below still read the raw lists so neither run disappears from the history.
 const visibleScopedUpstreamRelations = computed(() =>
-  visibleDatasetRelations(
-    scopedUpstreamRelations.value,
-    (relation) => relation.sourceType
-  )
+  visibleLineageRelations(scopedUpstreamRelations.value)
 );
 
 const visibleScopedDownstreamRelations = computed(() =>
-  visibleDatasetRelations(
-    scopedDownstreamRelations.value,
-    (relation) => relation.targetType
-  )
+  visibleLineageRelations(scopedDownstreamRelations.value)
 );
 
 const upstreamRelationCount = computed(

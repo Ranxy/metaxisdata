@@ -1,6 +1,6 @@
 import type { ExternalDatasetInfo } from "@/types/proto-es/v1/lineage_service_pb";
-
 import { MANUAL_SQL_GUID_PREFIX } from "./guid";
+import { parseOpenLineageJob } from "./openlineageGuid";
 
 /**
  * How a lineage object is named: the scope it lives in, its own name, and the
@@ -85,6 +85,20 @@ export function lineageAssetView(
    */
   nameOverride?: string
 ): LineageAssetView {
+  // A job node's GUID carries its namespace and type, so it already names the
+  // job without a registry lookup or a synthetic label.
+  const job = parseOpenLineageJob(guid);
+  if (job) {
+    return {
+      scopeKey: `openlineage:${job.jobType}:${job.namespace}`,
+      scopeLabel: job.namespace,
+      name: job.jobName,
+      qualifier: job.jobType,
+      fullLabel: joinAssetLabel(job.namespace, job.jobType, job.jobName),
+      isExternal: false,
+    };
+  }
+
   if (isExternalGuid(guid)) {
     return externalAssetView(guid, external);
   }

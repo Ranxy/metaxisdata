@@ -281,3 +281,33 @@ describe("lineageAssetView of a manual SQL mirror", () => {
     expect(view.qualifier).toBe("e2e.public");
   });
 });
+
+describe("lineageAssetView of an OpenLineage job", () => {
+  it("names an aggregated task from its job GUID", () => {
+    const view = lineageAssetView(
+      "openlineage:task:MODEL:e2e-dbt:e2e.e2e_dbt.e2e_dbt.mart_daily_sales.build.run",
+      titles
+    );
+
+    expect(view).toEqual({
+      scopeKey: "openlineage:MODEL:e2e-dbt",
+      scopeLabel: "e2e-dbt",
+      name: "e2e.e2e_dbt.e2e_dbt.mart_daily_sales.build.run",
+      qualifier: "MODEL",
+      fullLabel:
+        "e2e-dbt · MODEL.e2e.e2e_dbt.e2e_dbt.mart_daily_sales.build.run",
+      isExternal: false,
+    });
+  });
+
+  it("gives a run root the same job name as its task", () => {
+    const view = lineageAssetView(
+      "openlineage:run:TEST:prod:orders.build:01a0e120-e4ed-70fd-8ec1-f223d35622d4",
+      titles
+    );
+
+    expect(view.name).toBe("orders.build");
+    expect(view.qualifier).toBe("TEST");
+    expect(view.scopeLabel).toBe("prod");
+  });
+});

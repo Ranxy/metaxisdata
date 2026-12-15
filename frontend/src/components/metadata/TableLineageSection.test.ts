@@ -109,6 +109,16 @@ async function mountSection(
     routes: [
       { path: "/metadata/:guid+", name: "MetadataDetail", component: {} },
       { path: "/lineage/:guid+", name: "LineageGraph", component: {} },
+      {
+        path: "/openlineage/jobs/:guid(.+)",
+        name: "OpenLineageTaskDetail",
+        component: {},
+      },
+      {
+        path: "/openlineage/events/:guid(.+)",
+        name: "OpenLineageRunDetail",
+        component: {},
+      },
       { path: "/:pathMatch(.*)*", component: {} },
     ],
   });
@@ -186,10 +196,9 @@ describe("TableLineageSection", () => {
     ).toBe(false);
   });
 
-  // Two runs of one job repeat the same relation, and a job endpoint has no
-  // relation row of its own; listing either would make the table lie about how
-  // many distinct relations the object has.
-  it("collapses repeated runs and keeps job endpoints out of the relation table", async () => {
+  // Two runs of one job repeat the same relation, while the job's stored edges
+  // are relations of their own and link to the job detail.
+  it("collapses repeated runs and keeps the job relation", async () => {
     const wrapper = await mountSection(
       TABLE_GUID,
       [],
@@ -199,14 +208,19 @@ describe("TableLineageSection", () => {
         jobWritesTable(),
         statementWritesTable(),
       ],
-      2
+      3
     );
 
     const rows = wrapper.findAll("tbody tr").map((row) => row.text());
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
     expect(rows.filter((row) => row.includes("upstream_orders"))).toHaveLength(
       1
     );
-    expect(wrapper.text()).not.toContain(JOB_GUID);
+    const jobRow = wrapper
+      .findAll("tbody tr")
+      .find((row) =>
+        row.find("a").attributes("href")?.includes("/openlineage/jobs/")
+      );
+    expect(jobRow?.text()).toContain("orders.build.run");
   });
 });

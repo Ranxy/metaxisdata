@@ -194,11 +194,11 @@ import {
   type RelationOrigin,
   relationOrigin,
 } from "@/lib/lineageOrigin";
-import { visibleDatasetRelations } from "@/lib/lineageRelations";
+import { visibleLineageRelations } from "@/lib/lineageRelations";
 import { openlineageJobName, openlineageRunLabel } from "@/lib/openlineageRun";
 import { relationTypeKey } from "@/lib/relationType";
 import { useInstanceStore } from "@/store/modules/instance";
-import type { MetaType } from "@/types/proto-es/v1/database_service_pb";
+import { MetaType } from "@/types/proto-es/v1/database_service_pb";
 import {
   type ExternalDatasetInfo,
   type LineageRelation,
@@ -423,13 +423,11 @@ watch(
         guid,
         metaType: props.metaType,
       });
-      upstreamRelations.value = visibleDatasetRelations(
-        response.relationsSource,
-        (relation) => relation.sourceType
+      upstreamRelations.value = visibleLineageRelations(
+        response.relationsSource
       );
-      downstreamRelations.value = visibleDatasetRelations(
-        response.relationsTarget,
-        (relation) => relation.targetType
+      downstreamRelations.value = visibleLineageRelations(
+        response.relationsTarget
       );
       externalDatasets.value = response.externalDatasets;
     } catch (e) {
@@ -615,6 +613,18 @@ function buildMetadataRoute(
   // A file source has no metadata page: no row in the registry describes it, so the
   // link would land on "not found". The row names it as text instead.
   if (!guid || isFileSourceGuid(guid)) return null;
+
+  // A job is not a metadata object; its job and run pages are the ones that
+  // describe it. These routes take the single GUID parameter, unlike the
+  // semicolon-segmented metadata route below.
+  if (metaType === MetaType.OPENLINEAGE) {
+    if (guid.startsWith("openlineage:task:")) {
+      return { name: "OpenLineageTaskDetail", params: { guid } };
+    }
+    if (guid.startsWith("openlineage:run:")) {
+      return { name: "OpenLineageRunDetail", params: { guid } };
+    }
+  }
 
   const query: Record<string, string> = {};
   if (externalDataset) {
