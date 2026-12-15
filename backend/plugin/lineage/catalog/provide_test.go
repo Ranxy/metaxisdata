@@ -31,6 +31,27 @@ func TestOutputColumns(t *testing.T) {
 			known: true,
 		},
 		{
+			// The generation flag a table's column carries reaches the catalog, so a
+			// wildcard can apply its engine's rule (ClickHouse's `*` omits MATERIALIZED
+			// and ALIAS columns; the SQL engines' `*` includes generated ones).
+			name: "generated column",
+			meta: &storepb.StoredMetadata{Type: &storepb.StoredMetadata_TableMetadata{TableMetadata: &storepb.TableMetadata{
+				Name: "t",
+				Columns: []*storepb.ColumnMetadata{
+					column("a"),
+					{Name: "net_band", Type: "text", Nullable: true, Generation: &storepb.GenerationMetadata{
+						Type:       storepb.GenerationMetadata_TYPE_STORED,
+						Expression: "toInt8(a)",
+					}},
+				},
+			}}},
+			want: []ColumnMeta{
+				{Name: "a", Type: "text", Nullable: true},
+				{Name: "net_band", Type: "text", Nullable: true, Generated: true},
+			},
+			known: true,
+		},
+		{
 			name: "foreign table",
 			meta: &storepb.StoredMetadata{Type: &storepb.StoredMetadata_ExternalTableMetadata{ExternalTableMetadata: &storepb.ExternalTableMetadata{
 				Name:                 "ft",

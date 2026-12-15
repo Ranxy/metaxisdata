@@ -73,8 +73,16 @@ var (
 // `LOAD DATA`, the statement that puts a file's rows into a table: the file names no
 // relation, so the edge is `__file__` reading the table, the shape PostgreSQL's `COPY` and
 // MySQL's `LOAD DATA` record. A definition that loads a table stored a diagnostic instead of
-// an edge and now stores the edge.
-const AnalyzerVersion = "10"
+// an edge and now stores the edge. Version 11 changes ClickHouse's answers: a materialized
+// view with a `TO` target writes to the table it feeds rather than to the view itself; a
+// stored `COMMENT` before the body's `AS` is read; the server's backticked qualified
+// parameterized-view call resolves to the view it names rather than to a phantom qualified
+// table; grouping-set keys are the grouped columns and expressions rather than the
+// parenthesized sets; a recovered `WITH … INSERT` keeps keyword-spelled declared column
+// names; `SELECT *` omits MATERIALIZED and ALIAS columns; and a wildcard over a relation
+// whose columns the registry does not describe fills every declared view column it spans.
+// Those definitions store the corrected edges.
+const AnalyzerVersion = "11"
 
 // UnsupportedStatementError reports a *partial* analysis: SQL that parsed but
 // contains something the analyzer could not represent — a statement shape it does

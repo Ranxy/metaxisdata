@@ -299,6 +299,131 @@ func TestMatchHostPort(t *testing.T) {
 	}
 }
 
+// A ClickHouse instance answers on both the native and the HTTP port of the same
+// server, so a namespace naming one port matches an instance registered with the other.
+// The equivalence is ClickHouse's and a ClickHouse namespace's only: another engine's
+// port or another namespace's scheme is not reinterpreted through these pairs.
+func TestMatchInstanceHostPort(t *testing.T) {
+	tests := []struct {
+		name   string
+		engine storepb.Engine
+		scheme string
+		dsHost string
+		dsPort string
+		nsHost string
+		nsPort string
+		want   bool
+	}{
+		{
+			name:   "native 9000 instance matches an HTTP 8123 namespace",
+			engine: storepb.Engine_CLICKHOUSE,
+			scheme: "clickhouse",
+			dsHost: "127.0.0.1",
+			dsPort: "9000",
+			nsHost: "127.0.0.1",
+			nsPort: "8123",
+			want:   true,
+		},
+		{
+			name:   "HTTP 8123 instance matches a native 9000 namespace",
+			engine: storepb.Engine_CLICKHOUSE,
+			scheme: "clickhouse",
+			dsHost: "127.0.0.1",
+			dsPort: "8123",
+			nsHost: "127.0.0.1",
+			nsPort: "9000",
+			want:   true,
+		},
+		{
+			name:   "TLS native 9440 matches HTTPS 8443",
+			engine: storepb.Engine_CLICKHOUSE,
+			scheme: "clickhouse",
+			dsHost: "ch.internal",
+			dsPort: "9440",
+			nsHost: "ch.internal",
+			nsPort: "8443",
+			want:   true,
+		},
+		{
+			name:   "HTTPS 8443 matches TLS native 9440",
+			engine: storepb.Engine_CLICKHOUSE,
+			scheme: "clickhouse",
+			dsHost: "ch.internal",
+			dsPort: "8443",
+			nsHost: "ch.internal",
+			nsPort: "9440",
+			want:   true,
+		},
+		{
+			name:   "a loopback alias still folds with the port equivalence",
+			engine: storepb.Engine_CLICKHOUSE,
+			scheme: "clickhouse",
+			dsHost: "localhost",
+			dsPort: "9000",
+			nsHost: "127.0.0.1",
+			nsPort: "8123",
+			want:   true,
+		},
+		{
+			name:   "the ports of different engines are not equivalent",
+			engine: storepb.Engine_POSTGRES,
+			scheme: "clickhouse",
+			dsHost: "127.0.0.1",
+			dsPort: "9000",
+			nsHost: "127.0.0.1",
+			nsPort: "8123",
+			want:   false,
+		},
+		{
+			name:   "another engine's namespace is not reinterpreted",
+			engine: storepb.Engine_CLICKHOUSE,
+			scheme: "mysql",
+			dsHost: "127.0.0.1",
+			dsPort: "9000",
+			nsHost: "127.0.0.1",
+			nsPort: "8123",
+			want:   false,
+		},
+		{
+			name:   "the two pairs do not cross",
+			engine: storepb.Engine_CLICKHOUSE,
+			scheme: "clickhouse",
+			dsHost: "127.0.0.1",
+			dsPort: "9000",
+			nsHost: "127.0.0.1",
+			nsPort: "8443",
+			want:   false,
+		},
+		{
+			name:   "two different hosts are not equivalent",
+			engine: storepb.Engine_CLICKHOUSE,
+			scheme: "clickhouse",
+			dsHost: "ch-a",
+			dsPort: "9000",
+			nsHost: "ch-b",
+			nsPort: "8123",
+			want:   false,
+		},
+		{
+			name:   "exact matching still works for every engine",
+			engine: storepb.Engine_MYSQL,
+			scheme: "mysql",
+			dsHost: "127.0.0.1",
+			dsPort: "3306",
+			nsHost: "127.0.0.1",
+			nsPort: "3306",
+			want:   true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := matchInstanceHostPort(tt.engine, tt.scheme, tt.dsHost, tt.dsPort, tt.nsHost, tt.nsPort)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func TestBuildGUID(t *testing.T) {
 	tests := []struct {
 		name       string

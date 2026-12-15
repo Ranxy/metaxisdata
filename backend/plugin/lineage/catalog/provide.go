@@ -89,6 +89,12 @@ type ColumnMeta struct {
 	Name     string
 	Type     string
 	Nullable bool
+	// Generated reports that the engine computes the column's value rather than storing
+	// it as an ordinary input: a MySQL or PostgreSQL generated column, a ClickHouse
+	// MATERIALIZED or ALIAS column. A caller that expands `SELECT *` applies its own
+	// engine's rule — ClickHouse omits generated columns from the wildcard, while the
+	// SQL engines include them — so the flag is carried here rather than decided here.
+	Generated bool
 }
 
 // metaRegistryReader is the part of the store this package reads. It is an interface so
@@ -192,9 +198,10 @@ func outputColumns(meta *storepb.StoredMetadata) ([]ColumnMeta, bool) {
 	columns := make([]ColumnMeta, 0, len(stored))
 	for _, column := range stored {
 		columns = append(columns, ColumnMeta{
-			Name:     column.GetName(),
-			Type:     column.GetType(),
-			Nullable: column.GetNullable(),
+			Name:      column.GetName(),
+			Type:      column.GetType(),
+			Nullable:  column.GetNullable(),
+			Generated: column.GetGeneration() != nil,
 		})
 	}
 	return columns, true

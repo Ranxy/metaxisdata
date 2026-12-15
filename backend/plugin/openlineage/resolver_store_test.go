@@ -144,3 +144,124 @@ func TestResolverOutsideARequestMemoizesNothing(t *testing.T) {
 	require.Greater(t, fake.mappingCalls, 3, "ingestion must re-read the namespace per resolution")
 	require.GreaterOrEqual(t, fake.instanceListCalls, 3)
 }
+
+// ClickHouse runs the native protocol on 9000 and HTTP on 8123 (TLS native 9440,
+// HTTPS 8443). A producer may report the port the instance was not registered with —
+// DataX's ClickHouse reader and writer only speak HTTP — and that namespace still names
+// the same ClickHouse instance. The equivalence applies only to a ClickHouse instance
+// named by a ClickHouse namespace, so another engine's port or another engine's
+// namespace is not reinterpreted through ClickHouse's pairs, and two instances stay
+// distinct when their host or their non-paired port differs.
+func TestClickHousePortEquivalenceResolvesTheSameInstance(t *testing.T) {
+	t.Parallel()
+
+	clickhouse := func(instanceID, host, port string) *store.InstanceMessage {
+		return fakeInstance(storepb.Engine_CLICKHOUSE, instanceID, host, port, "")
+	}
+
+	tests := []struct {
+		name         string
+		instances    []*store.InstanceMessage
+		namespace    string
+		dataset      string
+		wantGUID     string
+		wantInternal bool
+	}{
+		{
+			name:         "instance on native 9000 matches an HTTP 8123 namespace",
+			instances:    []*store.InstanceMessage{clickhouse("clickhouse-dev-1", "127.0.0.1", "9000")},
+			namespace:    "clickhouse://127.0.0.1:8123/e2e_ods",
+			dataset:      "e2e_ods.dwd_order_fact",
+			wantGUID:     "clickhouse-dev-1;e2e_ods;;dwd_order_fact",
+			wantInternal: true,
+		},
+		{
+			name:         "instance on HTTP 8123 matches a native 9000 namespace",
+			instances:    []*store.InstanceMessage{clickhouse("clickhouse-dev-1", "127.0.0.1", "8123")},
+			namespace:    "clickhouse://127.0.0.1:9000/e2e_ods",
+			dataset:      "e2e_ods.dwd_order_fact",
+			wantGUID:     "clickhouse-dev-1;e2e_ods;;dwd_order_fact",
+			wantInternal: true,
+		},
+		{
+			name:         "TLS native 9440 matches HTTPS 8443",
+			instances:    []*store.InstanceMessage{clickhouse("clickhouse-tls", "ch.internal", "9440")},
+			namespace:    "clickhouse://ch.internal:8443/e2e_ods",
+			dataset:      "e2e_ods.dwd_order_fact",
+			wantGUID:     "clickhouse-tls;e2e_ods;;dwd_order_fact",
+			wantInternal: true,
+		},
+		{
+			name:         "HTTPS 8443 matches TLS native 9440",
+			instances:    []*store.InstanceMessage{clickhouse("clickhouse-tls", "ch.internal", "8443")},
+			namespace:    "clickhouse://ch.internal:9440/e2e_ods",
+			dataset:      "e2e_ods.dwd_order_fact",
+			wantGUID:     "clickhouse-tls;e2e_ods;;dwd_order_fact",
+			wantInternal: true,
+		},
+		{
+			name:         "a loopback alias still folds with the port equivalence",
+			instances:    []*store.InstanceMessage{clickhouse("clickhouse-dev-1", "localhost", "9000")},
+			namespace:    "clickhouse://127.0.0.1:8123/e2e_ods",
+			dataset:      "e2e_ods.dwd_order_fact",
+			wantGUID:     "clickhouse-dev-1;e2e_ods;;dwd_order_fact",
+			wantInternal: true,
+		},
+		{
+			name:         "a postgres instance on 8123 is not matched through 9000",
+			instances:    []*store.InstanceMessage{fakeInstance(storepb.Engine_POSTGRES, "pg-on-8123", "127.0.0.1", "8123", "app")},
+			namespace:    "clickhouse://127.0.0.1:9000/e2e_ods",
+			dataset:      "e2e_ods.public.orders",
+			wantGUID:     FormatExternalGUID("clickhouse://127.0.0.1:9000/e2e_ods", "e2e_ods.public.orders"),
+			wantInternal: false,
+		},
+		{
+			name:         "a postgres instance on 9000 is not matched through 8123",
+			instances:    []*store.InstanceMessage{fakeInstance(storepb.Engine_POSTGRES, "pg-on-9000", "127.0.0.1", "9000", "app")},
+			namespace:    "clickhouse://127.0.0.1:8123/e2e_ods",
+			dataset:      "e2e_ods.public.orders",
+			wantGUID:     FormatExternalGUID("clickhouse://127.0.0.1:8123/e2e_ods", "e2e_ods.public.orders"),
+			wantInternal: false,
+		},
+		{
+			name:         "a non-clickhouse namespace does not match through the pairs",
+			instances:    []*store.InstanceMessage{clickhouse("clickhouse-dev-1", "127.0.0.1", "9000")},
+			namespace:    "mysql://127.0.0.1:8123/e2e_ods",
+			dataset:      "e2e_ods.dwd_order_fact",
+			wantGUID:     FormatExternalGUID("mysql://127.0.0.1:8123/e2e_ods", "e2e_ods.dwd_order_fact"),
+			wantInternal: false,
+		},
+		{
+			name: "two clickhouse instances on different hosts are not conflated",
+			instances: []*store.InstanceMessage{
+				clickhouse("ch-a", "10.0.0.1", "9000"),
+				clickhouse("ch-b", "10.0.0.2", "9000"),
+			},
+			namespace:    "clickhouse://10.0.0.2:8123/e2e_ods",
+			dataset:      "e2e_ods.dwd_order_fact",
+			wantGUID:     "ch-b;e2e_ods;;dwd_order_fact",
+			wantInternal: true,
+		},
+		{
+			name: "two clickhouse instances on non-paired ports are not conflated",
+			instances: []*store.InstanceMessage{
+				clickhouse("ch-a", "127.0.0.1", "9000"),
+				clickhouse("ch-b", "127.0.0.1", "9001"),
+			},
+			namespace:    "clickhouse://127.0.0.1:8123/e2e_ods",
+			dataset:      "e2e_ods.dwd_order_fact",
+			wantGUID:     "ch-a;e2e_ods;;dwd_order_fact",
+			wantInternal: true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			resolver := NewResolver(&fakeResolutionStore{instances: tc.instances}, nil)
+			resolved, err := resolver.ResolveDatasetPreview(context.Background(), tc.namespace, tc.dataset)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantInternal, resolved.Internal)
+			require.Equal(t, tc.wantGUID, resolved.GUID)
+		})
+	}
+}

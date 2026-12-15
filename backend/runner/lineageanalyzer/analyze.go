@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/pkg/errors"
@@ -267,22 +268,31 @@ func (a *Analyzer) analyzeObject(ctx context.Context, metaGUID string, metaType 
 			continue
 		}
 
-		// A VIEW's or materialized view's relation target is the view itself. Pin it
-		// to the analyzed object's GUID instead of re-deriving it from the wrapped
-		// name: the wrapper quotes the name for the parser, and a spelling that
-		// canonicalizes elsewhere would write an edge into a GUID no registry row has.
-		guidLookupSet[srcGUID] = struct{}{}
-		lineages = append(lineages, &store.ColumnLineage{
+		// A VIEW's or materialized view's relation target is normally the view itself,
+		// and pinning it to the analyzed object's GUID is what keeps the wrapper's
+		// quoting from writing an edge into a GUID no registry row has. A relation that
+		// names another object — a ClickHouse materialized view's TO target is the table
+		// that receives its rows — is not the view, so its own GUID is kept instead.
+		targetGUID := viewRelationTargetGUID(ac, metaGUID, a.lineage.FoldsIdentifiers(engine), rel.Target.Table)
+		edge := &store.ColumnLineage{
 			MetaGUID:       metaGUID,
 			MetaType:       metaType,
 			SourceGUID:     srcGUID,
 			SourceColumn:   rel.Source.Name,
-			TargetGUID:     metaGUID,
+			TargetGUID:     targetGUID,
 			TargetColumn:   rel.Target.Name,
-			TargetType:     metaType,
 			RelationType:   rel.RelationType,
 			Transformation: rel.Transformation,
-		})
+		}
+		if targetGUID == metaGUID {
+			edge.TargetType = metaType
+		} else {
+			// The target names another object; its type comes from the batch registry
+			// lookup below, the same way a source's does.
+			guidLookupSet[targetGUID] = struct{}{}
+		}
+		guidLookupSet[srcGUID] = struct{}{}
+		lineages = append(lineages, edge)
 	}
 
 	// A reported statement is classified here and nowhere else: ingestion stores the
@@ -357,4 +367,38 @@ func (a *Analyzer) analyzeObject(ctx context.Context, metaGUID string, metaType 
 		}
 	}
 	return nil
+}
+
+// viewRelationTargetGUID returns the target GUID of a non-temporary relation a VIEW's or
+// materialized view's analysis produced.
+//
+// The analyzers name a view's own storage as the target, and the runner pins that to the
+// analyzed object's metaGUID: the statement is wrapped around a name the wrapper quotes
+// for the parser, and a spelling that canonicalizes elsewhere would write an edge into a
+// GUID no registry row has. A relation that names another object — a ClickHouse
+// materialized view feeding a table with `TO` — resolves to that table, and its own GUID
+// is the target the graph must hold. The comparison uses the engine's identifier rule so
+// a case-insensitive engine spelling the object in another case still pins metaGUID.
+func viewRelationTargetGUID(ac catalog.AnalysisContext, metaGUID string, folds bool, target model.ObjectIdentifier) string {
+	resolved := ac.Complete(target)
+	object, ok := model.GUIDToObjectIdentifier(metaGUID)
+	if !ok || resolved.Name == "" || sameRelation(object, resolved, folds) {
+		return metaGUID
+	}
+	return resolved.GUID()
+}
+
+// sameRelation reports whether two object identifiers name the same relation under the
+// engine's identifier rule.
+func sameRelation(left, right model.ObjectIdentifier, folds bool) bool {
+	equal := func(a, b string) bool {
+		if folds {
+			return strings.EqualFold(a, b)
+		}
+		return a == b
+	}
+	return equal(left.InstanceID, right.InstanceID) &&
+		equal(left.Database, right.Database) &&
+		equal(left.Schema, right.Schema) &&
+		equal(left.Name, right.Name)
 }

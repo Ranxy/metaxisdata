@@ -156,6 +156,34 @@ var recoveryRules = []recoveryRule{
 			return [][2]int{{tokens[start].Pos, tokens[body].Pos}}, true
 		},
 	},
+	// `CREATE [MATERIALIZED] VIEW … COMMENT '…' AS …` — the server stores a view's
+	// comment before the body's `AS`, while the pinned grammar reads COMMENT only after
+	// the body. The clause names no column and decides no lineage, so it is blanked; the
+	// shapes it appears in are a plain view, a materialized view behind `TO` or `ENGINE`,
+	// and the access-control tail the server writes in front of a refreshable view.
+	//
+	// Only a top-level COMMENT followed by a string literal is the clause. A column's own
+	// COMMENT sits inside the typed column list's parentheses, and an identifier spelled
+	// `comment` (`ORDER BY comment`, `SELECT comment`) is followed by a type or a clause
+	// keyword, never by a string literal; the depth and lookahead tests are what keep
+	// those from being blanked as the clause.
+	{
+		apply: func(_ *Analyzer, tokens []nodes.Token) ([][2]int, bool) {
+			view, _, ok := viewHeader(tokens)
+			if !ok {
+				return nil, false
+			}
+			body, ok := bodyASPosition(tokens, view)
+			if !ok {
+				return nil, false
+			}
+			start, ok := topLevelCommentBefore(tokens, body)
+			if !ok {
+				return nil, false
+			}
+			return [][2]int{{tokens[start].Pos, tokens[start+1].End}}, true
+		},
+	},
 	// `CREATE MATERIALIZED VIEW name AS SELECT …` with neither TO nor ENGINE. The server
 	// accepts it and stores it as a view over its own implicit storage, which is the same
 	// lineage answer a view has, so the keyword is blanked rather than the clause invented.
@@ -300,6 +328,11 @@ var recoveryRules = []recoveryRule{
 	// grammar reads the call but not the qualifier, so the qualifier is blanked: the
 	// relation then takes its database from the analysis context, and a qualifier naming a
 	// different database is reported rather than silently attributed to the context's.
+	//
+	// The server stores this call as one backticked identifier, `db.pv`(threshold = 5),
+	// which the grammar reads as a function named `db.pv` without a parse error, so it
+	// never reaches this rule; processTableFunction splits that name at its dot into the
+	// same relation and reports a different-database qualifier through the same helper.
 	{
 		apply: func(a *Analyzer, tokens []nodes.Token) ([][2]int, bool) {
 			for i, token := range tokens {
@@ -317,14 +350,7 @@ var recoveryRules = []recoveryRule{
 			return nil, false
 		},
 		note: func(a *Analyzer) {
-			// The blanked qualifier leaves the relation to take its database from the analysis
-			// context, which is only the database the statement named when the two agree.
-			if a.viewDatabase == "" || a.contextDatabase == "" {
-				return
-			}
-			if !strings.EqualFold(a.viewDatabase, a.contextDatabase) {
-				a.diagnostics.UnresolvedQualifier("a parameterized view", a.viewDatabase)
-			}
+			a.reportParameterizedViewDatabase(a.viewDatabase)
 		},
 	},
 }
@@ -365,7 +391,7 @@ func insertTarget(tokens []nodes.Token) (*recoveredTarget, bool) {
 		return target, target.Table != ""
 	}
 	for position++; position < len(tokens) && tokens[position].Raw != ")"; position++ {
-		if isNameToken(tokens[position]) {
+		if isColumnNameToken(tokens[position]) {
 			target.Columns = append(target.Columns, tokens[position].Val)
 		}
 	}
@@ -477,6 +503,29 @@ func topLevelKeywordBefore(tokens []nodes.Token, keyword, next string, limit int
 		default:
 			if depth == 0 && strings.EqualFold(tokens[i].Raw, keyword) &&
 				i+1 < limit && strings.EqualFold(tokens[i+1].Raw, next) {
+				return i, true
+			}
+		}
+	}
+	return 0, false
+}
+
+// topLevelCommentBefore returns the index of the depth-0 COMMENT token that is followed
+// by a string literal and opens a view's COMMENT clause, searching only before limit.
+//
+// The string literal is what tells the clause from an identifier named `comment`, and
+// the depth test keeps a column's own COMMENT inside the typed column list out of it.
+func topLevelCommentBefore(tokens []nodes.Token, limit int) (int, bool) {
+	depth := 0
+	for i := 0; i < len(tokens) && i < limit; i++ {
+		switch tokens[i].Raw {
+		case "(":
+			depth++
+		case ")":
+			depth--
+		default:
+			if depth == 0 && strings.EqualFold(tokens[i].Raw, "COMMENT") &&
+				i+1 < limit && tokens[i+1].Type == nodes.TokString {
 				return i, true
 			}
 		}
@@ -607,6 +656,14 @@ func qualifiedTablePosition(tokens []nodes.Token, i int) (string, bool) {
 // isNameToken reports whether the token can be one segment of an object name.
 func isNameToken(token nodes.Token) bool {
 	return token.Type == nodes.TokIdent || token.Type == nodes.TokQuotedIdent
+}
+
+// isColumnNameToken reports whether a token in a declared column list can name a
+// column. The lexer classifies words like `id`, `date`, `order`, `key`, `source` and
+// `type` as keywords, and the engine accepts any of them as a column name, so keyword
+// tokens count as names; punctuation, numbers and string literals do not.
+func isColumnNameToken(token nodes.Token) bool {
+	return isNameToken(token) || token.IsKeyword()
 }
 
 // blanked returns a copy of the statement with every byte of the given spans replaced by a
