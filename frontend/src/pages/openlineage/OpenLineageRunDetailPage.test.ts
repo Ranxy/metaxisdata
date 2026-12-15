@@ -50,7 +50,7 @@ async function mountRun(rawPayload: string, airflowRunLogUrl = "") {
         name: "OpenLineageTaskDetail",
         component: Dummy,
       },
-      { path: "/lineage", name: "LineageGraph", component: Dummy },
+      { path: "/lineage/:guid+", name: "LineageGraph", component: Dummy },
     ],
   });
   await router.push("/openlineage/events/run-1");
@@ -184,5 +184,47 @@ describe("OpenLineageRunDetailPage", () => {
       "http://airflow.example.com:8080/dags/x/runs/1"
     );
     expect(wrapper.text()).toContain("Open Run Log in Airflow");
+  });
+
+  it("opens the graph for this run's datasets", async () => {
+    const wrapper = await mountRun(
+      JSON.stringify({
+        inputs: [
+          {
+            namespace: "postgres://127.0.0.1:5432",
+            name: "e2e.e2e_dbt.mart_daily_sales",
+          },
+        ],
+        outputs: [],
+      })
+    );
+
+    const button = wrapper
+      .findAll("button")
+      .find((item) =>
+        item.text().includes(i18n.global.t("openlineage.openGraph"))
+      );
+    expect(button?.attributes("disabled")).toBeUndefined();
+
+    await button?.trigger("click");
+    await flushPromises();
+
+    const route = (
+      wrapper.vm as unknown as { $router: ReturnType<typeof createRouter> }
+    ).$router.currentRoute.value;
+    expect(route.name).toBe("LineageGraph");
+    expect(route.params.guid).toEqual(["run-1"]);
+    expect(route.query.metaType).toBe("100");
+  });
+
+  it("disables the graph action when the run touched no dataset", async () => {
+    const wrapper = await mountRun("{}");
+
+    const button = wrapper
+      .findAll("button")
+      .find((item) =>
+        item.text().includes(i18n.global.t("openlineage.openGraph"))
+      );
+    expect(button?.attributes("disabled")).toBeDefined();
   });
 });

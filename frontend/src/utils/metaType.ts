@@ -94,3 +94,52 @@ export function metaTypeSingularLabel(
       return metaTypeLabel(metaType, t);
   }
 }
+
+/**
+ * Whether the object has a definition the schema dialog can render. A job or
+ * run has no schema row, and a database, schema or external dataset has no DDL
+ * for GetSchemaString to produce; offering the action for one of those only
+ * opens a dialog that reports an invalid GUID.
+ */
+export function isDefinitionReadableMetaType(metaType: MetaType): boolean {
+  switch (metaType) {
+    case MetaType.TABLE:
+    case MetaType.VIEW:
+    case MetaType.MATERIALIZED_VIEW:
+    case MetaType.FUNCTION:
+    case MetaType.PROCEDURE:
+    case MetaType.MANUAL_SQL:
+    case MetaType.APPLICATION_SQL:
+      return true;
+    default:
+      return false;
+  }
+}
+
+/**
+ * Whether the object has a metadata page. Distinct from a readable definition:
+ * a database, schema or column has a metadata row but no DDL, while an
+ * OpenLineage job/run is only an ingestion record and has neither.
+ */
+export function isMetadataReadableMetaType(metaType: MetaType): boolean {
+  switch (metaType) {
+    case MetaType.INSTANCE:
+    case MetaType.DATABASE:
+    case MetaType.SCHEMA:
+    case MetaType.TABLE:
+    case MetaType.EXTERNAL_TABLE:
+    case MetaType.VIEW:
+    case MetaType.MATERIALIZED_VIEW:
+    case MetaType.COLUMN:
+    case MetaType.INDEX:
+    case MetaType.FOREIGN_KEY:
+    case MetaType.PROCEDURE:
+    case MetaType.FUNCTION:
+    case MetaType.SEQUENCE:
+    case MetaType.MANUAL_SQL:
+    case MetaType.APPLICATION_SQL:
+      return true;
+    default:
+      return false;
+  }
+}

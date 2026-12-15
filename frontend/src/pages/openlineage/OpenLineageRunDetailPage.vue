@@ -48,7 +48,11 @@
             <Button variant="outline" :disabled="!run.taskGuid" @click="openJobDetail">
               {{ t("openlineage.openJobDetail") }}
             </Button>
-            <Button variant="outline" :disabled="!run.taskGuid" @click="openGraph">
+            <Button
+              variant="outline"
+              :disabled="!run.guid || !hasRelatedDatasets"
+              @click="openGraph"
+            >
               {{ t("openlineage.openGraph") }}
             </Button>
           </CardContent>
@@ -328,6 +332,11 @@ const outputDatasets = computed(() => {
   return relatedDatasets.value.outputs;
 });
 
+/** A run graph is the datasets this event touched and their lineage. */
+const hasRelatedDatasets = computed(() => {
+  return inputDatasets.value.length > 0 || outputDatasets.value.length > 0;
+});
+
 // An event that carries SQL but no dataset says "this run has no lineage"; the
 // producer meant to contribute some and the extractor dropped it all.
 const unparsedSQL = computed(() => {
@@ -384,13 +393,13 @@ function openJobDetail() {
 }
 
 function openGraph() {
-  if (!run.value?.taskGuid) {
+  if (!run.value?.guid || !hasRelatedDatasets.value) {
     return;
   }
 
   router.push({
     name: "LineageGraph",
-    params: { guid: guidToRouteParams(run.value.taskGuid) },
+    params: { guid: guidToRouteParams(run.value.guid) },
     query: {
       metaType: "100",
       from: route.fullPath,

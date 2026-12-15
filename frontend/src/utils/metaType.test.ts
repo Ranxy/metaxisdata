@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { MetaType } from "@/types/proto-es/v1/database_service_pb";
 import {
+  isDefinitionReadableMetaType,
+  isMetadataReadableMetaType,
   metaTypeLabel,
   metaTypeSingularLabel,
   parseMetaType,
@@ -107,5 +109,64 @@ describe("parseMetaType", () => {
     expect(parseMetaType(["999"])).toBeNull();
     expect(parseMetaType("4.5")).toBeNull();
     expect(parseMetaType(true)).toBeNull();
+  });
+});
+
+describe("isDefinitionReadableMetaType", () => {
+  it("accepts the object kinds GetSchemaString can render", () => {
+    for (const metaType of [
+      MetaType.TABLE,
+      MetaType.VIEW,
+      MetaType.MATERIALIZED_VIEW,
+      MetaType.FUNCTION,
+      MetaType.PROCEDURE,
+      MetaType.MANUAL_SQL,
+      MetaType.APPLICATION_SQL,
+    ]) {
+      expect(isDefinitionReadableMetaType(metaType)).toBe(true);
+    }
+  });
+
+  it("refuses kinds with no definition, including OpenLineage jobs and datasets", () => {
+    for (const metaType of [
+      MetaType.OPENLINEAGE,
+      MetaType.EXTERNAL_DATASET,
+      MetaType.EXTERNAL_TABLE,
+      MetaType.INSTANCE,
+      MetaType.DATABASE,
+      MetaType.SCHEMA,
+      MetaType.COLUMN,
+      MetaType.SEQUENCE,
+    ]) {
+      expect(isDefinitionReadableMetaType(metaType)).toBe(false);
+    }
+  });
+});
+
+describe("isMetadataReadableMetaType", () => {
+  it("accepts the object kinds that have a metadata page", () => {
+    for (const metaType of [
+      MetaType.INSTANCE,
+      MetaType.DATABASE,
+      MetaType.SCHEMA,
+      MetaType.TABLE,
+      MetaType.VIEW,
+      MetaType.MATERIALIZED_VIEW,
+      MetaType.COLUMN,
+      MetaType.MANUAL_SQL,
+      MetaType.APPLICATION_SQL,
+    ]) {
+      expect(isMetadataReadableMetaType(metaType)).toBe(true);
+    }
+  });
+
+  it("refuses ingestion-only and external records", () => {
+    for (const metaType of [
+      MetaType.OPENLINEAGE,
+      MetaType.EXTERNAL_DATASET,
+      MetaType.UNSPECIFIED,
+    ]) {
+      expect(isMetadataReadableMetaType(metaType)).toBe(false);
+    }
   });
 });

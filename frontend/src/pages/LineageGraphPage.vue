@@ -263,7 +263,7 @@ import {
   type FieldTrail,
   walkColumnExpansion,
 } from "@/lib/lineageTrail";
-import { openlineageRunLabel } from "@/lib/openlineageRun";
+import { openlineageRunLabel, parseOpenLineageRun } from "@/lib/openlineageRun";
 import { statementLabel } from "@/lib/statementLabel";
 import { useInstanceStore } from "@/store/modules/instance";
 import { MetaType } from "@/types/proto-es/v1/database_service_pb";
@@ -286,7 +286,12 @@ import {
   lineageAssetView,
   scopeColor,
 } from "@/utils/lineageAsset";
-import { metaTypeLabel, parseMetaType } from "@/utils/metaType";
+import {
+  isDefinitionReadableMetaType,
+  isMetadataReadableMetaType,
+  metaTypeLabel,
+  parseMetaType,
+} from "@/utils/metaType";
 
 // Loaded on demand: the dialog renders its definition in Monaco, and the lineage
 // canvas has no use for a 3MB editor until a reader asks for a schema.
@@ -603,7 +608,10 @@ const selectedNodeRelatedRuns = computed<NodeRunSummary[]>(() => {
   const addRelation = (relation: LineageRelation) => {
     if (
       Number(relation.metaType) !== MetaType.OPENLINEAGE ||
-      !relation.metaGuid
+      !relation.metaGuid ||
+      // A job graph's edge names the job, which is not a run: offering it as
+      // one would open the run page with a GUID that page cannot resolve.
+      !parseOpenLineageRun(relation.metaGuid)
     ) {
       return;
     }
@@ -834,10 +842,14 @@ function openSchemaFor(guid: string) {
   if (!guid || isExternalGuid(guid) || isFileSourceGuid(guid)) {
     return;
   }
+  const metaType = guidMetaTypeMap.value.get(guid) ?? fallbackMetaType(guid);
+  if (!isDefinitionReadableMetaType(metaType)) {
+    return;
+  }
   const view = assetViewFor(guid);
   schemaTarget.value = {
     guid,
-    metaType: guidMetaTypeMap.value.get(guid) ?? fallbackMetaType(guid),
+    metaType,
     objectName: view.name,
   };
   schemaOpen.value = true;
@@ -847,7 +859,8 @@ function openSelectedNodeMetadata() {
   if (
     !selectedNodeSummary.value ||
     selectedNodeSummary.value.isExternal ||
-    selectedNodeSummary.value.isFileSource
+    selectedNodeSummary.value.isFileSource ||
+    !isMetadataReadableMetaType(selectedNodeSummary.value.metaTypeValue)
   ) {
     return;
   }
@@ -958,6 +971,10 @@ function nodeDataFor(guid: string): LineageNodeData {
     typeLabel: isFileSource
       ? t("lineageGraph.fileSource")
       : metaTypeLabel(metaTypeValue, t),
+    canViewSchema:
+      !view.isExternal &&
+      !isFileSource &&
+      isDefinitionReadableMetaType(metaTypeValue),
     kind: nodeKind(guid, metaTypeValue, view.isExternal),
     isRoot: guid === currentGuid.value,
     upstreamExpanded: isDirectionExpanded(guid, "upstream"),

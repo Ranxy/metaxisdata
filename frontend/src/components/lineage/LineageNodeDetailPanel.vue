@@ -211,7 +211,7 @@
           <Button
             variant="outline"
             size="sm"
-            :disabled="!definitionReadable"
+            :disabled="!schemaReadable"
             @click="emit('open-schema', summary.guid)"
           >
             <Code class="mr-1 size-3.5" />
@@ -235,7 +235,7 @@
           <Button
             variant="outline"
             size="sm"
-            :disabled="!definitionReadable"
+            :disabled="!metadataReadable"
             @click="emit('open-metadata')"
           >
             {{ t("openlineage.openMetadata") }}
@@ -308,6 +308,11 @@ import { Button } from "@/components/ui/button";
 import { CardContent } from "@/components/ui/card";
 import type { LineageOrigin } from "@/lib/lineageOrigin";
 import { originLabelKey } from "@/lib/lineageOrigin";
+import type { MetaType } from "@/types/proto-es/v1/database_service_pb";
+import {
+  isDefinitionReadableMetaType,
+  isMetadataReadableMetaType,
+} from "@/utils/metaType";
 
 /** One object on the canvas, as the detail column prints it. */
 export interface NodeDetailSummary {
@@ -322,6 +327,7 @@ export interface NodeDetailSummary {
    * the metadata registry, so neither its definition nor its metadata page exists.
    */
   isFileSource: boolean;
+  metaTypeValue: MetaType;
   metaTypeLabel: string;
   upstreamCount: number;
   downstreamCount: number;
@@ -391,11 +397,29 @@ const { t } = useI18n();
 /**
  * Whether the panel can open the object at all. A dataset outside every instance
  * and a file source both sit outside the metadata registry, so the two buttons that
- * open it would navigate to a page that cannot resolve.
+ * open it would navigate to a page that cannot resolve. An OpenLineage job or
+ * run is also not a schema-bearing object: its definition is its dataset lineage,
+ * not a table DDL.
  */
-const definitionReadable = computed(
-  () => !props.summary?.isExternal && !props.summary?.isFileSource
-);
+const schemaReadable = computed(() => {
+  const summary = props.summary;
+  return (
+    !!summary &&
+    !summary.isExternal &&
+    !summary.isFileSource &&
+    isDefinitionReadableMetaType(summary.metaTypeValue)
+  );
+});
+
+const metadataReadable = computed(() => {
+  const summary = props.summary;
+  return (
+    !!summary &&
+    !summary.isExternal &&
+    !summary.isFileSource &&
+    isMetadataReadableMetaType(summary.metaTypeValue)
+  );
+});
 
 const trailSides = computed(() => {
   const trail = props.fieldTrail;
