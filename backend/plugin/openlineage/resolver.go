@@ -285,15 +285,17 @@ func (r *Resolver) lookupNamespace(ctx context.Context, namespace string) (*name
 	if err != nil {
 		return nil, err
 	}
+	scheme := namespaceDatabaseScheme(namespace)
 	for _, instance := range instances {
 		if instance.Deleted || instance.Metadata == nil {
 			continue
 		}
+		engine := instance.Metadata.GetEngine()
 		for _, dataSource := range instance.Metadata.GetDataSources() {
-			if matchHostPort(dataSource.GetHost(), dataSource.GetPort(), host, port) {
+			if matchInstanceHostPort(engine, scheme, dataSource.GetHost(), dataSource.GetPort(), host, port) {
 				resolution.auto = &resolvedInstance{
 					resourceID: instance.ResourceID,
-					engine:     instance.Metadata.GetEngine(),
+					engine:     engine,
 					database:   dataSource.GetDatabase(),
 				}
 				return resolution, nil
@@ -400,6 +402,21 @@ func namespaceScheme(scheme string) string {
 	return scheme
 }
 
+// namespaceDatabaseScheme returns the database connection scheme a namespace names,
+// without any SQLAlchemy driver suffix. It is empty for a namespace that names no
+// database connection (an object store, a bare name, or an unparsable URL).
+func namespaceDatabaseScheme(namespace string) string {
+	u, err := url.Parse(namespace)
+	if err != nil {
+		return ""
+	}
+	scheme := namespaceScheme(strings.ToLower(u.Scheme))
+	if !databaseNamespaceSchemes[scheme] {
+		return ""
+	}
+	return scheme
+}
+
 // parseNamespace extracts host, port, and optional database from an OpenLineage namespace URL.
 // Examples:
 //
@@ -457,6 +474,42 @@ func matchHostPort(dsHost, dsPort, nsHost, nsPort string) bool {
 		return true
 	}
 	return normalizePort(dsPort) == normalizePort(nsPort)
+}
+
+// matchInstanceHostPort compares an instance's DataSource with a namespace's host and
+// port. Every engine matches literally; a ClickHouse instance also answers on the other
+// port the same server exposes, because ClickHouse runs the native protocol on 9000 and
+// HTTP on 8123 (TLS native 9440, HTTPS 8443), and a producer may name either one while
+// the instance was registered with the other. The equivalence is applied only to a
+// ClickHouse instance named by a ClickHouse namespace: using ClickHouse's port pairs for
+// another engine — or another engine's namespace for a ClickHouse instance — would join
+// two different servers.
+func matchInstanceHostPort(engine storepb.Engine, scheme, dsHost, dsPort, nsHost, nsPort string) bool {
+	if matchHostPort(dsHost, dsPort, nsHost, nsPort) {
+		return true
+	}
+	if engine != storepb.Engine_CLICKHOUSE || scheme != "clickhouse" {
+		return false
+	}
+	return normalizeHost(dsHost) == normalizeHost(nsHost) &&
+		clickHousePortsEquivalent(normalizePort(dsPort), normalizePort(nsPort))
+}
+
+// clickHousePortsEquivalent reports whether two ports are the native and HTTP pair of
+// one ClickHouse server.
+func clickHousePortsEquivalent(one, other string) bool {
+	switch one {
+	case "9000":
+		return other == "8123"
+	case "8123":
+		return other == "9000"
+	case "9440":
+		return other == "8443"
+	case "8443":
+		return other == "9440"
+	default:
+		return false
+	}
 }
 
 // normalizeHost folds the host spellings that name the same server onto one

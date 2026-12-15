@@ -124,8 +124,9 @@ last column says `hard-fail` is one no analyzer has recovered yet;
 | MSSQL | `SELECT * FROM @tv.fn()` | parses | hard-fail |
 | ClickHouse | `CREATE MATERIALIZED VIEW … REFRESH EVERY 1 MINUTE … AS …` | refreshes the view | recovered: the refresh clause and the `DEFINER … SQL SECURITY …` tail are blanked, and a `DEPENDS ON` inside the clause is reported |
 | ClickHouse | `CREATE MATERIALIZED VIEW name AS …`, with neither `TO` nor `ENGINE` | stores the rows itself | recovered: the keyword is blanked, which leaves a view — the same lineage answer |
-| ClickHouse | `FROM db.v(1)`, a parameterized view behind a database qualifier | returns rows | recovered: the qualifier is blanked, and reported when it named another database |
-| ClickHouse | `WITH c AS (…) INSERT INTO t [(cols)] SELECT …` | inserts the rows | recovered: the `INSERT INTO …` head is blanked and the rest read as the query it already is, with the target taken from the blanked span |
+| ClickHouse | `CREATE [MATERIALIZED] VIEW … COMMENT 'note' AS …`, including the forms with `TO`, `ENGINE` or a refresh clause | stores the comment | recovered: the top-level `COMMENT` clause is blanked; a column's own `COMMENT` inside the typed list and an identifier named `comment` are left alone |
+| ClickHouse | `FROM db.v(1)`, a parameterized view behind a database qualifier, including the server's backticked `db.v(1)` spelling | returns rows | recovered: the qualifier is blanked (the backticked name is split at its dot), and reported when it named another database |
+| ClickHouse | `WITH c AS (…) INSERT INTO t [(cols)] SELECT …` | inserts the rows | recovered: the `INSERT INTO …` head is blanked and the rest read as the query it already is, with the target taken from the blanked span, including keyword-spelled column names such as `id`, `date` and `order` |
 | ClickHouse | `CREATE VIEW v (a, b) AS …`, a column list with no type per entry | renames the view's columns by position | recovered: the list is blanked and its names are applied to the body's output columns in order |
 
 A recovery approximates only where the statement cannot be read otherwise, and reports

@@ -8,6 +8,12 @@ EXISTS`, an `UPDATE ... OUTPUT ... INTO` — is a statement, not a definition, s
 be exercised through the second. This tool creates one manual SQL entry per shape, which
 queues its analysis, and leaves the rows in place; re-running it updates the same entries.
 
+The ClickHouse entries cover the DML shapes of that dialect: `INSERT ... SELECT` with no
+declared column list (the target's registry columns decide the mapping), a leading `WITH`
+before an `INSERT` whose declared list spells a keyword column (`date`), and the engine's
+`ALTER TABLE ... UPDATE` / `ALTER TABLE ... DELETE` mutations (a lightweight `UPDATE` is
+refused on a default MergeTree).
+
 The shapes are here rather than in a SQL file because none of them is meant to run against
 the databases: they describe what the analyzer should be able to read, and executing them
 would change the chain's row counts.
@@ -19,7 +25,8 @@ Usage:
 The server comes from METAXISDATA_URL (default http://localhost:8083). The credentials
 are the same ones tools/trigger_sync.py takes.
 
-Then run verify_chain.sql: sections 33-34 read what these entries produced.
+Then run verify_chain.sql: sections 33-34 and the ClickHouse sections read what these
+entries produced.
 """
 
 from __future__ import annotations
@@ -132,6 +139,57 @@ SHAPES = [
             "LOAD DATA LOCAL INPATH '/tmp/e2e_etl_hive/dwd_customer_360' "
             "INTO TABLE e2e_ods.dwd_customer_360"
         ),
+    },
+    {
+        "id": "e2e-dml-clickhouse-insert",
+        "title": "A ClickHouse INSERT ... SELECT with no declared column list",
+        "instance": "clickhouse-dev-1",
+        "database": "e2e_ads",
+        "schema": "",
+        # The target names no columns, so the registry's three columns (event_type,
+        # total, date) map the select's outputs positionally.
+        "sql": (
+            "INSERT INTO e2e_ads.ads_event_totals "
+            "SELECT event_type, sum(value) AS total, max(toDate(event_time)) AS date "
+            "FROM e2e_ods.event_props GROUP BY event_type"
+        ),
+    },
+    {
+        "id": "e2e-dml-clickhouse-with-insert",
+        "title": "A leading WITH clause before a ClickHouse INSERT",
+        "instance": "clickhouse-dev-1",
+        "database": "e2e_ads",
+        "schema": "",
+        # `date` is keyword-spelled: the declared target list has to keep it or the
+        # mapping shifts by one (event_type->event_type, value->total,
+        # event_time->date).
+        "sql": (
+            "WITH c AS (SELECT event_type, value, event_time FROM e2e_ods.event_props WHERE value > 0) "
+            "INSERT INTO e2e_ads.ads_event_totals (event_type, total, date) "
+            "SELECT event_type, sum(value), max(toDate(event_time)) FROM c GROUP BY event_type"
+        ),
+    },
+    {
+        "id": "e2e-dml-clickhouse-update",
+        "title": "A ClickHouse ALTER TABLE ... UPDATE",
+        "instance": "clickhouse-dev-1",
+        "database": "e2e_ods",
+        "schema": "",
+        # A lightweight UPDATE is refused on a default MergeTree, so the mutation is
+        # an ALTER TABLE ... UPDATE. The assignment reads and writes one column.
+        "sql": (
+            "ALTER TABLE e2e_ods.dwd_customer_360 UPDATE lifetime_net = lifetime_net + 1 "
+            "WHERE customer_id = 1"
+        ),
+    },
+    {
+        "id": "e2e-dml-clickhouse-delete",
+        "title": "A ClickHouse ALTER TABLE ... DELETE",
+        "instance": "clickhouse-dev-1",
+        "database": "e2e_ods",
+        "schema": "",
+        # DELETE names no columns; the predicate's column is the delete's source.
+        "sql": "ALTER TABLE e2e_ods.event_props DELETE WHERE value < 0",
     },
 ]
 

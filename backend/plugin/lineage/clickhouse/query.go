@@ -465,7 +465,16 @@ func (a *Analyzer) processTableFunction(table *nodes.TableExpr) {
 	// the view's parameter, not a column: reading it recorded a phantom `pv.threshold`.
 	// The value may still hold a subquery, whose columns decide the parameter and
 	// therefore the rows the call produces, so only the binding name is skipped.
-	tableRef := &scope.TableRef{Schema: table.Database, Table: call.Name, Alias: table.Alias}
+	//
+	// The server stores a database-qualified call as one backticked identifier,
+	// `db.v(region = 'EMEA')`, which the grammar reads as a function named `db.v`
+	// instead of refusing it. The engine resolves that name at its first dot into
+	// database and view; the relation is recorded as the unqualified view so the
+	// analysis context supplies its database, and a qualifier naming another database is
+	// reported, the same answer the recovery gives the unquoted `db.v(…)` spelling.
+	viewDatabase, viewName := parameterizedViewRelation(table, call)
+	a.reportParameterizedViewDatabase(viewDatabase)
+	tableRef := &scope.TableRef{Table: viewName, Alias: table.Alias}
 	if len(table.ColumnAliases) > 0 {
 		scope.AttachTempColumnLookup(tableRef, table.ColumnAliases)
 	}
@@ -483,6 +492,34 @@ func (a *Analyzer) processTableFunction(table *nodes.TableExpr) {
 		}
 		a.collectPredicates(value, a.currentScope(),
 			model.NewFunctionTransformation(call.Name, a.exprTextOf(arg), a.argumentTexts(value)), false)
+	}
+}
+
+// parameterizedViewRelation splits a parameterized view call's name into the database it
+// names and the view. The server stores a database-qualified call as one backticked
+// identifier (`db.v`(p = 1)), which omni reads as a function named `db.v`; the engine
+// resolves that name at its first dot. A call the recovery blanked from the unquoted
+// `db.v(…)` spelling carries the database in table.Database instead.
+func parameterizedViewRelation(table *nodes.TableExpr, call *nodes.FuncCallExpr) (database, view string) {
+	if table.Database != "" {
+		return table.Database, call.Name
+	}
+	if database, view, ok := strings.Cut(call.Name, "."); ok && database != "" && view != "" {
+		return database, view
+	}
+	return "", call.Name
+}
+
+// reportParameterizedViewDatabase reports a parameterized view call whose database
+// qualifier names another database than the analyzed object's. The relation is recorded
+// in the analysis context's database because the qualifier is dropped, so the note keeps
+// the disagreement visible instead of silently attributing the call to the context.
+func (a *Analyzer) reportParameterizedViewDatabase(database string) {
+	if database == "" || a.contextDatabase == "" {
+		return
+	}
+	if !strings.EqualFold(database, a.contextDatabase) {
+		a.diagnostics.UnresolvedQualifier("a parameterized view", database)
 	}
 }
 
@@ -718,6 +755,13 @@ func (a *Analyzer) expandWildcardWithCatalog(tableRef *scope.TableRef, sp *scope
 		return false
 	}
 	for _, column := range meta.Columns {
+		// ClickHouse's `SELECT *` leaves out MATERIALIZED and ALIAS columns — measured on
+		// 26.3, DESCRIBE lists 22 columns for a table the registry stores 24 columns for —
+		// while an explicit reference to such a column still resolves. Expanding them
+		// would name target columns the view does not expose.
+		if column.Generated {
+			continue
+		}
 		if except.matches(column.Name) {
 			continue
 		}
@@ -813,11 +857,11 @@ func (a *Analyzer) generateEdges(sp *scope.Scope) {
 // SELECT x, y` and `CREATE TABLE t AS SELECT x, y` both write the i-th output column
 // into the i-th target column, so the mapping is positional here and only here.
 func (a *Analyzer) generateEdgesForPositionalTarget(sp *scope.Scope, targetDatabase, targetTable string, targetColumns []string) {
-	a.emitTargetEdges(sp, targetDatabase, targetTable, func(index int, output scope.OutputColumn) (string, bool) {
+	a.emitTargetEdges(sp, targetDatabase, targetTable, func(index int, output scope.OutputColumn) []string {
 		if index < len(targetColumns) {
-			return targetColumns[index], true
+			return []string{targetColumns[index]}
 		}
-		return output.Alias, true
+		return []string{output.Alias}
 	})
 }
 
@@ -847,31 +891,30 @@ func (a *Analyzer) generateEdgesForPositionalTarget(sp *scope.Scope, targetDatab
 // every edge of such a view.
 //
 // Without a list the view exposes the body's own output names.
+//
+// A wildcard over a relation whose columns the registry does not describe is one
+// output column here, while the engine expands it to the view's declared columns.
+// viewPositionTargets gives such a wildcard every declared name it spans instead of
+// only the positionally-paired one.
 func (a *Analyzer) generateEdgesForViewTarget(sp *scope.Scope, targetDatabase, targetTable string, declared *viewColumnList) {
 	if sp == nil {
 		return
 	}
-	targetColumn := func(_ int, output scope.OutputColumn) (string, bool) {
-		return output.Alias, true
+	targetColumns := func(_ int, output scope.OutputColumn) []string {
+		return []string{output.Alias}
 	}
 	if declared != nil {
 		names := declared.names
-		byPosition := func(index int, output scope.OutputColumn) (string, bool) {
-			if index < len(names) {
-				return names[index], true
-			}
-			return output.Alias, true
-		}
 		switch {
 		case !declared.typed:
-			targetColumn = byPosition
+			targetColumns = viewPositionTargets(sp, names)
 		case !declaredNamesMatchTheBody(sp, names):
-			targetColumn = byPosition
+			targetColumns = viewPositionTargets(sp, names)
 		default:
 			// The names agree, so the list only orders the view's columns.
 		}
 	}
-	a.emitTargetEdges(sp, targetDatabase, targetTable, targetColumn)
+	a.emitTargetEdges(sp, targetDatabase, targetTable, targetColumns)
 }
 
 // declaredNamesMatchTheBody reports whether a declared column list names exactly the
@@ -894,37 +937,82 @@ func declaredNamesMatchTheBody(sp *scope.Scope, declared []string) bool {
 	return true
 }
 
+// viewPositionTargets maps a view body's outputs onto a declared column list by
+// position. A wildcard output stands for every declared column it spans: the body has
+// fewer outputs than the declaration when a `*` over a relation whose columns the
+// registry does not describe is one output column here while the engine expands it.
+// Each output keeps at least one declared name, and a wildcard takes every name not
+// reserved for the outputs after it — so `CREATE VIEW v (a, b, c) AS SELECT * FROM
+// unknown` maps unknown.* onto a, b and c, `SELECT id, *` maps id to a and the wildcard
+// to the rest, and `SELECT *, id` leaves the last declared name for id. The names a
+// wildcard spans among several wildcards are unknowable; giving each output at least
+// one name and every name to one output keeps the declared columns covered once. When
+// the declaration has no more names than the body has outputs, each output takes its
+// own position as before.
+func viewPositionTargets(sp *scope.Scope, names []string) func(index int, output scope.OutputColumn) []string {
+	outputs := sp.GetOutputColumns()
+	targets := make([][]string, len(outputs))
+	next := 0
+	for i, output := range outputs {
+		if output.Alias == wildcardColumn && len(names) > len(outputs) && next < len(names) {
+			// Reserve one name for each output after this wildcard; the wildcard takes
+			// the rest, so every output still gets a name.
+			end := len(names) - (len(outputs) - i - 1)
+			if end < next+1 {
+				end = next + 1
+			}
+			if end > len(names) {
+				end = len(names)
+			}
+			targets[i] = names[next:end]
+			next = end
+			continue
+		}
+		if next < len(names) {
+			targets[i] = []string{names[next]}
+			next++
+			continue
+		}
+		targets[i] = []string{output.Alias}
+	}
+	return func(index int, output scope.OutputColumn) []string {
+		if index < len(targets) {
+			return targets[index]
+		}
+		return []string{output.Alias}
+	}
+}
+
 // emitTargetEdges records the scope's output columns against the columns of a stored
-// object. targetColumn names the column output index writes, and reports false when
-// the declaration states no target for it; guessing a name would name a column the
-// object does not have.
-func (a *Analyzer) emitTargetEdges(sp *scope.Scope, targetDatabase, targetTable string, targetColumn func(index int, output scope.OutputColumn) (string, bool)) {
+// object. targetColumns names the columns output index writes; guessing a name would
+// name a column the object does not have. A single output may cover several target
+// columns: a wildcard over a relation whose columns are unknown stands for every
+// declared column it spans.
+func (a *Analyzer) emitTargetEdges(sp *scope.Scope, targetDatabase, targetTable string, targetColumns func(index int, output scope.OutputColumn) []string) {
 	if sp == nil {
 		return
 	}
 	for i, output := range sp.GetOutputColumns() {
-		column, ok := targetColumn(i, output)
-		if !ok {
-			continue
-		}
-		for _, source := range output.Sources {
-			resolutions, err := a.resolveColumnRefs(sp, source.Ref)
-			if err != nil {
-				a.diagnostics.Unresolved("an output target", source.Ref)
-				continue
-			}
-			for _, res := range resolutions {
-				res = a.canonicalResolution(res)
-				if res.Relation != nil && (res.Relation.IsCTE || res.Relation.IsSubquery) {
-					a.traceThroughTableLineageToTarget(res.Relation, res.Ref.Column, targetDatabase, targetTable, column, source.Transform)
+		for _, column := range targetColumns(i, output) {
+			for _, source := range output.Sources {
+				resolutions, err := a.resolveColumnRefs(sp, source.Ref)
+				if err != nil {
+					a.diagnostics.Unresolved("an output target", source.Ref)
 					continue
 				}
-				a.addRelation(scope.NewLineageEdge(
-					res.Ref.Schema, res.Ref.Table, res.Ref.Column,
-					targetDatabase, targetTable, column,
-					source.Transform,
-					false,
-				))
+				for _, res := range resolutions {
+					res = a.canonicalResolution(res)
+					if res.Relation != nil && (res.Relation.IsCTE || res.Relation.IsSubquery) {
+						a.traceThroughTableLineageToTarget(res.Relation, res.Ref.Column, targetDatabase, targetTable, column, source.Transform)
+						continue
+					}
+					a.addRelation(scope.NewLineageEdge(
+						res.Ref.Schema, res.Ref.Table, res.Ref.Column,
+						targetDatabase, targetTable, column,
+						source.Transform,
+						false,
+					))
+				}
 			}
 		}
 	}

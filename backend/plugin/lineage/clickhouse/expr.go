@@ -849,11 +849,57 @@ func (a *Analyzer) exprTexts(exprs []nodes.Expr) []string {
 
 // groupKeysOf returns the GROUP BY keys of a query, which an aggregate output
 // column carries so a consumer can tell what the value was grouped by.
+//
+// CUBE(a, b), ROLLUP(a, b) and WITH CUBE / WITH ROLLUP name their keys directly, so
+// the clause's expressions already are the keys. A GROUPING SETS list instead wraps
+// every set: omni reads `(a)` as a parenthesized expression and `(a, b)` as a tuple,
+// and the keys are what the sets name, not the wrappers. Each set is flattened and a
+// key that repeats across sets is recorded once, as Hive records its group keys; the
+// empty set `()` groups by nothing and contributes no key.
 func (a *Analyzer) groupKeysOf(clause *nodes.GroupByClause) []string {
 	if clause == nil {
 		return nil
 	}
-	return a.exprTexts(clause.Exprs)
+	keys := make([]string, 0, len(clause.Exprs))
+	seen := make(map[string]struct{}, len(clause.Exprs))
+	add := func(expr nodes.Expr) {
+		text := a.exprTextOf(expr)
+		if text == "" {
+			return
+		}
+		if _, ok := seen[text]; ok {
+			return
+		}
+		seen[text] = struct{}{}
+		keys = append(keys, text)
+	}
+	if clause.Modifier == "GROUPING SETS" {
+		for _, set := range clause.Exprs {
+			for _, key := range groupingSetKeys(set) {
+				add(key)
+			}
+		}
+		return keys
+	}
+	for _, expr := range clause.Exprs {
+		add(expr)
+	}
+	return keys
+}
+
+// groupingSetKeys returns the keys one grouping set names: a parenthesized key is that
+// key, a tuple is each of its items, and the empty set names none.
+func groupingSetKeys(set nodes.Expr) []nodes.Expr {
+	switch s := nodeOrNil(set).(type) {
+	case nil:
+		return nil
+	case *nodes.TupleExpr:
+		return s.Items
+	case *nodes.ParenExpr:
+		return groupingSetKeys(s.Expr)
+	default:
+		return []nodes.Expr{set}
+	}
 }
 
 // partitionKeys returns a window's PARTITION BY expressions.

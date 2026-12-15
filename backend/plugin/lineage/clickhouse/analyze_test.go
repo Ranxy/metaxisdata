@@ -29,6 +29,19 @@ func (f fakeCatalog) GetTable(_ context.Context, id model.ObjectIdentifier) (*ca
 	return meta, nil
 }
 
+// generatedCatalog answers a relation's column metadata including the generation flag
+// the registry stores for a MATERIALIZED or ALIAS column, so a wildcard can be checked
+// against ClickHouse's rule that `*` omits them.
+type generatedCatalog map[string][]catalog.ColumnMeta
+
+func (g generatedCatalog) GetTable(_ context.Context, id model.ObjectIdentifier) (*catalog.TableMeta, error) {
+	columns, ok := g[id.FullName()]
+	if !ok {
+		return nil, nil
+	}
+	return &catalog.TableMeta{ID: id, Columns: columns}, nil
+}
+
 // analyzeRelations analyzes one statement in database `acc` and returns its edges.
 func analyzeRelations(t *testing.T, sql string, cat catalog.Provide) []model.ColumnRelation {
 	t.Helper()
@@ -269,6 +282,94 @@ func TestQueryEdges(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			require.Equal(t, tc.want, edgeSet(t, tc.sql, nil))
+		})
+	}
+}
+
+// groupKeysOfAggregate returns the GROUP BY keys the aggregate output column `column`
+// carries. The keys are checked through the edge a consumer reads, not through the AST
+// helper, so a change that stops attaching them fails here.
+func groupKeysOfAggregate(t *testing.T, sql, column string) []string {
+	t.Helper()
+	for _, relation := range analyzeRelations(t, sql, nil) {
+		if relation.Target.Name != column {
+			continue
+		}
+		for _, transformation := range relation.Transformation {
+			if transformation.Operation == model.OperationAggregate {
+				return transformation.GroupKeys
+			}
+		}
+	}
+	t.Fatalf("no aggregate relation for %q in %q", column, sql)
+	return nil
+}
+
+// A GROUP BY key names the column or expression the query groups by, not the syntax
+// that expands the groupings. `GROUPING SETS ((a, b), (a), ())` groups by a and b — the
+// empty set names none — and a key that repeats across sets is recorded once, as Hive
+// records its grouping keys. CUBE/ROLLUP and WITH CUBE/WITH ROLLUP already name their
+// keys directly, and must keep doing so.
+func TestGroupKeysNameTheGroupedColumns(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		sql  string
+		want []string
+	}{
+		{
+			name: "grouping sets flatten, dedupe and drop the empty set",
+			// The shape the server stores for a grouped view: omni keeps each set as a
+			// parenthesized key or a tuple, and the empty set as an empty tuple.
+			sql:  "SELECT region, customer_segment, sum(v) AS total FROM acc.orders GROUP BY GROUPING SETS ((region, customer_segment), (region), ())",
+			want: []string{"region", "customer_segment"},
+		},
+		{
+			name: "a key repeated across grouping sets is recorded once",
+			sql:  "SELECT a, b, sum(v) AS total FROM acc.orders GROUP BY GROUPING SETS ((a), (a, b))",
+			want: []string{"a", "b"},
+		},
+		{
+			name: "a grouping set key that is an expression keeps its text",
+			sql:  "SELECT toDate(ts) AS day, a, sum(v) AS total FROM acc.orders GROUP BY GROUPING SETS ((toDate(ts)), (a))",
+			want: []string{"toDate(ts)", "a"},
+		},
+		{
+			name: "a single expression key still reads as its expression",
+			sql:  "SELECT toDate(ts) AS day, sum(v) AS total FROM acc.orders GROUP BY toDate(ts)",
+			want: []string{"toDate(ts)"},
+		},
+		{
+			name: "CUBE names its keys",
+			sql:  "SELECT a, b, sum(v) AS total FROM acc.orders GROUP BY CUBE(a, b)",
+			want: []string{"a", "b"},
+		},
+		{
+			name: "ROLLUP names its keys",
+			sql:  "SELECT a, b, sum(v) AS total FROM acc.orders GROUP BY ROLLUP(a, b)",
+			want: []string{"a", "b"},
+		},
+		{
+			name: "WITH ROLLUP keeps its keys",
+			sql:  "SELECT a, b, sum(v) AS total FROM acc.orders GROUP BY a, b WITH ROLLUP",
+			want: []string{"a", "b"},
+		},
+		{
+			name: "WITH CUBE keeps its keys",
+			sql:  "SELECT a, b, sum(v) AS total FROM acc.orders GROUP BY a, b WITH CUBE",
+			want: []string{"a", "b"},
+		},
+		{
+			name: "a plain grouped query keeps its keys",
+			sql:  "SELECT a, sum(v) AS total FROM acc.orders GROUP BY a",
+			want: []string{"a"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, groupKeysOfAggregate(t, tc.sql, "total"))
 		})
 	}
 }
@@ -890,6 +991,121 @@ func TestRefreshableMaterializedViewIsRecovered(t *testing.T) {
 	})
 }
 
+// A stored view or materialized view carries COMMENT before the body's AS, which the
+// pinned grammar refuses: it reads COMMENT only after the body. The clause names no
+// column, so the recovery blanks it like the refresh and access-control clauses. The
+// shapes are the ones ClickHouse 26.3.77.6 stores in system.tables.create_table_query.
+func TestStoredViewCommentIsRecovered(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		sql  string
+		want []string
+	}{
+		{
+			name: "a view with a comment",
+			sql:  "CREATE VIEW acc.v_comment (`id` UInt32, `v` Decimal(10, 2)) COMMENT 'view note' AS SELECT id, v FROM acc.src",
+			want: []string{
+				"acc.src.id -> acc.v_comment.id [] is_temp=false",
+				"acc.src.v -> acc.v_comment.v [] is_temp=false",
+			},
+		},
+		{
+			name: "a materialized view with its own engine and a comment",
+			sql:  "CREATE MATERIALIZED VIEW acc.mv_comment (`id` UInt32, `m` String) ENGINE = MergeTree ORDER BY id SETTINGS index_granularity = 8192 COMMENT 'mv note' AS SELECT id, toString(v) AS m FROM acc.src",
+			want: []string{
+				"acc.src.id -> acc.mv_comment.id [] is_temp=false",
+				"acc.src.v -> acc.mv_comment.m [FUNCTION] is_temp=false",
+			},
+		},
+		{
+			name: "a materialized view with a TO target and a comment",
+			sql:  "CREATE MATERIALIZED VIEW acc.mv_to_comment TO acc.tgt (`id` UInt32, `m` String) COMMENT 'mv to note' AS SELECT id, toString(v) AS m FROM acc.src",
+			want: []string{
+				"acc.src.id -> acc.tgt.id [] is_temp=false",
+				"acc.src.v -> acc.tgt.m [FUNCTION] is_temp=false",
+			},
+		},
+		{
+			// The server stores a refreshable view with a TO target as REFRESH … TO …
+			// (cols) DEFINER … SQL SECURITY … COMMENT '…' AS …; the access-control rule
+			// blanks through COMMENT, and the union has to parse.
+			name: "a refreshable materialized view with a TO target and a comment",
+			sql:  "CREATE MATERIALIZED VIEW acc.mv_refresh_comment REFRESH EVERY 1 DAY TO acc.tgt (`id` UInt32, `m` String) DEFINER = default SQL SECURITY DEFINER COMMENT 'refresh note' AS SELECT id, toString(v) AS m FROM acc.src",
+			want: []string{
+				"acc.src.id -> acc.tgt.id [] is_temp=false",
+				"acc.src.v -> acc.tgt.m [FUNCTION] is_temp=false",
+			},
+		},
+		{
+			// The server rewrites a refreshable view with its own engine to carry the same
+			// access-control tail and places COMMENT after it.
+			name: "a refreshable materialized view with its own engine and a comment",
+			sql:  "CREATE MATERIALIZED VIEW acc.mv_refresh_own REFRESH EVERY 1 DAY (`id` UInt32) ENGINE = MergeTree ORDER BY id SETTINGS index_granularity = 8192 DEFINER = default SQL SECURITY DEFINER COMMENT 'r2 note' AS SELECT id FROM acc.src",
+			want: []string{"acc.src.id -> acc.mv_refresh_own.id [] is_temp=false"},
+		},
+		{
+			name: "a view with SQL SECURITY and a comment",
+			sql:  "CREATE VIEW acc.v_sec_comment (`id` UInt32) SQL SECURITY INVOKER COMMENT 'view note' AS SELECT id FROM acc.src",
+			want: []string{"acc.src.id -> acc.v_sec_comment.id [] is_temp=false"},
+		},
+		{
+			name: "a view with DEFINER and a comment",
+			sql:  "CREATE VIEW acc.v_def_comment (`id` UInt32) DEFINER = default SQL SECURITY DEFINER COMMENT 'view note' AS SELECT id FROM acc.src",
+			want: []string{"acc.src.id -> acc.v_def_comment.id [] is_temp=false"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, edgeSet(t, tc.sql, nil))
+		})
+	}
+}
+
+// A COMMENT written inside a column definition or a body expression is data, not the
+// view's comment clause. The recovery matches only a top-level COMMENT followed by a
+// string literal before the body's AS: a column comment sits inside the typed list's
+// parentheses, and an identifier spelled `comment` is followed by a type or a clause
+// keyword, never by a string.
+func TestViewCommentRecoveryLeavesColumnAndBodyCommentAlone(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a column COMMENT in the typed column list", func(t *testing.T) {
+		t.Parallel()
+		sql := "CREATE VIEW acc.v_col_comment (`id` UInt64 COMMENT 'row id', `name` String COMMENT 'name col') AS SELECT id, name FROM acc.rich"
+		require.Equal(t, []string{
+			"acc.rich.id -> acc.v_col_comment.id [] is_temp=false",
+			"acc.rich.name -> acc.v_col_comment.name [] is_temp=false",
+		}, edgeSet(t, sql, nil))
+	})
+
+	t.Run("a column named comment in the header and body beside a real comment", func(t *testing.T) {
+		t.Parallel()
+		sql := "CREATE MATERIALIZED VIEW acc.mv_comment_col (`comment` String) ENGINE = MergeTree ORDER BY comment COMMENT 'mv note' AS SELECT comment FROM acc.t"
+		require.Equal(t, []string{"acc.t.comment -> acc.mv_comment_col.comment [] is_temp=false"}, edgeSet(t, sql, nil))
+	})
+
+	t.Run("a header column named comment with no view comment", func(t *testing.T) {
+		t.Parallel()
+		sql := "CREATE MATERIALIZED VIEW acc.mv_comment_header (`comment` String) ENGINE = MergeTree ORDER BY comment AS SELECT comment FROM acc.t"
+		require.Equal(t, []string{"acc.t.comment -> acc.mv_comment_header.comment [] is_temp=false"}, edgeSet(t, sql, nil))
+	})
+
+	t.Run("a body selecting a column named comment", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{"acc.t.comment -> acc.v.comment [] is_temp=false"},
+			edgeSet(t, "CREATE VIEW acc.v AS SELECT comment FROM acc.t", nil))
+	})
+
+	t.Run("a COMMENT string in the body", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{"acc.src.id -> acc.v.id [] is_temp=false"},
+			edgeSet(t, "CREATE VIEW acc.v AS SELECT id, 'COMMENT ''view''' AS note FROM acc.src", nil))
+	})
+}
+
 // A recovery rule applies only to the statement shape it was written for, and it blanks a
 // clause it recognized rather than the first token that happened to be spelled like one.
 //
@@ -999,6 +1215,39 @@ func TestParameterizedViewBehindAQualifier(t *testing.T) {
 		require.Contains(t, err.Error(), "by position")
 		require.Equal(t, []string{"pv.id -> __result__.id [] is_temp=true"}, edgeStrings(relations))
 	})
+
+	t.Run("the stored backticked qualified call keeps its database", func(t *testing.T) {
+		t.Parallel()
+		// The server stores a view calling a parameterized view as one backticked
+		// qualified name: `e2e_dwd.v_region_summary`(region = 'EMEA'). omni reads that as a
+		// function named `e2e_dwd.v_region_summary`, which the grammar accepts without an
+		// error; the engine resolves it as database e2e_dwd and view v_region_summary, so
+		// the relation is v_region_summary in the context database and never a table
+		// literally named `e2e_dwd.v_region_summary`. The runner completes the source
+		// with the analysis context's database, which is what the expected GUID pins.
+		sql := "CREATE VIEW e2e_dwd.v_region_emea (`id` UInt32) AS SELECT * FROM `e2e_dwd.v_region_summary`(region = 'EMEA')"
+		ctx := catalog.WithAnalysisContext(context.Background(), catalog.AnalysisContext{InstanceID: "clickhouse-dev-1", Database: "e2e_dwd"})
+		relations, err := Analyze(ctx, sql, nil)
+		require.NoError(t, err)
+		require.Equal(t, []string{"v_region_summary.* -> e2e_dwd.v_region_emea.id [] is_temp=false"}, edgeStrings(relations))
+		require.Len(t, relations, 1)
+		ac := catalog.AnalysisContext{InstanceID: "clickhouse-dev-1", Database: "e2e_dwd"}
+		require.Equal(t, "clickhouse-dev-1;e2e_dwd;;v_region_summary", ac.Complete(relations[0].Source.Table).GUID())
+	})
+
+	t.Run("the unquoted spelling gives the same relation", func(t *testing.T) {
+		t.Parallel()
+		sql := "CREATE VIEW acc.v_param_call (`id` UInt32) AS SELECT * FROM acc.v_param(p = 1)"
+		require.Equal(t, []string{"v_param.* -> acc.v_param_call.id [] is_temp=false"}, edgeSet(t, sql, nil))
+	})
+
+	t.Run("a stored qualifier naming another database is reported", func(t *testing.T) {
+		t.Parallel()
+		sql := "CREATE VIEW acc.v_param_call (`id` UInt32) AS SELECT * FROM `other.v_param`(p = 1)"
+		relations, err := analyzeWithGap(t, sql)
+		require.Contains(t, err.Error(), "other")
+		require.Equal(t, []string{"v_param.* -> acc.v_param_call.id [] is_temp=false"}, edgeStrings(relations))
+	})
 }
 
 // A `*` transformer changes the columns the wildcard exposes, and the analysis reads the
@@ -1062,6 +1311,159 @@ func TestStarTransformers(t *testing.T) {
 	})
 }
 
+// ClickHouse's `SELECT *` omits MATERIALIZED and ALIAS columns — measured on 26.3,
+// DESCRIBE lists 22 columns for a table the registry stores 24 columns for — while an
+// explicit reference to one still resolves. Expanding a wildcard over the registry's
+// generated columns recorded target columns the view does not have.
+func TestWildcardOmitsGeneratedColumns(t *testing.T) {
+	t.Parallel()
+
+	cat := generatedCatalog{"acc.rich": {
+		{Name: "id", Type: "UInt64"},
+		{Name: "name", Type: "String"},
+		{Name: "loaded_at", Type: "DateTime"},
+		{Name: "net_band", Type: "String", Generated: true},
+		{Name: "customer_label", Type: "String", Generated: true},
+	}}
+
+	t.Run("a star omits generated columns", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{
+			"acc.rich.* -> acc.v.id [] is_temp=false",
+			"acc.rich.* -> acc.v.name [] is_temp=false",
+			"acc.rich.* -> acc.v.loaded_at [] is_temp=false",
+		}, edgeSet(t, "CREATE VIEW acc.v AS SELECT * FROM acc.rich", cat))
+	})
+
+	t.Run("EXCEPT and the generated-column rule apply together", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{
+			"acc.rich.* -> acc.v.id [] is_temp=false",
+			"acc.rich.* -> acc.v.name [] is_temp=false",
+		}, edgeSet(t, "CREATE VIEW acc.v AS SELECT * EXCEPT (loaded_at) FROM acc.rich", cat))
+	})
+
+	t.Run("an explicit generated column still resolves", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{"acc.rich.net_band -> __result__.net_band [] is_temp=true"},
+			edgeSet(t, "SELECT net_band FROM acc.rich", cat))
+	})
+}
+
+// A view body's wildcard over a relation whose columns the registry does not describe
+// is one output column in this analysis, while the engine expands it to the view's
+// declared columns. The declared list names the target columns, so a wildcard covers
+// every one of them it spans instead of mapping only to the positionally-paired entry.
+// `v_customer_gold` is the stored shape that exposed it: a parameterized view has no
+// registry columns, and the caller declares three columns.
+func TestWildcardOverAnUnknownRelationFillsTheDeclaredViewColumns(t *testing.T) {
+	t.Parallel()
+
+	t.Run("the stored parameterized caller maps every declared column", func(t *testing.T) {
+		t.Parallel()
+		sql := "CREATE VIEW e2e_dwd.v_customer_gold (`customer_id` Int64, `customer_name` String, `lifetime_net` Decimal(14, 2)) AS SELECT * FROM `e2e_dwd.v_customer_by_segment`(segment = 'gold')"
+		ac := catalog.AnalysisContext{InstanceID: "clickhouse-dev-1", Database: "e2e_dwd"}
+		ctx := catalog.WithAnalysisContext(context.Background(), ac)
+		relations, err := Analyze(ctx, sql, nil)
+		require.NoError(t, err)
+		require.Equal(t, []string{
+			"v_customer_by_segment.* -> e2e_dwd.v_customer_gold.customer_id [] is_temp=false",
+			"v_customer_by_segment.* -> e2e_dwd.v_customer_gold.customer_name [] is_temp=false",
+			"v_customer_by_segment.* -> e2e_dwd.v_customer_gold.lifetime_net [] is_temp=false",
+		}, edgeStrings(relations))
+		for _, relation := range relations {
+			require.Equal(t, "clickhouse-dev-1;e2e_dwd;;v_customer_by_segment", ac.Complete(relation.Source.Table).GUID())
+			require.Equal(t, "clickhouse-dev-1;e2e_dwd;;v_customer_gold", ac.Complete(relation.Target.Table).GUID())
+		}
+	})
+
+	t.Run("a wildcard after an explicit output covers the rest of the declaration", func(t *testing.T) {
+		t.Parallel()
+		sql := "CREATE VIEW acc.v_mixed (`id` UInt64, `a` String, `b` Int64) AS SELECT id, * FROM acc.unknown"
+		require.Equal(t, []string{
+			"acc.unknown.id -> acc.v_mixed.id [] is_temp=false",
+			"acc.unknown.* -> acc.v_mixed.a [] is_temp=false",
+			"acc.unknown.* -> acc.v_mixed.b [] is_temp=false",
+		}, edgeSet(t, sql, nil))
+	})
+
+	t.Run("a wildcard before an explicit output leaves the last declared name for it", func(t *testing.T) {
+		t.Parallel()
+		sql := "CREATE VIEW acc.v_mixed (`a` UInt64, `b` UInt64, `c` UInt64) AS SELECT *, id FROM acc.unknown"
+		require.Equal(t, []string{
+			"acc.unknown.* -> acc.v_mixed.a [] is_temp=false",
+			"acc.unknown.* -> acc.v_mixed.b [] is_temp=false",
+			"acc.unknown.id -> acc.v_mixed.c [] is_temp=false",
+		}, edgeSet(t, sql, nil))
+	})
+
+	t.Run("two wildcards each cover a declared span without repeating a name", func(t *testing.T) {
+		t.Parallel()
+		// The engine's split of the declared names between two unknown relations cannot
+		// be known. Each relation keeps at least one name, and the names not reserved
+		// for the outputs after a wildcard stay with it, so every declared column is
+		// covered once and none is dropped. The first relation takes the extra names.
+		sql := "CREATE VIEW acc.v_two (`a` UInt64, `b` UInt64, `c` UInt64) AS SELECT * FROM acc.r1, acc.r2"
+		require.Equal(t, []string{
+			"acc.r1.* -> acc.v_two.a [] is_temp=false",
+			"acc.r1.* -> acc.v_two.b [] is_temp=false",
+			"acc.r2.* -> acc.v_two.c [] is_temp=false",
+		}, edgeSet(t, sql, nil))
+	})
+
+	t.Run("EXCEPT over unknown columns still covers the declared columns", func(t *testing.T) {
+		t.Parallel()
+		// The exclusion names a column the view does not declare, and the relation's
+		// columns are unknown, so every declared column is attributed to the wildcard.
+		sql := "CREATE VIEW acc.v_except (`id` UInt64, `name` String) AS SELECT * EXCEPT (x) FROM acc.unknown"
+		require.Equal(t, []string{
+			"acc.unknown.* -> acc.v_except.id [] is_temp=false",
+			"acc.unknown.* -> acc.v_except.name [] is_temp=false",
+		}, edgeSet(t, sql, nil))
+	})
+
+	t.Run("an untyped declared list expands the wildcard over its names", func(t *testing.T) {
+		t.Parallel()
+		sql := "CREATE VIEW acc.v_untyped (`p`, `q`, `r`) AS SELECT * FROM acc.unknown"
+		require.Equal(t, []string{
+			"acc.unknown.* -> acc.v_untyped.p [] is_temp=false",
+			"acc.unknown.* -> acc.v_untyped.q [] is_temp=false",
+			"acc.unknown.* -> acc.v_untyped.r [] is_temp=false",
+		}, edgeSet(t, sql, nil))
+	})
+
+	t.Run("a view without a declared list keeps the bulk wildcard edge", func(t *testing.T) {
+		t.Parallel()
+		require.Equal(t, []string{"acc.unknown.* -> acc.v_star.* [] is_temp=false"},
+			edgeSet(t, "CREATE VIEW acc.v_star AS SELECT * FROM acc.unknown", nil))
+	})
+
+	t.Run("a catalog-known wildcard over matching names keeps the declared mapping", func(t *testing.T) {
+		t.Parallel()
+		cat := fakeCatalog{"acc.known": {"id", "name"}}
+		require.Equal(t, []string{
+			"acc.known.* -> acc.v_known.id [] is_temp=false",
+			"acc.known.* -> acc.v_known.name [] is_temp=false",
+		}, edgeSet(t, "CREATE VIEW acc.v_known (`id` UInt64, `name` String) AS SELECT * FROM acc.known", cat))
+	})
+
+	t.Run("a catalog-known wildcard with a gap keeps one edge per column", func(t *testing.T) {
+		t.Parallel()
+		// The gap views (`* APPLY`, `* REPLACE`) have a catalog, so the wildcard expands
+		// to the known columns; the declared names map one-to-one and their edge count
+		// does not change.
+		cat := fakeCatalog{"acc.known": {"a", "b"}}
+		ctx := catalog.WithAnalysisContext(context.Background(), catalog.AnalysisContext{InstanceID: "ins1", Database: "acc"})
+		relations, err := Analyze(ctx, "CREATE VIEW acc.v_gap (`a` String, `b` String) AS SELECT * APPLY (toString) FROM acc.known", cat)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "APPLY")
+		require.Equal(t, []string{
+			"acc.known.* -> acc.v_gap.a [] is_temp=false",
+			"acc.known.* -> acc.v_gap.b [] is_temp=false",
+		}, edgeStrings(relations))
+	})
+}
+
 // A recovery must not turn a statement nobody can read into a partial answer: the original
 // failure stands when no rewrite applies.
 func TestRecoveryLeavesAnUnreadableStatementFailing(t *testing.T) {
@@ -1117,6 +1519,69 @@ func TestLeadingWithBeforeInsertIsRecovered(t *testing.T) {
 			"rv.src.id -> rv.dst.id [] is_temp=false",
 			"rv.src.amt -> rv.dst.amt [] is_temp=false",
 		}, edgeSet(t, "INSERT INTO rv.dst SELECT id, amt FROM rv.src", cat))
+	})
+}
+
+// A recovered `WITH … INSERT` target list may name columns that are keywords: omni
+// tokenizes `id`, `date`, `order`, `key`, `source` and `type` as keyword tokens, so
+// accepting only identifier tokens dropped them from the list and mapped the remaining
+// columns one position too early. Quoted names still arrive as quoted identifiers.
+func TestLeadingWithInsertColumnListKeepsKeywordNames(t *testing.T) {
+	t.Parallel()
+
+	t.Run("the declared list keeps every position", func(t *testing.T) {
+		t.Parallel()
+		sql := "WITH recent AS (SELECT customer_id, customer_name, region FROM acc.dwd_customer_360 WHERE balance_due > 0) INSERT INTO acc.customer_value_stage (id, customer_id, customer_name, region) SELECT customer_id, customer_id, customer_name, region FROM recent"
+		require.Equal(t, []string{
+			"acc.dwd_customer_360.customer_id -> acc.customer_value_stage.id [] is_temp=false",
+			"acc.dwd_customer_360.customer_id -> acc.customer_value_stage.customer_id [] is_temp=false",
+			"acc.dwd_customer_360.customer_name -> acc.customer_value_stage.customer_name [] is_temp=false",
+			"acc.dwd_customer_360.region -> acc.customer_value_stage.region [] is_temp=false",
+			"acc.dwd_customer_360.balance_due -> acc.customer_value_stage.__rows__ [FILTER] is_temp=false",
+		}, edgeSet(t, sql, nil))
+	})
+
+	t.Run("a keyword-spelled column at the end is not dropped", func(t *testing.T) {
+		t.Parallel()
+		sql := "WITH recent AS (SELECT id, amt FROM acc.src) INSERT INTO acc.dst (amt, id) SELECT amt, id FROM recent"
+		require.Equal(t, []string{
+			"acc.src.amt -> acc.dst.amt [] is_temp=false",
+			"acc.src.id -> acc.dst.id [] is_temp=false",
+		}, edgeSet(t, sql, nil))
+	})
+
+	t.Run("keyword-spelled and quoted names both map", func(t *testing.T) {
+		t.Parallel()
+		// The list is read from the blanked head, so every keyword token in it has to be
+		// taken as a column name while punctuation is skipped.
+		keywords := "WITH recent AS (SELECT id, date, key, source, type FROM acc.src) INSERT INTO acc.dst (id, date, key, source, type) SELECT id, date, key, source, type FROM recent"
+		require.Equal(t, []string{
+			"acc.src.id -> acc.dst.id [] is_temp=false",
+			"acc.src.date -> acc.dst.date [] is_temp=false",
+			"acc.src.key -> acc.dst.key [] is_temp=false",
+			"acc.src.source -> acc.dst.source [] is_temp=false",
+			"acc.src.type -> acc.dst.type [] is_temp=false",
+		}, edgeSet(t, keywords, nil))
+		quoted := "WITH recent AS (SELECT id, date FROM acc.src) INSERT INTO acc.dst (`id`, `date`) SELECT id, date FROM recent"
+		require.Equal(t, []string{
+			"acc.src.id -> acc.dst.id [] is_temp=false",
+			"acc.src.date -> acc.dst.date [] is_temp=false",
+		}, edgeSet(t, quoted, nil))
+	})
+
+	t.Run("order in the declared list is a column name", func(t *testing.T) {
+		t.Parallel()
+		// `order` cannot be written unquoted in the body's select list, so the body names
+		// other columns; the head is blanked and never reaches the grammar.
+		sql := "WITH recent AS (SELECT a, b, c, d, e, f FROM acc.src) INSERT INTO acc.dst (id, date, order, key, source, type) SELECT a, b, c, d, e, f FROM recent"
+		require.Equal(t, []string{
+			"acc.src.a -> acc.dst.id [] is_temp=false",
+			"acc.src.b -> acc.dst.date [] is_temp=false",
+			"acc.src.c -> acc.dst.order [] is_temp=false",
+			"acc.src.d -> acc.dst.key [] is_temp=false",
+			"acc.src.e -> acc.dst.source [] is_temp=false",
+			"acc.src.f -> acc.dst.type [] is_temp=false",
+		}, edgeSet(t, sql, nil))
 	})
 }
 

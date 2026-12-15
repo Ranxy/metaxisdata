@@ -14,7 +14,9 @@ import (
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/metrics"
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage"
+	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/catalog"
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/engines"
+	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/model"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -238,6 +240,15 @@ func TestNeedsAnalysis(t *testing.T) {
 			name:     "analyzer version changed",
 			resource: &store.MetaRegistryResource{MetaHash: hash},
 			version:  &store.ColumnLineageVersion{MetaHash: hash, AnalyzerVersion: "0"},
+			want:     true,
+		},
+		{
+			// The output rules that shipped as analyzer version 10 changed, so an object
+			// whose metadata hash is unchanged is still re-analyzed under the current
+			// build.
+			name:     "the previous analyzer version is older than this build",
+			resource: &store.MetaRegistryResource{MetaHash: hash},
+			version:  &store.ColumnLineageVersion{MetaHash: hash, AnalyzerVersion: "10"},
 			want:     true,
 		},
 	}
@@ -649,4 +660,95 @@ func TestTypeLookupGUIDsExcludesTheAnalyzedObject(t *testing.T) {
 	require.Equal(t, []string{"a", "b"}, typeLookupGUIDs(lookups, "self"))
 	require.Empty(t, typeLookupGUIDs(map[string]struct{}{"self": {}}, "self"))
 	require.Empty(t, typeLookupGUIDs(nil, "self"))
+}
+
+// A view's or materialized view's relation target is pinned to the analyzed object's
+// metaGUID so the wrapper's quoting cannot put an edge into a GUID no registry row has.
+// A relation that names another object — a ClickHouse materialized view feeding a table
+// with TO — is not the view, and keeps its own resolved GUID instead.
+func TestViewRelationTargetGUID(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		ac       catalog.AnalysisContext
+		metaGUID string
+		folds    bool
+		target   model.ObjectIdentifier
+		want     string
+	}{
+		{
+			name:     "a clickhouse materialized view feeding a table keeps that table",
+			ac:       catalog.AnalysisContext{InstanceID: "clickhouse-dev-1", Database: "lead_probe"},
+			metaGUID: "clickhouse-dev-1;lead_probe;;mv_to",
+			target:   model.ObjectIdentifier{Database: "lead_probe", Name: "tgt"},
+			want:     "clickhouse-dev-1;lead_probe;;tgt",
+		},
+		{
+			name:     "a TO target in another database keeps its database",
+			ac:       catalog.AnalysisContext{InstanceID: "clickhouse-dev-1", Database: "lead_probe"},
+			metaGUID: "clickhouse-dev-1;lead_probe;;mv_to",
+			target:   model.ObjectIdentifier{Database: "other", Name: "tgt"},
+			want:     "clickhouse-dev-1;other;;tgt",
+		},
+		{
+			name:     "a view's own target pins the analyzed object",
+			ac:       catalog.AnalysisContext{InstanceID: "ins", Database: "db"},
+			metaGUID: "ins;db;;v",
+			target:   model.ObjectIdentifier{Database: "db", Name: "v"},
+			want:     "ins;db;;v",
+		},
+		{
+			name:     "an unqualified target is completed from the context and pins",
+			ac:       catalog.AnalysisContext{InstanceID: "ins", Database: "db"},
+			metaGUID: "ins;db;;v",
+			target:   model.ObjectIdentifier{Name: "v"},
+			want:     "ins;db;;v",
+		},
+		{
+			name:     "a wrapping-quoted target that differs only by case keeps the analyzed object",
+			ac:       catalog.AnalysisContext{InstanceID: "ins", Database: "db", Schema: "dbo"},
+			metaGUID: "ins;db;dbo;Orders",
+			folds:    true,
+			target:   model.ObjectIdentifier{Database: "db", Schema: "dbo", Name: "orders"},
+			want:     "ins;db;dbo;Orders",
+		},
+		{
+			// ClickHouse binds identifiers byte for byte, so a target that differs only
+			// in case names another object and keeps its resolved GUID.
+			name:     "a case-sensitive engine's differently-cased target is another object",
+			ac:       catalog.AnalysisContext{InstanceID: "clickhouse-dev-1", Database: "lead_probe"},
+			metaGUID: "clickhouse-dev-1;lead_probe;;Orders",
+			target:   model.ObjectIdentifier{Database: "lead_probe", Name: "orders"},
+			want:     "clickhouse-dev-1;lead_probe;;orders",
+		},
+		{
+			name:     "a target that names no object falls back to the analyzed object",
+			ac:       catalog.AnalysisContext{InstanceID: "ins", Database: "db"},
+			metaGUID: "ins;db;;v",
+			target:   model.ObjectIdentifier{Database: "db"},
+			want:     "ins;db;;v",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, viewRelationTargetGUID(tc.ac, tc.metaGUID, tc.folds, tc.target))
+		})
+	}
+
+	t.Run("the clickhouse analyzer's TO target reaches the helper as the table", func(t *testing.T) {
+		t.Parallel()
+		analyzer := lineage.NewAnalyzer(nil, engines.Registrations()...)
+		ctx := catalog.WithAnalysisContext(context.Background(), catalog.AnalysisContext{InstanceID: "clickhouse-dev-1", Database: "lead_probe"})
+		relations, err := analyzer.Analyze(ctx, storepb.Engine_CLICKHOUSE,
+			"CREATE MATERIALIZED VIEW lead_probe.mv_to TO lead_probe.tgt (`id` UInt32, `m` String) AS SELECT id, toString(v) AS m FROM lead_probe.src")
+		require.NoError(t, err)
+		require.NotEmpty(t, relations)
+		ac := catalog.AnalysisContext{InstanceID: "clickhouse-dev-1", Database: "lead_probe"}
+		for _, relation := range relations {
+			require.Equal(t, "clickhouse-dev-1;lead_probe;;tgt",
+				viewRelationTargetGUID(ac, "clickhouse-dev-1;lead_probe;;mv_to", false, relation.Target.Table))
+		}
+	})
 }
