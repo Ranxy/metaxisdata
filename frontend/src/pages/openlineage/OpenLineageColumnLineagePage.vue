@@ -75,12 +75,12 @@
           </div>
 
             <div v-if="selectedColumn" class="space-y-3">
-              <div v-if="scopedUpstreamRelations.length > 0">
+              <div v-if="visibleScopedUpstreamRelations.length > 0">
                 <h3 class="text-sm font-semibold">{{ t("lineageGraph.upstreamRelations") }}</h3>
                 <div class="mt-2 space-y-2">
                   <div
-                    v-for="rel in scopedUpstreamRelations"
-                    :key="`up-${rel.sourceGuid}-${rel.sourceColumn}`"
+                    v-for="rel in visibleScopedUpstreamRelations"
+                    :key="`up-${rel.id}-${rel.sourceGuid}-${rel.sourceColumn}`"
                     class="rounded-md border p-2 text-xs"
                   >
                     <div class="font-medium">{{ rel.sourceColumn || "-" }}</div>
@@ -103,12 +103,12 @@
                 </div>
               </div>
 
-              <div v-if="scopedDownstreamRelations.length > 0">
+              <div v-if="visibleScopedDownstreamRelations.length > 0">
                 <h3 class="text-sm font-semibold">{{ t("lineageGraph.downstreamRelations") }}</h3>
                 <div class="mt-2 space-y-2">
                   <div
-                    v-for="rel in scopedDownstreamRelations"
-                    :key="`down-${rel.targetGuid}-${rel.targetColumn}`"
+                    v-for="rel in visibleScopedDownstreamRelations"
+                    :key="`down-${rel.id}-${rel.targetGuid}-${rel.targetColumn}`"
                     class="rounded-md border p-2 text-xs"
                   >
                     <div class="font-medium">{{ rel.targetColumn || "-" }}</div>
@@ -196,7 +196,8 @@ import {
   originLabelKey,
   relationOrigin,
 } from "@/lib/lineageOrigin";
-import { openlineageRunLabel } from "@/lib/openlineageRun";
+import { visibleDatasetRelations } from "@/lib/lineageRelations";
+import { openlineageRunLabel, parseOpenLineageRun } from "@/lib/openlineageRun";
 import { relationTypeKey } from "@/lib/relationType";
 import { useInstanceStore } from "@/store/modules/instance";
 import { MetaType } from "@/types/proto-es/v1/database_service_pb";
@@ -303,19 +304,40 @@ const scopedDownstreamRelations = computed(() => {
   );
 });
 
+// The right-hand evidence lists describe dataset relations: job endpoints are
+// graph context, and two runs of one job repeat the same relation. Related runs
+// below still read the raw lists so neither run disappears from the history.
+const visibleScopedUpstreamRelations = computed(() =>
+  visibleDatasetRelations(
+    scopedUpstreamRelations.value,
+    (relation) => relation.sourceType
+  )
+);
+
+const visibleScopedDownstreamRelations = computed(() =>
+  visibleDatasetRelations(
+    scopedDownstreamRelations.value,
+    (relation) => relation.targetType
+  )
+);
+
 const upstreamRelationCount = computed(
-  () => scopedUpstreamRelations.value.length
+  () => visibleScopedUpstreamRelations.value.length
 );
 
 const downstreamRelationCount = computed(
-  () => scopedDownstreamRelations.value.length
+  () => visibleScopedDownstreamRelations.value.length
 );
 
 const relatedObjectCount = computed(() => {
   return new Set(
     [
-      ...scopedUpstreamRelations.value.map((relation) => relation.sourceGuid),
-      ...scopedDownstreamRelations.value.map((relation) => relation.targetGuid),
+      ...visibleScopedUpstreamRelations.value.map(
+        (relation) => relation.sourceGuid
+      ),
+      ...visibleScopedDownstreamRelations.value.map(
+        (relation) => relation.targetGuid
+      ),
     ].filter(Boolean)
   ).size;
 });
@@ -326,7 +348,7 @@ const relatedRuns = computed<RunSummary[]>(() => {
   const addRelation = (relation: LineageRelation) => {
     if (
       Number(relation.metaType) !== MetaType.OPENLINEAGE ||
-      !relation.metaGuid
+      !parseOpenLineageRun(relation.metaGuid)
     ) {
       return;
     }

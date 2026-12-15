@@ -50,7 +50,7 @@
             </Button>
             <Button
               variant="outline"
-              :disabled="!run.guid || !hasRelatedDatasets"
+              :disabled="!run.taskGuid || !hasRelatedDatasets"
               @click="openGraph"
             >
               {{ t("openlineage.openGraph") }}
@@ -393,13 +393,13 @@ function openJobDetail() {
 }
 
 function openGraph() {
-  if (!run.value?.guid || !hasRelatedDatasets.value) {
+  if (!run.value?.taskGuid || !hasRelatedDatasets.value) {
     return;
   }
 
   router.push({
     name: "LineageGraph",
-    params: { guid: guidToRouteParams(run.value.guid) },
+    params: { guid: guidToRouteParams(run.value.taskGuid) },
     query: {
       metaType: "100",
       from: route.fullPath,
