@@ -174,6 +174,21 @@ func affectedRuns(edges []*store.ColumnLineage) map[metaKey]struct{} {
 func (p *Processor) revalidateRuns(ctx context.Context, affected map[metaKey]struct{}) (revalidated, degraded, stillUnknown, changed int, err error) {
 	for key := range affected {
 		metaGUID, metaType := key.guid, key.metaType
+		// A task's job edges aggregate every run of the task, so replacing a
+		// snapshot of them would drop an edge a concurrent run just contributed.
+		// The store rebuilds them from the resolved run references under the task
+		// row lock instead, and reports whether the edge set changed.
+		if IsTaskGUID(metaGUID) {
+			edges, changedEdge, refreshErr := p.store.RefreshOpenLineageTaskLineage(ctx, metaGUID)
+			if refreshErr != nil {
+				return revalidated, degraded, stillUnknown, changed, errors.Wrapf(refreshErr, "failed to refresh OpenLineage job lineage of %s", metaGUID)
+			}
+			revalidated += edges
+			if changedEdge {
+				changed++
+			}
+			continue
+		}
 		edges, err := p.store.ListColumnLineage(ctx, &store.FindColumnLineageMessage{
 			MetaGUID: &metaGUID,
 			MetaType: &metaType,

@@ -125,6 +125,8 @@ func TestCrossEngineOpenLineageChainRealServerIntegration(t *testing.T) {
 
 	waitForIngestedEdges(ctx, t, postgresArchiveGUID, len(chainColumns))
 	waitForIngestedEdges(ctx, t, mssqlLedgerGUID, len(chainColumns))
+	requireTaskJobEdges(ctx, t, jobMySQLToPostgresGUID, mysqlOrdersGUID, storepb.MetaType_TABLE, postgresArchiveGUID, storepb.MetaType_TABLE)
+	requireTaskJobEdges(ctx, t, jobPostgresToMSSQLGUID, postgresViewGUID, storepb.MetaType_VIEW, mssqlLedgerGUID, storepb.MetaType_TABLE)
 
 	graph := metadataEnv.GetLineageGraph(ctx, t, mysqlOrdersGUID, v1pb.MetaType_TABLE, v1pb.LineageType_TARGET, 3)
 	require.False(t, graph.GetTruncated(), "the chain is six objects, far below the graph ceilings")
@@ -274,17 +276,64 @@ func waitForRegistryEntry(ctx context.Context, t *testing.T, guid string, metaTy
 // waitForIngestedEdges waits until an ingested run has contributed its edges to
 // the graph. Ingested edges carry the run's meta GUID, so the target object's
 // context read cannot see them; the read is by target GUID so a facet that was
-// silently ignored fails with the count instead of a graph-shaped mystery.
+// silently ignored fails with the count instead of a graph-shaped mystery. Job
+// edges also target the dataset, so only the column edges are counted here; the
+// graph assertions below cover the job nodes those edges add.
 func waitForIngestedEdges(ctx context.Context, t *testing.T, targetGUID string, want int) {
 	t.Helper()
 
 	var edges []*store.ColumnLineage
 	require.Eventually(t, func() bool {
-		var err error
-		edges, err = metadataEnv.Store.ListColumnLineage(ctx, &store.FindColumnLineageMessage{TargetGUID: &targetGUID})
-		return err == nil && len(edges) >= want
+		all, err := metadataEnv.Store.ListColumnLineage(ctx, &store.FindColumnLineageMessage{TargetGUID: &targetGUID})
+		if err != nil {
+			return false
+		}
+		edges = edges[:0]
+		for _, edge := range all {
+			if edge.SourceColumn != "" || edge.TargetColumn != "" {
+				edges = append(edges, edge)
+			}
+		}
+		return len(edges) >= want
 	}, 30*time.Second, 500*time.Millisecond, "ingested edges did not reach %d for target=%s", want, targetGUID)
 	require.Len(t, edges, want, "target %s has unexpected ingested edges", targetGUID)
+}
+
+// requireTaskJobEdges asserts that an ingested run materialized its job's
+// dataset edges at ingestion, under the task GUID the graph reads. The graph
+// assertions cover the resulting nodes; this checks the stored rows themselves.
+func requireTaskJobEdges(
+	ctx context.Context,
+	t *testing.T,
+	taskGUID, inputGUID string,
+	inputType storepb.MetaType,
+	outputGUID string,
+	outputType storepb.MetaType,
+) {
+	t.Helper()
+
+	metaType := storepb.MetaType_OPENLINEAGE
+	edges, err := metadataEnv.Store.ListColumnLineage(ctx, &store.FindColumnLineageMessage{
+		MetaGUID: &taskGUID,
+		MetaType: &metaType,
+	})
+	require.NoError(t, err)
+	require.Len(t, edges, 2, "task %s should store its input and output job edges", taskGUID)
+
+	for _, edge := range edges {
+		require.Empty(t, edge.SourceColumn)
+		require.Empty(t, edge.TargetColumn)
+		if edge.TargetGUID == taskGUID {
+			require.Equal(t, inputGUID, edge.SourceGUID)
+			require.Equal(t, inputType, edge.SourceType)
+			require.Equal(t, storepb.MetaType_OPENLINEAGE, edge.TargetType)
+			continue
+		}
+		require.Equal(t, taskGUID, edge.SourceGUID, "an edge that does not end at the task must start at it")
+		require.Equal(t, storepb.MetaType_OPENLINEAGE, edge.SourceType)
+		require.Equal(t, outputGUID, edge.TargetGUID)
+		require.Equal(t, outputType, edge.TargetType)
+	}
 }
 
 func postOpenLineageBatch(ctx context.Context, t *testing.T, key string, events ...map[string]any) {

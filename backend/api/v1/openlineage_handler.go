@@ -321,7 +321,16 @@ func (h *OpenLineageHandler) handleIngestion(c echo.Context, keyMessage *store.O
 		failed:    1,
 	}
 
-	persistedRun, err := h.store.UpsertOpenLineageRun(c.Request().Context(), h.runMessageForEvent(event))
+	run := h.runMessageForEvent(event)
+	if err := h.processor.ResolveRunDatasets(c.Request().Context(), run); err != nil {
+		slog.Error("failed to resolve OpenLineage event datasets", "runId", event.Run.RunID, "error", err)
+		h.metrics.AddOpenLineageIngestEvents(route, metrics.IngestResultRejected, metrics.IngestReasonPersist, 1)
+		failed.kind = storepb.OpenLineageFailureKind_OPENLINEAGE_FAILURE_KIND_PERSIST_FAILED
+		failed.body = map[string]string{"error": "failed to persist event"}
+		failed.cause = err
+		return h.reportIngestionFailure(c, failed)
+	}
+	persistedRun, err := h.store.UpsertOpenLineageRun(c.Request().Context(), run)
 	if err != nil {
 		slog.Error("failed to persist OpenLineage event", "runId", event.Run.RunID, "error", err)
 		h.metrics.AddOpenLineageIngestEvents(route, metrics.IngestResultRejected, metrics.IngestReasonPersist, 1)
@@ -447,6 +456,21 @@ func (h *OpenLineageHandler) processBatchEvents(c echo.Context, body []byte, key
 	runs := make([]*store.OpenLineageRunMessage, len(events))
 	for i, event := range events {
 		runs[i] = h.runMessageForEvent(event)
+	}
+	for i, event := range events {
+		if err := h.processor.ResolveRunDatasets(ctx, runs[i]); err != nil {
+			slog.Error("failed to resolve batch OpenLineage event datasets", "index", i, "runId", event.Run.RunID, "error", err)
+			h.metrics.AddOpenLineageIngestEvents(route, metrics.IngestResultRejected, metrics.IngestReasonPersist, len(events))
+			return h.reportIngestionFailure(c, ingestionFailure{
+				key:      keyMessage,
+				kind:     storepb.OpenLineageFailureKind_OPENLINEAGE_FAILURE_KIND_PERSIST_FAILED,
+				status:   http.StatusInternalServerError,
+				body:     map[string]any{"status": "error", "error": "failed to persist event", "processed": 0, "failed": invalid + len(events)},
+				cause:    err,
+				received: len(rawEvents),
+				failed:   invalid + len(events),
+			})
+		}
 	}
 
 	// One transaction for the whole batch: a per-event transaction was the

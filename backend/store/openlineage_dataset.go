@@ -11,6 +11,8 @@ import (
 
 	"github.com/lib/pq"
 	"github.com/pkg/errors"
+
+	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 )
 
 // The directions a persisted run can reference a dataset in.
@@ -110,10 +112,15 @@ func openLineageDatasetRecentRefsCTE(clause string) string {
 
 // OpenLineageRunDatasetMessage is one dataset a persisted run read or wrote.
 type OpenLineageRunDatasetMessage struct {
-	TaskGUID         string
-	Namespace        string
-	Name             string
-	Direction        string
+	TaskGUID  string
+	Namespace string
+	Name      string
+	Direction string
+	// DatasetGUID and DatasetType are the resolver's identity for Namespace/Name,
+	// persisted at ingestion so the store can derive the task's job->dataset
+	// lineage without a resolver in its transaction.
+	DatasetGUID      string
+	DatasetType      storepb.MetaType
 	HasColumnLineage bool
 	// SchemaFields and ColumnLineageFields hold the facet JSON itself, like
 	// raw_payload on the run, and are nil when the payload carried no facet.
@@ -221,8 +228,8 @@ func replaceOpenLineageRunDatasets(ctx context.Context, tx *sql.Tx, runPK int64,
 		for _, ref := range refs[start:end] {
 			base := len(args)
 			values = append(values, fmt.Sprintf(
-				"($%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d)",
-				base+1, base+2, base+3, base+4, base+5, base+6, base+7, base+8, base+9, base+10, base+11,
+				"($%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d)",
+				base+1, base+2, base+3, base+4, base+5, base+6, base+7, base+8, base+9, base+10, base+11, base+12, base+13,
 			))
 			var eventTime any
 			if ref.EventTime != nil {
@@ -234,6 +241,8 @@ func replaceOpenLineageRunDatasets(ctx context.Context, tx *sql.Tx, runPK int64,
 				ref.Namespace,
 				ref.Name,
 				ref.Direction,
+				ref.DatasetGUID,
+				ref.DatasetType,
 				ref.HasColumnLineage,
 				emptyJSONBToNil(ref.SchemaFields),
 				emptyJSONBToNil(ref.ColumnLineageFields),
@@ -243,7 +252,7 @@ func replaceOpenLineageRunDatasets(ctx context.Context, tx *sql.Tx, runPK int64,
 			)
 		}
 		query := `INSERT INTO openlineage_run_dataset (
-			run_pk, task_guid, namespace, name, direction, has_column_lineage,
+			run_pk, task_guid, namespace, name, direction, dataset_guid, dataset_type, has_column_lineage,
 			schema_fields, column_lineage_fields, event_time, integration, source
 		) VALUES ` + strings.Join(values, ", ")
 		if _, err := tx.ExecContext(ctx, query, args...); err != nil {

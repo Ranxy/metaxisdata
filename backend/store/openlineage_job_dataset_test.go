@@ -26,18 +26,3 @@ func TestBuildOpenLineageJobDatasetQuery(t *testing.T) {
 	require.Contains(t, runQuery, "GROUP BY d.namespace, d.name, d.direction")
 	require.Contains(t, runQuery, "ORDER BY d.direction, d.namespace, d.name")
 }
-
-// A dataset-rooted graph finds the jobs that touched the dataset by the names
-// the runs recorded; the caller resolves the candidates to the requested GUID.
-func TestBuildOpenLineageDatasetJobReferenceQuery(t *testing.T) {
-	t.Parallel()
-
-	byName := buildOpenLineageDatasetJobReferencesByNameQuery()
-	require.Contains(t, byName, "SELECT DISTINCT task_guid, namespace, name, direction")
-	require.Contains(t, byName, "WHERE name = ANY($1)")
-	require.Contains(t, byName, "ORDER BY task_guid, direction, namespace, name")
-
-	external := buildOpenLineageDatasetJobReferencesByExternalGUIDQuery()
-	require.Contains(t, external, "WHERE 'external:' || namespace || ':' || name = $1")
-	require.Contains(t, external, "SELECT DISTINCT task_guid, namespace, name, direction")
-}

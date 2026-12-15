@@ -322,6 +322,12 @@ func (f *fakeRevalidator) RevalidateContradictedColumnClaims(ctx context.Context
 	return f.batch(ctx, &f.contradictedCalls, f.contradictedHasMore)
 }
 
+// The backfill is not what these tests count; a no-op keeps it out of the
+// revalidation call assertions while still satisfying the interface.
+func (*fakeRevalidator) BackfillOpenLineageJobLineage(context.Context, int) (int, int, bool, error) {
+	return 0, 0, false, nil
+}
+
 func (f *fakeRevalidator) callCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
