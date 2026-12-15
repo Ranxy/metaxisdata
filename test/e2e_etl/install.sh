@@ -3,16 +3,17 @@
 # bootstrap the database instances.
 #
 #   ./install.sh              # deploy DAGs + DataX jobs + fixtures
-#   ./install.sh --bootstrap  # also load the MySQL fixture and create the PG, MSSQL, Doris and Hive databases
+#   ./install.sh --bootstrap  # also load the MySQL fixture and create the PG, MSSQL, Doris, Hive and ClickHouse databases
 #
 # Airflow Home is /home/ran/airflow; the fixture is deployed to
 # $AIRFLOW_HOME/e2e_etl and the DAG files to $AIRFLOW_HOME/dags.
 #
-# The MSSQL hop needs the local container's sa password. This script reads it from
-# MSSQL_SA_PASSWORD, or from the mssql_e2e Airflow connection when that variable is
-# not set, and ensures the connection exists - the DAGs render their credential from
-# that connection, because a task process cannot read the metadata database itself.
-# The password is written into the deployed DataX job copies only: the copies under
+# The MSSQL and ClickHouse hops need the local containers' passwords. This script
+# reads them from MSSQL_SA_PASSWORD / CLICKHOUSE_PASSWORD, or from the mssql_e2e /
+# clickhouse_e2e Airflow connections when those variables are not set, and ensures
+# the connections exist - the DAGs render their credential from that connection,
+# because a task process cannot read the metadata database itself. The passwords are
+# written into the deployed DataX job copies only: the copies under
 # test/e2e_etl/datax carry no credential, because this repository is public.
 set -euo pipefail
 
@@ -28,6 +29,7 @@ PG_CONTAINER="${PG_CONTAINER:-pg16-db-1}"
 SR_CONTAINER="${SR_CONTAINER:-starrocks}"
 DORIS_CONTAINER="${DORIS_CONTAINER:-doris-fe}"
 HIVE_CONTAINER="${HIVE_CONTAINER:-hive-hiveserver2}"
+CH_CONTAINER="${CLICKHOUSE_CONTAINER:-clickhouse}"
 
 airflow() { (cd "$AIRFLOW_DIR" && uv run airflow "$@"); }
 
@@ -42,6 +44,26 @@ mssql_password() {
     return
   fi
   airflow connections get mssql_e2e -o json 2>/dev/null |
+    python3 -c 'import json,sys
+try:
+    found = json.load(sys.stdin)
+    if isinstance(found, list):
+        found = found[0] if found else {}
+    print(found.get("password") or "", end="")
+except Exception:
+    pass' 2>/dev/null || true
+}
+
+# clickhouse_password prints the local ClickHouse password, or nothing.
+#
+# Same two sources as mssql_password, in the same order: CLICKHOUSE_PASSWORD wins
+# when it is set, and an existing clickhouse_e2e connection supplies it otherwise.
+clickhouse_password() {
+  if [ -n "${CLICKHOUSE_PASSWORD:-}" ]; then
+    printf '%s' "$CLICKHOUSE_PASSWORD"
+    return
+  fi
+  airflow connections get clickhouse_e2e -o json 2>/dev/null |
     python3 -c 'import json,sys
 try:
     found = json.load(sys.stdin)
@@ -90,6 +112,18 @@ bootstrap() {
     MSSQL_SA_PASSWORD="$MSSQL_PASSWORD" "$SRC/tools/mssql_sqlcmd.sh" "$SRC/mssql/00_bootstrap.sql" >/dev/null
     echo "   the e2e database and its three schemas are there; 10_ods_ddl creates the tables"
   fi
+
+  # Only the databases: e2e_10 creates the objects. 00_bootstrap drops and
+  # recreates them so a bootstrap always starts from an empty ClickHouse; the DAG
+  # runs the same script as its first task.
+  echo "== bootstrap ClickHouse e2e_ods/e2e_dwd/e2e_ads (empty databases)"
+  if [ -z "$CLICKHOUSE_PASSWORD" ]; then
+    echo "   skipped: no ClickHouse password (set CLICKHOUSE_PASSWORD, or create the clickhouse_e2e connection)"
+  else
+    CLICKHOUSE_CONTAINER="$CH_CONTAINER" CLICKHOUSE_PASSWORD="$CLICKHOUSE_PASSWORD" \
+      "$SRC/tools/clickhouse_client.sh" "$SRC/clickhouse/00_bootstrap.sql" >/dev/null
+    echo "   the three databases are there; 10_ods_ddl creates the objects"
+  fi
 }
 
 # mssql_connection ensures the Airflow connection the sqlcmd wrapper falls back to
@@ -105,6 +139,21 @@ mssql_connection() {
     --conn-type generic --conn-host 127.0.0.1 --conn-port 1433 --conn-login sa \
     --conn-password "$MSSQL_PASSWORD" --conn-description "local MSSQL container (e2e_etl)" >/dev/null
   echo "   added the mssql_e2e connection"
+}
+
+# clickhouse_connection ensures the Airflow connection the DAGs render their
+# credential from exists. An existing connection is left alone: it may point
+# elsewhere on purpose, and install.sh reads its password back for the job copies.
+clickhouse_connection() {
+  [ -n "$CLICKHOUSE_PASSWORD" ] || return 0
+  if airflow connections get clickhouse_e2e >/dev/null 2>&1; then
+    echo "   the clickhouse_e2e connection already exists; left as it is"
+    return 0
+  fi
+  airflow connections add clickhouse_e2e \
+    --conn-type generic --conn-host 127.0.0.1 --conn-port 9000 --conn-login default \
+    --conn-password "$CLICKHOUSE_PASSWORD" --conn-description "local ClickHouse container (e2e_etl)" >/dev/null
+  echo "   added the clickhouse_e2e connection"
 }
 
 # mssql_job_passwords fills the SQL Server password into the deployed DataX jobs.
@@ -135,14 +184,44 @@ print(f"   filled the SQL Server password into {len(filled)} deployed jobs: {', 
 PY
 }
 
+# clickhouse_job_passwords fills the ClickHouse password into the deployed DataX
+# jobs. Like the SQL Server writer, clickhousewriter reads its credential from the
+# job file and the committed copies carry none, so the deploy makes that
+# substitution. The reader is filled too, for a build whose clickhousereader works.
+clickhouse_job_passwords() {
+  [ -n "$CLICKHOUSE_PASSWORD" ] || return 0
+  python3 - "$DEST/datax" "$CLICKHOUSE_PASSWORD" <<'PY'
+import json
+import pathlib
+import sys
+
+root, password = pathlib.Path(sys.argv[1]), sys.argv[2]
+filled = []
+for job in sorted(root.glob("*/[!_]*.json")):
+    config = json.loads(job.read_text())
+    touched = False
+    for content in config.get("job", {}).get("content", []):
+        for side in ("reader", "writer"):
+            plugin = content.get(side, {})
+            if plugin.get("name") in ("clickhousereader", "clickhousewriter"):
+                plugin.setdefault("parameter", {})["password"] = password
+                touched = True
+    if touched:
+        job.write_text(json.dumps(config, indent=2) + "\n")
+        filled.append(f"{job.parent.name}/{job.name}")
+print(f"   filled the ClickHouse password into {len(filled)} deployed jobs: {', '.join(filled)}")
+PY
+}
+
 MSSQL_PASSWORD="$(mssql_password)"
+CLICKHOUSE_PASSWORD="$(clickhouse_password)"
 
 echo "== regenerate DataX job configs"
 python3 "$SRC/tools/gen_datax_jobs.py" >/dev/null
 
 echo "== deploy fixtures to $DEST"
 mkdir -p "$DEST"
-for d in mysql pg starrocks mssql doris hive datax tools; do
+for d in mysql pg starrocks mssql doris hive clickhouse datax tools; do
   mkdir -p "$DEST/$d"
   cp -r "$SRC/$d/." "$DEST/$d/"
 done
@@ -156,6 +235,10 @@ echo "== MSSQL credentials"
 mssql_connection
 mssql_job_passwords
 
+echo "== ClickHouse credentials"
+clickhouse_connection
+clickhouse_job_passwords
+
 if [[ "${1:-}" == "--bootstrap" ]]; then
   bootstrap
 fi
@@ -164,7 +247,7 @@ cat <<EOF
 
 Deployed.
   fixtures : $DEST
-  DAGs     : $DAGS_DIR/e2e_0*.py
+  DAGs     : $DAGS_DIR/e2e_*.py
 
 Run order (all DAGs are manual, schedule=None):
   1) e2e_01_mysql_to_pg   MySQL e2e_ods -> PG e2e.e2e_ods
@@ -176,6 +259,7 @@ Run order (all DAGs are manual, schedule=None):
   7) e2e_07_pg_to_doris   PG e2e_dwd/e2e_ads -> Doris e2e_ods
   8) e2e_08_doris_transform  the Doris e2e_ads layer, then Doris e2e_ads.v_doris_kpi_daily -> StarRocks
   9) e2e_09_pg_to_hive    PG e2e_dwd/e2e_ads -> a CSV, LOAD DATA into Hive, then the HiveQL layer
+ 10) e2e_10_pg_to_clickhouse  PG e2e_dwd/e2e_ads -> ClickHouse e2e_ods, then the ClickHouse layer
 
 Trigger with:
   cd $AIRFLOW_DIR && uv run airflow dags trigger e2e_01_mysql_to_pg

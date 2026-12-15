@@ -4,6 +4,7 @@
 --     -> StarRocks e2e_ods/e2e_ads (from the MSSQL view)
 --     -> Doris e2e_ods/e2e_ads  and  -> StarRocks e2e_ods/e2e_ads (from the Doris view)
 --     -> Hive e2e_ods/e2e_dwd/e2e_ads (a file drop, then the HiveQL layer)
+--     -> ClickHouse e2e_ods/e2e_dwd/e2e_ads (DataX + OpenLineage, then the ClickHouse layer)
 --
 -- Run against the metaxisdata metadata database:
 --   PGPASSWORD=dev psql -h localhost -U dev -d metaxisdata -f verify_chain.sql
@@ -28,6 +29,13 @@ SELECT CASE
          WHEN source_guid LIKE 'doris-dev-1%' AND target_guid LIKE 'doris-dev-1%' THEN '9 doris internal (analyzer)'
          WHEN source_guid LIKE 'doris-dev-1%' AND target_guid LIKE 'starrocks%' THEN '10 doris -> starrocks (DataX/OL)'
          WHEN source_guid LIKE 'hive-dev-1%' AND target_guid LIKE 'hive-dev-1%' THEN '11 hive internal (analyzer)'
+         WHEN source_guid LIKE 'test-pg-1%' AND target_guid LIKE 'clickhouse-dev-1%' THEN '15 pg -> clickhouse (DataX/OL)'
+         WHEN source_guid LIKE 'clickhouse-dev-1;e2e_ods;%' AND target_guid LIKE 'clickhouse-dev-1;e2e_dwd;%' THEN '16 ods -> dwd (analyzer)'
+         WHEN source_guid LIKE 'clickhouse-dev-1;e2e_ods;%' AND target_guid LIKE 'clickhouse-dev-1;e2e_ads;%' THEN '17 ods -> ads (analyzer)'
+         WHEN source_guid LIKE 'clickhouse-dev-1;e2e_dwd;%' AND target_guid LIKE 'clickhouse-dev-1;e2e_dwd;%' THEN '18 dwd -> dwd (analyzer)'
+         WHEN source_guid LIKE 'clickhouse-dev-1;e2e_dwd;%' AND target_guid LIKE 'clickhouse-dev-1;e2e_ads;%' THEN '19 dwd -> ads (analyzer)'
+         WHEN source_guid LIKE 'clickhouse-dev-1;e2e_ads;%' AND target_guid LIKE 'clickhouse-dev-1;e2e_ads;%' THEN '20 ads internal (analyzer)'
+         WHEN source_guid LIKE 'clickhouse-dev-1;e2e_ods;%' AND target_guid LIKE 'clickhouse-dev-1;e2e_ods;%' THEN '21 ods internal (attached statements)'
          ELSE 'other'
        END AS hop,
        count(*) AS edges
@@ -89,6 +97,11 @@ ORDER BY depth, source_guid, source_column;
 
 \echo ''
 \echo '=== 4. lineage endpoints that are NOT registered metadata objects'
+-- The local clickhouse-dev-1 instance also carries probe databases that are not part
+-- of this chain (e2e_ch_audit_*, e2e_scratch*, ...), and their GUIDs also contain
+-- `e2e`; a phantom there is not this gate's to judge. A phantom in one of the three
+-- fixture databases is still listed (that is how the unqualified parameterized-view
+-- call would show up).
 WITH refs AS (
   SELECT DISTINCT source_guid AS guid FROM column_lineage WHERE source_guid LIKE '%e2e%'
   UNION
@@ -101,6 +114,8 @@ WHERE r.guid NOT LIKE 'external:%'
   -- data-loading statement names when it reads no table. It is not an object in any
   -- engine's registry, so it is not a name a producer invented.
   AND split_part(r.guid, ';', 4) <> '__file__'
+  AND NOT (split_part(r.guid, ';', 1) = 'clickhouse-dev-1'
+           AND split_part(r.guid, ';', 2) NOT IN ('e2e_ods', 'e2e_dwd', 'e2e_ads'))
   AND NOT EXISTS (SELECT 1 FROM meta_registry_resource m WHERE m.guid = r.guid)
 ORDER BY 1;
 
@@ -130,9 +145,17 @@ ORDER BY 1, 2;
 
 \echo ''
 \echo '=== 7. analyzer failures on e2e objects'
+-- Four rows are expected: the two MSSQL shapes sections 19-20 document as failures
+-- and the two ClickHouse wildcard transformers section 55 documents as gaps. The
+-- `e2e%` filter would also match the probe databases on the local clickhouse-dev-1
+-- instance (e2e_ch_audit_*, e2e_scratch*); those are not fixture objects and are
+-- left out here, the way every ClickHouse section scopes to the three fixture
+-- databases.
 SELECT meta_guid, meta_type, error_message
 FROM column_lineage_version
 WHERE meta_guid LIKE '%e2e%' AND error_message IS NOT NULL
+  AND NOT (split_part(meta_guid, ';', 1) = 'clickhouse-dev-1'
+           AND split_part(meta_guid, ';', 2) NOT IN ('e2e_ods', 'e2e_dwd', 'e2e_ads'))
 ORDER BY 1;
 
 \echo ''
@@ -159,19 +182,27 @@ SELECT count(*) AS distinct_edges FROM (
   WHERE source_guid LIKE '%e2e%' OR target_guid LIKE '%e2e%') x;
 
 \echo ''
-\echo '=== 10. analysed objects, by instance and type (17 = VIEW, 6 = MATERIALIZED VIEW)'
+\echo '=== 10. analysed objects, by instance and type (5 = VIEW, 6 = MATERIALIZED VIEW, 18 = MANUAL_SQL)'
+-- The ClickHouse fixture adds 18 views, 3 materialized views and 4 attached
+-- statements. Its probe databases (e2e_ch_audit_*, e2e_scratch*) also match `e2e%`,
+-- so the ClickHouse instance is restricted to the three fixture databases.
 SELECT split_part(meta_guid, ';', 1) AS instance, meta_type, count(*) AS objects
 FROM column_lineage_version
 WHERE meta_guid LIKE '%e2e%' AND meta_type <> 100
+  AND NOT (split_part(meta_guid, ';', 1) = 'clickhouse-dev-1'
+           AND split_part(meta_guid, ';', 2) NOT IN ('e2e_ods', 'e2e_dwd', 'e2e_ads'))
 GROUP BY 1, 2 ORDER BY 1, 2;
 
 \echo ''
 \echo '=== 11. column claims on a TABLE that name a column it does not have'
 -- Must be empty. A view keeps its columns in its own metadata rather than as
--- registry rows, so only TABLE targets are judged here.
+-- registry rows, so only TABLE targets are judged here. The model's two row markers
+-- are not column claims: `__deletion__` is the field a mutation's predicate reads the
+-- rows it removes through, and `*` is the wildcard a whole-row load records.
 SELECT cl.target_guid, cl.target_column, count(*) AS edges
 FROM column_lineage cl
 WHERE cl.target_column <> ''
+  AND cl.target_column NOT IN ('__deletion__', '*')
   AND EXISTS (SELECT 1 FROM meta_registry_resource t
               WHERE t.guid = cl.target_guid AND t.object_type = 4)
   AND NOT EXISTS (SELECT 1 FROM meta_registry_resource c
@@ -188,7 +219,7 @@ SELECT (SELECT count(*) FROM column_lineage
 
 \echo ''
 \echo '=== 13. OpenLineage runs per day'
--- A single chain adds 30 runs (26 task runs + one DAG-level run per DAG); the
+-- A single chain adds a run for every DAG task and one DAG-level run per DAG; the
 -- chain itself spans one to two minutes, so count from its start rather than
 -- grouping by the minute.
 SELECT date_trunc('day', created_at) AS day, count(*) AS runs
@@ -458,10 +489,12 @@ ORDER BY 1;
 
 \echo ''
 \echo '=== 33. the attached DML statements carry the edges they recovered'
--- tools/trigger_manual_sql.py attaches four statements no view body can hold. Each one
--- lost its lineage before: the two MySQL ones lost the whole statement to a dropped
--- clause, the PostgreSQL one answered with no edge at all, and the MSSQL one wrote the
--- rows into a second table and said nothing about it.
+-- tools/trigger_manual_sql.py attaches the statements no view body can hold: the two
+-- MySQL ones (a dropped clause), the PostgreSQL one (no edge at all), the MSSQL one
+-- (rows written into a second table, unreported), the three Hive ones (a load, an
+-- insert, a multi-insert) and the four ClickHouse ones (two inserts into one table, an
+-- ALTER ... UPDATE and an ALTER ... DELETE). Sections 44, 45 and 58 read their targets;
+-- this lists the edges.
 SELECT replace(split_part(cl.meta_guid, ';', 4), '__manual_sql__/', '') AS statement,
        cl.source_guid,
        cl.source_column,
@@ -472,12 +505,16 @@ WHERE cl.meta_guid LIKE 'mysql-dev-1;e2e_ods;;__manual_sql__/e2e-dml-%'
    OR cl.meta_guid LIKE 'test-pg-1;e2e;e2e_dwd;__manual_sql__/e2e-dml-%'
    OR cl.meta_guid LIKE 'ms-sql-1;e2e;e2e_dwd;__manual_sql__/e2e-dml-%'
    OR cl.meta_guid LIKE 'hive-dev-1;%;;__manual_sql__/e2e-dml-%'
+   OR (cl.meta_guid LIKE 'clickhouse-dev-1;%;;__manual_sql__/e2e-dml-%'
+       AND split_part(cl.meta_guid, ';', 2) IN ('e2e_ods', 'e2e_dwd', 'e2e_ads'))
 ORDER BY 1, 2, 3;
 
 \echo ''
 \echo '=== 34. no attached DML statement reports a gap'
 -- The mirror of section 33: a statement that carries lineage because the analyzer
--- recovered it must not also say it could not read part of it. Must be empty.
+-- recovered it must not also say it could not read part of it. The ClickHouse
+-- inserts, ALTER ... UPDATE and ALTER ... DELETE are in this pattern too. Must be
+-- empty.
 SELECT meta_guid, error_message
 FROM column_lineage_version
 WHERE (meta_guid LIKE '%;__manual_sql__/e2e-dml-%')
@@ -654,3 +691,494 @@ FROM column_lineage cl
 WHERE (cl.meta_guid = 'hive-dev-1;e2e_dwd;;v_customer_pipeline' AND cl.target_column = 'top_customer')
    OR (cl.meta_guid = 'hive-dev-1;e2e_dwd;;v_event_fact_rollup' AND cl.target_column = 'dt')
 ORDER BY 1, 2, 4;
+
+-- Sections 47-58 are the ClickHouse hop's. Two facts shape them: ClickHouse has no schema
+-- below a database, so an object is addressed as `<instance>;<database>;;<name>`, and the
+-- local clickhouse-dev-1 instance also carries unrelated probe databases (e2e_ch_audit_*,
+-- e2e_scratch*, lead_probe, acc, ...) whose GUIDs also contain `e2e` or belong to the
+-- instance. Every section below names the three fixture databases explicitly. The hop is
+-- DataX + OpenLineage from PostgreSQL into e2e_ods, then the ClickHouse layer: views,
+-- materialized views (one TO target, one own storage, one refreshable) and the two
+-- documented wildcard-transformer gaps. Its engine facts are the README's "The ClickHouse
+-- hop": a materialized view is a write trigger onto its target, `COMMENT` is stored before
+-- `AS`, `SELECT *` omits generated columns, and the native 9000 and HTTP 8123 ports are the
+-- same server.
+
+\echo ''
+\echo '=== 47. the ClickHouse hop: distinct edges per pair'
+-- The same per-pair count as sections 14/23/40. Expected: 37 (the DataX copy, 23 + 14
+-- column edges), 72, 71, 3, 3, 16 and 4, with no `other`. `18 dwd -> dwd` is v_customer_gold
+-- reading the parameterized view in its own database; `17` and `20` also carry the two
+-- attached e2e_ads inserts (source table -> statement -> ads_event_totals, 7 edges each
+-- way); `21 ods internal` is the two attached e2e_ods mutations (ALTER ... UPDATE and
+-- ALTER ... DELETE), whose edges stay in e2e_ods and are read in section 58. A row under
+-- "other" is an edge that left the fixture's databases or landed in a layer it does not
+-- read.
+SELECT CASE
+         WHEN source_guid LIKE 'test-pg-1%' AND target_guid LIKE 'clickhouse-dev-1;e2e_ods;%' THEN '15 pg -> clickhouse (DataX/OL)'
+         WHEN source_guid LIKE 'clickhouse-dev-1;e2e_ods;%' AND target_guid LIKE 'clickhouse-dev-1;e2e_dwd;%' THEN '16 ods -> dwd (analyzer)'
+         WHEN source_guid LIKE 'clickhouse-dev-1;e2e_ods;%' AND target_guid LIKE 'clickhouse-dev-1;e2e_ads;%' THEN '17 ods -> ads (analyzer)'
+         WHEN source_guid LIKE 'clickhouse-dev-1;e2e_dwd;%' AND target_guid LIKE 'clickhouse-dev-1;e2e_dwd;%' THEN '18 dwd -> dwd (analyzer)'
+         WHEN source_guid LIKE 'clickhouse-dev-1;e2e_dwd;%' AND target_guid LIKE 'clickhouse-dev-1;e2e_ads;%' THEN '19 dwd -> ads (analyzer)'
+         WHEN source_guid LIKE 'clickhouse-dev-1;e2e_ads;%' AND target_guid LIKE 'clickhouse-dev-1;e2e_ads;%' THEN '20 ads internal (analyzer)'
+         WHEN source_guid LIKE 'clickhouse-dev-1;e2e_ods;%' AND target_guid LIKE 'clickhouse-dev-1;e2e_ods;%' THEN '21 ods internal (attached statements)'
+         ELSE 'other'
+       END AS hop,
+       count(*) AS edges
+FROM (
+  SELECT DISTINCT source_guid, source_column, target_guid, target_column
+  FROM column_lineage
+  WHERE (split_part(source_guid, ';', 1) = 'clickhouse-dev-1'
+         AND split_part(source_guid, ';', 2) IN ('e2e_ods', 'e2e_dwd', 'e2e_ads'))
+     OR (split_part(target_guid, ';', 1) = 'clickhouse-dev-1'
+         AND split_part(target_guid, ';', 2) IN ('e2e_ods', 'e2e_dwd', 'e2e_ads'))
+) e
+GROUP BY 1 ORDER BY 1;
+
+\echo ''
+\echo '=== 48. no ClickHouse object is addressed with a schema segment'
+-- Must be empty. ClickHouse has one schema per database, so a GUID whose third segment
+-- is not empty names an object the sync never registers; the fixture's GUIDs are
+-- `<instance>;<database>;;<name>`. The gate judges GUIDs that carry a fixture database
+-- in the database or the schema segment, so the probe databases on this instance (whose
+-- GUIDs have no schema segment) are not picked up.
+SELECT DISTINCT guid FROM (
+  SELECT source_guid AS guid FROM column_lineage
+  WHERE source_guid LIKE 'clickhouse-dev-1;%'
+  UNION
+  SELECT target_guid FROM column_lineage
+  WHERE target_guid LIKE 'clickhouse-dev-1;%'
+) g
+WHERE split_part(guid, ';', 1) = 'clickhouse-dev-1'
+  AND (split_part(guid, ';', 2) IN ('e2e_ods', 'e2e_dwd', 'e2e_ads')
+       OR split_part(guid, ';', 3) IN ('e2e_ods', 'e2e_dwd', 'e2e_ads'))
+  AND split_part(guid, ';', 3) <> ''
+ORDER BY 1;
+
+\echo ''
+\echo '=== 49. the DataX copy lands on the landing tables, not on external datasets'
+-- The port-equivalence gate. DataX's ClickHouse writer speaks only HTTP, so the event
+-- namespace is clickhouse://127.0.0.1:8123, while clickhouse-dev-1 is registered at the
+-- native 9000; the resolver has to read the two ports as the same server. Two rows are
+-- expected: the two landing tables, each copied from its PostgreSQL table with 23
+-- (dwd_customer_360) and 14 (ads_daily_sales) column edges. The gate row must read 0 / 0
+-- / 2: no external:clickhouse GUID, no external dataset for a ClickHouse namespace, and
+-- exactly the two landing tables reached from PostgreSQL.
+SELECT split_part(cl.target_guid, ';', 4) AS landing_table,
+       cl.source_guid, cl.target_guid,
+       count(DISTINCT cl.source_column) AS source_columns,
+       count(DISTINCT cl.target_column) AS target_columns
+FROM column_lineage cl
+WHERE cl.target_guid IN ('clickhouse-dev-1;e2e_ods;;dwd_customer_360',
+                         'clickhouse-dev-1;e2e_ods;;ads_daily_sales')
+  AND cl.source_guid LIKE 'test-pg-1;e2e;%'
+GROUP BY 1, 2, 3 ORDER BY 1;
+
+-- Must read 0, 0, 2. Section 4 leaves external:% out by design, so the port defect is
+-- caught here: a ClickHouse namespace the resolver could not match is stored as an
+-- external dataset (`external:clickhouse://127.0.0.1:8123:...`).
+SELECT (SELECT count(*) FROM column_lineage
+        WHERE source_guid LIKE 'external:clickhouse%'
+           OR target_guid LIKE 'external:clickhouse%') AS external_clickhouse_edges,
+       (SELECT count(*) FROM external_dataset
+        WHERE namespace LIKE 'clickhouse://%') AS clickhouse_external_datasets,
+       (SELECT count(DISTINCT target_guid) FROM column_lineage
+        WHERE source_guid LIKE 'test-pg-1;e2e;%'
+          AND target_guid LIKE 'clickhouse-dev-1;%') AS pg_to_clickhouse_targets;
+
+\echo ''
+\echo '=== 50. materialized views target the table they feed'
+-- A materialized view is a write trigger: with TO its rows land in the target table and
+-- none of its edges may point at the view itself; without TO it keeps its own storage
+-- and the edges point at the view. Expected: mv_region_revenue -> ads_region_revenue
+-- (4), mv_daily_refresh -> ads_daily_refresh (3), mv_customer_tier -> itself (3).
+SELECT replace(cl.meta_guid, 'clickhouse-dev-1;', '') AS analyzed_object,
+       replace(cl.target_guid, 'clickhouse-dev-1;', '') AS target_relation,
+       count(*) AS edges
+FROM column_lineage cl
+WHERE cl.meta_guid IN ('clickhouse-dev-1;e2e_ads;;mv_region_revenue',
+                       'clickhouse-dev-1;e2e_ads;;mv_daily_refresh',
+                       'clickhouse-dev-1;e2e_ads;;mv_customer_tier')
+GROUP BY 1, 2 ORDER BY 1, 2;
+
+-- Must be empty: a TO or refreshable MV whose edges still end at the MV itself is the
+-- persistence defect this fixture pins.
+SELECT cl.meta_guid, cl.target_column
+FROM column_lineage cl
+WHERE cl.meta_guid IN ('clickhouse-dev-1;e2e_ads;;mv_region_revenue',
+                       'clickhouse-dev-1;e2e_ads;;mv_daily_refresh')
+  AND cl.target_guid = cl.meta_guid
+ORDER BY 1, 2;
+
+-- What the target table receives and what the views over the MV targets read. Expected
+-- four rows: mv_region_revenue -> ads_region_revenue from e2e_ods.ads_daily_sales (4),
+-- and v_customer_tier / v_daily_refresh / v_region_revenue reading the own-storage MV,
+-- the refresh target and the TO target respectively (3 each).
+SELECT replace(cl.meta_guid, 'clickhouse-dev-1;', '') AS analyzed_object,
+       replace(cl.source_guid, 'clickhouse-dev-1;', '') AS source_relation,
+       count(DISTINCT cl.source_column || '|' || cl.target_column) AS column_edges
+FROM column_lineage cl
+WHERE cl.meta_guid IN ('clickhouse-dev-1;e2e_ads;;v_region_revenue',
+                       'clickhouse-dev-1;e2e_ads;;v_customer_tier',
+                       'clickhouse-dev-1;e2e_ads;;v_daily_refresh')
+   OR cl.target_guid = 'clickhouse-dev-1;e2e_ads;;ads_region_revenue'
+GROUP BY 1, 2 ORDER BY 1, 2;
+
+\echo ''
+\echo '=== 51. the COMMENT-carrying view and materialized views analyse, and keep the comment'
+-- The server stores a commented view/MV with COMMENT before the body's AS, which the
+-- pinned grammar refuses; the recovery has to blank it. Every listed object must have an
+-- analysis row with no error and at least one edge. mv_daily_refresh has no comment: it
+-- pins the REFRESH ... TO ... recovery instead. Expected errors empty and edges, in the
+-- order below (mv_customer_tier, mv_daily_refresh, mv_region_revenue, v_customer_value):
+-- 3 / 3 / 4 / 10.
+SELECT replace(v.meta_guid, 'clickhouse-dev-1;', '') AS analyzed_object,
+       v.meta_type,
+       coalesce(v.error_message, '') AS error_message,
+       (SELECT count(*) FROM column_lineage cl WHERE cl.meta_guid = v.meta_guid) AS edges
+FROM column_lineage_version v
+WHERE v.meta_guid IN ('clickhouse-dev-1;e2e_dwd;;v_customer_value',
+                      'clickhouse-dev-1;e2e_ads;;mv_region_revenue',
+                      'clickhouse-dev-1;e2e_ads;;mv_customer_tier',
+                      'clickhouse-dev-1;e2e_ads;;mv_daily_refresh')
+ORDER BY 1;
+
+-- The comments the analysis had to read past are on the registry rows, and the stored
+-- definitions are the server's own (COMMENT before AS). mv_daily_refresh has no comment:
+-- it reads an empty comment and false. Expected comments, in the order below:
+-- 'customer tier rollup', '', 'region revenue rollup', 'customer value against its
+-- region'; definition_has_comment is true except for mv_daily_refresh.
+SELECT replace(r.guid, 'clickhouse-dev-1;', '') AS analyzed_object,
+       coalesce(r.metadata -> 'viewMetadata' ->> 'comment',
+                r.metadata -> 'materializedViewMetadata' ->> 'comment', '') AS comment,
+       (coalesce(r.metadata -> 'viewMetadata' ->> 'definition',
+                 r.metadata -> 'materializedViewMetadata' ->> 'definition') LIKE '%COMMENT ''%') AS definition_has_comment
+FROM meta_registry_resource r
+WHERE r.guid IN ('clickhouse-dev-1;e2e_dwd;;v_customer_value',
+                 'clickhouse-dev-1;e2e_ads;;mv_region_revenue',
+                 'clickhouse-dev-1;e2e_ads;;mv_customer_tier',
+                 'clickhouse-dev-1;e2e_ads;;mv_daily_refresh')
+ORDER BY 1;
+
+\echo ''
+\echo '=== 52. ClickHouse grouping keys name the columns, not the grouped expression'
+-- GROUPING SETS ((event_type), (event_type, user_id)) groups by those two columns and
+-- must record ["event_type","user_id"]; WITH ROLLUP records ["event_type"]. Expected
+-- three aggregate rows: v_event_rollup.events ["event_type"], and v_event_summary's
+-- amount (sum(value)) and events (count()) ["event_type","user_id"].
+SELECT DISTINCT replace(cl.target_guid, 'clickhouse-dev-1;', '') AS analyzed_object,
+       cl.target_column,
+       t.value ->> 'expression' AS expression,
+       t.value -> 'group_keys' AS group_keys
+FROM column_lineage cl
+CROSS JOIN LATERAL jsonb_array_elements(cl.transformation) AS t(value)
+WHERE cl.target_guid IN ('clickhouse-dev-1;e2e_dwd;;v_event_summary',
+                         'clickhouse-dev-1;e2e_dwd;;v_event_rollup')
+  AND t.value ->> 'operation' = 'AGGREGATE'
+ORDER BY 1, 2, 3;
+
+-- Must be empty: a key carrying parentheses or ROLLUP/CUBE/GROUPING SETS text names the
+-- grouping clause rather than the column it groups by.
+SELECT DISTINCT cl.target_guid, cl.target_column, k.group_key
+FROM column_lineage cl
+CROSS JOIN LATERAL jsonb_array_elements(cl.transformation) AS t(value)
+CROSS JOIN LATERAL jsonb_array_elements_text(t.value -> 'group_keys') AS k(group_key)
+WHERE split_part(cl.target_guid, ';', 1) = 'clickhouse-dev-1'
+  AND split_part(cl.target_guid, ';', 2) IN ('e2e_ods', 'e2e_dwd', 'e2e_ads')
+  AND (k.group_key LIKE '%(%' OR k.group_key LIKE '%)%'
+       OR k.group_key ~* '(rollup|cube|grouping[_ ]?sets)')
+ORDER BY 1, 2, 3;
+
+\echo ''
+\echo '=== 53. a map subscript, a tuple field and an exploded array each read one column'
+-- The complex types ClickHouse adds. `props['channel']` / `props['tier']` select inside
+-- the map column, so `props` is the whole source; `geo.1` / `geo.2` are tuple fields of
+-- `geo`; `ARRAY JOIN tags AS tag` reads `tags`; and the lambda in
+-- `arrayMap(x -> upper(x), tags)` is not a column. Expected 13 rows from
+-- e2e_ods.event_props: the FILTER rows on kind and props (empty target column), the two
+-- ARRAY JOIN rows on tags (one with the empty target column), the arrayMap row and the
+-- direct column edges.
+SELECT cl.source_guid, cl.source_column, cl.target_column, cl.relation_type,
+       coalesce(cl.transformation -> 0 ->> 'operation', '') AS operation,
+       coalesce(cl.transformation -> 0 ->> 'function_name', '') AS function_name
+FROM column_lineage cl
+WHERE cl.meta_guid = 'clickhouse-dev-1;e2e_dwd;;v_event_props'
+ORDER BY cl.source_column, cl.target_column, cl.relation_type;
+
+-- Must be empty: every source is the event_props table, and the lambda's parameter `x`
+-- (or the lambda text) is never recorded as a column.
+SELECT DISTINCT cl.source_guid, cl.source_column
+FROM column_lineage cl
+WHERE cl.meta_guid = 'clickhouse-dev-1;e2e_dwd;;v_event_props'
+  AND (cl.source_guid <> 'clickhouse-dev-1;e2e_ods;;event_props'
+       OR cl.source_column = 'x'
+       OR cl.source_column LIKE '%->%')
+ORDER BY 1, 2;
+
+\echo ''
+\echo '=== 54. the customer and sales shapes: CTE join + window, declared names, EXCEPT, parameterized caller, PREWHERE/WHERE, UNION, QUALIFY, window over aggregate'
+-- (a) v_customer_value: a CTE aggregate (region_sales) joined back, a window per segment
+-- and a ratio. Every source is the landed table — a CTE name must never appear as a
+-- source (section 57 is the gate for that) — and the expected 10 rows show the JOIN
+-- influence (region -> empty target), the aggregate (lifetime_net -> region_net), the
+-- ratio (region_share: AGGREGATE + OPERATOR) and the row_number window
+-- (customer_segment/lifetime_net -> value_rank_in_segment).
+SELECT replace(cl.target_guid, 'clickhouse-dev-1;', '') AS analyzed_object,
+       cl.source_guid, cl.source_column, cl.target_column, cl.relation_type,
+       coalesce(cl.transformation -> 0 ->> 'operation', '') AS operation
+FROM column_lineage cl
+WHERE cl.meta_guid = 'clickhouse-dev-1;e2e_dwd;;v_customer_value'
+ORDER BY cl.source_column, cl.target_column, cl.relation_type;
+
+-- (b) the other five shapes, in one listing. Expected:
+--   v_customer_columns: customer_id -> cid, customer_name -> cname, lifetime_net -> net
+--     (a bare declared list renames by position; 3 rows)
+--   v_sales_prewhere: region/channel direct, net_line_amount aggregated, and the two
+--     FILTER rows (PREWHERE region, WHERE net_line_amount); 5 rows
+--   v_sales_union: two UNION-tagged columns from the arms plus the channel FILTER; 3 rows
+--   v_customer_qualified: customer_id and the window's partition/order columns to rn (3
+--     rows), the direct customer_segment/lifetime_net edges and the two QUALIFY FILTER
+--     rows; 7 rows
+--   v_clickhouse_kpi_daily: sales_date/region direct, two AGGREGATE(SUM) rows, the ratio
+--     (OPERATOR) and the rank window (WINDOW RANK) over sales_date and net_line_amount;
+--     8 rows
+SELECT replace(cl.meta_guid, 'clickhouse-dev-1;', '') AS analyzed_object,
+       cl.source_column, cl.target_column, cl.relation_type,
+       coalesce(cl.transformation -> 0 ->> 'operation', '') AS operation,
+       coalesce(cl.transformation -> 0 ->> 'function_name', '') AS function_name
+FROM column_lineage cl
+WHERE cl.meta_guid IN ('clickhouse-dev-1;e2e_dwd;;v_customer_columns',
+                       'clickhouse-dev-1;e2e_dwd;;v_sales_prewhere',
+                       'clickhouse-dev-1;e2e_dwd;;v_sales_union',
+                       'clickhouse-dev-1;e2e_dwd;;v_customer_qualified',
+                       'clickhouse-dev-1;e2e_ads;;v_clickhouse_kpi_daily')
+ORDER BY 1, 2, 3, 4;
+
+-- (c) v_customer_star: `SELECT * EXCEPT (loaded_at)`. Expected 22 / true / true: one edge
+-- per visible output column of the view, all from the wildcard (`*`). `loaded_at` is
+-- excluded, and the two generated columns (net_band MATERIALIZED, customer_label ALIAS)
+-- are not exposed by `*` either; an edge naming one would be a target column the view
+-- does not have.
+SELECT count(*) AS edges,
+       bool_and(cl.source_column = '*') AS all_edges_from_the_wildcard,
+       bool_and(cl.target_column NOT IN ('loaded_at', 'net_band', 'customer_label')) AS excluded_and_generated_columns_absent
+FROM column_lineage cl
+WHERE cl.meta_guid = 'clickhouse-dev-1;e2e_dwd;;v_customer_star';
+
+-- (d) v_customer_gold: the stored backticked call `` `e2e_dwd.v_customer_by_segment`(segment = 'gold') ``.
+-- Its source has to be the view e2e_dwd.v_customer_by_segment, not a phantom table named
+-- after the qualified call. Expected three rows, all from the wildcard (`*`) onto the
+-- caller's three columns.
+SELECT replace(cl.source_guid, 'clickhouse-dev-1;', '') AS source_relation,
+       cl.source_column, cl.target_column
+FROM column_lineage cl
+WHERE cl.meta_guid = 'clickhouse-dev-1;e2e_dwd;;v_customer_gold'
+ORDER BY 1, 3, 2;
+
+-- Must be empty: any other source GUID (the old shape was a table literally named
+-- `e2e_dwd.v_customer_by_segment`) or any target other than the caller's three columns.
+SELECT DISTINCT cl.source_guid, cl.target_column
+FROM column_lineage cl
+WHERE cl.meta_guid = 'clickhouse-dev-1;e2e_dwd;;v_customer_gold'
+  AND (cl.source_guid <> 'clickhouse-dev-1;e2e_dwd;;v_customer_by_segment'
+       OR cl.target_column NOT IN ('customer_id', 'customer_name', 'lifetime_net'))
+ORDER BY 1, 2;
+
+\echo ''
+\echo '=== 55. the ClickHouse gap set is the two documented wildcard-transformer views and nothing else'
+-- Must read 2 / e2e_ads;;v_gap_apply, e2e_ads;;v_gap_replace / the two "a wildcard
+-- transformer" messages. Attached statements are not analysed objects here (section 34
+-- gates their errors), the dictionary has no analysis row at all (section 56), and the
+-- count covers the three fixture databases only.
+SELECT count(*) AS analysed_clickhouse_objects_with_a_gap,
+       string_agg(replace(meta_guid, 'clickhouse-dev-1;', ''), ', ' ORDER BY meta_guid) AS objects,
+       string_agg(DISTINCT error_message, ' | ' ORDER BY error_message) AS messages
+FROM column_lineage_version
+WHERE split_part(meta_guid, ';', 1) = 'clickhouse-dev-1'
+  AND split_part(meta_guid, ';', 2) IN ('e2e_ods', 'e2e_dwd', 'e2e_ads')
+  AND meta_type IN (5, 6)
+  AND error_message IS NOT NULL;
+
+\echo ''
+\echo '=== 56. ClickHouse schema-sync metadata: engines, columns, generated values, sorting keys, indexes and partitions'
+-- Six tables are expected: the two landing tables, the native event source and the three
+-- e2e_ads targets. Columns are 25 / 14 / 13 for dwd_customer_360 / ads_daily_sales /
+-- event_props (the PostgreSQL columns plus the two generated columns in the first case);
+-- indexes 2 / 2 / 1; partitions 5 / 15 / 3 (the partition key's own values: the five
+-- customer segments, the fifteen months, the three event months). The three target
+-- tables are unpartitioned: ads_daily_refresh and ads_event_totals hold 3 columns each and
+-- ads_region_revenue 4. Every sorting key and comment below is what 10_ods_ddl.sql
+-- declared.
+SELECT replace(r.guid, 'clickhouse-dev-1;', '') AS table_guid,
+       r.metadata -> 'tableMetadata' ->> 'engine' AS engine,
+       jsonb_array_length(r.metadata -> 'tableMetadata' -> 'columns') AS columns,
+       jsonb_array_length(coalesce(r.metadata -> 'tableMetadata' -> 'indexes', '[]'::jsonb)) AS indexes,
+       jsonb_array_length(coalesce(r.metadata -> 'tableMetadata' -> 'partitions', '[]'::jsonb)) AS partitions,
+       r.metadata -> 'tableMetadata' -> 'sortingKeys' AS sorting_keys,
+       r.metadata -> 'tableMetadata' ->> 'comment' AS comment
+FROM meta_registry_resource r
+WHERE r.guid IN ('clickhouse-dev-1;e2e_ods;;dwd_customer_360',
+                 'clickhouse-dev-1;e2e_ods;;ads_daily_sales',
+                 'clickhouse-dev-1;e2e_ods;;event_props',
+                 'clickhouse-dev-1;e2e_ads;;ads_region_revenue',
+                 'clickhouse-dev-1;e2e_ads;;ads_daily_refresh',
+                 'clickhouse-dev-1;e2e_ads;;ads_event_totals')
+ORDER BY 1;
+
+-- The data-skipping indexes, with the engine's own type spelling (`set`, not `set(8)`).
+-- Expected five rows: idx_band set / idx_net_amount minmax on ads_daily_sales, idx_net
+-- minmax / idx_segment set on dwd_customer_360, idx_user minmax on event_props.
+SELECT replace(r.guid, 'clickhouse-dev-1;', '') AS table_guid,
+       i.value ->> 'name' AS index_name,
+       i.value ->> 'type' AS index_type,
+       i.value -> 'expressions' AS expressions
+FROM meta_registry_resource r
+CROSS JOIN LATERAL jsonb_array_elements(r.metadata -> 'tableMetadata' -> 'indexes') AS i(value)
+WHERE r.guid IN ('clickhouse-dev-1;e2e_ods;;dwd_customer_360',
+                 'clickhouse-dev-1;e2e_ods;;ads_daily_sales',
+                 'clickhouse-dev-1;e2e_ods;;event_props')
+ORDER BY 1, 2;
+
+-- The columns that carry the metadata this fixture pins: every Nullable() column (5),
+-- every DEFAULT/MATERIALIZED/ALIAS expression (5), every commented column (7) and the
+-- complex typed columns (UUID, DateTime64(3), Map, Array, Tuple, Enum8). Expected 23
+-- rows, in table and position order:
+--   ads_daily_sales: net_line_amount (Decimal(16, 2), comment), avg_line_amount and
+--     order_share_pct Nullable, revenue_band LowCardinality(String) with comment
+--   dwd_customer_360: customer_id/lifetime_net/customer_segment comments, the two
+--     Nullable decimals, net_band TYPE_STORED multiIf(...), customer_label
+--     TYPE_VIRTUAL concat(...)
+--   event_props: event_id UUID, event_time DateTime64(3), event_type comment,
+--     props Map(String, String), tags Array(String), geo Tuple(String, Float64),
+--     value comment, flag Nullable(UInt8), kind Enum8('view' = 1, 'click' = 2,
+--     'buy' = 3), is_buy DEFAULT 0, created_day TYPE_STORED toDate(event_time),
+--     label TYPE_VIRTUAL concat(event_type, ':', toString(user_id))
+SELECT replace(r.guid, 'clickhouse-dev-1;', '') AS table_guid,
+       c.value ->> 'name' AS column_name,
+       c.value ->> 'type' AS column_type,
+       coalesce(c.value ->> 'nullable', 'false') AS nullable,
+       coalesce(c.value ->> 'default', '') AS default_expression,
+       coalesce(c.value -> 'generation' ->> 'type', '') AS generation_type,
+       coalesce(c.value -> 'generation' ->> 'expression', '') AS generation_expression,
+       coalesce(c.value ->> 'comment', '') AS comment
+FROM meta_registry_resource r
+CROSS JOIN LATERAL jsonb_array_elements(r.metadata -> 'tableMetadata' -> 'columns') AS c(value)
+WHERE r.guid IN ('clickhouse-dev-1;e2e_ods;;dwd_customer_360',
+                 'clickhouse-dev-1;e2e_ods;;ads_daily_sales',
+                 'clickhouse-dev-1;e2e_ods;;event_props')
+  AND (coalesce(c.value ->> 'nullable', 'false') = 'true'
+       OR c.value ->> 'default' IS NOT NULL
+       OR c.value -> 'generation' IS NOT NULL
+       OR coalesce(c.value ->> 'comment', '') <> ''
+       OR c.value ->> 'type' IN ('UUID', 'DateTime64(3)', 'Map(String, String)',
+                                 'Array(String)', 'Tuple(String, Float64)',
+                                 'Enum8(''view'' = 1, ''click'' = 2, ''buy'' = 3)'))
+ORDER BY 1, (c.value ->> 'position')::int;
+
+-- Must read 0, 0, 0, 0: the schema sync has no metadata model for a dictionary and skips
+-- it, so e2e_ods.kind_dict is in neither the registry nor the lineage, and no table row
+-- in the three databases carries the Dictionary engine.
+SELECT (SELECT count(*) FROM meta_registry_resource
+        WHERE guid = 'clickhouse-dev-1;e2e_ods;;kind_dict') AS dictionary_registry_rows,
+       (SELECT count(*) FROM column_lineage
+        WHERE meta_guid = 'clickhouse-dev-1;e2e_ods;;kind_dict') AS dictionary_lineage_rows,
+       (SELECT count(*) FROM column_lineage_version
+        WHERE meta_guid = 'clickhouse-dev-1;e2e_ods;;kind_dict') AS dictionary_analysis_rows,
+       (SELECT count(*) FROM meta_registry_resource
+        WHERE split_part(guid, ';', 1) = 'clickhouse-dev-1'
+          AND split_part(guid, ';', 2) IN ('e2e_ods', 'e2e_dwd', 'e2e_ads')
+          AND metadata -> 'tableMetadata' ->> 'engine' = 'Dictionary') AS dictionary_engine_rows;
+
+\echo ''
+\echo '=== 57. every source of a ClickHouse analyzer edge is a registered object'
+-- Must be empty. The analyzer only ever records a relation it resolved, so a source
+-- here that the registry does not know is a name it invented (the unqualified
+-- parameterized call used to resolve to a phantom table). Attached statements count as
+-- analyzed objects here: their statement GUID is a registry row too. External datasets
+-- are excluded because section 49 is the gate for those.
+SELECT DISTINCT cl.meta_guid, cl.source_guid
+FROM column_lineage cl
+WHERE split_part(cl.meta_guid, ';', 1) = 'clickhouse-dev-1'
+  AND split_part(cl.meta_guid, ';', 2) IN ('e2e_ods', 'e2e_dwd', 'e2e_ads')
+  AND cl.meta_type IN (5, 6, 18)
+  AND cl.source_guid NOT LIKE 'external:%'
+  AND NOT EXISTS (SELECT 1 FROM meta_registry_resource m WHERE m.guid = cl.source_guid)
+ORDER BY 1, 2;
+
+\echo ''
+\echo '=== 58. the attached ClickHouse statements write every target they name'
+-- Section 33 lists the edges. The runner stores an attached statement as two edge sets:
+-- the source table's column -> the statement (target_guid = the statement's meta_guid,
+-- target_column = the column the statement writes), and the statement -> the target
+-- table (source_guid = the statement's meta_guid, source_column = target_column = that
+-- same column). This section pins both sides. Through their targets the four statements
+-- write one table each (ads_event_totals for the two inserts, dwd_customer_360 for the
+-- ALTER UPDATE, event_props for the ALTER DELETE), 3 + 3 + 1 + 1 value columns; the
+-- WITH-INSERT's row-influence edge (`value > 0`, empty target column) decides rows, not
+-- a column, and is left out of the count. Expected four rows:
+--   e2e-dml-clickhouse-delete       1 table, 1 column  (event_props.__deletion__)
+--   e2e-dml-clickhouse-insert       1 table, 3 columns (event_type, total, date)
+--   e2e-dml-clickhouse-update       1 table, 1 column  (dwd_customer_360.lifetime_net)
+--   e2e-dml-clickhouse-with-insert  1 table, 3 columns (event_type, total, date)
+SELECT replace(split_part(cl.meta_guid, ';', 4), '__manual_sql__/', '') AS statement,
+       count(DISTINCT cl.target_guid) AS targets,
+       count(DISTINCT cl.source_column || '|' || cl.target_column)
+         FILTER (WHERE cl.target_column <> '') AS column_edges
+FROM column_lineage cl
+WHERE cl.meta_guid LIKE 'clickhouse-dev-1;%;;__manual_sql__/e2e-dml-clickhouse-%'
+  AND split_part(cl.meta_guid, ';', 2) IN ('e2e_ods', 'e2e_dwd', 'e2e_ads')
+  AND cl.target_guid NOT LIKE '%__manual_sql__%'
+GROUP BY 1 ORDER BY 1;
+
+-- The recovered mapping: the edge from the source table's column into the statement
+-- carries the column the statement writes. Expected nine rows:
+--   delete:       event_props.value -> __deletion__ [DELETE]
+--   insert:       event_props.event_type -> event_type []
+--                 event_props.value -> total [AGGREGATE SUM]
+--                 event_props.event_time -> date [AGGREGATE MAX]
+--   update:       dwd_customer_360.lifetime_net -> lifetime_net [OPERATOR]
+--   with-insert:  the same three value edges as insert, plus
+--                 event_props.value -> (empty target column) [FILTER] for the CTE's
+--                 `value > 0` row influence
+SELECT replace(split_part(cl.meta_guid, ';', 4), '__manual_sql__/', '') AS statement,
+       cl.source_guid, cl.source_column, cl.target_column,
+       coalesce(cl.transformation -> 0 ->> 'operation', '') AS operation,
+       coalesce(cl.transformation -> 0 ->> 'function_name', '') AS function_name
+FROM column_lineage cl
+WHERE cl.meta_guid LIKE 'clickhouse-dev-1;%;;__manual_sql__/e2e-dml-clickhouse-%'
+  AND split_part(cl.meta_guid, ';', 2) IN ('e2e_ods', 'e2e_dwd', 'e2e_ads')
+  AND cl.target_guid LIKE '%__manual_sql__%'
+ORDER BY 1, 3, 4, 2;
+
+-- Must be empty: in the recovered mapping of the two inserts, event_type -> event_type,
+-- value -> total and event_time -> date are the only column pairs (the empty target
+-- column is the row-influence marker). A source paired with any other target column is
+-- the shifted mapping the dropped `date` used to produce. Scoped to the two insert
+-- statements: the DELETE and UPDATE mappings are legitimate pairs with other names. The edges into the target table
+-- are the statement's own columns mapped onto themselves (source_column = target_column),
+-- which is the shape the summary above counts; the mapping is on these first edges.
+SELECT replace(split_part(cl.meta_guid, ';', 4), '__manual_sql__/', '') AS statement,
+       cl.source_guid, cl.source_column, cl.target_column
+FROM column_lineage cl
+WHERE cl.meta_guid IN ('clickhouse-dev-1;e2e_ads;;__manual_sql__/e2e-dml-clickhouse-insert',
+                       'clickhouse-dev-1;e2e_ads;;__manual_sql__/e2e-dml-clickhouse-with-insert')
+  AND cl.target_guid LIKE '%__manual_sql__%'
+  AND cl.target_column <> ''
+  AND NOT ((cl.source_column = 'event_type' AND cl.target_column = 'event_type')
+           OR (cl.source_column = 'value' AND cl.target_column = 'total')
+           OR (cl.source_column = 'event_time' AND cl.target_column = 'date'))
+ORDER BY 1, 2, 3;
+
+-- Must be empty: every edge the statements write into their target tables carries the
+-- same column name on both sides (the statement's output is the target's column), and
+-- for the two inserts those columns are event_type, total and date — `date` present.
+SELECT replace(split_part(cl.meta_guid, ';', 4), '__manual_sql__/', '') AS statement,
+       cl.source_column, cl.target_column
+FROM column_lineage cl
+WHERE cl.meta_guid LIKE 'clickhouse-dev-1;%;;__manual_sql__/e2e-dml-clickhouse-%'
+  AND split_part(cl.meta_guid, ';', 2) IN ('e2e_ods', 'e2e_dwd', 'e2e_ads')
+  AND cl.target_guid = 'clickhouse-dev-1;e2e_ads;;ads_event_totals'
+  AND cl.target_column <> ''
+  AND (cl.source_column <> cl.target_column
+       OR cl.target_column NOT IN ('event_type', 'total', 'date'))
+ORDER BY 1, 2, 3;

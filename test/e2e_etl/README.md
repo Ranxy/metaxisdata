@@ -1,6 +1,6 @@
-# e2e lineage fixture: MySQL → PostgreSQL → StarRocks / MSSQL / Doris / Hive
+# e2e lineage fixture: MySQL → PostgreSQL → StarRocks / MSSQL / Doris / Hive / ClickHouse
 
-A reproducible, six-engine ETL chain whose only purpose is to exercise
+A reproducible, seven-engine ETL chain whose only purpose is to exercise
 Metaxisdata's table- and column-level lineage end to end:
 
 ```
@@ -44,6 +44,14 @@ Metaxisdata's table- and column-level lineage end to end:
                                 │  │ Hive e2e_ods 3 tables   e2e_dwd 2 tables + 7 views       │
                                 │  │ Hive e2e_ads 2 views + 3 serving tables                  │
                                 │  └──────────────────────────────────────────────────────────┘
+                                │
+                                │  e2e_10 (DataX pg → clickhouse, then the ClickHouse layer)
+                                │         ▼
+                                │  ┌──────────────────────────────────────────────────────────┐
+                                │  │ ClickHouse e2e_ods 3 tables + 1 dictionary               │
+                                │  │ ClickHouse e2e_dwd 11 views                              │
+                                │  │ ClickHouse e2e_ads 3 targets + 3 matviews + 7 views      │
+                                │  └──────────────────────────────────────────────────────────┘
 ```
 
 Row counts are deterministic (seed `20260407`): 300 customers, 100 products,
@@ -52,7 +60,12 @@ Row counts are deterministic (seed `20260407`): 300 customers, 100 products,
 rows and 1 921 daily-sales rows. The MSSQL and Doris hops land 300 + 1 921 of
 them, and the view each of their last hops copies returns one row per region
 (3 in both cases). The Hive hop lands the same 300 + 1 921, explodes 6 seeded events into
-10 fact rows, and its terminal view returns one row per region (6).
+10 fact rows, and its terminal view returns one row per region (6). The ClickHouse hop
+lands the same 300 + 1 921 and seeds 6 native events (6 rows in `v_event_props`); its
+materialized views leave 3 rows in `ads_region_revenue`, 5 in `mv_customer_tier` and 3 in
+`ads_daily_refresh`. The event views return 6 / 9 / 4 (`v_event_props` / `v_event_summary`
+/ `v_event_rollup`), `v_customer_qualified` 21, `v_customer_gold` 183, `v_sales_union`
+793, `v_clickhouse_kpi_daily` 1 050, and the terminal `v_customer_value_high` 7.
 
 ## Layout
 
@@ -86,18 +99,27 @@ them, and the view each of their last hops copies returns one row per region
 | `hive/40_dwd_views.sql` | seven analysable views: a join to a derived aggregate, a window over a group, the three complex types, both grouping-clause spellings, a set operation and a short CTE column list |
 | `hive/50_ads_views.sql` | the terminal view and one over the grouping-sets view |
 | `hive/60_ads_load.sql` | the serving `INSERT … SELECT` and one multi-insert |
+| `clickhouse/00_bootstrap.sql` | drops and recreates the three e2e databases (a rerun starts clean) |
+| `clickhouse/10_ods_ddl.sql` | the landing tables (PostgreSQL columns in order), the native event source with its 6 seeds, and the three e2e_ads target tables |
+| `clickhouse/20_mv_ddl.sql` | the two materialized views created before the copy: one with a `TO` target table, one with its own storage |
+| `clickhouse/30_dwd_views.sql` | eleven analysable views: a CTE join with a window, a declared column list, `* EXCEPT`, a parameterized view and its caller, the complex types, both grouping-clause spellings, `PREWHERE` + `WHERE`, `UNION ALL` and `QUALIFY` |
+| `clickhouse/40_ads_views.sql` | five serving views: over the `TO` target table, over the own-storage materialized view, over the refresh target, a window over an aggregate and a view over a view |
+| `clickhouse/50_refresh_mv.sql` | the refreshable materialized view, created after the load; the DAG waits until its target carries 3 rows |
+| `clickhouse/60_gap_fixtures.sql` | the two wildcard-transformer gap views (`* APPLY`, `* REPLACE`) and the dictionary the sync skips |
 | `datax/` | generated DataX job configs, one file per table and hop |
-| `dags/` | the nine Airflow DAGs |
+| `dags/` | the ten Airflow DAGs |
 | `tools/gen_mysql_seed.py`, `tools/gen_datax_jobs.py`, `tools/make_ol_key.py` | generators |
 | `tools/mssql_sqlcmd.sh` | runs T-SQL in the local MSSQL container, credential from the environment |
 | `tools/datax_lineage_mssql.py` | the DataX lineage plugin for `sqlserverreader` / `sqlserverwriter`, which the provider does not ship |
 | `tools/datax_lineage_doris.py` | the DataX lineage plugin for `doriswriter`, which the provider does not ship |
+| `tools/clickhouse_client.sh` | runs ClickHouse SQL in the local `clickhouse` container, credential forwarded through the environment (like `mssql_sqlcmd.sh`) |
+| `tools/datax_lineage_clickhouse.py` | the DataX lineage plugin for `clickhousereader` / `clickhousewriter`, which the provider does not ship |
 | `tools/hive_beeline.sh` | runs HiveQL in the local HiveServer2 container, the way `mssql_sqlcmd.sh` runs T-SQL in SQL Server's |
 | `tools/hive_pg_export.sh` | writes the two PostgreSQL serving tables as CSV and copies them into the Hive container, where `LOAD DATA` reads them |
 | `tools/trigger_sync.py` | syncs instances, so the objects the chain just created are discovered and analysed |
-| `tools/trigger_manual_sql.py` | attaches the four DML statements no view body can hold — a leading `WITH` before an `UPDATE` and before a `DELETE`, a `DELETE … WHERE EXISTS`, an `UPDATE … OUTPUT … INTO` — and lets their analysis run |
+| `tools/trigger_manual_sql.py` | attaches the statements no view body can hold — the four MySQL/PostgreSQL/MSSQL DML ones, the three Hive ones and the four ClickHouse ones (two inserts, an `ALTER … UPDATE` and an `ALTER … DELETE`) — and lets their analysis run |
 | `verify_chain.sql` | lineage-chain verification queries (run against the metadata DB) |
-| `run_chain.sh` | triggers the nine DAGs in order and waits for each (no cross-DAG dependencies exist, so firing them together can copy a half-loaded table) |
+| `run_chain.sh` | triggers the ten DAGs in order and waits for each (no cross-DAG dependencies exist, so firing them together can copy a half-loaded table) |
 
 ## Prerequisites
 
@@ -127,12 +149,21 @@ them, and the view each of their last hops copies returns one row per region
   is published as 9031 and its HTTP port as 8031; Stream Load is the HTTP one. The
   copy out of Doris reads as the `e2e_reader` user `doris/20_ads_ddl.sql` creates,
   because DataX's rdbms readers refuse an empty password and root has none here.
+- The ClickHouse container `clickhouse` (`clickhouse/clickhouse-server:26.3`),
+  registered in Metaxisdata as `clickhouse-dev-1` at 127.0.0.1:9000 (the native
+  transport; the HTTP port 8123 is published too and is the only one DataX's
+  `clickhousewriter` speaks). The user is `default`; the DAGs read its password from
+  the `clickhouse_e2e` Airflow connection, and `install.sh --bootstrap` creates that
+  connection from `CLICKHOUSE_PASSWORD` when it is set. No password is committed: the
+  DataX job configs under `datax/` are deployed without one and `install.sh` fills
+  the deployed copies, and `tools/clickhouse_client.sh` forwards it through the
+  environment. `CLICKHOUSE_CONTAINER` overrides the container name.
 
 ## Run
 
 ```bash
-MSSQL_SA_PASSWORD=… ./install.sh --bootstrap   # MySQL fixture + PG/MSSQL/Doris/Hive databases + DAGs + DataX jobs
-./run_chain.sh                                 # e2e_01 … e2e_09, waiting on each
+MSSQL_SA_PASSWORD=… CLICKHOUSE_PASSWORD=… ./install.sh --bootstrap   # MySQL fixture + PG/MSSQL/Doris/Hive/ClickHouse databases + DAGs + DataX jobs
+./run_chain.sh                                 # e2e_01 … e2e_10, waiting on each
 python3 tools/trigger_sync.py --email … --password …          # every instance: what the chain created
 python3 tools/trigger_manual_sql.py --email … --password …    # the attached statements
 ```
@@ -143,7 +174,7 @@ prints the per-DAG duration. Equivalent by hand:
 ```bash
 cd /home/ran/pycode/airflow
 uv run airflow dags unpause e2e_01_mysql_to_pg   # only if dags_are_paused_at_creation=True
-uv run airflow dags trigger e2e_01_mysql_to_pg   # wait for success, then e2e_02 … e2e_09
+uv run airflow dags trigger e2e_01_mysql_to_pg   # wait for success, then e2e_02 … e2e_10
 ```
 
 Each DAG ends in a `verify_counts` task that prints both sides of its hop, so the
@@ -157,11 +188,13 @@ something syncs `ms-sql-1`. `tools/trigger_sync.py` is that something, and it ru
 before the statements are attached: a `CREATE DATABASE` the chain made is a database
 no sync has seen, and an attached statement over an object the registry does not hold
 resolves its source to nothing. Syncing every instance also reaches `hive-dev-1`,
-which the Hive hop creates three databases on. The two hops that end on StarRocks
-(`e2e_06`, `e2e_08`) also create tables and views there, so `starrocks-dev-1` is named
-too: it carries a sync interval, but waiting out the interval is not the same as a
-gate. The analysis runs behind the sync and behind each attached statement; give it a
-few seconds before running `verify_chain.sql`.
+which the Hive hop creates three databases on, and `clickhouse-dev-1`, which the
+ClickHouse hop creates three databases on (and whose dictionary the sync skips on
+purpose, section 56). The two hops that end on StarRocks (`e2e_06`, `e2e_08`) also
+create tables and views there, so `starrocks-dev-1` is named too: it carries a sync
+interval, but waiting out the interval is not the same as a gate. The analysis runs
+behind the sync and behind each attached statement; give it a few seconds before
+running `verify_chain.sql`.
 
 ## Verify lineage
 
@@ -179,25 +212,33 @@ It answers, in order: edges per hop; the downstream closure of
 `mysql e2e_ods.orders`; the upstream column provenance of a StarRocks column
 (the same query twice — once for the GUID the metadata registry knows, once for
 the GUID the DataX event actually wrote); lineage endpoints that are not
-registered objects; ingested target columns that do not exist on the target
-table; phantom CTE sources; analyzer failures.
+registered objects (section 4: empty after the fixes — its `e2e` filter covers
+ClickHouse fixture GUIDs too, so a phantom source such as the old unqualified
+parameterized-view call would show up there, but it leaves `external:%` out by
+design, which is why the ClickHouse port defect has its own gate in section 49);
+ingested target columns that do not exist on the target table; phantom CTE
+sources; analyzer failures (section 7: four rows are expected — the two MSSQL
+shapes sections 19-20 document and the two ClickHouse wildcard transformers
+section 55 documents).
 
 Sections 14-22 are the MSSQL hop's: how many edges each pair carries, that the
 positional copy maps same-name columns, that the edge into StarRocks starts at the
 MSSQL *view* the analyzer produced, that CUBE/ROLLUP/GROUPING SETS keep base-table
 grouping keys, and that the two shapes the analyzer cannot model are reported instead
-of guessed. Sections 4, 6, 15 and 21 must be empty. Section 22 pins the other side of
+of guessed. Sections 4, 6, 11, 15 and 21 must be empty. Section 22 pins the other side of
 that boundary: the parenthesised view body resolves, and its numbers turn red when a
 pin stops reading one again instead of leaving a view that silently has less lineage.
 
 Sections 33-39 are the shapes the analyzer answers because the statement declares what it
 produces rather than because a relation or a catalogue exposes it — the ones this fixture
 pins on the analyzer side of the boundary that `60_gap_fixtures.sql` and section 19 pin on
-the other. Section 33 reads the four DML statements `trigger_manual_sql.py` attached (a
-leading `WITH` before an `UPDATE` and before a `DELETE`, a `DELETE … WHERE EXISTS`, an
-`UPDATE … OUTPUT … INTO`), and 34 must be empty: a statement whose lineage was recovered
-must not also report a gap. Section 35 reads the four PostgreSQL views (`pg/50`) that used
-to carry nothing — a whole-row reference, a record function whose columns the alias
+the other. Section 33 reads the DML statements `trigger_manual_sql.py` attached — the four
+MySQL/PostgreSQL/MSSQL ones (a leading `WITH` before an `UPDATE` and before a `DELETE`, a
+`DELETE … WHERE EXISTS`, an `UPDATE … OUTPUT … INTO`), the three Hive ones (sections
+44-45) and the four ClickHouse ones (two inserts, an `ALTER … UPDATE` and an
+`ALTER … DELETE`; section 58) — and 34 must be empty: a statement whose lineage was
+recovered must not also report a gap. Section 35 reads the four PostgreSQL views
+(`pg/50`) that used to carry nothing — a whole-row reference, a record function whose columns the alias
 declares, the same inside `ROWS FROM`, and `unnest … WITH ORDINALITY` — and 36 must be
 empty, because the row number `WITH ORDINALITY` adds reads no source column. Section 37
 reads the two MSSQL fixtures `70_modelled_fixtures.sql` creates (`UNPIVOT` pass-through
@@ -221,6 +262,25 @@ that the attached statements write every target they name, that the landing `LOA
 read as the shared file source and no analysed Hive object reports a gap, and that the short
 CTE column list and the partition column reach the views over them. Sections 41 and 43 must
 be empty.
+
+Sections 47-58 are the ClickHouse hop's: the edges per pair; that no ClickHouse GUID
+carries a schema segment; that the DataX event lands on the landing tables with its 23 + 14
+columns rather than on an external dataset (the native-9000/HTTP-8123 resolver gate); that
+a materialized view's edges end at the table it feeds, or at itself when it keeps its own
+storage; that the `COMMENT`-carrying view and MVs analyse with no error and keep the
+comment; that a grouping set's keys name columns; that a MAP subscript, a tuple field and
+an exploded ARRAY each read one column (and the lambda's parameter is not a column); the
+customer and sales shapes (CTE join + window, declared column list, `* EXCEPT`, the
+parameterized caller, `PREWHERE`/`WHERE`, `UNION`, `QUALIFY`, a window over an aggregate);
+the two documented wildcard-transformer gaps and nothing else; the synced metadata
+(engines, columns, types and nullability, comments, generated values and defaults, sorting
+keys, skip indexes, partitions, and the dictionary the sync skips); that every analyzer
+source is a registered object; and the four attached ClickHouse DML statements, including
+the two inserts' `date` mapping. Sections 48, 49's gate row, 50's TO-target gate, 52's key
+gate, 53's lambda gate, 54's `* EXCEPT` summary (22 / true / true) and parameterized-caller
+gate, 55's gap count (2) and names, 56's dictionary row (0 0 0 0), 57 and 58's mapping and
+target gates are the assertions: the empty ones must be empty and the counted ones must
+read as documented.
 
 ## The MSSQL hop
 
@@ -307,6 +367,57 @@ ROLLUP` and `GROUPING SETS`, a `UNION ALL` of two views, a CTE with a short decl
 column list, a partitioned fact table, and a multi-insert whose one FROM clause feeds two
 tables.
 
+## The ClickHouse hop
+
+ClickHouse is the seventh engine and the end of the chain: DataX's `clickhousereader` in
+the build this machine runs is missing its `LocalStrings` resource bundle and fails
+before it reads a row, so there is no outbound hop. `tools/datax_lineage_clickhouse.py`
+still names the reader, for a build that fixes it; the hop's OpenLineage events come from
+the PostgreSQL side.
+
+It is addressed by three parts (`<instance>;<database>;;<name>`), like Hive: there is no
+schema below a database, so a producer that names one lands on an object no sync
+registers. Section 48 is the gate for the shape, and section 47's `other` row is where an
+edge that left the fixture's databases would land.
+
+Two ports are needed for the copy: the instance is registered at the native 9000, and
+DataX's `clickhousewriter` speaks only HTTP (`jdbc:clickhouse://127.0.0.1:8123`), so the
+event namespace is `clickhouse://127.0.0.1:8123`. The server's resolver treats a
+ClickHouse server's native and HTTP ports (9000/8123, 9440/8443) as the same endpoint, so
+the event lands on the synced tables instead of an external dataset. Section 49 is the
+gate for that (no `external:clickhouse` GUID, no ClickHouse external dataset, and only the
+two landing tables reached from PostgreSQL); section 4 leaves `external:%` out by design.
+
+Two shapes are boundaries written down where a reader will trip over them:
+
+| Object | What the run records |
+| --- | --- |
+| `e2e_ads.v_gap_apply`, `e2e_ads.v_gap_replace` | `SELECT * APPLY (toString)` and `SELECT * REPLACE (lifetime_net * 2 AS lifetime_net)` are engine-valid SQL whose output columns are not modelled: the documented `not modelled: a wildcard transformer` gap is stored on the version row, with the wildcard edges kept (section 55) |
+| `e2e_ods.kind_dict` | a dictionary (`SOURCE(NULL())`, `LAYOUT(FLAT())`, `LIFETIME(0)`) has no metadata model: the sync skips it, so there is no registry row, no lineage and no analysis row (section 56) |
+
+Seven engine facts shape the fixture:
+
+| Fact | What it means here |
+| --- | --- |
+| A materialized view is a write trigger, not a stored query | with `TO` its rows land in the target table and the edges end there; with `ENGINE = MergeTree` it keeps its own storage and the edges end at the view. Both MVs are created before the copy so they capture it; `mv_region_revenue` (TO) leaves 3 rows and `mv_customer_tier` (own storage) 5 |
+| The server stores a view's or MV's `COMMENT` before the body's `AS`, and a refreshable MV as `REFRESH … TO … DEFINER … SQL SECURITY …` | the analyzer recovers both; the commented objects are `v_customer_value`, `mv_region_revenue` and `mv_customer_tier`, and `mv_daily_refresh` pins the refresh/TO recovery (sections 50-51) |
+| `SELECT *` omits `MATERIALIZED` and `ALIAS` columns, although the registry stores them | the wildcard expansion uses the synced columns minus the generated ones: `v_customer_star` (`* EXCEPT (loaded_at)`) has 22 edges and the gap views 23 each, never a target the view does not expose (section 54) |
+| `GROUP BY GROUPING SETS ((a, b), (a), ())` stores the sets verbatim, and the key list has to name columns | `v_event_summary` records `["event_type","user_id"]` and `v_event_rollup` `["event_type"]`; section 52 is the gate against parentheses and ROLLUP/CUBE/GROUPING SETS text |
+| A lightweight `UPDATE t SET …` is refused on a default MergeTree; `ALTER TABLE … UPDATE` / `DELETE` are the mutations | the two attached ClickHouse mutations are an `ALTER TABLE … UPDATE` and an `ALTER TABLE … DELETE`; their assignment and `__deletion__` edges are read in section 58 |
+| A nullable PostgreSQL column needs a `Nullable(...)` target: DataX writes a NULL into a non-Nullable `Decimal` as 0 without complaining | `avg_order_value`, `collection_rate`, `avg_line_amount` and `order_share_pct` are `Nullable(Decimal(…))`; section 56 pins the synced types and nullability |
+| A DataX copy is one INSERT block (`batchSize` 65536), so a materialized view aggregates each table once | `ads_region_revenue` carries 3 rows and `mv_customer_tier` 5 rather than one row per insert batch; the refreshable `mv_daily_refresh` is created after the load and its initial refresh is asynchronous, so the DAG polls `ads_daily_refresh` to 3 rows |
+
+The analysable layer is engine-valid SQL only. Its shapes are the ones this dialect
+adds: a CTE aggregate joined back with a window, a view whose header declares its output
+names, `* EXCEPT`, a parameterized view and its caller, Map subscript / Tuple field /
+`ARRAY JOIN` with a lambda, both grouping-clause spellings, `PREWHERE` + `WHERE`,
+`UNION ALL`, `QUALIFY`, a window over an aggregate, a view over a `TO` target table, a
+view over an own-storage MV, a refreshable MV, and the two wildcard-transformer gaps.
+`v_sales_prewhere` and `v_clickhouse_kpi_daily` qualify their source columns with an
+alias because the output alias reuses the column name (`sum(s.order_count) AS
+order_count`): ClickHouse 26.3 rejects the unqualified spelling with
+`ILLEGAL_AGGREGATION`.
+
 ## Deliberate complexity
 
 The transforms are not decoration — each construct is there to be either
@@ -322,4 +433,8 @@ adds `VARIANT` subcolumn paths, an ARRAY `LATERAL VIEW`, `ROLLUP` over the lande
 tables, and an async materialized view read through a view by the last hop. The Hive side
 adds the three complex types as columns, both grouping-clause spellings, a partitioned
 fact table loaded with a dynamic partition write, a multi-insert, and a file drop where
-every other hop has a DataX job.
+every other hop has a DataX job. The ClickHouse side adds a Map subscript, a Tuple field,
+an `ARRAY JOIN` over a lambda, a parameterized view and its caller, `* EXCEPT`,
+`PREWHERE` + `WHERE`, `QUALIFY`, a window over an aggregate, a materialized view that
+feeds a target table and one that keeps its own storage, a refreshable materialized view,
+`* APPLY`/`* REPLACE` as reported gaps, and a dictionary the sync skips.

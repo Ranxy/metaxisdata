@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the DataX job configs for both hops of the e2e lineage chain.
+"""Generate the DataX job configs for every hop of the e2e lineage chain.
 
 Every column is listed explicitly (never "*") because the DataX OpenLineage
 provider builds its schema facet from that list; that facet is what lets the
@@ -61,6 +61,22 @@ DORIS_JDBC_URL = (
     f"jdbc:mysql://{DORIS_HOST}:{DORIS_PORT}/{DORIS_DB}"
     "?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
 )
+
+# The ClickHouse side of the chain. DataX's clickhousewriter speaks only HTTP, so
+# the JDBC URL names the HTTP port 8123: the instance is registered at its native
+# port 9000, and the server's OpenLineage resolver treats the two ports as the
+# same ClickHouse server. The password is deliberately not in this file: it is a
+# real credential of the local container, and this file is committed, so the job
+# configs carry an empty password and install.sh fills it in from
+# CLICKHOUSE_PASSWORD (or the clickhouse_e2e connection) when it deploys them.
+CH_HOST, CH_PORT, CH_DB = "127.0.0.1", "8123", "e2e_ods"
+CH_USER, CH_PASSWORD = "default", ""
+CH_JDBC_URL = f"jdbc:clickhouse://{CH_HOST}:{CH_PORT}/{CH_DB}"
+# One INSERT per copy. A ClickHouse materialized view with GROUP BY aggregates
+# the block it receives: a copy split into batches would append one partial row
+# per group per batch to the MV target. 65536 is the writer's default batch size
+# and is far above the largest landing table (1921 rows).
+CH_BATCH_SIZE = 65536
 
 ODS_TABLES: dict[str, list[str]] = {
     "regions": ["country", "country_name", "region", "sub_region", "is_emerging"],
@@ -180,6 +196,17 @@ MSSQL_TO_SR: list[tuple[str, str, list[str]]] = [
 # The same two PostgreSQL serving-layer tables the StarRocks and MSSQL hops copy,
 # so all three read one column list from _SR_COLUMNS.
 PG_TO_DORIS: list[tuple[str, str, list[str]]] = [
+    ("e2e_dwd.dwd_customer_360", "dwd_customer_360", _SR_COLUMNS["dwd_customer_360"]),
+    ("e2e_ads.ads_daily_sales", "ads_daily_sales", _SR_COLUMNS["ads_daily_sales"]),
+]
+
+# (source schema-qualified relation, ClickHouse landing table, columns)
+#
+# The same two PostgreSQL serving-layer tables the other hops copy. The column
+# list names the stored columns only: the ClickHouse tables also carry
+# MATERIALIZED/ALIAS/DEFAULT columns, which ClickHouse fills itself and the
+# writer must not be given (a MATERIALIZED column in the list fails the insert).
+PG_TO_CLICKHOUSE: list[tuple[str, str, list[str]]] = [
     ("e2e_dwd.dwd_customer_360", "dwd_customer_360", _SR_COLUMNS["dwd_customer_360"]),
     ("e2e_ads.ads_daily_sales", "ads_daily_sales", _SR_COLUMNS["ads_daily_sales"]),
 ]
@@ -475,6 +502,53 @@ def doris_to_sr(source: str, target: str, columns: list[str]) -> dict:
     }
 
 
+def pg_to_clickhouse(source: str, target: str, columns: list[str]) -> dict:
+    return {
+        "job": {
+            "setting": SETTING,
+            "content": [
+                {
+                    "reader": {
+                        "name": "postgresqlreader",
+                        "parameter": {
+                            "username": PG_USER,
+                            "password": PG_PASSWORD,
+                            "column": columns,
+                            "connection": [
+                                {
+                                    "jdbcUrl": [f"jdbc:postgresql://{PG_HOST}:{PG_PORT}/{PG_DB}"],
+                                    "table": [source],
+                                }
+                            ],
+                        },
+                    },
+                    "writer": {
+                        "name": "clickhousewriter",
+                        "parameter": {
+                            "username": CH_USER,
+                            "password": CH_PASSWORD,
+                            "column": columns,
+                            # `replace`/`update` translate to REPLACE INTO, which
+                            # ClickHouse refuses; the writer only inserts. truncate
+                            # clears the target so a rerun neither duplicates rows
+                            # nor trips over them.
+                            "preSql": [f"truncate table {CH_DB}.{target}"],
+                            "writeMode": "insert",
+                            "batchSize": CH_BATCH_SIZE,
+                            "connection": [
+                                {
+                                    "jdbcUrl": CH_JDBC_URL,
+                                    "table": [target],
+                                }
+                            ],
+                        },
+                    },
+                }
+            ],
+        }
+    }
+
+
 def main() -> int:
     root = pathlib.Path(__file__).resolve().parent.parent
     mysql_to_pg_dir = root / "datax" / "mysql_to_pg"
@@ -483,8 +557,9 @@ def main() -> int:
     mssql_to_sr_dir = root / "datax" / "mssql_to_sr"
     pg_to_doris_dir = root / "datax" / "pg_to_doris"
     doris_to_sr_dir = root / "datax" / "doris_to_sr"
+    pg_to_clickhouse_dir = root / "datax" / "pg_to_clickhouse"
     for directory in (mysql_to_pg_dir, pg_to_sr_dir, pg_to_mssql_dir, mssql_to_sr_dir,
-                      pg_to_doris_dir, doris_to_sr_dir):
+                      pg_to_doris_dir, doris_to_sr_dir, pg_to_clickhouse_dir):
         directory.mkdir(parents=True, exist_ok=True)
 
     for table, columns in ODS_TABLES.items():
@@ -517,6 +592,13 @@ def main() -> int:
     for source, target, columns in DORIS_TO_SR:
         path = doris_to_sr_dir / f"{target}.json"
         path.write_text(json.dumps(doris_to_sr(source, target, columns), indent=2) + "\n")
+        print(path.relative_to(root))
+
+    for source, target, columns in PG_TO_CLICKHOUSE:
+        # Named by the table alone: the DAG derives a task id from the file name,
+        # and a task id cannot carry a dot.
+        path = pg_to_clickhouse_dir / f"{target}.json"
+        path.write_text(json.dumps(pg_to_clickhouse(source, target, columns), indent=2) + "\n")
         print(path.relative_to(root))
 
     return 0
