@@ -5,6 +5,7 @@
 --     -> Doris e2e_ods/e2e_ads  and  -> StarRocks e2e_ods/e2e_ads (from the Doris view)
 --     -> Hive e2e_ods/e2e_dwd/e2e_ads (a file drop, then the HiveQL layer)
 --     -> ClickHouse e2e_ods/e2e_dwd/e2e_ads (DataX + OpenLineage, then the ClickHouse layer)
+--     plus the independent dbt branch: PG e2e_ods -> PG e2e_dbt (e2e_11)
 --
 -- Run against the metaxisdata metadata database:
 --   PGPASSWORD=dev psql -h localhost -U dev -d metaxisdata -f verify_chain.sql
@@ -19,6 +20,7 @@ WITH e2e_edges AS (
 SELECT CASE
          WHEN source_guid LIKE 'mysql-dev-1%' AND target_guid LIKE 'test-pg-1%' THEN '1 mysql -> pg (DataX/OL)'
          WHEN source_guid LIKE 'mysql-dev-1%' AND target_guid LIKE 'mysql-dev-1%' THEN '0 mysql internal (analyzer)'
+         WHEN source_guid LIKE 'test-pg-1;e2e;e2e_dbt;%' OR target_guid LIKE 'test-pg-1;e2e;e2e_dbt;%' THEN '2b pg dbt branch (dbt OL/analyzer)'
          WHEN source_guid LIKE 'test-pg-1%' AND target_guid LIKE 'test-pg-1%' THEN '2 pg internal (analyzer/OL)'
          WHEN source_guid LIKE 'test-pg-1%' AND target_guid LIKE 'starrocks%' THEN '3 pg -> starrocks (DataX/OL)'
          WHEN source_guid LIKE 'starrocks%' AND target_guid LIKE 'starrocks%' THEN '4 starrocks internal (analyzer)'
@@ -221,7 +223,8 @@ SELECT (SELECT count(*) FROM column_lineage
 \echo '=== 13. OpenLineage runs per day'
 -- A single chain adds a run for every DAG task and one DAG-level run per DAG; the
 -- chain itself spans one to two minutes, so count from its start rather than
--- grouping by the minute.
+-- grouping by the minute. The dbt branch adds a wrapper, model and test run for
+-- each of its two builds.
 SELECT date_trunc('day', created_at) AS day, count(*) AS runs
 FROM openlineage_run GROUP BY 1 ORDER BY 1 DESC LIMIT 5;
 
@@ -1182,3 +1185,171 @@ WHERE cl.meta_guid LIKE 'clickhouse-dev-1;%;;__manual_sql__/e2e-dml-clickhouse-%
   AND (cl.source_column <> cl.target_column
        OR cl.target_column NOT IN ('event_type', 'total', 'date'))
 ORDER BY 1, 2, 3;
+
+\echo ''
+\echo '=== 59. the dbt branch: OpenLineage tasks (integration DBT)'
+-- e2e_11 runs dbt twice: the first build creates the incremental fact table and
+-- the second exercises its incremental path. The wrapper job keeps the name
+-- OPENLINEAGE_DBT_JOB_NAME gives it (e2e_dbt_build); each model is a MODEL task
+-- named by database, schema, project and model, e.g.
+-- e2e.e2e_dbt.e2e_dbt.fct_orders.build.run. Tests are TEST tasks, counted in
+-- section 62. Expected: one JOB row and five MODEL rows, each
+-- with run_count 2; the model rows also have lineage_run_count 2, while the
+-- wrapper carries no datasets.
+SELECT job_type, job_name, integration, run_count, lineage_run_count
+FROM openlineage_task
+WHERE job_namespace = 'e2e-dbt' AND integration = 'DBT'
+  AND job_type IN ('JOB', 'MODEL', 'SNAPSHOT')
+ORDER BY job_type, job_name;
+
+-- Must be empty: a wrapper or model task is missing, or is not named the way
+-- artifact mode names it for `dbt build`.
+WITH expected(job_type, job_name) AS (
+  VALUES
+    ('JOB', 'e2e_dbt_build'),
+    ('MODEL', 'e2e.e2e_dbt.e2e_dbt.stg_customers.build.run'),
+    ('MODEL', 'e2e.e2e_dbt.e2e_dbt.stg_orders.build.run'),
+    ('MODEL', 'e2e.e2e_dbt.e2e_dbt.dim_customers.build.run'),
+    ('MODEL', 'e2e.e2e_dbt.e2e_dbt.fct_orders.build.run'),
+    ('MODEL', 'e2e.e2e_dbt.e2e_dbt.mart_daily_sales.build.run')
+)
+SELECT e.job_type, e.job_name
+FROM expected e
+WHERE NOT EXISTS (
+  SELECT 1 FROM openlineage_task t
+  WHERE t.job_namespace = 'e2e-dbt'
+    AND t.job_type = e.job_type
+    AND t.job_name = e.job_name
+    AND t.integration = 'DBT'
+)
+ORDER BY 1, 2;
+
+\echo ''
+\echo '=== 60. dbt model edges are column-level and read only their expected inputs'
+-- A model event carries compiled SQL (a SELECT with no stored target) and dbt's
+-- output columnLineage facet. The analyzer cannot anchor that SELECT, so the
+-- platform uses the producer's column mapping before the table-level fallback;
+-- this section pins that. A row-influence edge (join or filter key) keeps its
+-- source column and an empty target column, as it does for any view; a
+-- table-level edge names neither column. Expected: five targets, no table-level
+-- edge.
+SELECT target_guid,
+       count(*) AS edges,
+       count(*) FILTER (WHERE source_column = '' AND target_column = '') AS table_level_edges,
+       count(DISTINCT source_guid) AS source_relations
+FROM column_lineage
+WHERE target_guid LIKE 'test-pg-1;e2e;e2e_dbt;%'
+  AND meta_guid LIKE 'openlineage:%'
+GROUP BY 1 ORDER BY 1;
+
+-- Must be empty: a model event edge degraded to table-level. The fallback uses
+-- the columnLineage facet, so the event must not end as an input/output pair.
+SELECT target_guid, source_guid, source_column, target_column
+FROM column_lineage
+WHERE target_guid LIKE 'test-pg-1;e2e;e2e_dbt;%'
+  AND meta_guid LIKE 'openlineage:%'
+  AND source_column = ''
+  AND target_column = ''
+ORDER BY 1, 2;
+
+-- Must be empty: a dbt model edge whose source is not one of its declared inputs
+-- (the source tables and refs the model names).
+WITH expected(target, source) AS (
+  VALUES
+    ('test-pg-1;e2e;e2e_dbt;stg_customers', 'test-pg-1;e2e;e2e_ods;customers'),
+    ('test-pg-1;e2e;e2e_dbt;stg_orders', 'test-pg-1;e2e;e2e_ods;orders'),
+    ('test-pg-1;e2e;e2e_dbt;dim_customers', 'test-pg-1;e2e;e2e_dbt;stg_customers'),
+    ('test-pg-1;e2e;e2e_dbt;dim_customers', 'test-pg-1;e2e;e2e_ods;regions'),
+    ('test-pg-1;e2e;e2e_dbt;fct_orders', 'test-pg-1;e2e;e2e_dbt;stg_orders'),
+    ('test-pg-1;e2e;e2e_dbt;fct_orders', 'test-pg-1;e2e;e2e_ods;order_items'),
+    ('test-pg-1;e2e;e2e_dbt;fct_orders', 'test-pg-1;e2e;e2e_ods;payments'),
+    ('test-pg-1;e2e;e2e_dbt;fct_orders', 'test-pg-1;e2e;e2e_ods;refunds'),
+    ('test-pg-1;e2e;e2e_dbt;mart_daily_sales', 'test-pg-1;e2e;e2e_dbt;fct_orders'),
+    ('test-pg-1;e2e;e2e_dbt;mart_daily_sales', 'test-pg-1;e2e;e2e_dbt;dim_customers')
+)
+SELECT DISTINCT cl.target_guid, cl.source_guid
+FROM column_lineage cl
+WHERE cl.target_guid LIKE 'test-pg-1;e2e;e2e_dbt;%'
+  AND NOT EXISTS (
+    SELECT 1 FROM expected e
+    WHERE e.target = cl.target_guid AND e.source = cl.source_guid
+  )
+ORDER BY 1, 2;
+
+-- Must be empty: a declared model input that produced no edge at all. The dbt
+-- event and the view analyzer both contribute edges, so every expected pair has
+-- to appear at least once.
+WITH expected(target, source) AS (
+  VALUES
+    ('test-pg-1;e2e;e2e_dbt;stg_customers', 'test-pg-1;e2e;e2e_ods;customers'),
+    ('test-pg-1;e2e;e2e_dbt;stg_orders', 'test-pg-1;e2e;e2e_ods;orders'),
+    ('test-pg-1;e2e;e2e_dbt;dim_customers', 'test-pg-1;e2e;e2e_dbt;stg_customers'),
+    ('test-pg-1;e2e;e2e_dbt;dim_customers', 'test-pg-1;e2e;e2e_ods;regions'),
+    ('test-pg-1;e2e;e2e_dbt;fct_orders', 'test-pg-1;e2e;e2e_dbt;stg_orders'),
+    ('test-pg-1;e2e;e2e_dbt;fct_orders', 'test-pg-1;e2e;e2e_ods;order_items'),
+    ('test-pg-1;e2e;e2e_dbt;fct_orders', 'test-pg-1;e2e;e2e_ods;payments'),
+    ('test-pg-1;e2e;e2e_dbt;fct_orders', 'test-pg-1;e2e;e2e_ods;refunds'),
+    ('test-pg-1;e2e;e2e_dbt;mart_daily_sales', 'test-pg-1;e2e;e2e_dbt;fct_orders'),
+    ('test-pg-1;e2e;e2e_dbt;mart_daily_sales', 'test-pg-1;e2e;e2e_dbt;dim_customers')
+)
+SELECT e.target, e.source
+FROM expected e
+WHERE NOT EXISTS (
+  SELECT 1 FROM column_lineage cl
+  WHERE cl.target_guid = e.target AND cl.source_guid = e.source
+)
+ORDER BY 1, 2;
+
+\echo ''
+\echo '=== 61. dbt views have analyzer column edges; dbt tables have no analyzer row'
+-- The three dbt views are stored definitions, so the PostgreSQL analyzer adds its
+-- own column edges after the schema sync. The two dbt tables have no stored
+-- definition; their lineage is the producer's event edges from section 60.
+-- Expected: one row per view (meta_type 5, VIEW), no table-level edge.
+SELECT meta_guid, meta_type, count(*) AS edges,
+       count(*) FILTER (WHERE source_column = '' AND target_column = '') AS table_level_edges
+FROM column_lineage
+WHERE meta_guid IN (
+  'test-pg-1;e2e;e2e_dbt;stg_customers',
+  'test-pg-1;e2e;e2e_dbt;stg_orders',
+  'test-pg-1;e2e;e2e_dbt;mart_daily_sales'
+)
+GROUP BY 1, 2 ORDER BY 1;
+
+-- Must be empty: the analyzer must not have produced an analysis row for a dbt
+-- table, which has no stored SELECT definition to read.
+SELECT meta_guid, meta_type, source_guid, source_column, target_column
+FROM column_lineage
+WHERE meta_guid IN (
+  'test-pg-1;e2e;e2e_dbt;dim_customers',
+  'test-pg-1;e2e;e2e_dbt;fct_orders'
+)
+ORDER BY 1, 3, 4;
+
+\echo ''
+\echo '=== 62. dbt OpenLineage runs: only finished runs, with tests recorded'
+-- The two builds produce wrapper, model and test runs. Expected: the wrapper JOB
+-- has 2 runs; the five MODEL tasks have 2 runs each; TEST tasks are present; no
+-- run is left in START or FAIL. dbt tests are OpenLineage TEST runs here, not
+-- Metaxisdata Data Quality rules.
+SELECT job_type, count(*) AS runs,
+       count(*) FILTER (WHERE event_type <> 'COMPLETE') AS non_complete
+FROM openlineage_run
+WHERE job_namespace = 'e2e-dbt' AND integration = 'DBT'
+GROUP BY 1 ORDER BY 1;
+
+-- Must be empty: a dbt run that never finished.
+SELECT job_type, job_name, event_type, run_id
+FROM openlineage_run
+WHERE job_namespace = 'e2e-dbt'
+  AND integration = 'DBT'
+  AND event_type <> 'COMPLETE'
+ORDER BY 1, 2, 4;
+
+-- dbt's generic and singular tests are TEST tasks; their presence is the
+-- evidence that `dbt build` actually ran the suite it gates on.
+SELECT count(*) AS dbt_test_tasks
+FROM openlineage_task
+WHERE job_namespace = 'e2e-dbt'
+  AND integration = 'DBT'
+  AND job_type = 'TEST';

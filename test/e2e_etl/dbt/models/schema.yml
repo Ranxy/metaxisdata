@@ -1,0 +1,76 @@
+version: 2
+
+sources:
+  - name: e2e_ods
+    database: e2e
+    schema: e2e_ods
+    tables:
+      - name: customers
+      - name: orders
+      - name: order_items
+      - name: payments
+      - name: refunds
+      - name: regions
+
+models:
+  - name: stg_customers
+    columns:
+      - name: customer_id
+        data_tests:
+          - unique
+          - not_null
+
+  - name: stg_orders
+    columns:
+      - name: order_id
+        data_tests:
+          - unique
+          - not_null
+      - name: customer_id
+        data_tests:
+          - not_null
+
+  - name: dim_customers
+    columns:
+      - name: customer_id
+        data_tests:
+          - unique
+          - not_null
+      - name: region
+        data_tests:
+          - not_null
+
+  - name: fct_orders
+    columns:
+      - name: order_id
+        data_tests:
+          - unique
+          - not_null
+      - name: customer_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customers')
+                field: customer_id
+      - name: net_amount
+        data_tests:
+          - not_null
+
+  - name: mart_daily_sales
+    columns:
+      - name: sales_date
+        data_tests:
+          - not_null
+      - name: channel
+        data_tests:
+          - not_null
+      - name: region
+        data_tests:
+          - not_null
+      - name: currency
+        data_tests:
+          - not_null
+      - name: net_line_amount
+        data_tests:
+          - not_null
