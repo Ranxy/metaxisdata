@@ -17,6 +17,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/common"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
+	"github.com/Ranxy/metaxisdata/backend/plugin/openlineage"
 	"github.com/Ranxy/metaxisdata/backend/store"
 	integrationenv "github.com/Ranxy/metaxisdata/backend/test/integration/env"
 )
@@ -87,6 +88,8 @@ func TestCrossEngineOpenLineageChainRealServerIntegration(t *testing.T) {
 	postgresArchiveGUID := common.BuildMetaGUID(postgresInstanceID, postgresDatabase, "public", "orders_archive")
 	postgresViewGUID := common.BuildMetaGUID(postgresInstanceID, postgresDatabase, "public", "orders_archive_view")
 	mssqlLedgerGUID := common.BuildMetaGUID(mssqlInstanceID, mssqlDatabase, "dbo", "orders_ledger")
+	jobMySQLToPostgresGUID := openlineage.BuildOpenLineageTaskGUID(jobNamespace, jobMySQLToPostgres, "UNSPECIFIED")
+	jobPostgresToMSSQLGUID := openlineage.BuildOpenLineageTaskGUID(jobNamespace, jobPostgresToMSSQL, "UNSPECIFIED")
 
 	waitForRegistryEntry(ctx, t, mysqlOrdersGUID, storepb.MetaType_TABLE)
 	waitForRegistryEntry(ctx, t, postgresArchiveGUID, storepb.MetaType_TABLE)
@@ -124,17 +127,19 @@ func TestCrossEngineOpenLineageChainRealServerIntegration(t *testing.T) {
 	waitForIngestedEdges(ctx, t, mssqlLedgerGUID, len(chainColumns))
 
 	graph := metadataEnv.GetLineageGraph(ctx, t, mysqlOrdersGUID, v1pb.MetaType_TABLE, v1pb.LineageType_TARGET, 3)
-	require.False(t, graph.GetTruncated(), "the chain is four objects, far below the graph ceilings")
+	require.False(t, graph.GetTruncated(), "the chain is six objects, far below the graph ceilings")
 
 	type expectedNode struct {
 		metaType v1pb.MetaType
 		distance int32
 	}
 	expectedNodes := map[string]expectedNode{
-		mysqlOrdersGUID:     {metaType: v1pb.MetaType_TABLE, distance: 0},
-		postgresArchiveGUID: {metaType: v1pb.MetaType_TABLE, distance: 1},
-		postgresViewGUID:    {metaType: v1pb.MetaType_VIEW, distance: 2},
-		mssqlLedgerGUID:     {metaType: v1pb.MetaType_TABLE, distance: 3},
+		mysqlOrdersGUID:        {metaType: v1pb.MetaType_TABLE, distance: 0},
+		postgresArchiveGUID:    {metaType: v1pb.MetaType_TABLE, distance: 1},
+		jobMySQLToPostgresGUID: {metaType: v1pb.MetaType_OPENLINEAGE, distance: 1},
+		postgresViewGUID:       {metaType: v1pb.MetaType_VIEW, distance: 2},
+		mssqlLedgerGUID:        {metaType: v1pb.MetaType_TABLE, distance: 3},
+		jobPostgresToMSSQLGUID: {metaType: v1pb.MetaType_OPENLINEAGE, distance: 3},
 	}
 	require.Len(t, graph.GetNodes(), len(expectedNodes), "the graph must be exactly the chain")
 	for _, node := range graph.GetNodes() {
@@ -156,6 +161,11 @@ func TestCrossEngineOpenLineageChainRealServerIntegration(t *testing.T) {
 		expectedEdges[edgeKey{postgresArchiveGUID, column, postgresViewGUID, column}] = struct{}{}
 		expectedEdges[edgeKey{postgresViewGUID, column, mssqlLedgerGUID, column}] = struct{}{}
 	}
+	// The jobs that read or wrote these datasets are graph nodes too: the first
+	// job sits between orders and its archive, and the second job reads the view.
+	expectedEdges[edgeKey{mysqlOrdersGUID, "", jobMySQLToPostgresGUID, ""}] = struct{}{}
+	expectedEdges[edgeKey{jobMySQLToPostgresGUID, "", postgresArchiveGUID, ""}] = struct{}{}
+	expectedEdges[edgeKey{postgresViewGUID, "", jobPostgresToMSSQLGUID, ""}] = struct{}{}
 	actualEdges := make(map[edgeKey]struct{}, len(graph.GetEdges()))
 	for _, edge := range graph.GetEdges() {
 		key := edgeKey{edge.GetSourceGuid(), edge.GetSourceColumn(), edge.GetTargetGuid(), edge.GetTargetColumn()}
