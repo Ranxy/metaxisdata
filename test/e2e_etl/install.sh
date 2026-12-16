@@ -35,6 +35,7 @@ SR_CONTAINER="${SR_CONTAINER:-starrocks}"
 DORIS_CONTAINER="${DORIS_CONTAINER:-doris-fe}"
 HIVE_CONTAINER="${HIVE_CONTAINER:-hive-hiveserver2}"
 CH_CONTAINER="${CLICKHOUSE_CONTAINER:-clickhouse}"
+FLINK_IMAGE="${FLINK_IMAGE:-metaxisdata-e2e-flink:3.7.0-2.2}"
 
 airflow() { (cd "$AIRFLOW_DIR" && uv run airflow "$@"); }
 
@@ -238,6 +239,24 @@ dbt_venv() {
   echo "   dbt CLI and openlineage-dbt installed"
 }
 
+# flink_image builds the Flink CDC fixture image (Flink 2.2.0 + Flink CDC 3.7.0).
+# The image is large and the build takes a few minutes, so an existing one is
+# reused; FLINK_REBUILD=1 forces a rebuild, and FLINK_CDC_URL overrides the Flink
+# CDC distribution URL the Dockerfile downloads.
+flink_image() {
+  echo "== Flink CDC image $FLINK_IMAGE"
+  if [ "${FLINK_REBUILD:-0}" != "1" ] && docker image inspect "$FLINK_IMAGE" >/dev/null 2>&1; then
+    echo "   the image already exists; set FLINK_REBUILD=1 to rebuild"
+    return 0
+  fi
+  local build_args=()
+  if [ -n "${FLINK_CDC_URL:-}" ]; then
+    build_args+=(--build-arg "FLINK_CDC_URL=$FLINK_CDC_URL")
+  fi
+  docker build -t "$FLINK_IMAGE" "${build_args[@]}" "$SRC/flink"
+  echo "   built $FLINK_IMAGE"
+}
+
 MSSQL_PASSWORD="$(mssql_password)"
 CLICKHOUSE_PASSWORD="$(clickhouse_password)"
 
@@ -246,7 +265,7 @@ python3 "$SRC/tools/gen_datax_jobs.py" >/dev/null
 
 echo "== deploy fixtures to $DEST"
 mkdir -p "$DEST"
-for d in mysql pg starrocks mssql doris hive clickhouse datax tools dbt; do
+for d in mysql pg starrocks mssql doris hive clickhouse datax tools dbt flink; do
   mkdir -p "$DEST/$d"
   cp -r "$SRC/$d/." "$DEST/$d/"
 done
@@ -258,6 +277,8 @@ cp "$SRC/verify_chain.sql" "$DEST/"
 
 echo "== dbt environment"
 dbt_venv
+
+flink_image
 
 echo "== MSSQL credentials"
 mssql_connection
@@ -289,6 +310,9 @@ Run order (all DAGs are manual, schedule=None):
   9) e2e_09_pg_to_hive    PG e2e_dwd/e2e_ads -> a CSV, LOAD DATA into Hive, then the HiveQL layer
  10) e2e_10_pg_to_clickhouse  PG e2e_dwd/e2e_ads -> ClickHouse e2e_ods, then the ClickHouse layer
  11) e2e_11_dbt_pg       PG e2e_ods -> dbt e2e_dbt (views, tables, incremental fact, tests)
+ 12) e2e_12_flink_cdc    MySQL e2e_ods -> Flink CDC -> StarRocks e2e_flink (8 tables),
+                         then Flink SQL -> PG e2e.e2e_flink.customers
+                         (independent branch over MySQL; needs the Flink image above and port 8081 free)
 
 Trigger with:
   cd $AIRFLOW_DIR && uv run airflow dags trigger e2e_01_mysql_to_pg

@@ -1,0 +1,49 @@
+# Flink CDC pipeline: MySQL e2e_ods (eight tables) -> StarRocks e2e_flink.
+#
+# The route keeps the table names and moves them from e2e_ods to the dedicated
+# e2e_flink database; nothing is written into the StarRocks e2e_ods/e2e_ads
+# databases the DataX hops use. The StarRocks sink creates the database and tables
+# on first write (primary key model, replication_num 1 for the single-BE fixture).
+#
+# Submitted by tools/flink_cdc_e2e.py:
+#   flink-cdc.sh --flink-home /opt/flink --target remote \
+#     /opt/flink/e2e/pipelines/mysql_to_starrocks.yaml
+# The CDC runtime and the pipeline connectors are in /opt/flink/lib and the
+# cluster runs with classloader.resolve-order=parent-first (see conf/config.yaml).
+source:
+  type: mysql
+  name: MySQL e2e_ods source
+  hostname: 127.0.0.1
+  port: 4417
+  username: root
+  password: rootadmin
+  # CDC-style patterns: an unescaped dot separates database and table, so
+  # `e2e_ods.customers` is the database/table pair (not a regex over "e2e_ods.customers").
+  tables: e2e_ods.customers, e2e_ods.orders, e2e_ods.order_items, e2e_ods.payments, e2e_ods.refunds, e2e_ods.products, e2e_ods.regions, e2e_ods.sales_reps
+  server-id: 5401-5404
+
+sink:
+  type: starrocks
+  name: StarRocks e2e_flink sink
+  jdbc-url: jdbc:mysql://127.0.0.1:9030
+  load-url: 127.0.0.1:8030
+  username: root
+  password: ""
+  # The default flush interval is five minutes; flush every second so the row
+  # counts can be checked while the job runs.
+  sink.buffer-flush.interval-ms: 1000
+  sink.scan-frequency.ms: 500
+  table.create.properties.replication_num: 1
+
+route:
+  # Route patterns use the same syntax: `e2e_ods.\.*` is the e2e_ods database
+  # followed by a regex any-char repeat (`\.*`); <> is replaced by the source
+  # table name, so every table lands at e2e_flink.<same name>.
+  - source-table: e2e_ods.\.*
+    sink-table: e2e_flink.<>
+    replace-symbol: <>
+    description: keep the table name, land in the e2e_flink database
+
+pipeline:
+  name: e2e_flink_cdc_mysql_to_starrocks
+  parallelism: 1

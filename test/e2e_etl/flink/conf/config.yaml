@@ -1,0 +1,72 @@
+# Flink 2.2 configuration for the e2e_12 Flink CDC branch.
+#
+# The OpenLineage transport (URL and API key) is deliberately not here: the tool
+# writes /opt/flink/conf/openlineage.yml at start-up from FLINK_OPENLINEAGE_URL
+# and FLINK_OPENLINEAGE_API_KEY and points OPENLINEAGE_CONFIG at it. The job
+# namespace and the Flink-specific OpenLineage switches live in this file so the
+# submitting client and the JobManager read the same values.
+#
+# This is the base image's config.yaml with the addresses pinned to loopback
+# (the container runs with --network host) and the listener, checkpointing and
+# OpenLineage options added.
+blob:
+  server:
+    port: '6124'
+taskmanager:
+  memory:
+    process:
+      size: 1728m
+  bind-host: 0.0.0.0
+  host: 127.0.0.1
+  numberOfTaskSlots: 2
+jobmanager:
+  execution:
+    failover-strategy: region
+  rpc:
+    address: 127.0.0.1
+    port: 6123
+  memory:
+    process:
+      size: 1600m
+  bind-host: 0.0.0.0
+query:
+  server:
+    port: '6125'
+classloader:
+  # Every fixture jar is on the cluster classpath (/opt/flink/lib). The CDC
+  # composer still submits the connector and framework jars as user jars, and
+  # Flink's default parent-first pattern for org.apache.flink.* loads the
+  # connector's CDC classes from the cluster while a non-Flink class such as
+  # com.starrocks.* comes from the user jar; the StarRocks sink then fails to
+  # deserialize (ClassCastException across two class loaders). Parent-first
+  # keeps the whole job on the cluster class path.
+  resolve-order: parent-first
+parallelism:
+  default: 1
+rest:
+  address: 127.0.0.1
+  port: 8081
+execution:
+  # StarRocks transaction stream load commits on checkpoint, so keep checkpoints
+  # short: the row counts are polled while the CDC job is still running.
+  checkpointing:
+    interval: 5s
+    min-pause: 1s
+    timeout: 10min
+  job-status-changed-listeners:
+    - io.openlineage.flink.listener.OpenLineageJobStatusChangedListenerFactory
+  target: remote
+openlineage:
+  job:
+    namespace: e2e-flink
+  flink:
+    # Both flink-cdc.sh and sql-client.sh submit detached to the session
+    # cluster; without this the JobManager never emits RUNNING/ABORT/FAIL.
+    enableDetachedJobTracking: true
+    # Checkpoint-driven RUNNING events carry no datasets and would only add
+    # noise to a job whose lineage is the START event.
+    disableCheckpointTracking: true
+env:
+  java:
+    opts:
+      all: --add-exports=java.rmi/sun.rmi.registry=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.file=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.parser=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.tree=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED --add-exports=java.security.jgss/sun.security.krb5=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/sun.nio.ch=ALL-UNNAMED --add-opens=java.base/java.lang.reflect=ALL-UNNAMED --add-opens=java.base/java.text=ALL-UNNAMED --add-opens=java.base/java.time=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.util.concurrent=ALL-UNNAMED --add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED --add-opens=java.base/java.util.concurrent.locks=ALL-UNNAMED
