@@ -15105,6 +15105,26 @@ components:
                     type: string
                 airflowRunLogUrl:
                     type: string
+                inputDatasets:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/OpenLineageRunDataset'
+                    description: |-
+                        The input and output datasets the run's stored references name, ordered by
+                         namespace and name. The raw payload holds only the latest event, which for
+                         producers such as Flink is a dataset-less terminal state, so the run detail
+                         reads these persisted references instead of reparsing the payload.
+                outputDatasets:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/OpenLineageRunDataset'
+        OpenLineageRunDataset:
+            type: object
+            properties:
+                namespace:
+                    type: string
+                name:
+                    type: string
         OpenLineageTask:
             type: object
             properties:

@@ -3370,6 +3370,10 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.v1.OpenLineageRunDataset"><span class="badge">M</span>OpenLineageRunDataset</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.OpenLineageTask"><span class="badge">M</span>OpenLineageTask</a>
                 </li>
               
@@ -43924,6 +43928,54 @@ in the `raw_payload` JSONB column. </p></td>
               
                 <tr>
                   <td>airflow_run_log_url</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>input_datasets</td>
+                  <td><a href="#metaxisdata.v1.OpenLineageRunDataset">OpenLineageRunDataset</a></td>
+                  <td>repeated</td>
+                  <td><p>The input and output datasets the run&#39;s stored references name, ordered by
+namespace and name. The raw payload holds only the latest event, which for
+producers such as Flink is a dataset-less terminal state, so the run detail
+reads these persisted references instead of reparsing the payload. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>output_datasets</td>
+                  <td><a href="#metaxisdata.v1.OpenLineageRunDataset">OpenLineageRunDataset</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.OpenLineageRunDataset">OpenLineageRunDataset</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>namespace</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>name</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p> </p></td>

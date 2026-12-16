@@ -16,7 +16,13 @@ vi.mock("@/api/openlineage", () => ({
 
 const Dummy = { template: "<div />" };
 
-async function mountRun(rawPayload: string, airflowRunLogUrl = "") {
+type DatasetRef = { namespace: string; name: string };
+
+async function mountRun(
+  rawPayload: string,
+  airflowRunLogUrl = "",
+  datasets: { inputs?: DatasetRef[]; outputs?: DatasetRef[] } = {}
+) {
   mocks.getOpenLineageRun.mockResolvedValue(
     create(OpenLineageRunSchema, {
       guid: "run-1",
@@ -25,6 +31,8 @@ async function mountRun(rawPayload: string, airflowRunLogUrl = "") {
       eventType: "COMPLETE",
       rawPayload,
       airflowRunLogUrl,
+      inputDatasets: datasets.inputs ?? [],
+      outputDatasets: datasets.outputs ?? [],
     })
   );
 
@@ -189,15 +197,16 @@ describe("OpenLineageRunDetailPage", () => {
 
   it("opens the graph for this run's task and datasets", async () => {
     const wrapper = await mountRun(
-      JSON.stringify({
+      JSON.stringify({ eventType: "ABORT", inputs: [], outputs: [] }),
+      "",
+      {
         inputs: [
           {
             namespace: "postgres://127.0.0.1:5432",
             name: "e2e.e2e_dbt.mart_daily_sales",
           },
         ],
-        outputs: [],
-      })
+      }
     );
 
     const button = wrapper
@@ -216,6 +225,36 @@ describe("OpenLineageRunDetailPage", () => {
     expect(route.name).toBe("LineageGraph");
     expect(route.params.guid).toEqual(["task-1"]);
     expect(route.query.metaType).toBe("100");
+  });
+
+  // Flink reports its datasets on START and then sends a bare terminal event, so
+  // the latest payload names none. The page reads the run's stored references.
+  it("shows the stored datasets even when the latest payload is bare", async () => {
+    const wrapper = await mountRun(
+      JSON.stringify({ eventType: "ABORT", inputs: [], outputs: [] }),
+      "",
+      {
+        inputs: [
+          {
+            namespace: "postgres://127.0.0.1:5432",
+            name: "e2e.e2e_dbt.mart_daily_sales",
+          },
+        ],
+        outputs: [
+          {
+            namespace: "postgres://127.0.0.1:5432",
+            name: "e2e.e2e_dbt.fact_daily_sales",
+          },
+        ],
+      }
+    );
+
+    expect(wrapper.text()).toContain("e2e.e2e_dbt.mart_daily_sales");
+    expect(wrapper.text()).toContain("e2e.e2e_dbt.fact_daily_sales");
+    expect(wrapper.text()).not.toContain(i18n.global.t("openlineage.noInputs"));
+    expect(wrapper.text()).not.toContain(
+      i18n.global.t("openlineage.noOutputs")
+    );
   });
 
   it("disables the graph action when the run touched no dataset", async () => {

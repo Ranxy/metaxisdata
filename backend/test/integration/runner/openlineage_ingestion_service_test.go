@@ -13,8 +13,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Ranxy/metaxisdata/backend/common"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
+	"github.com/Ranxy/metaxisdata/backend/generated-go/v1/v1connect"
 	"github.com/Ranxy/metaxisdata/backend/plugin/openlineage"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
@@ -554,6 +556,21 @@ func TestOpenLineageIngestionKeepsDatasetsReportedOnStartRealServerIntegration(t
 	tk = taskOf(t)
 	require.Equal(t, int32(2), tk.RunCount)
 	require.Equal(t, int32(2), tk.LineageRunCount)
+
+	// The run detail serves the persisted references, so a page looking at this
+	// run sees its datasets even though the latest payload is the bare ABORT.
+	client := v1connect.NewOpenLineageServiceClient(httpClient, env.BaseURL)
+	detail, err := client.GetOpenLineageRun(ctx, withToken(env.AdminToken(), &v1pb.GetOpenLineageRunRequest{
+		Name: common.FormatOpenLineageRun(runGUID("run-2")),
+	}))
+	require.NoError(t, err)
+	require.Len(t, detail.Msg.GetInputDatasets(), 1)
+	require.Equal(t, namespace, detail.Msg.GetInputDatasets()[0].GetNamespace())
+	require.Equal(t, inName, detail.Msg.GetInputDatasets()[0].GetName())
+	require.Len(t, detail.Msg.GetOutputDatasets(), 1)
+	require.Equal(t, namespace, detail.Msg.GetOutputDatasets()[0].GetNamespace())
+	require.Equal(t, outName, detail.Msg.GetOutputDatasets()[0].GetName())
+	require.NotContains(t, detail.Msg.GetRawPayload(), `"inputs"`, "the payload is the latest bare event")
 
 	// An event that does name datasets still replaces the set: a COMPLETE that
 	// writes a different output leaves only the new target edge behind.

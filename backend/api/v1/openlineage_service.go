@@ -119,6 +119,26 @@ func attachOpenLineageTaskDatasets(task *v1pb.OpenLineageTask, datasets []*store
 	}
 }
 
+// attachOpenLineageRunDatasets fills the run detail's dataset lists from the
+// references the run stored. The run list does not read them, so only the
+// detail handler pays for the query.
+func attachOpenLineageRunDatasets(run *v1pb.OpenLineageRun, datasets []*store.OpenLineageJobDataset) {
+	for _, dataset := range datasets {
+		item := &v1pb.OpenLineageRunDataset{
+			Namespace: dataset.Namespace,
+			Name:      dataset.Name,
+		}
+		switch dataset.Direction {
+		case store.OpenLineageDatasetDirectionInput:
+			run.InputDatasets = append(run.InputDatasets, item)
+		case store.OpenLineageDatasetDirectionOutput:
+			run.OutputDatasets = append(run.OutputDatasets, item)
+		default:
+			continue
+		}
+	}
+}
+
 func (s *OpenLineageService) ListOpenLineageRuns(ctx context.Context, req *connect.Request[v1pb.ListOpenLineageRunsRequest]) (*connect.Response[v1pb.ListOpenLineageRunsResponse], error) {
 	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), 1000, 0)
 	if err != nil {
@@ -189,7 +209,13 @@ func (s *OpenLineageService) GetOpenLineageRun(ctx context.Context, req *connect
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("openlineage run %q not found", req.Msg.GetName()))
 	}
 
-	return connect.NewResponse(convertOpenLineageRun(run, true)), nil
+	result := convertOpenLineageRun(run, true)
+	datasets, err := s.store.ListOpenLineageRunDatasets(ctx, guid)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to list openlineage run datasets"))
+	}
+	attachOpenLineageRunDatasets(result, datasets)
+	return connect.NewResponse(result), nil
 }
 
 func (s *OpenLineageService) CreateNamespaceMapping(ctx context.Context, req *connect.Request[v1pb.CreateNamespaceMappingRequest]) (*connect.Response[v1pb.NamespaceMapping], error) {

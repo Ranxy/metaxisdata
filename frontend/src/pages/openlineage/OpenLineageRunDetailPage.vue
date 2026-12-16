@@ -265,7 +265,6 @@ import {
 import { useErrorHandler } from "@/composables/useErrorHandler";
 import { useOneShot } from "@/composables/useTimers";
 import {
-  extractOpenLineageDatasets,
   extractOpenLineageExtractionErrors,
   hasOpenLineageUnparsedSQL,
 } from "@/lib/openlineage";
@@ -320,19 +319,18 @@ const formattedPayload = computed(() => {
   }
 });
 
-const relatedDatasets = computed(() => {
-  return extractOpenLineageDatasets(run.value?.rawPayload ?? "");
-});
-
+// The run's stored references, not the raw payload: a producer such as Flink
+// reports its datasets on START and then sends a bare terminal event, so the
+// latest payload names no dataset even though the run did.
 const inputDatasets = computed(() => {
-  return relatedDatasets.value.inputs;
+  return run.value?.inputDatasets ?? [];
 });
 
 const outputDatasets = computed(() => {
-  return relatedDatasets.value.outputs;
+  return run.value?.outputDatasets ?? [];
 });
 
-/** A run graph is the datasets this event touched and their lineage. */
+/** A run graph is the datasets this run referenced and their lineage. */
 const hasRelatedDatasets = computed(() => {
   return inputDatasets.value.length > 0 || outputDatasets.value.length > 0;
 });
