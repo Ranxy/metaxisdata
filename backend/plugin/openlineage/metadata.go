@@ -56,7 +56,9 @@ func DeriveRunMetadata(event *RunEvent) DerivedRunMetadata {
 	jobType := "UNSPECIFIED"
 	integration := ""
 	processingType := ""
+	hasJobType := false
 	if raw, ok := event.Job.Facets["jobType"]; ok {
+		hasJobType = true
 		var facet jobTypeFacet
 		if err := json.Unmarshal(raw, &facet); err == nil {
 			jobType = strings.TrimSpace(facet.JobType)
@@ -66,6 +68,15 @@ func DeriveRunMetadata(event *RunEvent) DerivedRunMetadata {
 			integration = strings.TrimSpace(facet.Integration)
 			processingType = strings.TrimSpace(facet.ProcessingType)
 		}
+	}
+	if !hasJobType && processingEngineName(event) == "flink" {
+		// Flink states its jobType facet on START only; its later states
+		// (RUNNING/COMPLETE/ABORT/FAIL) carry the processing_engine run facet
+		// instead. Without this a run's terminal event would land under a
+		// second job type (UNSPECIFIED) and a second task, split from the START
+		// that owns its lineage.
+		jobType = "JOB"
+		integration = "FLINK"
 	}
 
 	derived := DerivedRunMetadata{
@@ -89,6 +100,23 @@ func DeriveRunMetadata(event *RunEvent) DerivedRunMetadata {
 	}
 
 	return derived
+}
+
+// processingEngineName reads the name of the processing_engine run facet, the
+// facet an integration attaches to identify the engine that ran the job. It is
+// empty when the event carries no such facet or it does not decode.
+func processingEngineName(event *RunEvent) string {
+	raw, ok := event.Run.Facets["processing_engine"]
+	if !ok {
+		return ""
+	}
+	var facet struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(raw, &facet); err != nil {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(facet.Name))
 }
 
 // hasLineageSignal reports whether an event carries dataset lineage. A column

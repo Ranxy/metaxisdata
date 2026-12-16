@@ -130,11 +130,17 @@ func (p *Processor) BackfillOpenLineageJobLineage(ctx context.Context, limit int
 }
 
 // ProcessRunEvent derives lineage from a single OpenLineage RunEvent. The run is
-// already persisted whatever its state; only a COMPLETE event yields lineage,
-// because that is where the producer states what the run finally read and wrote.
+// already persisted whatever its state. An event that carries datasets yields
+// lineage: producers such as Flink report inputs/outputs on START and send every
+// later state without them, so waiting for COMPLETE would lose what such a run
+// reported. A COMPLETE event with no datasets still passes through so a SQL facet
+// without datasets is warned about, and stores nothing. A delivery a finished
+// COMPLETE row refused never derives: persistedRun keeps the stored event type,
+// so a mismatch means the stored finish is the last word on what the run did.
 func (p *Processor) ProcessRunEvent(ctx context.Context, event *RunEvent, persistedRun *store.OpenLineageRunMessage) error {
-	if event.EventType != "COMPLETE" {
-		slog.Debug("skipping lineage derivation for a non-COMPLETE OpenLineage event", "eventType", event.EventType, "runId", event.Run.RunID)
+	if !derivesLineage(event, persistedRun) {
+		slog.Debug("skipping lineage derivation for an OpenLineage event that carries no lineage",
+			"eventType", event.EventType, "runId", event.Run.RunID)
 		return nil
 	}
 
@@ -195,6 +201,17 @@ func (p *Processor) recordLineageEdges(lineages []*store.ColumnLineage) {
 	table := openLineageTableEdgeCount(lineages)
 	p.metrics.AddOpenLineageEdges(metrics.EdgeKindTable, table)
 	p.metrics.AddOpenLineageEdges(metrics.EdgeKindColumn, len(lineages)-table)
+}
+
+// derivesLineage reports whether an ingested event contributes lineage: any
+// event carrying datasets, or a COMPLETE event (which may still carry a SQL
+// facet to report), unless a finished run refused the delivery. A dataset-less
+// RUNNING, ABORT or FAIL has nothing to derive.
+func derivesLineage(event *RunEvent, persistedRun *store.OpenLineageRunMessage) bool {
+	if persistedRun != nil && persistedRun.EventType != event.EventType {
+		return false
+	}
+	return event.EventType == "COMPLETE" || len(event.Inputs) > 0 || len(event.Outputs) > 0
 }
 
 // openLineageTableEdgeCount returns how many of lineages are table-level edges. A

@@ -65,6 +65,62 @@ func TestDeriveRunMetadataDefaults(t *testing.T) {
 	assert.Equal(t, "openlineage:task:UNSPECIFIED:ns:job", derived.TaskGUID)
 }
 
+// Flink's OpenLineage listener states its jobType facet only on START; RUNNING,
+// COMPLETE, ABORT and FAIL carry the processing_engine run facet instead. The
+// terminal event must still name the same JOB task as the START, or a finished
+// Flink run would split into a second task with no lineage.
+func TestDeriveRunMetadataInfersFlinkJobTypeFromProcessingEngine(t *testing.T) {
+	t.Parallel()
+
+	terminal := &RunEvent{
+		Run: Run{
+			RunID: "run-1",
+			Facets: map[string]json.RawMessage{
+				"processing_engine": json.RawMessage(`{"name": "flink", "version": "2.2.0"}`),
+			},
+		},
+		Job: Job{Namespace: "e2e-flink", Name: "e2e_flink_cdc_mysql_to_starrocks"},
+	}
+	derived := DeriveRunMetadata(terminal)
+	assert.Equal(t, "JOB", derived.JobType)
+	assert.Equal(t, "FLINK", derived.Integration)
+	assert.Empty(t, derived.ProcessingType, "processingType is stated on START only")
+	assert.Equal(t, BuildOpenLineageTaskGUID("e2e-flink", "e2e_flink_cdc_mysql_to_starrocks", "JOB"), derived.TaskGUID)
+
+	// An integration without the inference still falls back to UNSPECIFIED.
+	other := &RunEvent{
+		Run: Run{
+			RunID: "run-2",
+			Facets: map[string]json.RawMessage{
+				"processing_engine": json.RawMessage(`{"name": "spark"}`),
+			},
+		},
+		Job: Job{Namespace: "ns", Name: "spark_job"},
+	}
+	assert.Equal(t, "UNSPECIFIED", DeriveRunMetadata(other).JobType)
+
+	// An explicit jobType facet always wins over the inference.
+	explicit := &RunEvent{
+		Run: Run{
+			RunID: "run-3",
+			Facets: map[string]json.RawMessage{
+				"processing_engine": json.RawMessage(`{"name": "flink"}`),
+			},
+		},
+		Job: Job{
+			Namespace: "ns",
+			Name:      "job",
+			Facets: map[string]json.RawMessage{
+				"jobType": json.RawMessage(`{"jobType": "TASK", "integration": "FLINK", "processingType": "BATCH"}`),
+			},
+		},
+	}
+	explicitDerived := DeriveRunMetadata(explicit)
+	assert.Equal(t, "TASK", explicitDerived.JobType)
+	assert.Equal(t, "FLINK", explicitDerived.Integration)
+	assert.Equal(t, "BATCH", explicitDerived.ProcessingType)
+}
+
 // ':' is the GUID delimiter and url.PathEscape leaves it unescaped, so it has to
 // be encoded explicitly or two different tuples build the same GUID.
 func TestBuildOpenLineageGUIDEncodesTheDelimiter(t *testing.T) {

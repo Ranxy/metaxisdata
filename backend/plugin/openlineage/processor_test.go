@@ -474,3 +474,41 @@ func TestOpenLineageTableEdgeCount(t *testing.T) {
 		{SourceColumn: "", TargetColumn: ""},
 	}))
 }
+
+// Flink reports a job's datasets on START and sends every later state without
+// them, so an event carrying datasets has to derive lineage whatever its state.
+// A bare COMPLETE still passes through so a SQL facet without datasets is warned
+// about, and a delivery a finished run refused must never derive: its stored
+// COMPLETE payload is the evidence the run's lineage came from.
+func TestDerivesLineage(t *testing.T) {
+	t.Parallel()
+
+	datasets := []Dataset{{Namespace: "ns", Name: "in"}}
+	complete := &store.OpenLineageRunMessage{EventType: "COMPLETE"}
+	started := &store.OpenLineageRunMessage{EventType: "START"}
+	running := &store.OpenLineageRunMessage{EventType: "RUNNING"}
+	aborted := &store.OpenLineageRunMessage{EventType: "ABORT"}
+
+	tests := []struct {
+		name      string
+		event     *RunEvent
+		persisted *store.OpenLineageRunMessage
+		want      bool
+	}{
+		{name: "START with datasets", event: &RunEvent{EventType: "START", Inputs: datasets}, persisted: started, want: true},
+		{name: "START without datasets", event: &RunEvent{EventType: "START"}, persisted: started, want: false},
+		{name: "RUNNING with datasets", event: &RunEvent{EventType: "RUNNING", Inputs: datasets}, persisted: running, want: true},
+		{name: "RUNNING without datasets", event: &RunEvent{EventType: "RUNNING"}, persisted: running, want: false},
+		{name: "ABORT without datasets", event: &RunEvent{EventType: "ABORT"}, persisted: aborted, want: false},
+		{name: "COMPLETE without datasets", event: &RunEvent{EventType: "COMPLETE"}, persisted: complete, want: true},
+		{name: "COMPLETE with datasets", event: &RunEvent{EventType: "COMPLETE", Outputs: datasets}, persisted: complete, want: true},
+		{name: "a finished run refused the delivery", event: &RunEvent{EventType: "START", Inputs: datasets}, persisted: complete, want: false},
+		{name: "no persisted run, START with datasets", event: &RunEvent{EventType: "START", Inputs: datasets}, want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, derivesLineage(tt.event, tt.persisted))
+		})
+	}
+}
