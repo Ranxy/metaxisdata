@@ -2,8 +2,8 @@
 # Deploy the e2e lineage fixture into the local Airflow home and (optionally)
 # bootstrap the database instances.
 #
-#   ./install.sh              # deploy DAGs + DataX jobs + fixtures + the dbt environment
-#   ./install.sh --bootstrap  # also load the MySQL fixture and create the PG, MSSQL, Doris, Hive and ClickHouse databases
+#   ./install.sh              # deploy DAGs + DataX jobs + fixtures + the dbt environment; build the Flink image last
+#   ./install.sh --bootstrap  # also load the MySQL fixture and create the PG, MSSQL, Doris, Hive and ClickHouse databases; the Flink image follows
 #
 # Airflow Home is /home/ran/airflow; the fixture is deployed to
 # $AIRFLOW_HOME/e2e_etl and the DAG files to $AIRFLOW_HOME/dags.
@@ -35,6 +35,9 @@ SR_CONTAINER="${SR_CONTAINER:-starrocks}"
 DORIS_CONTAINER="${DORIS_CONTAINER:-doris-fe}"
 HIVE_CONTAINER="${HIVE_CONTAINER:-hive-hiveserver2}"
 CH_CONTAINER="${CLICKHOUSE_CONTAINER:-clickhouse}"
+# Built last so an unavailable image or mirror cannot block the existing hops.
+# The DAG reads FLINK_IMAGE from the Airflow environment too; export it there
+# when overriding this tag.
 FLINK_IMAGE="${FLINK_IMAGE:-metaxisdata-e2e-flink:3.7.0-2.2}"
 
 airflow() { (cd "$AIRFLOW_DIR" && uv run airflow "$@"); }
@@ -239,10 +242,11 @@ dbt_venv() {
   echo "   dbt CLI and openlineage-dbt installed"
 }
 
-# flink_image builds the Flink CDC fixture image (Flink 2.2.0 + Flink CDC 3.7.0).
-# The image is large and the build takes a few minutes, so an existing one is
-# reused; FLINK_REBUILD=1 forces a rebuild, and FLINK_CDC_URL overrides the Flink
-# CDC distribution URL the Dockerfile downloads.
+# flink_image builds the Flink CDC fixture image (Flink 2.2.0 + Flink CDC 3.7.0)
+# last, after the credentials and optional bootstrap work. The image is large and
+# the build takes a few minutes, so an existing one is reused; FLINK_REBUILD=1
+# forces a rebuild, FLINK_CDC_URL overrides the Flink CDC distribution mirror,
+# and MAVEN_REPO overrides Maven Central for the connector jars.
 flink_image() {
   echo "== Flink CDC image $FLINK_IMAGE"
   if [ "${FLINK_REBUILD:-0}" != "1" ] && docker image inspect "$FLINK_IMAGE" >/dev/null 2>&1; then
@@ -252,6 +256,9 @@ flink_image() {
   local build_args=()
   if [ -n "${FLINK_CDC_URL:-}" ]; then
     build_args+=(--build-arg "FLINK_CDC_URL=$FLINK_CDC_URL")
+  fi
+  if [ -n "${MAVEN_REPO:-}" ]; then
+    build_args+=(--build-arg "MAVEN_REPO=$MAVEN_REPO")
   fi
   docker build -t "$FLINK_IMAGE" "${build_args[@]}" "$SRC/flink"
   echo "   built $FLINK_IMAGE"
@@ -278,8 +285,6 @@ cp "$SRC/verify_chain.sql" "$DEST/"
 echo "== dbt environment"
 dbt_venv
 
-flink_image
-
 echo "== MSSQL credentials"
 mssql_connection
 mssql_job_passwords
@@ -292,11 +297,14 @@ if [[ "${1:-}" == "--bootstrap" ]]; then
   bootstrap
 fi
 
+flink_image
+
 cat <<EOF
 
 Deployed.
   fixtures : $DEST
   DAGs     : $DAGS_DIR/e2e_*.py
+  Flink    : $FLINK_IMAGE (built last; FLINK_REBUILD=1 rebuilds it)
 
 Run order (all DAGs are manual, schedule=None):
   1) e2e_01_mysql_to_pg   MySQL e2e_ods -> PG e2e.e2e_ods
@@ -312,7 +320,8 @@ Run order (all DAGs are manual, schedule=None):
  11) e2e_11_dbt_pg       PG e2e_ods -> dbt e2e_dbt (views, tables, incremental fact, tests)
  12) e2e_12_flink_cdc    MySQL e2e_ods -> Flink CDC -> StarRocks e2e_flink (8 tables),
                          then Flink SQL -> PG e2e.e2e_flink.customers
-                         (independent branch over MySQL; needs the Flink image above and port 8081 free)
+                         (independent branch over MySQL; needs the Flink image above and port 8081 free;
+                         its final all_done task stops and removes the container)
 
 Trigger with:
   cd $AIRFLOW_DIR && uv run airflow dags trigger e2e_01_mysql_to_pg

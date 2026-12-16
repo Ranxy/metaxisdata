@@ -1425,10 +1425,10 @@ ORDER BY 1, 2, 3;
 -- processing_engine run facet instead. The platform derives JOB/FLINK from that
 -- facet and keeps the START''s integration, processing type, counts and lineage
 -- flag across the bare terminal event, so a run stays one JOB task rather than
--- splitting into a JOB START task and an UNSPECIFIED ABORT task. Expected on a
--- first run: the CDC job is BATCH with no lineage run, the SQL job is STREAMING
--- with one; both have run_count 1 and latest_event_type ABORT. A later run adds
--- runs with the same shape.
+-- splitting into a JOB START task and an UNSPECIFIED ABORT task. The CDC job is
+-- BATCH with no lineage run, the SQL job is STREAMING with every run a lineage
+-- run; the counters and latest event below must match the run rows, and a later
+-- run adds runs of the same shape.
 SELECT t.job_name, t.job_type, t.integration, t.processing_type, t.run_count, t.lineage_run_count,
        r.event_type AS latest_event_type
 FROM openlineage_task t
@@ -1456,27 +1456,67 @@ WHERE NOT EXISTS (
 )
 ORDER BY 1;
 
--- The run rows: expected per run, the CDC job ABORT/FLINK/BATCH/0/0/f and the
--- SQL job ABORT/FLINK/STREAMING/1/1/t. A rerun adds another run of each shape.
+-- Must be empty: a Flink task whose job type, integration, processing type,
+-- latest event or counters disagree with the expected shape, or a task that is
+-- not one of the two Flink jobs. The counters are compared with aggregates over
+-- openlineage_run, so a rerun adds runs and both sides move together: the CDC
+-- task has no lineage runs and the SQL task has a lineage run for every run.
+WITH expected(job_name, processing_type, lineage_runs) AS (
+  VALUES
+    ('e2e_flink_cdc_mysql_to_starrocks', 'BATCH', FALSE),
+    ('e2e_flink_sql_mysql_cdc_to_pg', 'STREAMING', TRUE)
+),
+counts AS (
+  SELECT t.guid,
+         count(r.id) AS runs
+  FROM openlineage_task t
+  LEFT JOIN openlineage_run r ON r.task_guid = t.guid
+  WHERE t.job_namespace = 'e2e-flink'
+  GROUP BY t.guid
+)
+SELECT t.guid, t.job_name, t.job_type, t.integration, t.processing_type,
+       t.run_count, t.lineage_run_count, latest.event_type AS latest_event_type
+FROM openlineage_task t
+LEFT JOIN expected e ON e.job_name = t.job_name
+LEFT JOIN counts c ON c.guid = t.guid
+LEFT JOIN openlineage_run latest ON latest.guid = t.latest_run_guid
+WHERE t.job_namespace = 'e2e-flink'
+  AND (e.job_name IS NULL
+       OR t.job_type <> 'JOB'
+       OR t.integration <> 'FLINK'
+       OR t.processing_type IS DISTINCT FROM e.processing_type
+       OR t.run_count <> c.runs
+       OR t.lineage_run_count <> CASE WHEN e.lineage_runs THEN c.runs ELSE 0 END
+       OR latest.event_type IS DISTINCT FROM 'ABORT')
+ORDER BY 1;
+
+-- The run rows: each row is one distinct run shape; the CDC job is
+-- ABORT/FLINK/BATCH/0/0/f and the SQL job ABORT/FLINK/STREAMING/1/1/t. A rerun
+-- adds another run of each shape.
 SELECT job_name, event_type, integration, processing_type, input_count, output_count, has_lineage, count(*) AS runs
 FROM openlineage_run
 WHERE job_namespace = 'e2e-flink'
 GROUP BY 1, 2, 3, 4, 5, 6, 7
 ORDER BY 1;
 
--- Must be empty: a Flink run left before its terminal state.
-SELECT job_name, run_id, event_type
-FROM openlineage_run
-WHERE job_namespace = 'e2e-flink'
-  AND event_type NOT IN ('ABORT', 'COMPLETE')
-ORDER BY 1, 2;
-
--- Must be empty: a Flink run whose terminal state lost the integration or
--- processing type, or was filed under a second job type.
-SELECT job_name, run_id, job_type, event_type, integration, processing_type
-FROM openlineage_run
-WHERE job_namespace = 'e2e-flink'
-  AND (job_type <> 'JOB' OR integration <> 'FLINK' OR processing_type = '')
+-- Must be empty: a Flink run that did not end at ABORT, or whose per-run job
+-- type, integration or per-job processing type disagrees. Both jobs are
+-- cancelled, so ABORT is the only expected terminal state; a rerun adds runs of
+-- the same shape.
+WITH expected(job_name, processing_type) AS (
+  VALUES
+    ('e2e_flink_cdc_mysql_to_starrocks', 'BATCH'),
+    ('e2e_flink_sql_mysql_cdc_to_pg', 'STREAMING')
+)
+SELECT r.job_name, r.run_id, r.event_type, r.job_type, r.integration, r.processing_type
+FROM openlineage_run r
+LEFT JOIN expected e ON e.job_name = r.job_name
+WHERE r.job_namespace = 'e2e-flink'
+  AND (r.event_type <> 'ABORT'
+       OR r.job_type <> 'JOB'
+       OR r.integration <> 'FLINK'
+       OR e.processing_type IS NULL
+       OR r.processing_type IS DISTINCT FROM e.processing_type)
 ORDER BY 1, 2;
 
 -- Must be empty: a SQL run whose START datasets, counts or lineage flag did not
@@ -1534,22 +1574,59 @@ WHERE task_guid = 'openlineage:task:JOB:e2e-flink:e2e_flink_sql_mysql_cdc_to_pg'
 GROUP BY 1, 2, 3, 4, 5
 ORDER BY 1;
 
--- Must be empty: a SQL run without either reference.
-WITH expected(direction) AS (VALUES ('input'), ('output'))
-SELECT e.direction
-FROM expected e
+-- Must be empty: the SQL job has no persisted run. Section 64 already checks the
+-- task and its counters; this keeps the per-run gates below from passing
+-- vacuously when this section is read on its own.
+SELECT 'e2e_flink_sql_mysql_cdc_to_pg' AS job_name
+WHERE NOT EXISTS (
+  SELECT 1 FROM openlineage_run
+  WHERE job_namespace = 'e2e-flink' AND job_name = 'e2e_flink_sql_mysql_cdc_to_pg'
+);
+
+-- Must be empty: a SQL run missing its input or output reference, or carrying a
+-- different dataset for that direction. Every run must name the external
+-- mysql-cdc input and the PostgreSQL table output.
+WITH expected(direction, dataset_guid) AS (
+  VALUES
+    ('input', 'external::default_catalog.default_database.mysql_cdc_customers'),
+    ('output', 'test-pg-1;e2e;e2e_flink;customers')
+),
+runs AS (
+  SELECT id, run_id
+  FROM openlineage_run
+  WHERE job_namespace = 'e2e-flink'
+    AND job_name = 'e2e_flink_sql_mysql_cdc_to_pg'
+)
+SELECT r.run_id, e.direction, e.dataset_guid
+FROM runs r
+CROSS JOIN expected e
 WHERE NOT EXISTS (
   SELECT 1 FROM openlineage_run_dataset d
-  WHERE d.task_guid = 'openlineage:task:JOB:e2e-flink:e2e_flink_sql_mysql_cdc_to_pg'
+  WHERE d.run_pk = r.id
     AND d.direction = e.direction
+    AND d.dataset_guid = e.dataset_guid
 )
-ORDER BY 1;
+ORDER BY 1, 2;
 
 -- The external dataset row the mysql-cdc source resolves to: namespace is the
 -- empty string and the name is the Flink catalog path of the SQL table.
 SELECT guid, namespace, name, dataset_type
 FROM external_dataset
 WHERE guid = 'external::default_catalog.default_database.mysql_cdc_customers';
+
+-- Must be empty: the external dataset row is missing, or does not carry the
+-- empty namespace and catalog path the mysql-cdc source sends.
+WITH expected(guid, namespace, name) AS (
+  VALUES
+    ('external::default_catalog.default_database.mysql_cdc_customers', '', 'default_catalog.default_database.mysql_cdc_customers')
+)
+SELECT e.guid, e.namespace, e.name
+FROM expected e
+WHERE NOT EXISTS (
+  SELECT 1 FROM external_dataset d
+  WHERE d.guid = e.guid AND d.namespace = e.namespace AND d.name = e.name
+)
+ORDER BY 1;
 
 -- Job edges: the external input -> job, and the job -> PostgreSQL table.
 SELECT source_guid, target_guid
@@ -1580,7 +1657,7 @@ WHERE cl.meta_guid = 'openlineage:task:JOB:e2e-flink:e2e_flink_sql_mysql_cdc_to_
   )
 ORDER BY 1, 2;
 
--- Column edges: expected one per customers column per run (13 columns for one run).
+-- Column edges: one per customers column per run; the total grows with each run.
 SELECT count(*) AS edges,
        count(DISTINCT source_column) AS columns,
        count(*) FILTER (WHERE source_column = '' OR target_column = '') AS empty_endpoint
@@ -1599,26 +1676,37 @@ WHERE meta_guid LIKE 'openlineage:run:JOB:e2e-flink:e2e_flink_sql_mysql_cdc_to_p
        OR source_column <> target_column)
 ORDER BY 1, 3;
 
--- Must be empty: a customers column with no same-name edge. The two sides are
--- identically named on purpose; a renamed or dropped column would show here.
+-- Must be empty: a SQL run missing any of the 13 same-name column edges. The two
+-- sides are identically named on purpose; a renamed or dropped column, or a run
+-- that lost a column, would show here.
 WITH expected(column_name) AS (
   VALUES
     ('customer_id'), ('customer_code'), ('full_name'), ('email'), ('phone'), ('city'),
     ('country'), ('signup_date'), ('status'), ('loyalty_tier'), ('credit_limit'),
     ('created_at'), ('updated_at')
+),
+runs AS (
+  SELECT guid, run_id
+  FROM openlineage_run
+  WHERE job_namespace = 'e2e-flink'
+    AND job_name = 'e2e_flink_sql_mysql_cdc_to_pg'
 )
-SELECT e.column_name
-FROM expected e
+SELECT r.run_id, e.column_name
+FROM runs r
+CROSS JOIN expected e
 WHERE NOT EXISTS (
   SELECT 1 FROM column_lineage cl
-  WHERE cl.meta_guid LIKE 'openlineage:run:JOB:e2e-flink:e2e_flink_sql_mysql_cdc_to_pg:%'
+  WHERE cl.meta_guid = r.guid
     AND cl.meta_type = 100
+    AND cl.source_guid = 'external::default_catalog.default_database.mysql_cdc_customers'
+    AND cl.target_guid = 'test-pg-1;e2e;e2e_flink;customers'
     AND cl.source_column = e.column_name
     AND cl.target_column = e.column_name
 )
-ORDER BY 1;
+ORDER BY 1, 2;
 
--- Must be empty: a SQL run whose column edges are not the 13 same-name mappings.
+-- Must be empty: a SQL run whose column edges are not 13 in number. The per-run
+-- expected-column gate above and the endpoint/rename gate make the set exact.
 SELECT r.run_id, count(cl.id) AS edges
 FROM openlineage_run r
 LEFT JOIN column_lineage cl ON cl.meta_guid = r.guid AND cl.meta_type = 100 AND cl.source_column <> '' AND cl.target_column <> ''
@@ -1642,47 +1730,100 @@ ORDER BY 1;
 \echo '=== 67. Flink-created targets are registered metadata objects'
 -- The CDC pipeline''s StarRocks tables and the SQL job''s PostgreSQL table are
 -- created by Flink, not by fixture SQL; the schema sync after the chain has to
--- register them or their names cannot resolve to objects. Expected: 13 PG
--- columns and 8 StarRocks tables under e2e_flink.
-SELECT count(*) FILTER (WHERE guid LIKE 'test-pg-1;e2e;e2e_flink;customers;%') AS pg_columns,
-       count(*) FILTER (WHERE guid LIKE 'starrocks-dev-1;e2e_flink;;%' AND object_type = 4) AS starrocks_tables
+-- register them or their names cannot resolve to objects. The gates below pin
+-- the exact shape: PostgreSQL e2e_flink has its schema, the customers table and
+-- 13 columns (15 rows); StarRocks e2e_flink has its database, schema and eight
+-- tables, with the table columns synced too. The printed counts are the evidence
+-- to read; the "must be empty" checks are the gates.
+SELECT count(*) FILTER (WHERE guid LIKE 'test-pg-1;e2e;e2e_flink;customers;%' AND object_type = 7) AS pg_columns,
+       count(*) FILTER (WHERE guid = 'test-pg-1;e2e;e2e_flink' OR guid LIKE 'test-pg-1;e2e;e2e_flink;%') AS pg_rows,
+       count(*) FILTER (WHERE (guid = 'starrocks-dev-1;e2e_flink' OR guid LIKE 'starrocks-dev-1;e2e_flink;%') AND object_type = 4) AS starrocks_tables,
+       count(*) FILTER (WHERE (guid = 'starrocks-dev-1;e2e_flink' OR guid LIKE 'starrocks-dev-1;e2e_flink;%') AND object_type IN (2, 3)) AS starrocks_database_rows
 FROM meta_registry_resource;
 
--- Must be empty: a Flink-created target table missing from the registry.
-WITH expected(guid) AS (
-  VALUES
-    ('test-pg-1;e2e;e2e_flink;customers'),
-    ('starrocks-dev-1;e2e_flink;;customers'),
-    ('starrocks-dev-1;e2e_flink;;orders'),
-    ('starrocks-dev-1;e2e_flink;;order_items'),
-    ('starrocks-dev-1;e2e_flink;;payments'),
-    ('starrocks-dev-1;e2e_flink;;refunds'),
-    ('starrocks-dev-1;e2e_flink;;products'),
-    ('starrocks-dev-1;e2e_flink;;regions'),
-    ('starrocks-dev-1;e2e_flink;;sales_reps')
+-- Must be empty: the target registry row counts are not the exact expected
+-- shape. Rerun-safe: the sync updates the same rows, so repeat runs do not add
+-- objects.
+WITH counts AS (
+  SELECT
+    (SELECT count(*) FROM meta_registry_resource WHERE guid = 'test-pg-1;e2e;e2e_flink' AND object_type = 3) AS pg_schemas,
+    (SELECT count(*) FROM meta_registry_resource WHERE guid = 'test-pg-1;e2e;e2e_flink;customers' AND object_type = 4) AS pg_tables,
+    (SELECT count(*) FROM meta_registry_resource WHERE guid LIKE 'test-pg-1;e2e;e2e_flink;customers;%' AND object_type = 7) AS pg_columns,
+    (SELECT count(*) FROM meta_registry_resource WHERE guid = 'test-pg-1;e2e;e2e_flink' OR guid LIKE 'test-pg-1;e2e;e2e_flink;%') AS pg_rows,
+    (SELECT count(*) FROM meta_registry_resource WHERE (guid = 'starrocks-dev-1;e2e_flink' OR guid LIKE 'starrocks-dev-1;e2e_flink;%') AND object_type = 4) AS starrocks_tables,
+    (SELECT count(*) FROM meta_registry_resource WHERE (guid = 'starrocks-dev-1;e2e_flink' OR guid LIKE 'starrocks-dev-1;e2e_flink;%') AND object_type IN (2, 3)) AS starrocks_database_rows
 )
-SELECT e.guid
-FROM expected e
-WHERE NOT EXISTS (
-  SELECT 1 FROM meta_registry_resource m
-  WHERE m.guid = e.guid AND m.object_type = 4
-)
-ORDER BY 1;
+SELECT * FROM counts
+WHERE pg_schemas <> 1 OR pg_tables <> 1 OR pg_columns <> 13 OR pg_rows <> 15
+   OR starrocks_tables <> 8 OR starrocks_database_rows <> 2;
 
--- Must be empty: a registered PG column of e2e_flink.customers the sync missed.
-WITH expected(column_name) AS (
+-- Must be empty: the PostgreSQL e2e_flink schema is not exactly the schema row,
+-- the customers table and its 13 columns; a missing row, a wrong object type or
+-- an unexpected row under the schema would show here.
+WITH expected(guid, object_type) AS (
   VALUES
-    ('customer_id'), ('customer_code'), ('full_name'), ('email'), ('phone'), ('city'),
-    ('country'), ('signup_date'), ('status'), ('loyalty_tier'), ('credit_limit'),
-    ('created_at'), ('updated_at')
+    ('test-pg-1;e2e;e2e_flink', 3),
+    ('test-pg-1;e2e;e2e_flink;customers', 4),
+    ('test-pg-1;e2e;e2e_flink;customers;customer_id', 7),
+    ('test-pg-1;e2e;e2e_flink;customers;customer_code', 7),
+    ('test-pg-1;e2e;e2e_flink;customers;full_name', 7),
+    ('test-pg-1;e2e;e2e_flink;customers;email', 7),
+    ('test-pg-1;e2e;e2e_flink;customers;phone', 7),
+    ('test-pg-1;e2e;e2e_flink;customers;city', 7),
+    ('test-pg-1;e2e;e2e_flink;customers;country', 7),
+    ('test-pg-1;e2e;e2e_flink;customers;signup_date', 7),
+    ('test-pg-1;e2e;e2e_flink;customers;status', 7),
+    ('test-pg-1;e2e;e2e_flink;customers;loyalty_tier', 7),
+    ('test-pg-1;e2e;e2e_flink;customers;credit_limit', 7),
+    ('test-pg-1;e2e;e2e_flink;customers;created_at', 7),
+    ('test-pg-1;e2e;e2e_flink;customers;updated_at', 7)
 )
-SELECT e.column_name
+SELECT 'missing_or_wrong_type' AS problem, e.guid, e.object_type
 FROM expected e
 WHERE NOT EXISTS (
   SELECT 1 FROM meta_registry_resource m
-  WHERE m.guid = 'test-pg-1;e2e;e2e_flink;customers;' || e.column_name
+  WHERE m.guid = e.guid AND m.object_type = e.object_type
 )
-ORDER BY 1;
+UNION ALL
+SELECT 'unexpected', m.guid, m.object_type
+FROM meta_registry_resource m
+WHERE (m.guid = 'test-pg-1;e2e;e2e_flink' OR m.guid LIKE 'test-pg-1;e2e;e2e_flink;%')
+  AND NOT EXISTS (
+    SELECT 1 FROM expected e WHERE e.guid = m.guid AND e.object_type = m.object_type
+  )
+ORDER BY 1, 2;
+
+-- Must be empty: the StarRocks e2e_flink target is not exactly the database row,
+-- the schema row and the eight tables; a missing row, a wrong object type or an
+-- unexpected database/schema/table under e2e_flink would show here.
+WITH expected(guid, object_type) AS (
+  VALUES
+    ('starrocks-dev-1;e2e_flink', 2),
+    ('starrocks-dev-1;e2e_flink;', 3),
+    ('starrocks-dev-1;e2e_flink;;customers', 4),
+    ('starrocks-dev-1;e2e_flink;;orders', 4),
+    ('starrocks-dev-1;e2e_flink;;order_items', 4),
+    ('starrocks-dev-1;e2e_flink;;payments', 4),
+    ('starrocks-dev-1;e2e_flink;;refunds', 4),
+    ('starrocks-dev-1;e2e_flink;;products', 4),
+    ('starrocks-dev-1;e2e_flink;;regions', 4),
+    ('starrocks-dev-1;e2e_flink;;sales_reps', 4)
+)
+SELECT 'missing_or_wrong_type' AS problem, e.guid, e.object_type
+FROM expected e
+WHERE NOT EXISTS (
+  SELECT 1 FROM meta_registry_resource m
+  WHERE m.guid = e.guid AND m.object_type = e.object_type
+)
+UNION ALL
+SELECT 'unexpected', m.guid, m.object_type
+FROM meta_registry_resource m
+WHERE (m.guid = 'starrocks-dev-1;e2e_flink' OR m.guid LIKE 'starrocks-dev-1;e2e_flink;%')
+  AND m.object_type IN (2, 3, 4)
+  AND NOT EXISTS (
+    SELECT 1 FROM expected e WHERE e.guid = m.guid AND e.object_type = m.object_type
+  )
+ORDER BY 1, 2;
 
 -- Must be empty: an analysis row for a Flink-created table. A table has no
 -- stored definition to analyze; its lineage comes from the OpenLineage event.

@@ -21,14 +21,15 @@ Subcommands:
   sql      run the SQL job, wait for the PostgreSQL rows, cancel the job
   verify   compare StarRocks e2e_flink and PostgreSQL e2e_flink.customers with MySQL
   status   show the container, REST jobs and current row counts
-  down     stop the cluster and remove the container
+  down     stop the cluster and remove the container (an absent container is success)
 
 Credentials come from the environment; the DAG templates them from Airflow
 connections. FLINK_OPENLINEAGE_URL / FLINK_OPENLINEAGE_API_KEY configure the
 collector, PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE the psql client, and
 MYSQL_CONTAINER/MYSQL_ROOT_PASSWORD/SR_CONTAINER the docker exec calls. The
-defaults match the local fixture. cdc and sql reset their own target before they
-load it, so a manual rerun of either subcommand proves its own run.
+defaults match the local fixture. cdc and sql cancel any running job with their
+own name before resetting the target and submitting, so a manual rerun cannot
+pass on a stale job's writes.
 """
 
 from __future__ import annotations
@@ -37,12 +38,14 @@ import argparse
 import json
 import os
 import shlex
+import socket
 import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.parse import urlparse
 
 FLINK_DIR = Path(os.environ.get("FLINK_E2E_DIR", Path(__file__).resolve().parent.parent / "flink"))
 CONTAINER = os.environ.get("FLINK_CONTAINER", "e2e-flink")
@@ -137,7 +140,14 @@ def job_exceptions(jid: str) -> str:
     return ""
 
 
+def container_running() -> bool:
+    result = run(["docker", "inspect", "-f", "{{.State.Running}}", CONTAINER], timeout=30)
+    return result.returncode == 0 and result.stdout.strip() == "true"
+
+
 def container_ready() -> bool:
+    if not container_running():
+        return False
     try:
         overview = rest("GET", "/overview", timeout=5)
     except Exception:  # noqa: BLE001 - polling
@@ -145,9 +155,36 @@ def container_ready() -> bool:
     return overview.get("taskmanagers", 0) >= 1 and overview.get("slots-total", 0) >= 1
 
 
+def rest_port_in_use() -> bool:
+    parsed = urlparse(REST_URL)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        with socket.create_connection((host, port), timeout=2):
+            return True
+    except ConnectionRefusedError:
+        return False
+    except OSError:
+        return True
+
+
+def wait_rest_free(timeout: int = 30) -> None:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if not rest_port_in_use():
+            return
+        time.sleep(1)
+    raise RuntimeError(
+        f"{REST_URL} is already in use by another process; stop it before `flink_cdc_e2e.py up` starts {CONTAINER}"
+    )
+
+
 def require_cluster() -> None:
     if not container_ready():
-        raise RuntimeError(f"Flink session cluster is not ready at {REST_URL}; run `flink_cdc_e2e.py up` first")
+        raise RuntimeError(
+            f"Flink session cluster is not ready at {REST_URL} (container {CONTAINER} is not running or has no ready taskmanager); "
+            "run `flink_cdc_e2e.py up` first"
+        )
 
 
 def require_image() -> None:
@@ -205,6 +242,18 @@ def wait_new_job(name: str, existing: set[str], timeout: int = 120) -> dict:
     raise RuntimeError(f"job {name} did not appear on the Flink REST API within {timeout}s\n{logs.stdout}\n{logs.stderr}")
 
 
+def find_new_job(name: str, existing: set[str], timeout: int = 10) -> dict | None:
+    """Look briefly for a job a failed submission may have created after the failure."""
+    deadline = time.time() + timeout
+    while True:
+        for entry in jobs():
+            if entry.get("name") == name and entry.get("jid") not in existing:
+                return entry
+        if time.time() >= deadline:
+            return None
+        time.sleep(1)
+
+
 def wait_state(jid: str, states: set[str], timeout: int = 120) -> str:
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -229,6 +278,36 @@ def cancel_job(jid: str, timeout: int = 90) -> str:
     # change; give that HTTP call a moment to land before the next task starts.
     time.sleep(2)
     return state
+
+
+def cancel_stale_jobs(name: str) -> None:
+    """Cancel any non-terminal job with this name before a new one is submitted."""
+    for entry in jobs():
+        if entry.get("name") != name or entry.get("state") in TERMINAL_STATES:
+            continue
+        jid = entry["jid"]
+        log(f"   cancelling stale job {jid} ({entry.get('state')}): {name}")
+        state = cancel_job(jid)
+        log(f"   cancelled stale job {jid}: {state}")
+
+
+def cleanup_failed_job(name: str, jid: str | None, existing: set[str]) -> None:
+    """Best-effort cancel of a job this invocation may have submitted; never raises."""
+    try:
+        if jid is None:
+            entry = find_new_job(name, existing)
+            if entry is None:
+                print(f"   cleanup: no {name} job appeared after the failure; nothing to cancel", file=sys.stderr)
+                return
+            jid = entry["jid"]
+        state = job_state(jid)
+        if state in TERMINAL_STATES:
+            print(f"   cleanup: job {jid} is already {state}", file=sys.stderr)
+            return
+        state = cancel_job(jid)
+        print(f"   cleanup: cancelled job {jid}: {state}", file=sys.stderr)
+    except Exception as error:  # noqa: BLE001 - cleanup must not mask the original failure
+        print(f"   cleanup: could not cancel {name}: {error}", file=sys.stderr)
 
 
 def mysql_counts() -> dict[str, int]:
@@ -294,10 +373,19 @@ def reset_starrocks_target() -> None:
     )
 
 
-def wait_counts(label: str, targets: dict[str, int], fetch, timeout: int = COUNT_TIMEOUT) -> dict[str, int]:
+def wait_counts(label: str, targets: dict[str, int], fetch, jid: str, timeout: int = COUNT_TIMEOUT) -> dict[str, int]:
     deadline = time.time() + timeout
     last: dict[str, int] | None = None
     while True:
+        # A failed or finished job will never reach the target counts; reading its
+        # state here turns a 300s timeout into the job's own exception.
+        state = job_state(jid)
+        if state in ("FAILED", "FAILING"):
+            raise RuntimeError(
+                f"job {jid} {state} before the counts matched (last counts: {last}):\n{job_exceptions(jid)}"
+            )
+        if state in ("CANCELED", "FINISHED"):
+            raise RuntimeError(f"job {jid} reached {state} before the counts matched (last counts: {last}): {targets}")
         counts = fetch()
         if counts != last:
             shown = ", ".join(f"{table}={counts.get(table, 'missing')}" for table in targets)
@@ -326,11 +414,18 @@ def submit_cdc_pipeline() -> None:
 
 
 def run_sql_job() -> None:
-    output = exec_in("/opt/flink/bin/sql-client.sh", "-f", "/opt/flink/e2e/sql/mysql_cdc_to_pg.sql", timeout=240)
+    result = run(
+        ["docker", "exec", CONTAINER, "/opt/flink/bin/sql-client.sh", "-f", "/opt/flink/e2e/sql/mysql_cdc_to_pg.sql"],
+        timeout=240,
+    )
+    # sql-client exits 0 even when a statement failed, and connector errors can
+    # land on stderr; scan both streams and keep both in the failure message.
+    output = "\n".join(part for part in (result.stdout, result.stderr) if part)
+    if result.returncode != 0:
+        raise RuntimeError(f"sql-client failed ({result.returncode}):\n" + "\n".join(output.splitlines()[-20:]))
     if "[ERROR]" in output or "Could not execute SQL statement" in output:
-        # sql-client exits 0 even when a statement failed, so check its output.
         raise RuntimeError("sql-client failed:\n" + "\n".join(output.splitlines()[-20:]))
-    for line in output.splitlines():
+    for line in result.stdout.splitlines():
         if line.strip():
             log(f"   sql-client: {line.strip()}")
 
@@ -340,6 +435,10 @@ def cmd_up(_: argparse.Namespace) -> int:
     config = openlineage_config()
     log(f"== start {CONTAINER} from {IMAGE}")
     run(["docker", "rm", "-f", CONTAINER], timeout=60)
+    # A foreign process on the REST port would answer /overview and let the
+    # readiness poll pass while this JobManager failed to bind. Wait for the old
+    # container to release it, then fail clearly if something else still owns it.
+    wait_rest_free()
     # The container idles so the deployed config, the OpenLineage transport and
     # the pipeline/SQL definitions can be written into it before the JobManager
     # starts. Files are copied through docker exec rather than bind-mounted so a
@@ -377,57 +476,60 @@ def cmd_prepare(_: argparse.Namespace) -> int:
 def cmd_cdc(_: argparse.Namespace) -> int:
     require_cluster()
     log("== Flink CDC pipeline MySQL e2e_ods -> StarRocks e2e_flink")
+    # A previous failed run may have left this pipeline running; it would write
+    # into the target this run is about to reset.
+    cancel_stale_jobs(CDC_JOB_NAME)
     # Start from an empty database so the row counts prove this run loaded them.
     reset_starrocks_target()
     targets = mysql_counts()
     log("   MySQL source rows: " + ", ".join(f"{table}={targets[table]}" for table in TABLES))
     existing = {entry["jid"] for entry in jobs() if entry.get("name") == CDC_JOB_NAME}
-    submit_cdc_pipeline()
-    job = wait_new_job(CDC_JOB_NAME, existing)
-    jid = job["jid"]
-    log(f"   job {jid} state={job.get('state')}")
+    jid: str | None = None
     try:
-        wait_counts("StarRocks e2e_flink rows", targets, starrocks_counts)
+        submit_cdc_pipeline()
+        job = wait_new_job(CDC_JOB_NAME, existing)
+        jid = job["jid"]
+        log(f"   job {jid} state={job.get('state')}")
+        wait_counts("StarRocks e2e_flink rows", targets, starrocks_counts, jid)
+        state = cancel_job(jid)
+        log(f"   cancelled job {jid}: {state}")
+        counts = starrocks_counts()
+        missing = [table for table in TABLES if counts.get(table) != targets[table]]
+        if missing:
+            raise RuntimeError(f"StarRocks row counts changed after cancel: {counts}")
+        log("   verified: " + ", ".join(f"{table}={counts[table]}" for table in TABLES))
     except Exception:
-        state = job_state(jid)
-        if state not in TERMINAL_STATES:
-            cancel_job(jid)
+        # Never let cleanup replace the failure that triggered it.
+        cleanup_failed_job(CDC_JOB_NAME, jid, existing)
         raise
-    state = cancel_job(jid)
-    log(f"   cancelled job {jid}: {state}")
-    counts = starrocks_counts()
-    missing = [table for table in TABLES if counts.get(table) != targets[table]]
-    if missing:
-        raise RuntimeError(f"StarRocks row counts changed after cancel: {counts}")
-    log("   verified: " + ", ".join(f"{table}={counts[table]}" for table in TABLES))
     return 0
 
 
 def cmd_sql(_: argparse.Namespace) -> int:
     require_cluster()
     log("== Flink SQL job MySQL e2e_ods.customers -> PostgreSQL e2e_flink.customers")
+    cancel_stale_jobs(SQL_JOB_NAME)
     # Recreate the target table so the count proves this run loaded it.
     apply_pg_ddl()
     target = mysql_counts()["customers"]
     log(f"   MySQL source rows: customers={target}")
     existing = {entry["jid"] for entry in jobs() if entry.get("name") == SQL_JOB_NAME}
-    run_sql_job()
-    job = wait_new_job(SQL_JOB_NAME, existing)
-    jid = job["jid"]
-    log(f"   job {jid} state={job.get('state')}")
+    jid: str | None = None
     try:
-        wait_counts(f"PostgreSQL {PG_TABLE} rows", {PG_TABLE: target}, pg_counts)
+        run_sql_job()
+        job = wait_new_job(SQL_JOB_NAME, existing)
+        jid = job["jid"]
+        log(f"   job {jid} state={job.get('state')}")
+        wait_counts(f"PostgreSQL {PG_TABLE} rows", {PG_TABLE: target}, pg_counts, jid)
+        state = cancel_job(jid)
+        log(f"   cancelled job {jid}: {state}")
+        counts = pg_counts()
+        if counts.get(PG_TABLE) != target:
+            raise RuntimeError(f"PostgreSQL row count changed after cancel: {counts}")
+        log(f"   verified: {PG_TABLE}={counts[PG_TABLE]}")
     except Exception:
-        state = job_state(jid)
-        if state not in TERMINAL_STATES:
-            cancel_job(jid)
+        cleanup_failed_job(SQL_JOB_NAME, jid, existing)
         raise
-    state = cancel_job(jid)
-    log(f"   cancelled job {jid}: {state}")
-    counts = pg_counts()
-    if counts.get(PG_TABLE) != target:
-        raise RuntimeError(f"PostgreSQL row count changed after cancel: {counts}")
-    log(f"   verified: {PG_TABLE}={counts[PG_TABLE]}")
     return 0
 
 
@@ -487,8 +589,33 @@ def cmd_status(_: argparse.Namespace) -> int:
 
 def cmd_down(_: argparse.Namespace) -> int:
     log(f"== stop {CONTAINER}")
-    run(["docker", "exec", CONTAINER, "/opt/flink/bin/stop-cluster.sh"], timeout=90)
-    run(["docker", "rm", "-f", CONTAINER], timeout=60)
+    state = run(["docker", "inspect", "-f", "{{.State.Running}}", CONTAINER], timeout=30)
+    if state.returncode != 0:
+        detail = (state.stderr or state.stdout).strip()
+        if "no such" in detail.lower():
+            log(f"   container {CONTAINER} is absent")
+            return 0
+        raise RuntimeError(f"could not inspect container {CONTAINER}: {detail}")
+    if state.stdout.strip() == "true":
+        try:
+            found = jobs()
+            for entry in found:
+                log(f"   job {entry.get('jid')} {(entry.get('state') or ''):<12} {entry.get('name')}")
+        except Exception as error:  # noqa: BLE001 - diagnostics must not block teardown
+            log(f"   jobs: unavailable ({error})")
+        stopped = run(["docker", "exec", CONTAINER, "/opt/flink/bin/stop-cluster.sh"], timeout=90)
+        if stopped.returncode != 0:
+            log(f"   stop-cluster.sh failed ({stopped.returncode}); removing the container anyway")
+    removed = run(["docker", "rm", "-f", CONTAINER], timeout=60)
+    if removed.returncode != 0:
+        # Another actor removing the container between inspect and rm is success.
+        after = run(["docker", "inspect", CONTAINER], timeout=30)
+        if after.returncode == 0:
+            raise RuntimeError(f"could not remove container {CONTAINER}: {removed.stderr.strip()}")
+        detail = (after.stderr or after.stdout).strip()
+        if "no such" not in detail.lower():
+            raise RuntimeError(f"could not verify container {CONTAINER} is gone: {detail}")
+        log(f"   container {CONTAINER} is gone")
     return 0
 
 
