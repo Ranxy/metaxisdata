@@ -83,7 +83,7 @@ done
 failed=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/jobs" --paginate \
   --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure") | select(.name != "Report nightly status") | "- [\(.name)](\(.html_url))"' || true)
 if [[ -z "${failed}" ]]; then
-  failed="- the run failed before any job reported a result"
+  failed="- the run failed before any job reported a result (a matrix leg that never started has no job entry; open the run to see why it could not start)"
 fi
 
 body=$(cat <<EOF

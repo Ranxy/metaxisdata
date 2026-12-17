@@ -91,7 +91,8 @@ run_case "red opens a tracking issue" 0 "LABEL LIST JOBS CREATE" RESULT=failure
 # A failure with no job-level result still opens an issue, with a fallback line.
 reset
 run_case "red with no job results" 0 "LABEL LIST JOBS CREATE" RESULT=failure
-if grep -qF "before any job reported a result" "${work}/state/created"; then
+if grep -qF "before any job reported a result" "${work}/state/created" &&
+  grep -qF "never started" "${work}/state/created"; then
   printf 'ok   issue body explains a missing job result\n'
 else
   printf 'FAIL issue body lacks the missing-job-result fallback\n'
