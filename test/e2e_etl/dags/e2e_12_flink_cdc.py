@@ -10,9 +10,11 @@ job status listener: the client emits START with the job's inputs/outputs and th
 JobManager emits the terminal ABORT on cancel.
 
 The fixture lives in flink/ and tools/flink_cdc_e2e.py; the Flink image is built
-by install.sh. FLINK_OPENLINEAGE_URL and the API key travel in the task
-environment, read from the Airflow [openlineage] transport the same way
-e2e_11_dbt_pg.py reads it, so no key is written into this repository.
+by install.sh. FLINK_OPENLINEAGE_URL, FLINK_IMAGE and the API key travel in the
+task environment; the URL and key are read from the Airflow [openlineage]
+transport the same way e2e_11_dbt_pg.py reads it, so no key is written into this
+repository. A final all_done task runs the tool's down, so the container is
+stopped and removed on success and on failure.
 """
 
 from __future__ import annotations
@@ -26,11 +28,13 @@ from airflow import DAG
 from airflow.configuration import conf
 from airflow.exceptions import AirflowConfigException
 from airflow.operators.bash import BashOperator
+from airflow.task.trigger_rule import TriggerRule
 
 E2E_ROOT = Path(os.environ.get("E2E_ROOT", "/home/ran/airflow/e2e_etl"))
 TOOL = E2E_ROOT / "tools" / "flink_cdc_e2e.py"
 PYTHON = os.environ.get("PYTHON", "python3")
 OL_URL = os.environ.get("OPENLINEAGE_URL", "http://localhost:8083")
+FLINK_IMAGE = os.environ.get("FLINK_IMAGE", "metaxisdata-e2e-flink:3.7.0-2.2")
 
 
 def openlineage_api_key() -> str:
@@ -59,6 +63,7 @@ FLINK_ENV = {
     "PATH": os.environ.get("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"),
     "HOME": os.environ.get("HOME", "/home/ran"),
     "FLINK_E2E_DIR": str(E2E_ROOT / "flink"),
+    "FLINK_IMAGE": FLINK_IMAGE,
     "FLINK_OPENLINEAGE_URL": OL_URL,
     "FLINK_OPENLINEAGE_API_KEY": OPENLINEAGE_API_KEY,
     "PGHOST": "{{ conn.pg_e2e.host }}",
@@ -66,6 +71,15 @@ FLINK_ENV = {
     "PGUSER": "{{ conn.pg_e2e.login }}",
     "PGPASSWORD": "{{ conn.pg_e2e.password }}",
     "PGDATABASE": "{{ conn.pg_e2e.schema or 'e2e' }}",
+}
+
+# `down` only talks to Docker and the Flink REST API. Keeping the teardown env
+# free of the pg_e2e Jinja templates means a broken connection cannot stop the
+# container from being removed after a failed run.
+TEARDOWN_ENV = {
+    "PATH": FLINK_ENV["PATH"],
+    "HOME": FLINK_ENV["HOME"],
+    "FLINK_E2E_DIR": FLINK_ENV["FLINK_E2E_DIR"],
 }
 
 with DAG(
@@ -115,4 +129,13 @@ test -n "${{FLINK_OPENLINEAGE_API_KEY:-}}" || {{
         bash_command=f"set -euo pipefail; {PYTHON} {TOOL} verify",
     )
 
-    start_flink_cluster >> prepare_targets >> flink_cdc_pipeline >> flink_sql_job >> verify_counts
+    # all_done keeps the teardown running even when a task above it failed; down
+    # treats an absent or already-stopped container as success.
+    stop_flink_cluster = BashOperator(
+        task_id="stop_flink_cluster",
+        env=TEARDOWN_ENV,
+        trigger_rule=TriggerRule.ALL_DONE,
+        bash_command=f"set -euo pipefail; {PYTHON} {TOOL} down",
+    )
+
+    start_flink_cluster >> prepare_targets >> flink_cdc_pipeline >> flink_sql_job >> verify_counts >> stop_flink_cluster

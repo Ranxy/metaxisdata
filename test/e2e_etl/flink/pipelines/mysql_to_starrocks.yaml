@@ -36,9 +36,10 @@ sink:
   table.create.properties.replication_num: 1
 
 route:
-  # Route patterns use the same syntax: `e2e_ods.\.*` is the e2e_ods database
-  # followed by a regex any-char repeat (`\.*`); <> is replaced by the source
-  # table name, so every table lands at e2e_flink.<same name>.
+  # Flink CDC's documented all-tables idiom is `source_db.\.*` with
+  # `sink-table: sink_db.<>` and `replace-symbol: <>`; the `<>` placeholder is
+  # replaced by the source table name, so every table lands at
+  # e2e_flink.<same name>.
   - source-table: e2e_ods.\.*
     sink-table: e2e_flink.<>
     replace-symbol: <>
