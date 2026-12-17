@@ -119,6 +119,36 @@ func TestDeriveRunMetadataInfersFlinkJobTypeFromProcessingEngine(t *testing.T) {
 	assert.Equal(t, "TASK", explicitDerived.JobType)
 	assert.Equal(t, "FLINK", explicitDerived.Integration)
 	assert.Equal(t, "BATCH", explicitDerived.ProcessingType)
+
+	// A facet that is present but names no job type, and a differently cased
+	// engine name, still infer the same JOB task as the facet-less terminal event.
+	unnamedFacet := map[string]json.RawMessage{"jobType": json.RawMessage(`{"jobType": ""}`)}
+	for _, tt := range []struct {
+		name      string
+		engine    string
+		jobFacets map[string]json.RawMessage
+	}{
+		{name: "empty jobType object", engine: "flink"},
+		{name: "null jobType facet", engine: "flink", jobFacets: map[string]json.RawMessage{"jobType": json.RawMessage(`null`)}},
+		{name: "explicit empty jobType", engine: "flink", jobFacets: unnamedFacet},
+		{name: "explicit UNSPECIFIED jobType", engine: "flink", jobFacets: map[string]json.RawMessage{"jobType": json.RawMessage(`{"jobType": "UNSPECIFIED"}`)}},
+		{name: "capitalized engine name", engine: "Flink"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			derived := DeriveRunMetadata(&RunEvent{
+				Run: Run{
+					RunID: "run-inferred",
+					Facets: map[string]json.RawMessage{
+						"processing_engine": json.RawMessage(`{"name": "` + tt.engine + `"}`),
+					},
+				},
+				Job: Job{Namespace: "e2e-flink", Name: "job", Facets: tt.jobFacets},
+			})
+			assert.Equal(t, "JOB", derived.JobType)
+			assert.Equal(t, "FLINK", derived.Integration)
+		})
+	}
 }
 
 // ':' is the GUID delimiter and url.PathEscape leaves it unescaped, so it has to

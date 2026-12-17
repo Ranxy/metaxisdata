@@ -56,9 +56,7 @@ func DeriveRunMetadata(event *RunEvent) DerivedRunMetadata {
 	jobType := "UNSPECIFIED"
 	integration := ""
 	processingType := ""
-	hasJobType := false
 	if raw, ok := event.Job.Facets["jobType"]; ok {
-		hasJobType = true
 		var facet jobTypeFacet
 		if err := json.Unmarshal(raw, &facet); err == nil {
 			jobType = strings.TrimSpace(facet.JobType)
@@ -69,14 +67,17 @@ func DeriveRunMetadata(event *RunEvent) DerivedRunMetadata {
 			processingType = strings.TrimSpace(facet.ProcessingType)
 		}
 	}
-	if !hasJobType && processingEngineName(event) == "flink" {
+	if jobType == "UNSPECIFIED" && processingEngineName(event) == "flink" {
 		// Flink states its jobType facet on START only; its later states
 		// (RUNNING/COMPLETE/ABORT/FAIL) carry the processing_engine run facet
-		// instead. Without this a run's terminal event would land under a
+		// instead. A facet that is present but names no job type falls through
+		// here too. Without this a run's terminal event would land under a
 		// second job type (UNSPECIFIED) and a second task, split from the START
 		// that owns its lineage.
 		jobType = "JOB"
-		integration = "FLINK"
+		if integration == "" {
+			integration = "FLINK"
+		}
 	}
 
 	derived := DerivedRunMetadata{

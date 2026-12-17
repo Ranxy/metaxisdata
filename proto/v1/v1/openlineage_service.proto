@@ -158,6 +158,17 @@ message OpenLineageRun {
   string raw_payload = 25;
   string airflow_dag_url = 26;
   string airflow_run_log_url = 27;
+  // The input and output datasets the run's stored references name, ordered by
+  // namespace and name. The raw payload holds only the latest event, which for
+  // producers such as Flink is a dataset-less terminal state, so the run detail
+  // reads these persisted references instead of reparsing the payload.
+  repeated OpenLineageRunDataset input_datasets = 28;
+  repeated OpenLineageRunDataset output_datasets = 29;
+}
+
+message OpenLineageRunDataset {
+  string namespace = 1;
+  string name = 2;
 }
 
 message OpenLineageTask {

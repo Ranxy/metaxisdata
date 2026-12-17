@@ -49,9 +49,10 @@ func openLineageRunPayloadColumn(includePayload bool) string {
 }
 
 // openLineageEventComplete is the OpenLineage run state whose row is terminal. A
-// finished run carries the payload its lineage was derived from, so a later - or
-// redelivered - START or FAIL must not rewrite that row: the finish is the last
-// word on what the run did.
+// later - or redelivered - START or FAIL must not rewrite that row: the finish
+// is the last word on the run's state. Its datasets and lineage flag may still
+// come from an earlier START, since a bare terminal event carries neither, and
+// the payload column always holds the latest event.
 const openLineageEventComplete = "COMPLETE"
 
 // OpenLineageRunMessage is the store representation of a persisted OpenLineage
@@ -116,20 +117,31 @@ type FindOpenLineageRunMessage struct {
 	Offset         *int
 }
 
+// OpenLineageRunUpsert is one delivery's persisted outcome. Run is the stored
+// row, or the incoming event when retention pruned the refused row between the
+// commit and the read-back. Refused reports that the finished run's COMPLETE
+// row won, so the event must not derive lineage even when Run carries a
+// dataset-bearing payload.
+type OpenLineageRunUpsert struct {
+	Run     *OpenLineageRunMessage
+	Refused bool
+}
+
 // UpsertOpenLineageRun persists one OpenLineage run and mirrors it into
 // meta_registry_resource.
-func (s *Store) UpsertOpenLineageRun(ctx context.Context, run *OpenLineageRunMessage) (*OpenLineageRunMessage, error) {
+func (s *Store) UpsertOpenLineageRun(ctx context.Context, run *OpenLineageRunMessage) (OpenLineageRunUpsert, error) {
 	persisted, err := s.UpsertOpenLineageRuns(ctx, []*OpenLineageRunMessage{run})
 	if err != nil {
-		return nil, err
+		return OpenLineageRunUpsert{}, err
 	}
 	return persisted[0], nil
 }
 
 // UpsertOpenLineageRuns persists several runs in a single transaction, so
 // ingesting a batch costs one transaction instead of one per event. A delivery
-// that a finished run refuses is reported as that finished run.
-func (s *Store) UpsertOpenLineageRuns(ctx context.Context, runs []*OpenLineageRunMessage) ([]*OpenLineageRunMessage, error) {
+// that a finished run refuses is reported as that finished run with Refused
+// set.
+func (s *Store) UpsertOpenLineageRuns(ctx context.Context, runs []*OpenLineageRunMessage) ([]OpenLineageRunUpsert, error) {
 	if len(runs) == 0 {
 		return nil, nil
 	}
@@ -143,7 +155,7 @@ func (s *Store) UpsertOpenLineageRuns(ctx context.Context, runs []*OpenLineageRu
 	// batches from deadlocking on each other's task rows. The returned slice
 	// stays in the caller's order, which callers rely on to match a persisted run
 	// with its event.
-	persisted := make([]*OpenLineageRunMessage, len(runs))
+	upserts := make([]OpenLineageRunUpsert, len(runs))
 	// Runs a finished row refused. Their stored row is left untouched, so it is
 	// read back once the transaction is committed.
 	var refused []int
@@ -197,7 +209,9 @@ func (s *Store) UpsertOpenLineageRuns(ctx context.Context, runs []*OpenLineageRu
 			// and processing mode (Flink states them on START only); the run
 			// keeps what it already stated instead of blanking them. The job
 			// type is inferred before the run is keyed, so this is about the
-			// descriptive columns only.
+			// descriptive columns only. Run-scoped facets (parent, root, payload)
+			// still follow the latest event: only the job-scoped statement is
+			// something a later event cannot restate.
 			if run.Integration == "" {
 				run.Integration = previous.Integration
 			}
@@ -230,7 +244,7 @@ func (s *Store) UpsertOpenLineageRuns(ctx context.Context, runs []*OpenLineageRu
 		if err := s.upsertOpenLineageTaskMetaRegistry(ctx, tx, updatedTask); err != nil {
 			return nil, err
 		}
-		persisted[index] = runPersisted
+		upserts[index] = OpenLineageRunUpsert{Run: runPersisted}
 		tasksToRebuild[run.TaskGUID] = struct{}{}
 	}
 
@@ -266,13 +280,14 @@ func (s *Store) UpsertOpenLineageRuns(ctx context.Context, runs []*OpenLineageRu
 		}
 		if stored == nil {
 			// Retention pruned the row between the commit and this read, so the
-			// delivery that lost is what stands for the identity again.
+			// delivery that lost is reported as Run with Refused set, so it
+			// still cannot derive lineage for a run that no longer exists.
 			stored = run
 		}
-		persisted[index] = stored
+		upserts[index] = OpenLineageRunUpsert{Run: stored, Refused: true}
 	}
 
-	return persisted, nil
+	return upserts, nil
 }
 
 // taskLockOrder returns the indexes of runs ordered by task GUID. Every writer
@@ -308,9 +323,9 @@ func (p previousRun) finished() bool {
 	return p.Existed && p.EventType == openLineageEventComplete
 }
 
-// previousRunState reports the lineage flag and state of the run this one
-// replaces, and whether such a run already existed. It must be called while the
-// task row is locked.
+// previousRunState reports the state, lineage flag, counts and job-scoped
+// metadata of the run this one replaces, and whether such a run already
+// existed. It must be called while the task row is locked.
 func previousRunState(ctx context.Context, tx *sql.Tx, run *OpenLineageRunMessage) (previousRun, error) {
 	var previous previousRun
 	if err := tx.QueryRowContext(ctx, `

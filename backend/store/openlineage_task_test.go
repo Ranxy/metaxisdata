@@ -25,7 +25,8 @@ func TestTaskCountDelta(t *testing.T) {
 		{name: "new run with lineage", hasLineage: true, wantRuns: 1, wantLineageDelta: 1},
 		{name: "redelivered run keeps the count", existed: true},
 		{name: "redelivered run gains lineage", existed: true, hasLineage: true, wantLineageDelta: 1},
-		{name: "redelivered run loses lineage", existed: true, previousHasLin: true, wantLineageDelta: -1},
+		// Ingestion never clears the flag: a bare event keeps what START stated.
+		{name: "a redelivered run never loses lineage", existed: true, previousHasLin: true},
 		{name: "redelivered run keeps lineage", existed: true, previousHasLin: true, hasLineage: true},
 	}
 

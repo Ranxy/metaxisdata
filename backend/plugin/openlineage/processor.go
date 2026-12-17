@@ -134,11 +134,10 @@ func (p *Processor) BackfillOpenLineageJobLineage(ctx context.Context, limit int
 // lineage: producers such as Flink report inputs/outputs on START and send every
 // later state without them, so waiting for COMPLETE would lose what such a run
 // reported. A COMPLETE event with no datasets still passes through so a SQL facet
-// without datasets is warned about, and stores nothing. A delivery a finished
-// COMPLETE row refused never derives: persistedRun keeps the stored event type,
-// so a mismatch means the stored finish is the last word on what the run did.
-func (p *Processor) ProcessRunEvent(ctx context.Context, event *RunEvent, persistedRun *store.OpenLineageRunMessage) error {
-	if !derivesLineage(event, persistedRun) {
+// without datasets is warned about, and stores nothing. refused reports that a
+// finished COMPLETE row won the upsert; that delivery never derives.
+func (p *Processor) ProcessRunEvent(ctx context.Context, event *RunEvent, persistedRun *store.OpenLineageRunMessage, refused bool) error {
+	if !derivesLineage(event, refused) {
 		slog.Debug("skipping lineage derivation for an OpenLineage event that carries no lineage",
 			"eventType", event.EventType, "runId", event.Run.RunID)
 		return nil
@@ -207,8 +206,8 @@ func (p *Processor) recordLineageEdges(lineages []*store.ColumnLineage) {
 // event carrying datasets, or a COMPLETE event (which may still carry a SQL
 // facet to report), unless a finished run refused the delivery. A dataset-less
 // RUNNING, ABORT or FAIL has nothing to derive.
-func derivesLineage(event *RunEvent, persistedRun *store.OpenLineageRunMessage) bool {
-	if persistedRun != nil && persistedRun.EventType != event.EventType {
+func derivesLineage(event *RunEvent, refused bool) bool {
+	if refused {
 		return false
 	}
 	return event.EventType == "COMPLETE" || len(event.Inputs) > 0 || len(event.Outputs) > 0

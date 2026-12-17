@@ -820,6 +820,7 @@
     - [OpenLineageDatasetRunResource](#metaxisdata-v1-OpenLineageDatasetRunResource)
     - [OpenLineageFilterOption](#metaxisdata-v1-OpenLineageFilterOption)
     - [OpenLineageRun](#metaxisdata-v1-OpenLineageRun)
+    - [OpenLineageRunDataset](#metaxisdata-v1-OpenLineageRunDataset)
     - [OpenLineageTask](#metaxisdata-v1-OpenLineageTask)
     - [OpenLineageTaskDataset](#metaxisdata-v1-OpenLineageTaskDataset)
     - [RevokeAPIKeyRequest](#metaxisdata-v1-RevokeAPIKeyRequest)
@@ -15016,6 +15017,24 @@ first and the answer stays bounded.
 | raw_payload | [string](#string) |  | The OpenLineage event as JSON text, exactly as it was received and stored in the `raw_payload` JSONB column. |
 | airflow_dag_url | [string](#string) |  |  |
 | airflow_run_log_url | [string](#string) |  |  |
+| input_datasets | [OpenLineageRunDataset](#metaxisdata-v1-OpenLineageRunDataset) | repeated | The input and output datasets the run&#39;s stored references name, ordered by namespace and name. The raw payload holds only the latest event, which for producers such as Flink is a dataset-less terminal state, so the run detail reads these persisted references instead of reparsing the payload. |
+| output_datasets | [OpenLineageRunDataset](#metaxisdata-v1-OpenLineageRunDataset) | repeated |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-OpenLineageRunDataset"></a>
+
+### OpenLineageRunDataset
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| namespace | [string](#string) |  |  |
+| name | [string](#string) |  |  |
 
 
 

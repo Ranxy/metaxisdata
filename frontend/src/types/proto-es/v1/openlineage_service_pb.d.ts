@@ -202,6 +202,21 @@ export declare type OpenLineageRun = Message<"metaxisdata.v1.OpenLineageRun"> & 
    * @generated from field: string airflow_run_log_url = 27;
    */
   airflowRunLogUrl: string;
+
+  /**
+   * The input and output datasets the run's stored references name, ordered by
+   * namespace and name. The raw payload holds only the latest event, which for
+   * producers such as Flink is a dataset-less terminal state, so the run detail
+   * reads these persisted references instead of reparsing the payload.
+   *
+   * @generated from field: repeated metaxisdata.v1.OpenLineageRunDataset input_datasets = 28;
+   */
+  inputDatasets: OpenLineageRunDataset[];
+
+  /**
+   * @generated from field: repeated metaxisdata.v1.OpenLineageRunDataset output_datasets = 29;
+   */
+  outputDatasets: OpenLineageRunDataset[];
 };
 
 /**
@@ -209,6 +224,27 @@ export declare type OpenLineageRun = Message<"metaxisdata.v1.OpenLineageRun"> & 
  * Use `create(OpenLineageRunSchema)` to create a new message.
  */
 export declare const OpenLineageRunSchema: GenMessage<OpenLineageRun>;
+
+/**
+ * @generated from message metaxisdata.v1.OpenLineageRunDataset
+ */
+export declare type OpenLineageRunDataset = Message<"metaxisdata.v1.OpenLineageRunDataset"> & {
+  /**
+   * @generated from field: string namespace = 1;
+   */
+  namespace: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.OpenLineageRunDataset.
+ * Use `create(OpenLineageRunDatasetSchema)` to create a new message.
+ */
+export declare const OpenLineageRunDatasetSchema: GenMessage<OpenLineageRunDataset>;
 
 /**
  * @generated from message metaxisdata.v1.OpenLineageTask

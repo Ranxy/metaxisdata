@@ -341,7 +341,7 @@ func (h *OpenLineageHandler) handleIngestion(c echo.Context, keyMessage *store.O
 	}
 
 	processStarted := time.Now()
-	processErr := h.processor.ProcessRunEvent(c.Request().Context(), event, persistedRun)
+	processErr := h.processor.ProcessRunEvent(c.Request().Context(), event, persistedRun.Run, persistedRun.Refused)
 	h.metrics.ObserveOpenLineageProcessDuration(route, time.Since(processStarted))
 	if processErr != nil {
 		slog.Error("failed to process OpenLineage event", "runId", event.Run.RunID, "error", processErr)
@@ -475,7 +475,7 @@ func (h *OpenLineageHandler) processBatchEvents(c echo.Context, body []byte, key
 
 	// One transaction for the whole batch: a per-event transaction was the
 	// dominant cost of ingesting a batch.
-	persisted, err := h.store.UpsertOpenLineageRuns(ctx, runs)
+	upserts, err := h.store.UpsertOpenLineageRuns(ctx, runs)
 	if err != nil {
 		slog.Error("failed to persist batch events", "events", len(runs), "error", err)
 		h.metrics.AddOpenLineageIngestEvents(route, metrics.IngestResultRejected, metrics.IngestReasonPersist, len(events))
@@ -489,12 +489,10 @@ func (h *OpenLineageHandler) processBatchEvents(c echo.Context, body []byte, key
 			failed:   invalid + len(events),
 		})
 	}
-	runs = persisted
-
 	processed, failed := 0, 0
 	for i, event := range events {
 		processStarted := time.Now()
-		processErr := h.processor.ProcessRunEvent(ctx, event, runs[i])
+		processErr := h.processor.ProcessRunEvent(ctx, event, upserts[i].Run, upserts[i].Refused)
 		h.metrics.ObserveOpenLineageProcessDuration(route, time.Since(processStarted))
 		if processErr != nil {
 			slog.Error("failed to process batch event", "index", i, "runId", event.Run.RunID, "error", processErr)

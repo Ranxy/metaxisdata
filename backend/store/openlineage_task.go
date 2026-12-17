@@ -141,16 +141,16 @@ func lockOpenLineageTask(ctx context.Context, tx *sql.Tx, run *OpenLineageRunMes
 }
 
 // taskCountDelta reports how one ingested run changes its task's counters. A
-// redelivered run counts once, and its lineage flag only moves when it changed.
+// redelivered run counts once, and a run gains the lineage count the first time
+// it carries datasets. Ingestion never clears the flag: a bare event keeps what
+// START stated, and a dataset-bearing event always sets it, so the delta has no
+// subtraction.
 func taskCountDelta(existed, previousHasLineage, hasLineage bool) (runs, lineage int32) {
 	if !existed {
 		runs = 1
 	}
-	if hasLineage {
-		lineage++
-	}
-	if existed && previousHasLineage {
-		lineage--
+	if hasLineage && !previousHasLineage {
+		lineage = 1
 	}
 	return runs, lineage
 }
