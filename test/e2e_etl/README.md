@@ -1,8 +1,8 @@
-# e2e lineage fixture: MySQL → PostgreSQL → StarRocks / MSSQL / Doris / Hive / ClickHouse, plus a dbt branch
+# e2e lineage fixture: MySQL → PostgreSQL → StarRocks / MSSQL / Doris / Hive / ClickHouse, plus a dbt branch and a Flink CDC branch
 
 A reproducible, seven-engine ETL chain whose only purpose is to exercise
 Metaxisdata's table- and column-level lineage end to end, plus a terminal dbt
-branch on PostgreSQL:
+branch on PostgreSQL and an independent Flink CDC branch over MySQL:
 
 ```
                         Airflow (localhost:8080)
@@ -55,13 +55,22 @@ branch on PostgreSQL:
                                  │  └──────────────────────────────────────────────────────────┘
 ```
 
-The dbt branch is independent of the ten existing hops:
+The dbt branch is independent of the ten DataX hops:
 
 ```
   e2e_11 (dbt, artifact OpenLineage)
   PG e2e.e2e_ods ──▶ PG e2e.e2e_dbt
     2 staging views + 1 dim table + 1 incremental fact + 1 mart view
     dbt tests gate each build; the second build exercises the incremental path
+```
+
+The Flink CDC branch is independent of the eleven DataX/dbt hops:
+
+```
+  e2e_12 (Flink 2.2.0 session cluster, OpenLineage from openlineage-flink)
+  MySQL e2e_ods (8 tables) ──Flink CDC 3.7 YAML──▶ StarRocks e2e_flink (8 tables)
+  MySQL e2e_ods.customers ──Flink SQL mysql-cdc → JDBC──▶ PG e2e.e2e_flink.customers
+    both jobs are cancelled once the target row counts match MySQL (terminal ABORT)
 ```
 
 Row counts are deterministic (seed `20260407`): 300 customers, 100 products,
@@ -79,6 +88,9 @@ materialized views leave 3 rows in `ads_region_revenue`, 5 in `mv_customer_tier`
 The dbt branch reads the same landing rows and builds 300 `dim_customers`,
 2 000 `fct_orders` and 1 921 `mart_daily_sales` rows; its second build leaves the
 incremental fact at 2 000 rows and both dbt test suites pass.
+The Flink branch lands the eight MySQL `e2e_ods` tables into StarRocks
+`e2e_flink` with those same counts and copies the 300 customers into
+`e2e.e2e_flink.customers`.
 
 ## Layout
 
@@ -121,7 +133,10 @@ incremental fact at 2 000 rows and both dbt test suites pass.
 | `clickhouse/60_gap_fixtures.sql` | the two wildcard-transformer gap views (`* APPLY`, `* REPLACE`) and the dictionary the sync skips |
 | `datax/` | generated DataX job configs, one file per table and hop |
 | `dbt/` | dbt project for the PG branch: staging views, dim table, incremental fact, mart view, schema and singular tests, `profiles.yml`, pinned `requirements.txt` |
-| `dags/` | the eleven Airflow DAGs |
+| `flink/Dockerfile`, `flink/conf/config.yaml` | the Flink 2.2.0 + Flink CDC 3.7.0 + `openlineage-flink` 1.56.0 image and the session-cluster config (listener, detached tracking, checkpointing, parent-first class loading) |
+| `flink/pipelines/mysql_to_starrocks.yaml` | the Flink CDC YAML pipeline: MySQL `e2e_ods` (8 tables) → StarRocks `e2e_flink` |
+| `flink/sql/mysql_cdc_to_pg.sql`, `flink/pg/10_e2e_flink.sql` | the Flink SQL job (`mysql-cdc` → JDBC) and the PostgreSQL target it writes |
+| `dags/` | the twelve Airflow DAGs |
 | `tools/gen_mysql_seed.py`, `tools/gen_datax_jobs.py`, `tools/make_ol_key.py` | generators |
 | `tools/mssql_sqlcmd.sh` | runs T-SQL in the local MSSQL container, credential from the environment |
 | `tools/datax_lineage_mssql.py` | the DataX lineage plugin for `sqlserverreader` / `sqlserverwriter`, which the provider does not ship |
@@ -132,8 +147,9 @@ incremental fact at 2 000 rows and both dbt test suites pass.
 | `tools/hive_pg_export.sh` | writes the two PostgreSQL serving tables as CSV and copies them into the Hive container, where `LOAD DATA` reads them |
 | `tools/trigger_sync.py` | syncs instances, so the objects the chain just created are discovered and analysed |
 | `tools/trigger_manual_sql.py` | attaches the statements no view body can hold — the four MySQL/PostgreSQL/MSSQL DML ones, the three Hive ones and the four ClickHouse ones (two inserts, an `ALTER … UPDATE` and an `ALTER … DELETE`) — and lets their analysis run |
+| `tools/flink_cdc_e2e.py` | starts/stops the `e2e-flink` container and session cluster, writes its OpenLineage transport at start-up, submits the Flink jobs, waits for counts, cancels and verifies |
 | `verify_chain.sql` | lineage-chain verification queries (run against the metadata DB) |
-| `run_chain.sh` | triggers the eleven DAGs in order and waits for each (no cross-DAG dependencies exist, so firing them together can copy a half-loaded table; `e2e_11` is the terminal dbt branch) |
+| `run_chain.sh` | triggers the twelve DAGs in order and waits for each (no cross-DAG dependencies exist, so firing them together can copy a half-loaded table; `e2e_11` is the terminal dbt branch and `e2e_12` the terminal Flink branch) |
 
 ## Prerequisites
 
@@ -178,12 +194,22 @@ incremental fact at 2 000 rows and both dbt test suites pass.
   `pg_e2e` connection at task time (host, port, login, password and database), so
   `dbt/profiles.yml` carries no credential. Set `DBT_INDEX_URL` to a PyPI mirror
   when the default index is slow.
+- A Flink environment: `install.sh` builds the `metaxisdata-e2e-flink:3.7.0-2.2`
+  image from `flink/` (Flink 2.2.0, Flink CDC 3.7.0-2.2, `openlineage-flink`
+  1.56.0 and the SQL connectors). It is about 1.8 GB and the first build needs
+  access to Maven Central and an Apache Flink CDC mirror; later deploys reuse it
+  (`FLINK_REBUILD=1` rebuilds it, `FLINK_CDC_URL` overrides the mirror). The
+  branch runs one container, `e2e-flink`, with `--network host` and recreates it
+  on every run, so host port 8081 must be free and the MySQL, StarRocks and
+  PostgreSQL ports are reached at 127.0.0.1. The jobs send their OpenLineage
+  events to the same endpoint and API key as the dbt branch, read from the
+  Airflow `[openlineage] transport`.
 
 ## Run
 
 ```bash
 MSSQL_SA_PASSWORD=… CLICKHOUSE_PASSWORD=… ./install.sh --bootstrap   # MySQL fixture + PG/MSSQL/Doris/Hive/ClickHouse databases + DAGs + DataX jobs + dbt environment
-./run_chain.sh                                 # e2e_01 … e2e_11, waiting on each
+./run_chain.sh                                 # e2e_01 … e2e_12, waiting on each
 python3 tools/trigger_sync.py --email … --password …          # every instance: what the chain created
 python3 tools/trigger_manual_sql.py --email … --password …    # the attached statements
 ```
@@ -201,6 +227,15 @@ uv run airflow dags trigger e2e_01_mysql_to_pg   # wait for success, then e2e_02
 `e2e_01` landed, and runs last so it cannot delay a DataX hop. Its two dbt builds
 are `dbt_build` and `dbt_build_incremental`; both emit OpenLineage events to the
 same server the DataX hops use.
+
+`e2e_12_flink_cdc` is the terminal Flink branch: it only needs the MySQL
+`e2e_ods` tables (the seeded MySQL is its source of truth) and runs after the
+DataX hops. Its tasks start the Flink session cluster, recreate the StarRocks
+`e2e_flink` database and the PostgreSQL `e2e_flink.customers` table, submit the
+CDC pipeline and the SQL job, cancel each once the target counts match MySQL, and
+print both sides. `python3 tools/flink_cdc_e2e.py down` stops and removes the
+container, and `up`, `prepare`, `cdc`, `sql`, `verify` and `status` rerun one
+piece by hand with `FLINK_OPENLINEAGE_URL` and `FLINK_OPENLINEAGE_API_KEY` set.
 
 Each DAG ends in a `verify_counts` task that prints both sides of its hop, so the
 Airflow task log is itself the reconciliation evidence. Re-running is safe: the
@@ -233,7 +268,7 @@ text leaves the fingerprint — and the stored lineage — where it was. Drop an
 object whose answer you want to re-check (or drop the whole fixture schema and rerun the
 chain from an empty registry) before reading the sections below.
 
-It answers, in order: edges per hop (the dbt branch has its own `2b` row); the
+It answers, in order: edges per hop (the dbt and Flink branches have their own `2b` and `12b` rows); the
 downstream closure of `mysql e2e_ods.orders`, which now also reaches the dbt
 branch through the PostgreSQL landing tables; the upstream column provenance of a StarRocks column
 (the same query twice — once for the GUID the metadata registry knows, once for
@@ -246,6 +281,17 @@ ingested target columns that do not exist on the target table; phantom CTE
 sources; analyzer failures (section 7: four rows are expected — the two MSSQL
 shapes sections 19-20 document and the two ClickHouse wildcard transformers
 section 55 documents; the dbt views add none).
+
+Sections 64-67 are the Flink branch's: the two jobs as one `JOB` task each with
+their integration, processing type and runs — section 64 pins that a terminal
+bare `ABORT` neither splits a run into a second `UNSPECIFIED` task nor wipes the
+`START`'s datasets and lineage flag; section 65 pins that the Flink CDC YAML
+pipeline has no dataset lineage at all, because its connectors implement no
+FLIP-314 `LineageVertexProvider`; section 66 pins the Flink SQL job's two job
+edges and 13 same-name column edges per run (the MySQL side is an external
+dataset, the PostgreSQL side is `test-pg-1;e2e;e2e_flink;customers`); section 67
+pins the Flink-created StarRocks and PostgreSQL tables in the registry. Every
+"must be empty" query there is a gate.
 
 Sections 14-22 are the MSSQL hop's: how many edges each pair carries, that the
 positional copy maps same-name columns, that the edge into StarRocks starts at the
@@ -497,6 +543,59 @@ The branch is deliberately limited to PostgreSQL: `openlineage-dbt` supports
 Snapshot, seed, exposure, structured-log and dbt Core v2 OTel coverage belong to a
 later phase; the current fixture uses the default artifact mode.
 
+## The Flink CDC branch
+
+`e2e_12_flink_cdc` is an independent branch over the MySQL `e2e_ods` tables
+`install.sh --bootstrap` seeds; it does not touch the PostgreSQL, StarRocks
+`e2e_ods`/`e2e_ads`, MSSQL, Doris or Hive tables of the DataX hops. It runs two
+real streaming jobs on one Flink 2.2.0 session cluster (`e2e-flink`), with the
+OpenLineage events coming from the official `openlineage-flink` 1.56.0 job status
+listener:
+
+| Job | Tool | Input → output | Rows | OpenLineage result |
+| --- | --- | --- | --- | --- |
+| `e2e_flink_cdc_mysql_to_starrocks` | Flink CDC 3.7.0 YAML pipeline | MySQL `e2e_ods` (8 tables) → StarRocks `e2e_flink` (same names) | 300 / 100 / 2 000 / 4 407 / 1 823 / 89 / 12 / 12 | `START` with no inputs/outputs, then `ABORT`: no table lineage |
+| `e2e_flink_sql_mysql_cdc_to_pg` | Flink SQL (`mysql-cdc` → JDBC) | MySQL `e2e_ods.customers` → PG `e2e.e2e_flink.customers` | 300 | `START` with both datasets and 13-field schemas, then `ABORT`: table + 13 same-name column edges per run |
+
+Both jobs are submitted detached and cancelled once the target row counts match
+the MySQL source, so each run's terminal event is the bare `ABORT` (detached
+tracking maps `CANCELED` to `ABORT` and requires
+`openlineage.flink.enableDetachedJobTracking`). Checkpoint-driven `RUNNING`
+events are disabled because they carry no datasets; checkpoints still run every
+5s so StarRocks transaction stream loads commit. `openlineage-flink` states the
+`jobType` facet (`JOB` / `FLINK` / `STREAMING` or `BATCH`) on START only and
+sends every later state without it; the platform therefore derives the job type
+from the `processing_engine` run facet when the `jobType` facet is absent and
+keeps the START's integration, processing type, counts and lineage flag across a
+dataset-less event. Without either, a Flink run would split into a `JOB` START
+task and an `UNSPECIFIED` ABORT task and lose its lineage.
+
+Two upstream boundaries are recorded rather than worked around:
+
+| Boundary | What the run records |
+| --- | --- |
+| The Flink CDC YAML pipeline carries no dataset lineage | Flink 2.x feeds OpenLineage from FLIP-314, and a connector exposes datasets only by implementing `LineageVertexProvider`. Flink CDC 3.7's MySQL source and StarRocks sink do not (FLINK-39765 is open; `openlineage-flink` resolves identifiers only for `jdbc`, `kafka` and `kinesis`), so the CDC job's START has empty inputs/outputs and `processingType` falls back to `BATCH`. Its eight tables' row movement is verified by `verify_counts`; section 65 pins the empty lineage set |
+| The Flink SQL `mysql-cdc` source has no resolvable dataset identity | the connector has no OpenLineage identifier visitor, so the START names it with an empty namespace and the Flink catalog path `default_catalog.default_database.mysql_cdc_customers`; the resolver stores it as `external::default_catalog.default_database.mysql_cdc_customers`. The JDBC sink resolves through `postgres://127.0.0.1:5432` + `e2e.e2e_flink.customers` to `test-pg-1;e2e;e2e_flink;customers`. The event carries no `columnLineage` facet: the 13 same-name column edges are the platform's schema inference, and no edge reaches the MySQL `e2e_ods.customers` table. Section 66 pins the set |
+
+Engine facts that shape the fixture:
+
+| Fact | What it means here |
+| --- | --- |
+| Flink CDC 3.7.0-2.2 requires Flink 1.20 or 2.2, and its pipeline connectors are fat jars | the image installs the CDC distribution and the MySQL/StarRocks pipeline connectors, `flink-sql-connector-mysql-cdc`, the JDBC connectors and drivers, and `openlineage-flink` under `/opt/flink/lib`; `classloader.resolve-order: parent-first` keeps the StarRocks classes in one class loader. Without it the CDC composer's user-jar copy and the cluster copy clash across `EventRecordSerializationSchema` and `RecordSerializationSchema` |
+| The CDC pipeline routes by database/table patterns, with `<>` as the table placeholder | `tables: e2e_ods.customers, ...` names the source tables; `route: source-table: e2e_ods.\.*`, `sink-table: e2e_flink.<>`, `replace-symbol: <>` lands them in the dedicated `e2e_flink` database. The sink's `table.create.properties.replication_num: 1` fits the single-BE fixture, and `sink.buffer-flush.interval-ms: 1000` makes the counts visible while the job runs |
+| The Flink SQL JDBC sink sees a changelog from `mysql-cdc` | its table declares `PRIMARY KEY (customer_id) NOT ENFORCED`, so the PostgreSQL dialect upserts (`ON CONFLICT`); the source and sink DDL list the same 13 columns in the same order. `SET 'pipeline.name'` fixes the Flink job name the OpenLineage task is keyed by (`e2e_flink_sql_mysql_cdc_to_pg`; the CDC job's name is `pipeline.name` in the YAML) |
+| `openlineage-flink` reads its transport from `openlineage.yml`/`OPENLINEAGE_CONFIG` and Flink's `openlineage.*` config, not from `OPENLINEAGE__TRANSPORT__*` | `tools/flink_cdc_e2e.py up` writes `/opt/flink/conf/openlineage.yml` inside the container from `FLINK_OPENLINEAGE_URL` / `FLINK_OPENLINEAGE_API_KEY` (Airflow `[openlineage] transport`) and starts the cluster with `OPENLINEAGE_CONFIG`; non-secret settings (`openlineage.job.namespace=e2e-flink`, the listener class, detached tracking, checkpointing) live in `flink/conf/config.yaml` |
+| `sql-client.sh` exits 0 even when a statement fails | the tool checks its output for `[ERROR]`/`Could not execute SQL statement` and fails the task instead of waiting for a job that never appears |
+| Flink-created tables exist only after a schema sync | `trigger_sync.py` registers the StarRocks `e2e_flink` tables and the PostgreSQL `e2e_flink` schema; sections 66-67 read the resolved GUIDs and the registered columns, so the sync is part of the verification path as it is for every other hop |
+
+The Flink image is built by `install.sh` (`flink/` is its build context) and
+reused afterward; `FLINK_REBUILD=1` rebuilds it. `tools/flink_cdc_e2e.py` runs
+the branch by hand too: `up` (container and cluster), `prepare` (drop/create the
+StarRocks database and apply `flink/pg/10_e2e_flink.sql`), `cdc`, `sql`,
+`verify`, `status` and `down`. Each of `cdc` and `sql` resets its own target
+before loading, so re-running one subcommand proves its own run; a DAG rerun
+adds a new OpenLineage run per job, and the verification queries count per run.
+
 ## Deliberate complexity
 
 The transforms are not decoration — each construct is there to be either
@@ -519,4 +618,9 @@ feeds a target table and one that keeps its own storage, a refreshable materiali
 `* APPLY`/`* REPLACE` as reported gaps, and a dictionary the sync skips. The dbt
 branch adds a compiled model graph with view, table, incremental and mart
 materializations, producer-side column lineage from a compiled SELECT, two dbt
-test suites and a second build that exercises the incremental path.
+test suites and a second build that exercises the incremental path. The Flink
+branch adds a real Flink CDC YAML pipeline with schema routing and a Flink SQL
+`mysql-cdc` → JDBC job, both submitted detached to a session cluster and
+cancelled into the bare `ABORT` OpenLineage terminal event, plus the upstream
+lineage boundary that leaves the CDC pipeline without datasets and the MySQL
+source of the SQL job as an external dataset.
