@@ -86,7 +86,9 @@ type OpenLineageRunMessage struct {
 	// ingestion. It is a column so a list reads the link without the payload.
 	AirflowRunLogURL string
 	// Datasets are the references this run's payload carried. They are written
-	// with the run, in the same transaction, and replaced as a set.
+	// with the run, in the same transaction, and replaced as a set when the
+	// event names any dataset; an event that names none keeps the set the run
+	// already reported.
 	Datasets  []*OpenLineageRunDatasetMessage
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -177,14 +179,45 @@ func (s *Store) UpsertOpenLineageRuns(ctx context.Context, runs []*OpenLineageRu
 			}
 		}
 
+		// An event that names no dataset at all states nothing about what the run
+		// read or wrote: Flink reports its datasets on START and sends every later
+		// state without them, so letting a bare RUNNING, COMPLETE or ABORT replace
+		// the references would erase the only lineage the run reported. Keep the
+		// stored references, counts and lineage flag in that case. An event that
+		// names any dataset still replaces the set, so a redelivery that drops a
+		// dataset keeps dropping it.
+		keepDatasets := len(run.Datasets) == 0 && previous.Existed
+		if keepDatasets {
+			run.InputCount = previous.InputCount
+			run.OutputCount = previous.OutputCount
+			run.HasLineage = previous.HasLineage
+		}
+		if previous.Existed {
+			// A later state may omit the job facets that named the integration
+			// and processing mode (Flink states them on START only); the run
+			// keeps what it already stated instead of blanking them. The job
+			// type is inferred before the run is keyed, so this is about the
+			// descriptive columns only.
+			if run.Integration == "" {
+				run.Integration = previous.Integration
+			}
+			if run.ProcessingType == "" {
+				run.ProcessingType = previous.ProcessingType
+			}
+		}
+
 		runPersisted, err := upsertOpenLineageRunImpl(ctx, tx, run)
 		if err != nil {
 			return nil, err
 		}
-		if err := replaceOpenLineageRunDatasets(ctx, tx, runPersisted.ID, run.Datasets); err != nil {
-			return nil, err
+		if keepDatasets {
+			replacements = append(replacements, openLineageRunDatasetReplacement{Old: previousRefs, New: previousRefs})
+		} else {
+			if err := replaceOpenLineageRunDatasets(ctx, tx, runPersisted.ID, run.Datasets); err != nil {
+				return nil, err
+			}
+			replacements = append(replacements, openLineageRunDatasetReplacement{Old: previousRefs, New: run.Datasets})
 		}
-		replacements = append(replacements, openLineageRunDatasetReplacement{Old: previousRefs, New: run.Datasets})
 
 		updatedTask, err := s.applyOpenLineageRun(ctx, tx, task, runPersisted, previous.Existed, previous.HasLineage)
 		if err != nil {
@@ -258,10 +291,14 @@ func taskLockOrder(runs []*OpenLineageRunMessage) []int {
 
 // previousRun is the stored state of the run a delivery replaces.
 type previousRun struct {
-	ID         int64
-	Existed    bool
-	HasLineage bool
-	EventType  string
+	ID             int64
+	Existed        bool
+	HasLineage     bool
+	EventType      string
+	InputCount     int32
+	OutputCount    int32
+	Integration    string
+	ProcessingType string
 }
 
 // finished reports whether the stored run already reached its final state. A
@@ -277,10 +314,13 @@ func (p previousRun) finished() bool {
 func previousRunState(ctx context.Context, tx *sql.Tx, run *OpenLineageRunMessage) (previousRun, error) {
 	var previous previousRun
 	if err := tx.QueryRowContext(ctx, `
-		SELECT id, has_lineage, event_type
+		SELECT id, has_lineage, event_type, input_count, output_count, integration, processing_type
 		FROM openlineage_run
 		WHERE job_namespace = $1 AND job_name = $2 AND job_type = $3 AND run_id = $4
-	`, run.JobNamespace, run.JobName, run.JobType, run.RunID).Scan(&previous.ID, &previous.HasLineage, &previous.EventType); err != nil {
+	`, run.JobNamespace, run.JobName, run.JobType, run.RunID).Scan(
+		&previous.ID, &previous.HasLineage, &previous.EventType, &previous.InputCount, &previous.OutputCount,
+		&previous.Integration, &previous.ProcessingType,
+	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return previousRun{}, nil
 		}

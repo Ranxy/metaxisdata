@@ -208,10 +208,13 @@ type OpenLineageDatasetDetailMessage struct {
 	SchemaFields   []byte
 }
 
-// replaceOpenLineageRunDatasets rewrites one run's dataset references. The run
-// row is the run's latest known state, so its references are replaced as a set
-// rather than merged: a redelivery that drops a dataset has to drop it here too.
-// The per-dataset aggregate is folded in once the transaction's references are
+// replaceOpenLineageRunDatasets rewrites one run's dataset references. An event
+// that names datasets states the run's set as of that event, so its references
+// are replaced as a set rather than merged: a redelivery that drops a dataset
+// has to drop it here too. An event that names none never reaches this function
+// with its empty list as the answer — the caller keeps the references the run
+// already holds, because producers such as Flink report them only on START. The
+// per-dataset aggregate is folded in once the transaction's references are
 // written — see applyOpenLineageDatasetDeltas.
 func replaceOpenLineageRunDatasets(ctx context.Context, tx *sql.Tx, runPK int64, refs []*OpenLineageRunDatasetMessage) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM openlineage_run_dataset WHERE run_pk = $1`, runPK); err != nil {

@@ -612,8 +612,9 @@ func eventTimeForEvent(raw string) time.Time {
 // runMessageForEvent derives the row an event writes. Every run state is stored,
 // because a row is the run's latest known state: a job that is still running or
 // that failed stays visible instead of leaving no trace at all, and the
-// event-type filter has more than one answer to offer. Lineage itself is still
-// only derived from a COMPLETE event, which is where it is final.
+// event-type filter has more than one answer to offer. Lineage is derived from
+// any event that carries datasets, or a COMPLETE event: Flink reports its
+// inputs/outputs on START and sends every later state without them.
 func (*OpenLineageHandler) runMessageForEvent(event *openlineage.RunEvent) *store.OpenLineageRunMessage {
 	derived := openlineage.DeriveRunMetadata(event)
 
