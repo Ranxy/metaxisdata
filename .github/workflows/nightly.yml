@@ -75,6 +75,7 @@ jobs:
             timeout: 30
           - engine: clickhouse
             test: '^TestClickHouseConformanceRealServerIntegration$'
+            timeout: 30
           - engine: hive
             test: '^TestHiveConformanceRealServerIntegration$'
             timeout: 30
@@ -91,10 +92,12 @@ jobs:
     with:
       engine: ${{ matrix.engine }}
       test: ${{ matrix.test }}
-      # An engine row leaves package unset; the reusable workflow's default is
-      # the engine conformance package.
+      # A row leaves an optional key unset by omitting it; the matrix value is
+      # then empty, and an empty string passed to a typed input stops the leg
+      # from starting at all. Each optional input therefore falls back to the
+      # reusable workflow's default here.
       package: ${{ matrix.package || './backend/test/integration/engine' }}
-      timeout: ${{ matrix.timeout }}
+      timeout: ${{ matrix.timeout || 30 }}
       ref: ${{ inputs.ref || github.sha }}
 
   report:
