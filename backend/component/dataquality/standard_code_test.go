@@ -174,6 +174,7 @@ func TestStandardCodeSupportedMatrix(t *testing.T) {
 		storepb.Engine_STARROCKS,
 		storepb.Engine_DORIS,
 		storepb.Engine_CLICKHOUSE,
+		storepb.Engine_HIVE,
 	} {
 		ok, reason := Supported(engine, storepb.QualityRuleType_QUALITY_RULE_TYPE_STANDARD_CODE)
 		require.True(t, ok, "%s: %s", engine, reason)

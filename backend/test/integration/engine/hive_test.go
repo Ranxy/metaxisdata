@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
@@ -26,6 +27,67 @@ const (
 	hiveEventsDDL = `CREATE TABLE events (id INT, payload STRING) PARTITIONED BY (dt STRING) STORED AS PARQUET`
 	hiveViewDDL   = `CREATE VIEW user_order_view AS SELECT o.user_id AS user_id, u.name AS user_name, o.amount AS order_amount FROM orders o JOIN users u ON o.user_id = u.id`
 )
+
+// The data-quality fixture is one self-contained set of Hive tables in the
+// scenario's database, plus a second database for a cross-database reconciliation.
+// Every rule in assertHiveQuality reads dq_orders except the segment check, which
+// groups the map column of dq_segments so the map grouping and ORDER BY shape runs
+// on a real server.
+const (
+	hiveDQParentDDL = `CREATE TABLE dq_parent (id INT, code STRING) STORED AS PARQUET`
+	hiveDQCodesDDL  = `CREATE TABLE dq_codes (code STRING) STORED AS PARQUET`
+	hiveDQOrdersDDL = `CREATE TABLE dq_orders (
+  id INT,
+  user_id INT,
+  status STRING,
+  canonical_status STRING,
+  amount DECIMAL(10,2),
+  gross DECIMAL(10,2),
+  net DECIMAL(10,2),
+  email STRING,
+  sku STRING,
+  note STRING,
+  id_card STRING,
+  props MAP<STRING,STRING>,
+  created_at TIMESTAMP,
+  event_date DATE
+) STORED AS PARQUET`
+	hiveDQSegmentsDDL = `CREATE TABLE dq_segments (id INT, props MAP<STRING,STRING>) STORED AS PARQUET`
+
+	hiveDQRefTotalsDDL  = `CREATE TABLE dq_totals (amount DECIMAL(10,2)) STORED AS PARQUET`
+	hiveDQRefTotalsSeed = `INSERT INTO dq_totals VALUES (250.00)`
+)
+
+// hiveDQFixtureStatements creates and seeds the data-quality tables. The rows are
+// crafted so every rule has one unambiguous verdict and one failed-row sample:
+//
+//	row 2  note NULL, one NULL of five
+//	row 3  status void (not in the accepted sets), gross < net, sku 'x', invalid ID
+//	row 4  user_id 99 (no parent), amount 40
+//	row 5  amount 150 (outside 0-100)
+//
+// The timestamps are generated on insert so freshness passes without a clock
+// assumption. The map column gives each row a distinct segment.
+func hiveDQFixtureStatements() []string {
+	return []string{
+		hiveDQParentDDL,
+		`INSERT INTO dq_parent VALUES (1, 'one')`,
+		`INSERT INTO dq_parent VALUES (2, 'two')`,
+		hiveDQCodesDDL,
+		`INSERT INTO dq_codes VALUES ('paid')`,
+		`INSERT INTO dq_codes VALUES ('open')`,
+		hiveDQOrdersDDL,
+		`INSERT INTO dq_orders VALUES (1, 1, 'paid', 'paid', 10.00, 10.00, 9.00, 'alice@example.com', 'abc-1', 'ok', '11010519491231002X', map('tier','gold'), current_timestamp(), current_date())`,
+		`INSERT INTO dq_orders VALUES (2, 1, 'open', 'open', 20.00, 20.00, 18.00, 'bob@example.com', 'abc-2', NULL, '11010519491231002X', map('tier','silver'), current_timestamp(), current_date())`,
+		`INSERT INTO dq_orders VALUES (3, 2, 'void', 'open', 30.00, 30.00, 35.00, 'carol@example.com', 'x', 'dup', 'INVALID', map('tier','bronze'), current_timestamp(), current_date())`,
+		`INSERT INTO dq_orders VALUES (4, 99, 'paid', 'paid', 40.00, 40.00, 39.00, 'dave@example.com', 'abc-4', 'ok', '11010519491231002X', map('tier','platinum'), current_timestamp(), current_date())`,
+		`INSERT INTO dq_orders VALUES (5, 2, 'open', 'open', 150.00, 150.00, 149.00, 'erin@example.com', 'abc-5', 'ok', '11010519491231002X', map('tier','diamond'), current_timestamp(), current_date())`,
+		hiveDQSegmentsDDL,
+		`INSERT INTO dq_segments VALUES (1, map('tier','gold'))`,
+		`INSERT INTO dq_segments VALUES (2, map('tier','silver'))`,
+		`INSERT INTO dq_segments VALUES (3, map('tier','bronze'))`,
+	}
+}
 
 // TestHiveConformanceRealServerIntegration drives the metadata and lineage path for
 // Hive against a real HiveServer2. It does not call runEngineConformance: that
@@ -47,7 +109,20 @@ func TestHiveConformanceRealServerIntegration(t *testing.T) {
 	t.Cleanup(func() {
 		_ = source.DropDatabase(context.Background(), database)
 	})
-	require.NoError(t, source.ExecStatements(ctx, database, hiveUsersDDL, hiveOrdersDDL, hiveEventsDDL, hiveViewDDL))
+	statements := []string{hiveUsersDDL, hiveOrdersDDL, hiveEventsDDL, hiveViewDDL}
+	statements = append(statements, hiveDQFixtureStatements()...)
+	require.NoError(t, source.ExecStatements(ctx, database, statements...))
+
+	// The second Hive database holds the reference side of the cross-database
+	// reconciliation. It lives in the same instance, so the reference shares the
+	// target's read-only session and the check compiles to one statement.
+	refDatabase := database + "_ref"
+	_ = source.DropDatabase(ctx, refDatabase)
+	require.NoError(t, source.CreateDatabase(ctx, refDatabase))
+	t.Cleanup(func() {
+		_ = source.DropDatabase(context.Background(), refDatabase)
+	})
+	require.NoError(t, source.ExecStatements(ctx, refDatabase, hiveDQRefTotalsDDL, hiveDQRefTotalsSeed))
 
 	instance, err := metadataEnv.CreateEngineInstance(
 		ctx,
@@ -68,12 +143,26 @@ func TestHiveConformanceRealServerIntegration(t *testing.T) {
 
 	metadataEnv.EnsureDatabaseVisible(ctx, t, instance.GetName(), database)
 	metadataEnv.SyncDatabase(ctx, t, common.FormatDatabase(instanceID, database))
+	metadataEnv.EnsureDatabaseVisible(ctx, t, instance.GetName(), refDatabase)
+	metadataEnv.SyncDatabase(ctx, t, common.FormatDatabase(instanceID, refDatabase))
 
 	guidPrefix := instanceID + ";" + database
 	usersGUID := waitForMetaGUID(ctx, t, guidPrefix, storepb.MetaType_TABLE, "users")
 	ordersGUID := waitForMetaGUID(ctx, t, guidPrefix, storepb.MetaType_TABLE, "orders")
 	eventsGUID := waitForMetaGUID(ctx, t, guidPrefix, storepb.MetaType_TABLE, "events")
 	viewGUID := waitForMetaGUID(ctx, t, guidPrefix, storepb.MetaType_VIEW, "user_order_view")
+	dqOrdersGUID := waitForMetaGUID(ctx, t, guidPrefix, storepb.MetaType_TABLE, "dq_orders")
+	dqSegmentsGUID := waitForMetaGUID(ctx, t, guidPrefix, storepb.MetaType_TABLE, "dq_segments")
+	refTotalsGUID := waitForMetaGUID(ctx, t, instanceID+";"+refDatabase, storepb.MetaType_TABLE, "dq_totals")
+	run := &engineRun{
+		ctx:        ctx,
+		env:        metadataEnv,
+		source:     source,
+		fixture:    engineFixture{Engine: storepb.Engine_HIVE, instanceID: instanceID, database: database},
+		usersGUID:  usersGUID,
+		ordersGUID: ordersGUID,
+		viewGUID:   viewGUID,
+	}
 
 	// Hive has no schema level, so an object is addressed with an empty third
 	// segment, exactly as on the MySQL family. A three-segment GUID here would mean
@@ -154,6 +243,10 @@ func TestHiveConformanceRealServerIntegration(t *testing.T) {
 		require.NoError(t, err)
 		require.NotEmpty(t, lineages, "the view must carry edges once an analyzer exists")
 	})
+
+	t.Run("data quality rules execute against the engine", func(t *testing.T) {
+		assertHiveQuality(t, run, dqOrdersGUID, dqSegmentsGUID, refTotalsGUID, refDatabase)
+	})
 }
 
 // columnByName finds a column by name, reporting nil when the table does not have
@@ -165,4 +258,451 @@ func columnByName(columns []*v1pb.ColumnMetadata, name string) *v1pb.ColumnMetad
 		}
 	}
 	return nil
+}
+
+// assertHiveQuality drives a representative rule matrix against real Hive: every
+// rule type in the P1 matrix plus the save-time refusals the engine's SQL shape
+// requires. The fixture values and expected verdicts live beside each rule so a
+// failure names the count that moved, not just the rule type.
+func assertHiveQuality(t *testing.T, run *engineRun, ordersGUID, segmentsGUID, refTotalsGUID, refDatabase string) {
+	t.Helper()
+
+	database := run.fixture.database
+
+	// The first batch exercises the row and value rules on dq_orders.
+	rowCount := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_ROW_COUNT,
+		v1pb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_WARNING,
+		ordersGUID, qualityRowCountConfig(1))
+	nullPercent := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT,
+		v1pb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		ordersGUID, qualityNullPercentConfig("note"))
+	unique := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_UNIQUE,
+		v1pb.QualityDimension_QUALITY_DIMENSION_UNIQUENESS,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_WARNING,
+		ordersGUID, qualityUniqueConfig("id"))
+	acceptedFixed := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_ACCEPTED_VALUES,
+		v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		ordersGUID, qualityAcceptedValuesConfig("status", "paid", "open"))
+	acceptedField := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_ACCEPTED_VALUES,
+		v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		ordersGUID, hiveAcceptedValuesFieldConfig("status", "canonical_status"))
+	acceptedQuery := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_ACCEPTED_VALUES,
+		v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		ordersGUID, hiveAcceptedValuesQueryConfig("status", "SELECT code FROM "+database+".dq_codes", "code"))
+	rangeRule := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_RANGE,
+		v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		ordersGUID, hiveRangeConfig("amount", "0", "100"))
+	regexRule := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_REGEX,
+		v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_WARNING,
+		ordersGUID, qualityRegexConfig("email", "^(?=.*@)[a-z0-9.]+@[a-z0-9.]+$"))
+	stringLength := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_STRING_LENGTH,
+		v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		ordersGUID, hiveStringLengthConfig("sku", 3, 8))
+
+	first := runHiveQualityBatch(t, run,
+		rowCount, nullPercent, unique, acceptedFixed, acceptedField, acceptedQuery,
+		rangeRule, regexRule, stringLength)
+
+	assertHiveOutcome(t, "row_count", first[rowCount.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_PASS, 0, 5)
+	require.InDelta(t, 5.0, first[rowCount.GetName()].GetObservedValue(), 0.001)
+	assertHiveOutcome(t, "null_percent", first[nullPercent.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 5)
+	assertHiveOutcome(t, "unique", first[unique.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_PASS, 0, 5)
+	assertHiveOutcome(t, "accepted_values list", first[acceptedFixed.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 5)
+	assertHiveOutcome(t, "accepted_values field", first[acceptedField.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 5)
+	assertHiveOutcome(t, "accepted_values query", first[acceptedQuery.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 5)
+	assertHiveOutcome(t, "range", first[rangeRule.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 5)
+	assertHiveOutcome(t, "regex", first[regexRule.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_PASS, 0, 5)
+	assertHiveOutcome(t, "string_length", first[stringLength.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 5)
+	require.Contains(t, first[regexRule.GetName()].GetExecutedSql(), "NOT RLIKE")
+	require.Contains(t, first[acceptedField.GetName()].GetExecutedSql(), "LEFT JOIN (SELECT DISTINCT v.`canonical_status`")
+	require.Contains(t, first[acceptedQuery.GetName()].GetExecutedSql(), "SELECT DISTINCT v.`code`")
+
+	// The failed-row sample for a Hive target must not lead with an `id`: the Hive
+	// sync records no primary key or index, so the real target carries no locator.
+	nullSamples := first[nullPercent.GetName()].GetSamples()
+	require.Len(t, nullSamples, 1)
+	require.Equal(t, []string{"note"}, hiveFailureSampleColumns(nullSamples[0]))
+	require.NotContains(t, hiveFailureSampleColumns(nullSamples[0]), "id")
+	require.Len(t, nullSamples[0].GetColumns(), 1)
+	require.NotNil(t, nullSamples[0].GetColumns()[0].IsNull)
+	require.True(t, nullSamples[0].GetColumns()[0].GetIsNull())
+	rangeSamples := first[rangeRule.GetName()].GetSamples()
+	require.Len(t, rangeSamples, 1)
+	require.Equal(t, []string{"amount"}, hiveFailureSampleColumns(rangeSamples[0]))
+
+	// The second batch covers the relation rules, freshness, custom SQL,
+	// aggregates and a standard code.
+	referential := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_REFERENTIAL_INTEGRITY,
+		v1pb.QualityDimension_QUALITY_DIMENSION_CONSISTENCY,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		ordersGUID, hiveReferentialConfig("user_id", "dq_parent", "id"))
+	crossColumn := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_CROSS_COLUMN,
+		v1pb.QualityDimension_QUALITY_DIMENSION_CONSISTENCY,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		ordersGUID, hiveCrossColumnConfig("gross", "net",
+			v1pb.QualityComparisonOperator_QUALITY_COMPARISON_OPERATOR_GTE))
+	freshnessTimestamp := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_FRESHNESS,
+		v1pb.QualityDimension_QUALITY_DIMENSION_TIMELINESS,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		ordersGUID, hiveFreshnessConfig("created_at", 3600))
+	freshnessDate := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_FRESHNESS,
+		v1pb.QualityDimension_QUALITY_DIMENSION_TIMELINESS,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		ordersGUID, hiveFreshnessConfig("event_date", 86400))
+	customSQL := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_CUSTOM_SQL,
+		v1pb.QualityDimension_QUALITY_DIMENSION_ACCURACY,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		ordersGUID, hiveCustomSQLConfig("SELECT * FROM "+database+".dq_orders WHERE amount > 100 -- trailing comment"))
+	aggregateSum := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE,
+		v1pb.QualityDimension_QUALITY_DIMENSION_ACCURACY,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		ordersGUID, hiveAggregateConfig("amount",
+			v1pb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_SUM, nil, 0, 1000))
+	aggregateStddev := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE,
+		v1pb.QualityDimension_QUALITY_DIMENSION_ACCURACY,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		ordersGUID, hiveAggregateConfig("amount",
+			v1pb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_STDDEV, nil, 0, 1000))
+	aggregatePercentile := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE,
+		v1pb.QualityDimension_QUALITY_DIMENSION_ACCURACY,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		ordersGUID, hiveAggregateConfig("amount",
+			v1pb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_PERCENTILE, qualityPtr(50.0), 0, 1000))
+	standardCode := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_STANDARD_CODE,
+		v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		ordersGUID, hiveStandardCodeConfig("id_card"))
+
+	second := runHiveQualityBatch(t, run,
+		referential, crossColumn, freshnessTimestamp, freshnessDate, customSQL,
+		aggregateSum, aggregateStddev, aggregatePercentile, standardCode)
+
+	assertHiveOutcome(t, "referential_integrity", second[referential.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 5)
+	assertHiveOutcome(t, "cross_column", second[crossColumn.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 5)
+	assertHiveOutcome(t, "freshness timestamp", second[freshnessTimestamp.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_PASS, 0, 5)
+	require.Equal(t, v1pb.QualityObservedKind_QUALITY_OBSERVED_KIND_SECONDS,
+		second[freshnessTimestamp.GetName()].GetObservedKind())
+	assertHiveOutcome(t, "freshness date", second[freshnessDate.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_PASS, 0, 5)
+	require.Equal(t, v1pb.QualityObservedKind_QUALITY_OBSERVED_KIND_SECONDS,
+		second[freshnessDate.GetName()].GetObservedKind())
+	assertHiveOutcome(t, "custom SQL trailing comment", second[customSQL.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 0)
+	require.Contains(t, second[customSQL.GetName()].GetExecutedSql(), "-- trailing comment")
+	assertHiveOutcome(t, "aggregate SUM", second[aggregateSum.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_PASS, 0, 5)
+	require.InDelta(t, 250.0, second[aggregateSum.GetName()].GetObservedValue(), 0.001)
+	assertHiveOutcome(t, "aggregate STDDEV", second[aggregateStddev.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_PASS, 0, 5)
+	require.Greater(t, second[aggregateStddev.GetName()].GetObservedValue(), 0.0)
+	assertHiveOutcome(t, "aggregate PERCENTILE", second[aggregatePercentile.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_PASS, 0, 5)
+	require.Contains(t, second[aggregatePercentile.GetName()].GetExecutedSql(), "percentile_approx(")
+	assertHiveOutcome(t, "standard_code", second[standardCode.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 5)
+	standardSamples := second[standardCode.GetName()].GetSamples()
+	require.Len(t, standardSamples, 1)
+	require.Equal(t, []string{"id_card"}, hiveFailureSampleColumns(standardSamples[0]))
+	require.Contains(t, second[referential.GetName()].GetExecutedSql(), "LEFT JOIN")
+
+	// The third batch covers the metadata-only drift path and a cross-database
+	// reconciliation over the same instance's shared read-only session.
+	schemaDriftPass := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_SCHEMA_DRIFT,
+		v1pb.QualityDimension_QUALITY_DIMENSION_CONSISTENCY,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		ordersGUID, hiveSchemaDriftConfig("int"))
+	schemaDriftFail := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_SCHEMA_DRIFT,
+		v1pb.QualityDimension_QUALITY_DIMENSION_CONSISTENCY,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		ordersGUID, hiveSchemaDriftConfig("bigint"))
+	crossTable := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_CROSS_TABLE,
+		v1pb.QualityDimension_QUALITY_DIMENSION_CONSISTENCY,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		ordersGUID, hiveCrossTableConfig(refTotalsGUID))
+
+	third := runHiveQualityBatch(t, run, schemaDriftPass, schemaDriftFail, crossTable)
+
+	assertHiveOutcome(t, "schema drift matching", third[schemaDriftPass.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_PASS, 0, 1)
+	require.Empty(t, third[schemaDriftPass.GetName()].GetExecutedSql(),
+		"schema drift reads the registry, not the target database")
+	assertHiveOutcome(t, "schema drift type change", third[schemaDriftFail.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 1)
+
+	crossExecution := third[crossTable.GetName()]
+	require.NotNil(t, crossExecution)
+	require.Equalf(t, v1pb.QualityStatus_QUALITY_STATUS_PASS, crossExecution.GetOutcome(),
+		"cross-table outcome (sql=%q error=%q)", crossExecution.GetExecutedSql(), crossExecution.GetErrorMessage())
+	require.InDelta(t, 0.0, crossExecution.GetObservedValue(), 0.001)
+	require.Contains(t, crossExecution.GetExecutedSql(), database)
+	require.Contains(t, crossExecution.GetExecutedSql(), refDatabase)
+	require.Contains(t, crossExecution.GetExecutedSql(), "SELECT (SELECT SUM(`amount`)")
+	require.Empty(t, crossExecution.GetReferenceExecutedSql(),
+		"Hive shares one session for a same-instance reference in another database")
+
+	// The segment check needs two runs: the first records the baseline, then the
+	// Hive table loses one map segment and the second run reports it disappeared.
+	segmentRule := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_SEGMENT_CHECK,
+		v1pb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		segmentsGUID, hiveSegmentCheckConfig([]string{"props"}))
+	firstSegmentRuns := run.runQualityRules(t, segmentRule)
+	require.Len(t, firstSegmentRuns, 1)
+	segmentFirst := run.waitForQualityExecution(t, firstSegmentRuns[0].GetName())
+	require.Equalf(t, v1pb.QualityStatus_QUALITY_STATUS_NOT_EVALUATED, segmentFirst.GetOutcome(),
+		"first segment run records the baseline (sql=%q error=%q)", segmentFirst.GetExecutedSql(), segmentFirst.GetErrorMessage())
+	firstEvidence := segmentFirst.GetSegmentEvidence()
+	require.NotNil(t, firstEvidence)
+	require.Len(t, firstEvidence.GetObserved(), 3)
+	require.Zero(t, firstEvidence.GetBaselineRuns())
+	require.Contains(t, segmentFirst.GetExecutedSql(), "GROUP BY `props`")
+	require.Contains(t, segmentFirst.GetExecutedSql(), "ORDER BY segment_rows DESC, `props`")
+
+	require.NoError(t, run.source.Exec(run.ctx, database,
+		"INSERT OVERWRITE TABLE dq_segments SELECT id, props FROM dq_segments WHERE id <= 2"))
+
+	secondSegmentRuns := run.runQualityRules(t, segmentRule)
+	require.Len(t, secondSegmentRuns, 1)
+	segmentSecond := run.waitForQualityExecution(t, secondSegmentRuns[0].GetName())
+	require.Equalf(t, v1pb.QualityStatus_QUALITY_STATUS_FAIL, segmentSecond.GetOutcome(),
+		"second segment run sees the missing map segment (sql=%q error=%q)", segmentSecond.GetExecutedSql(), segmentSecond.GetErrorMessage())
+	require.Equal(t, int64(1), segmentSecond.GetFailedRows())
+	require.Equal(t, int64(3), segmentSecond.GetTotalRows())
+	secondEvidence := segmentSecond.GetSegmentEvidence()
+	require.NotNil(t, secondEvidence)
+	require.Equal(t, int32(1), secondEvidence.GetBaselineRuns())
+	require.Equal(t, int64(3), secondEvidence.GetExpectedCount())
+	require.Len(t, secondEvidence.GetDisappeared(), 1)
+
+	// The save-time refusals prove the engine-specific gates reach the real server.
+	assertHiveRuleRejected(t, run, "hive regex rejects Go/Python named group",
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_REGEX,
+		v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		ordersGUID, qualityRegexConfig("email", `(?P<x>a)`), "named groups")
+	assertHiveRuleRejected(t, run, "hive custom SQL rejects a leading comment before a parenthesis",
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_CUSTOM_SQL,
+		v1pb.QualityDimension_QUALITY_DIMENSION_ACCURACY,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		ordersGUID, hiveCustomSQLConfig("-- note\n(SELECT 1)"), "must not start with a parenthesis on Hive")
+	for _, test := range []struct {
+		label      string
+		percentile float64
+	}{{"0", 0}, {"100", 100}} {
+		assertHiveRuleRejected(t, run,
+			"hive aggregate rejects percentile "+test.label,
+			v1pb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE,
+			v1pb.QualityDimension_QUALITY_DIMENSION_ACCURACY,
+			v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+			ordersGUID, hiveAggregateConfig("amount",
+				v1pb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_PERCENTILE,
+				qualityPtr(test.percentile), 0, 1000),
+			"strictly between 0 and 100")
+	}
+	samplingConfig := qualityNullPercentConfig("note")
+	samplingConfig.Sampling = &v1pb.QualityRuleSampling{Method: &v1pb.QualityRuleSampling_Percent{Percent: 10}}
+	assertHiveRuleRejected(t, run, "hive rejects percentage sampling",
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT,
+		v1pb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_WARNING,
+		ordersGUID, samplingConfig, "cannot sample by percentage")
+}
+
+// runHiveQualityBatch runs the rules and waits for each execution, keyed by the
+// rule name the execution names.
+func runHiveQualityBatch(t *testing.T, run *engineRun, rules ...*v1pb.QualityRule) map[string]*v1pb.QualityExecution {
+	t.Helper()
+	executions := run.runQualityRules(t, rules...)
+	byRule := make(map[string]*v1pb.QualityExecution, len(executions))
+	for _, execution := range executions {
+		byRule[execution.GetRule()] = run.waitForQualityExecution(t, execution.GetName())
+	}
+	return byRule
+}
+
+func assertHiveOutcome(t *testing.T, label string, execution *v1pb.QualityExecution, wantOutcome v1pb.QualityStatus, wantFailed, wantTotal int64) {
+	t.Helper()
+	if execution == nil {
+		t.Fatalf("%s planned no execution", label)
+	}
+	require.Equalf(t, wantOutcome, execution.GetOutcome(),
+		"%s outcome (sql=%q error=%q)", label, execution.GetExecutedSql(), execution.GetErrorMessage())
+	require.Equalf(t, wantFailed, execution.GetFailedRows(), "%s failed rows", label)
+	require.Equalf(t, wantTotal, execution.GetTotalRows(), "%s total rows", label)
+}
+
+func assertHiveRuleRejected(t *testing.T, run *engineRun, title string, ruleType v1pb.QualityRuleType, dimension v1pb.QualityDimension, severity v1pb.QualitySeverity, guid string, config *v1pb.QualityRuleConfig, wantMessage string) {
+	t.Helper()
+	_, err := run.qualityClient().CreateQualityRule(run.ctx, engineAuthorizedRequest(run.env.AdminToken(), &v1pb.CreateQualityRuleRequest{
+		Parent: "workspaces/-",
+		Rule: &v1pb.QualityRule{
+			Title:       title,
+			Description: "rejected by the engine conformance scenario",
+			Dimension:   dimension,
+			RuleType:    ruleType,
+			Target:      &v1pb.QualityTarget{MetaGuid: guid, MetaType: v1pb.MetaType_TABLE},
+			Config:      config,
+			Severity:    severity,
+		},
+	}))
+	require.Errorf(t, err, "%s must be refused at save time", title)
+	require.Equalf(t, connect.CodeInvalidArgument, connect.CodeOf(err), "%s refusal code: %v", title, err)
+	require.Containsf(t, err.Error(), wantMessage, "%s refusal message", title)
+}
+
+func hiveFailureSampleColumns(sample *v1pb.FailureSample) []string {
+	names := make([]string, 0, len(sample.GetColumns()))
+	for _, cell := range sample.GetColumns() {
+		names = append(names, cell.GetColumn())
+	}
+	return names
+}
+
+func hiveAcceptedValuesFieldConfig(column, field string) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_AcceptedValues{
+		AcceptedValues: &v1pb.AcceptedValuesConfig{Column: column, Field: field},
+	}}
+}
+
+func hiveAcceptedValuesQueryConfig(column, sql, valueColumn string) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_AcceptedValues{
+		AcceptedValues: &v1pb.AcceptedValuesConfig{
+			Column: column,
+			Query:  &v1pb.AcceptedValuesQuery{Sql: sql, ValueColumn: valueColumn},
+		},
+	}}
+}
+
+func hiveRangeConfig(column, minValue, maxValue string) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_Range{
+		Range: &v1pb.RangeConfig{Column: column, Min: qualityPtr(minValue), Max: qualityPtr(maxValue)},
+	}}
+}
+
+func hiveStringLengthConfig(column string, minLen, maxLen int64) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_StringLength{
+		StringLength: &v1pb.StringLengthConfig{Column: column, MinLen: qualityPtr(minLen), MaxLen: qualityPtr(maxLen)},
+	}}
+}
+
+func hiveReferentialConfig(child, parent, parentColumn string) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_ReferentialIntegrity{
+		ReferentialIntegrity: &v1pb.ReferentialIntegrityConfig{
+			ChildColumn: child, ParentTable: parent, ParentColumn: parentColumn,
+		},
+	}}
+}
+
+func hiveCrossColumnConfig(left, right string, op v1pb.QualityComparisonOperator) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_CrossColumn{
+		CrossColumn: &v1pb.CrossColumnConfig{LeftColumn: left, RightColumn: right, Op: op},
+	}}
+}
+
+func hiveFreshnessConfig(column string, maxLag int32) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_Freshness{
+		Freshness: &v1pb.FreshnessConfig{TimestampColumn: column, MaxLagSeconds: maxLag},
+	}}
+}
+
+func hiveCustomSQLConfig(sql string) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_CustomSql{
+		CustomSql: &v1pb.CustomSQLConfig{Sql: sql},
+	}}
+}
+
+func hiveAggregateConfig(column string, function v1pb.QualityAggregateFunction, percentile *float64, minValue, maxValue float64) *v1pb.QualityRuleConfig {
+	aggregate := &v1pb.AggregateConfig{
+		Column: column, Function: function,
+		Min: qualityPtr(minValue), Max: qualityPtr(maxValue),
+	}
+	if percentile != nil {
+		aggregate.Percentile = percentile
+	}
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_Aggregate{Aggregate: aggregate}}
+}
+
+func hiveStandardCodeConfig(column string) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_StandardCode{
+		StandardCode: &v1pb.StandardCodeConfig{
+			Column:   column,
+			Standard: v1pb.QualityStandardCode_QUALITY_STANDARD_CODE_RESIDENT_ID_CARD,
+		},
+	}}
+}
+
+func hiveSchemaDriftConfig(expectedType string) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_SchemaDrift{
+		SchemaDrift: &v1pb.SchemaDriftConfig{
+			ExpectedColumns:   []*v1pb.SchemaDriftColumn{{Name: "id", Type: expectedType}},
+			CheckTypes:        qualityPtr(true),
+			AllowExtraColumns: true,
+		},
+	}}
+}
+
+func hiveSegmentCheckConfig(columns []string) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_SegmentCheck{
+		SegmentCheck: &v1pb.SegmentCheckConfig{
+			Columns: columns, BaselineRuns: 3, MinOccurrences: 1,
+		},
+	}}
+}
+
+func hiveCrossTableConfig(referenceGUID string) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_CrossTable{
+		CrossTable: &v1pb.CrossTableConfig{
+			Reference: &v1pb.CrossTableReference{
+				MetaGuid: referenceGUID, MetaType: v1pb.MetaType_TABLE,
+			},
+			LeftFunction:  v1pb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_SUM,
+			LeftColumn:    "amount",
+			RightFunction: v1pb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_SUM,
+			RightColumn:   "amount",
+			Tolerance:     qualityPtr(0.0),
+			FailThreshold: qualityPtr(0.0),
+		},
+	}}
 }

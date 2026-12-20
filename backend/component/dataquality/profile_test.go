@@ -472,7 +472,7 @@ func TestProfileTruncatedFlag(t *testing.T) {
 }
 
 // TestProfileSQLGoldens pins the complete aggregate and sample statements on the
-// four dialect families, plus the query bounds each one runs with.
+// dialect families, plus the query bounds each one runs with.
 func TestProfileSQLGoldens(t *testing.T) {
 	t.Parallel()
 
@@ -522,6 +522,16 @@ func TestProfileSQLGoldens(t *testing.T) {
 				"COUNT(`email`) AS c1_non_null, COUNT(DISTINCT `email`) AS c1_distinct, " +
 				"minOrNull(`email`) AS c1_min, maxOrNull(`email`) AS c1_max, " +
 				"minOrNull(lengthUTF8(`email`)) AS c1_min_len, maxOrNull(lengthUTF8(`email`)) AS c1_max_len " +
+				"FROM `shop`.`orders`",
+			sampleSQL: "SELECT `id`, `email` FROM `shop`.`orders` LIMIT 1000",
+		},
+		{
+			engine: storepb.Engine_HIVE,
+			aggregateSQL: "SELECT COUNT(*) AS total_rows, COUNT(`id`) AS c0_non_null, " +
+				"COUNT(DISTINCT `id`) AS c0_distinct, MIN(`id`) AS c0_min, MAX(`id`) AS c0_max, " +
+				"COUNT(`email`) AS c1_non_null, COUNT(DISTINCT `email`) AS c1_distinct, " +
+				"MIN(`email`) AS c1_min, MAX(`email`) AS c1_max, " +
+				"MIN(LENGTH(`email`)) AS c1_min_len, MAX(LENGTH(`email`)) AS c1_max_len " +
 				"FROM `shop`.`orders`",
 			sampleSQL: "SELECT `id`, `email` FROM `shop`.`orders` LIMIT 1000",
 		},
@@ -762,6 +772,17 @@ func TestProfileFactsFor(t *testing.T) {
 		{storepb.Engine_MSSQL, "datetimeoffset", profileFactDistinct | profileFactExtrema},
 		{storepb.Engine_MSSQL, "bit", profileFactDistinct},
 		{storepb.Engine_MSSQL, "hierarchyid", profileFactDistinct | profileFactExtrema},
+		{storepb.Engine_HIVE, "string", profileFactDistinct | profileFactExtrema | profileFactLength},
+		{storepb.Engine_HIVE, "varchar(10)", profileFactDistinct | profileFactExtrema | profileFactLength},
+		{storepb.Engine_HIVE, "char(3)", profileFactDistinct | profileFactExtrema | profileFactLength},
+		{storepb.Engine_HIVE, "decimal(10,2)", profileFactDistinct | profileFactExtrema},
+		{storepb.Engine_HIVE, "binary", profileFactDistinct | profileFactExtrema | profileFactLength},
+		{storepb.Engine_HIVE, "array<int>", profileFactDistinct | profileFactExtrema},
+		{storepb.Engine_HIVE, "struct<a:int,b:string>", profileFactDistinct | profileFactExtrema},
+		// Hive refuses MIN/MAX on a map, so only the distinct count is asked.
+		{storepb.Engine_HIVE, "map<string,string>", profileFactDistinct},
+		{storepb.Engine_HIVE, "array<map<string,string>>", profileFactDistinct},
+		{storepb.Engine_HIVE, "interval_year_month", 0},
 	}
 	for _, test := range tests {
 		t.Run(test.engine.String()+"/"+test.columnType, func(t *testing.T) {

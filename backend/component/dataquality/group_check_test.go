@@ -40,6 +40,7 @@ func TestGroupCheckSQLGoldens(t *testing.T) {
 		mysqlSQL string
 		pgSQL    string
 		mssqlSQL string
+		hiveSQL  string
 		wantArgs map[storepb.Engine][]any
 	}{
 		{
@@ -51,10 +52,13 @@ func TestGroupCheckSQLGoldens(t *testing.T) {
 				`AS failed_groups FROM (SELECT "status", COUNT(*) AS cnt FROM "public"."orders" GROUP BY "status") dq`,
 			mssqlSQL: "SELECT COUNT(*) AS total_groups, SUM(CASE WHEN cnt < @p1 OR cnt > @p2 THEN 1 ELSE 0 END) " +
 				"AS failed_groups FROM (SELECT [status], COUNT(*) AS cnt FROM [public].[orders] GROUP BY [status]) dq",
+			hiveSQL: "SELECT COUNT(*) AS total_groups, SUM(CASE WHEN cnt < 1 OR cnt > 10 THEN 1 ELSE 0 END) " +
+				"AS failed_groups FROM (SELECT `status`, COUNT(*) AS cnt FROM `shop`.`orders` GROUP BY `status`) dq",
 			wantArgs: map[storepb.Engine][]any{
 				storepb.Engine_MYSQL:    {int64(1), int64(10)},
 				storepb.Engine_POSTGRES: {int64(1), int64(10)},
 				storepb.Engine_MSSQL:    {int64(1), int64(10)},
+				storepb.Engine_HIVE:     nil,
 			},
 		},
 		{
@@ -65,10 +69,13 @@ func TestGroupCheckSQLGoldens(t *testing.T) {
 				`FROM (SELECT "status", COUNT(*) AS cnt FROM "public"."orders" GROUP BY "status") dq`,
 			mssqlSQL: "SELECT COUNT(*) AS total_groups, SUM(CASE WHEN cnt < @p1 THEN 1 ELSE 0 END) AS failed_groups " +
 				"FROM (SELECT [status], COUNT(*) AS cnt FROM [public].[orders] GROUP BY [status]) dq",
+			hiveSQL: "SELECT COUNT(*) AS total_groups, SUM(CASE WHEN cnt < 3 THEN 1 ELSE 0 END) AS failed_groups " +
+				"FROM (SELECT `status`, COUNT(*) AS cnt FROM `shop`.`orders` GROUP BY `status`) dq",
 			wantArgs: map[storepb.Engine][]any{
 				storepb.Engine_MYSQL:    {int64(3)},
 				storepb.Engine_POSTGRES: {int64(3)},
 				storepb.Engine_MSSQL:    {int64(3)},
+				storepb.Engine_HIVE:     nil,
 			},
 		},
 		{
@@ -79,10 +86,13 @@ func TestGroupCheckSQLGoldens(t *testing.T) {
 				`FROM (SELECT "status", COUNT(*) AS cnt FROM "public"."orders" GROUP BY "status") dq`,
 			mssqlSQL: "SELECT COUNT(*) AS total_groups, SUM(CASE WHEN cnt > @p1 THEN 1 ELSE 0 END) AS failed_groups " +
 				"FROM (SELECT [status], COUNT(*) AS cnt FROM [public].[orders] GROUP BY [status]) dq",
+			hiveSQL: "SELECT COUNT(*) AS total_groups, SUM(CASE WHEN cnt > 100 THEN 1 ELSE 0 END) AS failed_groups " +
+				"FROM (SELECT `status`, COUNT(*) AS cnt FROM `shop`.`orders` GROUP BY `status`) dq",
 			wantArgs: map[storepb.Engine][]any{
 				storepb.Engine_MYSQL:    {int64(100)},
 				storepb.Engine_POSTGRES: {int64(100)},
 				storepb.Engine_MSSQL:    {int64(100)},
+				storepb.Engine_HIVE:     nil,
 			},
 		},
 		{
@@ -97,10 +107,14 @@ func TestGroupCheckSQLGoldens(t *testing.T) {
 			mssqlSQL: "SELECT COUNT(*) AS total_groups, SUM(CASE WHEN cnt < @p1 OR cnt > @p2 THEN 1 ELSE 0 END) " +
 				"AS failed_groups FROM (SELECT [amount], [status], COUNT(*) AS cnt FROM [public].[orders] " +
 				"GROUP BY [amount], [status]) dq",
+			hiveSQL: "SELECT COUNT(*) AS total_groups, SUM(CASE WHEN cnt < 1 OR cnt > 5 THEN 1 ELSE 0 END) " +
+				"AS failed_groups FROM (SELECT `amount`, `status`, COUNT(*) AS cnt FROM `shop`.`orders` " +
+				"GROUP BY `amount`, `status`) dq",
 			wantArgs: map[storepb.Engine][]any{
 				storepb.Engine_MYSQL:    {int64(1), int64(5)},
 				storepb.Engine_POSTGRES: {int64(1), int64(5)},
 				storepb.Engine_MSSQL:    {int64(1), int64(5)},
+				storepb.Engine_HIVE:     nil,
 			},
 		},
 		{
@@ -116,6 +130,9 @@ func TestGroupCheckSQLGoldens(t *testing.T) {
 			mssqlSQL: "SELECT COUNT(*) AS total_groups, SUM(CASE WHEN cnt < @p2 OR cnt > @p3 THEN 1 ELSE 0 END) " +
 				"AS failed_groups FROM (SELECT [status], COUNT(*) AS cnt FROM [public].[orders] " +
 				"WHERE [status] = @p1 GROUP BY [status]) dq",
+			hiveSQL: "SELECT COUNT(*) AS total_groups, SUM(CASE WHEN cnt < 1 OR cnt > 10 THEN 1 ELSE 0 END) " +
+				"AS failed_groups FROM (SELECT `status`, COUNT(*) AS cnt FROM `shop`.`orders` " +
+				"WHERE `status` = 'paid' GROUP BY `status`) dq",
 			wantArgs: map[storepb.Engine][]any{
 				// A positional dialect binds in text order: the bounds precede the
 				// filter's WHERE clause in the statement.
@@ -124,14 +141,17 @@ func TestGroupCheckSQLGoldens(t *testing.T) {
 				// after it, so the argument slice stays filter-first.
 				storepb.Engine_POSTGRES: {"paid", int64(1), int64(10)},
 				storepb.Engine_MSSQL:    {"paid", int64(1), int64(10)},
+				// Hive writes every value into the statement and collects none.
+				storepb.Engine_HIVE: nil,
 			},
 		},
 	}
 	for _, test := range tests {
 		// The MySQL family (MySQL, StarRocks) shares one rendering, so the matrix
-		// runs the three dialect families.
+		// runs one representative per dialect family; Hive has its own literal
+		// rendering and argument list.
 		for _, engine := range []storepb.Engine{
-			storepb.Engine_MYSQL, storepb.Engine_POSTGRES, storepb.Engine_MSSQL,
+			storepb.Engine_MYSQL, storepb.Engine_POSTGRES, storepb.Engine_MSSQL, storepb.Engine_HIVE,
 		} {
 			t.Run(test.name+"/"+engine.String(), func(t *testing.T) {
 				t.Parallel()
@@ -151,6 +171,8 @@ func TestGroupCheckSQLGoldens(t *testing.T) {
 					wantSQL = test.pgSQL
 				case storepb.Engine_MSSQL:
 					wantSQL = test.mssqlSQL
+				case storepb.Engine_HIVE:
+					wantSQL = test.hiveSQL
 				default:
 					// The MySQL family shares one rendering.
 				}
@@ -175,27 +197,37 @@ func TestGroupCheckSampleSQL(t *testing.T) {
 		{Column: "status", Op: FilterEQ, Values: []string{"paid"}},
 	}}
 	tests := []struct {
-		engine  storepb.Engine
-		wantSQL string
+		engine   storepb.Engine
+		wantSQL  string
+		wantArgs []any
 	}{
 		{
-			engine: storepb.Engine_MYSQL,
+			engine:   storepb.Engine_MYSQL,
+			wantArgs: []any{"paid", int64(1), int64(10)},
 			wantSQL: "SELECT `status`, group_rows FROM (SELECT `status`, COUNT(*) AS group_rows " +
 				"FROM `shop`.`orders` WHERE `status` = ? GROUP BY `status`) dq " +
 				"WHERE group_rows < ? OR group_rows > ? ORDER BY group_rows DESC, `status` LIMIT 20",
 		},
 		{
-			engine: storepb.Engine_POSTGRES,
+			engine:   storepb.Engine_POSTGRES,
+			wantArgs: []any{"paid", int64(1), int64(10)},
 			wantSQL: `SELECT "status", group_rows FROM (SELECT "status", COUNT(*) AS group_rows ` +
 				`FROM "public"."orders" WHERE "status" = $1 GROUP BY "status") dq ` +
 				`WHERE group_rows < $2 OR group_rows > $3 ORDER BY group_rows DESC, "status" LIMIT 20`,
 		},
 		{
-			engine: storepb.Engine_MSSQL,
+			engine:   storepb.Engine_MSSQL,
+			wantArgs: []any{"paid", int64(1), int64(10)},
 			wantSQL: "SELECT [status], group_rows FROM (SELECT [status], COUNT(*) AS group_rows " +
 				"FROM [public].[orders] WHERE [status] = @p1 GROUP BY [status]) dq " +
 				"WHERE group_rows < @p2 OR group_rows > @p3 ORDER BY group_rows DESC, [status] " +
 				"OFFSET 0 ROWS FETCH NEXT 20 ROWS ONLY",
+		},
+		{
+			engine: storepb.Engine_HIVE,
+			wantSQL: "SELECT `status`, group_rows FROM (SELECT `status`, COUNT(*) AS group_rows " +
+				"FROM `shop`.`orders` WHERE `status` = 'paid' GROUP BY `status`) dq " +
+				"WHERE group_rows < 1 OR group_rows > 10 ORDER BY group_rows DESC, `status` LIMIT 20",
 		},
 	}
 	for _, test := range tests {
@@ -212,7 +244,7 @@ func TestGroupCheckSampleSQL(t *testing.T) {
 			}, 20)
 			require.NoError(t, err)
 			require.Equal(t, test.wantSQL, sample.SQL)
-			require.Equal(t, []any{"paid", int64(1), int64(10)}, sample.Args)
+			require.Equal(t, test.wantArgs, sample.Args)
 			require.Equal(t, []string{"status", "group_rows"}, sample.Columns)
 			require.Equal(t, QuerySample, sample.Kind)
 		})

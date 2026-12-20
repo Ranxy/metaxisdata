@@ -21,7 +21,8 @@ const crossReferenceGUID = "instances/ins1;shop;;customers"
 // crossReferenceTarget builds the reference relation one test reads. The instance
 // and database are parameters because the connection-sharing decision turns on
 // them: the same database shares the target's statement on every engine, another
-// database shares it only on the MySQL family, and another instance never does.
+// database shares it on the MySQL family and Hive, and another instance never
+// does.
 func crossReferenceTarget(engine storepb.Engine, instance, database string) ResolvedTarget {
 	schema := ""
 	if engine == storepb.Engine_POSTGRES || engine == storepb.Engine_MSSQL {
@@ -114,6 +115,7 @@ func TestCrossTableSQLGoldens(t *testing.T) {
 		mysqlSQL string
 		pgSQL    string
 		mssqlSQL string
+		hiveSQL  string
 		wantArgs []any
 	}{
 		{
@@ -127,6 +129,8 @@ func TestCrossTableSQLGoldens(t *testing.T) {
 				`(SELECT COUNT(*) FROM "public"."customers") AS right_value`,
 			mssqlSQL: "SELECT (SELECT COUNT(*) FROM [public].[orders]) AS left_value, " +
 				"(SELECT COUNT(*) FROM [public].[customers]) AS right_value",
+			hiveSQL: "SELECT (SELECT COUNT(*) FROM `shop`.`orders`) AS left_value, " +
+				"(SELECT COUNT(*) FROM `shop`.`customers`) AS right_value",
 		},
 		{
 			name: "sum both sides",
@@ -139,6 +143,8 @@ func TestCrossTableSQLGoldens(t *testing.T) {
 				`(SELECT SUM("total") FROM "public"."customers") AS right_value`,
 			mssqlSQL: "SELECT (SELECT SUM([amount]) FROM [public].[orders]) AS left_value, " +
 				"(SELECT SUM([total]) FROM [public].[customers]) AS right_value",
+			hiveSQL: "SELECT (SELECT SUM(`amount`) FROM `shop`.`orders`) AS left_value, " +
+				"(SELECT SUM(`total`) FROM `shop`.`customers`) AS right_value",
 		},
 		{
 			name: "filter applies to the target side only",
@@ -152,14 +158,17 @@ func TestCrossTableSQLGoldens(t *testing.T) {
 				`(SELECT AVG("total") FROM "public"."customers") AS right_value`,
 			mssqlSQL: "SELECT (SELECT COUNT(*) FROM [public].[orders] WHERE [status] = @p1) AS left_value, " +
 				"(SELECT AVG([total]) FROM [public].[customers]) AS right_value",
+			hiveSQL: "SELECT (SELECT COUNT(*) FROM `shop`.`orders` WHERE `status` = 'paid') AS left_value, " +
+				"(SELECT AVG(`total`) FROM `shop`.`customers`) AS right_value",
 			wantArgs: []any{"paid"},
 		},
 	}
 	for _, test := range tests {
 		// The MySQL family (MySQL, StarRocks) shares one rendering, so the matrix
-		// runs the three dialect families.
+		// runs one representative per dialect family; Hive writes its values into
+		// the statement and collects no arguments.
 		for _, engine := range []storepb.Engine{
-			storepb.Engine_MYSQL, storepb.Engine_POSTGRES, storepb.Engine_MSSQL,
+			storepb.Engine_MYSQL, storepb.Engine_POSTGRES, storepb.Engine_MSSQL, storepb.Engine_HIVE,
 		} {
 			t.Run(test.name+"/"+engine.String(), func(t *testing.T) {
 				t.Parallel()
@@ -173,11 +182,17 @@ func TestCrossTableSQLGoldens(t *testing.T) {
 					wantSQL = test.pgSQL
 				case storepb.Engine_MSSQL:
 					wantSQL = test.mssqlSQL
+				case storepb.Engine_HIVE:
+					wantSQL = test.hiveSQL
 				default:
 					// The MySQL family shares one rendering.
 				}
 				require.Equal(t, wantSQL, query.SQL)
-				require.Equal(t, test.wantArgs, query.Args)
+				if engine == storepb.Engine_HIVE {
+					require.Empty(t, query.Args, "Hive has no bind variables")
+				} else {
+					require.Equal(t, test.wantArgs, query.Args)
+				}
 				require.Equal(t, []string{"left_value", "right_value"}, query.Columns)
 				require.Equal(t, QueryAggregate, query.Kind)
 			})
@@ -233,6 +248,13 @@ func TestCrossTableReferenceFilter(t *testing.T) {
 			wantSQL: "SELECT (SELECT COUNT(*) FROM [public].[orders] WHERE [status] = @p1) AS left_value, " +
 				"(SELECT COUNT(*) FROM [public].[customers] WHERE [status] = @p2) AS right_value",
 			wantArgs: []any{"paid", "active"},
+		},
+		{
+			name:   "hive inlines both filters",
+			engine: storepb.Engine_HIVE,
+			wantSQL: "SELECT (SELECT COUNT(*) FROM `shop`.`orders` WHERE `status` = 'paid') AS left_value, " +
+				"(SELECT COUNT(*) FROM `shop`.`customers` WHERE `status` = 'active') AS right_value",
+			wantArgs: []any{},
 		},
 		{
 			name:   "postgres numbered args continue past the rule and contract filters",
@@ -318,6 +340,7 @@ func TestReferenceSharesConnection(t *testing.T) {
 
 	mysqlTarget := compileTestTarget(storepb.Engine_MYSQL)
 	pgTarget := compileTestTarget(storepb.Engine_POSTGRES)
+	hiveTarget := compileTestTarget(storepb.Engine_HIVE)
 
 	require.True(t, ReferenceSharesConnection(mysqlTarget,
 		crossReferenceTarget(storepb.Engine_MYSQL, "instances/ins1", "shop")))
@@ -331,10 +354,18 @@ func TestReferenceSharesConnection(t *testing.T) {
 		crossReferenceTarget(storepb.Engine_POSTGRES, "instances/ins1", "warehouse")),
 		"PostgreSQL selects the database on the connection")
 
+	require.True(t, ReferenceSharesConnection(hiveTarget,
+		crossReferenceTarget(storepb.Engine_HIVE, "instances/ins1", "shop")))
+	require.True(t, ReferenceSharesConnection(hiveTarget,
+		crossReferenceTarget(storepb.Engine_HIVE, "instances/ins1", "warehouse")),
+		"Hive qualifies the database in the table name")
+
 	require.False(t, ReferenceSharesConnection(mysqlTarget,
 		crossReferenceTarget(storepb.Engine_MYSQL, "instances/ins2", "shop")))
 	require.False(t, ReferenceSharesConnection(pgTarget,
 		crossReferenceTarget(storepb.Engine_POSTGRES, "instances/ins2", "shop")))
+	require.False(t, ReferenceSharesConnection(hiveTarget,
+		crossReferenceTarget(storepb.Engine_HIVE, "instances/ins2", "shop")))
 }
 
 // TestCompileCrossTableReferenceRefusals pins the compile-time refusals that need
