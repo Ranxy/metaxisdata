@@ -3,6 +3,13 @@
 
 ## Table of Contents
 
+- [store/agent_im.proto](#store_agent_im-proto)
+    - [QualityAgentRoomMention](#metaxisdata-store-QualityAgentRoomMention)
+    - [QualityAgentRoomMentionList](#metaxisdata-store-QualityAgentRoomMentionList)
+  
+    - [QualityAgentConversationKind](#metaxisdata-store-QualityAgentConversationKind)
+    - [QualityAgentRoomSenderKind](#metaxisdata-store-QualityAgentRoomSenderKind)
+  
 - [store/audit_log.proto](#store_audit_log-proto)
     - [AuditLog](#metaxisdata-store-AuditLog)
     - [AuditLogStatus](#metaxisdata-store-AuditLogStatus)
@@ -289,6 +296,91 @@
     - [PrincipalType](#metaxisdata-store-PrincipalType)
   
 - [Scalar Value Types](#scalar-value-types)
+
+
+
+<a name="store_agent_im-proto"></a>
+<p align="right"><a href="#top">Top</a></p>
+
+## store/agent_im.proto
+
+
+
+<a name="metaxisdata-store-QualityAgentRoomMention"></a>
+
+### QualityAgentRoomMention
+QualityAgentRoomMention is one @mention parsed from an inbound message. It keeps
+the platform key (&#34;@_user_1&#34;), the mentioned identity and the mentioned type
+(&#34;bot&#34; or &#34;user&#34;) so a wake decision can be made without re-parsing content.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| key | [string](#string) |  |  |
+| open_id | [string](#string) |  |  |
+| name | [string](#string) |  |  |
+| mentioned_type | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-store-QualityAgentRoomMentionList"></a>
+
+### QualityAgentRoomMentionList
+QualityAgentRoomMentionList is the JSONB payload of
+quality_agent_room_message.mentions.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| mentions | [QualityAgentRoomMention](#metaxisdata-store-QualityAgentRoomMention) | repeated |  |
+
+
+
+
+
+ 
+
+
+<a name="metaxisdata-store-QualityAgentConversationKind"></a>
+
+### QualityAgentConversationKind
+QualityAgentConversationKind is the kind of a quality-agent conversation (room).
+OWNER_DM is the agent&#39;s single front-office conversation with its owner; GROUP
+is one bound external group chat.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_CONVERSATION_KIND_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_CONVERSATION_KIND_OWNER_DM | 1 |  |
+| QUALITY_AGENT_CONVERSATION_KIND_GROUP | 2 |  |
+
+
+
+<a name="metaxisdata-store-QualityAgentRoomSenderKind"></a>
+
+### QualityAgentRoomSenderKind
+QualityAgentRoomSenderKind says who authored a room message. Guests and external
+users have no product principal; AGENT is the agent itself. SYSTEM rows are
+room lifecycle notes and never wake an agent.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_ROOM_SENDER_KIND_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_ROOM_SENDER_KIND_USER | 1 |  |
+| QUALITY_AGENT_ROOM_SENDER_KIND_AGENT | 2 |  |
+| QUALITY_AGENT_ROOM_SENDER_KIND_SYSTEM | 3 |  |
+| QUALITY_AGENT_ROOM_SENDER_KIND_GUEST | 4 |  |
+| QUALITY_AGENT_ROOM_SENDER_KIND_EXTERNAL | 5 |  |
+
+
+ 
+
+ 
+
+ 
 
 
 
@@ -1033,6 +1125,8 @@ QualityAgentMessage is one append-only transcript entry of a session.
 | intent | [QualityAgentMessageIntent](#metaxisdata-store-QualityAgentMessageIntent) |  |  |
 | audience | [QualityAgentMessageAudience](#metaxisdata-store-QualityAgentMessageAudience) |  |  |
 | reply_to | [string](#string) |  | The ask or request this message answers, as a resource id. |
+| room_message_id | [int64](#int64) |  | The room message this context row was derived from, when the generator arrived from a conversation; zero for internal runner/model rows. |
+| sender_external_id | [string](#string) |  | The external platform sender identifier (open_id) for a guest/external row; empty when the sender has a principal. |
 
 
 
@@ -1097,6 +1191,7 @@ QualityAgentSession is one target&#39;s durable agent conversation and wake sche
 | activity_detail | [string](#string) |  |  |
 | activity_turn | [int32](#int32) |  |  |
 | activity_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| conversation_id | [int64](#int64) |  | The conversation (room) the session belongs to. LEAD and COLLAB sessions carry it; SUBAGENT sessions leave it zero and derive it from the lead. |
 
 
 
@@ -2122,6 +2217,7 @@ front-office conversation; INTERNAL rows are agent-to-agent traffic.
 | QUALITY_AGENT_MESSAGE_AUDIENCE_UNSPECIFIED | 0 |  |
 | QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER | 1 |  |
 | QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL | 2 |  |
+| QUALITY_AGENT_MESSAGE_AUDIENCE_CONVERSATION | 3 | A product message of a group conversation, readable by the agent&#39;s owner and workspace administrators. |
 
 
 
@@ -2159,6 +2255,7 @@ QualityAgentMessageOrigin says what produced a user or engine message.
 | QUALITY_AGENT_MESSAGE_ORIGIN_COMPACTION | 6 |  |
 | QUALITY_AGENT_MESSAGE_ORIGIN_AGENT | 7 | An agent-to-agent relay: a subagent report or a lead instruction. |
 | QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE | 8 | A runtime notice from the runner, not the model. |
+| QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL | 9 | A message relayed from an external channel (Feishu or a future adapter). |
 
 
 
@@ -2205,6 +2302,7 @@ owner-facing coordinator; SUBAGENT owns exactly one target.
 | QUALITY_AGENT_SESSION_ROLE_UNSPECIFIED | 0 |  |
 | QUALITY_AGENT_SESSION_ROLE_LEAD | 1 |  |
 | QUALITY_AGENT_SESSION_ROLE_SUBAGENT | 2 |  |
+| QUALITY_AGENT_SESSION_ROLE_COLLAB | 3 | The group collaboration lane&#39;s single conversation per agent. It is not a target subagent and never becomes a parent of one. |
 
 
 

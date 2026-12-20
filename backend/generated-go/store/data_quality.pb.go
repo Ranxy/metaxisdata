@@ -2118,6 +2118,9 @@ const (
 	QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_UNSPECIFIED QualityAgentSessionRole = 0
 	QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD        QualityAgentSessionRole = 1
 	QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_SUBAGENT    QualityAgentSessionRole = 2
+	// The group collaboration lane's single conversation per agent. It is not a
+	// target subagent and never becomes a parent of one.
+	QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB QualityAgentSessionRole = 3
 )
 
 // Enum value maps for QualityAgentSessionRole.
@@ -2126,11 +2129,13 @@ var (
 		0: "QUALITY_AGENT_SESSION_ROLE_UNSPECIFIED",
 		1: "QUALITY_AGENT_SESSION_ROLE_LEAD",
 		2: "QUALITY_AGENT_SESSION_ROLE_SUBAGENT",
+		3: "QUALITY_AGENT_SESSION_ROLE_COLLAB",
 	}
 	QualityAgentSessionRole_value = map[string]int32{
 		"QUALITY_AGENT_SESSION_ROLE_UNSPECIFIED": 0,
 		"QUALITY_AGENT_SESSION_ROLE_LEAD":        1,
 		"QUALITY_AGENT_SESSION_ROLE_SUBAGENT":    2,
+		"QUALITY_AGENT_SESSION_ROLE_COLLAB":      3,
 	}
 )
 
@@ -2360,6 +2365,9 @@ const (
 	QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_UNSPECIFIED QualityAgentMessageAudience = 0
 	QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER       QualityAgentMessageAudience = 1
 	QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL    QualityAgentMessageAudience = 2
+	// A product message of a group conversation, readable by the agent's owner and
+	// workspace administrators.
+	QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_CONVERSATION QualityAgentMessageAudience = 3
 )
 
 // Enum value maps for QualityAgentMessageAudience.
@@ -2368,11 +2376,13 @@ var (
 		0: "QUALITY_AGENT_MESSAGE_AUDIENCE_UNSPECIFIED",
 		1: "QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER",
 		2: "QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL",
+		3: "QUALITY_AGENT_MESSAGE_AUDIENCE_CONVERSATION",
 	}
 	QualityAgentMessageAudience_value = map[string]int32{
-		"QUALITY_AGENT_MESSAGE_AUDIENCE_UNSPECIFIED": 0,
-		"QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER":       1,
-		"QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL":    2,
+		"QUALITY_AGENT_MESSAGE_AUDIENCE_UNSPECIFIED":  0,
+		"QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER":        1,
+		"QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL":     2,
+		"QUALITY_AGENT_MESSAGE_AUDIENCE_CONVERSATION": 3,
 	}
 )
 
@@ -2484,6 +2494,8 @@ const (
 	QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_AGENT QualityAgentMessageOrigin = 7
 	// A runtime notice from the runner, not the model.
 	QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE QualityAgentMessageOrigin = 8
+	// A message relayed from an external channel (Feishu or a future adapter).
+	QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL QualityAgentMessageOrigin = 9
 )
 
 // Enum value maps for QualityAgentMessageOrigin.
@@ -2498,6 +2510,7 @@ var (
 		6: "QUALITY_AGENT_MESSAGE_ORIGIN_COMPACTION",
 		7: "QUALITY_AGENT_MESSAGE_ORIGIN_AGENT",
 		8: "QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE",
+		9: "QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL",
 	}
 	QualityAgentMessageOrigin_value = map[string]int32{
 		"QUALITY_AGENT_MESSAGE_ORIGIN_UNSPECIFIED": 0,
@@ -2509,6 +2522,7 @@ var (
 		"QUALITY_AGENT_MESSAGE_ORIGIN_COMPACTION":  6,
 		"QUALITY_AGENT_MESSAGE_ORIGIN_AGENT":       7,
 		"QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE":      8,
+		"QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL":     9,
 	}
 )
 
@@ -7939,6 +7953,9 @@ type QualityAgentSession struct {
 	ActivityDetail string                    `protobuf:"bytes,35,opt,name=activity_detail,json=activityDetail,proto3" json:"activity_detail,omitempty"`
 	ActivityTurn   int32                     `protobuf:"varint,36,opt,name=activity_turn,json=activityTurn,proto3" json:"activity_turn,omitempty"`
 	ActivityAt     *timestamppb.Timestamp    `protobuf:"bytes,37,opt,name=activity_at,json=activityAt,proto3" json:"activity_at,omitempty"`
+	// The conversation (room) the session belongs to. LEAD and COLLAB sessions
+	// carry it; SUBAGENT sessions leave it zero and derive it from the lead.
+	ConversationId int64 `protobuf:"varint,38,opt,name=conversation_id,json=conversationId,proto3" json:"conversation_id,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -8195,6 +8212,13 @@ func (x *QualityAgentSession) GetActivityAt() *timestamppb.Timestamp {
 		return x.ActivityAt
 	}
 	return nil
+}
+
+func (x *QualityAgentSession) GetConversationId() int64 {
+	if x != nil {
+		return x.ConversationId
+	}
+	return 0
 }
 
 // QualityAgentEnrollment is one target's place in the runner's queue: the desired
@@ -8538,9 +8562,15 @@ type QualityAgentMessage struct {
 	Intent     QualityAgentMessageIntent   `protobuf:"varint,24,opt,name=intent,proto3,enum=metaxisdata.store.QualityAgentMessageIntent" json:"intent,omitempty"`
 	Audience   QualityAgentMessageAudience `protobuf:"varint,25,opt,name=audience,proto3,enum=metaxisdata.store.QualityAgentMessageAudience" json:"audience,omitempty"`
 	// The ask or request this message answers, as a resource id.
-	ReplyTo       string `protobuf:"bytes,26,opt,name=reply_to,json=replyTo,proto3" json:"reply_to,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ReplyTo string `protobuf:"bytes,26,opt,name=reply_to,json=replyTo,proto3" json:"reply_to,omitempty"`
+	// The room message this context row was derived from, when the generator
+	// arrived from a conversation; zero for internal runner/model rows.
+	RoomMessageId int64 `protobuf:"varint,27,opt,name=room_message_id,json=roomMessageId,proto3" json:"room_message_id,omitempty"`
+	// The external platform sender identifier (open_id) for a guest/external row;
+	// empty when the sender has a principal.
+	SenderExternalId string `protobuf:"bytes,28,opt,name=sender_external_id,json=senderExternalId,proto3" json:"sender_external_id,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *QualityAgentMessage) Reset() {
@@ -8737,6 +8767,20 @@ func (x *QualityAgentMessage) GetAudience() QualityAgentMessageAudience {
 func (x *QualityAgentMessage) GetReplyTo() string {
 	if x != nil {
 		return x.ReplyTo
+	}
+	return ""
+}
+
+func (x *QualityAgentMessage) GetRoomMessageId() int64 {
+	if x != nil {
+		return x.RoomMessageId
+	}
+	return 0
+}
+
+func (x *QualityAgentMessage) GetSenderExternalId() string {
+	if x != nil {
+		return x.SenderExternalId
 	}
 	return ""
 }
@@ -10051,7 +10095,7 @@ const file_store_data_quality_proto_rawDesc = "" +
 	"\x04turn\x18\a \x01(\x05R\x04turn\x12;\n" +
 	"\vmeasured_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"measuredAt\x12\x1c\n" +
-	"\testimated\x18\t \x01(\bR\testimated\"\xf3\f\n" +
+	"\testimated\x18\t \x01(\bR\testimated\"\x9c\r\n" +
 	"\x13QualityAgentSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1f\n" +
 	"\vresource_id\x18\x02 \x01(\tR\n" +
@@ -10095,7 +10139,8 @@ const file_store_data_quality_proto_rawDesc = "" +
 	"\x0factivity_detail\x18# \x01(\tR\x0eactivityDetail\x12#\n" +
 	"\ractivity_turn\x18$ \x01(\x05R\factivityTurn\x12;\n" +
 	"\vactivity_at\x18% \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"activityAtJ\x04\b\b\x10\tJ\x04\b\x0e\x10\x0fJ\x04\b\x0f\x10\x10J\x04\b\x17\x10\x18J\x04\b\x1b\x10\x1cR\tobjectiveR\vtokens_usedR\x0econtext_tokensR\n" +
+	"activityAt\x12'\n" +
+	"\x0fconversation_id\x18& \x01(\x03R\x0econversationIdJ\x04\b\b\x10\tJ\x04\b\x0e\x10\x0fJ\x04\b\x0f\x10\x10J\x04\b\x17\x10\x18J\x04\b\x1b\x10\x1cR\tobjectiveR\vtokens_usedR\x0econtext_tokensR\n" +
 	"created_byR\x06source\"\xa1\a\n" +
 	"\x16QualityAgentEnrollment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12!\n" +
@@ -10130,7 +10175,7 @@ const file_store_data_quality_proto_rawDesc = "" +
 	"\targuments\x18\x03 \x01(\tR\targuments\"X\n" +
 	"\x13QualityToolCallList\x12A\n" +
 	"\n" +
-	"tool_calls\x18\x01 \x03(\v2\".metaxisdata.store.QualityToolCallR\ttoolCalls\"\xdb\a\n" +
+	"tool_calls\x18\x01 \x03(\v2\".metaxisdata.store.QualityToolCallR\ttoolCalls\"\xb1\b\n" +
 	"\x13QualityAgentMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1d\n" +
 	"\n" +
@@ -10161,7 +10206,9 @@ const file_store_data_quality_proto_rawDesc = "" +
 	"senderName\x12D\n" +
 	"\x06intent\x18\x18 \x01(\x0e2,.metaxisdata.store.QualityAgentMessageIntentR\x06intent\x12J\n" +
 	"\baudience\x18\x19 \x01(\x0e2..metaxisdata.store.QualityAgentMessageAudienceR\baudience\x12\x19\n" +
-	"\breply_to\x18\x1a \x01(\tR\areplyToJ\x04\b\x0e\x10\x0fJ\x04\b\x0f\x10\x10R\rprompt_tokensR\x11completion_tokens\"]\n" +
+	"\breply_to\x18\x1a \x01(\tR\areplyTo\x12&\n" +
+	"\x0froom_message_id\x18\x1b \x01(\x03R\rroomMessageId\x12,\n" +
+	"\x12sender_external_id\x18\x1c \x01(\tR\x10senderExternalIdJ\x04\b\x0e\x10\x0fJ\x04\b\x0f\x10\x10R\rprompt_tokensR\x11completion_tokens\"]\n" +
 	"\x15QualityMemoryEvidence\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x1c\n" +
 	"\treference\x18\x02 \x01(\tR\treference\x12\x12\n" +
@@ -10448,11 +10495,12 @@ const file_store_data_quality_proto_rawDesc = "" +
 	"\x17QualityAgentSessionMode\x12*\n" +
 	"&QUALITY_AGENT_SESSION_MODE_UNSPECIFIED\x10\x00\x12&\n" +
 	"\"QUALITY_AGENT_SESSION_MODE_MONITOR\x10\x01\x12%\n" +
-	"!QUALITY_AGENT_SESSION_MODE_TRIAGE\x10\x02*\x93\x01\n" +
+	"!QUALITY_AGENT_SESSION_MODE_TRIAGE\x10\x02*\xba\x01\n" +
 	"\x17QualityAgentSessionRole\x12*\n" +
 	"&QUALITY_AGENT_SESSION_ROLE_UNSPECIFIED\x10\x00\x12#\n" +
 	"\x1fQUALITY_AGENT_SESSION_ROLE_LEAD\x10\x01\x12'\n" +
-	"#QUALITY_AGENT_SESSION_ROLE_SUBAGENT\x10\x02*\x9b\x02\n" +
+	"#QUALITY_AGENT_SESSION_ROLE_SUBAGENT\x10\x02\x12%\n" +
+	"!QUALITY_AGENT_SESSION_ROLE_COLLAB\x10\x03*\x9b\x02\n" +
 	"\x19QualityAgentActivityState\x12,\n" +
 	"(QUALITY_AGENT_ACTIVITY_STATE_UNSPECIFIED\x10\x00\x12%\n" +
 	"!QUALITY_AGENT_ACTIVITY_STATE_IDLE\x10\x01\x12)\n" +
@@ -10474,11 +10522,12 @@ const file_store_data_quality_proto_rawDesc = "" +
 	"$QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT\x10\x03\x12#\n" +
 	"\x1fQUALITY_AGENT_MESSAGE_ROLE_TOOL\x10\x04\x12%\n" +
 	"!QUALITY_AGENT_MESSAGE_ROLE_ENGINE\x10\x05\x12)\n" +
-	"%QUALITY_AGENT_MESSAGE_ROLE_COMPACTION\x10\x06*\xa4\x01\n" +
+	"%QUALITY_AGENT_MESSAGE_ROLE_COMPACTION\x10\x06*\xd5\x01\n" +
 	"\x1bQualityAgentMessageAudience\x12.\n" +
 	"*QUALITY_AGENT_MESSAGE_AUDIENCE_UNSPECIFIED\x10\x00\x12(\n" +
 	"$QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER\x10\x01\x12+\n" +
-	"'QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL\x10\x02*\xec\x02\n" +
+	"'QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL\x10\x02\x12/\n" +
+	"+QUALITY_AGENT_MESSAGE_AUDIENCE_CONVERSATION\x10\x03*\xec\x02\n" +
 	"\x19QualityAgentMessageIntent\x12,\n" +
 	"(QUALITY_AGENT_MESSAGE_INTENT_UNSPECIFIED\x10\x00\x12(\n" +
 	"$QUALITY_AGENT_MESSAGE_INTENT_MESSAGE\x10\x01\x12'\n" +
@@ -10487,7 +10536,7 @@ const file_store_data_quality_proto_rawDesc = "" +
 	"#QUALITY_AGENT_MESSAGE_INTENT_ANSWER\x10\x04\x12'\n" +
 	"#QUALITY_AGENT_MESSAGE_INTENT_ASSIGN\x10\x05\x12'\n" +
 	"#QUALITY_AGENT_MESSAGE_INTENT_NOTICE\x10\x06\x12(\n" +
-	"$QUALITY_AGENT_MESSAGE_INTENT_DISMISS\x10\a*\x8d\x03\n" +
+	"$QUALITY_AGENT_MESSAGE_INTENT_DISMISS\x10\a*\xb7\x03\n" +
 	"\x19QualityAgentMessageOrigin\x12,\n" +
 	"(QUALITY_AGENT_MESSAGE_ORIGIN_UNSPECIFIED\x10\x00\x12%\n" +
 	"!QUALITY_AGENT_MESSAGE_ORIGIN_WAKE\x10\x01\x12&\n" +
@@ -10497,7 +10546,8 @@ const file_store_data_quality_proto_rawDesc = "" +
 	"\"QUALITY_AGENT_MESSAGE_ORIGIN_MODEL\x10\x05\x12+\n" +
 	"'QUALITY_AGENT_MESSAGE_ORIGIN_COMPACTION\x10\x06\x12&\n" +
 	"\"QUALITY_AGENT_MESSAGE_ORIGIN_AGENT\x10\a\x12'\n" +
-	"#QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE\x10\b*\xa1\x01\n" +
+	"#QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE\x10\b\x12(\n" +
+	"$QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL\x10\t*\xa1\x01\n" +
 	"\x11QualityMemoryKind\x12#\n" +
 	"\x1fQUALITY_MEMORY_KIND_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eQUALITY_MEMORY_KIND_ASSET_FACT\x10\x01\"\x04\b\x02\x10\x02\"\x04\b\x03\x10\x03*\x1cQUALITY_MEMORY_KIND_DECISION*\x19QUALITY_MEMORY_KIND_EVENT*\xf6\x01\n" +

@@ -5341,6 +5341,7 @@ paths:
                         - QUALITY_AGENT_SESSION_ROLE_UNSPECIFIED
                         - QUALITY_AGENT_SESSION_ROLE_LEAD
                         - QUALITY_AGENT_SESSION_ROLE_SUBAGENT
+                        - QUALITY_AGENT_SESSION_ROLE_COLLAB
                     type: string
                     format: enum
                 - name: parentSession
@@ -16320,6 +16321,7 @@ components:
                         - QUALITY_AGENT_SESSION_ROLE_UNSPECIFIED
                         - QUALITY_AGENT_SESSION_ROLE_LEAD
                         - QUALITY_AGENT_SESSION_ROLE_SUBAGENT
+                        - QUALITY_AGENT_SESSION_ROLE_COLLAB
                     type: string
                     description: LEAD or SUBAGENT. Replaces the old kind column.
                     format: enum
@@ -16354,6 +16356,11 @@ components:
                 activityAt:
                     type: string
                     format: date-time
+                conversationId:
+                    type: string
+                    description: |-
+                        The conversation (room) the session belongs to. LEAD and COLLAB sessions
+                         carry it; SUBAGENT sessions leave it zero and derive it from the lead.
             description: |-
                 QualityAgentSession is one target's durable agent conversation and wake schedule.
                  "Running" is expressed by lease_until, never by state.
@@ -16473,6 +16480,9 @@ components:
                         - QUALITY_AGENT_MESSAGE_ORIGIN_RUNNER
                         - QUALITY_AGENT_MESSAGE_ORIGIN_MODEL
                         - QUALITY_AGENT_MESSAGE_ORIGIN_COMPACTION
+                        - QUALITY_AGENT_MESSAGE_ORIGIN_AGENT
+                        - QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE
+                        - QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL
                     type: string
                     format: enum
                 content:
@@ -16535,6 +16545,7 @@ components:
                         - QUALITY_AGENT_MESSAGE_AUDIENCE_UNSPECIFIED
                         - QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER
                         - QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL
+                        - QUALITY_AGENT_MESSAGE_AUDIENCE_CONVERSATION
                     type: string
                     format: enum
                 replyTo:
@@ -16690,6 +16701,7 @@ components:
                         - QUALITY_AGENT_SESSION_ROLE_UNSPECIFIED
                         - QUALITY_AGENT_SESSION_ROLE_LEAD
                         - QUALITY_AGENT_SESSION_ROLE_SUBAGENT
+                        - QUALITY_AGENT_SESSION_ROLE_COLLAB
                     type: string
                     format: enum
                 subagentName:

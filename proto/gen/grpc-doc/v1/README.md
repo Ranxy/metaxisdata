@@ -10987,6 +10987,7 @@ QualityAgentMessageAudience says who may read a message.
 | QUALITY_AGENT_MESSAGE_AUDIENCE_UNSPECIFIED | 0 |  |
 | QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER | 1 |  |
 | QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL | 2 |  |
+| QUALITY_AGENT_MESSAGE_AUDIENCE_CONVERSATION | 3 | A product message of a group conversation. |
 
 
 
@@ -11022,6 +11023,9 @@ QualityAgentMessageOrigin says what produced a user or engine message.
 | QUALITY_AGENT_MESSAGE_ORIGIN_RUNNER | 4 |  |
 | QUALITY_AGENT_MESSAGE_ORIGIN_MODEL | 5 |  |
 | QUALITY_AGENT_MESSAGE_ORIGIN_COMPACTION | 6 |  |
+| QUALITY_AGENT_MESSAGE_ORIGIN_AGENT | 7 | Added for value parity with the store enum: agent relay, runner notice and external channel input. |
+| QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE | 8 |  |
+| QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL | 9 |  |
 
 
 
@@ -11128,6 +11132,7 @@ owner-facing coordinator; SUBAGENT owns exactly one target.
 | QUALITY_AGENT_SESSION_ROLE_UNSPECIFIED | 0 |  |
 | QUALITY_AGENT_SESSION_ROLE_LEAD | 1 |  |
 | QUALITY_AGENT_SESSION_ROLE_SUBAGENT | 2 |  |
+| QUALITY_AGENT_SESSION_ROLE_COLLAB | 3 | The group collaboration lane&#39;s single conversation per agent. |
 
 
 

@@ -63,6 +63,9 @@ type QualityAgentSessionMessage struct {
 	// New code reads Role; it exists so the API and older tests keep compiling
 	// during the orchestration refactor.
 	Kind int16
+	// ConversationID is the room a LEAD or COLLAB session belongs to; zero for a
+	// SUBAGENT (which derives it from its lead).
+	ConversationID int64
 	// LastActivityAt is the newest message's created_at; set by the read queries that
 	// join the transcript.
 	LastActivityAt *time.Time
@@ -82,7 +85,8 @@ const qualityAgentSessionColumns = `id, resource_id, workspace_id, target_guid, 
 	summary_through_seq, processed_seq, engine_state, next_wake_at, lease_until,
 	restart_count, created_at, updated_at, archived_at, mode, role, parent_session_id,
 	subagent_name, last_reviewed_at, context_usage, manual_resume_at,
-	activity_state, activity_detail, activity_turn, activity_at`
+	activity_state, activity_detail, activity_turn, activity_at,
+	COALESCE(conversation_id, 0) AS conversation_id`
 
 // qualityAgentSessionReadColumns adds the newest message timestamp the list and detail
 // readers show as "last activity".
@@ -106,6 +110,10 @@ type CreateQualityAgentSessionInput struct {
 	SubagentName string
 	// Kind is the deprecated form of Role: 2 LEAD, 1 or 0 SUBAGENT.
 	Kind int16
+	// ConversationID is required for COLLAB (the group lane's one room) and
+	// ignored for LEAD (the Owner DM room is resolved automatically) and
+	// SUBAGENT (zero).
+	ConversationID int64
 	// NextWakeAt staggers admitted sessions so a batch does not all become due in the
 	// same second. Nil means wake immediately.
 	NextWakeAt *time.Time
@@ -120,21 +128,52 @@ func (s *Store) CreateQualityAgentSession(ctx context.Context, input *CreateQual
 	}
 	role := input.Role
 	if role == storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_UNSPECIFIED {
-		if input.Kind == 2 {
+		switch input.Kind {
+		case 2:
 			role = storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD
-		} else {
+		case 3:
+			role = storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB
+		default:
 			role = storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_SUBAGENT
 		}
 	}
 	parent := input.ParentSessionID
 	name := strings.TrimSpace(input.SubagentName)
-	if role == storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD {
+	var conversationID int64
+	switch role {
+	case storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD:
 		if input.TargetGUID != "" {
 			return nil, common.Errorf(common.Invalid, "the lead session has no target")
 		}
 		parent = nil
 		name = ""
-	} else {
+		ownerConversation, err := s.EnsureOwnerConversation(ctx, input.WorkspaceID, input.AgentID)
+		if err != nil {
+			return nil, err
+		}
+		conversationID = ownerConversation.ID
+	case storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB:
+		if input.TargetGUID != "" || input.ParentSessionID != nil || name != "" {
+			return nil, common.Errorf(common.Invalid, "the collab session has no target, parent or subagent name")
+		}
+		if input.ConversationID <= 0 {
+			return nil, common.Errorf(common.Invalid, "the collab session needs a conversation")
+		}
+		var agentID int64
+		var kind int16
+		if err := s.GetDB().QueryRowContext(ctx, `
+			SELECT agent_id, kind FROM quality_agent_conversation
+			WHERE id = $1 AND archived_at IS NULL`, input.ConversationID).Scan(&agentID, &kind); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, common.Errorf(common.NotFound, "the collab conversation was not found")
+			}
+			return nil, errors.Wrap(err, "failed to read the collab conversation")
+		}
+		if agentID != input.AgentID || kind != int16(storepb.QualityAgentConversationKind_QUALITY_AGENT_CONVERSATION_KIND_GROUP) {
+			return nil, common.Errorf(common.Invalid, "the collab conversation must be a group room of this agent")
+		}
+		conversationID = input.ConversationID
+	case storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_SUBAGENT:
 		if input.TargetGUID == "" {
 			return nil, common.Errorf(common.Invalid, "a target session needs a target guid")
 		}
@@ -163,6 +202,8 @@ func (s *Store) CreateQualityAgentSession(ctx context.Context, input *CreateQual
 				return nil, err
 			}
 		}
+	default:
+		return nil, common.Errorf(common.Invalid, "unknown session role %d", role)
 	}
 	resourceID, err := common.RandomString(12)
 	if err != nil {
@@ -192,11 +233,12 @@ func (s *Store) CreateQualityAgentSession(ctx context.Context, input *CreateQual
 	message, err := scanQualityAgentSession(tx.QueryRowContext(ctx, `
 		INSERT INTO quality_agent_session
 			(resource_id, workspace_id, target_guid, target_type, database_ref, agent_id,
-			 role, parent_session_id, subagent_name, state, next_wake_at, mode)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($11, NOW()), $12)
+			 conversation_id, role, parent_session_id, subagent_name, state, next_wake_at, mode)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, NOW()), $13)
 		RETURNING `+qualityAgentSessionColumns,
 		resourceID, input.WorkspaceID, input.TargetGUID, int16(input.TargetType),
 		input.DatabaseRef, input.AgentID,
+		sql.NullInt64{Int64: conversationID, Valid: conversationID > 0},
 		int16(role), parent, name,
 		int16(storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_ENABLED),
 		input.NextWakeAt, int16(mode)))
@@ -329,9 +371,14 @@ func (s *Store) ListQualityAgentSessions(ctx context.Context, find *FindQualityA
 	if find.Role != storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_UNSPECIFIED {
 		where += ` AND role = ` + arg(int16(find.Role))
 	} else if find.Kind != 0 {
-		role := storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_SUBAGENT
-		if find.Kind == 2 {
+		var role storepb.QualityAgentSessionRole
+		switch find.Kind {
+		case 2:
 			role = storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD
+		case 3:
+			role = storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB
+		default:
+			role = storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_SUBAGENT
 		}
 		where += ` AND role = ` + arg(int16(role))
 	}
@@ -830,6 +877,7 @@ func scanQualityAgentSessionFields(scanner rowScanner, withLastActivity bool) (*
 		&mode, &role, &parentID, &message.SubagentName, &lastReviewed,
 		&contextUsage, &message.ManualResumeAt,
 		&activity, &message.ActivityDetail, &message.ActivityTurn, &message.ActivityAt,
+		&message.ConversationID,
 	}
 	if withLastActivity {
 		dest = append(dest, &message.LastActivityAt)
@@ -843,9 +891,12 @@ func scanQualityAgentSessionFields(scanner rowScanner, withLastActivity bool) (*
 	message.AgentID = agentID
 	message.AgentPrincipalID = agentPrinID
 	message.Role = storepb.QualityAgentSessionRole(role)
-	if message.Role == storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD {
+	switch message.Role {
+	case storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD:
 		message.Kind = 2
-	} else {
+	case storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB:
+		message.Kind = 3
+	default:
 		message.Kind = 1
 	}
 	if parentID.Valid {
@@ -926,13 +977,17 @@ func (s *Store) EnsureQualityAgentConversation(ctx context.Context, workspaceID 
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to generate the conversation id")
 	}
+	room, err := s.EnsureOwnerConversation(ctx, workspaceID, agentID)
+	if err != nil {
+		return nil, err
+	}
 	_, err = s.GetDB().ExecContext(ctx, `
 		INSERT INTO quality_agent_session
 			(resource_id, workspace_id, target_guid, target_type, database_ref, agent_id,
-			 role, parent_session_id, subagent_name, state, next_wake_at, mode)
-		VALUES ($1, $2, '', 0, '', $3, $4, NULL, '', $5, NULL, $6)
+			 conversation_id, role, parent_session_id, subagent_name, state, next_wake_at, mode)
+		VALUES ($1, $2, '', 0, '', $3, $4, $5, NULL, '', $6, NULL, $7)
 		ON CONFLICT (agent_id) WHERE archived_at IS NULL AND role = 1 DO NOTHING`,
-		resourceID, workspaceID, agentID,
+		resourceID, workspaceID, agentID, room.ID,
 		int16(storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD),
 		int16(storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_ENABLED),
 		int16(storepb.QualityAgentSessionMode_QUALITY_AGENT_SESSION_MODE_UNSPECIFIED))

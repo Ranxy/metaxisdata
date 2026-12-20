@@ -2561,3 +2561,193 @@ COMMENT ON TABLE report_comment IS 'Anchored comments and replies on a report; t
 COMMENT ON COLUMN report_comment.anchor_selector IS 'protojson of metaxisdata.store.ReportAnchor';
 COMMENT ON COLUMN report_comment.quoted_text IS 'The normalized selected text the comment points at';
 COMMENT ON COLUMN report_comment.content_sha256 IS 'SHA-256 of the report content the comment was written against';
+
+
+-- Quality-agent IM rooms: one conversation per Owner DM and per bound group, its
+-- append-only room history, the per-agent read cursor and thread subscriptions.
+-- The room history is what an external channel (Feishu) and the product UI show;
+-- the agent's model context stays in quality_agent_message and links to a room
+-- message through room_message_id.
+CREATE TABLE IF NOT EXISTS quality_agent_conversation (
+    id BIGSERIAL PRIMARY KEY,
+    -- API-facing identity: workspaces/{workspace}/qualityAgentConversations/{resource_id}.
+    resource_id TEXT COLLATE "C" NOT NULL,
+    workspace_id TEXT COLLATE "C" NOT NULL,
+    agent_id INT4 NOT NULL REFERENCES quality_agent(id) ON DELETE CASCADE,
+    -- 1 OWNER_DM, 2 GROUP (QualityAgentConversationKind).
+    kind INT2 NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    -- Monotonic room version; bumped in the same transaction as its room message.
+    version INT8 NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    archived_at TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_quality_agent_conversation_resource
+    ON quality_agent_conversation(resource_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_quality_agent_conversation_owner_dm
+    ON quality_agent_conversation(agent_id)
+    WHERE archived_at IS NULL AND kind = 1;
+CREATE INDEX IF NOT EXISTS idx_quality_agent_conversation_agent
+    ON quality_agent_conversation(agent_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_quality_agent_conversation_workspace
+    ON quality_agent_conversation(workspace_id, updated_at DESC);
+COMMENT ON TABLE quality_agent_conversation IS 'One quality-agent room: the owner DM or one bound external group';
+COMMENT ON COLUMN quality_agent_conversation.kind IS 'Stored as QualityAgentConversationKind (proto/store/store/agent_im.proto)';
+COMMENT ON COLUMN quality_agent_conversation.version IS 'Monotonic room version, bumped in the room-message insert transaction';
+COMMENT ON COLUMN quality_agent_conversation.resource_id IS 'API-facing identity used by conversation APIs';
+
+-- Append-only room history. A room message is the external/user-visible message;
+-- the agent transcript row that consumes it points back through room_message_id.
+CREATE TABLE IF NOT EXISTS quality_agent_room_message (
+    id BIGSERIAL PRIMARY KEY,
+    resource_id TEXT COLLATE "C" NOT NULL,
+    conversation_id INT8 NOT NULL REFERENCES quality_agent_conversation(id) ON DELETE CASCADE,
+    workspace_id TEXT COLLATE "C" NOT NULL,
+    room_version INT8 NOT NULL,
+    -- 1 USER, 2 AGENT, 3 SYSTEM, 4 GUEST, 5 EXTERNAL (QualityAgentRoomSenderKind).
+    sender_kind INT2 NOT NULL,
+    sender_principal_id INT4 REFERENCES principal(id) ON DELETE SET NULL,
+    sender_external_id TEXT NOT NULL DEFAULT '',
+    sender_name TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL DEFAULT '',
+    -- Stored as QualityAgentRoomMentionList (proto/store/store/agent_im.proto).
+    mentions JSONB NOT NULL DEFAULT '{}',
+    -- True when the conversation's agent bot was @mentioned in this message.
+    mentioned_bot BOOLEAN NOT NULL DEFAULT FALSE,
+    -- WEB, FEISHU, ... (channel adapters add values).
+    source TEXT NOT NULL DEFAULT 'WEB',
+    -- External platform identifiers; empty for product-originated messages.
+    external_message_id TEXT NOT NULL DEFAULT '',
+    external_thread_id TEXT NOT NULL DEFAULT '',
+    external_root_id TEXT NOT NULL DEFAULT '',
+    external_reply_to TEXT NOT NULL DEFAULT '',
+    -- Canonical thread root (a room message id); NULL for a top-level message.
+    thread_root_message_id INT8 REFERENCES quality_agent_room_message(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_quality_agent_room_message_resource
+    ON quality_agent_room_message(resource_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_quality_agent_room_message_version
+    ON quality_agent_room_message(conversation_id, room_version);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_quality_agent_room_message_external
+    ON quality_agent_room_message(conversation_id, external_message_id)
+    WHERE external_message_id <> '';
+CREATE INDEX IF NOT EXISTS idx_quality_agent_room_message_conversation
+    ON quality_agent_room_message(conversation_id, room_version);
+CREATE INDEX IF NOT EXISTS idx_quality_agent_room_message_workspace
+    ON quality_agent_room_message(workspace_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_quality_agent_room_message_thread
+    ON quality_agent_room_message(conversation_id, thread_root_message_id)
+    WHERE thread_root_message_id IS NOT NULL;
+COMMENT ON TABLE quality_agent_room_message IS 'Append-only room history for one quality-agent conversation';
+COMMENT ON COLUMN quality_agent_room_message.sender_kind IS 'Stored as QualityAgentRoomSenderKind (proto/store/store/agent_im.proto)';
+COMMENT ON COLUMN quality_agent_room_message.mentions IS 'Stored as QualityAgentRoomMentionList (proto/store/store/agent_im.proto)';
+COMMENT ON COLUMN quality_agent_room_message.thread_root_message_id IS 'Canonical root room message of a thread; NULL for a top-level message';
+
+-- How far one agent has processed one room. A missing row is treated as caught
+-- up to the conversation's current version (COALESCE to conversation.version),
+-- so a newly bound agent does not replay history. The cursor is monotonic.
+CREATE TABLE IF NOT EXISTS quality_agent_room_cursor (
+    agent_id INT4 NOT NULL REFERENCES quality_agent(id) ON DELETE CASCADE,
+    conversation_id INT8 NOT NULL REFERENCES quality_agent_conversation(id) ON DELETE CASCADE,
+    processed_version INT8 NOT NULL DEFAULT 0,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (agent_id, conversation_id)
+);
+CREATE INDEX IF NOT EXISTS idx_quality_agent_room_cursor_conversation
+    ON quality_agent_room_cursor(conversation_id);
+COMMENT ON TABLE quality_agent_room_cursor IS 'Per-agent processed room version; monotonic and the source of truth for unread work';
+COMMENT ON COLUMN quality_agent_room_cursor.processed_version IS 'Largest room version the agent has processed; missing row means caught up';
+
+-- Thread subscription + per-thread read cursor. An agent subscribes when it is
+-- @mentioned in a thread, replies in it, or starts its root; later replies are
+-- relevant and wake it without another @mention. ack_thread advances this cursor.
+CREATE TABLE IF NOT EXISTS quality_agent_thread_participant (
+    conversation_id INT8 NOT NULL REFERENCES quality_agent_conversation(id) ON DELETE CASCADE,
+    thread_root_message_id INT8 NOT NULL REFERENCES quality_agent_room_message(id) ON DELETE CASCADE,
+    agent_id INT4 NOT NULL REFERENCES quality_agent(id) ON DELETE CASCADE,
+    processed_version INT8 NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (conversation_id, thread_root_message_id, agent_id)
+);
+CREATE INDEX IF NOT EXISTS idx_quality_agent_thread_participant_agent
+    ON quality_agent_thread_participant(agent_id, updated_at DESC);
+COMMENT ON TABLE quality_agent_thread_participant IS 'Agent subscriptions to room threads and their per-thread processed cursor';
+COMMENT ON COLUMN quality_agent_thread_participant.processed_version IS 'Largest room version the agent has processed in this thread';
+
+-- Give each quality agent its one Owner DM conversation, link the existing LEAD
+-- sessions to it, and add the third session role (COLLAB) used by the group
+-- collaboration lane. Existing LEAD/SUBAGENT behaviour is unchanged.
+
+ALTER TABLE quality_agent_session
+    ADD COLUMN IF NOT EXISTS conversation_id INT8 REFERENCES quality_agent_conversation(id) ON DELETE SET NULL;
+
+-- Backfill one OWNER_DM room per agent. The workspace comes from the agent's
+-- existing sessions when there is one, otherwise from the workspace setting.
+INSERT INTO quality_agent_conversation (resource_id, workspace_id, agent_id, kind, title)
+SELECT substr(md5('quality-agent-owner-dm:' || qa.id::text), 1, 16),
+       COALESCE(
+           (SELECT s.workspace_id FROM quality_agent_session s
+             WHERE s.agent_id = qa.id AND s.role = 1
+             ORDER BY s.id LIMIT 1),
+           (SELECT value FROM setting WHERE name = 'WORKSPACE_ID'),
+           ''
+       ),
+       qa.id,
+       1,
+       ''
+FROM quality_agent qa
+WHERE NOT EXISTS (
+    SELECT 1 FROM quality_agent_conversation c
+    WHERE c.agent_id = qa.id AND c.kind = 1 AND c.archived_at IS NULL
+);
+
+-- Every existing LEAD session (including archived ones) belongs to that room;
+-- the partial unique index below only constrains active sessions.
+UPDATE quality_agent_session s
+SET conversation_id = c.id
+FROM quality_agent_conversation c
+WHERE s.role = 1
+  AND s.conversation_id IS NULL
+  AND c.agent_id = s.agent_id
+  AND c.kind = 1
+  AND c.archived_at IS NULL;
+
+ALTER TABLE quality_agent_session
+    DROP CONSTRAINT IF EXISTS quality_agent_session_role_check;
+ALTER TABLE quality_agent_session
+    ADD CONSTRAINT quality_agent_session_role_check CHECK (
+        (role = 1 AND target_guid = '' AND parent_session_id IS NULL AND conversation_id IS NOT NULL)
+        OR (role = 2 AND target_guid <> '' AND parent_session_id IS NOT NULL AND subagent_name <> '')
+        OR (role = 3 AND target_guid = '' AND parent_session_id IS NULL AND subagent_name = '' AND conversation_id IS NOT NULL)
+    );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_quality_agent_session_collab
+    ON quality_agent_session(agent_id)
+    WHERE archived_at IS NULL AND role = 3;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_quality_agent_session_conversation
+    ON quality_agent_session(conversation_id)
+    WHERE archived_at IS NULL AND conversation_id IS NOT NULL;
+
+COMMENT ON COLUMN quality_agent_session.role IS '1 LEAD, 2 SUBAGENT, 3 COLLAB group lane (QualityAgentSessionRole)';
+COMMENT ON COLUMN quality_agent_session.conversation_id IS 'Room of a LEAD or COLLAB session; NULL for a SUBAGENT';
+
+-- Link an Owner-lane transcript row back to the room message it consumes or
+-- produces, and retain the external sender identifier for rows whose sender has
+-- no product principal (guests/external users). Existing rows stay valid with
+-- both columns NULL/empty.
+ALTER TABLE quality_agent_message
+    ADD COLUMN IF NOT EXISTS room_message_id INT8 REFERENCES quality_agent_room_message(id) ON DELETE SET NULL;
+ALTER TABLE quality_agent_message
+    ADD COLUMN IF NOT EXISTS sender_external_id TEXT NOT NULL DEFAULT '';
+
+CREATE INDEX IF NOT EXISTS idx_quality_agent_message_room
+    ON quality_agent_message(room_message_id)
+    WHERE room_message_id IS NOT NULL;
+
+COMMENT ON COLUMN quality_agent_message.room_message_id IS 'The room message this context row was derived from; NULL for internal model/runner rows';
+COMMENT ON COLUMN quality_agent_message.sender_external_id IS 'External platform sender id (e.g. Feishu open_id) for a guest/external row; empty when the sender has a principal';
+COMMENT ON COLUMN quality_agent_message.audience IS '1 OWNER, 2 INTERNAL, 3 CONVERSATION (QualityAgentMessageAudience)';
+COMMENT ON COLUMN quality_agent_message.origin IS 'Stored as QualityAgentMessageOrigin (proto/store/store/data_quality.proto); CHANNEL = 9';

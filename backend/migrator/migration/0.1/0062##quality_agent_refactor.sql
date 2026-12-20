@@ -35,6 +35,13 @@ DROP TABLE IF EXISTS quality_agent_adoption;
 DROP TABLE IF EXISTS quality_agent_enrollment;
 DROP TABLE IF EXISTS quality_agent_message;
 DROP TABLE IF EXISTS quality_agent_session;
+-- IM rooms were added after this file and must be dropped before quality_agent:
+-- the room history references quality_agent, and quality_agent_message references
+-- the room history. This file is replayed on top of LATEST, where they exist.
+DROP TABLE IF EXISTS quality_agent_thread_participant;
+DROP TABLE IF EXISTS quality_agent_room_cursor;
+DROP TABLE IF EXISTS quality_agent_room_message;
+DROP TABLE IF EXISTS quality_agent_conversation;
 DROP TABLE IF EXISTS quality_agent_database;
 DROP TABLE IF EXISTS quality_agent_config;
 DROP TABLE IF EXISTS quality_change_request;

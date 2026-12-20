@@ -3285,6 +3285,8 @@ const (
 	QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_UNSPECIFIED QualityAgentSessionRole = 0
 	QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD        QualityAgentSessionRole = 1
 	QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_SUBAGENT    QualityAgentSessionRole = 2
+	// The group collaboration lane's single conversation per agent.
+	QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB QualityAgentSessionRole = 3
 )
 
 // Enum value maps for QualityAgentSessionRole.
@@ -3293,11 +3295,13 @@ var (
 		0: "QUALITY_AGENT_SESSION_ROLE_UNSPECIFIED",
 		1: "QUALITY_AGENT_SESSION_ROLE_LEAD",
 		2: "QUALITY_AGENT_SESSION_ROLE_SUBAGENT",
+		3: "QUALITY_AGENT_SESSION_ROLE_COLLAB",
 	}
 	QualityAgentSessionRole_value = map[string]int32{
 		"QUALITY_AGENT_SESSION_ROLE_UNSPECIFIED": 0,
 		"QUALITY_AGENT_SESSION_ROLE_LEAD":        1,
 		"QUALITY_AGENT_SESSION_ROLE_SUBAGENT":    2,
+		"QUALITY_AGENT_SESSION_ROLE_COLLAB":      3,
 	}
 )
 
@@ -3335,6 +3339,8 @@ const (
 	QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_UNSPECIFIED QualityAgentMessageAudience = 0
 	QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER       QualityAgentMessageAudience = 1
 	QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL    QualityAgentMessageAudience = 2
+	// A product message of a group conversation.
+	QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_CONVERSATION QualityAgentMessageAudience = 3
 )
 
 // Enum value maps for QualityAgentMessageAudience.
@@ -3343,11 +3349,13 @@ var (
 		0: "QUALITY_AGENT_MESSAGE_AUDIENCE_UNSPECIFIED",
 		1: "QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER",
 		2: "QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL",
+		3: "QUALITY_AGENT_MESSAGE_AUDIENCE_CONVERSATION",
 	}
 	QualityAgentMessageAudience_value = map[string]int32{
-		"QUALITY_AGENT_MESSAGE_AUDIENCE_UNSPECIFIED": 0,
-		"QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER":       1,
-		"QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL":    2,
+		"QUALITY_AGENT_MESSAGE_AUDIENCE_UNSPECIFIED":  0,
+		"QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER":        1,
+		"QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL":     2,
+		"QUALITY_AGENT_MESSAGE_AUDIENCE_CONVERSATION": 3,
 	}
 )
 
@@ -3519,6 +3527,11 @@ const (
 	QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_RUNNER      QualityAgentMessageOrigin = 4
 	QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL       QualityAgentMessageOrigin = 5
 	QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_COMPACTION  QualityAgentMessageOrigin = 6
+	// Added for value parity with the store enum: agent relay, runner notice and
+	// external channel input.
+	QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_AGENT   QualityAgentMessageOrigin = 7
+	QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE  QualityAgentMessageOrigin = 8
+	QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL QualityAgentMessageOrigin = 9
 )
 
 // Enum value maps for QualityAgentMessageOrigin.
@@ -3531,6 +3544,9 @@ var (
 		4: "QUALITY_AGENT_MESSAGE_ORIGIN_RUNNER",
 		5: "QUALITY_AGENT_MESSAGE_ORIGIN_MODEL",
 		6: "QUALITY_AGENT_MESSAGE_ORIGIN_COMPACTION",
+		7: "QUALITY_AGENT_MESSAGE_ORIGIN_AGENT",
+		8: "QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE",
+		9: "QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL",
 	}
 	QualityAgentMessageOrigin_value = map[string]int32{
 		"QUALITY_AGENT_MESSAGE_ORIGIN_UNSPECIFIED": 0,
@@ -3540,6 +3556,9 @@ var (
 		"QUALITY_AGENT_MESSAGE_ORIGIN_RUNNER":      4,
 		"QUALITY_AGENT_MESSAGE_ORIGIN_MODEL":       5,
 		"QUALITY_AGENT_MESSAGE_ORIGIN_COMPACTION":  6,
+		"QUALITY_AGENT_MESSAGE_ORIGIN_AGENT":       7,
+		"QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE":      8,
+		"QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL":     9,
 	}
 )
 
@@ -28178,15 +28197,17 @@ const file_v1_data_quality_service_proto_rawDesc = "" +
 	"\x17QualityAgentSessionMode\x12*\n" +
 	"&QUALITY_AGENT_SESSION_MODE_UNSPECIFIED\x10\x00\x12&\n" +
 	"\"QUALITY_AGENT_SESSION_MODE_MONITOR\x10\x01\x12%\n" +
-	"!QUALITY_AGENT_SESSION_MODE_TRIAGE\x10\x02*\x93\x01\n" +
+	"!QUALITY_AGENT_SESSION_MODE_TRIAGE\x10\x02*\xba\x01\n" +
 	"\x17QualityAgentSessionRole\x12*\n" +
 	"&QUALITY_AGENT_SESSION_ROLE_UNSPECIFIED\x10\x00\x12#\n" +
 	"\x1fQUALITY_AGENT_SESSION_ROLE_LEAD\x10\x01\x12'\n" +
-	"#QUALITY_AGENT_SESSION_ROLE_SUBAGENT\x10\x02*\xa4\x01\n" +
+	"#QUALITY_AGENT_SESSION_ROLE_SUBAGENT\x10\x02\x12%\n" +
+	"!QUALITY_AGENT_SESSION_ROLE_COLLAB\x10\x03*\xd5\x01\n" +
 	"\x1bQualityAgentMessageAudience\x12.\n" +
 	"*QUALITY_AGENT_MESSAGE_AUDIENCE_UNSPECIFIED\x10\x00\x12(\n" +
 	"$QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER\x10\x01\x12+\n" +
-	"'QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL\x10\x02*\xec\x02\n" +
+	"'QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL\x10\x02\x12/\n" +
+	"+QUALITY_AGENT_MESSAGE_AUDIENCE_CONVERSATION\x10\x03*\xec\x02\n" +
 	"\x19QualityAgentMessageIntent\x12,\n" +
 	"(QUALITY_AGENT_MESSAGE_INTENT_UNSPECIFIED\x10\x00\x12(\n" +
 	"$QUALITY_AGENT_MESSAGE_INTENT_MESSAGE\x10\x01\x12'\n" +
@@ -28203,7 +28224,7 @@ const file_v1_data_quality_service_proto_rawDesc = "" +
 	"$QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT\x10\x03\x12#\n" +
 	"\x1fQUALITY_AGENT_MESSAGE_ROLE_TOOL\x10\x04\x12%\n" +
 	"!QUALITY_AGENT_MESSAGE_ROLE_ENGINE\x10\x05\x12)\n" +
-	"%QUALITY_AGENT_MESSAGE_ROLE_COMPACTION\x10\x06*\xbc\x02\n" +
+	"%QUALITY_AGENT_MESSAGE_ROLE_COMPACTION\x10\x06*\xb7\x03\n" +
 	"\x19QualityAgentMessageOrigin\x12,\n" +
 	"(QUALITY_AGENT_MESSAGE_ORIGIN_UNSPECIFIED\x10\x00\x12%\n" +
 	"!QUALITY_AGENT_MESSAGE_ORIGIN_WAKE\x10\x01\x12&\n" +
@@ -28211,7 +28232,10 @@ const file_v1_data_quality_service_proto_rawDesc = "" +
 	" QUALITY_AGENT_MESSAGE_ORIGIN_ASK\x10\x03\x12'\n" +
 	"#QUALITY_AGENT_MESSAGE_ORIGIN_RUNNER\x10\x04\x12&\n" +
 	"\"QUALITY_AGENT_MESSAGE_ORIGIN_MODEL\x10\x05\x12+\n" +
-	"'QUALITY_AGENT_MESSAGE_ORIGIN_COMPACTION\x10\x062\xe8\x90\x01\n" +
+	"'QUALITY_AGENT_MESSAGE_ORIGIN_COMPACTION\x10\x06\x12&\n" +
+	"\"QUALITY_AGENT_MESSAGE_ORIGIN_AGENT\x10\a\x12'\n" +
+	"#QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE\x10\b\x12(\n" +
+	"$QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL\x10\t2\xe8\x90\x01\n" +
 	"\x12DataQualityService\x12\xc4\x01\n" +
 	"\x10ListQualityRules\x12'.metaxisdata.v1.ListQualityRulesRequest\x1a(.metaxisdata.v1.ListQualityRulesResponse\"]\xdaA\x06parent\x8a\xea0\"metaxisdata.dataQuality.rules.list\x82\xd3\xe4\x93\x02(\x12&/v1/{parent=workspaces/*}/qualityRules\x12\xb0\x01\n" +
 	"\x0eGetQualityRule\x12%.metaxisdata.v1.GetQualityRuleRequest\x1a\x1b.metaxisdata.v1.QualityRule\"Z\xdaA\x04name\x8a\xea0!metaxisdata.dataQuality.rules.get\x82\xd3\xe4\x93\x02(\x12&/v1/{name=workspaces/*/qualityRules/*}\x12\xca\x01\n" +
