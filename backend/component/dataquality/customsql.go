@@ -385,7 +385,44 @@ func validateMSSQLDerivedSelect(root *mssqlast.SelectStmt) error {
 		failure = validateMSSQLDerivedClauses(selectStmt, topLevel[selectStmt], root.Op != mssqlast.SetOpNone)
 		return failure == nil
 	})
-	return failure
+	if failure != nil {
+		return failure
+	}
+	return validateMSSQLDerivedResultNames(root)
+}
+
+// validateMSSQLDerivedResultNames enforces the other property the wrapper's
+// derived table requires: every result column must have a name. T-SQL rejects a
+// derived table whose first query has an unnamed column (Msg 8155), so a query
+// such as `SELECT 1` or `SELECT COUNT(*)` would pass the syntactic checks and then
+// fail on every run. A column reference and a star already carry their names; an
+// expression needs an explicit alias. For a set operation, the first operand names
+// the result columns.
+func validateMSSQLDerivedResultNames(root *mssqlast.SelectStmt) error {
+	naming := root
+	for naming != nil && naming.Op != mssqlast.SetOpNone && naming.Larg != nil {
+		naming = naming.Larg
+	}
+	if naming == nil || naming.TargetList == nil {
+		return nil
+	}
+	for _, item := range naming.TargetList.Items {
+		target, ok := item.(*mssqlast.ResTarget)
+		if !ok || target.Name != "" {
+			continue
+		}
+		switch value := target.Val.(type) {
+		case *mssqlast.StarExpr:
+			continue
+		case *mssqlast.ColumnRef:
+			if value.Column != "" {
+				continue
+			}
+		default:
+		}
+		return invalidConfig("SQL Server cannot embed this query as a derived table: every result column needs a name; add AS <name> to the unnamed expression")
+	}
+	return nil
 }
 
 // mssqlQueryOperands returns the query-expression nodes at the top level of a

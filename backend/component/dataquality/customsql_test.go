@@ -44,11 +44,11 @@ func TestValidateCustomSQLAcceptsReadOnlyQueries(t *testing.T) {
 		storepb.Engine_HIVE,
 	}
 	queries := []string{
-		"SELECT 1",
+		"SELECT 1 AS x",
 		"SELECT id, name FROM orders WHERE id > 100",
-		"SELECT 1 UNION SELECT 2",
-		"SELECT 1;",
-		"  SELECT 1  ",
+		"SELECT 1 AS x UNION SELECT 2",
+		"SELECT 1 AS x;",
+		"  SELECT 1 AS x  ",
 	}
 	for _, engine := range engines {
 		for index, query := range queries {
@@ -81,7 +81,7 @@ func TestValidateCustomSQLAcceptsReadOnlyQueries(t *testing.T) {
 
 	// A GO batch separator is not a statement; one SELECT plus GO is still one
 	// statement on T-SQL.
-	requireCustomSQLValid(t, storepb.Engine_MSSQL, "SELECT 1\nGO")
+	requireCustomSQLValid(t, storepb.Engine_MSSQL, "SELECT 1 AS x\nGO")
 
 	// Hive is the one engine whose derived table cannot carry a parenthesised query:
 	// the statement is a query, but the executor's `FROM (…) dq` wrapper would nest a
@@ -90,6 +90,36 @@ func TestValidateCustomSQLAcceptsReadOnlyQueries(t *testing.T) {
 	requireCustomSQLInvalid(t, storepb.Engine_HIVE, "(SELECT 1)", "must not start with a parenthesis")
 	require.ErrorContains(t, ValidateCustomSQL(storepb.Engine_HIVE, "\n  (SELECT 1)"),
 		"must not start with a parenthesis")
+}
+
+// SQL Server rejects a derived table whose result column has no name (Msg 8155).
+// The check embeds custom SQL as `(user SQL) dq`, so a query such as SELECT 1 or
+// SELECT COUNT(*) must be refused at save time; an alias, a column reference or a
+// star supplies the names SQL Server needs.
+func TestValidateMSSQLDerivedResultNames(t *testing.T) {
+	t.Parallel()
+
+	for _, query := range []string{
+		"SELECT 1",
+		"SELECT COUNT(*)",
+		"SELECT a + 1",
+		"SELECT 1, 2 AS y",
+		"SELECT @x = 1",
+		"SELECT 1 UNION SELECT 2",
+	} {
+		requireCustomSQLInvalid(t, storepb.Engine_MSSQL, query, "unnamed derived-table column")
+	}
+	for _, query := range []string{
+		"SELECT 1 AS x",
+		"SELECT * FROM orders",
+		"SELECT id FROM orders",
+		"SELECT 1 AS x, 2 AS y",
+		"SELECT (SELECT 1) AS x",
+		"SELECT 1 AS x UNION SELECT 2",
+		"SELECT TOP 1 1 AS x",
+	} {
+		requireCustomSQLValid(t, storepb.Engine_MSSQL, query)
+	}
 }
 
 // Every engine refuses the statement shapes the design lists: empty input, a
