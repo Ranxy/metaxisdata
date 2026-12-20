@@ -174,28 +174,28 @@ func (s *QualityAgentImService) decideQualityAgentActionApproval(ctx context.Con
 	if !approve {
 		event = "denied"
 	}
-	switch updated.Status {
-	case storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_APPROVED:
-		if approve {
-			s.metrics.CountAgentActionApproval(metrics.AgentActionApprovalApproved)
-		}
-	case storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_DENIED:
-		if !approve {
-			s.metrics.CountAgentActionApproval(metrics.AgentActionApprovalDenied)
-		}
-	case storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXPIRED:
-		event = "expired"
-		s.metrics.CountAgentActionApproval(metrics.AgentActionApprovalExpired)
-	case storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_CANCELLED:
-		event = "cancelled"
-	default:
-	}
 	if cardErr := agentim.UpdateQualityAgentActionApprovalCard(ctx, s.store, updated, agentim.CardUpdateHint{}); cardErr != nil {
 		slog.Warn("failed to update the owner action approval card",
 			slog.String("approval", qualityAgentActionApprovalName(workspaceID, agent.ResourceID, updated.ResourceID)),
 			log.WithError(cardErr))
 	}
 	if changed {
+		switch updated.Status {
+		case storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_APPROVED:
+			if approve {
+				s.metrics.CountAgentActionApproval(metrics.AgentActionApprovalApproved)
+			}
+		case storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_DENIED:
+			if !approve {
+				s.metrics.CountAgentActionApproval(metrics.AgentActionApprovalDenied)
+			}
+		case storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXPIRED:
+			event = "expired"
+			s.metrics.CountAgentActionApproval(metrics.AgentActionApprovalExpired)
+		case storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_CANCELLED:
+			event = "cancelled"
+		default:
+		}
 		recordQualityAgentActionApprovalAudit(ctx, s.store, agent, updated, deciderID, event, map[string]any{
 			"approvedBy": common.FormatUserUID(int(deciderID)),
 		})
