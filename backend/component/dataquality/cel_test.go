@@ -186,6 +186,41 @@ func TestCompileCelExpressionColumns(t *testing.T) {
 	}
 }
 
+// The save/preview probe must not read a key column the read-only account may not
+// be granted, so it compiles the same CEL rule without the locator columns. When
+// the expression already references every locator, the probe is unchanged.
+func TestProbeCompiledDropsCelLocatorColumns(t *testing.T) {
+	t.Parallel()
+
+	input := CompileInput{
+		Dialect: mustDialect(t, storepb.Engine_MYSQL),
+		Target:  celTestTarget(storepb.Engine_MYSQL),
+		Type:    storepb.QualityRuleType_QUALITY_RULE_TYPE_CEL_EXPRESSION,
+		Config:  celRuleConfig("amount > 0.0", []string{"amount"}, 10),
+	}
+	compiled, err := Compile(input)
+	require.NoError(t, err)
+
+	probe := probeCompiled(input, compiled)
+	require.NotNil(t, probe)
+	require.NotContains(t, probe.SQL, "`id`")
+	require.Contains(t, probe.SQL, "`amount`")
+	require.Equal(t, compiled.Args, probe.Args)
+
+	noLocator := input
+	noLocator.Target.LocatorColumns = nil
+	compiledNoLocator, err := Compile(noLocator)
+	require.NoError(t, err)
+	require.Nil(t, probeCompiled(noLocator, compiledNoLocator))
+
+	// Every locator is already in the expression, so removing it changes nothing.
+	referencedInput := input
+	referencedInput.Config = celRuleConfig("id > 0", []string{"id"}, 10)
+	compiledReferenced, err := Compile(referencedInput)
+	require.NoError(t, err)
+	require.Nil(t, probeCompiled(referencedInput, compiledReferenced))
+}
+
 // A CEL failure sample leads with the target's locator columns, like every other
 // rule's failed-row sample, while the expression still reads only the referenced
 // columns. A locator column whose name is not a CEL identifier is never declared in
@@ -1072,6 +1107,29 @@ func TestExecuteCELRuleEvaluatesOnlyTheReferencedColumns(t *testing.T) {
 		require.Equal(t, `{"k":1}`, sample.GetColumns()[0].GetValue())
 	})
 
+	t.Run("multiple locator columns map the referenced column after them", func(t *testing.T) {
+		t.Parallel()
+		target := compileTestTarget(storepb.Engine_MYSQL)
+		target.KeyColumns = []string{"id", "status"}
+		target.LocatorColumns = []string{"id", "status"}
+		config := celRuleConfig("amount > 100.0", []string{"amount"}, 10)
+		execution, queryer, err := runCelExecutionOn(t, target, config, &db.QueryResult{
+			Columns: []string{"id", "status", "amount"},
+			Rows:    [][]any{{int64(1), "paid", float64(50)}, {int64(2), "open", float64(150)}},
+		}, ExecOptions{StoreSamples: true, SampleLimit: 5})
+		require.NoError(t, err)
+		require.Contains(t, queryer.queries[0], "SELECT `id`, `status`, `amount`")
+		require.Equal(t, int64(1), execution.Observation.FailedRows)
+		require.Equal(t, int64(2), execution.Observation.TotalRows)
+		sample := execution.Evidence.GetSamples()[0]
+		require.Equal(t, []string{"id", "status", "amount"}, []string{
+			sample.GetColumns()[0].GetColumn(), sample.GetColumns()[1].GetColumn(), sample.GetColumns()[2].GetColumn(),
+		})
+		require.Equal(t, "1", sample.GetColumns()[0].GetValue())
+		require.Equal(t, "paid", sample.GetColumns()[1].GetValue())
+		require.Equal(t, "50", sample.GetColumns()[2].GetValue())
+	})
+
 	t.Run("personal locator column is redacted", func(t *testing.T) {
 		t.Parallel()
 		target := compileTestTarget(storepb.Engine_MYSQL)
@@ -1079,13 +1137,16 @@ func TestExecuteCELRuleEvaluatesOnlyTheReferencedColumns(t *testing.T) {
 		config := celRuleConfig("amount > 100.0", []string{"amount"}, 10)
 		execution, _, err := runCelExecutionOn(t, target, config, &db.QueryResult{
 			Columns: []string{"email", "amount"},
-			Rows:    [][]any{{"alice@example.com", float64(50)}},
+			Rows:    [][]any{{"alice@example.com", float64(50)}, {"bob@example.com", float64(150)}},
 		}, ExecOptions{StoreSamples: true, SampleLimit: 5, MaskColumns: []string{"email"}})
 		require.NoError(t, err)
 		cell := execution.Evidence.GetSamples()[0].GetColumns()[0]
 		require.Equal(t, "email", cell.GetColumn())
 		require.Equal(t, MaskPersonalValue("alice@example.com"), cell.GetValue())
 		require.True(t, cell.GetMasked())
+		passing := execution.Evidence.GetPassingSamples()[0].GetColumns()[0]
+		require.Equal(t, MaskPersonalValue("bob@example.com"), passing.GetValue())
+		require.True(t, passing.GetMasked())
 	})
 }
 
@@ -1136,6 +1197,34 @@ func TestExecuteCELRuleRetriesWithoutLocatorColumns(t *testing.T) {
 			ExecOptions{})
 		require.Error(t, err)
 		require.Len(t, queryer.queries, 1, "a timeout must not retry")
+	})
+
+	t.Run("evaluation failure does not retry", func(t *testing.T) {
+		t.Parallel()
+		config := celRuleConfig("amount > 100.0", []string{"amount"}, 10)
+		queryer := &execFakeQueryer{results: []*db.QueryResult{{
+			Columns: []string{"id", "amount"},
+			Rows:    [][]any{{int64(1), "not-a-number"}},
+		}}}
+		_, err := NewExecutor().Execute(context.Background(), queryer,
+			execTestResolution(storepb.Engine_MYSQL),
+			execTestSnapshot(storepb.QualityRuleType_QUALITY_RULE_TYPE_CEL_EXPRESSION, config),
+			ExecOptions{})
+		require.Error(t, err)
+		require.Len(t, queryer.queries, 1, "a deterministic evaluation error must not query again")
+	})
+
+	t.Run("all locators referenced means the fallback SQL is unchanged", func(t *testing.T) {
+		t.Parallel()
+		config := celRuleConfig("id > 0", []string{"id"}, 10)
+		queryer := &execFakeQueryer{errs: []error{errors.New("permission denied for column id")}}
+		_, err := NewExecutor().Execute(context.Background(), queryer,
+			execTestResolution(storepb.Engine_MYSQL),
+			execTestSnapshot(storepb.QualityRuleType_QUALITY_RULE_TYPE_CEL_EXPRESSION, config),
+			ExecOptions{})
+		require.Error(t, err)
+		require.Len(t, queryer.queries, 1, "an identical fallback statement must not run twice")
+		require.Contains(t, queryer.queries[0], "SELECT `id`")
 	})
 }
 

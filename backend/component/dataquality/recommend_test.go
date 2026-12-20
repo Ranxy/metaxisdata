@@ -175,6 +175,64 @@ func TestRecommendChecksCandidateKey(t *testing.T) {
 	require.Equal(t, float64(0), unique.Config.GetUnique().GetFailThreshold())
 }
 
+// TestRecommendChecksSkipsOnlyASingleColumnEnforcedKey pins which enforced key makes a
+// check redundant. A single-column primary key is unique by constraint, so a unique or
+// range check on it could never fail and the pass leaves it out. A composite primary
+// key guarantees only the tuple is unique: each member column can still repeat, so it
+// stays eligible for both checks.
+func TestRecommendChecksSkipsOnlyASingleColumnEnforcedKey(t *testing.T) {
+	t.Parallel()
+
+	t.Run("single column key", func(t *testing.T) {
+		t.Parallel()
+
+		target := recommendTestTarget(
+			ColumnInfo{Name: "id", Type: "bigint", Kind: ColumnKindNumeric},
+		)
+		target.KeyColumns = []string{"id"}
+		// The profile would otherwise yield both checks: the identity label proposes the
+		// uniqueness check regardless of the profile, and the repeated distinct count
+		// still leaves a range worth monitoring.
+		profiles := map[string]*storepb.ColumnProfile{
+			"id": {TotalRows: 1000, NullCount: 0, DistinctCount: 900, MinValue: "1", MaxValue: "1000"},
+		}
+		input := recommendTestInput(target, profiles)
+		input.Labels = map[string]storepb.QualitySemanticType{
+			"id": storepb.QualitySemanticType_QUALITY_SEMANTIC_TYPE_ID,
+		}
+		recommendations := recommendChecksForTest(t, input)
+
+		require.Nil(t, recommendFind(recommendations, storepb.QualityRuleType_QUALITY_RULE_TYPE_UNIQUE))
+		require.Nil(t, recommendFind(recommendations, storepb.QualityRuleType_QUALITY_RULE_TYPE_RANGE))
+	})
+
+	t.Run("composite key member", func(t *testing.T) {
+		t.Parallel()
+
+		target := recommendTestTarget(
+			ColumnInfo{Name: "id", Type: "bigint", Kind: ColumnKindNumeric},
+			ColumnInfo{Name: "tenant_id", Type: "bigint", Kind: ColumnKindNumeric},
+		)
+		target.KeyColumns = []string{"id", "tenant_id"}
+		profiles := map[string]*storepb.ColumnProfile{
+			// Distinct on its own, so the profile supports a uniqueness check; the range
+			// is still suppressed because an identifier has no range worth monitoring.
+			"id": {TotalRows: 1000, NullCount: 0, DistinctCount: 1000, MinValue: "1", MaxValue: "1000"},
+			// Repeats inside the table (each tenant owns many rows), so the profile
+			// supports a range check.
+			"tenant_id": {TotalRows: 1000, NullCount: 0, DistinctCount: 40, MinValue: "1", MaxValue: "40"},
+		}
+		recommendations := recommendChecksForTest(t, recommendTestInput(target, profiles))
+
+		unique := recommendFind(recommendations, storepb.QualityRuleType_QUALITY_RULE_TYPE_UNIQUE)
+		require.NotNil(t, unique)
+		require.Equal(t, "id", unique.Config.GetUnique().GetColumn())
+		rangeCheck := recommendFind(recommendations, storepb.QualityRuleType_QUALITY_RULE_TYPE_RANGE)
+		require.NotNil(t, rangeCheck)
+		require.Equal(t, "tenant_id", rangeCheck.Config.GetRange().GetColumn())
+	})
+}
+
 // TestRecommendProposesAUniqueCheckOnAClickHouseSortingKey pins the split between the
 // enforced key and the sample locator. A MergeTree sorting key accepts duplicates, so a
 // resolved ClickHouse target records it in LocatorColumns only, and the pass still

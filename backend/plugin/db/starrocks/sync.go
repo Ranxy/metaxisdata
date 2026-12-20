@@ -21,13 +21,17 @@ import (
 const autoIncrementSymbol = "AUTO_INCREMENT"
 
 // Neither engine names its key constraint or exposes a secondary-index catalog
-// here, so the key model is recorded as one primary index named like MySQL's
-// primary key, with the type naming the key model rather than a physical index
-// method. StarRocks PRIMARY KEY tables and UNIQUE KEY tables report PRI/UNI
-// columns, as do Doris UNIQUE KEY tables; all three enforce row uniqueness.
+// in the catalogs read here, so a base table's key model becomes one primary
+// unique index. StarRocks PRIMARY KEY tables report PRI, and StarRocks and Doris
+// UNIQUE KEY tables report UNI; all of those enforce row uniqueness. The index
+// name and type name the key model rather than a physical index method:
+// PRIMARY/PRIMARY KEY for PRI and UNIQUE/UNIQUE KEY for UNI. Views and
+// materialized views record no index.
 const (
 	primaryKeyIndexName = "PRIMARY"
-	primaryKeyIndexType = "KEY"
+	primaryKeyIndexType = "PRIMARY KEY"
+	uniqueKeyIndexName  = "UNIQUE"
+	uniqueKeyIndexType  = "UNIQUE KEY"
 )
 
 // systemDatabaseExclusion returns the quoted, comma-joined system databases to
@@ -219,10 +223,11 @@ func (d *Driver) SyncDBSchema(ctx context.Context) (metadata *storepb.DatabaseSc
 	}
 
 	// Neither engine exposes a secondary-index catalog, but the table's key model
-	// is visible as COLUMN_KEY on its columns: PRI and UNI mark the unique key,
-	// while DUP and AGG mark non-unique keys. Query column info.
+	// is visible as COLUMN_KEY on its columns: PRI marks a PRIMARY KEY table and
+	// UNI marks a UNIQUE KEY table, while DUP and AGG mark non-unique key models.
+	// Query column info.
 	columnMap := make(map[db.TableKey][]*storepb.ColumnMetadata)
-	keyColumnMap := make(map[db.TableKey][]string)
+	keyColumnMap := make(map[db.TableKey][]keyColumn)
 	columnQuery := `
 		SELECT
 			TABLE_NAME,
@@ -271,7 +276,7 @@ func (d *Driver) SyncDBSchema(ctx context.Context) (metadata *storepb.DatabaseSc
 		}
 		key := db.TableKey{Schema: "", Table: sanitizeCatalogString(tableName)}
 		columnMap[key] = append(columnMap[key], column)
-		recordPrimaryKeyColumn(keyColumnMap, key, column.Name, columnKey)
+		recordKeyColumn(keyColumnMap, key, column.Name, columnKey)
 	}
 	if err := columnRows.Err(); err != nil {
 		return nil, util.FormatErrorWithQuery(err, columnQuery)
@@ -386,7 +391,7 @@ func (d *Driver) SyncDBSchema(ctx context.Context) (metadata *storepb.DatabaseSc
 				CreateOptions: createOptions,
 				Comment:       comment,
 			}
-			if index := newPrimaryKeyIndex(keyColumnMap[key]); index != nil {
+			if index := newKeyIndex(keyColumnMap[key]); index != nil {
 				tableMetadata.Indexes = append(tableMetadata.Indexes, index)
 			}
 			schemaMetadata.Tables = append(schemaMetadata.Tables, tableMetadata)
@@ -445,44 +450,81 @@ func sanitizeCatalogString(s string) string {
 	return strings.ReplaceAll(s, "\x00", "")
 }
 
-// isUniqueKeyColumn reports whether an information_schema.columns.COLUMN_KEY
-// value marks a column that enforces row uniqueness. StarRocks reports PRI for
-// PRIMARY KEY tables and UNI for UNIQUE KEY tables; Doris reports UNI for UNIQUE
-// KEY tables. DUPLICATE and AGGREGATE tables report DUP and AGG, which impose no
-// uniqueness and must not become a primary key.
-func isUniqueKeyColumn(columnKey string) bool {
+// keyModel is the table key model an information_schema.columns.COLUMN_KEY value
+// marks. Both engines give every key column the table's single model.
+type keyModel int
+
+const (
+	keyModelNone keyModel = iota
+	keyModelPrimary
+	keyModelUnique
+)
+
+// keyModelForColumnKey maps COLUMN_KEY to the key model it marks. StarRocks
+// reports PRI for PRIMARY KEY tables and UNI for UNIQUE KEY tables; Doris reports
+// UNI for UNIQUE KEY tables. DUPLICATE and AGGREGATE tables report DUP and AGG,
+// and a non-key column an empty value: none of those enforces uniqueness, so
+// none may become an index.
+func keyModelForColumnKey(columnKey string) keyModel {
 	switch strings.ToUpper(strings.TrimSpace(columnKey)) {
-	case "PRI", "UNI":
-		return true
+	case "PRI":
+		return keyModelPrimary
+	case "UNI":
+		return keyModelUnique
 	default:
-		return false
+		return keyModelNone
 	}
 }
 
-// recordPrimaryKeyColumn adds a unique key column to the table's key columns.
-// information_schema.columns is read in ORDINAL_POSITION order and both engines
-// require key columns to be the leading columns in the key's declared order, so
-// appending in scan order preserves it.
-func recordPrimaryKeyColumn(keyColumns map[db.TableKey][]string, key db.TableKey, columnName, columnKey string) {
-	if !isUniqueKeyColumn(columnKey) {
+// keyColumn is one column of a table's key and the key model its COLUMN_KEY
+// marked.
+type keyColumn struct {
+	name  string
+	model keyModel
+}
+
+// recordKeyColumn appends a key column to the table's key columns. The columns
+// arrive in ORDINAL_POSITION order and both engines require key columns to be the
+// leading columns in the key's declared order, so appending preserves it.
+func recordKeyColumn(keyColumns map[db.TableKey][]keyColumn, key db.TableKey, columnName, columnKey string) {
+	model := keyModelForColumnKey(columnKey)
+	if model == keyModelNone {
 		return
 	}
-	keyColumns[key] = append(keyColumns[key], columnName)
+	keyColumns[key] = append(keyColumns[key], keyColumn{name: columnName, model: model})
 }
 
-// newPrimaryKeyIndex builds the table's primary index from its key columns in
-// key order. A table whose key columns are empty gets no index rather than an
-// empty one.
-func newPrimaryKeyIndex(keyColumns []string) *storepb.IndexMetadata {
+// newKeyIndex builds the table's key-model index from its key columns in key
+// order. The leading key column names the model, since a table has one key model.
+// A table whose key columns are empty gets no index rather than an empty one.
+func newKeyIndex(keyColumns []keyColumn) *storepb.IndexMetadata {
 	if len(keyColumns) == 0 {
 		return nil
 	}
+	var (
+		name      string
+		indexType string
+	)
+	switch keyColumns[0].model {
+	case keyModelPrimary:
+		name, indexType = primaryKeyIndexName, primaryKeyIndexType
+	case keyModelUnique:
+		name, indexType = uniqueKeyIndexName, uniqueKeyIndexType
+	case keyModelNone:
+		return nil
+	default:
+		return nil
+	}
+	expressions := make([]string, len(keyColumns))
+	for i, column := range keyColumns {
+		expressions[i] = column.name
+	}
 	return &storepb.IndexMetadata{
-		Name:        primaryKeyIndexName,
-		Type:        primaryKeyIndexType,
+		Name:        name,
+		Type:        indexType,
 		Primary:     true,
 		Unique:      true,
-		Expressions: append([]string(nil), keyColumns...),
+		Expressions: expressions,
 	}
 }
 

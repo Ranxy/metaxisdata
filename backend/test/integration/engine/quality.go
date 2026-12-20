@@ -5,6 +5,8 @@ package engine
 import (
 	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -111,6 +113,163 @@ func qualityRegexConfig(column, pattern string) *v1pb.QualityRuleConfig {
 	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_Regex{Regex: &v1pb.RegexConfig{
 		Column: column, Pattern: pattern,
 	}}}
+}
+
+// These builders are shared by the engine scenarios that exercise the full rule
+// matrix; the fixed column names ("amount", "id") describe that shared fixture
+// shape, not any one engine.
+func qualityAcceptedValuesFieldConfig(column, field string) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_AcceptedValues{
+		AcceptedValues: &v1pb.AcceptedValuesConfig{Column: column, Field: field},
+	}}
+}
+
+func qualityAcceptedValuesQueryConfig(column, sql, valueColumn string) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_AcceptedValues{
+		AcceptedValues: &v1pb.AcceptedValuesConfig{
+			Column: column,
+			Query:  &v1pb.AcceptedValuesQuery{Sql: sql, ValueColumn: valueColumn},
+		},
+	}}
+}
+
+func qualityRangeConfig(column, minValue, maxValue string) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_Range{
+		Range: &v1pb.RangeConfig{Column: column, Min: qualityPtr(minValue), Max: qualityPtr(maxValue)},
+	}}
+}
+
+func qualityStringLengthConfig(column string, minLen, maxLen int64) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_StringLength{
+		StringLength: &v1pb.StringLengthConfig{Column: column, MinLen: qualityPtr(minLen), MaxLen: qualityPtr(maxLen)},
+	}}
+}
+
+func qualityReferentialConfig(child, parent, parentColumn string, allowNull bool) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_ReferentialIntegrity{
+		ReferentialIntegrity: &v1pb.ReferentialIntegrityConfig{
+			ChildColumn: child, ParentTable: parent, ParentColumn: parentColumn, AllowNull: allowNull,
+		},
+	}}
+}
+
+func qualityCrossColumnConfig(left, right string, op v1pb.QualityComparisonOperator) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_CrossColumn{
+		CrossColumn: &v1pb.CrossColumnConfig{LeftColumn: left, RightColumn: right, Op: op},
+	}}
+}
+
+func qualityFreshnessConfig(column string, maxLag int32) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_Freshness{
+		Freshness: &v1pb.FreshnessConfig{TimestampColumn: column, MaxLagSeconds: maxLag},
+	}}
+}
+
+func qualityCustomSQLConfig(sql string) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_CustomSql{
+		CustomSql: &v1pb.CustomSQLConfig{Sql: sql},
+	}}
+}
+
+func qualityAggregateConfig(function v1pb.QualityAggregateFunction, percentile *float64) *v1pb.QualityRuleConfig {
+	aggregate := &v1pb.AggregateConfig{
+		Column: "amount", Function: function,
+		Min: qualityPtr(0.0), Max: qualityPtr(1000.0),
+	}
+	if percentile != nil {
+		aggregate.Percentile = percentile
+	}
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_Aggregate{Aggregate: aggregate}}
+}
+
+func qualityStandardCodeConfig(column string) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_StandardCode{
+		StandardCode: &v1pb.StandardCodeConfig{
+			Column:   column,
+			Standard: v1pb.QualityStandardCode_QUALITY_STANDARD_CODE_RESIDENT_ID_CARD,
+		},
+	}}
+}
+
+func qualitySchemaDriftConfig(expectedType string) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_SchemaDrift{
+		SchemaDrift: &v1pb.SchemaDriftConfig{
+			ExpectedColumns:   []*v1pb.SchemaDriftColumn{{Name: "id", Type: expectedType}},
+			CheckTypes:        qualityPtr(true),
+			AllowExtraColumns: true,
+		},
+	}}
+}
+
+func qualitySegmentCheckConfig(columns []string) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_SegmentCheck{
+		SegmentCheck: &v1pb.SegmentCheckConfig{
+			Columns: columns, BaselineRuns: 3, MinOccurrences: 1,
+		},
+	}}
+}
+
+func qualityCrossTableConfig(referenceGUID string) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_CrossTable{
+		CrossTable: &v1pb.CrossTableConfig{
+			Reference: &v1pb.CrossTableReference{
+				MetaGuid: referenceGUID, MetaType: v1pb.MetaType_TABLE,
+			},
+			LeftFunction:  v1pb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_SUM,
+			LeftColumn:    "amount",
+			RightFunction: v1pb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_SUM,
+			RightColumn:   "amount",
+			Tolerance:     qualityPtr(0.0),
+			FailThreshold: qualityPtr(0.0),
+		},
+	}}
+}
+
+func qualityRowCountChangeConfig(maxIncreasePct, maxDecreasePct float64) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_RowCountChange{
+		RowCountChange: &v1pb.RowCountChangeConfig{
+			MaxIncreasePct: qualityPtr(maxIncreasePct),
+			MaxDecreasePct: qualityPtr(maxDecreasePct),
+		},
+	}}
+}
+
+func qualityUniqueCombinationConfig(columns []string) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_UniqueCombination{
+		UniqueCombination: &v1pb.UniqueCombinationConfig{Columns: columns},
+	}}
+}
+
+func qualityCELExpressionConfig(expression string, columns []string) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_CelExpression{
+		CelExpression: &v1pb.CelExpressionConfig{Expression: expression, Columns: columns},
+	}}
+}
+
+func qualityGroupCheckConfig(columns []string, maxRowsPerGroup int64) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_GroupCheck{
+		GroupCheck: &v1pb.GroupCheckConfig{
+			Columns:         columns,
+			MaxRowsPerGroup: qualityPtr(maxRowsPerGroup),
+		},
+	}}
+}
+
+func failureSampleColumns(sample *v1pb.FailureSample) []string {
+	names := make([]string, 0, len(sample.GetColumns()))
+	for _, cell := range sample.GetColumns() {
+		names = append(names, cell.GetColumn())
+	}
+	return names
+}
+
+// qualityExecutionID resolves a quality execution resource name to the numeric
+// row id its last segment carries.
+func qualityExecutionID(t *testing.T, name string) int64 {
+	t.Helper()
+	id, err := strconv.ParseInt(name[strings.LastIndex(name, "/")+1:], 10, 64)
+	require.NoErrorf(t, err, "parse the execution id from %q", name)
+	return id
 }
 
 func qualityPtr[T any](value T) *T {

@@ -25,7 +25,10 @@ func TestDorisConformanceRealServerIntegration(t *testing.T) {
 		assertDorisColumnMetadata(t, run)
 	})
 	t.Run("primary key index reaches the metadata", func(t *testing.T) {
-		assertPrimaryKeyIndexes(t, run)
+		assertDorisKeyIndexes(t, run)
+	})
+	t.Run("a view records no key-model index", func(t *testing.T) {
+		assertViewRecordsNoKeyIndex(t, run)
 	})
 	t.Run("materialized view is registered with its columns", func(t *testing.T) {
 		assertDorisMaterializedView(t, run)
@@ -55,6 +58,7 @@ func setupDorisFixture(ctx context.Context, t *testing.T, source integrationenv.
 		dorisOrdersDDL,
 		dorisEventsDDL,
 		dorisLogsDDL,
+		dorisAggregateTotalsDDL,
 		dorisUsersSeed,
 		dorisOrdersSeed,
 		dorisEventsSeed,
@@ -90,7 +94,7 @@ func assertDorisMaterializedView(t *testing.T, run *engineRun) {
 
 	mv := run.env.GetMetadata(run.ctx, t, mvGUID, v1pb.MetaType_MATERIALIZED_VIEW).GetMaterializedViewMetadata()
 	require.Equal(t, []string{"user_id", "user_name", "order_amount"}, columnNames(mv.GetColumns()))
-	require.Empty(t, mv.GetIndexes(), "only base tables record the key-model primary index")
+	require.Empty(t, mv.GetIndexes(), "only base tables record a key-model index")
 
 	ddl := run.env.GetSchemaString(run.ctx, t, mvGUID, v1pb.MetaType_MATERIALIZED_VIEW)
 	require.Contains(t, ddl, "MATERIALIZED VIEW")
@@ -107,6 +111,32 @@ func assertDorisObjectDefinition(t *testing.T, run *engineRun) {
 	eventsGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_TABLE, "events")
 	eventsDDL := run.env.GetSchemaString(run.ctx, t, eventsGUID, v1pb.MetaType_TABLE)
 	require.Contains(t, eventsDDL, "PARTITION BY")
+}
+
+// assertDorisKeyIndexes checks the key-model indexes Doris syncs for the shared
+// fixture: its UNIQUE KEY tables record the UNIQUE model, a duplicate-key table
+// records no index, and an aggregate-key table records no index either.
+func assertDorisKeyIndexes(t *testing.T, run *engineRun) {
+	t.Helper()
+
+	users := run.env.GetMetadata(run.ctx, t, run.usersGUID, v1pb.MetaType_TABLE).GetTableMetadata()
+	assertKeyIndex(t, users, "UNIQUE", "UNIQUE KEY", "id")
+
+	eventsGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_TABLE, "events")
+	events := run.env.GetMetadata(run.ctx, t, eventsGUID, v1pb.MetaType_TABLE).GetTableMetadata()
+	assertKeyIndex(t, events, "UNIQUE", "UNIQUE KEY", "id", "event_date")
+
+	logsGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_TABLE, "logs")
+	logs := run.env.GetMetadata(run.ctx, t, logsGUID, v1pb.MetaType_TABLE).GetTableMetadata()
+	require.Equal(t, []string{"id", "message"}, columnNames(logs.GetColumns()))
+	require.Empty(t, logs.GetIndexes(), "a duplicate-key table enforces no uniqueness and must not record a key index")
+
+	// Doris AGGREGATE KEY columns report AGG: the table aggregates rows by key and
+	// enforces no row uniqueness, so it records no key index.
+	aggregateGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_TABLE, "aggregate_totals")
+	aggregate := run.env.GetMetadata(run.ctx, t, aggregateGUID, v1pb.MetaType_TABLE).GetTableMetadata()
+	require.Equal(t, []string{"id", "total"}, columnNames(aggregate.GetColumns()))
+	require.Empty(t, aggregate.GetIndexes(), "an aggregate-key table enforces no uniqueness and must not record a key index")
 }
 
 const dorisUsersDDL = `
@@ -144,6 +174,14 @@ CREATE TABLE logs (
   id INT NOT NULL,
   message VARCHAR(64) NULL
 ) DUPLICATE KEY (id)
+DISTRIBUTED BY HASH(id) BUCKETS 1
+PROPERTIES ('replication_num' = '1');`
+
+const dorisAggregateTotalsDDL = `
+CREATE TABLE aggregate_totals (
+  id INT NOT NULL,
+  total INT SUM
+) AGGREGATE KEY(id)
 DISTRIBUTED BY HASH(id) BUCKETS 1
 PROPERTIES ('replication_num' = '1');`
 

@@ -877,9 +877,25 @@ func dryRunNeedsProbe(ruleType storepb.QualityRuleType) bool {
 	return !dataquality.IsMetadataRule(ruleType)
 }
 
-// qualityRuleProbeSQL wraps the compiled statement in the engine's LIMIT 0 probe.
+// qualityRuleProbeQuery returns the statement the target-side dry run should
+// execute. A CEL rule probes without its locator columns so a column-level grant
+// that omits a key column does not block saving or preview.
+func qualityRuleProbeQuery(validated *dataquality.ValidatedRule) dataquality.CompiledQuery {
+	if validated == nil {
+		return dataquality.CompiledQuery{}
+	}
+	if validated.ProbeCompiled != nil {
+		return *validated.ProbeCompiled
+	}
+	return validated.Compiled
+}
+
+// qualityRuleProbeSQL wraps the target-side probe statement in the engine's LIMIT 0.
 func qualityRuleProbeSQL(validated *dataquality.ValidatedRule) string {
-	return dataquality.ProbeStatement(validated.Target.Engine, validated.Compiled)
+	if validated == nil {
+		return ""
+	}
+	return dataquality.ProbeStatement(validated.Target.Engine, qualityRuleProbeQuery(validated))
 }
 
 // qualityRuleReferenceProbeSQL wraps a reconciliation's reference-side statement
@@ -921,7 +937,7 @@ func (s *DataQualityService) probeQualityRule(ctx context.Context, validated *da
 // the target side is the rule's compiled statement.
 func (s *DataQualityService) probeQualityStatement(ctx context.Context, validated *dataquality.ValidatedRule, reference bool) error {
 	resolution := validated.Resolution
-	compiled := validated.Compiled
+	compiled := qualityRuleProbeQuery(validated)
 	probeSQL := qualityRuleProbeSQL(validated)
 	side := "target"
 	if reference {
@@ -983,7 +999,7 @@ func (s *DataQualityService) probeQualityStatement(ctx context.Context, validate
 func qualityProbeError(err error, validated *dataquality.ValidatedRule) error {
 	var compiled dataquality.CompiledQuery
 	if validated != nil {
-		compiled = validated.Compiled
+		compiled = qualityRuleProbeQuery(validated)
 	}
 	return qualityProbeFailure(err, compiled, "target")
 }

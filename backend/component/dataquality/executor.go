@@ -444,14 +444,32 @@ func sampleQueryOptions(opts ExecOptions, limit int, m *metrics.Metrics) db.Quer
 	}
 }
 
+// queryFailureTracker records whether the query itself failed, as opposed to the
+// sample evaluation that follows it. The CEL locator fallback must only retry a
+// failed read; retrying an evaluation error would spend the query budget twice for
+// a deterministic verdict failure.
+type queryFailureTracker struct {
+	db.ReadOnlyQueryer
+	failed bool
+}
+
+func (t *queryFailureTracker) QueryReadOnly(ctx context.Context, query string, args []any, opts db.QueryOptions) (*db.QueryResult, error) {
+	result, err := t.ReadOnlyQueryer.QueryReadOnly(ctx, query, args, opts)
+	if err != nil {
+		t.failed = true
+	}
+	return result, err
+}
+
 // executeCELRule runs one CEL predicate over a bounded sample of the target's
 // rows. The sample query returns the target's locator columns and the columns the
 // expression references, the predicate runs in this process over the referenced
 // columns only, and the observation is the count of rows that did not satisfy it.
 // The stored failing and passing samples keep the whole row, locator included.
-// If the locator columns make the query fail in a way the referenced columns would
-// not, the rule retries without them the way a failed-row sample does; the verdict
-// survives and the evidence simply lacks the keys.
+// If the locator columns make the query itself fail in a way the referenced columns
+// would not, the rule retries without them the way a failed-row sample does; the
+// verdict survives and the evidence simply lacks the keys. Evaluation failures and a
+// fallback that compiles to the same statement are not retried.
 func executeCELRule(ctx context.Context, queryer db.ReadOnlyQueryer, resolution *Resolution, rule RuleSnapshot, opts ExecOptions, input CompileInput, compiled CompiledQuery, m *metrics.Metrics) (*Execution, error) {
 	config := rule.Config.GetCelExpression()
 	if config == nil {
@@ -469,18 +487,20 @@ func executeCELRule(ctx context.Context, queryer db.ReadOnlyQueryer, resolution 
 	if err != nil {
 		return nil, err
 	}
-	run := func(query CompiledQuery) (*Execution, error) {
+	run := func(query CompiledQuery) (*Execution, error, bool) {
 		reader, err := newCELRowReader(query.Columns, columns)
 		if err != nil {
-			return nil, err
+			return nil, err, false
 		}
-		return executeSampleEvaluatedRule(ctx, queryer, query, opts, m, sampleRows, metrics.QueryPurposeRuleCELSample,
+		tracker := &queryFailureTracker{ReadOnlyQueryer: queryer}
+		execution, err := executeSampleEvaluatedRule(ctx, tracker, query, opts, m, sampleRows, metrics.QueryPurposeRuleCELSample,
 			func(rows [][]any, sampleLimit int) (int64, int64, [][]any, [][]any, error) {
 				return evaluateCELRows(program, reader, rows, sampleLimit)
 			})
+		return execution, err, tracker.failed
 	}
-	execution, err := run(compiled)
-	if err == nil || ctx.Err() != nil || len(resolution.Target.LocatorColumns) == 0 {
+	execution, err, queryFailed := run(compiled)
+	if err == nil || !queryFailed || ctx.Err() != nil || len(resolution.Target.LocatorColumns) == 0 {
 		return execution, err
 	}
 	if code, _ := ClassifyError(err); code == ErrCodeTimeout {
@@ -489,10 +509,10 @@ func executeCELRule(ctx context.Context, queryer db.ReadOnlyQueryer, resolution 
 	fallbackInput := input
 	fallbackInput.Target.LocatorColumns = nil
 	fallback, compileErr := Compile(fallbackInput)
-	if compileErr != nil {
+	if compileErr != nil || fallback.SQL == compiled.SQL {
 		return nil, err
 	}
-	fallbackExecution, fallbackErr := run(fallback)
+	fallbackExecution, fallbackErr, _ := run(fallback)
 	if fallbackErr != nil {
 		return nil, err
 	}
@@ -898,17 +918,26 @@ func integerValue(value any, column string) (int64, error) {
 		}
 		return int64(typed), nil
 	case float64:
-		if typed != math.Trunc(typed) {
+		if math.IsNaN(typed) || math.IsInf(typed, 0) || typed != math.Trunc(typed) {
 			return 0, badData("column %q is not an integer (%v)", column, typed)
+		}
+		if typed < -celInt64Limit || typed >= celInt64Limit {
+			return 0, badData("column %q is out of int64 range (%v)", column, typed)
 		}
 		return int64(typed), nil
 	case string:
-		if parsed, err := strconv.ParseInt(strings.TrimSpace(typed), 10, 64); err == nil {
+		trimmed := strings.TrimSpace(typed)
+		if parsed, err := strconv.ParseInt(trimmed, 10, 64); err == nil {
 			return parsed, nil
+		} else if numErr, ok := err.(*strconv.NumError); ok && numErr.Err == strconv.ErrRange {
+			return 0, badData("column %q is out of int64 range (%q)", column, typed)
 		}
-		parsed, err := strconv.ParseFloat(strings.TrimSpace(typed), 64)
-		if err != nil || parsed != math.Trunc(parsed) {
+		parsed, err := strconv.ParseFloat(trimmed, 64)
+		if err != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) || parsed != math.Trunc(parsed) {
 			return 0, badData("column %q is not an integer (%q)", column, typed)
+		}
+		if parsed < -celInt64Limit || parsed >= celInt64Limit {
+			return 0, badData("column %q is out of int64 range (%q)", column, typed)
 		}
 		return int64(parsed), nil
 	default:

@@ -26,6 +26,12 @@ type ValidatedRule struct {
 	// filter is not part of the rule, so it is not reported here.
 	Filter   Filter
 	Compiled CompiledQuery
+	// ProbeCompiled is the statement the save/preview probe runs when it must not
+	// read the target's locator columns. A CEL execution sample selects those
+	// columns, but a READ_ONLY account that cannot read a key column must still be
+	// able to save and preview the rule; execution falls back to this statement when
+	// the key columns cannot be read.
+	ProbeCompiled *CompiledQuery
 	// Reference is a reconciliation's reference side. It is nil for every other
 	// rule type and for a cross-table rule whose config did not survive validation
 	// (which cannot happen: a cross-table rule requires a reference).
@@ -165,11 +171,12 @@ func ValidateRule(ctx context.Context, s *store.Store, ruleType storepb.QualityR
 	}
 
 	return &ValidatedRule{
-		Resolution: resolution,
-		Target:     resolution.Target,
-		Filter:     filter,
-		Compiled:   compiled,
-		Reference:  reference,
+		Resolution:    resolution,
+		Target:        resolution.Target,
+		Filter:        filter,
+		Compiled:      compiled,
+		ProbeCompiled: probeCompiled(input, compiled),
+		Reference:     reference,
 	}, nil
 }
 
