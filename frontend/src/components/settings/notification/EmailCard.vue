@@ -1,6 +1,9 @@
 <template>
     <Card>
-      <CardHeader class="flex flex-row flex-wrap items-start justify-between gap-3 border-b">
+      <CardHeader
+        data-save-anchor
+        class="flex flex-row flex-wrap items-start justify-between gap-3 border-b"
+      >
         <div class="space-y-1">
           <CardTitle class="text-base">
             {{ t("notificationSettings.emailDelivery") }}
@@ -141,6 +144,16 @@
           </div>
         </PageState>
       </CardContent>
+      <StickySaveBar
+        v-if="isDirty"
+        compact
+        anchor="parent"
+        class="rounded-b-lg"
+        :hint="t('notificationSettings.unsavedHint')"
+        :saving="emailSaving"
+        :disabled="saveDisabled"
+        @save="saveEmailSetting"
+      />
     </Card>
 </template>
 
@@ -155,6 +168,7 @@ import {
   updateEmailSetting,
 } from "@/api/setting";
 import PageState from "@/components/common/PageState.vue";
+import StickySaveBar from "@/components/common/StickySaveBar.vue";
 import { Button } from "@/components/ui/button";
 import {
   Card,

@@ -1,6 +1,9 @@
 <template>
     <Card>
-      <CardHeader class="flex flex-row flex-wrap items-start justify-between gap-3 border-b">
+      <CardHeader
+        data-save-anchor
+        class="flex flex-row flex-wrap items-start justify-between gap-3 border-b"
+      >
         <div class="space-y-1">
           <CardTitle class="text-base">
             {{ t("notificationSettings.quietHours") }}
@@ -238,6 +241,16 @@
           </div>
         </PageState>
       </CardContent>
+      <StickySaveBar
+        v-if="isDirty"
+        compact
+        anchor="parent"
+        class="rounded-b-lg"
+        :hint="t('notificationSettings.unsavedHint')"
+        :saving="quietHoursSaving"
+        :disabled="saveDisabled"
+        @save="saveQuietHours"
+      />
     </Card>
 </template>
 
@@ -248,6 +261,7 @@ import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { getQuietHoursSetting, updateQuietHoursSetting } from "@/api/setting";
 import PageState from "@/components/common/PageState.vue";
+import StickySaveBar from "@/components/common/StickySaveBar.vue";
 import { Button } from "@/components/ui/button";
 import {
   Card,

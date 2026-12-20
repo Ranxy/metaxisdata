@@ -36,7 +36,10 @@
 
     <!-- Two-panel layout. Below md the panes are one column: the list when
          browsing, the form when editing (with a Back control). -->
-    <div class="grid min-h-0 flex-1 grid-cols-1 overflow-hidden rounded-lg border border-border md:grid-cols-[16rem_minmax(0,1fr)]">
+    <!-- `overflow-clip`, not `overflow-hidden`: hidden creates a scroll
+         container, which trapped the sticky action row inside a grid that grows
+         with the form instead of letting it stick to the page scrollport. -->
+    <div class="grid min-h-0 flex-1 grid-cols-1 overflow-clip rounded-lg border border-border md:grid-cols-[16rem_minmax(0,1fr)]">
       <!-- Left panel: profile list -->
       <div
         :class="[
@@ -397,7 +400,7 @@
           <!-- Actions. Sticky at the bottom of the scrollport so Save/Cancel
                stay reachable while a profile with many models is edited. -->
           <div
-            class="sticky bottom-0 z-10 -mx-4 mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border bg-background px-4 py-3 md:-mx-5 md:px-5"
+            class="sticky bottom-0 z-10 -mx-4 mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border bg-background/95 px-4 py-3 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] backdrop-blur md:-mx-5 md:px-5"
           >
             <Button
               v-if="editingProfile"

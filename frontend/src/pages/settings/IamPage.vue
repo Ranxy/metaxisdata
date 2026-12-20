@@ -276,6 +276,13 @@
       </PageState>
     </Card>
 
+    <StickySaveBar
+      v-if="dirty && canSet"
+      :hint="t('iam.policy.unsavedIndicator')"
+      :saving="isSaving"
+      @save="handleSave"
+    />
+
     <Dialog v-model:open="showAddMember">
       <DialogContent class="max-w-lg">
         <DialogHeader>
@@ -692,6 +699,7 @@ import { batchGetUsers, listAllUsers } from "@/api/user";
 import ConfirmDeleteDialog from "@/components/common/ConfirmDeleteDialog.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import PageState from "@/components/common/PageState.vue";
+import StickySaveBar from "@/components/common/StickySaveBar.vue";
 import UnsavedChangesDialog from "@/components/common/UnsavedChangesDialog.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import { Badge } from "@/components/ui/badge";

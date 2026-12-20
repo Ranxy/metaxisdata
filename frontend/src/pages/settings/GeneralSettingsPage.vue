@@ -1,10 +1,9 @@
 <template>
   <div class="space-y-4">
     <!-- The primary save lives in the page header, like every other settings
-         page. A second copy at the foot of the form appears only while the form
-         is dirty, so a reader editing the last cards does not have to scroll
-         back up; it stays in the flow because the old sticky bar floated over
-         the help text and the MCP control. -->
+         page. While the form is dirty a compact save bar docks to the bottom of
+         the scrollport, so editing any card keeps the action in view without
+         having to scroll back to the top (or down to the end of the form). -->
     <PageHeader
       :title="t('generalSettings.title')"
       :description="t('generalSettings.description')"
@@ -330,24 +329,13 @@
           </CardContent>
         </Card>
 
-        <div
+        <StickySaveBar
           v-if="isDirty && canUpdate"
-          class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/70 bg-card px-4 py-3 shadow-e1"
-        >
-          <span class="text-sm text-muted-foreground">
-            {{ t("generalSettings.unsavedHint") }}
-          </span>
-          <Button
-            :disabled="isSaving || !!retentionError || !!domainsError || !!externalUrlError"
-            @click="handleSave"
-          >
-            <Loader2
-              v-if="isSaving"
-              class="mr-2 h-4 w-4 animate-spin"
-            />
-            {{ t("common.save") }}
-          </Button>
-        </div>
+          :hint="t('generalSettings.unsavedHint')"
+          :saving="isSaving"
+          :disabled="!!retentionError || !!domainsError || !!externalUrlError"
+          @save="handleSave"
+        />
       </div>
     </PageState>
 
@@ -377,6 +365,7 @@ import {
   updateWorkspaceProfileSetting,
 } from "@/api/setting";
 import PageState from "@/components/common/PageState.vue";
+import StickySaveBar from "@/components/common/StickySaveBar.vue";
 import UnsavedChangesDialog from "@/components/common/UnsavedChangesDialog.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import { Button } from "@/components/ui/button";

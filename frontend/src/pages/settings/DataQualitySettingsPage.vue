@@ -837,29 +837,16 @@
           </CardContent>
         </Card>
 
-        <!-- A second save at the foot of the form appears only while the form is
-             dirty, so a reader editing the lower cards does not have to scroll
-             back to the header; it stays in the flow rather than floating over
-             the help text. -->
-        <div
+        <!-- Docked to the bottom of the scrollport while dirty: this form runs
+             several screens tall, so editing a lower card must not require a
+             trip back to the header Save. -->
+        <StickySaveBar
           v-if="isDirty && canUpdate"
-          class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/70 bg-card px-4 py-3 shadow-e1"
           data-dq-bottom-save
-        >
-          <span class="text-sm text-muted-foreground">
-            {{ t("dataQualitySettings.unsavedHint") }}
-          </span>
-          <Button
-            :disabled="isSaving"
-            @click="handleSave"
-          >
-            <Loader2
-              v-if="isSaving"
-              class="mr-2 h-4 w-4 animate-spin"
-            />
-            {{ t("common.save") }}
-          </Button>
-        </div>
+          :hint="t('dataQualitySettings.unsavedHint')"
+          :saving="isSaving"
+          @save="handleSave"
+        />
       </div>
     </PageState>
 
@@ -867,19 +854,15 @@
          from a CSV client-side; both paths trim, skip blanks/comments and
          de-duplicate before anything is sent. -->
     <Dialog v-model:open="codeTableDialogOpen">
-      <DialogContent class="max-w-lg">
-        <DialogHeader>
-          <DialogTitle>
-            {{
-              editingCodeTable
-                ? t("dataQualitySettings.editCodeTable")
-                : t("dataQualitySettings.addCodeTable")
-            }}
-          </DialogTitle>
-          <DialogDescription>
-            {{ t("dataQualitySettings.codeTableDialogDescription") }}
-          </DialogDescription>
-        </DialogHeader>
+      <FormDialog
+        :title="
+          editingCodeTable
+            ? t('dataQualitySettings.editCodeTable')
+            : t('dataQualitySettings.addCodeTable')
+        "
+        :description="t('dataQualitySettings.codeTableDialogDescription')"
+        content-class="sm:max-w-lg"
+      >
         <div class="space-y-4">
           <FormField
             id="dq-code-table-title"
@@ -954,7 +937,7 @@
             {{ codeTableDialogError }}
           </p>
         </div>
-        <DialogFooter>
+        <template #footer>
           <Button
             variant="outline"
             :disabled="codeTableSaving"
@@ -973,8 +956,8 @@
             />
             {{ t("common.save") }}
           </Button>
-        </DialogFooter>
-      </DialogContent>
+        </template>
+      </FormDialog>
     </Dialog>
 
     <!-- A referenced table is refused server-side; the card shows that message
@@ -1028,7 +1011,9 @@ import {
 } from "@/api/setting";
 import ConfirmDeleteDialog from "@/components/common/ConfirmDeleteDialog.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
+import FormDialog from "@/components/common/FormDialog.vue";
 import PageState from "@/components/common/PageState.vue";
+import StickySaveBar from "@/components/common/StickySaveBar.vue";
 import UnsavedChangesDialog from "@/components/common/UnsavedChangesDialog.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -1041,14 +1026,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog } from "@/components/ui/dialog";
 import FormField from "@/components/ui/form-field/FormField.vue";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
