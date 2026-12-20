@@ -297,10 +297,16 @@ func filterGraphByColumn(graph *v1pb.GetLineageGraphResponse, column string) *v1
 		filtered.Edges = append(filtered.Edges, edge)
 		keep[edge.GetSourceGuid()] = true
 		keep[edge.GetTargetGuid()] = true
+		keep[edge.GetMetaGuid()] = true
 	}
 	for _, node := range graph.GetNodes() {
 		if keep[node.GetGuid()] {
 			filtered.Nodes = append(filtered.Nodes, node)
+		}
+	}
+	for _, source := range graph.GetOpenlineageSources() {
+		if keep[source.GetGuid()] {
+			filtered.OpenlineageSources = append(filtered.OpenlineageSources, source)
 		}
 	}
 	return filtered
