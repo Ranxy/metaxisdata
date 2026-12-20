@@ -143,6 +143,33 @@ func TestSchemaFingerprintTracksThePrimaryKey(t *testing.T) {
 	require.Equal(t, mustSchemaFingerprint(t, singleKey), mustSchemaFingerprint(t, renamedPrimary))
 }
 
+// A StarRocks/Doris UNIQUE KEY is the enforced row key even though it is not a SQL
+// primary key; a generic unique secondary index is not the row key and stays out.
+func TestSchemaFingerprintTracksTheUniqueKeyModel(t *testing.T) {
+	t.Parallel()
+
+	columns := []*storepb.ColumnMetadata{
+		fingerprintColumn("id", "bigint", false),
+		fingerprintColumn("tenant", "bigint", false),
+	}
+	withoutKey := fingerprintTable(columns, nil)
+	uniqueKey := fingerprintTable(columns, []*storepb.IndexMetadata{{
+		Name:        "UNIQUE",
+		Type:        UniqueKeyIndexType,
+		Unique:      true,
+		Expressions: []string{"tenant"},
+	}})
+	genericUnique := fingerprintTable(columns, []*storepb.IndexMetadata{{
+		Name:        "idx_tenant",
+		Type:        "BTREE",
+		Unique:      true,
+		Expressions: []string{"tenant"},
+	}})
+
+	require.NotEqual(t, mustSchemaFingerprint(t, withoutKey), mustSchemaFingerprint(t, uniqueKey))
+	require.Equal(t, mustSchemaFingerprint(t, withoutKey), mustSchemaFingerprint(t, genericUnique))
+}
+
 // A view's SQL body is its structure: its columns can stay the same while it
 // starts reading a different query, and a check on the view has to know.
 func TestSchemaFingerprintTracksAViewDefinition(t *testing.T) {

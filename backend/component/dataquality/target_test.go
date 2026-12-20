@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
+	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
 // metadataColumns is the resolver's path from registry metadata to ColumnInfo. The
@@ -60,10 +61,10 @@ func TestMetadataColumnsClassifyEngineTypesAndEnumCollation(t *testing.T) {
 	require.False(t, mysqlColumns[3].EnumErrorMember)
 }
 
-// primaryKeyColumns reports the key the engine enforces unique, so it must keep the
+// enforcedKeyColumns reports the key the engine enforces unique, so it must keep the
 // key order, use the registry's own spelling, understand the way each engine prints an
 // index key, and refuse a key that is not a plain column.
-func TestPrimaryKeyColumns(t *testing.T) {
+func TestEnforcedKeyColumns(t *testing.T) {
 	t.Parallel()
 
 	columns := []ColumnInfo{
@@ -84,35 +85,46 @@ func TestPrimaryKeyColumns(t *testing.T) {
 
 	require.Equal(t,
 		[]string{"id", "agent_id"},
-		primaryKeyColumns(table(primary("id", "agent_id")), storepb.MetaType_TABLE, columns))
+		enforcedKeyColumns(table(primary("id", "agent_id")), storepb.MetaType_TABLE, columns))
 
 	// PostgreSQL prints a mixed-case or reserved word the way it must be written,
 	// so the key arrives quoted; SQL Server may bracket it.
 	require.Equal(t,
 		[]string{"TeamID"},
-		primaryKeyColumns(table(primary(`"TeamID"`)), storepb.MetaType_TABLE, columns))
+		enforcedKeyColumns(table(primary(`"TeamID"`)), storepb.MetaType_TABLE, columns))
 	require.Equal(t,
 		[]string{"ID"},
-		primaryKeyColumns(table(primary("[ID]")), storepb.MetaType_TABLE, columns))
+		enforcedKeyColumns(table(primary("[ID]")), storepb.MetaType_TABLE, columns))
 	require.Equal(t,
 		[]string{"agent_id"},
-		primaryKeyColumns(table(primary("agent_id DESC")), storepb.MetaType_TABLE, columns))
+		enforcedKeyColumns(table(primary("agent_id DESC")), storepb.MetaType_TABLE, columns))
 
-	// A unique index that is not the primary key does not identify a row.
-	require.Nil(t, primaryKeyColumns(table(&storepb.IndexMetadata{
+	// A generic unique secondary index is not the enforced row key.
+	require.Nil(t, enforcedKeyColumns(table(&storepb.IndexMetadata{
 		Name:        "email_key",
 		Unique:      true,
 		Expressions: []string{"email"},
 	}), storepb.MetaType_TABLE, columns))
 
+	// StarRocks/Doris UNIQUE KEY tables record the enforced row key without a SQL
+	// primary key; the key model is still the sample locator.
+	require.Equal(t,
+		[]string{"email"},
+		enforcedKeyColumns(table(&storepb.IndexMetadata{
+			Name:        "UNIQUE",
+			Type:        store.UniqueKeyIndexType,
+			Unique:      true,
+			Expressions: []string{"email"},
+		}), storepb.MetaType_TABLE, columns))
+
 	// A functional key, or a key carrying a collation clause, names no single
 	// column to select: the sample falls back to the checked columns.
-	require.Nil(t, primaryKeyColumns(table(primary("lower(email)")), storepb.MetaType_TABLE, columns))
-	require.Nil(t, primaryKeyColumns(table(primary(`email COLLATE "C"`)), storepb.MetaType_TABLE, columns))
+	require.Nil(t, enforcedKeyColumns(table(primary("lower(email)")), storepb.MetaType_TABLE, columns))
+	require.Nil(t, enforcedKeyColumns(table(primary(`email COLLATE "C"`)), storepb.MetaType_TABLE, columns))
 
 	// Relations the sync records no index for have no key to add.
-	require.Nil(t, primaryKeyColumns(&storepb.StoredMetadata{}, storepb.MetaType_TABLE, columns))
-	require.Nil(t, primaryKeyColumns(&storepb.StoredMetadata{
+	require.Nil(t, enforcedKeyColumns(&storepb.StoredMetadata{}, storepb.MetaType_TABLE, columns))
+	require.Nil(t, enforcedKeyColumns(&storepb.StoredMetadata{
 		Type: &storepb.StoredMetadata_ExternalTableMetadata{
 			ExternalTableMetadata: &storepb.ExternalTableMetadata{},
 		},
@@ -121,7 +133,7 @@ func TestPrimaryKeyColumns(t *testing.T) {
 
 // A ClickHouse table declares no key constraint, so its sorting key locates a sampled
 // row without making a value unique. It must reach LocatorColumns and never KeyColumns:
-// the recommendation pass skips KeyColumns precisely because the engine enforces it.
+// the recommendation pass skips a single-column enforced key, not a sorting key.
 func TestTargetKeyColumnsSeparateTheSortingKeyFromTheUniqueKey(t *testing.T) {
 	t.Parallel()
 

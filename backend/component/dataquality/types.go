@@ -296,10 +296,11 @@ type ResolvedTarget struct {
 	Table string
 	// Columns are the relation's columns in registry order.
 	Columns []ColumnInfo
-	// KeyColumns are the primary-key columns in key order. A single-column key is
-	// unique by itself, so the recommendation pass can skip that column; a composite
-	// key only guarantees the tuple, so its member columns are still candidates. It
-	// is empty when the engine or the sync recorded no key constraint.
+	// KeyColumns are the enforced row-key columns in key order: a primary key or the
+	// StarRocks/Doris UNIQUE KEY model. A single-column key is unique by itself, so the
+	// recommendation pass can skip that column; a composite key only guarantees the
+	// tuple, so its member columns are still candidates. It is empty when the engine
+	// or the sync recorded no key constraint.
 	KeyColumns []string
 	// LocatorColumns are the columns a failure sample selects first so a sampled row
 	// can be identified. They equal KeyColumns except on an engine that records a row

@@ -15,15 +15,16 @@ const schemaFingerprintDomain = "metaxisdata.schema.fingerprint.v1\x00"
 
 // CalcSchemaFingerprint returns the engine-independent fingerprint of the shape a
 // data-quality check is written against: the ordered columns (name, type,
-// nullability), the primary key, and for a view its SQL body.
+// nullability), the enforced row key (a primary key or the StarRocks/Doris UNIQUE
+// KEY model), and for a view its SQL body.
 //
 // It is derived from the stored metadata, not from the engine's DDL, so every
 // engine has it — including MySQL and PostgreSQL, whose DDL the syncer never
 // fetches. Two engines that describe the same table with the same columns, the
-// same primary key and the same view body produce the same fingerprint.
+// same enforced key and the same view body produce the same fingerprint.
 //
 // Only what changes the meaning of a check is encoded. Comments, defaults,
-// character sets, collations, non-primary indexes, view dependency lists, the
+// character sets, collations, non-key indexes, view dependency lists, the
 // volatile statistics (row count, sizes) and engine-specific physical layout
 // (ClickHouse sorting keys, partitions and table engine; Hive partitions,
 // storage format and SerDe properties) are excluded on purpose: a comment or
@@ -58,7 +59,7 @@ func schemaFingerprintMetadata(meta *storepb.StoredMetadata) *storepb.StoredMeta
 		return &storepb.StoredMetadata{
 			Type: &storepb.StoredMetadata_TableMetadata{TableMetadata: &storepb.TableMetadata{
 				Columns: fingerprintColumns(table.GetColumns()),
-				Indexes: fingerprintPrimaryKey(table.GetIndexes()),
+				Indexes: fingerprintEnforcedKey(table.GetIndexes()),
 			}},
 		}
 	case meta.GetExternalTableMetadata() != nil:
@@ -83,7 +84,7 @@ func schemaFingerprintMetadata(meta *storepb.StoredMetadata) *storepb.StoredMeta
 			Type: &storepb.StoredMetadata_MaterializedViewMetadata{MaterializedViewMetadata: &storepb.MaterializedViewMetadata{
 				Definition: view.GetDefinition(),
 				Columns:    fingerprintColumns(view.GetColumns()),
-				Indexes:    fingerprintPrimaryKey(view.GetIndexes()),
+				Indexes:    fingerprintEnforcedKey(view.GetIndexes()),
 			}},
 		}
 	default:
@@ -108,19 +109,19 @@ func fingerprintColumns(columns []*storepb.ColumnMetadata) []*storepb.ColumnMeta
 	return reduced
 }
 
-// fingerprintPrimaryKey keeps the primary-key indexes only, and only their
+// fingerprintEnforcedKey keeps the enforced row-key indexes only, and only their
 // ordered key expressions: a constraint renamed or re-commented is not a
-// structure change, while a primary key that gains, loses or reorders a column
+// structure change, while an enforced key that gains, loses or reorders a column
 // is.
-func fingerprintPrimaryKey(indexes []*storepb.IndexMetadata) []*storepb.IndexMetadata {
-	primary := make([]*storepb.IndexMetadata, 0, 1)
+func fingerprintEnforcedKey(indexes []*storepb.IndexMetadata) []*storepb.IndexMetadata {
+	enforced := make([]*storepb.IndexMetadata, 0, 1)
 	for _, index := range indexes {
-		if index == nil || !index.GetPrimary() {
+		if !IsEnforcedKeyIndex(index) {
 			continue
 		}
-		primary = append(primary, &storepb.IndexMetadata{
+		enforced = append(enforced, &storepb.IndexMetadata{
 			Expressions: append([]string(nil), index.GetExpressions()...),
 		})
 	}
-	return primary
+	return enforced
 }

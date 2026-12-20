@@ -24,7 +24,7 @@ func TestDorisConformanceRealServerIntegration(t *testing.T) {
 	t.Run("column metadata keeps types and nullability", func(t *testing.T) {
 		assertDorisColumnMetadata(t, run)
 	})
-	t.Run("primary key index reaches the metadata", func(t *testing.T) {
+	t.Run("key-model index reaches the metadata", func(t *testing.T) {
 		assertDorisKeyIndexes(t, run)
 	})
 	t.Run("a view records no key-model index", func(t *testing.T) {
@@ -42,7 +42,7 @@ func TestDorisConformanceRealServerIntegration(t *testing.T) {
 	t.Run("data quality rules execute against the engine", func(t *testing.T) {
 		assertMySQLWireQuality(t, run)
 	})
-	t.Run("data quality failure sample leads with the primary key columns", func(t *testing.T) {
+	t.Run("data quality failure sample leads with the enforced key columns", func(t *testing.T) {
 		assertQualityFailureSampleLeadsWithKeyColumns(t, run)
 	})
 	t.Run("an unsupported sampling method is rejected at save time", func(t *testing.T) {
