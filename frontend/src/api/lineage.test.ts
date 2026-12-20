@@ -6,6 +6,7 @@ import {
   GetLineageResponseSchema,
   LineageRelationSchema,
   LineageType,
+  OpenLineageSourceInfoSchema,
 } from "@/types/proto-es/v1/lineage_service_pb";
 import { getLineage } from "./lineage";
 
@@ -20,6 +21,7 @@ function page(
     source?: string[];
     target?: string[];
     datasets?: { guid: string; name?: string }[];
+    sources?: { guid: string; integration?: string }[];
     nextPageToken?: string;
   } = {}
 ) {
@@ -34,6 +36,12 @@ function page(
       create(ExternalDatasetInfoSchema, {
         guid: dataset.guid,
         name: dataset.name ?? dataset.guid,
+      })
+    ),
+    openlineageSources: (options.sources ?? []).map((source) =>
+      create(OpenLineageSourceInfoSchema, {
+        guid: source.guid,
+        integration: source.integration ?? "",
       })
     ),
     nextPageToken: options.nextPageToken ?? "",
@@ -131,6 +139,31 @@ describe("getLineage", () => {
 
     expect(lineage.externalDatasets).toHaveLength(1);
     expect(lineage.externalDatasets[0].name).toBe("new");
+  });
+
+  it("merges OpenLineage source labels from every page", async () => {
+    getLineageMock
+      .mockResolvedValueOnce(
+        page({
+          sources: [{ guid: "job", integration: "AIRFLOW" }],
+          nextPageToken: "t1",
+        })
+      )
+      .mockResolvedValueOnce(
+        page({ sources: [{ guid: "run", integration: "DBT" }] })
+      );
+
+    const lineage = await getLineage({ guid: "g1", metaType: MetaType.TABLE });
+
+    expect(
+      lineage.openlineageSources.map((source) => [
+        source.guid,
+        source.integration,
+      ])
+    ).toEqual([
+      ["job", "AIRFLOW"],
+      ["run", "DBT"],
+    ]);
   });
 
   it("stops when the server repeats the page token", async () => {

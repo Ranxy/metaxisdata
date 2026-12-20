@@ -8,6 +8,8 @@ import { MetaType } from "@/types/proto-es/v1/database_service_pb";
 import {
   type LineageRelation,
   LineageRelationSchema,
+  type OpenLineageSourceInfo,
+  OpenLineageSourceInfoSchema,
   RelationType,
 } from "@/types/proto-es/v1/lineage_service_pb";
 import TableLineageSection from "./TableLineageSection.vue";
@@ -94,12 +96,14 @@ async function mountSection(
   guid: string,
   relations: LineageRelation[],
   sourceRelations: LineageRelation[] = [],
-  expectedRows = 1
+  expectedRows = 1,
+  openlineageSources: OpenLineageSourceInfo[] = []
 ) {
   mocks.getLineage.mockResolvedValue({
     relationsSource: sourceRelations,
     relationsTarget: relations,
     externalDatasets: [],
+    openlineageSources,
   });
 
   const router = createRouter({
@@ -222,5 +226,21 @@ describe("TableLineageSection", () => {
         row.find("a").attributes("href")?.includes("/openlineage/jobs/")
       );
     expect(jobRow?.text()).toContain("orders.build.run");
+  });
+
+  it("names an OpenLineage writer by its integration, falling back to the protocol", async () => {
+    const hint = i18n.global.t("lineageGraph.originOpenlineageHint");
+    const named = await mountSection(TABLE_GUID, [], [jobWritesTable()], 1, [
+      create(OpenLineageSourceInfoSchema, {
+        guid: JOB_GUID,
+        integration: "AIRFLOW",
+      }),
+    ]);
+    expect(named.find(`[title="${hint}"]`).text()).toBe("AIRFLOW");
+
+    const fallback = await mountSection(TABLE_GUID, [], [jobWritesTable()]);
+    expect(fallback.find(`[title="${hint}"]`).text()).toBe(
+      i18n.global.t("lineageGraph.originOpenlineage")
+    );
   });
 });

@@ -252,6 +252,14 @@ export declare type GetLineageResponse = Message<"metaxisdata.v1.GetLineageRespo
    * @generated from field: string next_page_token = 4;
    */
   nextPageToken: string;
+
+  /**
+   * The OpenLineage integrations of the jobs and runs referenced by the
+   * relations, so a client can label them by tool instead of by protocol.
+   *
+   * @generated from field: repeated metaxisdata.v1.OpenLineageSourceInfo openlineage_sources = 5;
+   */
+  openlineageSources: OpenLineageSourceInfo[];
 };
 
 /**
@@ -298,6 +306,33 @@ export declare type ExternalDatasetInfo = Message<"metaxisdata.v1.ExternalDatase
  * Use `create(ExternalDatasetInfoSchema)` to create a new message.
  */
 export declare const ExternalDatasetInfoSchema: GenMessage<ExternalDatasetInfo>;
+
+/**
+ * OpenLineageSourceInfo names the integration behind an OpenLineage job or run
+ * GUID. A GUID without an entry falls back to the OpenLineage name.
+ *
+ * @generated from message metaxisdata.v1.OpenLineageSourceInfo
+ */
+export declare type OpenLineageSourceInfo = Message<"metaxisdata.v1.OpenLineageSourceInfo"> & {
+  /**
+   * @generated from field: string guid = 1;
+   */
+  guid: string;
+
+  /**
+   * The integration the OpenLineage event declared, e.g. "AIRFLOW", "DBT" or
+   * "FLINK".
+   *
+   * @generated from field: string integration = 2;
+   */
+  integration: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.OpenLineageSourceInfo.
+ * Use `create(OpenLineageSourceInfoSchema)` to create a new message.
+ */
+export declare const OpenLineageSourceInfoSchema: GenMessage<OpenLineageSourceInfo>;
 
 /**
  * @generated from message metaxisdata.v1.GetLineageCountsRequest
@@ -768,6 +803,13 @@ export declare type GetLineageGraphResponse = Message<"metaxisdata.v1.GetLineage
    * @generated from field: bool truncated = 6;
    */
   truncated: boolean;
+
+  /**
+   * The OpenLineage integrations of the jobs and runs in the graph.
+   *
+   * @generated from field: repeated metaxisdata.v1.OpenLineageSourceInfo openlineage_sources = 7;
+   */
+  openlineageSources: OpenLineageSourceInfo[];
 };
 
 /**

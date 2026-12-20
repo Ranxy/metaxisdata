@@ -7,6 +7,7 @@ import {
   ExternalDatasetInfoSchema,
   LineageRelationSchema,
   LineageType,
+  OpenLineageSourceInfoSchema,
 } from "@/types/proto-es/v1/lineage_service_pb";
 import { useLineageGraphData } from "./useLineageGraphData";
 
@@ -37,6 +38,7 @@ const DOWNSTREAM = relation("pivot", "down");
 
 function setup() {
   const externalDatasetMap = ref(new Map());
+  const openLineageSourceMap = ref(new Map<string, string>());
   const recordRelations = vi.fn();
   let drawn: string[] = [];
   const onCountsLoaded = vi.fn();
@@ -44,12 +46,14 @@ function setup() {
     metaTypeFor: () => MetaType.TABLE,
     recordRelations,
     externalDatasetMap,
+    openLineageSourceMap,
     drawnNodeIds: () => drawn,
     onCountsLoaded,
   });
   return {
     ...data,
     externalDatasetMap,
+    openLineageSourceMap,
     recordRelations,
     onCountsLoaded,
     setDrawn: (ids: string[]) => {
@@ -141,6 +145,26 @@ describe("lineage data cache", () => {
     await data.fetchLineageForGuid("pivot");
 
     expect(data.externalDatasetMap.value.size).toBe(1);
+  });
+
+  it("stores the OpenLineage integration backing each source GUID", async () => {
+    const source = create(OpenLineageSourceInfoSchema, {
+      guid: "openlineage:task:TASK:default:job",
+      integration: "AIRFLOW",
+    });
+    mocks.getLineage.mockResolvedValue({
+      relationsSource: [],
+      relationsTarget: [],
+      externalDatasets: [],
+      openlineageSources: [source],
+    });
+    const data = setup();
+
+    await data.fetchLineageForGuid("pivot");
+
+    expect(
+      data.openLineageSourceMap.value.get("openlineage:task:TASK:default:job")
+    ).toBe("AIRFLOW");
   });
 
   it("caches a failed read as loaded so it is not retried forever", async () => {

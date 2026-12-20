@@ -1,5 +1,6 @@
 import { MetaType } from "@/types/proto-es/v1/database_service_pb";
 import type { LineageRelation } from "@/types/proto-es/v1/lineage_service_pb";
+import type { Translate } from "@/utils/i18n";
 
 /**
  * Where a lineage relation came from, which is what the canvas colours it by.
@@ -79,6 +80,22 @@ export function originLabelKey(origin: LineageOrigin): string {
     case "mixed":
       return "lineageGraph.originMixed";
   }
+}
+
+/**
+ * The visible name of an origin. OpenLineage's declared integration is the tool
+ * a reader recognizes, while a missing integration keeps the protocol name as
+ * the fallback shared by the graph, the metadata table and run evidence.
+ */
+export function originDisplayLabel(
+  origin: LineageOrigin,
+  integration: string | undefined,
+  t: Translate
+): string {
+  if (origin === "openlineage" && integration?.trim()) {
+    return integration.trim();
+  }
+  return t(originLabelKey(origin));
 }
 
 /** How many of the given relations each writer stored. */

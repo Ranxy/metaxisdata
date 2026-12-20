@@ -571,8 +571,11 @@ type GetLineageResponse struct {
 	// A token, which can be sent as `page_token` to retrieve the next page.
 	// If this field is omitted, there are no subsequent pages.
 	NextPageToken string `protobuf:"bytes,4,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// The OpenLineage integrations of the jobs and runs referenced by the
+	// relations, so a client can label them by tool instead of by protocol.
+	OpenlineageSources []*OpenLineageSourceInfo `protobuf:"bytes,5,rep,name=openlineage_sources,json=openlineageSources,proto3" json:"openlineage_sources,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *GetLineageResponse) Reset() {
@@ -631,6 +634,13 @@ func (x *GetLineageResponse) GetNextPageToken() string {
 		return x.NextPageToken
 	}
 	return ""
+}
+
+func (x *GetLineageResponse) GetOpenlineageSources() []*OpenLineageSourceInfo {
+	if x != nil {
+		return x.OpenlineageSources
+	}
+	return nil
 }
 
 // ExternalDatasetInfo provides metadata for a dataset outside of managed instances.
@@ -705,6 +715,62 @@ func (x *ExternalDatasetInfo) GetDatasetType() string {
 	return ""
 }
 
+// OpenLineageSourceInfo names the integration behind an OpenLineage job or run
+// GUID. A GUID without an entry falls back to the OpenLineage name.
+type OpenLineageSourceInfo struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Guid  string                 `protobuf:"bytes,1,opt,name=guid,proto3" json:"guid,omitempty"`
+	// The integration the OpenLineage event declared, e.g. "AIRFLOW", "DBT" or
+	// "FLINK".
+	Integration   string `protobuf:"bytes,2,opt,name=integration,proto3" json:"integration,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenLineageSourceInfo) Reset() {
+	*x = OpenLineageSourceInfo{}
+	mi := &file_v1_lineage_service_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenLineageSourceInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenLineageSourceInfo) ProtoMessage() {}
+
+func (x *OpenLineageSourceInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_lineage_service_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenLineageSourceInfo.ProtoReflect.Descriptor instead.
+func (*OpenLineageSourceInfo) Descriptor() ([]byte, []int) {
+	return file_v1_lineage_service_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *OpenLineageSourceInfo) GetGuid() string {
+	if x != nil {
+		return x.Guid
+	}
+	return ""
+}
+
+func (x *OpenLineageSourceInfo) GetIntegration() string {
+	if x != nil {
+		return x.Integration
+	}
+	return ""
+}
+
 type GetLineageCountsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The metadata GUIDs to count for, at most 1000. A GUID the registry has no
@@ -716,7 +782,7 @@ type GetLineageCountsRequest struct {
 
 func (x *GetLineageCountsRequest) Reset() {
 	*x = GetLineageCountsRequest{}
-	mi := &file_v1_lineage_service_proto_msgTypes[5]
+	mi := &file_v1_lineage_service_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -728,7 +794,7 @@ func (x *GetLineageCountsRequest) String() string {
 func (*GetLineageCountsRequest) ProtoMessage() {}
 
 func (x *GetLineageCountsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_lineage_service_proto_msgTypes[5]
+	mi := &file_v1_lineage_service_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -741,7 +807,7 @@ func (x *GetLineageCountsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetLineageCountsRequest.ProtoReflect.Descriptor instead.
 func (*GetLineageCountsRequest) Descriptor() ([]byte, []int) {
-	return file_v1_lineage_service_proto_rawDescGZIP(), []int{5}
+	return file_v1_lineage_service_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *GetLineageCountsRequest) GetGuids() []string {
@@ -761,7 +827,7 @@ type GetLineageCountsResponse struct {
 
 func (x *GetLineageCountsResponse) Reset() {
 	*x = GetLineageCountsResponse{}
-	mi := &file_v1_lineage_service_proto_msgTypes[6]
+	mi := &file_v1_lineage_service_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -773,7 +839,7 @@ func (x *GetLineageCountsResponse) String() string {
 func (*GetLineageCountsResponse) ProtoMessage() {}
 
 func (x *GetLineageCountsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_lineage_service_proto_msgTypes[6]
+	mi := &file_v1_lineage_service_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -786,7 +852,7 @@ func (x *GetLineageCountsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetLineageCountsResponse.ProtoReflect.Descriptor instead.
 func (*GetLineageCountsResponse) Descriptor() ([]byte, []int) {
-	return file_v1_lineage_service_proto_rawDescGZIP(), []int{6}
+	return file_v1_lineage_service_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *GetLineageCountsResponse) GetCounts() []*LineageCount {
@@ -811,7 +877,7 @@ type LineageCount struct {
 
 func (x *LineageCount) Reset() {
 	*x = LineageCount{}
-	mi := &file_v1_lineage_service_proto_msgTypes[7]
+	mi := &file_v1_lineage_service_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -823,7 +889,7 @@ func (x *LineageCount) String() string {
 func (*LineageCount) ProtoMessage() {}
 
 func (x *LineageCount) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_lineage_service_proto_msgTypes[7]
+	mi := &file_v1_lineage_service_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -836,7 +902,7 @@ func (x *LineageCount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LineageCount.ProtoReflect.Descriptor instead.
 func (*LineageCount) Descriptor() ([]byte, []int) {
-	return file_v1_lineage_service_proto_rawDescGZIP(), []int{7}
+	return file_v1_lineage_service_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *LineageCount) GetGuid() string {
@@ -883,7 +949,7 @@ type GetLineageForContextRequest struct {
 
 func (x *GetLineageForContextRequest) Reset() {
 	*x = GetLineageForContextRequest{}
-	mi := &file_v1_lineage_service_proto_msgTypes[8]
+	mi := &file_v1_lineage_service_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -895,7 +961,7 @@ func (x *GetLineageForContextRequest) String() string {
 func (*GetLineageForContextRequest) ProtoMessage() {}
 
 func (x *GetLineageForContextRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_lineage_service_proto_msgTypes[8]
+	mi := &file_v1_lineage_service_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -908,7 +974,7 @@ func (x *GetLineageForContextRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetLineageForContextRequest.ProtoReflect.Descriptor instead.
 func (*GetLineageForContextRequest) Descriptor() ([]byte, []int) {
-	return file_v1_lineage_service_proto_rawDescGZIP(), []int{8}
+	return file_v1_lineage_service_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *GetLineageForContextRequest) GetGuid() string {
@@ -952,7 +1018,7 @@ type GetLineageForContextResponse struct {
 
 func (x *GetLineageForContextResponse) Reset() {
 	*x = GetLineageForContextResponse{}
-	mi := &file_v1_lineage_service_proto_msgTypes[9]
+	mi := &file_v1_lineage_service_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -964,7 +1030,7 @@ func (x *GetLineageForContextResponse) String() string {
 func (*GetLineageForContextResponse) ProtoMessage() {}
 
 func (x *GetLineageForContextResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_lineage_service_proto_msgTypes[9]
+	mi := &file_v1_lineage_service_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -977,7 +1043,7 @@ func (x *GetLineageForContextResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetLineageForContextResponse.ProtoReflect.Descriptor instead.
 func (*GetLineageForContextResponse) Descriptor() ([]byte, []int) {
-	return file_v1_lineage_service_proto_rawDescGZIP(), []int{9}
+	return file_v1_lineage_service_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *GetLineageForContextResponse) GetRelations() []*LineageRelation {
@@ -1012,7 +1078,7 @@ type AnalysisScope struct {
 
 func (x *AnalysisScope) Reset() {
 	*x = AnalysisScope{}
-	mi := &file_v1_lineage_service_proto_msgTypes[10]
+	mi := &file_v1_lineage_service_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1024,7 +1090,7 @@ func (x *AnalysisScope) String() string {
 func (*AnalysisScope) ProtoMessage() {}
 
 func (x *AnalysisScope) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_lineage_service_proto_msgTypes[10]
+	mi := &file_v1_lineage_service_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1037,7 +1103,7 @@ func (x *AnalysisScope) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnalysisScope.ProtoReflect.Descriptor instead.
 func (*AnalysisScope) Descriptor() ([]byte, []int) {
-	return file_v1_lineage_service_proto_rawDescGZIP(), []int{10}
+	return file_v1_lineage_service_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *AnalysisScope) GetName() string {
@@ -1070,7 +1136,7 @@ type AnalyzeSQLRequest struct {
 
 func (x *AnalyzeSQLRequest) Reset() {
 	*x = AnalyzeSQLRequest{}
-	mi := &file_v1_lineage_service_proto_msgTypes[11]
+	mi := &file_v1_lineage_service_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1082,7 +1148,7 @@ func (x *AnalyzeSQLRequest) String() string {
 func (*AnalyzeSQLRequest) ProtoMessage() {}
 
 func (x *AnalyzeSQLRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_lineage_service_proto_msgTypes[11]
+	mi := &file_v1_lineage_service_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1095,7 +1161,7 @@ func (x *AnalyzeSQLRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnalyzeSQLRequest.ProtoReflect.Descriptor instead.
 func (*AnalyzeSQLRequest) Descriptor() ([]byte, []int) {
-	return file_v1_lineage_service_proto_rawDescGZIP(), []int{11}
+	return file_v1_lineage_service_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *AnalyzeSQLRequest) GetScopes() []*AnalysisScope {
@@ -1124,7 +1190,7 @@ type AnalyzeSQLResponse struct {
 
 func (x *AnalyzeSQLResponse) Reset() {
 	*x = AnalyzeSQLResponse{}
-	mi := &file_v1_lineage_service_proto_msgTypes[12]
+	mi := &file_v1_lineage_service_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1136,7 +1202,7 @@ func (x *AnalyzeSQLResponse) String() string {
 func (*AnalyzeSQLResponse) ProtoMessage() {}
 
 func (x *AnalyzeSQLResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_lineage_service_proto_msgTypes[12]
+	mi := &file_v1_lineage_service_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1149,7 +1215,7 @@ func (x *AnalyzeSQLResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnalyzeSQLResponse.ProtoReflect.Descriptor instead.
 func (*AnalyzeSQLResponse) Descriptor() ([]byte, []int) {
-	return file_v1_lineage_service_proto_rawDescGZIP(), []int{12}
+	return file_v1_lineage_service_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *AnalyzeSQLResponse) GetResults() []*AnalyzeSQLResult {
@@ -1189,7 +1255,7 @@ type AnalyzeSQLResult struct {
 
 func (x *AnalyzeSQLResult) Reset() {
 	*x = AnalyzeSQLResult{}
-	mi := &file_v1_lineage_service_proto_msgTypes[13]
+	mi := &file_v1_lineage_service_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1201,7 +1267,7 @@ func (x *AnalyzeSQLResult) String() string {
 func (*AnalyzeSQLResult) ProtoMessage() {}
 
 func (x *AnalyzeSQLResult) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_lineage_service_proto_msgTypes[13]
+	mi := &file_v1_lineage_service_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1214,7 +1280,7 @@ func (x *AnalyzeSQLResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnalyzeSQLResult.ProtoReflect.Descriptor instead.
 func (*AnalyzeSQLResult) Descriptor() ([]byte, []int) {
-	return file_v1_lineage_service_proto_rawDescGZIP(), []int{13}
+	return file_v1_lineage_service_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *AnalyzeSQLResult) GetScopeName() string {
@@ -1279,7 +1345,7 @@ type AnalyzeSQLDiagnostic struct {
 
 func (x *AnalyzeSQLDiagnostic) Reset() {
 	*x = AnalyzeSQLDiagnostic{}
-	mi := &file_v1_lineage_service_proto_msgTypes[14]
+	mi := &file_v1_lineage_service_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1291,7 +1357,7 @@ func (x *AnalyzeSQLDiagnostic) String() string {
 func (*AnalyzeSQLDiagnostic) ProtoMessage() {}
 
 func (x *AnalyzeSQLDiagnostic) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_lineage_service_proto_msgTypes[14]
+	mi := &file_v1_lineage_service_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1304,7 +1370,7 @@ func (x *AnalyzeSQLDiagnostic) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnalyzeSQLDiagnostic.ProtoReflect.Descriptor instead.
 func (*AnalyzeSQLDiagnostic) Descriptor() ([]byte, []int) {
-	return file_v1_lineage_service_proto_rawDescGZIP(), []int{14}
+	return file_v1_lineage_service_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *AnalyzeSQLDiagnostic) GetCategory() DiagnosticCategory {
@@ -1359,7 +1425,7 @@ type AnalyzeSQLRelation struct {
 
 func (x *AnalyzeSQLRelation) Reset() {
 	*x = AnalyzeSQLRelation{}
-	mi := &file_v1_lineage_service_proto_msgTypes[15]
+	mi := &file_v1_lineage_service_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1371,7 +1437,7 @@ func (x *AnalyzeSQLRelation) String() string {
 func (*AnalyzeSQLRelation) ProtoMessage() {}
 
 func (x *AnalyzeSQLRelation) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_lineage_service_proto_msgTypes[15]
+	mi := &file_v1_lineage_service_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1384,7 +1450,7 @@ func (x *AnalyzeSQLRelation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnalyzeSQLRelation.ProtoReflect.Descriptor instead.
 func (*AnalyzeSQLRelation) Descriptor() ([]byte, []int) {
-	return file_v1_lineage_service_proto_rawDescGZIP(), []int{15}
+	return file_v1_lineage_service_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *AnalyzeSQLRelation) GetSourceGuid() string {
@@ -1467,7 +1533,7 @@ type GetLineageGraphRequest struct {
 
 func (x *GetLineageGraphRequest) Reset() {
 	*x = GetLineageGraphRequest{}
-	mi := &file_v1_lineage_service_proto_msgTypes[16]
+	mi := &file_v1_lineage_service_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1479,7 +1545,7 @@ func (x *GetLineageGraphRequest) String() string {
 func (*GetLineageGraphRequest) ProtoMessage() {}
 
 func (x *GetLineageGraphRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_lineage_service_proto_msgTypes[16]
+	mi := &file_v1_lineage_service_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1492,7 +1558,7 @@ func (x *GetLineageGraphRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetLineageGraphRequest.ProtoReflect.Descriptor instead.
 func (*GetLineageGraphRequest) Descriptor() ([]byte, []int) {
-	return file_v1_lineage_service_proto_rawDescGZIP(), []int{16}
+	return file_v1_lineage_service_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *GetLineageGraphRequest) GetGuid() string {
@@ -1535,14 +1601,16 @@ type GetLineageGraphResponse struct {
 	// The number of hops actually expanded.
 	DepthReached int32 `protobuf:"varint,5,opt,name=depth_reached,json=depthReached,proto3" json:"depth_reached,omitempty"`
 	// Whether a node, edge or time budget stopped the expansion early.
-	Truncated     bool `protobuf:"varint,6,opt,name=truncated,proto3" json:"truncated,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Truncated bool `protobuf:"varint,6,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	// The OpenLineage integrations of the jobs and runs in the graph.
+	OpenlineageSources []*OpenLineageSourceInfo `protobuf:"bytes,7,rep,name=openlineage_sources,json=openlineageSources,proto3" json:"openlineage_sources,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *GetLineageGraphResponse) Reset() {
 	*x = GetLineageGraphResponse{}
-	mi := &file_v1_lineage_service_proto_msgTypes[17]
+	mi := &file_v1_lineage_service_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1554,7 +1622,7 @@ func (x *GetLineageGraphResponse) String() string {
 func (*GetLineageGraphResponse) ProtoMessage() {}
 
 func (x *GetLineageGraphResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_lineage_service_proto_msgTypes[17]
+	mi := &file_v1_lineage_service_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1567,7 +1635,7 @@ func (x *GetLineageGraphResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetLineageGraphResponse.ProtoReflect.Descriptor instead.
 func (*GetLineageGraphResponse) Descriptor() ([]byte, []int) {
-	return file_v1_lineage_service_proto_rawDescGZIP(), []int{17}
+	return file_v1_lineage_service_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *GetLineageGraphResponse) GetRootGuid() string {
@@ -1612,6 +1680,13 @@ func (x *GetLineageGraphResponse) GetTruncated() bool {
 	return false
 }
 
+func (x *GetLineageGraphResponse) GetOpenlineageSources() []*OpenLineageSourceInfo {
+	if x != nil {
+		return x.OpenlineageSources
+	}
+	return nil
+}
+
 // LineageNode is one object in the multi-level graph. Only column-level edges
 // are stored, so the table-level relations are the collapse of those edges: an
 // object whose definition yields no column-level relation at all (for example a
@@ -1633,7 +1708,7 @@ type LineageNode struct {
 
 func (x *LineageNode) Reset() {
 	*x = LineageNode{}
-	mi := &file_v1_lineage_service_proto_msgTypes[18]
+	mi := &file_v1_lineage_service_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1645,7 +1720,7 @@ func (x *LineageNode) String() string {
 func (*LineageNode) ProtoMessage() {}
 
 func (x *LineageNode) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_lineage_service_proto_msgTypes[18]
+	mi := &file_v1_lineage_service_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1658,7 +1733,7 @@ func (x *LineageNode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LineageNode.ProtoReflect.Descriptor instead.
 func (*LineageNode) Descriptor() ([]byte, []int) {
-	return file_v1_lineage_service_proto_rawDescGZIP(), []int{18}
+	return file_v1_lineage_service_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *LineageNode) GetGuid() string {
@@ -1755,17 +1830,21 @@ const file_v1_lineage_service_proto_rawDesc = "" +
 	"\flineage_type\x18\x03 \x01(\x0e2\x1b.metaxisdata.v1.LineageTypeR\vlineageType\x12\x1b\n" +
 	"\tpage_size\x18\x04 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\x05 \x01(\tR\tpageToken\"\xa6\x02\n" +
+	"page_token\x18\x05 \x01(\tR\tpageToken\"\xfe\x02\n" +
 	"\x12GetLineageResponse\x12J\n" +
 	"\x10relations_source\x18\x01 \x03(\v2\x1f.metaxisdata.v1.LineageRelationR\x0frelationsSource\x12J\n" +
 	"\x10relations_target\x18\x02 \x03(\v2\x1f.metaxisdata.v1.LineageRelationR\x0frelationsTarget\x12P\n" +
 	"\x11external_datasets\x18\x03 \x03(\v2#.metaxisdata.v1.ExternalDatasetInfoR\x10externalDatasets\x12&\n" +
-	"\x0fnext_page_token\x18\x04 \x01(\tR\rnextPageToken\"~\n" +
+	"\x0fnext_page_token\x18\x04 \x01(\tR\rnextPageToken\x12V\n" +
+	"\x13openlineage_sources\x18\x05 \x03(\v2%.metaxisdata.v1.OpenLineageSourceInfoR\x12openlineageSources\"~\n" +
 	"\x13ExternalDatasetInfo\x12\x12\n" +
 	"\x04guid\x18\x01 \x01(\tR\x04guid\x12\x1c\n" +
 	"\tnamespace\x18\x02 \x01(\tR\tnamespace\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12!\n" +
-	"\fdataset_type\x18\x04 \x01(\tR\vdatasetType\"7\n" +
+	"\fdataset_type\x18\x04 \x01(\tR\vdatasetType\"M\n" +
+	"\x15OpenLineageSourceInfo\x12\x12\n" +
+	"\x04guid\x18\x01 \x01(\tR\x04guid\x12 \n" +
+	"\vintegration\x18\x02 \x01(\tR\vintegration\"7\n" +
 	"\x17GetLineageCountsRequest\x12\x1c\n" +
 	"\x05guids\x18\x01 \x03(\tB\x06\xe0A\x02\xe0A\aR\x05guids\"P\n" +
 	"\x18GetLineageCountsResponse\x124\n" +
@@ -1824,14 +1903,15 @@ const file_v1_lineage_service_proto_rawDesc = "" +
 	"\x04guid\x18\x01 \x01(\tB\x03\xe0A\x02R\x04guid\x125\n" +
 	"\tmeta_type\x18\x02 \x01(\x0e2\x18.metaxisdata.v1.MetaTypeR\bmetaType\x12>\n" +
 	"\flineage_type\x18\x03 \x01(\x0e2\x1b.metaxisdata.v1.LineageTypeR\vlineageType\x12\x14\n" +
-	"\x05depth\x18\x04 \x01(\x05R\x05depth\"\xb5\x02\n" +
+	"\x05depth\x18\x04 \x01(\x05R\x05depth\"\x8d\x03\n" +
 	"\x17GetLineageGraphResponse\x12\x1b\n" +
 	"\troot_guid\x18\x01 \x01(\tR\brootGuid\x121\n" +
 	"\x05nodes\x18\x02 \x03(\v2\x1b.metaxisdata.v1.LineageNodeR\x05nodes\x125\n" +
 	"\x05edges\x18\x03 \x03(\v2\x1f.metaxisdata.v1.LineageRelationR\x05edges\x12P\n" +
 	"\x11external_datasets\x18\x04 \x03(\v2#.metaxisdata.v1.ExternalDatasetInfoR\x10externalDatasets\x12#\n" +
 	"\rdepth_reached\x18\x05 \x01(\x05R\fdepthReached\x12\x1c\n" +
-	"\ttruncated\x18\x06 \x01(\bR\ttruncated\"\xdd\x01\n" +
+	"\ttruncated\x18\x06 \x01(\bR\ttruncated\x12V\n" +
+	"\x13openlineage_sources\x18\a \x03(\v2%.metaxisdata.v1.OpenLineageSourceInfoR\x12openlineageSources\"\xdd\x01\n" +
 	"\vLineageNode\x12\x12\n" +
 	"\x04guid\x18\x01 \x01(\tR\x04guid\x125\n" +
 	"\tmeta_type\x18\x02 \x01(\x0e2\x18.metaxisdata.v1.MetaTypeR\bmetaType\x12\x12\n" +
@@ -1887,7 +1967,7 @@ func file_v1_lineage_service_proto_rawDescGZIP() []byte {
 }
 
 var file_v1_lineage_service_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_v1_lineage_service_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_v1_lineage_service_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_v1_lineage_service_proto_goTypes = []any{
 	(LineageType)(0),                     // 0: metaxisdata.v1.LineageType
 	(RelationType)(0),                    // 1: metaxisdata.v1.RelationType
@@ -1897,68 +1977,71 @@ var file_v1_lineage_service_proto_goTypes = []any{
 	(*GetLineageRequest)(nil),            // 5: metaxisdata.v1.GetLineageRequest
 	(*GetLineageResponse)(nil),           // 6: metaxisdata.v1.GetLineageResponse
 	(*ExternalDatasetInfo)(nil),          // 7: metaxisdata.v1.ExternalDatasetInfo
-	(*GetLineageCountsRequest)(nil),      // 8: metaxisdata.v1.GetLineageCountsRequest
-	(*GetLineageCountsResponse)(nil),     // 9: metaxisdata.v1.GetLineageCountsResponse
-	(*LineageCount)(nil),                 // 10: metaxisdata.v1.LineageCount
-	(*GetLineageForContextRequest)(nil),  // 11: metaxisdata.v1.GetLineageForContextRequest
-	(*GetLineageForContextResponse)(nil), // 12: metaxisdata.v1.GetLineageForContextResponse
-	(*AnalysisScope)(nil),                // 13: metaxisdata.v1.AnalysisScope
-	(*AnalyzeSQLRequest)(nil),            // 14: metaxisdata.v1.AnalyzeSQLRequest
-	(*AnalyzeSQLResponse)(nil),           // 15: metaxisdata.v1.AnalyzeSQLResponse
-	(*AnalyzeSQLResult)(nil),             // 16: metaxisdata.v1.AnalyzeSQLResult
-	(*AnalyzeSQLDiagnostic)(nil),         // 17: metaxisdata.v1.AnalyzeSQLDiagnostic
-	(*AnalyzeSQLRelation)(nil),           // 18: metaxisdata.v1.AnalyzeSQLRelation
-	(*GetLineageGraphRequest)(nil),       // 19: metaxisdata.v1.GetLineageGraphRequest
-	(*GetLineageGraphResponse)(nil),      // 20: metaxisdata.v1.GetLineageGraphResponse
-	(*LineageNode)(nil),                  // 21: metaxisdata.v1.LineageNode
-	(MetaType)(0),                        // 22: metaxisdata.v1.MetaType
-	(*timestamppb.Timestamp)(nil),        // 23: google.protobuf.Timestamp
+	(*OpenLineageSourceInfo)(nil),        // 8: metaxisdata.v1.OpenLineageSourceInfo
+	(*GetLineageCountsRequest)(nil),      // 9: metaxisdata.v1.GetLineageCountsRequest
+	(*GetLineageCountsResponse)(nil),     // 10: metaxisdata.v1.GetLineageCountsResponse
+	(*LineageCount)(nil),                 // 11: metaxisdata.v1.LineageCount
+	(*GetLineageForContextRequest)(nil),  // 12: metaxisdata.v1.GetLineageForContextRequest
+	(*GetLineageForContextResponse)(nil), // 13: metaxisdata.v1.GetLineageForContextResponse
+	(*AnalysisScope)(nil),                // 14: metaxisdata.v1.AnalysisScope
+	(*AnalyzeSQLRequest)(nil),            // 15: metaxisdata.v1.AnalyzeSQLRequest
+	(*AnalyzeSQLResponse)(nil),           // 16: metaxisdata.v1.AnalyzeSQLResponse
+	(*AnalyzeSQLResult)(nil),             // 17: metaxisdata.v1.AnalyzeSQLResult
+	(*AnalyzeSQLDiagnostic)(nil),         // 18: metaxisdata.v1.AnalyzeSQLDiagnostic
+	(*AnalyzeSQLRelation)(nil),           // 19: metaxisdata.v1.AnalyzeSQLRelation
+	(*GetLineageGraphRequest)(nil),       // 20: metaxisdata.v1.GetLineageGraphRequest
+	(*GetLineageGraphResponse)(nil),      // 21: metaxisdata.v1.GetLineageGraphResponse
+	(*LineageNode)(nil),                  // 22: metaxisdata.v1.LineageNode
+	(MetaType)(0),                        // 23: metaxisdata.v1.MetaType
+	(*timestamppb.Timestamp)(nil),        // 24: google.protobuf.Timestamp
 }
 var file_v1_lineage_service_proto_depIdxs = []int32{
-	22, // 0: metaxisdata.v1.LineageRelation.meta_type:type_name -> metaxisdata.v1.MetaType
-	22, // 1: metaxisdata.v1.LineageRelation.source_type:type_name -> metaxisdata.v1.MetaType
-	22, // 2: metaxisdata.v1.LineageRelation.target_type:type_name -> metaxisdata.v1.MetaType
+	23, // 0: metaxisdata.v1.LineageRelation.meta_type:type_name -> metaxisdata.v1.MetaType
+	23, // 1: metaxisdata.v1.LineageRelation.source_type:type_name -> metaxisdata.v1.MetaType
+	23, // 2: metaxisdata.v1.LineageRelation.target_type:type_name -> metaxisdata.v1.MetaType
 	1,  // 3: metaxisdata.v1.LineageRelation.relation_type:type_name -> metaxisdata.v1.RelationType
 	4,  // 4: metaxisdata.v1.LineageRelation.transformations:type_name -> metaxisdata.v1.Transformation
-	23, // 5: metaxisdata.v1.LineageRelation.updated_at:type_name -> google.protobuf.Timestamp
-	22, // 6: metaxisdata.v1.GetLineageRequest.meta_type:type_name -> metaxisdata.v1.MetaType
+	24, // 5: metaxisdata.v1.LineageRelation.updated_at:type_name -> google.protobuf.Timestamp
+	23, // 6: metaxisdata.v1.GetLineageRequest.meta_type:type_name -> metaxisdata.v1.MetaType
 	0,  // 7: metaxisdata.v1.GetLineageRequest.lineage_type:type_name -> metaxisdata.v1.LineageType
 	3,  // 8: metaxisdata.v1.GetLineageResponse.relations_source:type_name -> metaxisdata.v1.LineageRelation
 	3,  // 9: metaxisdata.v1.GetLineageResponse.relations_target:type_name -> metaxisdata.v1.LineageRelation
 	7,  // 10: metaxisdata.v1.GetLineageResponse.external_datasets:type_name -> metaxisdata.v1.ExternalDatasetInfo
-	10, // 11: metaxisdata.v1.GetLineageCountsResponse.counts:type_name -> metaxisdata.v1.LineageCount
-	22, // 12: metaxisdata.v1.GetLineageForContextRequest.meta_type:type_name -> metaxisdata.v1.MetaType
-	3,  // 13: metaxisdata.v1.GetLineageForContextResponse.relations:type_name -> metaxisdata.v1.LineageRelation
-	13, // 14: metaxisdata.v1.AnalyzeSQLRequest.scopes:type_name -> metaxisdata.v1.AnalysisScope
-	16, // 15: metaxisdata.v1.AnalyzeSQLResponse.results:type_name -> metaxisdata.v1.AnalyzeSQLResult
-	18, // 16: metaxisdata.v1.AnalyzeSQLResult.relations:type_name -> metaxisdata.v1.AnalyzeSQLRelation
-	17, // 17: metaxisdata.v1.AnalyzeSQLResult.diagnostics:type_name -> metaxisdata.v1.AnalyzeSQLDiagnostic
-	2,  // 18: metaxisdata.v1.AnalyzeSQLDiagnostic.category:type_name -> metaxisdata.v1.DiagnosticCategory
-	22, // 19: metaxisdata.v1.AnalyzeSQLRelation.source_type:type_name -> metaxisdata.v1.MetaType
-	22, // 20: metaxisdata.v1.AnalyzeSQLRelation.target_type:type_name -> metaxisdata.v1.MetaType
-	1,  // 21: metaxisdata.v1.AnalyzeSQLRelation.relation_type:type_name -> metaxisdata.v1.RelationType
-	4,  // 22: metaxisdata.v1.AnalyzeSQLRelation.transformations:type_name -> metaxisdata.v1.Transformation
-	22, // 23: metaxisdata.v1.GetLineageGraphRequest.meta_type:type_name -> metaxisdata.v1.MetaType
-	0,  // 24: metaxisdata.v1.GetLineageGraphRequest.lineage_type:type_name -> metaxisdata.v1.LineageType
-	21, // 25: metaxisdata.v1.GetLineageGraphResponse.nodes:type_name -> metaxisdata.v1.LineageNode
-	3,  // 26: metaxisdata.v1.GetLineageGraphResponse.edges:type_name -> metaxisdata.v1.LineageRelation
-	7,  // 27: metaxisdata.v1.GetLineageGraphResponse.external_datasets:type_name -> metaxisdata.v1.ExternalDatasetInfo
-	22, // 28: metaxisdata.v1.LineageNode.meta_type:type_name -> metaxisdata.v1.MetaType
-	5,  // 29: metaxisdata.v1.LineageService.GetLineage:input_type -> metaxisdata.v1.GetLineageRequest
-	8,  // 30: metaxisdata.v1.LineageService.GetLineageCounts:input_type -> metaxisdata.v1.GetLineageCountsRequest
-	11, // 31: metaxisdata.v1.LineageService.GetLineageForContext:input_type -> metaxisdata.v1.GetLineageForContextRequest
-	14, // 32: metaxisdata.v1.LineageService.AnalyzeSQL:input_type -> metaxisdata.v1.AnalyzeSQLRequest
-	19, // 33: metaxisdata.v1.LineageService.GetLineageGraph:input_type -> metaxisdata.v1.GetLineageGraphRequest
-	6,  // 34: metaxisdata.v1.LineageService.GetLineage:output_type -> metaxisdata.v1.GetLineageResponse
-	9,  // 35: metaxisdata.v1.LineageService.GetLineageCounts:output_type -> metaxisdata.v1.GetLineageCountsResponse
-	12, // 36: metaxisdata.v1.LineageService.GetLineageForContext:output_type -> metaxisdata.v1.GetLineageForContextResponse
-	15, // 37: metaxisdata.v1.LineageService.AnalyzeSQL:output_type -> metaxisdata.v1.AnalyzeSQLResponse
-	20, // 38: metaxisdata.v1.LineageService.GetLineageGraph:output_type -> metaxisdata.v1.GetLineageGraphResponse
-	34, // [34:39] is the sub-list for method output_type
-	29, // [29:34] is the sub-list for method input_type
-	29, // [29:29] is the sub-list for extension type_name
-	29, // [29:29] is the sub-list for extension extendee
-	0,  // [0:29] is the sub-list for field type_name
+	8,  // 11: metaxisdata.v1.GetLineageResponse.openlineage_sources:type_name -> metaxisdata.v1.OpenLineageSourceInfo
+	11, // 12: metaxisdata.v1.GetLineageCountsResponse.counts:type_name -> metaxisdata.v1.LineageCount
+	23, // 13: metaxisdata.v1.GetLineageForContextRequest.meta_type:type_name -> metaxisdata.v1.MetaType
+	3,  // 14: metaxisdata.v1.GetLineageForContextResponse.relations:type_name -> metaxisdata.v1.LineageRelation
+	14, // 15: metaxisdata.v1.AnalyzeSQLRequest.scopes:type_name -> metaxisdata.v1.AnalysisScope
+	17, // 16: metaxisdata.v1.AnalyzeSQLResponse.results:type_name -> metaxisdata.v1.AnalyzeSQLResult
+	19, // 17: metaxisdata.v1.AnalyzeSQLResult.relations:type_name -> metaxisdata.v1.AnalyzeSQLRelation
+	18, // 18: metaxisdata.v1.AnalyzeSQLResult.diagnostics:type_name -> metaxisdata.v1.AnalyzeSQLDiagnostic
+	2,  // 19: metaxisdata.v1.AnalyzeSQLDiagnostic.category:type_name -> metaxisdata.v1.DiagnosticCategory
+	23, // 20: metaxisdata.v1.AnalyzeSQLRelation.source_type:type_name -> metaxisdata.v1.MetaType
+	23, // 21: metaxisdata.v1.AnalyzeSQLRelation.target_type:type_name -> metaxisdata.v1.MetaType
+	1,  // 22: metaxisdata.v1.AnalyzeSQLRelation.relation_type:type_name -> metaxisdata.v1.RelationType
+	4,  // 23: metaxisdata.v1.AnalyzeSQLRelation.transformations:type_name -> metaxisdata.v1.Transformation
+	23, // 24: metaxisdata.v1.GetLineageGraphRequest.meta_type:type_name -> metaxisdata.v1.MetaType
+	0,  // 25: metaxisdata.v1.GetLineageGraphRequest.lineage_type:type_name -> metaxisdata.v1.LineageType
+	22, // 26: metaxisdata.v1.GetLineageGraphResponse.nodes:type_name -> metaxisdata.v1.LineageNode
+	3,  // 27: metaxisdata.v1.GetLineageGraphResponse.edges:type_name -> metaxisdata.v1.LineageRelation
+	7,  // 28: metaxisdata.v1.GetLineageGraphResponse.external_datasets:type_name -> metaxisdata.v1.ExternalDatasetInfo
+	8,  // 29: metaxisdata.v1.GetLineageGraphResponse.openlineage_sources:type_name -> metaxisdata.v1.OpenLineageSourceInfo
+	23, // 30: metaxisdata.v1.LineageNode.meta_type:type_name -> metaxisdata.v1.MetaType
+	5,  // 31: metaxisdata.v1.LineageService.GetLineage:input_type -> metaxisdata.v1.GetLineageRequest
+	9,  // 32: metaxisdata.v1.LineageService.GetLineageCounts:input_type -> metaxisdata.v1.GetLineageCountsRequest
+	12, // 33: metaxisdata.v1.LineageService.GetLineageForContext:input_type -> metaxisdata.v1.GetLineageForContextRequest
+	15, // 34: metaxisdata.v1.LineageService.AnalyzeSQL:input_type -> metaxisdata.v1.AnalyzeSQLRequest
+	20, // 35: metaxisdata.v1.LineageService.GetLineageGraph:input_type -> metaxisdata.v1.GetLineageGraphRequest
+	6,  // 36: metaxisdata.v1.LineageService.GetLineage:output_type -> metaxisdata.v1.GetLineageResponse
+	10, // 37: metaxisdata.v1.LineageService.GetLineageCounts:output_type -> metaxisdata.v1.GetLineageCountsResponse
+	13, // 38: metaxisdata.v1.LineageService.GetLineageForContext:output_type -> metaxisdata.v1.GetLineageForContextResponse
+	16, // 39: metaxisdata.v1.LineageService.AnalyzeSQL:output_type -> metaxisdata.v1.AnalyzeSQLResponse
+	21, // 40: metaxisdata.v1.LineageService.GetLineageGraph:output_type -> metaxisdata.v1.GetLineageGraphResponse
+	36, // [36:41] is the sub-list for method output_type
+	31, // [31:36] is the sub-list for method input_type
+	31, // [31:31] is the sub-list for extension type_name
+	31, // [31:31] is the sub-list for extension extendee
+	0,  // [0:31] is the sub-list for field type_name
 }
 
 func init() { file_v1_lineage_service_proto_init() }
@@ -1974,7 +2057,7 @@ func file_v1_lineage_service_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_lineage_service_proto_rawDesc), len(file_v1_lineage_service_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   19,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

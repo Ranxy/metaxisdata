@@ -55,6 +55,44 @@ func TestVisibleRelationsOnAnEmptyScope(t *testing.T) {
 	require.Zero(t, hidden)
 }
 
+// The column filter keeps the labels of the writers and nodes that survive it,
+// so the filtered graph still names its OpenLineage sources.
+func TestFilterGraphByColumnKeepsTheSourcesOfTheSurvivingGraph(t *testing.T) {
+	t.Parallel()
+
+	graph := &v1pb.GetLineageGraphResponse{
+		RootGuid: "1;shop;;orders",
+		OpenlineageSources: []*v1pb.OpenLineageSourceInfo{
+			{Guid: "1;shop;;users", Integration: "AIRFLOW"},
+			{Guid: "openlineage:run:TASK:default:users.build:run-1", Integration: "AIRFLOW"},
+			{Guid: "1;shop;;unrelated", Integration: "DBT"},
+		},
+		Nodes: []*v1pb.LineageNode{
+			{Guid: "1;shop;;orders"},
+			{Guid: "1;shop;;users"},
+			{Guid: "1;shop;;unrelated"},
+		},
+		Edges: []*v1pb.LineageRelation{
+			{
+				MetaGuid:     "openlineage:run:TASK:default:users.build:run-1",
+				SourceGuid:   "1;shop;;users",
+				TargetGuid:   "1;shop;;orders",
+				SourceColumn: "id",
+				TargetColumn: "user_id",
+			},
+			{SourceGuid: "1;shop;;unrelated", TargetGuid: "1;shop;;orders", SourceColumn: "x", TargetColumn: "y"},
+		},
+	}
+
+	filtered := filterGraphByColumn(graph, "user_id")
+	require.Len(t, filtered.GetEdges(), 1)
+	require.Len(t, filtered.GetNodes(), 2)
+	require.Equal(t, []*v1pb.OpenLineageSourceInfo{
+		{Guid: "1;shop;;users", Integration: "AIRFLOW"},
+		{Guid: "openlineage:run:TASK:default:users.build:run-1", Integration: "AIRFLOW"},
+	}, filtered.GetOpenlineageSources())
+}
+
 // The CLI renders a diagnostic itself, because it is an API client and may not
 // import the analyzer's formatter. The rendering has to match what the server
 // records on the lineage version, or the same gap would read two ways.

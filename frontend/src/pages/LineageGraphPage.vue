@@ -347,6 +347,10 @@ const pendingNameFetch = new Set<string>();
 // External dataset info cache: guid -> ExternalDatasetInfo
 const externalDatasetMap = ref<Map<string, ExternalDatasetInfo>>(new Map());
 
+// OpenLineage integration per task/run GUID, so a job node is named by its tool
+// rather than by the protocol that delivered the event.
+const openLineageSourceMap = ref<Map<string, string>>(new Map());
+
 /**
  * The instance titles the graph labels its nodes with. An instance is what tells
  * two objects with the same database, schema and table name apart, so the label
@@ -425,6 +429,7 @@ const {
     guidMetaTypeMap.value.get(guid) ?? currentMetaType.value,
   recordRelations: recordGuids,
   externalDatasetMap,
+  openLineageSourceMap,
   drawnNodeIds: () => nodes.value.map((node) => node.id),
   onCountsLoaded: () => updateGraphState(),
 });
@@ -489,7 +494,11 @@ const selectedNodeSummary = computed(() => {
     metaTypeValue,
     metaTypeLabel: isFileSource
       ? t("lineageGraph.fileSource")
-      : metaTypeLabel(metaTypeValue, t),
+      : metaTypeLabel(
+          metaTypeValue,
+          t,
+          openLineageSourceMap.value.get(selectedNodeGuid.value)
+        ),
     upstreamCount: counts.upstream,
     downstreamCount: counts.downstream,
     // A file source is written as the whole row (`*`), so it has no named fields to
@@ -972,7 +981,7 @@ function nodeDataFor(guid: string): LineageNodeData {
     fullLabel: view.fullLabel,
     typeLabel: isFileSource
       ? t("lineageGraph.fileSource")
-      : metaTypeLabel(metaTypeValue, t),
+      : metaTypeLabel(metaTypeValue, t, openLineageSourceMap.value.get(guid)),
     canViewSchema:
       !view.isExternal &&
       !isFileSource &&

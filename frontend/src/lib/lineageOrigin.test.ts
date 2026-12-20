@@ -4,6 +4,7 @@ import type { LineageRelation } from "@/types/proto-es/v1/lineage_service_pb";
 import {
   countRelationsByOrigin,
   originColor,
+  originDisplayLabel,
   originLabelKey,
   relationOrigin,
 } from "./lineageOrigin";
@@ -52,6 +53,23 @@ describe("originLabelKey", () => {
       "lineageGraph.originApplicationSql"
     );
     expect(originLabelKey("mixed")).toBe("lineageGraph.originMixed");
+  });
+});
+
+describe("originDisplayLabel", () => {
+  it("names an OpenLineage writer by its integration, with the protocol as fallback", () => {
+    const t = (key: string) => key;
+
+    expect(originDisplayLabel("openlineage", "AIRFLOW", t)).toBe("AIRFLOW");
+    expect(originDisplayLabel("openlineage", "  ", t)).toBe(
+      "lineageGraph.originOpenlineage"
+    );
+    expect(originDisplayLabel("openlineage", undefined, t)).toBe(
+      "lineageGraph.originOpenlineage"
+    );
+    expect(originDisplayLabel("sql", "AIRFLOW", t)).toBe(
+      "lineageGraph.originSql"
+    );
   });
 });
 
