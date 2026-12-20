@@ -67,7 +67,7 @@ the view DDL, and the three column-lineage edges. SQL Server, MariaDB, TiDB, Sta
 and nullability, manual-SQL analysis, data-quality execution, and a save-time rejection (MSSQL's REGEX, the MySQL-wire
 engines' percentage sampling). SQL Server also covers a reported PIVOT gap that keeps its edges, and the
 drop-view/drop-database boundaries. StarRocks and Doris add an async materialized view, its captured `DISTRIBUTED BY` /
-`PARTITION BY` object DDL, primary-key metadata, and the no-schema object address. ClickHouse adds column types and nullability,
+`PARTITION BY` object DDL, key-model metadata, and the no-schema object address. ClickHouse adds column types and nullability,
 data-quality execution across all rule types, the percentage-sampling refusal, a materialized view with an explicit `TO`
 target, and the server's own `ENGINE = MergeTree ... ORDER BY` object DDL. Hive has its own scenario with a HiveQL fixture —
 partitioned external tables, a view and data-quality tables — and asserts the metadata and lineage contract plus a
