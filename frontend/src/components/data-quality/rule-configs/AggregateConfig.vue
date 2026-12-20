@@ -126,28 +126,30 @@ const { t } = useI18n();
 const aggregateFunctions = computed(() => aggregateFunctionsFor(props.engine));
 
 /**
- * Whether the chosen percentile is the engine's approximate one. Hive has no
- * interpolating percentile for a non-integer column, so the observed value is a value
- * from the column rather than a midpoint, and the check's bounds are read against
- * that. The note states it before the rule is saved, not only in the operator
- * guide.
+ * Whether the chosen percentile is an approximate one. Hive derives it from a
+ * histogram and ClickHouse from a reservoir sample, so the observed value is a
+ * value from the data rather than an interpolation between two, and the check's
+ * bounds are read against that. The note states it before the rule is saved, not
+ * only in the operator guide.
  */
 const approximatePercentile = computed(
   () =>
-    props.engine === Engine.HIVE &&
+    (props.engine === Engine.HIVE || props.engine === Engine.CLICKHOUSE) &&
     aggregateFunctionModel.value === String(QualityAggregateFunction.PERCENTILE)
 );
 
 /**
  * The percentile range the engine answers. Hive's approximate aggregate takes its
  * fraction strictly between 0 and 1, so its range ends at 1 and 99 with the extremes
- * left to MIN and MAX; the interpolating engines answer 0 and 100. Stating the range
- * before the rule is saved keeps the difference from arriving as a refusal after a
- * save that looked fine.
+ * left to MIN and MAX; the interpolating engines and ClickHouse's quantile answer 0
+ * and 100. Stating the range before the rule is saved keeps the difference from
+ * arriving as a refusal after a save that looked fine.
  */
 const percentileHint = computed(() =>
   t(
-    approximatePercentile.value
+    props.engine === Engine.HIVE &&
+      aggregateFunctionModel.value ===
+        String(QualityAggregateFunction.PERCENTILE)
       ? "dataQuality.editor.percentileHiveHint"
       : "dataQuality.editor.percentileHint"
   )

@@ -159,14 +159,15 @@ export const AGGREGATE_FUNCTIONS: QualityAggregateFunction[] = [
 
 /**
  * The engines whose aggregate rule can compute a percentile. Mirrors the
- * server's `aggregateFunctionSupported`: PostgreSQL and SQL Server interpolate
- * and Hive answers an approximate one, so ClickHouse and the MySQL family refuse
- * the function at save time.
+ * server's `aggregateFunctionSupported`: PostgreSQL and SQL Server interpolate,
+ * Hive answers an approximate histogram one and ClickHouse a reservoir-sampled
+ * one, so the MySQL family and StarRocks/Doris refuse the function at save time.
  */
 export const PERCENTILE_AGGREGATE_ENGINES: readonly Engine[] = [
   Engine.POSTGRES,
   Engine.MSSQL,
   Engine.HIVE,
+  Engine.CLICKHOUSE,
 ];
 
 /**
