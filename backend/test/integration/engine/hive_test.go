@@ -53,6 +53,9 @@ const (
   event_date DATE
 ) STORED AS PARQUET`
 	hiveDQSegmentsDDL = `CREATE TABLE dq_segments (id INT, props MAP<STRING,STRING>) STORED AS PARQUET`
+	// Parquet and ORC reject TIMESTAMP WITH LOCAL TIME ZONE as a column type; the
+	// text-file table is the shape Hive 4 writes and reads for this type.
+	hiveDQLocalTimeDDL = `CREATE TABLE dq_local_time (id INT, local_ts TIMESTAMP WITH LOCAL TIME ZONE) STORED AS TEXTFILE`
 
 	hiveDQRefTotalsDDL  = `CREATE TABLE dq_totals (amount DECIMAL(10,2)) STORED AS PARQUET`
 	hiveDQRefTotalsSeed = `INSERT INTO dq_totals VALUES (250.00)`
@@ -82,6 +85,8 @@ func hiveDQFixtureStatements() []string {
 		`INSERT INTO dq_orders VALUES (3, 2, 'void', 'open', 30.00, 30.00, 35.00, 'carol@example.com', 'x', 'dup', 'INVALID', map('tier','bronze'), current_timestamp(), current_date())`,
 		`INSERT INTO dq_orders VALUES (4, 99, 'paid', 'paid', 40.00, 40.00, 39.00, 'dave@example.com', 'abc-4', 'ok', '11010519491231002X', map('tier','platinum'), current_timestamp(), current_date())`,
 		`INSERT INTO dq_orders VALUES (5, 2, 'open', 'open', 150.00, 150.00, 149.00, 'erin@example.com', 'abc-5', 'ok', '11010519491231002X', map('tier','diamond'), current_timestamp(), current_date())`,
+		hiveDQLocalTimeDDL,
+		`INSERT INTO dq_local_time VALUES (1, current_timestamp())`,
 		hiveDQSegmentsDDL,
 		`INSERT INTO dq_segments VALUES (1, map('tier','gold'))`,
 		`INSERT INTO dq_segments VALUES (2, map('tier','silver'))`,
@@ -153,6 +158,7 @@ func TestHiveConformanceRealServerIntegration(t *testing.T) {
 	viewGUID := waitForMetaGUID(ctx, t, guidPrefix, storepb.MetaType_VIEW, "user_order_view")
 	dqOrdersGUID := waitForMetaGUID(ctx, t, guidPrefix, storepb.MetaType_TABLE, "dq_orders")
 	dqSegmentsGUID := waitForMetaGUID(ctx, t, guidPrefix, storepb.MetaType_TABLE, "dq_segments")
+	dqLocalTimeGUID := waitForMetaGUID(ctx, t, guidPrefix, storepb.MetaType_TABLE, "dq_local_time")
 	refTotalsGUID := waitForMetaGUID(ctx, t, instanceID+";"+refDatabase, storepb.MetaType_TABLE, "dq_totals")
 	run := &engineRun{
 		ctx:        ctx,
@@ -245,7 +251,7 @@ func TestHiveConformanceRealServerIntegration(t *testing.T) {
 	})
 
 	t.Run("data quality rules execute against the engine", func(t *testing.T) {
-		assertHiveQuality(t, run, dqOrdersGUID, dqSegmentsGUID, refTotalsGUID, refDatabase)
+		assertHiveQuality(t, run, dqOrdersGUID, dqSegmentsGUID, dqLocalTimeGUID, refTotalsGUID, refDatabase)
 	})
 }
 
@@ -264,7 +270,7 @@ func columnByName(columns []*v1pb.ColumnMetadata, name string) *v1pb.ColumnMetad
 // rule type in the P1 matrix plus the save-time refusals the engine's SQL shape
 // requires. The fixture values and expected verdicts live beside each rule so a
 // failure names the count that moved, not just the rule type.
-func assertHiveQuality(t *testing.T, run *engineRun, ordersGUID, segmentsGUID, refTotalsGUID, refDatabase string) {
+func assertHiveQuality(t *testing.T, run *engineRun, ordersGUID, segmentsGUID, localTimeGUID, refTotalsGUID, refDatabase string) {
 	t.Helper()
 
 	database := run.fixture.database
@@ -379,6 +385,11 @@ func assertHiveQuality(t *testing.T, run *engineRun, ordersGUID, segmentsGUID, r
 		v1pb.QualityDimension_QUALITY_DIMENSION_TIMELINESS,
 		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
 		ordersGUID, hiveFreshnessConfig("event_date", 86400))
+	freshnessLocal := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_FRESHNESS,
+		v1pb.QualityDimension_QUALITY_DIMENSION_TIMELINESS,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		localTimeGUID, hiveFreshnessConfig("local_ts", 3600))
 	customSQL := run.createQualityRule(t,
 		v1pb.QualityRuleType_QUALITY_RULE_TYPE_CUSTOM_SQL,
 		v1pb.QualityDimension_QUALITY_DIMENSION_ACCURACY,
@@ -409,7 +420,7 @@ func assertHiveQuality(t *testing.T, run *engineRun, ordersGUID, segmentsGUID, r
 		ordersGUID, hiveStandardCodeConfig("id_card"))
 
 	second := runHiveQualityBatch(t, run,
-		referential, crossColumn, freshnessTimestamp, freshnessDate, customSQL,
+		referential, crossColumn, freshnessTimestamp, freshnessDate, freshnessLocal, customSQL,
 		aggregateSum, aggregateStddev, aggregatePercentile, standardCode)
 
 	assertHiveOutcome(t, "referential_integrity", second[referential.GetName()],
@@ -424,6 +435,10 @@ func assertHiveQuality(t *testing.T, run *engineRun, ordersGUID, segmentsGUID, r
 		v1pb.QualityStatus_QUALITY_STATUS_PASS, 0, 5)
 	require.Equal(t, v1pb.QualityObservedKind_QUALITY_OBSERVED_KIND_SECONDS,
 		second[freshnessDate.GetName()].GetObservedKind())
+	assertHiveOutcome(t, "freshness timestamp with local time zone", second[freshnessLocal.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_PASS, 0, 1)
+	require.Equal(t, v1pb.QualityObservedKind_QUALITY_OBSERVED_KIND_SECONDS,
+		second[freshnessLocal.GetName()].GetObservedKind())
 	assertHiveOutcome(t, "custom SQL trailing comment", second[customSQL.GetName()],
 		v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 0)
 	require.Contains(t, second[customSQL.GetName()].GetExecutedSql(), "-- trailing comment")
@@ -540,6 +555,13 @@ func assertHiveQuality(t *testing.T, run *engineRun, ordersGUID, segmentsGUID, r
 				v1pb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_PERCENTILE,
 				qualityPtr(test.percentile)),
 			"strictly between 0 and 100")
+	}
+	for _, value := range []string{"NaN", "Inf"} {
+		assertHiveRuleRejected(t, run, "hive range rejects non-finite "+value,
+			v1pb.QualityRuleType_QUALITY_RULE_TYPE_RANGE,
+			v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
+			v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+			ordersGUID, hiveRangeConfig("amount", value, "100"), "not a finite number")
 	}
 	samplingConfig := qualityNullPercentConfig("note")
 	samplingConfig.Sampling = &v1pb.QualityRuleSampling{Method: &v1pb.QualityRuleSampling_Percent{Percent: 10}}
