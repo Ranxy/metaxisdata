@@ -388,20 +388,20 @@ func assertHiveQuality(t *testing.T, run *engineRun, ordersGUID, segmentsGUID, r
 		v1pb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE,
 		v1pb.QualityDimension_QUALITY_DIMENSION_ACCURACY,
 		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
-		ordersGUID, hiveAggregateConfig("amount",
-			v1pb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_SUM, nil, 0, 1000))
+		ordersGUID, hiveAggregateConfig(
+			v1pb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_SUM, nil))
 	aggregateStddev := run.createQualityRule(t,
 		v1pb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE,
 		v1pb.QualityDimension_QUALITY_DIMENSION_ACCURACY,
 		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
-		ordersGUID, hiveAggregateConfig("amount",
-			v1pb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_STDDEV, nil, 0, 1000))
+		ordersGUID, hiveAggregateConfig(
+			v1pb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_STDDEV, nil))
 	aggregatePercentile := run.createQualityRule(t,
 		v1pb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE,
 		v1pb.QualityDimension_QUALITY_DIMENSION_ACCURACY,
 		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
-		ordersGUID, hiveAggregateConfig("amount",
-			v1pb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_PERCENTILE, qualityPtr(50.0), 0, 1000))
+		ordersGUID, hiveAggregateConfig(
+			v1pb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_PERCENTILE, qualityPtr(50.0)))
 	standardCode := run.createQualityRule(t,
 		v1pb.QualityRuleType_QUALITY_RULE_TYPE_STANDARD_CODE,
 		v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
@@ -536,9 +536,9 @@ func assertHiveQuality(t *testing.T, run *engineRun, ordersGUID, segmentsGUID, r
 			v1pb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE,
 			v1pb.QualityDimension_QUALITY_DIMENSION_ACCURACY,
 			v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
-			ordersGUID, hiveAggregateConfig("amount",
+			ordersGUID, hiveAggregateConfig(
 				v1pb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_PERCENTILE,
-				qualityPtr(test.percentile), 0, 1000),
+				qualityPtr(test.percentile)),
 			"strictly between 0 and 100")
 	}
 	samplingConfig := qualityNullPercentConfig("note")
@@ -653,10 +653,10 @@ func hiveCustomSQLConfig(sql string) *v1pb.QualityRuleConfig {
 	}}
 }
 
-func hiveAggregateConfig(column string, function v1pb.QualityAggregateFunction, percentile *float64, minValue, maxValue float64) *v1pb.QualityRuleConfig {
+func hiveAggregateConfig(function v1pb.QualityAggregateFunction, percentile *float64) *v1pb.QualityRuleConfig {
 	aggregate := &v1pb.AggregateConfig{
-		Column: column, Function: function,
-		Min: qualityPtr(minValue), Max: qualityPtr(maxValue),
+		Column: "amount", Function: function,
+		Min: qualityPtr(0.0), Max: qualityPtr(1000.0),
 	}
 	if percentile != nil {
 		aggregate.Percentile = percentile
