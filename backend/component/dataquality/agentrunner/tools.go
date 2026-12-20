@@ -465,6 +465,12 @@ func (e *Engine) leadTargetSession(ctx context.Context, session *store.QualityAg
 	} else if subagent != nil {
 		target = subagent.TargetGUID
 		targetType = storepb.MetaType(subagent.TargetType)
+	} else if enrollment, enrollErr := e.store.GetQualityAgentEnrollmentByTarget(ctx, session.WorkspaceID, session.AgentID, target); enrollErr != nil {
+		return quality.AgentSession{}, errors.Wrap(enrollErr, "failed to read the target's enrollment")
+	} else if enrollment != nil {
+		// A pending or dormant target may have no live subagent session; the
+		// enrollment still carries the type the drafting pipeline requires.
+		targetType = enrollment.TargetType
 	}
 	return quality.AgentSession{
 		WorkspaceID:      session.WorkspaceID,

@@ -276,6 +276,12 @@ func UpdateQualityAgentActionApprovalCard(ctx context.Context, stores *store.Sto
 	if stores == nil || approval == nil {
 		return nil
 	}
+	// A decision handler or the executor can call this with a snapshot that a
+	// faster concurrent transition already overtook. Re-read the row so an older
+	// state cannot replace a newer card.
+	if current, err := stores.GetQualityAgentActionApproval(ctx, approval.AgentID, approval.ResourceID); err == nil && current != nil && current.Revision > approval.Revision {
+		approval = current
+	}
 	decidedByName := ""
 	if approval.DecidedBy != nil {
 		if user, err := stores.GetUserByID(ctx, int(*approval.DecidedBy)); err == nil && user != nil {

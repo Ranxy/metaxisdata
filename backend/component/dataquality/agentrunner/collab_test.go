@@ -17,6 +17,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentcapability"
 	"github.com/Ranxy/metaxisdata/backend/component/llm"
+	"github.com/Ranxy/metaxisdata/backend/component/tools/quality"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/metrics"
 	"github.com/Ranxy/metaxisdata/backend/store"
@@ -1456,4 +1457,109 @@ func TestCollabPublishRequestFreezesPlanOnlyInACollaborateRoom(t *testing.T) {
 		fmt.Sprintf(`{"room":%q,"request_message_id":%q,"case":"case-1"}`, roomName, requestName), nil, "call-guest")
 	require.ErrorContains(t, err, "linked workspace member")
 	require.Equal(t, 4, calls)
+}
+
+// A COLLABORATE draft_checks call carries the enrolled target's type into the
+// drafting pipeline even when no live subagent session exists yet.
+func TestCollabDraftChecksUsesTheEnrolledTargetType(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	stores.agent = collabTestAgent()
+	stores.users = map[int]*store.UserMessage{
+		42: {ID: 42, Name: "Bob", Type: storepb.PrincipalType_END_USER},
+	}
+	stores.enrollment = &store.QualityAgentEnrollmentMessage{
+		ResourceID: "enroll-1",
+		AgentID:    1,
+		TargetGUID: "t-1",
+		TargetType: storepb.MetaType_TABLE,
+		State:      storepb.QualityAgentEnrollmentState_QUALITY_AGENT_ENROLLMENT_STATE_PENDING,
+	}
+	engine := collabTestEngine(stores, nil)
+	var gotTarget string
+	var gotType storepb.MetaType
+	engine.draftChecks = func(_ context.Context, targetGUID string, targetType storepb.MetaType, _ []string, _ string, _ int32) ([]DraftedCheck, []dataquality.DraftRejection, *storepb.QualitySuggestionQueueSummary, *llm.Usage, error) {
+		gotTarget = targetGUID
+		gotType = targetType
+		return nil, nil, nil, nil, nil
+	}
+	fixture := newCollabFixture(1, "room-1", "Data team", 1)
+	fixture.binding.Policy = storepb.QualityAgentConversationBindingPolicy_QUALITY_AGENT_CONVERSATION_BINDING_POLICY_COLLABORATE
+	installCollabRoom(stores, fixture)
+	requesterID := int32(42)
+	requestMessage := collabTestMessage(fixture.room, 1, 1, storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_USER, "Bob", "please draft checks")
+	requestMessage.SenderPrincipalID = &requesterID
+	stores.collabState().roomMessages[fixture.room.ID] = []*store.QualityAgentRoomMessage{requestMessage}
+	roomName := "workspaces/ws/qualityAgents/agent-1/conversations/room-1"
+	requestName := roomName + "/roomMessages/room-1-m1"
+
+	content, err := engine.executeTool(context.Background(), collabTestSession(), stores.agent, "draft_checks",
+		fmt.Sprintf(`{"room":%q,"request_message_id":%q,"target":"t-1","intent":"find nulls"}`, roomName, requestName), nil, "call-draft")
+	require.NoError(t, err)
+	require.Equal(t, "t-1", gotTarget)
+	require.Equal(t, storepb.MetaType_TABLE, gotType)
+	require.Contains(t, content, `"queued":0`)
+}
+
+// A group proposal is recorded through the propose verb and escalated to the
+// lead as a request whose identity includes the proposed field and value.
+func TestCollabProposeRevisionEscalatesEachConcreteProposal(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	stores.agent = collabTestAgent()
+	stores.users = map[int]*store.UserMessage{
+		42: {ID: 42, Name: "Bob", Type: storepb.PrincipalType_END_USER},
+	}
+	stores.lead = &store.QualityAgentSessionMessage{ID: 9, WorkspaceID: "ws", AgentID: 1, WakeCount: 3}
+	stores.openCases = []*store.QualityAgentCaseMessage{{
+		ResourceID: "case-1", WorkspaceID: "ws", AgentID: 1, TargetGUID: "t-1",
+		TargetType: storepb.MetaType_TABLE, State: store.QualityAgentCaseStateDiagnosed, Attempts: 1,
+	}}
+	engine := collabTestEngine(stores, nil)
+	var gotPrincipal int32
+	var gotCase, gotField, gotValue, gotRationale string
+	engine.SetPropose(func(_ context.Context, principalID int32, caseResourceID, field, value, rationale string) (quality.ProposalOutcome, error) {
+		gotPrincipal = principalID
+		gotCase, gotField, gotValue, gotRationale = caseResourceID, field, value, rationale
+		return quality.ProposalOutcome{CheckNumber: 12, Field: field, Value: value, Effect: "criterion", State: "PENDING"}, nil
+	})
+	fixture := newCollabFixture(1, "room-1", "Data team", 1)
+	fixture.binding.Policy = storepb.QualityAgentConversationBindingPolicy_QUALITY_AGENT_CONVERSATION_BINDING_POLICY_COLLABORATE
+	installCollabRoom(stores, fixture)
+	requesterID := int32(42)
+	requestMessage := collabTestMessage(fixture.room, 1, 1, storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_USER, "Bob", "change the threshold")
+	requestMessage.SenderPrincipalID = &requesterID
+	stores.collabState().roomMessages[fixture.room.ID] = []*store.QualityAgentRoomMessage{requestMessage}
+	roomName := "workspaces/ws/qualityAgents/agent-1/conversations/room-1"
+	requestName := roomName + "/roomMessages/room-1-m1"
+	call := func(value string) string {
+		content, err := engine.executeTool(context.Background(), collabTestSession(), stores.agent, "propose_revision",
+			fmt.Sprintf(`{"room":%q,"request_message_id":%q,"case":"case-1","field":"range.min","value":%q,"rationale":"too high"}`, roomName, requestName, value), nil, "call-propose")
+		require.NoError(t, err)
+		return content
+	}
+
+	content := call("10")
+	require.Equal(t, int32(7), gotPrincipal)
+	require.Equal(t, "case-1", gotCase)
+	require.Equal(t, "range.min", gotField)
+	require.Equal(t, "10", gotValue)
+	require.Equal(t, "too high", gotRationale)
+	require.Contains(t, content, `"checkNumber":12`)
+	require.Len(t, stores.requests, 1)
+	request := stores.requests[0]
+	require.Equal(t, store.QualityAgentRequestKindProposal, request.Kind)
+	require.Contains(t, request.Question, "Bob")
+	require.Contains(t, request.Question, "range.min")
+	require.Contains(t, request.Question, "Data team")
+
+	// The same concrete proposal converges on the same active request; a
+	// different value is a distinct proposal and a distinct request.
+	call("10")
+	require.Len(t, stores.requests, 1)
+	call("20")
+	require.Len(t, stores.requests, 2)
+	require.NotEqual(t, stores.requests[0].DedupeKey, stores.requests[1].DedupeKey)
 }

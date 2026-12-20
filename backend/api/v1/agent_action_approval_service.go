@@ -37,9 +37,6 @@ func (s *QualityAgentImService) ListQualityAgentActionApprovals(ctx context.Cont
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.store.ExpireQualityAgentActionApprovals(ctx, time.Now().UTC(), 100); err != nil {
-		return nil, errors.Wrap(err, "failed to expire the pending action approvals")
-	}
 	statuses := make([]storepb.QualityAgentActionApprovalStatus, 0, len(req.Msg.GetStatuses()))
 	for _, status := range req.Msg.GetStatuses() {
 		value := storepb.QualityAgentActionApprovalStatus(status)
@@ -113,9 +110,6 @@ func (s *QualityAgentImService) GetQualityAgentActionApproval(ctx context.Contex
 	workspaceID, agent, resourceID, err := s.actionApprovalForRequest(ctx, req.Msg.GetName())
 	if err != nil {
 		return nil, err
-	}
-	if _, err := s.store.ExpireQualityAgentActionApprovals(ctx, time.Now().UTC(), 100); err != nil {
-		return nil, errors.Wrap(err, "failed to expire the pending action approvals")
 	}
 	approval, err := s.store.GetQualityAgentActionApproval(ctx, agent.ID, resourceID)
 	if err != nil {
