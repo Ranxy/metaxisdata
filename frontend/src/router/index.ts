@@ -359,6 +359,32 @@ const routes: RouteRecordRaw[] = [
         },
       },
       {
+        // The agent's action approvals: frozen action plans a group member asked
+        // the owner to decide. Reads are open to the owner and administrators;
+        // approving or denying is the current owner's server-enforced decision.
+        path: "agents/:workspace/:agentId/approvals",
+        name: "QualityAgentApprovals",
+        component: () =>
+          import("@/pages/data-quality/QualityAgentApprovalsPage.vue"),
+        meta: {
+          requiresAuth: true,
+          layout: "default",
+          permission: "metaxisdata.dataQuality.agents.get",
+        },
+      },
+      {
+        // One frozen action plan with its rechecked facts and execution result.
+        path: "agents/:workspace/:agentId/approvals/:approvalId",
+        name: "QualityAgentApproval",
+        component: () =>
+          import("@/pages/data-quality/QualityAgentApprovalPage.vue"),
+        meta: {
+          requiresAuth: true,
+          layout: "default",
+          permission: "metaxisdata.dataQuality.agents.get",
+        },
+      },
+      {
         // The agent's external-channel view: its Feishu app status, the
         // caller's identity link and the Owner transfer entry. The owner and
         // administrators may read it.

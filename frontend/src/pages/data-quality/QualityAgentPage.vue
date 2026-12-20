@@ -405,16 +405,22 @@
             >
               <Card>
                 <CardHeader
-                  v-if="openAsks.length > 0"
+                  v-if="needsYouCount > 0"
                   class="border-b bg-warning-subtle/30"
                 >
                   <div class="flex flex-wrap items-center gap-2">
                     <CardTitle class="text-base">{{ t("qualityAgent.railNeedsYou") }}</CardTitle>
                     <Badge variant="warning">
-                      {{ openAsks.length }}
+                      {{ needsYouCount }}
                     </Badge>
                   </div>
-                  <CardDescription>{{ t("qualityAgent.asksHint") }}</CardDescription>
+                  <CardDescription>
+                    {{
+                      pendingActionApprovals.length > 0
+                        ? t("qualityAgent.needsYouHint")
+                        : t("qualityAgent.asksHint")
+                    }}
+                  </CardDescription>
                 </CardHeader>
                 <div
                   v-else
@@ -424,19 +430,87 @@
                   <p class="text-sm text-muted-foreground">
                     {{ t("qualityAgent.asksEmpty") }}
                   </p>
+                  <RouterLink
+                    :to="approvalsRoute"
+                    class="text-xs font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  >
+                    {{ t("qualityAgentApprovals.viewAll") }}
+                  </RouterLink>
                 </div>
                 <!-- With nothing open the body still exists only when there is
-                     something in it: history, a next page, or an unread ask. -->
+                     something in it: approvals, history, a next page, or an
+                     unread ask. -->
                 <CardContent
                   v-if="
+                    pendingActionApprovals.length > 0 ||
+                    approvalError !== '' ||
                     openAsks.length > 0 ||
                     historyAsks.length > 0 ||
                     asksNextToken !== '' ||
                     asks.length > 0
                   "
                   class="space-y-2"
-                  :class="openAsks.length > 0 ? 'pt-4' : 'pt-2'"
+                  :class="needsYouCount > 0 ? 'pt-4' : 'pt-2'"
                 >
+                  <Alert
+                    v-if="approvalError"
+                    variant="destructive"
+                  >
+                    <AlertTriangle class="h-4 w-4" />
+                    <AlertDescription class="break-words">{{ approvalError }}</AlertDescription>
+                  </Alert>
+                  <section
+                    v-if="
+                      pendingActionApprovals.length > 0 || approvalError !== ''
+                    "
+                    class="space-y-2"
+                    :class="
+                      openAsks.length > 0 || historyAsks.length > 0
+                        ? 'border-b pb-3'
+                        : ''
+                    "
+                  >
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <h3 class="text-sm font-medium">
+                        {{ t("qualityAgentApprovals.sectionTitle") }}
+                      </h3>
+                      <RouterLink
+                        :to="approvalsRoute"
+                        class="text-xs font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      >
+                        {{ t("qualityAgentApprovals.viewAll") }}
+                      </RouterLink>
+                    </div>
+                    <p class="text-xs text-muted-foreground">
+                      {{ t("qualityAgentApprovals.sectionHint") }}
+                    </p>
+                    <QualityAgentActionApprovalCard
+                      v-for="approval in pendingActionApprovals"
+                      :key="approval.name"
+                      :approval="approval"
+                      :can-approve="canApproveActionApprovals"
+                      :busy="busy || approvalBusyName === approval.name"
+                      :pending-decision="
+                        approvalBusyName === approval.name
+                          ? approvalPendingDecision
+                          : ''
+                      "
+                      @approve="approveActionApproval"
+                      @deny="denyActionApproval"
+                    />
+                  </section>
+                  <h3
+                    v-if="
+                      pendingActionApprovals.length > 0 &&
+                      (openAsks.length > 0 ||
+                        historyAsks.length > 0 ||
+                        asksNextToken !== '' ||
+                        asks.length > 0)
+                    "
+                    class="text-sm font-medium"
+                  >
+                    {{ t("qualityAgent.railQuestions") }}
+                  </h3>
                   <QualityAgentAskCard
                     v-for="ask in openAsks"
                     :id="askAnchorID(ask)"
@@ -865,8 +939,15 @@ import {
   setQualityAgentAdoption,
   startQualityAgent,
 } from "@/api/data-quality";
+import {
+  approveQualityAgentActionApproval,
+  denyQualityAgentActionApproval,
+  listQualityAgentActionApprovals,
+  QualityAgentActionApprovalStatus,
+} from "@/api/quality-agent-im";
 import { AsyncMarkdown } from "@/components/common/AsyncMarkdown";
 import PageState from "@/components/common/PageState.vue";
+import QualityAgentActionApprovalCard from "@/components/data-quality/QualityAgentActionApprovalCard.vue";
 import QualityAgentActivityBadge from "@/components/data-quality/QualityAgentActivityBadge.vue";
 import QualityAgentAnswerBubble from "@/components/data-quality/QualityAgentAnswerBubble.vue";
 import QualityAgentAskCard from "@/components/data-quality/QualityAgentAskCard.vue";
@@ -931,11 +1012,15 @@ import {
   QualityAgentSessionRole,
   QualityAgentState,
 } from "@/types/proto-es/v1/data_quality_service_pb";
+import type { QualityAgentActionApproval } from "@/types/proto-es/v1/quality_agent_im_service_pb";
 import type { Report } from "@/types/proto-es/v1/report_service_pb";
 import { targetScopeLabel } from "@/utils/dataQuality";
 import { formatDateTime, formatRelativeTime } from "@/utils/datetime";
+import { errorCode } from "@/utils/error";
 import {
+  qualityAgentApprovalsRoute,
   qualityAgentAskTargetGuid,
+  qualityAgentCanApproveActionApprovals,
   qualityAgentCaseStateKey,
   qualityAgentCaseStateVariant,
   qualityAgentDraftsRoute,
@@ -983,7 +1068,23 @@ const historyAsks = computed(() =>
       ask.status === QualityAgentAskStatus.CANCELLED
   )
 );
-const needsYouCount = computed(() => openAsks.value.length);
+const actionApprovals = ref<QualityAgentActionApproval[]>([]);
+const pendingActionApprovals = computed(() =>
+  actionApprovals.value.filter(
+    (approval) => approval.status === QualityAgentActionApprovalStatus.PENDING
+  )
+);
+const approvalError = ref("");
+const approvalBusyName = ref("");
+const approvalPendingDecision = ref<"" | "approve" | "deny">("");
+// Action approvals are decided by the server: the page-level flag is the
+// owner's viewer permission and each card also requires approval.canDecide.
+const canApproveActionApprovals = computed(() =>
+  qualityAgentCanApproveActionApprovals(agent.value)
+);
+const needsYouCount = computed(
+  () => openAsks.value.length + pendingActionApprovals.value.length
+);
 
 // The agent's runtime status: the lead conversation's phase, not the fleet. The
 // lifecycle badge stays for a paused/draft/disabled agent; an active one shows the
@@ -1256,6 +1357,9 @@ const agentId = computed(() => String(route.params.agentId));
 const agentName = computed(() =>
   qualityAgentName(String(route.params.workspace), agentId.value)
 );
+const approvalsRoute = computed(() =>
+  qualityAgentApprovalsRoute(agentName.value)
+);
 
 // ---- owner conversation reading ----
 
@@ -1442,15 +1546,19 @@ function agentLanguageLabel(language: string | undefined): string {
   }
 }
 
-async function loadAgent() {
-  loading.value = true;
+async function loadAgent(showLoading = true) {
+  if (showLoading) {
+    loading.value = true;
+  }
   error.value = "";
   try {
     agent.value = await getQualityAgent(agentName.value);
   } catch (err) {
     error.value = formatError(err);
   } finally {
-    loading.value = false;
+    if (showLoading) {
+      loading.value = false;
+    }
   }
 }
 
@@ -1619,6 +1727,88 @@ async function loadAsks() {
     asks.value = [];
     asksNextToken.value = "";
   }
+}
+
+/** Pending frozen action plans wait in the same Needs you queue as asks. */
+async function loadActionApprovals() {
+  try {
+    actionApprovals.value = await listQualityAgentActionApprovals(
+      agentName.value,
+      {
+        statuses: [QualityAgentActionApprovalStatus.PENDING],
+        pageSize: 50,
+      }
+    );
+  } catch {
+    actionApprovals.value = [];
+  }
+}
+
+/**
+ * Decide one frozen action plan. The RPC carries the revision read with the
+ * card, so a concurrent change comes back as a conflict; the page refreshes
+ * the approval, asks and agent on success and on that conflict/stale answer.
+ */
+async function decideActionApproval(
+  approval: QualityAgentActionApproval,
+  decision: "approve" | "deny"
+) {
+  if (approvalBusyName.value !== "") {
+    return;
+  }
+  approvalError.value = "";
+  approvalBusyName.value = approval.name;
+  approvalPendingDecision.value = decision;
+  try {
+    const updated =
+      decision === "approve"
+        ? await approveQualityAgentActionApproval(
+            approval.name,
+            approval.revision
+          )
+        : await denyQualityAgentActionApproval(
+            approval.name,
+            approval.revision
+          );
+    const expected =
+      decision === "approve"
+        ? QualityAgentActionApprovalStatus.APPROVED
+        : QualityAgentActionApprovalStatus.DENIED;
+    if (updated.status !== expected) {
+      approvalError.value = t("qualityAgentApprovals.noLongerPending");
+      await Promise.all([loadActionApprovals(), loadAsks(), loadAgent(false)]);
+      return;
+    }
+    notify.success(
+      t(
+        decision === "approve"
+          ? "qualityAgentApprovals.approved"
+          : "qualityAgentApprovals.denied"
+      )
+    );
+    await Promise.all([loadActionApprovals(), loadAsks(), loadAgent(false)]);
+  } catch (err) {
+    if (errorCode(err) === Code.Aborted) {
+      approvalError.value = t("qualityAgentApprovals.conflict");
+      await Promise.all([loadActionApprovals(), loadAsks(), loadAgent(false)]);
+    } else {
+      approvalError.value = formatError(
+        err,
+        "qualityAgentApprovals.decideFailed"
+      );
+    }
+  } finally {
+    approvalBusyName.value = "";
+    approvalPendingDecision.value = "";
+  }
+}
+
+function approveActionApproval(approval: QualityAgentActionApproval) {
+  return decideActionApproval(approval, "approve");
+}
+
+function denyActionApproval(approval: QualityAgentActionApproval) {
+  return decideActionApproval(approval, "deny");
 }
 
 /** Append the next ask page without losing the cards already answered this session. */
@@ -2078,6 +2268,7 @@ function startAsksPoll() {
   asksPollTimer = window.setInterval(() => {
     if (!document.hidden) {
       void loadAsks();
+      void loadActionApprovals();
     }
   }, 15000);
 }
@@ -2176,6 +2367,7 @@ onMounted(async () => {
       loadConversation(),
       loadReports(),
       loadAsks(),
+      loadActionApprovals(),
       loadCases(),
       loadSessions(),
     ];

@@ -28,7 +28,11 @@ function signIn(permissions: string[]) {
 }
 
 async function mountTabs(
-  active: "conversation" | "conversations" | "debug" = "conversation"
+  active:
+    | "conversation"
+    | "conversations"
+    | "approvals"
+    | "debug" = "conversation"
 ) {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -71,6 +75,11 @@ async function mountTabs(
       {
         path: "/data-quality/agents/:workspace/:agentId/drafts",
         name: "QualityAgentDrafts",
+        component: Dummy,
+      },
+      {
+        path: "/data-quality/agents/:workspace/:agentId/approvals",
+        name: "QualityAgentApprovals",
         component: Dummy,
       },
       {
@@ -119,6 +128,20 @@ describe("QualityAgentTabs", () => {
 
     expect(wrapper.text()).not.toContain("Debug");
     expect(mocks.getDebugConfig).not.toHaveBeenCalled();
+  });
+
+  it("links the Action approvals tab to the approvals list", async () => {
+    signIn([]);
+    const wrapper = await mountTabs("approvals");
+
+    const approvals = wrapper
+      .findAll("a")
+      .find((link) => link.text() === "Action approvals");
+    expect(approvals).toBeDefined();
+    expect(approvals?.attributes("href")).toBe(
+      "/data-quality/agents/ws-1/agent-1/approvals"
+    );
+    expect(approvals?.attributes("aria-current")).toBe("page");
   });
 
   it("hides the debug tab while the runtime debug switch is off", async () => {

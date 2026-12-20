@@ -32,6 +32,7 @@ export type QualityAgentTab =
   | "sessions"
   | "usage"
   | "drafts"
+  | "approvals"
   | "debug";
 </script>
 
@@ -42,6 +43,7 @@ import { RouterLink, type RouteLocationRaw } from "vue-router";
 import { useDebugMode } from "@/composables/useDebugMode";
 import { useAuthStore } from "@/store/modules/auth";
 import {
+  qualityAgentApprovalsRoute,
   qualityAgentChannelsRoute,
   qualityAgentConversationsRoute,
   qualityAgentDebugRoute,
@@ -106,6 +108,11 @@ const tabs = computed(() => {
       value: "drafts" as const,
       label: t("qualityAgent.tabDrafts"),
       to: qualityAgentDraftsRoute(props.agentName),
+    },
+    {
+      value: "approvals" as const,
+      label: t("qualityAgent.tabApprovals"),
+      to: qualityAgentApprovalsRoute(props.agentName),
     },
   ];
   if (canReadDebugView.value) {

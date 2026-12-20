@@ -7,6 +7,7 @@ import {
   NotificationType,
   type OpenLineageDetail,
   OpenLineageFailureKind,
+  type QualityAgentActionApprovalDetail,
   type QualityAgentAskDetail,
   type QualityAgentGroupBindingDetail,
   type QualityAgentOwnershipDetail,
@@ -15,9 +16,14 @@ import {
   type SchemaSyncDetail,
   SyncTrigger,
 } from "@/types/proto-es/v1/notification_service_pb";
+import { QualityAgentActionKind } from "@/types/proto-es/v1/quality_agent_im_service_pb";
 import { formatObservedValue as formatDataQualityValue } from "@/utils/dataQuality";
+import { formatDateTime } from "@/utils/datetime";
 import { guidToRouteParams } from "@/utils/guid";
 import {
+  qualityAgentActionKindFromName,
+  qualityAgentApprovalPath,
+  qualityAgentApprovalsPath,
   qualityAgentPath,
   qualityAgentRouteParams,
 } from "@/utils/qualityAgent";
@@ -391,6 +397,50 @@ function qualityAgentGroupBindingText(
   };
 }
 
+/**
+ * One action approval: the action and frozen plan summary in the title, and who
+ * requested it, in which group, and when it expires in the body. The link opens
+ * the approval detail, falling back to the approvals tab when only the agent is
+ * addressable.
+ */
+function qualityAgentActionApprovalText(
+  detail: QualityAgentActionApprovalDetail,
+  locale: string
+): NotificationText {
+  let titleKey = "notifications.qualityAgentActionApprovalUnknownTitle";
+  switch (qualityAgentActionKindFromName(detail.action)) {
+    case QualityAgentActionKind.RUN_CHECK:
+      titleKey = "notifications.qualityAgentActionApprovalRunTitle";
+      break;
+    case QualityAgentActionKind.REPAIR_CHECK:
+      titleKey = "notifications.qualityAgentActionApprovalRepairTitle";
+      break;
+    case QualityAgentActionKind.CONTROL_CHECK:
+      titleKey = "notifications.qualityAgentActionApprovalControlTitle";
+      break;
+    case QualityAgentActionKind.ADOPT_PENDING_DRAFTS:
+      titleKey = "notifications.qualityAgentActionApprovalAdoptTitle";
+      break;
+    default:
+      break;
+  }
+  const summary = detail.summary.trim() || "-";
+  const requester = detail.requesterName.trim() || "-";
+  const group = detail.conversationTitle.trim() || "-";
+  const expires = detail.expiresAt
+    ? formatDateTime(detail.expiresAt, locale)
+    : "-";
+  return {
+    titleKey,
+    titleParams: { summary },
+    messageKey: "notifications.qualityAgentActionApprovalMessage",
+    messageParams: { requester, group, expires },
+    href:
+      qualityAgentApprovalPath(detail.agent, detail.approval) ??
+      qualityAgentApprovalsPath(detail.agent),
+  };
+}
+
 /** The report's own page, or the comment's anchor on it. */
 function reportHref(detail: ReportDetail): string | undefined {
   if (detail.comment !== "") {
@@ -461,7 +511,8 @@ function reportText(detail: ReportDetail): NotificationText {
  * client older than its server still renders its inbox.
  */
 export function describeNotification(
-  notification: Notification
+  notification: Notification,
+  locale = "en-US"
 ): NotificationText {
   switch (notification.type) {
     case NotificationType.SCHEMA_SYNC:
@@ -492,6 +543,14 @@ export function describeNotification(
     case NotificationType.QUALITY_AGENT_GROUP_BINDING:
       if (notification.detail.case === "qualityAgentGroupBinding") {
         return qualityAgentGroupBindingText(notification.detail.value);
+      }
+      break;
+    case NotificationType.QUALITY_AGENT_ACTION_APPROVAL:
+      if (notification.detail.case === "qualityAgentActionApproval") {
+        return qualityAgentActionApprovalText(
+          notification.detail.value,
+          locale
+        );
       }
       break;
     case NotificationType.REPORT:

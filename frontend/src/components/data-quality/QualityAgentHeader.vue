@@ -66,6 +66,7 @@ const VIEW_LABEL_KEY: Record<QualityAgentTab, string> = {
   sessions: "qualityAgent.tabSessions",
   usage: "qualityAgent.tabUsage",
   drafts: "qualityAgent.tabDrafts",
+  approvals: "qualityAgent.tabApprovals",
   debug: "qualityAgent.tabDebug",
 };
 

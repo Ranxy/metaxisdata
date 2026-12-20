@@ -3,7 +3,17 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
+import { Select } from "@/components/ui/select";
 import { i18n } from "@/locales";
+import {
+  QualityAgentConversationBindingStatus,
+  QualityAgentGroupBindingSchema,
+} from "@/types/proto-es/v1/agent_channel_service_pb";
+import {
+  QualityAgentConversationKind,
+  QualityAgentConversationSchema,
+  ShareQualityAgentReportResponseSchema,
+} from "@/types/proto-es/v1/quality_agent_im_service_pb";
 import {
   type Report,
   ReportSchema,
@@ -20,6 +30,8 @@ const mocks = vi.hoisted(() => ({
   listReportShareCandidates: vi.fn(),
   createReportShareLink: vi.fn(),
   revokeReportShareLink: vi.fn(),
+  listQualityAgentConversations: vi.fn(),
+  shareQualityAgentReport: vi.fn(),
 }));
 
 vi.mock("@/api/report", async (importOriginal) => ({
@@ -28,6 +40,12 @@ vi.mock("@/api/report", async (importOriginal) => ({
   listReportShareCandidates: mocks.listReportShareCandidates,
   createReportShareLink: mocks.createReportShareLink,
   revokeReportShareLink: mocks.revokeReportShareLink,
+}));
+
+vi.mock("@/api/quality-agent-im", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/quality-agent-im")>()),
+  listQualityAgentConversations: mocks.listQualityAgentConversations,
+  shareQualityAgentReport: mocks.shareQualityAgentReport,
 }));
 
 const REPORT_NAME = "workspaces/ws/reports/r1";
@@ -46,11 +64,13 @@ function report(
     link?: { exists: boolean; fingerprint: string };
   } = {
     enabled: false,
-  }
+  },
+  agent = ""
 ): Report {
   return create(ReportSchema, {
     name: REPORT_NAME,
     title: "Weekly quality",
+    agent,
     sharing: create(ReportSharingSchema, {
       shares: shares.map((share) => create(ReportShareSchema, share)),
       workspaceVisible,
@@ -118,6 +138,7 @@ beforeEach(() => {
   i18n.global.locale.value = "en-US";
   mocks.listReportShareCandidates.mockResolvedValue([]);
   mocks.setReportSharing.mockResolvedValue(report());
+  mocks.listQualityAgentConversations.mockResolvedValue([]);
 });
 
 describe("ReportShareDialog", () => {
@@ -349,6 +370,140 @@ describe("ReportShareDialog public link", () => {
     expect(mocks.revokeReportShareLink).toHaveBeenCalledWith(REPORT_NAME);
     expect(wrapper.emitted("report-changed")).toEqual([[revoked]]);
     expect(wrapper.emitted("saved")).toBeUndefined();
+    wrapper.unmount();
+  });
+});
+
+describe("ReportShareDialog group share", () => {
+  const AGENT = "workspaces/ws/qualityAgents/agent-1";
+  const GROUP = `${AGENT}/conversations/conv-1`;
+
+  function groupConversation(
+    id: string,
+    title: string,
+    status: QualityAgentConversationBindingStatus
+  ) {
+    return create(QualityAgentConversationSchema, {
+      name: `${AGENT}/conversations/${id}`,
+      agent: AGENT,
+      kind: QualityAgentConversationKind.GROUP,
+      title,
+      binding: create(QualityAgentGroupBindingSchema, {
+        name: `${AGENT}/groupBindings/${id}`,
+        status,
+      }),
+    });
+  }
+
+  function agentReport(): Report {
+    return report([], false, { enabled: false }, AGENT);
+  }
+
+  it("shares an agent report to an active group chat and shows the returned link", async () => {
+    mocks.listQualityAgentConversations.mockResolvedValue([
+      groupConversation(
+        "conv-1",
+        "Orders room",
+        QualityAgentConversationBindingStatus.ACTIVE
+      ),
+      groupConversation(
+        "conv-2",
+        "Pending room",
+        QualityAgentConversationBindingStatus.PENDING
+      ),
+      create(QualityAgentConversationSchema, {
+        name: `${AGENT}/conversations/conv-dm`,
+        agent: AGENT,
+        kind: QualityAgentConversationKind.OWNER_DM,
+      }),
+    ]);
+    mocks.shareQualityAgentReport.mockResolvedValue(
+      create(ShareQualityAgentReportResponseSchema, {
+        report: REPORT_NAME,
+        conversation: GROUP,
+        roomMessage: `${GROUP}/roomMessages/m-1`,
+        link: "https://metaxis.example.com/reports/ws/r1",
+      })
+    );
+    const wrapper = mountDialog(agentReport());
+    await flushPromises();
+
+    expect(mocks.listQualityAgentConversations).toHaveBeenCalledWith(AGENT);
+    expect(dialogText()).toContain("Share to group chat");
+    const select = wrapper.findAllComponents(Select)[0];
+    expect(select).toBeDefined();
+    select?.vm.$emit("update:modelValue", GROUP);
+    await nextTick();
+
+    dialogButton("Share to group")?.click();
+    await flushPromises();
+
+    expect(mocks.shareQualityAgentReport).toHaveBeenCalledWith(
+      REPORT_NAME,
+      GROUP
+    );
+    expect(dialogText()).toContain("Shared to group chat");
+    expect(dialogText()).toContain(
+      "The summary and link were posted to Orders room."
+    );
+    const link = document.body.querySelector<HTMLAnchorElement>(
+      '[role="dialog"] a[target="_blank"]'
+    );
+    expect(link?.getAttribute("href")).toBe(
+      "https://metaxis.example.com/reports/ws/r1"
+    );
+    wrapper.unmount();
+  });
+
+  it("hides the group share for a report that does not belong to an agent", async () => {
+    const wrapper = mountDialog(report());
+    await flushPromises();
+
+    expect(dialogText()).not.toContain("Share to group chat");
+    expect(mocks.listQualityAgentConversations).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it("explains when the agent has no active group chat", async () => {
+    mocks.listQualityAgentConversations.mockResolvedValue([
+      groupConversation(
+        "conv-2",
+        "Pending room",
+        QualityAgentConversationBindingStatus.PENDING
+      ),
+    ]);
+    const wrapper = mountDialog(agentReport());
+    await flushPromises();
+
+    expect(dialogText()).toContain(
+      "This agent has no active group chat to share to."
+    );
+    expect(dialogButton("Share to group")).toBeUndefined();
+    wrapper.unmount();
+  });
+
+  it("shows a group-share failure in place and keeps the dialog open", async () => {
+    mocks.listQualityAgentConversations.mockResolvedValue([
+      groupConversation(
+        "conv-1",
+        "Orders room",
+        QualityAgentConversationBindingStatus.ACTIVE
+      ),
+    ]);
+    mocks.shareQualityAgentReport.mockRejectedValue(new Error("boom"));
+    const wrapper = mountDialog(agentReport());
+    await flushPromises();
+
+    const select = wrapper.findAllComponents(Select)[0];
+    select?.vm.$emit("update:modelValue", GROUP);
+    await nextTick();
+    dialogButton("Share to group")?.click();
+    await flushPromises();
+
+    expect(dialogText()).toContain(
+      "The report could not be shared to the group."
+    );
+    expect(wrapper.emitted("update:open")).toBeUndefined();
     wrapper.unmount();
   });
 });
