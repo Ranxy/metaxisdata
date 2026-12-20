@@ -13,10 +13,14 @@ The bell at the bottom of the sidebar collects the messages the deployment sends
 to you: the outcome of a schema sync you asked for, OpenLineage ingestion
 failures, data quality events — an issue opened or recovered, a check that
 could not run, a scan that failed many checks at once, or a watched table's
-schema changing — quality-agent escalations, and report activity. An escalation
+schema changing — quality-agent escalations, group-binding notices, action
+approvals, ownership changes, and report activity. An escalation
 tells the agent's owner that its session is blocked and needs a decision, that a
 suggested rule awaits review, or that a patrol report found failures or new
-issues; without an owner it goes to the workspace administrators. Report activity
+issues; without an owner it goes to the workspace administrators. A group-binding
+notice tells the owner that a bound group needs approval or was suspended or
+revoked; an action-approval notice tells the owner that a frozen plan waits for a
+decision, linking to the approval page. Report activity
 means a report was shared with you or your group, or somebody commented on,
 replied to or resolved a thread on a report you own or commented in; the message
 links to the report (and to the thread, when it is a comment). Opening the inbox
