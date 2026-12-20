@@ -104,10 +104,11 @@ Checks compile to each engine's own SQL; these differences matter when reading a
 - **MySQL family.** MariaDB stores `JSON` as `LONGTEXT`, so the syncer records `longtext` and its checks use text capabilities;
 MySQL's native `json` supports grouping, ordering, regex, length and MIN/MAX but rejects scalar value predicates. MySQL spatial
 types (`geometry`, `point`, …) group and count only; value comparisons, regex, length, extrema and ordering are refused.
-- **PostgreSQL.** Built-in and PostGIS spatial types expose no value comparison, grouping, distinct count or MIN/MAX. A
-schema-qualified user-defined type is treated as comparable and groupable without regex, length, distinct count or MIN/MAX; the
-stored type name cannot distinguish an enum or domain from a composite, and a composite cannot bind a scalar parameter, so a
-value predicate on one can fail when the check runs.
+- **PostgreSQL.** PostGIS `geometry`/`geography` and the built-in `point`/`polygon` expose no value comparison, grouping,
+distinct count or MIN/MAX; the other built-in geometric types (`box`, `line`, `lseg`, `path`, `circle`) allow value predicates
+but not grouping, distinct count or MIN/MAX. A schema-qualified user-defined type is treated as comparable and groupable
+without regex, length, distinct count or MIN/MAX; the stored type name cannot distinguish an enum or domain from a composite,
+and a composite cannot bind a scalar parameter, so a value predicate on one can fail when the check runs.
 - **Hive.** Hive metadata has no primary-key or foreign-key constraints, so failure samples carry no key columns and *Recommend checks*
 does not propose referential checks from a schema (an explicit referential check still needs a known parent table in the same database).
 A `STRING` column that holds dates is text: freshness requires a temporal column and range requires a numeric or temporal one. REGEX
@@ -274,7 +275,8 @@ If a table's **structure changed after its checks were saved** — a column adde
 key changed, or a view's SQL rewritten — the target row and workspace show a **Target schema changed** badge. It means "review these
 checks against the new shape"; it does not change, pause or fail them. The fingerprint behind that badge covers the column list, the
 primary key's ordered columns and a view's SQL; engine-specific partition keys, sorting keys, storage formats and other indexes are
-not part of it. **Acknowledge schema change** records that the checks were reviewed and clears the badge. Saving a check re-baselines
+not part of it. A sync that starts recording a primary key the registry did not have before also changes the fingerprint and shows
+the badge. **Acknowledge schema change** records that the checks were reviewed and clears the badge. Saving a check re-baselines
 that check only, and only when the edit changes its definition — renaming it, or changing its severity or owner, does not. The target
 keeps the badge until every check is re-baselined or acknowledged.
 
@@ -351,8 +353,10 @@ never look like bad data or hide behind a green score.
 
 Failed executions can be expanded for samples and the exact SQL. For a column check or CEL expression on a table with a
 primary key, each sample is a numbered failed row led by the key columns, so two failures on the same column do not look like one
-row repeated; a grouped check returns the grouping key instead. When a row-level check with a meaningful passing row ends `WARN` or
-`FAIL`, the execution also keeps a bounded sample of the **passed** rows so failures can be compared with the population; it costs one
+row repeated; a grouped check returns the grouping key instead. A CEL check selects the key columns for its sample too; if the
+read-only account cannot read them, the rule still runs on its referenced columns and the sample carries no keys. When a row-level
+check with a meaningful passing row ends `WARN` or `FAIL`, the execution also keeps a bounded sample of the **passed** rows so
+failures can be compared with the population; it costs one
 extra bounded read (in-process
 sample checks reuse their rows), uses the same limit and redaction, and is absent for a `PASS`, for non-verdict outcomes, and for
 measurement, grouped, duplicate-key, segment-set and custom-SQL checks. A row whose comparison is unknown (a NULL in a range or length
