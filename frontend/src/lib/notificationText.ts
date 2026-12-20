@@ -8,6 +8,7 @@ import {
   type OpenLineageDetail,
   OpenLineageFailureKind,
   type QualityAgentAskDetail,
+  type QualityAgentGroupBindingDetail,
   type QualityAgentOwnershipDetail,
   type ReportDetail,
   ReportNotificationKind,
@@ -300,6 +301,96 @@ function qualityAgentOwnershipText(
   };
 }
 
+/**
+ * One group-chat binding notice: the state names what happened to the chat and
+ * the reason names why. The body links to the agent's Channels tab, where the
+ * owner approves, resumes or reviews the binding.
+ */
+function qualityAgentGroupBindingText(
+  detail: QualityAgentGroupBindingDetail
+): NotificationText {
+  const params = qualityAgentRouteParams(detail.agent);
+  const agentID = params?.agentId ?? "";
+  const groupBindingID = detail.groupBinding.split("/").pop() ?? "";
+  const chat = detail.chatTitle.trim() || groupBindingID || "-";
+  const agentLabel = detail.agentName.trim() || agentID || "Quality agent";
+  const state = detail.state.trim();
+  const reason = detail.reason.trim();
+
+  let titleKey = "notifications.qualityAgentGroupBindingUnknownTitle";
+  switch (state) {
+    case "pending":
+      titleKey = "notifications.qualityAgentGroupBindingPendingTitle";
+      break;
+    case "active":
+      titleKey = "notifications.qualityAgentGroupBindingActiveTitle";
+      break;
+    case "suspended":
+      titleKey = "notifications.qualityAgentGroupBindingSuspendedTitle";
+      break;
+    case "revoked":
+      titleKey = "notifications.qualityAgentGroupBindingRevokedTitle";
+      break;
+    default:
+      break;
+  }
+
+  let messageKey = "notifications.qualityAgentGroupBindingUnknownMessage";
+  switch (reason) {
+    case "awaiting_approval":
+      messageKey =
+        "notifications.qualityAgentGroupBindingAwaitingApprovalMessage";
+      break;
+    case "approved":
+      messageKey = "notifications.qualityAgentGroupBindingApprovedMessage";
+      break;
+    case "external":
+      messageKey = "notifications.qualityAgentGroupBindingExternalMessage";
+      break;
+    case "removed":
+      messageKey = "notifications.qualityAgentGroupBindingRemovedMessage";
+      break;
+    case "dissolved":
+      messageKey = "notifications.qualityAgentGroupBindingDissolvedMessage";
+      break;
+    case "expired":
+      messageKey = "notifications.qualityAgentGroupBindingExpiredMessage";
+      break;
+    case "suspended":
+      messageKey = "notifications.qualityAgentGroupBindingSuspendedMessage";
+      break;
+    default:
+      // A reason this build does not know still reads correctly from the state.
+      switch (state) {
+        case "pending":
+          messageKey = "notifications.qualityAgentGroupBindingPendingMessage";
+          break;
+        case "active":
+          messageKey = "notifications.qualityAgentGroupBindingApprovedMessage";
+          break;
+        case "suspended":
+          messageKey = "notifications.qualityAgentGroupBindingSuspendedMessage";
+          break;
+        case "revoked":
+          messageKey = "notifications.qualityAgentGroupBindingRevokedMessage";
+          break;
+        default:
+          break;
+      }
+  }
+
+  return {
+    titleKey,
+    titleParams: {},
+    messageKey,
+    messageParams: { agent: agentLabel, chat },
+    href:
+      params === undefined
+        ? undefined
+        : `/data-quality/agents/${params.workspace}/${params.agentId}/channels`,
+  };
+}
+
 /** The report's own page, or the comment's anchor on it. */
 function reportHref(detail: ReportDetail): string | undefined {
   if (detail.comment !== "") {
@@ -396,6 +487,11 @@ export function describeNotification(
     case NotificationType.QUALITY_AGENT_OWNERSHIP:
       if (notification.detail.case === "qualityAgentOwnership") {
         return qualityAgentOwnershipText(notification.detail.value);
+      }
+      break;
+    case NotificationType.QUALITY_AGENT_GROUP_BINDING:
+      if (notification.detail.case === "qualityAgentGroupBinding") {
+        return qualityAgentGroupBindingText(notification.detail.value);
       }
       break;
     case NotificationType.REPORT:

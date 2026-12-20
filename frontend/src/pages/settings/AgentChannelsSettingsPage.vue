@@ -76,6 +76,71 @@
 
     <Card>
       <CardHeader>
+        <CardTitle>{{ t("agentChannelsSettings.retentionTitle") }}</CardTitle>
+        <CardDescription>{{ t("agentChannelsSettings.retentionHint") }}</CardDescription>
+      </CardHeader>
+      <CardContent class="space-y-4">
+        <div class="grid gap-4 sm:grid-cols-3">
+          <div class="space-y-1">
+            <Label for="agent-room-retention">{{ t("agentChannelsSettings.retentionRoom") }}</Label>
+            <Input
+              id="agent-room-retention"
+              v-model="retention.room"
+              type="number"
+              min="0"
+              max="3650"
+              :disabled="!canManage || savingRetention"
+            />
+            <p class="text-xs text-muted-foreground">
+              {{ t("agentChannelsSettings.retentionRoomHint") }}
+            </p>
+          </div>
+          <div class="space-y-1">
+            <Label for="agent-event-retention">{{ t("agentChannelsSettings.retentionEvent") }}</Label>
+            <Input
+              id="agent-event-retention"
+              v-model="retention.event"
+              type="number"
+              min="0"
+              max="3650"
+              :disabled="!canManage || savingRetention"
+            />
+            <p class="text-xs text-muted-foreground">
+              {{ t("agentChannelsSettings.retentionEventHint") }}
+            </p>
+          </div>
+          <div class="space-y-1">
+            <Label for="agent-outbound-retention">{{ t("agentChannelsSettings.retentionOutbound") }}</Label>
+            <Input
+              id="agent-outbound-retention"
+              v-model="retention.outbound"
+              type="number"
+              min="0"
+              max="3650"
+              :disabled="!canManage || savingRetention"
+            />
+            <p class="text-xs text-muted-foreground">
+              {{ t("agentChannelsSettings.retentionOutboundHint") }}
+            </p>
+          </div>
+        </div>
+        <Alert v-if="retentionError">
+          <AlertTriangle class="h-4 w-4" />
+          <AlertDescription>{{ retentionError }}</AlertDescription>
+        </Alert>
+        <div class="flex justify-end">
+          <Button
+            :disabled="!canManage || savingRetention"
+            @click="saveRetention"
+          >
+            {{ t("agentChannelsSettings.retentionSave") }}
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+
+    <Card>
+      <CardHeader>
         <CardTitle>{{ t("agentChannelsSettings.listTitle") }}</CardTitle>
         <CardDescription>{{ t("agentChannelsSettings.listHint") }}</CardDescription>
       </CardHeader>
@@ -433,6 +498,13 @@ const dataQuality = ref<DataQualitySetting>(
 );
 const savingSwitch = ref(false);
 const busyChannel = ref("");
+const retention = ref({
+  room: 0 as number | string,
+  event: 0 as number | string,
+  outbound: 0 as number | string,
+});
+const savingRetention = ref(false);
+const retentionError = ref("");
 
 const formOpen = ref(false);
 const editingChannel = ref<QualityAgentChannel>();
@@ -476,6 +548,11 @@ async function load() {
     ]);
     dataQuality.value =
       setting.dataQuality ?? create(DataQualitySettingSchema, {});
+    retention.value = {
+      room: dataQuality.value.qualityAgentRoomRetentionDays,
+      event: dataQuality.value.qualityAgentEventRetentionDays,
+      outbound: dataQuality.value.qualityAgentOutboundRetentionDays,
+    };
     channels.value = channelList;
     agents.value = agentList;
   } catch (err) {
@@ -501,6 +578,51 @@ async function saveSwitch(kind: "im" | "guest", value: boolean) {
     notify.error(formatError(err));
   } finally {
     savingSwitch.value = false;
+  }
+}
+
+/** Parse one retention input: blank means the server default (0); whole days only. */
+function parseRetentionDays(value: number | string): number | undefined {
+  const raw = typeof value === "string" ? value.trim() : String(value);
+  if (raw === "") {
+    return 0;
+  }
+  if (!/^\d+$/.test(raw)) {
+    return undefined;
+  }
+  const days = Number(raw);
+  return days <= 3650 ? days : undefined;
+}
+
+async function saveRetention() {
+  retentionError.value = "";
+  const room = parseRetentionDays(retention.value.room);
+  const event = parseRetentionDays(retention.value.event);
+  const outbound = parseRetentionDays(retention.value.outbound);
+  if (room === undefined || event === undefined || outbound === undefined) {
+    retentionError.value = t("agentChannelsSettings.retentionInvalid");
+    return;
+  }
+  savingRetention.value = true;
+  try {
+    const next = create(DataQualitySettingSchema, {
+      ...dataQuality.value,
+      qualityAgentRoomRetentionDays: room,
+      qualityAgentEventRetentionDays: event,
+      qualityAgentOutboundRetentionDays: outbound,
+    });
+    const updated = await updateDataQualitySetting(next);
+    dataQuality.value = updated.dataQuality ?? next;
+    retention.value = {
+      room: dataQuality.value.qualityAgentRoomRetentionDays,
+      event: dataQuality.value.qualityAgentEventRetentionDays,
+      outbound: dataQuality.value.qualityAgentOutboundRetentionDays,
+    };
+    notify.success(t("agentChannelsSettings.saved"));
+  } catch (err) {
+    retentionError.value = formatError(err);
+  } finally {
+    savingRetention.value = false;
   }
 }
 

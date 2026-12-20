@@ -33,9 +33,24 @@ func isLeadSession(session *store.QualityAgentSessionMessage) bool {
 	return session != nil && (session.Role == storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD || session.Kind == 2)
 }
 
+// isCollabSession reports whether a session is the agent's group lane: one
+// session for every bound group room of the agent. The Kind fallback reads
+// rows and tests written before Role.
+func isCollabSession(session *store.QualityAgentSessionMessage) bool {
+	return session != nil && (session.Role == storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB || session.Kind == 3)
+}
+
+// usesTargetArguments reports whether a session addresses a target through the
+// tool's target argument instead of owning it. The owner conversation and the
+// group lane both read the agent's scope; a target session is fixed to one
+// target.
+func usesTargetArguments(session *store.QualityAgentSessionMessage) bool {
+	return isLeadSession(session) || isCollabSession(session)
+}
+
 // isSubagentSession reports whether a session owns exactly one target.
 func isSubagentSession(session *store.QualityAgentSessionMessage) bool {
-	return session != nil && !isLeadSession(session) && session.TargetGUID != ""
+	return session != nil && !isLeadSession(session) && !isCollabSession(session) && session.TargetGUID != ""
 }
 
 // doneSet reads the deterministic engine's completed work labels.

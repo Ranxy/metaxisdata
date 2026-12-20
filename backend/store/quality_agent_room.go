@@ -100,6 +100,23 @@ func (s *Store) GetQualityAgentConversationByID(ctx context.Context, id int64) (
 	return message, nil
 }
 
+// GetQualityAgentConversationByResourceID reads one room by its API resource id;
+// nil means none. Callers that serve a caller must check the agent and workspace.
+func (s *Store) GetQualityAgentConversationByResourceID(ctx context.Context, resourceID string) (*QualityAgentConversationMessage, error) {
+	if resourceID == "" {
+		return nil, nil
+	}
+	message, err := scanQualityAgentConversation(s.GetDB().QueryRowContext(ctx,
+		`SELECT `+qualityAgentConversationColumns+` FROM quality_agent_conversation WHERE resource_id = $1`, resourceID))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, errors.Wrap(err, "failed to read the quality agent conversation")
+	}
+	return message, nil
+}
+
 // GetQualityAgentOwnerConversation reads the agent's active OWNER_DM room; nil
 // means none has been created yet.
 func (s *Store) GetQualityAgentOwnerConversation(ctx context.Context, agentID int64) (*QualityAgentConversationMessage, error) {
@@ -336,6 +353,7 @@ type FindQualityAgentRoomMessage struct {
 	AfterVersion   int64
 	BeforeVersion  int64
 	Limit          int
+	Offset         int
 	NewestFirst    bool
 }
 
@@ -364,10 +382,18 @@ func (s *Store) ListQualityAgentRoomMessages(ctx context.Context, find *FindQual
 	if find.NewestFirst {
 		order = "room_version DESC"
 	}
+	offset := find.Offset
+	if offset < 0 {
+		offset = 0
+	}
 	args = append(args, limit)
 	query := `SELECT ` + qualityAgentRoomMessageColumns + `
 		FROM quality_agent_room_message WHERE ` + where + `
 		ORDER BY ` + order + ` LIMIT $` + strconv.Itoa(len(args))
+	if offset > 0 {
+		args = append(args, offset)
+		query += ` OFFSET $` + strconv.Itoa(len(args))
+	}
 	rows, err := s.GetDB().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to list the room messages")
@@ -676,6 +702,8 @@ type FindQualityAgentConversationMessage struct {
 	AgentID        *int64
 	Kind           storepb.QualityAgentConversationKind
 	IncludeArchive bool
+	Limit          int
+	Offset         int
 }
 
 // ListQualityAgentConversations lists an agent's rooms, newest activity first.
@@ -692,9 +720,19 @@ func (s *Store) ListQualityAgentConversations(ctx context.Context, find *FindQua
 	if !find.IncludeArchive {
 		where += " AND archived_at IS NULL"
 	}
+	limit := find.Limit
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	offset := find.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	args = append(args, limit, offset)
 	rows, err := s.GetDB().QueryContext(ctx,
 		`SELECT `+qualityAgentConversationColumns+` FROM quality_agent_conversation
-		 WHERE `+where+` ORDER BY updated_at DESC`, args...)
+		 WHERE `+where+` ORDER BY updated_at DESC, id DESC
+		 LIMIT $`+strconv.Itoa(len(args)-1)+` OFFSET $`+strconv.Itoa(len(args)), args...)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to list the quality agent conversations")
 	}

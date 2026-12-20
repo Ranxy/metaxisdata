@@ -20,16 +20,22 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	AgentChannelService_CreateQualityAgentChannel_FullMethodName  = "/metaxisdata.v1.AgentChannelService/CreateQualityAgentChannel"
-	AgentChannelService_ListQualityAgentChannels_FullMethodName   = "/metaxisdata.v1.AgentChannelService/ListQualityAgentChannels"
-	AgentChannelService_GetQualityAgentChannel_FullMethodName     = "/metaxisdata.v1.AgentChannelService/GetQualityAgentChannel"
-	AgentChannelService_UpdateQualityAgentChannel_FullMethodName  = "/metaxisdata.v1.AgentChannelService/UpdateQualityAgentChannel"
-	AgentChannelService_DeleteQualityAgentChannel_FullMethodName  = "/metaxisdata.v1.AgentChannelService/DeleteQualityAgentChannel"
-	AgentChannelService_TestQualityAgentChannel_FullMethodName    = "/metaxisdata.v1.AgentChannelService/TestQualityAgentChannel"
-	AgentChannelService_BindQualityAgentChannel_FullMethodName    = "/metaxisdata.v1.AgentChannelService/BindQualityAgentChannel"
-	AgentChannelService_UnbindQualityAgentChannel_FullMethodName  = "/metaxisdata.v1.AgentChannelService/UnbindQualityAgentChannel"
-	AgentChannelService_CreateQualityAgentLinkCode_FullMethodName = "/metaxisdata.v1.AgentChannelService/CreateQualityAgentLinkCode"
-	AgentChannelService_UnlinkQualityAgentIdentity_FullMethodName = "/metaxisdata.v1.AgentChannelService/UnlinkQualityAgentIdentity"
+	AgentChannelService_CreateQualityAgentChannel_FullMethodName       = "/metaxisdata.v1.AgentChannelService/CreateQualityAgentChannel"
+	AgentChannelService_ListQualityAgentChannels_FullMethodName        = "/metaxisdata.v1.AgentChannelService/ListQualityAgentChannels"
+	AgentChannelService_GetQualityAgentChannel_FullMethodName          = "/metaxisdata.v1.AgentChannelService/GetQualityAgentChannel"
+	AgentChannelService_UpdateQualityAgentChannel_FullMethodName       = "/metaxisdata.v1.AgentChannelService/UpdateQualityAgentChannel"
+	AgentChannelService_DeleteQualityAgentChannel_FullMethodName       = "/metaxisdata.v1.AgentChannelService/DeleteQualityAgentChannel"
+	AgentChannelService_TestQualityAgentChannel_FullMethodName         = "/metaxisdata.v1.AgentChannelService/TestQualityAgentChannel"
+	AgentChannelService_BindQualityAgentChannel_FullMethodName         = "/metaxisdata.v1.AgentChannelService/BindQualityAgentChannel"
+	AgentChannelService_UnbindQualityAgentChannel_FullMethodName       = "/metaxisdata.v1.AgentChannelService/UnbindQualityAgentChannel"
+	AgentChannelService_CreateQualityAgentLinkCode_FullMethodName      = "/metaxisdata.v1.AgentChannelService/CreateQualityAgentLinkCode"
+	AgentChannelService_UnlinkQualityAgentIdentity_FullMethodName      = "/metaxisdata.v1.AgentChannelService/UnlinkQualityAgentIdentity"
+	AgentChannelService_ListQualityAgentGroupBindings_FullMethodName   = "/metaxisdata.v1.AgentChannelService/ListQualityAgentGroupBindings"
+	AgentChannelService_GetQualityAgentGroupBinding_FullMethodName     = "/metaxisdata.v1.AgentChannelService/GetQualityAgentGroupBinding"
+	AgentChannelService_ApproveQualityAgentGroupBinding_FullMethodName = "/metaxisdata.v1.AgentChannelService/ApproveQualityAgentGroupBinding"
+	AgentChannelService_UpdateQualityAgentGroupBinding_FullMethodName  = "/metaxisdata.v1.AgentChannelService/UpdateQualityAgentGroupBinding"
+	AgentChannelService_SuspendQualityAgentGroupBinding_FullMethodName = "/metaxisdata.v1.AgentChannelService/SuspendQualityAgentGroupBinding"
+	AgentChannelService_RevokeQualityAgentGroupBinding_FullMethodName  = "/metaxisdata.v1.AgentChannelService/RevokeQualityAgentGroupBinding"
 )
 
 // AgentChannelServiceClient is the client API for AgentChannelService service.
@@ -81,6 +87,25 @@ type AgentChannelServiceClient interface {
 	// Unlink the caller's own Feishu identity from a channel. If the caller is the
 	// agent owner, the direct-message binding is revoked too.
 	UnlinkQualityAgentIdentity(ctx context.Context, in *UnlinkQualityAgentIdentityRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// List the group chats bound to one agent. The owner or an administrator may
+	// list; pending bindings never process messages.
+	ListQualityAgentGroupBindings(ctx context.Context, in *ListQualityAgentGroupBindingsRequest, opts ...grpc.CallOption) (*ListQualityAgentGroupBindingsResponse, error)
+	// Read one group chat binding. The owner or an administrator may read.
+	GetQualityAgentGroupBinding(ctx context.Context, in *GetQualityAgentGroupBindingRequest, opts ...grpc.CallOption) (*QualityAgentGroupBinding, error)
+	// Approve a pending group binding, or resume a suspended one. The owner, or
+	// an administrator when the agent has no active owner, may approve.
+	ApproveQualityAgentGroupBinding(ctx context.Context, in *ApproveQualityAgentGroupBindingRequest, opts ...grpc.CallOption) (*QualityAgentGroupBinding, error)
+	// Update a group binding's access policy, wake policy, storage policy or
+	// guest allowance. The owner or an administrator may update.
+	UpdateQualityAgentGroupBinding(ctx context.Context, in *UpdateQualityAgentGroupBindingRequest, opts ...grpc.CallOption) (*QualityAgentGroupBinding, error)
+	// Suspend a group binding. Messages are no longer stored or processed and
+	// pending outbound messages are cancelled. The owner or an administrator may
+	// suspend.
+	SuspendQualityAgentGroupBinding(ctx context.Context, in *SuspendQualityAgentGroupBindingRequest, opts ...grpc.CallOption) (*QualityAgentGroupBinding, error)
+	// Revoke a group binding. The conversation is archived, pending outbound
+	// messages are cancelled and the binding can only be recreated by adding the
+	// bot again. The owner or an administrator may revoke.
+	RevokeQualityAgentGroupBinding(ctx context.Context, in *RevokeQualityAgentGroupBindingRequest, opts ...grpc.CallOption) (*QualityAgentGroupBinding, error)
 }
 
 type agentChannelServiceClient struct {
@@ -191,6 +216,66 @@ func (c *agentChannelServiceClient) UnlinkQualityAgentIdentity(ctx context.Conte
 	return out, nil
 }
 
+func (c *agentChannelServiceClient) ListQualityAgentGroupBindings(ctx context.Context, in *ListQualityAgentGroupBindingsRequest, opts ...grpc.CallOption) (*ListQualityAgentGroupBindingsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListQualityAgentGroupBindingsResponse)
+	err := c.cc.Invoke(ctx, AgentChannelService_ListQualityAgentGroupBindings_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentChannelServiceClient) GetQualityAgentGroupBinding(ctx context.Context, in *GetQualityAgentGroupBindingRequest, opts ...grpc.CallOption) (*QualityAgentGroupBinding, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QualityAgentGroupBinding)
+	err := c.cc.Invoke(ctx, AgentChannelService_GetQualityAgentGroupBinding_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentChannelServiceClient) ApproveQualityAgentGroupBinding(ctx context.Context, in *ApproveQualityAgentGroupBindingRequest, opts ...grpc.CallOption) (*QualityAgentGroupBinding, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QualityAgentGroupBinding)
+	err := c.cc.Invoke(ctx, AgentChannelService_ApproveQualityAgentGroupBinding_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentChannelServiceClient) UpdateQualityAgentGroupBinding(ctx context.Context, in *UpdateQualityAgentGroupBindingRequest, opts ...grpc.CallOption) (*QualityAgentGroupBinding, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QualityAgentGroupBinding)
+	err := c.cc.Invoke(ctx, AgentChannelService_UpdateQualityAgentGroupBinding_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentChannelServiceClient) SuspendQualityAgentGroupBinding(ctx context.Context, in *SuspendQualityAgentGroupBindingRequest, opts ...grpc.CallOption) (*QualityAgentGroupBinding, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QualityAgentGroupBinding)
+	err := c.cc.Invoke(ctx, AgentChannelService_SuspendQualityAgentGroupBinding_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentChannelServiceClient) RevokeQualityAgentGroupBinding(ctx context.Context, in *RevokeQualityAgentGroupBindingRequest, opts ...grpc.CallOption) (*QualityAgentGroupBinding, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QualityAgentGroupBinding)
+	err := c.cc.Invoke(ctx, AgentChannelService_RevokeQualityAgentGroupBinding_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AgentChannelServiceServer is the server API for AgentChannelService service.
 // All implementations must embed UnimplementedAgentChannelServiceServer
 // for forward compatibility.
@@ -240,6 +325,25 @@ type AgentChannelServiceServer interface {
 	// Unlink the caller's own Feishu identity from a channel. If the caller is the
 	// agent owner, the direct-message binding is revoked too.
 	UnlinkQualityAgentIdentity(context.Context, *UnlinkQualityAgentIdentityRequest) (*emptypb.Empty, error)
+	// List the group chats bound to one agent. The owner or an administrator may
+	// list; pending bindings never process messages.
+	ListQualityAgentGroupBindings(context.Context, *ListQualityAgentGroupBindingsRequest) (*ListQualityAgentGroupBindingsResponse, error)
+	// Read one group chat binding. The owner or an administrator may read.
+	GetQualityAgentGroupBinding(context.Context, *GetQualityAgentGroupBindingRequest) (*QualityAgentGroupBinding, error)
+	// Approve a pending group binding, or resume a suspended one. The owner, or
+	// an administrator when the agent has no active owner, may approve.
+	ApproveQualityAgentGroupBinding(context.Context, *ApproveQualityAgentGroupBindingRequest) (*QualityAgentGroupBinding, error)
+	// Update a group binding's access policy, wake policy, storage policy or
+	// guest allowance. The owner or an administrator may update.
+	UpdateQualityAgentGroupBinding(context.Context, *UpdateQualityAgentGroupBindingRequest) (*QualityAgentGroupBinding, error)
+	// Suspend a group binding. Messages are no longer stored or processed and
+	// pending outbound messages are cancelled. The owner or an administrator may
+	// suspend.
+	SuspendQualityAgentGroupBinding(context.Context, *SuspendQualityAgentGroupBindingRequest) (*QualityAgentGroupBinding, error)
+	// Revoke a group binding. The conversation is archived, pending outbound
+	// messages are cancelled and the binding can only be recreated by adding the
+	// bot again. The owner or an administrator may revoke.
+	RevokeQualityAgentGroupBinding(context.Context, *RevokeQualityAgentGroupBindingRequest) (*QualityAgentGroupBinding, error)
 	mustEmbedUnimplementedAgentChannelServiceServer()
 }
 
@@ -279,6 +383,24 @@ func (UnimplementedAgentChannelServiceServer) CreateQualityAgentLinkCode(context
 }
 func (UnimplementedAgentChannelServiceServer) UnlinkQualityAgentIdentity(context.Context, *UnlinkQualityAgentIdentityRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method UnlinkQualityAgentIdentity not implemented")
+}
+func (UnimplementedAgentChannelServiceServer) ListQualityAgentGroupBindings(context.Context, *ListQualityAgentGroupBindingsRequest) (*ListQualityAgentGroupBindingsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListQualityAgentGroupBindings not implemented")
+}
+func (UnimplementedAgentChannelServiceServer) GetQualityAgentGroupBinding(context.Context, *GetQualityAgentGroupBindingRequest) (*QualityAgentGroupBinding, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetQualityAgentGroupBinding not implemented")
+}
+func (UnimplementedAgentChannelServiceServer) ApproveQualityAgentGroupBinding(context.Context, *ApproveQualityAgentGroupBindingRequest) (*QualityAgentGroupBinding, error) {
+	return nil, status.Error(codes.Unimplemented, "method ApproveQualityAgentGroupBinding not implemented")
+}
+func (UnimplementedAgentChannelServiceServer) UpdateQualityAgentGroupBinding(context.Context, *UpdateQualityAgentGroupBindingRequest) (*QualityAgentGroupBinding, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateQualityAgentGroupBinding not implemented")
+}
+func (UnimplementedAgentChannelServiceServer) SuspendQualityAgentGroupBinding(context.Context, *SuspendQualityAgentGroupBindingRequest) (*QualityAgentGroupBinding, error) {
+	return nil, status.Error(codes.Unimplemented, "method SuspendQualityAgentGroupBinding not implemented")
+}
+func (UnimplementedAgentChannelServiceServer) RevokeQualityAgentGroupBinding(context.Context, *RevokeQualityAgentGroupBindingRequest) (*QualityAgentGroupBinding, error) {
+	return nil, status.Error(codes.Unimplemented, "method RevokeQualityAgentGroupBinding not implemented")
 }
 func (UnimplementedAgentChannelServiceServer) mustEmbedUnimplementedAgentChannelServiceServer() {}
 func (UnimplementedAgentChannelServiceServer) testEmbeddedByValue()                             {}
@@ -481,6 +603,114 @@ func _AgentChannelService_UnlinkQualityAgentIdentity_Handler(srv interface{}, ct
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AgentChannelService_ListQualityAgentGroupBindings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListQualityAgentGroupBindingsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentChannelServiceServer).ListQualityAgentGroupBindings(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentChannelService_ListQualityAgentGroupBindings_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentChannelServiceServer).ListQualityAgentGroupBindings(ctx, req.(*ListQualityAgentGroupBindingsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentChannelService_GetQualityAgentGroupBinding_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetQualityAgentGroupBindingRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentChannelServiceServer).GetQualityAgentGroupBinding(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentChannelService_GetQualityAgentGroupBinding_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentChannelServiceServer).GetQualityAgentGroupBinding(ctx, req.(*GetQualityAgentGroupBindingRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentChannelService_ApproveQualityAgentGroupBinding_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ApproveQualityAgentGroupBindingRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentChannelServiceServer).ApproveQualityAgentGroupBinding(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentChannelService_ApproveQualityAgentGroupBinding_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentChannelServiceServer).ApproveQualityAgentGroupBinding(ctx, req.(*ApproveQualityAgentGroupBindingRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentChannelService_UpdateQualityAgentGroupBinding_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateQualityAgentGroupBindingRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentChannelServiceServer).UpdateQualityAgentGroupBinding(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentChannelService_UpdateQualityAgentGroupBinding_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentChannelServiceServer).UpdateQualityAgentGroupBinding(ctx, req.(*UpdateQualityAgentGroupBindingRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentChannelService_SuspendQualityAgentGroupBinding_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SuspendQualityAgentGroupBindingRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentChannelServiceServer).SuspendQualityAgentGroupBinding(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentChannelService_SuspendQualityAgentGroupBinding_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentChannelServiceServer).SuspendQualityAgentGroupBinding(ctx, req.(*SuspendQualityAgentGroupBindingRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentChannelService_RevokeQualityAgentGroupBinding_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RevokeQualityAgentGroupBindingRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentChannelServiceServer).RevokeQualityAgentGroupBinding(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentChannelService_RevokeQualityAgentGroupBinding_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentChannelServiceServer).RevokeQualityAgentGroupBinding(ctx, req.(*RevokeQualityAgentGroupBindingRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AgentChannelService_ServiceDesc is the grpc.ServiceDesc for AgentChannelService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -527,6 +757,30 @@ var AgentChannelService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "UnlinkQualityAgentIdentity",
 			Handler:    _AgentChannelService_UnlinkQualityAgentIdentity_Handler,
+		},
+		{
+			MethodName: "ListQualityAgentGroupBindings",
+			Handler:    _AgentChannelService_ListQualityAgentGroupBindings_Handler,
+		},
+		{
+			MethodName: "GetQualityAgentGroupBinding",
+			Handler:    _AgentChannelService_GetQualityAgentGroupBinding_Handler,
+		},
+		{
+			MethodName: "ApproveQualityAgentGroupBinding",
+			Handler:    _AgentChannelService_ApproveQualityAgentGroupBinding_Handler,
+		},
+		{
+			MethodName: "UpdateQualityAgentGroupBinding",
+			Handler:    _AgentChannelService_UpdateQualityAgentGroupBinding_Handler,
+		},
+		{
+			MethodName: "SuspendQualityAgentGroupBinding",
+			Handler:    _AgentChannelService_SuspendQualityAgentGroupBinding_Handler,
+		},
+		{
+			MethodName: "RevokeQualityAgentGroupBinding",
+			Handler:    _AgentChannelService_RevokeQualityAgentGroupBinding_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

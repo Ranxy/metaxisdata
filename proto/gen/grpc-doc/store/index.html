@@ -1172,6 +1172,10 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.store.QualityAgentGroupBindingDetail"><span class="badge">M</span>QualityAgentGroupBindingDetail</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.store.QualityAgentOwnershipDetail"><span class="badge">M</span>QualityAgentOwnershipDetail</a>
                 </li>
               
@@ -13413,6 +13417,13 @@ to the event&#39;s suppression window. </p></td>
                   <td><p> </p></td>
                 </tr>
               
+                <tr>
+                  <td>quality_agent_group_binding</td>
+                  <td><a href="#metaxisdata.store.QualityAgentGroupBindingDetail">QualityAgentGroupBindingDetail</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -13906,6 +13917,66 @@ an in-app audience; the digest has none and is not routed. </p></td>
                   <td>repeated</td>
                   <td><p>Option labels the question offered, bounded by the server. Empty for a
 free-text question. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.store.QualityAgentGroupBindingDetail">QualityAgentGroupBindingDetail</h3>
+        <p>QualityAgentGroupBindingDetail tells an agent owner that a group chat</p><p>binding needs a decision or was withdrawn. The client renders the prose from</p><p>state and reason; the server stores no sentences.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>agent</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgents/{quality_agent} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>agent_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The agent&#39;s display name. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>group_binding</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgents/{quality_agent}/groupBindings/{group_binding} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>chat_title</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The external group chat&#39;s title at the time of the notice; may be empty. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>state</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>pending, active, suspended or revoked. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>reason</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>awaiting_approval, approved, external, removed, dissolved, expired or
+suspended. </p></td>
                 </tr>
               
             </tbody>
@@ -14410,6 +14481,13 @@ to or resolved a comment on a report the recipient can read.</p></td>
                 <td>NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP</td>
                 <td>7</td>
                 <td><p>A quality agent was transferred to the recipient as its new owner.</p></td>
+              </tr>
+            
+              <tr>
+                <td>NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING</td>
+                <td>8</td>
+                <td><p>A bound group chat is waiting for the agent owner&#39;s approval, or the
+agent&#39;s group access was suspended or revoked.</p></td>
               </tr>
             
           </tbody>
@@ -15089,6 +15167,31 @@ is turned off. </p></td>
                   <td></td>
                   <td><p>Whether unlinked members of an internal group may read an agent as a guest
 when the group binding also allows guests. Off by default. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>quality_agent_room_retention_days</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>How many days a group room keeps message history. Zero means the server
+default (90); accepted range 0-3650. Cleanup only removes messages the
+agent has already processed; unread work is never deleted. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>quality_agent_event_retention_days</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>How many days terminal inbound event rows are kept after processing. Zero
+means the server default (30); accepted range 0-3650. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>quality_agent_outbound_retention_days</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>How many days terminal outbound message rows are kept after their last
+send attempt. Zero means the server default (30); accepted range 0-3650. </p></td>
                 </tr>
               
             </tbody>

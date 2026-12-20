@@ -91,6 +91,12 @@ export declare type Notification = Message<"metaxisdata.v1.Notification"> & {
      */
     value: QualityAgentOwnershipDetail;
     case: "qualityAgentOwnership";
+  } | {
+    /**
+     * @generated from field: metaxisdata.v1.QualityAgentGroupBindingDetail quality_agent_group_binding = 13;
+     */
+    value: QualityAgentGroupBindingDetail;
+    case: "qualityAgentGroupBinding";
   } | { case: undefined; value?: undefined };
 };
 
@@ -372,6 +378,64 @@ export declare type QualityAgentOwnershipDetail = Message<"metaxisdata.v1.Qualit
  * Use `create(QualityAgentOwnershipDetailSchema)` to create a new message.
  */
 export declare const QualityAgentOwnershipDetailSchema: GenMessage<QualityAgentOwnershipDetail>;
+
+/**
+ * QualityAgentGroupBindingDetail tells an agent owner that a group chat
+ * binding needs a decision or was withdrawn. The client renders the prose from
+ * state and reason; the server stores no sentences.
+ *
+ * @generated from message metaxisdata.v1.QualityAgentGroupBindingDetail
+ */
+export declare type QualityAgentGroupBindingDetail = Message<"metaxisdata.v1.QualityAgentGroupBindingDetail"> & {
+  /**
+   * Format: workspaces/{workspace}/qualityAgents/{quality_agent}
+   *
+   * @generated from field: string agent = 1;
+   */
+  agent: string;
+
+  /**
+   * The agent's display name.
+   *
+   * @generated from field: string agent_name = 2;
+   */
+  agentName: string;
+
+  /**
+   * Format: workspaces/{workspace}/qualityAgents/{quality_agent}/groupBindings/{group_binding}
+   *
+   * @generated from field: string group_binding = 3;
+   */
+  groupBinding: string;
+
+  /**
+   * The external group chat's title at the time of the notice; may be empty.
+   *
+   * @generated from field: string chat_title = 4;
+   */
+  chatTitle: string;
+
+  /**
+   * pending, active, suspended or revoked.
+   *
+   * @generated from field: string state = 5;
+   */
+  state: string;
+
+  /**
+   * awaiting_approval, approved, external, removed, dissolved, expired or
+   * suspended.
+   *
+   * @generated from field: string reason = 6;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityAgentGroupBindingDetail.
+ * Use `create(QualityAgentGroupBindingDetailSchema)` to create a new message.
+ */
+export declare const QualityAgentGroupBindingDetailSchema: GenMessage<QualityAgentGroupBindingDetail>;
 
 /**
  * @generated from message metaxisdata.v1.ListNotificationsRequest
@@ -1739,6 +1803,14 @@ export enum NotificationType {
    * @generated from enum value: NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP = 7;
    */
   QUALITY_AGENT_OWNERSHIP = 7,
+
+  /**
+   * A bound group chat is waiting for the agent owner's approval, or the
+   * agent's group access was suspended or revoked.
+   *
+   * @generated from enum value: NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING = 8;
+   */
+  QUALITY_AGENT_GROUP_BINDING = 8,
 }
 
 /**

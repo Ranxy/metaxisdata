@@ -204,6 +204,16 @@ const (
 	MinAgentReportDailyBytes int64 = 1 << 20
 	// MaxAgentReportDailyBytes is the hard ceiling of that budget.
 	MaxAgentReportDailyBytes int64 = 256 << 20
+
+	// The external-channel retention defaults. Room history, terminal inbound
+	// events and terminal outbound messages each age out independently; a zero
+	// in the stored setting means this default and a value above the ceiling is
+	// clamped when read.
+	DefaultQualityAgentRoomRetentionDays     = 90
+	DefaultQualityAgentEventRetentionDays    = 30
+	DefaultQualityAgentOutboundRetentionDays = 30
+	// MaxQualityAgentRetentionDays is the hard ceiling of each retention period.
+	MaxQualityAgentRetentionDays = 3650
 )
 
 // DigestSchedule is the resolved weekly digest schedule. Disabled means the
@@ -293,6 +303,13 @@ type Settings struct {
 	// FeishuGuestReadOnly is the global half of the guest read-only switch. A
 	// group binding must also allow guests. Off by default.
 	FeishuGuestReadOnly bool
+	// QualityAgentRoomRetentionDays is how long a group room keeps messages.
+	// Always populated; cleanup never removes unread work.
+	QualityAgentRoomRetentionDays int
+	// QualityAgentEventRetentionDays is how long terminal inbound events stay.
+	QualityAgentEventRetentionDays int
+	// QualityAgentOutboundRetentionDays is how long terminal outbound rows stay.
+	QualityAgentOutboundRetentionDays int
 	// AgentSandboxEnabled is the workspace switch for the quality agents'
 	// sandbox workspace. Off by default: agent tool sets stay minimal unless an
 	// administrator turns it on.
@@ -314,23 +331,26 @@ type Settings struct {
 // DefaultSettings returns the settings of a workspace that never saved any.
 func DefaultSettings() Settings {
 	return Settings{
-		EnableLLMAnalysis:        false,
-		LLMProviderProfile:       "",
-		LLMProviderModel:         "",
-		StoreFailureSamples:      true,
-		FailureSampleLimit:       DefaultFailureSampleLimit,
-		DefaultScheduleInterval:  DefaultScheduleInterval,
-		DailyExecutionLimit:      DefaultDailyExecutionLimit,
-		DailyColumnAnalysisLimit: DefaultDailyColumnAnalysisLimit,
-		DailyLLMAnalysisLimit:    DefaultDailyLLMAnalysisLimit,
-		LLMConcurrencyLimit:      DefaultLLMConcurrencyLimit,
-		MaxColumnsPerAnalysis:    DefaultMaxColumnsPerAnalysis,
-		SendSampleValuesToLLM:    false,
-		Digest:                   defaultDigestSchedule(),
-		TimeZone:                 DefaultTimeZone,
-		FileLimits:               DefaultAgentFileLimits(),
-		ReportLimits:             DefaultAgentReportLimits(),
-		BaselineDefaults:         DefaultBaselineDefaults(),
+		EnableLLMAnalysis:                 false,
+		LLMProviderProfile:                "",
+		LLMProviderModel:                  "",
+		StoreFailureSamples:               true,
+		FailureSampleLimit:                DefaultFailureSampleLimit,
+		DefaultScheduleInterval:           DefaultScheduleInterval,
+		DailyExecutionLimit:               DefaultDailyExecutionLimit,
+		DailyColumnAnalysisLimit:          DefaultDailyColumnAnalysisLimit,
+		DailyLLMAnalysisLimit:             DefaultDailyLLMAnalysisLimit,
+		LLMConcurrencyLimit:               DefaultLLMConcurrencyLimit,
+		MaxColumnsPerAnalysis:             DefaultMaxColumnsPerAnalysis,
+		SendSampleValuesToLLM:             false,
+		Digest:                            defaultDigestSchedule(),
+		TimeZone:                          DefaultTimeZone,
+		FileLimits:                        DefaultAgentFileLimits(),
+		ReportLimits:                      DefaultAgentReportLimits(),
+		BaselineDefaults:                  DefaultBaselineDefaults(),
+		QualityAgentRoomRetentionDays:     DefaultQualityAgentRoomRetentionDays,
+		QualityAgentEventRetentionDays:    DefaultQualityAgentEventRetentionDays,
+		QualityAgentOutboundRetentionDays: DefaultQualityAgentOutboundRetentionDays,
 	}
 }
 
@@ -367,6 +387,12 @@ func SettingsFromProfile(profile *storepb.WorkspaceProfileSetting) Settings {
 	settings.AgentRunnerEnabled = dataQuality.GetAgentRunnerEnabled()
 	settings.QualityAgentIMEnabled = dataQuality.GetQualityAgentImEnabled()
 	settings.FeishuGuestReadOnly = dataQuality.GetFeishuGuestReadOnly()
+	settings.QualityAgentRoomRetentionDays = boundedLimit(int(dataQuality.GetQualityAgentRoomRetentionDays()),
+		DefaultQualityAgentRoomRetentionDays, MaxQualityAgentRetentionDays)
+	settings.QualityAgentEventRetentionDays = boundedLimit(int(dataQuality.GetQualityAgentEventRetentionDays()),
+		DefaultQualityAgentEventRetentionDays, MaxQualityAgentRetentionDays)
+	settings.QualityAgentOutboundRetentionDays = boundedLimit(int(dataQuality.GetQualityAgentOutboundRetentionDays()),
+		DefaultQualityAgentOutboundRetentionDays, MaxQualityAgentRetentionDays)
 	settings.AgentSandboxEnabled = dataQuality.GetAgentSandboxEnabled()
 	settings.FileLimits = agentFileLimitsFromStore(dataQuality)
 	settings.ReportPublicLinksEnabled = dataQuality.GetReportPublicLinksEnabled()
@@ -378,6 +404,24 @@ func SettingsFromProfile(profile *storepb.WorkspaceProfileSetting) Settings {
 			DefaultAgentReportDailyBytes, MinAgentReportDailyBytes, MaxAgentReportDailyBytes),
 	}
 	return settings
+}
+
+// QualityAgentRetentionCutoffs returns the oldest instant each external-channel
+// store keeps at now: room history, terminal inbound events and terminal
+// outbound rows. A cleanup pass deletes rows older than their cutoff.
+func (s Settings) QualityAgentRetentionCutoffs(now time.Time) (room, event, outbound time.Time) {
+	days := func(value, fallback int) time.Duration {
+		if value <= 0 {
+			value = fallback
+		}
+		if value > MaxQualityAgentRetentionDays {
+			value = MaxQualityAgentRetentionDays
+		}
+		return time.Duration(value) * 24 * time.Hour
+	}
+	return now.Add(-days(s.QualityAgentRoomRetentionDays, DefaultQualityAgentRoomRetentionDays)),
+		now.Add(-days(s.QualityAgentEventRetentionDays, DefaultQualityAgentEventRetentionDays)),
+		now.Add(-days(s.QualityAgentOutboundRetentionDays, DefaultQualityAgentOutboundRetentionDays))
 }
 
 // DefaultBaselineDefaults returns the learned-baseline policy of a workspace that

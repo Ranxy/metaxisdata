@@ -30,6 +30,7 @@ let pinia = createPinia();
 async function mountHeader(
   active:
     | "conversation"
+    | "conversations"
     | "channels"
     | "sessions"
     | "usage"
@@ -45,6 +46,16 @@ async function mountHeader(
       {
         path: "/data-quality/agents/:workspace/:agentId",
         name: "QualityAgent",
+        component: Dummy,
+      },
+      {
+        path: "/data-quality/agents/:workspace/:agentId/conversations",
+        name: "QualityAgentConversations",
+        component: Dummy,
+      },
+      {
+        path: "/data-quality/agents/:workspace/:agentId/conversations/:conversationId",
+        name: "QualityAgentConversation",
         component: Dummy,
       },
       {

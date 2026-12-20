@@ -113,7 +113,7 @@ func TestQualityAgentOwnerBridgeEndToEnd(t *testing.T) {
 		p2pChatID = "oc_it_bridge_p2p"
 	)
 	linkEvent := p2pEvent(fixture.channel, p2pOpenID, p2pChatID, "om_it_bridge_link", "link "+code.Code)
-	outcome, err := bridge.Process(ctx, fixture.channel, linkEvent)
+	outcome, err := bridge.Process(ctx, fixture.channel, linkEvent, nil)
 	require.NoError(t, err)
 	require.False(t, outcome.Ignored, "the link command was ignored: %s", outcome.Reason)
 	linked, err := testEnv.Store.GetQualityAgentExternalIdentity(ctx, fixture.channel.ID, p2pOpenID)
@@ -134,7 +134,7 @@ func TestQualityAgentOwnerBridgeEndToEnd(t *testing.T) {
 	// pre-inserted room link; no echo is queued.
 	question := p2pEvent(fixture.channel, p2pOpenID, p2pChatID, "om_it_bridge_question", "How are the checks?")
 	question.Message.Text = "How are the checks?"
-	outcome, err = bridge.Process(ctx, fixture.channel, question)
+	outcome, err = bridge.Process(ctx, fixture.channel, question, nil)
 	require.NoError(t, err)
 	require.False(t, outcome.Ignored, "the owner question was ignored: %s", outcome.Reason)
 	lead, err := testEnv.Store.GetQualityAgentConversation(ctx, fixture.agent.agent.ID)
@@ -245,7 +245,7 @@ func TestQualityAgentOwnerBridgeEndToEnd(t *testing.T) {
 
 	answerEvent := p2pEvent(fixture.channel, p2pOpenID, p2pChatID, "om_it_bridge_answer", "Yes, pause it.")
 	answerEvent.Message.ParentID = askExternalID
-	outcome, err = bridge.Process(ctx, fixture.channel, answerEvent)
+	outcome, err = bridge.Process(ctx, fixture.channel, answerEvent, nil)
 	require.NoError(t, err)
 	require.False(t, outcome.Ignored, "the quoted answer was ignored: %s", outcome.Reason)
 	answered, err := testEnv.Store.GetQualityAgentAskByResourceID(ctx, ask.ResourceID)
@@ -275,7 +275,7 @@ func TestQualityAgentOwnerBridgeEndToEnd(t *testing.T) {
 
 	// An unlinked sender gets one short instruction and no access.
 	stranger := p2pEvent(fixture.channel, "ou_it_stranger", "oc_it_stranger", "om_it_stranger", "show me everything")
-	outcome, err = bridge.Process(ctx, fixture.channel, stranger)
+	outcome, err = bridge.Process(ctx, fixture.channel, stranger, nil)
 	require.NoError(t, err)
 	require.True(t, outcome.Ignored)
 	require.Equal(t, "unlinked", outcome.Reason)

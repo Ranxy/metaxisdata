@@ -14,8 +14,10 @@ The check engine itself — rules, schedules, statuses, issues and reports — i
 ones they own.
 - **An agent's home** is its working page: the conversation with its owner, its **Team**, its **Patrol reports**, its
 **Needs you** ask list, its auto-adoption setting, and its scope and state. A breadcrumb and the **Conversation / Channels /
-Team / Usage / Drafts** tabs keep the agent and its views visible; an administrator sees an additional **Debug** tab while the
-runtime debug mode is on (see **Debug** below). The conversation opens where you stopped reading, with a
+Conversations / Team / Usage / Drafts** tabs keep the agent and its views visible; an administrator sees an additional **Debug** tab while the
+runtime debug mode is on (see **Debug** below). **Conversations** is the read-only view of the agent's rooms — the owner
+direct message and its bound Feishu groups — with sender kinds, mention badges and unread counts; it has no input box.
+The conversation opens where you stopped reading, with a
 **New messages** line there (or at the top of the newest page when more arrived than it holds); on a first visit in this
 browser, or after its storage was cleared, it opens on the newest reply and that landing counts as read. It marks the
 replies after the line until you catch up, loads older history when you scroll to the top, and **Jump to latest** returns
@@ -251,8 +253,9 @@ agent is reported as unavailable rather than silently swapped. The agent's home 
 answers its asks. Model capacities themselves — context window and output budget — are set under Settings → LLM providers, described in
 [data-quality.md](data-quality.md#settings).
 
-Settings → Agent channels (`/settings/agent-channels`) connects Feishu applications to agents: the workspace switch, the channel
-list, credential test, enable/disable, bind/unbind and deletion. Channel credentials are write-only, and one channel serves one
+Settings → Agent channels (`/settings/agent-channels`) connects Feishu applications to agents: the workspace switches (agent
+channels and guest read-only), the channel list, credential test, enable/disable, bind/unbind and deletion, and the retention
+periods for group room history, inbound events and outbound rows. Channel credentials are write-only, and one channel serves one
 agent. See [quality-agent-im.md](quality-agent-im.md).
 
 ## Feishu channels
@@ -260,9 +263,14 @@ agent. See [quality-agent-im.md](quality-agent-im.md).
 An agent can be talked to from Feishu through a self-built application bot. The owner's Feishu direct messages and the product's
 owner conversation are the same conversation: messages from either side appear in the same history, and the agent's replies, asks
 and patrol reports are mirrored to the owner's direct message. The owner can answer a single-question ask by quoting its message in
-Feishu. The Feishu identity is linked with a one-time code the owner sends to the bot as `link <code>`; group chat and action
-approvals are not enabled in this release. The channel setup, linking steps, retry behavior, ownership transfer and failure
-modes are documented in [quality-agent-im.md](quality-agent-im.md).
+Feishu. The Feishu identity is linked with a one-time code the owner sends to the bot as `link <code>`.
+
+Internal groups the bot is added to become read-only rooms once the agent's owner or an administrator approves them; the owner
+adding the bot activates the room immediately. Group traffic runs in the agent's separate **group lane**, which batches several
+rooms in one wake, replies in threads, keeps per-room cursors and an ack guard, and cannot write checks, ask the owner or reach the
+owner's private conversation. External groups are rejected, guest access needs both the workspace and binding switches, and
+action approvals are not enabled in this release. The channel setup, group lifecycle, linking steps, retry behavior, retention,
+ownership transfer and failure modes are documented in [quality-agent-im.md](quality-agent-im.md).
 
 ## Troubleshooting
 
@@ -279,6 +287,8 @@ modes are documented in [quality-agent-im.md](quality-agent-im.md).
 | The owner cannot use Feishu | The agent must have a tested, enabled channel bound to it, the workspace **Enable agent channels** switch must be on, and the owner must have linked Feishu with a current link code. Non-owners and unlinked senders receive only a short instruction. |
 | A mirrored Feishu message is missing | A disabled channel, a revoked direct-message binding, a content-policy refusal or an exhausted retry budget stops delivery; the product conversation still shows the message. See [quality-agent-im.md](quality-agent-im.md). |
 | A new owner has no Feishu direct messages | Ownership transfer revokes the old direct-message binding. The new owner connects Feishu and sends `link <code>` to the bot. |
+| A bound group does not answer | The binding may be pending or suspended, the sender may be unlinked without guest access, the binding's wake policy may exclude the message, or the agent may be Paused or Disabled. Pending bindings expire after seven days. |
+| A group reply is missing in Feishu | The group binding was suspended or revoked, the reply hit a DLP or permission refusal, or its retry budget ran out; the room history still shows the agent's reply. |
 | The agent seems quiet after an update | It is inside the ten-minute owner update window and has scheduled itself for when the window opens. An ask and an answer to your own question are not delayed. |
 | An agent's answer is a fixed scope summary | Model analysis is off under Settings → Data Quality, or the agent's provider profile or model is unavailable (deleted, or all its models disabled); turn the switch on, or restore it under Settings → LLM providers, then edit the agent. |
 | A target the agent never checked stays unchecked | Triage admission needs a model; with the analysis switch off or the agent's pair unavailable it is not admitted. Fix the provider and the target is admitted on the next scan. |
@@ -287,6 +297,6 @@ modes are documented in [quality-agent-im.md](quality-agent-im.md).
 ## See also
 
 - [data-quality.md](data-quality.md) — the check engine: writing and scheduling checks, statuses, issues, exports and reports.
-- [quality-agent-im.md](quality-agent-im.md) — Feishu channels, identity linking, owner direct messages and ownership transfer.
+- [quality-agent-im.md](quality-agent-im.md) — Feishu channels, identity linking, owner direct messages, read-only group chats, retention and ownership transfer.
 - [mcp.md](mcp.md) — the read-only MCP surface, including the quality tools external consumers use.
 - [security-posture.md](security-posture.md) — the deliberate decisions behind agent reads, adoptions and delivered files.

@@ -136,8 +136,8 @@ func TestCreateQualityAgentSessionRejectsIncompleteInput(t *testing.T) {
 		// A target work thread needs a target: the kind defaults to one, so a
 		// workspace and agent alone do not identify a session.
 		{WorkspaceID: "ws", AgentID: 1},
-		// A collab session needs its group room.
-		{WorkspaceID: "ws", AgentID: 1, Role: storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB},
+		// A collab session is agent-wide and carries no target.
+		{WorkspaceID: "ws", AgentID: 1, Role: storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB, TargetGUID: "target"},
 	} {
 		_, err := stores.CreateQualityAgentSession(context.Background(), input)
 		require.Error(t, err)

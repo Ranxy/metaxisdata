@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -920,4 +921,246 @@ func TestClientRejectsResponseWithoutMessageID(t *testing.T) {
 	require.Error(t, err)
 	assert.Empty(t, messageID)
 	assert.True(t, strings.Contains(err.Error(), "message_id"))
+}
+
+func TestClientListChatsPaginates(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var queries []url.Values
+	var auths []string
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case tokenPath:
+			writeJSON(t, w, tokenOK())
+		case "/open-apis/im/v1/chats":
+			assert.Equal(t, http.MethodGet, r.Method)
+			mu.Lock()
+			queries = append(queries, r.URL.Query())
+			auths = append(auths, r.Header.Get("Authorization"))
+			mu.Unlock()
+			switch r.URL.Query().Get("page_token") {
+			case "":
+				writeJSON(t, w, map[string]any{
+					"code": 0,
+					"msg":  "ok",
+					"data": map[string]any{
+						"items": []map[string]any{
+							{
+								"chat_id":     "oc_group",
+								"name":        "test group",
+								"chat_mode":   "group",
+								"chat_type":   "private",
+								"owner_id":    "ou_owner",
+								"external":    false,
+								"user_count":  "3",
+								"bot_count":   "1",
+								"chat_status": "normal",
+							},
+						},
+						"has_more":   true,
+						"page_token": "page-token-2",
+					},
+				})
+			case "page-token-2":
+				writeJSON(t, w, map[string]any{
+					"code": 0,
+					"msg":  "ok",
+					"data": map[string]any{
+						"items": []map[string]any{
+							{
+								"chat_id":     "oc_ext",
+								"name":        "external group",
+								"chat_mode":   "topic",
+								"chat_type":   "public",
+								"owner_id":    "ou_owner",
+								"external":    true,
+								"user_count":  12,
+								"bot_count":   2,
+								"chat_status": "normal",
+							},
+						},
+						"has_more": false,
+					},
+				})
+			default:
+				t.Errorf("unexpected page token %q", r.URL.Query().Get("page_token"))
+				w.WriteHeader(http.StatusNotFound)
+			}
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+
+	chats, err := client.ListChats(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, []ChatInfo{
+		{
+			ChatID:     "oc_group",
+			Name:       "test group",
+			ChatMode:   "group",
+			ChatType:   "private",
+			OwnerID:    "ou_owner",
+			External:   false,
+			UserCount:  3,
+			BotCount:   1,
+			ChatStatus: "normal",
+		},
+		{
+			ChatID:     "oc_ext",
+			Name:       "external group",
+			ChatMode:   "topic",
+			ChatType:   "public",
+			OwnerID:    "ou_owner",
+			External:   true,
+			UserCount:  12,
+			BotCount:   2,
+			ChatStatus: "normal",
+		},
+	}, chats)
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Len(t, queries, 2)
+	assert.Equal(t, "100", queries[0].Get("page_size"))
+	assert.Equal(t, "open_id", queries[0].Get("user_id_type"))
+	assert.Empty(t, queries[0].Get("page_token"))
+	assert.Equal(t, "100", queries[1].Get("page_size"))
+	assert.Equal(t, "open_id", queries[1].Get("user_id_type"))
+	assert.Equal(t, "page-token-2", queries[1].Get("page_token"))
+	assert.Equal(t, []string{"Bearer t-token-1", "Bearer t-token-1"}, auths)
+}
+
+func TestClientListChatsStopsWhenHasMoreIsFalse(t *testing.T) {
+	t.Parallel()
+	var listCalls atomic.Int32
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case tokenPath:
+			writeJSON(t, w, tokenOK())
+		case "/open-apis/im/v1/chats":
+			listCalls.Add(1)
+			assert.Empty(t, r.URL.Query().Get("page_token"))
+			writeJSON(t, w, map[string]any{
+				"code": 0,
+				"msg":  "ok",
+				"data": map[string]any{
+					"items": []map[string]any{
+						{
+							"chat_id":     "oc_group",
+							"name":        "test group",
+							"chat_mode":   "group",
+							"chat_type":   "private",
+							"owner_id":    "ou_owner",
+							"external":    false,
+							"user_count":  3,
+							"bot_count":   1,
+							"chat_status": "normal",
+						},
+					},
+					"has_more":   false,
+					"page_token": "ignored-token",
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+
+	chats, err := client.ListChats(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, []ChatInfo{{
+		ChatID:     "oc_group",
+		Name:       "test group",
+		ChatMode:   "group",
+		ChatType:   "private",
+		OwnerID:    "ou_owner",
+		External:   false,
+		UserCount:  3,
+		BotCount:   1,
+		ChatStatus: "normal",
+	}}, chats)
+	assert.Equal(t, int32(1), listCalls.Load(), "has_more=false must not follow the returned page_token")
+}
+
+func TestClientListChatsErrors(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		status   int
+		body     string
+		wantKind ErrorKind
+	}{
+		{
+			name:     "missing data",
+			status:   http.StatusOK,
+			body:     `{"code":0,"msg":"ok"}`,
+			wantKind: ErrorKindUnknown,
+		},
+		{
+			name:     "has_more without page token",
+			status:   http.StatusOK,
+			body:     `{"code":0,"msg":"ok","data":{"items":[],"has_more":true,"page_token":""}}`,
+			wantKind: ErrorKindUnknown,
+		},
+		{
+			name:     "has_more with whitespace page token",
+			status:   http.StatusOK,
+			body:     `{"code":0,"msg":"ok","data":{"items":[],"has_more":true,"page_token":"   "}}`,
+			wantKind: ErrorKindUnknown,
+		},
+		{
+			name:     "missing permission",
+			status:   http.StatusBadRequest,
+			body:     `{"code":99991672,"msg":"missing app scope"}`,
+			wantKind: ErrorKindPermission,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			var listCalls atomic.Int32
+			client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == tokenPath {
+					writeJSON(t, w, tokenOK())
+					return
+				}
+				listCalls.Add(1)
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				w.WriteHeader(test.status)
+				_, _ = io.WriteString(w, test.body)
+			})
+			chats, err := client.ListChats(context.Background())
+			require.Error(t, err)
+			assert.Nil(t, chats)
+			assert.Equal(t, test.wantKind, ClassifyError(err))
+			assert.Equal(t, int32(1), listCalls.Load(), "a terminal error must stop pagination")
+		})
+	}
+}
+
+func TestClientListChatsStopsAfterMaxPages(t *testing.T) {
+	t.Parallel()
+	var listCalls atomic.Int32
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == tokenPath {
+			writeJSON(t, w, tokenOK())
+			return
+		}
+		assert.Equal(t, "/open-apis/im/v1/chats", r.URL.Path)
+		listCalls.Add(1)
+		writeJSON(t, w, map[string]any{
+			"code": 0,
+			"msg":  "ok",
+			"data": map[string]any{
+				"items":      []map[string]any{{"chat_id": "oc_group"}},
+				"has_more":   true,
+				"page_token": "next-page",
+			},
+		})
+	})
+
+	chats, err := client.ListChats(context.Background())
+	require.Error(t, err)
+	assert.Nil(t, chats)
+	assert.Equal(t, int32(maxChatsPages), listCalls.Load(), "pagination must stop after the page bound")
 }

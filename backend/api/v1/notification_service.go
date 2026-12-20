@@ -402,6 +402,18 @@ func convertToV1Notification(notification *storepb.Notification, workspaceID str
 				NewOwnerName:      detail.GetNewOwnerName(),
 			},
 		}
+	case notification.GetQualityAgentGroupBinding() != nil:
+		detail := notification.GetQualityAgentGroupBinding()
+		converted.Detail = &v1pb.Notification_QualityAgentGroupBinding{
+			QualityAgentGroupBinding: &v1pb.QualityAgentGroupBindingDetail{
+				Agent:        detail.GetAgent(),
+				AgentName:    detail.GetAgentName(),
+				GroupBinding: detail.GetGroupBinding(),
+				ChatTitle:    detail.GetChatTitle(),
+				State:        detail.GetState(),
+				Reason:       detail.GetReason(),
+			},
+		}
 	default:
 		// A detail written by a newer server is not in this build's catalog; the
 		// envelope still renders, and the client falls back to a generic line.
@@ -421,6 +433,8 @@ func convertNotificationType(notificationType storepb.NotificationType) v1pb.Not
 		return v1pb.NotificationType_NOTIFICATION_TYPE_DATA_QUALITY_AGENT
 	case storepb.NotificationType_NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP:
 		return v1pb.NotificationType_NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP
+	case storepb.NotificationType_NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING:
+		return v1pb.NotificationType_NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING
 	case storepb.NotificationType_NOTIFICATION_TYPE_UNSPECIFIED:
 		return v1pb.NotificationType_NOTIFICATION_TYPE_UNSPECIFIED
 	default:

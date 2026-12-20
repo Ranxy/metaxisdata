@@ -49,7 +49,7 @@ func TestTargetProductsShareOneBasePrompt(t *testing.T) {
 func TestToolRequiredFieldsAreDeclared(t *testing.T) {
 	t.Parallel()
 
-	for _, spec := range append(targetToolSpecs(), conversationToolSpecs()...) {
+	for _, spec := range append(append(targetToolSpecs(), conversationToolSpecs()...), collabToolSpecs()...) {
 		parameters, ok := spec.parameters.(map[string]any)
 		if !ok {
 			continue
@@ -107,6 +107,27 @@ func TestSpecsDifferOnlyInDeclaration(t *testing.T) {
 	require.Equal(t, triage.Name, specFor(storepb.QualityAgentSessionMode_QUALITY_AGENT_SESSION_MODE_TRIAGE).Name)
 	// An unset mode falls back to monitoring.
 	require.Equal(t, monitor.Name, specFor(storepb.QualityAgentSessionMode_QUALITY_AGENT_SESSION_MODE_UNSPECIFIED).Name)
+
+	// The group lane is a product of its own: a target-less, read-only session.
+	collab := collabSpec()
+	require.Equal(t, "quality-collab", collab.Name)
+	require.Equal(t, "dq_agent", collab.Feature)
+	require.Equal(t, modelMaxTurns, collab.MaxTurns)
+	allCaps := capabilityTestAgent(agentcapability.Suggest, agentcapability.Adopt, agentcapability.Patrol, agentcapability.Workspace)
+	require.Equal(t, specNames(collab.Tools), toolSpecNames(toolsFor(collab, allCaps)),
+		"capability profiles add nothing to the read-only group lane")
+	collabTools := toolSpecNames(toolsFor(collab, allCaps))
+	require.Contains(t, collabTools, "read_room_messages")
+	require.Contains(t, collabTools, "reply_room")
+	require.Contains(t, collabTools, "ack_room")
+	require.NotContains(t, collabTools, "draft_checks")
+	require.NotContains(t, collabTools, "adopt_pending_drafts")
+	for _, session := range []*store.QualityAgentSessionMessage{
+		{Role: storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB},
+		{Kind: 3},
+	} {
+		require.Equal(t, collab.Name, specForSession(session).Name, "the collab session selects the collab product")
+	}
 }
 
 // Every tool-looking name a composed prompt or wake message uses must be one the
@@ -117,24 +138,44 @@ func TestPromptsMentionOnlyTheirSpecTools(t *testing.T) {
 
 	namePattern := regexp.MustCompile(`\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b`)
 	known := map[string]bool{}
-	for _, spec := range []*Spec{monitorSpec(), triageSpec(), conversationProduct} {
+	for _, spec := range []*Spec{monitorSpec(), triageSpec(), conversationProduct, collabProduct} {
 		for _, name := range allToolNames(spec) {
 			known[name] = true
 		}
 	}
 
-	for _, spec := range []*Spec{monitorSpec(), triageSpec(), conversationProduct} {
+	for _, spec := range []*Spec{monitorSpec(), triageSpec(), conversationProduct, collabProduct} {
 		mode := storepb.QualityAgentSessionMode_QUALITY_AGENT_SESSION_MODE_MONITOR
 		if spec.Name == triageProduct.Name {
 			mode = storepb.QualityAgentSessionMode_QUALITY_AGENT_SESSION_MODE_TRIAGE
 		}
-		session := &store.QualityAgentSessionMessage{TargetGUID: "1;shop;;orders", Mode: mode}
+		session := &store.QualityAgentSessionMessage{TargetGUID: "1;shop;;orders", Mode: mode, WorkspaceID: "ws", AgentID: 1}
 		for _, capabilities := range validCapabilitySets() {
 			agent := capabilityTestAgent(capabilities...)
 			conversation := &store.QualityAgentSessionMessage{Mode: mode, Kind: 2}
 			text := renderSystemPrompt(spec, agent, "en-US", true) + "\n" +
 				wakePrompt(session, 1, nil, agent, nil, nil, agentpolicy.ParticipationUnset, time.Unix(10_000, 0)) + "\n" +
 				wakePrompt(conversation, 1, nil, agent, nil, nil, agentpolicy.ParticipationUnset, time.Unix(10_000, 0))
+			if spec.Name == collabProduct.Name {
+				room := &store.QualityAgentConversationMessage{ID: 1, ResourceID: "room-1", WorkspaceID: "ws", AgentID: 1, Title: "T", Version: 3}
+				batch := &collabBatch{
+					AgentName: "workspaces/ws/qualityAgents/agent-1",
+					Rooms: []collabRoomBatch{{
+						Room:             room,
+						Binding:          &store.QualityAgentGroupBindingMessage{},
+						ProcessedVersion: 1, UnreadCount: 1, LatestVersion: 3,
+						Messages: []*store.QualityAgentRoomMessage{collabTestMessage(room, 2, 2, storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_USER, "Alice", "hello")},
+					}},
+					Threads: []collabThreadBatch{{
+						Room: room,
+						Root: collabTestMessage(room, 1, 1, storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_USER, "Alice", "root"),
+						Update: &store.QualityAgentThreadUpdate{
+							ConversationID: 1, ThreadRootMessageID: 1, ProcessedVersion: 1, LatestVersion: 3, NewReplyCount: 1,
+						},
+					}},
+				}
+				text = renderSystemPrompt(spec, agent, "en-US", true) + "\n" + batch.render(1)
+			}
 			allowed := toolSpecNames(toolsFor(spec, agent))
 			for _, candidate := range namePattern.FindAllString(text, -1) {
 				if !known[candidate] {
@@ -154,7 +195,7 @@ func TestCapabilityMatrix(t *testing.T) {
 
 	for _, capabilities := range validCapabilitySets() {
 		agent := capabilityTestAgent(capabilities...)
-		for _, spec := range []*Spec{monitorSpec(), triageSpec(), conversationProduct} {
+		for _, spec := range []*Spec{monitorSpec(), triageSpec(), conversationProduct, collabProduct} {
 			tools := toolSpecNames(toolsFor(spec, agent))
 			prompt := renderSystemPrompt(spec, agent, "en-US", true)
 
@@ -180,8 +221,17 @@ func TestCapabilityMatrix(t *testing.T) {
 				"the workspace tools belong to the owner conversation only")
 			require.Equal(t, has(agentcapability.Workspace) && spec.Name == conversationProduct.Name, exposed("publish_report"))
 			require.Equal(t, has(agentcapability.Workspace) && spec.Name == conversationProduct.Name, strings.Contains(prompt, "Workspace and reports:"))
-			require.Equal(t, has(agentcapability.Adopt), strings.Contains(prompt, "Adoption authority:"))
-			require.Contains(t, prompt, "Adoption:")
+			if spec.Name == collabProduct.Name {
+				require.Empty(t, exposed("draft_checks"), "the group lane holds no capability tool")
+				require.NotContains(t, prompt, "Adoption authority:")
+				require.NotContains(t, prompt, "Adoption:", "the group lane carries no adoption policy")
+				require.NotContains(t, prompt, "Coverage work:")
+				require.NotContains(t, prompt, "Pending proposals:")
+				require.NotContains(t, prompt, "Monitoring:")
+			} else {
+				require.Equal(t, has(agentcapability.Adopt), strings.Contains(prompt, "Adoption authority:"))
+				require.Contains(t, prompt, "Adoption:")
+			}
 			require.Contains(t, prompt, "Language:")
 
 			// The adoption hint only appears when adoption is actually configured.
@@ -202,7 +252,7 @@ func TestValidateSpecsAcceptsTheShippedSpecs(t *testing.T) {
 	t.Parallel()
 
 	require.NoError(t, ValidateSpecs())
-	for _, spec := range []*Spec{monitorSpec(), triageSpec(), conversationProduct} {
+	for _, spec := range []*Spec{monitorSpec(), triageSpec(), conversationProduct, collabProduct} {
 		for _, declaration := range spec.Tools {
 			require.True(t, handlesTool(declaration.name), "spec %s declares %q without an execution branch", spec.Name, declaration.name)
 		}
@@ -311,7 +361,7 @@ func TestToolDescriptionsNameTheCitationFields(t *testing.T) {
 	t.Parallel()
 
 	seen := map[string]bool{}
-	for _, spec := range append(targetToolSpecs(), conversationToolSpecs()...) {
+	for _, spec := range append(append(targetToolSpecs(), conversationToolSpecs()...), collabToolSpecs()...) {
 		switch spec.name {
 		case "inspect_check":
 			require.Contains(t, spec.description, "cite `rule.number` as #<number>")

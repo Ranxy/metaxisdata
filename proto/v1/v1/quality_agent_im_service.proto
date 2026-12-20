@@ -1,0 +1,158 @@
+syntax = "proto3";
+
+package metaxisdata.v1;
+
+import "google/api/annotations.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/timestamp.proto";
+import "v1/agent_channel_service.proto";
+import "v1/annotation.proto";
+
+option go_package = "github.com/Ranxy/metaxisdata/backend/generated-go/v1";
+
+// QualityAgentImService exposes the read-only room view of a quality agent's
+// external channel conversations. Reads are open to the agent's owner and to
+// administrators; the handlers enforce that boundary because agents.get is a
+// workspace baseline permission. Group members have no product-side view in
+// this release.
+service QualityAgentImService {
+  // List one agent's conversations (its owner direct message and its bound
+  // groups), newest activity first.
+  rpc ListQualityAgentConversations(ListQualityAgentConversationsRequest) returns (ListQualityAgentConversationsResponse) {
+    option (google.api.http) = {get: "/v1/{parent=workspaces/*/qualityAgents/*}/conversations"};
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+  }
+
+  // Read one conversation with its binding state and latest message.
+  rpc GetQualityAgentConversation(GetQualityAgentConversationRequest) returns (QualityAgentConversation) {
+    option (google.api.http) = {get: "/v1/{name=workspaces/*/qualityAgents/*/conversations/*}"};
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+  }
+
+  // List one room's messages. Use after_version to poll for new messages or
+  // before_version to walk older history while the room is still receiving
+  // messages; page_token pages from the newest message and is an offset.
+  rpc ListQualityAgentRoomMessages(ListQualityAgentRoomMessagesRequest) returns (ListQualityAgentRoomMessagesResponse) {
+    option (google.api.http) = {get: "/v1/{parent=workspaces/*/qualityAgents/*/conversations/*}/roomMessages"};
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+  }
+}
+
+// QualityAgentConversationKind is the kind of a quality-agent conversation
+// (room). OWNER_DM is the agent's single owner conversation; GROUP is one bound
+// external group chat.
+enum QualityAgentConversationKind {
+  QUALITY_AGENT_CONVERSATION_KIND_UNSPECIFIED = 0;
+  QUALITY_AGENT_CONVERSATION_KIND_OWNER_DM = 1;
+  QUALITY_AGENT_CONVERSATION_KIND_GROUP = 2;
+}
+
+// QualityAgentRoomSenderKind says who authored a room message. Guests and
+// external users have no product principal; AGENT is the agent itself; SYSTEM
+// rows are room lifecycle notes.
+enum QualityAgentRoomSenderKind {
+  QUALITY_AGENT_ROOM_SENDER_KIND_UNSPECIFIED = 0;
+  QUALITY_AGENT_ROOM_SENDER_KIND_USER = 1;
+  QUALITY_AGENT_ROOM_SENDER_KIND_AGENT = 2;
+  QUALITY_AGENT_ROOM_SENDER_KIND_SYSTEM = 3;
+  QUALITY_AGENT_ROOM_SENDER_KIND_GUEST = 4;
+  QUALITY_AGENT_ROOM_SENDER_KIND_EXTERNAL = 5;
+}
+
+// QualityAgentConversation is one room: the owner direct message or a bound
+// group chat, with its access policy and unread count.
+message QualityAgentConversation {
+  // Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation}
+  string name = 1;
+  QualityAgentConversationKind kind = 2;
+  // The external chat title for a group; empty for the owner direct message.
+  string title = 3;
+  // Monotonic room version.
+  int64 version = 4;
+  // Format: workspaces/{workspace}/qualityAgents/{agent}
+  string agent = 5;
+  // The external chat binding. For a group it is the group binding; for the
+  // owner direct message it is the p2p binding (name empty) when one exists.
+  QualityAgentGroupBinding binding = 6;
+  // The version the agent has processed; equal to version when caught up.
+  int64 processed_version = 7;
+  // Relevant unread messages for the agent. Zero for the owner direct message.
+  int32 unread_count = 8;
+  // The newest room message. Unset for an empty room.
+  QualityAgentRoomMessage last_message = 9;
+  google.protobuf.Timestamp create_time = 10;
+  google.protobuf.Timestamp update_time = 11;
+}
+
+// QualityAgentRoomMessage is one append-only room-history message.
+message QualityAgentRoomMessage {
+  // Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation}/roomMessages/{room_message}
+  string name = 1;
+  // Monotonic within the conversation; ordering and conflict detection use it.
+  int64 room_version = 2;
+  QualityAgentRoomSenderKind sender_kind = 3;
+  // Format: users/{user}. Empty for a guest, external user, system row or the
+  // agent itself.
+  string sender = 4;
+  string sender_name = 5;
+  string content = 6;
+  // True when the agent's bot was @mentioned in this message.
+  bool mentioned_bot = 7;
+  // WEB, FEISHU, ...
+  string source = 8;
+  // Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation}/roomMessages/{room_message}.
+  // Empty for a top-level message.
+  string thread_root = 9;
+  google.protobuf.Timestamp create_time = 10;
+}
+
+// ListQualityAgentConversationsRequest lists one agent's conversations.
+message ListQualityAgentConversationsRequest {
+  // Format: workspaces/{workspace}/qualityAgents/{agent}
+  string parent = 1 [(google.api.field_behavior) = REQUIRED];
+  // Maximum number of conversations to return; defaults to 50, at most 100.
+  int32 page_size = 2;
+  // A page token from a previous response.
+  string page_token = 3;
+  // Optional kind filter. Default lists every kind.
+  QualityAgentConversationKind kind = 4;
+}
+
+// ListQualityAgentConversationsResponse is one page of conversations.
+message ListQualityAgentConversationsResponse {
+  repeated QualityAgentConversation quality_agent_conversations = 1;
+  string next_page_token = 2;
+}
+
+// GetQualityAgentConversationRequest reads one conversation.
+message GetQualityAgentConversationRequest {
+  // Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation}
+  string name = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// ListQualityAgentRoomMessagesRequest lists one room's messages.
+message ListQualityAgentRoomMessagesRequest {
+  // Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation}
+  string parent = 1 [(google.api.field_behavior) = REQUIRED];
+  // Maximum number of messages to return; defaults to 50, at most 200.
+  int32 page_size = 2;
+  // A page token from a previous response; walks the newest page towards older
+  // ones. It is an offset, so a live append can repeat or skip a boundary row;
+  // walk history with before_version while messages are still arriving.
+  // Mutually exclusive with after_version and before_version.
+  string page_token = 3;
+  // Return messages with room_version greater than this, ascending; the polling
+  // watermark. Mutually exclusive with page_token and before_version.
+  int64 after_version = 4;
+  // Return the page of messages with room_version less than this, in
+  // chronological order (oldest first). It is how the UI walks older history
+  // while messages append rows. Mutually exclusive with page_token and
+  // after_version.
+  int64 before_version = 5;
+}
+
+// ListQualityAgentRoomMessagesResponse is one chronological page.
+message ListQualityAgentRoomMessagesResponse {
+  repeated QualityAgentRoomMessage quality_agent_room_messages = 1;
+  string next_page_token = 2;
+}

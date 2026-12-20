@@ -19,6 +19,9 @@ type wakeControl struct {
 	scheduleReason string
 	// wake is the wake number, for the adoption audit correlation.
 	wake int32
+	// turn is the model turn the wake is currently on, so a tool that writes a
+	// transcript row of its own (a group reply) attributes it to the right turn.
+	turn int32
 	// ownerAsked reports that this wake is answering a person's question. The
 	// adoption tool is exposed only then: a scheduled or event wake must never
 	// adopt on its own.

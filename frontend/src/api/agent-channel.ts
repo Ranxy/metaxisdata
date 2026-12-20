@@ -1,21 +1,33 @@
 import { create } from "@bufbuild/protobuf";
 import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
 import {
+  ApproveQualityAgentGroupBindingRequestSchema,
   BindQualityAgentChannelRequestSchema,
   CreateQualityAgentChannelRequestSchema,
   CreateQualityAgentLinkCodeRequestSchema,
   DeleteQualityAgentChannelRequestSchema,
   GetQualityAgentChannelRequestSchema,
+  GetQualityAgentGroupBindingRequestSchema,
   ListQualityAgentChannelsRequestSchema,
+  ListQualityAgentGroupBindingsRequestSchema,
   type QualityAgentChannel,
   QualityAgentChannelProvider,
   QualityAgentChannelSchema,
   QualityAgentChannelStatus,
+  QualityAgentConversationBindingStatus,
+  QualityAgentConversationPolicy,
+  QualityAgentConversationStoragePolicy,
+  QualityAgentConversationWakePolicy,
+  type QualityAgentGroupBinding,
+  QualityAgentGroupBindingSchema,
   type QualityAgentLinkCode,
+  RevokeQualityAgentGroupBindingRequestSchema,
+  SuspendQualityAgentGroupBindingRequestSchema,
   TestQualityAgentChannelRequestSchema,
   UnbindQualityAgentChannelRequestSchema,
   UnlinkQualityAgentIdentityRequestSchema,
   UpdateQualityAgentChannelRequestSchema,
+  UpdateQualityAgentGroupBindingRequestSchema,
 } from "@/types/proto-es/v1/agent_channel_service_pb";
 import { agentChannelClient } from "./client";
 
@@ -128,8 +140,98 @@ export async function unlinkQualityAgentIdentity(name: string): Promise<void> {
   );
 }
 
+/** Every group chat binding of one agent; revoked rows stay for history. */
+export async function listQualityAgentGroupBindings(
+  parent: string,
+  options: {
+    channel?: string;
+    includeInactive?: boolean;
+    signal?: AbortSignal;
+  } = {}
+): Promise<QualityAgentGroupBinding[]> {
+  const response = await agentChannelClient.listQualityAgentGroupBindings(
+    create(ListQualityAgentGroupBindingsRequestSchema, {
+      parent,
+      channel: options.channel ?? "",
+      includeInactive: options.includeInactive ?? false,
+    }),
+    { signal: options.signal }
+  );
+  return response.qualityAgentGroupBindings;
+}
+
+/** Read one group chat binding. */
+export async function getQualityAgentGroupBinding(
+  name: string,
+  signal?: AbortSignal
+): Promise<QualityAgentGroupBinding> {
+  return await agentChannelClient.getQualityAgentGroupBinding(
+    create(GetQualityAgentGroupBindingRequestSchema, { name }),
+    { signal }
+  );
+}
+
+/** Approve a pending group binding, or resume a suspended one. */
+export async function approveQualityAgentGroupBinding(
+  name: string
+): Promise<QualityAgentGroupBinding> {
+  return await agentChannelClient.approveQualityAgentGroupBinding(
+    create(ApproveQualityAgentGroupBindingRequestSchema, { name })
+  );
+}
+
+/**
+ * The update request for a group binding. Exported so its mask can be asserted
+ * without a transport: only the named policy paths may be written.
+ */
+export function buildUpdateQualityAgentGroupBindingRequest(
+  groupBinding: QualityAgentGroupBinding,
+  paths: string[]
+) {
+  return create(UpdateQualityAgentGroupBindingRequestSchema, {
+    groupBinding,
+    updateMask: create(FieldMaskSchema, { paths }),
+  });
+}
+
+/** Write a masked set of group binding policy fields. */
+export async function updateQualityAgentGroupBinding(options: {
+  groupBinding: QualityAgentGroupBinding;
+  paths: string[];
+}): Promise<QualityAgentGroupBinding> {
+  return await agentChannelClient.updateQualityAgentGroupBinding(
+    buildUpdateQualityAgentGroupBindingRequest(
+      options.groupBinding,
+      options.paths
+    )
+  );
+}
+
+/** Pause a group binding: it stops storing and answering until resumed. */
+export async function suspendQualityAgentGroupBinding(
+  name: string
+): Promise<QualityAgentGroupBinding> {
+  return await agentChannelClient.suspendQualityAgentGroupBinding(
+    create(SuspendQualityAgentGroupBindingRequestSchema, { name })
+  );
+}
+
+/** Revoke a group binding: the room is archived and the bot must be added again. */
+export async function revokeQualityAgentGroupBinding(
+  name: string
+): Promise<QualityAgentGroupBinding> {
+  return await agentChannelClient.revokeQualityAgentGroupBinding(
+    create(RevokeQualityAgentGroupBindingRequestSchema, { name })
+  );
+}
+
 export {
   QualityAgentChannelProvider,
   QualityAgentChannelSchema,
   QualityAgentChannelStatus,
+  QualityAgentConversationBindingStatus,
+  QualityAgentConversationPolicy,
+  QualityAgentConversationStoragePolicy,
+  QualityAgentConversationWakePolicy,
+  QualityAgentGroupBindingSchema,
 };

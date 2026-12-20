@@ -6297,6 +6297,171 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/qualityAgents/{qualityAgent}/conversations:
+        get:
+            tags:
+                - QualityAgentImService
+            description: |-
+                List one agent's conversations (its owner direct message and its bound
+                 groups), newest activity first.
+            operationId: QualityAgentImService_ListQualityAgentConversations
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgent
+                  in: path
+                  description: The qualityAgent id.
+                  required: true
+                  schema:
+                    type: string
+                - name: pageSize
+                  in: query
+                  description: Maximum number of conversations to return; defaults to 50, at most 100.
+                  schema:
+                    type: integer
+                    format: int32
+                - name: pageToken
+                  in: query
+                  description: A page token from a previous response.
+                  schema:
+                    type: string
+                - name: kind
+                  in: query
+                  description: Optional kind filter. Default lists every kind.
+                  schema:
+                    enum:
+                        - QUALITY_AGENT_CONVERSATION_KIND_UNSPECIFIED
+                        - QUALITY_AGENT_CONVERSATION_KIND_OWNER_DM
+                        - QUALITY_AGENT_CONVERSATION_KIND_GROUP
+                    type: string
+                    format: enum
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ListQualityAgentConversationsResponse'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/qualityAgents/{qualityAgent}/conversations/{conversation}:
+        get:
+            tags:
+                - QualityAgentImService
+            description: Read one conversation with its binding state and latest message.
+            operationId: QualityAgentImService_GetQualityAgentConversation
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgent
+                  in: path
+                  description: The qualityAgent id.
+                  required: true
+                  schema:
+                    type: string
+                - name: conversation
+                  in: path
+                  description: The conversation id.
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/QualityAgentConversation'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/qualityAgents/{qualityAgent}/conversations/{conversation}/roomMessages:
+        get:
+            tags:
+                - QualityAgentImService
+            description: |-
+                List one room's messages. Use after_version to poll for new messages or
+                 before_version to walk older history while the room is still receiving
+                 messages; page_token pages from the newest message and is an offset.
+            operationId: QualityAgentImService_ListQualityAgentRoomMessages
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgent
+                  in: path
+                  description: The qualityAgent id.
+                  required: true
+                  schema:
+                    type: string
+                - name: conversation
+                  in: path
+                  description: The conversation id.
+                  required: true
+                  schema:
+                    type: string
+                - name: pageSize
+                  in: query
+                  description: Maximum number of messages to return; defaults to 50, at most 200.
+                  schema:
+                    type: integer
+                    format: int32
+                - name: pageToken
+                  in: query
+                  description: |-
+                    A page token from a previous response; walks the newest page towards older
+                     ones. It is an offset, so a live append can repeat or skip a boundary row;
+                     walk history with before_version while messages are still arriving.
+                     Mutually exclusive with after_version and before_version.
+                  schema:
+                    type: string
+                - name: afterVersion
+                  in: query
+                  description: |-
+                    Return messages with room_version greater than this, ascending; the polling
+                     watermark. Mutually exclusive with page_token and before_version.
+                  schema:
+                    type: string
+                - name: beforeVersion
+                  in: query
+                  description: |-
+                    Return the page of messages with room_version less than this, in
+                     chronological order (oldest first). It is how the UI walks older history
+                     while messages append rows. Mutually exclusive with page_token and
+                     after_version.
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ListQualityAgentRoomMessagesResponse'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
     /v1/workspaces/{workspace}/qualityAgents/{qualityAgent}/drafts:
         get:
             tags:
@@ -6365,6 +6530,275 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/ListQualityAgentDraftsResponse'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/qualityAgents/{qualityAgent}/groupBindings:
+        get:
+            tags:
+                - AgentChannelService
+            description: |-
+                List the group chats bound to one agent. The owner or an administrator may
+                 list; pending bindings never process messages.
+            operationId: AgentChannelService_ListQualityAgentGroupBindings
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgent
+                  in: path
+                  description: The qualityAgent id.
+                  required: true
+                  schema:
+                    type: string
+                - name: channel
+                  in: query
+                  description: 'Optional channel resource name filter: workspaces/{workspace}/qualityAgentChannels/{channel}.'
+                  schema:
+                    type: string
+                - name: includeInactive
+                  in: query
+                  description: |-
+                    Include revoked bindings (history). Default false returns pending, active
+                     and suspended bindings only.
+                  schema:
+                    type: boolean
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ListQualityAgentGroupBindingsResponse'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/qualityAgents/{qualityAgent}/groupBindings/{groupBinding}:
+        get:
+            tags:
+                - AgentChannelService
+            description: Read one group chat binding. The owner or an administrator may read.
+            operationId: AgentChannelService_GetQualityAgentGroupBinding
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgent
+                  in: path
+                  description: The qualityAgent id.
+                  required: true
+                  schema:
+                    type: string
+                - name: groupBinding
+                  in: path
+                  description: The groupBinding id.
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/QualityAgentGroupBinding'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+        patch:
+            tags:
+                - AgentChannelService
+            description: |-
+                Update a group binding's access policy, wake policy, storage policy or
+                 guest allowance. The owner or an administrator may update.
+            operationId: AgentChannelService_UpdateQualityAgentGroupBinding
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgent
+                  in: path
+                  description: The qualityAgent id.
+                  required: true
+                  schema:
+                    type: string
+                - name: groupBinding
+                  in: path
+                  description: The groupBinding id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/UpdateQualityAgentGroupBindingRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/QualityAgentGroupBinding'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/qualityAgents/{qualityAgent}/groupBindings/{groupBinding}:approve:
+        post:
+            tags:
+                - AgentChannelService
+            description: |-
+                Approve a pending group binding, or resume a suspended one. The owner, or
+                 an administrator when the agent has no active owner, may approve.
+            operationId: AgentChannelService_ApproveQualityAgentGroupBinding
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgent
+                  in: path
+                  description: The qualityAgent id.
+                  required: true
+                  schema:
+                    type: string
+                - name: groupBinding
+                  in: path
+                  description: The groupBinding id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ApproveQualityAgentGroupBindingRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/QualityAgentGroupBinding'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/qualityAgents/{qualityAgent}/groupBindings/{groupBinding}:revoke:
+        post:
+            tags:
+                - AgentChannelService
+            description: |-
+                Revoke a group binding. The conversation is archived, pending outbound
+                 messages are cancelled and the binding can only be recreated by adding the
+                 bot again. The owner or an administrator may revoke.
+            operationId: AgentChannelService_RevokeQualityAgentGroupBinding
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgent
+                  in: path
+                  description: The qualityAgent id.
+                  required: true
+                  schema:
+                    type: string
+                - name: groupBinding
+                  in: path
+                  description: The groupBinding id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/RevokeQualityAgentGroupBindingRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/QualityAgentGroupBinding'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/qualityAgents/{qualityAgent}/groupBindings/{groupBinding}:suspend:
+        post:
+            tags:
+                - AgentChannelService
+            description: |-
+                Suspend a group binding. Messages are no longer stored or processed and
+                 pending outbound messages are cancelled. The owner or an administrator may
+                 suspend.
+            operationId: AgentChannelService_SuspendQualityAgentGroupBinding
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgent
+                  in: path
+                  description: The qualityAgent id.
+                  required: true
+                  schema:
+                    type: string
+                - name: groupBinding
+                  in: path
+                  description: The groupBinding id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/SuspendQualityAgentGroupBindingRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/QualityAgentGroupBinding'
                 default:
                     description: Default error response
                     content:
@@ -10702,6 +11136,15 @@ components:
                 approve:
                     type: boolean
                     description: approve records the decision; false denies the request.
+        ApproveQualityAgentGroupBindingRequest:
+            required:
+                - name
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgents/{agent}/groupBindings/{group_binding}'
+            description: ApproveQualityAgentGroupBindingRequest approves or resumes a group binding.
         AuditLog:
             type: object
             properties:
@@ -12040,6 +12483,25 @@ components:
                     description: |-
                         Whether unlinked members of an internal group may read an agent as a guest
                          when the group binding also allows guests. Off by default.
+                qualityAgentRoomRetentionDays:
+                    type: integer
+                    description: |-
+                        How many days a group room keeps message history. Zero means the server
+                         default (90); accepted range 0-3650. Cleanup only removes messages the
+                         agent has already processed; unread work is never deleted.
+                    format: int32
+                qualityAgentEventRetentionDays:
+                    type: integer
+                    description: |-
+                        How many days terminal inbound event rows are kept after processing. Zero
+                         means the server default (30); accepted range 0-3650.
+                    format: int32
+                qualityAgentOutboundRetentionDays:
+                    type: integer
+                    description: |-
+                        How many days terminal outbound message rows are kept after their last
+                         send attempt. Zero means the server default (30); accepted range 0-3650.
+                    format: int32
             description: |-
                 DataQualitySetting is the stored form of the data quality settings; it mirrors
                  metaxisdata.v1.DataQualitySetting.
@@ -14133,6 +14595,16 @@ components:
                 nextPageToken:
                     type: string
             description: ListQualityAgentConversationMessagesResponse is one chronological page.
+        ListQualityAgentConversationsResponse:
+            type: object
+            properties:
+                qualityAgentConversations:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/QualityAgentConversation'
+                nextPageToken:
+                    type: string
+            description: ListQualityAgentConversationsResponse is one page of conversations.
         ListQualityAgentDraftsResponse:
             type: object
             properties:
@@ -14145,6 +14617,14 @@ components:
             description: |-
                 ListQualityAgentDraftsResponse returns the review queue's suggestion resources, not children of
                  the request's parent, so each name is a qualitySuggestions name.
+        ListQualityAgentGroupBindingsResponse:
+            type: object
+            properties:
+                qualityAgentGroupBindings:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/QualityAgentGroupBinding'
+            description: ListQualityAgentGroupBindingsResponse is the group binding list.
         ListQualityAgentReportsResponse:
             type: object
             properties:
@@ -14163,6 +14643,16 @@ components:
                         $ref: '#/components/schemas/QualityAgentRequest'
                 nextPageToken:
                     type: string
+        ListQualityAgentRoomMessagesResponse:
+            type: object
+            properties:
+                qualityAgentRoomMessages:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/QualityAgentRoomMessage'
+                nextPageToken:
+                    type: string
+            description: ListQualityAgentRoomMessagesResponse is one chronological page.
         ListQualityAgentSessionMessagesResponse:
             type: object
             properties:
@@ -14925,6 +15415,7 @@ components:
                         - NOTIFICATION_TYPE_DATA_QUALITY_AGENT
                         - NOTIFICATION_TYPE_REPORT
                         - NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP
+                        - NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING
                     type: string
                     format: enum
                 severity:
@@ -14959,6 +15450,8 @@ components:
                     $ref: '#/components/schemas/ReportDetail'
                 qualityAgentOwnership:
                     $ref: '#/components/schemas/QualityAgentOwnershipDetail'
+                qualityAgentGroupBinding:
+                    $ref: '#/components/schemas/QualityAgentGroupBindingDetail'
             description: |-
                 Notification is one in-app message for one recipient: the outcome of a sync
                  operation the recipient asked for, or an ingestion failure the workspace
@@ -14998,6 +15491,7 @@ components:
                             - NOTIFICATION_TYPE_DATA_QUALITY_AGENT
                             - NOTIFICATION_TYPE_REPORT
                             - NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP
+                            - NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING
                         type: string
                         format: enum
                     description: |-
@@ -15076,6 +15570,7 @@ components:
                         - NOTIFICATION_TYPE_DATA_QUALITY_AGENT
                         - NOTIFICATION_TYPE_REPORT
                         - NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP
+                        - NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING
                     type: string
                     format: enum
                 severity:
@@ -15160,6 +15655,7 @@ components:
                             - NOTIFICATION_TYPE_DATA_QUALITY_AGENT
                             - NOTIFICATION_TYPE_REPORT
                             - NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP
+                            - NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING
                         type: string
                         format: enum
                     description: |-
@@ -16505,6 +17001,54 @@ components:
                 QualityAgentCheckRef is the readable identity of one check an owner-facing row is about: a work
                  item, one write, or a question. The rows store the check's numeric row id, so the service resolves
                  it here and no reader is handed an internal id.
+        QualityAgentConversation:
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation}'
+                kind:
+                    enum:
+                        - QUALITY_AGENT_CONVERSATION_KIND_UNSPECIFIED
+                        - QUALITY_AGENT_CONVERSATION_KIND_OWNER_DM
+                        - QUALITY_AGENT_CONVERSATION_KIND_GROUP
+                    type: string
+                    format: enum
+                title:
+                    type: string
+                    description: The external chat title for a group; empty for the owner direct message.
+                version:
+                    type: string
+                    description: Monotonic room version.
+                agent:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgents/{agent}'
+                binding:
+                    allOf:
+                        - $ref: '#/components/schemas/QualityAgentGroupBinding'
+                    description: |-
+                        The external chat binding. For a group it is the group binding; for the
+                         owner direct message it is the p2p binding (name empty) when one exists.
+                processedVersion:
+                    type: string
+                    description: The version the agent has processed; equal to version when caught up.
+                unreadCount:
+                    type: integer
+                    description: Relevant unread messages for the agent. Zero for the owner direct message.
+                    format: int32
+                lastMessage:
+                    allOf:
+                        - $ref: '#/components/schemas/QualityAgentRoomMessage'
+                    description: The newest room message. Unset for an empty room.
+                createTime:
+                    type: string
+                    format: date-time
+                updateTime:
+                    type: string
+                    format: date-time
+            description: |-
+                QualityAgentConversation is one room: the owner direct message or a bound
+                 group chat, with its access policy and unread count.
         QualityAgentFieldPatch:
             type: object
             properties:
@@ -16550,6 +17094,113 @@ components:
                 QualityAgentFile is one file the quality agent copied out of its sandbox
                  workspace and delivered to a person. It is the metadata projection of the
                  stored file; the bytes are fetched with DownloadQualityAgentFile.
+        QualityAgentGroupBinding:
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgents/{agent}/groupBindings/{group_binding}'
+                agent:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgents/{agent}'
+                channel:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgentChannels/{channel}'
+                channelDisplayName:
+                    type: string
+                chatId:
+                    type: string
+                    description: The external group chat this binding governs.
+                chatTitle:
+                    type: string
+                chatMode:
+                    type: string
+                chatType:
+                    type: string
+                status:
+                    enum:
+                        - QUALITY_AGENT_CONVERSATION_BINDING_STATUS_UNSPECIFIED
+                        - QUALITY_AGENT_CONVERSATION_BINDING_STATUS_PENDING
+                        - QUALITY_AGENT_CONVERSATION_BINDING_STATUS_ACTIVE
+                        - QUALITY_AGENT_CONVERSATION_BINDING_STATUS_SUSPENDED
+                        - QUALITY_AGENT_CONVERSATION_BINDING_STATUS_REVOKED
+                    type: string
+                    format: enum
+                policy:
+                    enum:
+                        - QUALITY_AGENT_CONVERSATION_POLICY_UNSPECIFIED
+                        - QUALITY_AGENT_CONVERSATION_POLICY_READ_ONLY
+                        - QUALITY_AGENT_CONVERSATION_POLICY_COLLABORATE
+                    type: string
+                    format: enum
+                wakePolicy:
+                    enum:
+                        - QUALITY_AGENT_CONVERSATION_WAKE_POLICY_UNSPECIFIED
+                        - QUALITY_AGENT_CONVERSATION_WAKE_POLICY_ALL
+                        - QUALITY_AGENT_CONVERSATION_WAKE_POLICY_OWNER_ALL
+                        - QUALITY_AGENT_CONVERSATION_WAKE_POLICY_MENTION_ONLY
+                    type: string
+                    format: enum
+                storagePolicy:
+                    enum:
+                        - QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_UNSPECIFIED
+                        - QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_FULL_ROOM
+                        - QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_RELEVANT_ONLY
+                    type: string
+                    format: enum
+                allowGuests:
+                    type: boolean
+                addedByExternalId:
+                    type: string
+                    description: The Feishu open_id that added the bot; empty when unknown.
+                approvedBy:
+                    type: string
+                    description: 'Format: users/{user}. Empty for a pending or auto-approved binding.'
+                approvedAt:
+                    type: string
+                    format: date-time
+                expiresAt:
+                    type: string
+                    format: date-time
+                lastEventAt:
+                    type: string
+                    format: date-time
+                createTime:
+                    type: string
+                    format: date-time
+                updateTime:
+                    type: string
+                    format: date-time
+            description: |-
+                QualityAgentGroupBinding is one external group chat bound to a quality-agent
+                 conversation. It carries the room's access policy and lifecycle.
+        QualityAgentGroupBindingDetail:
+            type: object
+            properties:
+                agent:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgents/{quality_agent}'
+                agentName:
+                    type: string
+                    description: The agent's display name.
+                groupBinding:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgents/{quality_agent}/groupBindings/{group_binding}'
+                chatTitle:
+                    type: string
+                    description: The external group chat's title at the time of the notice; may be empty.
+                state:
+                    type: string
+                    description: pending, active, suspended or revoked.
+                reason:
+                    type: string
+                    description: |-
+                        awaiting_approval, approved, external, removed, dissolved, expired or
+                         suspended.
+            description: |-
+                QualityAgentGroupBindingDetail tells an agent owner that a group chat
+                 binding needs a decision or was withdrawn. The client renders the prose from
+                 state and reason; the server stores no sentences.
         QualityAgentLinkCode:
             type: object
             properties:
@@ -16827,6 +17478,49 @@ components:
             description: |-
                 QualityAgentRequest is one subagent's decision request to the lead. It is the
                  coordination record behind an ask; the owner sees the ask, not this row.
+        QualityAgentRoomMessage:
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation}/roomMessages/{room_message}'
+                roomVersion:
+                    type: string
+                    description: Monotonic within the conversation; ordering and conflict detection use it.
+                senderKind:
+                    enum:
+                        - QUALITY_AGENT_ROOM_SENDER_KIND_UNSPECIFIED
+                        - QUALITY_AGENT_ROOM_SENDER_KIND_USER
+                        - QUALITY_AGENT_ROOM_SENDER_KIND_AGENT
+                        - QUALITY_AGENT_ROOM_SENDER_KIND_SYSTEM
+                        - QUALITY_AGENT_ROOM_SENDER_KIND_GUEST
+                        - QUALITY_AGENT_ROOM_SENDER_KIND_EXTERNAL
+                    type: string
+                    format: enum
+                sender:
+                    type: string
+                    description: |-
+                        Format: users/{user}. Empty for a guest, external user, system row or the
+                         agent itself.
+                senderName:
+                    type: string
+                content:
+                    type: string
+                mentionedBot:
+                    type: boolean
+                    description: True when the agent's bot was @mentioned in this message.
+                source:
+                    type: string
+                    description: WEB, FEISHU, ...
+                threadRoot:
+                    type: string
+                    description: |-
+                        Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation}/roomMessages/{room_message}.
+                         Empty for a top-level message.
+                createTime:
+                    type: string
+                    format: date-time
+            description: QualityAgentRoomMessage is one append-only room-history message.
         QualityAgentSession:
             type: object
             properties:
@@ -20592,6 +21286,15 @@ components:
                     description: |-
                         The resource name of the connected app to revoke, in the form
                          `connectedApps/{id}`.
+        RevokeQualityAgentGroupBindingRequest:
+            required:
+                - name
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgents/{agent}/groupBindings/{group_binding}'
+            description: RevokeQualityAgentGroupBindingRequest revokes one group binding.
         RevokeReportShareLinkRequest:
             required:
                 - report
@@ -21633,6 +22336,15 @@ components:
                     allOf:
                         - $ref: '#/components/schemas/QualitySuggestionQueueSummary'
                     description: What the pass did to the queue.
+        SuspendQualityAgentGroupBindingRequest:
+            required:
+                - name
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgents/{agent}/groupBindings/{group_binding}'
+            description: SuspendQualityAgentGroupBindingRequest suspends one group binding.
         SyncDatabaseRequest:
             required:
                 - name
@@ -22212,6 +22924,19 @@ components:
                     type: string
                     description: Write-only app secret. Required when update_mask contains "app_secret".
             description: UpdateQualityAgentChannelRequest updates a channel.
+        UpdateQualityAgentGroupBindingRequest:
+            required:
+                - groupBinding
+            type: object
+            properties:
+                groupBinding:
+                    $ref: '#/components/schemas/QualityAgentGroupBinding'
+                updateMask:
+                    type: string
+                    format: field-mask
+            description: |-
+                UpdateQualityAgentGroupBindingRequest updates a group binding's policy.
+                 Updatable paths: "policy", "wake_policy", "storage_policy", "allow_guests".
         UpdateQualityContractRequest:
             required:
                 - parent
@@ -22689,6 +23414,13 @@ tags:
          because OAuth clients do not speak ConnectRPC; this service carries only what
          the SPA consent page needs.
     - name: OpenLineageService
+    - name: QualityAgentImService
+      description: |-
+        QualityAgentImService exposes the read-only room view of a quality agent's
+         external channel conversations. Reads are open to the agent's owner and to
+         administrators; the handlers enforce that boundary because agents.get is a
+         workspace baseline permission. Group members have no product-side view in
+         this release.
     - name: ReportService
       description: |-
         ReportService serves the durable reports an agent publishes to its owner.

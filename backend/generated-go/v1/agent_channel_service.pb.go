@@ -123,6 +123,270 @@ func (QualityAgentChannelStatus) EnumDescriptor() ([]byte, []int) {
 	return file_v1_agent_channel_service_proto_rawDescGZIP(), []int{1}
 }
 
+// QualityAgentConversationBindingStatus is the lifecycle of an external chat
+// bound to a quality-agent conversation. PENDING and SUSPENDED process no
+// messages; REVOKED bindings stay for the audit trail.
+type QualityAgentConversationBindingStatus int32
+
+const (
+	QualityAgentConversationBindingStatus_QUALITY_AGENT_CONVERSATION_BINDING_STATUS_UNSPECIFIED QualityAgentConversationBindingStatus = 0
+	QualityAgentConversationBindingStatus_QUALITY_AGENT_CONVERSATION_BINDING_STATUS_PENDING     QualityAgentConversationBindingStatus = 1
+	QualityAgentConversationBindingStatus_QUALITY_AGENT_CONVERSATION_BINDING_STATUS_ACTIVE      QualityAgentConversationBindingStatus = 2
+	QualityAgentConversationBindingStatus_QUALITY_AGENT_CONVERSATION_BINDING_STATUS_SUSPENDED   QualityAgentConversationBindingStatus = 3
+	QualityAgentConversationBindingStatus_QUALITY_AGENT_CONVERSATION_BINDING_STATUS_REVOKED     QualityAgentConversationBindingStatus = 4
+)
+
+// Enum value maps for QualityAgentConversationBindingStatus.
+var (
+	QualityAgentConversationBindingStatus_name = map[int32]string{
+		0: "QUALITY_AGENT_CONVERSATION_BINDING_STATUS_UNSPECIFIED",
+		1: "QUALITY_AGENT_CONVERSATION_BINDING_STATUS_PENDING",
+		2: "QUALITY_AGENT_CONVERSATION_BINDING_STATUS_ACTIVE",
+		3: "QUALITY_AGENT_CONVERSATION_BINDING_STATUS_SUSPENDED",
+		4: "QUALITY_AGENT_CONVERSATION_BINDING_STATUS_REVOKED",
+	}
+	QualityAgentConversationBindingStatus_value = map[string]int32{
+		"QUALITY_AGENT_CONVERSATION_BINDING_STATUS_UNSPECIFIED": 0,
+		"QUALITY_AGENT_CONVERSATION_BINDING_STATUS_PENDING":     1,
+		"QUALITY_AGENT_CONVERSATION_BINDING_STATUS_ACTIVE":      2,
+		"QUALITY_AGENT_CONVERSATION_BINDING_STATUS_SUSPENDED":   3,
+		"QUALITY_AGENT_CONVERSATION_BINDING_STATUS_REVOKED":     4,
+	}
+)
+
+func (x QualityAgentConversationBindingStatus) Enum() *QualityAgentConversationBindingStatus {
+	p := new(QualityAgentConversationBindingStatus)
+	*p = x
+	return p
+}
+
+func (x QualityAgentConversationBindingStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QualityAgentConversationBindingStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_v1_agent_channel_service_proto_enumTypes[2].Descriptor()
+}
+
+func (QualityAgentConversationBindingStatus) Type() protoreflect.EnumType {
+	return &file_v1_agent_channel_service_proto_enumTypes[2]
+}
+
+func (x QualityAgentConversationBindingStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QualityAgentConversationBindingStatus.Descriptor instead.
+func (QualityAgentConversationBindingStatus) EnumDescriptor() ([]byte, []int) {
+	return file_v1_agent_channel_service_proto_rawDescGZIP(), []int{2}
+}
+
+// QualityAgentConversationPolicy is what participants of an external chat may
+// ask the agent to do. In this release only READ_ONLY is accepted.
+type QualityAgentConversationPolicy int32
+
+const (
+	QualityAgentConversationPolicy_QUALITY_AGENT_CONVERSATION_POLICY_UNSPECIFIED QualityAgentConversationPolicy = 0
+	QualityAgentConversationPolicy_QUALITY_AGENT_CONVERSATION_POLICY_READ_ONLY   QualityAgentConversationPolicy = 1
+	QualityAgentConversationPolicy_QUALITY_AGENT_CONVERSATION_POLICY_COLLABORATE QualityAgentConversationPolicy = 2
+)
+
+// Enum value maps for QualityAgentConversationPolicy.
+var (
+	QualityAgentConversationPolicy_name = map[int32]string{
+		0: "QUALITY_AGENT_CONVERSATION_POLICY_UNSPECIFIED",
+		1: "QUALITY_AGENT_CONVERSATION_POLICY_READ_ONLY",
+		2: "QUALITY_AGENT_CONVERSATION_POLICY_COLLABORATE",
+	}
+	QualityAgentConversationPolicy_value = map[string]int32{
+		"QUALITY_AGENT_CONVERSATION_POLICY_UNSPECIFIED": 0,
+		"QUALITY_AGENT_CONVERSATION_POLICY_READ_ONLY":   1,
+		"QUALITY_AGENT_CONVERSATION_POLICY_COLLABORATE": 2,
+	}
+)
+
+func (x QualityAgentConversationPolicy) Enum() *QualityAgentConversationPolicy {
+	p := new(QualityAgentConversationPolicy)
+	*p = x
+	return p
+}
+
+func (x QualityAgentConversationPolicy) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QualityAgentConversationPolicy) Descriptor() protoreflect.EnumDescriptor {
+	return file_v1_agent_channel_service_proto_enumTypes[3].Descriptor()
+}
+
+func (QualityAgentConversationPolicy) Type() protoreflect.EnumType {
+	return &file_v1_agent_channel_service_proto_enumTypes[3]
+}
+
+func (x QualityAgentConversationPolicy) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QualityAgentConversationPolicy.Descriptor instead.
+func (QualityAgentConversationPolicy) EnumDescriptor() ([]byte, []int) {
+	return file_v1_agent_channel_service_proto_rawDescGZIP(), []int{3}
+}
+
+// QualityAgentConversationWakePolicy says which eligible group messages wake
+// the agent. Direct mentions and subscribed thread replies always wake it.
+type QualityAgentConversationWakePolicy int32
+
+const (
+	QualityAgentConversationWakePolicy_QUALITY_AGENT_CONVERSATION_WAKE_POLICY_UNSPECIFIED  QualityAgentConversationWakePolicy = 0
+	QualityAgentConversationWakePolicy_QUALITY_AGENT_CONVERSATION_WAKE_POLICY_ALL          QualityAgentConversationWakePolicy = 1
+	QualityAgentConversationWakePolicy_QUALITY_AGENT_CONVERSATION_WAKE_POLICY_OWNER_ALL    QualityAgentConversationWakePolicy = 2
+	QualityAgentConversationWakePolicy_QUALITY_AGENT_CONVERSATION_WAKE_POLICY_MENTION_ONLY QualityAgentConversationWakePolicy = 3
+)
+
+// Enum value maps for QualityAgentConversationWakePolicy.
+var (
+	QualityAgentConversationWakePolicy_name = map[int32]string{
+		0: "QUALITY_AGENT_CONVERSATION_WAKE_POLICY_UNSPECIFIED",
+		1: "QUALITY_AGENT_CONVERSATION_WAKE_POLICY_ALL",
+		2: "QUALITY_AGENT_CONVERSATION_WAKE_POLICY_OWNER_ALL",
+		3: "QUALITY_AGENT_CONVERSATION_WAKE_POLICY_MENTION_ONLY",
+	}
+	QualityAgentConversationWakePolicy_value = map[string]int32{
+		"QUALITY_AGENT_CONVERSATION_WAKE_POLICY_UNSPECIFIED":  0,
+		"QUALITY_AGENT_CONVERSATION_WAKE_POLICY_ALL":          1,
+		"QUALITY_AGENT_CONVERSATION_WAKE_POLICY_OWNER_ALL":    2,
+		"QUALITY_AGENT_CONVERSATION_WAKE_POLICY_MENTION_ONLY": 3,
+	}
+)
+
+func (x QualityAgentConversationWakePolicy) Enum() *QualityAgentConversationWakePolicy {
+	p := new(QualityAgentConversationWakePolicy)
+	*p = x
+	return p
+}
+
+func (x QualityAgentConversationWakePolicy) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QualityAgentConversationWakePolicy) Descriptor() protoreflect.EnumDescriptor {
+	return file_v1_agent_channel_service_proto_enumTypes[4].Descriptor()
+}
+
+func (QualityAgentConversationWakePolicy) Type() protoreflect.EnumType {
+	return &file_v1_agent_channel_service_proto_enumTypes[4]
+}
+
+func (x QualityAgentConversationWakePolicy) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QualityAgentConversationWakePolicy.Descriptor instead.
+func (QualityAgentConversationWakePolicy) EnumDescriptor() ([]byte, []int) {
+	return file_v1_agent_channel_service_proto_rawDescGZIP(), []int{4}
+}
+
+// QualityAgentConversationStoragePolicy says whether every group message is
+// kept in room history or only the relevant ones.
+type QualityAgentConversationStoragePolicy int32
+
+const (
+	QualityAgentConversationStoragePolicy_QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_UNSPECIFIED   QualityAgentConversationStoragePolicy = 0
+	QualityAgentConversationStoragePolicy_QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_FULL_ROOM     QualityAgentConversationStoragePolicy = 1
+	QualityAgentConversationStoragePolicy_QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_RELEVANT_ONLY QualityAgentConversationStoragePolicy = 2
+)
+
+// Enum value maps for QualityAgentConversationStoragePolicy.
+var (
+	QualityAgentConversationStoragePolicy_name = map[int32]string{
+		0: "QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_UNSPECIFIED",
+		1: "QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_FULL_ROOM",
+		2: "QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_RELEVANT_ONLY",
+	}
+	QualityAgentConversationStoragePolicy_value = map[string]int32{
+		"QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_UNSPECIFIED":   0,
+		"QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_FULL_ROOM":     1,
+		"QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_RELEVANT_ONLY": 2,
+	}
+)
+
+func (x QualityAgentConversationStoragePolicy) Enum() *QualityAgentConversationStoragePolicy {
+	p := new(QualityAgentConversationStoragePolicy)
+	*p = x
+	return p
+}
+
+func (x QualityAgentConversationStoragePolicy) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QualityAgentConversationStoragePolicy) Descriptor() protoreflect.EnumDescriptor {
+	return file_v1_agent_channel_service_proto_enumTypes[5].Descriptor()
+}
+
+func (QualityAgentConversationStoragePolicy) Type() protoreflect.EnumType {
+	return &file_v1_agent_channel_service_proto_enumTypes[5]
+}
+
+func (x QualityAgentConversationStoragePolicy) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QualityAgentConversationStoragePolicy.Descriptor instead.
+func (QualityAgentConversationStoragePolicy) EnumDescriptor() ([]byte, []int) {
+	return file_v1_agent_channel_service_proto_rawDescGZIP(), []int{5}
+}
+
+// QualityAgentConversationBindingChatType is the external chat kind.
+type QualityAgentConversationBindingChatType int32
+
+const (
+	QualityAgentConversationBindingChatType_QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_UNSPECIFIED QualityAgentConversationBindingChatType = 0
+	QualityAgentConversationBindingChatType_QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_P2P         QualityAgentConversationBindingChatType = 1
+	QualityAgentConversationBindingChatType_QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_GROUP       QualityAgentConversationBindingChatType = 2
+)
+
+// Enum value maps for QualityAgentConversationBindingChatType.
+var (
+	QualityAgentConversationBindingChatType_name = map[int32]string{
+		0: "QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_UNSPECIFIED",
+		1: "QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_P2P",
+		2: "QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_GROUP",
+	}
+	QualityAgentConversationBindingChatType_value = map[string]int32{
+		"QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_UNSPECIFIED": 0,
+		"QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_P2P":         1,
+		"QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_GROUP":       2,
+	}
+)
+
+func (x QualityAgentConversationBindingChatType) Enum() *QualityAgentConversationBindingChatType {
+	p := new(QualityAgentConversationBindingChatType)
+	*p = x
+	return p
+}
+
+func (x QualityAgentConversationBindingChatType) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QualityAgentConversationBindingChatType) Descriptor() protoreflect.EnumDescriptor {
+	return file_v1_agent_channel_service_proto_enumTypes[6].Descriptor()
+}
+
+func (QualityAgentConversationBindingChatType) Type() protoreflect.EnumType {
+	return &file_v1_agent_channel_service_proto_enumTypes[6]
+}
+
+func (x QualityAgentConversationBindingChatType) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QualityAgentConversationBindingChatType.Descriptor instead.
+func (QualityAgentConversationBindingChatType) EnumDescriptor() ([]byte, []int) {
+	return file_v1_agent_channel_service_proto_rawDescGZIP(), []int{6}
+}
+
 // QualityAgentChannel is one external application configured for the workspace.
 type QualityAgentChannel struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -937,6 +1201,558 @@ func (x *UnlinkQualityAgentIdentityRequest) GetName() string {
 	return ""
 }
 
+// QualityAgentGroupBinding is one external group chat bound to a quality-agent
+// conversation. It carries the room's access policy and lifecycle.
+type QualityAgentGroupBinding struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Format: workspaces/{workspace}/qualityAgents/{agent}/groupBindings/{group_binding}
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Format: workspaces/{workspace}/qualityAgents/{agent}
+	Agent string `protobuf:"bytes,2,opt,name=agent,proto3" json:"agent,omitempty"`
+	// Format: workspaces/{workspace}/qualityAgentChannels/{channel}
+	Channel            string `protobuf:"bytes,3,opt,name=channel,proto3" json:"channel,omitempty"`
+	ChannelDisplayName string `protobuf:"bytes,4,opt,name=channel_display_name,json=channelDisplayName,proto3" json:"channel_display_name,omitempty"`
+	// The external group chat this binding governs.
+	ChatId        string                                `protobuf:"bytes,5,opt,name=chat_id,json=chatId,proto3" json:"chat_id,omitempty"`
+	ChatTitle     string                                `protobuf:"bytes,6,opt,name=chat_title,json=chatTitle,proto3" json:"chat_title,omitempty"`
+	ChatMode      string                                `protobuf:"bytes,7,opt,name=chat_mode,json=chatMode,proto3" json:"chat_mode,omitempty"`
+	ChatType      string                                `protobuf:"bytes,8,opt,name=chat_type,json=chatType,proto3" json:"chat_type,omitempty"`
+	Status        QualityAgentConversationBindingStatus `protobuf:"varint,9,opt,name=status,proto3,enum=metaxisdata.v1.QualityAgentConversationBindingStatus" json:"status,omitempty"`
+	Policy        QualityAgentConversationPolicy        `protobuf:"varint,10,opt,name=policy,proto3,enum=metaxisdata.v1.QualityAgentConversationPolicy" json:"policy,omitempty"`
+	WakePolicy    QualityAgentConversationWakePolicy    `protobuf:"varint,11,opt,name=wake_policy,json=wakePolicy,proto3,enum=metaxisdata.v1.QualityAgentConversationWakePolicy" json:"wake_policy,omitempty"`
+	StoragePolicy QualityAgentConversationStoragePolicy `protobuf:"varint,12,opt,name=storage_policy,json=storagePolicy,proto3,enum=metaxisdata.v1.QualityAgentConversationStoragePolicy" json:"storage_policy,omitempty"`
+	AllowGuests   bool                                  `protobuf:"varint,13,opt,name=allow_guests,json=allowGuests,proto3" json:"allow_guests,omitempty"`
+	// The Feishu open_id that added the bot; empty when unknown.
+	AddedByExternalId string `protobuf:"bytes,14,opt,name=added_by_external_id,json=addedByExternalId,proto3" json:"added_by_external_id,omitempty"`
+	// Format: users/{user}. Empty for a pending or auto-approved binding.
+	ApprovedBy    string                 `protobuf:"bytes,15,opt,name=approved_by,json=approvedBy,proto3" json:"approved_by,omitempty"`
+	ApprovedAt    *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=approved_at,json=approvedAt,proto3" json:"approved_at,omitempty"`
+	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,17,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	LastEventAt   *timestamppb.Timestamp `protobuf:"bytes,18,opt,name=last_event_at,json=lastEventAt,proto3" json:"last_event_at,omitempty"`
+	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,19,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	UpdateTime    *timestamppb.Timestamp `protobuf:"bytes,20,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QualityAgentGroupBinding) Reset() {
+	*x = QualityAgentGroupBinding{}
+	mi := &file_v1_agent_channel_service_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QualityAgentGroupBinding) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QualityAgentGroupBinding) ProtoMessage() {}
+
+func (x *QualityAgentGroupBinding) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_agent_channel_service_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QualityAgentGroupBinding.ProtoReflect.Descriptor instead.
+func (*QualityAgentGroupBinding) Descriptor() ([]byte, []int) {
+	return file_v1_agent_channel_service_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *QualityAgentGroupBinding) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *QualityAgentGroupBinding) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
+}
+
+func (x *QualityAgentGroupBinding) GetChannel() string {
+	if x != nil {
+		return x.Channel
+	}
+	return ""
+}
+
+func (x *QualityAgentGroupBinding) GetChannelDisplayName() string {
+	if x != nil {
+		return x.ChannelDisplayName
+	}
+	return ""
+}
+
+func (x *QualityAgentGroupBinding) GetChatId() string {
+	if x != nil {
+		return x.ChatId
+	}
+	return ""
+}
+
+func (x *QualityAgentGroupBinding) GetChatTitle() string {
+	if x != nil {
+		return x.ChatTitle
+	}
+	return ""
+}
+
+func (x *QualityAgentGroupBinding) GetChatMode() string {
+	if x != nil {
+		return x.ChatMode
+	}
+	return ""
+}
+
+func (x *QualityAgentGroupBinding) GetChatType() string {
+	if x != nil {
+		return x.ChatType
+	}
+	return ""
+}
+
+func (x *QualityAgentGroupBinding) GetStatus() QualityAgentConversationBindingStatus {
+	if x != nil {
+		return x.Status
+	}
+	return QualityAgentConversationBindingStatus_QUALITY_AGENT_CONVERSATION_BINDING_STATUS_UNSPECIFIED
+}
+
+func (x *QualityAgentGroupBinding) GetPolicy() QualityAgentConversationPolicy {
+	if x != nil {
+		return x.Policy
+	}
+	return QualityAgentConversationPolicy_QUALITY_AGENT_CONVERSATION_POLICY_UNSPECIFIED
+}
+
+func (x *QualityAgentGroupBinding) GetWakePolicy() QualityAgentConversationWakePolicy {
+	if x != nil {
+		return x.WakePolicy
+	}
+	return QualityAgentConversationWakePolicy_QUALITY_AGENT_CONVERSATION_WAKE_POLICY_UNSPECIFIED
+}
+
+func (x *QualityAgentGroupBinding) GetStoragePolicy() QualityAgentConversationStoragePolicy {
+	if x != nil {
+		return x.StoragePolicy
+	}
+	return QualityAgentConversationStoragePolicy_QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_UNSPECIFIED
+}
+
+func (x *QualityAgentGroupBinding) GetAllowGuests() bool {
+	if x != nil {
+		return x.AllowGuests
+	}
+	return false
+}
+
+func (x *QualityAgentGroupBinding) GetAddedByExternalId() string {
+	if x != nil {
+		return x.AddedByExternalId
+	}
+	return ""
+}
+
+func (x *QualityAgentGroupBinding) GetApprovedBy() string {
+	if x != nil {
+		return x.ApprovedBy
+	}
+	return ""
+}
+
+func (x *QualityAgentGroupBinding) GetApprovedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ApprovedAt
+	}
+	return nil
+}
+
+func (x *QualityAgentGroupBinding) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+func (x *QualityAgentGroupBinding) GetLastEventAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastEventAt
+	}
+	return nil
+}
+
+func (x *QualityAgentGroupBinding) GetCreateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreateTime
+	}
+	return nil
+}
+
+func (x *QualityAgentGroupBinding) GetUpdateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdateTime
+	}
+	return nil
+}
+
+// ListQualityAgentGroupBindingsRequest lists one agent's group bindings.
+type ListQualityAgentGroupBindingsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Format: workspaces/{workspace}/qualityAgents/{agent}
+	Parent string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
+	// Optional channel resource name filter: workspaces/{workspace}/qualityAgentChannels/{channel}.
+	Channel string `protobuf:"bytes,2,opt,name=channel,proto3" json:"channel,omitempty"`
+	// Include revoked bindings (history). Default false returns pending, active
+	// and suspended bindings only.
+	IncludeInactive bool `protobuf:"varint,3,opt,name=include_inactive,json=includeInactive,proto3" json:"include_inactive,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ListQualityAgentGroupBindingsRequest) Reset() {
+	*x = ListQualityAgentGroupBindingsRequest{}
+	mi := &file_v1_agent_channel_service_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListQualityAgentGroupBindingsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListQualityAgentGroupBindingsRequest) ProtoMessage() {}
+
+func (x *ListQualityAgentGroupBindingsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_agent_channel_service_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListQualityAgentGroupBindingsRequest.ProtoReflect.Descriptor instead.
+func (*ListQualityAgentGroupBindingsRequest) Descriptor() ([]byte, []int) {
+	return file_v1_agent_channel_service_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *ListQualityAgentGroupBindingsRequest) GetParent() string {
+	if x != nil {
+		return x.Parent
+	}
+	return ""
+}
+
+func (x *ListQualityAgentGroupBindingsRequest) GetChannel() string {
+	if x != nil {
+		return x.Channel
+	}
+	return ""
+}
+
+func (x *ListQualityAgentGroupBindingsRequest) GetIncludeInactive() bool {
+	if x != nil {
+		return x.IncludeInactive
+	}
+	return false
+}
+
+// ListQualityAgentGroupBindingsResponse is the group binding list.
+type ListQualityAgentGroupBindingsResponse struct {
+	state                     protoimpl.MessageState      `protogen:"open.v1"`
+	QualityAgentGroupBindings []*QualityAgentGroupBinding `protobuf:"bytes,1,rep,name=quality_agent_group_bindings,json=qualityAgentGroupBindings,proto3" json:"quality_agent_group_bindings,omitempty"`
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
+}
+
+func (x *ListQualityAgentGroupBindingsResponse) Reset() {
+	*x = ListQualityAgentGroupBindingsResponse{}
+	mi := &file_v1_agent_channel_service_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListQualityAgentGroupBindingsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListQualityAgentGroupBindingsResponse) ProtoMessage() {}
+
+func (x *ListQualityAgentGroupBindingsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_agent_channel_service_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListQualityAgentGroupBindingsResponse.ProtoReflect.Descriptor instead.
+func (*ListQualityAgentGroupBindingsResponse) Descriptor() ([]byte, []int) {
+	return file_v1_agent_channel_service_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *ListQualityAgentGroupBindingsResponse) GetQualityAgentGroupBindings() []*QualityAgentGroupBinding {
+	if x != nil {
+		return x.QualityAgentGroupBindings
+	}
+	return nil
+}
+
+// GetQualityAgentGroupBindingRequest reads one group binding.
+type GetQualityAgentGroupBindingRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Format: workspaces/{workspace}/qualityAgents/{agent}/groupBindings/{group_binding}
+	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetQualityAgentGroupBindingRequest) Reset() {
+	*x = GetQualityAgentGroupBindingRequest{}
+	mi := &file_v1_agent_channel_service_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetQualityAgentGroupBindingRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetQualityAgentGroupBindingRequest) ProtoMessage() {}
+
+func (x *GetQualityAgentGroupBindingRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_agent_channel_service_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetQualityAgentGroupBindingRequest.ProtoReflect.Descriptor instead.
+func (*GetQualityAgentGroupBindingRequest) Descriptor() ([]byte, []int) {
+	return file_v1_agent_channel_service_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *GetQualityAgentGroupBindingRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+// ApproveQualityAgentGroupBindingRequest approves or resumes a group binding.
+type ApproveQualityAgentGroupBindingRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Format: workspaces/{workspace}/qualityAgents/{agent}/groupBindings/{group_binding}
+	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApproveQualityAgentGroupBindingRequest) Reset() {
+	*x = ApproveQualityAgentGroupBindingRequest{}
+	mi := &file_v1_agent_channel_service_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApproveQualityAgentGroupBindingRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApproveQualityAgentGroupBindingRequest) ProtoMessage() {}
+
+func (x *ApproveQualityAgentGroupBindingRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_agent_channel_service_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApproveQualityAgentGroupBindingRequest.ProtoReflect.Descriptor instead.
+func (*ApproveQualityAgentGroupBindingRequest) Descriptor() ([]byte, []int) {
+	return file_v1_agent_channel_service_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *ApproveQualityAgentGroupBindingRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+// UpdateQualityAgentGroupBindingRequest updates a group binding's policy.
+// Updatable paths: "policy", "wake_policy", "storage_policy", "allow_guests".
+type UpdateQualityAgentGroupBindingRequest struct {
+	state         protoimpl.MessageState    `protogen:"open.v1"`
+	GroupBinding  *QualityAgentGroupBinding `protobuf:"bytes,1,opt,name=group_binding,json=groupBinding,proto3" json:"group_binding,omitempty"`
+	UpdateMask    *fieldmaskpb.FieldMask    `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateQualityAgentGroupBindingRequest) Reset() {
+	*x = UpdateQualityAgentGroupBindingRequest{}
+	mi := &file_v1_agent_channel_service_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateQualityAgentGroupBindingRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateQualityAgentGroupBindingRequest) ProtoMessage() {}
+
+func (x *UpdateQualityAgentGroupBindingRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_agent_channel_service_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateQualityAgentGroupBindingRequest.ProtoReflect.Descriptor instead.
+func (*UpdateQualityAgentGroupBindingRequest) Descriptor() ([]byte, []int) {
+	return file_v1_agent_channel_service_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *UpdateQualityAgentGroupBindingRequest) GetGroupBinding() *QualityAgentGroupBinding {
+	if x != nil {
+		return x.GroupBinding
+	}
+	return nil
+}
+
+func (x *UpdateQualityAgentGroupBindingRequest) GetUpdateMask() *fieldmaskpb.FieldMask {
+	if x != nil {
+		return x.UpdateMask
+	}
+	return nil
+}
+
+// SuspendQualityAgentGroupBindingRequest suspends one group binding.
+type SuspendQualityAgentGroupBindingRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Format: workspaces/{workspace}/qualityAgents/{agent}/groupBindings/{group_binding}
+	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SuspendQualityAgentGroupBindingRequest) Reset() {
+	*x = SuspendQualityAgentGroupBindingRequest{}
+	mi := &file_v1_agent_channel_service_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SuspendQualityAgentGroupBindingRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SuspendQualityAgentGroupBindingRequest) ProtoMessage() {}
+
+func (x *SuspendQualityAgentGroupBindingRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_agent_channel_service_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SuspendQualityAgentGroupBindingRequest.ProtoReflect.Descriptor instead.
+func (*SuspendQualityAgentGroupBindingRequest) Descriptor() ([]byte, []int) {
+	return file_v1_agent_channel_service_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *SuspendQualityAgentGroupBindingRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+// RevokeQualityAgentGroupBindingRequest revokes one group binding.
+type RevokeQualityAgentGroupBindingRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Format: workspaces/{workspace}/qualityAgents/{agent}/groupBindings/{group_binding}
+	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RevokeQualityAgentGroupBindingRequest) Reset() {
+	*x = RevokeQualityAgentGroupBindingRequest{}
+	mi := &file_v1_agent_channel_service_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RevokeQualityAgentGroupBindingRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RevokeQualityAgentGroupBindingRequest) ProtoMessage() {}
+
+func (x *RevokeQualityAgentGroupBindingRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_agent_channel_service_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RevokeQualityAgentGroupBindingRequest.ProtoReflect.Descriptor instead.
+func (*RevokeQualityAgentGroupBindingRequest) Descriptor() ([]byte, []int) {
+	return file_v1_agent_channel_service_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *RevokeQualityAgentGroupBindingRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
 var File_v1_agent_channel_service_proto protoreflect.FileDescriptor
 
 const file_v1_agent_channel_service_proto_rawDesc = "" +
@@ -1001,6 +1817,53 @@ const file_v1_agent_channel_service_proto_rawDesc = "" +
 	"expires_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12!\n" +
 	"\flink_command\x18\x04 \x01(\tR\vlinkCommand\"<\n" +
 	"!UnlinkQualityAgentIdentityRequest\x12\x17\n" +
+	"\x04name\x18\x01 \x01(\tB\x03\xe0A\x02R\x04name\"\xf3\a\n" +
+	"\x18QualityAgentGroupBinding\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05agent\x18\x02 \x01(\tR\x05agent\x12\x18\n" +
+	"\achannel\x18\x03 \x01(\tR\achannel\x120\n" +
+	"\x14channel_display_name\x18\x04 \x01(\tR\x12channelDisplayName\x12\x17\n" +
+	"\achat_id\x18\x05 \x01(\tR\x06chatId\x12\x1d\n" +
+	"\n" +
+	"chat_title\x18\x06 \x01(\tR\tchatTitle\x12\x1b\n" +
+	"\tchat_mode\x18\a \x01(\tR\bchatMode\x12\x1b\n" +
+	"\tchat_type\x18\b \x01(\tR\bchatType\x12M\n" +
+	"\x06status\x18\t \x01(\x0e25.metaxisdata.v1.QualityAgentConversationBindingStatusR\x06status\x12F\n" +
+	"\x06policy\x18\n" +
+	" \x01(\x0e2..metaxisdata.v1.QualityAgentConversationPolicyR\x06policy\x12S\n" +
+	"\vwake_policy\x18\v \x01(\x0e22.metaxisdata.v1.QualityAgentConversationWakePolicyR\n" +
+	"wakePolicy\x12\\\n" +
+	"\x0estorage_policy\x18\f \x01(\x0e25.metaxisdata.v1.QualityAgentConversationStoragePolicyR\rstoragePolicy\x12!\n" +
+	"\fallow_guests\x18\r \x01(\bR\vallowGuests\x12/\n" +
+	"\x14added_by_external_id\x18\x0e \x01(\tR\x11addedByExternalId\x12\x1f\n" +
+	"\vapproved_by\x18\x0f \x01(\tR\n" +
+	"approvedBy\x12;\n" +
+	"\vapproved_at\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"approvedAt\x129\n" +
+	"\n" +
+	"expires_at\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12>\n" +
+	"\rlast_event_at\x18\x12 \x01(\v2\x1a.google.protobuf.TimestampR\vlastEventAt\x12;\n" +
+	"\vcreate_time\x18\x13 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"createTime\x12;\n" +
+	"\vupdate_time\x18\x14 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"updateTime\"\x88\x01\n" +
+	"$ListQualityAgentGroupBindingsRequest\x12\x1b\n" +
+	"\x06parent\x18\x01 \x01(\tB\x03\xe0A\x02R\x06parent\x12\x18\n" +
+	"\achannel\x18\x02 \x01(\tR\achannel\x12)\n" +
+	"\x10include_inactive\x18\x03 \x01(\bR\x0fincludeInactive\"\x92\x01\n" +
+	"%ListQualityAgentGroupBindingsResponse\x12i\n" +
+	"\x1cquality_agent_group_bindings\x18\x01 \x03(\v2(.metaxisdata.v1.QualityAgentGroupBindingR\x19qualityAgentGroupBindings\"=\n" +
+	"\"GetQualityAgentGroupBindingRequest\x12\x17\n" +
+	"\x04name\x18\x01 \x01(\tB\x03\xe0A\x02R\x04name\"A\n" +
+	"&ApproveQualityAgentGroupBindingRequest\x12\x17\n" +
+	"\x04name\x18\x01 \x01(\tB\x03\xe0A\x02R\x04name\"\xb8\x01\n" +
+	"%UpdateQualityAgentGroupBindingRequest\x12R\n" +
+	"\rgroup_binding\x18\x01 \x01(\v2(.metaxisdata.v1.QualityAgentGroupBindingB\x03\xe0A\x02R\fgroupBinding\x12;\n" +
+	"\vupdate_mask\x18\x02 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
+	"updateMask\"A\n" +
+	"&SuspendQualityAgentGroupBindingRequest\x12\x17\n" +
+	"\x04name\x18\x01 \x01(\tB\x03\xe0A\x02R\x04name\"@\n" +
+	"%RevokeQualityAgentGroupBindingRequest\x12\x17\n" +
 	"\x04name\x18\x01 \x01(\tB\x03\xe0A\x02R\x04name*x\n" +
 	"\x1bQualityAgentChannelProvider\x12.\n" +
 	"*QUALITY_AGENT_CHANNEL_PROVIDER_UNSPECIFIED\x10\x00\x12)\n" +
@@ -1008,7 +1871,30 @@ const file_v1_agent_channel_service_proto_rawDesc = "" +
 	"\x19QualityAgentChannelStatus\x12,\n" +
 	"(QUALITY_AGENT_CHANNEL_STATUS_UNSPECIFIED\x10\x00\x12)\n" +
 	"%QUALITY_AGENT_CHANNEL_STATUS_DISABLED\x10\x01\x12(\n" +
-	"$QUALITY_AGENT_CHANNEL_STATUS_ENABLED\x10\x022\xb3\x11\n" +
+	"$QUALITY_AGENT_CHANNEL_STATUS_ENABLED\x10\x02*\xbf\x02\n" +
+	"%QualityAgentConversationBindingStatus\x129\n" +
+	"5QUALITY_AGENT_CONVERSATION_BINDING_STATUS_UNSPECIFIED\x10\x00\x125\n" +
+	"1QUALITY_AGENT_CONVERSATION_BINDING_STATUS_PENDING\x10\x01\x124\n" +
+	"0QUALITY_AGENT_CONVERSATION_BINDING_STATUS_ACTIVE\x10\x02\x127\n" +
+	"3QUALITY_AGENT_CONVERSATION_BINDING_STATUS_SUSPENDED\x10\x03\x125\n" +
+	"1QUALITY_AGENT_CONVERSATION_BINDING_STATUS_REVOKED\x10\x04*\xb7\x01\n" +
+	"\x1eQualityAgentConversationPolicy\x121\n" +
+	"-QUALITY_AGENT_CONVERSATION_POLICY_UNSPECIFIED\x10\x00\x12/\n" +
+	"+QUALITY_AGENT_CONVERSATION_POLICY_READ_ONLY\x10\x01\x121\n" +
+	"-QUALITY_AGENT_CONVERSATION_POLICY_COLLABORATE\x10\x02*\xfb\x01\n" +
+	"\"QualityAgentConversationWakePolicy\x126\n" +
+	"2QUALITY_AGENT_CONVERSATION_WAKE_POLICY_UNSPECIFIED\x10\x00\x12.\n" +
+	"*QUALITY_AGENT_CONVERSATION_WAKE_POLICY_ALL\x10\x01\x124\n" +
+	"0QUALITY_AGENT_CONVERSATION_WAKE_POLICY_OWNER_ALL\x10\x02\x127\n" +
+	"3QUALITY_AGENT_CONVERSATION_WAKE_POLICY_MENTION_ONLY\x10\x03*\xd8\x01\n" +
+	"%QualityAgentConversationStoragePolicy\x129\n" +
+	"5QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_UNSPECIFIED\x10\x00\x127\n" +
+	"3QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_FULL_ROOM\x10\x01\x12;\n" +
+	"7QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_RELEVANT_ONLY\x10\x02*\xd5\x01\n" +
+	"'QualityAgentConversationBindingChatType\x12<\n" +
+	"8QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_UNSPECIFIED\x10\x00\x124\n" +
+	"0QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_P2P\x10\x01\x126\n" +
+	"2QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_GROUP\x10\x022\xff\x1c\n" +
 	"\x13AgentChannelService\x12\xda\x01\n" +
 	"\x19CreateQualityAgentChannel\x120.metaxisdata.v1.CreateQualityAgentChannelRequest\x1a#.metaxisdata.v1.QualityAgentChannel\"f\x8a\xea0%metaxisdata.dataQuality.agents.manage\x98\xea0\x01\x82\xd3\xe4\x93\x023:\x01*\"./v1/{parent=workspaces/*}/qualityAgentChannels\x12\xdb\x01\n" +
 	"\x18ListQualityAgentChannels\x12/.metaxisdata.v1.ListQualityAgentChannelsRequest\x1a0.metaxisdata.v1.ListQualityAgentChannelsResponse\"\\\x8a\xea0\"metaxisdata.dataQuality.agents.get\x82\xd3\xe4\x93\x020\x12./v1/{parent=workspaces/*}/qualityAgentChannels\x12\xca\x01\n" +
@@ -1019,7 +1905,13 @@ const file_v1_agent_channel_service_proto_rawDesc = "" +
 	"\x17BindQualityAgentChannel\x12..metaxisdata.v1.BindQualityAgentChannelRequest\x1a#.metaxisdata.v1.QualityAgentChannel\"h\x8a\xea0\"metaxisdata.dataQuality.agents.get\x98\xea0\x01\x82\xd3\xe4\x93\x028:\x01*\"3/v1/{name=workspaces/*/qualityAgentChannels/*}:bind\x12\xde\x01\n" +
 	"\x19UnbindQualityAgentChannel\x120.metaxisdata.v1.UnbindQualityAgentChannelRequest\x1a#.metaxisdata.v1.QualityAgentChannel\"j\x8a\xea0\"metaxisdata.dataQuality.agents.get\x98\xea0\x01\x82\xd3\xe4\x93\x02::\x01*\"5/v1/{name=workspaces/*/qualityAgentChannels/*}:unbind\x12\xe9\x01\n" +
 	"\x1aCreateQualityAgentLinkCode\x121.metaxisdata.v1.CreateQualityAgentLinkCodeRequest\x1a$.metaxisdata.v1.QualityAgentLinkCode\"r\x8a\xea0\"metaxisdata.dataQuality.agents.get\x98\xea0\x01\x82\xd3\xe4\x93\x02B:\x01*\"=/v1/{name=workspaces/*/qualityAgentChannels/*}:createLinkCode\x12\xdb\x01\n" +
-	"\x1aUnlinkQualityAgentIdentity\x121.metaxisdata.v1.UnlinkQualityAgentIdentityRequest\x1a\x16.google.protobuf.Empty\"r\x8a\xea0\"metaxisdata.dataQuality.agents.get\x98\xea0\x01\x82\xd3\xe4\x93\x02B:\x01*\"=/v1/{name=workspaces/*/qualityAgentChannels/*}:unlinkIdentityB6Z4github.com/Ranxy/metaxisdata/backend/generated-go/v1b\x06proto3"
+	"\x1aUnlinkQualityAgentIdentity\x121.metaxisdata.v1.UnlinkQualityAgentIdentityRequest\x1a\x16.google.protobuf.Empty\"r\x8a\xea0\"metaxisdata.dataQuality.agents.get\x98\xea0\x01\x82\xd3\xe4\x93\x02B:\x01*\"=/v1/{name=workspaces/*/qualityAgentChannels/*}:unlinkIdentity\x12\xf3\x01\n" +
+	"\x1dListQualityAgentGroupBindings\x124.metaxisdata.v1.ListQualityAgentGroupBindingsRequest\x1a5.metaxisdata.v1.ListQualityAgentGroupBindingsResponse\"e\x8a\xea0\"metaxisdata.dataQuality.agents.get\x82\xd3\xe4\x93\x029\x127/v1/{parent=workspaces/*/qualityAgents/*}/groupBindings\x12\xe2\x01\n" +
+	"\x1bGetQualityAgentGroupBinding\x122.metaxisdata.v1.GetQualityAgentGroupBindingRequest\x1a(.metaxisdata.v1.QualityAgentGroupBinding\"e\x8a\xea0\"metaxisdata.dataQuality.agents.get\x82\xd3\xe4\x93\x029\x127/v1/{name=workspaces/*/qualityAgents/*/groupBindings/*}\x12\xf9\x01\n" +
+	"\x1fApproveQualityAgentGroupBinding\x126.metaxisdata.v1.ApproveQualityAgentGroupBindingRequest\x1a(.metaxisdata.v1.QualityAgentGroupBinding\"t\x8a\xea0\"metaxisdata.dataQuality.agents.get\x98\xea0\x01\x82\xd3\xe4\x93\x02D:\x01*\"?/v1/{name=workspaces/*/qualityAgents/*/groupBindings/*}:approve\x12\xfd\x01\n" +
+	"\x1eUpdateQualityAgentGroupBinding\x125.metaxisdata.v1.UpdateQualityAgentGroupBindingRequest\x1a(.metaxisdata.v1.QualityAgentGroupBinding\"z\x8a\xea0\"metaxisdata.dataQuality.agents.get\x98\xea0\x01\x82\xd3\xe4\x93\x02J:\x01*2E/v1/{group_binding.name=workspaces/*/qualityAgents/*/groupBindings/*}\x12\xf9\x01\n" +
+	"\x1fSuspendQualityAgentGroupBinding\x126.metaxisdata.v1.SuspendQualityAgentGroupBindingRequest\x1a(.metaxisdata.v1.QualityAgentGroupBinding\"t\x8a\xea0\"metaxisdata.dataQuality.agents.get\x98\xea0\x01\x82\xd3\xe4\x93\x02D:\x01*\"?/v1/{name=workspaces/*/qualityAgents/*/groupBindings/*}:suspend\x12\xf6\x01\n" +
+	"\x1eRevokeQualityAgentGroupBinding\x125.metaxisdata.v1.RevokeQualityAgentGroupBindingRequest\x1a(.metaxisdata.v1.QualityAgentGroupBinding\"s\x8a\xea0\"metaxisdata.dataQuality.agents.get\x98\xea0\x01\x82\xd3\xe4\x93\x02C:\x01*\">/v1/{name=workspaces/*/qualityAgents/*/groupBindings/*}:revokeB6Z4github.com/Ranxy/metaxisdata/backend/generated-go/v1b\x06proto3"
 
 var (
 	file_v1_agent_channel_service_proto_rawDescOnce sync.Once
@@ -1033,65 +1925,102 @@ func file_v1_agent_channel_service_proto_rawDescGZIP() []byte {
 	return file_v1_agent_channel_service_proto_rawDescData
 }
 
-var file_v1_agent_channel_service_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_v1_agent_channel_service_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_v1_agent_channel_service_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
+var file_v1_agent_channel_service_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_v1_agent_channel_service_proto_goTypes = []any{
-	(QualityAgentChannelProvider)(0),          // 0: metaxisdata.v1.QualityAgentChannelProvider
-	(QualityAgentChannelStatus)(0),            // 1: metaxisdata.v1.QualityAgentChannelStatus
-	(*QualityAgentChannel)(nil),               // 2: metaxisdata.v1.QualityAgentChannel
-	(*CreateQualityAgentChannelRequest)(nil),  // 3: metaxisdata.v1.CreateQualityAgentChannelRequest
-	(*ListQualityAgentChannelsRequest)(nil),   // 4: metaxisdata.v1.ListQualityAgentChannelsRequest
-	(*ListQualityAgentChannelsResponse)(nil),  // 5: metaxisdata.v1.ListQualityAgentChannelsResponse
-	(*GetQualityAgentChannelRequest)(nil),     // 6: metaxisdata.v1.GetQualityAgentChannelRequest
-	(*UpdateQualityAgentChannelRequest)(nil),  // 7: metaxisdata.v1.UpdateQualityAgentChannelRequest
-	(*DeleteQualityAgentChannelRequest)(nil),  // 8: metaxisdata.v1.DeleteQualityAgentChannelRequest
-	(*TestQualityAgentChannelRequest)(nil),    // 9: metaxisdata.v1.TestQualityAgentChannelRequest
-	(*BindQualityAgentChannelRequest)(nil),    // 10: metaxisdata.v1.BindQualityAgentChannelRequest
-	(*UnbindQualityAgentChannelRequest)(nil),  // 11: metaxisdata.v1.UnbindQualityAgentChannelRequest
-	(*CreateQualityAgentLinkCodeRequest)(nil), // 12: metaxisdata.v1.CreateQualityAgentLinkCodeRequest
-	(*QualityAgentLinkCode)(nil),              // 13: metaxisdata.v1.QualityAgentLinkCode
-	(*UnlinkQualityAgentIdentityRequest)(nil), // 14: metaxisdata.v1.UnlinkQualityAgentIdentityRequest
-	(*timestamppb.Timestamp)(nil),             // 15: google.protobuf.Timestamp
-	(*fieldmaskpb.FieldMask)(nil),             // 16: google.protobuf.FieldMask
-	(*emptypb.Empty)(nil),                     // 17: google.protobuf.Empty
+	(QualityAgentChannelProvider)(0),               // 0: metaxisdata.v1.QualityAgentChannelProvider
+	(QualityAgentChannelStatus)(0),                 // 1: metaxisdata.v1.QualityAgentChannelStatus
+	(QualityAgentConversationBindingStatus)(0),     // 2: metaxisdata.v1.QualityAgentConversationBindingStatus
+	(QualityAgentConversationPolicy)(0),            // 3: metaxisdata.v1.QualityAgentConversationPolicy
+	(QualityAgentConversationWakePolicy)(0),        // 4: metaxisdata.v1.QualityAgentConversationWakePolicy
+	(QualityAgentConversationStoragePolicy)(0),     // 5: metaxisdata.v1.QualityAgentConversationStoragePolicy
+	(QualityAgentConversationBindingChatType)(0),   // 6: metaxisdata.v1.QualityAgentConversationBindingChatType
+	(*QualityAgentChannel)(nil),                    // 7: metaxisdata.v1.QualityAgentChannel
+	(*CreateQualityAgentChannelRequest)(nil),       // 8: metaxisdata.v1.CreateQualityAgentChannelRequest
+	(*ListQualityAgentChannelsRequest)(nil),        // 9: metaxisdata.v1.ListQualityAgentChannelsRequest
+	(*ListQualityAgentChannelsResponse)(nil),       // 10: metaxisdata.v1.ListQualityAgentChannelsResponse
+	(*GetQualityAgentChannelRequest)(nil),          // 11: metaxisdata.v1.GetQualityAgentChannelRequest
+	(*UpdateQualityAgentChannelRequest)(nil),       // 12: metaxisdata.v1.UpdateQualityAgentChannelRequest
+	(*DeleteQualityAgentChannelRequest)(nil),       // 13: metaxisdata.v1.DeleteQualityAgentChannelRequest
+	(*TestQualityAgentChannelRequest)(nil),         // 14: metaxisdata.v1.TestQualityAgentChannelRequest
+	(*BindQualityAgentChannelRequest)(nil),         // 15: metaxisdata.v1.BindQualityAgentChannelRequest
+	(*UnbindQualityAgentChannelRequest)(nil),       // 16: metaxisdata.v1.UnbindQualityAgentChannelRequest
+	(*CreateQualityAgentLinkCodeRequest)(nil),      // 17: metaxisdata.v1.CreateQualityAgentLinkCodeRequest
+	(*QualityAgentLinkCode)(nil),                   // 18: metaxisdata.v1.QualityAgentLinkCode
+	(*UnlinkQualityAgentIdentityRequest)(nil),      // 19: metaxisdata.v1.UnlinkQualityAgentIdentityRequest
+	(*QualityAgentGroupBinding)(nil),               // 20: metaxisdata.v1.QualityAgentGroupBinding
+	(*ListQualityAgentGroupBindingsRequest)(nil),   // 21: metaxisdata.v1.ListQualityAgentGroupBindingsRequest
+	(*ListQualityAgentGroupBindingsResponse)(nil),  // 22: metaxisdata.v1.ListQualityAgentGroupBindingsResponse
+	(*GetQualityAgentGroupBindingRequest)(nil),     // 23: metaxisdata.v1.GetQualityAgentGroupBindingRequest
+	(*ApproveQualityAgentGroupBindingRequest)(nil), // 24: metaxisdata.v1.ApproveQualityAgentGroupBindingRequest
+	(*UpdateQualityAgentGroupBindingRequest)(nil),  // 25: metaxisdata.v1.UpdateQualityAgentGroupBindingRequest
+	(*SuspendQualityAgentGroupBindingRequest)(nil), // 26: metaxisdata.v1.SuspendQualityAgentGroupBindingRequest
+	(*RevokeQualityAgentGroupBindingRequest)(nil),  // 27: metaxisdata.v1.RevokeQualityAgentGroupBindingRequest
+	(*timestamppb.Timestamp)(nil),                  // 28: google.protobuf.Timestamp
+	(*fieldmaskpb.FieldMask)(nil),                  // 29: google.protobuf.FieldMask
+	(*emptypb.Empty)(nil),                          // 30: google.protobuf.Empty
 }
 var file_v1_agent_channel_service_proto_depIdxs = []int32{
 	0,  // 0: metaxisdata.v1.QualityAgentChannel.provider:type_name -> metaxisdata.v1.QualityAgentChannelProvider
 	1,  // 1: metaxisdata.v1.QualityAgentChannel.status:type_name -> metaxisdata.v1.QualityAgentChannelStatus
-	15, // 2: metaxisdata.v1.QualityAgentChannel.bound_at:type_name -> google.protobuf.Timestamp
-	15, // 3: metaxisdata.v1.QualityAgentChannel.last_event_at:type_name -> google.protobuf.Timestamp
-	15, // 4: metaxisdata.v1.QualityAgentChannel.create_time:type_name -> google.protobuf.Timestamp
-	15, // 5: metaxisdata.v1.QualityAgentChannel.update_time:type_name -> google.protobuf.Timestamp
-	2,  // 6: metaxisdata.v1.CreateQualityAgentChannelRequest.channel:type_name -> metaxisdata.v1.QualityAgentChannel
-	2,  // 7: metaxisdata.v1.ListQualityAgentChannelsResponse.quality_agent_channels:type_name -> metaxisdata.v1.QualityAgentChannel
-	2,  // 8: metaxisdata.v1.UpdateQualityAgentChannelRequest.channel:type_name -> metaxisdata.v1.QualityAgentChannel
-	16, // 9: metaxisdata.v1.UpdateQualityAgentChannelRequest.update_mask:type_name -> google.protobuf.FieldMask
-	15, // 10: metaxisdata.v1.QualityAgentLinkCode.expires_at:type_name -> google.protobuf.Timestamp
-	3,  // 11: metaxisdata.v1.AgentChannelService.CreateQualityAgentChannel:input_type -> metaxisdata.v1.CreateQualityAgentChannelRequest
-	4,  // 12: metaxisdata.v1.AgentChannelService.ListQualityAgentChannels:input_type -> metaxisdata.v1.ListQualityAgentChannelsRequest
-	6,  // 13: metaxisdata.v1.AgentChannelService.GetQualityAgentChannel:input_type -> metaxisdata.v1.GetQualityAgentChannelRequest
-	7,  // 14: metaxisdata.v1.AgentChannelService.UpdateQualityAgentChannel:input_type -> metaxisdata.v1.UpdateQualityAgentChannelRequest
-	8,  // 15: metaxisdata.v1.AgentChannelService.DeleteQualityAgentChannel:input_type -> metaxisdata.v1.DeleteQualityAgentChannelRequest
-	9,  // 16: metaxisdata.v1.AgentChannelService.TestQualityAgentChannel:input_type -> metaxisdata.v1.TestQualityAgentChannelRequest
-	10, // 17: metaxisdata.v1.AgentChannelService.BindQualityAgentChannel:input_type -> metaxisdata.v1.BindQualityAgentChannelRequest
-	11, // 18: metaxisdata.v1.AgentChannelService.UnbindQualityAgentChannel:input_type -> metaxisdata.v1.UnbindQualityAgentChannelRequest
-	12, // 19: metaxisdata.v1.AgentChannelService.CreateQualityAgentLinkCode:input_type -> metaxisdata.v1.CreateQualityAgentLinkCodeRequest
-	14, // 20: metaxisdata.v1.AgentChannelService.UnlinkQualityAgentIdentity:input_type -> metaxisdata.v1.UnlinkQualityAgentIdentityRequest
-	2,  // 21: metaxisdata.v1.AgentChannelService.CreateQualityAgentChannel:output_type -> metaxisdata.v1.QualityAgentChannel
-	5,  // 22: metaxisdata.v1.AgentChannelService.ListQualityAgentChannels:output_type -> metaxisdata.v1.ListQualityAgentChannelsResponse
-	2,  // 23: metaxisdata.v1.AgentChannelService.GetQualityAgentChannel:output_type -> metaxisdata.v1.QualityAgentChannel
-	2,  // 24: metaxisdata.v1.AgentChannelService.UpdateQualityAgentChannel:output_type -> metaxisdata.v1.QualityAgentChannel
-	17, // 25: metaxisdata.v1.AgentChannelService.DeleteQualityAgentChannel:output_type -> google.protobuf.Empty
-	2,  // 26: metaxisdata.v1.AgentChannelService.TestQualityAgentChannel:output_type -> metaxisdata.v1.QualityAgentChannel
-	2,  // 27: metaxisdata.v1.AgentChannelService.BindQualityAgentChannel:output_type -> metaxisdata.v1.QualityAgentChannel
-	2,  // 28: metaxisdata.v1.AgentChannelService.UnbindQualityAgentChannel:output_type -> metaxisdata.v1.QualityAgentChannel
-	13, // 29: metaxisdata.v1.AgentChannelService.CreateQualityAgentLinkCode:output_type -> metaxisdata.v1.QualityAgentLinkCode
-	17, // 30: metaxisdata.v1.AgentChannelService.UnlinkQualityAgentIdentity:output_type -> google.protobuf.Empty
-	21, // [21:31] is the sub-list for method output_type
-	11, // [11:21] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	28, // 2: metaxisdata.v1.QualityAgentChannel.bound_at:type_name -> google.protobuf.Timestamp
+	28, // 3: metaxisdata.v1.QualityAgentChannel.last_event_at:type_name -> google.protobuf.Timestamp
+	28, // 4: metaxisdata.v1.QualityAgentChannel.create_time:type_name -> google.protobuf.Timestamp
+	28, // 5: metaxisdata.v1.QualityAgentChannel.update_time:type_name -> google.protobuf.Timestamp
+	7,  // 6: metaxisdata.v1.CreateQualityAgentChannelRequest.channel:type_name -> metaxisdata.v1.QualityAgentChannel
+	7,  // 7: metaxisdata.v1.ListQualityAgentChannelsResponse.quality_agent_channels:type_name -> metaxisdata.v1.QualityAgentChannel
+	7,  // 8: metaxisdata.v1.UpdateQualityAgentChannelRequest.channel:type_name -> metaxisdata.v1.QualityAgentChannel
+	29, // 9: metaxisdata.v1.UpdateQualityAgentChannelRequest.update_mask:type_name -> google.protobuf.FieldMask
+	28, // 10: metaxisdata.v1.QualityAgentLinkCode.expires_at:type_name -> google.protobuf.Timestamp
+	2,  // 11: metaxisdata.v1.QualityAgentGroupBinding.status:type_name -> metaxisdata.v1.QualityAgentConversationBindingStatus
+	3,  // 12: metaxisdata.v1.QualityAgentGroupBinding.policy:type_name -> metaxisdata.v1.QualityAgentConversationPolicy
+	4,  // 13: metaxisdata.v1.QualityAgentGroupBinding.wake_policy:type_name -> metaxisdata.v1.QualityAgentConversationWakePolicy
+	5,  // 14: metaxisdata.v1.QualityAgentGroupBinding.storage_policy:type_name -> metaxisdata.v1.QualityAgentConversationStoragePolicy
+	28, // 15: metaxisdata.v1.QualityAgentGroupBinding.approved_at:type_name -> google.protobuf.Timestamp
+	28, // 16: metaxisdata.v1.QualityAgentGroupBinding.expires_at:type_name -> google.protobuf.Timestamp
+	28, // 17: metaxisdata.v1.QualityAgentGroupBinding.last_event_at:type_name -> google.protobuf.Timestamp
+	28, // 18: metaxisdata.v1.QualityAgentGroupBinding.create_time:type_name -> google.protobuf.Timestamp
+	28, // 19: metaxisdata.v1.QualityAgentGroupBinding.update_time:type_name -> google.protobuf.Timestamp
+	20, // 20: metaxisdata.v1.ListQualityAgentGroupBindingsResponse.quality_agent_group_bindings:type_name -> metaxisdata.v1.QualityAgentGroupBinding
+	20, // 21: metaxisdata.v1.UpdateQualityAgentGroupBindingRequest.group_binding:type_name -> metaxisdata.v1.QualityAgentGroupBinding
+	29, // 22: metaxisdata.v1.UpdateQualityAgentGroupBindingRequest.update_mask:type_name -> google.protobuf.FieldMask
+	8,  // 23: metaxisdata.v1.AgentChannelService.CreateQualityAgentChannel:input_type -> metaxisdata.v1.CreateQualityAgentChannelRequest
+	9,  // 24: metaxisdata.v1.AgentChannelService.ListQualityAgentChannels:input_type -> metaxisdata.v1.ListQualityAgentChannelsRequest
+	11, // 25: metaxisdata.v1.AgentChannelService.GetQualityAgentChannel:input_type -> metaxisdata.v1.GetQualityAgentChannelRequest
+	12, // 26: metaxisdata.v1.AgentChannelService.UpdateQualityAgentChannel:input_type -> metaxisdata.v1.UpdateQualityAgentChannelRequest
+	13, // 27: metaxisdata.v1.AgentChannelService.DeleteQualityAgentChannel:input_type -> metaxisdata.v1.DeleteQualityAgentChannelRequest
+	14, // 28: metaxisdata.v1.AgentChannelService.TestQualityAgentChannel:input_type -> metaxisdata.v1.TestQualityAgentChannelRequest
+	15, // 29: metaxisdata.v1.AgentChannelService.BindQualityAgentChannel:input_type -> metaxisdata.v1.BindQualityAgentChannelRequest
+	16, // 30: metaxisdata.v1.AgentChannelService.UnbindQualityAgentChannel:input_type -> metaxisdata.v1.UnbindQualityAgentChannelRequest
+	17, // 31: metaxisdata.v1.AgentChannelService.CreateQualityAgentLinkCode:input_type -> metaxisdata.v1.CreateQualityAgentLinkCodeRequest
+	19, // 32: metaxisdata.v1.AgentChannelService.UnlinkQualityAgentIdentity:input_type -> metaxisdata.v1.UnlinkQualityAgentIdentityRequest
+	21, // 33: metaxisdata.v1.AgentChannelService.ListQualityAgentGroupBindings:input_type -> metaxisdata.v1.ListQualityAgentGroupBindingsRequest
+	23, // 34: metaxisdata.v1.AgentChannelService.GetQualityAgentGroupBinding:input_type -> metaxisdata.v1.GetQualityAgentGroupBindingRequest
+	24, // 35: metaxisdata.v1.AgentChannelService.ApproveQualityAgentGroupBinding:input_type -> metaxisdata.v1.ApproveQualityAgentGroupBindingRequest
+	25, // 36: metaxisdata.v1.AgentChannelService.UpdateQualityAgentGroupBinding:input_type -> metaxisdata.v1.UpdateQualityAgentGroupBindingRequest
+	26, // 37: metaxisdata.v1.AgentChannelService.SuspendQualityAgentGroupBinding:input_type -> metaxisdata.v1.SuspendQualityAgentGroupBindingRequest
+	27, // 38: metaxisdata.v1.AgentChannelService.RevokeQualityAgentGroupBinding:input_type -> metaxisdata.v1.RevokeQualityAgentGroupBindingRequest
+	7,  // 39: metaxisdata.v1.AgentChannelService.CreateQualityAgentChannel:output_type -> metaxisdata.v1.QualityAgentChannel
+	10, // 40: metaxisdata.v1.AgentChannelService.ListQualityAgentChannels:output_type -> metaxisdata.v1.ListQualityAgentChannelsResponse
+	7,  // 41: metaxisdata.v1.AgentChannelService.GetQualityAgentChannel:output_type -> metaxisdata.v1.QualityAgentChannel
+	7,  // 42: metaxisdata.v1.AgentChannelService.UpdateQualityAgentChannel:output_type -> metaxisdata.v1.QualityAgentChannel
+	30, // 43: metaxisdata.v1.AgentChannelService.DeleteQualityAgentChannel:output_type -> google.protobuf.Empty
+	7,  // 44: metaxisdata.v1.AgentChannelService.TestQualityAgentChannel:output_type -> metaxisdata.v1.QualityAgentChannel
+	7,  // 45: metaxisdata.v1.AgentChannelService.BindQualityAgentChannel:output_type -> metaxisdata.v1.QualityAgentChannel
+	7,  // 46: metaxisdata.v1.AgentChannelService.UnbindQualityAgentChannel:output_type -> metaxisdata.v1.QualityAgentChannel
+	18, // 47: metaxisdata.v1.AgentChannelService.CreateQualityAgentLinkCode:output_type -> metaxisdata.v1.QualityAgentLinkCode
+	30, // 48: metaxisdata.v1.AgentChannelService.UnlinkQualityAgentIdentity:output_type -> google.protobuf.Empty
+	22, // 49: metaxisdata.v1.AgentChannelService.ListQualityAgentGroupBindings:output_type -> metaxisdata.v1.ListQualityAgentGroupBindingsResponse
+	20, // 50: metaxisdata.v1.AgentChannelService.GetQualityAgentGroupBinding:output_type -> metaxisdata.v1.QualityAgentGroupBinding
+	20, // 51: metaxisdata.v1.AgentChannelService.ApproveQualityAgentGroupBinding:output_type -> metaxisdata.v1.QualityAgentGroupBinding
+	20, // 52: metaxisdata.v1.AgentChannelService.UpdateQualityAgentGroupBinding:output_type -> metaxisdata.v1.QualityAgentGroupBinding
+	20, // 53: metaxisdata.v1.AgentChannelService.SuspendQualityAgentGroupBinding:output_type -> metaxisdata.v1.QualityAgentGroupBinding
+	20, // 54: metaxisdata.v1.AgentChannelService.RevokeQualityAgentGroupBinding:output_type -> metaxisdata.v1.QualityAgentGroupBinding
+	39, // [39:55] is the sub-list for method output_type
+	23, // [23:39] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_v1_agent_channel_service_proto_init() }
@@ -1105,8 +2034,8 @@ func file_v1_agent_channel_service_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_agent_channel_service_proto_rawDesc), len(file_v1_agent_channel_service_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   13,
+			NumEnums:      7,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

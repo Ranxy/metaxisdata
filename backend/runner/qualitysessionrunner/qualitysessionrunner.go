@@ -68,7 +68,22 @@ const (
 	// hour because the case's own evidence only changes when the check runs again, which is the
 	// target's cadence at the fastest.
 	unattendedCaseDelay = time.Hour
+	// collabIdleWake is how long the group lane sleeps when no unread group work is left.
+	collabIdleWake = 60 * time.Second
+	// minSessionGap is the gap between two consecutive group-lane wakes that still
+	// have unread work, so a burst of rooms drains over a few wakes without turning
+	// the three-second tick into a hot loop.
+	minSessionGap = time.Second
+	// collabYieldWake is how long a lane yields to the other one: a group wake
+	// yields to a due owner lane, and an owner wake yields briefly when a group
+	// wake already holds the lane.
+	collabYieldWake = 2 * time.Second
 )
+
+// isCollabSession reports whether a session is the agent's group lane.
+func isCollabSession(session *store.QualityAgentSessionMessage) bool {
+	return session != nil && (session.Role == storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB || session.Kind == 3)
+}
 
 // SessionStore is the slice of *store.Store the runner needs.
 // Waker runs one wake of one session.
@@ -93,8 +108,12 @@ type SessionStore interface {
 	ReleaseQualityAgentSessionLease(ctx context.Context, resourceID string, nextWakeAt *time.Time) (bool, error)
 	SumQualityAgentSessionTokensSince(ctx context.Context, workspaceID string, agentID int64, since time.Time) (int64, error)
 	SumQualityAgentSubagentTokensSince(ctx context.Context, workspaceID string, agentID int64, since time.Time) (int64, error)
+	SumQualityAgentCollabTokensSince(ctx context.Context, workspaceID string, agentID int64, since time.Time) (int64, error)
 	ClearQualityAgentSessionManualResume(ctx context.Context, resourceID string) error
 	CountQualityAgentSessionWakesSince(ctx context.Context, workspaceID string, agentID int64, since time.Time) (int64, error)
+	CountQualityAgentCollabWakesSince(ctx context.Context, workspaceID string, agentID int64, since time.Time) (int64, error)
+	HasQualityAgentUnreadGroupWork(ctx context.Context, agentID int64, includeGuests bool) (bool, error)
+	HasDueQualityAgentLeadSession(ctx context.Context, agentID int64, now time.Time) (bool, error)
 	MaxQualityAgentInputSeqAfter(ctx context.Context, sessionID int64, afterSeq int64) (int64, error)
 	EarliestOpenQualityAgentCaseActionAt(ctx context.Context, agentID int64) (*time.Time, error)
 	DeferQualityAgentCases(ctx context.Context, agentID int64, before, until time.Time) (int64, error)
@@ -127,6 +146,10 @@ type Runner struct {
 	// session of the batch park at once.
 	agentSlotsMu sync.Mutex
 	agentSlots   map[int64]int
+	// agentLanes serializes the owner lane and the group lane of one agent: the
+	// owner goes first, and one agent's lanes never run at the same time.
+	laneMu     sync.Mutex
+	agentLanes map[int64]laneKind
 	// failures counts consecutive failed wakes per session resource. Scheduling a
 	// failure's next look is the runner's policy, not the engine's: the engine only
 	// reports that the wake failed.
@@ -187,6 +210,48 @@ func (r *Runner) releaseAgentSlot(agentID int64) {
 		return
 	}
 	r.agentSlots[agentID]--
+}
+
+// laneKind names which serialized lane of one agent holds its turn: the owner
+// conversation (LEAD) or the group lane (COLLAB).
+type laneKind int
+
+const (
+	laneNone laneKind = iota
+	laneLead
+	laneCollab
+)
+
+// agentLaneHeld reports whether either serialized lane of the agent is busy.
+func (r *Runner) agentLaneHeld(agentID int64) bool {
+	r.laneMu.Lock()
+	defer r.laneMu.Unlock()
+	lane, ok := r.agentLanes[agentID]
+	return ok && lane != laneNone
+}
+
+// acquireAgentLane reserves one of the agent's lanes. It reports false when the
+// other lane, or another wake of the same lane, already holds it.
+func (r *Runner) acquireAgentLane(agentID int64, lane laneKind) bool {
+	r.laneMu.Lock()
+	defer r.laneMu.Unlock()
+	if r.agentLanes == nil {
+		r.agentLanes = map[int64]laneKind{}
+	}
+	if held, ok := r.agentLanes[agentID]; ok && held != laneNone {
+		return false
+	}
+	r.agentLanes[agentID] = lane
+	return true
+}
+
+// releaseAgentLane frees the agent's lane when the wake still owns it.
+func (r *Runner) releaseAgentLane(agentID int64, lane laneKind) {
+	r.laneMu.Lock()
+	defer r.laneMu.Unlock()
+	if r.agentLanes[agentID] == lane {
+		delete(r.agentLanes, agentID)
+	}
 }
 
 // wakeFailure is one session's consecutive failed wakes.
@@ -320,10 +385,29 @@ func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMes
 	// claimed window, including the scope and budget checks.
 	stopHeartbeat := r.startActivityHeartbeat(ctx, session)
 	defer stopHeartbeat()
-	agent, code, reason, next := r.scopeBlocker(ctx, session)
-	if code != "" {
-		r.block(ctx, session, code, reason, next)
-		return
+	isCollab := isCollabSession(session)
+	var agent *store.QualityAgentMessage
+	if isCollab {
+		loaded, loadErr := r.collabAgent(ctx, session)
+		if loadErr != nil {
+			r.block(ctx, session, "internal-error", "the session's agent could not be read",
+				ptrTime(r.now().Add(retryWake)))
+			return
+		}
+		if loaded == nil {
+			// A paused or disabled agent does not park the group lane: the lane has
+			// no target to blame and wakes again once the agent is active.
+			r.releaseSession(ctx, session, ptrTime(r.now().Add(collabIdleWake)))
+			return
+		}
+		agent = loaded
+	} else {
+		blockedAgent, code, reason, next := r.scopeBlocker(ctx, session)
+		if code != "" {
+			r.block(ctx, session, code, reason, next)
+			return
+		}
+		agent = blockedAgent
 	}
 	needsModel, err := r.engine.NeedsModel(ctx, session)
 	if err != nil {
@@ -332,6 +416,12 @@ func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMes
 		return
 	}
 	if !needsModel {
+		if isCollab {
+			// No unread group work: the group lane sleeps on its idle cadence and
+			// never takes a deterministic review.
+			r.releaseSession(ctx, session, ptrTime(r.now().Add(collabIdleWake)))
+			return
+		}
 		if r.reviewInFlight.Add(1) > reviewConcurrency {
 			r.reviewInFlight.Add(-1)
 			if _, err := r.store.ReleaseQualityAgentSessionLease(ctx, session.ResourceID,
@@ -361,6 +451,38 @@ func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMes
 		}
 		return
 	}
+	isLead := session.Role == storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD
+	// The owner lane and the group lane of one agent never run at the same time.
+	// The owner goes first: a group wake yields to a due owner wake or to a lane
+	// the owner already holds, and an owner wake yields briefly when a group wake
+	// holds the lane. Subagent wakes take no lane.
+	if isLead || isCollab {
+		if isCollab {
+			if r.agentLaneHeld(agent.ID) {
+				r.releaseSession(ctx, session, ptrTime(r.now().Add(collabYieldWake)))
+				return
+			}
+			leadDue, dueErr := r.store.HasDueQualityAgentLeadSession(ctx, agent.ID, r.now())
+			if dueErr != nil {
+				r.block(ctx, session, "internal-error", "the owner session's due state could not be read",
+					ptrTime(r.now().Add(retryWake)))
+				return
+			}
+			if leadDue {
+				r.releaseSession(ctx, session, ptrTime(r.now().Add(collabYieldWake)))
+				return
+			}
+		}
+		lane := laneLead
+		if isCollab {
+			lane = laneCollab
+		}
+		if !r.acquireAgentLane(agent.ID, lane) {
+			r.releaseSession(ctx, session, ptrTime(r.now().Add(collabYieldWake)))
+			return
+		}
+		defer r.releaseAgentLane(agent.ID, lane)
+	}
 	concurrencyLimit := agent.MaxConcurrentSessions
 	if concurrencyLimit <= 0 {
 		concurrencyLimit = dataquality.DefaultAgentRunnerMaxConcurrentSessions
@@ -368,9 +490,10 @@ func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMes
 	if concurrencyLimit < 1 {
 		concurrencyLimit = 1
 	}
-	// The lead is the coordinator: it gets one slot beyond the subagent budget so a
-	// burst of subagent wakes cannot make the owner's question wait.
-	if session.Role == storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD {
+	// The lead and the group lane each get one slot beyond the subagent budget so
+	// a burst of subagent wakes cannot make the owner's question or a group room
+	// wait; the lane serialization keeps the two from running together.
+	if isLead || isCollab {
 		concurrencyLimit++
 	}
 	if !r.acquireAgentSlot(agent.ID, int(concurrencyLimit)) {
@@ -386,7 +509,6 @@ func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMes
 	if tokenLimit <= 0 {
 		tokenLimit = dataquality.DefaultAgentRunnerTokensPerHour
 	}
-	isLead := session.Role == storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD
 	// A person pressed "resume". The budgets still describe the hour, but the decision to run now is
 	// theirs, so the marker is spent here and the wake proceeds. It is cleared immediately: one wake,
 	// not a standing exemption.
@@ -396,34 +518,66 @@ func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMes
 			slog.Warn("failed to clear a manual resume", slog.String("session", session.ResourceID), log.WithError(clearErr))
 		}
 	}
-	// A person's question and the lead's coordination are the reserve: subagents may
-	// spend at most four fifths of the hourly token budget, so the lead always has a
-	// fifth left to answer the owner. The lead itself is not blocked by that reserve.
-	spent, err := r.store.SumQualityAgentSubagentTokensSince(ctx, session.WorkspaceID, session.AgentID, r.now().Add(-time.Hour))
-	if err != nil {
-		r.block(ctx, session, "internal-error", "the agent token spend could not be read",
-			ptrTime(r.now().Add(retryWake)))
-		return
-	}
-	if !isLead && spent >= tokenLimit*4/5 && !manual {
-		nextWindow := r.now().Truncate(time.Hour).Add(time.Hour)
-		r.block(ctx, session, "token-budget", "the hourly token budget reserved for the lead is spent", &nextWindow)
-		return
-	}
 	wakeLimit := int64(agent.WakesPerHour)
 	if wakeLimit <= 0 {
 		wakeLimit = int64(dataquality.DefaultAgentRunnerWakesPerHour)
 	}
-	wakes, err := r.store.CountQualityAgentSessionWakesSince(ctx, session.WorkspaceID, session.AgentID, r.now().Add(-time.Hour))
-	if err != nil {
-		r.block(ctx, session, "internal-error", "the agent wake count could not be read",
-			ptrTime(r.now().Add(retryWake)))
-		return
-	}
-	if !isLead && wakes >= wakeLimit && !manual {
-		nextWindow := r.now().Truncate(time.Hour).Add(time.Hour)
-		r.block(ctx, session, "wake-budget", "the hourly agent wake budget is spent", &nextWindow)
-		return
+	if isCollab {
+		// The group lane has its own hourly share: at most half the agent's token
+		// budget and the wake budget, counted on the group lane alone. Neither the
+		// subagent four-fifths reserve nor the owner's spend blocks it.
+		spent, spentErr := r.store.SumQualityAgentCollabTokensSince(ctx, session.WorkspaceID, session.AgentID, r.now().Add(-time.Hour))
+		if spentErr != nil {
+			r.block(ctx, session, "internal-error", "the group lane token spend could not be read",
+				ptrTime(r.now().Add(retryWake)))
+			return
+		}
+		collabTokenLimit := tokenLimit / 2
+		if collabTokenLimit < 1 {
+			collabTokenLimit = 1
+		}
+		if spent >= collabTokenLimit && !manual {
+			nextWindow := r.now().Truncate(time.Hour).Add(time.Hour)
+			r.block(ctx, session, "token-budget", "the group lane's hourly token share is spent", &nextWindow)
+			return
+		}
+		wakes, wakesErr := r.store.CountQualityAgentCollabWakesSince(ctx, session.WorkspaceID, session.AgentID, r.now().Add(-time.Hour))
+		if wakesErr != nil {
+			r.block(ctx, session, "internal-error", "the group lane wake count could not be read",
+				ptrTime(r.now().Add(retryWake)))
+			return
+		}
+		if wakes >= wakeLimit && !manual {
+			nextWindow := r.now().Truncate(time.Hour).Add(time.Hour)
+			r.block(ctx, session, "wake-budget", "the group lane's hourly wake budget is spent", &nextWindow)
+			return
+		}
+	} else {
+		// A person's question and the lead's coordination are the reserve: subagents may
+		// spend at most four fifths of the hourly token budget, so the lead always has a
+		// fifth left to answer the owner. The lead itself is not blocked by that reserve.
+		spent, spentErr := r.store.SumQualityAgentSubagentTokensSince(ctx, session.WorkspaceID, session.AgentID, r.now().Add(-time.Hour))
+		if spentErr != nil {
+			r.block(ctx, session, "internal-error", "the agent token spend could not be read",
+				ptrTime(r.now().Add(retryWake)))
+			return
+		}
+		if !isLead && spent >= tokenLimit*4/5 && !manual {
+			nextWindow := r.now().Truncate(time.Hour).Add(time.Hour)
+			r.block(ctx, session, "token-budget", "the hourly token budget reserved for the lead is spent", &nextWindow)
+			return
+		}
+		wakes, wakesErr := r.store.CountQualityAgentSessionWakesSince(ctx, session.WorkspaceID, session.AgentID, r.now().Add(-time.Hour))
+		if wakesErr != nil {
+			r.block(ctx, session, "internal-error", "the agent wake count could not be read",
+				ptrTime(r.now().Add(retryWake)))
+			return
+		}
+		if !isLead && wakes >= wakeLimit && !manual {
+			nextWindow := r.now().Truncate(time.Hour).Add(time.Hour)
+			r.block(ctx, session, "wake-budget", "the hourly agent wake budget is spent", &nextWindow)
+			return
+		}
 	}
 
 	wakeCtx, cancel := context.WithTimeout(ctx, wakeDeadline)
@@ -488,7 +642,8 @@ func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMes
 		// genuinely new work and must not wait out the backoff the failure earned. The
 		// read is anchored on the instruction's seq, not on the watermark the engine left
 		// unchanged, so the request the wake failed to answer is still not mistaken for it.
-		if outcome.WakeSeq > 0 {
+		// The group lane has no input rows: its unread rooms are the queue.
+		if outcome.WakeSeq > 0 && !isCollab {
 			if pendingSeq, seqErr := r.store.MaxQualityAgentInputSeqAfter(ctx, session.ID, outcome.WakeSeq); seqErr != nil {
 				slog.Warn("failed to read the inputs that arrived during a failed wake",
 					slog.String("session", session.ResourceID), log.WithError(seqErr))
@@ -508,7 +663,7 @@ func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMes
 		return
 	}
 	r.clearWakeFailure(session.ResourceID)
-	if outcome.TriageComplete {
+	if outcome.TriageComplete && !isCollab {
 		// The triage analysis is done: park the queue row until its review. The session
 		// stays as the target's conversation and wakes again only when something new
 		// happens (a failure event, a person, or the review).
@@ -524,12 +679,28 @@ func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMes
 		} else if !parked {
 			slog.Warn("the quality agent session changed before it could be parked",
 				slog.String("session", session.ResourceID))
-		} else if r.blocked != nil && attentionWorthy(outcome.BlockedCode) {
+		} else if r.blocked != nil && attentionWorthy(outcome.BlockedCode) && !isCollab {
 			r.blocked(ctx, session, outcome.BlockedCode, outcome.BlockedReason)
 		}
 		return
 	}
-	next = r.idleWake()
+	if isCollab {
+		// The group lane's next look comes from its own unread work: a wake that left
+		// relevant messages behind runs again after the minimum gap, and a caught-up
+		// lane sleeps on the group idle cadence. A skip that asked for a longer retry
+		// (no model configured) keeps that retry, so it cannot turn into a one-second
+		// loop over unread messages the lane still cannot answer.
+		nextWake := outcome.NextWakeAt
+		if nextWake == nil {
+			nextWake = r.collabNextWake(ctx, session, settings)
+		}
+		if _, err := r.store.ReleaseQualityAgentSessionLease(ctx, session.ResourceID, nextWake); err != nil {
+			slog.Error("failed to release a quality agent group lane lease",
+				slog.String("session", session.ResourceID), log.WithError(err))
+		}
+		return
+	}
+	next := r.idleWake()
 	if outcome.NextWakeAt != nil {
 		next = outcome.NextWakeAt
 	}
@@ -642,11 +813,54 @@ func (r *Runner) escalateRestartLimits(ctx context.Context) {
 		return
 	}
 	for _, session := range sessions {
+		// The group lane has no lead to report to; a restart-limit park on it stays
+		// a local state a person can inspect.
+		if isCollabSession(session) {
+			continue
+		}
 		agent, err := r.store.GetQualityAgentByID(ctx, session.AgentID)
 		if err != nil || agent == nil || agent.State != store.QualityAgentStateActive {
 			continue
 		}
 		r.blocked(ctx, session, "restart-limit", session.BlockedReason)
+	}
+}
+
+// collabAgent loads the agent the group lane runs for. A paused, disabled or
+// missing agent returns nil without an error: the group lane releases its lease
+// and looks again later instead of parking for a person.
+func (r *Runner) collabAgent(ctx context.Context, session *store.QualityAgentSessionMessage) (*store.QualityAgentMessage, error) {
+	agent, err := r.store.GetQualityAgentByID(ctx, session.AgentID)
+	if err != nil {
+		return nil, err
+	}
+	if agent == nil || agent.State != store.QualityAgentStateActive {
+		return nil, nil
+	}
+	return agent, nil
+}
+
+// collabNextWake schedules the group lane's next look: the fast gap while
+// relevant unread work remains, or the group idle cadence once it is caught up.
+func (r *Runner) collabNextWake(ctx context.Context, session *store.QualityAgentSessionMessage, settings dataquality.Settings) *time.Time {
+	hasWork, err := r.store.HasQualityAgentUnreadGroupWork(ctx, session.AgentID, settings.FeishuGuestReadOnly)
+	if err != nil {
+		slog.Warn("failed to read the group lane's unread work",
+			slog.String("session", session.ResourceID), log.WithError(err))
+		return ptrTime(r.now().Add(collabIdleWake))
+	}
+	if hasWork {
+		return ptrTime(r.now().Add(minSessionGap))
+	}
+	return ptrTime(r.now().Add(collabIdleWake))
+}
+
+// releaseSession hands a claimed session back to the queue for a later look
+// without parking it.
+func (r *Runner) releaseSession(ctx context.Context, session *store.QualityAgentSessionMessage, nextWake *time.Time) {
+	if _, err := r.store.ReleaseQualityAgentSessionLease(ctx, session.ResourceID, nextWake); err != nil {
+		slog.Error("failed to release a quality agent session lease",
+			slog.String("session", session.ResourceID), log.WithError(err))
 	}
 }
 
@@ -692,7 +906,7 @@ func (r *Runner) block(ctx context.Context, session *store.QualityAgentSessionMe
 	} else if !parked {
 		slog.Warn("the quality agent session changed before it could be parked",
 			slog.String("session", session.ResourceID))
-	} else if r.blocked != nil && attentionWorthy(code) {
+	} else if r.blocked != nil && attentionWorthy(code) && !isCollabSession(session) {
 		r.blocked(ctx, session, code, reason)
 	}
 }

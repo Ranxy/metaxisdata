@@ -136,9 +136,11 @@ func configureGrpcRouters(
 		onDataQualityService(dataQualityService)
 	}
 	agentChannelService := apiv1.NewAgentChannelService(stores, iamManager)
+	agentChannelService.SetMetrics(m)
 	agentChannelService.SetTesterFactory(func(appID, appSecret string) apiv1.AgentChannelTester {
 		return agentim.NewFeishuTester(appID, appSecret)
 	})
+	qualityAgentImService := apiv1.NewQualityAgentImService(stores, iamManager)
 	if sessionEngine != nil {
 		sessionEngine.SetAdoption(dataQualityService.AdoptQualitySuggestions)
 		sessionEngine.SetOwnerAdoption(dataQualityService.AdoptQualitySuggestionsForOwner)
@@ -302,6 +304,8 @@ func configureGrpcRouters(
 	connectHandlers[dataQualityPath] = dataQualityHandler
 	agentChannelPath, agentChannelHandler := v1connect.NewAgentChannelServiceHandler(agentChannelService, handlerOpts)
 	connectHandlers[agentChannelPath] = agentChannelHandler
+	qualityAgentImPath, qualityAgentImHandler := v1connect.NewQualityAgentImServiceHandler(qualityAgentImService, handlerOpts)
+	connectHandlers[qualityAgentImPath] = qualityAgentImHandler
 	llmPath, llmHandler := v1connect.NewLLMServiceHandler(llmService, handlerOpts)
 	connectHandlers[llmPath] = llmHandler
 	explainSQLPath, explainSQLHandler := v1connect.NewExplainSQLServiceHandler(explainSQLService, handlerOpts)
@@ -347,6 +351,7 @@ func configureGrpcRouters(
 		v1connect.ConnectedAppServiceName,
 		v1connect.DataQualityServiceName,
 		v1connect.AgentChannelServiceName,
+		v1connect.QualityAgentImServiceName,
 		v1connect.ReportServiceName,
 	)
 	reflectPath, reflectHandler := grpcreflect.NewHandlerV1(reflector, connect.WithReadMaxBytes(maxConnectRequestBytes))
@@ -432,6 +437,9 @@ func configureGrpcRouters(
 		return err
 	}
 	if err := v1pb.RegisterAgentChannelServiceHandler(ctx, mux, grpcConn); err != nil {
+		return err
+	}
+	if err := v1pb.RegisterQualityAgentImServiceHandler(ctx, mux, grpcConn); err != nil {
 		return err
 	}
 

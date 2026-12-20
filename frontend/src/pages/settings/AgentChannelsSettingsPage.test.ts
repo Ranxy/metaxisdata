@@ -189,4 +189,41 @@ describe("AgentChannelsSettingsPage", () => {
       "status",
     ]);
   });
+
+  it("shows the server defaults and saves the retention days", async () => {
+    const wrapper = await mountPage();
+    expect(wrapper.text()).toContain("0 uses the server default (90 days).");
+    expect(wrapper.text()).toContain("0 uses the server default (30 days).");
+
+    await wrapper.get("#agent-room-retention").setValue("120");
+    await wrapper.get("#agent-event-retention").setValue("45");
+    await wrapper.get("#agent-outbound-retention").setValue("60");
+    const save = wrapper
+      .findAll("button")
+      .find((button) => button.text().trim() === "Save retention");
+    await save?.trigger("click");
+    await flushPromises();
+
+    expect(mocks.updateDataQualitySetting).toHaveBeenCalledTimes(1);
+    const updated = mocks.updateDataQualitySetting.mock.calls[0]?.[0];
+    expect(updated.qualityAgentRoomRetentionDays).toBe(120);
+    expect(updated.qualityAgentEventRetentionDays).toBe(45);
+    expect(updated.qualityAgentOutboundRetentionDays).toBe(60);
+    expect(updated.qualityAgentImEnabled).toBe(false);
+  });
+
+  it("refuses a retention value outside the accepted range", async () => {
+    const wrapper = await mountPage();
+    await wrapper.get("#agent-room-retention").setValue("5000");
+    const save = wrapper
+      .findAll("button")
+      .find((button) => button.text().trim() === "Save retention");
+    await save?.trigger("click");
+    await flushPromises();
+
+    expect(mocks.updateDataQualitySetting).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain(
+      "Enter a whole number of days between 0 and 3650."
+    );
+  });
 });

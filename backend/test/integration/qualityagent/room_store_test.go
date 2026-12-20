@@ -142,16 +142,15 @@ func TestQualityAgentRoomStorePersistsMessagesCursorsAndThreads(t *testing.T) {
 	require.Equal(t, int64(3), unread[0].ProcessedVersion)
 	require.Equal(t, int32(1), unread[0].NewMessageCount)
 
-	// A COLLAB session must point at a group room of the same agent.
+	// A COLLAB session is agent-wide and carries no single room.
 	collab, err := testEnv.Store.CreateQualityAgentSession(ctx, &store.CreateQualityAgentSessionInput{
-		WorkspaceID:    agent.env.workspaceID,
-		AgentID:        agent.agent.ID,
-		Role:           storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB,
-		ConversationID: group.ID,
-		Mode:           storepb.QualityAgentSessionMode_QUALITY_AGENT_SESSION_MODE_MONITOR,
+		WorkspaceID: agent.env.workspaceID,
+		AgentID:     agent.agent.ID,
+		Role:        storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB,
+		Mode:        storepb.QualityAgentSessionMode_QUALITY_AGENT_SESSION_MODE_MONITOR,
 	})
 	require.NoError(t, err)
 	require.Equal(t, storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB, collab.Role)
 	require.Equal(t, int16(3), collab.Kind)
-	require.Equal(t, group.ID, collab.ConversationID)
+	require.Zero(t, collab.ConversationID)
 }

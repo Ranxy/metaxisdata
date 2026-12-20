@@ -70,6 +70,43 @@ func (s *Store) CountQualityAgentSessionWakesSince(ctx context.Context, workspac
 	return total, nil
 }
 
+// SumQualityAgentCollabTokensSince is the group lane's own token share. It is
+// counted independently of subagents so neither lane can starve the other, and
+// the lead keeps its reserve either way.
+func (s *Store) SumQualityAgentCollabTokensSince(ctx context.Context, workspaceID string, agentID int64, since time.Time) (int64, error) {
+	var total int64
+	if err := s.GetDB().QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(m.tokens), 0)
+		FROM quality_agent_message m
+		JOIN quality_agent_session s ON s.id = m.session_id
+		WHERE m.workspace_id = $1 AND s.agent_id = $2 AND m.created_at > $3
+			AND s.role = $4`,
+		workspaceID, agentID, since,
+		int16(storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB)).Scan(&total); err != nil {
+		return 0, errors.Wrap(err, "failed to sum the collab tokens")
+	}
+	return total, nil
+}
+
+// CountQualityAgentCollabWakesSince counts the group lane's wakes since an
+// instant. It is separate from the subagent wake budget so a group burst cannot
+// starve target work.
+func (s *Store) CountQualityAgentCollabWakesSince(ctx context.Context, workspaceID string, agentID int64, since time.Time) (int64, error) {
+	var total int64
+	if err := s.GetDB().QueryRowContext(ctx, `
+		SELECT COUNT(*)
+		FROM quality_agent_message m
+		JOIN quality_agent_session s ON s.id = m.session_id
+		WHERE m.workspace_id = $1 AND s.agent_id = $2 AND m.created_at > $3
+			AND s.role = $4
+			AND m.origin = $5`, workspaceID, agentID, since,
+		int16(storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB),
+		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_WAKE)).Scan(&total); err != nil {
+		return 0, errors.Wrap(err, "failed to count the collab wakes")
+	}
+	return total, nil
+}
+
 // countRunningQualityAgentSubagentsQuery is the background digest on the agent home: a
 // target session with a live lease is doing work, and the lead is not.
 // The role is a literal so the partial index on the leased target set can be used;

@@ -27,6 +27,7 @@
 /** The product views of one agent, in the order the strip renders them. */
 export type QualityAgentTab =
   | "conversation"
+  | "conversations"
   | "channels"
   | "sessions"
   | "usage"
@@ -42,6 +43,7 @@ import { useDebugMode } from "@/composables/useDebugMode";
 import { useAuthStore } from "@/store/modules/auth";
 import {
   qualityAgentChannelsRoute,
+  qualityAgentConversationsRoute,
   qualityAgentDebugRoute,
   qualityAgentDraftsRoute,
   qualityAgentRoute,
@@ -49,8 +51,9 @@ import {
   qualityAgentUsageRoute,
 } from "@/utils/qualityAgent";
 
-/** The product views of one agent: the owner conversation, the fixed subagents,
- * their token usage and the drafts those subagents proposed. Every agent page
+/** The product views of one agent: the owner conversation, the room history,
+ * the external channels, the fixed subagents, their token usage and the drafts
+ * those subagents proposed. Every agent page
  * carries the switch, so moving between them never depends on a page-level back
  * button. The debug view joins them only for an administrator while the runtime
  * debug switch is on: it is a developer surface, not a product tab. */
@@ -78,6 +81,11 @@ const tabs = computed(() => {
       value: "conversation" as const,
       label: t("qualityAgent.tabConversation"),
       to: qualityAgentRoute(props.agentName),
+    },
+    {
+      value: "conversations" as const,
+      label: t("qualityAgent.tabConversations"),
+      to: qualityAgentConversationsRoute(props.agentName),
     },
     {
       value: "channels" as const,

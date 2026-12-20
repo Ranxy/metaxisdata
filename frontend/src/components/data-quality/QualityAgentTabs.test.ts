@@ -27,7 +27,9 @@ function signIn(permissions: string[]) {
   });
 }
 
-async function mountTabs(active: "conversation" | "debug" = "conversation") {
+async function mountTabs(
+  active: "conversation" | "conversations" | "debug" = "conversation"
+) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -39,6 +41,16 @@ async function mountTabs(active: "conversation" | "debug" = "conversation") {
       {
         path: "/data-quality/agents/:workspace/:agentId",
         name: "QualityAgent",
+        component: Dummy,
+      },
+      {
+        path: "/data-quality/agents/:workspace/:agentId/conversations",
+        name: "QualityAgentConversations",
+        component: Dummy,
+      },
+      {
+        path: "/data-quality/agents/:workspace/:agentId/conversations/:conversationId",
+        name: "QualityAgentConversation",
         component: Dummy,
       },
       {
@@ -86,6 +98,20 @@ beforeEach(() => {
 });
 
 describe("QualityAgentTabs", () => {
+  it("links the Conversations tab to the room list", async () => {
+    signIn([]);
+    const wrapper = await mountTabs("conversations");
+
+    const conversations = wrapper
+      .findAll("a")
+      .find((link) => link.text() === "Conversations");
+    expect(conversations).toBeDefined();
+    expect(conversations?.attributes("href")).toBe(
+      "/data-quality/agents/ws-1/agent-1/conversations"
+    );
+    expect(conversations?.attributes("aria-current")).toBe("page");
+  });
+
   it("hides the debug tab without the settings read permission and sends no request", async () => {
     signIn([]);
     mocks.getDebugConfig.mockResolvedValue({ enabled: true });

@@ -61,6 +61,7 @@ import QualityAgentTabs from "./QualityAgentTabs.vue";
 
 const VIEW_LABEL_KEY: Record<QualityAgentTab, string> = {
   conversation: "qualityAgent.tabConversation",
+  conversations: "qualityAgent.tabConversations",
   channels: "qualityAgent.tabChannels",
   sessions: "qualityAgent.tabSessions",
   usage: "qualityAgent.tabUsage",

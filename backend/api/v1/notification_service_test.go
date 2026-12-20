@@ -174,6 +174,37 @@ func TestConvertToV1NotificationMapsAQualityAgentAskDetail(t *testing.T) {
 	require.Equal(t, []string{"Keep it", "Pause it"}, detail.GetOptions())
 }
 
+func TestConvertToV1NotificationMapsAQualityAgentGroupBindingDetail(t *testing.T) {
+	t.Parallel()
+
+	converted := convertToV1Notification(&storepb.Notification{
+		Id:       12,
+		Parent:   "workspaces/ws",
+		Type:     storepb.NotificationType_NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING,
+		Severity: storepb.NotificationSeverity_NOTIFICATION_SEVERITY_INFO,
+		Detail: &storepb.Notification_QualityAgentGroupBinding{QualityAgentGroupBinding: &storepb.QualityAgentGroupBindingDetail{
+			Agent:        "workspaces/ws/qualityAgents/a1",
+			AgentName:    "Agent A",
+			GroupBinding: "workspaces/ws/qualityAgents/a1/groupBindings/gb1",
+			ChatTitle:    "Data team",
+			State:        "pending",
+			Reason:       "awaiting_approval",
+		}},
+	}, "ws")
+
+	require.Equal(t, "workspaces/ws/notifications/12", converted.GetName())
+	require.Equal(t, v1pb.NotificationType_NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING, converted.GetType())
+	require.Equal(t, v1pb.NotificationSeverity_NOTIFICATION_SEVERITY_INFO, converted.GetSeverity())
+	detail := converted.GetQualityAgentGroupBinding()
+	require.NotNil(t, detail)
+	require.Equal(t, "workspaces/ws/qualityAgents/a1", detail.GetAgent())
+	require.Equal(t, "Agent A", detail.GetAgentName())
+	require.Equal(t, "workspaces/ws/qualityAgents/a1/groupBindings/gb1", detail.GetGroupBinding())
+	require.Equal(t, "Data team", detail.GetChatTitle())
+	require.Equal(t, "pending", detail.GetState())
+	require.Equal(t, "awaiting_approval", detail.GetReason())
+}
+
 func TestConvertToV1NotificationWithoutAKnownDetail(t *testing.T) {
 	t.Parallel()
 

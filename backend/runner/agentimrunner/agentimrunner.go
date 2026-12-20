@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"log/slog"
 	"sync"
 	"time"
@@ -35,6 +36,16 @@ const (
 	// connectionRetryDelay prevents a broken credential from reconnecting in a
 	// tight loop.
 	connectionRetryDelay = 30 * time.Second
+	// defaultReconcileInterval bounds how stale a group binding can get before
+	// the periodic GET /im/v1/chats pass corrects it.
+	defaultReconcileInterval = 10 * time.Minute
+	// defaultCleanupInterval is how often terminal channel rows past their
+	// retention cutoff are deleted.
+	defaultCleanupInterval = time.Hour
+	// cleanupBatch bounds one retention delete; a pass loops while a table keeps
+	// returning full batches, up to cleanupMaxBatches.
+	cleanupBatch      = 1000
+	cleanupMaxBatches = 10
 )
 
 // Runner drives the channel bridge. It is the only owner of the long
@@ -43,10 +54,18 @@ type Runner struct {
 	store        *store.Store
 	bridge       *agentim.Bridge
 	outbox       *agentim.OutboxWorker
+	reconciler   *agentim.Reconciler
 	metrics      *metrics.Metrics
 	loadSettings func(ctx context.Context) (dataquality.Settings, error)
 	now          func() time.Time
 	tick         time.Duration
+
+	reconcileInterval time.Duration
+	cleanupInterval   time.Duration
+	lastReconcile     time.Time
+	lastCleanup       time.Time
+	groupFactory      agentim.GroupClientFactory
+	groupClients      map[int64]cachedGroupClient
 
 	mu          sync.Mutex
 	connections map[int64]*longConnection
@@ -61,21 +80,34 @@ type longConnection struct {
 	updatedAt time.Time
 }
 
+type cachedGroupClient struct {
+	appID     string
+	updatedAt time.Time
+	client    agentim.GroupAPI
+}
+
 // NewRunner builds the channel runner over the store and the owner-lane
 // handler.
 func NewRunner(stores *store.Store, handler agentim.OwnerChannelHandler) *Runner {
 	return &Runner{
-		store:  stores,
-		bridge: agentim.NewBridge(stores, handler),
-		outbox: agentim.NewOutboxWorker(stores),
+		store:      stores,
+		bridge:     agentim.NewBridge(stores, handler),
+		outbox:     agentim.NewOutboxWorker(stores),
+		reconciler: agentim.NewReconciler(stores),
 		loadSettings: func(ctx context.Context) (dataquality.Settings, error) {
 			return dataquality.LoadSettings(ctx, stores)
 		},
-		now:         func() time.Time { return time.Now().UTC() },
-		tick:        tickInterval,
-		connections: map[int64]*longConnection{},
-		retryAfter:  map[int64]time.Time{},
-		notify:      make(chan struct{}, 1),
+		now:               func() time.Time { return time.Now().UTC() },
+		tick:              tickInterval,
+		reconcileInterval: defaultReconcileInterval,
+		cleanupInterval:   defaultCleanupInterval,
+		groupFactory: func(appID, appSecret string) agentim.GroupAPI {
+			return feishu.NewClient(feishu.Config{AppID: appID, AppSecret: appSecret})
+		},
+		groupClients: map[int64]cachedGroupClient{},
+		connections:  map[int64]*longConnection{},
+		retryAfter:   map[int64]time.Time{},
+		notify:       make(chan struct{}, 1),
 	}
 }
 
@@ -84,11 +116,50 @@ func (r *Runner) SetOutboxClientFactory(factory agentim.OutboundClientFactory) {
 	r.outbox.SetClientFactory(factory)
 }
 
+// SetChannelClientFactory replaces the chat-metadata client factory, for tests
+// and alternate transports. The per-channel cache is dropped so the next pass
+// builds clients with the new factory.
+func (r *Runner) SetChannelClientFactory(factory agentim.GroupClientFactory) {
+	if factory == nil {
+		return
+	}
+	r.groupFactory = factory
+	r.groupClients = map[int64]cachedGroupClient{}
+}
+
+// SetReconcileInterval overrides how often bindings are reconciled against
+// Feishu. Zero disables periodic reconciliation; tests use a short interval.
+func (r *Runner) SetReconcileInterval(interval time.Duration) {
+	r.reconcileInterval = interval
+}
+
+// SetCleanupInterval overrides how often retention cleanup runs. Zero disables
+// cleanup.
+func (r *Runner) SetCleanupInterval(interval time.Duration) {
+	r.cleanupInterval = interval
+}
+
+// SetSendInterval overrides the per-chat outbound send spacing. Zero disables
+// it, which tests want.
+func (r *Runner) SetSendInterval(interval time.Duration) {
+	r.outbox.SetSendInterval(interval)
+}
+
+// SetGroupBindingNotifier wires the owner notifications for group-binding
+// lifecycle changes to both the live bridge and the reconciler. Nil disables
+// notifications.
+func (r *Runner) SetGroupBindingNotifier(notifier agentim.GroupBindingNotifier) {
+	r.bridge.SetGroupBindingNotifier(notifier)
+	r.reconciler.SetGroupBindingNotifier(notifier)
+}
+
 // SetMetrics wires the channel event and outbound delivery counters. Nil
 // disables instrumentation.
 func (r *Runner) SetMetrics(m *metrics.Metrics) {
 	r.metrics = m
+	r.bridge.SetMetrics(m)
 	r.outbox.SetMetrics(m)
+	r.reconciler.SetMetrics(m)
 }
 
 // Name identifies the runner in logs.
@@ -132,6 +203,73 @@ func (r *Runner) runOnce(ctx context.Context) {
 	if err := r.outbox.Process(ctx); err != nil {
 		slog.Warn("failed to process the agent outbound queue", log.WithError(err))
 	}
+	r.reconcileBindings(ctx, channels)
+	r.runRetentionCleanup(ctx, settings)
+}
+
+// reconcileBindings runs the periodic group reconciler when its interval
+// elapsed. A failed pass is logged and retried on the next interval; a failed
+// listing never revokes a binding.
+func (r *Runner) reconcileBindings(ctx context.Context, channels []*store.QualityAgentChannelMessage) {
+	now := r.now()
+	if !intervalDue(r.lastReconcile, now, r.reconcileInterval) {
+		return
+	}
+	r.lastReconcile = now
+	if err := r.reconciler.Reconcile(ctx, channels, r.groupClientFor); err != nil {
+		slog.Warn("failed to reconcile group bindings", log.WithError(err))
+	}
+}
+
+// runRetentionCleanup deletes terminal channel rows past their retention cutoff
+// when the cleanup interval elapsed. Unread work and pending outbound rows are
+// never removed by the store queries.
+func (r *Runner) runRetentionCleanup(ctx context.Context, settings dataquality.Settings) {
+	now := r.now()
+	if !intervalDue(r.lastCleanup, now, r.cleanupInterval) {
+		return
+	}
+	r.lastCleanup = now
+	roomBefore, eventBefore, outboundBefore := settings.QualityAgentRetentionCutoffs(now)
+	workspaceID, err := r.store.GetWorkspaceID(ctx)
+	if err != nil {
+		slog.Warn("failed to resolve the workspace for retention cleanup", log.WithError(err))
+		return
+	}
+	drainCleanup(func() (int64, error) {
+		return r.store.DeleteQualityAgentRoomMessagesBefore(ctx, workspaceID, roomBefore, cleanupBatch)
+	}, "room messages")
+	drainCleanup(func() (int64, error) {
+		return r.store.DeleteQualityAgentChannelEventsBefore(ctx, eventBefore, cleanupBatch)
+	}, "channel events")
+	drainCleanup(func() (int64, error) {
+		return r.store.DeleteQualityAgentOutboundMessagesBefore(ctx, outboundBefore, cleanupBatch)
+	}, "outbound messages")
+}
+
+// intervalDue reports whether a periodic task whose last run was last is due at
+// now. A zero interval disables the task; a zero last run means it never ran.
+func intervalDue(last, now time.Time, interval time.Duration) bool {
+	if interval <= 0 {
+		return false
+	}
+	return last.IsZero() || now.Sub(last) >= interval
+}
+
+// drainCleanup runs one cleanup query until it deletes a partial batch or hits
+// cleanupMaxBatches, so one pass drains a backlog without holding long locks.
+func drainCleanup(deleteBatch func() (int64, error), label string) {
+	for range cleanupMaxBatches {
+		deleted, err := deleteBatch()
+		if err != nil {
+			slog.Warn("failed to delete expired channel rows",
+				slog.String("table", label), log.WithError(err))
+			return
+		}
+		if deleted < cleanupBatch {
+			return
+		}
+	}
 }
 
 func (r *Runner) listChannels(ctx context.Context) ([]*store.QualityAgentChannelMessage, error) {
@@ -140,6 +278,41 @@ func (r *Runner) listChannels(ctx context.Context) ([]*store.QualityAgentChannel
 		return nil, err
 	}
 	return r.store.ListQualityAgentChannels(ctx, workspaceID)
+}
+
+// groupClientFor returns the chat-metadata client for one channel, reusing the
+// cached client until the channel's app id or credential row changes.
+func (r *Runner) groupClientFor(ctx context.Context, channel *store.QualityAgentChannelMessage) (agentim.GroupAPI, error) {
+	if channel == nil || channel.ID <= 0 {
+		return nil, errors.New("agentim: a channel is required to build a chat client")
+	}
+	if client, ok := lookupCachedGroupClient(r.groupClients, channel); ok {
+		return client, nil
+	}
+	secret, err := r.store.GetQualityAgentChannelSecret(ctx, channel.ID)
+	if err != nil {
+		return nil, err
+	}
+	client := r.groupFactory(channel.AppID, secret)
+	r.groupClients[channel.ID] = cachedGroupClient{
+		appID:     channel.AppID,
+		updatedAt: channel.UpdatedAt,
+		client:    client,
+	}
+	return client, nil
+}
+
+// lookupCachedGroupClient returns the cached chat client while the channel's
+// app id and credential row are unchanged.
+func lookupCachedGroupClient(cache map[int64]cachedGroupClient, channel *store.QualityAgentChannelMessage) (agentim.GroupAPI, bool) {
+	if channel == nil {
+		return nil, false
+	}
+	cached, ok := cache[channel.ID]
+	if !ok || cached.appID != channel.AppID || !cached.updatedAt.Equal(channel.UpdatedAt) {
+		return nil, false
+	}
+	return cached.client, true
 }
 
 // reconcileConnections starts one long connection per enabled bound channel and
@@ -330,7 +503,20 @@ func (r *Runner) processEvent(ctx context.Context, event *store.QualityAgentChan
 		r.metrics.CountAgentChannelEvent(metrics.AgentChannelEventMalformed)
 		return
 	}
-	outcome, processErr := r.bridge.Process(ctx, channel, normalized)
+	var api agentim.GroupAPI
+	if normalized.Kind == feishu.EventChatLifecycle {
+		// Lifecycle events verify the chat against Feishu; a client failure is
+		// left to the bridge so a bot-added event retries while a metadata-only
+		// event still applies the event fields it already carries.
+		client, clientErr := r.groupClientFor(ctx, channel)
+		if clientErr != nil {
+			slog.Warn("failed to build the chat client for a lifecycle event",
+				slog.Int64("channel", channel.ID), log.WithError(clientErr))
+		} else {
+			api = client
+		}
+	}
+	outcome, processErr := r.bridge.Process(ctx, channel, normalized, api)
 	if processErr != nil {
 		attempts := event.Attempts
 		if attempts >= maxEventAttempts {

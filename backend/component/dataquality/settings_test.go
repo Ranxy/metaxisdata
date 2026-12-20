@@ -83,10 +83,13 @@ func TestSettingsFromProfileResolvesExplicitValues(t *testing.T) {
 			Minute:   45,
 			Timezone: "Asia/Shanghai",
 		},
-		TimeZone:         "Asia/Shanghai",
-		FileLimits:       DefaultAgentFileLimits(),
-		BaselineDefaults: DefaultBaselineDefaults(),
-		ReportLimits:     DefaultAgentReportLimits(),
+		TimeZone:                          "Asia/Shanghai",
+		QualityAgentRoomRetentionDays:     DefaultQualityAgentRoomRetentionDays,
+		QualityAgentEventRetentionDays:    DefaultQualityAgentEventRetentionDays,
+		QualityAgentOutboundRetentionDays: DefaultQualityAgentOutboundRetentionDays,
+		FileLimits:                        DefaultAgentFileLimits(),
+		BaselineDefaults:                  DefaultBaselineDefaults(),
+		ReportLimits:                      DefaultAgentReportLimits(),
 	}, SettingsFromProfile(profile))
 }
 
@@ -478,4 +481,45 @@ func TestSettingsFromProfileResolvesAgentReportLimits(t *testing.T) {
 	require.Equal(t, int64(MinAgentReportDailyBytes), SettingsFromProfile(&storepb.WorkspaceProfileSetting{
 		DataQuality: &storepb.DataQualitySetting{AgentReportDailyBytes: 1},
 	}).ReportLimits.DailyBytes)
+}
+
+func TestQualityAgentRetentionDefaultsAndCutoffs(t *testing.T) {
+	t.Parallel()
+
+	settings := DefaultSettings()
+	require.Equal(t, DefaultQualityAgentRoomRetentionDays, settings.QualityAgentRoomRetentionDays)
+	require.Equal(t, DefaultQualityAgentEventRetentionDays, settings.QualityAgentEventRetentionDays)
+	require.Equal(t, DefaultQualityAgentOutboundRetentionDays, settings.QualityAgentOutboundRetentionDays)
+
+	now := time.Unix(1_800_000_000, 0).UTC()
+	room, event, outbound := settings.QualityAgentRetentionCutoffs(now)
+	require.Equal(t, now.Add(-90*24*time.Hour), room)
+	require.Equal(t, now.Add(-30*24*time.Hour), event)
+	require.Equal(t, now.Add(-30*24*time.Hour), outbound)
+
+	// A stored out-of-band value is clamped, never allowed to erase everything.
+	clamped := Settings{
+		QualityAgentRoomRetentionDays:     MaxQualityAgentRetentionDays + 100,
+		QualityAgentEventRetentionDays:    7,
+		QualityAgentOutboundRetentionDays: -1,
+	}
+	room, event, outbound = clamped.QualityAgentRetentionCutoffs(now)
+	require.Equal(t, now.Add(-time.Duration(MaxQualityAgentRetentionDays)*24*time.Hour), room)
+	require.Equal(t, now.Add(-7*24*time.Hour), event)
+	require.Equal(t, now.Add(-DefaultQualityAgentOutboundRetentionDays*24*time.Hour), outbound)
+}
+
+func TestSettingsFromProfileResolvesRetentionFields(t *testing.T) {
+	t.Parallel()
+
+	settings := SettingsFromProfile(&storepb.WorkspaceProfileSetting{
+		DataQuality: &storepb.DataQualitySetting{
+			QualityAgentRoomRetentionDays:     120,
+			QualityAgentEventRetentionDays:    14,
+			QualityAgentOutboundRetentionDays: 10,
+		},
+	})
+	require.Equal(t, 120, settings.QualityAgentRoomRetentionDays)
+	require.Equal(t, 14, settings.QualityAgentEventRetentionDays)
+	require.Equal(t, 10, settings.QualityAgentOutboundRetentionDays)
 }

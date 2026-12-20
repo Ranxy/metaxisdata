@@ -390,6 +390,9 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 			slog.Warn("failed to send a quality agent ask notification to admins", log.WithError(sendErr))
 		}
 	})
+	sessionEngine.SetSettingsLoader(func(ctx context.Context) (dataquality.Settings, error) {
+		return dataquality.LoadSettings(ctx, stores)
+	})
 	s.sessionRunner = qualitysessionrunner.NewRunner(stores, sessionEngine)
 	s.sessionRunner.SetBlockedSink(func(ctx context.Context, session *store.QualityAgentSessionMessage, code, reason string) {
 		// A blocked lead has no one above it; the owner sees the conversation stall. A
@@ -452,6 +455,7 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	if dataQualityService != nil {
 		s.agentIMRunner = agentimrunner.NewRunner(stores, dataQualityService)
 		s.agentIMRunner.SetMetrics(s.metrics)
+		s.agentIMRunner.SetGroupBindingNotifier(dataQualityService)
 	}
 
 	// Keeping the set in one list (instead of a hand-written Add(4) and four

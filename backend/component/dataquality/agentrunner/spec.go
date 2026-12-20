@@ -601,6 +601,171 @@ func conversationToolSpecs() []toolSpec {
 	}
 }
 
+// collabRoomReadMeta is the metadata of a group-lane read: session-scoped to
+// the agent's own bound rooms, so it carries no workspace permission, and its
+// handler bounds the result below the pipeline budget.
+func collabRoomReadMeta() tool.Meta {
+	return tool.Meta{
+		Group:          "agent",
+		Scope:          tool.ScopeProductOnly,
+		Authz:          tool.AuthzInternal,
+		ReadOnly:       true,
+		ParallelSafe:   true,
+		MaxResultBytes: maxToolResultBytes,
+	}
+}
+
+// collabToolSpecs is the read-only group-lane tool set. It reads the bound
+// rooms and their threads, replies and acknowledges them, and reads the
+// agent's quality data through the target-argument tools. It deliberately has
+// no write, proposal, approval, memory, ask, request, subagent, workspace or
+// owner-DM tool: the group lane may answer and record what it read, nothing else.
+func collabToolSpecs() []toolSpec {
+	return []toolSpec{
+		{
+			name: "read_room_messages",
+			description: "Read one bound group room's message history. Pass the room resource name " +
+				"(workspaces/{workspace}/qualityAgents/{agent}/conversations/{room}) or its id. " +
+				"Returns messages in room-version order with each message's resource name, sender and content: " +
+				"use after_version to poll newer messages, before_version to walk older history, and none to read the newest page.",
+			parameters: map[string]any{"type": "object", "properties": map[string]any{
+				"room": map[string]any{"type": "string", "description": "the room resource name or its id"},
+				"after_version": map[string]any{
+					"type": "integer", "minimum": 0,
+					"description": "only messages with room_version greater than this",
+				},
+				"before_version": map[string]any{
+					"type": "integer", "minimum": 0,
+					"description": "only messages with room_version less than this; mutually exclusive with after_version",
+				},
+				"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 50, "description": "maximum messages to return, default 20"},
+			}, "required": []string{"room"}},
+			meta: collabRoomReadMeta(),
+		},
+		{
+			name: "list_subscribed_threads",
+			description: "List the group-room threads this agent is subscribed to that have unread replies. " +
+				"A reply wakes the agent only while subscribed; read each thread with read_thread_messages and ack it with ack_thread before acking its room.",
+			parameters: emptyParameters(),
+			meta:       collabRoomReadMeta(),
+		},
+		{
+			name: "read_thread_messages",
+			description: "Read one thread's root and replies in a bound group room, in room-version order. " +
+				"Pass the room reference and the thread root message reference (a roomMessage resource name or id); use after_version to read only newer replies.",
+			parameters: map[string]any{"type": "object", "properties": map[string]any{
+				"room": map[string]any{"type": "string", "description": "the room resource name or its id"},
+				"thread_root": map[string]any{
+					"type":        "string",
+					"description": "the thread root message resource name (…/roomMessages/{id}) or its id",
+				},
+				"after_version": map[string]any{"type": "integer", "minimum": 0, "description": "only messages with room_version greater than this"},
+				"limit":         map[string]any{"type": "integer", "minimum": 1, "maximum": 50, "description": "maximum messages to return, default 20"},
+			}, "required": []string{"room", "thread_root"}},
+			meta: collabRoomReadMeta(),
+		},
+		{
+			name: "reply_room",
+			description: "Post the agent's reply in one bound group room. base_version is required: pass the room_version you read. " +
+				"If newer messages arrived since, nothing is posted and the call returns conflict=true with current_version and new_messages; " +
+				"read them and retry with the new room_version. Pass reply_to (a roomMessage resource name or id) to answer in that message's thread; omit it to post at the top level.",
+			parameters: map[string]any{"type": "object", "properties": map[string]any{
+				"room":         map[string]any{"type": "string", "description": "the room resource name or its id"},
+				"content":      map[string]any{"type": "string", "description": "the reply text to post in the room"},
+				"base_version": map[string]any{"type": "integer", "minimum": 1, "description": "the room_version the reply is based on"},
+				"reply_to": map[string]any{
+					"type":        "string",
+					"description": "optional message reference (…/roomMessages/{id} or its id) to answer in a thread",
+				},
+			}, "required": []string{"room", "content", "base_version"}},
+			meta: internalMeta(),
+		},
+		{
+			name: "ack_room",
+			description: "Advance this agent's processed cursor for one bound group room so the room stops waking it. " +
+				"Pass processed_version, normally the room_version you processed. The ack is refused while any subscribed thread in the room has unread replies: " +
+				"ack those threads with ack_thread first. Silence is valid, so ack a room that needs no reply; never ack work you did not read.",
+			parameters: map[string]any{"type": "object", "properties": map[string]any{
+				"room":              map[string]any{"type": "string", "description": "the room resource name or its id"},
+				"processed_version": map[string]any{"type": "integer", "minimum": 1, "description": "the room_version that has been processed"},
+			}, "required": []string{"room", "processed_version"}},
+			meta: internalMeta(),
+		},
+		{
+			name: "ack_thread",
+			description: "Advance this agent's processed cursor for one subscribed thread in a bound group room. " +
+				"Pass processed_version, normally the thread's latest_version. Ack each unread thread with ack_thread before acking its room with ack_room.",
+			parameters: map[string]any{"type": "object", "properties": map[string]any{
+				"room":              map[string]any{"type": "string", "description": "the room resource name or its id"},
+				"thread_root":       map[string]any{"type": "string", "description": "the thread root message resource name or its id"},
+				"processed_version": map[string]any{"type": "integer", "minimum": 1, "description": "the thread's latest room_version that has been processed"},
+			}, "required": []string{"room", "thread_root", "processed_version"}},
+			meta: internalMeta(),
+		},
+		{
+			name:        "get_scope_summary",
+			description: "Read the agent's scope health: databases, discovered/monitored/dormant targets and the queue split.",
+			parameters:  emptyParameters(),
+			meta:        readMeta(),
+		},
+		{
+			name:        "list_scope_targets",
+			description: "List targets in the agent's scope with their queue state, mode and priority.",
+			parameters:  emptyParameters(),
+			meta:        readMeta(),
+		},
+		{
+			name:        "get_target_summary",
+			description: "Read one target's plan state, criticality, rule count, adoption status, pending drafts and uncovered declared properties.",
+			parameters: map[string]any{"type": "object", "properties": map[string]any{
+				"target": map[string]any{"type": "string", "description": "subagent name, target GUID or session resource name"},
+			}, "required": []string{"target"}},
+			meta: readMeta(),
+		},
+		{
+			name:        "list_recent_executions",
+			description: "List one target's recent executions with their check, outcome, failure code and row counts. Each execution carries `number`, the citation to write as #<number>; the check carries `ruleNumber`, its own citation as #<ruleNumber>. Write the citation as #<number> even inside a table or list.",
+			parameters: map[string]any{"type": "object", "properties": map[string]any{
+				"target": map[string]any{"type": "string", "description": "subagent name, target GUID or session resource name"},
+			}, "required": []string{"target"}},
+			meta: evidenceMeta(),
+		},
+		{
+			name:        "inspect_check",
+			description: "Read one check's definition and its own recent executions for a target. Each execution carries `number`, the citation to write as #<number>; the check is the `rule` object, so cite `rule.number` as #<number> and treat `rule.name` only as a locator. Naming no check inspects the newest failing one.",
+			parameters: map[string]any{"type": "object", "properties": map[string]any{
+				"target":     map[string]any{"type": "string", "description": "subagent name, target GUID or session resource name"},
+				"rule":       map[string]any{"type": "string", "description": "optional check resource name"},
+				"executions": map[string]any{"type": "integer", "minimum": 1, "maximum": 20},
+			}, "required": []string{"target"}},
+			meta: evidenceMeta(),
+		},
+		{
+			name:        "list_issues",
+			description: "Read one target's issue ledger — the durable problems a FAIL opened (a WARN keeps an existing issue alive but opens none). Use it before saying a defect is untracked. Each row carries `number` (cite it as #<number>; the app links it), `display` (the check title and target path, for telling rows apart), `ruleNumber` and `lastSeenExecutionNumber`. A failing check is a finding, not a work item.",
+			parameters: map[string]any{"type": "object", "properties": map[string]any{
+				"target": map[string]any{"type": "string", "description": "subagent name, session resource name, or a target GUID that is one of this agent's enrollments"},
+				"status": map[string]any{
+					"type":        "string",
+					"enum":        []string{"OPEN", "ACKNOWLEDGED", "RESOLVED", "ALL"},
+					"description": "optional; defaults to OPEN (unresolved; acknowledged included)",
+				},
+				"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 20},
+			}, "required": []string{"target"}},
+			meta: issuesMeta(),
+		},
+		{
+			name:        "list_open_cases",
+			description: "List a target's open work items. A case row names the work item, not a citation: to name the check or run behind it, cite the number a check or run tool returned.",
+			parameters: map[string]any{"type": "object", "properties": map[string]any{
+				"target": map[string]any{"type": "string", "description": "subagent name, target GUID or session resource name"},
+				"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 20},
+			}, "required": []string{"target"}},
+			meta: readMeta(),
+		},
+	}
+}
+
 // Spec is one agent product: its name, prompt, tool whitelist and turn budget.
 // The mode selects which spec a session runs, so monitor and triage differ only
 // in declaration, never in engine code.
@@ -648,6 +813,16 @@ var (
 		Tools:    targetToolSpecs(),
 		MaxTurns: triageMaxTurns,
 	}
+	// collabProduct is the read-only group lane: it answers people in the
+	// agent's bound external group rooms. It carries no capability tools and no
+	// adoption policy, because the group lane never writes the registry.
+	collabProduct = &Spec{
+		Name:     "quality-collab",
+		Feature:  "dq_agent",
+		Prompt:   collabPrompt(),
+		Tools:    collabToolSpecs(),
+		MaxTurns: modelMaxTurns,
+	}
 )
 
 // monitorSpec returns the monitoring product.
@@ -656,9 +831,22 @@ func monitorSpec() *Spec { return monitorProduct }
 // triageSpec returns the coverage product.
 func triageSpec() *Spec { return triageProduct }
 
+// collabSpec returns the group-lane product.
+func collabSpec() *Spec { return collabProduct }
+
+// isCollabSpec reports whether spec is the read-only group lane. Capability
+// profiles and the adoption policy do not apply to it.
+func isCollabSpec(spec *Spec) bool {
+	return spec != nil && spec.Name == collabProduct.Name
+}
+
 // specForSession selects the product a session runs. A conversation session has no
-// target; target sessions pick monitor or triage from their mode.
+// target; target sessions pick monitor or triage from their mode; the group-lane
+// session always runs the read-only collab product.
 func specForSession(session *store.QualityAgentSessionMessage) *Spec {
+	if isCollabSession(session) {
+		return collabProduct
+	}
 	if isLeadSession(session) {
 		return conversationProduct
 	}
@@ -681,10 +869,14 @@ func ValidateSpecs() error {
 	if err := validateCapabilityProfiles(); err != nil {
 		return err
 	}
-	for _, spec := range []*Spec{monitorProduct, triageProduct, conversationProduct} {
+	for _, spec := range []*Spec{monitorProduct, triageProduct, conversationProduct, collabProduct} {
 		declarations := append([]toolSpec(nil), spec.Tools...)
-		for _, profile := range capabilityProfiles() {
-			declarations = append(declarations, profile.Tools(spec)...)
+		// The group lane is read-only: capability profiles add nothing to it, so
+		// their declarations are not part of its boot validation either.
+		if !isCollabSpec(spec) {
+			for _, profile := range capabilityProfiles() {
+				declarations = append(declarations, profile.Tools(spec)...)
+			}
 		}
 		registry := tool.NewRegistry()
 		seen := make(map[string]bool, len(declarations))

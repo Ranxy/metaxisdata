@@ -66,6 +66,33 @@ func (s *Service) SendQualityAgentOwnership(ctx context.Context, newOwnerID int3
 	return s.Send(ctx, message)
 }
 
+// QualityAgentGroupBindingMessage builds the in-app envelope of one group-binding
+// lifecycle notice. The client renders the prose from state and reason; the server
+// stores no sentences.
+func QualityAgentGroupBindingMessage(severity storepb.NotificationSeverity, detail *storepb.QualityAgentGroupBindingDetail) *storepb.Notification {
+	return &storepb.Notification{
+		Type:     storepb.NotificationType_NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING,
+		Severity: severity,
+		Detail:   &storepb.Notification_QualityAgentGroupBinding{QualityAgentGroupBinding: boundQualityAgentGroupBindingDetail(detail)},
+	}
+}
+
+// SendQualityAgentGroupBinding tells an agent owner that a bound group chat awaits
+// approval or was suspended or revoked. It is an in-app notice: the owner acts in
+// the agent's channels page, so no notification channel subscribes to this type.
+func (s *Service) SendQualityAgentGroupBinding(ctx context.Context, ownerID int32, dedupeKey string, detail *storepb.QualityAgentGroupBindingDetail) error {
+	if ownerID <= 0 {
+		return errors.New("a quality agent owner is required")
+	}
+	if detail == nil {
+		return errors.New("a quality agent group binding detail is required")
+	}
+	message := QualityAgentGroupBindingMessage(storepb.NotificationSeverity_NOTIFICATION_SEVERITY_INFO, detail)
+	message.RecipientId = ownerID
+	message.DedupeKey = dedupeKey
+	return s.Send(ctx, message)
+}
+
 func boundQualityAgentAskDetail(detail *storepb.QualityAgentAskDetail) *storepb.QualityAgentAskDetail {
 	if detail == nil {
 		return nil
@@ -79,5 +106,19 @@ func boundQualityAgentAskDetail(detail *storepb.QualityAgentAskDetail) *storepb.
 		RequestCount: detail.GetRequestCount(),
 		Targets:      detail.GetTargets(),
 		Options:      detail.GetOptions(),
+	}
+}
+
+func boundQualityAgentGroupBindingDetail(detail *storepb.QualityAgentGroupBindingDetail) *storepb.QualityAgentGroupBindingDetail {
+	if detail == nil {
+		return nil
+	}
+	return &storepb.QualityAgentGroupBindingDetail{
+		Agent:        strings.TrimSpace(detail.GetAgent()),
+		AgentName:    truncateBytes(detail.GetAgentName()),
+		GroupBinding: strings.TrimSpace(detail.GetGroupBinding()),
+		ChatTitle:    truncateBytes(strings.TrimSpace(detail.GetChatTitle())),
+		State:        truncateBytes(strings.TrimSpace(detail.GetState())),
+		Reason:       truncateBytes(strings.TrimSpace(detail.GetReason())),
 	}
 }

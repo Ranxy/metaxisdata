@@ -160,6 +160,178 @@
 
         <Card>
           <CardHeader>
+            <CardTitle>{{ t("qualityAgentChannels.groupsTitle") }}</CardTitle>
+            <CardDescription>{{ t("qualityAgentChannels.groupsHint") }}</CardDescription>
+          </CardHeader>
+          <CardContent class="space-y-4">
+            <div
+              v-if="!canReadGroupBindings"
+              class="rounded-lg border border-dashed p-6 text-center"
+            >
+              <p class="font-medium">{{ t("qualityAgentChannels.groupsNoAccessTitle") }}</p>
+              <p class="mt-1 text-sm text-muted-foreground">
+                {{ t("qualityAgentChannels.groupsNoAccessHint") }}
+              </p>
+            </div>
+            <div
+              v-else-if="groupBindings.length === 0"
+              class="rounded-lg border border-dashed p-6 text-center"
+            >
+              <p class="font-medium">{{ t("qualityAgentChannels.groupsEmptyTitle") }}</p>
+              <p class="mt-1 text-sm text-muted-foreground">
+                {{ t("qualityAgentChannels.groupsEmptyHint") }}
+              </p>
+            </div>
+            <div
+              v-else
+              class="space-y-3"
+            >
+              <div
+                v-for="(binding, index) in groupBindings"
+                :key="binding.name"
+                class="space-y-3 rounded-lg border p-4"
+              >
+                <div class="flex flex-wrap items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <p class="truncate font-medium">
+                        {{ binding.chatTitle || binding.chatId || binding.name }}
+                      </p>
+                      <Badge :variant="qualityAgentGroupBindingStatusVariant(binding.status)">
+                        {{ t(qualityAgentGroupBindingStatusKey(binding.status)) }}
+                      </Badge>
+                    </div>
+                    <p class="text-xs text-muted-foreground">
+                      {{ binding.channelDisplayName || binding.channel }} · {{ binding.chatId }}
+                    </p>
+                  </div>
+                  <div class="flex flex-wrap gap-1">
+                    <Button
+                      v-if="binding.status === QualityAgentConversationBindingStatus.PENDING && canApproveGroupBindings"
+                      size="sm"
+                      :disabled="busyGroupBinding === binding.name"
+                      @click="approveGroupBinding(binding)"
+                    >
+                      {{ t("qualityAgentChannels.groupsApprove") }}
+                    </Button>
+                    <Button
+                      v-if="binding.status === QualityAgentConversationBindingStatus.SUSPENDED && canApproveGroupBindings"
+                      variant="outline"
+                      size="sm"
+                      :disabled="busyGroupBinding === binding.name"
+                      @click="approveGroupBinding(binding)"
+                    >
+                      {{ t("qualityAgentChannels.groupsResume") }}
+                    </Button>
+                    <Button
+                      v-if="binding.status === QualityAgentConversationBindingStatus.ACTIVE && canManageGroupBindings"
+                      variant="outline"
+                      size="sm"
+                      :disabled="busyGroupBinding === binding.name"
+                      @click="suspendGroupBinding(binding)"
+                    >
+                      {{ t("qualityAgentChannels.groupsSuspend") }}
+                    </Button>
+                    <Button
+                      v-if="binding.status !== QualityAgentConversationBindingStatus.REVOKED && canManageGroupBindings"
+                      variant="destructive"
+                      size="sm"
+                      :disabled="busyGroupBinding === binding.name"
+                      @click="openRevokeGroup(binding)"
+                    >
+                      {{ t("qualityAgentChannels.groupsRevoke") }}
+                    </Button>
+                  </div>
+                </div>
+                <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  <div class="space-y-1">
+                    <p class="text-xs text-muted-foreground">
+                      {{ t("qualityAgentChannels.groupsPolicy") }}
+                    </p>
+                    <p class="text-sm">{{ t("qualityAgentChannels.groupsPolicyReadOnly") }}</p>
+                  </div>
+                  <div class="space-y-1">
+                    <Label
+                      :for="`qa-group-wake-${index}`"
+                      class="text-xs text-muted-foreground"
+                    >
+                      {{ t("qualityAgentChannels.groupsWakePolicy") }}
+                    </Label>
+                    <Select
+                      :model-value="String(binding.wakePolicy)"
+                      :disabled="!canManageGroupBindings || busyGroupBinding === binding.name || binding.status === QualityAgentConversationBindingStatus.REVOKED"
+                      @update:model-value="updateWakePolicy(binding, $event)"
+                    >
+                      <SelectTrigger
+                        :id="`qa-group-wake-${index}`"
+                        class="w-full"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem
+                          v-for="option in wakePolicyOptions"
+                          :key="option.value"
+                          :value="String(option.value)"
+                        >
+                          {{ option.label }}
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div class="space-y-1">
+                    <Label
+                      :for="`qa-group-storage-${index}`"
+                      class="text-xs text-muted-foreground"
+                    >
+                      {{ t("qualityAgentChannels.groupsStoragePolicy") }}
+                    </Label>
+                    <Select
+                      :model-value="String(binding.storagePolicy)"
+                      :disabled="!canManageGroupBindings || busyGroupBinding === binding.name || binding.status === QualityAgentConversationBindingStatus.REVOKED"
+                      @update:model-value="updateStoragePolicy(binding, $event)"
+                    >
+                      <SelectTrigger
+                        :id="`qa-group-storage-${index}`"
+                        class="w-full"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem
+                          v-for="option in storagePolicyOptions"
+                          :key="option.value"
+                          :value="String(option.value)"
+                        >
+                          {{ option.label }}
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+                <div class="flex items-start gap-3">
+                  <Checkbox
+                    :id="`qa-group-guests-${index}`"
+                    :checked="binding.allowGuests"
+                    :disabled="!canManageGroupBindings || busyGroupBinding === binding.name || binding.status === QualityAgentConversationBindingStatus.REVOKED"
+                    @update:checked="updateAllowGuests(binding, $event === true)"
+                  />
+                  <div>
+                    <Label :for="`qa-group-guests-${index}`">
+                      {{ t("qualityAgentChannels.groupsAllowGuests") }}
+                    </Label>
+                    <p class="text-xs text-muted-foreground">
+                      {{ t("qualityAgentChannels.groupsAllowGuestsHint") }}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
             <CardTitle>{{ t("qualityAgentChannels.ownerTitle") }}</CardTitle>
             <CardDescription>{{ t("qualityAgentChannels.ownerHint") }}</CardDescription>
           </CardHeader>
@@ -333,19 +505,62 @@
         </div>
       </DialogContent>
     </Dialog>
+
+    <Dialog
+      :open="revokeOpen"
+      @update:open="revokeOpen = $event"
+    >
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{{ t("qualityAgentChannels.groupsRevokeTitle") }}</DialogTitle>
+          <DialogDescription>
+            {{ t("qualityAgentChannels.groupsRevokeDescription", { chat: revokeChatLabel }) }}
+          </DialogDescription>
+        </DialogHeader>
+        <Alert v-if="revokeError">
+          <AlertTriangle class="h-4 w-4" />
+          <AlertDescription>{{ revokeError }}</AlertDescription>
+        </Alert>
+        <div class="flex justify-end gap-2">
+          <Button
+            variant="outline"
+            @click="revokeOpen = false"
+          >
+            {{ t("common.cancel") }}
+          </Button>
+          <Button
+            variant="destructive"
+            :disabled="revoking"
+            @click="confirmRevokeGroup"
+          >
+            {{ t("qualityAgentChannels.groupsRevoke") }}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>
 
 <script setup lang="ts">
+import { create } from "@bufbuild/protobuf";
 import { AlertTriangle, Check, Copy, Link2, RefreshCcw } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import {
+  approveQualityAgentGroupBinding,
   createQualityAgentLinkCode,
   listQualityAgentChannels,
+  listQualityAgentGroupBindings,
   QualityAgentChannelStatus,
+  QualityAgentConversationBindingStatus,
+  QualityAgentConversationStoragePolicy,
+  QualityAgentConversationWakePolicy,
+  QualityAgentGroupBindingSchema,
+  revokeQualityAgentGroupBinding,
+  suspendQualityAgentGroupBinding,
   unlinkQualityAgentIdentity,
+  updateQualityAgentGroupBinding,
 } from "@/api/agent-channel";
 import {
   getQualityAgent,
@@ -364,6 +579,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -381,11 +597,20 @@ import {
 } from "@/components/ui/select";
 import { useErrorMessage } from "@/composables/useErrorHandler";
 import { notify } from "@/lib/notify";
-import type { QualityAgentLinkCode } from "@/types/proto-es/v1/agent_channel_service_pb";
+import type {
+  QualityAgentGroupBinding,
+  QualityAgentLinkCode,
+} from "@/types/proto-es/v1/agent_channel_service_pb";
 import type { QualityAgent } from "@/types/proto-es/v1/data_quality_service_pb";
 import type { User } from "@/types/proto-es/v1/user_service_pb";
 import { formatDateTime } from "@/utils/datetime";
-import { qualityAgentName } from "@/utils/qualityAgent";
+import {
+  qualityAgentGroupBindingStatusKey,
+  qualityAgentGroupBindingStatusVariant,
+  qualityAgentName,
+  qualityAgentStoragePolicyKey,
+  qualityAgentWakePolicyKey,
+} from "@/utils/qualityAgent";
 
 const { t, locale } = useI18n();
 const route = useRoute();
@@ -403,6 +628,8 @@ const agent = ref<QualityAgent>();
 const channels = ref<Awaited<ReturnType<typeof listQualityAgentChannels>>>([]);
 const users = ref<User[]>([]);
 const usersLoading = ref(false);
+const groupBindings = ref<QualityAgentGroupBinding[]>([]);
+const busyGroupBinding = ref("");
 
 const boundChannel = computed(() =>
   channels.value.find((channel) => channel.agent === agentName.value)
@@ -412,6 +639,28 @@ const canManageChannels = computed(
 );
 const canTransfer = computed(
   () => agent.value?.viewerPermissions?.canTransferOwnership ?? false
+);
+const canReadGroupBindings = computed(
+  () => agent.value?.viewerPermissions?.canReadConversation ?? false
+);
+const canManageGroupBindings = computed(
+  () => agent.value?.viewerPermissions?.canManageGroupBindings ?? false
+);
+const canApproveGroupBindings = computed(
+  () => agent.value?.viewerPermissions?.canApproveGroupBindings ?? false
+);
+const wakePolicyOptions = computed(() =>
+  [
+    QualityAgentConversationWakePolicy.ALL,
+    QualityAgentConversationWakePolicy.OWNER_ALL,
+    QualityAgentConversationWakePolicy.MENTION_ONLY,
+  ].map((value) => ({ value, label: t(qualityAgentWakePolicyKey(value)) }))
+);
+const storagePolicyOptions = computed(() =>
+  [
+    QualityAgentConversationStoragePolicy.FULL_ROOM,
+    QualityAgentConversationStoragePolicy.RELEVANT_ONLY,
+  ].map((value) => ({ value, label: t(qualityAgentStoragePolicyKey(value)) }))
 );
 const transferCandidates = computed(() =>
   users.value.filter((user) => user.name !== agent.value?.owner)
@@ -436,18 +685,35 @@ const unlinking = ref(false);
 const transferOpen = ref(false);
 const transferring = ref(false);
 const transferError = ref("");
+const revokeOpen = ref(false);
+const revokeTarget = ref<QualityAgentGroupBinding>();
+const revoking = ref(false);
+const revokeError = ref("");
+const revokeChatLabel = computed(() => {
+  const target = revokeTarget.value;
+  if (!target) {
+    return "";
+  }
+  return target.chatTitle || target.chatId || target.name;
+});
 let copiedTimer: number | undefined;
 
 async function load() {
   loading.value = true;
   error.value = "";
   try {
-    const [nextAgent, nextChannels] = await Promise.all([
-      getQualityAgent(agentName.value),
+    const nextAgent = await getQualityAgent(agentName.value);
+    const [nextChannels, nextGroupBindings] = await Promise.all([
       listQualityAgentChannels(),
+      nextAgent.viewerPermissions?.canReadConversation
+        ? listQualityAgentGroupBindings(nextAgent.name, {
+            includeInactive: true,
+          })
+        : Promise.resolve([]),
     ]);
     agent.value = nextAgent;
     channels.value = nextChannels;
+    groupBindings.value = nextGroupBindings;
     if (nextAgent.viewerPermissions?.canTransferOwnership) {
       usersLoading.value = true;
       try {
@@ -468,6 +734,127 @@ async function load() {
     error.value = formatError(err);
   } finally {
     loading.value = false;
+  }
+}
+
+function replaceGroupBinding(updated: QualityAgentGroupBinding) {
+  groupBindings.value = groupBindings.value.map((binding) =>
+    binding.name === updated.name ? updated : binding
+  );
+}
+
+async function reloadGroupBindings() {
+  if (!canReadGroupBindings.value) {
+    return;
+  }
+  groupBindings.value = await listQualityAgentGroupBindings(agentName.value, {
+    includeInactive: true,
+  });
+}
+
+async function approveGroupBinding(binding: QualityAgentGroupBinding) {
+  if (busyGroupBinding.value !== "") {
+    return;
+  }
+  busyGroupBinding.value = binding.name;
+  try {
+    replaceGroupBinding(await approveQualityAgentGroupBinding(binding.name));
+    notify.success(t("qualityAgentChannels.groupsApproved"));
+  } catch (err) {
+    notify.error(formatError(err));
+    await reloadGroupBindings().catch(() => undefined);
+  } finally {
+    busyGroupBinding.value = "";
+  }
+}
+
+async function suspendGroupBinding(binding: QualityAgentGroupBinding) {
+  if (busyGroupBinding.value !== "") {
+    return;
+  }
+  busyGroupBinding.value = binding.name;
+  try {
+    replaceGroupBinding(await suspendQualityAgentGroupBinding(binding.name));
+    notify.success(t("qualityAgentChannels.groupsSuspended"));
+  } catch (err) {
+    notify.error(formatError(err));
+    await reloadGroupBindings().catch(() => undefined);
+  } finally {
+    busyGroupBinding.value = "";
+  }
+}
+
+async function persistGroupBinding(
+  binding: QualityAgentGroupBinding,
+  paths: string[],
+  patch: Partial<
+    Pick<
+      QualityAgentGroupBinding,
+      "wakePolicy" | "storagePolicy" | "allowGuests"
+    >
+  >
+) {
+  if (busyGroupBinding.value !== "") {
+    return;
+  }
+  busyGroupBinding.value = binding.name;
+  try {
+    const next = create(QualityAgentGroupBindingSchema, {
+      ...binding,
+      ...patch,
+    });
+    replaceGroupBinding(
+      await updateQualityAgentGroupBinding({ groupBinding: next, paths })
+    );
+    notify.success(t("qualityAgentChannels.groupsSaved"));
+  } catch (err) {
+    notify.error(formatError(err));
+    await reloadGroupBindings().catch(() => undefined);
+  } finally {
+    busyGroupBinding.value = "";
+  }
+}
+
+function updateWakePolicy(binding: QualityAgentGroupBinding, value: unknown) {
+  void persistGroupBinding(binding, ["wake_policy"], {
+    wakePolicy: Number(value) as QualityAgentConversationWakePolicy,
+  });
+}
+
+function updateStoragePolicy(
+  binding: QualityAgentGroupBinding,
+  value: unknown
+) {
+  void persistGroupBinding(binding, ["storage_policy"], {
+    storagePolicy: Number(value) as QualityAgentConversationStoragePolicy,
+  });
+}
+
+function updateAllowGuests(binding: QualityAgentGroupBinding, value: boolean) {
+  void persistGroupBinding(binding, ["allow_guests"], { allowGuests: value });
+}
+
+function openRevokeGroup(binding: QualityAgentGroupBinding) {
+  revokeTarget.value = binding;
+  revokeError.value = "";
+  revokeOpen.value = true;
+}
+
+async function confirmRevokeGroup() {
+  const target = revokeTarget.value;
+  if (!target || revoking.value) {
+    return;
+  }
+  revoking.value = true;
+  revokeError.value = "";
+  try {
+    replaceGroupBinding(await revokeQualityAgentGroupBinding(target.name));
+    revokeOpen.value = false;
+    notify.success(t("qualityAgentChannels.groupsRevoked"));
+  } catch (err) {
+    revokeError.value = formatError(err);
+  } finally {
+    revoking.value = false;
   }
 }
 

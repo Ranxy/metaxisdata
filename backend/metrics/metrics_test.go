@@ -149,6 +149,14 @@ func TestRegisteredInstruments(t *testing.T) {
 		// Agent channels: inbound processing results and outbound deliveries.
 		"metaxisdata_agent_channel_events_total":   {"result"},
 		"metaxisdata_agent_channel_outbound_total": {"kind", "outcome"},
+		// Agent group lane: messages, binding transitions, COLLAB wakes and backlog.
+		"metaxisdata_agent_group_messages_total":     {"outcome"},
+		"metaxisdata_agent_group_bindings_total":     {"action"},
+		"metaxisdata_agent_collab_wakes_total":       {"result"},
+		"metaxisdata_agent_collab_batch_rooms":       nil,
+		"metaxisdata_agent_collab_batch_messages":    nil,
+		"metaxisdata_agent_room_cursor_lag_messages": nil,
+		"metaxisdata_agent_group_unread_messages":    nil,
 		// Outbound notifications.
 		"metaxisdata_notification_deliveries_attempted_total": {"outcome"},
 		"metaxisdata_notification_delivery_duration_seconds":  nil,

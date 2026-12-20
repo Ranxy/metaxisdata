@@ -156,23 +156,9 @@ func (s *Store) CreateQualityAgentSession(ctx context.Context, input *CreateQual
 		if input.TargetGUID != "" || input.ParentSessionID != nil || name != "" {
 			return nil, common.Errorf(common.Invalid, "the collab session has no target, parent or subagent name")
 		}
-		if input.ConversationID <= 0 {
-			return nil, common.Errorf(common.Invalid, "the collab session needs a conversation")
-		}
-		var agentID int64
-		var kind int16
-		if err := s.GetDB().QueryRowContext(ctx, `
-			SELECT agent_id, kind FROM quality_agent_conversation
-			WHERE id = $1 AND archived_at IS NULL`, input.ConversationID).Scan(&agentID, &kind); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil, common.Errorf(common.NotFound, "the collab conversation was not found")
-			}
-			return nil, errors.Wrap(err, "failed to read the collab conversation")
-		}
-		if agentID != input.AgentID || kind != int16(storepb.QualityAgentConversationKind_QUALITY_AGENT_CONVERSATION_KIND_GROUP) {
-			return nil, common.Errorf(common.Invalid, "the collab conversation must be a group room of this agent")
-		}
-		conversationID = input.ConversationID
+		// The COLLAB session covers every bound group of the agent, so it has
+		// no single room; rooms are addressed through the per-room cursor.
+		conversationID = 0
 	case storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_SUBAGENT:
 		if input.TargetGUID == "" {
 			return nil, common.Errorf(common.Invalid, "a target session needs a target guid")
@@ -995,6 +981,99 @@ func (s *Store) EnsureQualityAgentConversation(ctx context.Context, workspaceID 
 		return nil, errors.Wrap(err, "failed to create the agent conversation")
 	}
 	return s.GetQualityAgentConversation(ctx, agentID)
+}
+
+// EnsureQualityAgentCollabSession returns the agent's one group-lane session,
+// creating it due now on first use. The partial unique index makes concurrent
+// creates converge.
+func (s *Store) EnsureQualityAgentCollabSession(ctx context.Context, workspaceID string, agentID int64) (*QualityAgentSessionMessage, error) {
+	if workspaceID == "" || agentID <= 0 {
+		return nil, common.Errorf(common.Invalid, "a workspace id and agent id are required")
+	}
+	if existing, err := s.GetQualityAgentCollabSession(ctx, agentID); err != nil {
+		return nil, err
+	} else if existing != nil {
+		return existing, nil
+	}
+	resourceID, err := common.RandomString(12)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to generate the collab session id")
+	}
+	if _, err := s.GetDB().ExecContext(ctx, `
+		INSERT INTO quality_agent_session
+			(resource_id, workspace_id, target_guid, target_type, database_ref, agent_id,
+			 conversation_id, role, parent_session_id, subagent_name, state, next_wake_at, mode)
+		VALUES ($1, $2, '', 0, '', $3, NULL, $4, NULL, '', $5, NOW(), $6)
+		ON CONFLICT (agent_id) WHERE archived_at IS NULL AND role = 3 DO NOTHING`,
+		resourceID, workspaceID, agentID,
+		int16(storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB),
+		int16(storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_ENABLED),
+		int16(storepb.QualityAgentSessionMode_QUALITY_AGENT_SESSION_MODE_UNSPECIFIED)); err != nil {
+		return nil, errors.Wrap(err, "failed to create the collab session")
+	}
+	return s.GetQualityAgentCollabSession(ctx, agentID)
+}
+
+// GetQualityAgentCollabSession reads the agent's active COLLAB session; nil
+// means none has been created yet.
+func (s *Store) GetQualityAgentCollabSession(ctx context.Context, agentID int64) (*QualityAgentSessionMessage, error) {
+	if agentID <= 0 {
+		return nil, common.Errorf(common.Invalid, "an agent id is required")
+	}
+	message, err := scanQualityAgentSession(s.GetDB().QueryRowContext(ctx, `
+		SELECT `+qualityAgentSessionColumns+` FROM quality_agent_session
+		WHERE agent_id = $1 AND role = 3 AND archived_at IS NULL
+		ORDER BY id DESC LIMIT 1`, agentID))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, errors.Wrap(err, "failed to read the collab session")
+	}
+	return message, nil
+}
+
+// WakeQualityAgentCollabSession makes the agent's group-lane session due now.
+// The wake hint is best-effort: the durable unread rooms remain the source of
+// truth, and an already-running or budget-blocked session is left alone.
+func (s *Store) WakeQualityAgentCollabSession(ctx context.Context, workspaceID string, agentID int64, now time.Time) error {
+	session, err := s.EnsureQualityAgentCollabSession(ctx, workspaceID, agentID)
+	if err != nil {
+		return err
+	}
+	if session == nil {
+		return nil
+	}
+	if _, err := s.AdvanceQualityAgentSessionWake(ctx, session.ResourceID, now); err != nil {
+		return errors.Wrap(err, "failed to advance the collab session wake")
+	}
+	return nil
+}
+
+// HasDueQualityAgentLeadSession reports whether the agent's owner-lane session
+// is due now. The group lane uses it to yield to the owner lane: a due LEAD
+// wake always runs before a COLLAB wake of the same agent.
+func (s *Store) HasDueQualityAgentLeadSession(ctx context.Context, agentID int64, now time.Time) (bool, error) {
+	if agentID <= 0 {
+		return false, common.Errorf(common.Invalid, "an agent id is required")
+	}
+	var found int
+	err := s.GetDB().QueryRowContext(ctx, `
+		SELECT 1 FROM quality_agent_session
+		WHERE agent_id = $1 AND role = 1 AND archived_at IS NULL
+		  AND next_wake_at IS NOT NULL AND next_wake_at <= $2
+		  AND (state = $3 OR (state = $4 AND blocked_code = ANY($5)))
+		LIMIT 1`, agentID, now.UTC(),
+		int16(storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_ENABLED),
+		int16(storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_BLOCKED),
+		pq.Array(retryableSessionBlockedCodes())).Scan(&found)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, errors.Wrap(err, "failed to check the due lead session")
+	}
+	return true, nil
 }
 
 // GetQualityAgentSubagentByAddress resolves a model-facing name, target GUID or
