@@ -415,7 +415,7 @@ func compileRuleGoldens() []compileGolden {
 			postgresSQL: `SELECT COUNT(*) AS total_rows, MAX("created_at") AS max_ts, ` +
 				`EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - MAX("created_at"))) AS lag_seconds FROM "public"."orders"`,
 			mssqlSQL: "SELECT COUNT(*) AS total_rows, MAX([created_at]) AS max_ts, " +
-				"DATEDIFF(SECOND, MAX([created_at]), SYSUTCDATETIME()) AS lag_seconds FROM [public].[orders]",
+				"DATEDIFF(SECOND, MAX([created_at]), GETDATE()) AS lag_seconds FROM [public].[orders]",
 			// maxOrNull keeps an empty table NULL: MAX over a non-Nullable DateTime
 			// would otherwise report the epoch and read as a real, very stale row.
 			clickhouseSQL: "SELECT COUNT(*) AS total_rows, maxOrNull(`created_at`) AS max_ts, " +

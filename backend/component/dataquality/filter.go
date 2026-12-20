@@ -262,14 +262,7 @@ func convertFilterValue(column ColumnInfo, value string) (any, error) {
 	}
 	switch column.Kind {
 	case ColumnKindNumeric:
-		if integer, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64); err == nil {
-			return integer, nil
-		}
-		number, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
-		if err != nil {
-			return nil, common.Errorf(common.Invalid, "filter value %q is not a number for column %q", value, column.Name)
-		}
-		return number, nil
+		return parseNumericArg(column, value, "filter value")
 	case ColumnKindBoolean:
 		parsed, err := strconv.ParseBool(strings.TrimSpace(value))
 		if err != nil {

@@ -1,9 +1,12 @@
 package dataquality
 
 import (
+	"math"
+	"math/big"
 	"strconv"
 	"strings"
 
+	"github.com/Ranxy/metaxisdata/backend/common"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 )
 
@@ -177,14 +180,7 @@ func compileValueArg(column ColumnInfo, value string) (any, error) {
 	}
 	switch column.Kind {
 	case ColumnKindNumeric:
-		if integer, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64); err == nil {
-			return integer, nil
-		}
-		number, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
-		if err != nil {
-			return nil, invalidConfig("value %q is not a number for column %q", value, column.Name)
-		}
-		return number, nil
+		return parseNumericArg(column, value, "value")
 	case ColumnKindTemporal, ColumnKindString:
 		return value, nil
 	case ColumnKindBoolean:
@@ -199,16 +195,76 @@ func compileValueArg(column ColumnInfo, value string) (any, error) {
 	return nil, invalidConfig("column %q has an unclassified type", column.Name)
 }
 
-// numericValue reports the numeric reading of a converted argument. It is used to
-// check that a range's lower bound does not exceed its upper bound.
-func numericValue(value any) (float64, bool) {
+// parseNumericArg converts one numeric literal to the argument the drivers bind:
+// an int64 when the literal is an integer that fits, otherwise a float64. A
+// literal the float cannot represent with the same decimal value is refused at
+// save time instead of being silently rounded; NaN and Infinity are not values a
+// database column can hold and some engines inline them as invalid SQL.
+// field names the user-facing input ("value" or "filter value").
+func parseNumericArg(column ColumnInfo, value, field string) (any, error) {
+	trimmed := strings.TrimSpace(value)
+	if integer, err := strconv.ParseInt(trimmed, 10, 64); err == nil {
+		return integer, nil
+	}
+	number, err := strconv.ParseFloat(trimmed, 64)
+	if err != nil {
+		return nil, common.Errorf(common.Invalid, "%s %q is not a number for column %q", field, value, column.Name)
+	}
+	if math.IsNaN(number) || math.IsInf(number, 0) {
+		return nil, common.Errorf(common.Invalid, "%s %q is not a finite number for column %q", field, value, column.Name)
+	}
+	if !floatLiteralFits(number, trimmed) {
+		return nil, common.Errorf(common.Invalid,
+			"%s %q needs more precision than a 64-bit float can bind to column %q; use a value the float represents exactly",
+			field, value, column.Name)
+	}
+	return number, nil
+}
+
+// floatLiteralFits reports whether binding number reproduces literal's decimal
+// value. The check accepts both an exactly representable value (2^63) and a
+// decimal whose shortest round trip is the same literal (0.1), while rejecting
+// values such as 9007199254740993 that would silently become 9007199254740992.
+func floatLiteralFits(number float64, literal string) bool {
+	written, ok := new(big.Rat).SetString(literal)
+	if !ok {
+		return false
+	}
+	if exact := new(big.Rat).SetFloat64(number); exact != nil && exact.Cmp(written) == 0 {
+		return true
+	}
+	shortest, ok := new(big.Rat).SetString(strconv.FormatFloat(number, 'g', -1, 64))
+	return ok && shortest.Cmp(written) == 0
+}
+
+// compareNumericArgs compares two converted numeric arguments exactly. Converting
+// int64 values to float64 first would make adjacent wide integers (9007199254740993
+// and 9007199254740992) collapse onto one value and hide an inverted range.
+func compareNumericArgs(left, right any) (int, bool) {
+	leftRat, ok := numericArgRat(left)
+	if !ok {
+		return 0, false
+	}
+	rightRat, ok := numericArgRat(right)
+	if !ok {
+		return 0, false
+	}
+	return leftRat.Cmp(rightRat), true
+}
+
+// numericArgRat returns the exact value of one converted numeric argument.
+func numericArgRat(value any) (*big.Rat, bool) {
 	switch typed := value.(type) {
 	case int64:
-		return float64(typed), true
+		return new(big.Rat).SetInt64(typed), true
 	case float64:
-		return typed, true
+		if math.IsNaN(typed) || math.IsInf(typed, 0) {
+			return nil, false
+		}
+		rat := new(big.Rat).SetFloat64(typed)
+		return rat, rat != nil
 	default:
-		return 0, false
+		return nil, false
 	}
 }
 
@@ -334,14 +390,21 @@ func compileRegexNotMatchPredicate(dialect Dialect, column, placeholder string) 
 // compileFreshnessLagExpr renders how stale the newest timestamp is, in seconds.
 // The comparison happens inside the target database so a clock difference between
 // the server and the engine cannot skew the verdict; a NULL timestamp stays NULL.
-func compileFreshnessLagExpr(dialect Dialect, maxTimestamp string) (string, error) {
+// columnType selects the matching "now" on SQL Server: datetime, datetime2, date
+// and smalldatetime hold server-local wall time, so SYSUTCDATETIME would add or
+// subtract the server's UTC offset; datetimeoffset is absolute and compares in UTC.
+func compileFreshnessLagExpr(dialect Dialect, columnType, maxTimestamp string) (string, error) {
 	switch dialect.(type) {
 	case postgresDialect:
 		return "EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - " + maxTimestamp + "))", nil
 	case mysqlDialect:
 		return "TIMESTAMPDIFF(SECOND, " + maxTimestamp + ", NOW())", nil
 	case mssqlDialect:
-		return "DATEDIFF(SECOND, " + maxTimestamp + ", SYSUTCDATETIME())", nil
+		now := "GETDATE()"
+		if columnTypeBaseName(columnType) == "datetimeoffset" {
+			now = "SYSUTCDATETIME()"
+		}
+		return "DATEDIFF(SECOND, " + maxTimestamp + ", " + now + ")", nil
 	case clickhouseDialect:
 		// dateDiff keeps the comparison inside the target database, so a clock
 		// difference between the server and the engine cannot skew the verdict.
@@ -429,7 +492,8 @@ func compileParentTable(dialect Dialect, target ResolvedTarget, spec string) (st
 // Hive has no interpolating percentile for a column that is not an integer, so its
 // percentile is the server's approximate aggregate: percentile_approx resolves the
 // value from a histogram of the server's default bucket count instead of interpolating
-// between two observed values.
+// between two observed values. ClickHouse's quantile is a parametric aggregate that
+// draws a reservoir sample; quantileOrNull keeps its empty answer NULL.
 func aggregateExpression(dialect Dialect, function storepb.QualityAggregateFunction, quotedColumn, percentilePlaceholder string) (string, error) {
 	switch function {
 	case storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_COUNT:
@@ -467,6 +531,11 @@ func aggregateExpression(dialect Dialect, function storepb.QualityAggregateFunct
 			return "PERCENTILE_CONT(" + percentilePlaceholder + ") WITHIN GROUP (ORDER BY " + quotedColumn + ") OVER ()", nil
 		case hiveDialect:
 			return "percentile_approx(" + quotedColumn + ", " + percentilePlaceholder + ")", nil
+		case clickhouseDialect:
+			// quantile is a parametric aggregate: the level is its parameter and the
+			// column is the argument. quantileOrNull restores the empty-set NULL that a
+			// non-Nullable column would otherwise report as NaN.
+			return "quantileOrNull(" + percentilePlaceholder + ")(" + quotedColumn + ")", nil
 		default:
 			return "", invalidConfig("%s has no percentile aggregate", dialect.Name())
 		}

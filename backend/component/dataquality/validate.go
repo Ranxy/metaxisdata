@@ -4,7 +4,6 @@ import (
 	"context"
 	"math"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -595,14 +594,17 @@ func validateRangeConfig(target ResolvedTarget, config *storepb.QualityRuleConfi
 	if rangeConfig.Min == nil && rangeConfig.Max == nil {
 		return invalidConfig("a range rule needs min or max")
 	}
-	var lower, upper *float64
+	var lower, upper any
 	if rangeConfig.Min != nil {
 		if err := validateRangeBound(column, "min", *rangeConfig.Min); err != nil {
 			return err
 		}
 		if column.Kind == ColumnKindNumeric {
-			parsed, _ := strconv.ParseFloat(strings.TrimSpace(*rangeConfig.Min), 64)
-			lower = &parsed
+			converted, err := convertFilterValue(column, strings.TrimSpace(*rangeConfig.Min))
+			if err != nil {
+				return err
+			}
+			lower = converted
 		}
 	}
 	if rangeConfig.Max != nil {
@@ -610,12 +612,17 @@ func validateRangeConfig(target ResolvedTarget, config *storepb.QualityRuleConfi
 			return err
 		}
 		if column.Kind == ColumnKindNumeric {
-			parsed, _ := strconv.ParseFloat(strings.TrimSpace(*rangeConfig.Max), 64)
-			upper = &parsed
+			converted, err := convertFilterValue(column, strings.TrimSpace(*rangeConfig.Max))
+			if err != nil {
+				return err
+			}
+			upper = converted
 		}
 	}
-	if lower != nil && upper != nil && *lower > *upper {
-		return invalidConfig("min %q exceeds max %q", *rangeConfig.Min, *rangeConfig.Max)
+	if lower != nil && upper != nil {
+		if order, ok := compareNumericArgs(lower, upper); ok && order > 0 {
+			return invalidConfig("min %q exceeds max %q", *rangeConfig.Min, *rangeConfig.Max)
+		}
 	}
 	return validateCountThresholds(config, rangeConfig.FailThreshold, rangeConfig.WarnThreshold)
 }
@@ -631,7 +638,7 @@ func validateRangeBound(column ColumnInfo, name, value string) error {
 	}
 	switch column.Kind {
 	case ColumnKindNumeric:
-		if _, err := convertFilterValue(column, trimmed); err != nil {
+		if _, err := parseNumericArg(column, trimmed, "range "+name); err != nil {
 			return err
 		}
 	case ColumnKindTemporal:

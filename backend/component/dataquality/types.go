@@ -258,6 +258,11 @@ type ColumnInfo struct {
 	Kind ColumnKind
 	// Nullable reports whether the engine allows NULL in this column.
 	Nullable bool
+	// Engine is the target instance's engine. It lets a literal check follow an
+	// engine's own accepted spelling (ClickHouse's DateTime rejects a time zone
+	// suffix) when the declared type alone cannot; zero keeps the engine-neutral
+	// contract for callers that build columns by hand.
+	Engine storepb.Engine
 	// EnumValues are the labels the target declares when the column's type is an
 	// enum. It is empty when the registry cannot name them: a non-enum type, a
 	// domain or composite type, an engine without enum types, or a schema whose

@@ -979,7 +979,11 @@ var aggregateTimestampLayouts = []string{
 }
 
 // parseAggregateTimestamp parses one string timestamp, rejecting an unparseable
-// value rather than treating it as the zero time.
+// value rather than treating it as the zero time. Hive's TIMESTAMP WITH LOCAL
+// TIME ZONE comes back as its display form with an IANA zone name after the
+// wall time ("2026-01-31 00:00:00.000 Asia/Shanghai"); that tail is parsed as a
+// location so a freshness observation keeps the instant instead of failing the
+// result shape.
 func parseAggregateTimestamp(value, column string) (*time.Time, error) {
 	trimmed := strings.TrimSpace(value)
 	for _, layout := range aggregateTimestampLayouts {
@@ -988,7 +992,37 @@ func parseAggregateTimestamp(value, column string) (*time.Time, error) {
 			return &measured, nil
 		}
 	}
+	if parsed, ok := parseZonedDisplayTimestamp(trimmed); ok {
+		return &parsed, nil
+	}
 	return nil, badData("column %q is not a timestamp (%q)", column, value)
+}
+
+// parseZonedDisplayTimestamp parses a wall timestamp followed by an IANA zone
+// name. The prefix must be a complete timestamp shape; the zone name is loaded
+// only when Go recognizes it, so an ordinary string with a trailing word cannot
+// become a timestamp by accident.
+func parseZonedDisplayTimestamp(value string) (time.Time, bool) {
+	index := strings.LastIndexByte(value, ' ')
+	if index <= 0 {
+		return time.Time{}, false
+	}
+	location, err := time.LoadLocation(strings.TrimSpace(value[index+1:]))
+	if err != nil {
+		return time.Time{}, false
+	}
+	wall := strings.TrimSpace(value[:index])
+	for _, layout := range []string{
+		"2006-01-02 15:04:05.999999999",
+		"2006-01-02 15:04:05",
+		"2006-01-02T15:04:05.999999999",
+		"2006-01-02T15:04:05",
+	} {
+		if parsed, err := time.ParseInLocation(layout, wall, location); err == nil {
+			return parsed, true
+		}
+	}
+	return time.Time{}, false
 }
 
 // schemaDriftItem is one difference between the live column list and a drift

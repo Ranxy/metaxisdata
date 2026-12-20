@@ -188,6 +188,21 @@ func TestAggregatePercentileSQL(t *testing.T) {
 		"FROM `shop`.`orders`", query.SQL)
 	require.Empty(t, query.Args)
 
+	// ClickHouse uses its parametric quantileOrNull aggregate: the level is a
+	// parameter and the empty set follows the shared NULL contract instead of NaN.
+	dialect, err = DialectFor(storepb.Engine_CLICKHOUSE)
+	require.NoError(t, err)
+	query, err = Compile(CompileInput{
+		Dialect: dialect,
+		Target:  compileTestTarget(storepb.Engine_CLICKHOUSE),
+		Type:    storepb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE,
+		Config:  config,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "SELECT COUNT(*) AS total_rows, quantileOrNull(?)(`amount`) AS observed "+
+		"FROM `shop`.`orders`", query.SQL)
+	require.Equal(t, []any{0.5}, query.Args)
+
 	// Hive's approximate aggregate takes its fraction strictly between 0 and 1, so the
 	// two ends of the 0–100 range are the column's minimum and maximum and have to be
 	// asked for as MIN and MAX. Both the save path and the compiler refuse them: a rule
@@ -206,8 +221,10 @@ func TestAggregatePercentileSQL(t *testing.T) {
 		require.ErrorContains(t, err, "strictly between 0 and 100")
 
 		// The interpolating engines answer the endpoints, so the range stays open for
-		// them.
+		// them; ClickHouse's quantile also accepts 0 and 1.
 		err = ValidateConfig(compileTestTarget(storepb.Engine_POSTGRES), storepb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE, config)
+		require.NoError(t, err)
+		err = ValidateConfig(compileTestTarget(storepb.Engine_CLICKHOUSE), storepb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE, config)
 		require.NoError(t, err)
 	}
 	config.GetAggregate().Percentile = proto.Float64(50)

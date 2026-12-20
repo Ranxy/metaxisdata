@@ -159,6 +159,7 @@ func metadataColumns(metadata *storepb.StoredMetadata, metaType storepb.MetaType
 			Type:                column.GetType(),
 			Kind:                classifyColumnTypeForEngine(engine, column.GetType()),
 			Nullable:            column.GetNullable(),
+			Engine:              engine,
 			EnumCaseInsensitive: caseInsensitive,
 			EnumErrorMember:     errorMember,
 		})

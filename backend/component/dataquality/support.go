@@ -86,11 +86,11 @@ const aggregateCountUnsupported = "aggregate COUNT duplicates row_count; use a r
 const hivePercentileEndpointUnsupported = "Hive's approximate percentile needs a percentile strictly between 0 and 100; use MIN or MAX for the extremes"
 
 // percentileEndpointSupported reports whether an engine can answer a percentile at the
-// ends of the 0–100 range. PostgreSQL and SQL Server interpolate, so 0 and 100 are the
-// column's minimum and maximum. Hive has only percentile_approx, which requires its
-// fraction strictly between 0 and 1: measured on 4.0.1, it refuses 0 and 1 as integer
-// arguments and 0.0 and 1.0 as out of range, so the extremes have to be asked for as
-// MIN and MAX.
+// ends of the 0–100 range. PostgreSQL and SQL Server interpolate and ClickHouse's
+// quantile accepts 0 and 1, so 0 and 100 are the column's minimum and maximum there.
+// Hive has only percentile_approx, which requires its fraction strictly between 0
+// and 1: measured on 4.0.1, it refuses 0 and 1 as integer arguments and 0.0 and 1.0
+// as out of range, so the extremes have to be asked for as MIN and MAX.
 func percentileEndpointSupported(engine storepb.Engine, percentile float64) error {
 	if engine != storepb.Engine_HIVE {
 		return nil
@@ -103,10 +103,11 @@ func percentileEndpointSupported(engine storepb.Engine, percentile float64) erro
 
 // aggregateFunctionSupported reports whether one aggregate function can be
 // compiled for an aggregate rule. SUM/AVG/MIN/MAX/STDDEV are available everywhere;
-// PostgreSQL and SQL Server have an interpolating percentile and Hive an approximate
-// one, so the MySQL family and StarRocks refuse PERCENTILE at save time. COUNT is not
-// an aggregate rule's function (row_count observes the filtered count); cross_table
-// has its own table for it.
+// PostgreSQL and SQL Server have an interpolating percentile, Hive an approximate
+// histogram one and ClickHouse its reservoir-sampled quantile, so the MySQL family
+// and StarRocks/Doris refuse PERCENTILE at save time. COUNT is not an aggregate
+// rule's function (row_count observes the filtered count); cross_table has its own
+// table for it.
 func aggregateFunctionSupported(engine storepb.Engine, function storepb.QualityAggregateFunction) (bool, string) {
 	switch function {
 	case storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_SUM,
@@ -119,10 +120,10 @@ func aggregateFunctionSupported(engine storepb.Engine, function storepb.QualityA
 		return false, aggregateCountUnsupported
 	case storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_PERCENTILE:
 		switch engine {
-		case storepb.Engine_POSTGRES, storepb.Engine_MSSQL, storepb.Engine_HIVE:
+		case storepb.Engine_POSTGRES, storepb.Engine_MSSQL, storepb.Engine_HIVE, storepb.Engine_CLICKHOUSE:
 			return true, ""
 		default:
-			return false, "PERCENTILE is only supported on PostgreSQL, SQL Server and Hive"
+			return false, "PERCENTILE is only supported on PostgreSQL, SQL Server, Hive and ClickHouse"
 		}
 	case storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_UNSPECIFIED:
 		return false, "an aggregate function is required"

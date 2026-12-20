@@ -327,6 +327,22 @@ func TestExecuteRejectsAMalformedAggregate(t *testing.T) {
 	}
 }
 
+// Hive returns TIMESTAMP WITH LOCAL TIME ZONE as its display form, with the IANA
+// zone name after the wall time. A freshness observation must keep that instant;
+// an ordinary string with a trailing word must still be rejected.
+func TestParseAggregateTimestampAcceptsAnIANAZoneSuffix(t *testing.T) {
+	t.Parallel()
+
+	parsed, err := parseAggregateTimestamp("2026-01-31 00:00:00.000 Asia/Shanghai", "max_ts")
+	require.NoError(t, err)
+	require.Equal(t, "2026-01-31T00:00:00+08:00", parsed.Format(time.RFC3339))
+
+	// The wall time and IANA zone name are both required; a trailing word that is
+	// not a loadable location cannot turn arbitrary text into a timestamp.
+	_, err = parseAggregateTimestamp("2026-01-31 00:00:00 not-a-zone", "max_ts")
+	require.Error(t, err)
+}
+
 // Truncation is carried whichever statement was cut off: a truncated aggregate is
 // still a usable observation, and the reviewer of a sample is looking at a cut-off
 // list rather than all of it.
