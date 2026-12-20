@@ -658,10 +658,7 @@ func validateRegexConfig(target ResolvedTarget, config *storepb.RegexConfig) err
 	if pattern == "" {
 		return invalidConfig("a regex rule needs a pattern")
 	}
-	if err := validateRegexPattern(target.Engine, pattern); err != nil {
-		return err
-	}
-	return nil
+	return validateRegexPattern(target.Engine, pattern)
 }
 
 // validateRegexPattern checks the pattern with the target's dialect. Go's regexp
