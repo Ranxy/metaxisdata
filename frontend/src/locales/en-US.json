@@ -4053,7 +4053,7 @@
     "bannerExpiredTitle": "Action approval expired",
     "bannerFailedDescription": "The plan was approved but execution failed. Review the error and the frozen plan before requesting it again.",
     "bannerFailedTitle": "Action execution failed",
-    "bannerStaleDescription": "The frozen plan no longer matches the agent, check or drafts it was built from, so it was not executed. Review the plan and request it again.",
+    "bannerStaleDescription": "The frozen plan no longer matches the agent, check or drafts it was built from. It was not applied, or after a retry following an interrupted execution it may already have been applied without confirmation. Check the check's recent runs and request it again if needed.",
     "bannerStaleTitle": "Frozen plan is stale",
     "caseLabel": "Case",
     "checkLabel": "Check",

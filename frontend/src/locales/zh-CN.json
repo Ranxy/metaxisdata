@@ -4053,7 +4053,7 @@
     "bannerExpiredTitle": "动作审批已过期",
     "bannerFailedDescription": "计划已批准，但执行失败。请查看错误与冻结计划后再重新发起。",
     "bannerFailedTitle": "动作执行失败",
-    "bannerStaleDescription": "冻结计划与当前 Agent、检查或草案状态不再一致，因此未执行。请复核计划后重新发起。",
+    "bannerStaleDescription": "冻结计划与当前 Agent、检查或草案状态不再一致。它未被应用；若执行中断后重试，也可能已经应用但未确认。请查看该检查最近的运行，必要时重新发起。",
     "bannerStaleTitle": "冻结计划已失效",
     "caseLabel": "工作项",
     "checkLabel": "检查",
