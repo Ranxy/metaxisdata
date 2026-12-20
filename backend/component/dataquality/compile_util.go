@@ -356,6 +356,40 @@ func compileFreshnessLagExpr(dialect Dialect, maxTimestamp string) (string, erro
 	}
 }
 
+// compileEmptySafeAggregate renders one aggregate call whose zero-row answer is
+// SQL NULL. MySQL, PostgreSQL, SQL Server and Hive already answer NULL there;
+// ClickHouse answers with the column type's default for a non-Nullable column
+// (SUM 0, AVG and STDDEV NaN, MIN/MAX zero or empty text, a DateTime's epoch),
+// which would read as a real observation instead of following on_empty. Its
+// *OrNull combinators restore the shared empty-set contract; clickhouseName is
+// their camelCase spelling.
+func compileEmptySafeAggregate(dialect Dialect, name, clickhouseName, expression string) string {
+	if _, ok := dialect.(clickhouseDialect); ok {
+		return clickhouseName + "(" + expression + ")"
+	}
+	return name + "(" + expression + ")"
+}
+
+// referentialIntegrityMissingPredicate renders the condition that selects a child
+// row with no parent. The shared form reads the LEFT JOIN's parent side, which is
+// SQL NULL when the join finds nothing. ClickHouse's join_use_nulls defaults to 0,
+// so an unmatched non-Nullable parent key arrives as its type default instead of
+// NULL and the orphan is never counted; the ClickHouse form asks the parent table
+// with NOT EXISTS instead.
+func referentialIntegrityMissingPredicate(dialect Dialect, child, parent, parentTable string, allowNull bool) string {
+	if _, ok := dialect.(clickhouseDialect); ok {
+		exists := "EXISTS (SELECT 1 FROM " + parentTable + " p WHERE " + parent + " = " + child + ")"
+		if allowNull {
+			return child + " IS NOT NULL AND NOT " + exists
+		}
+		return child + " IS NULL OR NOT " + exists
+	}
+	if allowNull {
+		return child + " IS NOT NULL AND " + parent + " IS NULL"
+	}
+	return child + " IS NULL OR " + parent + " IS NULL"
+}
+
 // compileRelatedTable renders a second table that must live in the target's own
 // database (MySQL family) or schema (PostgreSQL/MSSQL). role names the table in
 // error messages ("parent table"); ruleName names the rule kind.
@@ -380,9 +414,10 @@ func compileParentTable(dialect Dialect, target ResolvedTarget, spec string) (st
 
 // aggregateExpression renders one aggregate over a quoted column. The percentile
 // placeholder binds the 0–1 fraction a PERCENTILE needs; it is empty for every
-// other function. The engine spellings differ only for standard deviation
-// (PostgreSQL/MySQL STDDEV, SQL Server STDEV) and for the percentile-cont form
-// (T-SQL requires OVER ()).
+// other function. The engine spellings differ for standard deviation
+// (PostgreSQL/MySQL STDDEV, SQL Server STDEV), for the percentile-cont form
+// (T-SQL requires OVER ()) and for ClickHouse's *OrNull combinators, which keep an
+// empty set NULL instead of returning a type default.
 //
 // Hive has no interpolating percentile for a column that is not an integer, so its
 // percentile is the server's approximate aggregate: percentile_approx resolves the
@@ -393,13 +428,13 @@ func aggregateExpression(dialect Dialect, function storepb.QualityAggregateFunct
 	case storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_COUNT:
 		return "COUNT(*)", nil
 	case storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_SUM:
-		return "SUM(" + quotedColumn + ")", nil
+		return compileEmptySafeAggregate(dialect, "SUM", "sumOrNull", quotedColumn), nil
 	case storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_AVG:
-		return "AVG(" + quotedColumn + ")", nil
+		return compileEmptySafeAggregate(dialect, "AVG", "avgOrNull", quotedColumn), nil
 	case storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_MIN:
-		return "MIN(" + quotedColumn + ")", nil
+		return compileEmptySafeAggregate(dialect, "MIN", "minOrNull", quotedColumn), nil
 	case storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_MAX:
-		return "MAX(" + quotedColumn + ")", nil
+		return compileEmptySafeAggregate(dialect, "MAX", "maxOrNull", quotedColumn), nil
 	case storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_STDDEV:
 		switch dialect.(type) {
 		case mssqlDialect:
@@ -408,8 +443,9 @@ func aggregateExpression(dialect Dialect, function storepb.QualityAggregateFunct
 			return "STDDEV(" + quotedColumn + ")", nil
 		case clickhouseDialect:
 			// ClickHouse spells the sample standard deviation out; its bare
-			// "stddev" is an alias for this one.
-			return "stddevSamp(" + quotedColumn + ")", nil
+			// "stddev" is an alias for this one. The *OrNull combinator keeps an
+			// empty set NULL rather than NaN.
+			return "stddevSampOrNull(" + quotedColumn + ")", nil
 		default:
 			return "", invalidConfig("%s has no standard-deviation aggregate", dialect.Name())
 		}

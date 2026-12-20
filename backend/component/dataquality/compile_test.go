@@ -360,9 +360,14 @@ func compileRuleGoldens() []compileGolden {
 			mssqlSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN c.[status] IS NULL OR p.[code] IS NULL " +
 				"THEN 1 ELSE 0 END) AS failed_rows FROM (SELECT * FROM [public].[orders]) c " +
 				"LEFT JOIN [public].[customer_status] p ON c.[status] = p.[code]",
-			clickhouseSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN c.`status` IS NULL OR p.`code` IS NULL " +
-				"THEN 1 ELSE 0 END) AS failed_rows FROM (SELECT * FROM `shop`.`orders`) c " +
-				"LEFT JOIN `shop`.`customer_status` p ON c.`status` = p.`code`",
+			// ClickHouse's LEFT JOIN leaves an unmatched non-Nullable parent key at
+			// its type default rather than NULL, so the failure predicate asks the
+			// parent table directly. It is computed in a derived table because
+			// ClickHouse rejects a correlated subquery inside an aggregate argument.
+			clickhouseSQL: "SELECT COUNT(*) AS total_rows, SUM(failed) AS failed_rows FROM " +
+				"(SELECT c.`status` IS NULL OR NOT EXISTS " +
+				"(SELECT 1 FROM `shop`.`customer_status` p WHERE p.`code` = c.`status`) AS failed " +
+				"FROM (SELECT * FROM `shop`.`orders`) c) dq",
 			hiveSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN c.`status` IS NULL OR p.`code` IS NULL " +
 				"THEN 1 ELSE 0 END) AS failed_rows FROM (SELECT * FROM `shop`.`orders`) c " +
 				"LEFT JOIN `shop`.`customer_status` p ON c.`status` = p.`code`",
@@ -408,8 +413,10 @@ func compileRuleGoldens() []compileGolden {
 				`EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - MAX("created_at"))) AS lag_seconds FROM "public"."orders"`,
 			mssqlSQL: "SELECT COUNT(*) AS total_rows, MAX([created_at]) AS max_ts, " +
 				"DATEDIFF(SECOND, MAX([created_at]), SYSUTCDATETIME()) AS lag_seconds FROM [public].[orders]",
-			clickhouseSQL: "SELECT COUNT(*) AS total_rows, MAX(`created_at`) AS max_ts, " +
-				"dateDiff('second', MAX(`created_at`), now()) AS lag_seconds FROM `shop`.`orders`",
+			// maxOrNull keeps an empty table NULL: MAX over a non-Nullable DateTime
+			// would otherwise report the epoch and read as a real, very stale row.
+			clickhouseSQL: "SELECT COUNT(*) AS total_rows, maxOrNull(`created_at`) AS max_ts, " +
+				"dateDiff('second', maxOrNull(`created_at`), now()) AS lag_seconds FROM `shop`.`orders`",
 			hiveSQL: "SELECT COUNT(*) AS total_rows, MAX(`created_at`) AS max_ts, " +
 				"unix_timestamp() - unix_timestamp(CAST(MAX(`created_at`) AS TIMESTAMP)) AS lag_seconds " +
 				"FROM `shop`.`orders`",

@@ -404,6 +404,10 @@ func compileStringLength(input CompileInput) (CompiledQuery, error) {
 // predicate keeps referring to the child when the parent happens to use the same
 // column names. The parent's columns are not part of the resolved target, so the
 // parent column's existence and type are checked by the SQL engine at run time.
+//
+// ClickHouse counts the failure predicate in a derived table because it rejects a
+// correlated subquery inside an aggregate argument; the outer SUM then reads the
+// per-row flag. Every other engine counts the predicate inside SUM(CASE ...).
 func compileReferentialIntegrity(input CompileInput) (CompiledQuery, error) {
 	config := input.Config.GetReferentialIntegrity()
 	if config == nil {
@@ -435,9 +439,15 @@ func compileReferentialIntegrity(input CompileInput) (CompiledQuery, error) {
 
 	child := "c." + qualify(input.Dialect, childColumn.Name)
 	parent := "p." + qualify(input.Dialect, parentColumn)
-	condition := child + " IS NULL OR " + parent + " IS NULL"
-	if config.GetAllowNull() {
-		condition = child + " IS NOT NULL AND " + parent + " IS NULL"
+	condition := referentialIntegrityMissingPredicate(input.Dialect, child, parent, parentTable, config.GetAllowNull())
+	if _, clickhouse := input.Dialect.(clickhouseDialect); clickhouse {
+		return CompiledQuery{
+			SQL: "SELECT COUNT(*) AS total_rows, SUM(failed) AS failed_rows FROM (SELECT " + condition +
+				" AS failed FROM (SELECT * FROM " + table + where + ") c) dq",
+			Args:    args,
+			Kind:    QueryAggregate,
+			Columns: []string{"total_rows", "failed_rows"},
+		}, nil
 	}
 	return CompiledQuery{
 		SQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN " + condition +
@@ -537,7 +547,7 @@ func compileFreshness(input CompileInput) (CompiledQuery, error) {
 	if err != nil {
 		return CompiledQuery{}, err
 	}
-	maximum := "MAX(" + qualify(input.Dialect, column.Name) + ")"
+	maximum := compileEmptySafeAggregate(input.Dialect, "MAX", "maxOrNull", qualify(input.Dialect, column.Name))
 	lag, err := compileFreshnessLagExpr(input.Dialect, maximum)
 	if err != nil {
 		return CompiledQuery{}, err

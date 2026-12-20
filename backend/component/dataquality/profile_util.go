@@ -156,14 +156,14 @@ func buildProfileAggregateSQL(dialect Dialect, table string, columns []profileCo
 		}
 		if column.Facts&profileFactExtrema != 0 {
 			expressions = append(expressions,
-				"MIN("+quoted+") AS "+prefix+"min",
-				"MAX("+quoted+") AS "+prefix+"max")
+				compileEmptySafeAggregate(dialect, "MIN", "minOrNull", quoted)+" AS "+prefix+"min",
+				compileEmptySafeAggregate(dialect, "MAX", "maxOrNull", quoted)+" AS "+prefix+"max")
 		}
 		if column.Facts&profileFactLength != 0 {
 			length := dialect.LengthExpr(quoted)
 			expressions = append(expressions,
-				"MIN("+length+") AS "+prefix+"min_len",
-				"MAX("+length+") AS "+prefix+"max_len")
+				compileEmptySafeAggregate(dialect, "MIN", "minOrNull", length)+" AS "+prefix+"min_len",
+				compileEmptySafeAggregate(dialect, "MAX", "maxOrNull", length)+" AS "+prefix+"max_len")
 		}
 	}
 	return "SELECT " + strings.Join(expressions, ", ") + " FROM " + table

@@ -472,7 +472,7 @@ func TestProfileTruncatedFlag(t *testing.T) {
 }
 
 // TestProfileSQLGoldens pins the complete aggregate and sample statements on the
-// three dialect families, plus the query bounds each one runs with.
+// four dialect families, plus the query bounds each one runs with.
 func TestProfileSQLGoldens(t *testing.T) {
 	t.Parallel()
 
@@ -512,6 +512,19 @@ func TestProfileSQLGoldens(t *testing.T) {
 			sampleSQL: "SELECT [id], [email] FROM [public].[orders] ORDER BY (SELECT NULL) " +
 				"OFFSET 0 ROWS FETCH NEXT 1000 ROWS ONLY",
 		},
+		{
+			// ClickHouse's MIN/MAX over a non-Nullable column answer with the type
+			// default on an empty table, so the profile names the *OrNull combinators
+			// to keep an empty column's extremes and lengths absent.
+			engine: storepb.Engine_CLICKHOUSE,
+			aggregateSQL: "SELECT COUNT(*) AS total_rows, COUNT(`id`) AS c0_non_null, " +
+				"COUNT(DISTINCT `id`) AS c0_distinct, minOrNull(`id`) AS c0_min, maxOrNull(`id`) AS c0_max, " +
+				"COUNT(`email`) AS c1_non_null, COUNT(DISTINCT `email`) AS c1_distinct, " +
+				"minOrNull(`email`) AS c1_min, maxOrNull(`email`) AS c1_max, " +
+				"minOrNull(lengthUTF8(`email`)) AS c1_min_len, maxOrNull(lengthUTF8(`email`)) AS c1_max_len " +
+				"FROM `shop`.`orders`",
+			sampleSQL: "SELECT `id`, `email` FROM `shop`.`orders` LIMIT 1000",
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.engine.String(), func(t *testing.T) {
@@ -534,6 +547,37 @@ func TestProfileSQLGoldens(t *testing.T) {
 			require.Equal(t, int64(7), profile.Columns["id"].GetTotalRows())
 		})
 	}
+}
+
+// TestClickHouseEmptyProfileExtremaAndLength pins the empty-table profile: the
+// ClickHouse aggregate names minOrNull/maxOrNull so an empty column answers NULL,
+// and the profiler records no extreme and no length bound instead of ” or 0.
+func TestClickHouseEmptyProfileExtremaAndLength(t *testing.T) {
+	t.Parallel()
+
+	target := compileTestTarget(storepb.Engine_CLICKHOUSE)
+	selected := profileTestColumns(t, target, "email")
+	queryer := &profileFakeQueryer{
+		aggregate: profileTestAggregate(selected, 0, map[string][]any{
+			"email": {int64(0), int64(0), nil, nil, nil, nil},
+		}),
+		sample: profileTestSample(selected, nil),
+	}
+	profile, err := NewProfiler().Profile(context.Background(), queryer, target, []string{"email"}, ProfileOptions{})
+	require.NoError(t, err)
+	require.Equal(t, "SELECT COUNT(*) AS total_rows, COUNT(`email`) AS c0_non_null, "+
+		"COUNT(DISTINCT `email`) AS c0_distinct, minOrNull(`email`) AS c0_min, maxOrNull(`email`) AS c0_max, "+
+		"minOrNull(lengthUTF8(`email`)) AS c0_min_len, maxOrNull(lengthUTF8(`email`)) AS c0_max_len "+
+		"FROM `shop`.`orders`", queryer.aggregateSQL)
+
+	column := profile.Columns["email"]
+	require.NotNil(t, column)
+	require.Zero(t, column.GetTotalRows())
+	require.Zero(t, column.GetNullCount())
+	require.Empty(t, column.GetMinValue())
+	require.Empty(t, column.GetMaxValue())
+	require.Nil(t, column.MinLength)
+	require.Nil(t, column.MaxLength)
 }
 
 // profileMixedKindTarget is the golden relation with a numeric, a boolean and a

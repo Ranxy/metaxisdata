@@ -406,7 +406,9 @@ func sampleReferentialIntegrityPassing(input CompileInput, limit int) (CompiledQ
 // referentialIntegritySample renders one polarity of the referential sample. A
 // passing row is one the join finds a parent for, so the polarity decides whether
 // the parent side is joined or dropped: an inner join keeps only matches, and the
-// failing statement keeps the LEFT JOIN so an orphan keeps its row.
+// failing statement keeps the LEFT JOIN so an orphan keeps its row. ClickHouse's
+// LEFT JOIN returns a type default rather than NULL for an unmatched non-Nullable
+// parent key, so its failing statement reads the NOT EXISTS predicate directly.
 func referentialIntegritySample(input CompileInput, limit int, passing bool) (CompiledQuery, error) {
 	config := input.Config.GetReferentialIntegrity()
 	childColumn, err := requireComparisonColumn(input.Target, config.GetChildColumn())
@@ -427,10 +429,7 @@ func referentialIntegritySample(input CompileInput, limit int, passing bool) (Co
 	}
 	child := "c." + qualify(input.Dialect, childColumn.Name)
 	parent := "p." + qualify(input.Dialect, config.GetParentColumn())
-	condition := child + " IS NULL OR " + parent + " IS NULL"
-	if config.GetAllowNull() {
-		condition = child + " IS NOT NULL AND " + parent + " IS NULL"
-	}
+	condition := referentialIntegrityMissingPredicate(input.Dialect, child, parent, parentTable, config.GetAllowNull())
 	// The sample shows the child row itself, so every child column is selected
 	// and qualified: the join's parent side must not shadow a same-named column.
 	childColumns := input.Target.ColumnNames()
@@ -449,6 +448,12 @@ func referentialIntegritySample(input CompileInput, limit int, passing bool) (Co
 		return sampleQuery(input,
 			"SELECT "+strings.Join(selectList, ", ")+" FROM (SELECT * FROM "+table+where+") c"+
 				compileAppendWhere("", "("+match+")"),
+			filterArgs, childColumns, limit), nil
+	}
+	if _, clickhouse := input.Dialect.(clickhouseDialect); clickhouse {
+		return sampleQuery(input,
+			"SELECT "+strings.Join(selectList, ", ")+" FROM (SELECT * FROM "+table+where+") c"+
+				compileAppendWhere("", "("+condition+")"),
 			filterArgs, childColumns, limit), nil
 	}
 	return sampleQuery(input,

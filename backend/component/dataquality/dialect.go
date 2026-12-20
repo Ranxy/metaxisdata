@@ -247,6 +247,10 @@ func (mssqlDialect) SupportsTableSample() bool { return true }
 
 // clickhouseDialect is ClickHouse: backtick identifiers, `?` placeholders
 // interpolated by the client, LIMIT, and `match()` for regular expressions.
+// A plain aggregate over zero rows answers with the column type's default for a
+// non-Nullable column, so the compiler's empty-safe aggregate names the *OrNull
+// combinators; the LEFT JOIN's unmatched parent key does the same, which is why
+// referential rules use NOT EXISTS here.
 //
 // The placeholder is `?` because the compiler produces positional arguments and
 // clickhouse-go substitutes each one into the statement text before sending it
