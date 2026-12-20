@@ -171,7 +171,7 @@ func TestCompileCelSampleCarriesTheContractFilter(t *testing.T) {
 		}},
 	})
 	require.NoError(t, err)
-	require.Equal(t, "SELECT `amount` FROM `shop`.`orders` WHERE `status` = ? AND `active` = ? LIMIT 100", query.SQL)
+	require.Equal(t, "SELECT `id`, `amount` FROM `shop`.`orders` WHERE `status` = ? AND `active` = ? LIMIT 100", query.SQL)
 	require.Equal(t, []any{"paid", true}, query.Args)
 }
 

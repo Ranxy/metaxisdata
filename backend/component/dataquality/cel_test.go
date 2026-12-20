@@ -2,6 +2,7 @@ package dataquality
 
 import (
 	"context"
+	"errors"
 	"math"
 	"strings"
 	"testing"
@@ -57,24 +58,24 @@ func TestCompileCelExpressionSampleSQL(t *testing.T) {
 	}{
 		{
 			engine:  storepb.Engine_MYSQL,
-			wantSQL: "SELECT `amount`, `status` FROM `shop`.`orders` LIMIT 500",
+			wantSQL: "SELECT `id`, `amount`, `status` FROM `shop`.`orders` LIMIT 500",
 		},
 		{
 			engine:  storepb.Engine_POSTGRES,
-			wantSQL: `SELECT "amount", "status" FROM "public"."orders" LIMIT 500`,
+			wantSQL: `SELECT "id", "amount", "status" FROM "public"."orders" LIMIT 500`,
 		},
 		{
 			engine: storepb.Engine_MSSQL,
-			wantSQL: "SELECT [amount], [status] FROM [public].[orders] " +
+			wantSQL: "SELECT [id], [amount], [status] FROM [public].[orders] " +
 				"ORDER BY (SELECT NULL) OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
 		},
 		{
 			engine:  storepb.Engine_CLICKHOUSE,
-			wantSQL: "SELECT `amount`, `status` FROM `shop`.`orders` LIMIT 500",
+			wantSQL: "SELECT `id`, `amount`, `status` FROM `shop`.`orders` LIMIT 500",
 		},
 		{
 			engine:  storepb.Engine_HIVE,
-			wantSQL: "SELECT `amount`, `status` FROM `shop`.`orders` LIMIT 500",
+			wantSQL: "SELECT `id`, `amount`, `status` FROM `shop`.`orders` LIMIT 500",
 		},
 	}
 	for _, test := range tests {
@@ -89,7 +90,7 @@ func TestCompileCelExpressionSampleSQL(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, test.wantSQL, query.SQL)
 			require.Nil(t, query.Args)
-			require.Equal(t, []string{"amount", "status"}, query.Columns)
+			require.Equal(t, []string{"id", "amount", "status"}, query.Columns)
 			require.Equal(t, QuerySample, query.Kind)
 		})
 	}
@@ -108,7 +109,7 @@ func TestCompileCelExpressionCarriesTheFilter(t *testing.T) {
 		Filter:  Filter{Clauses: []FilterClause{{Column: "status", Op: FilterEQ, Values: []string{"paid"}}}},
 	})
 	require.NoError(t, err)
-	require.Equal(t, "SELECT `amount` FROM `shop`.`orders` WHERE `status` = ? LIMIT 100", query.SQL)
+	require.Equal(t, "SELECT `id`, `amount` FROM `shop`.`orders` WHERE `status` = ? LIMIT 100", query.SQL)
 	require.Equal(t, []any{"paid"}, query.Args)
 }
 
@@ -156,9 +157,11 @@ func TestCompileCelExpressionColumns(t *testing.T) {
 		wantSQL string
 		wantErr bool
 	}{
-		{name: "one column", columns: []string{"amount"}, wantSQL: "SELECT `amount` FROM `shop`.`orders` LIMIT 10"},
+		{name: "one column", columns: []string{"amount"}, wantSQL: "SELECT `id`, `amount` FROM `shop`.`orders` LIMIT 10"},
 		// The config may name a column twice; the statement selects it once.
-		{name: "duplicates collapse", columns: []string{"amount", "amount"}, wantSQL: "SELECT `amount` FROM `shop`.`orders` LIMIT 10"},
+		{name: "duplicates collapse", columns: []string{"amount", "amount"}, wantSQL: "SELECT `id`, `amount` FROM `shop`.`orders` LIMIT 10"},
+		// The locator is selected once even when the expression references it too.
+		{name: "locator referenced once", columns: []string{"id", "amount"}, wantSQL: "SELECT `id`, `amount` FROM `shop`.`orders` LIMIT 10"},
 		{name: "no column", columns: nil, wantErr: true},
 		{name: "unknown column", columns: []string{"missing"}, wantErr: true},
 		{name: "blank column", columns: []string{"  "}, wantErr: true},
@@ -181,6 +184,64 @@ func TestCompileCelExpressionColumns(t *testing.T) {
 			require.Equal(t, test.wantSQL, query.SQL)
 		})
 	}
+}
+
+// A CEL failure sample leads with the target's locator columns, like every other
+// rule's failed-row sample, while the expression still reads only the referenced
+// columns. A locator column whose name is not a CEL identifier is never declared in
+// the CEL environment, so it must not make the rule uncompilable.
+func TestCompileCelExpressionSampleCarriesTheLocatorColumns(t *testing.T) {
+	t.Parallel()
+
+	base := celTestTarget(storepb.Engine_MYSQL)
+	compile := func(target ResolvedTarget, columns []string) CompiledQuery {
+		query, err := Compile(CompileInput{
+			Dialect: mustDialect(t, storepb.Engine_MYSQL),
+			Target:  target,
+			Type:    storepb.QualityRuleType_QUALITY_RULE_TYPE_CEL_EXPRESSION,
+			Config:  celRuleConfig("amount > 0.0", columns, 10),
+		})
+		require.NoError(t, err)
+		return query
+	}
+
+	t.Run("locator leads and referenced columns follow", func(t *testing.T) {
+		t.Parallel()
+		target := base
+		target.LocatorColumns = []string{"id", "email"}
+		query := compile(target, []string{"amount", "email"})
+		require.Equal(t, "SELECT `id`, `email`, `amount` FROM `shop`.`orders` LIMIT 10", query.SQL)
+		require.Equal(t, []string{"id", "email", "amount"}, query.Columns)
+	})
+
+	t.Run("no locator keeps the referenced columns", func(t *testing.T) {
+		t.Parallel()
+		target := base
+		target.KeyColumns = []string{"id"}
+		target.LocatorColumns = nil
+		query := compile(target, []string{"amount"})
+		require.Equal(t, "SELECT `amount` FROM `shop`.`orders` LIMIT 10", query.SQL)
+		require.Equal(t, []string{"amount"}, query.Columns)
+	})
+
+	t.Run("non-identifier locator column", func(t *testing.T) {
+		t.Parallel()
+		target := base
+		target.Columns = append(append([]ColumnInfo{}, target.Columns...), ColumnInfo{Name: "order-id", Type: "bigint", Kind: ColumnKindNumeric})
+		target.KeyColumns = []string{"order-id"}
+		target.LocatorColumns = []string{"order-id"}
+		config := celRuleConfig("amount > 0.0", []string{"amount"}, 10)
+		require.NoError(t, ValidateConfig(target, storepb.QualityRuleType_QUALITY_RULE_TYPE_CEL_EXPRESSION, config))
+		query, err := Compile(CompileInput{
+			Dialect: mustDialect(t, storepb.Engine_MYSQL),
+			Target:  target,
+			Type:    storepb.QualityRuleType_QUALITY_RULE_TYPE_CEL_EXPRESSION,
+			Config:  config,
+		})
+		require.NoError(t, err)
+		require.Equal(t, "SELECT `order-id`, `amount` FROM `shop`.`orders` LIMIT 10", query.SQL)
+		require.Equal(t, []string{"order-id", "amount"}, query.Columns)
+	})
 }
 
 func TestCelColumnsRejectsTooManyColumns(t *testing.T) {
@@ -605,9 +666,16 @@ func TestCELSupport(t *testing.T) {
 // the fake queryer returns.
 func runCelExecution(t *testing.T, config *storepb.QualityRuleConfig, result *db.QueryResult, opts ExecOptions) (*Execution, *execFakeQueryer, error) {
 	t.Helper()
+	return runCelExecutionOn(t, compileTestTarget(storepb.Engine_MYSQL), config, result, opts)
+}
+
+// runCelExecutionOn runs one CEL rule against a specific target, for cases whose
+// locator columns differ from the golden target's primary key.
+func runCelExecutionOn(t *testing.T, target ResolvedTarget, config *storepb.QualityRuleConfig, result *db.QueryResult, opts ExecOptions) (*Execution, *execFakeQueryer, error) {
+	t.Helper()
 	queryer := &execFakeQueryer{results: []*db.QueryResult{result}}
 	execution, err := NewExecutor().Execute(context.Background(), queryer,
-		execTestResolution(storepb.Engine_MYSQL),
+		&Resolution{Target: target},
 		execTestSnapshot(storepb.QualityRuleType_QUALITY_RULE_TYPE_CEL_EXPRESSION, config),
 		opts)
 	return execution, queryer, err
@@ -618,8 +686,8 @@ func TestExecuteCELRuleCountsTheSampleRows(t *testing.T) {
 
 	config := celRuleConfig("amount > 100.0", []string{"amount"}, 100)
 	execution, queryer, err := runCelExecution(t, config, &db.QueryResult{
-		Columns: []string{"amount"},
-		Rows:    [][]any{{float64(50)}, {float64(150)}, {float64(200)}},
+		Columns: []string{"id", "amount"},
+		Rows:    [][]any{{int64(1), float64(50)}, {int64(2), float64(150)}, {int64(3), float64(200)}},
 	}, ExecOptions{StoreSamples: true, SampleLimit: 20})
 	require.NoError(t, err)
 
@@ -636,12 +704,27 @@ func TestExecuteCELRuleCountsTheSampleRows(t *testing.T) {
 	require.Len(t, queryer.queries, 1, "a CEL rule needs no second sample query")
 	require.Equal(t, 100, queryer.options[0].MaxRows, "the cap must equal sample_rows")
 	require.Contains(t, queryer.queries[0], "LIMIT 100")
+	require.Contains(t, queryer.queries[0], "SELECT `id`, `amount`")
 	require.Equal(t, queryer.queries[0], execution.ExecutedSQL)
 
 	require.NotNil(t, execution.Evidence)
 	require.Len(t, execution.Evidence.GetSamples(), 1)
-	require.Equal(t, "amount", execution.Evidence.GetSamples()[0].GetColumns()[0].GetColumn())
-	require.Equal(t, "50", execution.Evidence.GetSamples()[0].GetColumns()[0].GetValue())
+	sample := execution.Evidence.GetSamples()[0]
+	require.Len(t, sample.GetColumns(), 2)
+	require.Equal(t, "id", sample.GetColumns()[0].GetColumn())
+	require.Equal(t, "1", sample.GetColumns()[0].GetValue())
+	require.Equal(t, "amount", sample.GetColumns()[1].GetColumn())
+	require.Equal(t, "50", sample.GetColumns()[1].GetValue())
+
+	// The passing rows keep the whole row too, locator included, so both populations
+	// identify their row.
+	require.Len(t, execution.Evidence.GetPassingSamples(), 2)
+	passing := execution.Evidence.GetPassingSamples()[0]
+	require.Len(t, passing.GetColumns(), 2)
+	require.Equal(t, "id", passing.GetColumns()[0].GetColumn())
+	require.Equal(t, "2", passing.GetColumns()[0].GetValue())
+	require.Equal(t, "amount", passing.GetColumns()[1].GetColumn())
+	require.Equal(t, "150", passing.GetColumns()[1].GetValue())
 }
 
 func TestExecuteCELRuleMarksACappedSample(t *testing.T) {
@@ -649,8 +732,8 @@ func TestExecuteCELRuleMarksACappedSample(t *testing.T) {
 
 	config := celRuleConfig("amount > 100.0", []string{"amount"}, 2)
 	execution, _, err := runCelExecution(t, config, &db.QueryResult{
-		Columns: []string{"amount"},
-		Rows:    [][]any{{float64(50)}, {float64(150)}},
+		Columns: []string{"id", "amount"},
+		Rows:    [][]any{{int64(1), float64(50)}, {int64(2), float64(150)}},
 	}, ExecOptions{})
 	require.NoError(t, err)
 	// Reading exactly the cap means the query may have more rows: this is a sample.
@@ -664,8 +747,8 @@ func TestExecuteCELRuleCarriesTruncation(t *testing.T) {
 
 	config := celRuleConfig("amount > 0.0", []string{"amount"}, 2)
 	execution, _, err := runCelExecution(t, config, &db.QueryResult{
-		Columns:   []string{"amount"},
-		Rows:      [][]any{{float64(1)}},
+		Columns:   []string{"id", "amount"},
+		Rows:      [][]any{{int64(1), float64(1)}},
 		Truncated: true,
 	}, ExecOptions{})
 	require.NoError(t, err)
@@ -683,7 +766,7 @@ func TestExecuteCELRuleWithNoRowsFollowsOnEmpty(t *testing.T) {
 	t.Parallel()
 
 	config := celRuleConfig("amount > 0.0", []string{"amount"}, 100)
-	execution, _, err := runCelExecution(t, config, &db.QueryResult{Columns: []string{"amount"}}, ExecOptions{})
+	execution, _, err := runCelExecution(t, config, &db.QueryResult{Columns: []string{"id", "amount"}}, ExecOptions{})
 	require.NoError(t, err)
 	require.Zero(t, execution.Observation.TotalRows)
 	require.Zero(t, execution.Observation.FailedRows)
@@ -705,8 +788,8 @@ func TestExecuteCELRuleSupportsPercentThresholds(t *testing.T) {
 	config.ThresholdMetric = storepb.QualityThresholdMetric_QUALITY_THRESHOLD_METRIC_PERCENT
 	config.GetCelExpression().FailThreshold = protoFloat(10)
 	execution, _, err := runCelExecution(t, config, &db.QueryResult{
-		Columns: []string{"amount"},
-		Rows:    [][]any{{float64(50)}, {float64(150)}, {float64(50)}, {float64(50)}},
+		Columns: []string{"id", "amount"},
+		Rows:    [][]any{{int64(1), float64(50)}, {int64(2), float64(150)}, {int64(3), float64(50)}, {int64(4), float64(50)}},
 	}, ExecOptions{})
 	require.NoError(t, err)
 
@@ -721,12 +804,14 @@ func TestExecuteCELRuleLimitsTheFailureSample(t *testing.T) {
 
 	config := celRuleConfig("amount > 1000.0", []string{"amount"}, 10)
 	execution, _, err := runCelExecution(t, config, &db.QueryResult{
-		Columns: []string{"amount"},
-		Rows:    [][]any{{float64(150)}, {float64(200)}, {float64(300)}},
+		Columns: []string{"id", "amount"},
+		Rows:    [][]any{{int64(1), float64(150)}, {int64(2), float64(200)}, {int64(3), float64(300)}},
 	}, ExecOptions{StoreSamples: true, SampleLimit: 2})
 	require.NoError(t, err)
 	require.NotNil(t, execution.Evidence)
 	require.Len(t, execution.Evidence.GetSamples(), 2)
+	require.Equal(t, "1", execution.Evidence.GetSamples()[0].GetColumns()[0].GetValue())
+	require.Equal(t, "2", execution.Evidence.GetSamples()[1].GetColumns()[0].GetValue())
 }
 
 func TestExecuteCELRuleSkipsSamplesWhenNotRequested(t *testing.T) {
@@ -734,8 +819,8 @@ func TestExecuteCELRuleSkipsSamplesWhenNotRequested(t *testing.T) {
 
 	config := celRuleConfig("amount > 100.0", []string{"amount"}, 10)
 	execution, _, err := runCelExecution(t, config, &db.QueryResult{
-		Columns: []string{"amount"},
-		Rows:    [][]any{{float64(50)}},
+		Columns: []string{"id", "amount"},
+		Rows:    [][]any{{int64(1), float64(50)}},
 	}, ExecOptions{})
 	require.NoError(t, err)
 	require.Nil(t, execution.Evidence)
@@ -762,8 +847,17 @@ func TestExecuteCELRuleRejectsAMismatchedSampleShape(t *testing.T) {
 	// A value that cannot be converted to the expression's type is a bad-data
 	// answer at execution time, not a crash.
 	_, _, err = runCelExecution(t, config, &db.QueryResult{
-		Columns: []string{"amount"},
-		Rows:    [][]any{{"not-a-number"}},
+		Columns: []string{"id", "amount"},
+		Rows:    [][]any{{int64(1), "not-a-number"}},
+	}, ExecOptions{})
+	require.Error(t, err)
+	require.ErrorIs(t, err, errBadData)
+
+	// A row that does not carry the selected columns' values is a bad-data answer
+	// too, rather than a panic or an index read into another row.
+	_, _, err = runCelExecution(t, config, &db.QueryResult{
+		Columns: []string{"id", "amount"},
+		Rows:    [][]any{{int64(1)}},
 	}, ExecOptions{})
 	require.Error(t, err)
 	require.ErrorIs(t, err, errBadData)
@@ -906,13 +1000,143 @@ func TestExecuteCELRuleReadsMoneyValues(t *testing.T) {
 
 	config := celRuleConfig("amount > 100.0", []string{"amount"}, 10)
 	execution, _, err := runCelExecution(t, config, &db.QueryResult{
-		Columns: []string{"amount"},
-		Rows:    [][]any{{"$1,234.50"}, {"$0.50"}},
+		Columns: []string{"id", "amount"},
+		Rows:    [][]any{{int64(1), "$1,234.50"}, {int64(2), "$0.50"}},
 	}, ExecOptions{})
 	require.NoError(t, err)
 	// 1234.50 satisfies the predicate; 0.50 does not and is a violation.
 	require.Equal(t, int64(1), execution.Observation.FailedRows)
 	require.Equal(t, int64(2), execution.Observation.TotalRows)
+}
+
+// The CEL sample carries the target's key columns so a stored failure sample
+// identifies the offending row, but the expression must still read only the columns
+// it references: reading a key column in place of a referenced one would judge the
+// wrong value, and converting a locator column CEL cannot represent would fail the
+// rule.
+func TestExecuteCELRuleEvaluatesOnlyTheReferencedColumns(t *testing.T) {
+	t.Parallel()
+
+	t.Run("key column would change the verdict if read", func(t *testing.T) {
+		t.Parallel()
+		config := celRuleConfig("amount > 100.0", []string{"amount"}, 10)
+		execution, queryer, err := runCelExecution(t, config, &db.QueryResult{
+			Columns: []string{"id", "amount"},
+			Rows:    [][]any{{int64(200), float64(50)}, {int64(300), float64(25)}},
+		}, ExecOptions{StoreSamples: true, SampleLimit: 5})
+		require.NoError(t, err)
+		require.Contains(t, queryer.queries[0], "SELECT `id`, `amount`")
+		require.Equal(t, int64(2), execution.Observation.FailedRows)
+		require.Equal(t, int64(2), execution.Observation.TotalRows)
+		sample := execution.Evidence.GetSamples()[0]
+		require.Equal(t, "200", sample.GetColumns()[0].GetValue())
+		require.Equal(t, "50", sample.GetColumns()[1].GetValue())
+	})
+
+	t.Run("non-identifier locator column is selected but not evaluated", func(t *testing.T) {
+		t.Parallel()
+		target := compileTestTarget(storepb.Engine_MYSQL)
+		target.Columns = append(target.Columns, ColumnInfo{Name: "order-id", Type: "bigint", Kind: ColumnKindNumeric})
+		target.KeyColumns = []string{"order-id"}
+		target.LocatorColumns = []string{"order-id"}
+		config := celRuleConfig("amount > 100.0", []string{"amount"}, 10)
+		execution, queryer, err := runCelExecutionOn(t, target, config, &db.QueryResult{
+			Columns: []string{"order-id", "amount"},
+			Rows:    [][]any{{int64(7), float64(50)}, {int64(8), float64(150)}},
+		}, ExecOptions{StoreSamples: true, SampleLimit: 5})
+		require.NoError(t, err)
+		require.Contains(t, queryer.queries[0], "SELECT `order-id`, `amount`")
+		require.Equal(t, int64(1), execution.Observation.FailedRows)
+		require.Equal(t, int64(2), execution.Observation.TotalRows)
+		sample := execution.Evidence.GetSamples()[0]
+		require.Equal(t, "order-id", sample.GetColumns()[0].GetColumn())
+		require.Equal(t, "7", sample.GetColumns()[0].GetValue())
+		require.Equal(t, "amount", sample.GetColumns()[1].GetColumn())
+		require.Equal(t, "50", sample.GetColumns()[1].GetValue())
+	})
+
+	t.Run("locator column CEL cannot map is selected but not evaluated", func(t *testing.T) {
+		t.Parallel()
+		target := compileTestTarget(storepb.Engine_MYSQL)
+		target.Columns = append(target.Columns, ColumnInfo{Name: "payload", Type: "jsonb", Kind: ColumnKindUnknown})
+		target.LocatorColumns = []string{"payload"}
+		config := celRuleConfig("amount > 100.0", []string{"amount"}, 10)
+		execution, _, err := runCelExecutionOn(t, target, config, &db.QueryResult{
+			Columns: []string{"payload", "amount"},
+			Rows:    [][]any{{`{"k":1}`, float64(50)}},
+		}, ExecOptions{StoreSamples: true, SampleLimit: 5})
+		require.NoError(t, err)
+		require.Equal(t, int64(1), execution.Observation.FailedRows)
+		sample := execution.Evidence.GetSamples()[0]
+		require.Equal(t, "payload", sample.GetColumns()[0].GetColumn())
+		require.Equal(t, `{"k":1}`, sample.GetColumns()[0].GetValue())
+	})
+
+	t.Run("personal locator column is redacted", func(t *testing.T) {
+		t.Parallel()
+		target := compileTestTarget(storepb.Engine_MYSQL)
+		target.LocatorColumns = []string{"email"}
+		config := celRuleConfig("amount > 100.0", []string{"amount"}, 10)
+		execution, _, err := runCelExecutionOn(t, target, config, &db.QueryResult{
+			Columns: []string{"email", "amount"},
+			Rows:    [][]any{{"alice@example.com", float64(50)}},
+		}, ExecOptions{StoreSamples: true, SampleLimit: 5, MaskColumns: []string{"email"}})
+		require.NoError(t, err)
+		cell := execution.Evidence.GetSamples()[0].GetColumns()[0]
+		require.Equal(t, "email", cell.GetColumn())
+		require.Equal(t, MaskPersonalValue("alice@example.com"), cell.GetValue())
+		require.True(t, cell.GetMasked())
+	})
+}
+
+// A stale locator column or a read-only grant that omits it must not cost the
+// verdict: the query retries without the locator columns, the way a failed-row
+// sample does, and only the evidence loses its key columns.
+func TestExecuteCELRuleRetriesWithoutLocatorColumns(t *testing.T) {
+	t.Parallel()
+
+	t.Run("locator failure retries without keys", func(t *testing.T) {
+		t.Parallel()
+		config := celRuleConfig("amount > 100.0", []string{"amount"}, 10)
+		queryer := &execFakeQueryer{
+			errs: []error{errors.New("permission denied for column id")},
+			results: []*db.QueryResult{
+				nil,
+				{
+					Columns: []string{"amount"},
+					Rows:    [][]any{{float64(50)}, {float64(150)}},
+				},
+			},
+		}
+		execution, err := NewExecutor().Execute(context.Background(), queryer,
+			execTestResolution(storepb.Engine_MYSQL),
+			execTestSnapshot(storepb.QualityRuleType_QUALITY_RULE_TYPE_CEL_EXPRESSION, config),
+			ExecOptions{StoreSamples: true, SampleLimit: 5})
+		require.NoError(t, err)
+		require.Len(t, queryer.queries, 2, "the verdict survives a failed locator read")
+		require.Contains(t, queryer.queries[0], "SELECT `id`, `amount`")
+		require.NotContains(t, queryer.queries[1], "`id`")
+		require.Equal(t, queryer.queries[1], execution.ExecutedSQL)
+		require.Equal(t, int64(1), execution.Observation.FailedRows)
+		require.Equal(t, int64(2), execution.Observation.TotalRows)
+		require.Len(t, execution.Evidence.GetSamples(), 1)
+		require.Len(t, execution.Evidence.GetSamples()[0].GetColumns(), 1)
+		require.Equal(t, "amount", execution.Evidence.GetSamples()[0].GetColumns()[0].GetColumn())
+	})
+
+	t.Run("timeout does not spend the query twice", func(t *testing.T) {
+		t.Parallel()
+		config := celRuleConfig("amount > 100.0", []string{"amount"}, 10)
+		queryer := &execFakeQueryer{
+			errs: []error{errors.New("query timed out")},
+		}
+		_, err := NewExecutor().Execute(context.Background(), queryer,
+			execTestResolution(storepb.Engine_MYSQL),
+			execTestSnapshot(storepb.QualityRuleType_QUALITY_RULE_TYPE_CEL_EXPRESSION, config),
+			ExecOptions{})
+		require.Error(t, err)
+		require.Len(t, queryer.queries, 1, "a timeout must not retry")
+	})
 }
 
 // celParseNumber accepts a decorated money rendering only when it is unambiguous;

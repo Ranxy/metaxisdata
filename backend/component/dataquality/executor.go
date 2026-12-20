@@ -128,7 +128,7 @@ func (e *Executor) Execute(ctx context.Context, queryer db.ReadOnlyQueryer, reso
 	if rule.Type == storepb.QualityRuleType_QUALITY_RULE_TYPE_CEL_EXPRESSION {
 		// A CEL rule reads a bounded sample of rows and evaluates the predicate in
 		// this process; the query is not an aggregate and its rows are the input.
-		execution, err := executeCELRule(ctx, queryer, resolution, rule, opts, compiled, e.Metrics)
+		execution, err := executeCELRule(ctx, queryer, resolution, rule, opts, input, compiled, e.Metrics)
 		if err != nil {
 			return nil, err
 		}
@@ -445,10 +445,14 @@ func sampleQueryOptions(opts ExecOptions, limit int, m *metrics.Metrics) db.Quer
 }
 
 // executeCELRule runs one CEL predicate over a bounded sample of the target's
-// rows. The sample query returns only the columns the expression reads, the
-// predicate runs in this process, and the observation is the count of rows that
-// did not satisfy it.
-func executeCELRule(ctx context.Context, queryer db.ReadOnlyQueryer, resolution *Resolution, rule RuleSnapshot, opts ExecOptions, compiled CompiledQuery, m *metrics.Metrics) (*Execution, error) {
+// rows. The sample query returns the target's locator columns and the columns the
+// expression references, the predicate runs in this process over the referenced
+// columns only, and the observation is the count of rows that did not satisfy it.
+// The stored failing and passing samples keep the whole row, locator included.
+// If the locator columns make the query fail in a way the referenced columns would
+// not, the rule retries without them the way a failed-row sample does; the verdict
+// survives and the evidence simply lacks the keys.
+func executeCELRule(ctx context.Context, queryer db.ReadOnlyQueryer, resolution *Resolution, rule RuleSnapshot, opts ExecOptions, input CompileInput, compiled CompiledQuery, m *metrics.Metrics) (*Execution, error) {
 	config := rule.Config.GetCelExpression()
 	if config == nil {
 		return nil, invalidConfig("the CEL expression config is missing")
@@ -465,10 +469,34 @@ func executeCELRule(ctx context.Context, queryer db.ReadOnlyQueryer, resolution 
 	if err != nil {
 		return nil, err
 	}
-	return executeSampleEvaluatedRule(ctx, queryer, compiled, opts, m, sampleRows, metrics.QueryPurposeRuleCELSample,
-		func(rows [][]any, sampleLimit int) (int64, int64, [][]any, [][]any, error) {
-			return evaluateCELRows(program, columns, rows, sampleLimit)
-		})
+	run := func(query CompiledQuery) (*Execution, error) {
+		reader, err := newCELRowReader(query.Columns, columns)
+		if err != nil {
+			return nil, err
+		}
+		return executeSampleEvaluatedRule(ctx, queryer, query, opts, m, sampleRows, metrics.QueryPurposeRuleCELSample,
+			func(rows [][]any, sampleLimit int) (int64, int64, [][]any, [][]any, error) {
+				return evaluateCELRows(program, reader, rows, sampleLimit)
+			})
+	}
+	execution, err := run(compiled)
+	if err == nil || ctx.Err() != nil || len(resolution.Target.LocatorColumns) == 0 {
+		return execution, err
+	}
+	if code, _ := ClassifyError(err); code == ErrCodeTimeout {
+		return nil, err
+	}
+	fallbackInput := input
+	fallbackInput.Target.LocatorColumns = nil
+	fallback, compileErr := Compile(fallbackInput)
+	if compileErr != nil {
+		return nil, err
+	}
+	fallbackExecution, fallbackErr := run(fallback)
+	if fallbackErr != nil {
+		return nil, err
+	}
+	return fallbackExecution, nil
 }
 
 // executeStandardCodeRule runs one standard-code validation over a bounded
@@ -850,12 +878,25 @@ func aggregateInt(result *db.QueryResult, indexes map[string]int, column string)
 	if err != nil {
 		return 0, err
 	}
+	return integerValue(value, column)
+}
+
+// integerValue converts one normalized query value to int64. Aggregate counts and
+// segment row counts arrive as int64, float64, a numeric string (a driver that
+// reports no type, or a uint64 ClickHouse count that normalizeValue stringifies),
+// or uint64 when a caller passes it directly.
+func integerValue(value any, column string) (int64, error) {
 	switch typed := value.(type) {
 	case nil:
 		// An aggregate over an empty set is NULL; for a count that is zero.
 		return 0, nil
 	case int64:
 		return typed, nil
+	case uint64:
+		if typed > math.MaxInt64 {
+			return 0, badData("column %q is above int64 (%d)", column, typed)
+		}
+		return int64(typed), nil
 	case float64:
 		if typed != math.Trunc(typed) {
 			return 0, badData("column %q is not an integer (%v)", column, typed)

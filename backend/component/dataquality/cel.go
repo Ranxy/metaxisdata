@@ -77,8 +77,11 @@ var celIntegerTypes = map[string]bool{
 var celIdentifierPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // compileCelExpression builds the sample-row statement a CEL rule reads. The
-// expression itself is not compiled here: it runs in Go against the returned
-// rows, and Compile is the statement-shape contract used by the preview path.
+// statement selects the target's locator columns first, then the columns the
+// expression references (deduplicated), so the returned rows identify the offending
+// row while the predicate still reads only the referenced columns. The expression
+// itself is not compiled here: it runs in Go against the returned rows, and Compile
+// is the statement-shape contract used by the preview path.
 func compileCelExpression(input CompileInput) (CompiledQuery, error) {
 	config := input.Config.GetCelExpression()
 	if config == nil {
@@ -101,7 +104,7 @@ func compileCelExpression(input CompileInput) (CompiledQuery, error) {
 		return CompiledQuery{}, err
 	}
 	args := newSampleArgs(input.Dialect, filterArgs)
-	names := celColumnNames(columns)
+	names := sampleColumns(input.Target, celColumnNames(columns)...)
 	return sampleQuery(input,
 		"SELECT "+sampleSelect(input.Dialect, names)+" FROM "+table+where,
 		args.values, names, sampleRows), nil
@@ -371,26 +374,63 @@ func requireConstantMatchesPattern(parsed *cel.Ast) error {
 	return firstErr
 }
 
+// celRowReader reads the referenced columns of a CEL expression out of one sample
+// row. The sample selects the target's locator columns ahead of the referenced ones
+// so the stored failure sample can identify the row, so a referenced column does not
+// sit at the index it has in columns; the reader maps each referenced column to its
+// position and never reads a locator column the expression did not name.
+type celRowReader struct {
+	columns   []ColumnInfo
+	positions []int
+	width     int
+}
+
+// newCELRowReader maps each referenced column to its position in a sample row whose
+// columns are sampleColumns. Every referenced column must be selected: evaluation
+// cannot silently skip a column the expression reads.
+func newCELRowReader(sampleColumns []string, columns []ColumnInfo) (celRowReader, error) {
+	indexes := make(map[string]int, len(sampleColumns))
+	for index, name := range sampleColumns {
+		if _, exists := indexes[name]; !exists {
+			indexes[name] = index
+		}
+	}
+	reader := celRowReader{columns: columns, positions: make([]int, len(columns)), width: len(sampleColumns)}
+	for columnIndex, column := range columns {
+		position, ok := indexes[column.Name]
+		if !ok {
+			return celRowReader{}, badData("the CEL sample does not select the referenced column %q", column.Name)
+		}
+		reader.positions[columnIndex] = position
+	}
+	return reader, nil
+}
+
 // EvalCELRows evaluates one compiled predicate over the sample rows and returns
-// how many rows violated it and how many were evaluated. It stops at the first row
-// whose value cannot be represented or whose evaluation errors: a silent skip
-// would turn a broken rule into a passing one.
+// how many rows violated it and how many were evaluated. Each row holds the
+// referenced columns in columns order. It stops at the first row whose value cannot
+// be represented or whose evaluation errors: a silent skip would turn a broken rule
+// into a passing one.
 func EvalCELRows(program cel.Program, columns []ColumnInfo, rows [][]any) (violations int64, evaluated int64, err error) {
-	violations, evaluated, _, _, err = evaluateCELRows(program, columns, rows, 0)
+	reader, err := newCELRowReader(celColumnNames(columns), columns)
+	if err != nil {
+		return 0, 0, err
+	}
+	violations, evaluated, _, _, err = evaluateCELRows(program, reader, rows, 0)
 	return violations, evaluated, err
 }
 
-// evalCELRows is EvalCELRows plus the rows that violated the predicate, up to
+// evaluateCELRows is EvalCELRows plus the rows that violated the predicate, up to
 // failingLimit. The executor needs them for the failure sample; the public wrapper
 // does not expose them because the row count is the observation.
-func evaluateCELRows(program cel.Program, columns []ColumnInfo, rows [][]any, sampleLimit int) (violations int64, evaluated int64, failing, passing [][]any, err error) {
+func evaluateCELRows(program cel.Program, reader celRowReader, rows [][]any, sampleLimit int) (violations int64, evaluated int64, failing, passing [][]any, err error) {
 	for rowIndex, row := range rows {
-		activation := make(map[string]any, len(columns))
-		for columnIndex, column := range columns {
-			if columnIndex >= len(row) {
-				return 0, 0, nil, nil, badData("sample row %d has %d values, expect %d", rowIndex, len(row), len(columns))
-			}
-			value, err := celRowValue(column, row[columnIndex])
+		if len(row) < reader.width {
+			return 0, 0, nil, nil, badData("sample row %d has %d values, expect %d", rowIndex, len(row), reader.width)
+		}
+		activation := make(map[string]any, len(reader.columns))
+		for columnIndex, column := range reader.columns {
+			value, err := celRowValue(column, row[reader.positions[columnIndex]])
 			if err != nil {
 				return 0, 0, nil, nil, err
 			}
