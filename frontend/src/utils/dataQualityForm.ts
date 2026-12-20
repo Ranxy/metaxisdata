@@ -127,7 +127,8 @@ export const MAX_SAMPLE_MAX_ROWS = 10_000_000;
  * query-level sampling clause at all, Doris/StarRocks sample tablets — Doris
  * reads every row while tablet statistics are missing — and ClickHouse's SAMPLE
  * needs the table to declare SAMPLE BY. Those engines only ever offer a row
- * limit.
+ * limit. Hive's TABLESAMPLE names a bucket fraction rather than a share of the
+ * rows.
  */
 export const PERCENT_SAMPLING_ENGINES: readonly Engine[] = [
   Engine.POSTGRES,
@@ -268,15 +269,35 @@ export const RULE_TYPES_BY_META_TYPE: Partial<
 };
 
 /**
+ * The engines that refuse a rule type, mirroring the server's
+ * `RuleTypeSpec.EngineRefusals`. Only REGEX is refused, and only on SQL Server:
+ * T-SQL has no regular-expression operator.
+ */
+export const RULE_TYPE_ENGINE_REFUSALS: Partial<
+  Record<QualityRuleType, readonly Engine[]>
+> = {
+  [QualityRuleType.REGEX]: [Engine.MSSQL],
+};
+
+/**
  * The rule types the editor may offer for a target; every type when there is no
- * target yet. Never mutate the returned array.
+ * target yet. A type the known engine refuses is left out, mirroring the
+ * server's `EngineRefusals`; an unknown engine is not treated as a refusal, so a
+ * stored choice is not hidden before the engine resolves. Never mutate the
+ * returned array.
  */
 export function allowedRuleTypes(
-  metaType: MetaType | undefined
+  metaType: MetaType | undefined,
+  engine: Engine | undefined = undefined
 ): QualityRuleType[] {
-  return (
+  const ruleTypes =
     (metaType !== undefined && RULE_TYPES_BY_META_TYPE[metaType]) ||
-    EDITABLE_RULE_TYPES
+    EDITABLE_RULE_TYPES;
+  if (engine === undefined) {
+    return ruleTypes;
+  }
+  return ruleTypes.filter(
+    (ruleType) => !(RULE_TYPE_ENGINE_REFUSALS[ruleType] ?? []).includes(engine)
   );
 }
 
@@ -2570,7 +2591,16 @@ export function validateRuleForm(
       }
       if (c.aggregateFunction === QualityAggregateFunction.PERCENTILE) {
         const percentile = optionalNumberValue(c.percentile);
-        if (percentile === undefined || percentile < 0 || percentile > 100) {
+        // Hive's approximate percentile takes its fraction strictly between 0
+        // and 1, so it refuses both ends of the range; PostgreSQL and SQL Server
+        // interpolate and answer 0 and 100 directly.
+        const hive = engine === Engine.HIVE;
+        if (
+          percentile === undefined ||
+          percentile < 0 ||
+          percentile > 100 ||
+          (hive && (percentile <= 0 || percentile >= 100))
+        ) {
           issues.push({ key: VALIDATION_PREFIX + "aggregatePercentileRange" });
         }
       }

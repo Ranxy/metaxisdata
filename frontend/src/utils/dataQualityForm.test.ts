@@ -399,6 +399,41 @@ describe("rule type catalogs", () => {
     }
   });
 
+  it("hides the rule types an engine refuses, until the engine is known", () => {
+    // Only SQL Server refuses a type: T-SQL has no regular-expression operator.
+    const withoutRegex = EDITABLE_RULE_TYPES.filter(
+      (ruleType) => ruleType !== QualityRuleType.REGEX
+    );
+    expect(allowedRuleTypes(MetaType.TABLE, Engine.MSSQL)).toEqual(
+      withoutRegex
+    );
+    expect(allowedRuleTypes(undefined, Engine.MSSQL)).toEqual(withoutRegex);
+    // Every other engine accepts REGEX, so the gate is the engine's rather than a
+    // permanent removal.
+    for (const engine of [
+      Engine.MYSQL,
+      Engine.TIDB,
+      Engine.MARIADB,
+      Engine.OCEANBASE,
+      Engine.POSTGRES,
+      Engine.STARROCKS,
+      Engine.DORIS,
+      Engine.CLICKHOUSE,
+      Engine.HIVE,
+    ]) {
+      expect(allowedRuleTypes(MetaType.TABLE, engine), String(engine)).toEqual(
+        EDITABLE_RULE_TYPES
+      );
+    }
+    // An engine that has not resolved yet hides nothing, so a stored regex
+    // choice is not dropped from the editor before the instance list loads.
+    expect(allowedRuleTypes(MetaType.TABLE)).toEqual(EDITABLE_RULE_TYPES);
+    // A view already omits REGEX, so the engine gate leaves its list unchanged.
+    expect(allowedRuleTypes(MetaType.VIEW, Engine.MSSQL)).toEqual(
+      allowedRuleTypes(MetaType.VIEW)
+    );
+  });
+
   it("offers a percentile only on the engines whose aggregate has one", () => {
     const withoutPercentile = AGGREGATE_FUNCTIONS.filter(
       (fn) => fn !== QualityAggregateFunction.PERCENTILE
@@ -1924,6 +1959,33 @@ describe("degenerate inputs", () => {
     expect(validateRuleForm(form, TARGET).map((issue) => issue.key)).toContain(
       `${VALIDATION_PREFIX}aggregatePercentileRange`
     );
+  });
+
+  it("keeps Hive's percentile strictly between 0 and 100", () => {
+    const keysFor = (engine: Engine | undefined, percentile: string) => {
+      const form = validForm(QualityRuleType.AGGREGATE);
+      form.config.aggregateFunction = QualityAggregateFunction.PERCENTILE;
+      form.config.percentile = percentile;
+      return validateRuleForm(form, TARGET, [], engine).map(
+        (issue) => issue.key
+      );
+    };
+    // Hive's approximate percentile rejects both ends of the range; the extremes
+    // have to be asked for as MIN and MAX.
+    for (const value of ["0", "100"]) {
+      expect(keysFor(Engine.HIVE, value), value).toContain(
+        `${VALIDATION_PREFIX}aggregatePercentileRange`
+      );
+    }
+    for (const value of ["0.5", "1", "50", "99", "99.5"]) {
+      expect(keysFor(Engine.HIVE, value), value).toEqual([]);
+    }
+    // The interpolating engines answer both endpoints directly, and an engine
+    // that has not resolved yet is not treated as Hive.
+    for (const value of ["0", "100"]) {
+      expect(keysFor(Engine.POSTGRES, value), value).toEqual([]);
+      expect(keysFor(undefined, value), value).toEqual([]);
+    }
   });
 });
 
