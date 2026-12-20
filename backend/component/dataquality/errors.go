@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 
+	clickhouse "github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5/pgconn"
 	mssql "github.com/microsoft/go-mssqldb"
@@ -95,6 +97,12 @@ func ClassifyError(err error) (code string, message string) {
 		if classified := classifyMSSQLNumber(mssqlPtr.Number); classified != "" {
 			return classified, classifiedMessage(classified, err)
 		}
+	}
+	// ClickHouse's native transport returns a typed exception; its HTTP
+	// transport returns the response body as text instead (see
+	// classifyClickHouseError).
+	if classified := classifyClickHouseError(err); classified != "" {
+		return classified, classifiedMessage(classified, err)
 	}
 
 	if classified := classifyErrorText(strings.ToLower(err.Error())); classified != "" {
@@ -225,6 +233,98 @@ func classifyMSSQLNumber(number int32) string {
 		// string, error converting data type, arithmetic overflow: the value reached
 		// the engine and did not fit the column.
 		return ErrCodeBadValue
+	default:
+		return ""
+	}
+}
+
+// classifyClickHouseError maps a ClickHouse failure to a class from the server's
+// exception code. The native transport returns a *clickhouse.Exception; the HTTP
+// transport returns a plain error whose text embeds the response body as
+// `[HTTP <status>] response body: "Code: <n>. DB::Exception: ..."`. A failure
+// that states no code, or a code this build does not know, classifies nothing,
+// so the caller falls through to the text heuristics.
+func classifyClickHouseError(err error) string {
+	var exception *clickhouse.Exception
+	if errors.As(err, &exception) && exception != nil {
+		return classifyClickHouseCode(exception.Code)
+	}
+	code, found := clickhouseCodeFromMessage(err.Error())
+	if !found {
+		return ""
+	}
+	return classifyClickHouseCode(code)
+}
+
+// clickhouseCodeFrame is the only place a ClickHouse HTTP exception code may be
+// read from text. executeRequest in conn_http.go writes a failed request as
+// `[HTTP <status>] response body: "<body>"`, and the body of a server exception
+// opens with `Code: <n>. DB::Exception: ...`.
+//
+// The whole frame is the anchor rather than `Code: ` alone because the driver
+// quotes the executed query into its own errors (util.FormatErrorWithQuery), and
+// a query text or an object name can contain `Code: 497.`; reading that as the
+// server's answer would turn an ordinary failure into a permission error. %q
+// escapes the quotes inside the quoted query, so the query text cannot forge the
+// frame either.
+const clickhouseCodeFrame = `response body: "Code: `
+
+// clickhouseCodeFromMessage reads the exception code out of the HTTP transport's
+// error text, or reports that the text states none. Only the body's opening
+// frame counts (see clickhouseCodeFrame): it holds the code of the exception
+// that ended the request, while a later `Code: ` in the body or in the driver's
+// own wrapping is part of the message rather than a second answer.
+func clickhouseCodeFromMessage(message string) (int32, bool) {
+	_, rest, found := strings.Cut(message, clickhouseCodeFrame)
+	if !found {
+		return 0, false
+	}
+	end := 0
+	for end < len(rest) && rest[end] >= '0' && rest[end] <= '9' {
+		end++
+	}
+	// The period closes the body's opening number; without one the text quotes
+	// a code-shaped number rather than stating a code.
+	if end == 0 || end >= len(rest) || rest[end] != '.' {
+		return 0, false
+	}
+	code, err := strconv.ParseInt(rest[:end], 10, 32)
+	if err != nil {
+		return 0, false
+	}
+	return int32(code), true
+}
+
+// classifyClickHouseCode maps the ClickHouse server exception codes a quality
+// query can fail with. A code this build does not know stays unclassified rather
+// than being guessed at.
+func classifyClickHouseCode(code int32) string {
+	switch code {
+	case 192, 193, 194, 516:
+		// UNKNOWN_USER, WRONG_PASSWORD, REQUIRED_PASSWORD, AUTHENTICATION_FAILED.
+		return ErrCodeAuth
+	case 291, 481, 482, 497, 673:
+		// DATABASE_ACCESS_DENIED, PATH_ACCESS_DENIED, DICTIONARY_ACCESS_DENIED,
+		// ACCESS_DENIED, RESOURCE_ACCESS_DENIED.
+		return ErrCodePermission
+	case 159, 209, 394:
+		// TIMEOUT_EXCEEDED, SOCKET_TIMEOUT, QUERY_WAS_CANCELLED.
+		return ErrCodeTimeout
+	case 158, 202, 241, 307, 364, 396:
+		// TOO_MANY_ROWS, TOO_MANY_SIMULTANEOUS_QUERIES, MEMORY_LIMIT_EXCEEDED,
+		// TOO_MANY_BYTES, RECEIVED_ERROR_TOO_MANY_REQUESTS, TOO_MANY_ROWS_OR_BYTES.
+		return ErrCodeLimitExceeded
+	case 6, 27, 38, 41, 43, 53, 69, 72, 321, 376, 407, 441, 467:
+		// CANNOT_PARSE_TEXT, CANNOT_PARSE_INPUT_ASSERTION_FAILED, CANNOT_PARSE_DATE,
+		// CANNOT_PARSE_DATETIME, ILLEGAL_TYPE_OF_ARGUMENT, TYPE_MISMATCH,
+		// ARGUMENT_OUT_OF_BOUND, CANNOT_PARSE_NUMBER,
+		// VALUE_IS_OUT_OF_RANGE_OF_DATA_TYPE, CANNOT_PARSE_UUID, DECIMAL_OVERFLOW,
+		// CANNOT_PARSE_DOMAIN_VALUE_FROM_STRING, CANNOT_PARSE_BOOL: the statement
+		// parsed and bound, and the engine refused the value itself.
+		return ErrCodeBadValue
+	case 62:
+		// SYNTAX_ERROR: the statement never parsed.
+		return ErrCodeSQLSyntax
 	default:
 		return ""
 	}
