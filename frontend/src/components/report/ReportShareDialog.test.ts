@@ -513,6 +513,18 @@ describe("ReportShareDialog group share", () => {
     wrapper.unmount();
   });
 
+  it("shows the group-share error when the agent permission read fails", async () => {
+    mocks.getQualityAgent.mockRejectedValue(new Error("boom"));
+    const wrapper = mountDialog(agentReport());
+    await flushPromises();
+
+    expect(dialogText()).toContain(
+      "The agent's group chats could not be loaded."
+    );
+    expect(mocks.listQualityAgentConversations).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
   it("shows a non-http link as plain text instead of an anchor", async () => {
     mocks.listQualityAgentConversations.mockResolvedValue([
       groupConversation(

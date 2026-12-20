@@ -471,6 +471,7 @@
 
 <script setup lang="ts">
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { Code } from "@connectrpc/connect";
 import { AlertTriangle, Check, Loader2, X } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -522,6 +523,7 @@ import {
   ReportShareMemberType,
 } from "@/types/proto-es/v1/report_service_pb";
 import { formatDateTime } from "@/utils/datetime";
+import { errorCode } from "@/utils/error";
 import { qualityAgentCanApproveActionApprovals } from "@/utils/qualityAgent";
 import { publicReportPath } from "@/utils/report";
 import { safeExternalUrl } from "@/utils/safeUrl";
@@ -643,6 +645,7 @@ async function loadGroupConversations() {
     return;
   }
   groupConversationsLoading.value = true;
+  let permissionGranted = false;
   try {
     // Sharing into the agent's group is an owner permission on the agent, not a
     // report-management permission: an administrator or a former owner may open
@@ -655,17 +658,31 @@ async function loadGroupConversations() {
       return;
     }
     groupShareAllowed.value = true;
+    permissionGranted = true;
     const rows = await listQualityAgentConversations(props.report.agent);
     if (seq === groupShareSeq) {
       groupConversations.value = rows;
     }
   } catch (e: unknown) {
-    if (seq === groupShareSeq) {
+    if (seq !== groupShareSeq) {
+      return;
+    }
+    if (permissionGranted) {
       groupConversationsError.value = formatError(
         e,
         "report.sharing.groupShare.loadFailed"
       );
+      return;
     }
+    const code = errorCode(e);
+    if (code === Code.NotFound || code === Code.PermissionDenied) {
+      return;
+    }
+    groupShareAllowed.value = true;
+    groupConversationsError.value = formatError(
+      e,
+      "report.sharing.groupShare.loadFailed"
+    );
   } finally {
     if (seq === groupShareSeq) {
       groupConversationsLoading.value = false;

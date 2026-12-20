@@ -454,11 +454,11 @@
                   :class="needsYouCount > 0 ? 'pt-4' : 'pt-2'"
                 >
                   <Alert
-                    v-if="approvalError || approvalLoadError"
+                    v-if="approvalLoadError || approvalError"
                     variant="destructive"
                   >
                     <AlertTriangle class="h-4 w-4" />
-                    <AlertDescription class="break-words">{{ approvalError || approvalLoadError }}</AlertDescription>
+                    <AlertDescription class="break-words">{{ approvalLoadError || approvalError }}</AlertDescription>
                   </Alert>
                   <section
                     v-if="
@@ -1744,7 +1744,7 @@ async function loadAsks() {
 
 /** Pending frozen action plans wait in the same Needs you queue as asks. */
 let approvalLoadSeq = 0;
-async function loadActionApprovals() {
+async function loadActionApprovals(clearDecisionError = false) {
   const seq = ++approvalLoadSeq;
   try {
     const rows = await listQualityAgentActionApprovals(agentName.value, {
@@ -1756,6 +1756,9 @@ async function loadActionApprovals() {
     }
     actionApprovals.value = rows;
     approvalLoadError.value = "";
+    if (clearDecisionError) {
+      approvalError.value = "";
+    }
   } catch (err) {
     if (seq !== approvalLoadSeq) {
       return;
@@ -2294,7 +2297,7 @@ function startAsksPoll() {
   asksPollTimer = window.setInterval(() => {
     if (!document.hidden) {
       void loadAsks();
-      void loadActionApprovals();
+      void loadActionApprovals(true);
     }
   }, 15000);
 }
@@ -2393,7 +2396,7 @@ onMounted(async () => {
       loadConversation(),
       loadReports(),
       loadAsks(),
-      loadActionApprovals(),
+      loadActionApprovals(true),
       loadCases(),
       loadSessions(),
     ];
