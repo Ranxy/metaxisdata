@@ -177,9 +177,10 @@ func postgresStringCapabilities(raw string) columnCapabilities {
 		// A user-defined type may be an enum (comparable and groupable) or a
 		// domain/composite (whose support depends on its field types). The type string
 		// cannot tell them apart, so the historical rule allowance stays; the profile
-		// claims neither an exact count nor MIN/MAX because composites over json fail
-		// them. A composite predicate cannot bind a parameter — a pre-existing
-		// limitation recorded in the docs.
+		// claims neither a distinct count nor MIN/MAX because composites over json
+		// fail them. A composite predicate cannot bind a scalar parameter, and the
+		// stored type name cannot distinguish an enum or domain from a composite; the
+		// operator docs state that limitation.
 		return columnCapabilities{comparison: true, grouping: true, valueComparison: true}
 	}
 	// Range types compare and group; they have no MIN/MAX or text operators.
@@ -328,10 +329,12 @@ var mssqlTypeCapabilities = map[string]columnCapabilities{
 }
 
 // mysqlStringCapabilities decides one MySQL-wire base type name. MySQL-family
-// engines coerce JSON, spatial and binary values to text for REGEXP and
-// CHAR_LENGTH, and all of them can be grouped. JSON comparison is deliberately
-// denied: a bound string never compares equal to a JSON document, so an
-// accepted-values or filter rule would mark every JSON row as a violation.
+// engines can group all of these types; JSON and binary values support REGEXP
+// and CHAR_LENGTH, while spatial values only group and count. JSON comparison is
+// deliberately denied: a bound string never compares equal to a JSON document,
+// so an accepted-values or filter rule would mark every JSON row as a violation.
+// MariaDB reports JSON as longtext, so its JSON columns take the text row below
+// instead of the native MySQL "json" row.
 func mysqlStringCapabilities(raw string) columnCapabilities {
 	if capabilities, ok := mysqlTypeCapabilities[columnTypeBaseName(raw)]; ok {
 		return capabilities
