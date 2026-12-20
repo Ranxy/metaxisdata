@@ -11,6 +11,7 @@ import (
 
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
+	"github.com/Ranxy/metaxisdata/backend/store"
 	integrationenv "github.com/Ranxy/metaxisdata/backend/test/integration/env"
 )
 
@@ -25,7 +26,10 @@ func TestStarRocksConformanceRealServerIntegration(t *testing.T) {
 		assertStarRocksColumnMetadata(t, run)
 	})
 	t.Run("primary key index reaches the metadata", func(t *testing.T) {
-		assertPrimaryKeyIndexes(t, run)
+		assertStarRocksKeyIndexes(t, run)
+	})
+	t.Run("a view records no key-model index", func(t *testing.T) {
+		assertViewRecordsNoKeyIndex(t, run)
 	})
 	t.Run("materialized view is registered with its columns", func(t *testing.T) {
 		assertStarRocksMaterializedView(t, run)
@@ -55,6 +59,8 @@ func setupStarRocksFixture(ctx context.Context, t *testing.T, source integration
 		starrocksOrdersDDL,
 		starrocksEventsDDL,
 		starrocksLogsDDL,
+		starrocksUniqueAccountsDDL,
+		starrocksUniqueMembershipsDDL,
 		starrocksUsersSeed,
 		starrocksOrdersSeed,
 		starrocksEventsSeed,
@@ -90,7 +96,7 @@ func assertStarRocksMaterializedView(t *testing.T, run *engineRun) {
 
 	mv := run.env.GetMetadata(run.ctx, t, mvGUID, v1pb.MetaType_MATERIALIZED_VIEW).GetMaterializedViewMetadata()
 	require.Equal(t, []string{"user_id", "user_name", "order_amount"}, columnNames(mv.GetColumns()))
-	require.Empty(t, mv.GetIndexes(), "only base tables record the key-model primary index")
+	require.Empty(t, mv.GetIndexes(), "only base tables record a key-model index")
 
 	ddl := run.env.GetSchemaString(run.ctx, t, mvGUID, v1pb.MetaType_MATERIALIZED_VIEW)
 	require.Contains(t, ddl, "MATERIALIZED VIEW")
@@ -109,29 +115,40 @@ func assertStarRocksObjectDefinition(t *testing.T, run *engineRun) {
 	require.Contains(t, eventsDDL, "PARTITION BY")
 }
 
-// assertPrimaryKeyIndexes checks the key-model index the shared StarRocks/Doris
-// fixture syncs. It lives here beside the StarRocks scenario and is shared with
-// the Doris one: both engines report key columns through COLUMN_KEY and record
-// them the same way.
-func assertPrimaryKeyIndexes(t *testing.T, run *engineRun) {
+// assertStarRocksKeyIndexes checks the key-model indexes StarRocks syncs for the
+// shared fixture: PRIMARY KEY tables record the PRIMARY model, UNIQUE KEY tables
+// the UNIQUE model, and a duplicate-key table records no index.
+func assertStarRocksKeyIndexes(t *testing.T, run *engineRun) {
 	t.Helper()
 
 	users := run.env.GetMetadata(run.ctx, t, run.usersGUID, v1pb.MetaType_TABLE).GetTableMetadata()
-	assertPrimaryKeyIndex(t, users, "id")
+	assertKeyIndex(t, users, "PRIMARY", "PRIMARY KEY", "id")
 
 	eventsGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_TABLE, "events")
 	events := run.env.GetMetadata(run.ctx, t, eventsGUID, v1pb.MetaType_TABLE).GetTableMetadata()
-	assertPrimaryKeyIndex(t, events, "id", "event_date")
+	assertKeyIndex(t, events, "PRIMARY", "PRIMARY KEY", "id", "event_date")
 
 	logsGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_TABLE, "logs")
 	logs := run.env.GetMetadata(run.ctx, t, logsGUID, v1pb.MetaType_TABLE).GetTableMetadata()
 	require.Equal(t, []string{"id", "message"}, columnNames(logs.GetColumns()))
-	require.Empty(t, logs.GetIndexes(), "a duplicate-key table enforces no uniqueness and must not record a primary key")
+	require.Empty(t, logs.GetIndexes(), "a duplicate-key table enforces no uniqueness and must not record a key index")
+
+	// StarRocks UNIQUE KEY tables report UNI, so they record the UNIQUE model
+	// instead of the PRIMARY model.
+	accountsGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_TABLE, "unique_accounts")
+	accounts := run.env.GetMetadata(run.ctx, t, accountsGUID, v1pb.MetaType_TABLE).GetTableMetadata()
+	assertKeyIndex(t, accounts, "UNIQUE", "UNIQUE KEY", "id")
+
+	membershipsGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_TABLE, "unique_memberships")
+	memberships := run.env.GetMetadata(run.ctx, t, membershipsGUID, v1pb.MetaType_TABLE).GetTableMetadata()
+	assertKeyIndex(t, memberships, "UNIQUE", "UNIQUE KEY", "tenant_id", "member_id")
 }
 
-// assertPrimaryKeyIndex checks that a table records exactly one primary index,
-// marked primary and unique, whose expressions are the key columns in key order.
-func assertPrimaryKeyIndex(t *testing.T, table *v1pb.TableMetadata, keyColumns ...string) {
+// assertKeyIndex checks that a table records exactly one key-model index, marked
+// primary and unique, named and typed after the key model with the key columns in
+// key order. It lives here beside the StarRocks scenario and is shared with the
+// Doris one: both engines report key columns through COLUMN_KEY.
+func assertKeyIndex(t *testing.T, table *v1pb.TableMetadata, name, indexType string, keyColumns ...string) {
 	t.Helper()
 
 	var primary []*v1pb.IndexMetadata
@@ -141,10 +158,32 @@ func assertPrimaryKeyIndex(t *testing.T, table *v1pb.TableMetadata, keyColumns .
 		}
 	}
 	require.Len(t, primary, 1, "table %s must record exactly one primary index", table.GetName())
-	require.Equal(t, "PRIMARY", primary[0].GetName())
-	require.Equal(t, "KEY", primary[0].GetType())
+	require.Equal(t, name, primary[0].GetName())
+	require.Equal(t, indexType, primary[0].GetType())
 	require.True(t, primary[0].GetUnique())
 	require.Equal(t, keyColumns, primary[0].GetExpressions())
+}
+
+// assertViewRecordsNoKeyIndex checks that a regular view is registered only as a
+// view. Neither engine reports a COLUMN_KEY for a view's columns and the driver
+// records a key-model index only on base tables, so the view must not appear in
+// the table registry, the only place an index could land.
+func assertViewRecordsNoKeyIndex(t *testing.T, run *engineRun) {
+	t.Helper()
+
+	view := run.env.GetMetadata(run.ctx, t, run.viewGUID, v1pb.MetaType_VIEW).GetViewMetadata()
+	require.Equal(t, []string{"user_id", "user_name", "order_amount"}, columnNames(view.GetColumns()))
+
+	tableType := storepb.MetaType_TABLE
+	prefix := run.fixture.guidPrefix()
+	resources, err := run.env.Store.ListMetaRegistry(run.ctx, &store.FindMetaRegistryResourceMessage{
+		GUIDPrefix: &prefix,
+		ObjectType: &tableType,
+	})
+	require.NoError(t, err)
+	for _, resource := range resources {
+		require.Falsef(t, strings.HasSuffix(resource.GUID, ";user_order_view"), "a view must not be synced as a base table: %s", resource.GUID)
+	}
 }
 
 // assertQualityFailureSampleLeadsWithKeyColumns runs an accepted-values rule that
@@ -217,6 +256,23 @@ CREATE TABLE logs (
   message VARCHAR(64) NULL
 ) DUPLICATE KEY (id)
 DISTRIBUTED BY HASH(id) BUCKETS 1
+PROPERTIES ('replication_num' = '1');`
+
+const starrocksUniqueAccountsDDL = `
+CREATE TABLE unique_accounts (
+  id INT NOT NULL,
+  label VARCHAR(64) NULL
+) UNIQUE KEY(id)
+DISTRIBUTED BY HASH(id) BUCKETS 1
+PROPERTIES ('replication_num' = '1');`
+
+const starrocksUniqueMembershipsDDL = `
+CREATE TABLE unique_memberships (
+  tenant_id INT NOT NULL,
+  member_id INT NOT NULL,
+  role VARCHAR(32) NULL
+) UNIQUE KEY(tenant_id, member_id)
+DISTRIBUTED BY HASH(tenant_id) BUCKETS 1
 PROPERTIES ('replication_num' = '1');`
 
 const starrocksUsersSeed = `
