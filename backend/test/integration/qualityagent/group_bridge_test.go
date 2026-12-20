@@ -375,7 +375,7 @@ func TestQualityAgentGroupMessageBridgeEndToEnd(t *testing.T) {
 	outcome, err = bridge.Process(ctx, channel, pausedEvent, nil)
 	require.NoError(t, err)
 	require.True(t, outcome.Ignored)
-	require.Contains(t, outcome.Reason, "paused")
+	require.Contains(t, outcome.Reason, "suspended")
 	require.Nil(t, roomMessage("om_bridge_paused_1"))
 	require.Len(t, unread(false), beforePaused)
 	_, err = testEnv.Store.UpdateQualityAgentState(ctx, agentID, store.QualityAgentStateActive)

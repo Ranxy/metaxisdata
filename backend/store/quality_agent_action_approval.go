@@ -624,7 +624,7 @@ func (s *Store) CancelQualityAgentActionApprovalsForAgent(ctx context.Context, a
 // appendQualityAgentActionApprovalGroupNoticeTx appends one AGENT room message
 // and its outbox copy for an active group binding. It is a no-op when the room
 // is archived or the binding is not active.
-func (s *Store) appendQualityAgentActionApprovalGroupNoticeTx(ctx context.Context, tx *sql.Tx, approval *QualityAgentActionApprovalMessage, content, idempotencyKey string) (*int64, error) {
+func (*Store) appendQualityAgentActionApprovalGroupNoticeTx(ctx context.Context, tx *sql.Tx, approval *QualityAgentActionApprovalMessage, content, idempotencyKey string) (*int64, error) {
 	if approval == nil || content == "" {
 		return nil, nil
 	}

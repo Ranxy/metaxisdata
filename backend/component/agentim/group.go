@@ -279,7 +279,7 @@ func groupGuidanceText(kind string) string {
 	case groupGuidancePending:
 		return "This group is waiting for the agent owner's approval. I will answer once it is approved."
 	case groupGuidanceSuspended:
-		return "This group is paused by the agent owner. I will answer again once it is resumed."
+		return "This group is paused. I will answer again once it is resumed."
 	case groupGuidanceUnlinked:
 		return "Link your Feishu account to metaxisdata first. Open metaxisdata, generate a link code for this channel, and send `link <code>` to the bot in a direct message."
 	case groupGuidanceInactive:
@@ -298,9 +298,9 @@ func groupGuidanceText(kind string) string {
 func groupWelcomeText(agentName string) string {
 	name := strings.TrimSpace(agentName)
 	if name == "" {
-		return "Hi! I am a read-only data quality agent. Mention me with @ to ask about data quality in my scope. Messages in this group are visible to my owner and workspace administrators."
+		return "Hi! I am a data quality agent. Mention me with @ to ask about data quality in my scope. Write actions need my owner's approval. Messages in this group are visible to my owner and workspace administrators."
 	}
-	return fmt.Sprintf("Hi! I am %s, a read-only data quality agent. Mention me with @ to ask about data quality in my scope. Messages in this group are visible to my owner and workspace administrators.", name)
+	return fmt.Sprintf("Hi! I am %s, a data quality agent. Mention me with @ to ask about data quality in my scope. Write actions need my owner's approval. Messages in this group are visible to my owner and workspace administrators.", name)
 }
 
 // groupRenameSystemText is the room note written when a chat's title changes.

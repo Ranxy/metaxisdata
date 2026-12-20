@@ -107,8 +107,5 @@ func revokeQualityAgentConversationsOnDisableTx(ctx context.Context, tx *sql.Tx,
 			)`, agentID, int16(storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_CANCELLED), now); err != nil {
 		return errors.Wrap(err, "failed to cancel the disabled agent's pending deliveries")
 	}
-	if err := cancelQualityAgentActionApprovalsForAgentTx(ctx, tx, agentID, "agent disabled", now); err != nil {
-		return err
-	}
-	return nil
+	return cancelQualityAgentActionApprovalsForAgentTx(ctx, tx, agentID, "agent disabled", now)
 }

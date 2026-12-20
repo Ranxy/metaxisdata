@@ -47,7 +47,7 @@ type collabActionContext struct {
 // message was written by an active linked workspace member. Guests, external
 // senders, agent/system rows and unlinked senders can never originate a write
 // request.
-func (e *Engine) resolveCollabAction(ctx context.Context, session *store.QualityAgentSessionMessage, agent *store.QualityAgentMessage, roomRef, requestRef string) (*collabActionContext, error) {
+func (e *Engine) resolveCollabAction(ctx context.Context, session *store.QualityAgentSessionMessage, _ *store.QualityAgentMessage, roomRef, requestRef string) (*collabActionContext, error) {
 	room, binding, err := e.collabRoom(ctx, session, roomRef)
 	if err != nil {
 		return nil, err

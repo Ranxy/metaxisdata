@@ -730,7 +730,7 @@ func (s *DataQualityService) executeAdoptQualityAgentAction(ctx context.Context,
 					ErrorMessage: "draft adoption failed: " + err.Error(),
 					RoomContent:  "Could not execute: draft adoption failed.",
 				}
-				return nil
+				return err
 			}
 			switch state {
 			case agentDraftApproved:
@@ -741,6 +741,7 @@ func (s *DataQualityService) executeAdoptQualityAgentAction(ctx context.Context,
 				result.SkippedDrafts = append(result.SkippedDrafts, qualityAgentSuggestionName(approval.WorkspaceID, suggestion.ResourceID))
 			case agentDraftFailed:
 				result.FailedDrafts = append(result.FailedDrafts, qualityAgentSuggestionName(approval.WorkspaceID, suggestion.ResourceID))
+			default:
 			}
 		}
 		result.Summary = fmt.Sprintf("Adopted %d of %d draft(s).", adopted, len(drafts))
@@ -771,6 +772,9 @@ func (s *DataQualityService) executeAdoptQualityAgentAction(ctx context.Context,
 	if lockErr != nil {
 		if errors.Is(lockErr, store.ErrQualityAgentBusy) {
 			return actionExecutionOutcome{}, connect.NewError(connect.CodeAborted, errors.New("another adoption pass is running; retry shortly"))
+		}
+		if outcome.Status != storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_UNSPECIFIED {
+			return outcome, nil
 		}
 		return actionExecutionOutcome{}, lockErr
 	}
@@ -904,7 +908,7 @@ func (s *DataQualityService) revalidateAdoptQualityAgentAction(ctx context.Conte
 	return "", nil
 }
 
-func (s *DataQualityService) mapActionExecutionError(err error, verb string) (actionExecutionOutcome, error) {
+func (*DataQualityService) mapActionExecutionError(err error, verb string) (actionExecutionOutcome, error) {
 	if err == nil {
 		return actionExecutionOutcome{}, nil
 	}
@@ -1177,6 +1181,7 @@ func qualityAgentConfigFieldValue(config *storepb.QualityRuleConfig, field strin
 		if index >= 0 && index < len(values) {
 			return values[index]
 		}
+	default:
 	}
 	return ""
 }

@@ -23,10 +23,10 @@ import (
 )
 
 const (
-	qualityReportResourcePrefix            = "reports/"
-	qualityAgentReportShareAuditMethod     = "qualityAgent/reportShare"
-	qualityAgentReportShareSummaryRunes    = 800
-	qualityAgentReportShareIdempotencyMins = time.Minute
+	qualityReportResourcePrefix              = "reports/"
+	qualityAgentReportShareAuditMethod       = "qualityAgent/reportShare"
+	qualityAgentReportShareSummaryRunes      = 800
+	qualityAgentReportShareIdempotencyWindow = time.Minute
 )
 
 // ListQualityAgentActionApprovals lists one agent's action approvals newest
@@ -266,8 +266,8 @@ func (s *QualityAgentImService) ShareQualityAgentReport(ctx context.Context, req
 		}
 	}
 	content := qualityAgentReportShareContent(report, link)
-	bucket := time.Now().UTC().Truncate(qualityAgentReportShareIdempotencyMins).Unix()
-	idempotencyKey := fmt.Sprintf("report-share:%d:%d:%d", report.ID, conversation.ID, bucket)
+	bucketSeconds := time.Now().UTC().Truncate(qualityAgentReportShareIdempotencyWindow).Unix()
+	idempotencyKey := fmt.Sprintf("report-share:%d:%d:%d", report.ID, conversation.ID, bucketSeconds)
 	room, err := s.store.CreateQualityAgentGroupAgentMessage(ctx, &store.CreateQualityAgentGroupAgentMessageInput{
 		WorkspaceID:    conversation.WorkspaceID,
 		ConversationID: conversation.ID,
@@ -298,16 +298,16 @@ func qualityAgentReportShareContent(report *store.ReportMessage, link string) st
 	}
 	fmt.Fprintf(&builder, "Report: %s\n", title)
 	if summary := strings.TrimSpace(report.Summary); summary != "" {
-		builder.WriteString("\n")
-		builder.WriteString(common.TruncateUTF8Bytes(summary, qualityAgentReportShareSummaryRunes))
-		builder.WriteString("\n")
+		_, _ = builder.WriteString("\n")
+		_, _ = builder.WriteString(common.TruncateUTF8Bytes(summary, qualityAgentReportShareSummaryRunes))
+		_, _ = builder.WriteString("\n")
 	}
 	if link != "" {
 		fmt.Fprintf(&builder, "\nOpen in metaxisdata: %s\n", link)
 	} else {
-		builder.WriteString("\nOpen the report in metaxisdata.\n")
+		_, _ = builder.WriteString("\nOpen the report in metaxisdata.\n")
 	}
-	builder.WriteString("\nShared by the agent owner.")
+	_, _ = builder.WriteString("\nShared by the agent owner.")
 	return builder.String()
 }
 

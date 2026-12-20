@@ -52,20 +52,21 @@ func (*Store) afterQualityAgentTranscriptAppendTx(
 			Mentions:       &storepb.QualityAgentRoomMentionList{},
 			Source:         "WEB",
 		}
-		if message.Role == storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER {
+		switch message.Role {
+		case storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER:
 			input.SenderKind = storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_USER
 			input.SenderName = ownerName
 			if ownerID.Valid && ownerID.Int32 > 0 {
 				value := ownerID.Int32
 				input.SenderPrincipalID = &value
 			}
-		} else if message.Role == storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ENGINE ||
-			message.Role == storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_SYSTEM {
+		case storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ENGINE,
+			storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_SYSTEM:
 			// Runner-written owner notices are product-side system notes: they are
 			// not model prose, and the approval card is their Feishu copy.
 			input.SenderKind = storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_SYSTEM
 			input.SenderName = "System"
-		} else {
+		default:
 			input.SenderKind = storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_AGENT
 			input.SenderName = agentName
 			if input.SenderName == "" {

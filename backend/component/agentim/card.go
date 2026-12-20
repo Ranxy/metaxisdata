@@ -44,9 +44,12 @@ func DecodeQualityAgentActionApprovalCardAction(value map[string]any) (approvalR
 	if len(value) != 3 {
 		return "", "", false
 	}
-	kind, _ := value["kind"].(string)
-	approval, _ := value["approval"].(string)
-	decision, _ = value["decision"].(string)
+	kind, kindOK := value["kind"].(string)
+	approval, approvalOK := value["approval"].(string)
+	decision, decisionOK := value["decision"].(string)
+	if !kindOK || !approvalOK || !decisionOK {
+		return "", "", false
+	}
 	if kind != CardActionKindActionApproval || strings.TrimSpace(approval) == "" {
 		return "", "", false
 	}
@@ -348,6 +351,7 @@ func UpdateQualityAgentActionApprovalCard(ctx context.Context, stores *store.Sto
 			return nil
 		}
 		// The row raced into SENDING: fall through to a fresh decided card.
+	default:
 	}
 	// The original card was already claimed or failed. A fresh card with the
 	// decision key guarantees the owner sees the outcome instead of a stale card.

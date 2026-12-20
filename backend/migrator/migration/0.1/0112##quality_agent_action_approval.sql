@@ -9,7 +9,9 @@ CREATE TABLE IF NOT EXISTS quality_agent_action_approval (
     workspace_id TEXT COLLATE "C" NOT NULL,
     agent_id INT4 NOT NULL REFERENCES quality_agent(id) ON DELETE CASCADE,
     conversation_id INT8 NOT NULL REFERENCES quality_agent_conversation(id) ON DELETE CASCADE,
-    request_room_message_id INT8 REFERENCES quality_agent_room_message(id) ON DELETE SET NULL,
+    -- The request message id stays on the approval after room retention prunes the
+    -- message, so it is provenance rather than a foreign key.
+    request_room_message_id INT8,
     requester_principal_id INT4 REFERENCES principal(id) ON DELETE SET NULL,
     requester_name TEXT NOT NULL DEFAULT '',
     -- The owner the approval is addressed to; ownership transfer updates it.

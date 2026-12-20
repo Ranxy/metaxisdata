@@ -185,7 +185,7 @@ func (f *approvalFixture) requestMessage(t *testing.T, content string) *store.Qu
 	return message
 }
 
-func (f *approvalFixture) requestRunApproval(t *testing.T, caseResourceID string) (*store.QualityAgentActionApprovalMessage, dataquality.AgentActionApprovalResult) {
+func (f *approvalFixture) requestRunApproval(t *testing.T, caseResourceID string) *store.QualityAgentActionApprovalMessage {
 	t.Helper()
 	ctx := context.Background()
 	message := f.requestMessage(t, "Please run the check now.")
@@ -201,7 +201,7 @@ func (f *approvalFixture) requestRunApproval(t *testing.T, caseResourceID string
 	approval, err := testEnv.Store.GetQualityAgentActionApproval(ctx, f.agent.ID, result.ApprovalResourceID)
 	require.NoError(t, err)
 	require.NotNil(t, approval)
-	return approval, result
+	return approval
 }
 
 // claimAndExecute runs the same claim-then-execute pair the approval runner
@@ -222,12 +222,11 @@ func (f *approvalFixture) claimAndExecute(ctx context.Context, approvalID int64)
 func TestQualityAgentActionApprovalApprovesAndExecutesOnce(t *testing.T) {
 	ctx := context.Background()
 	f := newApprovalFixture(t)
-	approval, result := f.requestRunApproval(t, f.caseRow.ResourceID)
+	approval := f.requestRunApproval(t, f.caseRow.ResourceID)
 	require.Equal(t, storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_PENDING, approval.Status)
 	require.NotNil(t, approval.Plan)
 	require.Equal(t, "qualityRules/"+f.ruleResourceID, approval.Plan.GetCheck())
 	require.Equal(t, f.ruleNumber, approval.Plan.GetCheckNumber())
-	_ = result
 
 	// The planner froze the check revision and the group notice/card/owner notice.
 	roomMessages, err := testEnv.Store.ListQualityAgentRoomMessages(ctx, &store.FindQualityAgentRoomMessage{
@@ -317,7 +316,7 @@ func TestQualityAgentActionApprovalApprovesAndExecutesOnce(t *testing.T) {
 func TestQualityAgentActionApprovalIsStaleWhenTheCaseChanges(t *testing.T) {
 	ctx := context.Background()
 	f := newApprovalFixture(t)
-	approval, _ := f.requestRunApproval(t, f.caseRow.ResourceID)
+	approval := f.requestRunApproval(t, f.caseRow.ResourceID)
 	// The case moves on after the plan is frozen but before the owner's decision.
 	_, applied, err := testEnv.Store.UpdateQualityAgentCaseState(ctx, f.caseRow.ResourceID, store.QualityAgentCaseStateDiagnosed, store.QualityAgentCaseStateEscalated, 1, nil, "changed by another path")
 	require.NoError(t, err)
@@ -344,7 +343,7 @@ func TestQualityAgentActionApprovalIsStaleWhenTheCaseChanges(t *testing.T) {
 func TestQualityAgentActionApprovalCardCallbackIsOwnerOnlyAndIdempotent(t *testing.T) {
 	ctx := context.Background()
 	f := newApprovalFixture(t)
-	approval, _ := f.requestRunApproval(t, f.caseRow.ResourceID)
+	approval := f.requestRunApproval(t, f.caseRow.ResourceID)
 	value := map[string]any{
 		"kind":     "quality_agent_action_approval",
 		"approval": approval.ResourceID,
@@ -475,7 +474,7 @@ func TestQualityAgentActionApprovalAdoptsFrozenDrafts(t *testing.T) {
 func TestQualityAgentOwnerTransferMovesPendingActionApprovalAuthority(t *testing.T) {
 	ctx := context.Background()
 	f := newApprovalFixture(t)
-	approval, _ := f.requestRunApproval(t, f.caseRow.ResourceID)
+	approval := f.requestRunApproval(t, f.caseRow.ResourceID)
 	newOwnerID := int32(f.member.ID)
 	_, err := testEnv.Store.TransferQualityAgentOwnership(ctx, f.agent.ID, newOwnerID)
 	require.NoError(t, err)

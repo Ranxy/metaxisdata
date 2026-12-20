@@ -88,12 +88,6 @@ func (f *fakeOutboundClient) messages() []fakeOutboundMessage {
 	return append([]fakeOutboundMessage(nil), f.sent...)
 }
 
-func (f *fakeOutboundClient) cardUpdates() []fakeCardUpdate {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]fakeCardUpdate(nil), f.updates...)
-}
-
 func p2pEvent(channel *store.QualityAgentChannelMessage, openID, chatID, messageID, text string) *feishu.Event {
 	return &feishu.Event{
 		EventID:   "evt_" + messageID,
