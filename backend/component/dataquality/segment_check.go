@@ -395,11 +395,9 @@ func segmentRecordsFromRows(columns []string, rows [][]any, masked map[string]st
 			record.IsNull = append(record.IsNull, false)
 			record.Masked = append(record.Masked, maskedValue)
 		}
-		count, ok := row[len(columns)].(int64)
-		if !ok {
-			// A COUNT(*) read from a driver that normalizes to another integer type
-			// still has exactly one value; require the normalization contract.
-			return nil, false, badData("a segment row count is %T, expect int64", row[len(columns)])
+		count, err := integerValue(row[len(columns)], segmentRowCountColumn)
+		if err != nil {
+			return nil, false, err
 		}
 		record.RowCount = count
 		records = append(records, record)

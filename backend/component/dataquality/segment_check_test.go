@@ -457,6 +457,37 @@ func TestSegmentCheckNULLKeys(t *testing.T) {
 	require.Equal(t, int64(0), execution.Observation.FailedRows, "the NULL segment is still present")
 }
 
+// A segment row count is normalized by the driver layer: a ClickHouse COUNT(*)
+// arrives as a string because the driver's uint64 is stringified by normalizeValue,
+// while other drivers yield int64 or a float64. Each shape carries the same count
+// and must not turn segment_check into an execution error.
+func TestSegmentRecordsAcceptEveryNormalizedCountShape(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		name  string
+		count any
+	}{
+		{name: "int64", count: int64(4)},
+		{name: "uint64", count: uint64(4)},
+		{name: "numeric string", count: "4"},
+		{name: "float64", count: float64(4)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			records, _, err := segmentRecordsFromRows([]string{"status"}, [][]any{{"open", test.count}}, nil)
+			require.NoError(t, err)
+			require.Len(t, records, 1)
+			require.Equal(t, int64(4), records[0].GetRowCount())
+		})
+	}
+
+	// A uint64 beyond int64 cannot name a segment count without wrapping.
+	_, _, err := segmentRecordsFromRows([]string{"status"}, [][]any{{"open", uint64(1) << 63}}, nil)
+	require.Error(t, err)
+	require.ErrorIs(t, err, errBadData)
+}
+
 // TestSegmentCheckKeyDigestsKeepLongValuesApart pins the reason a digest is
 // stored beside the truncated display value: two segments whose values share the
 // 128-byte prefix are still distinct segments.
