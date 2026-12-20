@@ -277,6 +277,7 @@ var postgresArrayElementCapabilities = map[string]struct{}{
 // mssqlStringCapabilities decides one SQL Server base type name. The legacy text,
 // ntext and image types cannot be compared, grouped or measured, and COUNT(col) is
 // invalid for them; text and ntext still shape the profile's sample values.
+// timestamp and rowversion are binary counters, not temporal values.
 func mssqlStringCapabilities(raw string) columnCapabilities {
 	if capabilities, ok := mssqlTypeCapabilities[columnTypeBaseName(raw)]; ok {
 		return capabilities
@@ -293,13 +294,18 @@ var mssqlTextCapabilities = columnCapabilities{
 
 var mssqlTypeCapabilities = map[string]columnCapabilities{
 	// SQL Server has no regex operator, so text types carry every other text fact.
-	"char":             mssqlTextCapabilities,
-	"varchar":          mssqlTextCapabilities,
-	"nchar":            mssqlTextCapabilities,
-	"nvarchar":         mssqlTextCapabilities,
-	"text":             {text: true, noColumnCount: true},
-	"ntext":            {text: true, noColumnCount: true},
-	"image":            {noColumnCount: true, binary: true},
+	"char":     mssqlTextCapabilities,
+	"varchar":  mssqlTextCapabilities,
+	"nchar":    mssqlTextCapabilities,
+	"nvarchar": mssqlTextCapabilities,
+	"text":     {text: true, noColumnCount: true},
+	"ntext":    {text: true, noColumnCount: true},
+	"image":    {noColumnCount: true, binary: true},
+	// timestamp (the older name for rowversion) is an 8-byte binary counter, not a
+	// date/time. The engine generates its value, so no scalar literal or text rule
+	// applies, and its profile renders as hex rather than words.
+	"timestamp":        {binary: true},
+	"rowversion":       {binary: true},
 	"xml":              {},
 	"binary":           {comparison: true, grouping: true, countDistinct: true, length: true, extrema: true, binary: true, orderable: true, valueComparison: true},
 	"varbinary":        {comparison: true, grouping: true, countDistinct: true, length: true, extrema: true, binary: true, orderable: true, valueComparison: true},
@@ -348,8 +354,8 @@ var mysqlTypeCapabilities = map[string]columnCapabilities{
 	"binary":     {comparison: true, grouping: true, countDistinct: true, regex: true, length: true, extrema: true, binary: true, orderable: true, valueComparison: true},
 	"varbinary":  {comparison: true, grouping: true, countDistinct: true, regex: true, length: true, extrema: true, binary: true, orderable: true, valueComparison: true},
 	"tinyblob":   {comparison: true, grouping: true, countDistinct: true, regex: true, length: true, extrema: true, binary: true, orderable: true, valueComparison: true},
-	"blob":       {comparison: true, grouping: true, countDistinct: true, regex: true, length: true, extrema: true, binary: true},
-	"mediumblob": {comparison: true, grouping: true, countDistinct: true, regex: true, length: true, extrema: true, binary: true},
+	"blob":       {comparison: true, grouping: true, countDistinct: true, regex: true, length: true, extrema: true, binary: true, orderable: true, valueComparison: true},
+	"mediumblob": {comparison: true, grouping: true, countDistinct: true, regex: true, length: true, extrema: true, binary: true, orderable: true, valueComparison: true},
 	"longblob":   {comparison: true, grouping: true, countDistinct: true, regex: true, length: true, extrema: true, binary: true, orderable: true, valueComparison: true},
 }
 

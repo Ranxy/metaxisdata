@@ -122,7 +122,7 @@ func scanRelation(input CompileInput) (string, string, []any, error) {
 	case nil:
 		return table, where, args, nil
 	case *storepb.QualityRuleSampling_MaxRows:
-		relation, err := input.Dialect.BoundedRelation(table, where, method.MaxRows)
+		relation, err := input.Dialect.BoundedRelation(table, where, method.MaxRows, input.Target.ColumnNames())
 		if err != nil {
 			return "", "", nil, invalidConfig("%v", err)
 		}

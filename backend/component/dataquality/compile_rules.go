@@ -404,6 +404,12 @@ func compileStringLength(input CompileInput) (CompiledQuery, error) {
 // predicate keeps referring to the child when the parent happens to use the same
 // column names. The parent's columns are not part of the resolved target, so the
 // parent column's existence and type are checked by the SQL engine at run time.
+//
+// ClickHouse counts the failure predicate in a derived table because it rejects a
+// correlated subquery inside an aggregate argument; the outer SUM then reads the
+// per-row flag. Its child relation names the target's columns explicitly because
+// ClickHouse's SELECT * omits MATERIALIZED and ALIAS columns; every other engine
+// counts the predicate inside SUM(CASE ...) over SELECT *.
 func compileReferentialIntegrity(input CompileInput) (CompiledQuery, error) {
 	config := input.Config.GetReferentialIntegrity()
 	if config == nil {
@@ -435,14 +441,21 @@ func compileReferentialIntegrity(input CompileInput) (CompiledQuery, error) {
 
 	child := "c." + qualify(input.Dialect, childColumn.Name)
 	parent := "p." + qualify(input.Dialect, parentColumn)
-	condition := child + " IS NULL OR " + parent + " IS NULL"
-	if config.GetAllowNull() {
-		condition = child + " IS NOT NULL AND " + parent + " IS NULL"
+	condition := referentialIntegrityMissingPredicate(input.Dialect, child, parent, parentTable, config.GetAllowNull())
+	childRelation := referentialChildRelation(input.Dialect, table, where, input.Target.ColumnNames())
+	if _, clickhouse := input.Dialect.(clickhouseDialect); clickhouse {
+		return CompiledQuery{
+			SQL: "SELECT COUNT(*) AS total_rows, SUM(failed) AS failed_rows FROM (SELECT " + condition +
+				" AS failed FROM " + childRelation + ") dq",
+			Args:    args,
+			Kind:    QueryAggregate,
+			Columns: []string{"total_rows", "failed_rows"},
+		}, nil
 	}
 	return CompiledQuery{
 		SQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN " + condition +
-			" THEN 1 ELSE 0 END) AS failed_rows FROM (SELECT * FROM " + table + where +
-			") c LEFT JOIN " + parentTable + " p ON " + child + " = " + parent,
+			" THEN 1 ELSE 0 END) AS failed_rows FROM " + childRelation +
+			" LEFT JOIN " + parentTable + " p ON " + child + " = " + parent,
 		Args:    args,
 		Kind:    QueryAggregate,
 		Columns: []string{"total_rows", "failed_rows"},
@@ -537,7 +550,7 @@ func compileFreshness(input CompileInput) (CompiledQuery, error) {
 	if err != nil {
 		return CompiledQuery{}, err
 	}
-	maximum := "MAX(" + qualify(input.Dialect, column.Name) + ")"
+	maximum := compileEmptySafeAggregate(input.Dialect, "MAX", "maxOrNull", qualify(input.Dialect, column.Name))
 	lag, err := compileFreshnessLagExpr(input.Dialect, maximum)
 	if err != nil {
 		return CompiledQuery{}, err
@@ -590,7 +603,9 @@ func compileCustomSQL(input CompileInput) (CompiledQuery, error) {
 		return CompiledQuery{}, err
 	}
 	return CompiledQuery{
-		SQL:     "SELECT COUNT(*) AS failed_rows FROM (" + rendered + ") dq",
+		// The newline keeps a trailing line comment in the user's SQL from
+		// swallowing the derived table's closing parenthesis.
+		SQL:     "SELECT COUNT(*) AS failed_rows FROM (" + rendered + "\n) dq",
 		Kind:    QueryAggregate,
 		Columns: []string{"failed_rows"},
 	}, nil

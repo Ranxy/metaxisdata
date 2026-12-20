@@ -70,6 +70,12 @@ func TestSegmentCheckSQLGoldens(t *testing.T) {
 				"OFFSET 0 ROWS FETCH NEXT 501 ROWS ONLY",
 		},
 		{
+			name:   "hive",
+			engine: storepb.Engine_HIVE,
+			wantSQL: "SELECT `status`, `amount`, COUNT(*) AS segment_rows FROM `shop`.`orders` " +
+				"GROUP BY `status`, `amount` ORDER BY segment_rows DESC, `status`, `amount` LIMIT 501",
+		},
+		{
 			name:   "filter arguments",
 			engine: storepb.Engine_MYSQL,
 			filter: Filter{Clauses: []FilterClause{
@@ -78,6 +84,19 @@ func TestSegmentCheckSQLGoldens(t *testing.T) {
 			wantArgs: []any{"paid"},
 			wantSQL: "SELECT `status`, `amount`, COUNT(*) AS segment_rows FROM `shop`.`orders` " +
 				"WHERE `status` = ? GROUP BY `status`, `amount` " +
+				"ORDER BY segment_rows DESC, `status`, `amount` LIMIT 501",
+		},
+		{
+			// Hive has no bind variables, so the filter value is written into the
+			// statement and the argument list stays empty.
+			name:   "hive filter arguments",
+			engine: storepb.Engine_HIVE,
+			filter: Filter{Clauses: []FilterClause{
+				{Column: "status", Op: FilterEQ, Values: []string{"paid"}},
+			}},
+			wantArgs: []any{},
+			wantSQL: "SELECT `status`, `amount`, COUNT(*) AS segment_rows FROM `shop`.`orders` " +
+				"WHERE `status` = 'paid' GROUP BY `status`, `amount` " +
 				"ORDER BY segment_rows DESC, `status`, `amount` LIMIT 501",
 		},
 	}

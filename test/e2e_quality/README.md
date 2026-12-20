@@ -7,7 +7,7 @@ that prints the evidence.
 
 What it proves, against a **running server** and two **real engines**:
 
-- the 20 rule types compile and execute for real, with the exact six-state
+- on MySQL, all 20 rule types compile and execute for real, with the exact six-state
   verdicts, failed/total rows, observed values, samples and executed SQL;
 - problems and notifications: FAIL opens one issue and one in-app message,
   repairing the data resolves it `AUTO_RECOVERED`, `ERROR(NO_READ_ONLY_SOURCE)`
@@ -19,8 +19,8 @@ What it proves, against a **running server** and two **real engines**:
 - the single-target HTML report, and its redacted audit row;
 - the read models: target directory, target workspace, rule history, workspace
   overview, coverage and score;
-- PostgreSQL-only semantics: `percent` sampling, `PERCENTILE`, and a
-  cross-database reconciliation that needs a second statement.
+- on PostgreSQL, four targeted rules prove the PostgreSQL-only semantics: `percent`
+  sampling, `PERCENTILE`, and a cross-database reconciliation that needs a second statement.
 
 The machine gate is the driver's exit code; `verify_quality.sql` is the
 human-readable evidence. This is deliberately *not* a CI test: like e2e_etl it
@@ -185,9 +185,11 @@ Not covered, on purpose:
   deterministic;
 - CSV streaming exports (Connect server-streaming framing); the unary HTML report
   is covered instead;
-- MSSQL / StarRocks / Doris. They are the one real-engine gap the existing
-  integration tests also have; extending this fixture with an engine directory and
-  a rule file is the intended next step (the `e2e_etl` containers are already
+- engines other than MySQL and PostgreSQL. The engine conformance suite in
+  `backend/test/integration/engine` covers data-quality subsets for SQL Server,
+  MariaDB, TiDB, StarRocks, Doris, ClickHouse and Hive, and OceanBase has a
+  metadata-only boundary leg. Extending this fixture with an engine directory and a
+  rule file is the intended next step (the `e2e_etl` containers are already
   registered).
 
 The driver talks to the server over the same ConnectRPC JSON endpoint the SPA

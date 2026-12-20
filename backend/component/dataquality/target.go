@@ -167,10 +167,10 @@ func metadataColumns(metadata *storepb.StoredMetadata, metaType storepb.MetaType
 }
 
 // mysqlEnumComparison reports how a MySQL-family ENUM compares its labels. The
-// engine compares through the column's collation, so a non-binary collation is
-// case-insensitive; a non-strict ENUM also holds the implicit "" member. Any
-// other engine (and a non-enum column) carries no such semantics, so it returns
-// false, false.
+// engine compares through the column's collation: a case-insensitive collation
+// folds case, while a binary or case-sensitive one compares bytes. A non-strict
+// ENUM also holds the implicit "" member. Any other engine (and a non-enum column)
+// carries no such semantics, so it returns false, false.
 func mysqlEnumComparison(engine storepb.Engine, column *storepb.ColumnMetadata) (caseInsensitive, errorMember bool) {
 	// ClickHouse reaches the predicate through the wire protocol but not the semantics: it
 	// compares a label byte for byte, it has no collation to decide case by, and it has no
@@ -178,8 +178,25 @@ func mysqlEnumComparison(engine storepb.Engine, column *storepb.ColumnMetadata) 
 	if engine == storepb.Engine_CLICKHOUSE || !isMySQLWireEngine(engine) || enumValuesFromType(column.GetType()) == nil {
 		return false, false
 	}
-	collation := strings.ToLower(strings.TrimSpace(column.GetCollation()))
-	return !strings.HasSuffix(collation, "_bin"), true
+	return mysqlCollationCaseInsensitive(column.GetCollation()), true
+}
+
+// mysqlCollationCaseInsensitive reports whether a MySQL-family collation compares
+// text case-insensitively. MySQL marks case sensitivity with a "cs" or "bin"
+// segment (utf8mb4_0900_as_cs, utf8mb4_bin, utf8mb4_0900_bin) and spells the
+// binary collation "binary"; a "_ci" collation folds case. A segment is matched
+// rather than a suffix because a language collation may append a kana-sensitivity
+// segment (utf8mb4_ja_0900_as_cs_ks). A collation naming neither is treated as
+// case-insensitive, keeping the historical behavior for empty and unfamiliar
+// spellings.
+func mysqlCollationCaseInsensitive(collation string) bool {
+	for _, segment := range strings.Split(strings.ToLower(strings.TrimSpace(collation)), "_") {
+		switch segment {
+		case "cs", "bin", "binary":
+			return false
+		}
+	}
+	return true
 }
 
 // primaryKeyColumns returns the primary-key columns of a registered relation in

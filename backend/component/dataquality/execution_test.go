@@ -661,7 +661,7 @@ func TestExecuteSamplesCustomSQLAsItsOwnRows(t *testing.T) {
 		execTestSnapshot(storepb.QualityRuleType_QUALITY_RULE_TYPE_CUSTOM_SQL, config),
 		ExecOptions{StoreSamples: true})
 	require.NoError(t, err)
-	require.Contains(t, queryer.queries[1], "SELECT * FROM (SELECT id, amount FROM orders WHERE amount < 0) dq")
+	require.Contains(t, queryer.queries[1], "SELECT * FROM (SELECT id, amount FROM orders WHERE amount < 0\n) dq")
 	require.NotNil(t, execution.Evidence)
 	require.Equal(t, "id", execution.Evidence.GetSamples()[0].GetColumns()[0].GetColumn())
 	require.Equal(t, "1", execution.Evidence.GetSamples()[0].GetColumns()[0].GetValue())

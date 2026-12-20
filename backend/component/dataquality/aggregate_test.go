@@ -27,57 +27,64 @@ func aggregateConfig(column string, function storepb.QualityAggregateFunction, m
 
 // TestAggregateSQLGoldens pins the aggregate statement on every dialect family:
 // the function aggregates the named column, and the engine spellings differ only
-// by identifier quoting and by standard deviation. StarRocks shares the MySQL
-// rendering, which the shared compile goldens already pin.
+// by identifier quoting, standard deviation and ClickHouse's empty-safe *OrNull
+// combinators. StarRocks shares the MySQL rendering, which the shared compile
+// goldens already pin.
 func TestAggregateSQLGoldens(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
-		config   *storepb.QualityRuleConfig
-		mysqlSQL string
-		pgSQL    string
-		mssqlSQL string
+		name          string
+		config        *storepb.QualityRuleConfig
+		mysqlSQL      string
+		pgSQL         string
+		mssqlSQL      string
+		clickhouseSQL string
 	}{
 		{
-			name:     "sum",
-			config:   aggregateConfig("amount", storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_SUM, proto.Float64(0), proto.Float64(100)),
-			mysqlSQL: "SELECT COUNT(*) AS total_rows, SUM(`amount`) AS observed FROM `shop`.`orders`",
-			pgSQL:    `SELECT COUNT(*) AS total_rows, SUM("amount") AS observed FROM "public"."orders"`,
-			mssqlSQL: "SELECT COUNT(*) AS total_rows, SUM([amount]) AS observed FROM [public].[orders]",
+			name:          "sum",
+			config:        aggregateConfig("amount", storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_SUM, proto.Float64(0), proto.Float64(100)),
+			mysqlSQL:      "SELECT COUNT(*) AS total_rows, SUM(`amount`) AS observed FROM `shop`.`orders`",
+			pgSQL:         `SELECT COUNT(*) AS total_rows, SUM("amount") AS observed FROM "public"."orders"`,
+			mssqlSQL:      "SELECT COUNT(*) AS total_rows, SUM([amount]) AS observed FROM [public].[orders]",
+			clickhouseSQL: "SELECT COUNT(*) AS total_rows, sumOrNull(`amount`) AS observed FROM `shop`.`orders`",
 		},
 		{
-			name:     "avg",
-			config:   aggregateConfig("amount", storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_AVG, proto.Float64(0), nil),
-			mysqlSQL: "SELECT COUNT(*) AS total_rows, AVG(`amount`) AS observed FROM `shop`.`orders`",
-			pgSQL:    `SELECT COUNT(*) AS total_rows, AVG("amount") AS observed FROM "public"."orders"`,
-			mssqlSQL: "SELECT COUNT(*) AS total_rows, AVG([amount]) AS observed FROM [public].[orders]",
+			name:          "avg",
+			config:        aggregateConfig("amount", storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_AVG, proto.Float64(0), nil),
+			mysqlSQL:      "SELECT COUNT(*) AS total_rows, AVG(`amount`) AS observed FROM `shop`.`orders`",
+			pgSQL:         `SELECT COUNT(*) AS total_rows, AVG("amount") AS observed FROM "public"."orders"`,
+			mssqlSQL:      "SELECT COUNT(*) AS total_rows, AVG([amount]) AS observed FROM [public].[orders]",
+			clickhouseSQL: "SELECT COUNT(*) AS total_rows, avgOrNull(`amount`) AS observed FROM `shop`.`orders`",
 		},
 		{
-			name:     "min",
-			config:   aggregateConfig("amount", storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_MIN, proto.Float64(0), nil),
-			mysqlSQL: "SELECT COUNT(*) AS total_rows, MIN(`amount`) AS observed FROM `shop`.`orders`",
-			pgSQL:    `SELECT COUNT(*) AS total_rows, MIN("amount") AS observed FROM "public"."orders"`,
-			mssqlSQL: "SELECT COUNT(*) AS total_rows, MIN([amount]) AS observed FROM [public].[orders]",
+			name:          "min",
+			config:        aggregateConfig("amount", storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_MIN, proto.Float64(0), nil),
+			mysqlSQL:      "SELECT COUNT(*) AS total_rows, MIN(`amount`) AS observed FROM `shop`.`orders`",
+			pgSQL:         `SELECT COUNT(*) AS total_rows, MIN("amount") AS observed FROM "public"."orders"`,
+			mssqlSQL:      "SELECT COUNT(*) AS total_rows, MIN([amount]) AS observed FROM [public].[orders]",
+			clickhouseSQL: "SELECT COUNT(*) AS total_rows, minOrNull(`amount`) AS observed FROM `shop`.`orders`",
 		},
 		{
-			name:     "max",
-			config:   aggregateConfig("amount", storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_MAX, nil, proto.Float64(1000)),
-			mysqlSQL: "SELECT COUNT(*) AS total_rows, MAX(`amount`) AS observed FROM `shop`.`orders`",
-			pgSQL:    `SELECT COUNT(*) AS total_rows, MAX("amount") AS observed FROM "public"."orders"`,
-			mssqlSQL: "SELECT COUNT(*) AS total_rows, MAX([amount]) AS observed FROM [public].[orders]",
+			name:          "max",
+			config:        aggregateConfig("amount", storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_MAX, nil, proto.Float64(1000)),
+			mysqlSQL:      "SELECT COUNT(*) AS total_rows, MAX(`amount`) AS observed FROM `shop`.`orders`",
+			pgSQL:         `SELECT COUNT(*) AS total_rows, MAX("amount") AS observed FROM "public"."orders"`,
+			mssqlSQL:      "SELECT COUNT(*) AS total_rows, MAX([amount]) AS observed FROM [public].[orders]",
+			clickhouseSQL: "SELECT COUNT(*) AS total_rows, maxOrNull(`amount`) AS observed FROM `shop`.`orders`",
 		},
 		{
-			name:     "stddev",
-			config:   aggregateConfig("amount", storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_STDDEV, proto.Float64(0), proto.Float64(10)),
-			mysqlSQL: "SELECT COUNT(*) AS total_rows, STDDEV(`amount`) AS observed FROM `shop`.`orders`",
-			pgSQL:    `SELECT COUNT(*) AS total_rows, STDDEV("amount") AS observed FROM "public"."orders"`,
-			mssqlSQL: "SELECT COUNT(*) AS total_rows, STDEV([amount]) AS observed FROM [public].[orders]",
+			name:          "stddev",
+			config:        aggregateConfig("amount", storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_STDDEV, proto.Float64(0), proto.Float64(10)),
+			mysqlSQL:      "SELECT COUNT(*) AS total_rows, STDDEV(`amount`) AS observed FROM `shop`.`orders`",
+			pgSQL:         `SELECT COUNT(*) AS total_rows, STDDEV("amount") AS observed FROM "public"."orders"`,
+			mssqlSQL:      "SELECT COUNT(*) AS total_rows, STDEV([amount]) AS observed FROM [public].[orders]",
+			clickhouseSQL: "SELECT COUNT(*) AS total_rows, stddevSampOrNull(`amount`) AS observed FROM `shop`.`orders`",
 		},
 	}
 	for _, test := range tests {
 		for _, engine := range []storepb.Engine{
-			storepb.Engine_MYSQL, storepb.Engine_POSTGRES, storepb.Engine_MSSQL, storepb.Engine_HIVE,
+			storepb.Engine_MYSQL, storepb.Engine_POSTGRES, storepb.Engine_MSSQL, storepb.Engine_CLICKHOUSE, storepb.Engine_HIVE,
 		} {
 			t.Run(test.name+"/"+engine.String(), func(t *testing.T) {
 				t.Parallel()
@@ -96,6 +103,8 @@ func TestAggregateSQLGoldens(t *testing.T) {
 					wantSQL = test.pgSQL
 				case storepb.Engine_MSSQL:
 					wantSQL = test.mssqlSQL
+				case storepb.Engine_CLICKHOUSE:
+					wantSQL = test.clickhouseSQL
 				case storepb.Engine_HIVE:
 					// Hive quotes like MySQL, and none of these aggregates takes a value,
 					// so its statement is the MySQL one.
@@ -293,6 +302,47 @@ func TestExecuteAggregateObservation(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, execution.Observation.ObservedNull)
 	require.Equal(t, storepb.QualityObservedKind_QUALITY_OBSERVED_KIND_NUMBER, execution.Observation.ObservedKind)
+}
+
+// TestClickHouseEmptyAggregateFollowsOnEmpty pins the empty-set path for each
+// ClickHouse aggregate: the compiled call names the *OrNull combinator, and the
+// NULL it returns on zero rows becomes ObservedNull so on_empty decides the
+// verdict instead of a type default (0, NaN or the epoch) passing as data.
+func TestClickHouseEmptyAggregateFollowsOnEmpty(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		function storepb.QualityAggregateFunction
+		want     string
+	}{
+		{name: "sum", function: storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_SUM, want: "sumOrNull(`amount`)"},
+		{name: "avg", function: storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_AVG, want: "avgOrNull(`amount`)"},
+		{name: "min", function: storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_MIN, want: "minOrNull(`amount`)"},
+		{name: "max", function: storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_MAX, want: "maxOrNull(`amount`)"},
+		{name: "stddev", function: storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_STDDEV, want: "stddevSampOrNull(`amount`)"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			config := aggregateConfig("amount", test.function, proto.Float64(0), proto.Float64(100))
+			config.OnEmpty = storepb.QualityEmptyBehavior_QUALITY_EMPTY_BEHAVIOR_FAIL
+			queryer := &execFakeQueryer{results: []*db.QueryResult{
+				aggregateRow([]string{"total_rows", "observed"}, int64(0), nil),
+			}}
+			execution, err := NewExecutor().Execute(context.Background(), queryer,
+				execTestResolution(storepb.Engine_CLICKHOUSE),
+				execTestSnapshot(storepb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE, config), ExecOptions{})
+			require.NoError(t, err)
+			require.Equal(t, int64(0), execution.Observation.TotalRows)
+			require.True(t, execution.Observation.ObservedNull)
+			require.Contains(t, execution.ExecutedSQL, test.want)
+			require.Equal(t, storepb.QualityStatus_QUALITY_STATUS_FAIL, Evaluate(
+				RuleSnapshot{Type: storepb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE, Config: config},
+				execution.Observation, testNow,
+			).GetStatus())
+		})
+	}
 }
 
 // TestValidateAggregateConfig pins every save-time refusal of an aggregate rule.

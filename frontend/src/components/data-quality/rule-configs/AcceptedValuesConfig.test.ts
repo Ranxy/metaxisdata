@@ -9,6 +9,7 @@ import {
   type RuleConfigForm,
   type TargetColumnDetail,
 } from "@/utils/dataQualityForm";
+import { enumValuesFromColumnType } from "@/utils/enumLabels";
 import AcceptedValuesConfig from "./AcceptedValuesConfig.vue";
 
 const COLUMNS: TargetColumnDetail[] = [
@@ -144,6 +145,27 @@ describe("AcceptedValuesConfig enum labels", () => {
     expect(wrapper.text()).not.toContain(
       i18n.global.t("dataQuality.editor.enumLabelsHint")
     );
+    wrapper.unmount();
+  });
+
+  it("offers a ClickHouse enum's parsed labels, an escaped quote included", async () => {
+    const type =
+      "LowCardinality(Nullable(Enum8('active' = 1, 'it\\'s done' = 2)))";
+    const { wrapper, model } = mountConfig({ column: "status", values: "" }, [
+      {
+        name: "status",
+        type,
+        nullable: true,
+        enumValues: enumValuesFromColumnType(type),
+      },
+    ]);
+    const escaped = "it's done";
+    const chip = wrapper
+      .findAll("button")
+      .find((button) => button.text() === escaped);
+    expect(chip?.exists()).toBe(true);
+    await chip?.trigger("click");
+    expect(model.values).toBe(escaped);
     wrapper.unmount();
   });
 });

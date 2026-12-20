@@ -16,6 +16,8 @@ import { useInstanceStore } from "@/store/modules/instance";
 import { Engine } from "@/types/proto-es/v1/common_pb";
 import {
   AcceptedValuesConfigSchema,
+  AggregateConfigSchema,
+  QualityAggregateFunction,
   QualityComparison,
   QualityDimension,
   QualityEmptyBehavior,
@@ -485,6 +487,73 @@ describe("TargetRuleComposer", () => {
       label("dataQuality.aggregateFunction.percentile")
     );
     expect(options).toContain(label("dataQuality.aggregateFunction.sum"));
+    wrapper.unmount();
+  });
+
+  it("hides the regex check and its template on an engine without a regex operator", async () => {
+    const wrapper = await mountComposer({ engine: Engine.MSSQL });
+    await flushPromises();
+
+    // T-SQL has no regular-expression operator, so neither the check type nor
+    // the regex template is offered.
+    expect(typeButton(QualityRuleType.REGEX)).toBeUndefined();
+    expect(
+      document.body.querySelector(
+        '[role="dialog"] [data-template="emailFormat"]'
+      )
+    ).toBeNull();
+    // The rest of the catalogue and the other templates still render.
+    expect(typeButton(QualityRuleType.RANGE)).toBeDefined();
+    expect(
+      document.body.querySelector(
+        '[role="dialog"] [data-template="primaryKeyUniqueness"]'
+      )
+    ).toBeTruthy();
+    wrapper.unmount();
+  });
+
+  it("offers the regex check and its template where the engine has a regex operator", async () => {
+    const wrapper = await mountComposer({ engine: Engine.POSTGRES });
+    await flushPromises();
+
+    expect(typeButton(QualityRuleType.REGEX)).toBeDefined();
+    expect(
+      document.body.querySelector(
+        '[role="dialog"] [data-template="emailFormat"]'
+      )
+    ).toBeTruthy();
+    wrapper.unmount();
+  });
+
+  it("refuses a Hive percentile at the upper endpoint before saving", async () => {
+    const wrapper = await mountComposer({
+      engine: Engine.HIVE,
+      rule: ruleFixture({
+        ruleType: QualityRuleType.AGGREGATE,
+        config: create(QualityRuleConfigSchema, {
+          config: {
+            case: "aggregate",
+            value: create(AggregateConfigSchema, {
+              column: "amount",
+              function: QualityAggregateFunction.PERCENTILE,
+              percentile: 100,
+              min: 0,
+              max: 100,
+            }),
+          },
+        }),
+      }),
+    });
+    await flushPromises();
+
+    dialogButton(label("dataQuality.editor.saveChanges"))?.click();
+    await flushPromises();
+
+    expect(mocks.previewQualityRule).not.toHaveBeenCalled();
+    expect(mocks.updateQualityRule).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(
+      label("dataQuality.editor.validation.aggregatePercentileRange")
+    );
     wrapper.unmount();
   });
 
@@ -1183,6 +1252,34 @@ describe("TargetRuleComposer", () => {
     ]);
     wrapper.unmount();
   });
+
+  it("parses a ClickHouse enum's labels inline through its wrappers", async () => {
+    const type = "LowCardinality(Nullable(Enum8('new' = 1, 'done' = 2)))";
+    const provided: TargetColumnDetail[] = [
+      { name: "status", type, nullable: false },
+    ];
+    const wrapper = await mountComposer({
+      engine: Engine.CLICKHOUSE,
+      scope: "column",
+      initialColumn: "status",
+      columnDetails: provided,
+    });
+    await flushPromises();
+
+    expect(mocks.getMetadata).not.toHaveBeenCalled();
+    expect(
+      wrapper.findComponent(RuleConfigForm).props("columnDetails")
+    ).toEqual([
+      {
+        name: "status",
+        type,
+        nullable: false,
+        enumValues: ["new", "done"],
+      },
+    ]);
+    wrapper.unmount();
+  });
+
   it("uses the saved check's trend to suggest thresholds, without saving", async () => {
     const success = vi.spyOn(notify, "success");
     const wrapper = await mountComposer({ rule: ruleFixture() });

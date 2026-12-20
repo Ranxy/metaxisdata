@@ -1,12 +1,14 @@
 package dataquality
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
+	"github.com/Ranxy/metaxisdata/backend/plugin/db"
 )
 
 // The capability table below is measured, not guessed: ClickHouse 26.3 answers
@@ -127,9 +129,11 @@ func TestClickHouseDialectCompilation(t *testing.T) {
 	_, err = dialect.SampledRelation("`db`.`t`", 10)
 	require.Error(t, err)
 
-	bounded, err := dialect.BoundedRelation("`db`.`t`", "", 100)
+	// A bounded relation names the target's columns explicitly so a generated
+	// column stays visible outside the derived relation.
+	bounded, err := dialect.BoundedRelation("`db`.`t`", "", 100, []string{"id", "name"})
 	require.NoError(t, err)
-	require.Equal(t, "(SELECT * FROM `db`.`t` LIMIT 100) dq", bounded)
+	require.Equal(t, "(SELECT `id`, `name` FROM `db`.`t` LIMIT 100) dq", bounded)
 
 	quoted, err := dialect.QuoteTable(ResolvedTarget{Database: "db", Table: "t"})
 	require.NoError(t, err)
@@ -139,6 +143,266 @@ func TestClickHouseDialectCompilation(t *testing.T) {
 	// another engine.
 	_, err = dialect.QuoteTable(ResolvedTarget{Database: "db", Schema: "s", Table: "t"})
 	require.Error(t, err)
+}
+
+// TestClickHouseEmptyFreshnessFollowsOnEmpty pins the empty-table freshness
+// verdict: the compiled statement names maxOrNull so zero rows return a NULL
+// timestamp, and the evaluator then follows on_empty instead of reading the epoch
+// MAX() would return for a non-Nullable DateTime.
+func TestClickHouseEmptyFreshnessFollowsOnEmpty(t *testing.T) {
+	t.Parallel()
+
+	config := &storepb.QualityRuleConfig{Config: &storepb.QualityRuleConfig_Freshness{
+		Freshness: &storepb.FreshnessConfig{TimestampColumn: "created_at", MaxLagSeconds: 3600},
+	}}
+	queryer := &execFakeQueryer{results: []*db.QueryResult{
+		aggregateRow([]string{"total_rows", "max_ts", "lag_seconds"}, int64(0), nil, nil),
+	}}
+	execution, err := NewExecutor().Execute(context.Background(), queryer,
+		execTestResolution(storepb.Engine_CLICKHOUSE),
+		execTestSnapshot(storepb.QualityRuleType_QUALITY_RULE_TYPE_FRESHNESS, config), ExecOptions{})
+	require.NoError(t, err)
+	require.Equal(t, "SELECT COUNT(*) AS total_rows, maxOrNull(`created_at`) AS max_ts, "+
+		"dateDiff('second', maxOrNull(`created_at`), now()) AS lag_seconds FROM `shop`.`orders`",
+		execution.ExecutedSQL)
+	require.Nil(t, execution.Observation.MaxTimestamp)
+	require.Zero(t, execution.Observation.TotalRows)
+
+	rule := RuleSnapshot{Type: storepb.QualityRuleType_QUALITY_RULE_TYPE_FRESHNESS, Config: config}
+	require.Equal(t, storepb.QualityStatus_QUALITY_STATUS_NOT_EVALUATED, Evaluate(rule, execution.Observation, testNow).GetStatus())
+	config.OnEmpty = storepb.QualityEmptyBehavior_QUALITY_EMPTY_BEHAVIOR_PASS
+	require.Equal(t, storepb.QualityStatus_QUALITY_STATUS_PASS, Evaluate(rule, execution.Observation, testNow).GetStatus())
+	config.OnEmpty = storepb.QualityEmptyBehavior_QUALITY_EMPTY_BEHAVIOR_FAIL
+	require.Equal(t, storepb.QualityStatus_QUALITY_STATUS_FAIL, Evaluate(rule, execution.Observation, testNow).GetStatus())
+}
+
+// TestClickHouseEmptyCrossTableFollowsOnEmpty pins both empty-side cases of a
+// ClickHouse reconciliation: SUM/MAX name the *OrNull combinators so an empty
+// table is missing data, while COUNT keeps returning 0 and stays a real zero
+// difference.
+func TestClickHouseEmptyCrossTableFollowsOnEmpty(t *testing.T) {
+	t.Parallel()
+
+	reference := crossReferenceTarget(storepb.Engine_CLICKHOUSE, "instances/ins1", "shop")
+	referenceExecution := &ReferenceExecution{Resolution: &Resolution{Target: reference}}
+
+	nonCount := crossTableConfig(crossReferenceGUID,
+		storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_SUM, "amount",
+		storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_MAX, "total", nil)
+	query, err := Compile(crossCompileInput(storepb.Engine_CLICKHOUSE, nonCount, reference, Filter{}))
+	require.NoError(t, err)
+	require.Equal(t, "SELECT (SELECT sumOrNull(`amount`) FROM `shop`.`orders`) AS left_value, "+
+		"(SELECT maxOrNull(`total`) FROM `shop`.`customers`) AS right_value", query.SQL)
+
+	queryer := &execFakeQueryer{results: []*db.QueryResult{
+		aggregateRow([]string{"left_value", "right_value"}, nil, int64(0)),
+	}}
+	execution, err := NewExecutor().Execute(context.Background(), queryer,
+		execTestResolution(storepb.Engine_CLICKHOUSE),
+		execTestSnapshot(storepb.QualityRuleType_QUALITY_RULE_TYPE_CROSS_TABLE, nonCount),
+		ExecOptions{Reference: referenceExecution})
+	require.NoError(t, err)
+	require.True(t, execution.Observation.ObservedNull)
+	rule := RuleSnapshot{Type: storepb.QualityRuleType_QUALITY_RULE_TYPE_CROSS_TABLE, Config: nonCount}
+	require.Equal(t, storepb.QualityStatus_QUALITY_STATUS_NOT_EVALUATED, Evaluate(rule, execution.Observation, testNow).GetStatus())
+	nonCount.OnEmpty = storepb.QualityEmptyBehavior_QUALITY_EMPTY_BEHAVIOR_FAIL
+	require.Equal(t, storepb.QualityStatus_QUALITY_STATUS_FAIL, Evaluate(rule, execution.Observation, testNow).GetStatus())
+
+	count := crossTableConfig(crossReferenceGUID,
+		storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_COUNT, "",
+		storepb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_COUNT, "", nil)
+	count.OnEmpty = storepb.QualityEmptyBehavior_QUALITY_EMPTY_BEHAVIOR_FAIL
+	query, err = Compile(crossCompileInput(storepb.Engine_CLICKHOUSE, count, reference, Filter{}))
+	require.NoError(t, err)
+	require.Equal(t, "SELECT (SELECT COUNT(*) FROM `shop`.`orders`) AS left_value, "+
+		"(SELECT COUNT(*) FROM `shop`.`customers`) AS right_value", query.SQL)
+
+	queryer = &execFakeQueryer{results: []*db.QueryResult{
+		aggregateRow([]string{"left_value", "right_value"}, int64(0), int64(0)),
+	}}
+	execution, err = NewExecutor().Execute(context.Background(), queryer,
+		execTestResolution(storepb.Engine_CLICKHOUSE),
+		execTestSnapshot(storepb.QualityRuleType_QUALITY_RULE_TYPE_CROSS_TABLE, count),
+		ExecOptions{Reference: referenceExecution})
+	require.NoError(t, err)
+	require.False(t, execution.Observation.ObservedNull)
+	require.Zero(t, execution.Observation.Observed)
+	require.Equal(t, storepb.QualityStatus_QUALITY_STATUS_PASS, Evaluate(
+		RuleSnapshot{Type: storepb.QualityRuleType_QUALITY_RULE_TYPE_CROSS_TABLE, Config: count},
+		execution.Observation, testNow,
+	).GetStatus())
+}
+
+// TestClickHouseReferentialIntegrityUsesNotExists pins the ClickHouse failure
+// predicate: with join_use_nulls at its default 0, an unmatched non-Nullable
+// parent key stays at its type default instead of NULL, so the orphan count asks
+// the parent table directly. The aggregate derives the flag per row because
+// ClickHouse rejects a correlated subquery inside an aggregate argument.
+func TestClickHouseReferentialIntegrityUsesNotExists(t *testing.T) {
+	t.Parallel()
+
+	childColumns := "c.`id`, c.`email`, c.`amount`, c.`created_at`, c.`status`, " +
+		"c.`qty`, c.`price`, c.`updated_at`, c.`name`"
+	relationColumns := "`id`, `email`, `amount`, `created_at`, `status`, " +
+		"`qty`, `price`, `updated_at`, `name`"
+	childRelation := "(SELECT " + relationColumns + " FROM `shop`.`orders`) c"
+	tests := []struct {
+		name      string
+		allowNull bool
+		predicate string
+	}{
+		{
+			name:      "nulls count as orphans",
+			predicate: "c.`status` IS NULL OR NOT EXISTS (SELECT 1 FROM `shop`.`customer_status` p WHERE p.`code` = c.`status`)",
+		},
+		{
+			name:      "nulls are allowed",
+			allowNull: true,
+			predicate: "c.`status` IS NOT NULL AND NOT EXISTS (SELECT 1 FROM `shop`.`customer_status` p WHERE p.`code` = c.`status`)",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			config := &storepb.QualityRuleConfig{Config: &storepb.QualityRuleConfig_ReferentialIntegrity{
+				ReferentialIntegrity: &storepb.ReferentialIntegrityConfig{
+					ChildColumn:  "status",
+					ParentTable:  "customer_status",
+					ParentColumn: "code",
+					AllowNull:    test.allowNull,
+				},
+			}}
+			input := CompileInput{
+				Dialect: mustDialect(t, storepb.Engine_CLICKHOUSE),
+				Target:  compileTestTarget(storepb.Engine_CLICKHOUSE),
+				Type:    storepb.QualityRuleType_QUALITY_RULE_TYPE_REFERENTIAL_INTEGRITY,
+				Config:  config,
+			}
+
+			query, err := Compile(input)
+			require.NoError(t, err)
+			require.Equal(t, "SELECT COUNT(*) AS total_rows, SUM(failed) AS failed_rows FROM "+
+				"(SELECT "+test.predicate+" AS failed FROM "+childRelation+") dq", query.SQL)
+			require.Equal(t, []string{"total_rows", "failed_rows"}, query.Columns)
+			require.Empty(t, query.Args)
+
+			sample, err := CompileFailureRows(input, 20)
+			require.NoError(t, err)
+			require.Equal(t, "SELECT "+childColumns+" FROM "+childRelation+" "+
+				"WHERE ("+test.predicate+") LIMIT 20", sample.SQL)
+			require.Equal(t, compileTestTarget(storepb.Engine_CLICKHOUSE).ColumnNames(), sample.Columns)
+
+			// The passing side already asks with EXISTS and is unchanged.
+			passing := passingRowsFor(t, storepb.QualityRuleType_QUALITY_RULE_TYPE_REFERENTIAL_INTEGRITY, config, storepb.Engine_CLICKHOUSE)
+			require.Contains(t, passing.SQL, "EXISTS (SELECT 1 FROM `shop`.`customer_status` p WHERE p.`code` = c.`status`)")
+			require.Contains(t, passing.SQL, childRelation)
+			require.NotContains(t, passing.SQL, "LEFT JOIN")
+
+			// The filter stays inside the child relation and its argument is bound
+			// exactly once, as in the shared form.
+			filtered := input
+			filtered.Filter = Filter{Clauses: []FilterClause{
+				{Column: "status", Op: FilterEQ, Values: []string{"paid"}},
+			}}
+			query, err = Compile(filtered)
+			require.NoError(t, err)
+			require.Equal(t, "SELECT COUNT(*) AS total_rows, SUM(failed) AS failed_rows FROM "+
+				"(SELECT "+test.predicate+" AS failed FROM (SELECT "+relationColumns+" FROM `shop`.`orders` "+
+				"WHERE `status` = ?) c) dq", query.SQL)
+			require.Equal(t, []any{"paid"}, query.Args)
+		})
+	}
+}
+
+// clickhouseGeneratedTarget is a ClickHouse relation with MATERIALIZED and ALIAS
+// columns (amount_with_tax and email_domain). ClickHouse's SELECT * omits both, so
+// any derived relation whose columns the outer statement reads must name them.
+func clickhouseGeneratedTarget() ResolvedTarget {
+	target := compileTestTarget(storepb.Engine_CLICKHOUSE)
+	target.Columns = []ColumnInfo{
+		{Name: "id", Type: "Int64", Kind: ColumnKindNumeric},
+		{Name: "email", Type: "String", Kind: ColumnKindString},
+		{Name: "amount", Type: "Decimal(10, 2)", Kind: ColumnKindNumeric},
+		{Name: "amount_with_tax", Type: "Decimal(10, 2)", Kind: ColumnKindNumeric},
+		{Name: "email_domain", Type: "String", Kind: ColumnKindString},
+	}
+	target.KeyColumns = []string{"id"}
+	target.LocatorColumns = []string{"id"}
+	return target
+}
+
+// TestClickHouseGeneratedColumnDerivedRelations pins the explicit column lists:
+// SELECT * omits MATERIALIZED and ALIAS columns, so a generated column referenced
+// from outside a bounded or referential derived relation would fail with Code 47.
+func TestClickHouseGeneratedColumnDerivedRelations(t *testing.T) {
+	t.Parallel()
+
+	const relationColumns = "`id`, `email`, `amount`, `amount_with_tax`, `email_domain`"
+	const childColumns = "c.`id`, c.`email`, c.`amount`, c.`amount_with_tax`, c.`email_domain`"
+	const childRelation = "(SELECT " + relationColumns + " FROM `shop`.`orders`) c"
+	const predicate = "c.`email_domain` IS NULL OR NOT EXISTS " +
+		"(SELECT 1 FROM `shop`.`customer_status` p WHERE p.`code` = c.`email_domain`)"
+
+	t.Run("max_rows sample", func(t *testing.T) {
+		t.Parallel()
+		query, err := Compile(CompileInput{
+			Dialect: mustDialect(t, storepb.Engine_CLICKHOUSE),
+			Target:  clickhouseGeneratedTarget(),
+			Type:    storepb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT,
+			Config: &storepb.QualityRuleConfig{
+				Config: &storepb.QualityRuleConfig_NullPercent{NullPercent: &storepb.NullPercentConfig{
+					Column: "amount_with_tax", MaxNullCount: ptrInt64(0),
+				}},
+				Sampling: maxRowSampling(10),
+			},
+		})
+		require.NoError(t, err)
+		require.Equal(t, "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN `amount_with_tax` IS NULL "+
+			"THEN 1 ELSE 0 END) AS failed_rows FROM (SELECT "+relationColumns+
+			" FROM `shop`.`orders` LIMIT 10) dq", query.SQL)
+	})
+
+	config := &storepb.QualityRuleConfig{Config: &storepb.QualityRuleConfig_ReferentialIntegrity{
+		ReferentialIntegrity: &storepb.ReferentialIntegrityConfig{
+			ChildColumn:  "email_domain",
+			ParentTable:  "customer_status",
+			ParentColumn: "code",
+		},
+	}}
+	input := CompileInput{
+		Dialect: mustDialect(t, storepb.Engine_CLICKHOUSE),
+		Target:  clickhouseGeneratedTarget(),
+		Type:    storepb.QualityRuleType_QUALITY_RULE_TYPE_REFERENTIAL_INTEGRITY,
+		Config:  config,
+	}
+
+	t.Run("referential aggregate", func(t *testing.T) {
+		t.Parallel()
+		query, err := Compile(input)
+		require.NoError(t, err)
+		require.Equal(t, "SELECT COUNT(*) AS total_rows, SUM(failed) AS failed_rows FROM "+
+			"(SELECT "+predicate+" AS failed FROM "+childRelation+") dq", query.SQL)
+		require.Equal(t, []string{"total_rows", "failed_rows"}, query.Columns)
+	})
+
+	t.Run("referential failure sample", func(t *testing.T) {
+		t.Parallel()
+		sample, err := CompileFailureRows(input, 20)
+		require.NoError(t, err)
+		require.Equal(t, "SELECT "+childColumns+" FROM "+childRelation+
+			" WHERE ("+predicate+") LIMIT 20", sample.SQL)
+		require.Equal(t, []string{"id", "email", "amount", "amount_with_tax", "email_domain"}, sample.Columns)
+	})
+
+	t.Run("referential passing sample", func(t *testing.T) {
+		t.Parallel()
+		execution := &Execution{Observation: Observation{FailedRows: 1}}
+		require.NoError(t, compilePassingRows(input, execution, ExecOptions{SampleLimit: 20}))
+		require.NotNil(t, execution.PassingRows)
+		require.Equal(t, "SELECT "+childColumns+" FROM "+childRelation+
+			" WHERE (EXISTS (SELECT 1 FROM `shop`.`customer_status` p "+
+			"WHERE p.`code` = c.`email_domain`)) LIMIT 20", execution.PassingRows.SQL)
+	})
 }
 
 // Custom SQL is validated against the engine's own parser, so a statement the

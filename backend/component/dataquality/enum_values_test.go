@@ -235,8 +235,8 @@ func TestAppendDraftRejectionBoundsTheList(t *testing.T) {
 	require.Len(t, long[0].Reason, maxDraftRejectionReasonChars)
 }
 
-// The MySQL family compares an ENUM through the column collation: a non-binary
-// collation is case-insensitive, and a non-strict ENUM also holds "".
+// The MySQL family compares an ENUM through the column collation: a
+// case-insensitive collation folds labels, and a non-strict ENUM also holds "".
 func TestEnumValueComparisonFollowsTheEngine(t *testing.T) {
 	t.Parallel()
 
@@ -259,6 +259,44 @@ func TestEnumValueComparisonFollowsTheEngine(t *testing.T) {
 	postgres := enumValidationColumn()
 	_, err = convertFilterValue(postgres, "Draft")
 	require.ErrorContains(t, err, "valid labels")
+}
+
+// MySQL marks a case-sensitive collation with a "cs" or "bin" segment and spells
+// the binary collation "binary"; only a case-insensitive collation folds labels.
+// The previous suffix check matched only "_bin", so *_cs and binary compared case
+// insensitively and accepted a value the server would reject.
+func TestMySQLEnumComparisonFollowsCollation(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name                string
+		engine              storepb.Engine
+		collation           string
+		wantCaseInsensitive bool
+	}{
+		{name: "general ci", engine: storepb.Engine_MYSQL, collation: "utf8mb4_general_ci", wantCaseInsensitive: true},
+		{name: "0900 ai ci", engine: storepb.Engine_MYSQL, collation: "utf8mb4_0900_ai_ci", wantCaseInsensitive: true},
+		{name: "0900 as ci", engine: storepb.Engine_MYSQL, collation: "utf8mb4_0900_as_ci", wantCaseInsensitive: true},
+		{name: "uppercase collation is normalized", engine: storepb.Engine_MYSQL, collation: "UTF8MB4_GENERAL_CI", wantCaseInsensitive: true},
+		{name: "bin suffix", engine: storepb.Engine_MYSQL, collation: "utf8mb4_bin"},
+		{name: "0900 bin", engine: storepb.Engine_MYSQL, collation: "utf8mb4_0900_bin"},
+		{name: "as cs", engine: storepb.Engine_MYSQL, collation: "utf8mb4_0900_as_cs"},
+		{name: "ai cs", engine: storepb.Engine_MYSQL, collation: "utf8mb4_uca1400_ai_cs"},
+		{name: "language collation with a trailing kana segment", engine: storepb.Engine_MYSQL, collation: "utf8mb4_ja_0900_as_cs_ks"},
+		{name: "binary collation", engine: storepb.Engine_MYSQL, collation: "binary"},
+		{name: "mariadb uca1400 as cs", engine: storepb.Engine_MARIADB, collation: "utf8mb4_uca1400_as_cs"},
+		{name: "empty keeps the case-insensitive default", engine: storepb.Engine_MYSQL, collation: "", wantCaseInsensitive: true},
+		{name: "unknown keeps the case-insensitive default", engine: storepb.Engine_MYSQL, collation: "utf8mb4_unknown", wantCaseInsensitive: true},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			column := &storepb.ColumnMetadata{Name: "status", Type: "enum('draft','active')", Collation: testCase.collation}
+			caseInsensitive, errorMember := mysqlEnumComparison(testCase.engine, column)
+			require.Equal(t, testCase.wantCaseInsensitive, caseInsensitive)
+			require.True(t, errorMember)
+		})
+	}
 }
 
 // The PostgreSQL enrichment maps each column to the schema its type names, and

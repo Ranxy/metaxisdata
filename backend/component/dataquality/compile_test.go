@@ -360,9 +360,17 @@ func compileRuleGoldens() []compileGolden {
 			mssqlSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN c.[status] IS NULL OR p.[code] IS NULL " +
 				"THEN 1 ELSE 0 END) AS failed_rows FROM (SELECT * FROM [public].[orders]) c " +
 				"LEFT JOIN [public].[customer_status] p ON c.[status] = p.[code]",
-			clickhouseSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN c.`status` IS NULL OR p.`code` IS NULL " +
-				"THEN 1 ELSE 0 END) AS failed_rows FROM (SELECT * FROM `shop`.`orders`) c " +
-				"LEFT JOIN `shop`.`customer_status` p ON c.`status` = p.`code`",
+			// ClickHouse's LEFT JOIN leaves an unmatched non-Nullable parent key at
+			// its type default rather than NULL, so the failure predicate asks the
+			// parent table directly. It is computed in a derived table because
+			// ClickHouse rejects a correlated subquery inside an aggregate argument,
+			// and the child relation names the columns explicitly because SELECT *
+			// omits MATERIALIZED and ALIAS columns.
+			clickhouseSQL: "SELECT COUNT(*) AS total_rows, SUM(failed) AS failed_rows FROM " +
+				"(SELECT c.`status` IS NULL OR NOT EXISTS " +
+				"(SELECT 1 FROM `shop`.`customer_status` p WHERE p.`code` = c.`status`) AS failed " +
+				"FROM (SELECT `id`, `email`, `amount`, `created_at`, `status`, `qty`, `price`, `updated_at`, `name` " +
+				"FROM `shop`.`orders`) c) dq",
 			hiveSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN c.`status` IS NULL OR p.`code` IS NULL " +
 				"THEN 1 ELSE 0 END) AS failed_rows FROM (SELECT * FROM `shop`.`orders`) c " +
 				"LEFT JOIN `shop`.`customer_status` p ON c.`status` = p.`code`",
@@ -408,8 +416,10 @@ func compileRuleGoldens() []compileGolden {
 				`EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - MAX("created_at"))) AS lag_seconds FROM "public"."orders"`,
 			mssqlSQL: "SELECT COUNT(*) AS total_rows, MAX([created_at]) AS max_ts, " +
 				"DATEDIFF(SECOND, MAX([created_at]), SYSUTCDATETIME()) AS lag_seconds FROM [public].[orders]",
-			clickhouseSQL: "SELECT COUNT(*) AS total_rows, MAX(`created_at`) AS max_ts, " +
-				"dateDiff('second', MAX(`created_at`), now()) AS lag_seconds FROM `shop`.`orders`",
+			// maxOrNull keeps an empty table NULL: MAX over a non-Nullable DateTime
+			// would otherwise report the epoch and read as a real, very stale row.
+			clickhouseSQL: "SELECT COUNT(*) AS total_rows, maxOrNull(`created_at`) AS max_ts, " +
+				"dateDiff('second', maxOrNull(`created_at`), now()) AS lag_seconds FROM `shop`.`orders`",
 			hiveSQL: "SELECT COUNT(*) AS total_rows, MAX(`created_at`) AS max_ts, " +
 				"unix_timestamp() - unix_timestamp(CAST(MAX(`created_at`) AS TIMESTAMP)) AS lag_seconds " +
 				"FROM `shop`.`orders`",
@@ -428,11 +438,11 @@ func compileRuleGoldens() []compileGolden {
 			}},
 			wantColumns:   []string{"failed_rows"},
 			wantKind:      QueryAggregate,
-			mysqlSQL:      "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0) dq",
-			postgresSQL:   "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0) dq",
-			mssqlSQL:      "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0) dq",
-			clickhouseSQL: "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0) dq",
-			hiveSQL:       "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0) dq",
+			mysqlSQL:      "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0\n) dq",
+			postgresSQL:   "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0\n) dq",
+			mssqlSQL:      "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0\n) dq",
+			clickhouseSQL: "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0\n) dq",
+			hiveSQL:       "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0\n) dq",
 		},
 	}
 }
@@ -1361,4 +1371,42 @@ func TestCompileReferentialIntegrityAllowNull(t *testing.T) {
 	require.Equal(t, "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN c.`status` IS NOT NULL AND p.`code` IS NULL "+
 		"THEN 1 ELSE 0 END) AS failed_rows FROM (SELECT * FROM `shop`.`orders`) c "+
 		"LEFT JOIN `shop`.`customer_status` p ON c.`status` = p.`code`", query.SQL)
+}
+
+// TestCompileCustomSQLKeepsTrailingLineCommentOutOfTheWrapper pins the newline
+// before the derived table's closing parenthesis. Without it a trailing `--`
+// comment in user SQL comments out `) dq`, and the saved rule fails on every run.
+func TestCompileCustomSQLKeepsTrailingLineCommentOutOfTheWrapper(t *testing.T) {
+	t.Parallel()
+
+	for _, engine := range []storepb.Engine{
+		storepb.Engine_MYSQL,
+		storepb.Engine_POSTGRES,
+		storepb.Engine_MSSQL,
+		storepb.Engine_CLICKHOUSE,
+		storepb.Engine_HIVE,
+	} {
+		dialect, err := DialectFor(engine)
+		require.NoError(t, err)
+		for _, suffix := range []string{" -- trailing comment", " -- trailing comment\n"} {
+			config := &storepb.QualityRuleConfig{Config: &storepb.QualityRuleConfig_CustomSql{
+				CustomSql: &storepb.CustomSQLConfig{Sql: "SELECT 1 AS x" + suffix},
+			}}
+			input := CompileInput{
+				Dialect: dialect,
+				Target:  compileTestTarget(engine),
+				Type:    storepb.QualityRuleType_QUALITY_RULE_TYPE_CUSTOM_SQL,
+				Config:  config,
+			}
+			query, err := Compile(input)
+			require.NoError(t, err, engine)
+			require.Contains(t, query.SQL, "-- trailing comment\n) dq", engine)
+			require.NotContains(t, query.SQL, "-- trailing comment) dq", engine)
+
+			sample, err := CompileFailureRows(input, 20)
+			require.NoError(t, err, engine)
+			require.Contains(t, sample.SQL, "-- trailing comment\n) dq", engine)
+			require.NotContains(t, sample.SQL, "-- trailing comment) dq", engine)
+		}
+	}
 }

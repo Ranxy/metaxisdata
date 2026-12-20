@@ -51,9 +51,11 @@ sample follows the same setting.
 - **Row count change**: compares the current row count with the most recent completed execution that measured a non-zero count within
 seven days and two target intervals (for cron, twice the nominal interval). The first run only records the baseline, so it reports
 `NOT_EVALUATED` and the comparison starts with the second run; a new check defaults *empty data* to pass.
-- **Aggregate** bounds one value of one column: sum, average, minimum, maximum, standard deviation, or a percentile. On Apache Hive
-the percentile is the server's approximate aggregate, so the value the check records is one of the column's values rather than an
-interpolation between two, and the server resolves it from a histogram of the rows.
+- **Aggregate** bounds one value of one column: sum, average, minimum, maximum, standard deviation, or a percentile. A percentile is
+offered on PostgreSQL, SQL Server and Hive only; the other engines refuse it at save time. On Apache Hive the percentile is the
+server's approximate aggregate, so the value the check records is one of the column's values rather than an interpolation between two,
+the server resolves it from a histogram of the rows, and the percentile must be strictly between 0 and 100 — use MIN or MAX for the
+endpoints.
 - **Filters** narrow the rows the check reads (structured AND conditions only); write custom SQL for more. A contract filter is ANDed on
 top.
 - **Accepted values** takes its set from a fixed list (at most 200 values), another column of the same table, or a single-column query
@@ -61,32 +63,57 @@ read over the target's read-only source. The query is one `SELECT`/`WITH` statem
 reach of that connection; on SQL Server it must be a plain `SELECT`, because the server embeds it as a derived table. The server drops
 NULLs from a dynamic set, *Allow NULL* controls the checked column only, and a query returning **no rows** fails every non-NULL value.
 A fixed list on an **enum column** may only use the labels the type declares; the editor offers them as one-click values (PostgreSQL
-from the synced schema metadata, the MySQL family from the column's type), and save or preview refuses any other value. Labels are
-matched the way the database compares them: exactly on PostgreSQL, through the collation (usually case-insensitive) on MySQL; a label
-added since the last sync needs an instance re-sync. **Preview** before saving proves it fits the column.
+from the synced schema metadata, the MySQL family and ClickHouse from the column's type), and save or preview refuses any other value.
+Labels are matched the way the database compares them: exactly on PostgreSQL and ClickHouse, through the collation on the MySQL family
+(usually case-insensitive; a case-sensitive `_cs` or binary `_bin`/`binary` collation compares exactly); a label added since the last
+sync needs an instance re-sync. **Preview** before saving proves it fits the column.
 - **Segment check** groups rows by one to five columns and fails when a segment its recent runs saw is gone — the "a whole region
 quietly disappeared" case. The baseline is the last three **usable** completed runs against the current table (1–10; truncated
 observations do not count), and a segment is expected when at least two of them saw it. A missing segment is one failure; new segments
 never fail the check, the first run only records the set, and an edit that changes the definition restarts the baseline. Sampling and
 views do not apply.
 - **Schema drift** compares each column's type and nullability — plus, if you ask for it, order and extra columns — with the snapshot
-saved when the check was created. Columns from an older snapshot without nullability stay unjudged until the check is saved again;
-*Fill from target* records the current definition.
+saved when the check was created. The rule watches the column list only; a primary-key change or a view's SQL rewrite appears in the
+target-level **Target schema changed** badge instead (see [Browsing targets and checks](#browsing-targets-and-checks)). Columns from an
+older snapshot without nullability stay unjudged until the check is saved again; *Fill from target* records the current definition.
 - **Standard code** validates a text column against a national or industry code standard. It reads a bounded sample of its own
 (`sample_rows`, 10,000 by default, at most 100,000) and validates every returned value in the server, so the shared *Sampling* setting
 does not apply; see [Standard codes](#standard-codes).
-- **Reference table** (cross-table reconciliation): the other side is any table, view or external table the workspace has synced. A
-reference in the target's own database is read in the same statement; elsewhere it needs its own read-only connection, so **both
-instances need a Read-only data source**, and a second database on the same PostgreSQL or SQL Server instance needs **at least two
-connections** (the target's scan holds one). The check's filter and the contract filter bound the target side only; the reference has
-its own filter. An unsynced reference cannot be reconciled against (write custom SQL), and a dropped one fails save or records an
-`UNSUPPORTED` error until you re-point it.
+- **Reference table** (cross-table reconciliation): the other side is any table, external table, view or materialized view the
+workspace has synced. A reference in the target's own database is read in the same statement; a second database on the same MySQL
+family, ClickHouse or Hive instance is read on that connection too, while PostgreSQL and SQL Server need a second read-only connection
+(the target's scan holds one). A reference on another instance always needs its own connection, so **both instances need a Read-only
+data source**; a second database on the same PostgreSQL or SQL Server instance needs **at least two connections**. The check's filter
+and the contract filter bound the target side only; the reference has its own filter. An unsynced reference cannot be reconciled
+against (write custom SQL), and a dropped one fails save or records an `UNSUPPORTED` error until you re-point it.
 - **Suggested thresholds**: once judged at least five times, the edit dialog offers warning and failure bounds from the check's history
 (95th/99th percentile, or the observed row-count range widened by 10%). Using them only fills the form. Unavailable for aggregate, row
 count change and schema drift checks, and while the type or unit differs from the saved check.
 
 **Recommend checks** drafts checks from the columns' stored profiles with no model needed; the drafts join the suggestions queue and
 nothing runs until a person creates the check (see [Profiles, labels and suggestions](#profiles-labels-and-suggestions)).
+
+### Engine notes
+
+Checks compile to each engine's own SQL; these differences matter when reading a failure or choosing a rule.
+
+- **Hive.** Hive metadata has no primary-key or foreign-key constraints, so failure samples carry no key columns and *Recommend checks*
+does not propose referential checks from a schema (an explicit referential check still needs a known parent table in the same database).
+A `STRING` column that holds dates is text: freshness requires a temporal column and range requires a numeric or temporal one. REGEX
+uses Hive's Java/RLIKE dialect (lookaround and `(?<name>...)` are accepted; `(?P<...>)` is Go/Python syntax and is refused). Custom SQL
+must not start with a parenthesized query, even after a leading comment, because the check wraps the statement in its own derived
+table.
+- **SQL Server.** There is no REGEX operator; the rule is refused at save time. `timestamp` and `rowversion` are 8-byte binary
+counters, not date/time values, so text, range and freshness rules refuse them and profiles render them as hex. Custom SQL and
+accepted-values query sources are embedded as derived tables, so T-SQL forbids `WITH`, a bare `ORDER BY` (unless the query also has
+`TOP`, `OFFSET`/`FETCH` or `FOR`), `OPTION`, `FOR BROWSE`, and top-level `FOR XML`/`FOR JSON`; every result column must also have
+a name, so `SELECT 1` is refused and needs `SELECT 1 AS x` (a column reference and `*` already carry one, and a set operation takes
+its names from the first operand), while an unnamed column in a nested derived table still fails at run time rather than at save.
+- **ClickHouse.** A top-level `FORMAT` clause is refused in custom SQL: ClickHouse accepts it only at the end of a query, not inside
+the derived table the check wraps the statement in; `{name:Type}` query parameters and a literal `?` are refused too. A MergeTree
+sorting key locates a failure sample but does not identify a unique row, so it does not suppress a uniqueness check; aggregates use
+the `*OrNull` combinators so an empty table follows the empty-data setting instead of returning a type default.
+- **Doris and StarRocks.** Custom SQL refuses an `INTO OUTFILE` result sink.
 
 ## Automatic bounds
 
@@ -176,11 +203,8 @@ in filter values and custom-SQL text and are refused anywhere else; a value is e
 - **Sampling**: *No sampling* (the default), *By row limit* ("read at most N rows of the filtered relation") or *By percentage* ("read
 approximately P% of the table"). *By percentage* is offered for PostgreSQL and SQL Server tables only: MySQL-family engines have no
 table-sampling clause, Doris/StarRocks sample storage units unreliably, and ClickHouse's `SAMPLE` needs the table itself to declare a
-sampling key and returns granules rather than rows, so those tables and views offer the row limit only. A
-sampled execution is marked as sampled and judged on the sample.
-table-sampling clause, Doris/StarRocks sample storage units unreliably, and Hive's `TABLESAMPLE` names a bucket fraction rather than a
-share of the rows, so those tables and views offer the row limit only. A sampled execution is marked as sampled and judged on the
-sample.
+sampling key and returns granules rather than rows, while Hive's `TABLESAMPLE` names a bucket fraction rather than a share of the rows,
+so those tables and views offer the row limit only. A sampled execution is marked as sampled and judged on the sample.
 - **Query timeout**: how long one query of this check may run, 1–300 seconds; empty means the 60-second default. A target's scan batch
 still ends after 15 minutes.
 
@@ -201,10 +225,8 @@ standard — which then requires both its own algorithm and membership), *Allow 
 *Sample rows* (0 keeps the default of 10,000; 1–100,000) and failure and warning thresholds in failing rows or percent of rows. A
 percentage threshold divides by the rows the sample read; the check's sample is its own, and an empty sample follows the empty-data
 setting.
-- **Engines and objects**: it runs on MySQL/TiDB/MariaDB/OceanBase, PostgreSQL, SQL Server, StarRocks, Doris and ClickHouse. It is a column-level
-check, so a view or materialized view cannot carry it.
-- **Engines and objects**: it runs on MySQL/TiDB/MariaDB/OceanBase, PostgreSQL, SQL Server, StarRocks, Doris and Apache Hive. It is a
-column-level check, so a view or materialized view cannot carry it.
+- **Engines and objects**: it runs on MySQL/TiDB/MariaDB/OceanBase, PostgreSQL, SQL Server, StarRocks, Doris, ClickHouse and Apache
+Hive. It is a column-level check, so a view or materialized view cannot carry it.
 - **Labels**: the five standards are also semantic labels. Once a column carries one, *Recommend checks* proposes a pending
 standard-code check for that standard; nothing is created or enabled until a person accepts it.
 - **Workspace code tables**: a code table is a named list of accepted codes you maintain in Settings → Data Quality (one code per line,
@@ -233,9 +255,11 @@ run all of its checks at once, add or edit a check, and see uncovered columns an
 
 If a table's **structure changed after its checks were saved** — a column added, dropped, renamed, retyped or made nullable, a primary
 key changed, or a view's SQL rewritten — the target row and workspace show a **Target schema changed** badge. It means "review these
-checks against the new shape"; it does not change, pause or fail them. **Acknowledge schema change** records that the checks were
-reviewed and clears the badge. Saving a check re-baselines that check only, and only when the edit changes its definition — renaming it,
-or changing its severity or owner, does not. The target keeps the badge until every check is re-baselined or acknowledged.
+checks against the new shape"; it does not change, pause or fail them. The fingerprint behind that badge covers the column list, the
+primary key's ordered columns and a view's SQL; engine-specific partition keys, sorting keys, storage formats and other indexes are
+not part of it. **Acknowledge schema change** records that the checks were reviewed and clears the badge. Saving a check re-baselines
+that check only, and only when the edit changes its definition — renaming it, or changing its severity or owner, does not. The target
+keeps the badge until every check is re-baselined or acknowledged.
 
 Data Quality → **Checks** is the cross-target directory for audit and search: every check with its target and latest execution, narrowed
 by target scope, text, type, dimension, severity, state and owner. Checks are authored inside their target, but the directory supports

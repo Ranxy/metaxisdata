@@ -42,6 +42,15 @@ func TestClickHouseConformanceRealServerIntegration(t *testing.T) {
 	t.Run("data quality rules execute against the engine", func(t *testing.T) {
 		assertClickHouseQuality(t, run)
 	})
+	t.Run("referential integrity counts an orphan against a non-nullable parent key", func(t *testing.T) {
+		assertClickHouseReferentialIntegrity(t, run)
+	})
+	t.Run("empty-set aggregates and freshness follow on_empty", func(t *testing.T) {
+		assertClickHouseEmptySetRules(t, run)
+	})
+	t.Run("generated columns stay visible through sampled and referential rules", func(t *testing.T) {
+		assertClickHouseGeneratedColumns(t, run)
+	})
 	t.Run("an unsupported sampling method is rejected at save time", func(t *testing.T) {
 		assertClickHouseRejectsPercentSampling(t, run)
 	})
@@ -58,8 +67,17 @@ func setupClickHouseFixture(ctx context.Context, t *testing.T, source integratio
 		clickhouseUsersDDL,
 		clickhouseOrdersDDL,
 		clickhouseMaterializedViewTargetDDL,
+		clickhouseDqParentDDL,
+		clickhouseDqChildDDL,
+		clickhouseDqEmptyDDL,
+		clickhouseDqGeneratedDDL,
+		clickhouseDqGeneratedParentDDL,
 		clickhouseUsersSeed,
 		clickhouseOrdersSeed,
+		clickhouseDqParentSeed,
+		clickhouseDqChildSeed,
+		clickhouseDqGeneratedSeed,
+		clickhouseDqGeneratedParentSeed,
 		clickhouseViewDDL,
 		clickhouseMaterializedViewDDL,
 	} {
@@ -157,6 +175,200 @@ func assertClickHouseQuality(t *testing.T, run *engineRun) {
 	require.Equal(t, int64(3), nulls.GetTotalRows())
 }
 
+// assertClickHouseReferentialIntegrity runs both allow_null modes against a
+// non-Nullable parent key and an orphan. The LEFT JOIN used to see the unmatched
+// key as its empty-string default and counted no orphan; the NOT EXISTS predicate
+// is what finds the 'zzz' seed and, when nulls are not allowed, the NULL one.
+func assertClickHouseReferentialIntegrity(t *testing.T, run *engineRun) {
+	t.Helper()
+
+	childGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_TABLE, "dq_child")
+	require.Equal(t, run.fixture.guid("dq_child"), childGUID)
+
+	nullsAreOrphans := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_REFERENTIAL_INTEGRITY,
+		v1pb.QualityDimension_QUALITY_DIMENSION_CONSISTENCY, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		childGUID, qualityReferentialIntegrityConfig("status", "dq_parent", false))
+	nullsAllowed := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_REFERENTIAL_INTEGRITY,
+		v1pb.QualityDimension_QUALITY_DIMENSION_CONSISTENCY, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		childGUID, qualityReferentialIntegrityConfig("status", "dq_parent", true))
+
+	executions := run.runQualityRules(t, nullsAreOrphans, nullsAllowed)
+	byRule := make(map[string]*v1pb.QualityExecution, len(executions))
+	for _, execution := range executions {
+		byRule[execution.GetRule()] = run.waitForQualityExecution(t, execution.GetName())
+	}
+
+	orphans := byRule[nullsAreOrphans.GetName()]
+	require.Equal(t, v1pb.QualityStatus_QUALITY_STATUS_FAIL, orphans.GetOutcome())
+	require.Equal(t, int64(3), orphans.GetTotalRows())
+	require.Equal(t, int64(2), orphans.GetFailedRows(), "the orphan 'zzz' and the NULL child value")
+	require.Contains(t, orphans.GetExecutedSql(), "NOT EXISTS (SELECT 1 FROM")
+
+	allowed := byRule[nullsAllowed.GetName()]
+	require.Equal(t, v1pb.QualityStatus_QUALITY_STATUS_FAIL, allowed.GetOutcome())
+	require.Equal(t, int64(3), allowed.GetTotalRows())
+	require.Equal(t, int64(1), allowed.GetFailedRows(), "only the orphan 'zzz'")
+}
+
+// assertClickHouseEmptySetRules runs the five aggregates and a freshness check
+// over an empty table. A plain non-Nullable aggregate answers with a type default
+// (0, NaN or the epoch) that would read as an observation; the *OrNull combinators
+// make the empty set NULL so on_empty decides. SUM/MIN/MAX also fail on 0 only by
+// accident of the exclusive lower bound, so the executed SQL is asserted too.
+func assertClickHouseEmptySetRules(t *testing.T, run *engineRun) {
+	t.Helper()
+
+	emptyGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_TABLE, "dq_empty")
+	require.Equal(t, run.fixture.guid("dq_empty"), emptyGUID)
+
+	aggregateFunctions := []v1pb.QualityAggregateFunction{
+		v1pb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_SUM,
+		v1pb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_AVG,
+		v1pb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_MIN,
+		v1pb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_MAX,
+		v1pb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_STDDEV,
+	}
+	rules := make([]*v1pb.QualityRule, 0, len(aggregateFunctions)+1)
+	for _, function := range aggregateFunctions {
+		rules = append(rules, run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE,
+			v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+			emptyGUID, qualityAggregateEmptyConfig(function, v1pb.QualityEmptyBehavior_QUALITY_EMPTY_BEHAVIOR_FAIL)))
+	}
+	// PASS here proves the epoch MAX(DateTime) used to return is gone; the epoch
+	// would compute a huge lag and fail the check.
+	freshness := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_FRESHNESS,
+		v1pb.QualityDimension_QUALITY_DIMENSION_TIMELINESS, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		emptyGUID, qualityFreshnessEmptyConfig(v1pb.QualityEmptyBehavior_QUALITY_EMPTY_BEHAVIOR_PASS))
+	rules = append(rules, freshness)
+
+	executions := run.runQualityRules(t, rules...)
+	byRule := make(map[string]*v1pb.QualityExecution, len(executions))
+	for _, execution := range executions {
+		byRule[execution.GetRule()] = run.waitForQualityExecution(t, execution.GetName())
+	}
+	for index, function := range aggregateFunctions {
+		execution := byRule[rules[index].GetName()]
+		require.Equal(t, v1pb.QualityStatus_QUALITY_STATUS_FAIL, execution.GetOutcome(), function.String())
+		require.Contains(t, execution.GetExecutedSql(), "OrNull(`amount`)", function.String())
+	}
+	emptyFreshness := byRule[freshness.GetName()]
+	require.Equal(t, v1pb.QualityStatus_QUALITY_STATUS_PASS, emptyFreshness.GetOutcome())
+	require.Contains(t, emptyFreshness.GetExecutedSql(), "maxOrNull(`created_at`)")
+}
+
+// assertClickHouseGeneratedColumns runs rules over a table with MATERIALIZED and
+// ALIAS columns. ClickHouse's SELECT * omits generated columns, so a bounded
+// sample or referential child relation built from SELECT * fails with Code 47 as
+// soon as an outer predicate or sample list reads one; the failure and passing
+// evidence must also carry the generated value.
+func assertClickHouseGeneratedColumns(t *testing.T, run *engineRun) {
+	t.Helper()
+
+	generatedGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_TABLE, "dq_generated")
+	require.Equal(t, run.fixture.guid("dq_generated"), generatedGUID)
+
+	// max_rows sampling reads the bounded derived relation, whose SELECT list must
+	// name both generated columns.
+	sampledMaterialized := qualityNullPercentConfig("amount_with_tax")
+	sampledMaterialized.Sampling = &v1pb.QualityRuleSampling{
+		Method: &v1pb.QualityRuleSampling_MaxRows{MaxRows: 10},
+	}
+	sampledAlias := qualityNullPercentConfig("amount_label")
+	sampledAlias.Sampling = &v1pb.QualityRuleSampling{
+		Method: &v1pb.QualityRuleSampling_MaxRows{MaxRows: 10},
+	}
+	materializedRule := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT,
+		v1pb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		generatedGUID, sampledMaterialized)
+	aliasRule := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT,
+		v1pb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		generatedGUID, sampledAlias)
+
+	// The referential rule checks the ALIAS column; its failure and passing samples
+	// select every child column, both generated ones included.
+	referential := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_REFERENTIAL_INTEGRITY,
+		v1pb.QualityDimension_QUALITY_DIMENSION_CONSISTENCY, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		generatedGUID, qualityReferentialIntegrityConfig("amount_label", "dq_generated_parent", false))
+
+	executions := run.runQualityRules(t, materializedRule, aliasRule, referential)
+	byRule := make(map[string]*v1pb.QualityExecution, len(executions))
+	for _, execution := range executions {
+		byRule[execution.GetRule()] = run.waitForQualityExecution(t, execution.GetName())
+	}
+
+	// Each sampled rule counts all three rows (the bound is larger than the table)
+	// and must have read the generated columns by name.
+	for _, rule := range []*v1pb.QualityRule{materializedRule, aliasRule} {
+		execution := byRule[rule.GetName()]
+		require.Equal(t, v1pb.QualityStatus_QUALITY_STATUS_PASS, execution.GetOutcome())
+		require.Equal(t, int64(3), execution.GetTotalRows())
+		require.Contains(t, execution.GetExecutedSql(), "SELECT `id`, `amount`, `amount_with_tax`, `amount_label` FROM")
+		require.NotContains(t, execution.GetExecutedSql(), "SELECT *")
+	}
+
+	// The seed's third row maps to label v3, which has no parent.
+	orphans := byRule[referential.GetName()]
+	require.Equal(t, v1pb.QualityStatus_QUALITY_STATUS_FAIL, orphans.GetOutcome())
+	require.Equal(t, int64(3), orphans.GetTotalRows())
+	require.Equal(t, int64(1), orphans.GetFailedRows())
+	require.Contains(t, orphans.GetExecutedSql(), "NOT EXISTS (SELECT 1 FROM")
+	require.Contains(t, orphans.GetExecutedSql(), "SELECT `id`, `amount`, `amount_with_tax`, `amount_label` FROM")
+	require.Equal(t, []string{"v3"}, sampleColumnValues(orphans.GetSamples(), "amount_label"))
+	require.ElementsMatch(t, []string{"v1", "v2"}, sampleColumnValues(orphans.GetPassingSamples(), "amount_label"))
+}
+
+// qualityAggregateEmptyConfig builds an aggregate rule whose empty-set verdict is
+// decided by onEmpty.
+func qualityAggregateEmptyConfig(function v1pb.QualityAggregateFunction, onEmpty v1pb.QualityEmptyBehavior) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{
+		Config: &v1pb.QualityRuleConfig_Aggregate{Aggregate: &v1pb.AggregateConfig{
+			Column:   "amount",
+			Function: function,
+			Min:      qualityPtr(0.0),
+			Max:      qualityPtr(100.0),
+		}},
+		OnEmpty: onEmpty,
+	}
+}
+
+// qualityFreshnessEmptyConfig builds a freshness rule whose empty-set verdict is
+// decided by onEmpty.
+func qualityFreshnessEmptyConfig(onEmpty v1pb.QualityEmptyBehavior) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{
+		Config: &v1pb.QualityRuleConfig_Freshness{Freshness: &v1pb.FreshnessConfig{
+			TimestampColumn: "created_at",
+			MaxLagSeconds:   3600,
+		}},
+		OnEmpty: onEmpty,
+	}
+}
+
+// qualityReferentialIntegrityConfig builds a referential rule over a fixture
+// child column and parent table, matching the parent's code column.
+func qualityReferentialIntegrityConfig(childColumn, parentTable string, allowNull bool) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{
+		Config: &v1pb.QualityRuleConfig_ReferentialIntegrity{ReferentialIntegrity: &v1pb.ReferentialIntegrityConfig{
+			ChildColumn:  childColumn,
+			ParentTable:  parentTable,
+			ParentColumn: "code",
+			AllowNull:    allowNull,
+		}},
+	}
+}
+
+// sampleColumnValues collects one sample column's display value across rows.
+func sampleColumnValues(samples []*v1pb.FailureSample, column string) []string {
+	values := make([]string, 0, len(samples))
+	for _, sample := range samples {
+		for _, value := range sample.GetColumns() {
+			if value.GetColumn() == column {
+				values = append(values, value.GetValue())
+			}
+		}
+	}
+	return values
+}
+
 // ClickHouse's SAMPLE clause needs a per-table SAMPLE BY declaration and samples
 // granules rather than rows, so a percentage sample is refused before it could
 // silently read every row.
@@ -212,8 +424,59 @@ CREATE TABLE mv_user_order_target (
   order_amount Decimal(10,2)
 ) ENGINE = MergeTree ORDER BY user_id;`
 
+// The referential-integrity fixture pairs a non-Nullable parent key with a child
+// holding one valid value, one orphan and one NULL.
+const clickhouseDqParentDDL = `
+CREATE TABLE dq_parent (
+  code String
+) ENGINE = Memory;`
+
+const clickhouseDqChildDDL = `
+CREATE TABLE dq_child (
+  id UInt32,
+  status Nullable(String)
+) ENGINE = Memory;`
+
+// The empty-set fixture has no rows so every aggregate and the freshness MAX
+// see zero rows.
+const clickhouseDqEmptyDDL = `
+CREATE TABLE dq_empty (
+  id UInt32,
+  amount Decimal(10,2),
+  created_at DateTime
+) ENGINE = Memory;`
+
+// The generated-column fixture has one MATERIALIZED and one ALIAS column. SELECT *
+// omits both, so only an explicit column list keeps them readable from a DQ
+// derived table. The parent holds the labels of rows 1 and 2, making row 3 an
+// orphan.
+const clickhouseDqGeneratedDDL = `
+CREATE TABLE dq_generated (
+  id UInt32,
+  amount Decimal(10,2),
+  amount_with_tax Decimal(10,2) MATERIALIZED amount * 1.2,
+  amount_label String ALIAS concat('v', toString(id))
+) ENGINE = MergeTree ORDER BY id;`
+
+const clickhouseDqGeneratedParentDDL = `
+CREATE TABLE dq_generated_parent (
+  code String
+) ENGINE = Memory;`
+
 const clickhouseUsersSeed = `
 INSERT INTO users (id, name, age) VALUES (1, 'alice', 31), (2, 'bob', 25);`
+
+const clickhouseDqParentSeed = `
+INSERT INTO dq_parent (code) VALUES ('a'), ('b');`
+
+const clickhouseDqChildSeed = `
+INSERT INTO dq_child (id, status) VALUES (1, 'a'), (2, 'zzz'), (3, NULL);`
+
+const clickhouseDqGeneratedSeed = `
+INSERT INTO dq_generated (id, amount) VALUES (1, 10.00), (2, 20.00), (3, 30.00);`
+
+const clickhouseDqGeneratedParentSeed = `
+INSERT INTO dq_generated_parent (code) VALUES ('v1'), ('v2');`
 
 // assertClickHouseHTTPTransport dials the server's HTTP interface through the driver.
 //

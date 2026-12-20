@@ -82,6 +82,10 @@ func ValidateCustomSQL(engine storepb.Engine, sql string) error {
 // INSERT ... SELECT or a CREATE ... AS SELECT is a different node and is refused
 // there. A SELECT ... INTO OUTFILE does parse as a query, so its output clause is
 // checked separately — the server would write a file rather than return a count.
+// A top-level FORMAT does too, and is refused because ClickHouse accepts it only
+// at the end of a query, not inside the derived table the check wraps the
+// statement in. A query-level SETTINGS clause is left alone: ClickHouse accepts
+// it inside that derived table.
 //
 // The two ways ClickHouse asks for a substituted value are refused too. A
 // {name:Type} query parameter is a node in the parsed statement; a literal `?` is
@@ -119,8 +123,14 @@ func validateClickHouseCustomSQL(statement string) (err error) {
 	if !ok {
 		return invalidConfig("custom SQL must be a single SELECT or WITH ... SELECT, got %s", clickhouseStatementName(list[0]))
 	}
-	if query.Output != nil && query.Output.Outfile != "" {
-		return invalidConfig("custom SQL must not write its result: SELECT ... INTO OUTFILE is not allowed")
+	if query.Output != nil {
+		// COMPRESSION only appears with INTO OUTFILE, which the Outfile arm refuses.
+		if query.Output.Outfile != "" || query.Output.Compression != "" {
+			return invalidConfig("custom SQL must not write its result: SELECT ... INTO OUTFILE is not allowed")
+		}
+		if query.Output.Format != "" {
+			return invalidConfig("custom SQL must not set an output format: ClickHouse rejects FORMAT %s inside the derived table the check wraps the statement in; remove the FORMAT clause", query.Output.Format)
+		}
 	}
 	if param := firstClickHouseQueryParam(query); param != nil {
 		return invalidConfig("custom SQL must not use the ClickHouse query parameter %s: a check binds no values, so ClickHouse cannot substitute it and the statement fails on every run; write the value into the statement itself, as in WHERE status = 'paid'", clickhouseParamText(statement, param))
@@ -291,6 +301,8 @@ func validatePostgresCustomSQL(statement string) (err error) {
 
 // validateMSSQLCustomSQL parses with omni's T-SQL parser. GO batch separators are
 // not statements; a script that is one SELECT plus GO is still one statement.
+// The executor embeds the statement as a derived table, so the clauses T-SQL
+// keeps out of one are refused here too.
 func validateMSSQLCustomSQL(statement string) (err error) {
 	selectStmt, err := mssqlSelectStatement(statement)
 	if err != nil {
@@ -299,7 +311,7 @@ func validateMSSQLCustomSQL(statement string) (err error) {
 	if selectStmt.IntoTable != nil {
 		return invalidConfig("custom SQL must not write its result: SELECT ... INTO is not allowed")
 	}
-	return nil
+	return validateMSSQLDerivedSelect(selectStmt)
 }
 
 // mssqlSelectStatement parses one T-SQL statement and returns its SELECT node.
@@ -340,21 +352,145 @@ func mssqlSelectStatement(statement string) (selectStmt *mssqlast.SelectStmt, er
 }
 
 // validateMSSQLDerivedQuery checks a read-only query that will be embedded as a
-// derived table (the accepted-values query source). T-SQL rejects a CTE or a
-// top-level ORDER BY inside a derived table, so a query using either could never
-// run; the save path refuses it instead of storing a check that always errors.
+// derived table (the accepted-values query source). It applies the same rules as
+// the custom-SQL wrapper, so a query that could never run is refused at save time
+// instead of being stored as a check that always errors.
 func validateMSSQLDerivedQuery(statement string) error {
 	selectStmt, err := mssqlSelectStatement(statement)
 	if err != nil {
 		return err
 	}
-	if selectStmt.WithClause != nil {
-		return invalidConfig("the accepted-values query cannot use WITH on SQL Server: a CTE inside a derived table is not valid T-SQL")
+	return validateMSSQLDerivedSelect(selectStmt)
+}
+
+// validateMSSQLDerivedSelect applies the clauses T-SQL refuses inside a derived
+// table to every query expression under a statement. Both wrappers place the
+// user's SQL as `(user SQL) dq`, and a nested subquery is held to the same rules,
+// so a bare ORDER BY or a query hint is refused at any depth. A top-level FOR
+// XML/FOR JSON is refused because it returns one unnamed column and the wrapper's
+// derived table requires every column to have a name; a nested FOR inside an
+// aliased scalar subquery or a named derived table can still work and is allowed.
+// TOP ... ORDER BY and OFFSET/FETCH ... ORDER BY are legal and left alone.
+func validateMSSQLDerivedSelect(root *mssqlast.SelectStmt) error {
+	topLevel := mssqlQueryOperands(root)
+	var failure error
+	mssqlast.Inspect(root, func(node mssqlast.Node) bool {
+		if failure != nil {
+			return false
+		}
+		selectStmt, ok := node.(*mssqlast.SelectStmt)
+		if !ok {
+			return true
+		}
+		failure = validateMSSQLDerivedClauses(selectStmt, topLevel[selectStmt], root.Op != mssqlast.SetOpNone)
+		return failure == nil
+	})
+	if failure != nil {
+		return failure
 	}
-	if selectStmt.OrderByClause != nil {
-		return invalidConfig("the accepted-values query cannot use ORDER BY on SQL Server: a derived table rejects ORDER BY unless it also limits rows")
+	return validateMSSQLDerivedResultNames(root)
+}
+
+// validateMSSQLDerivedResultNames enforces the other property the wrapper's
+// derived table requires: every result column must have a name. T-SQL rejects a
+// derived table whose first query has an unnamed column (Msg 8155), so a query
+// such as `SELECT 1` or `SELECT COUNT(*)` would pass the syntactic checks and then
+// fail on every run. A column reference and a star already carry their names; an
+// expression needs an explicit alias. For a set operation, the first operand names
+// the result columns.
+func validateMSSQLDerivedResultNames(root *mssqlast.SelectStmt) error {
+	naming := root
+	for naming != nil && naming.Op != mssqlast.SetOpNone && naming.Larg != nil {
+		naming = naming.Larg
+	}
+	if naming == nil || naming.TargetList == nil {
+		return nil
+	}
+	for _, item := range naming.TargetList.Items {
+		target, ok := item.(*mssqlast.ResTarget)
+		if !ok || target.Name != "" {
+			continue
+		}
+		switch value := target.Val.(type) {
+		case *mssqlast.StarExpr:
+			continue
+		case *mssqlast.ColumnRef:
+			if value.Column != "" {
+				continue
+			}
+		default:
+		}
+		return invalidConfig("SQL Server cannot embed this query as a derived table: every result column needs a name; add AS <name> to the unnamed expression")
 	}
 	return nil
+}
+
+// mssqlQueryOperands returns the query-expression nodes at the top level of a
+// statement: the statement itself and, for a set operation, every operand on its
+// Larg/Rarg chain. The parser attaches a statement's trailing ORDER BY, OFFSET
+// and FOR to the last operand, so a top-level clause sits on one of these nodes
+// rather than on the root alone.
+func mssqlQueryOperands(root *mssqlast.SelectStmt) map[*mssqlast.SelectStmt]bool {
+	operands := map[*mssqlast.SelectStmt]bool{}
+	var collect func(*mssqlast.SelectStmt)
+	collect = func(node *mssqlast.SelectStmt) {
+		if node == nil || operands[node] {
+			return
+		}
+		operands[node] = true
+		collect(node.Larg)
+		collect(node.Rarg)
+	}
+	collect(root)
+	return operands
+}
+
+// validateMSSQLDerivedClauses checks one query expression against the derived
+// table rules.
+func validateMSSQLDerivedClauses(selectStmt *mssqlast.SelectStmt, topLevel, rootSetOperation bool) error {
+	if selectStmt.WithClause != nil {
+		return invalidConfig("custom SQL cannot use WITH on SQL Server: a CTE cannot sit inside a derived table, and the check wraps the statement in one")
+	}
+	if selectStmt.OptionClause != nil {
+		return invalidConfig("custom SQL cannot use OPTION on SQL Server: query hints cannot sit inside a derived table, and the check wraps the statement in one")
+	}
+	if selectStmt.ForClause != nil {
+		if selectStmt.ForClause.Mode == mssqlast.ForBrowse {
+			return invalidConfig("custom SQL cannot use FOR BROWSE on SQL Server: a derived table rejects it")
+		}
+		if topLevel {
+			if rootSetOperation {
+				return invalidConfig("custom SQL cannot use FOR XML/FOR JSON on SQL Server with UNION/INTERSECT/EXCEPT: a derived table rejects a FOR clause over a set operation")
+			}
+			return invalidConfig("custom SQL cannot use FOR XML/FOR JSON on SQL Server: the clause returns one unnamed column, and the derived table the check wraps the statement in requires every column to have a name")
+		}
+	}
+	// T-SQL holds a subquery's ORDER BY to TOP, OFFSET/FETCH or FOR. A set
+	// operation's ORDER BY sits on its last operand, so that operand's own
+	// TOP/OFFSET/FOR decides.
+	if selectStmt.OrderByClause != nil && selectStmt.Top == nil && selectStmt.OffsetClause == nil && selectStmt.FetchClause == nil && selectStmt.ForClause == nil {
+		return invalidConfig("custom SQL cannot use ORDER BY on SQL Server unless the SELECT also has TOP, OFFSET/FETCH or FOR XML/JSON: a derived table rejects a bare ORDER BY")
+	}
+	// SQL Server error 1086: FOR XML and FOR JSON are invalid in a derived table
+	// when the query contains a set operator.
+	if selectStmt.Op != mssqlast.SetOpNone && mssqlSetOperationHasFor(selectStmt) {
+		return invalidConfig("custom SQL cannot use FOR XML/FOR JSON on SQL Server with UNION/INTERSECT/EXCEPT: a derived table rejects a FOR clause over a set operation")
+	}
+	return nil
+}
+
+// mssqlSetOperationHasFor reports whether a FOR XML or FOR JSON clause sits on
+// an operand of a set operation. The parser attaches a query's trailing ORDER
+// BY, OFFSET and FOR to its last operand, so the clause is found on the operand
+// chain, not on the set-operation node itself.
+func mssqlSetOperationHasFor(selectStmt *mssqlast.SelectStmt) bool {
+	if selectStmt == nil {
+		return false
+	}
+	if selectStmt.ForClause != nil && selectStmt.ForClause.Mode != mssqlast.ForBrowse {
+		return true
+	}
+	return mssqlSetOperationHasFor(selectStmt.Larg) || mssqlSetOperationHasFor(selectStmt.Rarg)
 }
 
 // validateStarRocksCustomSQL parses with omni's StarRocks parser. This AST models
@@ -425,16 +561,29 @@ func validateDorisCustomSQL(statement string) (err error) {
 	return validateDorisQuery(file.Stmts[0])
 }
 
-// validateDorisQuery walks the Doris query node to its SELECT leaves.
+// validateDorisQuery walks the Doris query node to its SELECT leaves, rejecting
+// an INTO OUTFILE result sink anywhere in the tree. The clause sits on the
+// top-level SelectStmt, SetOpStmt or GroupedQuery, never inside an arm.
 func validateDorisQuery(node dorisast.Node) error {
 	switch stmt := node.(type) {
 	case *dorisast.SelectStmt:
+		if stmt.Into != nil {
+			return invalidConfig("custom SQL must not write its result: INTO OUTFILE is not allowed")
+		}
 		return nil
 	case *dorisast.SetOpStmt:
+		if stmt.Into != nil {
+			return invalidConfig("custom SQL must not write its result: INTO OUTFILE is not allowed")
+		}
 		if err := validateDorisQuery(stmt.Left); err != nil {
 			return err
 		}
 		return validateDorisQuery(stmt.Right)
+	case *dorisast.GroupedQuery:
+		if stmt.Into != nil {
+			return invalidConfig("custom SQL must not write its result: INTO OUTFILE is not allowed")
+		}
+		return validateDorisQuery(stmt.Query)
 	default:
 		return invalidConfig("custom SQL must be a single SELECT or WITH ... SELECT")
 	}
@@ -500,7 +649,7 @@ func validateHiveCustomSQL(statement string) (err error) {
 	// carry a query that brings its own parentheses — `(SELECT 1)` is a valid
 	// statement, but `FROM ((SELECT 1)) dq` is a parse error — so the wrapper would
 	// turn a statement that runs into one that never does.
-	if strings.HasPrefix(strings.TrimLeft(statement, " \t\r\n"), "(") {
+	if hiveStartsWithParenthesis(statement) {
 		return invalidConfig("custom SQL must not start with a parenthesis on Hive: the check embeds the statement in its own parentheses, and Hive rejects a derived table that nests another")
 	}
 
@@ -524,4 +673,58 @@ func validateHiveCustomSQL(statement string) (err error) {
 		return invalidConfig("custom SQL must be a single SELECT or WITH ... SELECT, got a %s statement", parsed.Statement.Kind)
 	}
 	return nil
+}
+
+// hiveStartsWithParenthesis reports whether the first token of a HiveQL
+// statement, after whitespace and SQL comments, is a `(`. A leading comment must
+// not hide the parenthesis from the derived-table guard: `-- note\n(SELECT 1)`
+// still reaches the wrapper as a query that brings its own parentheses.
+func hiveStartsWithParenthesis(statement string) bool {
+	for index := 0; index < len(statement); {
+		switch {
+		case statement[index] == ' ' || statement[index] == '\t' || statement[index] == '\r' || statement[index] == '\n':
+			index++
+		case strings.HasPrefix(statement[index:], "--"):
+			// A line comment ends at CR or LF, as in Hive's lexer; one that never
+			// ends leaves no token after it.
+			end := strings.IndexAny(statement[index+2:], "\r\n")
+			if end < 0 {
+				return false
+			}
+			index += 2 + end + 1
+		case strings.HasPrefix(statement[index:], "/*"):
+			end, ok := hiveBlockCommentEnd(statement, index)
+			if !ok {
+				// An unterminated block comment is the parser's to report.
+				return false
+			}
+			index = end
+		default:
+			return statement[index] == '('
+		}
+	}
+	return false
+}
+
+// hiveBlockCommentEnd returns the index just past the block comment that starts
+// at start, counting nested comments the way Hive's lexer does. ok is false when
+// the comment never closes.
+func hiveBlockCommentEnd(statement string, start int) (int, bool) {
+	depth := 0
+	for index := start; index < len(statement); {
+		switch {
+		case strings.HasPrefix(statement[index:], "/*"):
+			depth++
+			index += 2
+		case strings.HasPrefix(statement[index:], "*/"):
+			depth--
+			index += 2
+			if depth == 0 {
+				return index, true
+			}
+		default:
+			index++
+		}
+	}
+	return 0, false
 }

@@ -2,21 +2,29 @@
  * Declared enum labels, as the metadata registry records them.
  *
  * PostgreSQL keeps enum types in the schema's metadata and a column names one
- * schema-qualified (`public.product_status`). The MySQL family has no type-level
- * enum, so the declared labels live inline in the column type string
- * (`enum('draft','published')`). Both surfaces are best effort: an unknown
- * spelling yields no labels, and the caller then offers no hint instead of
- * guessing.
+ * schema-qualified (`public.product_status`). The MySQL family and ClickHouse
+ * have no type-level enum, so the declared labels live inline in the column type
+ * string: MySQL spells `enum('draft','published')`, while ClickHouse spells each
+ * label with its own number and may wrap the type (`LowCardinality(Enum8('a' =
+ * 1))`). Every surface is best effort: an unknown spelling yields no labels, and
+ * the caller then offers no hint instead of guessing.
  */
 
 /**
- * Parses the labels of an inline MySQL-family ENUM column type. Returns an empty
- * list for every other type (`set(...)`, `varchar(64)`, …). The parser follows
- * the engine's quoting: single-quoted labels, a doubled quote for an embedded
- * quote, and the characters the engine cannot print escaped with a backslash.
+ * Parses the labels of an inline enum column type. Returns an empty list for
+ * every other type (`set(...)`, `varchar(64)`, …). MySQL-family labels are
+ * single-quoted, with a doubled quote for an embedded quote and the characters
+ * the engine cannot print escaped with a backslash; ClickHouse adds the
+ * constructors an enum is commonly declared behind (`Nullable`,
+ * `LowCardinality`, `SimpleAggregateFunction`) and a number after each label,
+ * which is skipped.
  */
 export function enumValuesFromColumnType(type: string): string[] {
   const trimmed = type.trim();
+  const clickHouse = clickHouseEnumBody(trimmed);
+  if (clickHouse !== undefined) {
+    return parseEnumLabels(clickHouse, true);
+  }
   const prefix = "enum(";
   if (
     trimmed.length <= prefix.length + 1 ||
@@ -25,7 +33,103 @@ export function enumValuesFromColumnType(type: string): string[] {
   ) {
     return [];
   }
-  const body = trimmed.slice(prefix.length, -1);
+  return parseEnumLabels(trimmed.slice(prefix.length, -1), false);
+}
+
+/**
+ * The body of a ClickHouse Enum8/Enum16 type, unwrapping the constructors an
+ * enum is commonly declared behind. Undefined when the type is not a ClickHouse
+ * enum.
+ */
+function clickHouseEnumBody(columnType: string): string | undefined {
+  const inner = clickHouseUnwrapType(columnType);
+  for (const name of ["Enum8(", "Enum16("]) {
+    if (
+      inner.length > name.length + 1 &&
+      inner.slice(0, name.length).toLowerCase() === name.toLowerCase() &&
+      inner.endsWith(")")
+    ) {
+      return inner.slice(name.length, -1);
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Strips the ClickHouse type constructors that add no operators of their own:
+ * Nullable(T), LowCardinality(T) and SimpleAggregateFunction(<fn>, T). Mirrors
+ * the backend's `clickhouseUnwrapType` so the editor reads the same spellings.
+ */
+function clickHouseUnwrapType(raw: string): string {
+  let name = raw.trim();
+  for (;;) {
+    const lower = name.toLowerCase();
+    if (lower.startsWith("nullable(") && name.endsWith(")")) {
+      name = name.slice("nullable(".length, -1).trim();
+    } else if (lower.startsWith("lowcardinality(") && name.endsWith(")")) {
+      name = name.slice("lowcardinality(".length, -1).trim();
+    } else if (
+      lower.startsWith("simpleaggregatefunction(") &&
+      name.endsWith(")")
+    ) {
+      const inner = clickHouseSimpleAggregateInnerType(name);
+      if (inner === undefined) {
+        return name;
+      }
+      name = inner;
+    } else {
+      return name;
+    }
+  }
+}
+
+/**
+ * The second argument of SimpleAggregateFunction(<fn>, <T>): the type the column
+ * holds. The split looks for the first comma outside parentheses and quotes, so
+ * a parameterized function or an Enum8 label list stays whole; an unreadable
+ * spelling comes back unparsed rather than guessed at.
+ */
+function clickHouseSimpleAggregateInnerType(name: string): string | undefined {
+  const prefix = "simpleaggregatefunction(";
+  let depth = 0;
+  let quoted = false;
+  for (let index = prefix.length; index < name.length - 1; index++) {
+    const character = name[index];
+    if (character === "'") {
+      quoted = !quoted;
+      continue;
+    }
+    if (quoted) {
+      // An escape inside a quoted label hides the next character, which may be
+      // a comma or a parenthesis.
+      if (character === "\\") {
+        index++;
+      }
+      continue;
+    }
+    if (character === "(") {
+      depth++;
+    }
+    if (character === ")") {
+      depth--;
+    }
+    if (character === "," && depth === 0) {
+      if (name.slice(prefix.length, index).trim() === "") {
+        return undefined;
+      }
+      const inner = name.slice(index + 1, -1).trim();
+      return inner === "" ? undefined : inner;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Parses the comma-separated labels of an enum body. `labeled` is set for the
+ * ClickHouse spelling, which gives each label a number after it (`'a' = 1`); the
+ * number is skipped.
+ */
+function parseEnumLabels(body: string, labeled: boolean): string[] {
   const values: string[] = [];
   let index = 0;
   while (index < body.length) {
@@ -95,9 +199,33 @@ export function enumValuesFromColumnType(type: string): string[] {
     if (!closed) {
       return [];
     }
+    if (labeled) {
+      index = skipEnumNumber(body, index);
+    }
     values.push(label);
   }
   return values;
+}
+
+/** Advances past the `= <integer>` that follows a ClickHouse enum label. */
+function skipEnumNumber(body: string, index: number): number {
+  while (index < body.length && (body[index] === " " || body[index] === "\t")) {
+    index++;
+  }
+  if (index >= body.length || body[index] !== "=") {
+    return index;
+  }
+  index++;
+  while (index < body.length && (body[index] === " " || body[index] === "\t")) {
+    index++;
+  }
+  if (index < body.length && (body[index] === "-" || body[index] === "+")) {
+    index++;
+  }
+  while (index < body.length && body[index] >= "0" && body[index] <= "9") {
+    index++;
+  }
+  return index;
 }
 
 /**

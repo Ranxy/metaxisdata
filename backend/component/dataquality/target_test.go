@@ -8,6 +8,50 @@ import (
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 )
 
+// metadataColumns is the resolver's path from registry metadata to ColumnInfo. The
+// engine-specific classification and enum collation decision must happen there:
+// SQL Server's timestamp/rowversion spelling arrives as a binary string, and a
+// MySQL enum's collation decides its case sensitivity.
+func TestMetadataColumnsClassifyEngineTypesAndEnumCollation(t *testing.T) {
+	t.Parallel()
+
+	table := func(columns ...*storepb.ColumnMetadata) *storepb.StoredMetadata {
+		return &storepb.StoredMetadata{Type: &storepb.StoredMetadata_TableMetadata{
+			TableMetadata: &storepb.TableMetadata{Columns: columns},
+		}}
+	}
+
+	mssqlColumns, err := metadataColumns(table(
+		&storepb.ColumnMetadata{Name: "id", Type: "int"},
+		&storepb.ColumnMetadata{Name: "version", Type: "timestamp"},
+		&storepb.ColumnMetadata{Name: "row_version", Type: "rowversion"},
+		&storepb.ColumnMetadata{Name: "created_at", Type: "datetime2"},
+	), storepb.MetaType_TABLE, storepb.Engine_MSSQL)
+	require.NoError(t, err)
+	require.Equal(t, []ColumnInfo{
+		{Name: "id", Type: "int", Kind: ColumnKindNumeric},
+		{Name: "version", Type: "timestamp", Kind: ColumnKindString},
+		{Name: "row_version", Type: "rowversion", Kind: ColumnKindString},
+		{Name: "created_at", Type: "datetime2", Kind: ColumnKindTemporal},
+	}, mssqlColumns)
+
+	mysqlColumns, err := metadataColumns(table(
+		&storepb.ColumnMetadata{Name: "cs", Type: "enum('draft','active')", Collation: "utf8mb4_0900_as_cs"},
+		&storepb.ColumnMetadata{Name: "ci", Type: "enum('draft','active')", Collation: "utf8mb4_0900_ai_ci"},
+		&storepb.ColumnMetadata{Name: "bin", Type: "enum('draft','active')", Collation: "binary"},
+		&storepb.ColumnMetadata{Name: "name", Type: "varchar(10)", Collation: "utf8mb4_0900_as_cs"},
+	), storepb.MetaType_TABLE, storepb.Engine_MYSQL)
+	require.NoError(t, err)
+	require.False(t, mysqlColumns[0].EnumCaseInsensitive)
+	require.True(t, mysqlColumns[0].EnumErrorMember)
+	require.True(t, mysqlColumns[1].EnumCaseInsensitive)
+	require.True(t, mysqlColumns[1].EnumErrorMember)
+	require.False(t, mysqlColumns[2].EnumCaseInsensitive)
+	require.True(t, mysqlColumns[2].EnumErrorMember)
+	require.False(t, mysqlColumns[3].EnumCaseInsensitive, "a non-enum column carries no enum semantics")
+	require.False(t, mysqlColumns[3].EnumErrorMember)
+}
+
 // primaryKeyColumns reports the key the engine enforces unique, so it must keep the
 // key order, use the registry's own spelling, understand the way each engine prints an
 // index key, and refuse a key that is not a plain column.

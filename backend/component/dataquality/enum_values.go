@@ -262,10 +262,11 @@ func applyEnumLabels(target *ResolvedTarget, lookup func(schema string) map[stri
 //
 // The comparison follows the engine: PostgreSQL matches a label exactly, while a
 // MySQL-family ENUM compares through its column collation, which is
-// case-insensitive unless it is binary, and can hold the implicit empty-string
-// error member. The label list is bounded and the type spelling is deliberately
-// not echoed: a MySQL ENUM type can be thousands of bytes, and the stored error
-// text and the draft-rejection reason both have small caps.
+// case-insensitive unless it is binary or case-sensitive (_bin/_cs/binary), and
+// can hold the implicit empty-string error member. The label list is bounded and
+// the type spelling is deliberately not echoed: a MySQL ENUM type can be
+// thousands of bytes, and the stored error text and the draft-rejection reason
+// both have small caps.
 func enumValueError(column ColumnInfo, value string) error {
 	if len(column.EnumValues) == 0 {
 		return nil
