@@ -96,7 +96,8 @@ owner, so the cards in its conversation keep opening, and leaves the owner conve
 owner to read; the previous owner loses access to the agent, its reports and its history immediately, while an administrator
 who was the previous owner keeps only administrator reads. The previous owner's Feishu direct-message binding is revoked in
 the same transfer. The same transaction moves pending action approvals to the new owner, so the previous owner loses
-approval authority immediately and the new owner decides them from **Needs you**, the Approvals tab or the Feishu card.
+approval authority immediately and the new owner decides them from **Needs you** or the Approvals tab. The old owner's
+Feishu card is not re-sent to the new owner.
 - **Language** — English or Simplified Chinese, or *follow the owner*. The agent writes owner-visible answers, reports
 and escalations in this language; table names, column names and other identifiers stay unchanged. Raw work-session
 internals remain English.
@@ -299,7 +300,7 @@ are documented in [quality-agent-im.md](quality-agent-im.md); deployment and rol
 | A new owner has no Feishu direct messages | Ownership transfer revokes the old direct-message binding. The new owner connects Feishu and sends `link <code>` to the bot. |
 | A bound group does not answer | The binding may be pending or suspended, the sender may be unlinked without guest access, the binding's wake policy may exclude the message, or the agent may be Paused or Disabled. Pending bindings expire after seven days. |
 | A group reply is missing in Feishu | The group binding was suspended or revoked, the reply hit a DLP or permission refusal, or its retry budget ran out; the room history still shows the agent's reply. |
-| A group action request does not run | It creates a pending action approval. The owner must approve it in **Needs you**, on the **Approvals** tab or on the Feishu card; check the approval's status, error and execution result. A `STALE` plan was changed after it was frozen and was not applied. |
+| A group action request does not run | It creates a pending action approval. The owner must approve it in **Needs you**, on the **Approvals** tab or on the Feishu card; check the approval's status, error and execution result. A `STALE` plan changed after it was frozen; it was not applied, unless a retry followed an interrupted execution, in which case check the check's recent runs to confirm what landed. |
 | An approval card click is ignored | The click must come from the current owner's linked Feishu account (or an ownerless administrator). Another member, a non-owner, an unlinked operator or an already-decided approval does not execute anything; the product approval screen remains authoritative. |
 | The agent seems quiet after an update | It is inside the ten-minute owner update window and has scheduled itself for when the window opens. An ask and an answer to your own question are not delayed. |
 | An agent's answer is a fixed scope summary | Model analysis is off under Settings → Data Quality, or the agent's provider profile or model is unavailable (deleted, or all its models disabled); turn the switch on, or restore it under Settings → LLM providers, then edit the agent. |
