@@ -42,6 +42,9 @@ type columnCapabilities struct {
 	// geometric types compare with = but have no btree opclass (MIN(box) does not
 	// exist, and an array of boxes cannot be compared), so comparison alone is not
 	// enough for arrays.
+	// Only PostgreSQL array derivation consults this flag; a standalone rule predicate
+	// never does, so MySQL spatial types and PostgreSQL composites leave it false with
+	// no rule consequence.
 	orderable bool
 	// valueComparison: a scalar value can be bound to the column in a predicate
 	// (filter, accepted values, custom null values). An array can be joined to
@@ -292,12 +295,17 @@ var mssqlTextCapabilities = columnCapabilities{
 	length: true, extrema: true, text: true, orderable: true,
 }
 
+// mssqlTypeCapabilities is the SQL Server type table. sysname is the built-in alias
+// for nvarchar(128). A user-defined alias type is not resolved to its base type: the
+// syncer records the alias name, which is absent from this table and so gets no
+// capabilities.
 var mssqlTypeCapabilities = map[string]columnCapabilities{
 	// SQL Server has no regex operator, so text types carry every other text fact.
 	"char":     mssqlTextCapabilities,
 	"varchar":  mssqlTextCapabilities,
 	"nchar":    mssqlTextCapabilities,
 	"nvarchar": mssqlTextCapabilities,
+	"sysname":  mssqlTextCapabilities,
 	"text":     {text: true, noColumnCount: true},
 	"ntext":    {text: true, noColumnCount: true},
 	"image":    {noColumnCount: true, binary: true},
@@ -437,7 +445,12 @@ func dorisStringCapabilities(raw string) columnCapabilities {
 		strings.HasPrefix(name, "struct"), name == "variant", name == "ipv4", name == "ipv6":
 		return columnCapabilities{}
 	case name == "bitmap", name == "hll":
-		// No comparison or grouping, but COUNT(col) and IS [NOT] NULL work.
+		// COUNT(col) and IS [NOT] NULL work, but COUNT(DISTINCT col) is not the number
+		// of distinct column values: a bitmap returns the union cardinality of its
+		// values (two values {1,2,3} and {2,3,4}, with duplicate rows, returned 4) and
+		// an hll returns 1. The profile's distinct count means distinct column values,
+		// so countDistinct stays false and the profile estimates it from the sample;
+		// comparison and grouping are unavailable too.
 		return columnCapabilities{binary: true}
 	}
 	if capabilities, ok := dorisTypeCapabilities[name]; ok {
@@ -631,10 +644,10 @@ func comparableColumnTypes(left, right ColumnInfo, engine storepb.Engine) bool {
 	return columnTypeBaseName(left.Type) == columnTypeBaseName(right.Type)
 }
 
-// hiveStringCapabilities decides one HiveQL type. Hive compares, groups and counts
-// distinct values of a complex type, but only a type without a map can be ordered or
+// hiveStringCapabilities decides one HiveQL type. Hive compares, groups, orders and
+// counts distinct values of a complex type, but only a type without a map can be
 // reduced: the server answers "Cannot support comparison of map<> type or complex
-// type containing map<>" for MIN, MAX and ORDER BY, while equality, GROUP BY and
+// type containing map<>" for MIN and MAX, while equality, GROUP BY, ORDER BY and
 // COUNT(DISTINCT) work.
 func hiveStringCapabilities(raw string) columnCapabilities {
 	// The array/map/struct spelling carries no parenthesis or space, so the base name
@@ -646,13 +659,14 @@ func hiveStringCapabilities(raw string) columnCapabilities {
 	case name == "binary":
 		return hiveBinaryCapabilities
 	case strings.HasPrefix(name, "array<"), strings.HasPrefix(name, "map<"), strings.HasPrefix(name, "struct<"):
-		capabilities := columnCapabilities{comparison: true, grouping: true, countDistinct: true}
+		capabilities := columnCapabilities{comparison: true, grouping: true, countDistinct: true, orderable: true}
 		if !strings.Contains(name, "map<") {
 			capabilities.extrema = true
-			capabilities.orderable = true
 		}
 		return capabilities
 	default:
+		// Hive 4 rejects interval_day_time and void as column types, and uniontype<...>
+		// is a complex type this table does not model: no operators rather than a guess.
 		return columnCapabilities{}
 	}
 }

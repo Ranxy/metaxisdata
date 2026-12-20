@@ -106,6 +106,14 @@ func TestCapabilityMatrix(t *testing.T) {
 			comparison: true, grouping: true, countDistinct: true, length: true, extrema: true, text: true,
 			orderable: true, valueComparison: true,
 		}},
+		// sysname is the built-in alias for nvarchar(128); a user-defined alias type is
+		// not resolved to its base type and keeps no capabilities.
+		{name: "mssql sysname is nvarchar", engine: storepb.Engine_MSSQL, columnType: "sysname", want: capabilitySummary{
+			comparison: true, grouping: true, countDistinct: true, length: true, extrema: true, text: true,
+			orderable: true, valueComparison: true,
+		}},
+		{name: "mssql user-defined alias type keeps no capabilities", engine: storepb.Engine_MSSQL,
+			columnType: "account_number", want: capabilitySummary{}},
 		{name: "mssql legacy text shapes but cannot aggregate", engine: storepb.Engine_MSSQL, columnType: "text",
 			want: capabilitySummary{text: true, noColumnCount: true}},
 		{name: "mssql xml", engine: storepb.Engine_MSSQL, columnType: "xml", want: capabilitySummary{}},
@@ -167,6 +175,12 @@ func TestCapabilityMatrix(t *testing.T) {
 		{name: "doris json groups but cannot compare", engine: storepb.Engine_DORIS, columnType: "json",
 			want: capabilitySummary{grouping: true, regex: true, length: true}},
 		{name: "doris array", engine: storepb.Engine_DORIS, columnType: "array<int(11)>", want: capabilitySummary{}},
+		// bitmap and hll accept COUNT(col) and IS [NOT] NULL and render as bytes;
+		// COUNT(DISTINCT col) is not a distinct column value count, so it stays off.
+		{name: "doris bitmap", engine: storepb.Engine_DORIS, columnType: "bitmap",
+			want: capabilitySummary{binary: true}},
+		{name: "doris hll", engine: storepb.Engine_DORIS, columnType: "hll",
+			want: capabilitySummary{binary: true}},
 		// Hive.
 		{name: "hive string", engine: storepb.Engine_HIVE, columnType: "string", want: text},
 		{name: "hive varchar", engine: storepb.Engine_HIVE, columnType: "varchar(10)", want: text},
@@ -175,22 +189,40 @@ func TestCapabilityMatrix(t *testing.T) {
 		{name: "hive decimal", engine: storepb.Engine_HIVE, columnType: "decimal(10,2)",
 			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true,
 				orderable: true, valueComparison: true}},
+		// A local-time-zone timestamp reduces to its "timestamp" base name, so it is
+		// temporal; Hive 4 accepts comparison and the freshness CAST to TIMESTAMP on it.
+		{name: "hive timestamp with local time zone", engine: storepb.Engine_HIVE,
+			columnType: "timestamp with local time zone",
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true,
+				orderable: true, valueComparison: true}},
 		{name: "hive binary", engine: storepb.Engine_HIVE, columnType: "binary", want: capabilitySummary{
 			comparison: true, grouping: true, countDistinct: true, length: true, extrema: true, binary: true,
 			orderable: true,
 		}},
-		// Hive compares, groups and counts a complex value; only a type without a map
-		// can be ordered or reduced, because the server refuses to compare a map.
+		// Hive compares, groups, orders and counts a complex value; only MIN/MAX refuses
+		// a type containing a map, because the server answers "Cannot support comparison
+		// of map<> type or complex type containing map<>" for those aggregates.
 		{name: "hive array", engine: storepb.Engine_HIVE, columnType: "array<int>",
 			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true, orderable: true}},
 		{name: "hive struct", engine: storepb.Engine_HIVE, columnType: "struct<a:int,b:string>",
 			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true, orderable: true}},
 		{name: "hive map", engine: storepb.Engine_HIVE, columnType: "map<string,string>",
-			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true}},
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, orderable: true}},
 		{name: "hive array of map", engine: storepb.Engine_HIVE, columnType: "array<map<string,string>>",
-			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true}},
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, orderable: true}},
+		{name: "hive struct containing map", engine: storepb.Engine_HIVE,
+			columnType: "struct<a:map<string,int>>",
+			want:       capabilitySummary{comparison: true, grouping: true, countDistinct: true, orderable: true}},
 		{name: "hive interval", engine: storepb.Engine_HIVE, columnType: "interval_year_month",
 			want: capabilitySummary{}},
+		// Hive 4 rejects interval_day_time and void as column types; uniontype<...> is a
+		// complex type this table does not model, so all three get no operators.
+		{name: "hive interval_day_time is not a column type", engine: storepb.Engine_HIVE,
+			columnType: "interval_day_time", want: capabilitySummary{}},
+		{name: "hive void is not a column type", engine: storepb.Engine_HIVE, columnType: "void",
+			want: capabilitySummary{}},
+		{name: "hive uniontype gets no operators", engine: storepb.Engine_HIVE,
+			columnType: "uniontype<int,string>", want: capabilitySummary{}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -225,6 +257,29 @@ func TestMySQLBinaryAndBlobTypesShareTheSameSurface(t *testing.T) {
 				Kind: classifyColumnTypeForEngine(storepb.Engine_MYSQL, spelling),
 			}
 			require.Equal(t, want, summarizeCapabilities(capabilitiesFor(storepb.Engine_MYSQL, column)), spelling)
+		})
+	}
+}
+
+// TestDorisBitmapAndHLLCapabilitiesDoNotCountDistinctColumnValues pins why Doris
+// bitmap and hll keep countDistinct off: COUNT(DISTINCT col) does not count distinct
+// column values. Measured on Doris 4.1.4, two bitmap values {1,2,3} and {2,3,4} with
+// duplicate rows returned 4 (the union cardinality), and COUNT(DISTINCT hll) returned
+// 1. The profile therefore estimates the distinct count from its sample, while
+// COUNT(col) and IS [NOT] NULL still work and both types render as bytes.
+func TestDorisBitmapAndHLLCapabilitiesDoNotCountDistinctColumnValues(t *testing.T) {
+	t.Parallel()
+
+	for _, spelling := range []string{"bitmap", "hll"} {
+		t.Run(spelling, func(t *testing.T) {
+			t.Parallel()
+			column := capabilityColumn("payload", spelling)
+			require.Equal(t, ColumnKindString, column.Kind)
+			require.Equal(t, profileColumn{Name: "payload", EstimatedDistinct: true, Binary: true},
+				newProfileColumn(storepb.Engine_DORIS, column))
+			require.True(t, supportsNullTest(column, storepb.Engine_DORIS))
+			require.False(t, capabilitiesFor(storepb.Engine_DORIS, column).countDistinct,
+				"COUNT(DISTINCT %s) is not a distinct column value count", spelling)
 		})
 	}
 }
@@ -608,6 +663,9 @@ func TestClassificationCoversEngineSpellings(t *testing.T) {
 	// Other engines keep the temporal reading of "timestamp".
 	require.Equal(t, ColumnKindTemporal, classifyColumnTypeForEngine(storepb.Engine_POSTGRES, "timestamp"))
 	require.Equal(t, ColumnKindTemporal, classifyColumnTypeForEngine(storepb.Engine_MYSQL, "timestamp"))
+	// A Hive timestamp with local time zone reduces to its "timestamp" base name and is
+	// temporal; Hive 4 accepts comparison and the freshness CAST to TIMESTAMP on it.
+	require.Equal(t, ColumnKindTemporal, classifyColumnTypeForEngine(storepb.Engine_HIVE, "timestamp with local time zone"))
 }
 
 // TestFailureRowsAreNotStricterThanTheAggregate pins the invariant that broke a
