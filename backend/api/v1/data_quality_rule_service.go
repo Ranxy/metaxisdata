@@ -878,7 +878,7 @@ func dryRunNeedsProbe(ruleType storepb.QualityRuleType) bool {
 }
 
 // qualityRuleProbeQuery returns the statement the target-side dry run should
-// execute. A CEL rule probes without its locator columns so a column-level grant
+// execute. A sample rule probes without its locator columns so a column-level grant
 // that omits a key column does not block saving or preview.
 func qualityRuleProbeQuery(validated *dataquality.ValidatedRule) dataquality.CompiledQuery {
 	if validated == nil {

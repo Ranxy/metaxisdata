@@ -25,7 +25,7 @@ func TestStarRocksConformanceRealServerIntegration(t *testing.T) {
 	t.Run("column metadata keeps types and nullability", func(t *testing.T) {
 		assertStarRocksColumnMetadata(t, run)
 	})
-	t.Run("primary key index reaches the metadata", func(t *testing.T) {
+	t.Run("key-model index reaches the metadata", func(t *testing.T) {
 		assertStarRocksKeyIndexes(t, run)
 	})
 	t.Run("a view records no key-model index", func(t *testing.T) {
@@ -43,7 +43,7 @@ func TestStarRocksConformanceRealServerIntegration(t *testing.T) {
 	t.Run("data quality rules execute against the engine", func(t *testing.T) {
 		assertMySQLWireQuality(t, run)
 	})
-	t.Run("data quality failure sample leads with the primary key columns", func(t *testing.T) {
+	t.Run("data quality failure sample leads with the enforced key columns", func(t *testing.T) {
 		assertQualityFailureSampleLeadsWithKeyColumns(t, run)
 	})
 	t.Run("an unsupported sampling method is rejected at save time", func(t *testing.T) {
@@ -144,24 +144,26 @@ func assertStarRocksKeyIndexes(t *testing.T, run *engineRun) {
 	assertKeyIndex(t, memberships, "UNIQUE", "UNIQUE KEY", "tenant_id", "member_id")
 }
 
-// assertKeyIndex checks that a table records exactly one key-model index, marked
-// primary and unique, named and typed after the key model with the key columns in
-// key order. It lives here beside the StarRocks scenario and is shared with the
-// Doris one: both engines report key columns through COLUMN_KEY.
+// assertKeyIndex checks that a table records exactly one key-model index, unique,
+// named and typed after the key model with the key columns in key order. Only a
+// PRIMARY KEY model sets Primary; a UNIQUE KEY is the enforced row key without
+// claiming to be a SQL primary key. It lives here beside the StarRocks scenario and
+// is shared with the Doris one: both engines report key columns through COLUMN_KEY.
 func assertKeyIndex(t *testing.T, table *v1pb.TableMetadata, name, indexType string, keyColumns ...string) {
 	t.Helper()
 
-	var primary []*v1pb.IndexMetadata
+	var found []*v1pb.IndexMetadata
 	for _, index := range table.GetIndexes() {
-		if index.GetPrimary() {
-			primary = append(primary, index)
+		if index.GetName() == name {
+			found = append(found, index)
 		}
 	}
-	require.Len(t, primary, 1, "table %s must record exactly one primary index", table.GetName())
-	require.Equal(t, name, primary[0].GetName())
-	require.Equal(t, indexType, primary[0].GetType())
-	require.True(t, primary[0].GetUnique())
-	require.Equal(t, keyColumns, primary[0].GetExpressions())
+	require.Len(t, found, 1, "table %s must record exactly one %s key index", table.GetName(), name)
+	require.Equal(t, name, found[0].GetName())
+	require.Equal(t, indexType, found[0].GetType())
+	require.Equal(t, name == "PRIMARY", found[0].GetPrimary())
+	require.True(t, found[0].GetUnique())
+	require.Equal(t, keyColumns, found[0].GetExpressions())
 }
 
 // assertViewRecordsNoKeyIndex checks that a regular view is registered only as a
@@ -188,7 +190,7 @@ func assertViewRecordsNoKeyIndex(t *testing.T, run *engineRun) {
 
 // assertQualityFailureSampleLeadsWithKeyColumns runs an accepted-values rule that
 // fails on the shared events table and checks the failed-row sample selects the
-// table's primary-key columns. The key is the composite (id, event_date), so the
+// table's enforced key columns. The key is the composite (id, event_date), so the
 // sample must lead with both key columns in key order and then the checked
 // column, which already is the second key column.
 func assertQualityFailureSampleLeadsWithKeyColumns(t *testing.T, run *engineRun) {

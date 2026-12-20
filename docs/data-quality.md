@@ -75,10 +75,10 @@ observations do not count), and a segment is expected when at least two of them 
 never fail the check, the first run only records the set, and an edit that changes the definition restarts the baseline. Sampling and
 views do not apply.
 - **Schema drift** compares each column's type and nullability — plus, if you ask for it, order and extra columns — with the snapshot
-saved when the check was created. The rule watches the column list only; a primary-key change or a view's SQL rewrite appears in the
+saved when the check was created. The rule watches the column list only; a primary-key or unique-key change or a view's SQL rewrite appears in the
 target-level **Target schema changed** badge instead (see [Browsing targets and checks](#browsing-targets-and-checks)). Engine-specific
 structure — ClickHouse sorting keys, partitions and table engine; Hive partitions, storage format and SerDe properties — and comments,
-defaults, collations and non-primary indexes are outside both the snapshot and the badge. Columns from an older snapshot without
+defaults, collations and other indexes are outside both the snapshot and the badge. Columns from an older snapshot without
 nullability stay unjudged until the check is saved again; *Fill from target* records the current definition.
 - **Standard code** validates a text column against a national or industry code standard. It reads a bounded sample of its own
 (`sample_rows`, 10,000 by default, at most 100,000) and validates every returned value in the server, so the shared *Sampling* setting
@@ -131,7 +131,9 @@ the `*OrNull` combinators so an empty table follows the empty-data setting inste
 `YYYY-MM-DD` only, `DateTime` has no fraction, `DateTime64` accepts up to nine fractional digits, and none accepts a `Z` or UTC
 offset because the column's type carries the zone. A percentile uses the approximate `quantile` aggregate, 0 and 100 included.
 - **Doris and StarRocks.** Custom SQL refuses an `INTO OUTFILE` result sink. Doris `BITMAP` and `HLL` columns report an estimated
-distinct count: `COUNT(DISTINCT)` over them computes a union cardinality, not the number of distinct column values.
+distinct count: `COUNT(DISTINCT)` over them computes a union cardinality, not the number of distinct column values. A StarRocks/Doris
+`UNIQUE KEY` table records its key as a `UNIQUE`/`UNIQUE KEY` index; it is not a SQL primary key, but failure samples and schema
+drift treat it as the enforced row key.
 
 ## Automatic bounds
 
@@ -272,10 +274,10 @@ and a strip of recent executions. Its header sums the target up, including the q
 run all of its checks at once, add or edit a check, and see uncovered columns and pending drafts.
 
 If a table's **structure changed after its checks were saved** — a column added, dropped, renamed, retyped or made nullable, a primary
-key changed, or a view's SQL rewritten — the target row and workspace show a **Target schema changed** badge. It means "review these
+or unique key changed, or a view's SQL rewritten — the target row and workspace show a **Target schema changed** badge. It means "review these
 checks against the new shape"; it does not change, pause or fail them. The fingerprint behind that badge covers the column list, the
-primary key's ordered columns and a view's SQL; engine-specific partition keys, sorting keys, storage formats and other indexes are
-not part of it. A sync that starts recording a primary key the registry did not have before also changes the fingerprint and shows
+primary or unique key's ordered columns and a view's SQL; engine-specific partition keys, sorting keys, storage formats and other
+indexes are not part of it. A sync that starts recording an enforced key the registry did not have before also changes the fingerprint and shows
 the badge. **Acknowledge schema change** records that the checks were reviewed and clears the badge. Saving a check re-baselines
 that check only, and only when the edit changes its definition — renaming it, or changing its severity or owner, does not. The target
 keeps the badge until every check is re-baselined or acknowledged.
@@ -352,10 +354,11 @@ a **cannot run** count, and those checks are left out of *failing*, the recent p
 never look like bad data or hide behind a green score.
 
 Failed executions can be expanded for samples and the exact SQL. For a column check or CEL expression on a table with a
-primary key, each sample is a numbered failed row led by the key columns, so two failures on the same column do not look like one
-row repeated; a grouped check returns the grouping key instead. A CEL check selects the key columns for its sample too; if the
-read-only account cannot read them, the rule still runs on its referenced columns and the sample carries no keys. When a row-level
-check with a meaningful passing row ends `WARN` or `FAIL`, the execution also keeps a bounded sample of the **passed** rows so
+primary or unique key, each sample is a numbered failed row led by the key columns, so two failures on the same column do not look like one
+row repeated; a grouped check returns the grouping key instead. CEL and standard-code checks select the key columns for their
+samples too; if the read-only account cannot read them, the rule still runs on its referenced columns (unless the expression or
+checked column itself needs that key) and the sample carries no keys. The save-time probe omits key columns for these sample checks.
+When a row-level check with a meaningful passing row ends `WARN` or `FAIL`, the execution also keeps a bounded sample of the **passed** rows so
 failures can be compared with the population; it costs one
 extra bounded read (in-process
 sample checks reuse their rows), uses the same limit and redaction, and is absent for a `PASS`, for non-verdict outcomes, and for
@@ -625,7 +628,7 @@ observed numeric span on each side, and a fifth above the observed longest text 
 already labeled free text. Each draft's reason cites the observation and the arithmetic.
 
 It deliberately proposes nothing where a static threshold would be a guess: custom SQL, CEL expressions, cross-table reconciliation,
-grouped and aggregate checks are not derived, and a primary key gets no uniqueness draft (the engine already enforces it). It also
+grouped and aggregate checks are not derived, and a single-column primary or unique key gets no uniqueness draft (the engine already enforces it). It also
 proposes nothing for a column whose profile cannot support the check — a mostly-NULL column, an estimated distinct count, a value set
 the sample could not enumerate — and reports those columns as skipped rather than filling in a made-up bound.
 

@@ -21,11 +21,13 @@ import (
 const autoIncrementSymbol = "AUTO_INCREMENT"
 
 // Neither engine names its key constraint or exposes a secondary-index catalog
-// in the catalogs read here, so a base table's key model becomes one primary
-// unique index. StarRocks PRIMARY KEY tables report PRI, and StarRocks and Doris
-// UNIQUE KEY tables report UNI; all of those enforce row uniqueness. The index
-// name and type name the key model rather than a physical index method:
-// PRIMARY/PRIMARY KEY for PRI and UNIQUE/UNIQUE KEY for UNI. Views and
+// in the catalogs read here, so a base table's key model becomes one unique
+// index. StarRocks PRIMARY KEY tables report PRI, and StarRocks and Doris UNIQUE
+// KEY tables report UNI; all of those enforce row uniqueness. The index name and
+// type name the key model rather than a physical index method:
+// PRIMARY/PRIMARY KEY for PRI and UNIQUE/UNIQUE KEY for UNI. Only a PRI model sets
+// Primary; a UNIQUE KEY is the enforced row key for data-quality sampling and the
+// structure fingerprint without claiming to be a SQL PRIMARY KEY. Views and
 // materialized views record no index.
 const (
 	primaryKeyIndexName = "PRIMARY"
@@ -496,7 +498,9 @@ func recordKeyColumn(keyColumns map[db.TableKey][]keyColumn, key db.TableKey, co
 
 // newKeyIndex builds the table's key-model index from its key columns in key
 // order. The leading key column names the model, since a table has one key model.
-// A table whose key columns are empty gets no index rather than an empty one.
+// Primary is set only for the PRIMARY KEY model; a UNIQUE KEY stays Unique and is
+// still treated as the enforced row key by sampling and the fingerprint. A table
+// whose key columns are empty gets no index rather than an empty one.
 func newKeyIndex(keyColumns []keyColumn) *storepb.IndexMetadata {
 	if len(keyColumns) == 0 {
 		return nil
@@ -522,7 +526,7 @@ func newKeyIndex(keyColumns []keyColumn) *storepb.IndexMetadata {
 	return &storepb.IndexMetadata{
 		Name:        name,
 		Type:        indexType,
-		Primary:     true,
+		Primary:     keyColumns[0].model == keyModelPrimary,
 		Unique:      true,
 		Expressions: expressions,
 	}

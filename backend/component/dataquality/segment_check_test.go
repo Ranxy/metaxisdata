@@ -497,6 +497,51 @@ func TestSegmentRecordsAcceptEveryNormalizedCountShape(t *testing.T) {
 	}
 }
 
+// The integer parser still accepts the numeric spellings a driver may produce
+// (decimal and scientific strings, negative values) and rejects only values outside
+// the int64 range or non-numbers.
+func TestIntegerValueBoundaries(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		name  string
+		value any
+		want  int64
+	}{
+		{name: "decimal string", value: "4.0", want: 4},
+		{name: "scientific string", value: "1e3", want: 1000},
+		{name: "negative string", value: "-4", want: -4},
+		{name: "max int64", value: "9223372036854775807", want: math.MaxInt64},
+		{name: "min int64", value: "-9223372036854775808", want: math.MinInt64},
+		{name: "negative float", value: float64(-4), want: -4},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := integerValue(test.value, "count")
+			require.NoError(t, err)
+			require.Equal(t, test.want, got)
+		})
+	}
+
+	for _, test := range []struct {
+		name  string
+		value any
+	}{
+		{name: "above max int64", value: "9223372036854775808"},
+		{name: "below min int64", value: "-9223372036854775809"},
+		{name: "fractional", value: "1.5"},
+		{name: "NaN", value: "NaN"},
+		{name: "infinite", value: math.Inf(1)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := integerValue(test.value, "count")
+			require.Error(t, err)
+			require.ErrorIs(t, err, errBadData)
+		})
+	}
+}
+
 // TestSegmentCheckKeyDigestsKeepLongValuesApart pins the reason a digest is
 // stored beside the truncated display value: two segments whose values share the
 // 128-byte prefix are still distinct segments.

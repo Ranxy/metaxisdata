@@ -184,9 +184,10 @@ func TestRecordKeyColumnKeepsKeyOrderAndModelAndSkipsNonKeyColumns(t *testing.T)
 	require.Empty(t, keyColumns[plain], "a table with no key columns has no key index")
 }
 
-// The key-model index must be a primary unique index whose name and type record
-// the key model and whose expressions are the key columns in order. A table with
-// no key columns must get no index at all, not an empty one.
+// The key-model index must be a unique index whose name and type record the key
+// model and whose expressions are the key columns in order. Only a PRIMARY KEY model
+// sets Primary; a UNIQUE KEY model is the enforced row key without claiming to be a
+// SQL primary key. A table with no key columns gets no index.
 func TestNewKeyIndex(t *testing.T) {
 	t.Parallel()
 
@@ -214,7 +215,7 @@ func TestNewKeyIndex(t *testing.T) {
 	require.NotNil(t, unique)
 	require.Equal(t, "UNIQUE", unique.GetName())
 	require.Equal(t, "UNIQUE KEY", unique.GetType())
-	require.True(t, unique.GetPrimary())
+	require.False(t, unique.GetPrimary())
 	require.True(t, unique.GetUnique())
 	require.Equal(t, []string{"tenant_id"}, unique.GetExpressions())
 
@@ -224,6 +225,7 @@ func TestNewKeyIndex(t *testing.T) {
 	})
 	require.Equal(t, "UNIQUE", uniqueComposite.GetName())
 	require.Equal(t, "UNIQUE KEY", uniqueComposite.GetType())
+	require.False(t, uniqueComposite.GetPrimary())
 	require.Equal(t, []string{"tenant_id", "name"}, uniqueComposite.GetExpressions())
 
 	// A table whose columns carried only DUP, AGG, MUL or an empty COLUMN_KEY

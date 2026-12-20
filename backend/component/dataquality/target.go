@@ -200,12 +200,14 @@ func mysqlCollationCaseInsensitive(collation string) bool {
 	return true
 }
 
-// primaryKeyColumns returns the primary-key columns of a registered relation in
-// key order, spelled the way the registry spells its columns. Only an index key
-// that names a plain column counts: a functional key has no column to select. A
-// relation whose sync recorded no primary key returns nil, because the engine then
-// enforces no uniqueness, and a uniqueness check on its columns is worth proposing.
-func primaryKeyColumns(metadata *storepb.StoredMetadata, metaType storepb.MetaType, columns []ColumnInfo) []string {
+// enforcedKeyColumns returns the columns of the table's enforced row key in key
+// order, spelled the way the registry spells its columns. The key is a primary key,
+// or the StarRocks/Doris UNIQUE KEY model; both are unique and identify a sampled
+// row. Only an index key that names a plain column counts: a functional key has no
+// column to select. A relation whose sync recorded no enforced key returns nil,
+// because the engine then enforces no uniqueness, and a uniqueness check on its
+// columns is worth proposing.
+func enforcedKeyColumns(metadata *storepb.StoredMetadata, metaType storepb.MetaType, columns []ColumnInfo) []string {
 	var indexes []*storepb.IndexMetadata
 	switch metaType {
 	case storepb.MetaType_TABLE:
@@ -221,7 +223,7 @@ func primaryKeyColumns(metadata *storepb.StoredMetadata, metaType storepb.MetaTy
 		return nil
 	}
 	for _, index := range indexes {
-		if index == nil || !index.GetPrimary() {
+		if !store.IsEnforcedKeyIndex(index) {
 			continue
 		}
 		keys := make([]string, 0, len(index.GetExpressions()))
@@ -245,14 +247,15 @@ func primaryKeyColumns(metadata *storepb.StoredMetadata, metaType storepb.MetaTy
 	return nil
 }
 
-// targetKeyColumns returns both column lists a resolved target carries: the key the
-// engine enforces as unique, and the columns that locate a sampled row. They differ
+// targetKeyColumns returns both column lists a resolved target carries: the enforced
+// row key (primary key or StarRocks/Doris unique key model), and the columns that
+// locate a sampled row. They differ
 // only where an engine records a row locator without a uniqueness constraint:
 // ClickHouse keeps a MergeTree's sorting key in the sorting-key field, and duplicate
 // sorting keys are accepted, so the sorting key may locate a row but must never make
 // a uniqueness check look redundant.
 func targetKeyColumns(metadata *storepb.StoredMetadata, metaType storepb.MetaType, columns []ColumnInfo) (keyColumns, locatorColumns []string) {
-	keys := primaryKeyColumns(metadata, metaType, columns)
+	keys := enforcedKeyColumns(metadata, metaType, columns)
 	if len(keys) > 0 {
 		return keys, keys
 	}
