@@ -118,3 +118,87 @@ func TestNewColumnMetadataRecordsNullability(t *testing.T) {
 	_, err = newColumnMetadata("bad", 3, sql.NullString{}, "MAYBE", "text", "", "", "", "")
 	require.Error(t, err)
 }
+
+// StarRocks reports a PRIMARY KEY table's key columns as PRI and a UNIQUE KEY
+// table's as UNI; Doris reports UNI for its UNIQUE KEY tables. DUPLICATE and
+// AGGREGATE tables report DUP and AGG, which impose no uniqueness: treating them
+// as a primary key would make uniqueness checks look redundant and let failure
+// samples skip key columns.
+func TestIsUniqueKeyColumn(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		columnKey string
+		want      bool
+	}{
+		{name: "StarRocks PRIMARY KEY table", columnKey: "PRI", want: true},
+		{name: "StarRocks or Doris UNIQUE KEY table", columnKey: "UNI", want: true},
+		{name: "catalog value with case and whitespace", columnKey: " uni ", want: true},
+		{name: "DUPLICATE KEY table is not unique", columnKey: "DUP", want: false},
+		{name: "AGGREGATE KEY table is not unique", columnKey: "AGG", want: false},
+		{name: "non-key column", columnKey: "", want: false},
+		{name: "non-unique index", columnKey: "MUL", want: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, isUniqueKeyColumn(tc.columnKey))
+		})
+	}
+}
+
+// Columns are read in ORDINAL_POSITION order, which is a key's declared order
+// because both engines require key columns to be the leading columns. Collecting
+// them must keep that order and must not pick up a duplicate or aggregate key
+// column.
+func TestRecordPrimaryKeyColumnKeepsKeyOrderAndSkipsNonUniqueColumns(t *testing.T) {
+	t.Parallel()
+
+	events := db.TableKey{Table: "events"}
+	unique := db.TableKey{Table: "accounts"}
+	logs := db.TableKey{Table: "logs"}
+	plain := db.TableKey{Table: "notes"}
+	keyColumns := make(map[db.TableKey][]string)
+
+	recordPrimaryKeyColumn(keyColumns, events, "id", "PRI")
+	recordPrimaryKeyColumn(keyColumns, events, "event_date", "PRI")
+	recordPrimaryKeyColumn(keyColumns, unique, "tenant_id", "UNI")
+	recordPrimaryKeyColumn(keyColumns, unique, "name", "UNI")
+	recordPrimaryKeyColumn(keyColumns, logs, "id", "DUP")
+	recordPrimaryKeyColumn(keyColumns, logs, "message", "AGG")
+	recordPrimaryKeyColumn(keyColumns, plain, "body", "")
+
+	require.Equal(t, []string{"id", "event_date"}, keyColumns[events])
+	require.Equal(t, []string{"tenant_id", "name"}, keyColumns[unique])
+	require.Empty(t, keyColumns[logs], "DUP and AGG columns must never form a primary key")
+	require.Empty(t, keyColumns[plain], "a table with no key columns has no primary key")
+}
+
+// The key-model index must be a primary unique index whose expressions are the
+// key columns in order. A table with no key columns must get no index at all,
+// not an empty one.
+func TestNewPrimaryKeyIndex(t *testing.T) {
+	t.Parallel()
+
+	require.Nil(t, newPrimaryKeyIndex(nil))
+	require.Nil(t, newPrimaryKeyIndex([]string{}))
+
+	single := newPrimaryKeyIndex([]string{"id"})
+	require.NotNil(t, single)
+	require.Equal(t, "PRIMARY", single.GetName())
+	require.Equal(t, "KEY", single.GetType())
+	require.True(t, single.GetPrimary())
+	require.True(t, single.GetUnique())
+	require.Equal(t, []string{"id"}, single.GetExpressions())
+
+	composite := newPrimaryKeyIndex([]string{"id", "event_date"})
+	require.Equal(t, []string{"id", "event_date"}, composite.GetExpressions())
+
+	// The index owns its expression list; the caller passes the sync loop's
+	// per-table accumulator.
+	keyColumns := []string{"id"}
+	index := newPrimaryKeyIndex(keyColumns)
+	keyColumns[0] = "changed"
+	require.Equal(t, []string{"id"}, index.GetExpressions())
+}

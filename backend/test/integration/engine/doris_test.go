@@ -24,6 +24,9 @@ func TestDorisConformanceRealServerIntegration(t *testing.T) {
 	t.Run("column metadata keeps types and nullability", func(t *testing.T) {
 		assertDorisColumnMetadata(t, run)
 	})
+	t.Run("primary key index reaches the metadata", func(t *testing.T) {
+		assertPrimaryKeyIndexes(t, run)
+	})
 	t.Run("materialized view is registered with its columns", func(t *testing.T) {
 		assertDorisMaterializedView(t, run)
 	})
@@ -35,6 +38,9 @@ func TestDorisConformanceRealServerIntegration(t *testing.T) {
 	})
 	t.Run("data quality rules execute against the engine", func(t *testing.T) {
 		assertMySQLWireQuality(t, run)
+	})
+	t.Run("data quality failure sample leads with the primary key columns", func(t *testing.T) {
+		assertQualityFailureSampleLeadsWithKeyColumns(t, run)
 	})
 	t.Run("an unsupported sampling method is rejected at save time", func(t *testing.T) {
 		assertMySQLWireRejectsPercentSampling(t, run)
@@ -48,8 +54,10 @@ func setupDorisFixture(ctx context.Context, t *testing.T, source integrationenv.
 		dorisUsersDDL,
 		dorisOrdersDDL,
 		dorisEventsDDL,
+		dorisLogsDDL,
 		dorisUsersSeed,
 		dorisOrdersSeed,
+		dorisEventsSeed,
 		dorisViewDDL,
 		dorisMaterializedViewDDL,
 	} {
@@ -82,6 +90,7 @@ func assertDorisMaterializedView(t *testing.T, run *engineRun) {
 
 	mv := run.env.GetMetadata(run.ctx, t, mvGUID, v1pb.MetaType_MATERIALIZED_VIEW).GetMaterializedViewMetadata()
 	require.Equal(t, []string{"user_id", "user_name", "order_amount"}, columnNames(mv.GetColumns()))
+	require.Empty(t, mv.GetIndexes(), "only base tables record the key-model primary index")
 
 	ddl := run.env.GetSchemaString(run.ctx, t, mvGUID, v1pb.MetaType_MATERIALIZED_VIEW)
 	require.Contains(t, ddl, "MATERIALIZED VIEW")
@@ -130,11 +139,22 @@ PARTITION BY RANGE(event_date) (
 DISTRIBUTED BY HASH(id) BUCKETS 1
 PROPERTIES ('replication_num' = '1');`
 
+const dorisLogsDDL = `
+CREATE TABLE logs (
+  id INT NOT NULL,
+  message VARCHAR(64) NULL
+) DUPLICATE KEY (id)
+DISTRIBUTED BY HASH(id) BUCKETS 1
+PROPERTIES ('replication_num' = '1');`
+
 const dorisUsersSeed = `
 INSERT INTO users (id, name, age) VALUES (1, 'alice', 31), (2, 'bob', 25);`
 
 const dorisOrdersSeed = `
 INSERT INTO orders (id, user_id, amount, note) VALUES (1, 1, 9.99, NULL), (2, 2, 19.99, 'second');`
+
+const dorisEventsSeed = `
+INSERT INTO events (id, event_date) VALUES (1, '2026-06-01'), (2, '2026-06-02');`
 
 const dorisViewDDL = `
 CREATE VIEW user_order_view AS
