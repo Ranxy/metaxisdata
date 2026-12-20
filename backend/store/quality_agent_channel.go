@@ -415,6 +415,12 @@ func (s *Store) UnbindQualityAgentChannel(ctx context.Context, channelID int64) 
 		return errors.Wrap(err, "failed to begin the channel unbind transaction")
 	}
 	defer func() { _ = tx.Rollback() }()
+	// Lock the channel row before its bindings, matching DeleteQualityAgentChannel
+	// so a concurrent unbind and delete cannot deadlock on opposite lock order.
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE quality_agent_channel SET updated_at = NOW() WHERE id = $1`, channelID); err != nil {
+		return errors.Wrap(err, "failed to lock the unbound channel")
+	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE quality_agent_channel_binding
 		SET status = 2, revoked_at = NOW(), updated_at = NOW()
@@ -432,10 +438,6 @@ func (s *Store) UnbindQualityAgentChannel(ctx context.Context, channelID int64) 
 		SET state = 5, last_error = 'channel unbound', updated_at = NOW()
 		WHERE channel_id = $1 AND state IN (1, 2)`, channelID); err != nil {
 		return errors.Wrap(err, "failed to cancel the channel's outbound messages")
-	}
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE quality_agent_channel SET updated_at = NOW() WHERE id = $1`, channelID); err != nil {
-		return errors.Wrap(err, "failed to touch the unbound channel")
 	}
 	if err := cancelQualityAgentActionApprovalsForChannelTx(ctx, tx, channelID, "channel unbound", time.Now().UTC()); err != nil {
 		return err

@@ -740,7 +740,7 @@ func (s *DataQualityService) executeAdoptQualityAgentAction(ctx context.Context,
 					Status:       storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_FAILED,
 					Result:       result,
 					ErrorMessage: "draft adoption failed: " + err.Error(),
-					RoomContent:  "Could not execute: draft adoption failed.",
+					RoomContent:  "Not completed: draft adoption failed.",
 				}
 				return err
 			}
@@ -763,7 +763,7 @@ func (s *DataQualityService) executeAdoptQualityAgentAction(ctx context.Context,
 				Status:       storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_FAILED,
 				Result:       result,
 				ErrorMessage: "some drafts could not be adopted",
-				RoomContent:  "Could not execute: " + result.Summary,
+				RoomContent:  "Not completed: " + result.Summary,
 			}
 		case len(result.SkippedDrafts) > 0:
 			outcome = actionExecutionOutcome{
