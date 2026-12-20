@@ -670,7 +670,7 @@
       "percentile": "Percentile",
       "percentileApproximateHint": "On Apache Hive the observed percentile is approximate: the server returns a value from the column instead of interpolating between two, and derives it from a histogram of the rows.",
       "percentileHint": "0 to 100.",
-      "percentileHiveHint": "1 to 99. Hive's approximate percentile rejects both endpoints; use Minimum or Maximum for the extremes.",
+      "percentileHiveHint": "Strictly between 0 and 100. Hive's approximate percentile rejects both endpoints; use Minimum or Maximum for the extremes.",
       "referenceAggregate": "Reference aggregate",
       "referenceColumn": "Reference column",
       "referenceColumnHint": "The reference table's column.",

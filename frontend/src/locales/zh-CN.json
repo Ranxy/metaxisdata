@@ -670,7 +670,7 @@
       "percentile": "分位数",
       "percentileApproximateHint": "在 Apache Hive 上观测到的分位数是近似值：服务端返回列中的实际值而不是在相邻值之间插值，并基于行的直方图计算。",
       "percentileHint": "0 到 100。",
-      "percentileHiveHint": "1 到 99。Hive 的近似分位数不接受两端，端点请分别使用最小值或最大值。",
+      "percentileHiveHint": "大于 0 且小于 100。Hive 的近似分位数不接受两端，端点请分别使用最小值或最大值。",
       "referenceAggregate": "参考侧聚合",
       "referenceColumn": "参考侧字段",
       "referenceColumnHint": "参考表上的字段。",
