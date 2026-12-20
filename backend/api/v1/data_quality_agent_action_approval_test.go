@@ -1,8 +1,10 @@
 package v1
 
 import (
+	"errors"
 	"testing"
 
+	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
@@ -35,4 +37,15 @@ func TestQualityAgentActionPlanHashIsIndependentOfBuildSeed(t *testing.T) {
 	got, err := qualityAgentActionPlanHash(plan)
 	require.NoError(t, err)
 	require.Equal(t, "5c909897f79b4eebb44df79f4da6bcb07b5230e10bf7ea5029d845187e62a8fe", got)
+}
+
+func TestMapActionExecutionErrorUsesPartialApplyWordingForStale(t *testing.T) {
+	t.Parallel()
+
+	service := &DataQualityService{}
+	outcome, err := service.mapActionExecutionError(
+		connect.NewError(connect.CodeAborted, errors.New("the case changed before it could be escalated")), "control")
+	require.NoError(t, err)
+	require.Equal(t, storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_STALE, outcome.Status)
+	require.Contains(t, outcome.RoomContent, "Not applied, or applied but not confirmed after a retry")
 }

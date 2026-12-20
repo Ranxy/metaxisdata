@@ -477,6 +477,27 @@ func (s *Store) DeleteQualityAgentChannel(ctx context.Context, resourceID string
 		}
 		return errors.Wrap(err, "failed to lock the quality agent channel")
 	}
+	// Lock the channel's bindings before the cancel sweep: a concurrent request
+	// holds the binding FOR SHARE while it inserts an approval, so this order
+	// either waits for that request or makes it observe the revoked binding,
+	// rather than inserting an approval after the sweep has passed.
+	if err := func() error {
+		bindingRows, queryErr := tx.QueryContext(ctx, `
+			SELECT id FROM quality_agent_conversation_binding WHERE channel_id = $1 ORDER BY id FOR UPDATE`, channelID)
+		if queryErr != nil {
+			return errors.Wrap(queryErr, "failed to lock the deleted channel's bindings")
+		}
+		defer func() { _ = bindingRows.Close() }()
+		for bindingRows.Next() {
+			var bindingID int64
+			if scanErr := bindingRows.Scan(&bindingID); scanErr != nil {
+				return errors.Wrap(scanErr, "failed to read the deleted channel's bindings")
+			}
+		}
+		return errors.Wrap(bindingRows.Err(), "failed to iterate the deleted channel's bindings")
+	}(); err != nil {
+		return err
+	}
 	if err := cancelQualityAgentActionApprovalsForChannelTx(ctx, tx, channelID, "channel deleted", time.Now().UTC()); err != nil {
 		return err
 	}

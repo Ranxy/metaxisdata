@@ -63,7 +63,6 @@ type CreateQualityAgentActionApprovalInput struct {
 	RequestRoomMessageID int64
 	RequesterPrincipalID int32
 	RequesterName        string
-	ApproverPrincipalID  *int32
 	Action               storepb.QualityAgentActionKind
 	Plan                 *storepb.QualityAgentActionPlan
 	PlanHash             string

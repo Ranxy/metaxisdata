@@ -126,7 +126,6 @@ func (s *DataQualityService) RequestQualityAgentActionApproval(ctx context.Conte
 		RequestRoomMessageID: requestMessage.ID,
 		RequesterPrincipalID: int32(requester.ID),
 		RequesterName:        requesterName,
-		ApproverPrincipalID:  agent.OwnerPrincipalID,
 		Action:               request.Action,
 		Plan:                 plan,
 		PlanHash:             planHash,
@@ -940,7 +939,7 @@ func (*DataQualityService) mapActionExecutionError(err error, verb string) (acti
 		return actionExecutionOutcome{
 			Status:       storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_STALE,
 			ErrorMessage: message,
-			RoomContent:  "Not executed: " + message,
+			RoomContent:  "Not applied, or applied but not confirmed after a retry: " + message + ". Check the check's recent runs.",
 		}, nil
 	case connect.CodeInvalidArgument, connect.CodeAlreadyExists:
 		message := fmt.Sprintf("%s failed: %s", verb, err.Error())
@@ -1001,7 +1000,24 @@ func (s *DataQualityService) finishQualityAgentActionApproval(ctx context.Contex
 }
 
 func (s *DataQualityService) notifyQualityAgentActionApproval(ctx context.Context, agent *store.QualityAgentMessage, conversation *store.QualityAgentConversationMessage, approval *store.QualityAgentActionApprovalMessage) {
-	if s.notifier == nil || agent == nil || conversation == nil || approval == nil || agent.OwnerPrincipalID == nil || *agent.OwnerPrincipalID <= 0 {
+	if s.notifier == nil || agent == nil || conversation == nil || approval == nil {
+		return
+	}
+	// The request read the agent before the store locked it; resolve the owner
+	// again so a concurrent transfer cannot send this approval's details to the
+	// previous owner.
+	ownerID := int32(0)
+	if current, err := s.store.GetQualityAgentByID(ctx, agent.ID); err == nil && current != nil && current.OwnerPrincipalID != nil {
+		ownerID = *current.OwnerPrincipalID
+	}
+	if ownerID <= 0 && approval.ApproverPrincipalID != nil {
+		ownerID = *approval.ApproverPrincipalID
+	}
+	if ownerID <= 0 {
+		return
+	}
+	owner, err := s.store.GetUserByID(ctx, int(ownerID))
+	if err != nil || owner == nil || owner.MemberDeleted || owner.Type != storepb.PrincipalType_END_USER {
 		return
 	}
 	detail := &storepb.QualityAgentActionApprovalDetail{
@@ -1014,7 +1030,7 @@ func (s *DataQualityService) notifyQualityAgentActionApproval(ctx context.Contex
 		RequesterName:     approval.RequesterName,
 		ExpiresAt:         timestamppb.New(approval.ExpiresAt),
 	}
-	if err := s.notifier.SendQualityAgentActionApproval(ctx, *agent.OwnerPrincipalID, "action-approval:"+approval.ResourceID, detail); err != nil {
+	if err := s.notifier.SendQualityAgentActionApproval(ctx, ownerID, "action-approval:"+approval.ResourceID, detail); err != nil {
 		slog.Warn("failed to notify the owner about an action approval",
 			slog.String("approval", approval.ResourceID), log.WithError(err))
 	}
