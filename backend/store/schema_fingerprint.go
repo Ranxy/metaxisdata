@@ -23,10 +23,12 @@ const schemaFingerprintDomain = "metaxisdata.schema.fingerprint.v1\x00"
 // same primary key and the same view body produce the same fingerprint.
 //
 // Only what changes the meaning of a check is encoded. Comments, defaults,
-// character sets, collations, non-primary indexes, view dependency lists and the
-// volatile statistics (row count, sizes) are excluded on purpose: a comment edit
-// must not read as a structure change. Column order is encoded by the order of
-// the repeated field, which is the registry's order.
+// character sets, collations, non-primary indexes, view dependency lists, the
+// volatile statistics (row count, sizes) and engine-specific physical layout
+// (ClickHouse sorting keys, partitions and table engine; Hive partitions,
+// storage format and SerDe properties) are excluded on purpose: a comment or
+// storage-format edit must not read as a structure change. Column order is
+// encoded by the order of the repeated field, which is the registry's order.
 //
 // A view's definition is included because it is that object's structure: its
 // columns can stay the same while it starts reading a different query.
