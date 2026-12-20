@@ -159,6 +159,10 @@ message GetLineageResponse {
   // A token, which can be sent as `page_token` to retrieve the next page.
   // If this field is omitted, there are no subsequent pages.
   string next_page_token = 4;
+
+  // The OpenLineage integrations of the jobs and runs referenced by the
+  // relations, so a client can label them by tool instead of by protocol.
+  repeated OpenLineageSourceInfo openlineage_sources = 5;
 }
 
 // ExternalDatasetInfo provides metadata for a dataset outside of managed instances.
@@ -170,6 +174,16 @@ message ExternalDatasetInfo {
   string name = 3;
   // The dataset type, e.g. "s3", "kafka", "database".
   string dataset_type = 4;
+}
+
+// OpenLineageSourceInfo names the integration behind an OpenLineage job or run
+// GUID. A GUID without an entry falls back to the OpenLineage name.
+message OpenLineageSourceInfo {
+  string guid = 1;
+
+  // The integration the OpenLineage event declared, e.g. "AIRFLOW", "DBT" or
+  // "FLINK".
+  string integration = 2;
 }
 
 message GetLineageCountsRequest {
@@ -380,6 +394,9 @@ message GetLineageGraphResponse {
 
   // Whether a node, edge or time budget stopped the expansion early.
   bool truncated = 6;
+
+  // The OpenLineage integrations of the jobs and runs in the graph.
+  repeated OpenLineageSourceInfo openlineage_sources = 7;
 }
 
 // LineageNode is one object in the multi-level graph. Only column-level edges

@@ -121,7 +121,7 @@
                 :style="{ borderColor: relation.originColor, color: relation.originColor }"
                 :title="t(relation.originHintKey)"
               >
-                {{ t(relation.originLabelKey) }}
+                {{ relation.originLabel }}
               </Badge>
               <div
                 v-if="relation.originSource"
@@ -190,7 +190,7 @@ import {
 import { useErrorMessage } from "@/composables/useErrorHandler";
 import {
   originColor,
-  originLabelKey,
+  originDisplayLabel,
   type RelationOrigin,
   relationOrigin,
 } from "@/lib/lineageOrigin";
@@ -228,7 +228,7 @@ type DisplayRelation = {
   relationTypeLabel: string;
   relationTypeVariant: "secondary" | "success";
   /** Which writer stored the relation: the SQL analyzer, or OpenLineage. */
-  originLabelKey: string;
+  originLabel: string;
   originHintKey: string;
   originColor: string;
   /** The object whose SQL definition was analyzed, or the job that reported it. */
@@ -296,6 +296,7 @@ const error = ref<string | null>(null);
 const upstreamRelations = ref<LineageRelation[]>([]);
 const downstreamRelations = ref<LineageRelation[]>([]);
 const externalDatasets = ref<ExternalDatasetInfo[]>([]);
+const openLineageSourceMap = ref<Map<string, string>>(new Map());
 const search = ref("");
 
 const externalDatasetMap = computed(() => {
@@ -411,6 +412,7 @@ watch(
       upstreamRelations.value = [];
       downstreamRelations.value = [];
       externalDatasets.value = [];
+      openLineageSourceMap.value = new Map();
       error.value = null;
       return;
     }
@@ -430,10 +432,16 @@ watch(
         response.relationsTarget
       );
       externalDatasets.value = response.externalDatasets;
+      openLineageSourceMap.value = new Map(
+        (response.openlineageSources ?? [])
+          .filter((source) => source.guid && source.integration)
+          .map((source) => [source.guid, source.integration])
+      );
     } catch (e) {
       upstreamRelations.value = [];
       downstreamRelations.value = [];
       externalDatasets.value = [];
+      openLineageSourceMap.value = new Map();
       error.value = formatError(e, "metadataBrowser.lineageFetchError");
     } finally {
       isLoading.value = false;
@@ -459,6 +467,11 @@ function buildDisplayRelation(options: {
   const externalDataset = externalDatasetMap.value.get(options.relatedGuid);
   const relatedView = assetViewFor(options.relatedGuid, externalDataset);
   const origin: RelationOrigin = relationOrigin(options.relation);
+  const originLabel = originDisplayLabel(
+    origin,
+    openLineageSourceMap.value.get(options.relation.metaGuid),
+    t
+  );
 
   return {
     currentColumn: options.currentColumn || "-",
@@ -484,7 +497,7 @@ function buildDisplayRelation(options: {
       options.relation.relationType === RelationType.DIRECT
         ? "success"
         : "secondary",
-    originLabelKey: originLabelKey(origin),
+    originLabel,
     originHintKey: originHintKey(origin),
     originColor: originColor(origin),
     originSource: relationOriginSource(options.relation, origin),
@@ -494,6 +507,7 @@ function buildDisplayRelation(options: {
       options.relatedColumn,
       options.relatedGuid,
       relatedView.fullLabel,
+      originLabel,
       relationOriginSource(options.relation, origin),
       // The full run label, so a search for a run id still finds its row.
       relationOriginDetail(options.relation, origin),

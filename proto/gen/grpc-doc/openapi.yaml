@@ -12562,6 +12562,11 @@ components:
                 truncated:
                     type: boolean
                     description: Whether a node, edge or time budget stopped the expansion early.
+                openlineageSources:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/OpenLineageSourceInfo'
+                    description: The OpenLineage integrations of the jobs and runs in the graph.
         GetLineageResponse:
             type: object
             properties:
@@ -12584,6 +12589,13 @@ components:
                     description: |-
                         A token, which can be sent as `page_token` to retrieve the next page.
                          If this field is omitted, there are no subsequent pages.
+                openlineageSources:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/OpenLineageSourceInfo'
+                    description: |-
+                        The OpenLineage integrations of the jobs and runs referenced by the
+                         relations, so a client can label them by tool instead of by protocol.
         GetMetadataResponse:
             type: object
             properties:
@@ -15125,6 +15137,19 @@ components:
                     type: string
                 name:
                     type: string
+        OpenLineageSourceInfo:
+            type: object
+            properties:
+                guid:
+                    type: string
+                integration:
+                    type: string
+                    description: |-
+                        The integration the OpenLineage event declared, e.g. "AIRFLOW", "DBT" or
+                         "FLINK".
+            description: |-
+                OpenLineageSourceInfo names the integration behind an OpenLineage job or run
+                 GUID. A GUID without an entry falls back to the OpenLineage name.
         OpenLineageTask:
             type: object
             properties:

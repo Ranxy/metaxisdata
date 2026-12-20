@@ -22,6 +22,8 @@ export interface LineageGraphDataOptions {
   recordRelations: (relations: LineageRelation[]) => void;
   /** Cache the response's external dataset facts land in. */
   externalDatasetMap: Ref<Map<string, ExternalDatasetInfo>>;
+  /** Cache the OpenLineage integration labels land in, keyed by task/run GUID. */
+  openLineageSourceMap: Ref<Map<string, string>>;
   /** The nodes currently drawn, for the batched degree read. */
   drawnNodeIds: () => string[];
   /** Re-render after the degree read lands. */
@@ -221,6 +223,14 @@ export function useLineageGraphData(options: LineageGraphDataOptions) {
       for (const ext of response.externalDatasets) {
         if (ext.guid && !options.externalDatasetMap.value.has(ext.guid)) {
           options.externalDatasetMap.value.set(ext.guid, ext);
+        }
+      }
+      for (const source of response.openlineageSources ?? []) {
+        if (source.guid && source.integration) {
+          options.openLineageSourceMap.value.set(
+            source.guid,
+            source.integration
+          );
         }
       }
 

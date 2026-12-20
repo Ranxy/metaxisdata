@@ -84,6 +84,12 @@ func (s *LineageService) GetLineageGraph(ctx context.Context, req *connect.Reque
 		return nil, err
 	}
 	response.ExternalDatasets = external
+
+	sources, err := s.openLineageSources(ctx, response.Edges, response.Nodes)
+	if err != nil {
+		return nil, err
+	}
+	response.OpenlineageSources = sources
 	return connect.NewResponse(response), nil
 }
 

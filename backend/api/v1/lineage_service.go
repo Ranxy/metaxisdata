@@ -127,6 +127,15 @@ func (s *LineageService) GetLineage(ctx context.Context, req *connect.Request[v1
 	}
 	response.ExternalDatasets = externalDatasets
 
+	relations := make([]*v1pb.LineageRelation, 0, len(response.RelationsSource)+len(response.RelationsTarget))
+	relations = append(relations, response.RelationsSource...)
+	relations = append(relations, response.RelationsTarget...)
+	sources, err := s.openLineageSources(ctx, relations, nil)
+	if err != nil {
+		return nil, err
+	}
+	response.OpenlineageSources = sources
+
 	if hasMore {
 		nextPageToken, err := offset.getNextPageToken()
 		if err != nil {

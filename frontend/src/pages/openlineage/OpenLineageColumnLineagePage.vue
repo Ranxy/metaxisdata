@@ -93,7 +93,13 @@
                         class="rounded border px-1.5 py-0.5 text-[10px]"
                         :style="{ borderColor: originColor(relationOrigin(rel)), color: originColor(relationOrigin(rel)) }"
                       >
-                        {{ t(originLabelKey(relationOrigin(rel))) }}
+                        {{
+                          originDisplayLabel(
+                            relationOrigin(rel),
+                            openLineageSourceMap.get(rel.metaGuid),
+                            t
+                          )
+                        }}
                       </span>
                       <span v-if="formatTransformation(rel.transformations)" class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-mono">
                         {{ formatTransformation(rel.transformations) }}
@@ -121,7 +127,13 @@
                         class="rounded border px-1.5 py-0.5 text-[10px]"
                         :style="{ borderColor: originColor(relationOrigin(rel)), color: originColor(relationOrigin(rel)) }"
                       >
-                        {{ t(originLabelKey(relationOrigin(rel))) }}
+                        {{
+                          originDisplayLabel(
+                            relationOrigin(rel),
+                            openLineageSourceMap.get(rel.metaGuid),
+                            t
+                          )
+                        }}
                       </span>
                       <span v-if="formatTransformation(rel.transformations)" class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-mono">
                         {{ formatTransformation(rel.transformations) }}
@@ -193,7 +205,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useErrorMessage } from "@/composables/useErrorHandler";
 import {
   originColor,
-  originLabelKey,
+  originDisplayLabel,
   relationOrigin,
 } from "@/lib/lineageOrigin";
 import { visibleLineageRelations } from "@/lib/lineageRelations";
@@ -237,6 +249,7 @@ const isEvidenceLoading = ref(false);
 const evidenceError = ref("");
 const upstreamRelations = ref<LineageRelation[]>([]);
 const downstreamRelations = ref<LineageRelation[]>([]);
+const openLineageSourceMap = ref<Map<string, string>>(new Map());
 
 const currentGuid = computed(() => routeParamToGuid(route.params.guid));
 
@@ -382,6 +395,7 @@ watch(
     if (!guid) {
       upstreamRelations.value = [];
       downstreamRelations.value = [];
+      openLineageSourceMap.value = new Map();
       evidenceError.value = "";
       return;
     }
@@ -392,9 +406,15 @@ watch(
       const response = await getLineage({ guid, metaType });
       upstreamRelations.value = response.relationsSource;
       downstreamRelations.value = response.relationsTarget;
+      openLineageSourceMap.value = new Map(
+        (response.openlineageSources ?? [])
+          .filter((source) => source.guid && source.integration)
+          .map((source) => [source.guid, source.integration])
+      );
     } catch (error) {
       upstreamRelations.value = [];
       downstreamRelations.value = [];
+      openLineageSourceMap.value = new Map();
       evidenceError.value = formatError(
         error,
         "metadataBrowser.lineageFetchError"

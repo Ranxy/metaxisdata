@@ -60,6 +60,16 @@ describe("metaTypeLabel", () => {
     );
   });
 
+  it("names an OpenLineage node by its integration when it is known", () => {
+    expect(metaTypeLabel(MetaType.OPENLINEAGE, t, "AIRFLOW")).toBe("AIRFLOW");
+    expect(metaTypeLabel(MetaType.OPENLINEAGE, t, "  ")).toBe(
+      "openlineage.title"
+    );
+    expect(metaTypeLabel(MetaType.TABLE, t, "AIRFLOW")).toBe(
+      "metadataBrowser.tables"
+    );
+  });
+
   it("falls back to a label instead of an enum name", () => {
     expect(metaTypeLabel(MetaType.UNSPECIFIED, t)).toBe(
       "metadataBrowser.other"

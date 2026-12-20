@@ -33,7 +33,11 @@ export function parseMetaType(value: unknown): MetaType | null {
  * both `scripts/check-vue-i18n.mjs` and ESLint's `no-unused-keys` follow lookup
  * calls, but neither can follow a key held in a map value.
  */
-export function metaTypeLabel(metaType: MetaType, t: Translate): string {
+export function metaTypeLabel(
+  metaType: MetaType,
+  t: Translate,
+  openLineageIntegration?: string
+): string {
   switch (metaType) {
     case MetaType.INSTANCE:
       return t("metadataBrowser.instances");
@@ -68,7 +72,7 @@ export function metaTypeLabel(metaType: MetaType, t: Translate): string {
     case MetaType.APPLICATION_SQL:
       return t("metadataBrowser.applicationSqls");
     case MetaType.OPENLINEAGE:
-      return t("openlineage.title");
+      return openLineageIntegration?.trim() || t("openlineage.title");
     default:
       return t("metadataBrowser.other");
   }

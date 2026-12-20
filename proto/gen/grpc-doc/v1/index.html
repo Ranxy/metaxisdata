@@ -2961,6 +2961,10 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.v1.OpenLineageSourceInfo"><span class="badge">M</span>OpenLineageSourceInfo</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.Transformation"><span class="badge">M</span>Transformation</a>
                 </li>
               
@@ -38845,6 +38849,13 @@ only, and leaving it unset walks both. </p></td>
                   <td><p>Whether a node, edge or time budget stopped the expansion early. </p></td>
                 </tr>
               
+                <tr>
+                  <td>openlineage_sources</td>
+                  <td><a href="#metaxisdata.v1.OpenLineageSourceInfo">OpenLineageSourceInfo</a></td>
+                  <td>repeated</td>
+                  <td><p>The OpenLineage integrations of the jobs and runs in the graph. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -38950,6 +38961,14 @@ the call that provided the page token. </p></td>
                   <td></td>
                   <td><p>A token, which can be sent as `page_token` to retrieve the next page.
 If this field is omitted, there are no subsequent pages. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>openlineage_sources</td>
+                  <td><a href="#metaxisdata.v1.OpenLineageSourceInfo">OpenLineageSourceInfo</a></td>
+                  <td>repeated</td>
+                  <td><p>The OpenLineage integrations of the jobs and runs referenced by the
+relations, so a client can label them by tool instead of by protocol. </p></td>
                 </tr>
               
             </tbody>
@@ -39155,6 +39174,38 @@ If this field is omitted, there are no subsequent pages. </p></td>
                   <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
                   <td></td>
                   <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.OpenLineageSourceInfo">OpenLineageSourceInfo</h3>
+        <p>OpenLineageSourceInfo names the integration behind an OpenLineage job or run</p><p>GUID. A GUID without an entry falls back to the OpenLineage name.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>guid</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>integration</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The integration the OpenLineage event declared, e.g. &#34;AIRFLOW&#34;, &#34;DBT&#34; or
+&#34;FLINK&#34;. </p></td>
                 </tr>
               
             </tbody>

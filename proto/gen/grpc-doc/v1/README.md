@@ -715,6 +715,7 @@
     - [LineageCount](#metaxisdata-v1-LineageCount)
     - [LineageNode](#metaxisdata-v1-LineageNode)
     - [LineageRelation](#metaxisdata-v1-LineageRelation)
+    - [OpenLineageSourceInfo](#metaxisdata-v1-OpenLineageSourceInfo)
     - [Transformation](#metaxisdata-v1-Transformation)
   
     - [DiagnosticCategory](#metaxisdata-v1-DiagnosticCategory)
@@ -13168,6 +13169,7 @@ When paginating, all other parameters provided to `GetLineageForContext` must ma
 | external_datasets | [ExternalDatasetInfo](#metaxisdata-v1-ExternalDatasetInfo) | repeated | Metadata for external datasets referenced in the edges. |
 | depth_reached | [int32](#int32) |  | The number of hops actually expanded. |
 | truncated | [bool](#bool) |  | Whether a node, edge or time budget stopped the expansion early. |
+| openlineage_sources | [OpenLineageSourceInfo](#metaxisdata-v1-OpenLineageSourceInfo) | repeated | The OpenLineage integrations of the jobs and runs in the graph. |
 
 
 
@@ -13207,6 +13209,7 @@ When paginating, all other parameters provided to `GetLineage` must match the ca
 | relations_target | [LineageRelation](#metaxisdata-v1-LineageRelation) | repeated |  |
 | external_datasets | [ExternalDatasetInfo](#metaxisdata-v1-ExternalDatasetInfo) | repeated | Metadata for external datasets referenced in the lineage relations. |
 | next_page_token | [string](#string) |  | A token, which can be sent as `page_token` to retrieve the next page. If this field is omitted, there are no subsequent pages. |
+| openlineage_sources | [OpenLineageSourceInfo](#metaxisdata-v1-OpenLineageSourceInfo) | repeated | The OpenLineage integrations of the jobs and runs referenced by the relations, so a client can label them by tool instead of by protocol. |
 
 
 
@@ -13277,6 +13280,23 @@ bare `SELECT count(*)`, or an object that was never synced) does not appear.
 | relation_type | [RelationType](#metaxisdata-v1-RelationType) |  |  |
 | transformations | [Transformation](#metaxisdata-v1-Transformation) | repeated |  |
 | updated_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-OpenLineageSourceInfo"></a>
+
+### OpenLineageSourceInfo
+OpenLineageSourceInfo names the integration behind an OpenLineage job or run
+GUID. A GUID without an entry falls back to the OpenLineage name.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| guid | [string](#string) |  |  |
+| integration | [string](#string) |  | The integration the OpenLineage event declared, e.g. &#34;AIRFLOW&#34;, &#34;DBT&#34; or &#34;FLINK&#34;. |
 
 
 

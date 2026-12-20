@@ -3,6 +3,7 @@ import type { MetaType } from "@/types/proto-es/v1/database_service_pb";
 import type {
   ExternalDatasetInfo,
   LineageRelation,
+  OpenLineageSourceInfo,
 } from "@/types/proto-es/v1/lineage_service_pb";
 import {
   GetLineageCountsRequestSchema,
@@ -26,6 +27,7 @@ export type Lineage = {
   relationsSource: LineageRelation[];
   relationsTarget: LineageRelation[];
   externalDatasets: ExternalDatasetInfo[];
+  openlineageSources: OpenLineageSourceInfo[];
 };
 
 /**
@@ -43,6 +45,7 @@ export async function getLineage(options: {
   const relationsSource: LineageRelation[] = [];
   const relationsTarget: LineageRelation[] = [];
   const externalDatasets = new Map<string, ExternalDatasetInfo>();
+  const openlineageSources = new Map<string, OpenLineageSourceInfo>();
 
   let pageToken = "";
   for (;;) {
@@ -59,6 +62,11 @@ export async function getLineage(options: {
     for (const dataset of response.externalDatasets) {
       externalDatasets.set(dataset.guid, dataset);
     }
+    for (const source of response.openlineageSources) {
+      if (source.guid) {
+        openlineageSources.set(source.guid, source);
+      }
+    }
 
     // Stop on the last page, and never follow a token that does not advance.
     const nextPageToken = response.nextPageToken;
@@ -72,6 +80,7 @@ export async function getLineage(options: {
     relationsSource,
     relationsTarget,
     externalDatasets: [...externalDatasets.values()],
+    openlineageSources: [...openlineageSources.values()],
   };
 }
 
