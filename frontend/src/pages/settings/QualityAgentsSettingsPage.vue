@@ -27,21 +27,50 @@
       </template>
     </PageHeader>
 
-    <Alert
-      v-if="error"
-      variant="destructive"
-    >
-      <AlertTriangle class="h-4 w-4" />
-      <AlertDescription class="break-words">{{ error }}</AlertDescription>
-    </Alert>
-
     <Card>
       <CardHeader>
         <CardTitle>{{ t("qualityAgents.workspaceSection") }}</CardTitle>
         <CardDescription>{{ t("qualityAgents.workspaceSectionHint") }}</CardDescription>
       </CardHeader>
       <CardContent class="space-y-3">
-        <div class="flex items-start gap-3">
+        <div
+          v-if="settingLoading"
+          class="flex items-start gap-3"
+          aria-busy="true"
+        >
+          <div class="mt-0.5 h-4 w-4 animate-pulse rounded-sm bg-muted" />
+          <div class="grid flex-1 gap-2">
+            <div class="h-4 w-32 animate-pulse rounded bg-muted" />
+            <div class="h-3 w-64 max-w-full animate-pulse rounded bg-muted" />
+          </div>
+        </div>
+        <template v-else-if="settingError">
+          <Alert variant="destructive">
+            <AlertTriangle class="h-4 w-4" />
+            <AlertTitle>{{ t("qualityAgents.settingLoadFailed") }}</AlertTitle>
+            <AlertDescription
+              v-if="settingError !== t('qualityAgents.settingLoadFailed')"
+              class="break-words"
+            >
+              {{ settingError }}
+            </AlertDescription>
+          </Alert>
+          <Button
+            variant="outline"
+            size="sm"
+            :disabled="loading"
+            @click="load"
+          >
+            {{ t("common.retry") }}
+          </Button>
+        </template>
+        <!-- The switch is only rendered once its value was read. Before that
+             (and after a failed read) a click would write a default-filled
+             data_quality message over the stored settings. -->
+        <div
+          v-else-if="settingLoaded"
+          class="flex items-start gap-3"
+        >
           <Checkbox
             id="qa-runner-enabled"
             :checked="!switches.runnerEnabled"
@@ -62,109 +91,249 @@
         <CardDescription>{{ t("qualityAgents.listSectionHint") }}</CardDescription>
       </CardHeader>
       <CardContent>
-        <PageState :loading="loading">
-          <div
+        <PageState
+          :loading="agentsLoading"
+          :error="agentsError"
+          :title="t('qualityAgents.agentsLoadFailed')"
+        >
+          <template #error>
+            <Button
+              variant="outline"
+              size="sm"
+              @click="load"
+            >
+              {{ t("common.retry") }}
+            </Button>
+          </template>
+          <EmptyState
             v-if="agents.length === 0"
-            class="rounded-lg border border-dashed p-8 text-center"
-          >
-            <p class="font-medium">{{ t("qualityAgents.emptyTitle") }}</p>
-            <p class="mt-1 text-sm text-muted-foreground">{{ t("qualityAgents.emptyDescription") }}</p>
-          </div>
-          <Table v-else>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{{ t("qualityAgents.columnName") }}</TableHead>
-                <TableHead>{{ t("qualityAgents.columnOwner") }}</TableHead>
-                <TableHead>{{ t("qualityAgents.columnCapabilities") }}</TableHead>
-                <TableHead>{{ t("qualityAgents.columnDatabases") }}</TableHead>
-                <TableHead>{{ t("qualityAgents.columnState") }}</TableHead>
-                <TableHead class="text-right">{{ t("common.actions") }}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              <TableRow
+            :icon="Bot"
+            :title="t('qualityAgents.emptyTitle')"
+            :description="t('qualityAgents.emptyDescription')"
+          />
+          <template v-else>
+            <!-- Full width on wide screens; the row actions collapse into one
+                 menu so the six columns fit and the sticky action column keeps
+                 them reachable even if the table scrolls. -->
+            <div class="hidden xl:block">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{{ t("qualityAgents.columnName") }}</TableHead>
+                    <TableHead>{{ t("qualityAgents.columnOwner") }}</TableHead>
+                    <TableHead>{{ t("qualityAgents.columnCapabilities") }}</TableHead>
+                    <TableHead>{{ t("qualityAgents.columnDatabases") }}</TableHead>
+                    <TableHead>{{ t("qualityAgents.columnState") }}</TableHead>
+                    <TableHead class="sticky right-0 bg-muted/40 text-right">
+                      {{ t("common.actions") }}
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  <TableRow
+                    v-for="agent in agents"
+                    :key="agent.name"
+                  >
+                    <TableCell>
+                      <div class="flex min-w-0 flex-col">
+                        <span class="font-medium">{{ agent.displayName }}</span>
+                        <span
+                          v-if="agent.description"
+                          class="text-xs text-muted-foreground"
+                        >{{ agent.description }}</span>
+                        <span class="text-xs text-muted-foreground">
+                          {{ agentProviderLabel(agent) }}
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell>{{ ownerLabel(agent.owner) }}</TableCell>
+                    <TableCell>
+                      <div class="flex flex-wrap gap-1">
+                        <Badge
+                          v-for="capability in agent.capabilities"
+                          :key="capability"
+                          variant="secondary"
+                        >
+                          {{ capabilityLabel(capability) }}
+                        </Badge>
+                      </div>
+                    </TableCell>
+                    <TableCell>{{ agent.databases.length }}</TableCell>
+                    <TableCell>
+                      <Badge :variant="stateVariant(agent.state)">
+                        {{ stateLabel(agent.state) }}
+                      </Badge>
+                    </TableCell>
+                    <TableCell class="sticky right-0 bg-background text-right">
+                      <div class="flex items-center justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          as-child
+                        >
+                          <RouterLink :to="agentHomeRoute(agent.name)">
+                            {{ t("qualityAgents.open") }}
+                          </RouterLink>
+                        </Button>
+                        <DropdownMenu v-if="canManage">
+                          <DropdownMenuTrigger as-child>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              class="h-8 w-8"
+                              :title="t('qualityAgents.moreActions')"
+                              :aria-label="t('qualityAgents.moreActions')"
+                              :disabled="busyAgent === agent.name"
+                            >
+                              <MoreHorizontal class="h-4 w-4 text-muted-foreground" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem
+                              :disabled="busyAgent === agent.name"
+                              @select="openEdit(agent)"
+                            >
+                              {{ t("qualityAgents.edit") }}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              v-if="agent.state === QualityAgentState.ACTIVE"
+                              :disabled="busyAgent === agent.name"
+                              @select="pause(agent)"
+                            >
+                              {{ t("qualityAgents.pause") }}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              v-if="agent.state === QualityAgentState.PAUSED || agent.state === QualityAgentState.DRAFT"
+                              :disabled="busyAgent === agent.name"
+                              @select="start(agent)"
+                            >
+                              {{ t("qualityAgents.start") }}
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              class="text-destructive focus:bg-destructive/10 focus:text-destructive"
+                              :disabled="busyAgent === agent.name"
+                              @select="confirmDisable(agent)"
+                            >
+                              {{ t("qualityAgents.disable") }}
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                </TableBody>
+              </Table>
+            </div>
+            <!-- Below xl the six-column table cannot show its actions without
+                 hidden horizontal scrolling, so each agent becomes a card with
+                 every action visible. -->
+            <div
+              class="space-y-3 xl:hidden"
+              data-agent-cards
+            >
+              <div
                 v-for="agent in agents"
                 :key="agent.name"
+                class="rounded-lg border p-4"
+                data-agent-card
               >
-                <TableCell>
-                  <div class="flex flex-col">
-                    <span class="font-medium">{{ agent.displayName }}</span>
-                    <span class="text-xs text-muted-foreground">{{ agent.description }}</span>
-                    <span class="text-xs text-muted-foreground">
-                      {{ agentProviderLabel(agent) }}
-                    </span>
-                  </div>
-                </TableCell>
-                <TableCell>{{ ownerLabel(agent.owner) }}</TableCell>
-                <TableCell>
-                  <div class="flex flex-wrap gap-1">
-                    <Badge
-                      v-for="capability in agent.capabilities"
-                      :key="capability"
-                      variant="secondary"
+                <div class="flex items-start justify-between gap-3">
+                  <div class="min-w-0">
+                    <p class="font-medium break-words">{{ agent.displayName }}</p>
+                    <p
+                      v-if="agent.description"
+                      class="mt-0.5 text-xs text-muted-foreground"
                     >
-                      {{ capabilityLabel(capability) }}
-                    </Badge>
+                      {{ agent.description }}
+                    </p>
+                    <p class="mt-0.5 text-xs text-muted-foreground">
+                      {{ agentProviderLabel(agent) }}
+                    </p>
                   </div>
-                </TableCell>
-                <TableCell>{{ agent.databases.length }}</TableCell>
-                <TableCell>
-                  <Badge :variant="stateVariant(agent.state)">
+                  <Badge
+                    :variant="stateVariant(agent.state)"
+                    class="shrink-0"
+                  >
                     {{ stateLabel(agent.state) }}
                   </Badge>
-                </TableCell>
-                <TableCell class="text-right">
-                  <div class="flex justify-end gap-1">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      as-child
-                    >
-                      <RouterLink :to="agentHomeRoute(agent.name)">
-                        {{ t("qualityAgents.open") }}
-                      </RouterLink>
-                    </Button>
-                    <Button
-                      v-if="canManage"
-                      variant="ghost"
-                      size="sm"
-                      @click="openEdit(agent)"
-                    >
-                      {{ t("qualityAgents.edit") }}
-                    </Button>
-                    <Button
-                      v-if="canManage && agent.state === QualityAgentState.ACTIVE"
-                      variant="ghost"
-                      size="sm"
-                      :disabled="busyAgent === agent.name"
-                      @click="pause(agent)"
-                    >
-                      {{ t("qualityAgents.pause") }}
-                    </Button>
-                    <Button
-                      v-if="canManage && (agent.state === QualityAgentState.PAUSED || agent.state === QualityAgentState.DRAFT)"
-                      variant="ghost"
-                      size="sm"
-                      :disabled="busyAgent === agent.name"
-                      @click="start(agent)"
-                    >
-                      {{ t("qualityAgents.start") }}
-                    </Button>
-                    <Button
-                      v-if="canManage"
-                      variant="ghost"
-                      size="sm"
-                      class="text-destructive"
-                      :disabled="busyAgent === agent.name"
-                      @click="disable(agent)"
-                    >
-                      {{ t("qualityAgents.disable") }}
-                    </Button>
-                  </div>
-                </TableCell>
-              </TableRow>
-            </TableBody>
-          </Table>
+                </div>
+                <dl class="mt-3 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
+                  <dt class="text-muted-foreground">
+                    {{ t("qualityAgents.columnOwner") }}
+                  </dt>
+                  <dd class="break-words">{{ ownerLabel(agent.owner) }}</dd>
+                  <dt class="text-muted-foreground">
+                    {{ t("qualityAgents.columnDatabases") }}
+                  </dt>
+                  <dd>{{ agent.databases.length }}</dd>
+                </dl>
+                <div
+                  v-if="agent.capabilities.length > 0"
+                  class="mt-3 flex flex-wrap gap-1"
+                >
+                  <Badge
+                    v-for="capability in agent.capabilities"
+                    :key="capability"
+                    variant="secondary"
+                  >
+                    {{ capabilityLabel(capability) }}
+                  </Badge>
+                </div>
+                <div
+                  class="mt-4 flex flex-wrap items-center gap-2 border-t pt-3"
+                  data-agent-actions
+                >
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    as-child
+                  >
+                    <RouterLink :to="agentHomeRoute(agent.name)">
+                      {{ t("qualityAgents.open") }}
+                    </RouterLink>
+                  </Button>
+                  <Button
+                    v-if="canManage"
+                    variant="ghost"
+                    size="sm"
+                    :disabled="busyAgent === agent.name"
+                    @click="openEdit(agent)"
+                  >
+                    {{ t("qualityAgents.edit") }}
+                  </Button>
+                  <Button
+                    v-if="canManage && agent.state === QualityAgentState.ACTIVE"
+                    variant="ghost"
+                    size="sm"
+                    :disabled="busyAgent === agent.name"
+                    @click="pause(agent)"
+                  >
+                    {{ t("qualityAgents.pause") }}
+                  </Button>
+                  <Button
+                    v-if="canManage && (agent.state === QualityAgentState.PAUSED || agent.state === QualityAgentState.DRAFT)"
+                    variant="ghost"
+                    size="sm"
+                    :disabled="busyAgent === agent.name"
+                    @click="start(agent)"
+                  >
+                    {{ t("qualityAgents.start") }}
+                  </Button>
+                  <Button
+                    v-if="canManage"
+                    variant="ghost"
+                    size="sm"
+                    class="text-destructive"
+                    :disabled="busyAgent === agent.name"
+                    @click="confirmDisable(agent)"
+                  >
+                    {{ t("qualityAgents.disable") }}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </template>
         </PageState>
       </CardContent>
     </Card>
@@ -173,432 +342,623 @@
       :open="createOpen"
       @update:open="createOpen = $event"
     >
-      <DialogContent class="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>
-            {{ editingAgent ? t("qualityAgents.editTitle") : t("qualityAgents.createTitle") }}
-          </DialogTitle>
-          <DialogDescription>
-            {{ editingAgent ? t("qualityAgents.editDescription") : t("qualityAgents.createDescription") }}
-          </DialogDescription>
-        </DialogHeader>
-        <div class="space-y-4">
-          <div class="grid gap-3 sm:grid-cols-2">
-            <div class="space-y-1">
-              <Label for="qa-name">{{ t("qualityAgents.name") }}</Label>
-              <Input
-                id="qa-name"
-                v-model="form.displayName"
-                maxlength="200"
-              />
-            </div>
-            <div class="space-y-1">
-              <Label for="qa-owner">{{ t("qualityAgents.owner") }}</Label>
-              <Select v-model="form.owner">
-                <SelectTrigger id="qa-owner">
-                  <SelectValue :placeholder="t('qualityAgents.ownerPlaceholder')" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem
-                    v-for="user in users"
-                    :key="user.name"
-                    :value="user.name"
-                  >
-                    {{ user.email }}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+      <FormDialog
+        :title="editingAgent ? t('qualityAgents.editTitle') : t('qualityAgents.createTitle')"
+        :description="editingAgent ? t('qualityAgents.editDescription') : t('qualityAgents.createDescription')"
+        content-class="sm:max-w-2xl"
+      >
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div class="space-y-1">
+            <Label for="qa-name">{{ t("qualityAgents.name") }}</Label>
+            <Input
+              id="qa-name"
+              v-model="form.displayName"
+              maxlength="200"
+            />
           </div>
-          <div class="grid gap-3 sm:grid-cols-2">
-            <div class="space-y-1">
-              <Label for="qa-description">{{ t("qualityAgents.descriptionLabel") }}</Label>
-              <Input
-                id="qa-description"
-                v-model="form.description"
-                maxlength="2000"
-              />
-            </div>
-            <div class="space-y-1">
-              <Label for="qa-language">{{ t("qualityAgents.language") }}</Label>
-              <Select v-model="form.language">
-                <SelectTrigger id="qa-language">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="follow">{{ t("qualityAgents.languageFollowOwner") }}</SelectItem>
-                  <SelectItem value="en-US">{{ t("qualityAgents.languageEnglish") }}</SelectItem>
-                  <SelectItem value="zh-CN">{{ t("qualityAgents.languageChinese") }}</SelectItem>
-                </SelectContent>
-              </Select>
-              <p class="text-xs text-muted-foreground">
-                {{ t("qualityAgents.languageHint") }}
-              </p>
-            </div>
-          </div>
-
-          <div class="grid gap-3 sm:grid-cols-2">
-            <div class="space-y-1">
-              <Label for="qa-provider">{{ t("qualityAgents.providerProfile") }}</Label>
-              <Select
-                :model-value="form.providerProfile"
-                :disabled="providerOptions.length === 0"
-                @update:model-value="setProviderProfile"
-              >
-                <SelectTrigger id="qa-provider">
-                  <SelectValue :placeholder="t('qualityAgents.providerProfilePlaceholder')" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem
-                    v-if="providerUnavailable"
-                    :value="form.providerProfile"
-                  >
-                    {{ unavailableProviderLabel }}
-                  </SelectItem>
-                  <SelectItem
-                    v-for="option in providerOptions"
-                    :key="option.name"
-                    :value="option.name"
-                  >
-                    {{ option.title }}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-              <p class="text-xs text-muted-foreground">
-                {{ profilesLoaded && providerOptions.length === 0 ? t("qualityAgents.providerNoProfiles") : t("qualityAgents.providerProfileHint") }}
-              </p>
-            </div>
-            <div class="space-y-1">
-              <Label for="qa-model">{{ t("qualityAgents.providerModel") }}</Label>
-              <Select
-                :model-value="form.providerModel"
-                :disabled="!form.providerProfile || modelOptions.length === 0"
-                @update:model-value="form.providerModel = String($event)"
-              >
-                <SelectTrigger id="qa-model">
-                  <SelectValue :placeholder="t('qualityAgents.providerModelPlaceholder')" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem
-                    v-if="modelUnavailable"
-                    :value="form.providerModel"
-                  >
-                    {{ t("qualityAgents.providerUnavailableOption", { name: form.providerModel }) }}
-                  </SelectItem>
-                  <SelectItem
-                    v-for="model in modelOptions"
-                    :key="model"
-                    :value="model"
-                  >
-                    {{ model }}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-              <p class="text-xs text-muted-foreground">
-                {{ t("qualityAgents.providerModelHint") }}
-              </p>
-            </div>
-          </div>
-          <p
-            v-if="profilesError"
-            class="text-xs text-warning"
-          >
-            {{ t("qualityAgents.providerProfilesError") }}
-          </p>
-          <p
-            v-else-if="providerUnavailable || modelUnavailable"
-            class="text-xs text-warning"
-          >
-            {{ t("qualityAgents.providerUnavailableHint") }}
-          </p>
-          <p
-            v-else-if="!form.providerProfile || !form.providerModel"
-            class="text-xs text-muted-foreground"
-          >
-            {{ t("qualityAgents.providerRequiredHint") }}
-          </p>
-          <p
-            v-if="dataQualityLoaded && dataQuality.enableLlmAnalysis === false"
-            class="text-xs text-muted-foreground"
-          >
-            {{ t("qualityAgents.providerAnalysisOff") }}
-          </p>
-
-          <div class="space-y-2">
-            <Label>{{ t("qualityAgents.capabilities") }}</Label>
+          <div class="space-y-1">
+            <Label for="qa-owner">{{ t("qualityAgents.owner") }}</Label>
+            <Select v-model="form.owner">
+              <SelectTrigger id="qa-owner">
+                <SelectValue :placeholder="t('qualityAgents.ownerPlaceholder')" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem
+                  v-for="owner in ownerChoices"
+                  :key="owner.name"
+                  :value="owner.name"
+                >
+                  {{ owner.label }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
             <p
-              v-if="
-                dataQualityLoaded &&
-                dataQuality.agentSandboxEnabled === false &&
-                form.capabilities.includes('workspace')
-              "
+              v-if="usersError"
+              class="text-xs text-destructive"
+            >
+              {{ t("qualityAgents.usersLoadFailed") }}
+            </p>
+            <p
+              v-if="usersError && usersError !== t('qualityAgents.usersLoadFailed')"
               class="text-xs text-muted-foreground"
             >
-              {{ t("qualityAgents.workspaceSandboxOff") }}
+              {{ usersError }}
             </p>
-            <div class="flex flex-wrap gap-4">
-              <label
-                v-for="capability in capabilities"
-                :key="capability.id"
-                class="flex items-start gap-2 text-sm"
-              >
-                <Checkbox
-                  :checked="form.capabilities.includes(capability.id)"
-                  @update:checked="toggleCapability(capability.id, $event === true)"
-                />
-                <span>
-                  <span class="font-medium">{{ capability.title }}</span>
-                  <span class="block text-xs text-muted-foreground">{{ capability.description }}</span>
-                </span>
-              </label>
-            </div>
-          </div>
-
-          <div
-            v-if="form.capabilities.includes('patrol')"
-            class="grid gap-3 rounded-md border p-3 sm:grid-cols-3"
-          >
-            <div class="space-y-1">
-              <Label>{{ t("qualityAgents.reportFrequency") }}</Label>
-              <Select v-model="form.reportFrequency">
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="off">{{ t("qualityAgents.reportOff") }}</SelectItem>
-                  <SelectItem value="daily">{{ t("qualityAgents.reportDaily") }}</SelectItem>
-                  <SelectItem value="weekly">{{ t("qualityAgents.reportWeekly") }}</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div class="space-y-1">
-              <Label>{{ t("qualityAgents.reportTime") }}</Label>
-              <Input
-                v-model="form.reportTime"
-                placeholder="09:00"
-              />
-            </div>
-            <div class="space-y-1">
-              <Label>{{ t("qualityAgents.reportTimezone") }}</Label>
-              <Input
-                v-model="form.reportTimezone"
-                placeholder="Asia/Shanghai"
-              />
-            </div>
-            <div
-              v-if="form.reportFrequency === 'weekly'"
-              class="space-y-1"
+            <p
+              v-else-if="!usersError"
+              class="text-xs text-muted-foreground"
             >
-              <Label>{{ t("qualityAgents.reportWeekday") }}</Label>
-              <Select v-model="form.reportWeekday">
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem
-                    v-for="weekday in weekdays"
-                    :key="weekday.value"
-                    :value="weekday.value"
-                  >
-                    {{ t(weekday.key) }}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+              {{ t("qualityAgents.ownerHint") }}
+            </p>
           </div>
+        </div>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div class="space-y-1">
+            <Label for="qa-description">{{ t("qualityAgents.descriptionLabel") }}</Label>
+            <Input
+              id="qa-description"
+              v-model="form.description"
+              maxlength="2000"
+            />
+          </div>
+          <div class="space-y-1">
+            <Label for="qa-language">{{ t("qualityAgents.language") }}</Label>
+            <Select v-model="form.language">
+              <SelectTrigger id="qa-language">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="follow">{{ t("qualityAgents.languageFollowOwner") }}</SelectItem>
+                <SelectItem value="en-US">{{ t("qualityAgents.languageEnglish") }}</SelectItem>
+                <SelectItem value="zh-CN">{{ t("qualityAgents.languageChinese") }}</SelectItem>
+              </SelectContent>
+            </Select>
+            <p class="text-xs text-muted-foreground">
+              {{ t("qualityAgents.languageHint") }}
+            </p>
+          </div>
+        </div>
 
-          <div
-            v-if="form.capabilities.includes('adopt')"
-            class="space-y-3 rounded-md border p-3"
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div class="space-y-1">
+            <Label for="qa-provider">{{ t("qualityAgents.providerProfile") }}</Label>
+            <Select
+              :model-value="form.providerProfile"
+              :disabled="providerOptions.length === 0"
+              @update:model-value="setProviderProfile"
+            >
+              <SelectTrigger id="qa-provider">
+                <SelectValue :placeholder="t('qualityAgents.providerProfilePlaceholder')" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem
+                  v-if="providerUnavailable"
+                  :value="form.providerProfile"
+                >
+                  {{ unavailableProviderLabel }}
+                </SelectItem>
+                <SelectItem
+                  v-for="option in providerOptions"
+                  :key="option.name"
+                  :value="option.name"
+                >
+                  {{ option.title }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <p class="text-xs text-muted-foreground">
+              {{ profilesLoaded && providerOptions.length === 0 ? t("qualityAgents.providerNoProfiles") : t("qualityAgents.providerProfileHint") }}
+            </p>
+          </div>
+          <div class="space-y-1">
+            <Label for="qa-model">{{ t("qualityAgents.providerModel") }}</Label>
+            <Select
+              :model-value="form.providerModel"
+              :disabled="!form.providerProfile || modelOptions.length === 0"
+              @update:model-value="form.providerModel = String($event)"
+            >
+              <SelectTrigger id="qa-model">
+                <SelectValue :placeholder="t('qualityAgents.providerModelPlaceholder')" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem
+                  v-if="modelUnavailable"
+                  :value="form.providerModel"
+                >
+                  {{ t("qualityAgents.providerUnavailableOption", { name: form.providerModel }) }}
+                </SelectItem>
+                <SelectItem
+                  v-for="model in modelOptions"
+                  :key="model"
+                  :value="model"
+                >
+                  {{ model }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <p class="text-xs text-muted-foreground">
+              {{ t("qualityAgents.providerModelHint") }}
+            </p>
+          </div>
+        </div>
+        <p
+          v-if="profilesError"
+          class="text-xs text-warning"
+        >
+          {{ t("qualityAgents.providerProfilesError") }}
+        </p>
+        <p
+          v-else-if="providerUnavailable || modelUnavailable"
+          class="text-xs text-warning"
+        >
+          {{ t("qualityAgents.providerUnavailableHint") }}
+        </p>
+        <p
+          v-else-if="!form.providerProfile || !form.providerModel"
+          class="text-xs text-muted-foreground"
+        >
+          {{ t("qualityAgents.providerRequiredHint") }}
+        </p>
+        <p
+          v-if="dataQualityLoaded && dataQuality.enableLlmAnalysis === false"
+          class="text-xs text-muted-foreground"
+        >
+          {{ t("qualityAgents.providerAnalysisOff") }}
+        </p>
+
+        <div class="space-y-2">
+          <Label id="qa-capabilities-label">{{ t("qualityAgents.capabilities") }}</Label>
+          <p
+            v-if="
+              dataQualityLoaded &&
+              dataQuality.agentSandboxEnabled === false &&
+              form.capabilities.includes('workspace')
+            "
+            class="text-xs text-muted-foreground"
           >
-            <div class="grid gap-3 sm:grid-cols-2">
-              <div class="space-y-1">
-                <Label>{{ t("qualityAgents.adoptionMode") }}</Label>
-                <Select v-model="form.adoptionMode">
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="off">{{ t("qualityAgents.adoptionOff") }}</SelectItem>
-                    <SelectItem value="paused">{{ t("qualityAgents.adoptionPaused") }}</SelectItem>
-                    <SelectItem value="active">{{ t("qualityAgents.adoptionActive") }}</SelectItem>
-                  </SelectContent>
-                </Select>
-                <p class="text-xs text-muted-foreground">
-                  {{ t("qualityAgents.adoptionModeHint") }}
-                </p>
-              </div>
-              <div class="space-y-1">
-                <Label>{{ t("qualityAgents.adoptionMaxPerDay") }}</Label>
-                <Input
-                  v-model.number="form.adoptionMaxPerDay"
-                  inputmode="numeric"
-                />
-              </div>
-              <div class="space-y-1">
-                <Label>{{ t("qualityAgents.adoptionConfidence") }}</Label>
-                <Input
-                  v-model.number="form.adoptionConfidence"
-                  inputmode="decimal"
-                />
-              </div>
-              <label class="flex items-center gap-2 pt-6 text-sm">
-                <Checkbox
-                  :checked="form.adoptionAllowCritical"
-                  @update:checked="form.adoptionAllowCritical = $event === true"
-                />
-                {{ t("qualityAgents.adoptionAllowCritical") }}
-              </label>
-            </div>
-            <div class="space-y-2">
-              <Label>{{ t("qualityAgents.adoptionRuleTypes") }}</Label>
-              <p class="text-xs text-muted-foreground">{{ t("qualityAgents.adoptionRuleTypesHint") }}</p>
-              <div class="flex flex-wrap gap-3">
-                <label
-                  v-for="ruleType in lowRiskRuleTypes"
-                  :key="ruleType"
-                  class="flex items-center gap-2 text-sm"
-                >
-                  <Checkbox
-                    :checked="form.adoptionRuleTypes.includes(ruleType)"
-                    @update:checked="toggleAdoptionRuleType(ruleType, $event === true)"
-                  />
-                  {{ t(qualityRuleTypeKey(ruleType)) }}
-                </label>
-              </div>
-            </div>
-          </div>
-
-          <div class="space-y-2">
-            <Label>{{ t("qualityAgents.databases") }}</Label>
-            <p class="text-xs text-muted-foreground">{{ t("qualityAgents.databasesHint") }}</p>
-            <div class="max-h-56 space-y-2 overflow-y-auto rounded-md border p-3">
-              <p
-                v-if="databasesLoading"
-                class="text-sm text-muted-foreground"
-              >
-                {{ t("common.loading") }}
-              </p>
-              <p
-                v-else-if="databaseGroups.length === 0"
-                class="text-sm text-muted-foreground"
-              >
-                {{ t("qualityAgents.noDatabases") }}
-              </p>
-              <div
-                v-for="group in databaseGroups"
-                :key="group.instance"
-              >
-                <p class="mb-1 text-xs font-medium text-muted-foreground">{{ group.title }}</p>
-                <label
-                  v-for="database in group.databases"
-                  :key="database.name"
-                  class="flex items-center gap-2 py-0.5 text-sm"
-                >
-                  <Checkbox
-                    :checked="form.databases.includes(database.name)"
-                    @update:checked="toggleDatabase(database.name, $event === true)"
-                  />
-                  <span>{{ databaseName(database.name) }}</span>
-                  <Badge
-                    v-if="overlap(database.name).length > 0"
-                    variant="warning"
-                    class="ml-auto"
-                  >
-                    {{ t("qualityAgents.overlapBadge", { agents: overlap(database.name).join(", ") }) }}
-                  </Badge>
-                </label>
-              </div>
-            </div>
+            {{ t("qualityAgents.workspaceSandboxOff") }}
+          </p>
+          <div
+            role="group"
+            aria-labelledby="qa-capabilities-label"
+            class="flex flex-wrap gap-4"
+          >
             <label
-              v-if="hasOverlap"
-              class="flex items-center gap-2 text-sm text-warning"
+              v-for="capability in capabilities"
+              :key="capability.id"
+              class="flex items-start gap-2 text-sm"
             >
               <Checkbox
-                :checked="overlapAcknowledged"
-                @update:checked="overlapAcknowledged = $event === true"
+                :checked="form.capabilities.includes(capability.id)"
+                @update:checked="toggleCapability(capability.id, $event === true)"
               />
-              {{ t("qualityAgents.overlapAcknowledge") }}
+              <span>
+                <span class="font-medium">{{ capability.title }}</span>
+                <span class="block text-xs text-muted-foreground">{{ capability.description }}</span>
+              </span>
             </label>
           </div>
+        </div>
 
-          <div class="space-y-2 rounded-md border p-3">
-            <Label>{{ t("qualityAgents.budgetSection") }}</Label>
-            <p class="text-xs text-muted-foreground">{{ t("qualityAgents.budgetHint") }}</p>
-            <div class="grid gap-3 sm:grid-cols-3">
-              <div class="space-y-1">
-                <Label>{{ t("qualityAgents.budgetTokens") }}</Label>
-                <Input v-model.number="form.budgetTokensPerHour" inputmode="numeric" />
-              </div>
-              <div class="space-y-1">
-                <Label>{{ t("qualityAgents.budgetWakes") }}</Label>
-                <Input v-model.number="form.budgetWakesPerHour" inputmode="numeric" />
-              </div>
-              <div class="space-y-1">
-                <Label>{{ t("qualityAgents.budgetConcurrency") }}</Label>
-                <Input v-model.number="form.budgetMaxConcurrentSessions" inputmode="numeric" />
-              </div>
-              <div class="space-y-1">
-                <Label>{{ t("qualityAgents.budgetTriageSessions") }}</Label>
-                <Input v-model.number="form.budgetMaxTriageSessions" inputmode="numeric" />
-              </div>
-              <div class="space-y-1">
-                <Label>{{ t("qualityAgents.budgetNewTriageSessions") }}</Label>
-                <Input v-model.number="form.budgetMaxNewTriageSessionsPerHour" inputmode="numeric" />
-              </div>
-              <div class="space-y-1">
-                <Label>{{ t("qualityAgents.budgetConversation") }}</Label>
-                <Input v-model.number="form.budgetConversationMessagesPerHour" inputmode="numeric" />
-              </div>
-              <div class="space-y-1">
-                <Label>{{ t("qualityAgents.budgetRepairs") }}</Label>
-                <Input v-model.number="form.budgetRepairMaxPerDay" inputmode="numeric" />
-              </div>
-              <div class="space-y-1">
-                <Label>{{ t("qualityAgents.budgetRunsPerRule") }}</Label>
-                <Input v-model.number="form.budgetRunMaxPerRulePerDay" inputmode="numeric" />
-              </div>
-            </div>
+        <div
+          v-if="form.capabilities.includes('patrol')"
+          class="grid gap-3 rounded-md border p-3 sm:grid-cols-3"
+        >
+          <div class="space-y-1">
+            <Label for="qa-report-frequency">{{ t("qualityAgents.reportFrequency") }}</Label>
+            <Select v-model="form.reportFrequency">
+              <SelectTrigger id="qa-report-frequency"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="off">{{ t("qualityAgents.reportOff") }}</SelectItem>
+                <SelectItem value="daily">{{ t("qualityAgents.reportDaily") }}</SelectItem>
+                <SelectItem value="weekly">{{ t("qualityAgents.reportWeekly") }}</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
-
-          <Alert
-            v-if="createError"
-            variant="destructive"
+          <div class="space-y-1">
+            <Label for="qa-report-time">{{ t("qualityAgents.reportTime") }}</Label>
+            <Input
+              id="qa-report-time"
+              v-model="form.reportTime"
+              placeholder="09:00"
+            />
+          </div>
+          <div class="space-y-1">
+            <Label for="qa-report-timezone">{{ t("qualityAgents.reportTimezone") }}</Label>
+            <Input
+              id="qa-report-timezone"
+              v-model="form.reportTimezone"
+              placeholder="Asia/Shanghai"
+            />
+          </div>
+          <div
+            v-if="form.reportFrequency === 'weekly'"
+            class="space-y-1"
           >
-            <AlertDescription>{{ createError }}</AlertDescription>
-          </Alert>
+            <Label for="qa-report-weekday">{{ t("qualityAgents.reportWeekday") }}</Label>
+            <Select v-model="form.reportWeekday">
+              <SelectTrigger id="qa-report-weekday"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem
+                  v-for="weekday in weekdays"
+                  :key="weekday.value"
+                  :value="weekday.value"
+                >
+                  {{ t(weekday.key) }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
 
-          <div class="flex items-center justify-between gap-3">
-            <label class="flex items-center gap-2 text-sm">
-              <Checkbox
-                :checked="form.start"
-                @update:checked="form.start = $event === true"
+        <div
+          v-if="form.capabilities.includes('adopt')"
+          class="space-y-3 rounded-md border p-3"
+        >
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div class="space-y-1">
+              <Label for="qa-adoption-mode">{{ t("qualityAgents.adoptionMode") }}</Label>
+              <Select v-model="form.adoptionMode">
+                <SelectTrigger id="qa-adoption-mode"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="off">{{ t("qualityAgents.adoptionOff") }}</SelectItem>
+                  <SelectItem value="paused">{{ t("qualityAgents.adoptionPaused") }}</SelectItem>
+                  <SelectItem value="active">{{ t("qualityAgents.adoptionActive") }}</SelectItem>
+                </SelectContent>
+              </Select>
+              <p class="text-xs text-muted-foreground">
+                {{ t("qualityAgents.adoptionModeHint") }}
+              </p>
+            </div>
+            <div class="space-y-1">
+              <Label for="qa-adoption-max-per-day">{{ t("qualityAgents.adoptionMaxPerDay") }}</Label>
+              <Input
+                id="qa-adoption-max-per-day"
+                v-model.number="form.adoptionMaxPerDay"
+                type="number"
+                min="0"
+                step="1"
+                inputmode="numeric"
               />
-              {{ t("qualityAgents.startNow") }}
+            </div>
+            <div class="space-y-1">
+              <Label for="qa-adoption-confidence">{{ t("qualityAgents.adoptionConfidence") }}</Label>
+              <Input
+                id="qa-adoption-confidence"
+                v-model.number="form.adoptionConfidence"
+                type="number"
+                min="0"
+                max="1"
+                step="0.01"
+                inputmode="decimal"
+                :aria-invalid="!confidenceValid"
+                :aria-describedby="confidenceValid ? 'qa-adoption-confidence-hint' : 'qa-adoption-confidence-error'"
+              />
+              <p
+                v-if="!confidenceValid"
+                id="qa-adoption-confidence-error"
+                class="text-xs text-destructive"
+              >
+                {{ t("qualityAgents.adoptionConfidenceInvalid") }}
+              </p>
+              <p
+                v-else
+                id="qa-adoption-confidence-hint"
+                class="text-xs text-muted-foreground"
+              >
+                {{ t("qualityAgents.adoptionConfidenceHint") }}
+              </p>
+            </div>
+            <label class="flex items-center gap-2 pt-6 text-sm">
+              <Checkbox
+                :checked="form.adoptionAllowCritical"
+                @update:checked="form.adoptionAllowCritical = $event === true"
+              />
+              {{ t("qualityAgents.adoptionAllowCritical") }}
             </label>
-            <div class="flex gap-2">
-              <Button
-                variant="outline"
-                :disabled="creating"
-                @click="createOpen = false"
+          </div>
+          <div class="space-y-2">
+            <Label id="qa-adoption-rule-types-label">{{ t("qualityAgents.adoptionRuleTypes") }}</Label>
+            <p class="text-xs text-muted-foreground">{{ t("qualityAgents.adoptionRuleTypesHint") }}</p>
+            <div
+              role="group"
+              aria-labelledby="qa-adoption-rule-types-label"
+              class="flex flex-wrap gap-3"
+            >
+              <label
+                v-for="ruleType in lowRiskRuleTypes"
+                :key="ruleType"
+                class="flex items-center gap-2 text-sm"
               >
-                {{ t("common.cancel") }}
-              </Button>
-              <Button
-                :disabled="creating || !canCreate"
-                @click="submitCreate"
-              >
-                <Loader2
-                  v-if="creating"
-                  class="mr-2 h-4 w-4 animate-spin"
+                <Checkbox
+                  :checked="form.adoptionRuleTypes.includes(ruleType)"
+                  @update:checked="toggleAdoptionRuleType(ruleType, $event === true)"
                 />
-                {{ editingAgent ? t("qualityAgents.saveAction") : t("qualityAgents.createAction") }}
-              </Button>
+                {{ t(qualityRuleTypeKey(ruleType)) }}
+              </label>
             </div>
           </div>
         </div>
-      </DialogContent>
+
+        <div class="space-y-2">
+          <Label id="qa-databases-label">{{ t("qualityAgents.databases") }}</Label>
+          <p class="text-xs text-muted-foreground">{{ t("qualityAgents.databasesHint") }}</p>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="relative min-w-0 flex-1">
+              <Search class="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                id="qa-database-search"
+                v-model="databaseSearch"
+                class="pl-8"
+                :placeholder="t('qualityAgents.databaseSearchPlaceholder')"
+                :aria-label="t('qualityAgents.databaseSearchPlaceholder')"
+              />
+            </div>
+            <label class="flex items-center gap-2 text-sm">
+              <Checkbox
+                :checked="databaseSelectedOnly"
+                @update:checked="databaseSelectedOnly = $event === true"
+              />
+              {{ t("qualityAgents.databasesSelectedOnly") }}
+            </label>
+            <span
+              class="text-xs text-muted-foreground"
+              data-databases-selected
+            >
+              {{ t("qualityAgents.databasesSelected", { count: form.databases.length }) }}
+            </span>
+          </div>
+          <div
+            role="group"
+            aria-labelledby="qa-databases-label"
+            class="max-h-56 space-y-2 overflow-y-auto rounded-md border p-3"
+          >
+            <div
+              v-if="databasesLoading"
+              class="flex items-center gap-2 text-sm text-muted-foreground"
+            >
+              <Loader2 class="h-4 w-4 animate-spin" />
+              {{ t("common.loading") }}
+            </div>
+            <div
+              v-else-if="databasesError"
+              class="space-y-2 text-sm"
+            >
+              <p class="font-medium text-destructive">
+                {{ t("qualityAgents.databasesLoadFailed") }}
+              </p>
+              <p
+                v-if="databasesError !== t('qualityAgents.databasesLoadFailed')"
+                class="break-words text-muted-foreground"
+              >
+                {{ databasesError }}
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                @click="loadDatabases"
+              >
+                {{ t("common.retry") }}
+              </Button>
+            </div>
+            <p
+              v-else-if="databaseGroups.length === 0"
+              class="text-sm text-muted-foreground"
+            >
+              {{ t("qualityAgents.noDatabases") }}
+            </p>
+            <p
+              v-else-if="filteredDatabaseGroups.length === 0"
+              class="text-sm text-muted-foreground"
+            >
+              {{ t("qualityAgents.databasesNoMatch") }}
+            </p>
+            <div
+              v-for="group in filteredDatabaseGroups"
+              :key="group.instance"
+              role="group"
+              :aria-label="group.title"
+            >
+              <p class="mb-1 text-xs font-medium text-muted-foreground">{{ group.title }}</p>
+              <label
+                v-for="database in group.databases"
+                :key="database.name"
+                class="flex items-center gap-2 py-0.5 text-sm"
+              >
+                <Checkbox
+                  :checked="form.databases.includes(database.name)"
+                  :aria-label="`${databaseName(database.name)} (${group.title})`"
+                  @update:checked="toggleDatabase(database.name, $event === true)"
+                />
+                <span>{{ databaseName(database.name) }}</span>
+                <Badge
+                  v-if="overlap(database.name).length > 0"
+                  variant="warning"
+                  class="ml-auto"
+                >
+                  {{ t("qualityAgents.overlapBadge", { agents: overlap(database.name).join(", ") }) }}
+                </Badge>
+              </label>
+            </div>
+          </div>
+          <label
+            v-if="hasOverlap"
+            class="flex items-center gap-2 text-sm text-warning"
+          >
+            <Checkbox
+              :checked="overlapAcknowledged"
+              @update:checked="overlapAcknowledged = $event === true"
+            />
+            {{ t("qualityAgents.overlapAcknowledge") }}
+          </label>
+        </div>
+
+        <div
+          role="group"
+          aria-labelledby="qa-budget-label"
+          class="space-y-2 rounded-md border p-3"
+        >
+          <Label id="qa-budget-label">{{ t("qualityAgents.budgetSection") }}</Label>
+          <p class="text-xs text-muted-foreground">{{ t("qualityAgents.budgetHint") }}</p>
+          <div class="grid gap-3 sm:grid-cols-3">
+            <div class="space-y-1">
+              <Label for="qa-budget-tokens">{{ t("qualityAgents.budgetTokens") }}</Label>
+              <Input
+                id="qa-budget-tokens"
+                v-model.number="form.budgetTokensPerHour"
+                type="number"
+                min="0"
+                step="1"
+                inputmode="numeric"
+              />
+            </div>
+            <div class="space-y-1">
+              <Label for="qa-budget-wakes">{{ t("qualityAgents.budgetWakes") }}</Label>
+              <Input
+                id="qa-budget-wakes"
+                v-model.number="form.budgetWakesPerHour"
+                type="number"
+                min="0"
+                step="1"
+                inputmode="numeric"
+              />
+            </div>
+            <div class="space-y-1">
+              <Label for="qa-budget-concurrency">{{ t("qualityAgents.budgetConcurrency") }}</Label>
+              <Input
+                id="qa-budget-concurrency"
+                v-model.number="form.budgetMaxConcurrentSessions"
+                type="number"
+                min="0"
+                step="1"
+                inputmode="numeric"
+              />
+            </div>
+            <div class="space-y-1">
+              <Label for="qa-budget-triage-concurrency">{{ t("qualityAgents.budgetTriageSessions") }}</Label>
+              <Input
+                id="qa-budget-triage-concurrency"
+                v-model.number="form.budgetMaxTriageSessions"
+                type="number"
+                min="0"
+                step="1"
+                inputmode="numeric"
+              />
+            </div>
+            <div class="space-y-1">
+              <Label for="qa-budget-triage-rate">{{ t("qualityAgents.budgetNewTriageSessions") }}</Label>
+              <Input
+                id="qa-budget-triage-rate"
+                v-model.number="form.budgetMaxNewTriageSessionsPerHour"
+                type="number"
+                min="0"
+                step="1"
+                inputmode="numeric"
+              />
+            </div>
+            <div class="space-y-1">
+              <Label for="qa-budget-conversation">{{ t("qualityAgents.budgetConversation") }}</Label>
+              <Input
+                id="qa-budget-conversation"
+                v-model.number="form.budgetConversationMessagesPerHour"
+                type="number"
+                min="0"
+                step="1"
+                inputmode="numeric"
+              />
+            </div>
+            <div class="space-y-1">
+              <Label for="qa-budget-repairs">{{ t("qualityAgents.budgetRepairs") }}</Label>
+              <Input
+                id="qa-budget-repairs"
+                v-model.number="form.budgetRepairMaxPerDay"
+                type="number"
+                min="0"
+                step="1"
+                inputmode="numeric"
+              />
+            </div>
+            <div class="space-y-1">
+              <Label for="qa-budget-runs">{{ t("qualityAgents.budgetRunsPerRule") }}</Label>
+              <Input
+                id="qa-budget-runs"
+                v-model.number="form.budgetRunMaxPerRulePerDay"
+                type="number"
+                min="0"
+                step="1"
+                inputmode="numeric"
+              />
+            </div>
+          </div>
+        </div>
+
+        <template #footer>
+          <div class="w-full space-y-3">
+            <Alert
+              v-if="createError"
+              variant="destructive"
+            >
+              <AlertDescription class="break-words">{{ createError }}</AlertDescription>
+            </Alert>
+            <div class="flex flex-wrap items-center gap-3">
+              <label
+                v-if="!editingAgent"
+                class="flex items-center gap-2 text-sm"
+              >
+                <Checkbox
+                  :checked="form.start"
+                  @update:checked="form.start = $event === true"
+                />
+                {{ t("qualityAgents.startNow") }}
+              </label>
+              <div class="ml-auto flex gap-2">
+                <Button
+                  variant="outline"
+                  :disabled="creating"
+                  @click="createOpen = false"
+                >
+                  {{ t("common.cancel") }}
+                </Button>
+                <Button
+                  :disabled="creating || !canCreate"
+                  @click="submitCreate"
+                >
+                  <Loader2
+                    v-if="creating"
+                    class="mr-2 h-4 w-4 animate-spin"
+                  />
+                  {{ editingAgent ? t("qualityAgents.saveAction") : t("qualityAgents.createAction") }}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </template>
+      </FormDialog>
     </Dialog>
+
+    <ConfirmDeleteDialog
+      v-model="disableOpen"
+      :title="t('qualityAgents.disableConfirmTitle')"
+      :message="t('qualityAgents.disableConfirm')"
+      :item-name="disableTarget?.displayName ?? ''"
+      :loading="disabling"
+      :confirm-label="t('qualityAgents.disableConfirmAction')"
+      @confirm="confirmDisableAgent"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { create } from "@bufbuild/protobuf";
-import { AlertTriangle, Loader2, Plus, RefreshCcw } from "lucide-vue-next";
+import {
+  AlertTriangle,
+  Bot,
+  Loader2,
+  MoreHorizontal,
+  Plus,
+  RefreshCcw,
+  Search,
+} from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import {
@@ -618,9 +978,12 @@ import {
   updateDataQualitySetting,
 } from "@/api/setting";
 import { listAllUsers } from "@/api/user";
+import ConfirmDeleteDialog from "@/components/common/ConfirmDeleteDialog.vue";
+import EmptyState from "@/components/common/EmptyState.vue";
+import FormDialog from "@/components/common/FormDialog.vue";
 import PageState from "@/components/common/PageState.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -631,13 +994,14 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog } from "@/components/ui/dialog";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -658,6 +1022,7 @@ import {
 import { useErrorMessage } from "@/composables/useErrorHandler";
 import { notify } from "@/lib/notify";
 import { useAuthStore } from "@/store/modules/auth";
+import { State } from "@/types/proto-es/v1/common_pb";
 import {
   type QualityAgent,
   QualityAgentAdoptionMode,
@@ -672,7 +1037,7 @@ import {
 import type { LlmProviderProfile } from "@/types/proto-es/v1/llm_service_pb";
 import type { DataQualitySetting } from "@/types/proto-es/v1/setting_service_pb";
 import { DataQualitySettingSchema } from "@/types/proto-es/v1/setting_service_pb";
-import type { User } from "@/types/proto-es/v1/user_service_pb";
+import { type User, UserType } from "@/types/proto-es/v1/user_service_pb";
 import { qualityRuleTypeKey } from "@/utils/dataQuality";
 import {
   buildProviderOptions,
@@ -693,9 +1058,19 @@ const canManage = computed(() =>
 const agents = ref<QualityAgent[]>([]);
 const users = ref<User[]>([]);
 const loading = ref(true);
-const error = ref("");
+// Each read gets its own state: a failed agent list must not discard a setting
+// that loaded, and the workspace switch must never be built from defaults.
+const agentsLoading = ref(true);
+const agentsError = ref("");
+const settingLoading = ref(true);
+const settingError = ref("");
+const settingLoaded = ref(false);
+const usersError = ref("");
 const savingSwitch = ref(false);
 const busyAgent = ref("");
+const disableOpen = ref(false);
+const disableTarget = ref<QualityAgent>();
+const disabling = ref(false);
 const switches = ref({ runnerEnabled: false });
 const dataQuality = ref<DataQualitySetting>(
   create(DataQualitySettingSchema, {})
@@ -718,6 +1093,9 @@ interface DatabaseGroup {
 }
 const databaseGroups = ref<DatabaseGroup[]>([]);
 const databasesLoading = ref(true);
+const databasesError = ref("");
+const databaseSearch = ref("");
+const databaseSelectedOnly = ref(false);
 
 const capabilities = [
   {
@@ -802,6 +1180,57 @@ const modelOptions = computed(() =>
   enabledModelsFor(providerProfiles.value, form.value.providerProfile)
 );
 
+// Only an active human member can own an agent; the server refuses a service
+// account or system bot, so offering one as a default would fail at submit.
+const ownerOptions = computed(() =>
+  users.value.filter(
+    (user) => user.state === State.ACTIVE && user.userType === UserType.END_USER
+  )
+);
+
+// Keep a stored owner selectable even if that member is no longer active, so
+// editing another field cannot silently move the agent to someone else.
+const ownerChoices = computed(() => {
+  const options = ownerOptions.value.map((user) => ({
+    name: user.name,
+    label: user.email || user.name,
+  }));
+  const stored = editingAgent.value?.owner;
+  if (stored && !options.some((option) => option.name === stored)) {
+    options.unshift({ name: stored, label: ownerLabel(stored) });
+  }
+  return options;
+});
+
+const confidenceValid = computed(() => {
+  const value = Number(form.value.adoptionConfidence);
+  return Number.isFinite(value) && value >= 0 && value <= 1;
+});
+
+const filteredDatabaseGroups = computed(() => {
+  const query = databaseSearch.value.trim().toLowerCase();
+  return databaseGroups.value
+    .map((group) => ({
+      ...group,
+      databases: group.databases.filter((database) => {
+        if (
+          databaseSelectedOnly.value &&
+          !form.value.databases.includes(database.name)
+        ) {
+          return false;
+        }
+        if (query === "") {
+          return true;
+        }
+        return (
+          databaseName(database.name).toLowerCase().includes(query) ||
+          group.title.toLowerCase().includes(query)
+        );
+      }),
+    }))
+    .filter((group) => group.databases.length > 0);
+});
+
 // A stored pair that no longer resolves stays selectable and marked, so an edit cannot
 // silently move the agent to another model.
 const providerUnavailable = computed(
@@ -831,6 +1260,7 @@ const canCreate = computed(
     form.value.providerModel !== "" &&
     form.value.capabilities.length > 0 &&
     form.value.databases.length > 0 &&
+    confidenceValid.value &&
     (!hasOverlap.value || overlapAcknowledged.value)
 );
 
@@ -971,26 +1401,64 @@ function toggleDatabase(name: string, checked: boolean) {
 
 async function load() {
   loading.value = true;
-  error.value = "";
+  // The three reads are independent: a failed agent list must not erase a
+  // successfully loaded workspace setting, and a failed setting must not mark
+  // the agents list as empty.
+  await Promise.allSettled([
+    loadAgents(),
+    loadSetting(),
+    loadUsers(),
+    loadProfiles(),
+  ]);
+  loading.value = false;
+}
+
+async function loadAgents() {
+  agentsLoading.value = true;
+  agentsError.value = "";
   try {
-    const [agentList, setting, userList] = await Promise.all([
-      listQualityAgents(),
-      getWorkspaceProfileSetting(),
-      listAllUsers(),
-    ]);
-    agents.value = agentList;
-    users.value = userList;
+    agents.value = await listQualityAgents();
+  } catch (err) {
+    agentsError.value = formatError(err, "qualityAgents.agentsLoadFailed");
+  } finally {
+    agentsLoading.value = false;
+  }
+}
+
+/**
+ * Reads the workspace switch on its own. `settingLoaded` gates the switch and
+ * `saveSwitch`, so the switch can never be rendered or saved from defaults.
+ */
+async function loadSetting() {
+  settingLoading.value = true;
+  settingError.value = "";
+  settingLoaded.value = false;
+  try {
+    const setting = await getWorkspaceProfileSetting();
     dataQuality.value =
       setting.dataQuality ?? create(DataQualitySettingSchema, {});
     dataQualityLoaded.value = true;
     switches.value = {
       runnerEnabled: dataQuality.value.agentRunnerEnabled,
     };
-    await loadProfiles();
+    settingLoaded.value = true;
   } catch (err) {
-    error.value = formatError(err);
+    dataQuality.value = create(DataQualitySettingSchema, {});
+    dataQualityLoaded.value = false;
+    switches.value = { runnerEnabled: false };
+    settingError.value = formatError(err, "qualityAgents.settingLoadFailed");
   } finally {
-    loading.value = false;
+    settingLoading.value = false;
+  }
+}
+
+async function loadUsers() {
+  usersError.value = "";
+  try {
+    users.value = await listAllUsers();
+  } catch (err) {
+    users.value = [];
+    usersError.value = formatError(err, "qualityAgents.usersLoadFailed");
   }
 }
 
@@ -1021,6 +1489,7 @@ async function loadProfiles() {
 
 async function loadDatabases() {
   databasesLoading.value = true;
+  databasesError.value = "";
   try {
     const databases = await listAll(async (pageToken) => {
       const response = await listDatabases({
@@ -1048,12 +1517,28 @@ async function loadDatabases() {
       group.databases.push({ name: database.name });
     }
     databaseGroups.value = [...groups.values()];
+  } catch (err) {
+    databaseGroups.value = [];
+    databasesError.value = formatError(
+      err,
+      "qualityAgents.databasesLoadFailed"
+    );
   } finally {
     databasesLoading.value = false;
   }
 }
 
 async function saveSwitch(kind: "runner", value: boolean) {
+  // A failed or unfinished setting read leaves `dataQuality` at its defaults;
+  // writing those would clear the workspace's LLM, sandbox, digest and quotas.
+  if (
+    !dataQualityLoaded.value ||
+    settingLoading.value ||
+    settingError.value ||
+    !settingLoaded.value
+  ) {
+    return;
+  }
   savingSwitch.value = true;
   try {
     const next = create(DataQualitySettingSchema, { ...dataQuality.value });
@@ -1075,10 +1560,15 @@ async function saveSwitch(kind: "runner", value: boolean) {
 
 function openCreate() {
   editingAgent.value = undefined;
+  const current = authStore.user?.name ?? "";
   form.value = {
     displayName: "",
     description: "",
-    owner: users.value[0]?.name ?? "",
+    // Default to the signed-in member when they can own an agent; otherwise
+    // leave the choice open rather than pre-selecting a system account.
+    owner: ownerOptions.value.some((user) => user.name === current)
+      ? current
+      : "",
     language: "follow",
     providerProfile: "",
     providerModel: "",
@@ -1106,6 +1596,8 @@ function openCreate() {
     budgetRunMaxPerRulePerDay: 0,
   };
   overlapAcknowledged.value = false;
+  databaseSearch.value = "";
+  databaseSelectedOnly.value = false;
   createError.value = "";
   createOpen.value = true;
 }
@@ -1121,7 +1613,9 @@ function openEdit(agent: QualityAgent) {
     providerModel: agent.providerModel,
     capabilities: [...agent.capabilities],
     databases: [...agent.databases],
-    start: agent.state === QualityAgentState.ACTIVE,
+    // Start is a create-only choice; editing starts or pauses through the row
+    // actions, and the server's update request has no start field.
+    start: false,
     reportFrequency: reportFrequencyValue(agent.reportSchedule?.frequency),
     reportTime: agent.reportSchedule?.time || "09:00",
     reportTimezone: agent.reportSchedule?.timezone || "UTC",
@@ -1145,6 +1639,8 @@ function openEdit(agent: QualityAgent) {
     budgetRunMaxPerRulePerDay: agent.budget?.runMaxPerRulePerDay ?? 0,
   };
   overlapAcknowledged.value = false;
+  databaseSearch.value = "";
+  databaseSelectedOnly.value = false;
   createError.value = "";
   createOpen.value = true;
 }
@@ -1262,7 +1758,7 @@ async function submitEdit() {
     await updateQualityAgent(next, paths);
     createOpen.value = false;
     editingAgent.value = undefined;
-    await load();
+    await loadAgents();
     notify.success(t("qualityAgents.updated"));
   } catch (err) {
     createError.value = formatError(err);
@@ -1283,6 +1779,9 @@ function reportFrequencyEnum(value: string): QualityAgentReportFrequency {
 }
 
 async function submitCreate() {
+  if (!canCreate.value) {
+    return;
+  }
   if (editingAgent.value) {
     await submitEdit();
     return;
@@ -1345,7 +1844,7 @@ async function submitCreate() {
       start: form.value.start,
     });
     createOpen.value = false;
-    await load();
+    await loadAgents();
     notify.success(t("qualityAgents.created"));
   } catch (err) {
     createError.value = formatError(err);
@@ -1358,7 +1857,7 @@ async function pause(agent: QualityAgent) {
   busyAgent.value = agent.name;
   try {
     await pauseQualityAgent(agent.name);
-    await load();
+    await loadAgents();
     notify.success(t("qualityAgents.paused"));
   } catch (err) {
     notify.error(formatError(err));
@@ -1371,7 +1870,7 @@ async function start(agent: QualityAgent) {
   busyAgent.value = agent.name;
   try {
     await startQualityAgent(agent.name);
-    await load();
+    await loadAgents();
     notify.success(t("qualityAgents.started"));
   } catch (err) {
     notify.error(formatError(err));
@@ -1380,20 +1879,31 @@ async function start(agent: QualityAgent) {
   }
 }
 
-async function disable(agent: QualityAgent) {
-  busyAgent.value = agent.name;
+function confirmDisable(agent: QualityAgent) {
+  disableTarget.value = agent;
+  disableOpen.value = true;
+}
+
+async function confirmDisableAgent() {
+  const agent = disableTarget.value;
+  if (!agent) {
+    return;
+  }
+  disabling.value = true;
   try {
     await disableQualityAgent(agent.name);
-    await load();
+    disableOpen.value = false;
+    disableTarget.value = undefined;
+    await loadAgents();
     notify.success(t("qualityAgents.disabledNotice"));
   } catch (err) {
     notify.error(formatError(err));
   } finally {
-    busyAgent.value = "";
+    disabling.value = false;
   }
 }
 
 onMounted(async () => {
-  await Promise.all([load(), loadDatabases()]);
+  await Promise.allSettled([load(), loadDatabases()]);
 });
 </script>

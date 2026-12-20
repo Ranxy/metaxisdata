@@ -1,9 +1,9 @@
 <template>
   <div class="space-y-4">
-    <!-- One save for the whole form lives in the page header, like every other
-         settings page (IAM). It used to be a sticky bottom bar that floated over
-         the help text and the MCP toggle while scrolling, was offset from the
-         form column, and contradicted the header-based save everywhere else. -->
+    <!-- The primary save lives in the page header, like every other settings
+         page. While the form is dirty a compact save bar docks to the bottom of
+         the scrollport, so editing any card keeps the action in view without
+         having to scroll back to the top (or down to the end of the form). -->
     <PageHeader
       :title="t('generalSettings.title')"
       :description="t('generalSettings.description')"
@@ -22,9 +22,13 @@
           {{ t("generalSettings.unsavedHint") }}
         </span>
         <Button
-          :disabled="isLoading || !!error || isSaving || !canUpdate || !!retentionError"
+          :disabled="isLoading || !!error || isSaving || !canUpdate || !isDirty || !!retentionError || !!domainsError || !!externalUrlError"
           @click="handleSave"
         >
+          <Loader2
+            v-if="isSaving"
+            class="mr-2 h-4 w-4 animate-spin"
+          />
           {{ t("common.save") }}
         </Button>
       </template>
@@ -99,7 +103,8 @@
               :label="t('generalSettings.domains')"
               :placeholder="t('generalSettings.domainsPlaceholder')"
               :hint="t('generalSettings.domainsHint')"
-              :disabled="!canUpdate"
+              :error="domainsError"
+              :disabled="!canUpdate || !enforceIdentityDomain"
             />
 
             <FormField
@@ -131,6 +136,7 @@
               :label="t('generalSettings.externalUrl')"
               :placeholder="t('generalSettings.externalUrlPlaceholder')"
               :hint="t('generalSettings.externalUrlHint')"
+              :error="externalUrlError"
               :disabled="!canUpdate"
             />
             <div class="flex items-start gap-3">
@@ -168,9 +174,6 @@
             }}</CardDescription>
           </CardHeader>
           <CardContent class="space-y-4">
-            <p class="text-sm text-muted-foreground">
-              {{ t("generalSettings.explainProvidersHint") }}
-            </p>
             <p
               v-if="profilesError"
               class="text-sm text-destructive"
@@ -210,9 +213,15 @@
             <!-- A stored pair the registry no longer enables still restricts
             Explain SQL while the allowlist is non-empty, so it is rendered here
             and can be removed instead of becoming an invisible lock. -->
-            <div v-if="unavailableModels.length > 0" class="space-y-2">
+            <div
+              v-if="unavailableModels.length > 0"
+              class="space-y-2 rounded-md border border-dashed p-3"
+            >
               <p class="text-sm font-medium">
                 {{ t("generalSettings.explainProvidersUnavailable") }}
+              </p>
+              <p class="text-sm text-muted-foreground">
+                {{ t("generalSettings.explainProvidersHint") }}
               </p>
               <div
                 v-for="(ref, index) in unavailableModels"
@@ -279,7 +288,7 @@
               t("generalSettings.aboutSectionDescription")
             }}</CardDescription>
           </CardHeader>
-          <CardContent class="space-y-1 text-sm">
+          <CardContent class="text-sm">
             <p
               v-if="buildInfoState === 'loading'"
               class="text-muted-foreground"
@@ -287,15 +296,26 @@
               {{ t("common.loading") }}
             </p>
             <template v-else-if="buildInfo">
-              <div>
-                {{ t("common.version") }}: {{ buildInfo.version }}
-              </div>
-              <div>
-                {{ t("common.commit") }}: {{ buildInfo.git_commit }}
-              </div>
-              <div>
-                {{ t("common.buildTime") }}: {{ buildInfo.build_time }}
-              </div>
+              <dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1.5">
+                <dt class="text-muted-foreground">
+                  {{ t("common.version") }}
+                </dt>
+                <dd class="font-mono break-all">
+                  {{ buildInfo.version }}
+                </dd>
+                <dt class="text-muted-foreground">
+                  {{ t("common.commit") }}
+                </dt>
+                <dd class="font-mono break-all">
+                  {{ buildInfo.git_commit }}
+                </dd>
+                <dt class="text-muted-foreground">
+                  {{ t("common.buildTime") }}
+                </dt>
+                <dd class="font-mono break-all">
+                  {{ buildInfo.build_time }}
+                </dd>
+              </dl>
             </template>
             <!-- A server that does not answer at all (an older build, a proxy
                  that strips the path) says so once, instead of claiming to
@@ -308,13 +328,32 @@
             </p>
           </CardContent>
         </Card>
+
+        <StickySaveBar
+          v-if="isDirty && canUpdate"
+          :hint="t('generalSettings.unsavedHint')"
+          :saving="isSaving"
+          :disabled="!!retentionError || !!domainsError || !!externalUrlError"
+          @save="handleSave"
+        />
       </div>
     </PageState>
+
+    <UnsavedChangesDialog
+      :open="leaveOpen"
+      :title="t('common.unsaved.title')"
+      :message="t('common.unsaved.message')"
+      :stay-label="t('common.unsaved.stay')"
+      :leave-label="t('common.unsaved.leave')"
+      @stay="leaveStay"
+      @leave="leaveConfirm"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { create } from "@bufbuild/protobuf";
+import { Loader2 } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { listAll } from "@/api/list";
@@ -326,6 +365,8 @@ import {
   updateWorkspaceProfileSetting,
 } from "@/api/setting";
 import PageState from "@/components/common/PageState.vue";
+import StickySaveBar from "@/components/common/StickySaveBar.vue";
+import UnsavedChangesDialog from "@/components/common/UnsavedChangesDialog.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import { Button } from "@/components/ui/button";
 import {
@@ -340,6 +381,7 @@ import { FormField } from "@/components/ui/form-field";
 import { Label } from "@/components/ui/label";
 import { useBuildInfo } from "@/composables/useBuildInfo";
 import { useErrorHandler } from "@/composables/useErrorHandler";
+import { useUnsavedChangesGuard } from "@/composables/useUnsavedChangesGuard";
 import { useAuthStore } from "@/store/modules/auth";
 import {
   type LlmProviderModelRef,
@@ -405,6 +447,22 @@ const retentionError = computed(() => {
   return "";
 });
 
+// The frontend mirrors the two server preconditions that span fields, so the
+// form explains what to fix instead of surfacing a raw backend error.
+const domainsError = computed(() => {
+  if (!enforceIdentityDomain.value) {
+    return "";
+  }
+  return parseDomains(domainsInput.value).length === 0
+    ? t("generalSettings.domainsRequired")
+    : "";
+});
+const externalUrlError = computed(() =>
+  mcpEnabled.value && !externalUrl.value.trim()
+    ? t("generalSettings.mcpRequiresExternalUrl")
+    : ""
+);
+
 // Runtime debug mode is applied immediately server-side; a failed call rolls
 // the checkbox back so the UI never claims a state the server did not accept.
 const isDebugSaving = ref(false);
@@ -433,6 +491,11 @@ function snapshot(): string {
 }
 
 const isDirty = computed(() => snapshot() !== savedSnapshot.value);
+const {
+  open: leaveOpen,
+  stay: leaveStay,
+  leave: leaveConfirm,
+} = useUnsavedChangesGuard(() => isDirty.value);
 
 async function fetchSetting() {
   const setting = await getWorkspaceProfileSetting();
@@ -578,7 +641,11 @@ async function handleDebugToggle(checked: boolean | "indeterminate") {
   isDebugSaving.value = true;
   try {
     await updateDebugConfig(next);
-    showSuccess(t("generalSettings.saveSuccess"));
+    if (next) {
+      showSuccess("generalSettings.debugEnabled");
+    } else {
+      showSuccess("generalSettings.debugDisabled");
+    }
   } catch (e) {
     debugEnabled.value = previous;
     handleError(e, "generalSettings.saveError");
@@ -591,7 +658,13 @@ async function handleSave() {
   // The form only holds the server's values once `load` succeeded; saving
   // defaults over a failed or unfinished load would overwrite the workspace
   // settings with empty ones.
-  if (isLoading.value || error.value || retentionError.value) {
+  if (
+    isLoading.value ||
+    error.value ||
+    retentionError.value ||
+    domainsError.value ||
+    externalUrlError.value
+  ) {
     return;
   }
   isSaving.value = true;
@@ -621,7 +694,7 @@ async function handleSave() {
       ]
     );
     savedSnapshot.value = snapshot();
-    showSuccess(t("generalSettings.saveSuccess"));
+    showSuccess("generalSettings.saveSuccess");
   } catch (e) {
     handleError(e, "generalSettings.saveError");
   } finally {

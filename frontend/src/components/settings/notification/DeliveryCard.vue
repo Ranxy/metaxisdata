@@ -14,7 +14,10 @@
             :model-value="filter"
             @update:model-value="onDeliveryFilter"
           >
-            <SelectTrigger class="h-8 w-44">
+            <SelectTrigger
+              class="h-8 w-44"
+              :aria-label="t('notificationSettings.stateFilterLabel')"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -38,6 +41,7 @@
           <Button
             variant="outline"
             size="sm"
+            :disabled="loading"
             @click="emit('refresh')"
           >
             <RefreshCcw class="mr-1.5 h-4 w-4" />
@@ -52,10 +56,18 @@
             class="px-4 py-10 text-center"
           >
             <p class="text-sm font-medium">
-              {{ t("notificationSettings.noDeliveriesTitle") }}
+              {{
+                filter === "all"
+                  ? t("notificationSettings.noDeliveriesTitle")
+                  : t("notificationSettings.noDeliveriesFilteredTitle")
+              }}
             </p>
             <p class="mt-1 text-sm text-muted-foreground">
-              {{ t("notificationSettings.noDeliveriesDescription") }}
+              {{
+                filter === "all"
+                  ? t("notificationSettings.noDeliveriesDescription")
+                  : t("notificationSettings.noDeliveriesFilteredDescription")
+              }}
             </p>
           </div>
           <div

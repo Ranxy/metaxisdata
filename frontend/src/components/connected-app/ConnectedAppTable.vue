@@ -95,8 +95,13 @@
             v-else-if="!isRevokable(app.state)"
             class="inline-flex h-9 w-9 items-center justify-center text-muted-foreground/30"
             :title="statusLabel(app.state)"
+            role="img"
+            :aria-label="statusLabel(app.state)"
           >
-            <Ban class="h-4 w-4" />
+            <Ban
+              class="h-4 w-4"
+              aria-hidden="true"
+            />
           </span>
           <!-- A live row the caller may not revoke keeps the slot empty: the
                server is the authority and would answer NotFound, so offering a

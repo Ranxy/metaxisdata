@@ -1,6 +1,8 @@
 <template>
   <Toaster
     position="top-right"
+    :offset="{ top: 80, right: 16 }"
+    :mobile-offset="{ top: 64, right: 12 }"
     :theme="appStore.theme"
   />
 </template>

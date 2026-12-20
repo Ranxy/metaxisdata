@@ -276,6 +276,36 @@ describe("ConnectedAppsSection", () => {
     expect(lastListCall().pageToken).toBe("");
   });
 
+  it("explains a filtered-empty list and clears the filters", async () => {
+    const wrapper = await mountSection("admin");
+    expect(wrapper.text()).toContain("No client has been authorized");
+
+    wrapper.findComponent(AdvancedSearchBar).vm.$emit("update:filters", [
+      {
+        id: "1",
+        type: "state",
+        label: "Status",
+        value: "ACTIVE",
+        displayValue: "Active",
+      },
+    ]);
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("No connected apps match these filters");
+    expect(wrapper.text()).toContain("Clear the search or filters");
+    mocks.listConnectedApps.mockClear();
+
+    const clear = wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Clear filters");
+    await clear?.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("No client has been authorized");
+    expect(wrapper.text()).not.toContain("No connected apps match");
+    expect(lastListCall().filter).toBe("");
+  });
+
   it("sends the search box as a broad client/email match", async () => {
     mocks.listConnectedApps.mockResolvedValue(page([]));
 

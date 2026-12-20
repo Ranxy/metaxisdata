@@ -5,6 +5,21 @@
       :description="t('openlineageSettings.pageDescription')"
     />
 
+    <!-- Below the header, not beside it: a permission sentence in the header's
+         action slot squeezed the title and description of this long page name. -->
+    <p
+      v-if="showReadOnly"
+      class="text-sm text-muted-foreground"
+    >
+      {{ t("openlineageSettings.readOnlyHint") }}
+    </p>
+    <p
+      v-if="noAccess"
+      class="text-sm text-muted-foreground"
+    >
+      {{ t("openlineageSettings.noAccessHint") }}
+    </p>
+
     <!-- The ingestion address. It comes from the configured external URL, so a
          deployment behind a proxy advertises the address its producers reach. -->
     <Card>
@@ -15,9 +30,11 @@
         }}</CardDescription>
       </CardHeader>
       <CardContent class="space-y-3">
-        <div class="flex items-center gap-2">
+        <!-- Wrapping beats truncating here: the address is the instruction, and
+             on a phone a `title` tooltip is unreachable. -->
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
           <code
-            class="min-w-0 flex-1 truncate rounded-md bg-muted px-3 py-2 font-mono text-sm"
+            class="min-w-0 flex-1 whitespace-normal break-all rounded-md bg-muted px-3 py-2 font-mono text-xs xl:text-sm"
             :title="endpointUrl"
           >
             {{ endpointUrl }}
@@ -54,7 +71,12 @@
             variant="ghost"
             size="icon"
             class="absolute right-1 top-1 h-8 w-8"
-            :title="t('common.copy')"
+            :title="
+              copiedSnippet === 'curl' ? t('common.copied') : t('common.copy')
+            "
+            :aria-label="
+              copiedSnippet === 'curl' ? t('common.copied') : t('common.copy')
+            "
             @click="copySnippet(curlSnippet, 'curl')"
           >
             <Check
@@ -84,7 +106,7 @@
     </Card>
 
     <!-- Namespace Mappings Section -->
-    <Card>
+    <Card v-if="canViewMappings">
       <CardHeader>
         <div class="flex flex-wrap items-start justify-between gap-3">
           <!-- `space-y-1.5` is repeated here because CardHeader only spaces its
@@ -98,6 +120,7 @@
             }}</CardDescription>
           </div>
           <Button
+            v-if="canCreateMapping"
             size="sm"
             class="shrink-0"
             @click="openCreateMappingModal"
@@ -108,98 +131,174 @@
         </div>
       </CardHeader>
       <CardContent>
-        <PageState :loading="isLoadingMappings">
+        <PageState
+          :loading="isLoadingMappings"
+          :error="mappingsError"
+          :title="t('openlineageSettings.mappingsLoadError')"
+        >
+          <template #error>
+            <Button
+              variant="outline"
+              @click="fetchMappings"
+            >
+              {{ t("common.retry") }}
+            </Button>
+          </template>
           <EmptyState
             v-if="mappings.length === 0"
             :icon="Network"
             :title="t('openlineageSettings.noMappings')"
             :description="t('openlineageSettings.noMappingsHint')"
           />
-          <!-- `table-fixed` with proportional columns: a namespace is a long
-               unbreakable URL and an instance title is free text, so auto
-               layout has no way to bound the table below its content width.
-               Fixed columns cannot overflow the card, whatever the values. -->
-          <Table
-            v-else
-            class="table-fixed"
-          >
-            <TableHeader>
-              <TableRow>
-                <TableHead class="w-[42%]">{{
-                  t("openlineageSettings.namespace")
-                }}</TableHead>
-                <TableHead class="w-[24%]">{{
-                  t("openlineageSettings.instanceResourceId")
-                }}</TableHead>
-                <TableHead class="w-[18%]">{{
-                  t("openlineageSettings.databaseName")
-                }}</TableHead>
-                <TableHead class="w-[16%] text-right">
-                  {{ t("openlineageSettings.actions") }}
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              <TableRow
+          <template v-else>
+            <!-- Table from `sm` up. The Actions column has a fixed width so the
+                 two icon buttons can never shrink, and Database only joins at
+                 `xl`, where the reading column has room for a fourth column. -->
+            <div class="hidden sm:block">
+              <Table class="table-fixed">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead class="w-[42%] px-2 sm:px-4">{{
+                      t("openlineageSettings.namespace")
+                    }}</TableHead>
+                    <TableHead class="w-[24%] px-2 sm:px-4">{{
+                      t("openlineageSettings.instanceResourceId")
+                    }}</TableHead>
+                    <TableHead
+                      class="hidden w-[18%] px-2 sm:px-4 xl:table-cell"
+                    >
+                      {{ t("openlineageSettings.databaseName") }}
+                    </TableHead>
+                    <TableHead
+                      v-if="canUpdateMapping || canDeleteMapping"
+                      class="w-[92px] px-2 text-right sm:w-[112px] sm:px-4"
+                    >
+                      {{ t("openlineageSettings.actions") }}
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  <TableRow
+                    v-for="m in mappings"
+                    :key="m.name"
+                  >
+                    <!-- The ellipsis lives on a block inside the cell:
+                         `text-overflow` does not apply to a table cell, so
+                         `truncate` on the `<td>` would clip mid-character. -->
+                    <TableCell class="px-2 sm:px-4">
+                      <div
+                        class="truncate font-mono text-sm"
+                        :title="m.namespace"
+                      >
+                        {{ m.namespace }}
+                      </div>
+                    </TableCell>
+                    <TableCell class="px-2 sm:px-4">
+                      <div
+                        class="truncate"
+                        :title="getInstanceTitle(m.instanceResourceId)"
+                      >
+                        {{ getInstanceTitle(m.instanceResourceId) }}
+                      </div>
+                    </TableCell>
+                    <TableCell
+                      class="hidden px-2 text-muted-foreground sm:px-4 xl:table-cell"
+                    >
+                      <div
+                        class="truncate"
+                        :title="m.databaseName"
+                      >
+                        {{ m.databaseName || "-" }}
+                      </div>
+                    </TableCell>
+                    <TableCell
+                      v-if="canUpdateMapping || canDeleteMapping"
+                      class="px-2 text-right sm:px-4"
+                    >
+                      <div class="flex items-center justify-end gap-1">
+                        <Button
+                          v-if="canUpdateMapping"
+                          variant="ghost"
+                          size="icon"
+                          class="shrink-0"
+                          :title="t('common.edit')"
+                          :aria-label="t('common.edit')"
+                          @click="openEditMappingModal(m)"
+                        >
+                          <Pencil class="h-4 w-4 text-muted-foreground" />
+                        </Button>
+                        <Button
+                          v-if="canDeleteMapping"
+                          variant="ghost"
+                          size="icon"
+                          class="shrink-0"
+                          :title="t('common.delete')"
+                          :aria-label="t('common.delete')"
+                          @click="confirmDeleteMapping(m)"
+                        >
+                          <Trash2 class="h-4 w-4 text-muted-foreground hover:text-destructive" />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                </TableBody>
+              </Table>
+            </div>
+            <!-- Below `sm` a four-column table collapses the values to a few
+                 characters and overlaps the header; the row list keeps the
+                 full namespace readable and the actions at a usable size. -->
+            <ul class="divide-y sm:hidden">
+              <li
                 v-for="m in mappings"
                 :key="m.name"
+                class="flex items-start justify-between gap-3 py-4 first:pt-0 last:pb-0"
               >
-                <!-- The ellipsis lives on a block inside the cell: `text-overflow`
-                     does not apply to a table cell, so `truncate` on the `<td>`
-                     would clip the value mid-character instead. -->
-                <TableCell>
-                  <div
-                    class="truncate font-mono text-sm"
-                    :title="m.namespace"
-                  >
+                <div class="min-w-0 space-y-1">
+                  <p class="break-all font-mono text-sm">
                     {{ m.namespace }}
-                  </div>
-                </TableCell>
-                <TableCell>
-                  <div
-                    class="truncate"
-                    :title="getInstanceTitle(m.instanceResourceId)"
+                  </p>
+                  <p class="text-sm text-muted-foreground">
+                    {{ getInstanceTitle(m.instanceResourceId)
+                    }}<template v-if="m.databaseName">
+                      · {{ m.databaseName }}</template>
+                  </p>
+                </div>
+                <div
+                  v-if="canUpdateMapping || canDeleteMapping"
+                  class="flex shrink-0 items-center gap-1"
+                >
+                  <Button
+                    v-if="canUpdateMapping"
+                    variant="ghost"
+                    size="icon"
+                    class="shrink-0"
+                    :title="t('common.edit')"
+                    :aria-label="t('common.edit')"
+                    @click="openEditMappingModal(m)"
                   >
-                    {{ getInstanceTitle(m.instanceResourceId) }}
-                  </div>
-                </TableCell>
-                <TableCell class="text-muted-foreground">
-                  <div
-                    class="truncate"
-                    :title="m.databaseName"
+                    <Pencil class="h-4 w-4 text-muted-foreground" />
+                  </Button>
+                  <Button
+                    v-if="canDeleteMapping"
+                    variant="ghost"
+                    size="icon"
+                    class="shrink-0"
+                    :title="t('common.delete')"
+                    :aria-label="t('common.delete')"
+                    @click="confirmDeleteMapping(m)"
                   >
-                    {{ m.databaseName || "-" }}
-                  </div>
-                </TableCell>
-                <TableCell class="text-right">
-                  <div class="flex items-center justify-end gap-1">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      :title="t('common.edit')"
-                      @click="openEditMappingModal(m)"
-                    >
-                      <Pencil class="h-4 w-4 text-muted-foreground" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      :title="t('common.delete')"
-                      @click="confirmDeleteMapping(m)"
-                    >
-                      <Trash2 class="h-4 w-4 text-muted-foreground hover:text-destructive" />
-                    </Button>
-                  </div>
-                </TableCell>
-              </TableRow>
-            </TableBody>
-          </Table>
+                    <Trash2 class="h-4 w-4 text-muted-foreground hover:text-destructive" />
+                  </Button>
+                </div>
+              </li>
+            </ul>
+          </template>
         </PageState>
       </CardContent>
     </Card>
 
     <!-- API Keys Section -->
-    <Card>
+    <Card v-if="canViewKeys">
       <CardHeader>
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div class="space-y-1.5">
@@ -209,6 +308,7 @@
             }}</CardDescription>
           </div>
           <Button
+            v-if="canCreateKey"
             size="sm"
             class="shrink-0"
             @click="openCreateKeyModal"
@@ -219,7 +319,19 @@
         </div>
       </CardHeader>
       <CardContent>
-        <PageState :loading="isLoadingKeys">
+        <PageState
+          :loading="isLoadingKeys"
+          :error="keysError"
+          :title="t('openlineageSettings.apiKeysLoadError')"
+        >
+          <template #error>
+            <Button
+              variant="outline"
+              @click="fetchAPIKeys"
+            >
+              {{ t("common.retry") }}
+            </Button>
+          </template>
           <EmptyState
             v-if="apiKeys.length === 0"
             :icon="KeyRound"
@@ -243,7 +355,12 @@
             >
               <div class="min-w-0 space-y-1">
                 <div class="flex flex-wrap items-center gap-2">
-                  <span class="truncate font-medium">{{ key.description }}</span>
+                  <span
+                    class="truncate font-medium"
+                    :title="key.description"
+                  >
+                    {{ key.description }}
+                  </span>
                   <Badge
                     v-if="key.revokedAt"
                     variant="secondary"
@@ -296,24 +413,28 @@
               <!-- The revoked state keeps the action slot occupied so the row's
                    affordance column stays aligned, and a `span` carries the
                    tooltip because a disabled button does not receive the
-                   pointer events a native tooltip needs. -->
-              <span
-                v-if="key.revokedAt"
-                class="flex h-10 w-10 shrink-0 items-center justify-center text-muted-foreground/30"
-                :title="t('openlineageSettings.alreadyRevoked')"
-              >
-                <Ban class="h-4 w-4" />
-              </span>
-              <Button
-                v-else
-                variant="ghost"
-                size="icon"
-                class="shrink-0"
-                :title="t('openlineageSettings.revokeAPIKey')"
-                @click="confirmRevokeKey(key)"
-              >
-                <Ban class="h-4 w-4 text-muted-foreground hover:text-destructive" />
-              </Button>
+                   pointer events a native tooltip needs. A viewer without the
+                   delete permission gets no action slot at all. -->
+              <template v-if="canDeleteKey">
+                <span
+                  v-if="key.revokedAt"
+                  class="flex h-10 w-10 shrink-0 items-center justify-center text-muted-foreground/30"
+                  :title="t('openlineageSettings.alreadyRevoked')"
+                >
+                  <Ban class="h-4 w-4" />
+                </span>
+                <Button
+                  v-else
+                  variant="ghost"
+                  size="icon"
+                  class="shrink-0"
+                  :title="t('openlineageSettings.revokeAPIKey')"
+                  :aria-label="t('openlineageSettings.revokeAPIKey')"
+                  @click="confirmRevokeKey(key)"
+                >
+                  <Ban class="h-4 w-4 text-muted-foreground hover:text-destructive" />
+                </Button>
+              </template>
             </li>
           </ul>
         </PageState>
@@ -322,12 +443,18 @@
 
     <!-- Create/Edit Mapping Modal -->
     <Dialog v-model:open="showMappingModal">
-      <DialogContent class="max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{{ editingMapping ? t("openlineageSettings.editMapping") : t("openlineageSettings.addMapping") }}</DialogTitle>
-        </DialogHeader>
-
-        <form @submit.prevent="handleSaveMapping">
+      <FormDialog
+        :title="
+          editingMapping
+            ? t('openlineageSettings.editMapping')
+            : t('openlineageSettings.addMapping')
+        "
+        :description="t('openlineageSettings.namespaceMappingsDescription')"
+      >
+        <form
+          id="mapping-form"
+          @submit.prevent="handleSaveMapping"
+        >
           <div class="space-y-4">
             <!-- `update:model-value`, not `blur`: the message appears once the
                  field has been changed, and a listener on the wrapper component
@@ -401,65 +528,46 @@
             />
           </div>
         </form>
-        <DialogFooter>
+        <template #footer>
           <Button
             variant="outline"
+            type="button"
             @click="showMappingModal = false"
           >
             {{ t("common.cancel") }}
           </Button>
           <Button
+            type="submit"
+            form="mapping-form"
             :disabled="isSavingMapping || !canSaveMapping"
-            @click="handleSaveMapping"
           >
             {{ t("common.save") }}
           </Button>
-        </DialogFooter>
-      </DialogContent>
+        </template>
+      </FormDialog>
     </Dialog>
 
     <!-- Delete Mapping Confirmation -->
-    <Dialog v-model:open="showDeleteMappingModal">
-      <DialogContent class="max-w-sm">
-        <DialogHeader>
-          <DialogTitle>{{ t("openlineageSettings.deleteMapping") }}</DialogTitle>
-        </DialogHeader>
-
-        <div class="text-center">
-          <div class="w-12 h-12 mx-auto mb-4 rounded-full bg-destructive/10 flex items-center justify-center">
-            <Trash2 class="h-6 w-6 text-destructive" />
-          </div>
-          <p>{{ t("openlineageSettings.deleteMappingConfirm") }}</p>
-          <p class="text-sm text-muted-foreground mt-2 font-mono break-all">
-            {{ mappingToDelete?.namespace }}
-          </p>
-        </div>
-        <DialogFooter>
-          <Button
-            variant="outline"
-            @click="showDeleteMappingModal = false"
-          >
-            {{ t("common.cancel") }}
-          </Button>
-          <Button
-            variant="destructive"
-            :disabled="isDeletingMapping"
-            @click="handleDeleteMapping"
-          >
-            {{ t("common.delete") }}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDeleteDialog
+      v-model="showDeleteMappingModal"
+      :title="t('openlineageSettings.deleteMapping')"
+      :message="t('openlineageSettings.deleteMappingConfirm')"
+      :item-name="mappingToDelete?.namespace || ''"
+      :loading="isDeletingMapping"
+      :confirm-label="t('common.delete')"
+      @confirm="handleDeleteMapping"
+    />
 
     <!-- Create API Key Modal -->
     <Dialog v-model:open="showCreateKeyModal">
-      <DialogContent class="max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{{ t("openlineageSettings.createAPIKey") }}</DialogTitle>
-        </DialogHeader>
-
-        <form @submit.prevent="handleCreateKey">
+      <FormDialog
+        :title="t('openlineageSettings.createAPIKey')"
+        :description="t('openlineageSettings.apiKeysDescription')"
+      >
+        <form
+          id="api-key-form"
+          @submit.prevent="handleCreateKey"
+        >
           <div class="space-y-4">
             <FormField
               v-model="keyForm.description"
@@ -477,92 +585,85 @@
             />
           </div>
         </form>
-        <DialogFooter>
+        <template #footer>
           <Button
             variant="outline"
+            type="button"
             @click="showCreateKeyModal = false"
           >
             {{ t("common.cancel") }}
           </Button>
           <Button
+            type="submit"
+            form="api-key-form"
             :disabled="isCreatingKey || !keyForm.description.trim()"
-            @click="handleCreateKey"
           >
-            {{ t("common.confirm") }}
+            {{ t("common.create") }}
           </Button>
-        </DialogFooter>
-      </DialogContent>
+        </template>
+      </FormDialog>
     </Dialog>
 
     <!-- Show Created Key Modal -->
     <Dialog v-model:open="showKeyResultModal">
       <DialogContent class="max-w-lg">
         <DialogHeader>
-          <DialogTitle>{{ t("openlineageSettings.apiKeyLabel") }}</DialogTitle>
+          <DialogTitle>{{ t("openlineageSettings.apiKeyResultTitle") }}</DialogTitle>
         </DialogHeader>
 
         <div class="space-y-4">
-          <div class="rounded-md border border-warning/30 bg-warning-subtle p-4">
-            <p class="text-sm text-warning">
-              {{ t("openlineageSettings.apiKeyCreated") }}
-            </p>
-          </div>
-          <div class="flex items-center gap-2">
-            <code class="flex-1 min-w-0 rounded-md bg-muted p-3 text-sm font-mono break-all select-all">
-              {{ createdKeyValue }}
-            </code>
-            <Button
-              variant="outline"
-              size="sm"
-              class="shrink-0"
-              @click="copyKey"
-            >
-              <Copy class="h-4 w-4 mr-1" />
-              {{ copied ? t("common.copied") : t("common.copy") }}
-            </Button>
+          <DialogDescription
+            class="rounded-md border border-warning/30 bg-warning-subtle p-4 text-sm text-warning"
+          >
+            {{ t("openlineageSettings.apiKeyCreated") }}
+          </DialogDescription>
+          <div class="space-y-2">
+            <Label>{{ t("openlineageSettings.apiKeyLabel") }}</Label>
+            <div class="flex items-center gap-2">
+              <code class="flex-1 min-w-0 rounded-md bg-muted p-3 text-sm font-mono break-all select-all">
+                {{ createdKeyValue }}
+              </code>
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                class="shrink-0"
+                @click="copyKey"
+              >
+                <Check
+                  v-if="copied"
+                  class="h-4 w-4 mr-1 text-success"
+                />
+                <Copy
+                  v-else
+                  class="h-4 w-4 mr-1"
+                />
+                {{ copied ? t("common.copied") : t("common.copy") }}
+              </Button>
+            </div>
           </div>
         </div>
         <DialogFooter>
-          <Button @click="showKeyResultModal = false">
-            {{ t("common.confirm") }}
+          <Button
+            type="button"
+            @click="showKeyResultModal = false"
+          >
+            {{ t("common.close") }}
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
 
     <!-- Revoke Key Confirmation -->
-    <Dialog v-model:open="showRevokeKeyModal">
-      <DialogContent class="max-w-sm">
-        <DialogHeader>
-          <DialogTitle>{{ t("openlineageSettings.revokeAPIKey") }}</DialogTitle>
-        </DialogHeader>
-
-        <div class="text-center">
-          <div class="w-12 h-12 mx-auto mb-4 rounded-full bg-destructive/10 flex items-center justify-center">
-            <KeyRound class="h-6 w-6 text-destructive" />
-          </div>
-          <p>{{ t("openlineageSettings.revokeAPIKeyConfirm") }}</p>
-          <p class="text-sm text-muted-foreground mt-2 break-all">
-            {{ keyToRevoke?.description }}
-          </p>
-        </div>
-        <DialogFooter>
-          <Button
-            variant="outline"
-            @click="showRevokeKeyModal = false"
-          >
-            {{ t("common.cancel") }}
-          </Button>
-          <Button
-            variant="destructive"
-            :disabled="isRevokingKey"
-            @click="handleRevokeKey"
-          >
-            {{ t("openlineageSettings.revokeAPIKey") }}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDeleteDialog
+      v-model="showRevokeKeyModal"
+      :title="t('openlineageSettings.revokeAPIKey')"
+      :message="t('openlineageSettings.revokeAPIKeyConfirm')"
+      :item-name="keyToRevoke?.description || ''"
+      :loading="isRevokingKey"
+      :confirm-label="t('openlineageSettings.revokeAPIKey')"
+      @confirm="handleRevokeKey"
+    />
   </div>
 </template>
 
@@ -590,7 +691,9 @@ import {
   updateNamespaceMapping,
 } from "@/api/openlineage";
 import { getWorkspaceProfileSetting } from "@/api/setting";
+import ConfirmDeleteDialog from "@/components/common/ConfirmDeleteDialog.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
+import FormDialog from "@/components/common/FormDialog.vue";
 import PageState from "@/components/common/PageState.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import { Badge } from "@/components/ui/badge";
@@ -605,6 +708,7 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -628,6 +732,7 @@ import {
 } from "@/components/ui/table";
 import { useErrorHandler } from "@/composables/useErrorHandler";
 import { useOneShot } from "@/composables/useTimers";
+import { useAuthStore } from "@/store/modules/auth";
 import { useInstanceStore } from "@/store/modules/instance";
 import type {
   APIKey,
@@ -636,12 +741,51 @@ import type {
 import { formatDateTime } from "@/utils/datetime";
 
 const { t, locale } = useI18n();
-const { handleError, showSuccess } = useErrorHandler();
+const { formatError, handleError, showSuccess } = useErrorHandler();
+const authStore = useAuthStore();
 const instanceStore = useInstanceStore();
+
+// The page is reachable with only a list permission, and each write is its own
+// OpenLineage permission. Never render an action the server will refuse.
+const canViewMappings = computed(() =>
+  authStore.hasPermission("metaxisdata.openlineage.namespaceMappings.list")
+);
+const canCreateMapping = computed(() =>
+  authStore.hasPermission("metaxisdata.openlineage.namespaceMappings.create")
+);
+const canUpdateMapping = computed(() =>
+  authStore.hasPermission("metaxisdata.openlineage.namespaceMappings.update")
+);
+const canDeleteMapping = computed(() =>
+  authStore.hasPermission("metaxisdata.openlineage.namespaceMappings.delete")
+);
+const canViewKeys = computed(() =>
+  authStore.hasPermission("metaxisdata.openlineage.apiKeys.list")
+);
+const canCreateKey = computed(() =>
+  authStore.hasPermission("metaxisdata.openlineage.apiKeys.create")
+);
+const canDeleteKey = computed(() =>
+  authStore.hasPermission("metaxisdata.openlineage.apiKeys.delete")
+);
+const canWriteAny = computed(
+  () =>
+    canCreateMapping.value ||
+    canUpdateMapping.value ||
+    canDeleteMapping.value ||
+    canCreateKey.value ||
+    canDeleteKey.value
+);
+const showReadOnly = computed(
+  () => (canViewMappings.value || canViewKeys.value) && !canWriteAny.value
+);
+const noAccess = computed(() => !canViewMappings.value && !canViewKeys.value);
 
 // State
 const isLoadingMappings = ref(false);
 const isLoadingKeys = ref(false);
+const mappingsError = ref<string | null>(null);
+const keysError = ref<string | null>(null);
 const isSavingMapping = ref(false);
 const isDeletingMapping = ref(false);
 const isCreatingKey = ref(false);
@@ -733,11 +877,17 @@ function compactMask(masked: string): string {
 // Fetch data
 async function fetchMappings() {
   isLoadingMappings.value = true;
+  mappingsError.value = null;
   try {
     const resp = await listNamespaceMappings();
     mappings.value = resp.mappings;
   } catch (e) {
-    handleError(e);
+    // A failed read is not "no mappings configured": keep the failure in the
+    // card with a retry instead of a transient toast over an empty state.
+    mappingsError.value = formatError(
+      e,
+      "openlineageSettings.mappingsLoadError"
+    );
   } finally {
     isLoadingMappings.value = false;
   }
@@ -745,11 +895,12 @@ async function fetchMappings() {
 
 async function fetchAPIKeys() {
   isLoadingKeys.value = true;
+  keysError.value = null;
   try {
     const resp = await listAPIKeys();
     apiKeys.value = resp.apiKeys;
   } catch (e) {
-    handleError(e);
+    keysError.value = formatError(e, "openlineageSettings.apiKeysLoadError");
   } finally {
     isLoadingKeys.value = false;
   }
@@ -809,6 +960,7 @@ async function handleSaveMapping() {
   mappingNamespaceTouched.value = true;
   mappingInstanceTouched.value = true;
   if (!canSaveMapping.value) return;
+  const editing = editingMapping.value !== null;
   isSavingMapping.value = true;
   try {
     const mapping = {
@@ -822,6 +974,13 @@ async function handleSaveMapping() {
       await createNamespaceMapping(mapping);
     }
     showMappingModal.value = false;
+    // Two static calls: the i18n checker traces keys passed literally to a
+    // toast, not a ternary that selects between two of them.
+    if (editing) {
+      showSuccess("openlineageSettings.mappingUpdated");
+    } else {
+      showSuccess("openlineageSettings.mappingCreated");
+    }
     await fetchMappings();
   } catch (e) {
     handleError(e);
@@ -836,6 +995,7 @@ async function handleDeleteMapping() {
   try {
     await deleteNamespaceMapping(mappingToDelete.value.name);
     showDeleteMappingModal.value = false;
+    showSuccess("openlineageSettings.mappingDeleted");
     await fetchMappings();
   } catch (e) {
     handleError(e);
@@ -881,7 +1041,7 @@ async function handleRevokeKey() {
   try {
     await revokeAPIKey(keyToRevoke.value.name);
     showRevokeKeyModal.value = false;
-    showSuccess(t("openlineageSettings.revokeAPIKey"));
+    showSuccess("openlineageSettings.revokeAPIKeySuccess");
     await fetchAPIKeys();
   } catch (e) {
     handleError(e);
@@ -903,21 +1063,35 @@ const resetCopiedSnippet = useOneShot(() => {
 }, 2000);
 
 async function copyKey() {
-  await navigator.clipboard.writeText(createdKeyValue.value);
-  copied.value = true;
-  resetCopiedKey.start();
+  try {
+    await navigator.clipboard.writeText(createdKeyValue.value);
+    copied.value = true;
+    resetCopiedKey.start();
+  } catch (e) {
+    // The clipboard is a browser permission, not a server call: say so instead
+    // of leaving an unhandled rejection with no visible feedback.
+    handleError(e, "common.copyFailed");
+  }
 }
 
 async function copySnippet(text: string, id: string) {
-  await navigator.clipboard.writeText(text);
-  copiedSnippet.value = id;
-  copiedSnippetID = id;
-  resetCopiedSnippet.start();
+  try {
+    await navigator.clipboard.writeText(text);
+    copiedSnippet.value = id;
+    copiedSnippetID = id;
+    resetCopiedSnippet.start();
+  } catch (e) {
+    handleError(e, "common.copyFailed");
+  }
 }
 
 onMounted(() => {
-  fetchMappings();
-  fetchAPIKeys();
+  if (canViewMappings.value) {
+    fetchMappings();
+  }
+  if (canViewKeys.value) {
+    fetchAPIKeys();
+  }
   fetchInstances();
   fetchExternalUrl();
 });

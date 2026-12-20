@@ -876,7 +876,7 @@ async function handleUpdateInstance() {
     }
 
     showEditModal.value = false;
-    showSuccess(t("instanceDetail.updateSuccess"));
+    showSuccess("instanceDetail.updateSuccess");
     await fetchInstance();
   } catch (e) {
     handleError(e, "instanceDetail.updateError");
@@ -1016,7 +1016,7 @@ async function handleTestConnection() {
         { validateOnly: true }
       );
     }
-    showSuccess(t("instanceManagement.testConnectionSuccess"));
+    showSuccess("instanceManagement.testConnectionSuccess");
   } catch (e) {
     handleError(e, "instanceManagement.testConnectionError");
   } finally {

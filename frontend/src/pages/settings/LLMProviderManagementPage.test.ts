@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
 import { i18n } from "@/locales";
 import {
   LLMProviderType,
@@ -60,9 +61,15 @@ function listProfilesResponse(profiles = [PROFILE]) {
 async function mountPage() {
   const pinia = createPinia();
   setActivePinia(pinia);
+  // The unsaved-changes guard registers a router guard, so the page needs a
+  // router even though these cases never navigate.
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: "/", component: { template: "<div />" } }],
+  });
   const wrapper = mount(LLMProviderManagementPage, {
     attachTo: document.body,
-    global: { plugins: [i18n, pinia] },
+    global: { plugins: [i18n, pinia, router] },
   });
   await flushPromises();
   return wrapper;
@@ -276,12 +283,168 @@ describe("LLMProviderManagementPage model capacities", () => {
     await flushPromises();
     expect(modelNameInputs(wrapper)).toHaveLength(1);
 
+    // Removing the only added row returns the draft to its saved state, so
+    // Save waits for another edit instead of writing a no-op.
+    expect(
+      (saveButton(wrapper)?.element as HTMLButtonElement | undefined)?.disabled
+    ).toBe(true);
+    await wrapper.find('input[type="password"]').setValue("sk-new");
+    await flushPromises();
+
     await saveButton(wrapper)?.trigger("click");
     await flushPromises();
     const [profile] = mocks.updateProfile.mock.calls[0] as [
       { models: unknown[] },
     ];
     expect(profile.models).toHaveLength(1);
+  });
+
+  it("disables Save until the profile is edited and keeps it selected after saving", async () => {
+    const wrapper = await mountPage();
+    await openProfile(wrapper);
+
+    const save = () =>
+      saveButton(wrapper)?.element as HTMLButtonElement | undefined;
+    expect(save()?.disabled).toBe(true);
+    await saveButton(wrapper)?.trigger("click");
+    await flushPromises();
+    expect(mocks.updateProfile).not.toHaveBeenCalled();
+
+    const titleInput = wrapper
+      .findAll("input")
+      .find((input) => input.element.value === "Primary");
+    await titleInput?.setValue("Primary renamed");
+    await flushPromises();
+    expect(save()?.disabled).toBe(false);
+
+    await saveButton(wrapper)?.trigger("click");
+    await flushPromises();
+    expect(mocks.updateProfile).toHaveBeenCalledTimes(1);
+    // The saved profile stays in the editor instead of falling back to the
+    // "select a profile" hint.
+    expect(wrapper.text()).toContain(label("llmProvider.editProfile"));
+    expect(save()?.disabled).toBe(true);
+  });
+
+  it("asks before discarding unsaved edits on Cancel", async () => {
+    const wrapper = await mountPage();
+    await openProfile(wrapper);
+    const titleInput = wrapper
+      .findAll("input")
+      .find((input) => input.element.value === "Primary");
+    await titleInput?.setValue("Changed");
+    await flushPromises();
+
+    const cancel = wrapper
+      .findAll("button")
+      .find(
+        (button) => button.text().trim() === i18n.global.t("common.cancel")
+      );
+    await cancel?.trigger("click");
+    await flushPromises();
+    expect(document.body.textContent).toContain(
+      i18n.global.t("common.unsaved.title")
+    );
+
+    // Keep editing keeps the draft and the profile in view.
+    const keep = Array.from(document.querySelectorAll("button")).find(
+      (button) =>
+        button.textContent?.trim() === i18n.global.t("common.unsaved.stay")
+    );
+    keep?.click();
+    await flushPromises();
+    expect(wrapper.text()).toContain(label("llmProvider.editProfile"));
+    expect(
+      wrapper
+        .findAll("input")
+        .find((input) => input.element.value === "Changed")
+    ).toBeTruthy();
+
+    // Discarding leaves the editor.
+    await cancel?.trigger("click");
+    await flushPromises();
+    const leave = Array.from(document.querySelectorAll("button")).find(
+      (button) =>
+        button.textContent?.trim() === i18n.global.t("common.unsaved.leave")
+    );
+    leave?.click();
+    await flushPromises();
+    expect(wrapper.text()).toContain(label("llmProvider.selectHint"));
+  });
+
+  it("refuses to save a profile with no models", async () => {
+    mocks.listProfiles.mockResolvedValue(listProfilesResponse([]));
+    const wrapper = await mountPage();
+    const addProfile = wrapper
+      .findAll("button")
+      .find((button) =>
+        button.text().includes(i18n.global.t("llmProvider.addProfile"))
+      );
+    await addProfile?.trigger("click");
+    await flushPromises();
+
+    expect(
+      (saveButton(wrapper)?.element as HTMLButtonElement | undefined)?.disabled
+    ).toBe(true);
+    expect(wrapper.text()).toContain(label("llmProvider.modelRequired"));
+    await saveButton(wrapper)?.trigger("click");
+    await flushPromises();
+    expect(mocks.createProfile).not.toHaveBeenCalled();
+  });
+
+  it("asks for confirmation before deleting a profile", async () => {
+    mocks.deleteProfile.mockResolvedValue({});
+    const wrapper = await mountPage();
+    await openProfile(wrapper);
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text().trim() === i18n.global.t("common.delete"))
+      ?.trigger("click");
+    await flushPromises();
+    expect(mocks.deleteProfile).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(
+      label("llmProvider.deleteTitle")
+    );
+    expect(document.body.textContent).toContain(
+      label("llmProvider.deleteDescription")
+    );
+
+    const confirm = Array.from(
+      document.querySelectorAll('[role="dialog"] button')
+    ).find(
+      (button) => button.textContent?.trim() === i18n.global.t("common.delete")
+    ) as HTMLButtonElement | undefined;
+    confirm?.click();
+    await flushPromises();
+    expect(mocks.deleteProfile).toHaveBeenCalledWith(PROFILE.name);
+  });
+
+  it("associates visible labels with their form controls", async () => {
+    const wrapper = await mountPage();
+    await openProfile(wrapper);
+    const labelFor = (text: string) => {
+      const element = wrapper
+        .findAll("label")
+        .find((candidate) => candidate.text().trim() === text);
+      return element?.attributes("for") ?? null;
+    };
+
+    const titleId = labelFor("Title (optional)");
+    expect(titleId).toBeTruthy();
+    expect(document.getElementById(titleId ?? "")?.tagName).toBe("INPUT");
+
+    const apiKeyId = labelFor("API key");
+    expect(apiKeyId).toBeTruthy();
+    expect(document.getElementById(apiKeyId ?? "")?.getAttribute("type")).toBe(
+      "password"
+    );
+
+    const providerId = labelFor("Provider type");
+    expect(providerId).toBeTruthy();
+    expect(
+      document.getElementById(providerId ?? "")?.getAttribute("role")
+    ).toBe("combobox");
   });
 
   it("requires a model name before saving", async () => {

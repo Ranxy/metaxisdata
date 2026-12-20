@@ -33,6 +33,7 @@
 
       <div
         v-if="$slots.actions"
+        data-save-anchor
         class="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:shrink-0"
       >
         <slot name="actions" />

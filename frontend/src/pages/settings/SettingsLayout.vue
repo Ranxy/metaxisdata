@@ -15,7 +15,7 @@
          against the scroll container's content edge, which is exactly where the
          rail already sits — a positive offset would push it below the title. -->
     <SettingsNav
-      class="md:sticky md:top-0 md:w-52 md:shrink-0 md:self-start"
+      class="md:sticky md:top-0 md:w-56 md:shrink-0 md:self-start"
     />
     <div
       :class="[

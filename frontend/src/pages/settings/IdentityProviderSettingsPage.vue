@@ -66,28 +66,52 @@
                     variant="ghost"
                     size="icon"
                     :title="t('identityProviderSettings.testConnection')"
+                    :aria-label="
+                      t('identityProviderSettings.testConnectionAria', {
+                        title: identityProvider.title,
+                      })
+                    "
                     :disabled="isStartingSSO"
                     @click="testConnection(identityProvider)"
                   >
-                    <PlugZap class="h-4 w-4 text-muted-foreground" />
+                    <PlugZap
+                      class="h-4 w-4 text-muted-foreground"
+                      aria-hidden="true"
+                    />
                   </Button>
                   <Button
                     v-if="canUpdate"
                     variant="ghost"
                     size="icon"
                     :title="t('common.edit')"
+                    :aria-label="
+                      t('identityProviderSettings.editProviderAria', {
+                        title: identityProvider.title,
+                      })
+                    "
                     @click="startEdit(identityProvider)"
                   >
-                    <Pencil class="h-4 w-4 text-muted-foreground" />
+                    <Pencil
+                      class="h-4 w-4 text-muted-foreground"
+                      aria-hidden="true"
+                    />
                   </Button>
                   <Button
                     v-if="canDelete"
                     variant="ghost"
                     size="icon"
                     :title="t('common.delete')"
+                    :aria-label="
+                      t('identityProviderSettings.deleteProviderAria', {
+                        title: identityProvider.title,
+                      })
+                    "
                     @click="deleteTarget = identityProvider"
                   >
-                    <Trash2 class="h-4 w-4 text-muted-foreground hover:text-destructive" />
+                    <Trash2
+                      class="h-4 w-4 text-muted-foreground hover:text-destructive"
+                      aria-hidden="true"
+                    />
                   </Button>
                 </TableCell>
               </TableRow>
@@ -151,9 +175,20 @@
                       variant="ghost"
                       size="icon"
                       :title="t('identityProviderSettings.unbind')"
+                      :aria-label="
+                        t('identityProviderSettings.unbindAria', {
+                          account:
+                            binding.userEmail ||
+                            binding.userTitle ||
+                            binding.user,
+                        })
+                      "
                       @click="unbindTarget = binding"
                     >
-                      <Unlink class="h-4 w-4 text-muted-foreground hover:text-destructive" />
+                      <Unlink
+                        class="h-4 w-4 text-muted-foreground hover:text-destructive"
+                        aria-hidden="true"
+                      />
                     </Button>
                   </TableCell>
                 </TableRow>
@@ -166,31 +201,42 @@
 
     <!-- Create / edit -->
     <Dialog v-model:open="showForm">
-      <DialogContent class="max-h-[85vh] max-w-2xl overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>
-            {{ editing ? t("identityProviderSettings.editTitle") : t("identityProviderSettings.createTitle") }}
-          </DialogTitle>
-        </DialogHeader>
-
+      <FormDialog
+        :title="
+          editing
+            ? t('identityProviderSettings.editTitle')
+            : t('identityProviderSettings.createTitle')
+        "
+        :description="
+          editing
+            ? t('identityProviderSettings.editDescription')
+            : t('identityProviderSettings.createDescription')
+        "
+        content-class="sm:max-w-2xl"
+      >
         <div class="space-y-4">
           <FormField
+            id="idp-title"
             v-model="form.title"
             :label="t('identityProviderSettings.fieldTitle')"
             :placeholder="t('identityProviderSettings.fieldTitlePlaceholder')"
+            :error="errors.title"
             required
           />
 
           <FormField
             v-if="!editing"
+            id="idp-id"
             v-model="form.id"
             :label="t('identityProviderSettings.fieldId')"
             :placeholder="t('identityProviderSettings.fieldIdPlaceholder')"
             :hint="t('identityProviderSettings.fieldIdHint')"
+            :error="errors.id"
             required
           />
 
           <FormField
+            id="idp-domain"
             v-model="form.domain"
             :label="t('identityProviderSettings.fieldDomain')"
             :placeholder="t('identityProviderSettings.fieldDomainPlaceholder')"
@@ -199,12 +245,15 @@
 
           <div class="grid gap-4 sm:grid-cols-2">
             <FormField
+              id="idp-client-id"
               v-model="form.clientId"
               :label="t('identityProviderSettings.fieldClientId')"
               :placeholder="t('identityProviderSettings.fieldClientIdPlaceholder')"
+              :error="errors.clientId"
               required
             />
             <FormField
+              id="idp-client-secret"
               v-model="form.clientSecret"
               type="password"
               :label="t('identityProviderSettings.fieldClientSecret')"
@@ -213,29 +262,37 @@
                   ? t('identityProviderSettings.fieldClientSecretKept')
                   : t('identityProviderSettings.fieldClientSecretPlaceholder')
               "
-              required
+              :error="errors.clientSecret"
+              :required="!editing"
             />
           </div>
 
           <FormField
+            id="idp-auth-url"
             v-model="form.authUrl"
             :label="t('identityProviderSettings.fieldAuthUrl')"
             :placeholder="t('identityProviderSettings.fieldAuthUrlPlaceholder')"
+            :error="errors.authUrl"
             required
           />
           <FormField
+            id="idp-token-url"
             v-model="form.tokenUrl"
             :label="t('identityProviderSettings.fieldTokenUrl')"
             :placeholder="t('identityProviderSettings.fieldTokenUrlPlaceholder')"
+            :error="errors.tokenUrl"
             required
           />
           <FormField
+            id="idp-userinfo-url"
             v-model="form.userInfoUrl"
             :label="t('identityProviderSettings.fieldUserInfoUrl')"
             :placeholder="t('identityProviderSettings.fieldUserInfoUrlPlaceholder')"
+            :error="errors.userInfoUrl"
             required
           />
           <FormField
+            id="idp-scopes"
             v-model="form.scopes"
             :label="t('identityProviderSettings.fieldScopes')"
             :placeholder="t('identityProviderSettings.fieldScopesPlaceholder')"
@@ -251,24 +308,29 @@
 
           <div class="grid gap-4 sm:grid-cols-2">
             <FormField
+              id="idp-identifier"
               v-model="form.identifier"
               :label="t('identityProviderSettings.fieldIdentifier')"
               :placeholder="t('identityProviderSettings.fieldIdentifierPlaceholder')"
               :hint="t('identityProviderSettings.fieldIdentifierHint')"
+              :error="errors.identifier"
               required
             />
             <FormField
+              id="idp-display-name"
               v-model="form.displayName"
               :label="t('identityProviderSettings.fieldDisplayName')"
               :placeholder="t('identityProviderSettings.fieldDisplayNamePlaceholder')"
             />
             <FormField
+              id="idp-subject"
               v-model="form.subject"
               :label="t('identityProviderSettings.fieldSubject')"
               :placeholder="t('identityProviderSettings.fieldSubjectPlaceholder')"
               :hint="t('identityProviderSettings.fieldSubjectHint')"
             />
             <FormField
+              id="idp-groups"
               v-model="form.groups"
               :label="t('identityProviderSettings.fieldGroups')"
               :placeholder="t('identityProviderSettings.fieldGroupsPlaceholder')"
@@ -319,7 +381,7 @@
           </div>
         </div>
 
-        <DialogFooter>
+        <template #footer>
           <Button
             variant="outline"
             @click="showForm = false"
@@ -334,10 +396,10 @@
               v-if="isSaving"
               class="mr-2 h-4 w-4 animate-spin"
             />
-            {{ t("common.apply") }}
+            {{ t("common.save") }}
           </Button>
-        </DialogFooter>
-      </DialogContent>
+        </template>
+      </FormDialog>
     </Dialog>
 
     <ConfirmDeleteDialog
@@ -372,7 +434,7 @@ import {
   Trash2,
   Unlink,
 } from "lucide-vue-next";
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import {
   createIdentityProvider,
@@ -385,18 +447,13 @@ import {
 } from "@/api/identity-provider";
 import ConfirmDeleteDialog from "@/components/common/ConfirmDeleteDialog.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
+import FormDialog from "@/components/common/FormDialog.vue";
 import PageState from "@/components/common/PageState.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog } from "@/components/ui/dialog";
 import { FormField } from "@/components/ui/form-field";
 import { Label } from "@/components/ui/label";
 import {
@@ -500,6 +557,7 @@ const showForm = ref(false);
 const editing = ref<IdentityProvider | null>(null);
 const form = ref<ProviderForm>(emptyForm());
 const isSaving = ref(false);
+const errors = ref<FieldErrors>({});
 // Set once the operator types an id, so editing the title stops rewriting it.
 // A title with no ASCII letters slugifies to nothing, and the id is immutable
 // after create: it has to be a deliberate choice, not an accident of the title.
@@ -537,9 +595,34 @@ watch(
   }
 );
 
+// Clear a field's error as soon as the operator fixes it, without waiting for
+// another Save click.
+watch(
+  form,
+  (value) => {
+    if (Object.keys(errors.value).length === 0) {
+      return;
+    }
+    const next = { ...errors.value };
+    if (next.title && value.title.trim()) delete next.title;
+    if (next.id && ID_PATTERN.test(value.id)) delete next.id;
+    if (next.clientId && value.clientId.trim()) delete next.clientId;
+    if (next.clientSecret && (value.clientSecret || editing.value)) {
+      delete next.clientSecret;
+    }
+    if (next.authUrl && value.authUrl.trim()) delete next.authUrl;
+    if (next.tokenUrl && value.tokenUrl.trim()) delete next.tokenUrl;
+    if (next.userInfoUrl && value.userInfoUrl.trim()) delete next.userInfoUrl;
+    if (next.identifier && value.identifier.trim()) delete next.identifier;
+    errors.value = next;
+  },
+  { deep: true }
+);
+
 function startCreate() {
   editing.value = null;
   form.value = emptyForm();
+  errors.value = {};
   idTouched = false;
   showForm.value = true;
 }
@@ -547,6 +630,7 @@ function startCreate() {
 function startEdit(identityProvider: IdentityProvider) {
   const config = identityProvider.config?.config?.value;
   editing.value = identityProvider;
+  errors.value = {};
   idTouched = true;
   form.value = {
     id: identityProviderId(identityProvider.name),
@@ -573,35 +657,67 @@ function startEdit(identityProvider: IdentityProvider) {
   showForm.value = true;
 }
 
-function validate(): string | null {
+type RequiredField =
+  | "title"
+  | "id"
+  | "clientId"
+  | "clientSecret"
+  | "authUrl"
+  | "tokenUrl"
+  | "userInfoUrl"
+  | "identifier";
+type FieldErrors = Partial<Record<RequiredField, string>>;
+
+const FIELD_IDS: Record<RequiredField, string> = {
+  title: "idp-title",
+  id: "idp-id",
+  clientId: "idp-client-id",
+  clientSecret: "idp-client-secret",
+  authUrl: "idp-auth-url",
+  tokenUrl: "idp-token-url",
+  userInfoUrl: "idp-userinfo-url",
+  identifier: "idp-identifier",
+};
+const FIELD_ORDER: RequiredField[] = [
+  "title",
+  "id",
+  "clientId",
+  "clientSecret",
+  "authUrl",
+  "tokenUrl",
+  "userInfoUrl",
+  "identifier",
+];
+
+function validate(): FieldErrors {
   const value = form.value;
-  if (!value.title.trim()) {
-    return t("identityProviderSettings.invalidTitle");
-  }
+  const next: FieldErrors = {};
+  if (!value.title.trim())
+    next.title = t("identityProviderSettings.invalidTitle");
   if (!editing.value && !ID_PATTERN.test(value.id)) {
-    return t("identityProviderSettings.invalidId");
+    next.id = t("identityProviderSettings.invalidId");
   }
   if (!value.clientId.trim()) {
-    return t("identityProviderSettings.invalidClientId");
+    next.clientId = t("identityProviderSettings.invalidClientId");
   }
   if (!value.clientSecret && !editing.value) {
-    return t("identityProviderSettings.invalidClientSecret");
+    next.clientSecret = t("identityProviderSettings.invalidClientSecret");
   }
   // Each URL is named on its own so the message points at the field that is
   // empty; a table would need a dynamic key the i18n checker cannot follow.
   if (!value.authUrl.trim()) {
-    return t("identityProviderSettings.invalidAuthUrl");
+    next.authUrl = t("identityProviderSettings.invalidAuthUrl");
   }
   if (!value.tokenUrl.trim()) {
-    return t("identityProviderSettings.invalidTokenUrl");
+    next.tokenUrl = t("identityProviderSettings.invalidTokenUrl");
   }
   if (!value.userInfoUrl.trim()) {
-    return t("identityProviderSettings.invalidUserInfoUrl");
+    next.userInfoUrl = t("identityProviderSettings.invalidUserInfoUrl");
   }
   if (!value.identifier.trim()) {
-    return t("identityProviderSettings.invalidIdentifier");
+    next.identifier = t("identityProviderSettings.invalidIdentifier");
   }
-  return null;
+  return next;
 }
 
 function buildConfig() {
@@ -636,8 +752,13 @@ function buildConfig() {
 
 async function save() {
   const invalid = validate();
-  if (invalid) {
-    notify.error(invalid);
+  errors.value = invalid;
+  const firstInvalid = FIELD_ORDER.find((field) => invalid[field]);
+  if (firstInvalid) {
+    await nextTick();
+    const input = document.getElementById(FIELD_IDS[firstInvalid]);
+    input?.focus({ preventScroll: true });
+    input?.scrollIntoView?.({ block: "center" });
     return;
   }
   isSaving.value = true;

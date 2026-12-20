@@ -24,15 +24,20 @@
           v-if="groups.length === 0"
           :icon="Users"
           :title="t('iam.groups.noGroups')"
+          :description="t('iam.groups.emptyDescription')"
         />
         <Table v-else>
           <TableHeader>
             <TableRow>
-              <TableHead>{{ t("iam.groups.titleLabel") }}</TableHead>
-              <TableHead>{{ t("iam.groups.nameLabel") }}</TableHead>
+              <TableHead class="min-w-[180px]">
+                {{ t("iam.groups.titleLabel") }}
+              </TableHead>
+              <TableHead class="hidden md:table-cell">
+                {{ t("iam.groups.nameLabel") }}
+              </TableHead>
               <TableHead>{{ t("iam.groups.membersLabel") }}</TableHead>
-              <TableHead class="text-right">
-                {{ t("common.edit") }}
+              <TableHead :class="[stickyActionsHead, 'w-24 text-right']">
+                {{ t("common.actions") }}
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -41,7 +46,7 @@
               v-for="group in groups"
               :key="group.name"
             >
-              <TableCell>
+              <TableCell class="min-w-[180px]">
                 <div class="font-medium">{{ group.title || group.name }}</div>
                 <div
                   v-if="group.description"
@@ -50,7 +55,9 @@
                   {{ group.description }}
                 </div>
               </TableCell>
-              <TableCell class="font-mono text-sm">{{ group.name }}</TableCell>
+              <TableCell class="hidden font-mono text-sm md:table-cell">
+                {{ group.name }}
+              </TableCell>
               <TableCell>
                 <div class="flex flex-wrap gap-2">
                   <Badge
@@ -68,24 +75,34 @@
                   </span>
                 </div>
               </TableCell>
-              <TableCell class="text-right space-x-2">
+              <TableCell
+                :class="[stickyActionsCell, 'space-x-1 text-right whitespace-nowrap']"
+              >
                 <Button
                   v-if="canUpdate"
                   variant="ghost"
                   size="sm"
-                  :aria-label="t('common.edit')"
+                  :aria-label="t('iam.groups.edit')"
+                  :title="t('common.edit')"
                   @click="openEdit(group)"
                 >
-                  <Pencil class="h-4 w-4" />
+                  <Pencil
+                    class="h-4 w-4"
+                    aria-hidden="true"
+                  />
                 </Button>
                 <Button
                   v-if="canDelete"
                   variant="ghost"
                   size="sm"
                   :aria-label="t('common.delete')"
+                  :title="t('common.delete')"
                   @click="openDelete(group)"
                 >
-                  <Trash2 class="h-4 w-4 text-destructive" />
+                  <Trash2
+                    class="h-4 w-4 text-destructive"
+                    aria-hidden="true"
+                  />
                 </Button>
               </TableCell>
             </TableRow>
@@ -268,6 +285,13 @@ const isFormValid = computed(
   () => form.value.name.startsWith("groups/") && form.value.name.length > 7
 );
 
+// Below `md` the action slot pins to the right so Edit/Delete stay reachable
+// while the table scrolls sideways.
+const stickyActionsHead =
+  "sticky right-0 z-10 bg-muted/40 shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.12)] md:static md:shadow-none";
+const stickyActionsCell =
+  "sticky right-0 z-[1] bg-card shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.12)] md:static md:shadow-none";
+
 const userLabels = computed(() => {
   const map = new Map<string, string>();
   for (const user of users.value) {
@@ -343,10 +367,10 @@ async function handleSave() {
   try {
     if (editing.value) {
       await updateGroup(buildPayload(), ["title", "description", "members"]);
-      showSuccess(t("iam.groups.updated"));
+      showSuccess("iam.groups.updated");
     } else {
       await createGroup(buildPayload());
-      showSuccess(t("iam.groups.created"));
+      showSuccess("iam.groups.created");
     }
     showEditor.value = false;
     await loadGroups();
@@ -364,7 +388,7 @@ async function handleDelete() {
   isDeleting.value = true;
   try {
     await deleteGroup(deletingGroup.value.name);
-    showSuccess(t("iam.groups.deleted"));
+    showSuccess("iam.groups.deleted");
     showDeleteConfirm.value = false;
     await loadGroups();
   } catch (err) {

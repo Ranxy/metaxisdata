@@ -268,4 +268,70 @@ describe("GeneralSettingsPage", () => {
       i18n.global.t("generalSettings.explainProvidersEmpty")
     );
   });
+
+  it("enables Save only when the form has unsaved changes", async () => {
+    const wrapper = await mountPage();
+
+    expect(saveButton(wrapper)?.attributes("disabled")).toBeDefined();
+
+    await wrapper.find("#disallow-signup").trigger("click");
+    await flushPromises();
+
+    expect(saveButton(wrapper)?.attributes("disabled")).toBeUndefined();
+  });
+
+  it("requires a domain while the domain restriction is on", async () => {
+    const wrapper = await mountPage();
+    const domains = wrapper.find(
+      'input[placeholder="example.com, corp.example.com"]'
+    );
+
+    expect(domains.attributes("disabled")).toBeDefined();
+
+    await wrapper.find("#enforce-identity-domain").trigger("click");
+    await flushPromises();
+
+    expect(domains.attributes("disabled")).toBeUndefined();
+    expect(wrapper.text()).toContain(
+      i18n.global.t("generalSettings.domainsRequired")
+    );
+    expect(saveButton(wrapper)?.attributes("disabled")).toBeDefined();
+
+    await domains.setValue("example.com");
+    await flushPromises();
+
+    expect(wrapper.text()).not.toContain(
+      i18n.global.t("generalSettings.domainsRequired")
+    );
+    expect(saveButton(wrapper)?.attributes("disabled")).toBeUndefined();
+  });
+
+  it("blocks enabling MCP without an external URL and explains why", async () => {
+    mocks.getWorkspaceProfileSetting.mockResolvedValue(
+      create(WorkspaceProfileSettingSchema, {
+        externalUrl: "",
+        allowedLlmProviderModels: [],
+      })
+    );
+    const wrapper = await mountPage();
+    const externalUrl = wrapper.find(
+      'input[placeholder="https://metaxisdata.example.com"]'
+    );
+
+    await wrapper.find("#mcp-enabled").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain(
+      i18n.global.t("generalSettings.mcpRequiresExternalUrl")
+    );
+    expect(saveButton(wrapper)?.attributes("disabled")).toBeDefined();
+
+    await externalUrl.setValue("https://metaxis.example.com");
+    await flushPromises();
+
+    expect(wrapper.text()).not.toContain(
+      i18n.global.t("generalSettings.mcpRequiresExternalUrl")
+    );
+    expect(saveButton(wrapper)?.attributes("disabled")).toBeUndefined();
+  });
 });

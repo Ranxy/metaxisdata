@@ -19,7 +19,19 @@
       <PageState
         :loading="isLoading"
         :error="error"
+        :title="t('applicationManagement.fetchError')"
       >
+        <template #error>
+          <Button
+            variant="outline"
+            size="sm"
+            @click="resetPage"
+          >
+            <RefreshCcw class="mr-2 h-4 w-4" />
+            {{ t("common.retry") }}
+          </Button>
+        </template>
+
         <EmptyState
           v-if="applications.length === 0"
           :icon="AppWindow"
@@ -28,83 +40,159 @@
         />
 
         <div v-else>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{{ t("applicationManagement.application") }}</TableHead>
-                <TableHead>{{ t("applicationManagement.description") }}</TableHead>
-                <TableHead>{{ t("applicationManagement.state") }}</TableHead>
-                <TableHead>{{ t("applicationManagement.createdAt") }}</TableHead>
-                <TableHead class="w-64 text-right">
-                  {{ t("applicationManagement.actions") }}
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              <TableRow
-                v-for="application in applications"
-                :key="application.name"
-              >
-                <TableCell>
-                  <div class="font-medium">{{ application.displayName }}</div>
-                  <div class="text-xs text-muted-foreground">
+          <!-- Below md the row actions do not fit beside the columns, so each
+               application becomes a card with its actions in reach. -->
+          <div class="space-y-3 p-4 md:hidden">
+            <div
+              v-for="application in applications"
+              :key="application.name"
+              class="min-w-0 space-y-3 rounded-lg border p-4"
+            >
+              <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="truncate font-medium">{{ application.displayName }}</div>
+                  <div class="truncate text-xs text-muted-foreground">
                     {{ application.applicationId }}
                   </div>
-                </TableCell>
-                <TableCell class="text-sm text-muted-foreground">
-                  {{ application.description || "-" }}
-                </TableCell>
-                <TableCell>
-                  <!-- Enabled is a state, not the page's primary action: a
-                       solid black pill read as a second primary button. -->
-                  <Badge :variant="application.disabled ? 'secondary' : 'success'">
-                    {{
-                      application.disabled
-                        ? t("applicationManagement.stopped")
-                        : t("applicationManagement.active")
-                    }}
-                  </Badge>
-                </TableCell>
-                <TableCell class="text-sm">
-                  {{ formatDateTime(application.createdAt, locale, { seconds: false }) }}
-                </TableCell>
-                <TableCell class="text-right">
-                  <div class="flex justify-end gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      @click="openKeys(application)"
-                    >
-                      <KeyRound class="mr-2 h-4 w-4" />
-                      {{ t("applicationManagement.keys") }}
-                    </Button>
-                    <Button
-                      v-if="canUpdate"
-                      variant="outline"
-                      size="sm"
-                      @click="toggleDisabled(application)"
-                    >
+                </div>
+                <Badge :variant="application.disabled ? 'secondary' : 'success'">
+                  {{
+                    application.disabled
+                      ? t("applicationManagement.stopped")
+                      : t("applicationManagement.active")
+                  }}
+                </Badge>
+              </div>
+              <p
+                v-if="application.description"
+                class="break-words text-sm text-muted-foreground"
+              >
+                {{ application.description }}
+              </p>
+              <p class="text-xs text-muted-foreground">
+                {{ t("applicationManagement.createdAt") }}:
+                {{ formatDateTime(application.createdAt, locale, { seconds: false }) }}
+              </p>
+              <div class="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  @click="openKeys(application)"
+                >
+                  <KeyRound class="mr-2 h-4 w-4" />
+                  {{ t("applicationManagement.keys") }}
+                </Button>
+                <Button
+                  v-if="canUpdate"
+                  variant="outline"
+                  size="sm"
+                  :disabled="togglingName === application.name"
+                  @click="requestToggle(application)"
+                >
+                  {{
+                    application.disabled
+                      ? t("applicationManagement.enable")
+                      : t("applicationManagement.stop")
+                  }}
+                </Button>
+                <Button
+                  v-if="canDelete"
+                  variant="outline"
+                  size="sm"
+                  :aria-label="t('common.delete')"
+                  :title="t('common.delete')"
+                  @click="confirmDelete(application)"
+                >
+                  <Trash2 class="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          <div class="hidden md:block">
+            <Table
+              role="region"
+              tabindex="0"
+              :aria-label="t('applicationManagement.tableLabel')"
+            >
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{{ t("applicationManagement.application") }}</TableHead>
+                  <TableHead>{{ t("applicationManagement.description") }}</TableHead>
+                  <TableHead>{{ t("applicationManagement.state") }}</TableHead>
+                  <TableHead>{{ t("applicationManagement.createdAt") }}</TableHead>
+                  <TableHead class="w-64 text-right">
+                    {{ t("applicationManagement.actions") }}
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                <TableRow
+                  v-for="application in applications"
+                  :key="application.name"
+                >
+                  <TableCell>
+                    <div class="font-medium">{{ application.displayName }}</div>
+                    <div class="text-xs text-muted-foreground">
+                      {{ application.applicationId }}
+                    </div>
+                  </TableCell>
+                  <TableCell class="text-sm text-muted-foreground">
+                    {{ application.description || "-" }}
+                  </TableCell>
+                  <TableCell>
+                    <!-- Enabled is a state, not the page's primary action: a
+                         solid black pill read as a second primary button. -->
+                    <Badge :variant="application.disabled ? 'secondary' : 'success'">
                       {{
                         application.disabled
-                          ? t("applicationManagement.enable")
-                          : t("applicationManagement.stop")
+                          ? t("applicationManagement.stopped")
+                          : t("applicationManagement.active")
                       }}
-                    </Button>
-                    <Button
-                      v-if="canDelete"
-                      variant="outline"
-                      size="sm"
-                      :aria-label="t('common.delete')"
-                      :title="t('common.delete')"
-                      @click="confirmDelete(application)"
-                    >
-                      <Trash2 class="h-4 w-4" />
-                    </Button>
-                  </div>
-                </TableCell>
-              </TableRow>
-            </TableBody>
-          </Table>
+                    </Badge>
+                  </TableCell>
+                  <TableCell class="text-sm">
+                    {{ formatDateTime(application.createdAt, locale, { seconds: false }) }}
+                  </TableCell>
+                  <TableCell class="text-right">
+                    <div class="flex justify-end gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        @click="openKeys(application)"
+                      >
+                        <KeyRound class="mr-2 h-4 w-4" />
+                        {{ t("applicationManagement.keys") }}
+                      </Button>
+                      <Button
+                        v-if="canUpdate"
+                        variant="outline"
+                        size="sm"
+                        :disabled="togglingName === application.name"
+                        @click="requestToggle(application)"
+                      >
+                        {{
+                          application.disabled
+                            ? t("applicationManagement.enable")
+                            : t("applicationManagement.stop")
+                        }}
+                      </Button>
+                      <Button
+                        v-if="canDelete"
+                        variant="outline"
+                        size="sm"
+                        :aria-label="t('common.delete')"
+                        :title="t('common.delete')"
+                        @click="confirmDelete(application)"
+                      >
+                        <Trash2 class="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              </TableBody>
+            </Table>
+          </div>
 
           <!-- The pager footer keeps the card's content inset. -->
           <div class="px-6 pb-6">
@@ -124,19 +212,18 @@
     <!-- Creating an application issues its first key, and the plaintext key is shown once. -->
     <Dialog
       :open="createOpen"
-      @update:open="(open: boolean) => (createOpen = open)"
+      @update:open="handleCreateOpenChange"
     >
-      <DialogContent class="max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{{ t("applicationManagement.create") }}</DialogTitle>
-          <DialogDescription>
-            {{ t("applicationManagement.createHint") }}
-          </DialogDescription>
-        </DialogHeader>
-
-        <div
+      <FormDialog
+        :title="t('applicationManagement.create')"
+        :description="t('applicationManagement.createHint')"
+        content-class="sm:max-w-lg"
+      >
+        <form
           v-if="!createdKey"
+          id="create-application-form"
           class="space-y-3"
+          @submit.prevent="handleCreate"
         >
           <div class="space-y-1">
             <Label for="application-name">
@@ -145,6 +232,7 @@
             <Input
               id="application-name"
               v-model="createForm.displayName"
+              required
               :placeholder="t('applicationManagement.displayNamePlaceholder')"
             />
           </div>
@@ -155,24 +243,18 @@
             <Input
               id="application-description"
               v-model="createForm.description"
+              :placeholder="t('applicationManagement.descriptionPlaceholder')"
             />
           </div>
-        </div>
+        </form>
 
-        <div
+        <ApiKeySecret
           v-else
-          class="space-y-2"
-        >
-          <p class="text-sm text-muted-foreground">
-            {{ t("applicationManagement.keyOnce") }}
-          </p>
-          <pre
-            class="overflow-x-auto rounded-md border bg-muted p-3 text-xs"
-            data-testid="created-key"
-          >{{ createdKey }}</pre>
-        </div>
+          :secret="createdKey"
+          test-id="created-key"
+        />
 
-        <DialogFooter>
+        <template #footer>
           <template v-if="!createdKey">
             <Button
               variant="outline"
@@ -181,10 +263,11 @@
               {{ t("common.cancel") }}
             </Button>
             <Button
+              type="submit"
+              form="create-application-form"
               :disabled="saving || !createForm.displayName.trim()"
-              @click="handleCreate"
             >
-              {{ t("applicationManagement.create") }}
+              {{ t("applicationManagement.createSubmit") }}
             </Button>
           </template>
           <Button
@@ -193,97 +276,172 @@
           >
             {{ t("common.close") }}
           </Button>
-        </DialogFooter>
-      </DialogContent>
+        </template>
+      </FormDialog>
     </Dialog>
 
     <!-- Keys: the masked list, issuing another one, and revoking. -->
     <Dialog
       :open="keysOpen"
-      @update:open="(open: boolean) => (keysOpen = open)"
+      @update:open="handleKeysOpenChange"
     >
-      <DialogContent class="max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>
-            {{ t("applicationManagement.keysOf", { name: keysFor?.displayName ?? "" }) }}
-          </DialogTitle>
-          <DialogDescription>
-            {{ t("applicationManagement.keysHint") }}
-          </DialogDescription>
-        </DialogHeader>
-
-        <div
+      <FormDialog
+        :title="t('applicationManagement.keysOf', { name: keysFor?.displayName ?? '' })"
+        :description="t('applicationManagement.keysHint')"
+        content-class="sm:max-w-3xl"
+      >
+        <ApiKeySecret
           v-if="issuedKey"
-          class="space-y-2"
-        >
-          <p class="text-sm text-muted-foreground">
-            {{ t("applicationManagement.keyOnce") }}
-          </p>
-          <pre
-            class="overflow-x-auto rounded-md border bg-muted p-3 text-xs"
-            data-testid="issued-key"
-          >{{ issuedKey }}</pre>
-        </div>
+          :secret="issuedKey"
+          test-id="issued-key"
+        />
 
-        <Table v-else>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{{ t("applicationManagement.key") }}</TableHead>
-              <TableHead>{{ t("applicationManagement.description") }}</TableHead>
-              <TableHead>{{ t("applicationManagement.lastUsedAt") }}</TableHead>
-              <TableHead>{{ t("applicationManagement.counters") }}</TableHead>
-              <TableHead class="w-24 text-right" />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            <TableRow
-              v-for="key in keys"
-              :key="key.name"
+        <PageState
+          v-else
+          :loading="keysLoading"
+          :error="keysError"
+          :title="t('applicationManagement.keysFetchError')"
+        >
+          <template #error>
+            <Button
+              variant="outline"
+              size="sm"
+              @click="loadKeys(keysFor)"
             >
-              <!-- A masked key is 60 characters of monospace; allowed to size the
-                   column it pushes the revoke button out of the dialog. It wraps
-                   instead, which keeps every character of the mask visible. -->
-              <TableCell class="max-w-[18rem] break-all font-mono text-xs">
-                {{ key.maskedKey }}
-              </TableCell>
-              <TableCell class="text-sm">{{ key.description || "-" }}</TableCell>
-              <TableCell class="text-sm">
-                {{ key.lastUsedAt ? formatDateTime(key.lastUsedAt, locale) : "-" }}
-              </TableCell>
-              <TableCell class="whitespace-nowrap text-xs text-muted-foreground">
-                {{ t("applicationManagement.counterValue", {
-                  accepted: key.statementAcceptedCount,
-                  rejected: key.statementRejectedCount,
-                }) }}
-              </TableCell>
-              <TableCell class="text-right">
+              <RefreshCcw class="mr-2 h-4 w-4" />
+              {{ t("common.retry") }}
+            </Button>
+          </template>
+
+          <EmptyState
+            v-if="keys.length === 0"
+            compact
+            :icon="KeyRound"
+            :title="t('applicationManagement.noKeys')"
+            :description="t('applicationManagement.noKeysHint')"
+          />
+
+          <template v-else>
+            <!-- On a phone the five-column table squeezed the masked key into a
+                 character-per-line strip; each key is a card there instead. -->
+            <div class="space-y-3 md:hidden">
+              <div
+                v-for="key in keys"
+                :key="key.name"
+                class="min-w-0 space-y-3 rounded-lg border p-3"
+              >
+                <div class="min-w-0 space-y-0.5">
+                  <div class="text-xs text-muted-foreground">
+                    {{ t("applicationManagement.key") }}
+                  </div>
+                  <code class="break-all font-mono text-xs">{{ key.maskedKey }}</code>
+                </div>
+                <dl class="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                  <div class="min-w-0">
+                    <dt class="text-muted-foreground">
+                      {{ t("applicationManagement.description") }}
+                    </dt>
+                    <dd class="break-words">{{ key.description || "-" }}</dd>
+                  </div>
+                  <div class="min-w-0">
+                    <dt class="text-muted-foreground">
+                      {{ t("applicationManagement.lastUsedAt") }}
+                    </dt>
+                    <dd>
+                      {{ key.lastUsedAt ? formatDateTime(key.lastUsedAt, locale) : "-" }}
+                    </dd>
+                  </div>
+                  <div class="col-span-2 min-w-0">
+                    <dt class="text-muted-foreground">
+                      {{ t("applicationManagement.counters") }}
+                    </dt>
+                    <dd class="text-muted-foreground">
+                      {{ counterValue(key) }}
+                    </dd>
+                  </div>
+                </dl>
                 <Button
                   v-if="canManageKeys"
                   variant="outline"
                   size="sm"
-                  @click="handleRevokeKey(key.name)"
+                  class="w-full"
+                  :disabled="revokingKeyName === key.name"
+                  :aria-label="t('applicationManagement.revokeKeyAria', { key: shortKeyLabel(key) })"
+                  @click="confirmRevoke(key)"
                 >
                   {{ t("applicationManagement.revoke") }}
                 </Button>
-              </TableCell>
-            </TableRow>
-          </TableBody>
-        </Table>
+              </div>
+            </div>
 
-        <DialogFooter>
+            <div class="hidden md:block">
+              <Table
+                role="region"
+                tabindex="0"
+                :aria-label="t('applicationManagement.keysTableLabel')"
+              >
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{{ t("applicationManagement.key") }}</TableHead>
+                    <TableHead>{{ t("applicationManagement.description") }}</TableHead>
+                    <TableHead>{{ t("applicationManagement.lastUsedAt") }}</TableHead>
+                    <TableHead>{{ t("applicationManagement.counters") }}</TableHead>
+                    <TableHead class="w-24 text-right">
+                      <span class="sr-only">{{ t("applicationManagement.actions") }}</span>
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  <TableRow
+                    v-for="key in keys"
+                    :key="key.name"
+                  >
+                    <!-- A masked key is 60 characters of monospace; allowed to size the
+                         column it pushes the revoke button out of the dialog. It wraps
+                         instead, which keeps every character of the mask visible. -->
+                    <TableCell class="max-w-[18rem] break-all font-mono text-xs">
+                      {{ key.maskedKey }}
+                    </TableCell>
+                    <TableCell class="text-sm">{{ key.description || "-" }}</TableCell>
+                    <TableCell class="text-sm">
+                      {{ key.lastUsedAt ? formatDateTime(key.lastUsedAt, locale) : "-" }}
+                    </TableCell>
+                    <TableCell class="whitespace-nowrap text-xs text-muted-foreground">
+                      {{ counterValue(key) }}
+                    </TableCell>
+                    <TableCell class="text-right">
+                      <Button
+                        v-if="canManageKeys"
+                        variant="outline"
+                        size="sm"
+                        :disabled="revokingKeyName === key.name"
+                        :aria-label="t('applicationManagement.revokeKeyAria', { key: shortKeyLabel(key) })"
+                        @click="confirmRevoke(key)"
+                      >
+                        {{ t("applicationManagement.revoke") }}
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                </TableBody>
+              </Table>
+            </div>
+          </template>
+        </PageState>
+
+        <template #footer>
           <Button
-            v-if="!issuedKey && canManageKeys"
+            v-if="!issuedKey && canManageKeys && !keysError"
             variant="outline"
-            :disabled="saving"
+            :disabled="saving || keysLoading"
             @click="handleIssueKey"
           >
             {{ t("applicationManagement.issueKey") }}
           </Button>
-          <Button @click="keysOpen = false">
+          <Button @click="closeKeys">
             {{ t("common.close") }}
           </Button>
-        </DialogFooter>
-      </DialogContent>
+        </template>
+      </FormDialog>
     </Dialog>
 
     <ConfirmDeleteDialog
@@ -294,11 +452,58 @@
       :loading="saving"
       @confirm="handleDelete"
     />
+
+    <ConfirmDeleteDialog
+      v-model="stopConfirmOpen"
+      :title="t('applicationManagement.stopTitle')"
+      :message="t('applicationManagement.stopConfirm')"
+      :item-name="stoppingApplication?.displayName"
+      :loading="togglingName !== ''"
+      :confirm-label="t('applicationManagement.stop')"
+      @confirm="handleStop"
+    />
+
+    <ConfirmDeleteDialog
+      v-model="revokeConfirmOpen"
+      :title="t('applicationManagement.revokeKeyTitle')"
+      :message="t('applicationManagement.revokeKeyConfirm')"
+      :item-name="revokingKey ? shortKeyLabel(revokingKey) : ''"
+      :loading="revokingKeyName !== ''"
+      :confirm-label="t('applicationManagement.revoke')"
+      @confirm="handleRevokeKey"
+    />
+
+    <!-- A one-time secret closes only when the operator says so; the X,
+         backdrop and Escape land here first. -->
+    <Dialog v-model:open="dismissKeyConfirmOpen">
+      <DialogContent class="max-w-sm">
+        <DialogHeader>
+          <DialogTitle>{{ t("applicationManagement.dismissKeyTitle") }}</DialogTitle>
+          <DialogDescription>
+            {{ t("applicationManagement.dismissKeyMessage") }}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button
+            variant="outline"
+            @click="keepPendingKey"
+          >
+            {{ t("applicationManagement.dismissKeyKeep") }}
+          </Button>
+          <Button
+            variant="destructive"
+            @click="dismissPendingKey"
+          >
+            {{ t("applicationManagement.dismissKeyClose") }}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { AppWindow, KeyRound, Plus, Trash2 } from "lucide-vue-next";
+import { AppWindow, KeyRound, Plus, RefreshCcw, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import {
@@ -310,8 +515,10 @@ import {
   revokeApplicationAPIKey,
   updateApplication,
 } from "@/api/application";
+import ApiKeySecret from "@/components/application/ApiKeySecret.vue";
 import ConfirmDeleteDialog from "@/components/common/ConfirmDeleteDialog.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
+import FormDialog from "@/components/common/FormDialog.vue";
 import PageState from "@/components/common/PageState.vue";
 import TablePager from "@/components/common/TablePager.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
@@ -362,7 +569,6 @@ const canManageKeys = computed(() =>
 const error = ref("");
 const saving = ref(false);
 const pageSize = ref(50);
-const showDisabled = ref(true);
 
 const createOpen = ref(false);
 const createForm = ref({ displayName: "", description: "" });
@@ -371,10 +577,22 @@ const createdKey = ref("");
 const keysOpen = ref(false);
 const keysFor = ref<Application>();
 const keys = ref<ApplicationAPIKey[]>([]);
+const keysLoading = ref(false);
+const keysError = ref("");
 const issuedKey = ref("");
+const revokeConfirmOpen = ref(false);
+const revokingKey = ref<ApplicationAPIKey>();
+const revokingKeyName = ref("");
 
 const deleteOpen = ref(false);
 const deleting = ref<Application>();
+
+const stopConfirmOpen = ref(false);
+const stoppingApplication = ref<Application>();
+const togglingName = ref("");
+
+const dismissKeyConfirmOpen = ref(false);
+const pendingDismiss = ref<"create" | "keys" | null>(null);
 
 const {
   items: applications,
@@ -387,10 +605,13 @@ const {
   goPrevious: goToPreviousPage,
 } = usePagedFetch<Application>({
   fetchPage: async (pageToken, signal) => {
+    error.value = "";
     const response = await listApplications({
       pageSize: pageSize.value,
       pageToken,
-      showDisabled: showDisabled.value,
+      // Stopped applications stay listed with a Stopped badge; the page has no
+      // filter for hiding them, so asking for them is the contract.
+      showDisabled: true,
       signal,
     });
     return {
@@ -405,7 +626,25 @@ const {
 
 // A bigger page restarts the walk: a cursor belongs to the query that produced it.
 watch(pageSize, () => void resetPage());
-watch(showDisabled, () => void resetPage());
+
+function counterValue(key: ApplicationAPIKey): string {
+  return t("applicationManagement.counterValue", {
+    accepted: key.statementAcceptedCount,
+    rejected: key.statementRejectedCount,
+  });
+}
+
+/** A short, readable name for a key in a confirmation or an action label. */
+function shortKeyLabel(key: ApplicationAPIKey): string {
+  const description = key.description?.trim();
+  if (description) {
+    return description;
+  }
+  const mask = key.maskedKey ?? "";
+  return mask.length > 18
+    ? `${mask.slice(0, 12)}…${mask.slice(-4)}`
+    : mask || key.name;
+}
 
 function openCreate() {
   createForm.value = { displayName: "", description: "" };
@@ -417,6 +656,59 @@ function dismissCreatedKey() {
   createdKey.value = "";
   createOpen.value = false;
 }
+
+/** Dismissing the create dialog while the one-time key is shown asks first. */
+function handleCreateOpenChange(open: boolean) {
+  if (open) {
+    createOpen.value = true;
+    return;
+  }
+  if (createdKey.value) {
+    pendingDismiss.value = "create";
+    dismissKeyConfirmOpen.value = true;
+    return;
+  }
+  createOpen.value = false;
+}
+
+/** Same guard for the key issued from the Keys dialog. */
+function handleKeysOpenChange(open: boolean) {
+  if (open) {
+    keysOpen.value = true;
+    return;
+  }
+  if (issuedKey.value) {
+    pendingDismiss.value = "keys";
+    dismissKeyConfirmOpen.value = true;
+    return;
+  }
+  keysOpen.value = false;
+}
+
+function keepPendingKey() {
+  dismissKeyConfirmOpen.value = false;
+}
+
+function dismissPendingKey() {
+  const target = pendingDismiss.value;
+  dismissKeyConfirmOpen.value = false;
+  pendingDismiss.value = null;
+  activateTargetDismiss(target);
+}
+
+function activateTargetDismiss(target: "create" | "keys" | null) {
+  if (target === "create") {
+    dismissCreatedKey();
+  } else if (target === "keys") {
+    closeKeys();
+  }
+}
+
+watch(dismissKeyConfirmOpen, (open) => {
+  if (!open) {
+    pendingDismiss.value = null;
+  }
+});
 
 async function handleCreate() {
   saving.value = true;
@@ -436,16 +728,42 @@ async function handleCreate() {
   }
 }
 
-async function openKeys(application: Application) {
+function openKeys(application: Application) {
   keysFor.value = application;
   issuedKey.value = "";
+  keys.value = [];
+  keysError.value = "";
   keysOpen.value = true;
+  void loadKeys(application);
+}
+
+async function loadKeys(application: Application | undefined) {
+  if (!application) {
+    return;
+  }
+  keysLoading.value = true;
+  keysError.value = "";
   try {
     const response = await listApplicationAPIKeys({ parent: application.name });
+    if (keysFor.value?.name !== application.name) {
+      return;
+    }
     keys.value = response.keys;
   } catch (e: unknown) {
-    handleError(e, "applicationManagement.keysFetchError");
+    if (keysFor.value?.name !== application.name) {
+      return;
+    }
+    keysError.value = handleError(e, "applicationManagement.keysFetchError");
+  } finally {
+    if (keysFor.value?.name === application.name) {
+      keysLoading.value = false;
+    }
   }
+}
+
+function closeKeys() {
+  issuedKey.value = "";
+  keysOpen.value = false;
 }
 
 async function handleIssueKey() {
@@ -464,29 +782,75 @@ async function handleIssueKey() {
   }
 }
 
-async function handleRevokeKey(name: string) {
+function confirmRevoke(key: ApplicationAPIKey) {
+  revokingKey.value = key;
+  revokeConfirmOpen.value = true;
+}
+
+async function handleRevokeKey() {
+  const key = revokingKey.value;
+  if (!key) {
+    return;
+  }
+  revokingKeyName.value = key.name;
   try {
-    await revokeApplicationAPIKey(name);
-    if (keysFor.value) {
-      const response = await listApplicationAPIKeys({
-        parent: keysFor.value.name,
-      });
-      keys.value = response.keys;
-    }
+    await revokeApplicationAPIKey(key.name);
+    notify.success(t("applicationManagement.keyRevoked"));
+    revokeConfirmOpen.value = false;
+    await loadKeys(keysFor.value);
   } catch (e: unknown) {
     handleError(e, "applicationManagement.keyRevokeError");
+  } finally {
+    revokingKeyName.value = "";
   }
 }
 
-async function toggleDisabled(application: Application) {
+function requestToggle(application: Application) {
+  if (application.disabled) {
+    void resumeApplication(application);
+    return;
+  }
+  stoppingApplication.value = application;
+  stopConfirmOpen.value = true;
+}
+
+async function handleStop() {
+  const application = stoppingApplication.value;
+  if (!application) {
+    return;
+  }
+  togglingName.value = application.name;
   try {
     await updateApplication({
       name: application.name,
-      disabled: !application.disabled,
+      disabled: true,
     });
+    notify.success(t("applicationManagement.stopSuccess"));
+    stopConfirmOpen.value = false;
     await refreshPage();
   } catch (e: unknown) {
     handleError(e, "applicationManagement.updateError");
+  } finally {
+    togglingName.value = "";
+  }
+}
+
+async function resumeApplication(application: Application) {
+  if (togglingName.value) {
+    return;
+  }
+  togglingName.value = application.name;
+  try {
+    await updateApplication({
+      name: application.name,
+      disabled: false,
+    });
+    notify.success(t("applicationManagement.resumeSuccess"));
+    await refreshPage();
+  } catch (e: unknown) {
+    handleError(e, "applicationManagement.updateError");
+  } finally {
+    togglingName.value = "";
   }
 }
 
