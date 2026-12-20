@@ -681,14 +681,14 @@ func validateRegexPattern(engine storepb.Engine, pattern string) error {
 	if strings.Contains(pattern, "(?P<") || strings.Contains(pattern, "(?P=") {
 		return invalidConfig("the regex pattern is not valid Hive/Java regular expression syntax: (?P<...>) and (?P=...) named groups are Go/Python syntax; Hive uses (?<name>...)")
 	}
-	if _, err := regexp2.Compile(pattern, 0); err == nil {
+	_, javaErr := regexp2.Compile(pattern, 0)
+	if javaErr == nil {
 		return nil
 	}
 	if _, err := regexp.Compile(pattern); err == nil {
 		return nil
-	} else {
-		return invalidConfig("the regex pattern is not valid Hive/Java regular expression syntax: %v", err)
 	}
+	return invalidConfig("the regex pattern is not valid Hive/Java regular expression syntax: %v", javaErr)
 }
 
 // validateStringLengthConfig checks the string-length rule: a string column, at
