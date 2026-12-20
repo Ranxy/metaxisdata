@@ -399,6 +399,38 @@ func TestQualityAgentActionApprovalCardCallbackIsOwnerOnlyAndIdempotent(t *testi
 	require.Equal(t, "om_it_approval_card", updates[0].ReplyToExternalID)
 }
 
+func TestQualityAgentActionApprovalIsCancelledByPolicyAndPause(t *testing.T) {
+	ctx := context.Background()
+	f := newApprovalFixture(t)
+	approval := f.requestRunApproval(t, f.caseRow.ResourceID)
+	readOnly := storepb.QualityAgentConversationBindingPolicy_QUALITY_AGENT_CONVERSATION_BINDING_POLICY_READ_ONLY
+	_, err := testEnv.Store.UpdateQualityAgentGroupBinding(ctx, f.agent.ID, f.binding.ResourceID, &store.UpdateQualityAgentGroupBindingInput{Policy: &readOnly})
+	require.NoError(t, err)
+	cancelled, err := testEnv.Store.GetQualityAgentActionApproval(ctx, f.agent.ID, approval.ResourceID)
+	require.NoError(t, err)
+	require.Equal(t, storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_CANCELLED, cancelled.Status)
+	require.Contains(t, cancelled.StatusReason, "read-only")
+	late, lateChanged, err := testEnv.Store.DecideQualityAgentActionApproval(ctx, &store.DecideQualityAgentActionApprovalInput{
+		AgentID: f.agent.ID, ResourceID: approval.ResourceID, Approve: true,
+		DecidedBy: f.ownerID, ExpectedRevision: cancelled.Revision, Now: time.Now().UTC(),
+	})
+	require.NoError(t, err)
+	require.False(t, lateChanged, "a cancelled approval cannot be revived by a late decision")
+	require.Equal(t, storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_CANCELLED, late.Status)
+
+	collaborate := storepb.QualityAgentConversationBindingPolicy_QUALITY_AGENT_CONVERSATION_BINDING_POLICY_COLLABORATE
+	_, err = testEnv.Store.UpdateQualityAgentGroupBinding(ctx, f.agent.ID, f.binding.ResourceID, &store.UpdateQualityAgentGroupBindingInput{Policy: &collaborate})
+	require.NoError(t, err)
+	second := f.requestRunApproval(t, f.caseRow.ResourceID)
+	require.NotEqual(t, approval.ResourceID, second.ResourceID, "a cancelled approval releases the dedupe key")
+	_, err = testEnv.Store.UpdateQualityAgentState(ctx, f.agent.ID, store.QualityAgentStatePaused)
+	require.NoError(t, err)
+	paused, err := testEnv.Store.GetQualityAgentActionApproval(ctx, f.agent.ID, second.ResourceID)
+	require.NoError(t, err)
+	require.Equal(t, storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_CANCELLED, paused.Status)
+	require.Contains(t, paused.StatusReason, "paused")
+}
+
 func TestQualityAgentActionApprovalAdoptsFrozenDrafts(t *testing.T) {
 	ctx := context.Background()
 	f := newApprovalFixture(t)
