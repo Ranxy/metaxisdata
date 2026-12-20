@@ -668,7 +668,7 @@
       "patternHint": "Go RE2 syntax.",
       "percentHint": "A percentage, e.g. 5 means 5%.",
       "percentile": "Percentile",
-      "percentileApproximateHint": "On Apache Hive the observed percentile is approximate: the server returns a value from the column instead of interpolating between two, and derives it from a histogram of the rows.",
+      "percentileApproximateHint": "On Apache Hive and ClickHouse the observed percentile is approximate: Hive derives it from a histogram and ClickHouse from a reservoir sample, so the result is a value from the data rather than an interpolation between two.",
       "percentileHint": "0 to 100.",
       "percentileHiveHint": "Strictly between 0 and 100. Hive's approximate percentile rejects both endpoints; use Minimum or Maximum for the extremes.",
       "referenceAggregate": "Reference aggregate",
@@ -828,7 +828,7 @@
       "warnOnly": "Warn only"
     },
     "enforcementHint": "A blocking check decides whether a pipeline gate stops; severity only decides how loudly the failure is announced.",
-    "engineVersion": "Engine version",
+    "engineVersion": "Rule engine version",
     "error": "Error",
     "errorCode": {
       "auth": "Authentication failed",

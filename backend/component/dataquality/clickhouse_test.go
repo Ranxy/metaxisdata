@@ -119,7 +119,7 @@ func TestClickHouseDialectCompilation(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "NOT match(`t`.`c`, ?)", notMatch)
 
-	lag, err := compileFreshnessLagExpr(dialect, "MAX(`ts`)")
+	lag, err := compileFreshnessLagExpr(dialect, "DateTime", "MAX(`ts`)")
 	require.NoError(t, err)
 	require.Equal(t, "dateDiff('second', MAX(`ts`), now())", lag)
 

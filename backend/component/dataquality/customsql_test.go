@@ -122,6 +122,68 @@ func TestValidateMSSQLDerivedResultNames(t *testing.T) {
 	}
 }
 
+// T-SQL rejects an unnamed result column in every derived table (Msg 8155), not
+// only the one the executor wraps the user's statement in. A nested derived table
+// can sit in a join, an APPLY or a scalar subquery, and is checked wherever it
+// appears. A scalar subquery, a table-valued function and a VALUES source are not
+// derived tables; a derived table's alias column list names its columns, and a set
+// operation takes its names from its first operand.
+func TestValidateMSSQLDerivedResultNamesAppliesToNestedDerivedTables(t *testing.T) {
+	t.Parallel()
+
+	rejected := []struct {
+		name string
+		sql  string
+	}{
+		{name: "nested unnamed", sql: "SELECT * FROM (SELECT 1) d"},
+		{name: "nested unnamed aggregate", sql: "SELECT * FROM (SELECT COUNT(*) FROM orders) d"},
+		{name: "nested unnamed expression", sql: "SELECT * FROM (SELECT a + 1 FROM orders) d"},
+		{name: "nested unnamed inside a named outer", sql: "SELECT * FROM (SELECT * FROM (SELECT 1) d) e"},
+		{name: "unnamed in a joined derived table", sql: "SELECT * FROM orders o JOIN (SELECT 1) d ON o.id = d.id"},
+		{name: "unnamed in an applied derived table", sql: "SELECT * FROM orders o CROSS APPLY (SELECT 1) d"},
+		{name: "unnamed in a pivot-derived table", sql: "SELECT * FROM (SELECT a, b, 1 FROM orders) d PIVOT (SUM(b) FOR a IN ([1])) p"},
+		{name: "unnamed in a scalar subquery derived table", sql: "SELECT (SELECT * FROM (SELECT 1) d) AS x"},
+		{name: "unnamed in an EXISTS derived table", sql: "SELECT id FROM orders WHERE EXISTS (SELECT * FROM (SELECT 1) d)"},
+		{name: "set operation with unnamed first operand inside a derived table", sql: "SELECT * FROM (SELECT 1 UNION SELECT 2 AS b) d"},
+		{name: "set operation inside a nested derived table", sql: "SELECT * FROM (SELECT * FROM (SELECT 1 UNION SELECT 2) d) e"},
+		{name: "derived table in a set-operation operand", sql: "SELECT 1 AS x UNION SELECT * FROM (SELECT 1) d"},
+	}
+	for _, testCase := range rejected {
+		testCase := testCase
+		t.Run("rejects "+testCase.name, func(t *testing.T) {
+			t.Parallel()
+			err := ValidateCustomSQL(storepb.Engine_MSSQL, testCase.sql)
+			require.Error(t, err, "should reject %q (%s)", testCase.sql, testCase.name)
+			require.Equal(t, common.Invalid, common.ErrorCode(err))
+			require.ErrorContains(t, err, "every result column needs a name")
+		})
+	}
+
+	accepted := []struct {
+		name string
+		sql  string
+	}{
+		{name: "named nested derived table", sql: "SELECT * FROM (SELECT 1 AS a) d"},
+		{name: "named nested inside a named outer", sql: "SELECT * FROM (SELECT * FROM (SELECT 1 AS a) d) e"},
+		{name: "named column in a joined derived table", sql: "SELECT * FROM orders o JOIN (SELECT id FROM orders) d ON o.id = d.id"},
+		{name: "named column in a pivot-derived table", sql: "SELECT * FROM (SELECT a, b FROM orders) d PIVOT (SUM(b) FOR a IN ([1])) p"},
+		{name: "scalar subquery", sql: "SELECT (SELECT 1) AS x"},
+		{name: "IN subquery with unnamed result", sql: "SELECT id FROM orders WHERE id IN (SELECT 1)"},
+		{name: "EXISTS subquery", sql: "SELECT id FROM orders WHERE EXISTS (SELECT 1)"},
+		{name: "set operation with named first operand inside a derived table", sql: "SELECT * FROM (SELECT 1 AS a UNION SELECT 2) d"},
+		{name: "derived table alias column list", sql: "SELECT * FROM (SELECT 1) d(a)"},
+		{name: "values-derived table", sql: "SELECT * FROM (VALUES (1)) AS v(x)"},
+		{name: "table-valued function", sql: "SELECT * FROM dbo.fn(1) AS f"},
+	}
+	for _, testCase := range accepted {
+		testCase := testCase
+		t.Run("accepts "+testCase.name, func(t *testing.T) {
+			t.Parallel()
+			requireCustomSQLValid(t, storepb.Engine_MSSQL, testCase.sql)
+		})
+	}
+}
+
 // Every engine refuses the statement shapes the design lists: empty input, a
 // script, DDL, DML and an oversized statement.
 func TestValidateCustomSQLRejectsNonQueriesOnEveryEngine(t *testing.T) {
@@ -486,4 +548,20 @@ func TestValidateAcceptedValuesQueryOnMSSQLAcceptsLimitingOrderBy(t *testing.T) 
 	err := validateAcceptedValuesQuery(storepb.Engine_MSSQL, query("SELECT name FROM orders ORDER BY name"))
 	require.Error(t, err)
 	require.Equal(t, common.Invalid, common.ErrorCode(err))
+}
+
+// The accepted-values query source is embedded as a derived table as well, so an
+// unnamed result column in a nested derived table is refused there too.
+func TestValidateAcceptedValuesQueryOnMSSQLRejectsUnnamedNestedDerivedTable(t *testing.T) {
+	t.Parallel()
+
+	query := func(sql string) *storepb.AcceptedValuesQuery {
+		return &storepb.AcceptedValuesQuery{Sql: sql, ValueColumn: "name"}
+	}
+	require.NoError(t, validateAcceptedValuesQuery(storepb.Engine_MSSQL, query("SELECT name FROM (SELECT 1 AS name) d")))
+
+	err := validateAcceptedValuesQuery(storepb.Engine_MSSQL, query("SELECT name FROM (SELECT 1) d"))
+	require.Error(t, err)
+	require.Equal(t, common.Invalid, common.ErrorCode(err))
+	require.ErrorContains(t, err, "every result column needs a name")
 }

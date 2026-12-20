@@ -40,7 +40,12 @@ describe("AggregateConfig", () => {
     // Hive's is approximate but still a percentile the server compiles, so the
     // editor has to offer it — the note above the field, not a missing option,
     // is what states the difference.
-    for (const engine of [Engine.POSTGRES, Engine.MSSQL, Engine.HIVE]) {
+    for (const engine of [
+      Engine.POSTGRES,
+      Engine.MSSQL,
+      Engine.HIVE,
+      Engine.CLICKHOUSE,
+    ]) {
       expect(await functionOptions(engine), String(engine)).toContain(
         String(QualityAggregateFunction.PERCENTILE)
       );
@@ -48,7 +53,7 @@ describe("AggregateConfig", () => {
   });
 
   it("leaves the percentile out on an engine whose aggregate has no such function", async () => {
-    const options = await functionOptions(Engine.CLICKHOUSE);
+    const options = await functionOptions(Engine.MYSQL);
     expect(options).not.toContain(String(QualityAggregateFunction.PERCENTILE));
     // The rest of the catalog is unaffected.
     expect(options).toContain(String(QualityAggregateFunction.SUM));
@@ -84,8 +89,9 @@ function mountPercentileConfig(
 describe("AggregateConfig percentile note", () => {
   const note = i18n.global.t("dataQuality.editor.percentileApproximateHint");
 
-  it("states that a Hive percentile is approximate", () => {
+  it("states that a Hive or ClickHouse percentile is approximate", () => {
     expect(mountPercentileConfig(Engine.HIVE).text()).toContain(note);
+    expect(mountPercentileConfig(Engine.CLICKHOUSE).text()).toContain(note);
   });
 
   it("omits the note on an engine with an interpolating percentile", () => {
@@ -118,6 +124,12 @@ describe("AggregateConfig percentile range hint", () => {
 
   it("keeps the open range on an engine that interpolates", () => {
     const text = mountPercentileConfig(Engine.POSTGRES).text();
+    expect(text).toContain(openRangeHint);
+    expect(text).not.toContain(hiveHint);
+  });
+
+  it("keeps the open range on ClickHouse, which answers 0 and 100", () => {
+    const text = mountPercentileConfig(Engine.CLICKHOUSE).text();
     expect(text).toContain(openRangeHint);
     expect(text).not.toContain(hiveHint);
   });

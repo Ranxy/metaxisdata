@@ -36,7 +36,8 @@ templates; applying one prefills the form and never saves or runs a check, while
 custom SQL template is refused because the statement names its tables and columns.
 
 Fill in the parameters; the dialog compiles the check server-side and shows the SQL before you save, and a check that cannot compile is
-refused. Filters, owner, tags and empty-result behavior are under **Details**.
+refused. Saving an edit that changes the definition runs the same server-side dry run as creating the check; a title, severity or state
+edit does not. Filters, owner, tags and empty-result behavior are under **Details**.
 
 - **Schedule**: scheduling belongs to the target, not to one check. All enabled checks on a target run together, so a new check joins
 the target's next run; use **Run now** to check it immediately. A check's **Run cadence** can make it run *less* often — see [Check
@@ -52,12 +53,13 @@ sample follows the same setting.
 seven days and two target intervals (for cron, twice the nominal interval). The first run only records the baseline, so it reports
 `NOT_EVALUATED` and the comparison starts with the second run; a new check defaults *empty data* to pass.
 - **Aggregate** bounds one value of one column: sum, average, minimum, maximum, standard deviation, or a percentile. A percentile is
-offered on PostgreSQL, SQL Server and Hive only; the other engines refuse it at save time. On Apache Hive the percentile is the
-server's approximate aggregate, so the value the check records is one of the column's values rather than an interpolation between two,
-the server resolves it from a histogram of the rows, and the percentile must be strictly between 0 and 100 — use MIN or MAX for the
-endpoints.
+offered on PostgreSQL, SQL Server, Hive and ClickHouse; the other engines refuse it at save time. PostgreSQL and SQL Server interpolate
+and answer 0 and 100. Hive and ClickHouse are approximate and report a value from the data rather than an interpolation: Hive derives it
+from a histogram and requires a percentile strictly between 0 and 100 (use MIN or MAX for the endpoints), while ClickHouse draws a
+reservoir sample and accepts 0 and 100.
 - **Filters** narrow the rows the check reads (structured AND conditions only); write custom SQL for more. A contract filter is ANDed on
-top.
+top. A numeric filter or range bound must be finite: `NaN`, `Infinity` and a literal the 64-bit binding path would round are refused at
+save time rather than compared approximately.
 - **Accepted values** takes its set from a fixed list (at most 200 values), another column of the same table, or a single-column query
 read over the target's read-only source. The query is one `SELECT`/`WITH` statement (at most 8 KiB, time variables allowed) with the
 reach of that connection; on SQL Server it must be a plain `SELECT`, because the server embeds it as a derived table. The server drops
@@ -74,8 +76,10 @@ never fail the check, the first run only records the set, and an edit that chang
 views do not apply.
 - **Schema drift** compares each column's type and nullability — plus, if you ask for it, order and extra columns — with the snapshot
 saved when the check was created. The rule watches the column list only; a primary-key change or a view's SQL rewrite appears in the
-target-level **Target schema changed** badge instead (see [Browsing targets and checks](#browsing-targets-and-checks)). Columns from an
-older snapshot without nullability stay unjudged until the check is saved again; *Fill from target* records the current definition.
+target-level **Target schema changed** badge instead (see [Browsing targets and checks](#browsing-targets-and-checks)). Engine-specific
+structure — ClickHouse sorting keys, partitions and table engine; Hive partitions, storage format and SerDe properties — and comments,
+defaults, collations and non-primary indexes are outside both the snapshot and the badge. Columns from an older snapshot without
+nullability stay unjudged until the check is saved again; *Fill from target* records the current definition.
 - **Standard code** validates a text column against a national or industry code standard. It reads a bounded sample of its own
 (`sample_rows`, 10,000 by default, at most 100,000) and validates every returned value in the server, so the shared *Sampling* setting
 does not apply; see [Standard codes](#standard-codes).
@@ -102,18 +106,24 @@ does not propose referential checks from a schema (an explicit referential check
 A `STRING` column that holds dates is text: freshness requires a temporal column and range requires a numeric or temporal one. REGEX
 uses Hive's Java/RLIKE dialect (lookaround and `(?<name>...)` are accepted; `(?P<...>)` is Go/Python syntax and is refused). Custom SQL
 must not start with a parenthesized query, even after a leading comment, because the check wraps the statement in its own derived
-table.
+table. `TIMESTAMP WITH LOCAL TIME ZONE` is temporal and works for freshness and range; `UNIONTYPE` and other unlisted complex types are
+refused conservatively. Arrays, structs and maps group, count and order; MIN/MAX over a type containing a map is refused.
 - **SQL Server.** There is no REGEX operator; the rule is refused at save time. `timestamp` and `rowversion` are 8-byte binary
 counters, not date/time values, so text, range and freshness rules refuse them and profiles render them as hex. Custom SQL and
 accepted-values query sources are embedded as derived tables, so T-SQL forbids `WITH`, a bare `ORDER BY` (unless the query also has
 `TOP`, `OFFSET`/`FETCH` or `FOR`), `OPTION`, `FOR BROWSE`, and top-level `FOR XML`/`FOR JSON`; every result column must also have
 a name, so `SELECT 1` is refused and needs `SELECT 1 AS x` (a column reference and `*` already carry one, and a set operation takes
-its names from the first operand), while an unnamed column in a nested derived table still fails at run time rather than at save.
+its names from the first operand), and a nested derived table is checked the same way. `sysname` is text; user-defined alias types stay
+unsupported conservatively. Freshness reads `datetime`, `datetime2`, `date` and `smalldatetime` in the server's local time and
+`datetimeoffset` in UTC.
 - **ClickHouse.** A top-level `FORMAT` clause is refused in custom SQL: ClickHouse accepts it only at the end of a query, not inside
 the derived table the check wraps the statement in; `{name:Type}` query parameters and a literal `?` are refused too. A MergeTree
 sorting key locates a failure sample but does not identify a unique row, so it does not suppress a uniqueness check; aggregates use
-the `*OrNull` combinators so an empty table follows the empty-data setting instead of returning a type default.
-- **Doris and StarRocks.** Custom SQL refuses an `INTO OUTFILE` result sink.
+the `*OrNull` combinators so an empty table follows the empty-data setting instead of returning a type default. A `Date` literal is
+`YYYY-MM-DD` only, `DateTime` has no fraction, `DateTime64` accepts up to nine fractional digits, and none accepts a `Z` or UTC
+offset because the column's type carries the zone. A percentile uses the approximate `quantile` aggregate, 0 and 100 included.
+- **Doris and StarRocks.** Custom SQL refuses an `INTO OUTFILE` result sink. Doris `BITMAP` and `HLL` columns report an estimated
+distinct count: `COUNT(DISTINCT)` over them computes a union cardinality, not the number of distinct column values.
 
 ## Automatic bounds
 
@@ -338,7 +348,7 @@ returns the grouping key instead. When a row-level check with a meaningful passi
 bounded sample of the **passed** rows so failures can be compared with the population; it costs one extra bounded read (in-process
 sample checks reuse their rows), uses the same limit and redaction, and is absent for a `PASS`, for non-verdict outcomes, and for
 measurement, grouped, duplicate-key, segment-set and custom-SQL checks. A row whose comparison is unknown (a NULL in a range or length
-comparison) is in neither sample. The report includes failed rows only. The execution detail also shows the revision, engine version,
+comparison) is in neither sample. The report includes failed rows only. The execution detail also shows the revision, rule engine version,
 duration, trigger, instance and, for a manual run, who started it.
 
 Opening a check — from its row, the checks directory, an execution, an issue or a table's quality tab — opens a drawer that answers "is
@@ -544,7 +554,7 @@ nothing loaded from the network) that you can open anywhere or forward as an att
 90) and contains the report scope, the current result summary and pass rate, the target's **quality score** (with how many checks were
 judged and how many were not), the daily trend, the check list, the unresolved problems, a capped sample summary of failed checks, the
 lineage impact anchored at the newest failure in the window, and the monitoring basis (target, instance, schedule, rule revisions,
-engine versions).
+rule engine versions, not database server versions).
 
 The report is the one export that contains **real values from your data** — up to 5 sample rows per failed check (at most 20 checks),
 capped at 2 MiB in total, with an explicit note when anything was cut. It prints failed rows only. Treat the file as sensitive:
@@ -567,7 +577,8 @@ delivery record, so a restart cannot send the same week twice.
 ## Profiles, labels and suggestions
 
 The table detail page has a **Data Quality** tab: how many checks watch the table, its open issues, and per-column profiles and semantic
-labels. *Profile columns* computes null counts, distinct counts, extremes, lengths, frequent values and value shapes; *AI label fields*
+labels. *Profile columns* computes null counts, distinct counts, extremes, lengths, frequent values and value shapes (a type without
+`COUNT(DISTINCT)`, such as Doris `BITMAP` or `HLL`, estimates the distinct count from the sample); *AI label fields*
 asks the model to name each column's semantic type and proposes check drafts; *Recommend checks* derives drafts from the profile and
 needs no model. These entry points only produce suggestions. When proposals are waiting, the tab shows a **Suggestions awaiting review**
 card: each row names the column or draft, the proposed label or check type and severity, the confidence and the reason. Label proposals
@@ -658,6 +669,9 @@ never delivered are reclaimed after a day.
 | `ERROR(UNSUPPORTED)` | The engine cannot express the check, a named column was dropped, or the saved configuration is no longer accepted after an upgrade. |
 | A dry run fails with a parameter or SQL error | The message shows the compiled SQL and bound values; check that filters and bounds match the column's type. |
 | A ClickHouse custom SQL cannot be saved | The statement uses a `{name:Type}` query parameter, or a `?` the parser cannot read as the ternary operator. A check binds no values, so ClickHouse would fail on every run; write the value into the statement itself. A `? :` ternary is ordinary ClickHouse syntax, and a `?` inside a string literal, a quoted identifier or a comment is text. |
+| A ClickHouse date or timestamp is rejected | Use the shape the column type accepts: `Date` only `YYYY-MM-DD`, `DateTime` without a fraction, `DateTime64` with at most nine fractional digits; drop any `Z` or UTC offset because the column already carries its zone. |
+| A numeric bound is rejected as non-finite or imprecise | `NaN` and `Infinity` are not values a column can hold; use a finite literal the 64-bit binding path reproduces exactly (integers that fit int64 are exact). |
+| SQL Server rejects custom SQL with Msg 8155 | Every derived table, nested ones included, needs a name for each result column; add `AS <name>` or select a column reference instead of an expression. |
 | A value is rejected as "not a label of the enum type" | The column is an enum: use one of the labels the message lists. An enum changed recently may need the instance re-synced first. |
 | Checks never run | The check is paused or archived, the instance is gone, or the daily execution ceiling was reached (**Run now** still works). |
 | A cron expression is rejected | It must be five fields, two occurrences at least 15 minutes apart, fire within five years, and use a valid IANA zone. |

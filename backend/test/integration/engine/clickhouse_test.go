@@ -48,6 +48,12 @@ func TestClickHouseConformanceRealServerIntegration(t *testing.T) {
 	t.Run("empty-set aggregates and freshness follow on_empty", func(t *testing.T) {
 		assertClickHouseEmptySetRules(t, run)
 	})
+	t.Run("percentile aggregates use quantileOrNull and follow on_empty", func(t *testing.T) {
+		assertClickHousePercentile(t, run)
+	})
+	t.Run("temporal literals with a time zone or wrong shape are rejected at save time", func(t *testing.T) {
+		assertClickHouseRejectsInvalidTemporalLiterals(t, run)
+	})
 	t.Run("generated columns stay visible through sampled and referential rules", func(t *testing.T) {
 		assertClickHouseGeneratedColumns(t, run)
 	})
@@ -254,6 +260,97 @@ func assertClickHouseEmptySetRules(t *testing.T, run *engineRun) {
 	emptyFreshness := byRule[freshness.GetName()]
 	require.Equal(t, v1pb.QualityStatus_QUALITY_STATUS_PASS, emptyFreshness.GetOutcome())
 	require.Contains(t, emptyFreshness.GetExecutedSql(), "maxOrNull(`created_at`)")
+}
+
+// assertClickHousePercentile runs ClickHouse's native quantile through a
+// non-empty and an empty target. quantileOrNull keeps the empty answer NULL so
+// on_empty decides it, and the bound level proves the parametric placeholder
+// binds on the driver path rather than only compiling.
+func assertClickHousePercentile(t *testing.T, run *engineRun) {
+	t.Helper()
+
+	emptyGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_TABLE, "dq_empty")
+	require.Equal(t, run.fixture.guid("dq_empty"), emptyGUID)
+
+	observed := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE,
+		v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		run.ordersGUID, qualityAggregatePercentileConfig("amount", 50, 15, 25, v1pb.QualityEmptyBehavior_QUALITY_EMPTY_BEHAVIOR_FAIL))
+	empty := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE,
+		v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		emptyGUID, qualityAggregatePercentileConfig("amount", 50, 15, 25, v1pb.QualityEmptyBehavior_QUALITY_EMPTY_BEHAVIOR_FAIL))
+
+	executions := run.runQualityRules(t, observed, empty)
+	byRule := make(map[string]*v1pb.QualityExecution, len(executions))
+	for _, execution := range executions {
+		byRule[execution.GetRule()] = run.waitForQualityExecution(t, execution.GetName())
+	}
+
+	nonEmpty := byRule[observed.GetName()]
+	require.Equal(t, v1pb.QualityStatus_QUALITY_STATUS_PASS, nonEmpty.GetOutcome(),
+		"the three orders' median 19.99 sits inside the open 15..25 interval")
+	require.Equal(t, int64(3), nonEmpty.GetTotalRows())
+	require.Contains(t, nonEmpty.GetExecutedSql(), "quantileOrNull(")
+	require.Contains(t, nonEmpty.GetExecutedSql(), "`amount`")
+
+	emptyExecution := byRule[empty.GetName()]
+	require.Equal(t, v1pb.QualityStatus_QUALITY_STATUS_FAIL, emptyExecution.GetOutcome(),
+		"quantile over no rows must be NULL, so on_empty=fail decides the verdict")
+	require.Equal(t, int64(0), emptyExecution.GetTotalRows())
+	require.Contains(t, emptyExecution.GetExecutedSql(), "quantileOrNull(")
+}
+
+// assertClickHouseRejectsInvalidTemporalLiterals proves the save path uses the
+// declared DateTime type: ClickHouse rejects a time zone suffix and a fraction on
+// DateTime, so neither can reach the rule store as a rule that only fails at run
+// time.
+func assertClickHouseRejectsInvalidTemporalLiterals(t *testing.T, run *engineRun) {
+	t.Helper()
+
+	for _, test := range []struct {
+		name    string
+		value   string
+		wantMsg string
+	}{
+		{name: "time zone suffix", value: "2026-01-01T00:00:00Z", wantMsg: "UTC offset"},
+		{name: "fraction on DateTime", value: "2026-01-01 00:00:00.123", wantMsg: "not a date or timestamp"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := run.qualityClient().CreateQualityRule(run.ctx, engineAuthorizedRequest(run.env.AdminToken(), &v1pb.CreateQualityRuleRequest{
+				Parent: "workspaces/-",
+				Rule: &v1pb.QualityRule{
+					Title:     "ClickHouse temporal literal " + test.name,
+					Dimension: v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
+					RuleType:  v1pb.QualityRuleType_QUALITY_RULE_TYPE_RANGE,
+					Target:    &v1pb.QualityTarget{MetaGuid: run.ordersGUID, MetaType: v1pb.MetaType_TABLE},
+					Config: &v1pb.QualityRuleConfig{
+						Config: &v1pb.QualityRuleConfig_Range{Range: &v1pb.RangeConfig{
+							Column: "created_at",
+							Min:    qualityPtr(test.value),
+						}},
+					},
+					Severity: v1pb.QualitySeverity_QUALITY_SEVERITY_WARNING,
+				},
+			}))
+			require.Error(t, err)
+			require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+			require.Contains(t, err.Error(), test.wantMsg)
+		})
+	}
+}
+
+// qualityAggregatePercentileConfig builds a percentile aggregate with a fail
+// interval and an empty-set verdict.
+func qualityAggregatePercentileConfig(column string, percentile, minValue, maxValue float64, onEmpty v1pb.QualityEmptyBehavior) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{
+		Config: &v1pb.QualityRuleConfig_Aggregate{Aggregate: &v1pb.AggregateConfig{
+			Column:     column,
+			Function:   v1pb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_PERCENTILE,
+			Percentile: qualityPtr(percentile),
+			Min:        qualityPtr(minValue),
+			Max:        qualityPtr(maxValue),
+		}},
+		OnEmpty: onEmpty,
+	}
 }
 
 // assertClickHouseGeneratedColumns runs rules over a table with MATERIALIZED and

@@ -395,11 +395,42 @@ func validateMSSQLDerivedSelect(root *mssqlast.SelectStmt) error {
 // derived table requires: every result column must have a name. T-SQL rejects a
 // derived table whose first query has an unnamed column (Msg 8155), so a query
 // such as `SELECT 1` or `SELECT COUNT(*)` would pass the syntactic checks and then
-// fail on every run. A column reference and a star already carry their names; an
-// expression needs an explicit alias. For a set operation, the first operand names
-// the result columns.
+// fail on every run. The rule holds at every depth: the wrapper's derived table
+// covers the whole statement, and a nested derived table is checked the same way.
+// A derived table with an alias column list names its columns there, a set
+// operation takes its names from its first operand, and a column reference or star
+// already carries its name; an expression needs an explicit alias.
 func validateMSSQLDerivedResultNames(root *mssqlast.SelectStmt) error {
-	naming := root
+	if err := validateMSSQLQueryResultNames(root); err != nil {
+		return err
+	}
+	var failure error
+	mssqlast.Inspect(root, func(node mssqlast.Node) bool {
+		if failure != nil {
+			return false
+		}
+		derived, ok := node.(*mssqlast.AliasedTableRef)
+		if !ok {
+			return true
+		}
+		subquery, ok := derived.Table.(*mssqlast.SubqueryExpr)
+		if !ok || derived.Columns.Len() > 0 {
+			return true
+		}
+		query, ok := subquery.Query.(*mssqlast.SelectStmt)
+		if !ok {
+			return true
+		}
+		failure = validateMSSQLQueryResultNames(query)
+		return failure == nil
+	})
+	return failure
+}
+
+// validateMSSQLQueryResultNames checks the result names of one query expression.
+// For a set operation, the first operand names the result columns.
+func validateMSSQLQueryResultNames(query *mssqlast.SelectStmt) error {
+	naming := query
 	for naming != nil && naming.Op != mssqlast.SetOpNone && naming.Larg != nil {
 		naming = naming.Larg
 	}

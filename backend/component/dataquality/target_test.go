@@ -29,11 +29,19 @@ func TestMetadataColumnsClassifyEngineTypesAndEnumCollation(t *testing.T) {
 	), storepb.MetaType_TABLE, storepb.Engine_MSSQL)
 	require.NoError(t, err)
 	require.Equal(t, []ColumnInfo{
-		{Name: "id", Type: "int", Kind: ColumnKindNumeric},
-		{Name: "version", Type: "timestamp", Kind: ColumnKindString},
-		{Name: "row_version", Type: "rowversion", Kind: ColumnKindString},
-		{Name: "created_at", Type: "datetime2", Kind: ColumnKindTemporal},
+		{Name: "id", Type: "int", Kind: ColumnKindNumeric, Engine: storepb.Engine_MSSQL},
+		{Name: "version", Type: "timestamp", Kind: ColumnKindString, Engine: storepb.Engine_MSSQL},
+		{Name: "row_version", Type: "rowversion", Kind: ColumnKindString, Engine: storepb.Engine_MSSQL},
+		{Name: "created_at", Type: "datetime2", Kind: ColumnKindTemporal, Engine: storepb.Engine_MSSQL},
 	}, mssqlColumns)
+
+	clickhouseColumns, err := metadataColumns(table(
+		&storepb.ColumnMetadata{Name: "created_at", Type: "DateTime64(3, 'UTC')"},
+	), storepb.MetaType_TABLE, storepb.Engine_CLICKHOUSE)
+	require.NoError(t, err)
+	require.Equal(t, []ColumnInfo{
+		{Name: "created_at", Type: "DateTime64(3, 'UTC')", Kind: ColumnKindTemporal, Engine: storepb.Engine_CLICKHOUSE},
+	}, clickhouseColumns)
 
 	mysqlColumns, err := metadataColumns(table(
 		&storepb.ColumnMetadata{Name: "cs", Type: "enum('draft','active')", Collation: "utf8mb4_0900_as_cs"},

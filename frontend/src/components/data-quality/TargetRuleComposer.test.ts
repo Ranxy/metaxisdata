@@ -466,7 +466,7 @@ describe("TargetRuleComposer", () => {
   });
 
   it("carries the target's engine into the aggregate function list", async () => {
-    const wrapper = await mountComposer({ engine: Engine.CLICKHOUSE });
+    const wrapper = await mountComposer({ engine: Engine.MYSQL });
     await flushPromises();
     typeButton(QualityRuleType.AGGREGATE)?.click();
     await flushPromises();
@@ -481,8 +481,8 @@ describe("TargetRuleComposer", () => {
     const options = [
       ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
     ].map((option) => option.textContent?.trim());
-    // ClickHouse has no percentile-cont aggregate, so the form the composer
-    // hands this target's engine to does not offer the function.
+    // MySQL has no percentile aggregate, so the form the composer hands this
+    // target's engine to does not offer the function.
     expect(options).not.toContain(
       label("dataQuality.aggregateFunction.percentile")
     );

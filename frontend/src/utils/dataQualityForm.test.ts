@@ -438,12 +438,17 @@ describe("rule type catalogs", () => {
     const withoutPercentile = AGGREGATE_FUNCTIONS.filter(
       (fn) => fn !== QualityAggregateFunction.PERCENTILE
     );
-    for (const engine of [Engine.CLICKHOUSE, Engine.MYSQL, Engine.DORIS]) {
+    for (const engine of [Engine.MYSQL, Engine.DORIS, Engine.STARROCKS]) {
       expect(aggregateFunctionsFor(engine), String(engine)).toEqual(
         withoutPercentile
       );
     }
-    for (const engine of [Engine.POSTGRES, Engine.MSSQL, Engine.HIVE]) {
+    for (const engine of [
+      Engine.POSTGRES,
+      Engine.MSSQL,
+      Engine.HIVE,
+      Engine.CLICKHOUSE,
+    ]) {
       expect(aggregateFunctionsFor(engine), String(engine)).toEqual(
         AGGREGATE_FUNCTIONS
       );

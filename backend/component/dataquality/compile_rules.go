@@ -290,10 +290,8 @@ func compileRange(input CompileInput) (CompiledQuery, error) {
 	if minValue != nil && maxValue != nil {
 		// Only numeric bounds have a defined order in Go; a date bound stays a string
 		// and the engine's cast decides the comparison.
-		if lower, ok := numericValue(minValue); ok {
-			if upper, ok := numericValue(maxValue); ok && lower > upper {
-				return CompiledQuery{}, invalidConfig("min %q exceeds max %q", *config.Min, *config.Max)
-			}
+		if order, ok := compareNumericArgs(minValue, maxValue); ok && order > 0 {
+			return CompiledQuery{}, invalidConfig("min %q exceeds max %q", *config.Min, *config.Max)
 		}
 	}
 	relation, where, filterArgs, err := scanRelation(input)
@@ -551,7 +549,7 @@ func compileFreshness(input CompileInput) (CompiledQuery, error) {
 		return CompiledQuery{}, err
 	}
 	maximum := compileEmptySafeAggregate(input.Dialect, "MAX", "maxOrNull", qualify(input.Dialect, column.Name))
-	lag, err := compileFreshnessLagExpr(input.Dialect, maximum)
+	lag, err := compileFreshnessLagExpr(input.Dialect, column.Type, maximum)
 	if err != nil {
 		return CompiledQuery{}, err
 	}

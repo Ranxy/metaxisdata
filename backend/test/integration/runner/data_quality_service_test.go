@@ -451,6 +451,83 @@ func TestDataQualityRuleLifecycleRealServerIntegration(t *testing.T) {
 	require.Len(t, fixture.executionsForRule(t, rule.GetName()), 1, "archiving keeps the executions")
 }
 
+// TestDataQualityRuleUpdateProbesChangedDefinitionRealServerIntegration pins the
+// save-time dry run on update: a statement that parses but fails at execution is
+// refused when a definition edit stores it, while an edit that leaves the
+// definition alone never runs the statement.
+func TestDataQualityRuleUpdateProbesChangedDefinitionRealServerIntegration(t *testing.T) {
+	t.Parallel()
+
+	fixture := setupQualityMySQLFixture(t, true)
+	token := fixture.env.AdminToken()
+
+	customSQL := func(sql string) *v1pb.QualityRuleConfig {
+		return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_CustomSql{
+			CustomSql: &v1pb.CustomSQLConfig{Sql: sql},
+		}}
+	}
+	validSQL := "SELECT id FROM users WHERE id < 0"
+	rule := fixture.createRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_CUSTOM_SQL,
+		v1pb.QualityDimension_QUALITY_DIMENSION_ACCURACY, v1pb.QualitySeverity_QUALITY_SEVERITY_WARNING,
+		fixture.usersGUID, customSQL(validSQL))
+	require.Equal(t, validSQL, rule.GetConfig().GetCustomSql().GetSql())
+
+	// SELECT id FROM no_such_table is a valid single read-only SELECT, so only the
+	// LIMIT 0 dry run can catch the missing table. The update must be refused and
+	// the stored rule must keep the definition that was proven at create time.
+	invalidSQL := "SELECT id FROM no_such_table"
+	_, err := fixture.dataQuality.UpdateQualityRule(fixture.ctx, withToken(token, &v1pb.UpdateQualityRuleRequest{
+		Rule: &v1pb.QualityRule{
+			Name:     rule.GetName(),
+			Config:   customSQL(invalidSQL),
+			Revision: rule.GetRevision(),
+		},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"config"}},
+	}))
+	require.Error(t, err)
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), "a statement that fails the dry run is an invalid rule")
+	require.Contains(t, err.Error(), "failed the dry run")
+
+	stored, err := fixture.dataQuality.GetQualityRule(fixture.ctx, withToken(token, &v1pb.GetQualityRuleRequest{Name: rule.GetName()}))
+	require.NoError(t, err)
+	require.Equal(t, validSQL, stored.Msg.GetConfig().GetCustomSql().GetSql(), "the rejected update writes nothing")
+	require.Equal(t, rule.GetRevision(), stored.Msg.GetRevision(), "the rejected update does not bump the revision")
+
+	// A batch item funnels through the same update pipeline, so it probes too.
+	batch, err := fixture.dataQuality.BatchUpdateQualityRules(fixture.ctx, withToken(token, &v1pb.BatchUpdateQualityRulesRequest{
+		Parent: "workspaces/-",
+		Requests: []*v1pb.UpdateQualityRuleRequest{{
+			Rule: &v1pb.QualityRule{
+				Name:     rule.GetName(),
+				Config:   customSQL(invalidSQL),
+				Revision: stored.Msg.GetRevision(),
+			},
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"config"}},
+		}},
+	}))
+	require.NoError(t, err)
+	require.Len(t, batch.Msg.GetResults(), 1)
+	require.Contains(t, batch.Msg.GetResults()[0].GetError(), "invalid_argument:", "a batch item that changes the definition probes too")
+	require.Nil(t, batch.Msg.GetResults()[0].GetRule())
+
+	// A title-only edit never probes the stored statement. Removing the instance's
+	// READ_ONLY source first would fail any probe with FailedPrecondition, so this
+	// edit only succeeds because the definition is left alone.
+	require.NoError(t, fixture.env.DeleteDataSource(fixture.ctx, common.FormatDataSource(fixture.instanceID, "readonly")))
+	renamed, err := fixture.dataQuality.UpdateQualityRule(fixture.ctx, withToken(token, &v1pb.UpdateQualityRuleRequest{
+		Rule: &v1pb.QualityRule{
+			Name:     rule.GetName(),
+			Title:    "renamed without a dry run",
+			Revision: stored.Msg.GetRevision(),
+		},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
+	}))
+	require.NoError(t, err, "a title edit must not probe the rule's statement")
+	require.Equal(t, "renamed without a dry run", renamed.Msg.GetTitle())
+	require.Equal(t, validSQL, renamed.Msg.GetConfig().GetCustomSql().GetSql())
+	require.Equal(t, rule.GetRevision(), renamed.Msg.GetRevision(), "a title edit is head-only")
+}
+
 // TestDataQualityGateRealServerIntegration walks the blocking path against a real
 // server: the enforcement edit reaches the column without appending a revision, the
 // gate reads only the checks that block, and a paused blocker cannot make the target
