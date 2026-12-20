@@ -3,6 +3,7 @@ package dataquality
 import (
 	"testing"
 
+	"github.com/google/cel-go/cel"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
@@ -21,11 +22,12 @@ func capabilityTarget(engine storepb.Engine, columns ...ColumnInfo) ResolvedTarg
 	return target
 }
 
-// capabilitySummary is the fact surface the capability matrix pins. The derived
-// ordering/binding flags (orderable, valueComparison) have dedicated tests so a row
-// does not have to repeat them.
+// capabilitySummary is the fact surface the capability matrix pins, including the
+// ordering and scalar-binding flags so a missing orderable or valueComparison entry
+// is visible in the matrix rather than only in a dedicated rule test.
 type capabilitySummary struct {
-	comparison, grouping, countDistinct, regex, length, extrema, text, noColumnCount, noNullTest, binary bool
+	comparison, grouping, countDistinct, regex, length, extrema, text bool
+	noColumnCount, noNullTest, binary, orderable, valueComparison     bool
 }
 
 func summarizeCapabilities(capabilities columnCapabilities) capabilitySummary {
@@ -34,7 +36,8 @@ func summarizeCapabilities(capabilities columnCapabilities) capabilitySummary {
 		countDistinct: capabilities.countDistinct, regex: capabilities.regex,
 		length: capabilities.length, extrema: capabilities.extrema, text: capabilities.text,
 		noColumnCount: capabilities.noColumnCount, noNullTest: capabilities.noNullTest,
-		binary: capabilities.binary,
+		binary: capabilities.binary, orderable: capabilities.orderable,
+		valueComparison: capabilities.valueComparison,
 	}
 }
 
@@ -56,79 +59,91 @@ func TestCapabilityMatrix(t *testing.T) {
 		{name: "pg name", engine: storepb.Engine_POSTGRES, columnType: "name", want: text},
 		{name: "pg citext", engine: storepb.Engine_POSTGRES, columnType: "public.citext", want: text},
 		{name: "pg jsonb", engine: storepb.Engine_POSTGRES, columnType: "jsonb",
-			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true}},
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, orderable: true, valueComparison: true}},
 		{name: "pg json", engine: storepb.Engine_POSTGRES, columnType: "json", want: capabilitySummary{}},
 		{name: "pg xml", engine: storepb.Engine_POSTGRES, columnType: "xml", want: capabilitySummary{}},
 		{name: "pg uuid", engine: storepb.Engine_POSTGRES, columnType: "uuid",
-			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true}},
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, orderable: true, valueComparison: true}},
 		{name: "pg bytea", engine: storepb.Engine_POSTGRES, columnType: "bytea",
-			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, binary: true}},
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, binary: true, orderable: true, valueComparison: true}},
 		{name: "pg interval", engine: storepb.Engine_POSTGRES, columnType: "interval",
-			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true}},
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true, orderable: true, valueComparison: true}},
 		{name: "pg inet", engine: storepb.Engine_POSTGRES, columnType: "inet",
-			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true}},
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true, orderable: true, valueComparison: true}},
 		{name: "pg macaddr has no MIN", engine: storepb.Engine_POSTGRES, columnType: "macaddr",
-			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true}},
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, orderable: true, valueComparison: true}},
 		{name: "pg macaddr8 has no MIN", engine: storepb.Engine_POSTGRES, columnType: "macaddr8",
-			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true}},
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, orderable: true, valueComparison: true}},
 		{name: "pg bit is a bit string", engine: storepb.Engine_POSTGRES, columnType: "bit(8)",
-			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true}},
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, orderable: true, valueComparison: true}},
 		{name: "pg int4range", engine: storepb.Engine_POSTGRES, columnType: "int4range",
-			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true}},
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, orderable: true, valueComparison: true}},
 		{name: "pg matview text array", engine: storepb.Engine_POSTGRES, columnType: "text[]",
-			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true}},
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true, orderable: true}},
 		{name: "pg matview integer array", engine: storepb.Engine_POSTGRES, columnType: "integer[]",
-			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true}},
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true, orderable: true}},
 		{name: "pg matview varchar array", engine: storepb.Engine_POSTGRES, columnType: "character varying[]",
-			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true}},
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true, orderable: true}},
 		{name: "pg matview char array", engine: storepb.Engine_POSTGRES, columnType: "character(4)[]",
-			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true}},
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true, orderable: true}},
 		{name: "pg table citext array", engine: storepb.Engine_POSTGRES, columnType: "_citext",
-			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true}},
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true, orderable: true}},
 		{name: "pg box compares but does not group", engine: storepb.Engine_POSTGRES, columnType: "box",
-			want: capabilitySummary{comparison: true}},
+			want: capabilitySummary{comparison: true, valueComparison: true}},
 		{name: "pg point has no equality", engine: storepb.Engine_POSTGRES, columnType: "point", want: capabilitySummary{}},
 		{name: "pg polygon has no equality", engine: storepb.Engine_POSTGRES, columnType: "polygon", want: capabilitySummary{}},
 		{name: "pg PostGIS geometry", engine: storepb.Engine_POSTGRES, columnType: "public.geometry", want: capabilitySummary{}},
 		{name: "pg user-defined types keep the rule allowance", engine: storepb.Engine_POSTGRES, columnType: "public.mood",
-			want: capabilitySummary{comparison: true, grouping: true}},
+			want: capabilitySummary{comparison: true, grouping: true, valueComparison: true}},
 		{name: "pg domain over json keeps the rule allowance", engine: storepb.Engine_POSTGRES,
-			columnType: "dqprobe.myjson", want: capabilitySummary{comparison: true, grouping: true}},
+			columnType: "dqprobe.myjson", want: capabilitySummary{comparison: true, grouping: true, valueComparison: true}},
 		{name: "pg text array", engine: storepb.Engine_POSTGRES, columnType: "_text",
-			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true}},
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true, orderable: true}},
 		{name: "pg json array has no equality", engine: storepb.Engine_POSTGRES, columnType: "_json", want: capabilitySummary{}},
 		{name: "pg point array has no equality", engine: storepb.Engine_POSTGRES, columnType: "_point", want: capabilitySummary{}},
 		// SQL Server.
 		{name: "mssql nvarchar", engine: storepb.Engine_MSSQL, columnType: "nvarchar(64)", want: capabilitySummary{
 			comparison: true, grouping: true, countDistinct: true, length: true, extrema: true, text: true,
+			orderable: true, valueComparison: true,
 		}},
 		{name: "mssql legacy text shapes but cannot aggregate", engine: storepb.Engine_MSSQL, columnType: "text",
 			want: capabilitySummary{text: true, noColumnCount: true}},
 		{name: "mssql xml", engine: storepb.Engine_MSSQL, columnType: "xml", want: capabilitySummary{}},
 		{name: "mssql varbinary", engine: storepb.Engine_MSSQL, columnType: "varbinary(max)", want: capabilitySummary{
 			comparison: true, grouping: true, countDistinct: true, length: true, extrema: true, binary: true,
+			orderable: true, valueComparison: true,
 		}},
 		{name: "mssql uniqueidentifier", engine: storepb.Engine_MSSQL, columnType: "uniqueidentifier", want: capabilitySummary{
 			comparison: true, grouping: true, countDistinct: true, length: true, extrema: true, binary: true,
+			orderable: true, valueComparison: true,
 		}},
 		{name: "mssql geometry", engine: storepb.Engine_MSSQL, columnType: "geometry", want: capabilitySummary{}},
 		{name: "mssql hierarchyid compares, groups and orders", engine: storepb.Engine_MSSQL, columnType: "hierarchyid",
-			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true, binary: true}},
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true, binary: true,
+				orderable: true, valueComparison: true}},
+		// SQL Server timestamp/rowversion is an 8-byte binary counter, not a date:
+		// the capability table denies comparison, grouping, text and length so value,
+		// text and group rules refuse it instead of emitting a temporal predicate.
+		{name: "mssql timestamp is a binary counter", engine: storepb.Engine_MSSQL, columnType: "timestamp",
+			want: capabilitySummary{binary: true}},
+		{name: "mssql rowversion is a binary counter", engine: storepb.Engine_MSSQL, columnType: "rowversion",
+			want: capabilitySummary{binary: true}},
 		// MySQL family.
 		{name: "mysql varchar", engine: storepb.Engine_MYSQL, columnType: "varchar(64)", want: text},
 		{name: "mysql json cannot compare", engine: storepb.Engine_MYSQL, columnType: "json",
-			want: capabilitySummary{grouping: true, countDistinct: true, regex: true, length: true, extrema: true}},
+			want: capabilitySummary{grouping: true, countDistinct: true, regex: true, length: true, extrema: true, orderable: true}},
 		{name: "mysql geometry", engine: storepb.Engine_MYSQL, columnType: "geometry",
 			want: capabilitySummary{grouping: true, countDistinct: true, binary: true}},
 		{name: "mysql geomcollection", engine: storepb.Engine_MYSQL, columnType: "geomcollection",
 			want: capabilitySummary{grouping: true, countDistinct: true, binary: true}},
 		{name: "mysql blob", engine: storepb.Engine_MYSQL, columnType: "blob", want: capabilitySummary{
 			comparison: true, grouping: true, countDistinct: true, regex: true, length: true, extrema: true, binary: true,
+			orderable: true, valueComparison: true,
 		}},
 		// StarRocks.
 		{name: "starrocks varchar", engine: storepb.Engine_STARROCKS, columnType: "varchar(64)", want: text},
 		{name: "starrocks json compares but does not group", engine: storepb.Engine_STARROCKS, columnType: "json",
-			want: capabilitySummary{comparison: true, length: true}},
+			want: capabilitySummary{comparison: true, length: true, valueComparison: true}},
 		{name: "starrocks array groups", engine: storepb.Engine_STARROCKS, columnType: "array<int(11)>",
 			want: capabilitySummary{grouping: true, countDistinct: true}},
 		{name: "starrocks array of json cannot group", engine: storepb.Engine_STARROCKS, columnType: "array<json>",
@@ -158,16 +173,18 @@ func TestCapabilityMatrix(t *testing.T) {
 		{name: "hive char", engine: storepb.Engine_HIVE, columnType: "char(3)", want: text},
 		// A Hive decimal is a number, not a string-type row.
 		{name: "hive decimal", engine: storepb.Engine_HIVE, columnType: "decimal(10,2)",
-			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true}},
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true,
+				orderable: true, valueComparison: true}},
 		{name: "hive binary", engine: storepb.Engine_HIVE, columnType: "binary", want: capabilitySummary{
 			comparison: true, grouping: true, countDistinct: true, length: true, extrema: true, binary: true,
+			orderable: true,
 		}},
 		// Hive compares, groups and counts a complex value; only a type without a map
 		// can be ordered or reduced, because the server refuses to compare a map.
 		{name: "hive array", engine: storepb.Engine_HIVE, columnType: "array<int>",
-			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true}},
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true, orderable: true}},
 		{name: "hive struct", engine: storepb.Engine_HIVE, columnType: "struct<a:int,b:string>",
-			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true}},
+			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true, extrema: true, orderable: true}},
 		{name: "hive map", engine: storepb.Engine_HIVE, columnType: "map<string,string>",
 			want: capabilitySummary{comparison: true, grouping: true, countDistinct: true}},
 		{name: "hive array of map", engine: storepb.Engine_HIVE, columnType: "array<map<string,string>>",
@@ -184,6 +201,30 @@ func TestCapabilityMatrix(t *testing.T) {
 				Kind: classifyColumnTypeForEngine(test.engine, test.columnType),
 			}
 			require.Equal(t, test.want, summarizeCapabilities(capabilitiesFor(test.engine, column)))
+		})
+	}
+}
+
+// MySQL's binary and blob types share one SQL surface: every width compares,
+// groups, counts, matches, measures, orders and binds a scalar value. blob and
+// mediumblob used to omit orderable and valueComparison while the other widths
+// carried them.
+func TestMySQLBinaryAndBlobTypesShareTheSameSurface(t *testing.T) {
+	t.Parallel()
+
+	want := capabilitySummary{
+		comparison: true, grouping: true, countDistinct: true, regex: true, length: true,
+		extrema: true, binary: true, orderable: true, valueComparison: true,
+	}
+	for _, spelling := range []string{"binary(16)", "varbinary(64)", "tinyblob", "blob", "mediumblob", "longblob"} {
+		t.Run(spelling, func(t *testing.T) {
+			t.Parallel()
+			column := ColumnInfo{
+				Name: "payload",
+				Type: spelling,
+				Kind: classifyColumnTypeForEngine(storepb.Engine_MYSQL, spelling),
+			}
+			require.Equal(t, want, summarizeCapabilities(capabilitiesFor(storepb.Engine_MYSQL, column)), spelling)
 		})
 	}
 }
@@ -488,9 +529,70 @@ func TestValidationUsesEngineTypeSpellings(t *testing.T) {
 		validationStringLengthConfig(&storepb.StringLengthConfig{Column: "b", MaxLen: validationPtr(int64(8))})))
 }
 
+// SQL Server timestamp/rowversion is an 8-byte binary counter, not a date. Treating
+// it as temporal made freshness and range compare varbinary with DATEDIFF or a date
+// literal (Msg 535); it must classify as a binary string instead, be refused by the
+// temporal and numeric validators, render as bytes in the profile, and never pass
+// as text.
+func TestMSSQLTimestampAndRowversionAreBinaryNotTemporal(t *testing.T) {
+	t.Parallel()
+
+	columns := []ColumnInfo{
+		{Name: "version", Type: "timestamp", Kind: classifyColumnTypeForEngine(storepb.Engine_MSSQL, "timestamp")},
+		{Name: "row_version", Type: "rowversion", Kind: classifyColumnTypeForEngine(storepb.Engine_MSSQL, "rowversion")},
+	}
+	target := capabilityTarget(storepb.Engine_MSSQL, columns...)
+	for _, column := range columns {
+		t.Run(column.Name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, ColumnKindString, column.Kind)
+			require.False(t, supportsComparison(column, storepb.Engine_MSSQL))
+			require.False(t, supportsGrouping(column, storepb.Engine_MSSQL))
+			require.False(t, supportsRegex(column, storepb.Engine_MSSQL))
+			require.False(t, supportsLength(column, storepb.Engine_MSSQL))
+			require.True(t, supportsNullTest(column, storepb.Engine_MSSQL))
+
+			// The profile counts the column and renders its bytes as hex, but claims no
+			// distinct count, MIN/MAX or length fact it would have to compute.
+			require.Equal(t, profileColumn{Name: column.Name, EstimatedDistinct: true, Binary: true},
+				newProfileColumn(storepb.Engine_MSSQL, column))
+
+			freshness := validationFreshnessConfig(&storepb.FreshnessConfig{TimestampColumn: column.Name, MaxLagSeconds: 60})
+			err := ValidateConfig(target, storepb.QualityRuleType_QUALITY_RULE_TYPE_FRESHNESS, freshness)
+			require.ErrorContains(t, err, "needs a temporal column")
+			rangeConfig := validationRangeConfig(&storepb.RangeConfig{Column: column.Name, Min: validationPtr("2026-01-01")})
+			err = ValidateConfig(target, storepb.QualityRuleType_QUALITY_RULE_TYPE_RANGE, rangeConfig)
+			require.ErrorContains(t, err, "needs a numeric or temporal column")
+
+			// Compilation repeats the kind gate, so it never reaches the DATEDIFF or
+			// date-literal branch that produced SQL Server Msg 535.
+			dialect, err := DialectFor(storepb.Engine_MSSQL)
+			require.NoError(t, err)
+			_, err = Compile(CompileInput{
+				Dialect: dialect, Target: target, Type: storepb.QualityRuleType_QUALITY_RULE_TYPE_FRESHNESS, Config: freshness,
+			})
+			require.ErrorContains(t, err, "needs a temporal column")
+			_, err = Compile(CompileInput{
+				Dialect: dialect, Target: target, Type: storepb.QualityRuleType_QUALITY_RULE_TYPE_RANGE, Config: rangeConfig,
+			})
+			require.ErrorContains(t, err, "needs a numeric or temporal column")
+
+			// A standard-code rule reads values as text; this column never renders as words.
+			_, err = requireTextColumn(target, column.Name)
+			require.ErrorContains(t, err, "needs a text column")
+
+			// CEL receives the counter as bytes (a string), never as a timestamp.
+			celType, err := celColumnType(column)
+			require.NoError(t, err)
+			require.True(t, cel.StringType.IsExactType(celType))
+		})
+	}
+}
+
 // TestClassificationCoversEngineSpellings pins the type spellings the classifier
 // used to miss: MySQL YEAR, StarRocks/Doris LARGEINT and Doris' DECIMALV3 compare
-// and aggregate as numbers, and MSSQL DATETIMEOFFSET is temporal.
+// and aggregate as numbers, MSSQL DATETIMEOFFSET is temporal, and SQL Server's
+// timestamp/rowversion is a binary counter rather than a date/time.
 func TestClassificationCoversEngineSpellings(t *testing.T) {
 	t.Parallel()
 
@@ -500,6 +602,12 @@ func TestClassificationCoversEngineSpellings(t *testing.T) {
 	require.Equal(t, ColumnKindNumeric, ClassifyColumnType("decimalv2(10, 2)"))
 	require.Equal(t, ColumnKindTemporal, ClassifyColumnType("datetimeoffset"))
 	require.Equal(t, ColumnKindNumeric, ClassifyColumnType("YEAR(4)"))
+	require.Equal(t, ColumnKindTemporal, classifyColumnTypeForEngine(storepb.Engine_MSSQL, "datetime2"))
+	require.Equal(t, ColumnKindString, classifyColumnTypeForEngine(storepb.Engine_MSSQL, "timestamp"))
+	require.Equal(t, ColumnKindString, classifyColumnTypeForEngine(storepb.Engine_MSSQL, "rowversion"))
+	// Other engines keep the temporal reading of "timestamp".
+	require.Equal(t, ColumnKindTemporal, classifyColumnTypeForEngine(storepb.Engine_POSTGRES, "timestamp"))
+	require.Equal(t, ColumnKindTemporal, classifyColumnTypeForEngine(storepb.Engine_MYSQL, "timestamp"))
 }
 
 // TestFailureRowsAreNotStricterThanTheAggregate pins the invariant that broke a

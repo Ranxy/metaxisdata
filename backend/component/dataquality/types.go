@@ -97,7 +97,9 @@ func ClassifyColumnType(columnType string) ColumnKind {
 // classifyColumnTypeForEngine classifies a type with engine-specific knowledge.
 // The engine-neutral classifier reads "bit" as a boolean because MySQL and SQL
 // Server use it that way; PostgreSQL's BIT/BIT VARYING are bit strings, and a
-// boolean parameter cannot be coerced to them.
+// boolean parameter cannot be coerced to them. It also reads "timestamp" as a
+// date/time, which is right for every engine except SQL Server, whose timestamp is
+// an 8-byte binary counter.
 func classifyColumnTypeForEngine(engine storepb.Engine, columnType string) ColumnKind {
 	raw := strings.ToLower(strings.TrimSpace(columnType))
 	if engine == storepb.Engine_CLICKHOUSE {
@@ -105,6 +107,16 @@ func classifyColumnTypeForEngine(engine storepb.Engine, columnType string) Colum
 		// Nullable(UInt64) is numeric and a LowCardinality(Nullable(String)) is
 		// text, so the wrapper is stripped before the base kind is decided.
 		return clickhouseColumnKind(columnTypeBaseName(clickhouseUnwrapType(columnType)))
+	}
+	if engine == storepb.Engine_MSSQL {
+		switch columnTypeBaseName(raw) {
+		case "timestamp", "rowversion":
+			// SQL Server's timestamp (rowversion) is an 8-byte binary counter, not a
+			// date/time. Classifying it as a string lets the capability table deny
+			// value, text and group operators, and freshness/range rules refuse the
+			// column instead of comparing a varbinary with DATEDIFF or a date literal.
+			return ColumnKindString
+		}
 	}
 	if engine == storepb.Engine_POSTGRES {
 		switch {
@@ -253,8 +265,9 @@ type ColumnInfo struct {
 	// instead of guessing.
 	EnumValues []string
 	// EnumCaseInsensitive reports that the engine compares the column's enum
-	// labels case-insensitively: a MySQL-family collation that is not binary.
-	// PostgreSQL and binary collations compare labels exactly.
+	// labels case-insensitively: a MySQL-family collation that is neither binary nor
+	// case-sensitive (_bin, _cs, binary). PostgreSQL and those collations compare
+	// labels exactly.
 	EnumCaseInsensitive bool
 	// EnumErrorMember reports that the engine can hold a MySQL-family ENUM's
 	// implicit empty-string member (written in non-strict mode), so "" is a value
