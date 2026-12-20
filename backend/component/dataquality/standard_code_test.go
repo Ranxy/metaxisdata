@@ -2,6 +2,7 @@ package dataquality
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -392,6 +393,36 @@ func runStandardCodeExecution(t *testing.T, config *storepb.QualityRuleConfig, r
 func runStandardCodeExecutionWithOptions(t *testing.T, config *storepb.QualityRuleConfig, result *db.QueryResult, opts ExecOptions) (*Execution, *execFakeQueryer, error) {
 	t.Helper()
 	return runStandardCodeExecution(t, config, result, opts)
+}
+
+// Standard-code samples carry the key columns too. When the query itself fails
+// because of a key column the rule falls back to the checked column only; the
+// verdict survives and the evidence loses the keys, the same way CEL does.
+func TestExecuteStandardCodeRuleRetriesWithoutLocatorColumns(t *testing.T) {
+	t.Parallel()
+
+	config := standardCodeRuleConfig("name", storepb.QualityStandardCode_QUALITY_STANDARD_CODE_RESIDENT_ID_CARD, 10)
+	queryer := &execFakeQueryer{
+		errs: []error{errors.New("permission denied for column id")},
+		results: []*db.QueryResult{
+			nil,
+			{
+				Columns: []string{"name"},
+				Rows:    [][]any{{"11010519491231002X"}},
+			},
+		},
+	}
+	execution, err := NewExecutor().Execute(context.Background(), queryer,
+		execTestResolution(storepb.Engine_MYSQL),
+		execTestSnapshot(storepb.QualityRuleType_QUALITY_RULE_TYPE_STANDARD_CODE, config),
+		ExecOptions{StoreSamples: true, SampleLimit: 5})
+	require.NoError(t, err)
+	require.Len(t, queryer.queries, 2, "the verdict survives a failed locator read")
+	require.Contains(t, queryer.queries[0], "SELECT `id`, `name`")
+	require.NotContains(t, queryer.queries[1], "`id`")
+	require.Equal(t, queryer.queries[1], execution.ExecutedSQL)
+	require.Equal(t, int64(1), execution.Observation.TotalRows)
+	require.Equal(t, int64(0), execution.Observation.FailedRows)
 }
 
 func TestExecuteStandardCodeRuleCountsInvalidValues(t *testing.T) {

@@ -138,7 +138,7 @@ func (e *Executor) Execute(ctx context.Context, queryer db.ReadOnlyQueryer, reso
 	if rule.Type == storepb.QualityRuleType_QUALITY_RULE_TYPE_STANDARD_CODE {
 		// A standard-code rule likewise reads a bounded sample and validates every
 		// value against the standard in this process.
-		execution, err := executeStandardCodeRule(ctx, queryer, resolution, rule, opts, compiled, e.Metrics)
+		execution, err := executeStandardCodeRule(ctx, queryer, resolution, rule, opts, input, compiled, e.Metrics)
 		if err != nil {
 			return nil, err
 		}
@@ -445,9 +445,9 @@ func sampleQueryOptions(opts ExecOptions, limit int, m *metrics.Metrics) db.Quer
 }
 
 // queryFailureTracker records whether the query itself failed, as opposed to the
-// sample evaluation that follows it. The CEL locator fallback must only retry a
-// failed read; retrying an evaluation error would spend the query budget twice for
-// a deterministic verdict failure.
+// sample evaluation that follows it. A locator fallback must only retry a failed
+// read; retrying an evaluation error would spend the query budget twice for a
+// deterministic verdict failure.
 type queryFailureTracker struct {
 	db.ReadOnlyQueryer
 	failed bool
@@ -459,6 +459,31 @@ func (t *queryFailureTracker) QueryReadOnly(ctx context.Context, query string, a
 		t.failed = true
 	}
 	return result, err
+}
+
+// executeSampleWithLocatorFallback runs a sample rule and, when the query itself
+// failed and the sample carries locator columns, retries once without them. An
+// evaluation failure, cancellation, timeout, or a fallback that compiles to the
+// same statement is returned as-is.
+func executeSampleWithLocatorFallback(ctx context.Context, resolution *Resolution, input CompileInput, compiled CompiledQuery, run func(CompiledQuery) (*Execution, error, bool)) (*Execution, error) {
+	execution, err, queryFailed := run(compiled)
+	if err == nil || !queryFailed || ctx.Err() != nil || len(resolution.Target.LocatorColumns) == 0 {
+		return execution, err
+	}
+	if code, _ := ClassifyError(err); code == ErrCodeTimeout {
+		return nil, err
+	}
+	fallbackInput := input
+	fallbackInput.Target.LocatorColumns = nil
+	fallback, compileErr := Compile(fallbackInput)
+	if compileErr != nil || fallback.SQL == compiled.SQL {
+		return nil, err
+	}
+	fallbackExecution, fallbackErr, _ := run(fallback)
+	if fallbackErr != nil {
+		return nil, err
+	}
+	return fallbackExecution, nil
 }
 
 // executeCELRule runs one CEL predicate over a bounded sample of the target's
@@ -499,31 +524,14 @@ func executeCELRule(ctx context.Context, queryer db.ReadOnlyQueryer, resolution 
 			})
 		return execution, err, tracker.failed
 	}
-	execution, err, queryFailed := run(compiled)
-	if err == nil || !queryFailed || ctx.Err() != nil || len(resolution.Target.LocatorColumns) == 0 {
-		return execution, err
-	}
-	if code, _ := ClassifyError(err); code == ErrCodeTimeout {
-		return nil, err
-	}
-	fallbackInput := input
-	fallbackInput.Target.LocatorColumns = nil
-	fallback, compileErr := Compile(fallbackInput)
-	if compileErr != nil || fallback.SQL == compiled.SQL {
-		return nil, err
-	}
-	fallbackExecution, fallbackErr, _ := run(fallback)
-	if fallbackErr != nil {
-		return nil, err
-	}
-	return fallbackExecution, nil
+	return executeSampleWithLocatorFallback(ctx, resolution, input, compiled, run)
 }
 
 // executeStandardCodeRule runs one standard-code validation over a bounded
 // sample of the target's column. The values are checked in this process against
 // the standard's check-digit algorithm and code table, so the observation is the
 // count of sampled values that do not satisfy the standard.
-func executeStandardCodeRule(ctx context.Context, queryer db.ReadOnlyQueryer, resolution *Resolution, rule RuleSnapshot, opts ExecOptions, compiled CompiledQuery, m *metrics.Metrics) (*Execution, error) {
+func executeStandardCodeRule(ctx context.Context, queryer db.ReadOnlyQueryer, resolution *Resolution, rule RuleSnapshot, opts ExecOptions, input CompileInput, compiled CompiledQuery, m *metrics.Metrics) (*Execution, error) {
 	config := rule.Config.GetStandardCode()
 	if config == nil {
 		return nil, invalidConfig("the standard-code config is missing")
@@ -545,19 +553,24 @@ func executeStandardCodeRule(ctx context.Context, queryer db.ReadOnlyQueryer, re
 			return nil, invalidConfig("standard %s is not supported by this build", standard)
 		}
 	}
-	valueIndex, err := standardCodeValueIndex(compiled.Columns, column.Name)
-	if err != nil {
-		return nil, err
-	}
 	allowNull := config.GetAllowNull()
 	codeTable, err := standardCodeTableSet(standard, config.GetCodeTable(), opts.CodeTableValues)
 	if err != nil {
 		return nil, err
 	}
-	return executeSampleEvaluatedRule(ctx, queryer, compiled, opts, m, sampleRows, metrics.QueryPurposeRuleStandardCodeSample,
-		func(rows [][]any, sampleLimit int) (int64, int64, [][]any, [][]any, error) {
-			return evaluateStandardCodeRows(standard, allowNull, valueIndex, rows, sampleLimit, codeTable)
-		})
+	run := func(query CompiledQuery) (*Execution, error, bool) {
+		valueIndex, err := standardCodeValueIndex(query.Columns, column.Name)
+		if err != nil {
+			return nil, err, false
+		}
+		tracker := &queryFailureTracker{ReadOnlyQueryer: queryer}
+		execution, err := executeSampleEvaluatedRule(ctx, tracker, query, opts, m, sampleRows, metrics.QueryPurposeRuleStandardCodeSample,
+			func(rows [][]any, sampleLimit int) (int64, int64, [][]any, [][]any, error) {
+				return evaluateStandardCodeRows(standard, allowNull, valueIndex, rows, sampleLimit, codeTable)
+			})
+		return execution, err, tracker.failed
+	}
+	return executeSampleWithLocatorFallback(ctx, resolution, input, compiled, run)
 }
 
 // sampleEvaluator validates one sample of rows. It returns how many rows it

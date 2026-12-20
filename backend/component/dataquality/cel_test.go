@@ -187,9 +187,9 @@ func TestCompileCelExpressionColumns(t *testing.T) {
 }
 
 // The save/preview probe must not read a key column the read-only account may not
-// be granted, so it compiles the same CEL rule without the locator columns. When
+// be granted, so it compiles the same sample rule without the locator columns. When
 // the expression already references every locator, the probe is unchanged.
-func TestProbeCompiledDropsCelLocatorColumns(t *testing.T) {
+func TestProbeCompiledDropsLocatorColumns(t *testing.T) {
 	t.Parallel()
 
 	input := CompileInput{
@@ -219,6 +219,17 @@ func TestProbeCompiledDropsCelLocatorColumns(t *testing.T) {
 	compiledReferenced, err := Compile(referencedInput)
 	require.NoError(t, err)
 	require.Nil(t, probeCompiled(referencedInput, compiledReferenced))
+
+	// Standard-code samples select the locator too, so their probe drops it as well.
+	standardInput := input
+	standardInput.Type = storepb.QualityRuleType_QUALITY_RULE_TYPE_STANDARD_CODE
+	standardInput.Config = standardCodeRuleConfig("name", storepb.QualityStandardCode_QUALITY_STANDARD_CODE_RESIDENT_ID_CARD, 10)
+	standardCompiled, err := Compile(standardInput)
+	require.NoError(t, err)
+	standardProbe := probeCompiled(standardInput, standardCompiled)
+	require.NotNil(t, standardProbe)
+	require.NotContains(t, standardProbe.SQL, "`id`")
+	require.Contains(t, standardProbe.SQL, "`name`")
 }
 
 // A CEL failure sample leads with the target's locator columns, like every other
