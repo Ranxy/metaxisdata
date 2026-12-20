@@ -88,7 +88,7 @@ not discover cross-environment relations that are absent from the metadata.
 ### Where the GUIDs come from
 
 Do not construct a GUID by hand: the segment layout differs per engine (the schema
-segment is empty on the MySQL family and on Apache Hive, and PostgreSQL needs it).
+segment is empty on the MySQL family, ClickHouse and Apache Hive; PostgreSQL and SQL Server need it).
 Copy the values the server reports.
 
 ```console

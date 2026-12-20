@@ -1,6 +1,6 @@
 # Integration Tests
 
-This directory contains the backend integration test harnesses and runner-level end-to-end scenarios. The runner suites carry the `integration` build tag, start the real server and run against real PostgreSQL + MySQL; the separate `engine/` suite adds the other supported engines one at a time. The `env/` and `dockerutil/` unit tests are hermetic.
+This directory contains the backend integration test harnesses and runner-level end-to-end scenarios. The runner suites carry the `integration` build tag, start the real server and run against real PostgreSQL + MySQL; the separate `engine/` suite adds the other supported engines one at a time. Together the runner and engine scenarios cover MySQL, MariaDB, TiDB, StarRocks, Doris, SQL Server, PostgreSQL, ClickHouse and Hive, with an OceanBase boundary scenario that runs no source engine. The `env/` and `dockerutil/` unit tests are hermetic.
 
 This README covers how to run the suite.
 
@@ -14,10 +14,9 @@ Local runs use `testcontainers-go`. With no integration service environment vari
 
 When `INTEGRATION_POSTGRES_HOST`, `INTEGRATION_POSTGRES_PORT`, `INTEGRATION_MYSQL_HOST` and `INTEGRATION_MYSQL_PORT` are set, the harness skips container creation and connects to already-running services instead. `INTEGRATION_POSTGRES_DB` is optional (default `metaxisdata`); credentials default to the container image defaults and can be overridden with `INTEGRATION_POSTGRES_USER`/`INTEGRATION_POSTGRES_PASSWORD` and `INTEGRATION_MYSQL_USER`/`INTEGRATION_MYSQL_PASSWORD`.
 
-The engine conformance suite uses the same mode per engine. Each group is validated on its own: `INTEGRATION_MSSQL_HOST`/`INTEGRATION_MSSQL_PORT` point at a SQL Server source (`INTEGRATION_MSSQL_USER` default `sa`, `INTEGRATION_MSSQL_PASSWORD`, `INTEGRATION_MSSQL_DB` optional); `INTEGRATION_MARIADB_*`, `INTEGRATION_TIDB_*`, `INTEGRATION_STARROCKS_*` and `INTEGRATION_DORIS_*` point at those MySQL-wire sources (user `root`; MariaDB's image default password is `root`, the others' are empty); `INTEGRATION_CLICKHOUSE_HOST`/`INTEGRATION_CLICKHOUSE_PORT` point at a ClickHouse server's native TCP port (`INTEGRATION_CLICKHOUSE_USER` default `default`, `INTEGRATION_CLICKHOUSE_PASSWORD`, `INTEGRATION_CLICKHOUSE_DB` optional). The ClickHouse image refuses a passwordless network login, so the container is started with a test-only password, and readiness runs a real query rather than a port check. A StarRocks account other than `root` also needs the `OPERATE` or `NODE` privilege on `SYSTEM`, because the readiness wait runs `SHOW BACKENDS`. A suite that needs only the metadata PostgreSQL may set just `INTEGRATION_POSTGRES_*`; the source engine then starts with `testcontainers`. Setting one half of any group still fails fast.
+The engine conformance suite uses the same mode per engine. Each group is validated on its own: `INTEGRATION_MSSQL_HOST`/`INTEGRATION_MSSQL_PORT` point at a SQL Server source (`INTEGRATION_MSSQL_USER` default `sa`, `INTEGRATION_MSSQL_PASSWORD`, `INTEGRATION_MSSQL_DB` optional); `INTEGRATION_MARIADB_*`, `INTEGRATION_TIDB_*`, `INTEGRATION_STARROCKS_*` and `INTEGRATION_DORIS_*` point at those MySQL-wire sources (user `root`; MariaDB's image default password is `root`, the others' are empty); `INTEGRATION_CLICKHOUSE_HOST`/`INTEGRATION_CLICKHOUSE_PORT` point at a ClickHouse server's native TCP port (`INTEGRATION_CLICKHOUSE_USER` default `default`, `INTEGRATION_CLICKHOUSE_PASSWORD`, `INTEGRATION_CLICKHOUSE_DB` optional). `INTEGRATION_HIVE_HOST`/`INTEGRATION_HIVE_PORT` point at a HiveServer2 (`INTEGRATION_HIVE_USER` default `root`, `INTEGRATION_HIVE_PASSWORD`, `INTEGRATION_HIVE_DB` optional); the container runs HiveServer2 on an in-process Derby metastore, so one container is enough and it takes about two minutes to accept a session. The ClickHouse image refuses a passwordless network login, so the container is started with a test-only password, and readiness runs a real query rather than a port check. A StarRocks account other than `root` also needs the `OPERATE` or `NODE` privilege on `SYSTEM`, because the readiness wait runs `SHOW BACKENDS`. A suite that needs only the metadata PostgreSQL may set just `INTEGRATION_POSTGRES_*`; the source engine then starts with `testcontainers`. Setting one half of any group still fails fast.
 
 `INTEGRATION_CLICKHOUSE_HTTP_PORT` is optional and defaults to `8123`. It is the port the ClickHouse HTTP-transport subtest dials, so set it when the server's HTTP interface does not listen on the default. External mode always resolves a value, so a wrong port fails that subtest instead of skipping it; the skip only covers a container whose HTTP port could not be mapped.
-The engine conformance suite uses the same mode per engine. Each group is validated on its own: `INTEGRATION_MSSQL_HOST`/`INTEGRATION_MSSQL_PORT` point at a SQL Server source (`INTEGRATION_MSSQL_USER` default `sa`, `INTEGRATION_MSSQL_PASSWORD`, `INTEGRATION_MSSQL_DB` optional); `INTEGRATION_MARIADB_*`, `INTEGRATION_TIDB_*`, `INTEGRATION_STARROCKS_*` and `INTEGRATION_DORIS_*` point at those MySQL-wire sources (user `root`; MariaDB's image default password is `root`, the others' are empty). A StarRocks account other than `root` also needs the `OPERATE` or `NODE` privilege on `SYSTEM`, because the readiness wait runs `SHOW BACKENDS`. A suite that needs only the metadata PostgreSQL may set just `INTEGRATION_POSTGRES_*`; the source engine then starts with `testcontainers`. `INTEGRATION_HIVE_HOST`/`INTEGRATION_HIVE_PORT` point at a HiveServer2 (`INTEGRATION_HIVE_USER` default `root`, `INTEGRATION_HIVE_PASSWORD`, `INTEGRATION_HIVE_DB` optional); the container runs HiveServer2 on an in-process Derby metastore, so one container is enough and it takes about two minutes to accept a session. Setting one half of any group still fails fast.
 
 The runner harness still performs its readiness checks, PostgreSQL migration and MySQL schema seeding; only container creation is skipped. CI systems that provide database services directly use this mode. Setting only part of a group fails fast instead of silently mixing external services with `testcontainers`.
 
@@ -70,9 +69,12 @@ engines' percentage sampling). SQL Server also covers a reported PIVOT gap that 
 drop-view/drop-database boundaries. StarRocks and Doris add an async materialized view, its captured `DISTRIBUTED BY` /
 `PARTITION BY` object DDL, and the no-schema object address. ClickHouse adds column types and nullability, data-quality
 execution, the percentage-sampling refusal, a materialized view with an explicit `TO` target, and the server's own
-`ENGINE = MergeTree ... ORDER BY` object DDL. Its scenario asserts the view's three column edges, the same contract every
-other engine meets, because the analyzer has a ClickHouse dialect; what it does not carry is a manual-SQL subtest of its
-own, a path the analyzer's unit corpus covers. The next engine adds a fixture and a matrix row, not a second harness.
+`ENGINE = MergeTree ... ORDER BY` object DDL. Hive has its own scenario with a HiveQL fixture — partitioned external tables,
+a view and data-quality tables — and asserts the metadata and lineage contract plus a Hive-specific data-quality matrix
+(map-column grouping, cross-database reconciliation and the engine's save-time refusals). ClickHouse's scenario asserts the
+view's three column edges, the same contract every other engine meets, because the analyzer has a ClickHouse dialect; what it
+does not carry is a manual-SQL subtest of its own, a path the analyzer's unit corpus covers. The next engine adds a fixture and a
+matrix row, not a second harness.
 
 ```bash
 make test-integration-engine-mssql      # SQL Server only
@@ -81,14 +83,8 @@ make test-integration-engine-tidb       # TiDB only
 make test-integration-engine-starrocks  # StarRocks only
 make test-integration-engine-doris      # Doris only
 make test-integration-engine-clickhouse # ClickHouse only
+make test-integration-engine-hive       # Hive only
 make test-integration-engine            # every engine conformance scenario
-make test-integration-engine-mssql     # SQL Server only
-make test-integration-engine-mariadb   # MariaDB only
-make test-integration-engine-tidb      # TiDB only
-make test-integration-engine-starrocks # StarRocks only
-make test-integration-engine-doris     # Doris only
-make test-integration-engine-hive      # Hive only
-make test-integration-engine           # every engine conformance scenario
 ```
 
 The suite skips (exit 0) without Docker or external services, like the runner suites. Its top-level test names are
@@ -120,8 +116,7 @@ CI is split into three tiers, so the slow suite never sits between a change and 
 
 - **Pull request** — [integration.yml](../../../.github/workflows/integration.yml) runs `make test-integration-migrator`, and only when a change touches `backend/migrator/**`, the container probe the migrator shares with the harness, `go.mod`/`go.sum`, the Makefile or any integration workflow. That package is six scenarios — fresh install, upgrade, legacy adoption, LATEST versus the increment chain, concurrent replicas and the profile-budget data migration — and the check costs about a minute. LATEST.sql drifting from the incrementals is the failure that breaks every upgrade. The CI unit job also compiles the integration-tagged packages with `make test-integration-compile`, so a new engine file cannot merge without being buildable. A pull request that changes the integration tree itself — `backend/test/integration/**` or the suite definition — also runs the full `make test-integration` through [integration-pr.yml](../../../.github/workflows/integration-pr.yml): a harness or scenario change is exactly the case where the suite it edits has to run before the merge.
 - **Merge to main** — the same workflow calls [integration-suite.yml](../../../.github/workflows/integration-suite.yml) for the full `make test-integration`. Nobody waits on it, and main is verified minutes after the merge instead of at the next nightly; a red run shows as a failed check on the merge commit, while the tracking issue below is the nightly's.
-- **Nightly** — [nightly.yml](../../../.github/workflows/nightly.yml) runs that same reusable suite on four legs at 02:00 Asia/Shanghai: the baseline (PostgreSQL 16 + MySQL 8.4), PostgreSQL 17, MySQL 8.0, and a shuffled-order pass of the runner package. The shuffled pass exists because the package shares one metadata workspace and one source server, so a test that asserts on another test's rows or on a particular interleaving is green only in its usual order; `-shuffle` prints the seed, so a red leg is reproduced with `-shuffle=<seed>`. It also calls [integration-engine.yml](../../../.github/workflows/integration-engine.yml) once per engine in a parallel `engines` matrix (SQL Server, MariaDB, TiDB, StarRocks, Doris, ClickHouse), for the no-container OceanBase boundary leg, and for the cross-engine OpenLineage chain, which selects the `chain` package through the call's `package` input. A red core or engine leg opens or refreshes one tracking issue, the pull request that fixes the failure closes it, and a green run leaves it open; [nightly-issue.test.sh](../../../.github/scripts/nightly-issue.test.sh) pins those decisions in the `Scripts` workflow. `workflow_dispatch` takes a `ref`, so a risky branch can be put through the full matrix before it merges.
-- **Nightly** — [nightly.yml](../../../.github/workflows/nightly.yml) runs that same reusable suite on four legs at 02:00 Asia/Shanghai: the baseline (PostgreSQL 16 + MySQL 8.4), PostgreSQL 17, MySQL 8.0, and a shuffled-order pass of the runner package. The shuffled pass exists because the package shares one metadata workspace and one source server, so a test that asserts on another test's rows or on a particular interleaving is green only in its usual order; `-shuffle` prints the seed, so a red leg is reproduced with `-shuffle=<seed>`. It also calls [integration-engine.yml](../../../.github/workflows/integration-engine.yml) once per engine in a parallel `engines` matrix (SQL Server, MariaDB, TiDB, StarRocks, Doris, Hive), for the no-container OceanBase boundary leg, and for the cross-engine OpenLineage chain, which selects the `chain` package through the call's `package` input. A red core or engine leg opens or refreshes one tracking issue, the pull request that fixes the failure closes it, and a green run leaves it open; [nightly-issue.test.sh](../../../.github/scripts/nightly-issue.test.sh) pins those decisions in the `Scripts` workflow. `workflow_dispatch` takes a `ref`, so a risky branch can be put through the full matrix before it merges.
+- **Nightly** — [nightly.yml](../../../.github/workflows/nightly.yml) runs that same reusable suite on four legs at 02:00 Asia/Shanghai: the baseline (PostgreSQL 16 + MySQL 8.4), PostgreSQL 17, MySQL 8.0, and a shuffled-order pass of the runner package. The shuffled pass exists because the package shares one metadata workspace and one source server, so a test that asserts on another test's rows or on a particular interleaving is green only in its usual order; `-shuffle` prints the seed, so a red leg is reproduced with `-shuffle=<seed>`. It also calls [integration-engine.yml](../../../.github/workflows/integration-engine.yml) once per engine in a parallel `engines` matrix (SQL Server, MariaDB, TiDB, StarRocks, Doris, ClickHouse, Hive), for the no-container OceanBase boundary leg, and for the cross-engine OpenLineage chain, which selects the `chain` package through the call's `package` input. A red core or engine leg opens or refreshes one tracking issue, the pull request that fixes the failure closes it, and a green run leaves it open; [nightly-issue.test.sh](../../../.github/scripts/nightly-issue.test.sh) pins those decisions in the `Scripts` workflow. `workflow_dispatch` takes a `ref`, so a risky branch can be put through the full matrix before it merges.
 
 The merge and nightly core tiers use GitHub Actions `services` for PostgreSQL and MySQL and pass the endpoints in through the `INTEGRATION_*` variables above; the scenario jobs start their own metadata PostgreSQL and whichever source databases the selected scenario needs with `testcontainers`, and the pull-request gate starts its own containers the same way.
 
@@ -148,23 +143,11 @@ make test-integration-smoke          # every integration test plus migrator path
 make test-integration                # the runner suite's real-server scenarios (-race), plus migrator paths; the merge-to-main and nightly gate
 make test-integration-shuffle        # the runner suite in a shuffled order, to catch order dependencies
 make test-integration-mysql          # the MySQL real-server scenarios only
-make test-integration-engine-mssql      # the SQL Server conformance scenario only
-make test-integration-engine-mariadb    # the MariaDB conformance scenario only
-make test-integration-engine-tidb       # the TiDB conformance scenario only
-make test-integration-engine-starrocks  # the StarRocks conformance scenario only
-make test-integration-engine-doris      # the Doris conformance scenario only
-make test-integration-engine-clickhouse # the ClickHouse conformance scenario only
-make test-integration-engine            # every engine conformance scenario
-make test-integration-engine-mssql   # the SQL Server conformance scenario only
-make test-integration-engine-mariadb   # the MariaDB conformance scenario only
-make test-integration-engine-tidb      # the TiDB conformance scenario only
-make test-integration-engine-starrocks # the StarRocks conformance scenario only
-make test-integration-engine-doris     # the Doris conformance scenario only
-make test-integration-engine-hive      # the Hive conformance scenario only
-make test-integration-engine           # every engine conformance scenario
 make test-integration-lineage-chain    # the cross-engine OpenLineage chain only
 make test-integration-data-quality   # the data-quality journey plus the scheduling scenarios
 ```
+
+The per-engine conformance targets are listed under [Engine conformance suite](#engine-conformance-suite).
 
 Each selected scenario still boots the shared harness, so the setup time is the same as for the whole package. To run one scenario directly:
 

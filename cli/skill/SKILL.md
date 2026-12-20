@@ -69,8 +69,8 @@ exports. **Never invent a scope, and never construct a GUID.**
 ### 3. GUIDs are copied from output, never built
 
 A GUID is `instance;database;schema;object`, but the layout depends on the
-engine — MySQL-family databases have an *empty* schema segment (`1;shop;;orders`)
-while PostgreSQL needs it (`1;shop;public;orders`). Hand-building one produces a
+engine — MySQL-family databases, ClickHouse and Hive have an *empty* schema segment (`1;shop;;orders`)
+while PostgreSQL and SQL Server need it (`1;shop;public;orders`). Hand-building one produces a
 GUID that silently matches nothing.
 
 Get them from the server:
