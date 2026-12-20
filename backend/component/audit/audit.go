@@ -244,6 +244,11 @@ func IsSensitiveAuditField(key string) bool {
 		// must not end up in an audit record where it could be replayed while
 		// the approval is still open.
 		"devicecode", "device_code",
+		// The Feishu link command is the one-time code in the syntax a member
+		// sends to the bot, so the whole command is a credential for the same
+		// reason the code field is. The response names it link_command instead
+		// of the generic command so this does not redact unrelated fields.
+		"linkcommand", "link_command",
 		// Raw LLM request/response bodies. The debug capture is a seven-day
 		// diagnostic aid; an audited method returns the bodies, and the ledger is
 		// kept forever, so copying them here would outlive the retention window

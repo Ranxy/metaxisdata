@@ -7,7 +7,19 @@
     - [QualityAgentRoomMention](#metaxisdata-store-QualityAgentRoomMention)
     - [QualityAgentRoomMentionList](#metaxisdata-store-QualityAgentRoomMentionList)
   
+    - [QualityAgentChannelBindingStatus](#metaxisdata-store-QualityAgentChannelBindingStatus)
+    - [QualityAgentChannelEventStatus](#metaxisdata-store-QualityAgentChannelEventStatus)
+    - [QualityAgentChannelProvider](#metaxisdata-store-QualityAgentChannelProvider)
+    - [QualityAgentChannelStatus](#metaxisdata-store-QualityAgentChannelStatus)
+    - [QualityAgentConversationBindingChatType](#metaxisdata-store-QualityAgentConversationBindingChatType)
+    - [QualityAgentConversationBindingPolicy](#metaxisdata-store-QualityAgentConversationBindingPolicy)
+    - [QualityAgentConversationBindingStatus](#metaxisdata-store-QualityAgentConversationBindingStatus)
     - [QualityAgentConversationKind](#metaxisdata-store-QualityAgentConversationKind)
+    - [QualityAgentConversationStoragePolicy](#metaxisdata-store-QualityAgentConversationStoragePolicy)
+    - [QualityAgentConversationWakePolicy](#metaxisdata-store-QualityAgentConversationWakePolicy)
+    - [QualityAgentExternalIdentityStatus](#metaxisdata-store-QualityAgentExternalIdentityStatus)
+    - [QualityAgentOutboundKind](#metaxisdata-store-QualityAgentOutboundKind)
+    - [QualityAgentOutboundState](#metaxisdata-store-QualityAgentOutboundState)
     - [QualityAgentRoomSenderKind](#metaxisdata-store-QualityAgentRoomSenderKind)
   
 - [store/audit_log.proto](#store_audit_log-proto)
@@ -241,6 +253,7 @@
     - [NotificationRouteMatch](#metaxisdata-store-NotificationRouteMatch)
     - [OpenLineageDetail](#metaxisdata-store-OpenLineageDetail)
     - [QualityAgentAskDetail](#metaxisdata-store-QualityAgentAskDetail)
+    - [QualityAgentOwnershipDetail](#metaxisdata-store-QualityAgentOwnershipDetail)
     - [ReportDetail](#metaxisdata-store-ReportDetail)
     - [SchemaSyncDetail](#metaxisdata-store-SchemaSyncDetail)
     - [SyncDatabaseResult](#metaxisdata-store-SyncDatabaseResult)
@@ -344,6 +357,106 @@ quality_agent_room_message.mentions.
  
 
 
+<a name="metaxisdata-store-QualityAgentChannelBindingStatus"></a>
+
+### QualityAgentChannelBindingStatus
+QualityAgentChannelBindingStatus is the state of the one-to-one binding
+between a channel application and an agent. Revoked rows stay for the audit
+trail.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_CHANNEL_BINDING_STATUS_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_CHANNEL_BINDING_STATUS_ACTIVE | 1 |  |
+| QUALITY_AGENT_CHANNEL_BINDING_STATUS_REVOKED | 2 |  |
+
+
+
+<a name="metaxisdata-store-QualityAgentChannelEventStatus"></a>
+
+### QualityAgentChannelEventStatus
+QualityAgentChannelEventStatus is the inbound event inbox state.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_CHANNEL_EVENT_STATUS_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_CHANNEL_EVENT_STATUS_RECEIVED | 1 |  |
+| QUALITY_AGENT_CHANNEL_EVENT_STATUS_PROCESSING | 2 |  |
+| QUALITY_AGENT_CHANNEL_EVENT_STATUS_PROCESSED | 3 |  |
+| QUALITY_AGENT_CHANNEL_EVENT_STATUS_IGNORED | 4 |  |
+| QUALITY_AGENT_CHANNEL_EVENT_STATUS_FAILED | 5 |  |
+
+
+
+<a name="metaxisdata-store-QualityAgentChannelProvider"></a>
+
+### QualityAgentChannelProvider
+QualityAgentChannelProvider is the external platform a channel connects to.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_CHANNEL_PROVIDER_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_CHANNEL_PROVIDER_FEISHU | 1 |  |
+
+
+
+<a name="metaxisdata-store-QualityAgentChannelStatus"></a>
+
+### QualityAgentChannelStatus
+QualityAgentChannelStatus is whether the server opens the channel&#39;s long
+connection and processes its events. Credentials exist regardless of status.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_CHANNEL_STATUS_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_CHANNEL_STATUS_DISABLED | 1 |  |
+| QUALITY_AGENT_CHANNEL_STATUS_ENABLED | 2 |  |
+
+
+
+<a name="metaxisdata-store-QualityAgentConversationBindingChatType"></a>
+
+### QualityAgentConversationBindingChatType
+QualityAgentConversationBindingChatType is the external chat kind.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_P2P | 1 |  |
+| QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_GROUP | 2 |  |
+
+
+
+<a name="metaxisdata-store-QualityAgentConversationBindingPolicy"></a>
+
+### QualityAgentConversationBindingPolicy
+QualityAgentConversationBindingPolicy is what participants of an external
+chat may ask the agent to do. Group chats start READ_ONLY.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_CONVERSATION_BINDING_POLICY_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_CONVERSATION_BINDING_POLICY_READ_ONLY | 1 |  |
+| QUALITY_AGENT_CONVERSATION_BINDING_POLICY_COLLABORATE | 2 |  |
+
+
+
+<a name="metaxisdata-store-QualityAgentConversationBindingStatus"></a>
+
+### QualityAgentConversationBindingStatus
+QualityAgentConversationBindingStatus is the lifecycle of an external chat
+bound to a conversation. PENDING and SUSPENDED do not process messages.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_CONVERSATION_BINDING_STATUS_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_CONVERSATION_BINDING_STATUS_PENDING | 1 |  |
+| QUALITY_AGENT_CONVERSATION_BINDING_STATUS_ACTIVE | 2 |  |
+| QUALITY_AGENT_CONVERSATION_BINDING_STATUS_SUSPENDED | 3 |  |
+| QUALITY_AGENT_CONVERSATION_BINDING_STATUS_REVOKED | 4 |  |
+
+
+
 <a name="metaxisdata-store-QualityAgentConversationKind"></a>
 
 ### QualityAgentConversationKind
@@ -356,6 +469,78 @@ is one bound external group chat.
 | QUALITY_AGENT_CONVERSATION_KIND_UNSPECIFIED | 0 |  |
 | QUALITY_AGENT_CONVERSATION_KIND_OWNER_DM | 1 |  |
 | QUALITY_AGENT_CONVERSATION_KIND_GROUP | 2 |  |
+
+
+
+<a name="metaxisdata-store-QualityAgentConversationStoragePolicy"></a>
+
+### QualityAgentConversationStoragePolicy
+QualityAgentConversationStoragePolicy says whether every group message is
+kept in room history or only the relevant ones.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_FULL_ROOM | 1 |  |
+| QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_RELEVANT_ONLY | 2 |  |
+
+
+
+<a name="metaxisdata-store-QualityAgentConversationWakePolicy"></a>
+
+### QualityAgentConversationWakePolicy
+QualityAgentConversationWakePolicy says which eligible group messages wake
+the agent. Direct mentions and subscribed threads always wake it.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_CONVERSATION_WAKE_POLICY_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_CONVERSATION_WAKE_POLICY_ALL | 1 |  |
+| QUALITY_AGENT_CONVERSATION_WAKE_POLICY_OWNER_ALL | 2 |  |
+| QUALITY_AGENT_CONVERSATION_WAKE_POLICY_MENTION_ONLY | 3 |  |
+
+
+
+<a name="metaxisdata-store-QualityAgentExternalIdentityStatus"></a>
+
+### QualityAgentExternalIdentityStatus
+QualityAgentExternalIdentityStatus is whether an external identity still maps
+to a product user.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_ACTIVE | 1 |  |
+| QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_REVOKED | 2 |  |
+
+
+
+<a name="metaxisdata-store-QualityAgentOutboundKind"></a>
+
+### QualityAgentOutboundKind
+QualityAgentOutboundKind is the outbound message body format.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_OUTBOUND_KIND_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_OUTBOUND_KIND_TEXT | 1 |  |
+| QUALITY_AGENT_OUTBOUND_KIND_CARD | 2 |  |
+
+
+
+<a name="metaxisdata-store-QualityAgentOutboundState"></a>
+
+### QualityAgentOutboundState
+QualityAgentOutboundState is the outbox row lifecycle.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_OUTBOUND_STATE_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_OUTBOUND_STATE_PENDING | 1 |  |
+| QUALITY_AGENT_OUTBOUND_STATE_SENDING | 2 |  |
+| QUALITY_AGENT_OUTBOUND_STATE_SENT | 3 |  |
+| QUALITY_AGENT_OUTBOUND_STATE_FAILED | 4 |  |
+| QUALITY_AGENT_OUTBOUND_STATE_CANCELLED | 5 |  |
 
 
 
@@ -4466,6 +4651,7 @@ columns cannot disagree. The payload holds only the message proper.
 | data_quality | [DataQualityDetail](#metaxisdata-store-DataQualityDetail) |  |  |
 | quality_agent_ask | [QualityAgentAskDetail](#metaxisdata-store-QualityAgentAskDetail) |  |  |
 | report | [ReportDetail](#metaxisdata-store-ReportDetail) |  |  |
+| quality_agent_ownership | [QualityAgentOwnershipDetail](#metaxisdata-store-QualityAgentOwnershipDetail) |  |  |
 
 
 
@@ -4647,6 +4833,24 @@ renders the prose; the server stores only identities and the bounded text.
 
 
 
+<a name="metaxisdata-store-QualityAgentOwnershipDetail"></a>
+
+### QualityAgentOwnershipDetail
+QualityAgentOwnershipDetail tells a member that an agent was handed to them.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| agent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{quality_agent} |
+| agent_name | [string](#string) |  | The agent&#39;s display name at transfer time. |
+| previous_owner_name | [string](#string) |  | The previous owner&#39;s display name; empty when there was none. |
+| new_owner_name | [string](#string) |  | The new owner&#39;s display name. |
+
+
+
+
+
+
 <a name="metaxisdata-store-ReportDetail"></a>
 
 ### ReportDetail
@@ -4813,6 +5017,7 @@ message the notification carries.
 | NOTIFICATION_TYPE_DATA_QUALITY_DIGEST | 4 | The workspace&#39;s scheduled data quality digest. It has no in-app copy; only the outbound channels subscribed to this type receive it. |
 | NOTIFICATION_TYPE_DATA_QUALITY_AGENT | 5 | A quality agent escalated a session or a proposal to its owner. |
 | NOTIFICATION_TYPE_REPORT | 6 | A report was shared with the recipient, or somebody commented on, replied to or resolved a comment on a report the recipient can read. |
+| NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP | 7 | A quality agent was transferred to the recipient as its new owner. |
 
 
 
@@ -5090,6 +5295,8 @@ Largest file one upload may store, bytes (default 4 MiB, range 64 KiB-4 MiB). |
 | default_baseline_sensitivity | [QualityBaselineSensitivity](#metaxisdata-store-QualityBaselineSensitivity) |  | The defaults a check&#39;s learned baseline falls back to when the check itself leaves the policy unset. Zero and UNSPECIFIED each mean the server default, so an unset field never narrows the policy. |
 | default_baseline_window_days | [int32](#int32) |  |  |
 | default_baseline_min_samples | [int32](#int32) |  |  |
+| quality_agent_im_enabled | [bool](#bool) |  | Whether the server processes external agent-channel traffic: it opens the enabled channels&#39; long connections, consumes the inbound event inbox and drains the outbound queue. Off by default; stored data is retained when it is turned off. |
+| feishu_guest_read_only | [bool](#bool) |  | Whether unlinked members of an internal group may read an agent as a guest when the group binding also allows guests. Off by default. |
 
 
 

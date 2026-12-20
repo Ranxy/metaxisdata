@@ -5241,6 +5241,368 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/qualityAgentChannels:
+        get:
+            tags:
+                - AgentChannelService
+            description: |-
+                List the workspace's agent channels. Any member with the agent read
+                 permission may list them; no secret is ever returned.
+            operationId: AgentChannelService_ListQualityAgentChannels
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ListQualityAgentChannelsResponse'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+        post:
+            tags:
+                - AgentChannelService
+            description: Create a Feishu application channel. Administrator only.
+            operationId: AgentChannelService_CreateQualityAgentChannel
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/CreateQualityAgentChannelRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/QualityAgentChannel'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/qualityAgentChannels/{qualityAgentChannel}:
+        get:
+            tags:
+                - AgentChannelService
+            description: Read one agent channel.
+            operationId: AgentChannelService_GetQualityAgentChannel
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgentChannel
+                  in: path
+                  description: The qualityAgentChannel id.
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/QualityAgentChannel'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+        delete:
+            tags:
+                - AgentChannelService
+            description: |-
+                Delete a channel and its bindings. Stored conversations stay for audit; the
+                 channel's queued outbound messages are removed with it. Administrator only.
+            operationId: AgentChannelService_DeleteQualityAgentChannel
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgentChannel
+                  in: path
+                  description: The qualityAgentChannel id.
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+        patch:
+            tags:
+                - AgentChannelService
+            description: |-
+                Update a channel's display name, credentials or enabled state. Changing the
+                 app id or secret clears the discovered bot identity and must include a new
+                 secret. Administrator only.
+            operationId: AgentChannelService_UpdateQualityAgentChannel
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgentChannel
+                  in: path
+                  description: The qualityAgentChannel id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/UpdateQualityAgentChannelRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/QualityAgentChannel'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/qualityAgentChannels/{qualityAgentChannel}:bind:
+        post:
+            tags:
+                - AgentChannelService
+            description: |-
+                Bind a channel to an agent. The agent's owner or an administrator may bind;
+                 V1 allows one active channel per agent and one agent per channel.
+            operationId: AgentChannelService_BindQualityAgentChannel
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgentChannel
+                  in: path
+                  description: The qualityAgentChannel id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/BindQualityAgentChannelRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/QualityAgentChannel'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/qualityAgentChannels/{qualityAgentChannel}:createLinkCode:
+        post:
+            tags:
+                - AgentChannelService
+            description: |-
+                Create a one-time link code for the caller. The caller sends
+                 "link <code>" to the channel bot in a Feishu direct message; the adapter
+                 then binds that Feishu identity to the caller. Offline OAuth is out of
+                 scope for V1.
+            operationId: AgentChannelService_CreateQualityAgentLinkCode
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgentChannel
+                  in: path
+                  description: The qualityAgentChannel id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/CreateQualityAgentLinkCodeRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/QualityAgentLinkCode'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/qualityAgentChannels/{qualityAgentChannel}:test:
+        post:
+            tags:
+                - AgentChannelService
+            description: |-
+                Test the channel's credentials by reading the bot identity from Feishu and
+                 recording it on the channel. A failed test is recorded in last_error and
+                 returned as an error. Administrator only.
+            operationId: AgentChannelService_TestQualityAgentChannel
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgentChannel
+                  in: path
+                  description: The qualityAgentChannel id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/TestQualityAgentChannelRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/QualityAgentChannel'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/qualityAgentChannels/{qualityAgentChannel}:unbind:
+        post:
+            tags:
+                - AgentChannelService
+            description: |-
+                Unbind the channel from its agent. Revokes the channel's conversation
+                 bindings and cancels pending outbound messages. The agent's owner or an
+                 administrator may unbind.
+            operationId: AgentChannelService_UnbindQualityAgentChannel
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgentChannel
+                  in: path
+                  description: The qualityAgentChannel id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/UnbindQualityAgentChannelRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/QualityAgentChannel'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/qualityAgentChannels/{qualityAgentChannel}:unlinkIdentity:
+        post:
+            tags:
+                - AgentChannelService
+            description: |-
+                Unlink the caller's own Feishu identity from a channel. If the caller is the
+                 agent owner, the direct-message binding is revoked too.
+            operationId: AgentChannelService_UnlinkQualityAgentIdentity
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgentChannel
+                  in: path
+                  description: The qualityAgentChannel id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/UnlinkQualityAgentIdentityRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
     /v1/workspaces/{workspace}/qualityAgentRequests/{qualityAgentRequest}:
         get:
             tags:
@@ -5596,7 +5958,11 @@ paths:
         patch:
             tags:
                 - DataQualityService
-            description: Replace the masked configuration of one agent. Administrator only.
+            description: |-
+                Replace the masked configuration of one agent. Administrator only. The
+                 owner is not editable here: a change to the owner path is refused, and
+                 ownership moves through TransferQualityAgentOwnership so the report move
+                 and direct-message revocation cannot be skipped.
             operationId: DataQualityService_UpdateQualityAgent
             parameters:
                 - name: workspace
@@ -6383,6 +6749,52 @@ paths:
                     application/json:
                         schema:
                             $ref: '#/components/schemas/StartQualityAgentRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/QualityAgent'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/qualityAgents/{qualityAgent}:transferOwnership:
+        post:
+            tags:
+                - DataQualityService
+            description: |-
+                Transfer an agent to another owner. The current owner or a workspace
+                 administrator may transfer it. The owner, the agent's reports and the
+                 right to answer its remaining asks move in one transaction; the previous
+                 owner's Feishu direct-message binding is revoked and pending outbound
+                 messages are cancelled, so the new owner must link Feishu again. The old
+                 owner loses access immediately; an administrator who is also the old owner
+                 keeps only the administrator reads. Use this RPC instead of the former
+                 owner field of UpdateQualityAgent.
+            operationId: DataQualityService_TransferQualityAgentOwnership
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgent
+                  in: path
+                  description: The qualityAgent id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/TransferQualityAgentOwnershipRequest'
                 required: true
             responses:
                 "200":
@@ -10567,6 +10979,19 @@ components:
                     items:
                         $ref: '#/components/schemas/BatchUpdateQualitySuggestionResult'
                     description: One result per request, in request order.
+        BindQualityAgentChannelRequest:
+            required:
+                - name
+                - agent
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgentChannels/{channel}'
+                agent:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgents/{agent}'
+            description: BindQualityAgentChannelRequest binds one channel to one agent.
         Binding:
             type: object
             properties:
@@ -11103,6 +11528,31 @@ components:
                     type: integer
                     description: The minimum polling interval in seconds.
                     format: int32
+        CreateQualityAgentChannelRequest:
+            required:
+                - parent
+                - channel
+                - appSecret
+            type: object
+            properties:
+                parent:
+                    type: string
+                    description: 'Format: workspaces/{workspace}. "workspaces/-" is the current workspace.'
+                channel:
+                    $ref: '#/components/schemas/QualityAgentChannel'
+                appSecret:
+                    type: string
+                    description: The app secret is write-only and required on create.
+            description: CreateQualityAgentChannelRequest creates one channel.
+        CreateQualityAgentLinkCodeRequest:
+            required:
+                - name
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgentChannels/{channel}'
+            description: CreateQualityAgentLinkCodeRequest creates a link code for the caller.
         CreateQualityAgentRequest:
             required:
                 - parent
@@ -11578,6 +12028,18 @@ components:
                 defaultBaselineMinSamples:
                     type: integer
                     format: int32
+                qualityAgentImEnabled:
+                    type: boolean
+                    description: |-
+                        Whether the server processes external agent-channel traffic: it opens the
+                         enabled channels' long connections, consumes the inbound event inbox and
+                         drains the outbound queue. Off by default; stored data is retained when it
+                         is turned off.
+                feishuGuestReadOnly:
+                    type: boolean
+                    description: |-
+                        Whether unlinked members of an internal group may read an agent as a guest
+                         when the group binding also allows guests. Off by default.
             description: |-
                 DataQualitySetting is the stored form of the data quality settings; it mirrors
                  metaxisdata.v1.DataQualitySetting.
@@ -13653,6 +14115,14 @@ components:
                         $ref: '#/components/schemas/QualityAgentCase'
                 nextPageToken:
                     type: string
+        ListQualityAgentChannelsResponse:
+            type: object
+            properties:
+                qualityAgentChannels:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/QualityAgentChannel'
+            description: ListQualityAgentChannelsResponse is the channel list.
         ListQualityAgentConversationMessagesResponse:
             type: object
             properties:
@@ -14454,6 +14924,7 @@ components:
                         - NOTIFICATION_TYPE_DATA_QUALITY_DIGEST
                         - NOTIFICATION_TYPE_DATA_QUALITY_AGENT
                         - NOTIFICATION_TYPE_REPORT
+                        - NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP
                     type: string
                     format: enum
                 severity:
@@ -14486,6 +14957,8 @@ components:
                     $ref: '#/components/schemas/QualityAgentAskDetail'
                 report:
                     $ref: '#/components/schemas/ReportDetail'
+                qualityAgentOwnership:
+                    $ref: '#/components/schemas/QualityAgentOwnershipDetail'
             description: |-
                 Notification is one in-app message for one recipient: the outcome of a sync
                  operation the recipient asked for, or an ingestion failure the workspace
@@ -14524,6 +14997,7 @@ components:
                             - NOTIFICATION_TYPE_DATA_QUALITY_DIGEST
                             - NOTIFICATION_TYPE_DATA_QUALITY_AGENT
                             - NOTIFICATION_TYPE_REPORT
+                            - NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP
                         type: string
                         format: enum
                     description: |-
@@ -14601,6 +15075,7 @@ components:
                         - NOTIFICATION_TYPE_DATA_QUALITY_DIGEST
                         - NOTIFICATION_TYPE_DATA_QUALITY_AGENT
                         - NOTIFICATION_TYPE_REPORT
+                        - NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP
                     type: string
                     format: enum
                 severity:
@@ -14684,6 +15159,7 @@ components:
                             - NOTIFICATION_TYPE_DATA_QUALITY_DIGEST
                             - NOTIFICATION_TYPE_DATA_QUALITY_AGENT
                             - NOTIFICATION_TYPE_REPORT
+                            - NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP
                         type: string
                         format: enum
                     description: |-
@@ -15493,6 +15969,17 @@ components:
                         The model this agent runs on, as the provider profile records it. Required and
                          set together with provider_profile; one profile can enable several models at
                          different prices, so the model is never inferred.
+                viewerPermissions:
+                    allOf:
+                        - $ref: '#/components/schemas/QualityAgentViewerPermissions'
+                    description: |-
+                        Permissions computed by the server for the calling user. Clients must read
+                         these instead of deriving chat/management rights from the owner string.
+                ownerDisplayName:
+                    type: string
+                    description: |-
+                        The owner's display name, resolved server-side so a client without the
+                         user-directory permission can still show a name. Empty when unknown.
             description: |-
                 QualityAgent is one built-in quality agent: a service-account identity that exists
                  only as the in-process runner's IAM and audit actor, plus the runtime configuration
@@ -15935,6 +16422,70 @@ components:
                 QualityAgentCaseAction is one write an agent made to one check: what it did, to which field, from
                  which definition revision to which, and which execution it planned. Only applied writes are
                  recorded — a refused write is a metric, not a spent budget.
+        QualityAgentChannel:
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgentChannels/{channel}'
+                provider:
+                    enum:
+                        - QUALITY_AGENT_CHANNEL_PROVIDER_UNSPECIFIED
+                        - QUALITY_AGENT_CHANNEL_PROVIDER_FEISHU
+                    type: string
+                    format: enum
+                displayName:
+                    type: string
+                appId:
+                    type: string
+                    description: The Feishu self-built application's App ID.
+                hasAppSecret:
+                    type: boolean
+                    description: |-
+                        Whether an encrypted app secret is stored. The secret itself is never
+                         returned by any RPC.
+                botOpenId:
+                    type: string
+                    description: Discovered by TestQualityAgentChannel from Feishu.
+                botName:
+                    type: string
+                tenantKey:
+                    type: string
+                status:
+                    enum:
+                        - QUALITY_AGENT_CHANNEL_STATUS_UNSPECIFIED
+                        - QUALITY_AGENT_CHANNEL_STATUS_DISABLED
+                        - QUALITY_AGENT_CHANNEL_STATUS_ENABLED
+                    type: string
+                    format: enum
+                agent:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgents/{agent}. Empty when unbound.'
+                boundBy:
+                    type: string
+                    description: 'Format: users/{user}. Empty when unbound.'
+                boundAt:
+                    type: string
+                    format: date-time
+                lastEventAt:
+                    type: string
+                    format: date-time
+                createTime:
+                    type: string
+                    format: date-time
+                updateTime:
+                    type: string
+                    format: date-time
+                lastError:
+                    type: string
+                    description: The last credential or connection failure recorded for this channel.
+                callerLinked:
+                    type: boolean
+                    description: Whether the calling user has linked a Feishu identity to this channel.
+                callerDisplayName:
+                    type: string
+                    description: The linked Feishu display name of the calling user, when known.
+            description: QualityAgentChannel is one external application configured for the workspace.
         QualityAgentCheckRef:
             type: object
             properties:
@@ -15999,6 +16550,41 @@ components:
                 QualityAgentFile is one file the quality agent copied out of its sandbox
                  workspace and delivered to a person. It is the metadata projection of the
                  stored file; the bytes are fetched with DownloadQualityAgentFile.
+        QualityAgentLinkCode:
+            type: object
+            properties:
+                channel:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgentChannels/{channel}'
+                code:
+                    type: string
+                    description: The one-time code, valid for a short window and single use.
+                expiresAt:
+                    type: string
+                    format: date-time
+                linkCommand:
+                    type: string
+                    description: |-
+                        The exact direct-message command to send, for example "link ABCD2345".
+                         It is named link_command so audit redaction can treat the whole field as a
+                         credential; the code itself is redacted by name too.
+            description: QualityAgentLinkCode is a one-time code the caller sends to the bot.
+        QualityAgentOwnershipDetail:
+            type: object
+            properties:
+                agent:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgents/{quality_agent}'
+                agentName:
+                    type: string
+                    description: The agent's display name at transfer time.
+                previousOwnerName:
+                    type: string
+                    description: The previous owner's display name; empty when there was none.
+                newOwnerName:
+                    type: string
+                    description: The new owner's display name.
+            description: QualityAgentOwnershipDetail tells a member that an agent was handed to them.
         QualityAgentQuestion:
             type: object
             properties:
@@ -16748,6 +17334,46 @@ components:
                     type: integer
                     format: int32
             description: QualityAgentUsageTotals is one day's totals.
+        QualityAgentViewerPermissions:
+            type: object
+            properties:
+                canSendOwnerDm:
+                    type: boolean
+                    description: |-
+                        The caller is the active owner, or an administrator acting for an ownerless
+                         agent, and may send the owner a message.
+                canReadConversation:
+                    type: boolean
+                    description: The caller may read the owner conversation.
+                canStartOrPause:
+                    type: boolean
+                    description: The caller may start or pause the agent.
+                canManageAdoption:
+                    type: boolean
+                    description: The caller may change the agent's automatic adoption mode.
+                canManageAgent:
+                    type: boolean
+                    description: The caller may edit the agent's configuration. Administrators only.
+                canManageChannels:
+                    type: boolean
+                    description: The caller may create, update, test or delete channels. Administrators only.
+                canManageAgentChannel:
+                    type: boolean
+                    description: The caller may bind or unbind the agent's channel. Owner or administrator.
+                canTransferOwnership:
+                    type: boolean
+                    description: The caller may transfer the agent to another owner.
+                canManageGroupBindings:
+                    type: boolean
+                    description: The caller may suspend or revoke group bindings as an emergency action.
+                canApproveGroupBindings:
+                    type: boolean
+                    description: |-
+                        The caller may approve a pending group binding. The owner, or an
+                         administrator when the agent has no active owner.
+            description: |-
+                QualityAgentViewerPermissions is what the calling user may do with one agent.
+                 It is computed on every read and never stored.
         QualityBaseline:
             type: object
             properties:
@@ -21286,6 +21912,28 @@ components:
                 response:
                     type: string
                     description: The endpoint's answer, trimmed for display.
+        TestQualityAgentChannelRequest:
+            required:
+                - name
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgentChannels/{channel}'
+            description: TestQualityAgentChannelRequest tests one channel's credentials.
+        TransferQualityAgentOwnershipRequest:
+            required:
+                - name
+                - owner
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgents/{quality_agent}'
+                owner:
+                    type: string
+                    description: 'Format: users/{user}. The new owner must be an active human member.'
+            description: TransferQualityAgentOwnershipRequest hands one agent to another member.
         Transformation:
             type: object
             properties:
@@ -21359,6 +22007,15 @@ components:
                     type: string
                 skipDump:
                     type: boolean
+        UnbindQualityAgentChannelRequest:
+            required:
+                - name
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgentChannels/{channel}'
+            description: UnbindQualityAgentChannelRequest unbinds one channel.
         UndeleteInstanceRequest:
             required:
                 - name
@@ -21421,6 +22078,15 @@ components:
             description: |-
                 UniqueConfig counts duplicated non-NULL values in one column. The threshold is
                  measured per threshold_metric; the default fail threshold is zero.
+        UnlinkQualityAgentIdentityRequest:
+            required:
+                - name
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgentChannels/{channel}'
+            description: UnlinkQualityAgentIdentityRequest unlinks the caller's own identity.
         UpdateColumnLabelRequest:
             required:
                 - parent
@@ -21529,6 +22195,23 @@ components:
                     type: string
                     description: The list of fields to update.
                     format: field-mask
+        UpdateQualityAgentChannelRequest:
+            required:
+                - channel
+            type: object
+            properties:
+                channel:
+                    $ref: '#/components/schemas/QualityAgentChannel'
+                updateMask:
+                    type: string
+                    description: |-
+                        Paths of QualityAgentChannel fields to update, plus "app_secret" to replace
+                         the stored credential.
+                    format: field-mask
+                appSecret:
+                    type: string
+                    description: Write-only app secret. Required when update_mask contains "app_secret".
+            description: UpdateQualityAgentChannelRequest updates a channel.
         UpdateQualityContractRequest:
             required:
                 - parent
@@ -21895,6 +22578,19 @@ components:
                         Data quality settings. Every zero value means the server's default, so the
                          reader resolves defaults rather than trusting the stored value.
 tags:
+    - name: AgentChannelService
+      description: |-
+        AgentChannelService connects quality agents to external chat platforms.
+
+         A channel is one workspace-level Feishu self-built application. Its app
+         secret is write-only: it is accepted on create/update, encrypted at rest, and
+         never returned. An agent binds at most one channel at a time in V1, and a
+         channel serves at most one agent.
+
+         Identity linking is self-service. A signed-in member asks for a one-time
+         code and sends "link <code>" to the agent bot in a Feishu direct message; the
+         inbound event binds that Feishu identity to the member. Only the agent's
+         owner can then use the bot's direct-message conversation.
     - name: ApplicationService
       description: |-
         ApplicationService manages the applications that report the SQL they run, and the

@@ -13,6 +13,7 @@ import {
   QualityAgentAdoptionSettingSchema,
   QualityAgentSchema,
   QualityAgentState,
+  QualityAgentViewerPermissionsSchema,
 } from "@/types/proto-es/v1/data_quality_service_pb";
 import type { LlmProviderProfile } from "@/types/proto-es/v1/llm_service_pb";
 import {
@@ -38,6 +39,7 @@ const mocks = vi.hoisted(() => ({
   listQualityAgents: vi.fn(),
   pauseQualityAgent: vi.fn(),
   startQualityAgent: vi.fn(),
+  transferQualityAgentOwnership: vi.fn(),
   updateQualityAgent: vi.fn(),
   listDatabases: vi.fn(),
   listProfiles: vi.fn(),
@@ -52,6 +54,7 @@ vi.mock("@/api/data-quality", () => ({
   listQualityAgents: mocks.listQualityAgents,
   pauseQualityAgent: mocks.pauseQualityAgent,
   startQualityAgent: mocks.startQualityAgent,
+  transferQualityAgentOwnership: mocks.transferQualityAgentOwnership,
   updateQualityAgent: mocks.updateQualityAgent,
 }));
 
@@ -216,6 +219,11 @@ async function mountPage() {
       {
         path: "/data-quality/agents/:workspace/:agentId",
         name: "QualityAgent",
+        component: { template: "<div />" },
+      },
+      {
+        path: "/data-quality/agents/:workspace/:agentId/channels",
+        name: "QualityAgentChannels",
         component: { template: "<div />" },
       },
       { path: "/:pathMatch(.*)*", component: { template: "<div />" } },
@@ -808,6 +816,44 @@ describe("QualityAgentsSettingsPage", () => {
     await clickDialogCheckbox("alpha");
     expect(dialogText()).toContain(
       i18n.global.t("qualityAgents.databasesSelected", { count: 1 })
+    );
+  });
+
+  it("transfers ownership through the dedicated RPC", async () => {
+    const agent = create(QualityAgentSchema, {
+      name: "workspaces/ws/qualityAgents/t",
+      displayName: "Agent T",
+      owner: "users/1",
+      databases: ["instances/i/databases/d"],
+      state: QualityAgentState.ACTIVE,
+      viewerPermissions: create(QualityAgentViewerPermissionsSchema, {
+        canTransferOwnership: true,
+      }),
+    });
+    mocks.listQualityAgents.mockResolvedValue([agent]);
+    mocks.listAllUsers.mockResolvedValue([
+      create(UserSchema, { name: "users/1", email: "owner@example.com" }),
+      create(UserSchema, { name: "users/2", email: "new@example.com" }),
+    ]);
+    mocks.transferQualityAgentOwnership.mockResolvedValue(agent);
+    const wrapper = await mountPage();
+    const transfer = wrapper
+      .findAll("button")
+      .find(
+        (button) =>
+          button.text().trim() ===
+          i18n.global.t("qualityAgentChannels.transfer")
+      );
+    await transfer?.trigger("click");
+    await flushPromises();
+    await choose(wrapper, "qa-settings-transfer-owner", "users/2");
+    dialogButton(
+      i18n.global.t("qualityAgentChannels.confirmTransfer")
+    )?.click();
+    await flushPromises();
+    expect(mocks.transferQualityAgentOwnership).toHaveBeenCalledWith(
+      "workspaces/ws/qualityAgents/t",
+      "users/2"
     );
   });
 });

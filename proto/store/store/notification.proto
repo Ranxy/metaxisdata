@@ -27,6 +27,8 @@ enum NotificationType {
   // A report was shared with the recipient, or somebody commented on, replied
   // to or resolved a comment on a report the recipient can read.
   NOTIFICATION_TYPE_REPORT = 6;
+  // A quality agent was transferred to the recipient as its new owner.
+  NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP = 7;
 }
 
 // NotificationSeverity ranks a notification for the recipient.
@@ -112,6 +114,7 @@ message Notification {
     DataQualityDetail data_quality = 11;
     QualityAgentAskDetail quality_agent_ask = 13;
     ReportDetail report = 14;
+    QualityAgentOwnershipDetail quality_agent_ownership = 15;
   }
 }
 
@@ -434,6 +437,18 @@ message QualityAgentAskDetail {
   // Option labels the question offered, bounded by the server. Empty for a
   // free-text question.
   repeated string options = 8;
+}
+
+// QualityAgentOwnershipDetail tells a member that an agent was handed to them.
+message QualityAgentOwnershipDetail {
+  // Format: workspaces/{workspace}/qualityAgents/{quality_agent}
+  string agent = 1;
+  // The agent's display name at transfer time.
+  string agent_name = 2;
+  // The previous owner's display name; empty when there was none.
+  string previous_owner_name = 3;
+  // The new owner's display name.
+  string new_owner_name = 4;
 }
 
 // NotificationRoute is one owner/team routing rule, as notification_route.payload.

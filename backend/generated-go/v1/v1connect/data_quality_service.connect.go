@@ -271,6 +271,9 @@ const (
 	// DataQualityServiceDisableQualityAgentProcedure is the fully-qualified name of the
 	// DataQualityService's DisableQualityAgent RPC.
 	DataQualityServiceDisableQualityAgentProcedure = "/metaxisdata.v1.DataQualityService/DisableQualityAgent"
+	// DataQualityServiceTransferQualityAgentOwnershipProcedure is the fully-qualified name of the
+	// DataQualityService's TransferQualityAgentOwnership RPC.
+	DataQualityServiceTransferQualityAgentOwnershipProcedure = "/metaxisdata.v1.DataQualityService/TransferQualityAgentOwnership"
 	// DataQualityServiceListQualityContractRevisionsProcedure is the fully-qualified name of the
 	// DataQualityService's ListQualityContractRevisions RPC.
 	DataQualityServiceListQualityContractRevisionsProcedure = "/metaxisdata.v1.DataQualityService/ListQualityContractRevisions"
@@ -608,7 +611,10 @@ type DataQualityServiceClient interface {
 	// approve exactly those, and a target GUID additionally restricts them to that
 	// target.
 	AdoptQualityAgentPendingSuggestions(context.Context, *connect.Request[v1.AdoptQualityAgentPendingSuggestionsRequest]) (*connect.Response[v1.AdoptQualityAgentPendingSuggestionsResponse], error)
-	// Replace the masked configuration of one agent. Administrator only.
+	// Replace the masked configuration of one agent. Administrator only. The
+	// owner is not editable here: a change to the owner path is refused, and
+	// ownership moves through TransferQualityAgentOwnership so the report move
+	// and direct-message revocation cannot be skipped.
 	UpdateQualityAgent(context.Context, *connect.Request[v1.UpdateQualityAgentRequest]) (*connect.Response[v1.QualityAgent], error)
 	// Activate a DRAFT or PAUSED agent. The owner or an administrator may start it.
 	StartQualityAgent(context.Context, *connect.Request[v1.StartQualityAgentRequest]) (*connect.Response[v1.QualityAgent], error)
@@ -621,6 +627,15 @@ type DataQualityServiceClient interface {
 	// Disable an agent permanently. The row stays for the audit trail; a disabled
 	// agent is never re-enabled (create a new one instead).
 	DisableQualityAgent(context.Context, *connect.Request[v1.DisableQualityAgentRequest]) (*connect.Response[v1.QualityAgent], error)
+	// Transfer an agent to another owner. The current owner or a workspace
+	// administrator may transfer it. The owner, the agent's reports and the
+	// right to answer its remaining asks move in one transaction; the previous
+	// owner's Feishu direct-message binding is revoked and pending outbound
+	// messages are cancelled, so the new owner must link Feishu again. The old
+	// owner loses access immediately; an administrator who is also the old owner
+	// keeps only the administrator reads. Use this RPC instead of the former
+	// owner field of UpdateQualityAgent.
+	TransferQualityAgentOwnership(context.Context, *connect.Request[v1.TransferQualityAgentOwnershipRequest]) (*connect.Response[v1.QualityAgent], error)
 	// List the target's published contract versions, newest first.
 	ListQualityContractRevisions(context.Context, *connect.Request[v1.ListQualityContractRevisionsRequest]) (*connect.Response[v1.ListQualityContractRevisionsResponse], error)
 	// Read one published contract version with its ordered checks, so a client can
@@ -1146,6 +1161,12 @@ func NewDataQualityServiceClient(httpClient connect.HTTPClient, baseURL string, 
 			connect.WithSchema(dataQualityServiceMethods.ByName("DisableQualityAgent")),
 			connect.WithClientOptions(opts...),
 		),
+		transferQualityAgentOwnership: connect.NewClient[v1.TransferQualityAgentOwnershipRequest, v1.QualityAgent](
+			httpClient,
+			baseURL+DataQualityServiceTransferQualityAgentOwnershipProcedure,
+			connect.WithSchema(dataQualityServiceMethods.ByName("TransferQualityAgentOwnership")),
+			connect.WithClientOptions(opts...),
+		),
 		listQualityContractRevisions: connect.NewClient[v1.ListQualityContractRevisionsRequest, v1.ListQualityContractRevisionsResponse](
 			httpClient,
 			baseURL+DataQualityServiceListQualityContractRevisionsProcedure,
@@ -1278,6 +1299,7 @@ type dataQualityServiceClient struct {
 	pauseQualityAgent                    *connect.Client[v1.PauseQualityAgentRequest, v1.QualityAgent]
 	listQualityAgents                    *connect.Client[v1.ListQualityAgentsRequest, v1.ListQualityAgentsResponse]
 	disableQualityAgent                  *connect.Client[v1.DisableQualityAgentRequest, v1.QualityAgent]
+	transferQualityAgentOwnership        *connect.Client[v1.TransferQualityAgentOwnershipRequest, v1.QualityAgent]
 	listQualityContractRevisions         *connect.Client[v1.ListQualityContractRevisionsRequest, v1.ListQualityContractRevisionsResponse]
 	getQualityContractRevision           *connect.Client[v1.GetQualityContractRevisionRequest, v1.GetQualityContractRevisionResponse]
 	getQualityLLMUsage                   *connect.Client[v1.GetQualityLLMUsageRequest, v1.QualityLLMUsage]
@@ -1689,6 +1711,12 @@ func (c *dataQualityServiceClient) DisableQualityAgent(ctx context.Context, req 
 	return c.disableQualityAgent.CallUnary(ctx, req)
 }
 
+// TransferQualityAgentOwnership calls
+// metaxisdata.v1.DataQualityService.TransferQualityAgentOwnership.
+func (c *dataQualityServiceClient) TransferQualityAgentOwnership(ctx context.Context, req *connect.Request[v1.TransferQualityAgentOwnershipRequest]) (*connect.Response[v1.QualityAgent], error) {
+	return c.transferQualityAgentOwnership.CallUnary(ctx, req)
+}
+
 // ListQualityContractRevisions calls
 // metaxisdata.v1.DataQualityService.ListQualityContractRevisions.
 func (c *dataQualityServiceClient) ListQualityContractRevisions(ctx context.Context, req *connect.Request[v1.ListQualityContractRevisionsRequest]) (*connect.Response[v1.ListQualityContractRevisionsResponse], error) {
@@ -2042,7 +2070,10 @@ type DataQualityServiceHandler interface {
 	// approve exactly those, and a target GUID additionally restricts them to that
 	// target.
 	AdoptQualityAgentPendingSuggestions(context.Context, *connect.Request[v1.AdoptQualityAgentPendingSuggestionsRequest]) (*connect.Response[v1.AdoptQualityAgentPendingSuggestionsResponse], error)
-	// Replace the masked configuration of one agent. Administrator only.
+	// Replace the masked configuration of one agent. Administrator only. The
+	// owner is not editable here: a change to the owner path is refused, and
+	// ownership moves through TransferQualityAgentOwnership so the report move
+	// and direct-message revocation cannot be skipped.
 	UpdateQualityAgent(context.Context, *connect.Request[v1.UpdateQualityAgentRequest]) (*connect.Response[v1.QualityAgent], error)
 	// Activate a DRAFT or PAUSED agent. The owner or an administrator may start it.
 	StartQualityAgent(context.Context, *connect.Request[v1.StartQualityAgentRequest]) (*connect.Response[v1.QualityAgent], error)
@@ -2055,6 +2086,15 @@ type DataQualityServiceHandler interface {
 	// Disable an agent permanently. The row stays for the audit trail; a disabled
 	// agent is never re-enabled (create a new one instead).
 	DisableQualityAgent(context.Context, *connect.Request[v1.DisableQualityAgentRequest]) (*connect.Response[v1.QualityAgent], error)
+	// Transfer an agent to another owner. The current owner or a workspace
+	// administrator may transfer it. The owner, the agent's reports and the
+	// right to answer its remaining asks move in one transaction; the previous
+	// owner's Feishu direct-message binding is revoked and pending outbound
+	// messages are cancelled, so the new owner must link Feishu again. The old
+	// owner loses access immediately; an administrator who is also the old owner
+	// keeps only the administrator reads. Use this RPC instead of the former
+	// owner field of UpdateQualityAgent.
+	TransferQualityAgentOwnership(context.Context, *connect.Request[v1.TransferQualityAgentOwnershipRequest]) (*connect.Response[v1.QualityAgent], error)
 	// List the target's published contract versions, newest first.
 	ListQualityContractRevisions(context.Context, *connect.Request[v1.ListQualityContractRevisionsRequest]) (*connect.Response[v1.ListQualityContractRevisionsResponse], error)
 	// Read one published contract version with its ordered checks, so a client can
@@ -2576,6 +2616,12 @@ func NewDataQualityServiceHandler(svc DataQualityServiceHandler, opts ...connect
 		connect.WithSchema(dataQualityServiceMethods.ByName("DisableQualityAgent")),
 		connect.WithHandlerOptions(opts...),
 	)
+	dataQualityServiceTransferQualityAgentOwnershipHandler := connect.NewUnaryHandler(
+		DataQualityServiceTransferQualityAgentOwnershipProcedure,
+		svc.TransferQualityAgentOwnership,
+		connect.WithSchema(dataQualityServiceMethods.ByName("TransferQualityAgentOwnership")),
+		connect.WithHandlerOptions(opts...),
+	)
 	dataQualityServiceListQualityContractRevisionsHandler := connect.NewUnaryHandler(
 		DataQualityServiceListQualityContractRevisionsProcedure,
 		svc.ListQualityContractRevisions,
@@ -2784,6 +2830,8 @@ func NewDataQualityServiceHandler(svc DataQualityServiceHandler, opts ...connect
 			dataQualityServiceListQualityAgentsHandler.ServeHTTP(w, r)
 		case DataQualityServiceDisableQualityAgentProcedure:
 			dataQualityServiceDisableQualityAgentHandler.ServeHTTP(w, r)
+		case DataQualityServiceTransferQualityAgentOwnershipProcedure:
+			dataQualityServiceTransferQualityAgentOwnershipHandler.ServeHTTP(w, r)
 		case DataQualityServiceListQualityContractRevisionsProcedure:
 			dataQualityServiceListQualityContractRevisionsHandler.ServeHTTP(w, r)
 		case DataQualityServiceGetQualityContractRevisionProcedure:
@@ -3123,6 +3171,10 @@ func (UnimplementedDataQualityServiceHandler) ListQualityAgents(context.Context,
 
 func (UnimplementedDataQualityServiceHandler) DisableQualityAgent(context.Context, *connect.Request[v1.DisableQualityAgentRequest]) (*connect.Response[v1.QualityAgent], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.DataQualityService.DisableQualityAgent is not implemented"))
+}
+
+func (UnimplementedDataQualityServiceHandler) TransferQualityAgentOwnership(context.Context, *connect.Request[v1.TransferQualityAgentOwnershipRequest]) (*connect.Response[v1.QualityAgent], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.DataQualityService.TransferQualityAgentOwnership is not implemented"))
 }
 
 func (UnimplementedDataQualityServiceHandler) ListQualityContractRevisions(context.Context, *connect.Request[v1.ListQualityContractRevisionsRequest]) (*connect.Response[v1.ListQualityContractRevisionsResponse], error) {

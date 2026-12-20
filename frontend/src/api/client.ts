@@ -1,5 +1,6 @@
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
+import { AgentChannelService } from "@/types/proto-es/v1/agent_channel_service_pb";
 import { ApplicationService } from "@/types/proto-es/v1/application_service_pb";
 import { AuditLogService } from "@/types/proto-es/v1/audit_log_service_pb";
 import { AuthService } from "@/types/proto-es/v1/auth_service_pb";
@@ -65,6 +66,7 @@ const transport = createConnectTransport({
 });
 
 export const applicationClient = createClient(ApplicationService, transport);
+export const agentChannelClient = createClient(AgentChannelService, transport);
 export const authClient = createClient(AuthService, transport);
 export const auditLogClient = createClient(AuditLogService, transport);
 export const connectedAppClient = createClient(ConnectedAppService, transport);

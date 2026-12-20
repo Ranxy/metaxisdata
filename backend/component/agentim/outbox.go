@@ -1,0 +1,358 @@
+package agentim
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/Ranxy/metaxisdata/backend/common/log"
+	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
+	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
+	"github.com/Ranxy/metaxisdata/backend/metrics"
+	"github.com/Ranxy/metaxisdata/backend/plugin/channel/feishu"
+	"github.com/Ranxy/metaxisdata/backend/store"
+)
+
+const (
+	// outboxClaimLimit bounds how many chunks one pass leases.
+	outboxClaimLimit = 20
+	// outboxLease bounds how long a claimed chunk stays SENDING after a crash.
+	outboxLease = 5 * time.Minute
+	// outboxMaxErrorBytes bounds the stored failure text.
+	outboxMaxErrorBytes = 1024
+)
+
+// OutboundClient is the Feishu send surface the worker uses. *feishu.Client
+// implements it; tests use a fake.
+type OutboundClient interface {
+	SendText(ctx context.Context, chatID, text, uuid string) (string, error)
+	SendCard(ctx context.Context, chatID, cardJSON, uuid string) (string, error)
+	ReplyText(ctx context.Context, messageID, text, uuid string, inThread bool) (string, error)
+	ReplyCard(ctx context.Context, messageID, cardJSON, uuid string, inThread bool) (string, error)
+}
+
+// OutboundClientFactory builds a client for one app credential pair.
+type OutboundClientFactory func(appID, appSecret string) OutboundClient
+
+// OutboxWorker delivers queued channel messages. It is the only sender of
+// externally mirrored messages; a failed send is retried with backoff unless
+// the platform rejected it permanently.
+type OutboxWorker struct {
+	store   *store.Store
+	factory OutboundClientFactory
+	metrics *metrics.Metrics
+	now     func() time.Time
+	clients map[int64]cachedOutboundClient
+}
+
+type cachedOutboundClient struct {
+	updatedAt time.Time
+	client    OutboundClient
+}
+
+// NewOutboxWorker builds the outbox worker. A nil factory falls back to the
+// real Feishu client.
+func NewOutboxWorker(stores *store.Store) *OutboxWorker {
+	return &OutboxWorker{
+		store: stores,
+		factory: func(appID, appSecret string) OutboundClient {
+			return feishu.NewClient(feishu.Config{AppID: appID, AppSecret: appSecret})
+		},
+		now:     func() time.Time { return time.Now().UTC() },
+		clients: map[int64]cachedOutboundClient{},
+	}
+}
+
+// SetClientFactory replaces the send client, for tests and alternate
+// deployments.
+func (w *OutboxWorker) SetClientFactory(factory OutboundClientFactory) {
+	if factory != nil {
+		w.factory = factory
+	}
+}
+
+// SetMetrics wires channel delivery counters. Nil disables instrumentation.
+func (w *OutboxWorker) SetMetrics(m *metrics.Metrics) {
+	w.metrics = m
+}
+
+// Process runs one claim-and-send pass. A per-row failure is recorded on the
+// row and never stops the rest of the batch.
+func (w *OutboxWorker) Process(ctx context.Context) error {
+	now := w.now()
+	if _, err := w.store.RecoverStaleQualityAgentOutboundMessages(ctx, now, outboxLease); err != nil {
+		return err
+	}
+	messages, err := w.store.ClaimQualityAgentOutboundMessages(ctx, now, outboxClaimLimit)
+	if err != nil {
+		return err
+	}
+	for _, message := range messages {
+		if err := w.attempt(ctx, message); err != nil {
+			slog.Warn("failed to process an outbound agent message",
+				slog.Int64("outbound", message.ID), log.WithError(err))
+		}
+	}
+	return nil
+}
+
+func (w *OutboxWorker) attempt(ctx context.Context, message *store.QualityAgentOutboundMessage) error {
+	now := w.now()
+	channel, err := w.store.GetQualityAgentChannelByID(ctx, message.ChannelID)
+	if err != nil {
+		return err
+	}
+	if channel == nil {
+		return w.finish(ctx, message, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_FAILED, "", "the channel no longer exists", now)
+	}
+	if channel.Status != storepb.QualityAgentChannelStatus_QUALITY_AGENT_CHANNEL_STATUS_ENABLED {
+		return w.finish(ctx, message, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_FAILED, "", "the channel is disabled", now)
+	}
+	if message.ConversationBindingID != nil {
+		binding, findErr := w.store.GetQualityAgentConversationBindingByID(ctx, *message.ConversationBindingID)
+		if findErr != nil {
+			return findErr
+		}
+		if binding == nil || binding.Status != storepb.QualityAgentConversationBindingStatus_QUALITY_AGENT_CONVERSATION_BINDING_STATUS_ACTIVE {
+			return w.finish(ctx, message, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_CANCELLED, "", "the conversation binding is no longer active", now)
+		}
+	}
+	client, err := w.clientFor(ctx, channel)
+	if err != nil {
+		return w.retryOrFail(ctx, message, err, now)
+	}
+	content, err := w.renderContent(ctx, message)
+	if err != nil {
+		return w.finish(ctx, message, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_FAILED, "", err.Error(), now)
+	}
+	externalID, err := w.send(ctx, client, message, content)
+	if err != nil && message.ReplyToExternalID != "" && feishu.ClassifyError(err) == feishu.ErrorKindThreadUnsupported {
+		// A chat that cannot hold threads still gets the answer as a normal
+		// message instead of being silenced.
+		externalID, err = w.sendNew(ctx, client, message, content)
+	}
+	if err != nil {
+		return w.retryOrFail(ctx, message, err, now)
+	}
+	if err := w.finish(ctx, message, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_SENT, externalID, "", now); err != nil {
+		return err
+	}
+	if message.RoomMessageID != nil {
+		if linkErr := w.store.SetQualityAgentRoomMessageExternalIDs(ctx, *message.RoomMessageID, externalID, ""); linkErr != nil {
+			slog.Warn("failed to record the delivered message id on the room message",
+				slog.Int64("room_message", *message.RoomMessageID), log.WithError(linkErr))
+		}
+	}
+	return nil
+}
+
+func (w *OutboxWorker) clientFor(ctx context.Context, channel *store.QualityAgentChannelMessage) (OutboundClient, error) {
+	if cached, ok := w.clients[channel.ID]; ok && cached.updatedAt.Equal(channel.UpdatedAt) {
+		return cached.client, nil
+	}
+	secret, err := w.store.GetQualityAgentChannelSecret(ctx, channel.ID)
+	if err != nil {
+		return nil, err
+	}
+	client := w.factory(channel.AppID, secret)
+	w.clients[channel.ID] = cachedOutboundClient{updatedAt: channel.UpdatedAt, client: client}
+	return client, nil
+}
+
+// renderContent adds the readable rendering of an ask answer, the product link
+// for a report or attachment, and leaves ordinary prose untouched.
+func (w *OutboxWorker) renderContent(ctx context.Context, message *store.QualityAgentOutboundMessage) (string, error) {
+	content := message.Content
+	if message.TranscriptMessageID != nil {
+		transcript, err := w.store.GetQualityAgentTranscriptMessageByID(ctx, *message.TranscriptMessageID)
+		if err != nil {
+			return "", err
+		}
+		if transcript != nil {
+			switch transcript.Intent {
+			case storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_ANSWER:
+				content = renderAnswerEnvelope(transcript.Content)
+			case storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_DISMISS:
+				content = renderDismissEnvelope(transcript.Content)
+			default:
+			}
+		}
+	}
+	if message.Kind == storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_TEXT &&
+		message.IncludeOwnerLink && message.ChunkIndex == message.ChunkCount-1 {
+		link := w.ownerLink(ctx, message)
+		if link != "" && !strings.Contains(content, link) {
+			if strings.TrimSpace(content) != "" {
+				content = strings.TrimRight(content, "\n") + "\n\n" + link
+			} else {
+				content = link
+			}
+		}
+	}
+	return content, nil
+}
+
+func (w *OutboxWorker) ownerLink(ctx context.Context, message *store.QualityAgentOutboundMessage) string {
+	if message.ConversationID == nil {
+		return ""
+	}
+	conversation, err := w.store.GetQualityAgentConversationByID(ctx, *message.ConversationID)
+	if err != nil || conversation == nil {
+		return ""
+	}
+	agent, err := w.store.GetQualityAgentByID(ctx, conversation.AgentID)
+	if err != nil || agent == nil {
+		return ""
+	}
+	setting, err := w.store.GetWorkspaceGeneralSetting(ctx)
+	if err != nil || setting == nil {
+		return ""
+	}
+	base := strings.TrimRight(strings.TrimSpace(setting.GetExternalUrl()), "/")
+	if base == "" {
+		return ""
+	}
+	return "Open in metaxisdata: " + base + "/data-quality/agents/" + conversation.WorkspaceID + "/" + agent.ResourceID
+}
+
+func renderAnswerEnvelope(content string) string {
+	envelope, ok := dataquality.ParseAnswerEnvelope(content)
+	if !ok {
+		return "The owner answered the agent's question in metaxisdata."
+	}
+	parts := make([]string, 0, len(envelope.Answers))
+	for _, answer := range envelope.Answers {
+		values := append([]string(nil), answer.Selected...)
+		if strings.TrimSpace(answer.Custom) != "" {
+			values = append(values, strings.TrimSpace(answer.Custom))
+		}
+		if len(values) > 0 {
+			parts = append(parts, strings.Join(values, ", "))
+		}
+	}
+	if len(parts) == 0 {
+		return "The owner answered the agent's question in metaxisdata."
+	}
+	return "The owner answered the agent's question: " + strings.Join(parts, "; ")
+}
+
+func renderDismissEnvelope(content string) string {
+	envelope, ok := dataquality.ParseDismissEnvelope(content)
+	if !ok {
+		return "The owner dismissed the agent's question in metaxisdata."
+	}
+	text := strings.TrimSpace(envelope.Text)
+	if text == "" {
+		return "The owner dismissed the agent's question in metaxisdata."
+	}
+	return "The owner dismissed the agent's question: " + text
+}
+
+func (w *OutboxWorker) send(ctx context.Context, client OutboundClient, message *store.QualityAgentOutboundMessage, content string) (string, error) {
+	if message.ReplyToExternalID != "" {
+		if message.Kind == storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD {
+			return client.ReplyCard(ctx, message.ReplyToExternalID, content, message.UUID, message.ReplyInThread)
+		}
+		return client.ReplyText(ctx, message.ReplyToExternalID, content, message.UUID, message.ReplyInThread)
+	}
+	return w.sendNew(ctx, client, message, content)
+}
+
+func (*OutboxWorker) sendNew(ctx context.Context, client OutboundClient, message *store.QualityAgentOutboundMessage, content string) (string, error) {
+	if message.Kind == storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD {
+		return client.SendCard(ctx, message.ExternalChatID, content, message.UUID)
+	}
+	return client.SendText(ctx, message.ExternalChatID, content, message.UUID)
+}
+
+// retryOrFail classifies a send failure. A rate limit or transient transport
+// error retries with backoff; a DLP, permission or invalid-message refusal is
+// terminal and stays visible in last_error.
+func (w *OutboxWorker) retryOrFail(ctx context.Context, message *store.QualityAgentOutboundMessage, sendErr error, now time.Time) error {
+	text := truncateOutboundError(sendErr.Error())
+	if !retryableOutboundError(sendErr) || message.Attempts >= store.QualityAgentOutboundMaxAttempts {
+		if finishErr := w.finish(ctx, message, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_FAILED, "", text, now); finishErr != nil {
+			return finishErr
+		}
+		slog.Warn("an outbound agent message failed permanently",
+			slog.Int64("outbound", message.ID), slog.String("error", text))
+		return nil
+	}
+	delay := outboundRetryBackoff(message.Attempts)
+	if after := feishu.RetryAfter(sendErr); after > delay {
+		delay = after
+	}
+	return w.finish(ctx, message, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_PENDING, "", text, now.Add(delay))
+}
+
+// retryableOutboundError widens the adapter's classification to a raw HTTP
+// transport error (for example a refused connection), which the adapter leaves
+// unclassified because it cannot tell a network outage from bad configuration.
+// A request that never left this process is always safe to retry.
+func retryableOutboundError(err error) bool {
+	if feishu.IsRetryable(err) {
+		return true
+	}
+	var urlErr *url.Error
+	return errors.As(err, &urlErr)
+}
+
+func outboundRetryBackoff(attempts int32) time.Duration {
+	switch attempts {
+	case 1:
+		return time.Minute
+	case 2:
+		return 5 * time.Minute
+	case 3:
+		return 15 * time.Minute
+	case 4:
+		return time.Hour
+	default:
+		return 6 * time.Hour
+	}
+}
+
+func (w *OutboxWorker) finish(ctx context.Context, message *store.QualityAgentOutboundMessage, state storepb.QualityAgentOutboundState, externalID, lastError string, next time.Time) error {
+	if err := w.store.FinishQualityAgentOutboundMessage(ctx, message.ID, state, externalID, lastError, next); err != nil {
+		return err
+	}
+	w.metrics.CountAgentChannelOutbound(outboundKindLabel(message.Kind), outboundOutcomeLabel(state))
+	return nil
+}
+
+func outboundKindLabel(kind storepb.QualityAgentOutboundKind) string {
+	switch kind {
+	case storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD:
+		return metrics.AgentChannelKindCard
+	default:
+		return metrics.AgentChannelKindText
+	}
+}
+
+func outboundOutcomeLabel(state storepb.QualityAgentOutboundState) string {
+	switch state {
+	case storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_SENT:
+		return metrics.AgentChannelOutboundSent
+	case storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_PENDING:
+		return metrics.AgentChannelOutboundRetry
+	case storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_CANCELLED:
+		return metrics.AgentChannelOutboundCancelled
+	default:
+		return metrics.AgentChannelOutboundFailed
+	}
+}
+
+func truncateOutboundError(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) <= outboxMaxErrorBytes {
+		return value
+	}
+	runes := []rune(value)
+	if len(runes) <= outboxMaxErrorBytes {
+		return value
+	}
+	return string(runes[:outboxMaxErrorBytes]) + "…"
+}

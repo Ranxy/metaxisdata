@@ -198,6 +198,81 @@
         
           
           <li>
+            <a href="#v1%2fagent_channel_service.proto">v1/agent_channel_service.proto</a>
+            <ul>
+              
+                <li>
+                  <a href="#metaxisdata.v1.BindQualityAgentChannelRequest"><span class="badge">M</span>BindQualityAgentChannelRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.CreateQualityAgentChannelRequest"><span class="badge">M</span>CreateQualityAgentChannelRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.CreateQualityAgentLinkCodeRequest"><span class="badge">M</span>CreateQualityAgentLinkCodeRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.DeleteQualityAgentChannelRequest"><span class="badge">M</span>DeleteQualityAgentChannelRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.GetQualityAgentChannelRequest"><span class="badge">M</span>GetQualityAgentChannelRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ListQualityAgentChannelsRequest"><span class="badge">M</span>ListQualityAgentChannelsRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ListQualityAgentChannelsResponse"><span class="badge">M</span>ListQualityAgentChannelsResponse</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.QualityAgentChannel"><span class="badge">M</span>QualityAgentChannel</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.QualityAgentLinkCode"><span class="badge">M</span>QualityAgentLinkCode</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.TestQualityAgentChannelRequest"><span class="badge">M</span>TestQualityAgentChannelRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.UnbindQualityAgentChannelRequest"><span class="badge">M</span>UnbindQualityAgentChannelRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.UnlinkQualityAgentIdentityRequest"><span class="badge">M</span>UnlinkQualityAgentIdentityRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.UpdateQualityAgentChannelRequest"><span class="badge">M</span>UpdateQualityAgentChannelRequest</a>
+                </li>
+              
+              
+                <li>
+                  <a href="#metaxisdata.v1.QualityAgentChannelProvider"><span class="badge">E</span>QualityAgentChannelProvider</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.QualityAgentChannelStatus"><span class="badge">E</span>QualityAgentChannelStatus</a>
+                </li>
+              
+              
+              
+                <li>
+                  <a href="#metaxisdata.v1.AgentChannelService"><span class="badge">S</span>AgentChannelService</a>
+                </li>
+              
+            </ul>
+          </li>
+        
+          
+          <li>
             <a href="#v1%2fcommon.proto">v1/common.proto</a>
             <ul>
               
@@ -1978,6 +2053,10 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.v1.QualityAgentViewerPermissions"><span class="badge">M</span>QualityAgentViewerPermissions</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.QualityBaseline"><span class="badge">M</span>QualityBaseline</a>
                 </li>
               
@@ -2331,6 +2410,10 @@
               
                 <li>
                   <a href="#metaxisdata.v1.SuggestQualityRuleResponse"><span class="badge">M</span>SuggestQualityRuleResponse</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.TransferQualityAgentOwnershipRequest"><span class="badge">M</span>TransferQualityAgentOwnershipRequest</a>
                 </li>
               
                 <li>
@@ -3136,6 +3219,10 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.v1.QualityAgentOwnershipDetail"><span class="badge">M</span>QualityAgentOwnershipDetail</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.ReportDetail"><span class="badge">M</span>ReportDetail</a>
                 </li>
               
@@ -3502,6 +3589,776 @@
       
 
       
+    
+      
+      <div class="file-heading">
+        <h2 id="v1/agent_channel_service.proto">v1/agent_channel_service.proto</h2><a href="#title">Top</a>
+      </div>
+      <p></p>
+
+      
+        <h3 id="metaxisdata.v1.BindQualityAgentChannelRequest">BindQualityAgentChannelRequest</h3>
+        <p>BindQualityAgentChannelRequest binds one channel to one agent.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgentChannels/{channel} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>agent</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgents/{agent} </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.CreateQualityAgentChannelRequest">CreateQualityAgentChannelRequest</h3>
+        <p>CreateQualityAgentChannelRequest creates one channel.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>parent</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}. &#34;workspaces/-&#34; is the current workspace. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>channel</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentChannel">QualityAgentChannel</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>app_secret</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The app secret is write-only and required on create. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.CreateQualityAgentLinkCodeRequest">CreateQualityAgentLinkCodeRequest</h3>
+        <p>CreateQualityAgentLinkCodeRequest creates a link code for the caller.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgentChannels/{channel} </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.DeleteQualityAgentChannelRequest">DeleteQualityAgentChannelRequest</h3>
+        <p>DeleteQualityAgentChannelRequest deletes one channel.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgentChannels/{channel} </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.GetQualityAgentChannelRequest">GetQualityAgentChannelRequest</h3>
+        <p>GetQualityAgentChannelRequest reads one channel.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgentChannels/{channel} </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ListQualityAgentChannelsRequest">ListQualityAgentChannelsRequest</h3>
+        <p>ListQualityAgentChannelsRequest lists the workspace's channels.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>parent</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}. &#34;workspaces/-&#34; is the current workspace. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ListQualityAgentChannelsResponse">ListQualityAgentChannelsResponse</h3>
+        <p>ListQualityAgentChannelsResponse is the channel list.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>quality_agent_channels</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentChannel">QualityAgentChannel</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.QualityAgentChannel">QualityAgentChannel</h3>
+        <p>QualityAgentChannel is one external application configured for the workspace.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgentChannels/{channel} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>provider</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentChannelProvider">QualityAgentChannelProvider</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>display_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>app_id</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The Feishu self-built application&#39;s App ID. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>has_app_secret</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether an encrypted app secret is stored. The secret itself is never
+returned by any RPC. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>bot_open_id</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Discovered by TestQualityAgentChannel from Feishu. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>bot_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>tenant_key</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>status</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentChannelStatus">QualityAgentChannelStatus</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>agent</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgents/{agent}. Empty when unbound. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>bound_by</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: users/{user}. Empty when unbound. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>bound_at</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>last_event_at</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>create_time</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>update_time</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>last_error</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The last credential or connection failure recorded for this channel. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>caller_linked</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the calling user has linked a Feishu identity to this channel. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>caller_display_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The linked Feishu display name of the calling user, when known. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.QualityAgentLinkCode">QualityAgentLinkCode</h3>
+        <p>QualityAgentLinkCode is a one-time code the caller sends to the bot.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>channel</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgentChannels/{channel} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>code</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The one-time code, valid for a short window and single use. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>expires_at</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>link_command</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The exact direct-message command to send, for example &#34;link ABCD2345&#34;.
+It is named link_command so audit redaction can treat the whole field as a
+credential; the code itself is redacted by name too. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.TestQualityAgentChannelRequest">TestQualityAgentChannelRequest</h3>
+        <p>TestQualityAgentChannelRequest tests one channel's credentials.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgentChannels/{channel} </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.UnbindQualityAgentChannelRequest">UnbindQualityAgentChannelRequest</h3>
+        <p>UnbindQualityAgentChannelRequest unbinds one channel.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgentChannels/{channel} </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.UnlinkQualityAgentIdentityRequest">UnlinkQualityAgentIdentityRequest</h3>
+        <p>UnlinkQualityAgentIdentityRequest unlinks the caller's own identity.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgentChannels/{channel} </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.UpdateQualityAgentChannelRequest">UpdateQualityAgentChannelRequest</h3>
+        <p>UpdateQualityAgentChannelRequest updates a channel.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>channel</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentChannel">QualityAgentChannel</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>update_mask</td>
+                  <td><a href="#google.protobuf.FieldMask">google.protobuf.FieldMask</a></td>
+                  <td></td>
+                  <td><p>Paths of QualityAgentChannel fields to update, plus &#34;app_secret&#34; to replace
+the stored credential. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>app_secret</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Write-only app secret. Required when update_mask contains &#34;app_secret&#34;. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+
+      
+        <h3 id="metaxisdata.v1.QualityAgentChannelProvider">QualityAgentChannelProvider</h3>
+        <p>QualityAgentChannelProvider is the external platform a channel connects to.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>QUALITY_AGENT_CHANNEL_PROVIDER_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CHANNEL_PROVIDER_FEISHU</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.v1.QualityAgentChannelStatus">QualityAgentChannelStatus</h3>
+        <p>QualityAgentChannelStatus is whether the server opens the channel's long</p><p>connection and processes its events.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>QUALITY_AGENT_CHANNEL_STATUS_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CHANNEL_STATUS_DISABLED</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CHANNEL_STATUS_ENABLED</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+
+      
+
+      
+        <h3 id="metaxisdata.v1.AgentChannelService">AgentChannelService</h3>
+        <p>AgentChannelService connects quality agents to external chat platforms.</p><p>A channel is one workspace-level Feishu self-built application. Its app</p><p>secret is write-only: it is accepted on create/update, encrypted at rest, and</p><p>never returned. An agent binds at most one channel at a time in V1, and a</p><p>channel serves at most one agent.</p><p>Identity linking is self-service. A signed-in member asks for a one-time</p><p>code and sends "link <code>" to the agent bot in a Feishu direct message; the</p><p>inbound event binds that Feishu identity to the member. Only the agent's</p><p>owner can then use the bot's direct-message conversation.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Method Name</td><td>Request Type</td><td>Response Type</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>CreateQualityAgentChannel</td>
+                <td><a href="#metaxisdata.v1.CreateQualityAgentChannelRequest">CreateQualityAgentChannelRequest</a></td>
+                <td><a href="#metaxisdata.v1.QualityAgentChannel">QualityAgentChannel</a></td>
+                <td><p>Create a Feishu application channel. Administrator only.</p></td>
+              </tr>
+            
+              <tr>
+                <td>ListQualityAgentChannels</td>
+                <td><a href="#metaxisdata.v1.ListQualityAgentChannelsRequest">ListQualityAgentChannelsRequest</a></td>
+                <td><a href="#metaxisdata.v1.ListQualityAgentChannelsResponse">ListQualityAgentChannelsResponse</a></td>
+                <td><p>List the workspace&#39;s agent channels. Any member with the agent read
+permission may list them; no secret is ever returned.</p></td>
+              </tr>
+            
+              <tr>
+                <td>GetQualityAgentChannel</td>
+                <td><a href="#metaxisdata.v1.GetQualityAgentChannelRequest">GetQualityAgentChannelRequest</a></td>
+                <td><a href="#metaxisdata.v1.QualityAgentChannel">QualityAgentChannel</a></td>
+                <td><p>Read one agent channel.</p></td>
+              </tr>
+            
+              <tr>
+                <td>UpdateQualityAgentChannel</td>
+                <td><a href="#metaxisdata.v1.UpdateQualityAgentChannelRequest">UpdateQualityAgentChannelRequest</a></td>
+                <td><a href="#metaxisdata.v1.QualityAgentChannel">QualityAgentChannel</a></td>
+                <td><p>Update a channel&#39;s display name, credentials or enabled state. Changing the
+app id or secret clears the discovered bot identity and must include a new
+secret. Administrator only.</p></td>
+              </tr>
+            
+              <tr>
+                <td>DeleteQualityAgentChannel</td>
+                <td><a href="#metaxisdata.v1.DeleteQualityAgentChannelRequest">DeleteQualityAgentChannelRequest</a></td>
+                <td><a href="#google.protobuf.Empty">.google.protobuf.Empty</a></td>
+                <td><p>Delete a channel and its bindings. Stored conversations stay for audit; the
+channel&#39;s queued outbound messages are removed with it. Administrator only.</p></td>
+              </tr>
+            
+              <tr>
+                <td>TestQualityAgentChannel</td>
+                <td><a href="#metaxisdata.v1.TestQualityAgentChannelRequest">TestQualityAgentChannelRequest</a></td>
+                <td><a href="#metaxisdata.v1.QualityAgentChannel">QualityAgentChannel</a></td>
+                <td><p>Test the channel&#39;s credentials by reading the bot identity from Feishu and
+recording it on the channel. A failed test is recorded in last_error and
+returned as an error. Administrator only.</p></td>
+              </tr>
+            
+              <tr>
+                <td>BindQualityAgentChannel</td>
+                <td><a href="#metaxisdata.v1.BindQualityAgentChannelRequest">BindQualityAgentChannelRequest</a></td>
+                <td><a href="#metaxisdata.v1.QualityAgentChannel">QualityAgentChannel</a></td>
+                <td><p>Bind a channel to an agent. The agent&#39;s owner or an administrator may bind;
+V1 allows one active channel per agent and one agent per channel.</p></td>
+              </tr>
+            
+              <tr>
+                <td>UnbindQualityAgentChannel</td>
+                <td><a href="#metaxisdata.v1.UnbindQualityAgentChannelRequest">UnbindQualityAgentChannelRequest</a></td>
+                <td><a href="#metaxisdata.v1.QualityAgentChannel">QualityAgentChannel</a></td>
+                <td><p>Unbind the channel from its agent. Revokes the channel&#39;s conversation
+bindings and cancels pending outbound messages. The agent&#39;s owner or an
+administrator may unbind.</p></td>
+              </tr>
+            
+              <tr>
+                <td>CreateQualityAgentLinkCode</td>
+                <td><a href="#metaxisdata.v1.CreateQualityAgentLinkCodeRequest">CreateQualityAgentLinkCodeRequest</a></td>
+                <td><a href="#metaxisdata.v1.QualityAgentLinkCode">QualityAgentLinkCode</a></td>
+                <td><p>Create a one-time link code for the caller. The caller sends
+&#34;link &lt;code&gt;&#34; to the channel bot in a Feishu direct message; the adapter
+then binds that Feishu identity to the caller. Offline OAuth is out of
+scope for V1.</p></td>
+              </tr>
+            
+              <tr>
+                <td>UnlinkQualityAgentIdentity</td>
+                <td><a href="#metaxisdata.v1.UnlinkQualityAgentIdentityRequest">UnlinkQualityAgentIdentityRequest</a></td>
+                <td><a href="#google.protobuf.Empty">.google.protobuf.Empty</a></td>
+                <td><p>Unlink the caller&#39;s own Feishu identity from a channel. If the caller is the
+agent owner, the direct-message binding is revoked too.</p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+
+        
+          
+          
+          <h4>Methods with HTTP bindings</h4>
+          <table>
+            <thead>
+              <tr>
+                <td>Method Name</td>
+                <td>Method</td>
+                <td>Pattern</td>
+                <td>Body</td>
+              </tr>
+            </thead>
+            <tbody>
+            
+              
+              
+              <tr>
+                <td>CreateQualityAgentChannel</td>
+                <td>POST</td>
+                <td>/v1/{parent=workspaces/*}/qualityAgentChannels</td>
+                <td>*</td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>ListQualityAgentChannels</td>
+                <td>GET</td>
+                <td>/v1/{parent=workspaces/*}/qualityAgentChannels</td>
+                <td></td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>GetQualityAgentChannel</td>
+                <td>GET</td>
+                <td>/v1/{name=workspaces/*/qualityAgentChannels/*}</td>
+                <td></td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>UpdateQualityAgentChannel</td>
+                <td>PATCH</td>
+                <td>/v1/{channel.name=workspaces/*/qualityAgentChannels/*}</td>
+                <td>*</td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>DeleteQualityAgentChannel</td>
+                <td>DELETE</td>
+                <td>/v1/{name=workspaces/*/qualityAgentChannels/*}</td>
+                <td></td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>TestQualityAgentChannel</td>
+                <td>POST</td>
+                <td>/v1/{name=workspaces/*/qualityAgentChannels/*}:test</td>
+                <td>*</td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>BindQualityAgentChannel</td>
+                <td>POST</td>
+                <td>/v1/{name=workspaces/*/qualityAgentChannels/*}:bind</td>
+                <td>*</td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>UnbindQualityAgentChannel</td>
+                <td>POST</td>
+                <td>/v1/{name=workspaces/*/qualityAgentChannels/*}:unbind</td>
+                <td>*</td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>CreateQualityAgentLinkCode</td>
+                <td>POST</td>
+                <td>/v1/{name=workspaces/*/qualityAgentChannels/*}:createLinkCode</td>
+                <td>*</td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>UnlinkQualityAgentIdentity</td>
+                <td>POST</td>
+                <td>/v1/{name=workspaces/*/qualityAgentChannels/*}:unlinkIdentity</td>
+                <td>*</td>
+              </tr>
+              
+            
+            </tbody>
+          </table>
+          
+        
     
       
       <div class="file-heading">
@@ -16204,6 +17061,24 @@ field never narrows the policy a check inherits. </p></td>
                   <td><p> </p></td>
                 </tr>
               
+                <tr>
+                  <td>quality_agent_im_enabled</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the server processes external agent-channel traffic: it opens the
+enabled channels&#39; long connections, consumes the inbound event inbox and
+drains the outbound queue. Off by default; stored data is retained when it
+is turned off. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>feishu_guest_read_only</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether unlinked members of an internal group may read an agent as a guest
+when the group binding also allows guests. Off by default. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -23142,6 +24017,22 @@ set together with provider_profile; one profile can enable several models at
 different prices, so the model is never inferred. </p></td>
                 </tr>
               
+                <tr>
+                  <td>viewer_permissions</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentViewerPermissions">QualityAgentViewerPermissions</a></td>
+                  <td></td>
+                  <td><p>Permissions computed by the server for the calling user. Clients must read
+these instead of deriving chat/management rights from the owner string. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>owner_display_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The owner&#39;s display name, resolved server-side so a client without the
+user-directory permission can still show a name. Empty when unknown. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -25360,6 +26251,95 @@ the session goes idle), not the last message of today. </p></td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
                   <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.QualityAgentViewerPermissions">QualityAgentViewerPermissions</h3>
+        <p>QualityAgentViewerPermissions is what the calling user may do with one agent.</p><p>It is computed on every read and never stored.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>can_send_owner_dm</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>The caller is the active owner, or an administrator acting for an ownerless
+agent, and may send the owner a message. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>can_read_conversation</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>The caller may read the owner conversation. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>can_start_or_pause</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>The caller may start or pause the agent. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>can_manage_adoption</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>The caller may change the agent&#39;s automatic adoption mode. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>can_manage_agent</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>The caller may edit the agent&#39;s configuration. Administrators only. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>can_manage_channels</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>The caller may create, update, test or delete channels. Administrators only. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>can_manage_agent_channel</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>The caller may bind or unbind the agent&#39;s channel. Owner or administrator. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>can_transfer_ownership</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>The caller may transfer the agent to another owner. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>can_manage_group_bindings</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>The caller may suspend or revoke group bindings as an emergency action. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>can_approve_group_bindings</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>The caller may approve a pending group binding. The owner, or an
+administrator when the agent has no active owner. </p></td>
                 </tr>
               
             </tbody>
@@ -31131,6 +32111,37 @@ already covered by a fact, was already decided, or failed validation. </p></td>
 
         
       
+        <h3 id="metaxisdata.v1.TransferQualityAgentOwnershipRequest">TransferQualityAgentOwnershipRequest</h3>
+        <p>TransferQualityAgentOwnershipRequest hands one agent to another member.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgents/{quality_agent} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>owner</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: users/{user}. The new owner must be an active human member. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="metaxisdata.v1.UniqueCombinationConfig">UniqueCombinationConfig</h3>
         <p>UniqueCombinationConfig counts duplicated tuples across several columns, or</p><p>across every column of the table when all_columns is set.</p>
 
@@ -35050,7 +36061,10 @@ target.</p></td>
                 <td>UpdateQualityAgent</td>
                 <td><a href="#metaxisdata.v1.UpdateQualityAgentRequest">UpdateQualityAgentRequest</a></td>
                 <td><a href="#metaxisdata.v1.QualityAgent">QualityAgent</a></td>
-                <td><p>Replace the masked configuration of one agent. Administrator only.</p></td>
+                <td><p>Replace the masked configuration of one agent. Administrator only. The
+owner is not editable here: a change to the owner path is refused, and
+ownership moves through TransferQualityAgentOwnership so the report move
+and direct-message revocation cannot be skipped.</p></td>
               </tr>
             
               <tr>
@@ -35082,6 +36096,20 @@ see the agents they own.</p></td>
                 <td><a href="#metaxisdata.v1.QualityAgent">QualityAgent</a></td>
                 <td><p>Disable an agent permanently. The row stays for the audit trail; a disabled
 agent is never re-enabled (create a new one instead).</p></td>
+              </tr>
+            
+              <tr>
+                <td>TransferQualityAgentOwnership</td>
+                <td><a href="#metaxisdata.v1.TransferQualityAgentOwnershipRequest">TransferQualityAgentOwnershipRequest</a></td>
+                <td><a href="#metaxisdata.v1.QualityAgent">QualityAgent</a></td>
+                <td><p>Transfer an agent to another owner. The current owner or a workspace
+administrator may transfer it. The owner, the agent&#39;s reports and the
+right to answer its remaining asks move in one transaction; the previous
+owner&#39;s Feishu direct-message binding is revoked and pending outbound
+messages are cancelled, so the new owner must link Feishu again. The old
+owner loses access immediately; an administrator who is also the old owner
+keeps only the administrator reads. Use this RPC instead of the former
+owner field of UpdateQualityAgent.</p></td>
               </tr>
             
               <tr>
@@ -35916,6 +36944,16 @@ browser calls the Connect endpoint directly.</p></td>
                 <td>DisableQualityAgent</td>
                 <td>POST</td>
                 <td>/v1/{name=workspaces/*/qualityAgents/*}:disable</td>
+                <td>*</td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>TransferQualityAgentOwnership</td>
+                <td>POST</td>
+                <td>/v1/{name=workspaces/*/qualityAgents/*}:transferOwnership</td>
                 <td>*</td>
               </tr>
               
@@ -40513,6 +41551,13 @@ to retrieve the subsequent page. </p></td>
                   <td><p> </p></td>
                 </tr>
               
+                <tr>
+                  <td>quality_agent_ownership</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentOwnershipDetail">QualityAgentOwnershipDetail</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -41120,6 +42165,51 @@ never the key itself. </p></td>
                   <td>repeated</td>
                   <td><p>Option labels the question offered, bounded by the server. Empty for a
 free-text question. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.QualityAgentOwnershipDetail">QualityAgentOwnershipDetail</h3>
+        <p>QualityAgentOwnershipDetail tells a member that an agent was handed to them.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>agent</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgents/{quality_agent} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>agent_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The agent&#39;s display name at transfer time. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>previous_owner_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The previous owner&#39;s display name; empty when there was none. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>new_owner_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The new owner&#39;s display name. </p></td>
                 </tr>
               
             </tbody>
@@ -41767,6 +42857,12 @@ channels subscribed to this type receive it.</p></td>
                 <td>6</td>
                 <td><p>A report was shared with the recipient, or somebody commented on, replied
 to or resolved a comment on a report the recipient can read.</p></td>
+              </tr>
+            
+              <tr>
+                <td>NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP</td>
+                <td>7</td>
+                <td><p>A quality agent was transferred to the recipient as its new owner.</p></td>
               </tr>
             
           </tbody>

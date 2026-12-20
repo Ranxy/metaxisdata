@@ -22,6 +22,7 @@ import (
 	apiv1 "github.com/Ranxy/metaxisdata/backend/api/v1"
 	"github.com/Ranxy/metaxisdata/backend/common/log"
 	"github.com/Ranxy/metaxisdata/backend/common/stacktrace"
+	"github.com/Ranxy/metaxisdata/backend/component/agentim"
 	"github.com/Ranxy/metaxisdata/backend/component/audit"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentrunner"
@@ -91,6 +92,7 @@ func configureGrpcRouters(
 	sessionEngine *agentrunner.Engine,
 	m *metrics.Metrics,
 	fileStore *filestore.Registry,
+	onDataQualityService func(*apiv1.DataQualityService),
 ) error {
 	// Note: the gateway response modifier takes the token duration on server startup. If the value is changed,
 	// the user has to restart the server to take the latest value.
@@ -130,6 +132,13 @@ func configureGrpcRouters(
 	// The agent's lead session transcript is a developer read; it is served only
 	// while the process runtime debug switch is on.
 	dataQualityService.SetRuntimeDebug(&profile.RuntimeDebug)
+	if onDataQualityService != nil {
+		onDataQualityService(dataQualityService)
+	}
+	agentChannelService := apiv1.NewAgentChannelService(stores, iamManager)
+	agentChannelService.SetTesterFactory(func(appID, appSecret string) apiv1.AgentChannelTester {
+		return agentim.NewFeishuTester(appID, appSecret)
+	})
 	if sessionEngine != nil {
 		sessionEngine.SetAdoption(dataQualityService.AdoptQualitySuggestions)
 		sessionEngine.SetOwnerAdoption(dataQualityService.AdoptQualitySuggestionsForOwner)
@@ -291,6 +300,8 @@ func configureGrpcRouters(
 	connectHandlers[applicationPath] = applicationHandler
 	dataQualityPath, dataQualityHandler := v1connect.NewDataQualityServiceHandler(dataQualityService, handlerOpts, connect.WithReadMaxBytes(maxDataQualityRequestBytes))
 	connectHandlers[dataQualityPath] = dataQualityHandler
+	agentChannelPath, agentChannelHandler := v1connect.NewAgentChannelServiceHandler(agentChannelService, handlerOpts)
+	connectHandlers[agentChannelPath] = agentChannelHandler
 	llmPath, llmHandler := v1connect.NewLLMServiceHandler(llmService, handlerOpts)
 	connectHandlers[llmPath] = llmHandler
 	explainSQLPath, explainSQLHandler := v1connect.NewExplainSQLServiceHandler(explainSQLService, handlerOpts)
@@ -335,6 +346,7 @@ func configureGrpcRouters(
 		v1connect.IdentityProviderServiceName,
 		v1connect.ConnectedAppServiceName,
 		v1connect.DataQualityServiceName,
+		v1connect.AgentChannelServiceName,
 		v1connect.ReportServiceName,
 	)
 	reflectPath, reflectHandler := grpcreflect.NewHandlerV1(reflector, connect.WithReadMaxBytes(maxConnectRequestBytes))
@@ -417,6 +429,9 @@ func configureGrpcRouters(
 		return err
 	}
 	if err := v1pb.RegisterDataQualityServiceHandler(ctx, mux, grpcConn); err != nil {
+		return err
+	}
+	if err := v1pb.RegisterAgentChannelServiceHandler(ctx, mux, grpcConn); err != nil {
 		return err
 	}
 

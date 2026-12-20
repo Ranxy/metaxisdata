@@ -233,9 +233,30 @@ type CreateQualityAgentRoomMessageInput struct {
 // conversation's version in one transaction. A retried external message returns
 // the existing row unchanged.
 func (s *Store) CreateQualityAgentRoomMessageBumpVersion(ctx context.Context, input *CreateQualityAgentRoomMessageInput) (*QualityAgentRoomMessage, error) {
-	if input == nil || input.WorkspaceID == "" || input.ConversationID <= 0 ||
-		input.SenderKind == storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_UNSPECIFIED {
-		return nil, common.Errorf(common.Invalid, "a workspace, conversation and sender kind are required")
+	if err := validateQualityAgentRoomMessageInput(input); err != nil {
+		return nil, err
+	}
+	tx, err := s.GetDB().BeginTx(ctx, nil)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to begin the room message transaction")
+	}
+	defer func() { _ = tx.Rollback() }()
+	message, err := insertQualityAgentRoomMessageTx(ctx, tx, input)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, errors.Wrap(err, "failed to commit the room message")
+	}
+	return message, nil
+}
+
+// insertQualityAgentRoomMessageTx appends one room message inside an existing
+// transaction, locking the conversation and bumping its version. A retried
+// external message returns the existing row unchanged.
+func insertQualityAgentRoomMessageTx(ctx context.Context, tx *sql.Tx, input *CreateQualityAgentRoomMessageInput) (*QualityAgentRoomMessage, error) {
+	if err := validateQualityAgentRoomMessageInput(input); err != nil {
+		return nil, err
 	}
 	if input.Source == "" {
 		input.Source = "WEB"
@@ -247,12 +268,6 @@ func (s *Store) CreateQualityAgentRoomMessageBumpVersion(ctx context.Context, in
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to encode room mentions")
 	}
-	tx, err := s.GetDB().BeginTx(ctx, nil)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to begin the room message transaction")
-	}
-	defer func() { _ = tx.Rollback() }()
-
 	var currentVersion int64
 	if err := tx.QueryRowContext(ctx, `
 		SELECT version FROM quality_agent_conversation
@@ -304,10 +319,15 @@ func (s *Store) CreateQualityAgentRoomMessageBumpVersion(ctx context.Context, in
 		WHERE id = $1`, input.ConversationID, nextVersion); err != nil {
 		return nil, errors.Wrap(err, "failed to bump the room version")
 	}
-	if err := tx.Commit(); err != nil {
-		return nil, errors.Wrap(err, "failed to commit the room message")
-	}
 	return message, nil
+}
+
+func validateQualityAgentRoomMessageInput(input *CreateQualityAgentRoomMessageInput) error {
+	if input == nil || input.WorkspaceID == "" || input.ConversationID <= 0 ||
+		input.SenderKind == storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_UNSPECIFIED {
+		return common.Errorf(common.Invalid, "a workspace, conversation and sender kind are required")
+	}
+	return nil
 }
 
 // FindQualityAgentRoomMessage filters a room-history read.

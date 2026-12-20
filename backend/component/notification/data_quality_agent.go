@@ -43,6 +43,29 @@ func (s *Service) SendQualityAgentAskToAdmins(ctx context.Context, dedupeKey str
 	return s.SendToWorkspaceAdmins(ctx, message)
 }
 
+// SendQualityAgentOwnership tells a member that an agent was transferred to
+// them. It is an in-app notice; the agent's own owner conversation is the
+// outbound path, so no notification channel subscribes to this type.
+func (s *Service) SendQualityAgentOwnership(ctx context.Context, newOwnerID int32, detail *storepb.QualityAgentOwnershipDetail) error {
+	if newOwnerID <= 0 || detail == nil {
+		return errors.New("a new owner and an ownership detail are required")
+	}
+	message := &storepb.Notification{
+		Type:        storepb.NotificationType_NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP,
+		Severity:    storepb.NotificationSeverity_NOTIFICATION_SEVERITY_INFO,
+		RecipientId: newOwnerID,
+		Detail: &storepb.Notification_QualityAgentOwnership{
+			QualityAgentOwnership: &storepb.QualityAgentOwnershipDetail{
+				Agent:             strings.TrimSpace(detail.GetAgent()),
+				AgentName:         truncateBytes(detail.GetAgentName()),
+				PreviousOwnerName: truncateBytes(detail.GetPreviousOwnerName()),
+				NewOwnerName:      truncateBytes(detail.GetNewOwnerName()),
+			},
+		},
+	}
+	return s.Send(ctx, message)
+}
+
 func boundQualityAgentAskDetail(detail *storepb.QualityAgentAskDetail) *storepb.QualityAgentAskDetail {
 	if detail == nil {
 		return nil

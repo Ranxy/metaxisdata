@@ -145,6 +145,7 @@ import {
   type SuggestColumnLabelsResponse,
   SuggestQualityRuleRequestSchema,
   type SuggestQualityRuleResponse,
+  TransferQualityAgentOwnershipRequestSchema,
   UpdateColumnLabelRequestSchema,
   UpdateQualityAgentRequestSchema,
   UpdateQualityCodeTableRequestSchema,
@@ -1646,6 +1647,25 @@ export async function updateQualityAgent(
     updateMask: create(FieldMaskSchema, { paths }),
   });
   return await dataQualityClient.updateQualityAgent(request, { signal });
+}
+
+/**
+ * Hand an agent to another member. The RPC moves the reports and the owner's
+ * Feishu direct-message binding in one transaction; changing the owner through
+ * UpdateQualityAgent is refused by the server.
+ */
+export async function transferQualityAgentOwnership(
+  name: string,
+  owner: string,
+  signal?: AbortSignal
+): Promise<QualityAgent> {
+  const request = create(TransferQualityAgentOwnershipRequestSchema, {
+    name,
+    owner,
+  });
+  return await dataQualityClient.transferQualityAgentOwnership(request, {
+    signal,
+  });
 }
 
 /** Activate a DRAFT or PAUSED agent. */

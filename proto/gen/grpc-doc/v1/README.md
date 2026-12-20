@@ -8,6 +8,26 @@
     - [File-level Extensions](#v1_annotation-proto-extensions)
     - [File-level Extensions](#v1_annotation-proto-extensions)
   
+- [v1/agent_channel_service.proto](#v1_agent_channel_service-proto)
+    - [BindQualityAgentChannelRequest](#metaxisdata-v1-BindQualityAgentChannelRequest)
+    - [CreateQualityAgentChannelRequest](#metaxisdata-v1-CreateQualityAgentChannelRequest)
+    - [CreateQualityAgentLinkCodeRequest](#metaxisdata-v1-CreateQualityAgentLinkCodeRequest)
+    - [DeleteQualityAgentChannelRequest](#metaxisdata-v1-DeleteQualityAgentChannelRequest)
+    - [GetQualityAgentChannelRequest](#metaxisdata-v1-GetQualityAgentChannelRequest)
+    - [ListQualityAgentChannelsRequest](#metaxisdata-v1-ListQualityAgentChannelsRequest)
+    - [ListQualityAgentChannelsResponse](#metaxisdata-v1-ListQualityAgentChannelsResponse)
+    - [QualityAgentChannel](#metaxisdata-v1-QualityAgentChannel)
+    - [QualityAgentLinkCode](#metaxisdata-v1-QualityAgentLinkCode)
+    - [TestQualityAgentChannelRequest](#metaxisdata-v1-TestQualityAgentChannelRequest)
+    - [UnbindQualityAgentChannelRequest](#metaxisdata-v1-UnbindQualityAgentChannelRequest)
+    - [UnlinkQualityAgentIdentityRequest](#metaxisdata-v1-UnlinkQualityAgentIdentityRequest)
+    - [UpdateQualityAgentChannelRequest](#metaxisdata-v1-UpdateQualityAgentChannelRequest)
+  
+    - [QualityAgentChannelProvider](#metaxisdata-v1-QualityAgentChannelProvider)
+    - [QualityAgentChannelStatus](#metaxisdata-v1-QualityAgentChannelStatus)
+  
+    - [AgentChannelService](#metaxisdata-v1-AgentChannelService)
+  
 - [v1/common.proto](#v1_common-proto)
     - [Engine](#metaxisdata-v1-Engine)
     - [State](#metaxisdata-v1-State)
@@ -465,6 +485,7 @@
     - [QualityAgentUsageLive](#metaxisdata-v1-QualityAgentUsageLive)
     - [QualityAgentUsageSession](#metaxisdata-v1-QualityAgentUsageSession)
     - [QualityAgentUsageTotals](#metaxisdata-v1-QualityAgentUsageTotals)
+    - [QualityAgentViewerPermissions](#metaxisdata-v1-QualityAgentViewerPermissions)
     - [QualityBaseline](#metaxisdata-v1-QualityBaseline)
     - [QualityCodeTable](#metaxisdata-v1-QualityCodeTable)
     - [QualityConsumptionGap](#metaxisdata-v1-QualityConsumptionGap)
@@ -554,6 +575,7 @@
     - [SuggestColumnLabelsResponse](#metaxisdata-v1-SuggestColumnLabelsResponse)
     - [SuggestQualityRuleRequest](#metaxisdata-v1-SuggestQualityRuleRequest)
     - [SuggestQualityRuleResponse](#metaxisdata-v1-SuggestQualityRuleResponse)
+    - [TransferQualityAgentOwnershipRequest](#metaxisdata-v1-TransferQualityAgentOwnershipRequest)
     - [UniqueCombinationConfig](#metaxisdata-v1-UniqueCombinationConfig)
     - [UniqueConfig](#metaxisdata-v1-UniqueConfig)
     - [UpdateColumnLabelRequest](#metaxisdata-v1-UpdateColumnLabelRequest)
@@ -760,6 +782,7 @@
     - [NotificationRouteMatch](#metaxisdata-v1-NotificationRouteMatch)
     - [OpenLineageDetail](#metaxisdata-v1-OpenLineageDetail)
     - [QualityAgentAskDetail](#metaxisdata-v1-QualityAgentAskDetail)
+    - [QualityAgentOwnershipDetail](#metaxisdata-v1-QualityAgentOwnershipDetail)
     - [ReportDetail](#metaxisdata-v1-ReportDetail)
     - [RetryNotificationDeliveryRequest](#metaxisdata-v1-RetryNotificationDeliveryRequest)
     - [SchemaSyncDetail](#metaxisdata-v1-SchemaSyncDetail)
@@ -867,6 +890,297 @@
 | permission | string | .google.protobuf.MethodOptions | 100001 |  |
 
  
+
+ 
+
+
+
+<a name="v1_agent_channel_service-proto"></a>
+<p align="right"><a href="#top">Top</a></p>
+
+## v1/agent_channel_service.proto
+
+
+
+<a name="metaxisdata-v1-BindQualityAgentChannelRequest"></a>
+
+### BindQualityAgentChannelRequest
+BindQualityAgentChannelRequest binds one channel to one agent.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentChannels/{channel} |
+| agent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent} |
+
+
+
+
+
+
+<a name="metaxisdata-v1-CreateQualityAgentChannelRequest"></a>
+
+### CreateQualityAgentChannelRequest
+CreateQualityAgentChannelRequest creates one channel.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| parent | [string](#string) |  | Format: workspaces/{workspace}. &#34;workspaces/-&#34; is the current workspace. |
+| channel | [QualityAgentChannel](#metaxisdata-v1-QualityAgentChannel) |  |  |
+| app_secret | [string](#string) |  | The app secret is write-only and required on create. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-CreateQualityAgentLinkCodeRequest"></a>
+
+### CreateQualityAgentLinkCodeRequest
+CreateQualityAgentLinkCodeRequest creates a link code for the caller.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentChannels/{channel} |
+
+
+
+
+
+
+<a name="metaxisdata-v1-DeleteQualityAgentChannelRequest"></a>
+
+### DeleteQualityAgentChannelRequest
+DeleteQualityAgentChannelRequest deletes one channel.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentChannels/{channel} |
+
+
+
+
+
+
+<a name="metaxisdata-v1-GetQualityAgentChannelRequest"></a>
+
+### GetQualityAgentChannelRequest
+GetQualityAgentChannelRequest reads one channel.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentChannels/{channel} |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListQualityAgentChannelsRequest"></a>
+
+### ListQualityAgentChannelsRequest
+ListQualityAgentChannelsRequest lists the workspace&#39;s channels.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| parent | [string](#string) |  | Format: workspaces/{workspace}. &#34;workspaces/-&#34; is the current workspace. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListQualityAgentChannelsResponse"></a>
+
+### ListQualityAgentChannelsResponse
+ListQualityAgentChannelsResponse is the channel list.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| quality_agent_channels | [QualityAgentChannel](#metaxisdata-v1-QualityAgentChannel) | repeated |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-QualityAgentChannel"></a>
+
+### QualityAgentChannel
+QualityAgentChannel is one external application configured for the workspace.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentChannels/{channel} |
+| provider | [QualityAgentChannelProvider](#metaxisdata-v1-QualityAgentChannelProvider) |  |  |
+| display_name | [string](#string) |  |  |
+| app_id | [string](#string) |  | The Feishu self-built application&#39;s App ID. |
+| has_app_secret | [bool](#bool) |  | Whether an encrypted app secret is stored. The secret itself is never returned by any RPC. |
+| bot_open_id | [string](#string) |  | Discovered by TestQualityAgentChannel from Feishu. |
+| bot_name | [string](#string) |  |  |
+| tenant_key | [string](#string) |  |  |
+| status | [QualityAgentChannelStatus](#metaxisdata-v1-QualityAgentChannelStatus) |  |  |
+| agent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent}. Empty when unbound. |
+| bound_by | [string](#string) |  | Format: users/{user}. Empty when unbound. |
+| bound_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| last_event_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| update_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| last_error | [string](#string) |  | The last credential or connection failure recorded for this channel. |
+| caller_linked | [bool](#bool) |  | Whether the calling user has linked a Feishu identity to this channel. |
+| caller_display_name | [string](#string) |  | The linked Feishu display name of the calling user, when known. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-QualityAgentLinkCode"></a>
+
+### QualityAgentLinkCode
+QualityAgentLinkCode is a one-time code the caller sends to the bot.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| channel | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentChannels/{channel} |
+| code | [string](#string) |  | The one-time code, valid for a short window and single use. |
+| expires_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| link_command | [string](#string) |  | The exact direct-message command to send, for example &#34;link ABCD2345&#34;. It is named link_command so audit redaction can treat the whole field as a credential; the code itself is redacted by name too. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-TestQualityAgentChannelRequest"></a>
+
+### TestQualityAgentChannelRequest
+TestQualityAgentChannelRequest tests one channel&#39;s credentials.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentChannels/{channel} |
+
+
+
+
+
+
+<a name="metaxisdata-v1-UnbindQualityAgentChannelRequest"></a>
+
+### UnbindQualityAgentChannelRequest
+UnbindQualityAgentChannelRequest unbinds one channel.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentChannels/{channel} |
+
+
+
+
+
+
+<a name="metaxisdata-v1-UnlinkQualityAgentIdentityRequest"></a>
+
+### UnlinkQualityAgentIdentityRequest
+UnlinkQualityAgentIdentityRequest unlinks the caller&#39;s own identity.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentChannels/{channel} |
+
+
+
+
+
+
+<a name="metaxisdata-v1-UpdateQualityAgentChannelRequest"></a>
+
+### UpdateQualityAgentChannelRequest
+UpdateQualityAgentChannelRequest updates a channel.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| channel | [QualityAgentChannel](#metaxisdata-v1-QualityAgentChannel) |  |  |
+| update_mask | [google.protobuf.FieldMask](#google-protobuf-FieldMask) |  | Paths of QualityAgentChannel fields to update, plus &#34;app_secret&#34; to replace the stored credential. |
+| app_secret | [string](#string) |  | Write-only app secret. Required when update_mask contains &#34;app_secret&#34;. |
+
+
+
+
+
+ 
+
+
+<a name="metaxisdata-v1-QualityAgentChannelProvider"></a>
+
+### QualityAgentChannelProvider
+QualityAgentChannelProvider is the external platform a channel connects to.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_CHANNEL_PROVIDER_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_CHANNEL_PROVIDER_FEISHU | 1 |  |
+
+
+
+<a name="metaxisdata-v1-QualityAgentChannelStatus"></a>
+
+### QualityAgentChannelStatus
+QualityAgentChannelStatus is whether the server opens the channel&#39;s long
+connection and processes its events.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_CHANNEL_STATUS_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_CHANNEL_STATUS_DISABLED | 1 |  |
+| QUALITY_AGENT_CHANNEL_STATUS_ENABLED | 2 |  |
+
+
+ 
+
+ 
+
+
+<a name="metaxisdata-v1-AgentChannelService"></a>
+
+### AgentChannelService
+AgentChannelService connects quality agents to external chat platforms.
+
+A channel is one workspace-level Feishu self-built application. Its app
+secret is write-only: it is accepted on create/update, encrypted at rest, and
+never returned. An agent binds at most one channel at a time in V1, and a
+channel serves at most one agent.
+
+Identity linking is self-service. A signed-in member asks for a one-time
+code and sends &#34;link &lt;code&gt;&#34; to the agent bot in a Feishu direct message; the
+inbound event binds that Feishu identity to the member. Only the agent&#39;s
+owner can then use the bot&#39;s direct-message conversation.
+
+| Method Name | Request Type | Response Type | Description |
+| ----------- | ------------ | ------------- | ------------|
+| CreateQualityAgentChannel | [CreateQualityAgentChannelRequest](#metaxisdata-v1-CreateQualityAgentChannelRequest) | [QualityAgentChannel](#metaxisdata-v1-QualityAgentChannel) | Create a Feishu application channel. Administrator only. |
+| ListQualityAgentChannels | [ListQualityAgentChannelsRequest](#metaxisdata-v1-ListQualityAgentChannelsRequest) | [ListQualityAgentChannelsResponse](#metaxisdata-v1-ListQualityAgentChannelsResponse) | List the workspace&#39;s agent channels. Any member with the agent read permission may list them; no secret is ever returned. |
+| GetQualityAgentChannel | [GetQualityAgentChannelRequest](#metaxisdata-v1-GetQualityAgentChannelRequest) | [QualityAgentChannel](#metaxisdata-v1-QualityAgentChannel) | Read one agent channel. |
+| UpdateQualityAgentChannel | [UpdateQualityAgentChannelRequest](#metaxisdata-v1-UpdateQualityAgentChannelRequest) | [QualityAgentChannel](#metaxisdata-v1-QualityAgentChannel) | Update a channel&#39;s display name, credentials or enabled state. Changing the app id or secret clears the discovered bot identity and must include a new secret. Administrator only. |
+| DeleteQualityAgentChannel | [DeleteQualityAgentChannelRequest](#metaxisdata-v1-DeleteQualityAgentChannelRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | Delete a channel and its bindings. Stored conversations stay for audit; the channel&#39;s queued outbound messages are removed with it. Administrator only. |
+| TestQualityAgentChannel | [TestQualityAgentChannelRequest](#metaxisdata-v1-TestQualityAgentChannelRequest) | [QualityAgentChannel](#metaxisdata-v1-QualityAgentChannel) | Test the channel&#39;s credentials by reading the bot identity from Feishu and recording it on the channel. A failed test is recorded in last_error and returned as an error. Administrator only. |
+| BindQualityAgentChannel | [BindQualityAgentChannelRequest](#metaxisdata-v1-BindQualityAgentChannelRequest) | [QualityAgentChannel](#metaxisdata-v1-QualityAgentChannel) | Bind a channel to an agent. The agent&#39;s owner or an administrator may bind; V1 allows one active channel per agent and one agent per channel. |
+| UnbindQualityAgentChannel | [UnbindQualityAgentChannelRequest](#metaxisdata-v1-UnbindQualityAgentChannelRequest) | [QualityAgentChannel](#metaxisdata-v1-QualityAgentChannel) | Unbind the channel from its agent. Revokes the channel&#39;s conversation bindings and cancels pending outbound messages. The agent&#39;s owner or an administrator may unbind. |
+| CreateQualityAgentLinkCode | [CreateQualityAgentLinkCodeRequest](#metaxisdata-v1-CreateQualityAgentLinkCodeRequest) | [QualityAgentLinkCode](#metaxisdata-v1-QualityAgentLinkCode) | Create a one-time link code for the caller. The caller sends &#34;link &lt;code&gt;&#34; to the channel bot in a Feishu direct message; the adapter then binds that Feishu identity to the caller. Offline OAuth is out of scope for V1. |
+| UnlinkQualityAgentIdentity | [UnlinkQualityAgentIdentityRequest](#metaxisdata-v1-UnlinkQualityAgentIdentityRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | Unlink the caller&#39;s own Feishu identity from a channel. If the caller is the agent owner, the direct-message binding is revoked too. |
 
  
 
@@ -5331,6 +5645,8 @@ DataQualitySetting configures the data quality subsystem for the workspace.
 | default_baseline_sensitivity | [QualityBaselineSensitivity](#metaxisdata-v1-QualityBaselineSensitivity) |  | The defaults a check&#39;s learned baseline falls back to when the check itself leaves the policy unset. Zero and UNSPECIFIED each mean the server default (STANDARD sensitivity, a 14-day window, seven observations), so an unset field never narrows the policy a check inherits. |
 | default_baseline_window_days | [int32](#int32) |  |  |
 | default_baseline_min_samples | [int32](#int32) |  |  |
+| quality_agent_im_enabled | [bool](#bool) |  | Whether the server processes external agent-channel traffic: it opens the enabled channels&#39; long connections, consumes the inbound event inbox and drains the outbound queue. Off by default; stored data is retained when it is turned off. |
+| feishu_guest_read_only | [bool](#bool) |  | Whether unlinked members of an internal group may read an agent as a guest when the group binding also allows guests. Off by default. |
 
 
 
@@ -8089,6 +8405,8 @@ an administrator edits. There is no token or external API surface.
 | adoption_status | [QualityAgentAdoptionStatus](#metaxisdata-v1-QualityAgentAdoptionStatus) |  | What auto-adoption has actually done recently; read-only. |
 | provider_profile | [string](#string) |  | The LLM provider profile this agent&#39;s model calls use, as a profile resource name (&#34;llm-provider-profiles/{id}&#34;). Required and set together with provider_model, which that profile must currently enable. |
 | provider_model | [string](#string) |  | The model this agent runs on, as the provider profile records it. Required and set together with provider_profile; one profile can enable several models at different prices, so the model is never inferred. |
+| viewer_permissions | [QualityAgentViewerPermissions](#metaxisdata-v1-QualityAgentViewerPermissions) |  | Permissions computed by the server for the calling user. Clients must read these instead of deriving chat/management rights from the owner string. |
+| owner_display_name | [string](#string) |  | The owner&#39;s display name, resolved server-side so a client without the user-directory permission can still show a name. Empty when unknown. |
 
 
 
@@ -8734,6 +9052,31 @@ QualityAgentUsageTotals is one day&#39;s totals.
 | subagent_tokens | [int64](#int64) |  |  |
 | wakes | [int32](#int32) |  | Wakes in the day, the lead included. |
 | active_sessions | [int32](#int32) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-QualityAgentViewerPermissions"></a>
+
+### QualityAgentViewerPermissions
+QualityAgentViewerPermissions is what the calling user may do with one agent.
+It is computed on every read and never stored.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| can_send_owner_dm | [bool](#bool) |  | The caller is the active owner, or an administrator acting for an ownerless agent, and may send the owner a message. |
+| can_read_conversation | [bool](#bool) |  | The caller may read the owner conversation. |
+| can_start_or_pause | [bool](#bool) |  | The caller may start or pause the agent. |
+| can_manage_adoption | [bool](#bool) |  | The caller may change the agent&#39;s automatic adoption mode. |
+| can_manage_agent | [bool](#bool) |  | The caller may edit the agent&#39;s configuration. Administrators only. |
+| can_manage_channels | [bool](#bool) |  | The caller may create, update, test or delete channels. Administrators only. |
+| can_manage_agent_channel | [bool](#bool) |  | The caller may bind or unbind the agent&#39;s channel. Owner or administrator. |
+| can_transfer_ownership | [bool](#bool) |  | The caller may transfer the agent to another owner. |
+| can_manage_group_bindings | [bool](#bool) |  | The caller may suspend or revoke group bindings as an emergency action. |
+| can_approve_group_bindings | [bool](#bool) |  | The caller may approve a pending group binding. The owner, or an administrator when the agent has no active owner. |
 
 
 
@@ -10650,6 +10993,22 @@ StringLengthConfig counts rows whose string length is outside the bounds.
 
 
 
+<a name="metaxisdata-v1-TransferQualityAgentOwnershipRequest"></a>
+
+### TransferQualityAgentOwnershipRequest
+TransferQualityAgentOwnershipRequest hands one agent to another member.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{quality_agent} |
+| owner | [string](#string) |  | Format: users/{user}. The new owner must be an active human member. |
+
+
+
+
+
+
 <a name="metaxisdata-v1-UniqueCombinationConfig"></a>
 
 ### UniqueCombinationConfig
@@ -11972,11 +12331,12 @@ The report includes real sample values from failed checks (capped), so it is a w
 | GetQualityAgentAsk | [GetQualityAgentAskRequest](#metaxisdata-v1-GetQualityAgentAskRequest) | [QualityAgentAsk](#metaxisdata-v1-QualityAgentAsk) | Read one owner-facing question. |
 | SetQualityAgentAdoption | [SetQualityAgentAdoptionRequest](#metaxisdata-v1-SetQualityAgentAdoptionRequest) | [QualityAgent](#metaxisdata-v1-QualityAgent) | Let the owner turn automatic adoption off or back to paused; administrators may also set ACTIVE. The rest of the configuration stays administrator-managed. |
 | AdoptQualityAgentPendingSuggestions | [AdoptQualityAgentPendingSuggestionsRequest](#metaxisdata-v1-AdoptQualityAgentPendingSuggestionsRequest) | [AdoptQualityAgentPendingSuggestionsResponse](#metaxisdata-v1-AdoptQualityAgentPendingSuggestionsResponse) | Approve the agent&#39;s pending rule drafts as the caller&#39;s decision. The owner or an administrator may use it, and it does not require the caller&#39;s rule-write permission because it can only turn the agent&#39;s already-queued drafts into checks: the draft is accepted and the check attributed to the caller, and the check starts enabled. Neither the adoption allowlist, the confidence threshold, the critical switch nor the agent&#39;s daily autonomous adoption ceiling applies; the agent&#39;s database scope is the agent&#39;s guardrail, not the person&#39;s. A target GUID narrows the approval to one target; empty approves every pending draft. Named drafts approve exactly those, and a target GUID additionally restricts them to that target. |
-| UpdateQualityAgent | [UpdateQualityAgentRequest](#metaxisdata-v1-UpdateQualityAgentRequest) | [QualityAgent](#metaxisdata-v1-QualityAgent) | Replace the masked configuration of one agent. Administrator only. |
+| UpdateQualityAgent | [UpdateQualityAgentRequest](#metaxisdata-v1-UpdateQualityAgentRequest) | [QualityAgent](#metaxisdata-v1-QualityAgent) | Replace the masked configuration of one agent. Administrator only. The owner is not editable here: a change to the owner path is refused, and ownership moves through TransferQualityAgentOwnership so the report move and direct-message revocation cannot be skipped. |
 | StartQualityAgent | [StartQualityAgentRequest](#metaxisdata-v1-StartQualityAgentRequest) | [QualityAgent](#metaxisdata-v1-QualityAgent) | Activate a DRAFT or PAUSED agent. The owner or an administrator may start it. |
 | PauseQualityAgent | [PauseQualityAgentRequest](#metaxisdata-v1-PauseQualityAgentRequest) | [QualityAgent](#metaxisdata-v1-QualityAgent) | Pause an ACTIVE agent. The owner and administrators may pause; only an administrator may edit the configuration. |
 | ListQualityAgents | [ListQualityAgentsRequest](#metaxisdata-v1-ListQualityAgentsRequest) | [ListQualityAgentsResponse](#metaxisdata-v1-ListQualityAgentsResponse) | List the workspace&#39;s agents. Administrators see every agent; other members see the agents they own. |
 | DisableQualityAgent | [DisableQualityAgentRequest](#metaxisdata-v1-DisableQualityAgentRequest) | [QualityAgent](#metaxisdata-v1-QualityAgent) | Disable an agent permanently. The row stays for the audit trail; a disabled agent is never re-enabled (create a new one instead). |
+| TransferQualityAgentOwnership | [TransferQualityAgentOwnershipRequest](#metaxisdata-v1-TransferQualityAgentOwnershipRequest) | [QualityAgent](#metaxisdata-v1-QualityAgent) | Transfer an agent to another owner. The current owner or a workspace administrator may transfer it. The owner, the agent&#39;s reports and the right to answer its remaining asks move in one transaction; the previous owner&#39;s Feishu direct-message binding is revoked and pending outbound messages are cancelled, so the new owner must link Feishu again. The old owner loses access immediately; an administrator who is also the old owner keeps only the administrator reads. Use this RPC instead of the former owner field of UpdateQualityAgent. |
 | ListQualityContractRevisions | [ListQualityContractRevisionsRequest](#metaxisdata-v1-ListQualityContractRevisionsRequest) | [ListQualityContractRevisionsResponse](#metaxisdata-v1-ListQualityContractRevisionsResponse) | List the target&#39;s published contract versions, newest first. |
 | GetQualityContractRevision | [GetQualityContractRevisionRequest](#metaxisdata-v1-GetQualityContractRevisionRequest) | [GetQualityContractRevisionResponse](#metaxisdata-v1-GetQualityContractRevisionResponse) | Read one published contract version with its ordered checks, so a client can show a diff without downloading every version. |
 | GetQualityLLMUsage | [GetQualityLLMUsageRequest](#metaxisdata-v1-GetQualityLLMUsageRequest) | [QualityLLMUsage](#metaxisdata-v1-QualityLLMUsage) | Read today&#39;s data quality LLM usage and the effective limits (the workspace settings, with server defaults resolved). The counters are process state: a restart resets them and they roll over at 00:00 UTC. |
@@ -13834,6 +14194,7 @@ Notification is one in-app message for one recipient.
 | data_quality | [DataQualityDetail](#metaxisdata-v1-DataQualityDetail) |  |  |
 | quality_agent_ask | [QualityAgentAskDetail](#metaxisdata-v1-QualityAgentAskDetail) |  |  |
 | report | [ReportDetail](#metaxisdata-v1-ReportDetail) |  |  |
+| quality_agent_ownership | [QualityAgentOwnershipDetail](#metaxisdata-v1-QualityAgentOwnershipDetail) |  |  |
 
 
 
@@ -14032,6 +14393,24 @@ renders the prose; the server stores only identities and the bounded text.
 | request_count | [int32](#int32) |  | How many subagent requests this question covers. |
 | targets | [string](#string) | repeated | Display paths of the affected targets, bounded by the server. |
 | options | [string](#string) | repeated | Option labels the question offered, bounded by the server. Empty for a free-text question. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-QualityAgentOwnershipDetail"></a>
+
+### QualityAgentOwnershipDetail
+QualityAgentOwnershipDetail tells a member that an agent was handed to them.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| agent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{quality_agent} |
+| agent_name | [string](#string) |  | The agent&#39;s display name at transfer time. |
+| previous_owner_name | [string](#string) |  | The previous owner&#39;s display name; empty when there was none. |
+| new_owner_name | [string](#string) |  | The new owner&#39;s display name. |
 
 
 
@@ -14313,6 +14692,7 @@ message the notification carries.
 | NOTIFICATION_TYPE_DATA_QUALITY_DIGEST | 4 | The workspace&#39;s scheduled data quality digest: one summary of the period&#39;s executions, problems and owners. It has no in-app copy; only the outbound channels subscribed to this type receive it. |
 | NOTIFICATION_TYPE_DATA_QUALITY_AGENT | 5 | A quality agent escalated a session or a proposal to its owner. |
 | NOTIFICATION_TYPE_REPORT | 6 | A report was shared with the recipient, or somebody commented on, replied to or resolved a comment on a report the recipient can read. |
+| NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP | 7 | A quality agent was transferred to the recipient as its new owner. |
 
 
 

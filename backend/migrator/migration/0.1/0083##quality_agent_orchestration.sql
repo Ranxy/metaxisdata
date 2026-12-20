@@ -16,6 +16,7 @@
 -- Then the file delivery tables reference the transcript, and requests, asks, attention
 -- and enrollment reference the session.
 ALTER TABLE quality_agent_report DROP COLUMN IF EXISTS report_id;
+DROP TABLE IF EXISTS quality_agent_outbound_message;
 DROP TABLE IF EXISTS report_comment;
 DROP TABLE IF EXISTS report_share_link;
 DROP TABLE IF EXISTS report_share;

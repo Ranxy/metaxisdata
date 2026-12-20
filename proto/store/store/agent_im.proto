@@ -40,3 +40,103 @@ message QualityAgentRoomMention {
 message QualityAgentRoomMentionList {
   repeated QualityAgentRoomMention mentions = 1;
 }
+
+// QualityAgentChannelProvider is the external platform a channel connects to.
+enum QualityAgentChannelProvider {
+  QUALITY_AGENT_CHANNEL_PROVIDER_UNSPECIFIED = 0;
+  QUALITY_AGENT_CHANNEL_PROVIDER_FEISHU = 1;
+}
+
+// QualityAgentChannelStatus is whether the server opens the channel's long
+// connection and processes its events. Credentials exist regardless of status.
+enum QualityAgentChannelStatus {
+  QUALITY_AGENT_CHANNEL_STATUS_UNSPECIFIED = 0;
+  QUALITY_AGENT_CHANNEL_STATUS_DISABLED = 1;
+  QUALITY_AGENT_CHANNEL_STATUS_ENABLED = 2;
+}
+
+// QualityAgentChannelBindingStatus is the state of the one-to-one binding
+// between a channel application and an agent. Revoked rows stay for the audit
+// trail.
+enum QualityAgentChannelBindingStatus {
+  QUALITY_AGENT_CHANNEL_BINDING_STATUS_UNSPECIFIED = 0;
+  QUALITY_AGENT_CHANNEL_BINDING_STATUS_ACTIVE = 1;
+  QUALITY_AGENT_CHANNEL_BINDING_STATUS_REVOKED = 2;
+}
+
+// QualityAgentConversationBindingStatus is the lifecycle of an external chat
+// bound to a conversation. PENDING and SUSPENDED do not process messages.
+enum QualityAgentConversationBindingStatus {
+  QUALITY_AGENT_CONVERSATION_BINDING_STATUS_UNSPECIFIED = 0;
+  QUALITY_AGENT_CONVERSATION_BINDING_STATUS_PENDING = 1;
+  QUALITY_AGENT_CONVERSATION_BINDING_STATUS_ACTIVE = 2;
+  QUALITY_AGENT_CONVERSATION_BINDING_STATUS_SUSPENDED = 3;
+  QUALITY_AGENT_CONVERSATION_BINDING_STATUS_REVOKED = 4;
+}
+
+// QualityAgentConversationBindingChatType is the external chat kind.
+enum QualityAgentConversationBindingChatType {
+  QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_UNSPECIFIED = 0;
+  QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_P2P = 1;
+  QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_GROUP = 2;
+}
+
+// QualityAgentConversationBindingPolicy is what participants of an external
+// chat may ask the agent to do. Group chats start READ_ONLY.
+enum QualityAgentConversationBindingPolicy {
+  QUALITY_AGENT_CONVERSATION_BINDING_POLICY_UNSPECIFIED = 0;
+  QUALITY_AGENT_CONVERSATION_BINDING_POLICY_READ_ONLY = 1;
+  QUALITY_AGENT_CONVERSATION_BINDING_POLICY_COLLABORATE = 2;
+}
+
+// QualityAgentConversationWakePolicy says which eligible group messages wake
+// the agent. Direct mentions and subscribed threads always wake it.
+enum QualityAgentConversationWakePolicy {
+  QUALITY_AGENT_CONVERSATION_WAKE_POLICY_UNSPECIFIED = 0;
+  QUALITY_AGENT_CONVERSATION_WAKE_POLICY_ALL = 1;
+  QUALITY_AGENT_CONVERSATION_WAKE_POLICY_OWNER_ALL = 2;
+  QUALITY_AGENT_CONVERSATION_WAKE_POLICY_MENTION_ONLY = 3;
+}
+
+// QualityAgentConversationStoragePolicy says whether every group message is
+// kept in room history or only the relevant ones.
+enum QualityAgentConversationStoragePolicy {
+  QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_UNSPECIFIED = 0;
+  QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_FULL_ROOM = 1;
+  QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_RELEVANT_ONLY = 2;
+}
+
+// QualityAgentExternalIdentityStatus is whether an external identity still maps
+// to a product user.
+enum QualityAgentExternalIdentityStatus {
+  QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_UNSPECIFIED = 0;
+  QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_ACTIVE = 1;
+  QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_REVOKED = 2;
+}
+
+// QualityAgentChannelEventStatus is the inbound event inbox state.
+enum QualityAgentChannelEventStatus {
+  QUALITY_AGENT_CHANNEL_EVENT_STATUS_UNSPECIFIED = 0;
+  QUALITY_AGENT_CHANNEL_EVENT_STATUS_RECEIVED = 1;
+  QUALITY_AGENT_CHANNEL_EVENT_STATUS_PROCESSING = 2;
+  QUALITY_AGENT_CHANNEL_EVENT_STATUS_PROCESSED = 3;
+  QUALITY_AGENT_CHANNEL_EVENT_STATUS_IGNORED = 4;
+  QUALITY_AGENT_CHANNEL_EVENT_STATUS_FAILED = 5;
+}
+
+// QualityAgentOutboundKind is the outbound message body format.
+enum QualityAgentOutboundKind {
+  QUALITY_AGENT_OUTBOUND_KIND_UNSPECIFIED = 0;
+  QUALITY_AGENT_OUTBOUND_KIND_TEXT = 1;
+  QUALITY_AGENT_OUTBOUND_KIND_CARD = 2;
+}
+
+// QualityAgentOutboundState is the outbox row lifecycle.
+enum QualityAgentOutboundState {
+  QUALITY_AGENT_OUTBOUND_STATE_UNSPECIFIED = 0;
+  QUALITY_AGENT_OUTBOUND_STATE_PENDING = 1;
+  QUALITY_AGENT_OUTBOUND_STATE_SENDING = 2;
+  QUALITY_AGENT_OUTBOUND_STATE_SENT = 3;
+  QUALITY_AGENT_OUTBOUND_STATE_FAILED = 4;
+  QUALITY_AGENT_OUTBOUND_STATE_CANCELLED = 5;
+}

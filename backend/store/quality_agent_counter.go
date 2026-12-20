@@ -108,7 +108,9 @@ func (s *Store) CountQualityAgentSessionEventsSince(ctx context.Context, session
 }
 
 // CountQualityAgentConversationMessagesSince counts the owner's questions in one
-// agent's conversation since an instant, the per-agent message budget.
+// agent's conversation since an instant, the per-agent message budget. Messages
+// that arrived through an external channel count too: that path is also an
+// owner turn and shares the same budget and room lock.
 func (s *Store) CountQualityAgentConversationMessagesSince(ctx context.Context, agentID int64, since time.Time) (int64, error) {
 	var total int64
 	if err := s.GetDB().QueryRowContext(ctx, `
@@ -116,10 +118,11 @@ func (s *Store) CountQualityAgentConversationMessagesSince(ctx context.Context, 
 		FROM quality_agent_message m
 		JOIN quality_agent_session s ON s.id = m.session_id
 		WHERE s.agent_id = $1 AND s.role = 1 AND m.created_at > $2
-			AND m.role = $3 AND m.origin = $4`,
+			AND m.role = $3 AND m.origin IN ($4, $5)`,
 		agentID, since,
 		int16(storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER),
-		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK)).Scan(&total); err != nil {
+		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK),
+		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL)).Scan(&total); err != nil {
 		return 0, errors.Wrap(err, "failed to count the agent conversation messages")
 	}
 	return total, nil

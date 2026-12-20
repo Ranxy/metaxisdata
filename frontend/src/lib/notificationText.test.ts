@@ -11,6 +11,7 @@ import {
   OpenLineageDetailSchema,
   OpenLineageFailureKind,
   QualityAgentAskDetailSchema,
+  QualityAgentOwnershipDetailSchema,
   ReportDetailSchema,
   ReportNotificationKind,
   SchemaSyncDetailSchema,
@@ -504,6 +505,93 @@ describe("quality agent ask", () => {
   });
 });
 
+describe("quality agent ownership", () => {
+  it("names the new owner and links to the agent", () => {
+    const text = describeNotification(
+      create(NotificationSchema, {
+        type: NotificationType.QUALITY_AGENT_OWNERSHIP,
+        severity: NotificationSeverity.INFO,
+        detail: {
+          case: "qualityAgentOwnership",
+          value: create(QualityAgentOwnershipDetailSchema, {
+            agent: "workspaces/ws/qualityAgents/agent1",
+            agentName: "Orders agent",
+            previousOwnerName: "Old Owner",
+            newOwnerName: "New Owner",
+          }),
+        },
+      })
+    );
+    expect(text.titleKey).toBe("notifications.qualityAgentOwnershipTitle");
+    expect(text.titleParams).toEqual({ agent: "Orders agent" });
+    expect(text.messageKey).toBe("notifications.qualityAgentOwnershipMessage");
+    expect(text.messageParams).toEqual({
+      previous: "Old Owner",
+      owner: "New Owner",
+    });
+    expect(text.href).toBe("/data-quality/agents/ws/agent1");
+    for (const [locale, catalog] of Object.entries(CATALOGS)) {
+      for (const key of [text.titleKey, text.messageKey]) {
+        expect(label(catalog, key), `${locale} is missing ${key}`).toEqual(
+          expect.any(String)
+        );
+      }
+    }
+  });
+
+  it("falls back when the transfer names are missing", () => {
+    const unnamed = describeNotification(
+      create(NotificationSchema, {
+        type: NotificationType.QUALITY_AGENT_OWNERSHIP,
+        severity: NotificationSeverity.INFO,
+        detail: {
+          case: "qualityAgentOwnership",
+          value: create(QualityAgentOwnershipDetailSchema, {
+            agent: "",
+            agentName: "",
+            previousOwnerName: "",
+            newOwnerName: "",
+          }),
+        },
+      })
+    );
+    expect(unnamed.titleParams).toEqual({ agent: "Quality agent" });
+    expect(unnamed.messageParams).toEqual({ previous: "-", owner: "-" });
+    expect(unnamed.href).toBeUndefined();
+
+    const withAgent = describeNotification(
+      create(NotificationSchema, {
+        type: NotificationType.QUALITY_AGENT_OWNERSHIP,
+        severity: NotificationSeverity.INFO,
+        detail: {
+          case: "qualityAgentOwnership",
+          value: create(QualityAgentOwnershipDetailSchema, {
+            agent: "workspaces/ws/qualityAgents/agent1",
+            newOwnerName: "New Owner",
+          }),
+        },
+      })
+    );
+    expect(withAgent.titleParams).toEqual({ agent: "agent1" });
+    expect(withAgent.href).toBe("/data-quality/agents/ws/agent1");
+  });
+
+  it("degrades an ownership or ask notification without its detail", () => {
+    for (const type of [
+      NotificationType.DATA_QUALITY_AGENT,
+      NotificationType.QUALITY_AGENT_OWNERSHIP,
+    ]) {
+      const text = describeNotification(
+        create(NotificationSchema, {
+          type,
+          severity: NotificationSeverity.INFO,
+        })
+      );
+      expect(text.titleKey).toBe("notifications.unknownTitle");
+    }
+  });
+});
+
 describe("databaseLabel", () => {
   it("shows the database name of a resource name", () => {
     expect(databaseLabel("databases/inst1/app")).toBe("app");
@@ -534,6 +622,15 @@ describe("report notifications", () => {
       },
     });
   }
+
+  it("renders a reply on a shared report", () => {
+    const text = describeNotification(
+      report(ReportNotificationKind.REPLIED, { actorDisplayName: "Ada" })
+    );
+    expect(text.titleKey).toBe("notifications.reportRepliedTitle");
+    expect(text.messageKey).toBe("notifications.reportRepliedMessage");
+    expect(text.messageParams).toEqual({ actor: "Ada" });
+  });
 
   it("links a share to the report itself", () => {
     const text = describeNotification(report(ReportNotificationKind.SHARED));

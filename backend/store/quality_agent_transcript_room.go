@@ -1,0 +1,175 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strings"
+
+	"github.com/pkg/errors"
+
+	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
+)
+
+// afterQualityAgentTranscriptAppendTx gives an Owner-lane transcript row its
+// room representation and queues the outbound copy of an owner-visible message.
+// It is called inside the transcript transaction so a row can never commit
+// without its room link or outbound row, and a retried append returns before
+// this point.
+func (*Store) afterQualityAgentTranscriptAppendTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	agentID int64,
+	sessionRole int16,
+	conversationID sql.NullInt64,
+	message *QualityAgentTranscriptMessage,
+) error {
+	if sessionRole != int16(storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD) ||
+		!conversationID.Valid {
+		return nil
+	}
+	roomContent := qualityAgentRoomContent(message)
+	if message.RoomMessageID == nil && roomContent != "" && qualityAgentRoomEligible(message) {
+		var (
+			ownerID   sql.NullInt32
+			agentName string
+			ownerName string
+		)
+		if err := tx.QueryRowContext(ctx, `
+			SELECT a.owner_principal_id, a.display_name, COALESCE(p.name, '')
+			FROM quality_agent a
+			LEFT JOIN principal p ON p.id = a.owner_principal_id
+			WHERE a.id = $1`, agentID).Scan(&ownerID, &agentName, &ownerName); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			return errors.Wrap(err, "failed to read the room sender metadata")
+		}
+		input := &CreateQualityAgentRoomMessageInput{
+			WorkspaceID:    message.WorkspaceID,
+			ConversationID: conversationID.Int64,
+			Content:        roomContent,
+			Mentions:       &storepb.QualityAgentRoomMentionList{},
+			Source:         "WEB",
+		}
+		if message.Role == storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER {
+			input.SenderKind = storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_USER
+			input.SenderName = ownerName
+			if ownerID.Valid && ownerID.Int32 > 0 {
+				value := ownerID.Int32
+				input.SenderPrincipalID = &value
+			}
+		} else {
+			input.SenderKind = storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_AGENT
+			input.SenderName = agentName
+			if input.SenderName == "" {
+				input.SenderName = "Agent"
+			}
+		}
+		room, err := insertQualityAgentRoomMessageTx(ctx, tx, input)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE quality_agent_message SET room_message_id = $2 WHERE id = $1`,
+			message.ID, room.ID); err != nil {
+			return errors.Wrap(err, "failed to link the transcript row to its room message")
+		}
+		value := room.ID
+		message.RoomMessageID = &value
+	}
+	if message.RoomMessageID == nil || roomContent == "" || !qualityAgentOutboxEligible(message) {
+		return nil
+	}
+	var (
+		bindingID      int64
+		channelID      int64
+		externalChatID string
+	)
+	if err := tx.QueryRowContext(ctx, `
+		SELECT id, channel_id, external_chat_id
+		FROM quality_agent_conversation_binding
+		WHERE conversation_id = $1 AND external_chat_type = 1 AND status = 2
+		ORDER BY id DESC LIMIT 1`, conversationID.Int64).Scan(&bindingID, &channelID, &externalChatID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return errors.Wrap(err, "failed to read the owner direct-message binding")
+	}
+	conversationValue := conversationID.Int64
+	transcriptValue := message.ID
+	roomValue := *message.RoomMessageID
+	includeLink := message.Role == storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT &&
+		(len(message.Reports) > 0 || len(message.Attachments) > 0 || message.Reference != "")
+	err := insertQualityAgentOutboundTx(ctx, tx, &CreateQualityAgentOutboundMessageInput{
+		ConversationID:        &conversationValue,
+		TranscriptMessageID:   &transcriptValue,
+		RoomMessageID:         &roomValue,
+		ChannelID:             channelID,
+		ConversationBindingID: &bindingID,
+		ExternalChatID:        externalChatID,
+		Kind:                  storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_TEXT,
+		Content:               roomContent,
+		IdempotencyKey:        fmt.Sprintf("owner-outbox:%d", message.ID),
+		IncludeOwnerLink:      includeLink,
+	})
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+// qualityAgentRoomEligible reports which owner-lane rows become room history.
+// Owner questions and answers (USER/ASK) and owner-visible agent prose
+// (ASSISTANT/OWNER) are the room; internal prompts, tool rows and subagent
+// traffic are not.
+func qualityAgentRoomEligible(message *QualityAgentTranscriptMessage) bool {
+	switch message.Role {
+	case storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER:
+		return message.Origin == storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK
+	case storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT:
+		return message.Audience == storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER
+	default:
+		return false
+	}
+}
+
+// qualityAgentOutboxEligible reports which room rows are mirrored to the owner's
+// Feishu direct message. Feishu-origin messages are excluded: echoing them back
+// would duplicate what the owner just sent.
+func qualityAgentOutboxEligible(message *QualityAgentTranscriptMessage) bool {
+	switch message.Role {
+	case storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER:
+		return message.Origin == storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK &&
+			message.Audience == storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER
+	case storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT:
+		return message.Audience == storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER
+	default:
+		return false
+	}
+}
+
+// qualityAgentRoomContent is the text a room row and its outbound copy carry.
+// A report-only or attachment-only assistant row gets a short human sentence
+// because the product UI renders the card, not the empty content.
+func qualityAgentRoomContent(message *QualityAgentTranscriptMessage) string {
+	if content := strings.TrimSpace(message.Content); content != "" {
+		return message.Content
+	}
+	if len(message.Reports) > 0 {
+		titles := make([]string, 0, len(message.Reports))
+		for _, report := range message.Reports {
+			if report != nil && strings.TrimSpace(report.Title) != "" {
+				titles = append(titles, strings.TrimSpace(report.Title))
+			}
+		}
+		if len(titles) > 0 {
+			return "Report ready: " + strings.Join(titles, ", ")
+		}
+		return "A report is ready in metaxisdata."
+	}
+	if len(message.Attachments) > 0 {
+		return "The agent sent an attachment."
+	}
+	return ""
+}

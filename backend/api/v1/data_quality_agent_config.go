@@ -2,6 +2,7 @@ package v1
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -53,6 +54,13 @@ func (s *DataQualityService) UpdateQualityAgent(ctx context.Context, req *connec
 	if err != nil {
 		return nil, err
 	}
+	paths := req.Msg.GetUpdateMask().GetPaths()
+	for _, path := range paths {
+		if path == "owner" {
+			return nil, connect.NewError(connect.CodeFailedPrecondition,
+				errors.New("ownership changes go through TransferQualityAgentOwnership, not UpdateQualityAgent"))
+		}
+	}
 	databases, err := s.store.ListQualityAgentDatabases(ctx, agent.ID)
 	if err != nil {
 		return nil, err
@@ -61,7 +69,10 @@ func (s *DataQualityService) UpdateQualityAgent(ctx context.Context, req *connec
 	if err != nil {
 		return nil, err
 	}
-	paths := req.Msg.GetUpdateMask().GetPaths()
+	if next.OwnerPrincipalID == nil || agent.OwnerPrincipalID == nil || *next.OwnerPrincipalID != *agent.OwnerPrincipalID {
+		return nil, connect.NewError(connect.CodeFailedPrecondition,
+			errors.New("ownership changes go through TransferQualityAgentOwnership, not UpdateQualityAgent"))
+	}
 	if err := s.validateQualityAgentOwner(ctx, next.OwnerPrincipalID); err != nil {
 		return nil, err
 	}
@@ -73,7 +84,7 @@ func (s *DataQualityService) UpdateQualityAgent(ctx context.Context, req *connec
 			return nil, err
 		}
 	}
-	updated, err := s.store.UpdateQualityAgentConfig(ctx, next)
+	updated, err := s.store.UpdateQualityAgentConfigPreservingOwner(ctx, next)
 	if err != nil {
 		return nil, err
 	}
@@ -105,6 +116,73 @@ func (s *DataQualityService) UpdateQualityAgent(ctx context.Context, req *connec
 		}
 		if identityUpdated != nil {
 			updated = identityUpdated
+		}
+	}
+	view, err := s.qualityAgentView(ctx, workspaceID, updated)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(view), nil
+}
+
+// TransferQualityAgentOwnership hands an agent to another active member. The
+// current owner or an administrator may call it. Ownership, reports, the owner
+// DM's Feishu direct-message binding and pending outbound messages move in one
+// transaction; the new owner is notified. The old owner loses owner access
+// immediately, while an administrator remains an administrator.
+func (s *DataQualityService) TransferQualityAgentOwnership(ctx context.Context, req *connect.Request[v1pb.TransferQualityAgentOwnershipRequest]) (*connect.Response[v1pb.QualityAgent], error) {
+	workspaceID, resourceID, err := s.qualityAgentResourceID(ctx, req.Msg.GetName())
+	if err != nil {
+		return nil, err
+	}
+	agent, err := s.fetchQualityAgent(ctx, resourceID)
+	if err != nil {
+		return nil, err
+	}
+	if !s.qualityAgentOwnerOrAdmin(ctx, agent) {
+		return nil, connect.NewError(connect.CodePermissionDenied,
+			errors.New("only the agent's owner or an administrator may transfer it"))
+	}
+	newOwnerID, err := parseUserResourceID(req.Msg.GetOwner())
+	if err != nil {
+		return nil, connectErrorInvalid("owner must be a user resource name: %v", err)
+	}
+	newOwnerPrincipalID := int32(newOwnerID)
+	if err := s.validateQualityAgentOwner(ctx, &newOwnerPrincipalID); err != nil {
+		return nil, err
+	}
+	if agent.OwnerPrincipalID != nil && newOwnerPrincipalID == *agent.OwnerPrincipalID {
+		view, viewErr := s.qualityAgentView(ctx, workspaceID, agent)
+		if viewErr != nil {
+			return nil, viewErr
+		}
+		return connect.NewResponse(view), nil
+	}
+	newOwner, err := s.store.GetUserByID(ctx, newOwnerID)
+	if err != nil {
+		return nil, err
+	}
+	previousOwnerName := ""
+	if agent.OwnerPrincipalID != nil {
+		if previous, previousErr := s.store.GetUserByID(ctx, int(*agent.OwnerPrincipalID)); previousErr == nil && previous != nil {
+			previousOwnerName = previous.Name
+		}
+	}
+	updated, err := s.store.TransferQualityAgentOwnership(ctx, agent.ID, newOwnerPrincipalID)
+	if err != nil {
+		return nil, err
+	}
+	if s.notifier != nil && newOwner != nil {
+		detail := &storepb.QualityAgentOwnershipDetail{
+			Agent:             common.FormatWorkspace(workspaceID) + "/" + qualityAgentPrefix + updated.ResourceID,
+			AgentName:         updated.DisplayName,
+			PreviousOwnerName: previousOwnerName,
+			NewOwnerName:      newOwner.Name,
+		}
+		if notifyErr := s.notifier.SendQualityAgentOwnership(ctx, newOwnerPrincipalID, detail); notifyErr != nil {
+			// The transfer is committed and must not be rolled back by a notice;
+			// the new owner still sees the agent on their list.
+			slog.Warn("failed to notify the new quality agent owner", slog.Any("error", notifyErr))
 		}
 	}
 	view, err := s.qualityAgentView(ctx, workspaceID, updated)
@@ -222,6 +300,12 @@ func (s *DataQualityService) qualityAgentView(ctx context.Context, workspaceID s
 		return nil, err
 	}
 	view := convertQualityAgentToV1(workspaceID, agent, databases)
+	view.ViewerPermissions = s.qualityAgentViewerPermissions(ctx, agent)
+	if agent.OwnerPrincipalID != nil {
+		if owner, ownerErr := s.store.GetUserByID(ctx, int(*agent.OwnerPrincipalID)); ownerErr == nil && owner != nil {
+			view.OwnerDisplayName = owner.Name
+		}
+	}
 	// The configured guardrails are not the outcome. Surface what auto-adoption
 	// actually did, so an owner can tell an empty queue from a broken write.
 	status, err := s.store.GetQualityAgentAdoptionStatus(ctx, agent.ID, time.Now().UTC())
@@ -235,6 +319,36 @@ func (s *DataQualityService) qualityAgentView(ctx context.Context, workspaceID s
 	}
 	view.Conversation = qualityAgentConversationName(workspaceID, conversation)
 	return view, nil
+}
+
+// qualityAgentViewerPermissions is the server-computed permission set of one
+// caller for one agent. Clients must not derive these from the owner string:
+// an administrator who is also the old owner keeps administrator reads, and an
+// ownerless agent falls back to administrators only for owner actions.
+func (s *DataQualityService) qualityAgentViewerPermissions(ctx context.Context, agent *store.QualityAgentMessage) *v1pb.QualityAgentViewerPermissions {
+	admin, _ := s.callerIsQualityAgentAdmin(ctx)
+	ownerActive := false
+	isOwner := false
+	if agent != nil && agent.OwnerPrincipalID != nil {
+		if owner, err := s.store.GetUserByID(ctx, int(*agent.OwnerPrincipalID)); err == nil &&
+			owner != nil && !owner.MemberDeleted && owner.Type == storepb.PrincipalType_END_USER {
+			ownerActive = true
+			isOwner = int32(currentUserID(ctx)) == *agent.OwnerPrincipalID
+		}
+	}
+	ownerlessAdmin := !ownerActive && admin
+	return &v1pb.QualityAgentViewerPermissions{
+		CanSendOwnerDm:          isOwner || ownerlessAdmin,
+		CanReadConversation:     isOwner || admin,
+		CanStartOrPause:         isOwner || admin,
+		CanManageAdoption:       isOwner || admin,
+		CanManageAgent:          admin,
+		CanManageChannels:       admin,
+		CanManageAgentChannel:   isOwner || admin,
+		CanTransferOwnership:    isOwner || admin,
+		CanManageGroupBindings:  isOwner || admin,
+		CanApproveGroupBindings: isOwner || ownerlessAdmin,
+	}
 }
 
 // parseQualityAgentConfig validates and converts the runtime fields of a create

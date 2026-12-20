@@ -1295,10 +1295,12 @@ func (e *Engine) pendingMessages(ctx context.Context, session *store.QualityAgen
 
 // ownerAsked reports whether this wake is answering a person's question. The
 // adoption tool is reachable only then; a scheduled or event wake has no owner
-// instruction behind it.
+// instruction behind it. A message that arrived through the owner's external
+// channel is the same kind of owner instruction as a product question.
 func ownerAsked(pending []*store.QualityAgentTranscriptMessage) bool {
 	for _, message := range pending {
-		if message.Origin == storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK {
+		if message.Origin == storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK ||
+			message.Origin == storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL {
 			return true
 		}
 	}

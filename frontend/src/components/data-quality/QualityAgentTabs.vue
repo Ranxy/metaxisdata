@@ -27,6 +27,7 @@
 /** The product views of one agent, in the order the strip renders them. */
 export type QualityAgentTab =
   | "conversation"
+  | "channels"
   | "sessions"
   | "usage"
   | "drafts"
@@ -40,6 +41,7 @@ import { RouterLink, type RouteLocationRaw } from "vue-router";
 import { useDebugMode } from "@/composables/useDebugMode";
 import { useAuthStore } from "@/store/modules/auth";
 import {
+  qualityAgentChannelsRoute,
   qualityAgentDebugRoute,
   qualityAgentDraftsRoute,
   qualityAgentRoute,
@@ -76,6 +78,11 @@ const tabs = computed(() => {
       value: "conversation" as const,
       label: t("qualityAgent.tabConversation"),
       to: qualityAgentRoute(props.agentName),
+    },
+    {
+      value: "channels" as const,
+      label: t("qualityAgent.tabChannels"),
+      to: qualityAgentChannelsRoute(props.agentName),
     },
     {
       value: "sessions" as const,

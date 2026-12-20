@@ -10,6 +10,7 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
+	"github.com/Ranxy/metaxisdata/backend/component/agentim"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
@@ -21,6 +22,22 @@ const (
 	defaultConversationMessagesHour = 60
 	qualityAgentAskPrefix           = "qualityAgentAsks/"
 )
+
+// qualityAgentOwnerSend is one owner turn entering the owner lane. The product
+// RPC and the external channel bridge share it so validation, the hourly budget,
+// ask answers and the wake are identical on both paths.
+type qualityAgentOwnerSend struct {
+	principalID      int32
+	content          string
+	answers          []*v1pb.QualityAgentAnswer
+	replyTo          string
+	dismiss          bool
+	key              string
+	origin           storepb.QualityAgentMessageOrigin
+	intent           storepb.QualityAgentMessageIntent
+	roomMessageID    *int64
+	senderExternalID string
+}
 
 // SendQualityAgentMessage appends the owner's message to the agent conversation and
 // wakes it. Only the owner may send; an administrator may read the conversation but
@@ -35,22 +52,6 @@ func (s *DataQualityService) SendQualityAgentMessage(ctx context.Context, req *c
 	if err != nil {
 		return nil, err
 	}
-	if agent.State == store.QualityAgentStateDisabled {
-		return nil, connect.NewError(connect.CodeFailedPrecondition,
-			errors.New("the agent is disabled; it can no longer answer"))
-	}
-	content := strings.TrimSpace(req.Msg.GetMessageBody())
-	answers := req.Msg.GetAnswers()
-	if content == "" && len(answers) == 0 {
-		return nil, connectErrorInvalid("a message or an answer is required")
-	}
-	if len(content) > maxQualityAgentConversationText {
-		return nil, connectErrorInvalid("the message is too long (max %d bytes)", maxQualityAgentConversationText)
-	}
-	limit := agent.ConversationMessagesPerHour
-	if limit <= 0 {
-		limit = defaultConversationMessagesHour
-	}
 	requestID := strings.TrimSpace(req.Msg.GetRequestId())
 	if len(requestID) > 128 {
 		return nil, connectErrorInvalid("request_id is too long (max 128 bytes)")
@@ -63,40 +64,154 @@ func (s *DataQualityService) SendQualityAgentMessage(ctx context.Context, req *c
 		}
 		key = "ask:" + random
 	}
-	replyTo := strings.TrimSpace(req.Msg.GetReplyTo())
-	dismiss := req.Msg.GetIntent() == v1pb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_DISMISS
-	if dismiss && replyTo == "" {
-		return nil, connectErrorInvalid("a dismissal needs the ask it closes")
+	conversation, message, err := s.sendOwnerConversationMessage(ctx, workspaceID, agent, qualityAgentOwnerSend{
+		principalID: int32(currentUserID(ctx)),
+		content:     req.Msg.GetMessageBody(),
+		answers:     req.Msg.GetAnswers(),
+		replyTo:     req.Msg.GetReplyTo(),
+		dismiss:     req.Msg.GetIntent() == v1pb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_DISMISS,
+		key:         key,
+		origin:      storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK,
+		intent:      storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_MESSAGE,
+	})
+	if err != nil {
+		return nil, err
 	}
-	if dismiss && len(answers) > 0 {
-		return nil, connectErrorInvalid("a dismissal carries no answer")
+	return connect.NewResponse(convertQualityAgentMessageToV1(workspaceID, conversation.ResourceID, message)), nil
+}
+
+// ReceiveOwnerChannelMessage is the external channel bridge's entry into the
+// owner lane. It verifies that the sender is the active owner and then applies
+// exactly the product send path, with origin CHANNEL and the pre-inserted room
+// message linked so the bridge's message idempotency survives retries.
+func (s *DataQualityService) ReceiveOwnerChannelMessage(ctx context.Context, input agentim.OwnerChannelMessage) (*agentim.OwnerChannelResult, error) {
+	if input.AgentID <= 0 || input.PrincipalID <= 0 {
+		return nil, connectErrorInvalid("an agent and a principal are required")
+	}
+	agent, err := s.store.GetQualityAgentByID(ctx, input.AgentID)
+	if err != nil {
+		return nil, err
+	}
+	if agent == nil {
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("the quality agent was not found"))
+	}
+	if agent.OwnerPrincipalID == nil || *agent.OwnerPrincipalID != input.PrincipalID {
+		return nil, connect.NewError(connect.CodePermissionDenied,
+			errors.New("only the agent's owner may talk to it"))
+	}
+	owner, err := s.store.GetUserByID(ctx, int(input.PrincipalID))
+	if err != nil {
+		return nil, err
+	}
+	if owner == nil || owner.MemberDeleted || owner.Type != storepb.PrincipalType_END_USER {
+		return nil, connect.NewError(connect.CodePermissionDenied,
+			errors.New("the agent's owner is no longer an active member"))
+	}
+	workspaceID, err := s.store.GetWorkspaceID(ctx)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to resolve the workspace"))
+	}
+	key := strings.TrimSpace(input.IdempotencyKey)
+	if key == "" {
+		random, randomErr := common.RandomString(12)
+		if randomErr != nil {
+			return nil, errors.Wrap(randomErr, "failed to generate the channel message id")
+		}
+		key = "channel:" + random
+	}
+	var roomMessageID *int64
+	if input.RoomMessageID > 0 {
+		value := input.RoomMessageID
+		roomMessageID = &value
+	}
+	conversation, message, err := s.sendOwnerConversationMessage(ctx, workspaceID, agent, qualityAgentOwnerSend{
+		principalID:      input.PrincipalID,
+		content:          input.Content,
+		replyTo:          input.ReplyToAsk,
+		key:              key,
+		origin:           storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL,
+		intent:           storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_MESSAGE,
+		roomMessageID:    roomMessageID,
+		senderExternalID: input.SenderExternalID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &agentim.OwnerChannelResult{
+		AgentResourceID:        agent.ResourceID,
+		ConversationResourceID: conversation.ResourceID,
+		Seq:                    message.Seq,
+		AnsweredAsk:            strings.TrimSpace(input.ReplyToAsk) != "",
+	}, nil
+}
+
+// sendOwnerConversationMessage is the one write path for an owner turn. It
+// validates the message, applies the per-agent hourly budget, routes an ask
+// answer or dismissal, appends the transcript and wakes the lead.
+func (s *DataQualityService) sendOwnerConversationMessage(ctx context.Context, workspaceID string, agent *store.QualityAgentMessage, input qualityAgentOwnerSend) (*store.QualityAgentSessionMessage, *store.QualityAgentTranscriptMessage, error) {
+	if agent.OwnerPrincipalID != nil && *agent.OwnerPrincipalID != input.principalID {
+		return nil, nil, connect.NewError(connect.CodePermissionDenied,
+			errors.New("only the agent's owner may talk to it"))
+	}
+	if agent.OwnerPrincipalID != nil {
+		owner, err := s.store.GetUserByID(ctx, int(*agent.OwnerPrincipalID))
+		if err != nil {
+			return nil, nil, err
+		}
+		if owner == nil || owner.MemberDeleted || owner.Type != storepb.PrincipalType_END_USER {
+			return nil, nil, connect.NewError(connect.CodePermissionDenied,
+				errors.New("the agent's owner is no longer an active member"))
+		}
+	}
+	if agent.State == store.QualityAgentStateDisabled {
+		return nil, nil, connect.NewError(connect.CodeFailedPrecondition,
+			errors.New("the agent is disabled; it can no longer answer"))
+	}
+	content := strings.TrimSpace(input.content)
+	answers := input.answers
+	if content == "" && len(answers) == 0 {
+		return nil, nil, connectErrorInvalid("a message or an answer is required")
+	}
+	if len(content) > maxQualityAgentConversationText {
+		return nil, nil, connectErrorInvalid("the message is too long (max %d bytes)", maxQualityAgentConversationText)
+	}
+	limit := agent.ConversationMessagesPerHour
+	if limit <= 0 {
+		limit = defaultConversationMessagesHour
+	}
+	replyTo := strings.TrimSpace(input.replyTo)
+	if input.dismiss && replyTo == "" {
+		return nil, nil, connectErrorInvalid("a dismissal needs the ask it closes")
+	}
+	if input.dismiss && len(answers) > 0 {
+		return nil, nil, connectErrorInvalid("a dismissal carries no answer")
 	}
 	if len(answers) > 0 && replyTo == "" {
-		return nil, connectErrorInvalid("an answer needs the ask it answers")
+		return nil, nil, connectErrorInvalid("an answer needs the ask it answers")
 	}
 	var ask *store.QualityAgentAskMessage
 	if replyTo != "" {
 		stored, askErr := s.qualityAgentAskForReply(ctx, workspaceID, agent.ID, replyTo)
 		if askErr != nil {
-			return nil, askErr
+			return nil, nil, askErr
 		}
 		ask = stored
-		// A successful answer or dismissal closes the ask. Resolve the same request_id
+		// A successful answer or dismissal closes the ask. Resolve the same key
 		// first so a lost response can be retried without a false "no longer open".
-		if replay, found, replayErr := s.replayedAskMessage(ctx, workspaceID, ask, key); replayErr != nil || found {
-			return replay, replayErr
+		if conversation, message, found, replayErr := s.replayedOwnerMessage(ctx, ask, input.key); replayErr != nil || found {
+			return conversation, message, replayErr
 		}
 		if ask.Status != store.QualityAgentAskStatusOpen {
-			return nil, connect.NewError(connect.CodeFailedPrecondition,
+			return nil, nil, connect.NewError(connect.CodeFailedPrecondition,
 				errors.New("the question is no longer open"))
 		}
 	}
-	if ask != nil && !dismiss {
+	if ask != nil && !input.dismiss {
 		if len(answers) == 0 {
 			// A legacy text answer is still a valid custom answer to a single
 			// question; a multi-question ask has no way to tell which one it means.
 			if len(ask.Questions) > 1 {
-				return nil, connectErrorInvalid("this question has several parts; answer each one")
+				return nil, nil, connectErrorInvalid("this question has several parts; answer each one")
 			}
 			questionID := "q1"
 			if len(ask.Questions) == 1 && strings.TrimSpace(ask.Questions[0].Id) != "" {
@@ -104,10 +219,19 @@ func (s *DataQualityService) SendQualityAgentMessage(ctx context.Context, req *c
 			}
 			answers = []*v1pb.QualityAgentAnswer{{Id: questionID, Custom: content}}
 		}
-		return s.answerQualityAgentAsk(ctx, workspaceID, agent, ask, answers, key, int(limit))
+		input.answers = answers
+		return s.answerQualityAgentAsk(ctx, workspaceID, agent, ask, answers, input, int(limit))
 	}
-	if ask != nil && dismiss {
-		return s.dismissQualityAgentAsk(ctx, workspaceID, agent, ask, content, key, int(limit))
+	if ask != nil && input.dismiss {
+		return s.dismissQualityAgentAsk(ctx, workspaceID, agent, ask, content, input, int(limit))
+	}
+	origin := input.origin
+	if origin == storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_UNSPECIFIED {
+		origin = storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK
+	}
+	intent := input.intent
+	if intent == storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_UNSPECIFIED {
+		intent = storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_MESSAGE
 	}
 	var conversation *store.QualityAgentSessionMessage
 	var message *store.QualityAgentTranscriptMessage
@@ -125,15 +249,18 @@ func (s *DataQualityService) SendQualityAgentMessage(ctx context.Context, req *c
 			return err
 		}
 		message, err = s.store.AppendQualityAgentTranscriptMessage(ctx, &store.QualityAgentTranscriptMessage{
-			SessionID:      conversation.ID,
-			WorkspaceID:    workspaceID,
-			Wake:           conversation.WakeCount + 1,
-			Role:           storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
-			Origin:         storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK,
-			Content:        content,
-			Intent:         storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_MESSAGE,
-			Audience:       storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
-			IdempotencyKey: key,
+			SessionID:        conversation.ID,
+			WorkspaceID:      workspaceID,
+			Wake:             conversation.WakeCount + 1,
+			Role:             storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
+			Origin:           origin,
+			Content:          content,
+			Intent:           intent,
+			Audience:         storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
+			ReplyTo:          replyTo,
+			RoomMessageID:    input.roomMessageID,
+			SenderExternalID: input.senderExternalID,
+			IdempotencyKey:   input.key,
 		})
 		if err != nil {
 			return err
@@ -143,45 +270,45 @@ func (s *DataQualityService) SendQualityAgentMessage(ctx context.Context, req *c
 	})
 	if lockErr != nil {
 		if errors.Is(lockErr, store.ErrQualityAgentBusy) {
-			return nil, connect.NewError(connect.CodeAborted,
+			return nil, nil, connect.NewError(connect.CodeAborted,
 				errors.New("another message is being sent; retry"))
 		}
-		return nil, lockErr
+		return nil, nil, lockErr
 	}
-	return connect.NewResponse(convertQualityAgentMessageToV1(workspaceID, conversation.ResourceID, message)), nil
+	return conversation, message, nil
 }
 
-// replayedAskMessage returns the response a retried request_id already produced. A
-// key that belongs to another ask is not a replay, so a copied request_id cannot read
-// an unrelated message.
-func (s *DataQualityService) replayedAskMessage(ctx context.Context, workspaceID string, ask *store.QualityAgentAskMessage, key string) (*connect.Response[v1pb.QualityAgentSessionMessage], bool, error) {
+// replayedOwnerMessage returns the conversation and row a retried key already
+// produced. A key that belongs to another ask is not a replay, so a copied key
+// cannot read an unrelated message.
+func (s *DataQualityService) replayedOwnerMessage(ctx context.Context, ask *store.QualityAgentAskMessage, key string) (*store.QualityAgentSessionMessage, *store.QualityAgentTranscriptMessage, bool, error) {
 	if ask == nil || ask.ConversationSessionID == nil || key == "" {
-		return nil, false, nil
+		return nil, nil, false, nil
 	}
 	message, err := s.store.GetQualityAgentTranscriptMessageByKey(ctx, *ask.ConversationSessionID, key)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
 	if message == nil {
-		return nil, false, nil
+		return nil, nil, false, nil
 	}
 	if message.ReplyTo != dataquality.AskName(ask) {
-		return nil, false, connect.NewError(connect.CodeAlreadyExists,
+		return nil, nil, false, connect.NewError(connect.CodeAlreadyExists,
 			errors.New("request_id was already used by another message"))
 	}
 	conversation, err := s.store.GetQualityAgentSessionByID(ctx, *ask.ConversationSessionID)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
 	if conversation == nil {
-		return nil, false, nil
+		return nil, nil, false, nil
 	}
-	return connect.NewResponse(convertQualityAgentMessageToV1(workspaceID, conversation.ResourceID, message)), true, nil
+	return conversation, message, true, nil
 }
 
 // answerQualityAgentAsk validates one owner answer, builds the lead and per-request
 // envelopes, and writes them atomically with the ask and request states.
-func (s *DataQualityService) answerQualityAgentAsk(ctx context.Context, workspaceID string, agent *store.QualityAgentMessage, ask *store.QualityAgentAskMessage, answers []*v1pb.QualityAgentAnswer, key string, limit int) (*connect.Response[v1pb.QualityAgentSessionMessage], error) {
+func (s *DataQualityService) answerQualityAgentAsk(ctx context.Context, workspaceID string, agent *store.QualityAgentMessage, ask *store.QualityAgentAskMessage, answers []*v1pb.QualityAgentAnswer, input qualityAgentOwnerSend, limit int) (*store.QualityAgentSessionMessage, *store.QualityAgentTranscriptMessage, error) {
 	normalized := make([]*storepb.QualityAgentAskAnswer, 0, len(answers))
 	for _, answer := range answers {
 		if answer == nil {
@@ -203,11 +330,11 @@ func (s *DataQualityService) answerQualityAgentAsk(ctx context.Context, workspac
 	}
 	validated, err := dataquality.ValidateAnswers(questions, normalized)
 	if err != nil {
-		return nil, connectErrorInvalid("%s", err.Error())
+		return nil, nil, connectErrorInvalid("%s", err.Error())
 	}
 	requestsByAsk, err := s.store.ListQualityAgentRequestsByAskIDs(ctx, []int64{ask.ID})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	active := make([]*store.QualityAgentRequestMessage, 0, len(requestsByAsk[ask.ID]))
 	requestNames := make([]string, 0, len(requestsByAsk[ask.ID]))
@@ -246,7 +373,7 @@ func (s *DataQualityService) answerQualityAgentAsk(ctx context.Context, workspac
 				continue
 			}
 			if existing := questionForRequest[name]; existing != nil {
-				return nil, connectErrorInvalid("request %q is decided by both question %q and question %q", name, existing.GetId(), question.GetId())
+				return nil, nil, connectErrorInvalid("request %q is decided by both question %q and question %q", name, existing.GetId(), question.GetId())
 			}
 			questionForRequest[name] = question
 			answerForRequest[name] = answer
@@ -254,12 +381,12 @@ func (s *DataQualityService) answerQualityAgentAsk(ctx context.Context, workspac
 	}
 	for _, name := range requestNames {
 		if questionForRequest[name] == nil {
-			return nil, connectErrorInvalid("no question in the answer decides request %q", name)
+			return nil, nil, connectErrorInvalid("no question in the answer decides request %q", name)
 		}
 	}
 	envelope, err := dataquality.BuildAnswerEnvelope(ask, validated, requestNames)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	deliveries := make([]*store.QualityAgentRequestDelivery, 0, len(active))
 	for _, request := range active {
@@ -268,13 +395,13 @@ func (s *DataQualityService) answerQualityAgentAsk(ctx context.Context, workspac
 		answer := answerForRequest[name]
 		requestEnvelope, text, buildErr := dataquality.BuildRequestAnswerEnvelope(ask, request, question, answer)
 		if buildErr != nil {
-			return nil, buildErr
+			return nil, nil, buildErr
 		}
 		var subagent *store.QualityAgentSessionMessage
 		if request.OriginSessionID != nil {
 			subagent, buildErr = s.store.GetQualityAgentSessionByID(ctx, *request.OriginSessionID)
 			if buildErr != nil {
-				return nil, buildErr
+				return nil, nil, buildErr
 			}
 			if subagent != nil && subagent.ArchivedAt != nil {
 				subagent = nil
@@ -311,34 +438,36 @@ func (s *DataQualityService) answerQualityAgentAsk(ctx context.Context, workspac
 			}
 		}
 		leadMessage := &store.QualityAgentTranscriptMessage{
-			Wake:           conversation.WakeCount + 1,
-			Role:           storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
-			Origin:         storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK,
-			Content:        envelope,
-			Intent:         storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_ANSWER,
-			Audience:       storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
-			ReplyTo:        dataquality.AskName(ask),
-			IdempotencyKey: key,
+			Wake:             conversation.WakeCount + 1,
+			Role:             storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
+			Origin:           input.origin,
+			Content:          envelope,
+			Intent:           storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_ANSWER,
+			Audience:         storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
+			ReplyTo:          dataquality.AskName(ask),
+			RoomMessageID:    input.roomMessageID,
+			SenderExternalID: input.senderExternalID,
+			IdempotencyKey:   input.key,
 		}
 		_, message, _, err = s.store.AnswerQualityAgentAskAtomic(ctx, ask.ResourceID, validated,
-			int32(currentUserID(ctx)), leadMessage, deliveries, time.Now().UTC())
+			input.principalID, leadMessage, deliveries, time.Now().UTC())
 		return err
 	})
 	if lockErr != nil {
 		if errors.Is(lockErr, store.ErrQualityAgentBusy) {
-			return nil, connect.NewError(connect.CodeAborted,
+			return nil, nil, connect.NewError(connect.CodeAborted,
 				errors.New("another message is being sent; retry"))
 		}
 		switch common.ErrorCode(lockErr) {
 		case common.Conflict:
-			return nil, connect.NewError(connect.CodeFailedPrecondition, lockErr)
+			return nil, nil, connect.NewError(connect.CodeFailedPrecondition, lockErr)
 		case common.NotFound:
-			return nil, connect.NewError(connect.CodeNotFound, lockErr)
+			return nil, nil, connect.NewError(connect.CodeNotFound, lockErr)
 		}
-		return nil, lockErr
+		return nil, nil, lockErr
 	}
 	_, _ = s.store.AdvanceQualityAgentSessionWake(ctx, conversation.ResourceID, time.Now().UTC())
-	return connect.NewResponse(convertQualityAgentMessageToV1(workspaceID, conversation.ResourceID, message)), nil
+	return conversation, message, nil
 }
 
 func storepbRequestAnswerMessage(subagent *store.QualityAgentSessionMessage, request *store.QualityAgentRequestMessage, content string) *store.QualityAgentTranscriptMessage {
@@ -378,14 +507,14 @@ func storepbRequestDismissedMessage(subagent *store.QualityAgentSessionMessage, 
 // dismissQualityAgentAsk closes one open ask without pretending it was answered. The
 // owner's message, the ask/request states and the subagent notices share one
 // transaction, so a dismissal can never tell only half the story.
-func (s *DataQualityService) dismissQualityAgentAsk(ctx context.Context, workspaceID string, agent *store.QualityAgentMessage, ask *store.QualityAgentAskMessage, content, key string, limit int) (*connect.Response[v1pb.QualityAgentSessionMessage], error) {
+func (s *DataQualityService) dismissQualityAgentAsk(ctx context.Context, workspaceID string, agent *store.QualityAgentMessage, ask *store.QualityAgentAskMessage, content string, input qualityAgentOwnerSend, limit int) (*store.QualityAgentSessionMessage, *store.QualityAgentTranscriptMessage, error) {
 	dismissContent, err := dataquality.BuildDismissEnvelope(ask, content)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	requestsByAsk, err := s.store.ListQualityAgentRequestsByAskIDs(ctx, []int64{ask.ID})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	notices := make([]*store.QualityAgentRequestDelivery, 0, len(requestsByAsk[ask.ID]))
 	for _, request := range requestsByAsk[ask.ID] {
@@ -395,13 +524,13 @@ func (s *DataQualityService) dismissQualityAgentAsk(ctx context.Context, workspa
 		}
 		requestEnvelope, buildErr := dataquality.BuildRequestDismissedEnvelope(ask, request)
 		if buildErr != nil {
-			return nil, buildErr
+			return nil, nil, buildErr
 		}
 		var subagent *store.QualityAgentSessionMessage
 		if request.OriginSessionID != nil {
 			subagent, buildErr = s.store.GetQualityAgentSessionByID(ctx, *request.OriginSessionID)
 			if buildErr != nil {
-				return nil, buildErr
+				return nil, nil, buildErr
 			}
 			if subagent != nil && subagent.ArchivedAt != nil {
 				subagent = nil
@@ -434,33 +563,35 @@ func (s *DataQualityService) dismissQualityAgentAsk(ctx context.Context, workspa
 			}
 		}
 		leadMessage := &store.QualityAgentTranscriptMessage{
-			Wake:           conversation.WakeCount + 1,
-			Role:           storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
-			Origin:         storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK,
-			Content:        dismissContent,
-			Intent:         storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_DISMISS,
-			Audience:       storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
-			ReplyTo:        dataquality.AskName(ask),
-			IdempotencyKey: key,
+			Wake:             conversation.WakeCount + 1,
+			Role:             storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
+			Origin:           input.origin,
+			Content:          dismissContent,
+			Intent:           storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_DISMISS,
+			Audience:         storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
+			ReplyTo:          dataquality.AskName(ask),
+			RoomMessageID:    input.roomMessageID,
+			SenderExternalID: input.senderExternalID,
+			IdempotencyKey:   input.key,
 		}
 		_, message, _, err = s.store.DismissQualityAgentAskAtomic(ctx, ask.ResourceID, leadMessage, notices, time.Now().UTC())
 		return err
 	})
 	if lockErr != nil {
 		if errors.Is(lockErr, store.ErrQualityAgentBusy) {
-			return nil, connect.NewError(connect.CodeAborted,
+			return nil, nil, connect.NewError(connect.CodeAborted,
 				errors.New("another message is being sent; retry"))
 		}
 		switch common.ErrorCode(lockErr) {
 		case common.Conflict:
-			return nil, connect.NewError(connect.CodeFailedPrecondition, lockErr)
+			return nil, nil, connect.NewError(connect.CodeFailedPrecondition, lockErr)
 		case common.NotFound:
-			return nil, connect.NewError(connect.CodeNotFound, lockErr)
+			return nil, nil, connect.NewError(connect.CodeNotFound, lockErr)
 		}
-		return nil, lockErr
+		return nil, nil, lockErr
 	}
 	_, _ = s.store.AdvanceQualityAgentSessionWake(ctx, conversation.ResourceID, time.Now().UTC())
-	return connect.NewResponse(convertQualityAgentMessageToV1(workspaceID, conversation.ResourceID, message)), nil
+	return conversation, message, nil
 }
 
 // qualityAgentAskForReply resolves the ask an owner's message answers and proves
@@ -562,9 +693,10 @@ func (s *DataQualityService) ListQualityAgentConversationMessages(ctx context.Co
 		response.NextPageToken = nextPageToken
 	}
 	// Visibility is owned by the store's FrontOfficeOnly filter: it keeps an owner
-	// question and an owner-audience assistant answer, in SQL, before LIMIT/OFFSET,
-	// so a page size counts only rows the owner can see. Scrubbing the call payloads
-	// stays here: the model's raw tool arguments are not part of the conversation.
+	// question (from the product or an external channel) and an owner-audience
+	// assistant answer, in SQL, before LIMIT/OFFSET, so a page size counts only rows
+	// the owner can see. Scrubbing the call payloads stays here: the model's raw tool
+	// arguments are not part of the conversation.
 	for _, message := range messages {
 		message.ToolCalls = &storepb.QualityToolCallList{}
 	}

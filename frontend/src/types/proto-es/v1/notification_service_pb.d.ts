@@ -85,6 +85,12 @@ export declare type Notification = Message<"metaxisdata.v1.Notification"> & {
      */
     value: ReportDetail;
     case: "report";
+  } | {
+    /**
+     * @generated from field: metaxisdata.v1.QualityAgentOwnershipDetail quality_agent_ownership = 12;
+     */
+    value: QualityAgentOwnershipDetail;
+    case: "qualityAgentOwnership";
   } | { case: undefined; value?: undefined };
 };
 
@@ -325,6 +331,47 @@ export declare type QualityAgentAskDetail = Message<"metaxisdata.v1.QualityAgent
  * Use `create(QualityAgentAskDetailSchema)` to create a new message.
  */
 export declare const QualityAgentAskDetailSchema: GenMessage<QualityAgentAskDetail>;
+
+/**
+ * QualityAgentOwnershipDetail tells a member that an agent was handed to them.
+ *
+ * @generated from message metaxisdata.v1.QualityAgentOwnershipDetail
+ */
+export declare type QualityAgentOwnershipDetail = Message<"metaxisdata.v1.QualityAgentOwnershipDetail"> & {
+  /**
+   * Format: workspaces/{workspace}/qualityAgents/{quality_agent}
+   *
+   * @generated from field: string agent = 1;
+   */
+  agent: string;
+
+  /**
+   * The agent's display name at transfer time.
+   *
+   * @generated from field: string agent_name = 2;
+   */
+  agentName: string;
+
+  /**
+   * The previous owner's display name; empty when there was none.
+   *
+   * @generated from field: string previous_owner_name = 3;
+   */
+  previousOwnerName: string;
+
+  /**
+   * The new owner's display name.
+   *
+   * @generated from field: string new_owner_name = 4;
+   */
+  newOwnerName: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityAgentOwnershipDetail.
+ * Use `create(QualityAgentOwnershipDetailSchema)` to create a new message.
+ */
+export declare const QualityAgentOwnershipDetailSchema: GenMessage<QualityAgentOwnershipDetail>;
 
 /**
  * @generated from message metaxisdata.v1.ListNotificationsRequest
@@ -1685,6 +1732,13 @@ export enum NotificationType {
    * @generated from enum value: NOTIFICATION_TYPE_REPORT = 6;
    */
   REPORT = 6,
+
+  /**
+   * A quality agent was transferred to the recipient as its new owner.
+   *
+   * @generated from enum value: NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP = 7;
+   */
+  QUALITY_AGENT_OWNERSHIP = 7,
 }
 
 /**

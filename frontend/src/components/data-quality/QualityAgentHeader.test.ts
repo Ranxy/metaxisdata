@@ -28,7 +28,13 @@ let pinia = createPinia();
  * assertions below compare DOM position rather than matching localized strings.
  */
 async function mountHeader(
-  active: "conversation" | "sessions" | "usage" | "drafts" | "debug" = "usage",
+  active:
+    | "conversation"
+    | "channels"
+    | "sessions"
+    | "usage"
+    | "drafts"
+    | "debug" = "usage",
   props: { hint?: string; title?: string } = {},
   slots: HeaderSlots = {}
 ) {
@@ -39,6 +45,11 @@ async function mountHeader(
       {
         path: "/data-quality/agents/:workspace/:agentId",
         name: "QualityAgent",
+        component: Dummy,
+      },
+      {
+        path: "/data-quality/agents/:workspace/:agentId/channels",
+        name: "QualityAgentChannels",
         component: Dummy,
       },
       {

@@ -1,0 +1,260 @@
+syntax = "proto3";
+
+package metaxisdata.v1;
+
+import "google/api/annotations.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+import "v1/annotation.proto";
+
+option go_package = "github.com/Ranxy/metaxisdata/backend/generated-go/v1";
+
+// AgentChannelService connects quality agents to external chat platforms.
+//
+// A channel is one workspace-level Feishu self-built application. Its app
+// secret is write-only: it is accepted on create/update, encrypted at rest, and
+// never returned. An agent binds at most one channel at a time in V1, and a
+// channel serves at most one agent.
+//
+// Identity linking is self-service. A signed-in member asks for a one-time
+// code and sends "link <code>" to the agent bot in a Feishu direct message; the
+// inbound event binds that Feishu identity to the member. Only the agent's
+// owner can then use the bot's direct-message conversation.
+service AgentChannelService {
+  // Create a Feishu application channel. Administrator only.
+  rpc CreateQualityAgentChannel(CreateQualityAgentChannelRequest) returns (QualityAgentChannel) {
+    option (google.api.http) = {
+      post: "/v1/{parent=workspaces/*}/qualityAgentChannels"
+      body: "*"
+    };
+    option (metaxisdata.v1.audit) = true;
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.manage";
+  }
+
+  // List the workspace's agent channels. Any member with the agent read
+  // permission may list them; no secret is ever returned.
+  rpc ListQualityAgentChannels(ListQualityAgentChannelsRequest) returns (ListQualityAgentChannelsResponse) {
+    option (google.api.http) = {get: "/v1/{parent=workspaces/*}/qualityAgentChannels"};
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+  }
+
+  // Read one agent channel.
+  rpc GetQualityAgentChannel(GetQualityAgentChannelRequest) returns (QualityAgentChannel) {
+    option (google.api.http) = {get: "/v1/{name=workspaces/*/qualityAgentChannels/*}"};
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+  }
+
+  // Update a channel's display name, credentials or enabled state. Changing the
+  // app id or secret clears the discovered bot identity and must include a new
+  // secret. Administrator only.
+  rpc UpdateQualityAgentChannel(UpdateQualityAgentChannelRequest) returns (QualityAgentChannel) {
+    option (google.api.http) = {
+      patch: "/v1/{channel.name=workspaces/*/qualityAgentChannels/*}"
+      body: "*"
+    };
+    option (metaxisdata.v1.audit) = true;
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.manage";
+  }
+
+  // Delete a channel and its bindings. Stored conversations stay for audit; the
+  // channel's queued outbound messages are removed with it. Administrator only.
+  rpc DeleteQualityAgentChannel(DeleteQualityAgentChannelRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/v1/{name=workspaces/*/qualityAgentChannels/*}"};
+    option (metaxisdata.v1.audit) = true;
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.manage";
+  }
+
+  // Test the channel's credentials by reading the bot identity from Feishu and
+  // recording it on the channel. A failed test is recorded in last_error and
+  // returned as an error. Administrator only.
+  rpc TestQualityAgentChannel(TestQualityAgentChannelRequest) returns (QualityAgentChannel) {
+    option (google.api.http) = {
+      post: "/v1/{name=workspaces/*/qualityAgentChannels/*}:test"
+      body: "*"
+    };
+    option (metaxisdata.v1.audit) = true;
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.manage";
+  }
+
+  // Bind a channel to an agent. The agent's owner or an administrator may bind;
+  // V1 allows one active channel per agent and one agent per channel.
+  rpc BindQualityAgentChannel(BindQualityAgentChannelRequest) returns (QualityAgentChannel) {
+    option (google.api.http) = {
+      post: "/v1/{name=workspaces/*/qualityAgentChannels/*}:bind"
+      body: "*"
+    };
+    option (metaxisdata.v1.audit) = true;
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+  }
+
+  // Unbind the channel from its agent. Revokes the channel's conversation
+  // bindings and cancels pending outbound messages. The agent's owner or an
+  // administrator may unbind.
+  rpc UnbindQualityAgentChannel(UnbindQualityAgentChannelRequest) returns (QualityAgentChannel) {
+    option (google.api.http) = {
+      post: "/v1/{name=workspaces/*/qualityAgentChannels/*}:unbind"
+      body: "*"
+    };
+    option (metaxisdata.v1.audit) = true;
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+  }
+
+  // Create a one-time link code for the caller. The caller sends
+  // "link <code>" to the channel bot in a Feishu direct message; the adapter
+  // then binds that Feishu identity to the caller. Offline OAuth is out of
+  // scope for V1.
+  rpc CreateQualityAgentLinkCode(CreateQualityAgentLinkCodeRequest) returns (QualityAgentLinkCode) {
+    option (google.api.http) = {
+      post: "/v1/{name=workspaces/*/qualityAgentChannels/*}:createLinkCode"
+      body: "*"
+    };
+    option (metaxisdata.v1.audit) = true;
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+  }
+
+  // Unlink the caller's own Feishu identity from a channel. If the caller is the
+  // agent owner, the direct-message binding is revoked too.
+  rpc UnlinkQualityAgentIdentity(UnlinkQualityAgentIdentityRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/v1/{name=workspaces/*/qualityAgentChannels/*}:unlinkIdentity"
+      body: "*"
+    };
+    option (metaxisdata.v1.audit) = true;
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+  }
+}
+
+// QualityAgentChannelProvider is the external platform a channel connects to.
+enum QualityAgentChannelProvider {
+  QUALITY_AGENT_CHANNEL_PROVIDER_UNSPECIFIED = 0;
+  QUALITY_AGENT_CHANNEL_PROVIDER_FEISHU = 1;
+}
+
+// QualityAgentChannelStatus is whether the server opens the channel's long
+// connection and processes its events.
+enum QualityAgentChannelStatus {
+  QUALITY_AGENT_CHANNEL_STATUS_UNSPECIFIED = 0;
+  QUALITY_AGENT_CHANNEL_STATUS_DISABLED = 1;
+  QUALITY_AGENT_CHANNEL_STATUS_ENABLED = 2;
+}
+
+// QualityAgentChannel is one external application configured for the workspace.
+message QualityAgentChannel {
+  // Format: workspaces/{workspace}/qualityAgentChannels/{channel}
+  string name = 1;
+  QualityAgentChannelProvider provider = 2;
+  string display_name = 3;
+  // The Feishu self-built application's App ID.
+  string app_id = 4;
+  // Whether an encrypted app secret is stored. The secret itself is never
+  // returned by any RPC.
+  bool has_app_secret = 5;
+  // Discovered by TestQualityAgentChannel from Feishu.
+  string bot_open_id = 6;
+  string bot_name = 7;
+  string tenant_key = 8;
+  QualityAgentChannelStatus status = 9;
+  // Format: workspaces/{workspace}/qualityAgents/{agent}. Empty when unbound.
+  string agent = 10;
+  // Format: users/{user}. Empty when unbound.
+  string bound_by = 11;
+  google.protobuf.Timestamp bound_at = 12;
+  google.protobuf.Timestamp last_event_at = 13;
+  google.protobuf.Timestamp create_time = 14;
+  google.protobuf.Timestamp update_time = 15;
+  // The last credential or connection failure recorded for this channel.
+  string last_error = 16;
+  // Whether the calling user has linked a Feishu identity to this channel.
+  bool caller_linked = 17;
+  // The linked Feishu display name of the calling user, when known.
+  string caller_display_name = 18;
+}
+
+// CreateQualityAgentChannelRequest creates one channel.
+message CreateQualityAgentChannelRequest {
+  // Format: workspaces/{workspace}. "workspaces/-" is the current workspace.
+  string parent = 1 [(google.api.field_behavior) = REQUIRED];
+  QualityAgentChannel channel = 2 [(google.api.field_behavior) = REQUIRED];
+  // The app secret is write-only and required on create.
+  string app_secret = 3 [(google.api.field_behavior) = REQUIRED];
+}
+
+// ListQualityAgentChannelsRequest lists the workspace's channels.
+message ListQualityAgentChannelsRequest {
+  // Format: workspaces/{workspace}. "workspaces/-" is the current workspace.
+  string parent = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// ListQualityAgentChannelsResponse is the channel list.
+message ListQualityAgentChannelsResponse {
+  repeated QualityAgentChannel quality_agent_channels = 1;
+}
+
+// GetQualityAgentChannelRequest reads one channel.
+message GetQualityAgentChannelRequest {
+  // Format: workspaces/{workspace}/qualityAgentChannels/{channel}
+  string name = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// UpdateQualityAgentChannelRequest updates a channel.
+message UpdateQualityAgentChannelRequest {
+  QualityAgentChannel channel = 1 [(google.api.field_behavior) = REQUIRED];
+  // Paths of QualityAgentChannel fields to update, plus "app_secret" to replace
+  // the stored credential.
+  google.protobuf.FieldMask update_mask = 2;
+  // Write-only app secret. Required when update_mask contains "app_secret".
+  string app_secret = 3;
+}
+
+// DeleteQualityAgentChannelRequest deletes one channel.
+message DeleteQualityAgentChannelRequest {
+  // Format: workspaces/{workspace}/qualityAgentChannels/{channel}
+  string name = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// TestQualityAgentChannelRequest tests one channel's credentials.
+message TestQualityAgentChannelRequest {
+  // Format: workspaces/{workspace}/qualityAgentChannels/{channel}
+  string name = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// BindQualityAgentChannelRequest binds one channel to one agent.
+message BindQualityAgentChannelRequest {
+  // Format: workspaces/{workspace}/qualityAgentChannels/{channel}
+  string name = 1 [(google.api.field_behavior) = REQUIRED];
+  // Format: workspaces/{workspace}/qualityAgents/{agent}
+  string agent = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// UnbindQualityAgentChannelRequest unbinds one channel.
+message UnbindQualityAgentChannelRequest {
+  // Format: workspaces/{workspace}/qualityAgentChannels/{channel}
+  string name = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// CreateQualityAgentLinkCodeRequest creates a link code for the caller.
+message CreateQualityAgentLinkCodeRequest {
+  // Format: workspaces/{workspace}/qualityAgentChannels/{channel}
+  string name = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// QualityAgentLinkCode is a one-time code the caller sends to the bot.
+message QualityAgentLinkCode {
+  // Format: workspaces/{workspace}/qualityAgentChannels/{channel}
+  string channel = 1;
+  // The one-time code, valid for a short window and single use.
+  string code = 2;
+  google.protobuf.Timestamp expires_at = 3;
+  // The exact direct-message command to send, for example "link ABCD2345".
+  // It is named link_command so audit redaction can treat the whole field as a
+  // credential; the code itself is redacted by name too.
+  string link_command = 4;
+}
+
+// UnlinkQualityAgentIdentityRequest unlinks the caller's own identity.
+message UnlinkQualityAgentIdentityRequest {
+  // Format: workspaces/{workspace}/qualityAgentChannels/{channel}
+  string name = 1 [(google.api.field_behavior) = REQUIRED];
+}

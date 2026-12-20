@@ -18,6 +18,13 @@ UPDATE quality_suggestion SET agent_id = NULL WHERE agent_id IS NOT NULL;
 -- The agent tables reference each other and quality_agent, so drop the children first.
 -- A later migration that adds a child of quality_agent or of the transcript belongs in
 -- this list too: this file is replayed on top of LATEST, where the child exists.
+DROP TABLE IF EXISTS quality_agent_outbound_message;
+DROP TABLE IF EXISTS quality_agent_channel_event;
+DROP TABLE IF EXISTS quality_agent_link_code;
+DROP TABLE IF EXISTS quality_agent_external_identity;
+DROP TABLE IF EXISTS quality_agent_conversation_binding;
+DROP TABLE IF EXISTS quality_agent_channel_binding;
+DROP TABLE IF EXISTS quality_agent_channel;
 DROP TABLE IF EXISTS quality_agent_message_report;
 DROP TABLE IF EXISTS report_comment;
 DROP TABLE IF EXISTS report_share_link;

@@ -17,6 +17,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"golang.org/x/net/http2"
 
+	apiv1 "github.com/Ranxy/metaxisdata/backend/api/v1"
 	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/common/log"
 	"github.com/Ranxy/metaxisdata/backend/common/version"
@@ -40,6 +41,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage/engines"
 	"github.com/Ranxy/metaxisdata/backend/plugin/openlineage"
 	"github.com/Ranxy/metaxisdata/backend/runner"
+	"github.com/Ranxy/metaxisdata/backend/runner/agentimrunner"
 	"github.com/Ranxy/metaxisdata/backend/runner/lineageanalyzer"
 	"github.com/Ranxy/metaxisdata/backend/runner/lineagevalidation"
 	"github.com/Ranxy/metaxisdata/backend/runner/maintenance"
@@ -158,6 +160,8 @@ type Server struct {
 	enrollmentRunner *qualityenrollmentrunner.Runner
 	// dispatcher posts queued outbound notification deliveries.
 	dispatcher *notificationdispatcher.Runner
+	// agentIMRunner runs the external agent-channel bridge and outbound queue.
+	agentIMRunner *agentimrunner.Runner
 	// digestRunner sends the weekly data quality digest on its schedule.
 	digestRunner *qualitydigestrunner.Runner
 	llmRegistry  *llmcomp.Registry
@@ -439,14 +443,24 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	// Configure echo server.
 	s.echoServer = newEchoServer()
 
-	if err := configureGrpcRouters(ctx, s.echoServer, s.store, s.profile, s.stateCfg, s.profile.Secret, dbFactory, s.schemaSync, s.qualityRunner, s.llmRegistry, suggester, llmQuota, lineageEngines, s.notifier, sessionEngine, s.metrics, fileStore); err != nil {
+	var dataQualityService *apiv1.DataQualityService
+	if err := configureGrpcRouters(ctx, s.echoServer, s.store, s.profile, s.stateCfg, s.profile.Secret, dbFactory, s.schemaSync, s.qualityRunner, s.llmRegistry, suggester, llmQuota, lineageEngines, s.notifier, sessionEngine, s.metrics, fileStore, func(service *apiv1.DataQualityService) {
+		dataQualityService = service
+	}); err != nil {
 		return nil, errors.Wrapf(err, "failed to configure gRPC routers")
+	}
+	if dataQualityService != nil {
+		s.agentIMRunner = agentimrunner.NewRunner(stores, dataQualityService)
+		s.agentIMRunner.SetMetrics(s.metrics)
 	}
 
 	// Keeping the set in one list (instead of a hand-written Add(4) and four
 	// goroutines) keeps the wait group count and the actual runners in sync, and
 	// gives each one the shared panic boundary in runner.Go.
 	runners := []runner.Runner{s.lineageAnalyzer, s.schemaSync, s.qualityRunner, s.sessionRunner, s.enrollmentRunner, s.agentReportRunner, s.digestRunner, s.lineageValidate, s.maintenance, s.dispatcher}
+	if s.agentIMRunner != nil {
+		runners = append(runners, s.agentIMRunner)
+	}
 	for _, r := range runners {
 		runner.Go(s.runnerCtx, &s.runnerWG, r, s.metrics)
 	}
