@@ -395,7 +395,11 @@ func segmentRecordsFromRows(columns []string, rows [][]any, masked map[string]st
 			record.IsNull = append(record.IsNull, false)
 			record.Masked = append(record.Masked, maskedValue)
 		}
-		count, err := integerValue(row[len(columns)], segmentRowCountColumn)
+		rawCount := row[len(columns)]
+		if rawCount == nil {
+			return nil, false, badData("a segment row count is NULL")
+		}
+		count, err := integerValue(rawCount, segmentRowCountColumn)
 		if err != nil {
 			return nil, false, err
 		}

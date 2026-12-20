@@ -27,3 +27,23 @@ func ProbeStatement(engine storepb.Engine, query CompiledQuery) string {
 		return "SELECT * FROM (" + query.SQL + ")" + alias + " LIMIT 0"
 	}
 }
+
+// probeCompiled returns the statement the save/preview probe runs when the
+// execution sample selects locator columns that a read-only account may not read.
+// A CEL check selects the target's keys for row-identifying evidence, while its
+// predicate reads only the referenced columns; probing without the keys lets the
+// rule be saved and previewed under column-level grants. Execution still tries the
+// key columns first and falls back to this statement if they cannot be read.
+func probeCompiled(input CompileInput, compiled CompiledQuery) *CompiledQuery {
+	if input.Type != storepb.QualityRuleType_QUALITY_RULE_TYPE_CEL_EXPRESSION ||
+		len(input.Target.LocatorColumns) == 0 {
+		return nil
+	}
+	fallbackInput := input
+	fallbackInput.Target.LocatorColumns = nil
+	fallback, err := Compile(fallbackInput)
+	if err != nil || fallback.SQL == compiled.SQL {
+		return nil
+	}
+	return &fallback
+}

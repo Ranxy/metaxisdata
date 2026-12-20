@@ -2,6 +2,7 @@ package dataquality
 
 import (
 	"context"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -465,27 +466,35 @@ func TestSegmentRecordsAcceptEveryNormalizedCountShape(t *testing.T) {
 	t.Parallel()
 
 	for _, test := range []struct {
-		name  string
-		count any
+		name    string
+		count   any
+		wantErr bool
 	}{
 		{name: "int64", count: int64(4)},
 		{name: "uint64", count: uint64(4)},
 		{name: "numeric string", count: "4"},
 		{name: "float64", count: float64(4)},
+		{name: "uint64 above int64", count: uint64(1) << 63, wantErr: true},
+		{name: "string above int64", count: "9223372036854775808", wantErr: true},
+		{name: "decimal string above int64", count: "9223372036854775808.0", wantErr: true},
+		{name: "float above int64", count: float64(1 << 63), wantErr: true},
+		{name: "NaN string", count: "NaN", wantErr: true},
+		{name: "infinite float", count: math.Inf(1), wantErr: true},
+		{name: "NULL count", count: nil, wantErr: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			records, _, err := segmentRecordsFromRows([]string{"status"}, [][]any{{"open", test.count}}, nil)
+			if test.wantErr {
+				require.Error(t, err)
+				require.ErrorIs(t, err, errBadData)
+				return
+			}
 			require.NoError(t, err)
 			require.Len(t, records, 1)
 			require.Equal(t, int64(4), records[0].GetRowCount())
 		})
 	}
-
-	// A uint64 beyond int64 cannot name a segment count without wrapping.
-	_, _, err := segmentRecordsFromRows([]string{"status"}, [][]any{{"open", uint64(1) << 63}}, nil)
-	require.Error(t, err)
-	require.ErrorIs(t, err, errBadData)
 }
 
 // TestSegmentCheckKeyDigestsKeepLongValuesApart pins the reason a digest is

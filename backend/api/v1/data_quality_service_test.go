@@ -487,6 +487,22 @@ func TestQualityRuleProbeSQL(t *testing.T) {
 	})
 	require.Contains(t, mssqlProbe, "SELECT TOP 0")
 	require.NotContains(t, mssqlProbe, "LIMIT")
+
+	// A CEL rule probes without its locator columns, so the probe SQL is the
+	// fallback statement rather than the execution sample.
+	probeFallback := dataquality.CompiledQuery{SQL: "SELECT `amount` FROM `shop`.`orders` LIMIT 10"}
+	celProbe := qualityRuleProbeSQL(&dataquality.ValidatedRule{
+		Target:        dataquality.ResolvedTarget{Engine: storepb.Engine_MYSQL},
+		Compiled:      dataquality.CompiledQuery{SQL: "SELECT `id`, `amount` FROM `shop`.`orders` LIMIT 10"},
+		ProbeCompiled: &probeFallback,
+	})
+	require.Contains(t, celProbe, probeFallback.SQL)
+	require.NotContains(t, celProbe, "`id`")
+	require.Equal(t, probeFallback, qualityRuleProbeQuery(&dataquality.ValidatedRule{
+		Compiled:      dataquality.CompiledQuery{SQL: "SELECT `id`, `amount` FROM `shop`.`orders` LIMIT 10"},
+		ProbeCompiled: &probeFallback,
+	}))
+	require.Equal(t, compiled, qualityRuleProbeQuery(&dataquality.ValidatedRule{Compiled: compiled}))
 }
 
 func TestPreviewQualityRuleResponse(t *testing.T) {
@@ -592,6 +608,14 @@ func TestQualityProbeError(t *testing.T) {
 	// which parameter the database refused.
 	require.Contains(t, invalid.Error(), "SELECT COUNT(*) AS total_rows FROM orders")
 	require.Contains(t, invalid.Error(), "2026-01-01")
+
+	// When the probe ran the CEL fallback statement, the error names that statement
+	// rather than the execution sample.
+	probeFallback := dataquality.CompiledQuery{SQL: "SELECT `amount` FROM `shop`.`orders`"}
+	validated.ProbeCompiled = &probeFallback
+	invalid = qualityProbeError(errors.New("the server rejected the statement"), validated)
+	require.Contains(t, invalid.Error(), "SELECT `amount` FROM `shop`.`orders`")
+	require.NotContains(t, invalid.Error(), "COUNT(*)")
 }
 
 func TestApplyQualityIssueListFilters(t *testing.T) {
