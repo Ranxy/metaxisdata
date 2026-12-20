@@ -2,6 +2,7 @@ package dataquality
 
 import (
 	"context"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -66,6 +67,14 @@ func TestCompileCelExpressionSampleSQL(t *testing.T) {
 			engine: storepb.Engine_MSSQL,
 			wantSQL: "SELECT [amount], [status] FROM [public].[orders] " +
 				"ORDER BY (SELECT NULL) OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+		},
+		{
+			engine:  storepb.Engine_CLICKHOUSE,
+			wantSQL: "SELECT `amount`, `status` FROM `shop`.`orders` LIMIT 500",
+		},
+		{
+			engine:  storepb.Engine_HIVE,
+			wantSQL: "SELECT `amount`, `status` FROM `shop`.`orders` LIMIT 500",
 		},
 	}
 	for _, test := range tests {
@@ -239,6 +248,160 @@ func TestCompileCELAcceptsTheRuleLanguage(t *testing.T) {
 		t.Run(expression, func(t *testing.T) {
 			t.Parallel()
 			program, err := CompileCEL(columns, expression)
+			require.NoError(t, err)
+			require.NotNil(t, program)
+		})
+	}
+}
+
+// A whole-number column binds as CEL int whatever engine spelling names it, so
+// integer literals, comparisons and `%` compile and the normalized sample value
+// converts. The rows cover the spellings the mapping used to miss — ClickHouse
+// widths and wrappers, MySQL YEAR, StarRocks/Doris LARGEINT — and the driver
+// path that delivers a ClickHouse value as text.
+func TestCELIntegerEngineSpellings(t *testing.T) {
+	t.Parallel()
+
+	const integerExpression = "age > 30 && age % 2 == 0"
+	tests := []struct {
+		name       string
+		engine     storepb.Engine
+		columnType string
+		expression string
+		passing    any
+		failing    any
+	}{
+		// MySQL-family and Hive integer spellings. Hive names the same widths as
+		// MySQL, so one row each pins the engine-neutral classification.
+		{name: "mysql int", engine: storepb.Engine_MYSQL, columnType: "int", expression: integerExpression, passing: int64(42), failing: int64(31)},
+		{name: "mysql integer", engine: storepb.Engine_MYSQL, columnType: "integer", expression: integerExpression, passing: int64(42), failing: int64(31)},
+		{name: "mysql tinyint", engine: storepb.Engine_MYSQL, columnType: "tinyint", expression: integerExpression, passing: int64(42), failing: int64(31)},
+		{name: "mysql smallint", engine: storepb.Engine_MYSQL, columnType: "smallint", expression: integerExpression, passing: int64(42), failing: int64(31)},
+		{name: "mysql mediumint", engine: storepb.Engine_MYSQL, columnType: "mediumint", expression: integerExpression, passing: int64(42), failing: int64(31)},
+		{name: "mysql bigint", engine: storepb.Engine_MYSQL, columnType: "bigint", expression: integerExpression, passing: int64(42), failing: int64(31)},
+		{name: "mysql bigint unsigned", engine: storepb.Engine_MYSQL, columnType: "bigint unsigned", expression: integerExpression, passing: int64(42), failing: int64(31)},
+		{name: "mysql int display width", engine: storepb.Engine_MYSQL, columnType: "int(11)", expression: integerExpression, passing: int64(42), failing: int64(31)},
+		{name: "hive int", engine: storepb.Engine_HIVE, columnType: "int", expression: integerExpression, passing: int64(42), failing: int64(31)},
+		{name: "hive bigint", engine: storepb.Engine_HIVE, columnType: "bigint", expression: integerExpression, passing: int64(42), failing: int64(31)},
+		// PostgreSQL serials.
+		{name: "postgres serial", engine: storepb.Engine_POSTGRES, columnType: "serial", expression: integerExpression, passing: int64(42), failing: int64(31)},
+		{name: "postgres smallserial", engine: storepb.Engine_POSTGRES, columnType: "smallserial", expression: integerExpression, passing: int64(42), failing: int64(31)},
+		{name: "postgres bigserial", engine: storepb.Engine_POSTGRES, columnType: "bigserial", expression: integerExpression, passing: int64(42), failing: int64(31)},
+		// MySQL YEAR arrives as text or int64, never as a date.
+		{name: "mysql year as text", engine: storepb.Engine_MYSQL, columnType: "year", expression: "age > 2020", passing: "2021", failing: "2020"},
+		{name: "mysql year display width", engine: storepb.Engine_MYSQL, columnType: "year(4)", expression: "age > 2020", passing: "2021", failing: "2020"},
+		// StarRocks and Doris LARGEINT is a signed 128-bit integer.
+		{name: "starrocks largeint", engine: storepb.Engine_STARROCKS, columnType: "largeint", expression: integerExpression, passing: "42", failing: "31"},
+		{name: "doris largeint", engine: storepb.Engine_DORIS, columnType: "largeint", expression: integerExpression, passing: "42", failing: "31"},
+		// ClickHouse spells every integer width explicitly.
+		{name: "clickhouse Int8", engine: storepb.Engine_CLICKHOUSE, columnType: "Int8", expression: integerExpression, passing: "42", failing: "31"},
+		{name: "clickhouse Int16", engine: storepb.Engine_CLICKHOUSE, columnType: "Int16", expression: integerExpression, passing: "42", failing: "31"},
+		{name: "clickhouse Int32", engine: storepb.Engine_CLICKHOUSE, columnType: "Int32", expression: integerExpression, passing: "42", failing: "31"},
+		{name: "clickhouse Int64", engine: storepb.Engine_CLICKHOUSE, columnType: "Int64", expression: integerExpression, passing: "42", failing: "31"},
+		{name: "clickhouse Int128", engine: storepb.Engine_CLICKHOUSE, columnType: "Int128", expression: integerExpression, passing: "42", failing: "31"},
+		{name: "clickhouse Int256", engine: storepb.Engine_CLICKHOUSE, columnType: "Int256", expression: integerExpression, passing: "42", failing: "31"},
+		{name: "clickhouse UInt8", engine: storepb.Engine_CLICKHOUSE, columnType: "UInt8", expression: integerExpression, passing: "42", failing: "31"},
+		{name: "clickhouse UInt16", engine: storepb.Engine_CLICKHOUSE, columnType: "UInt16", expression: integerExpression, passing: "42", failing: "31"},
+		{name: "clickhouse UInt32", engine: storepb.Engine_CLICKHOUSE, columnType: "UInt32", expression: integerExpression, passing: "42", failing: "31"},
+		{name: "clickhouse UInt64", engine: storepb.Engine_CLICKHOUSE, columnType: "UInt64", expression: integerExpression, passing: "42", failing: "31"},
+		{name: "clickhouse UInt128", engine: storepb.Engine_CLICKHOUSE, columnType: "UInt128", expression: integerExpression, passing: "42", failing: "31"},
+		{name: "clickhouse UInt256", engine: storepb.Engine_CLICKHOUSE, columnType: "UInt256", expression: integerExpression, passing: "42", failing: "31"},
+		// A 64-bit value above 32 bits must not be truncated or bound as a double.
+		{name: "clickhouse UInt64 above 32 bits", engine: storepb.Engine_CLICKHOUSE, columnType: "UInt64", expression: "age > 4000000000 && age % 2 == 1", passing: "4294967297", failing: "4294967296"},
+		// The wrappers that carry a ClickHouse integer must reach the same base name.
+		{name: "clickhouse Nullable(UInt64)", engine: storepb.Engine_CLICKHOUSE, columnType: "Nullable(UInt64)", expression: integerExpression, passing: "42", failing: "31"},
+		{name: "clickhouse Nullable(Int32)", engine: storepb.Engine_CLICKHOUSE, columnType: "Nullable(Int32)", expression: integerExpression, passing: "42", failing: "31"},
+		{name: "clickhouse SimpleAggregateFunction(sum, UInt64)", engine: storepb.Engine_CLICKHOUSE, columnType: "SimpleAggregateFunction(sum, UInt64)", expression: integerExpression, passing: "42", failing: "31"},
+		{name: "clickhouse SimpleAggregateFunction(sum, Nullable(UInt64))", engine: storepb.Engine_CLICKHOUSE, columnType: "SimpleAggregateFunction(sum, Nullable(UInt64))", expression: integerExpression, passing: "42", failing: "31"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			column := ColumnInfo{Name: "age", Type: test.columnType, Kind: classifyColumnTypeForEngine(test.engine, test.columnType)}
+			require.Equal(t, ColumnKindNumeric, column.Kind, "%s %s must classify as numeric", test.engine, test.columnType)
+			program, err := CompileCEL([]ColumnInfo{column}, test.expression)
+			require.NoError(t, err)
+			violations, evaluated, err := EvalCELRows(program, []ColumnInfo{column}, [][]any{{test.passing}, {test.failing}})
+			require.NoError(t, err)
+			require.Equal(t, int64(2), evaluated)
+			require.Equal(t, int64(1), violations)
+		})
+	}
+}
+
+// A wide whole-number column binds as CEL int, so the int64 bounds convert
+// exactly and a value outside them is BAD_DATA rather than a wrapped or rounded
+// value. The string rows are how db.ScanRows delivers a wider integer.
+func TestCELIntegerRange(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		columnType string
+		expression string
+		value      any
+		wantErr    bool
+	}{
+		{name: "max int64 as text", columnType: "UInt64", expression: "value % 2 == 1", value: "9223372036854775807"},
+		{name: "max int64 as int64", columnType: "Int64", expression: "value % 2 == 1", value: int64(math.MaxInt64)},
+		{name: "max int64 as uint64", columnType: "UInt64", expression: "value % 2 == 1", value: uint64(math.MaxInt64)},
+		{name: "min int64 as text", columnType: "Int128", expression: "value % 2 == 0", value: "-9223372036854775808"},
+		{name: "min int64 as int64", columnType: "Int64", expression: "value % 2 == 0", value: int64(math.MinInt64)},
+		{name: "min int64 as float64", columnType: "Int128", expression: "value % 2 == 0", value: float64(math.MinInt64)},
+		{name: "uint64 above max int64 as text", columnType: "UInt64", expression: "value > 0", value: "18446744073709551615", wantErr: true},
+		{name: "uint64 above max int64 as uint64", columnType: "UInt64", expression: "value > 0", value: uint64(math.MaxUint64), wantErr: true},
+		{name: "int128 above max int64", columnType: "Int128", expression: "value > 0", value: "170141183460469231731687303715884105727", wantErr: true},
+		{name: "int128 below min int64", columnType: "Int128", expression: "value < 0", value: "-170141183460469231731687303715884105728", wantErr: true},
+		{name: "uint128 above max int64", columnType: "UInt128", expression: "value > 0", value: "340282366920938463463374607431768211455", wantErr: true},
+		{name: "int256 above max int64", columnType: "Int256", expression: "value > 0", value: "57896044618658097711785492504343953926634992332820282019728792003956564819967", wantErr: true},
+		{name: "uint256 above max int64", columnType: "UInt256", expression: "value > 0", value: "115792089237316195423570985008687907853269984665640564039457584007913129639935", wantErr: true},
+		{name: "largeint above max int64", columnType: "largeint", expression: "value > 0", value: "170141183460469231731687303715884105727", wantErr: true},
+		{name: "float at 2^63", columnType: "Int128", expression: "value > 0", value: 1e19, wantErr: true},
+		{name: "float below -2^63", columnType: "Int128", expression: "value < 0", value: -1e19, wantErr: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			columns := []ColumnInfo{{Name: "value", Type: test.columnType, Kind: ColumnKindNumeric}}
+			program, err := CompileCEL(columns, test.expression)
+			require.NoError(t, err)
+			violations, evaluated, err := EvalCELRows(program, columns, [][]any{{test.value}})
+			if test.wantErr {
+				require.Error(t, err)
+				require.ErrorIs(t, err, errBadData)
+				require.Contains(t, err.Error(), "outside CEL's signed 64-bit integer range")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, int64(1), evaluated)
+			require.Zero(t, violations)
+		})
+	}
+}
+
+// Decimal and floating-point columns bind as CEL double, so an integer literal
+// still has no matching overload: these columns keep requiring a decimal literal.
+func TestCompileCELDoubleColumnsNeedDecimalLiterals(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		engine     storepb.Engine
+		columnType string
+	}{
+		{engine: storepb.Engine_MYSQL, columnType: "decimal(10,2)"},
+		{engine: storepb.Engine_MYSQL, columnType: "double"},
+		{engine: storepb.Engine_CLICKHOUSE, columnType: "Decimal(10, 2)"},
+		{engine: storepb.Engine_CLICKHOUSE, columnType: "Float64"},
+	}
+	for _, test := range tests {
+		t.Run(test.columnType, func(t *testing.T) {
+			t.Parallel()
+			column := ColumnInfo{Name: "amount", Type: test.columnType, Kind: classifyColumnTypeForEngine(test.engine, test.columnType)}
+			require.Equal(t, ColumnKindNumeric, column.Kind)
+			_, err := CompileCEL([]ColumnInfo{column}, "amount > 30")
+			require.Error(t, err)
+			require.Equal(t, common.Invalid, common.ErrorCode(err))
+			program, err := CompileCEL([]ColumnInfo{column}, "amount > 30.0")
 			require.NoError(t, err)
 			require.NotNil(t, program)
 		})
@@ -424,6 +587,8 @@ func TestCELSupport(t *testing.T) {
 		storepb.Engine_POSTGRES,
 		storepb.Engine_MSSQL,
 		storepb.Engine_STARROCKS,
+		storepb.Engine_CLICKHOUSE,
+		storepb.Engine_HIVE,
 	} {
 		ok, reason := Supported(engine, storepb.QualityRuleType_QUALITY_RULE_TYPE_CEL_EXPRESSION)
 		require.True(t, ok, "%s: %s", engine, reason)
@@ -694,6 +859,44 @@ func TestValidateCELExpressionRejectsMoneyColumns(t *testing.T) {
 	require.Error(t, err)
 	require.Equal(t, common.Invalid, common.ErrorCode(err))
 	require.Contains(t, err.Error(), "money")
+}
+
+// The save path accepts the engine integer spellings the classifier already
+// marks numeric — ClickHouse's wrapped integers, MySQL YEAR and StarRocks
+// LARGEINT — which the CEL binding used to treat as double.
+func TestCELValidateAcceptsEngineIntegerSpellings(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		engine     storepb.Engine
+		columnType string
+		expression string
+	}{
+		{name: "clickhouse nullable uint64", engine: storepb.Engine_CLICKHOUSE, columnType: "Nullable(UInt64)", expression: "age > 30 && age % 2 == 0"},
+		{name: "clickhouse int128", engine: storepb.Engine_CLICKHOUSE, columnType: "Int128", expression: "age > 30"},
+		{name: "mysql year", engine: storepb.Engine_MYSQL, columnType: "year", expression: "age > 2020"},
+		{name: "starrocks largeint", engine: storepb.Engine_STARROCKS, columnType: "largeint", expression: "age > 30"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			target := ResolvedTarget{
+				Target:             Target{GUID: "inst1;app;orders", MetaType: storepb.MetaType_TABLE},
+				Engine:             test.engine,
+				InstanceResourceID: "inst1",
+				Database:           "app",
+				Table:              "orders",
+				Columns: []ColumnInfo{{
+					Name: "age",
+					Type: test.columnType,
+					Kind: classifyColumnTypeForEngine(test.engine, test.columnType),
+				}},
+			}
+			config := celRuleConfig(test.expression, []string{"age"}, 100)
+			require.NoError(t, ValidateConfig(target, storepb.QualityRuleType_QUALITY_RULE_TYPE_CEL_EXPRESSION, config))
+		})
+	}
 }
 
 // A stored money rule still evaluates: the sample value arrives as the decorated

@@ -1,6 +1,7 @@
 package dataquality
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"regexp"
@@ -33,14 +34,41 @@ const (
 	// maxCELSampleRows bounds one sample query and therefore the memory one
 	// execution can spend on rows.
 	maxCELSampleRows = 100000
+	// celInt64Limit is the exclusive upper bound a float64 must stay below to
+	// convert to int64: a float64 represents 2^63 exactly but cannot represent
+	// MaxInt64, so the safe interval is [-2^63, 2^63); Go's conversion outside it
+	// is implementation-defined rather than an error.
+	celInt64Limit = 1 << 63
 )
 
 // celIntegerTypes are the engine type names whose values are whole numbers.
-// ClassifyColumnType already reduced the spelling to its base name.
+// ClassifyColumnType already reduced the spelling to its kind, and celBaseTypeName
+// unwraps ClickHouse's Nullable/LowCardinality/SimpleAggregateFunction constructors
+// before looking the name up here.
+//
+// Every whole-number type binds as CEL int (signed 64-bit), so integer literals,
+// comparisons and `%` work on each engine's spelling. The types that can hold a
+// value wider than int64 — ClickHouse UInt64, Int128/Int256 and UInt128/UInt256,
+// and StarRocks/Doris LARGEINT — bind the same way; celIntValue accepts a value
+// that fits int64 and reports BAD_DATA for one that does not, so a rule never
+// silently compares a rounded value. Decimal and floating-point types stay CEL
+// double (see celColumnType).
 var celIntegerTypes = map[string]bool{
+	// MySQL-family, PostgreSQL, SQL Server and Hive integer spellings, including
+	// PostgreSQL serials.
 	"int": true, "integer": true, "tinyint": true, "smallint": true,
 	"mediumint": true, "bigint": true, "serial": true, "smallserial": true,
 	"bigserial": true,
+	// MySQL YEAR is compared as its four-digit year.
+	"year": true,
+	// StarRocks and Doris LARGEINT is a signed 128-bit integer.
+	"largeint": true,
+	// ClickHouse spells every integer width explicitly; 128- and 256-bit values
+	// follow the int64 overflow policy above.
+	"int8": true, "int16": true, "int32": true, "int64": true,
+	"int128": true, "int256": true,
+	"uint8": true, "uint16": true, "uint32": true, "uint64": true,
+	"uint128": true, "uint256": true,
 }
 
 // celIdentifierPattern is the CEL variable grammar. A column whose name is not an
@@ -218,22 +246,39 @@ func newCELEnv(columns []ColumnInfo) (*cel.Env, error) {
 
 // celBaseTypeName strips the precision and modifier suffixes from an engine type
 // name, so "bigint unsigned" and "decimal(10,2)" are recognized the way
-// ClassifyColumnType classifies them.
+// ClassifyColumnType classifies them. ClickHouse puts nullability and aggregate
+// wrappers in the type itself ("Nullable(UInt64)",
+// "SimpleAggregateFunction(sum, UInt64)"); unwrapping them first is what lets the
+// base name reach the integer table instead of stopping at "nullable".
 func celBaseTypeName(columnType string) string {
-	name := strings.ToLower(strings.TrimSpace(columnType))
-	if index := strings.IndexAny(name, "( "); index >= 0 {
-		name = name[:index]
-	}
-	return name
+	return columnTypeBaseName(clickhouseUnwrapType(columnType))
+}
+
+// celColumnIsInteger reports whether a numeric column's engine spelling is a
+// whole-number type. Both the compile-time binding and the runtime conversion
+// read this, so a column can never be bound as int and converted as double.
+func celColumnIsInteger(column ColumnInfo) bool {
+	return celIntegerTypes[celBaseTypeName(column.Type)]
 }
 
 // celColumnType maps one column kind onto the CEL type its values are bound as.
 // A kind this build cannot classify is refused: the expression would otherwise
 // compare a value the CEL adapter cannot represent.
+//
+// Numeric columns whose engine spelling is a whole-number type (celIntegerTypes)
+// bind as CEL int, including ClickHouse's 64/128/256-bit integers and
+// StarRocks/Doris LARGEINT: celIntValue converts a value that fits int64 and
+// reports BAD_DATA for one that does not, so no value is silently rounded.
+// DECIMAL/NUMERIC/DECIMALV2/DECIMALV3/DECIMAL32-256 and
+// FLOAT/DOUBLE/REAL/BFloat16 bind as CEL double, keeping the existing behavior
+// for fractional columns. A double's 53-bit mantissa cannot represent every
+// decimal digit of a wide DECIMAL; a range or aggregate rule is evaluated by the
+// engine exactly, and money is refused at validation because it renders as
+// decorated currency text.
 func celColumnType(column ColumnInfo) (*cel.Type, error) {
 	switch column.Kind {
 	case ColumnKindNumeric:
-		if celIntegerTypes[celBaseTypeName(column.Type)] {
+		if celColumnIsInteger(column) {
 			return cel.IntType, nil
 		}
 		return cel.DoubleType, nil
@@ -383,7 +428,7 @@ func celRowValue(column ColumnInfo, value any) (any, error) {
 	}
 	switch column.Kind {
 	case ColumnKindNumeric:
-		if celIntegerTypes[celBaseTypeName(column.Type)] {
+		if celColumnIsInteger(column) {
 			return celIntValue(column, value)
 		}
 		return celDoubleValue(column, value)
@@ -401,18 +446,37 @@ func celRowValue(column ColumnInfo, value any) (any, error) {
 }
 
 // celIntValue converts one sample value to the int64 a CEL int variable holds.
+// Strings are accepted because a wider integer reaches the sample as text: the
+// MySQL-wire drivers return []byte for nearly every column, db.ScanRows leaves a
+// value its int64 parse refused as a string, and ClickHouse's wider integers
+// arrive that way. A fractional value or a value outside int64 — a UInt64 above
+// MaxInt64, or an Int128/Int256/UInt128/UInt256/LARGEINT outside the range — is
+// BAD_DATA: rounding it to a double or letting Go's float-to-int conversion
+// overflow would silently judge a value the row does not hold.
 func celIntValue(column ColumnInfo, value any) (any, error) {
 	switch typed := value.(type) {
 	case int64:
 		return typed, nil
+	case uint64:
+		if typed > math.MaxInt64 {
+			return nil, celIntRangeError(column, typed)
+		}
+		return int64(typed), nil
 	case float64:
 		if typed != math.Trunc(typed) {
 			return nil, badData("column %q is not an integer (%v)", column.Name, typed)
 		}
+		if typed < -celInt64Limit || typed >= celInt64Limit {
+			return nil, celIntRangeError(column, typed)
+		}
 		return int64(typed), nil
 	case string:
-		parsed, err := strconv.ParseInt(strings.TrimSpace(typed), 10, 64)
+		trimmed := strings.TrimSpace(typed)
+		parsed, err := strconv.ParseInt(trimmed, 10, 64)
 		if err != nil {
+			if errors.Is(err, strconv.ErrRange) {
+				return nil, celIntRangeError(column, trimmed)
+			}
 			return nil, badData("column %q is not an integer (%q)", column.Name, typed)
 		}
 		return parsed, nil
@@ -421,6 +485,13 @@ func celIntValue(column ColumnInfo, value any) (any, error) {
 	default:
 		return nil, badData("column %q has an unexpected %T value", column.Name, value)
 	}
+}
+
+// celIntRangeError reports a whole-number value outside the signed 64-bit range a
+// CEL int can hold, naming the column and value so an operator can tell a column
+// that is wider than CEL int from corrupt data.
+func celIntRangeError(column ColumnInfo, value any) error {
+	return badData("column %q value %v is outside CEL's signed 64-bit integer range", column.Name, value)
 }
 
 // celDoubleValue converts one sample value to the float64 a CEL double variable
