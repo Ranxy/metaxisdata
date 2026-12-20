@@ -67,11 +67,12 @@ the view DDL, and the three column-lineage edges. SQL Server, MariaDB, TiDB, Sta
 and nullability, manual-SQL analysis, data-quality execution, and a save-time rejection (MSSQL's REGEX, the MySQL-wire
 engines' percentage sampling). SQL Server also covers a reported PIVOT gap that keeps its edges, and the
 drop-view/drop-database boundaries. StarRocks and Doris add an async materialized view, its captured `DISTRIBUTED BY` /
-`PARTITION BY` object DDL, and the no-schema object address. ClickHouse adds column types and nullability, data-quality
-execution, the percentage-sampling refusal, a materialized view with an explicit `TO` target, and the server's own
-`ENGINE = MergeTree ... ORDER BY` object DDL. Hive has its own scenario with a HiveQL fixture — partitioned external tables,
-a view and data-quality tables — and asserts the metadata and lineage contract plus a Hive-specific data-quality matrix
-(map-column grouping, cross-database reconciliation and the engine's save-time refusals). ClickHouse's scenario asserts the
+`PARTITION BY` object DDL, primary-key metadata, and the no-schema object address. ClickHouse adds column types and nullability,
+data-quality execution across all rule types, the percentage-sampling refusal, a materialized view with an explicit `TO`
+target, and the server's own `ENGINE = MergeTree ... ORDER BY` object DDL. Hive has its own scenario with a HiveQL fixture —
+partitioned external tables, a view and data-quality tables — and asserts the metadata and lineage contract plus a
+Hive-specific data-quality matrix covering all rule types (map-column grouping, cross-database reconciliation and the engine's
+save-time refusals). ClickHouse's scenario asserts the
 view's three column edges, the same contract every other engine meets, because the analyzer has a ClickHouse dialect; what it
 does not carry is a manual-SQL subtest of its own, a path the analyzer's unit corpus covers. The next engine adds a fixture and a
 matrix row, not a second harness.

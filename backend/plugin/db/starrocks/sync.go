@@ -20,6 +20,16 @@ import (
 
 const autoIncrementSymbol = "AUTO_INCREMENT"
 
+// Neither engine names its key constraint or exposes a secondary-index catalog
+// here, so the key model is recorded as one primary index named like MySQL's
+// primary key, with the type naming the key model rather than a physical index
+// method. StarRocks PRIMARY KEY tables and UNIQUE KEY tables report PRI/UNI
+// columns, as do Doris UNIQUE KEY tables; all three enforce row uniqueness.
+const (
+	primaryKeyIndexName = "PRIMARY"
+	primaryKeyIndexType = "KEY"
+)
+
 // systemDatabaseExclusion returns the quoted, comma-joined system databases to
 // exclude from instance discovery, per the driver's engine. StarRocks adds its
 // read-only `sys` metadatabase; Doris adds `__internal_schema`, where the
@@ -208,13 +218,16 @@ func (d *Driver) SyncDBSchema(ctx context.Context) (metadata *storepb.DatabaseSc
 		Name: "",
 	}
 
-	// There is not yet a way to list indexes from information_schema.
-	// Query column info.
+	// Neither engine exposes a secondary-index catalog, but the table's key model
+	// is visible as COLUMN_KEY on its columns: PRI and UNI mark the unique key,
+	// while DUP and AGG mark non-unique keys. Query column info.
 	columnMap := make(map[db.TableKey][]*storepb.ColumnMetadata)
+	keyColumnMap := make(map[db.TableKey][]string)
 	columnQuery := `
 		SELECT
 			TABLE_NAME,
 			IFNULL(COLUMN_NAME, ''),
+			IFNULL(COLUMN_KEY, ''),
 			ORDINAL_POSITION,
 			COLUMN_DEFAULT,
 			IS_NULLABLE,
@@ -233,13 +246,14 @@ func (d *Driver) SyncDBSchema(ctx context.Context) (metadata *storepb.DatabaseSc
 	defer columnRows.Close()
 	for columnRows.Next() {
 		var (
-			tableName, name, nullable, columnType, characterSet, collation, comment, extra string
-			position                                                                       int32
-			defaultStr                                                                     sql.NullString
+			tableName, name, columnKey, nullable, columnType, characterSet, collation, comment, extra string
+			position                                                                                  int32
+			defaultStr                                                                                sql.NullString
 		)
 		if err := columnRows.Scan(
 			&tableName,
 			&name,
+			&columnKey,
 			&position,
 			&defaultStr,
 			&nullable,
@@ -257,6 +271,7 @@ func (d *Driver) SyncDBSchema(ctx context.Context) (metadata *storepb.DatabaseSc
 		}
 		key := db.TableKey{Schema: "", Table: sanitizeCatalogString(tableName)}
 		columnMap[key] = append(columnMap[key], column)
+		recordPrimaryKeyColumn(keyColumnMap, key, column.Name, columnKey)
 	}
 	if err := columnRows.Err(); err != nil {
 		return nil, util.FormatErrorWithQuery(err, columnQuery)
@@ -371,7 +386,9 @@ func (d *Driver) SyncDBSchema(ctx context.Context) (metadata *storepb.DatabaseSc
 				CreateOptions: createOptions,
 				Comment:       comment,
 			}
-			// TODO: add index information whenever it is available.
+			if index := newPrimaryKeyIndex(keyColumnMap[key]); index != nil {
+				tableMetadata.Indexes = append(tableMetadata.Indexes, index)
+			}
 			schemaMetadata.Tables = append(schemaMetadata.Tables, tableMetadata)
 		case viewTableType:
 			if view, ok := viewMap[key]; ok {
@@ -426,6 +443,47 @@ func sanitizeCatalogString(s string) string {
 		return s
 	}
 	return strings.ReplaceAll(s, "\x00", "")
+}
+
+// isUniqueKeyColumn reports whether an information_schema.columns.COLUMN_KEY
+// value marks a column that enforces row uniqueness. StarRocks reports PRI for
+// PRIMARY KEY tables and UNI for UNIQUE KEY tables; Doris reports UNI for UNIQUE
+// KEY tables. DUPLICATE and AGGREGATE tables report DUP and AGG, which impose no
+// uniqueness and must not become a primary key.
+func isUniqueKeyColumn(columnKey string) bool {
+	switch strings.ToUpper(strings.TrimSpace(columnKey)) {
+	case "PRI", "UNI":
+		return true
+	default:
+		return false
+	}
+}
+
+// recordPrimaryKeyColumn adds a unique key column to the table's key columns.
+// information_schema.columns is read in ORDINAL_POSITION order and both engines
+// require key columns to be the leading columns in the key's declared order, so
+// appending in scan order preserves it.
+func recordPrimaryKeyColumn(keyColumns map[db.TableKey][]string, key db.TableKey, columnName, columnKey string) {
+	if !isUniqueKeyColumn(columnKey) {
+		return
+	}
+	keyColumns[key] = append(keyColumns[key], columnName)
+}
+
+// newPrimaryKeyIndex builds the table's primary index from its key columns in
+// key order. A table whose key columns are empty gets no index rather than an
+// empty one.
+func newPrimaryKeyIndex(keyColumns []string) *storepb.IndexMetadata {
+	if len(keyColumns) == 0 {
+		return nil
+	}
+	return &storepb.IndexMetadata{
+		Name:        primaryKeyIndexName,
+		Type:        primaryKeyIndexType,
+		Primary:     true,
+		Unique:      true,
+		Expressions: append([]string(nil), keyColumns...),
+	}
 }
 
 // newColumnMetadata builds one column from an information_schema.columns row. It

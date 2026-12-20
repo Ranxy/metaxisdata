@@ -101,6 +101,13 @@ nothing runs until a person creates the check (see [Profiles, labels and suggest
 
 Checks compile to each engine's own SQL; these differences matter when reading a failure or choosing a rule.
 
+- **MySQL family.** MariaDB stores `JSON` as `LONGTEXT`, so the syncer records `longtext` and its checks use text capabilities;
+MySQL's native `json` supports grouping, ordering, regex, length and MIN/MAX but rejects scalar value predicates. MySQL spatial
+types (`geometry`, `point`, …) group and count only; value comparisons, regex, length, extrema and ordering are refused.
+- **PostgreSQL.** Built-in and PostGIS spatial types expose no value comparison, grouping, distinct count or MIN/MAX. A
+schema-qualified user-defined type is treated as comparable and groupable without regex, length, distinct count or MIN/MAX; the
+stored type name cannot distinguish an enum or domain from a composite, and a composite cannot bind a scalar parameter, so a
+value predicate on one can fail when the check runs.
 - **Hive.** Hive metadata has no primary-key or foreign-key constraints, so failure samples carry no key columns and *Recommend checks*
 does not propose referential checks from a schema (an explicit referential check still needs a known parent table in the same database).
 A `STRING` column that holds dates is text: freshness requires a temporal column and range requires a numeric or temporal one. REGEX
@@ -342,10 +349,11 @@ An abandoned execution has no outcome. A check that cannot run is surfaced separ
 a **cannot run** count, and those checks are left out of *failing*, the recent pass rate and the quality score — a broken check must
 never look like bad data or hide behind a green score.
 
-Failed executions can be expanded for samples and the exact SQL. For a column check on a table with a primary key, each sample is a
-numbered failed row led by the key columns, so two failures on the same column do not look like one row repeated; a grouped check
-returns the grouping key instead. When a row-level check with a meaningful passing row ends `WARN` or `FAIL`, the execution also keeps a
-bounded sample of the **passed** rows so failures can be compared with the population; it costs one extra bounded read (in-process
+Failed executions can be expanded for samples and the exact SQL. For a column check or CEL expression on a table with a
+primary key, each sample is a numbered failed row led by the key columns, so two failures on the same column do not look like one
+row repeated; a grouped check returns the grouping key instead. When a row-level check with a meaningful passing row ends `WARN` or
+`FAIL`, the execution also keeps a bounded sample of the **passed** rows so failures can be compared with the population; it costs one
+extra bounded read (in-process
 sample checks reuse their rows), uses the same limit and redaction, and is absent for a `PASS`, for non-verdict outcomes, and for
 measurement, grouped, duplicate-key, segment-set and custom-SQL checks. A row whose comparison is unknown (a NULL in a range or length
 comparison) is in neither sample. The report includes failed rows only. The execution detail also shows the revision, rule engine version,

@@ -24,6 +24,9 @@ func TestStarRocksConformanceRealServerIntegration(t *testing.T) {
 	t.Run("column metadata keeps types and nullability", func(t *testing.T) {
 		assertStarRocksColumnMetadata(t, run)
 	})
+	t.Run("primary key index reaches the metadata", func(t *testing.T) {
+		assertPrimaryKeyIndexes(t, run)
+	})
 	t.Run("materialized view is registered with its columns", func(t *testing.T) {
 		assertStarRocksMaterializedView(t, run)
 	})
@@ -35,6 +38,9 @@ func TestStarRocksConformanceRealServerIntegration(t *testing.T) {
 	})
 	t.Run("data quality rules execute against the engine", func(t *testing.T) {
 		assertMySQLWireQuality(t, run)
+	})
+	t.Run("data quality failure sample leads with the primary key columns", func(t *testing.T) {
+		assertQualityFailureSampleLeadsWithKeyColumns(t, run)
 	})
 	t.Run("an unsupported sampling method is rejected at save time", func(t *testing.T) {
 		assertMySQLWireRejectsPercentSampling(t, run)
@@ -48,8 +54,10 @@ func setupStarRocksFixture(ctx context.Context, t *testing.T, source integration
 		starrocksUsersDDL,
 		starrocksOrdersDDL,
 		starrocksEventsDDL,
+		starrocksLogsDDL,
 		starrocksUsersSeed,
 		starrocksOrdersSeed,
+		starrocksEventsSeed,
 		starrocksViewDDL,
 		starrocksMaterializedViewDDL,
 	} {
@@ -82,6 +90,7 @@ func assertStarRocksMaterializedView(t *testing.T, run *engineRun) {
 
 	mv := run.env.GetMetadata(run.ctx, t, mvGUID, v1pb.MetaType_MATERIALIZED_VIEW).GetMaterializedViewMetadata()
 	require.Equal(t, []string{"user_id", "user_name", "order_amount"}, columnNames(mv.GetColumns()))
+	require.Empty(t, mv.GetIndexes(), "only base tables record the key-model primary index")
 
 	ddl := run.env.GetSchemaString(run.ctx, t, mvGUID, v1pb.MetaType_MATERIALIZED_VIEW)
 	require.Contains(t, ddl, "MATERIALIZED VIEW")
@@ -98,6 +107,78 @@ func assertStarRocksObjectDefinition(t *testing.T, run *engineRun) {
 	eventsGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_TABLE, "events")
 	eventsDDL := run.env.GetSchemaString(run.ctx, t, eventsGUID, v1pb.MetaType_TABLE)
 	require.Contains(t, eventsDDL, "PARTITION BY")
+}
+
+// assertPrimaryKeyIndexes checks the key-model index the shared StarRocks/Doris
+// fixture syncs. It lives here beside the StarRocks scenario and is shared with
+// the Doris one: both engines report key columns through COLUMN_KEY and record
+// them the same way.
+func assertPrimaryKeyIndexes(t *testing.T, run *engineRun) {
+	t.Helper()
+
+	users := run.env.GetMetadata(run.ctx, t, run.usersGUID, v1pb.MetaType_TABLE).GetTableMetadata()
+	assertPrimaryKeyIndex(t, users, "id")
+
+	eventsGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_TABLE, "events")
+	events := run.env.GetMetadata(run.ctx, t, eventsGUID, v1pb.MetaType_TABLE).GetTableMetadata()
+	assertPrimaryKeyIndex(t, events, "id", "event_date")
+
+	logsGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_TABLE, "logs")
+	logs := run.env.GetMetadata(run.ctx, t, logsGUID, v1pb.MetaType_TABLE).GetTableMetadata()
+	require.Equal(t, []string{"id", "message"}, columnNames(logs.GetColumns()))
+	require.Empty(t, logs.GetIndexes(), "a duplicate-key table enforces no uniqueness and must not record a primary key")
+}
+
+// assertPrimaryKeyIndex checks that a table records exactly one primary index,
+// marked primary and unique, whose expressions are the key columns in key order.
+func assertPrimaryKeyIndex(t *testing.T, table *v1pb.TableMetadata, keyColumns ...string) {
+	t.Helper()
+
+	var primary []*v1pb.IndexMetadata
+	for _, index := range table.GetIndexes() {
+		if index.GetPrimary() {
+			primary = append(primary, index)
+		}
+	}
+	require.Len(t, primary, 1, "table %s must record exactly one primary index", table.GetName())
+	require.Equal(t, "PRIMARY", primary[0].GetName())
+	require.Equal(t, "KEY", primary[0].GetType())
+	require.True(t, primary[0].GetUnique())
+	require.Equal(t, keyColumns, primary[0].GetExpressions())
+}
+
+// assertQualityFailureSampleLeadsWithKeyColumns runs an accepted-values rule that
+// fails on the shared events table and checks the failed-row sample selects the
+// table's primary-key columns. The key is the composite (id, event_date), so the
+// sample must lead with both key columns in key order and then the checked
+// column, which already is the second key column.
+func assertQualityFailureSampleLeadsWithKeyColumns(t *testing.T, run *engineRun) {
+	t.Helper()
+
+	eventsGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_TABLE, "events")
+	accepted := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_ACCEPTED_VALUES,
+		v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		eventsGUID, qualityAcceptedValuesConfig("event_date", "2026-06-01"))
+
+	executions := run.runQualityRules(t, accepted)
+	require.Len(t, executions, 1)
+	execution := run.waitForQualityExecution(t, executions[0].GetName())
+	require.Equal(t, v1pb.QualityStatus_QUALITY_STATUS_FAIL, execution.GetOutcome())
+	require.Equal(t, int64(1), execution.GetFailedRows())
+	require.Equal(t, int64(2), execution.GetTotalRows())
+
+	samples := execution.GetSamples()
+	require.Len(t, samples, 1)
+	cells := samples[0].GetColumns()
+	require.Len(t, cells, 2)
+	require.Equal(t, "id", cells[0].GetColumn())
+	require.Equal(t, "2", cells[0].GetValue())
+	require.Equal(t, "event_date", cells[1].GetColumn())
+	// Temporal sample values render as RFC3339; assert the date without pinning
+	// the engine's date/time spelling.
+	require.True(t, strings.HasPrefix(cells[1].GetValue(), "2026-06-02"), "event_date sample value %q", cells[1].GetValue())
 }
 
 const starrocksUsersDDL = `
@@ -130,11 +211,22 @@ PARTITION BY RANGE(event_date) (
 DISTRIBUTED BY HASH(id) BUCKETS 1
 PROPERTIES ('replication_num' = '1');`
 
+const starrocksLogsDDL = `
+CREATE TABLE logs (
+  id INT NOT NULL,
+  message VARCHAR(64) NULL
+) DUPLICATE KEY (id)
+DISTRIBUTED BY HASH(id) BUCKETS 1
+PROPERTIES ('replication_num' = '1');`
+
 const starrocksUsersSeed = `
 INSERT INTO users (id, name, age) VALUES (1, 'alice', 31), (2, 'bob', 25);`
 
 const starrocksOrdersSeed = `
 INSERT INTO orders (id, user_id, amount, note) VALUES (1, 1, 9.99, NULL), (2, 2, 19.99, 'second');`
+
+const starrocksEventsSeed = `
+INSERT INTO events (id, event_date) VALUES (1, '2026-06-01'), (2, '2026-06-02');`
 
 const starrocksViewDDL = `
 CREATE VIEW user_order_view AS

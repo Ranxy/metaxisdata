@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -57,6 +58,15 @@ func TestClickHouseConformanceRealServerIntegration(t *testing.T) {
 	t.Run("generated columns stay visible through sampled and referential rules", func(t *testing.T) {
 		assertClickHouseGeneratedColumns(t, run)
 	})
+	t.Run("every data quality rule type executes against the engine", func(t *testing.T) {
+		assertClickHouseRuleMatrix(t, run)
+	})
+	t.Run("Date and DateTime64(3) columns execute range rules", func(t *testing.T) {
+		assertClickHouseTemporalRules(t, run)
+	})
+	t.Run("a real ClickHouse server error is classified on the execution", func(t *testing.T) {
+		assertClickHouseQualityErrorClassification(t, run)
+	})
 	t.Run("an unsupported sampling method is rejected at save time", func(t *testing.T) {
 		assertClickHouseRejectsPercentSampling(t, run)
 	})
@@ -78,12 +88,26 @@ func setupClickHouseFixture(ctx context.Context, t *testing.T, source integratio
 		clickhouseDqEmptyDDL,
 		clickhouseDqGeneratedDDL,
 		clickhouseDqGeneratedParentDDL,
+		clickhouseDqMatrixDDL,
+		clickhouseDqMatrixParentDDL,
+		clickhouseDqMatrixCodesDDL,
+		clickhouseDqMatrixTotalsDDL,
+		clickhouseDqTemporalDDL,
+		clickhouseDqChangeDDL,
+		clickhouseDqSegmentsDDL,
 		clickhouseUsersSeed,
 		clickhouseOrdersSeed,
 		clickhouseDqParentSeed,
 		clickhouseDqChildSeed,
 		clickhouseDqGeneratedSeed,
 		clickhouseDqGeneratedParentSeed,
+		clickhouseDqMatrixSeed,
+		clickhouseDqMatrixParentSeed,
+		clickhouseDqMatrixCodesSeed,
+		clickhouseDqMatrixTotalsSeed,
+		clickhouseDqTemporalSeed,
+		clickhouseDqChangeSeed,
+		clickhouseDqSegmentsSeed,
 		clickhouseViewDDL,
 		clickhouseMaterializedViewDDL,
 	} {
@@ -300,19 +324,26 @@ func assertClickHousePercentile(t *testing.T, run *engineRun) {
 }
 
 // assertClickHouseRejectsInvalidTemporalLiterals proves the save path uses the
-// declared DateTime type: ClickHouse rejects a time zone suffix and a fraction on
-// DateTime, so neither can reach the rule store as a rule that only fails at run
-// time.
+// declared temporal type: ClickHouse rejects a time on Date, a time zone suffix
+// on DateTime and DateTime64(3), and a fraction on DateTime, so none of them can
+// reach the rule store as a rule that only fails at run time.
 func assertClickHouseRejectsInvalidTemporalLiterals(t *testing.T, run *engineRun) {
 	t.Helper()
 
+	temporalGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_TABLE, "dq_temporal")
+	require.Equal(t, run.fixture.guid("dq_temporal"), temporalGUID)
+
 	for _, test := range []struct {
 		name    string
+		guid    string
+		column  string
 		value   string
 		wantMsg string
 	}{
-		{name: "time zone suffix", value: "2026-01-01T00:00:00Z", wantMsg: "UTC offset"},
-		{name: "fraction on DateTime", value: "2026-01-01 00:00:00.123", wantMsg: "not a date or timestamp"},
+		{name: "time zone suffix", guid: run.ordersGUID, column: "created_at", value: "2026-01-01T00:00:00Z", wantMsg: "UTC offset"},
+		{name: "fraction on DateTime", guid: run.ordersGUID, column: "created_at", value: "2026-01-01 00:00:00.123", wantMsg: "not a date or timestamp"},
+		{name: "time on Date", guid: temporalGUID, column: "event_date", value: "2026-01-01 00:00:00", wantMsg: "not a date"},
+		{name: "time zone suffix on DateTime64", guid: temporalGUID, column: "event_at", value: "2026-01-01T00:00:00.000Z", wantMsg: "UTC offset"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := run.qualityClient().CreateQualityRule(run.ctx, engineAuthorizedRequest(run.env.AdminToken(), &v1pb.CreateQualityRuleRequest{
@@ -321,10 +352,10 @@ func assertClickHouseRejectsInvalidTemporalLiterals(t *testing.T, run *engineRun
 					Title:     "ClickHouse temporal literal " + test.name,
 					Dimension: v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
 					RuleType:  v1pb.QualityRuleType_QUALITY_RULE_TYPE_RANGE,
-					Target:    &v1pb.QualityTarget{MetaGuid: run.ordersGUID, MetaType: v1pb.MetaType_TABLE},
+					Target:    &v1pb.QualityTarget{MetaGuid: test.guid, MetaType: v1pb.MetaType_TABLE},
 					Config: &v1pb.QualityRuleConfig{
 						Config: &v1pb.QualityRuleConfig_Range{Range: &v1pb.RangeConfig{
-							Column: "created_at",
+							Column: test.column,
 							Min:    qualityPtr(test.value),
 						}},
 					},
@@ -466,6 +497,413 @@ func sampleColumnValues(samples []*v1pb.FailureSample, column string) []string {
 	return values
 }
 
+// assertClickHouseRuleMatrix runs one real execution of all 20 quality rule types
+// against ClickHouse. The fixture in clickhouseDqMatrixDDL holds five rows so each
+// rule has one unambiguous violation, and every assertion names the verdict, the
+// row counts and the compiled SQL shape the engine had to accept. The hive*
+// configuration builders in hive_test.go are shared by the engine scenarios in
+// this package.
+//
+//	row 1  gold/paid, sku abc-1, valid ID card
+//	row 2  note NULL
+//	row 3  status void, sku 'x', gross < net, invalid ID card
+//	row 4  gold/paid, sku abc-1 (duplicate of row 1)
+//	row 5  amount 150, email without '@', user_id without a parent
+func assertClickHouseRuleMatrix(t *testing.T, run *engineRun) {
+	t.Helper()
+
+	database := run.fixture.database
+	matrixGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_TABLE, "dq_matrix")
+	require.Equal(t, run.fixture.guid("dq_matrix"), matrixGUID)
+	temporalGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_TABLE, "dq_temporal")
+	require.Equal(t, run.fixture.guid("dq_temporal"), temporalGUID)
+	segmentsGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_TABLE, "dq_segments")
+	require.Equal(t, run.fixture.guid("dq_segments"), segmentsGUID)
+	changeGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_TABLE, "dq_change")
+	require.Equal(t, run.fixture.guid("dq_change"), changeGUID)
+	totalsGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_TABLE, "dq_matrix_totals")
+	require.Equal(t, run.fixture.guid("dq_matrix_totals"), totalsGUID)
+
+	// Batch 1: row and value rules on dq_matrix. The duplicate sku and the duplicate
+	// (tier, status) pair are the same two rows; status 'void' fails all three
+	// accepted-values sources.
+	rowCount := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_ROW_COUNT,
+		v1pb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS, v1pb.QualitySeverity_QUALITY_SEVERITY_WARNING,
+		matrixGUID, qualityRowCountConfig(1))
+	nullPercent := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT,
+		v1pb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		matrixGUID, qualityNullPercentConfig("note"))
+	unique := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_UNIQUE,
+		v1pb.QualityDimension_QUALITY_DIMENSION_UNIQUENESS, v1pb.QualitySeverity_QUALITY_SEVERITY_WARNING,
+		matrixGUID, qualityUniqueConfig("sku"))
+	uniqueCombination := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_UNIQUE_COMBINATION,
+		v1pb.QualityDimension_QUALITY_DIMENSION_UNIQUENESS, v1pb.QualitySeverity_QUALITY_SEVERITY_WARNING,
+		matrixGUID, clickhouseUniqueCombinationConfig("tier", "status"))
+	acceptedList := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_ACCEPTED_VALUES,
+		v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		matrixGUID, qualityAcceptedValuesConfig("status", "paid", "open"))
+	acceptedField := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_ACCEPTED_VALUES,
+		v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		matrixGUID, hiveAcceptedValuesFieldConfig("status", "canonical_status"))
+	acceptedQuery := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_ACCEPTED_VALUES,
+		v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		matrixGUID, hiveAcceptedValuesQueryConfig("status", "SELECT code FROM "+database+".dq_matrix_codes", "code"))
+	rangeRule := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_RANGE,
+		v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		matrixGUID, hiveRangeConfig("amount", "0", "100"))
+	regexRule := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_REGEX,
+		v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY, v1pb.QualitySeverity_QUALITY_SEVERITY_WARNING,
+		matrixGUID, qualityRegexConfig("email", `^[a-z0-9.]+@[a-z0-9.]+$`))
+	stringLength := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_STRING_LENGTH,
+		v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		matrixGUID, hiveStringLengthConfig("sku", 3, 8))
+
+	first := runClickHouseQualityBatch(t, run, rowCount, nullPercent, unique, uniqueCombination,
+		acceptedList, acceptedField, acceptedQuery, rangeRule, regexRule, stringLength)
+
+	assertClickHouseOutcome(t, "row_count", first[rowCount.GetName()], v1pb.QualityStatus_QUALITY_STATUS_PASS, 0, 5)
+	require.InDelta(t, 5.0, first[rowCount.GetName()].GetObservedValue(), 0.001)
+	require.Contains(t, first[rowCount.GetName()].GetExecutedSql(), "SELECT COUNT(*) AS total_rows FROM `"+database+"`.`dq_matrix`")
+
+	nullExecution := first[nullPercent.GetName()]
+	assertClickHouseOutcome(t, "null_percent", nullExecution, v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 5)
+	require.Contains(t, nullExecution.GetExecutedSql(), "SUM(CASE WHEN `note` IS NULL THEN 1 ELSE 0 END) AS failed_rows")
+	require.Len(t, nullExecution.GetSamples(), 1)
+	require.Equal(t, []string{"id", "note"}, clickhouseSampleColumns(nullExecution.GetSamples()[0]))
+	require.Equal(t, []string{"2"}, sampleColumnValues(nullExecution.GetSamples(), "id"))
+	require.True(t, nullExecution.GetSamples()[0].GetColumns()[1].GetIsNull())
+
+	uniqueExecution := first[unique.GetName()]
+	assertClickHouseOutcome(t, "unique", uniqueExecution, v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 5)
+	require.Contains(t, uniqueExecution.GetExecutedSql(), "GROUP BY `sku`")
+	require.Contains(t, uniqueExecution.GetExecutedSql(), "cnt > 1 AND `__dq_keyed` = 1")
+	require.Equal(t, []string{"abc-1"}, sampleColumnValues(uniqueExecution.GetSamples(), "sku"))
+
+	combinationExecution := first[uniqueCombination.GetName()]
+	assertClickHouseOutcome(t, "unique_combination", combinationExecution, v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 5)
+	require.Contains(t, combinationExecution.GetExecutedSql(), "GROUP BY `tier`, `status`")
+	require.Equal(t, []string{"gold"}, sampleColumnValues(combinationExecution.GetSamples(), "tier"))
+
+	acceptedListExecution := first[acceptedList.GetName()]
+	assertClickHouseOutcome(t, "accepted_values list", acceptedListExecution, v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 5)
+	require.Contains(t, acceptedListExecution.GetExecutedSql(), "`status` IS NULL OR `status` NOT IN (?, ?)")
+	require.Equal(t, []string{"id", "status"}, clickhouseSampleColumns(acceptedListExecution.GetSamples()[0]))
+	require.Equal(t, []string{"void"}, sampleColumnValues(acceptedListExecution.GetSamples(), "status"))
+
+	acceptedFieldExecution := first[acceptedField.GetName()]
+	assertClickHouseOutcome(t, "accepted_values field", acceptedFieldExecution, v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 5)
+	require.Contains(t, acceptedFieldExecution.GetExecutedSql(),
+		"`status` IS NULL OR `status` NOT IN (SELECT `canonical_status` FROM `"+database+"`.`dq_matrix` WHERE `canonical_status` IS NOT NULL)")
+
+	acceptedQueryExecution := first[acceptedQuery.GetName()]
+	assertClickHouseOutcome(t, "accepted_values query", acceptedQueryExecution, v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 5)
+	require.Contains(t, acceptedQueryExecution.GetExecutedSql(),
+		"`status` IS NULL OR `status` NOT IN (SELECT dq_values.`code` FROM (SELECT code FROM "+database+".dq_matrix_codes\n) dq_values WHERE dq_values.`code` IS NOT NULL)")
+
+	rangeExecution := first[rangeRule.GetName()]
+	assertClickHouseOutcome(t, "range", rangeExecution, v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 5)
+	require.Contains(t, rangeExecution.GetExecutedSql(), "`amount` <= ? OR `amount` >= ?")
+	require.Equal(t, []string{"5"}, sampleColumnValues(rangeExecution.GetSamples(), "id"))
+
+	regexExecution := first[regexRule.GetName()]
+	assertClickHouseOutcome(t, "regex", regexExecution, v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 5)
+	require.Contains(t, regexExecution.GetExecutedSql(), "`email` IS NULL OR NOT match(`email`, ?)")
+	require.Equal(t, []string{"erin.example.com"}, sampleColumnValues(regexExecution.GetSamples(), "email"))
+
+	lengthExecution := first[stringLength.GetName()]
+	assertClickHouseOutcome(t, "string_length", lengthExecution, v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 5)
+	require.Contains(t, lengthExecution.GetExecutedSql(), "lengthUTF8(`sku`) < ? OR lengthUTF8(`sku`) > ?")
+	require.Equal(t, []string{"x"}, sampleColumnValues(lengthExecution.GetSamples(), "sku"))
+
+	// Batch 2: relation, freshness, custom SQL, aggregate and CEL rules. The
+	// referential rule reads a non-Nullable child key and a parent holding ids 1-4,
+	// so row 5 is the only orphan; row 3 has gross < net; seen_at is seeded with the
+	// server's now64(3) so freshness passes without a clock assumption.
+	referential := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_REFERENTIAL_INTEGRITY,
+		v1pb.QualityDimension_QUALITY_DIMENSION_CONSISTENCY, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		matrixGUID, hiveReferentialConfig("user_id", "dq_matrix_parent", "id"))
+	crossColumn := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_CROSS_COLUMN,
+		v1pb.QualityDimension_QUALITY_DIMENSION_CONSISTENCY, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		matrixGUID, hiveCrossColumnConfig("gross", "net", v1pb.QualityComparisonOperator_QUALITY_COMPARISON_OPERATOR_GTE))
+	freshness := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_FRESHNESS,
+		v1pb.QualityDimension_QUALITY_DIMENSION_TIMELINESS, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		temporalGUID, hiveFreshnessConfig("seen_at", 3600))
+	customSQL := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_CUSTOM_SQL,
+		v1pb.QualityDimension_QUALITY_DIMENSION_ACCURACY, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		matrixGUID, hiveCustomSQLConfig("SELECT * FROM "+database+".dq_matrix WHERE amount > 100 -- trailing comment"))
+	aggregateSum := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_AGGREGATE,
+		v1pb.QualityDimension_QUALITY_DIMENSION_ACCURACY, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		matrixGUID, hiveAggregateConfig(v1pb.QualityAggregateFunction_QUALITY_AGGREGATE_FUNCTION_SUM, nil))
+	cel := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_CEL_EXPRESSION,
+		v1pb.QualityDimension_QUALITY_DIMENSION_ACCURACY, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		matrixGUID, clickhouseCELConfig("amount >= 0.0 && amount <= 100.0", []string{"amount"}, 100))
+
+	second := runClickHouseQualityBatch(t, run, referential, crossColumn, freshness, customSQL, aggregateSum, cel)
+
+	referentialExecution := second[referential.GetName()]
+	assertClickHouseOutcome(t, "referential_integrity", referentialExecution, v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 5)
+	require.Contains(t, referentialExecution.GetExecutedSql(),
+		"NOT EXISTS (SELECT 1 FROM `"+database+"`.`dq_matrix_parent` p WHERE p.`id` = c.`user_id`)")
+	require.Contains(t, referentialExecution.GetExecutedSql(),
+		"SELECT `id`, `user_id`, `status`, `canonical_status`, `amount`, `gross`, `net`, `email`, `sku`, `note`, `id_card`, `tier` FROM `"+database+"`.`dq_matrix`")
+	require.Equal(t, []string{"5"}, sampleColumnValues(referentialExecution.GetSamples(), "user_id"))
+
+	crossColumnExecution := second[crossColumn.GetName()]
+	assertClickHouseOutcome(t, "cross_column", crossColumnExecution, v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 5)
+	require.Contains(t, crossColumnExecution.GetExecutedSql(), "NOT (`gross` >= `net`)")
+	require.Equal(t, []string{"3"}, sampleColumnValues(crossColumnExecution.GetSamples(), "id"))
+
+	freshnessExecution := second[freshness.GetName()]
+	assertClickHouseOutcome(t, "freshness", freshnessExecution, v1pb.QualityStatus_QUALITY_STATUS_PASS, 0, 3)
+	require.Equal(t, v1pb.QualityObservedKind_QUALITY_OBSERVED_KIND_SECONDS, freshnessExecution.GetObservedKind())
+	require.GreaterOrEqual(t, freshnessExecution.GetObservedValue(), 0.0)
+	require.Less(t, freshnessExecution.GetObservedValue(), 3600.0)
+	require.Contains(t, freshnessExecution.GetExecutedSql(), "maxOrNull(`seen_at`) AS max_ts")
+	require.Contains(t, freshnessExecution.GetExecutedSql(), "dateDiff('second', maxOrNull(`seen_at`), now()) AS lag_seconds")
+
+	customSQLExecution := second[customSQL.GetName()]
+	assertClickHouseOutcome(t, "custom_sql", customSQLExecution, v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 0)
+	require.Contains(t, customSQLExecution.GetExecutedSql(),
+		"SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM "+database+".dq_matrix WHERE amount > 100 -- trailing comment\n) dq")
+	require.Equal(t, []string{"5"}, sampleColumnValues(customSQLExecution.GetSamples(), "id"))
+
+	aggregateExecution := second[aggregateSum.GetName()]
+	assertClickHouseOutcome(t, "aggregate SUM", aggregateExecution, v1pb.QualityStatus_QUALITY_STATUS_PASS, 0, 5)
+	require.InDelta(t, 250.0, aggregateExecution.GetObservedValue(), 0.001)
+	require.Contains(t, aggregateExecution.GetExecutedSql(), "sumOrNull(`amount`) AS observed")
+
+	// The CEL sample selects the table's sorting-key locator `id` before the
+	// referenced column, so the failing row is identifiable.
+	celExecution := second[cel.GetName()]
+	assertClickHouseOutcome(t, "cel_expression", celExecution, v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 5)
+	require.Contains(t, celExecution.GetExecutedSql(), "SELECT `id`, `amount` FROM `"+database+"`.`dq_matrix` LIMIT 100")
+	celSamples := celExecution.GetSamples()
+	require.Len(t, celSamples, 1)
+	require.Equal(t, []string{"id", "amount"}, clickhouseSampleColumns(celSamples[0]))
+	require.Equal(t, []string{"5"}, sampleColumnValues(celSamples, "id"))
+	require.Equal(t, []string{"150"}, sampleColumnValues(celSamples, "amount"))
+	require.ElementsMatch(t, []string{"1", "2", "3", "4"}, sampleColumnValues(celExecution.GetPassingSamples(), "id"))
+
+	// Batch 3: metadata drift, grouped row counts, a same-database reconciliation
+	// and the standard-code validator. The drift rule reads the registry and runs
+	// no SQL, so its executed statement must stay empty.
+	schemaDriftPass := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_SCHEMA_DRIFT,
+		v1pb.QualityDimension_QUALITY_DIMENSION_CONSISTENCY, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		matrixGUID, hiveSchemaDriftConfig("UInt32"))
+	schemaDriftFail := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_SCHEMA_DRIFT,
+		v1pb.QualityDimension_QUALITY_DIMENSION_CONSISTENCY, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		matrixGUID, hiveSchemaDriftConfig("UInt64"))
+	groupCheck := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_GROUP_CHECK,
+		v1pb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		matrixGUID, clickhouseGroupCheckConfig([]string{"tier"}, 2))
+	crossTable := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_CROSS_TABLE,
+		v1pb.QualityDimension_QUALITY_DIMENSION_CONSISTENCY, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		matrixGUID, hiveCrossTableConfig(totalsGUID))
+	standardCode := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_STANDARD_CODE,
+		v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		matrixGUID, hiveStandardCodeConfig("id_card"))
+
+	third := runClickHouseQualityBatch(t, run, schemaDriftPass, schemaDriftFail, groupCheck, crossTable, standardCode)
+
+	schemaPassExecution := third[schemaDriftPass.GetName()]
+	assertClickHouseOutcome(t, "schema_drift matching", schemaPassExecution, v1pb.QualityStatus_QUALITY_STATUS_PASS, 0, 1)
+	require.Empty(t, schemaPassExecution.GetExecutedSql())
+
+	schemaFailExecution := third[schemaDriftFail.GetName()]
+	assertClickHouseOutcome(t, "schema_drift type change", schemaFailExecution, v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 1)
+	require.Empty(t, schemaFailExecution.GetExecutedSql())
+	require.Equal(t, []string{"type: UInt64 -> UInt32"}, sampleColumnValues(schemaFailExecution.GetSamples(), "id"))
+
+	groupExecution := third[groupCheck.GetName()]
+	assertClickHouseOutcome(t, "group_check", groupExecution, v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 3)
+	require.Contains(t, groupExecution.GetExecutedSql(), "SUM(CASE WHEN cnt < ? THEN 1 ELSE 0 END) AS failed_groups")
+	require.Contains(t, groupExecution.GetExecutedSql(), "GROUP BY `tier`")
+	require.Equal(t, []string{"tier", "group_rows"}, clickhouseSampleColumns(groupExecution.GetSamples()[0]))
+	require.Equal(t, []string{"bronze"}, sampleColumnValues(groupExecution.GetSamples(), "tier"))
+	require.Equal(t, []string{"1"}, sampleColumnValues(groupExecution.GetSamples(), "group_rows"))
+
+	crossTableExecution := third[crossTable.GetName()]
+	assertClickHouseOutcome(t, "cross_table", crossTableExecution, v1pb.QualityStatus_QUALITY_STATUS_PASS, 0, 0)
+	require.InDelta(t, 0.0, crossTableExecution.GetObservedValue(), 0.001)
+	require.Contains(t, crossTableExecution.GetExecutedSql(),
+		"SELECT (SELECT sumOrNull(`amount`) FROM `"+database+"`.`dq_matrix`) AS left_value, "+
+			"(SELECT sumOrNull(`amount`) FROM `"+database+"`.`dq_matrix_totals`) AS right_value")
+	require.Empty(t, crossTableExecution.GetReferenceExecutedSql(), "a same-database reference shares the target's connection")
+
+	standardCodeExecution := third[standardCode.GetName()]
+	assertClickHouseOutcome(t, "standard_code", standardCodeExecution, v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 5)
+	require.Contains(t, standardCodeExecution.GetExecutedSql(), "SELECT `id`, `id_card` FROM `"+database+"`.`dq_matrix` LIMIT 100")
+	standardSamples := standardCodeExecution.GetSamples()
+	require.Len(t, standardSamples, 1)
+	require.Equal(t, []string{"id", "id_card"}, clickhouseSampleColumns(standardSamples[0]))
+	require.Equal(t, []string{"3"}, sampleColumnValues(standardSamples, "id"))
+	require.Equal(t, []string{"*******"}, sampleColumnValues(standardSamples, "id_card"), "a resident ID card is redacted in the sample")
+
+	// row_count_change: the first run records the baseline, the second compares
+	// against it after one inserted row (a 50% increase over the 10% bound).
+	rowCountChange := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_ROW_COUNT_CHANGE,
+		v1pb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS, v1pb.QualitySeverity_QUALITY_SEVERITY_WARNING,
+		changeGUID, clickhouseRowCountChangeConfig(10, 10))
+	firstChange := runClickHouseQualityBatch(t, run, rowCountChange)
+	changeBaseline := firstChange[rowCountChange.GetName()]
+	assertClickHouseOutcome(t, "row_count_change baseline", changeBaseline, v1pb.QualityStatus_QUALITY_STATUS_PASS, 0, 2)
+	require.Nil(t, changeBaseline.BaselineValue, "the first run only records the baseline")
+	require.Contains(t, changeBaseline.GetExecutedSql(), "SELECT COUNT(*) AS total_rows FROM `"+database+"`.`dq_change`")
+
+	require.NoError(t, run.source.Exec(run.ctx, database, "INSERT INTO dq_change (id) VALUES (3)"))
+	secondChange := runClickHouseQualityBatch(t, run, rowCountChange)
+	changeJudged := secondChange[rowCountChange.GetName()]
+	assertClickHouseOutcome(t, "row_count_change judged", changeJudged, v1pb.QualityStatus_QUALITY_STATUS_FAIL, 0, 3)
+	require.NotNil(t, changeJudged.BaselineValue, "the judged run records the count it compared against")
+	require.Equal(t, 2.0, changeJudged.GetBaselineValue())
+	require.NotNil(t, changeJudged.GetBaselineTime())
+
+	// segment_check needs two runs: the first records the baseline, the second
+	// judges after one segment's rows are removed.
+	segmentRule := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_SEGMENT_CHECK,
+		v1pb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		segmentsGUID, hiveSegmentCheckConfig([]string{"region"}))
+	firstSegment := runClickHouseQualityBatch(t, run, segmentRule)
+	segmentBaseline := firstSegment[segmentRule.GetName()]
+	assertClickHouseOutcome(t, "segment_check baseline", segmentBaseline, v1pb.QualityStatus_QUALITY_STATUS_NOT_EVALUATED, 0, 0)
+	require.Contains(t, segmentBaseline.GetExecutedSql(),
+		"SELECT `region`, COUNT(*) AS segment_rows FROM `"+database+"`.`dq_segments` GROUP BY `region` ORDER BY segment_rows DESC, `region` LIMIT 501")
+	baselineEvidence := segmentBaseline.GetSegmentEvidence()
+	require.NotNil(t, baselineEvidence)
+	require.Len(t, baselineEvidence.GetObserved(), 3)
+	require.Zero(t, baselineEvidence.GetBaselineRuns())
+
+	require.NoError(t, run.source.Exec(run.ctx, database,
+		"ALTER TABLE dq_segments DELETE WHERE id = 3 SETTINGS mutations_sync = 1"))
+	secondSegment := runClickHouseQualityBatch(t, run, segmentRule)
+	segmentJudged := secondSegment[segmentRule.GetName()]
+	assertClickHouseOutcome(t, "segment_check judged", segmentJudged, v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 3)
+	require.Contains(t, segmentJudged.GetExecutedSql(), "GROUP BY `region`")
+	require.Contains(t, segmentJudged.GetExecutedSql(), "ORDER BY segment_rows DESC, `region`")
+	judgedEvidence := segmentJudged.GetSegmentEvidence()
+	require.NotNil(t, judgedEvidence)
+	require.Equal(t, int32(1), judgedEvidence.GetBaselineRuns())
+	require.Equal(t, int64(3), judgedEvidence.GetExpectedCount())
+	require.Len(t, judgedEvidence.GetDisappeared(), 1)
+	require.Equal(t, []string{"east"}, judgedEvidence.GetDisappeared()[0].GetValues())
+}
+
+// assertClickHouseTemporalRules runs range rules over the fixture's Date and
+// DateTime64(3) columns. The Date range excludes the third row; the DateTime64
+// range includes its exact upper bound, so the comparison keeps full precision.
+func assertClickHouseTemporalRules(t *testing.T, run *engineRun) {
+	t.Helper()
+
+	temporalGUID := waitForMetaGUID(run.ctx, t, run.fixture.guidPrefix(), storepb.MetaType_TABLE, "dq_temporal")
+	require.Equal(t, run.fixture.guid("dq_temporal"), temporalGUID)
+
+	dateRange := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_RANGE,
+		v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		temporalGUID, clickhouseInclusiveRangeConfig("event_date", "2026-01-01", "2026-01-02"))
+	dateTimeRange := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_RANGE,
+		v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		temporalGUID, clickhouseInclusiveRangeConfig("event_at", "2026-01-01 00:00:00.000", "2026-01-03 00:00:00.789"))
+
+	byRule := runClickHouseQualityBatch(t, run, dateRange, dateTimeRange)
+
+	dateExecution := byRule[dateRange.GetName()]
+	assertClickHouseOutcome(t, "range on Date", dateExecution, v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 3)
+	require.Contains(t, dateExecution.GetExecutedSql(), "`event_date` < ? OR `event_date` > ?")
+	require.Equal(t, []string{"id", "event_date"}, clickhouseSampleColumns(dateExecution.GetSamples()[0]))
+	require.Equal(t, []string{"3"}, sampleColumnValues(dateExecution.GetSamples(), "id"))
+
+	dateTimeExecution := byRule[dateTimeRange.GetName()]
+	assertClickHouseOutcome(t, "range on DateTime64(3)", dateTimeExecution, v1pb.QualityStatus_QUALITY_STATUS_PASS, 0, 3)
+	require.Contains(t, dateTimeExecution.GetExecutedSql(), "`event_at` < ? OR `event_at` > ?")
+}
+
+// assertClickHouseQualityErrorClassification proves a real server exception is
+// classified and stored on the execution. The statement is data-dependent so the
+// save-time probe's LIMIT 0 still passes; the execution reads users and the server
+// refuses 'alice' as UInt8 with Code 6 CANNOT_PARSE_TEXT, which maps to BAD_VALUE.
+func assertClickHouseQualityErrorClassification(t *testing.T, run *engineRun) {
+	t.Helper()
+
+	database := run.fixture.database
+	badValue := run.createQualityRule(t, v1pb.QualityRuleType_QUALITY_RULE_TYPE_CUSTOM_SQL,
+		v1pb.QualityDimension_QUALITY_DIMENSION_ACCURACY, v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		run.usersGUID, hiveCustomSQLConfig("SELECT id FROM `"+database+"`.`users` WHERE toUInt8(name) = 1"))
+
+	executions := run.runQualityRules(t, badValue)
+	require.Len(t, executions, 1)
+	execution := run.waitForQualityExecution(t, executions[0].GetName())
+	require.Equalf(t, v1pb.QualityStatus_QUALITY_STATUS_ERROR, execution.GetOutcome(),
+		"a server conversion error is an execution error (sql=%q error=%q)", execution.GetExecutedSql(), execution.GetErrorMessage())
+	require.Equal(t, "BAD_VALUE", execution.GetErrorCode())
+	require.Contains(t, execution.GetErrorMessage(), "the target database refused a value the rule bound")
+	require.Contains(t, strings.ToLower(execution.GetErrorMessage()), "code: 6")
+	require.Contains(t, execution.GetErrorMessage(), "UInt8")
+	require.Empty(t, execution.GetSamples())
+}
+
+// runClickHouseQualityBatch runs rules and waits for each execution, keyed by the
+// rule name the execution names.
+func runClickHouseQualityBatch(t *testing.T, run *engineRun, rules ...*v1pb.QualityRule) map[string]*v1pb.QualityExecution {
+	t.Helper()
+	executions := run.runQualityRules(t, rules...)
+	byRule := make(map[string]*v1pb.QualityExecution, len(executions))
+	for _, execution := range executions {
+		byRule[execution.GetRule()] = run.waitForQualityExecution(t, execution.GetName())
+	}
+	return byRule
+}
+
+func assertClickHouseOutcome(t *testing.T, label string, execution *v1pb.QualityExecution, wantOutcome v1pb.QualityStatus, wantFailed, wantTotal int64) {
+	t.Helper()
+	require.NotNilf(t, execution, "%s planned no execution", label)
+	require.Equalf(t, wantOutcome, execution.GetOutcome(),
+		"%s outcome (sql=%q error=%q)", label, execution.GetExecutedSql(), execution.GetErrorMessage())
+	require.Equalf(t, wantFailed, execution.GetFailedRows(), "%s failed rows", label)
+	require.Equalf(t, wantTotal, execution.GetTotalRows(), "%s total rows", label)
+}
+
+func clickhouseSampleColumns(sample *v1pb.FailureSample) []string {
+	names := make([]string, 0, len(sample.GetColumns()))
+	for _, cell := range sample.GetColumns() {
+		names = append(names, cell.GetColumn())
+	}
+	return names
+}
+
+func clickhouseUniqueCombinationConfig(columns ...string) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_UniqueCombination{
+		UniqueCombination: &v1pb.UniqueCombinationConfig{Columns: columns},
+	}}
+}
+
+func clickhouseInclusiveRangeConfig(column, minValue, maxValue string) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_Range{
+		Range: &v1pb.RangeConfig{Column: column, Min: qualityPtr(minValue), Max: qualityPtr(maxValue), Inclusive: true},
+	}}
+}
+
+func clickhouseGroupCheckConfig(columns []string, minRows int64) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_GroupCheck{
+		GroupCheck: &v1pb.GroupCheckConfig{Columns: columns, MinRowsPerGroup: qualityPtr(minRows)},
+	}}
+}
+
+func clickhouseRowCountChangeConfig(maxIncreasePct, maxDecreasePct float64) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{
+		Config: &v1pb.QualityRuleConfig_RowCountChange{RowCountChange: &v1pb.RowCountChangeConfig{
+			MaxIncreasePct: qualityPtr(maxIncreasePct),
+			MaxDecreasePct: qualityPtr(maxDecreasePct),
+		}},
+		OnEmpty: v1pb.QualityEmptyBehavior_QUALITY_EMPTY_BEHAVIOR_PASS,
+	}
+}
+
+func clickhouseCELConfig(expression string, columns []string, sampleRows int32) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_CelExpression{
+		CelExpression: &v1pb.CelExpressionConfig{Expression: expression, Columns: columns, SampleRows: sampleRows},
+	}}
+}
+
 // ClickHouse's SAMPLE clause needs a per-table SAMPLE BY declaration and samples
 // granules rather than rows, so a percentage sample is refused before it could
 // silently read every row.
@@ -574,6 +1012,96 @@ INSERT INTO dq_generated (id, amount) VALUES (1, 10.00), (2, 20.00), (3, 30.00);
 
 const clickhouseDqGeneratedParentSeed = `
 INSERT INTO dq_generated_parent (code) VALUES ('v1'), ('v2');`
+
+// The rule-matrix fixture gives every quality rule type one unambiguous violation
+// so the matrix can assert a verdict rather than merely a successful run. Row 3
+// carries the short sku, the void status, gross < net and the invalid ID card;
+// row 5 the out-of-range amount, the malformed email and the orphan user_id; rows
+// 1 and 4 the duplicate sku and (tier, status) pair. MergeTree ORDER BY id records
+// the sorting key that locates a failing sample.
+const clickhouseDqMatrixDDL = `
+CREATE TABLE dq_matrix (
+  id UInt32,
+  user_id UInt32,
+  status String,
+  canonical_status String,
+  amount Decimal(10,2),
+  gross Decimal(10,2),
+  net Decimal(10,2),
+  email String,
+  sku String,
+  note Nullable(String),
+  id_card String,
+  tier String
+) ENGINE = MergeTree ORDER BY id;`
+
+const clickhouseDqMatrixParentDDL = `
+CREATE TABLE dq_matrix_parent (
+  id UInt32
+) ENGINE = Memory;`
+
+const clickhouseDqMatrixCodesDDL = `
+CREATE TABLE dq_matrix_codes (
+  code String
+) ENGINE = Memory;`
+
+const clickhouseDqMatrixTotalsDDL = `
+CREATE TABLE dq_matrix_totals (
+  amount Decimal(10,2)
+) ENGINE = Memory;`
+
+// The temporal fixture separates the date-only, millisecond and fresh timestamp
+// columns; seen_at is written with the server's own now64(3) so the freshness
+// check needs no clock assumption.
+const clickhouseDqTemporalDDL = `
+CREATE TABLE dq_temporal (
+  id UInt32,
+  event_date Date,
+  event_at DateTime64(3),
+  seen_at DateTime64(3)
+) ENGINE = MergeTree ORDER BY id;`
+
+const clickhouseDqChangeDDL = `
+CREATE TABLE dq_change (
+  id UInt32
+) ENGINE = Memory;`
+
+// The segment fixture uses MergeTree so the scenario can delete one segment's
+// rows and prove the next run reports it missing.
+const clickhouseDqSegmentsDDL = `
+CREATE TABLE dq_segments (
+  id UInt32,
+  region String
+) ENGINE = MergeTree ORDER BY id;`
+
+const clickhouseDqMatrixSeed = `
+INSERT INTO dq_matrix (id, user_id, status, canonical_status, amount, gross, net, email, sku, note, id_card, tier) VALUES
+  (1, 1, 'paid', 'paid', 10.00, 10.00, 9.00, 'alice@example.com', 'abc-1', 'ok', '11010519491231002X', 'gold'),
+  (2, 2, 'open', 'open', 20.00, 20.00, 18.00, 'bob@example.com', 'abc-2', NULL, '11010519491231002X', 'silver'),
+  (3, 3, 'void', 'open', 30.00, 30.00, 35.00, 'carol@example.com', 'x', 'dup', 'INVALID', 'bronze'),
+  (4, 4, 'paid', 'paid', 40.00, 40.00, 39.00, 'dave@example.com', 'abc-1', 'ok', '11010519491231002X', 'gold'),
+  (5, 5, 'paid', 'paid', 150.00, 150.00, 149.00, 'erin.example.com', 'abc-5', 'ok', '11010519491231002X', 'silver');`
+
+const clickhouseDqMatrixParentSeed = `
+INSERT INTO dq_matrix_parent (id) VALUES (1), (2), (3), (4);`
+
+const clickhouseDqMatrixCodesSeed = `
+INSERT INTO dq_matrix_codes (code) VALUES ('paid'), ('open');`
+
+const clickhouseDqMatrixTotalsSeed = `
+INSERT INTO dq_matrix_totals (amount) VALUES (250.00);`
+
+const clickhouseDqTemporalSeed = `
+INSERT INTO dq_temporal (id, event_date, event_at, seen_at) VALUES
+  (1, '2026-01-01', '2026-01-01 00:00:00.123', now64(3)),
+  (2, '2026-01-02', '2026-01-02 00:00:00.456', now64(3)),
+  (3, '2026-01-03', '2026-01-03 00:00:00.789', now64(3));`
+
+const clickhouseDqChangeSeed = `
+INSERT INTO dq_change (id) VALUES (1), (2);`
+
+const clickhouseDqSegmentsSeed = `
+INSERT INTO dq_segments (id, region) VALUES (1, 'north'), (2, 'south'), (3, 'east');`
 
 // assertClickHouseHTTPTransport dials the server's HTTP interface through the driver.
 //

@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -69,8 +70,12 @@ const (
 //	row 4  user_id 99 (no parent), amount 40
 //	row 5  amount 150 (outside 0-100)
 //
-// The timestamps are generated on insert so freshness passes without a clock
-// assumption. The map column gives each row a distinct segment.
+// The rows also give the composite-key rule two duplicated pairs: rows 1 and 4
+// share (status, canonical_status) = ('paid', 'paid') and rows 2 and 5 share
+// ('open', 'open'). The status column has two groups of two rows and one of one, so
+// a max_rows_per_group of 1 fails two of the three groups. The timestamps are
+// generated on insert so freshness passes without a clock assumption. The map
+// column gives each row a distinct segment.
 func hiveDQFixtureStatements() []string {
 	return []string{
 		hiveDQParentDDL,
@@ -266,21 +271,27 @@ func columnByName(columns []*v1pb.ColumnMetadata, name string) *v1pb.ColumnMetad
 	return nil
 }
 
-// assertHiveQuality drives a representative rule matrix against real Hive: every
-// rule type in the P1 matrix plus the save-time refusals the engine's SQL shape
-// requires. The fixture values and expected verdicts live beside each rule so a
-// failure names the count that moved, not just the rule type.
+// assertHiveQuality drives every data-quality rule type against real Hive, covering
+// all 20 types in the rule catalog plus the save-time refusals the engine's SQL
+// shape requires. The fixture values and expected verdicts live beside each rule so
+// a failure names the count that moved, not just the rule type.
 func assertHiveQuality(t *testing.T, run *engineRun, ordersGUID, segmentsGUID, localTimeGUID, refTotalsGUID, refDatabase string) {
 	t.Helper()
 
 	database := run.fixture.database
 
-	// The first batch exercises the row and value rules on dq_orders.
+	// The first batch exercises the row, value, uniqueness, expression and grouped
+	// rules on dq_orders.
 	rowCount := run.createQualityRule(t,
 		v1pb.QualityRuleType_QUALITY_RULE_TYPE_ROW_COUNT,
 		v1pb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS,
 		v1pb.QualitySeverity_QUALITY_SEVERITY_WARNING,
 		ordersGUID, qualityRowCountConfig(1))
+	rowCountChange := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_ROW_COUNT_CHANGE,
+		v1pb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_WARNING,
+		ordersGUID, hiveRowCountChangeConfig(20, 20))
 	nullPercent := run.createQualityRule(t,
 		v1pb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT,
 		v1pb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS,
@@ -291,6 +302,11 @@ func assertHiveQuality(t *testing.T, run *engineRun, ordersGUID, segmentsGUID, l
 		v1pb.QualityDimension_QUALITY_DIMENSION_UNIQUENESS,
 		v1pb.QualitySeverity_QUALITY_SEVERITY_WARNING,
 		ordersGUID, qualityUniqueConfig("id"))
+	uniqueCombination := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_UNIQUE_COMBINATION,
+		v1pb.QualityDimension_QUALITY_DIMENSION_UNIQUENESS,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_WARNING,
+		ordersGUID, hiveUniqueCombinationConfig([]string{"status", "canonical_status"}))
 	acceptedFixed := run.createQualityRule(t,
 		v1pb.QualityRuleType_QUALITY_RULE_TYPE_ACCEPTED_VALUES,
 		v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
@@ -321,18 +337,52 @@ func assertHiveQuality(t *testing.T, run *engineRun, ordersGUID, segmentsGUID, l
 		v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
 		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
 		ordersGUID, hiveStringLengthConfig("sku", 3, 8))
+	celExpression := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_CEL_EXPRESSION,
+		v1pb.QualityDimension_QUALITY_DIMENSION_ACCURACY,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_WARNING,
+		ordersGUID, hiveCELExpressionConfig(`id > 0 && amount <= 100.0`, []string{"id", "amount"}))
+	groupCheck := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_GROUP_CHECK,
+		v1pb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_WARNING,
+		ordersGUID, hiveGroupCheckConfig([]string{"status"}, 1))
 
 	first := runHiveQualityBatch(t, run,
-		rowCount, nullPercent, unique, acceptedFixed, acceptedField, acceptedQuery,
-		rangeRule, regexRule, stringLength)
+		rowCount, rowCountChange, nullPercent, unique, uniqueCombination,
+		acceptedFixed, acceptedField, acceptedQuery, rangeRule, regexRule,
+		stringLength, celExpression, groupCheck)
 
 	assertHiveOutcome(t, "row_count", first[rowCount.GetName()],
 		v1pb.QualityStatus_QUALITY_STATUS_PASS, 0, 5)
 	require.InDelta(t, 5.0, first[rowCount.GetName()].GetObservedValue(), 0.001)
+	assertHiveOutcome(t, "row_count_change baseline", first[rowCountChange.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_NOT_EVALUATED, 0, 5)
+	require.Zero(t, first[rowCountChange.GetName()].GetObservedValue(),
+		"an unevaluated run records no measured value")
+	require.Nil(t, first[rowCountChange.GetName()].BaselineValue,
+		"the first run has no baseline to compare against")
+	require.Contains(t, first[rowCountChange.GetName()].GetExecutedSql(), "SELECT COUNT(*) AS total_rows FROM")
+	require.Empty(t, first[rowCountChange.GetName()].GetSamples(), "a row count change has no violating row")
 	assertHiveOutcome(t, "null_percent", first[nullPercent.GetName()],
 		v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 5)
 	assertHiveOutcome(t, "unique", first[unique.GetName()],
 		v1pb.QualityStatus_QUALITY_STATUS_PASS, 0, 5)
+	assertHiveOutcome(t, "unique_combination", first[uniqueCombination.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_FAIL, 2, 5)
+	require.InDelta(t, 2.0, first[uniqueCombination.GetName()].GetObservedValue(), 0.001)
+	require.Contains(t, first[uniqueCombination.GetName()].GetExecutedSql(),
+		"GROUP BY `status`, `canonical_status`")
+	require.Contains(t, first[uniqueCombination.GetName()].GetExecutedSql(), "`__dq_keyed`")
+	uniqueCombinationSamples := first[uniqueCombination.GetName()].GetSamples()
+	require.Len(t, uniqueCombinationSamples, 2, "each duplicated composite key is one sample")
+	duplicateKeys := make([]string, 0, len(uniqueCombinationSamples))
+	for _, sample := range uniqueCombinationSamples {
+		require.Equal(t, []string{"status", "canonical_status"}, hiveFailureSampleColumns(sample))
+		duplicateKeys = append(duplicateKeys,
+			sample.GetColumns()[0].GetValue()+"/"+sample.GetColumns()[1].GetValue())
+	}
+	require.ElementsMatch(t, []string{"open/open", "paid/paid"}, duplicateKeys)
 	assertHiveOutcome(t, "accepted_values list", first[acceptedFixed.GetName()],
 		v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 5)
 	assertHiveOutcome(t, "accepted_values field", first[acceptedField.GetName()],
@@ -348,6 +398,36 @@ func assertHiveQuality(t *testing.T, run *engineRun, ordersGUID, segmentsGUID, l
 	require.Contains(t, first[regexRule.GetName()].GetExecutedSql(), "NOT RLIKE")
 	require.Contains(t, first[acceptedField.GetName()].GetExecutedSql(), "LEFT JOIN (SELECT DISTINCT v.`canonical_status`")
 	require.Contains(t, first[acceptedQuery.GetName()].GetExecutedSql(), "SELECT DISTINCT v.`code`")
+	assertHiveOutcome(t, "cel_expression", first[celExpression.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 5)
+	require.InDelta(t, 1.0, first[celExpression.GetName()].GetObservedValue(), 0.001)
+	require.False(t, first[celExpression.GetName()].GetSampled(),
+		"five rows fit inside the 10000-row sample cap")
+	require.Contains(t, first[celExpression.GetName()].GetExecutedSql(), "SELECT `id`, `amount` FROM")
+	require.Contains(t, first[celExpression.GetName()].GetExecutedSql(), "LIMIT 10000")
+	celSamples := first[celExpression.GetName()].GetSamples()
+	require.Len(t, celSamples, 1, "only row 5 violates the expression")
+	require.Equal(t, []string{"id", "amount"}, hiveFailureSampleColumns(celSamples[0]))
+	require.Equal(t, "5", celSamples[0].GetColumns()[0].GetValue())
+	celAmount, err := strconv.ParseFloat(celSamples[0].GetColumns()[1].GetValue(), 64)
+	require.NoError(t, err, "parse the sampled amount")
+	require.InDelta(t, 150.0, celAmount, 0.001)
+	require.Len(t, first[celExpression.GetName()].GetPassingSamples(), 4,
+		"the four rows that satisfy the expression are the comparison")
+	assertHiveOutcome(t, "group_check", first[groupCheck.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_FAIL, 2, 3)
+	require.InDelta(t, 2.0, first[groupCheck.GetName()].GetObservedValue(), 0.001)
+	require.Contains(t, first[groupCheck.GetName()].GetExecutedSql(), "GROUP BY `status`")
+	require.Contains(t, first[groupCheck.GetName()].GetExecutedSql(), "cnt > 1")
+	groupSamples := first[groupCheck.GetName()].GetSamples()
+	require.Len(t, groupSamples, 2, "the two oversized groups are the evidence")
+	groupKeys := make([]string, 0, len(groupSamples))
+	for _, sample := range groupSamples {
+		require.Equal(t, []string{"status", "group_rows"}, hiveFailureSampleColumns(sample))
+		groupKeys = append(groupKeys,
+			sample.GetColumns()[0].GetValue()+"/"+sample.GetColumns()[1].GetValue())
+	}
+	require.ElementsMatch(t, []string{"open/2", "paid/2"}, groupKeys)
 
 	// The failed-row sample for a Hive target must not lead with an `id`: the Hive
 	// sync records no primary key or index, so the real target carries no locator.
@@ -390,6 +470,11 @@ func assertHiveQuality(t *testing.T, run *engineRun, ordersGUID, segmentsGUID, l
 		v1pb.QualityDimension_QUALITY_DIMENSION_TIMELINESS,
 		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
 		localTimeGUID, hiveFreshnessConfig("local_ts", 3600))
+	localTimeRange := run.createQualityRule(t,
+		v1pb.QualityRuleType_QUALITY_RULE_TYPE_RANGE,
+		v1pb.QualityDimension_QUALITY_DIMENSION_VALIDITY,
+		v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR,
+		localTimeGUID, hiveRangeConfig("local_ts", "1970-01-01 00:00:00", "9999-12-31 23:59:59"))
 	customSQL := run.createQualityRule(t,
 		v1pb.QualityRuleType_QUALITY_RULE_TYPE_CUSTOM_SQL,
 		v1pb.QualityDimension_QUALITY_DIMENSION_ACCURACY,
@@ -420,7 +505,7 @@ func assertHiveQuality(t *testing.T, run *engineRun, ordersGUID, segmentsGUID, l
 		ordersGUID, hiveStandardCodeConfig("id_card"))
 
 	second := runHiveQualityBatch(t, run,
-		referential, crossColumn, freshnessTimestamp, freshnessDate, freshnessLocal, customSQL,
+		referential, crossColumn, freshnessTimestamp, freshnessDate, freshnessLocal, localTimeRange, customSQL,
 		aggregateSum, aggregateStddev, aggregatePercentile, standardCode)
 
 	assertHiveOutcome(t, "referential_integrity", second[referential.GetName()],
@@ -439,6 +524,10 @@ func assertHiveQuality(t *testing.T, run *engineRun, ordersGUID, segmentsGUID, l
 		v1pb.QualityStatus_QUALITY_STATUS_PASS, 0, 1)
 	require.Equal(t, v1pb.QualityObservedKind_QUALITY_OBSERVED_KIND_SECONDS,
 		second[freshnessLocal.GetName()].GetObservedKind())
+	assertHiveOutcome(t, "range timestamp with local time zone", second[localTimeRange.GetName()],
+		v1pb.QualityStatus_QUALITY_STATUS_PASS, 0, 1)
+	require.Contains(t, second[localTimeRange.GetName()].GetExecutedSql(),
+		"`local_ts` <= '1970-01-01 00:00:00' OR `local_ts` >= '9999-12-31 23:59:59'")
 	assertHiveOutcome(t, "custom SQL trailing comment", second[customSQL.GetName()],
 		v1pb.QualityStatus_QUALITY_STATUS_FAIL, 1, 0)
 	require.Contains(t, second[customSQL.GetName()].GetExecutedSql(), "-- trailing comment")
@@ -495,6 +584,25 @@ func assertHiveQuality(t *testing.T, run *engineRun, ordersGUID, segmentsGUID, l
 	require.Contains(t, crossExecution.GetExecutedSql(), "SELECT (SELECT SUM(`amount`)")
 	require.Empty(t, crossExecution.GetReferenceExecutedSql(),
 		"Hive shares one session for a same-instance reference in another database")
+
+	// The row-count-change check compares against the count its baseline run
+	// recorded. Growing the table past the allowed increase turns the next run into
+	// a failure against that measured baseline.
+	require.NoError(t, run.source.ExecStatements(run.ctx, database,
+		`INSERT INTO dq_orders VALUES (6, 3, 'paid', 'paid', 5.00, 5.00, 4.00, 'frank@example.com', 'abc-6', 'ok', '11010519491231002X', map('tier','gold'), current_timestamp(), current_date())`,
+		`INSERT INTO dq_orders VALUES (7, 3, 'open', 'open', 5.00, 5.00, 4.00, 'grace@example.com', 'abc-7', 'ok', '11010519491231002X', map('tier','gold'), current_timestamp(), current_date())`,
+	))
+	rowCountChangeRuns := run.runQualityRules(t, rowCountChange)
+	require.Len(t, rowCountChangeRuns, 1)
+	rowCountChangeSecond := run.waitForQualityExecution(t, rowCountChangeRuns[0].GetName())
+	assertHiveOutcome(t, "row_count_change after two inserts", rowCountChangeSecond,
+		v1pb.QualityStatus_QUALITY_STATUS_FAIL, 0, 7)
+	require.NotNil(t, rowCountChangeSecond.BaselineValue,
+		"the second run records the baseline it compared against")
+	require.InDelta(t, 5.0, rowCountChangeSecond.GetBaselineValue(), 0.001)
+	require.NotNil(t, rowCountChangeSecond.GetBaselineTime())
+	require.InDelta(t, 7.0, rowCountChangeSecond.GetObservedValue(), 0.001)
+	require.Contains(t, rowCountChangeSecond.GetExecutedSql(), "SELECT COUNT(*) AS total_rows FROM")
 
 	// The segment check needs two runs: the first records the baseline, then the
 	// Hive table loses one map segment and the second run reports it disappeared.
@@ -725,6 +833,36 @@ func hiveCrossTableConfig(referenceGUID string) *v1pb.QualityRuleConfig {
 			RightColumn:   "amount",
 			Tolerance:     qualityPtr(0.0),
 			FailThreshold: qualityPtr(0.0),
+		},
+	}}
+}
+
+func hiveRowCountChangeConfig(maxIncreasePct, maxDecreasePct float64) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_RowCountChange{
+		RowCountChange: &v1pb.RowCountChangeConfig{
+			MaxIncreasePct: qualityPtr(maxIncreasePct),
+			MaxDecreasePct: qualityPtr(maxDecreasePct),
+		},
+	}}
+}
+
+func hiveUniqueCombinationConfig(columns []string) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_UniqueCombination{
+		UniqueCombination: &v1pb.UniqueCombinationConfig{Columns: columns},
+	}}
+}
+
+func hiveCELExpressionConfig(expression string, columns []string) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_CelExpression{
+		CelExpression: &v1pb.CelExpressionConfig{Expression: expression, Columns: columns},
+	}}
+}
+
+func hiveGroupCheckConfig(columns []string, maxRowsPerGroup int64) *v1pb.QualityRuleConfig {
+	return &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_GroupCheck{
+		GroupCheck: &v1pb.GroupCheckConfig{
+			Columns:         columns,
+			MaxRowsPerGroup: qualityPtr(maxRowsPerGroup),
 		},
 	}}
 }
