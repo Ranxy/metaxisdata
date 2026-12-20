@@ -428,11 +428,11 @@ func compileRuleGoldens() []compileGolden {
 			}},
 			wantColumns:   []string{"failed_rows"},
 			wantKind:      QueryAggregate,
-			mysqlSQL:      "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0) dq",
-			postgresSQL:   "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0) dq",
-			mssqlSQL:      "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0) dq",
-			clickhouseSQL: "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0) dq",
-			hiveSQL:       "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0) dq",
+			mysqlSQL:      "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0\n) dq",
+			postgresSQL:   "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0\n) dq",
+			mssqlSQL:      "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0\n) dq",
+			clickhouseSQL: "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0\n) dq",
+			hiveSQL:       "SELECT COUNT(*) AS failed_rows FROM (SELECT * FROM orders WHERE amount < 0\n) dq",
 		},
 	}
 }
@@ -1361,4 +1361,42 @@ func TestCompileReferentialIntegrityAllowNull(t *testing.T) {
 	require.Equal(t, "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN c.`status` IS NOT NULL AND p.`code` IS NULL "+
 		"THEN 1 ELSE 0 END) AS failed_rows FROM (SELECT * FROM `shop`.`orders`) c "+
 		"LEFT JOIN `shop`.`customer_status` p ON c.`status` = p.`code`", query.SQL)
+}
+
+// TestCompileCustomSQLKeepsTrailingLineCommentOutOfTheWrapper pins the newline
+// before the derived table's closing parenthesis. Without it a trailing `--`
+// comment in user SQL comments out `) dq`, and the saved rule fails on every run.
+func TestCompileCustomSQLKeepsTrailingLineCommentOutOfTheWrapper(t *testing.T) {
+	t.Parallel()
+
+	for _, engine := range []storepb.Engine{
+		storepb.Engine_MYSQL,
+		storepb.Engine_POSTGRES,
+		storepb.Engine_MSSQL,
+		storepb.Engine_CLICKHOUSE,
+		storepb.Engine_HIVE,
+	} {
+		dialect, err := DialectFor(engine)
+		require.NoError(t, err)
+		for _, suffix := range []string{" -- trailing comment", " -- trailing comment\n"} {
+			config := &storepb.QualityRuleConfig{Config: &storepb.QualityRuleConfig_CustomSql{
+				CustomSql: &storepb.CustomSQLConfig{Sql: "SELECT 1 AS x" + suffix},
+			}}
+			input := CompileInput{
+				Dialect: dialect,
+				Target:  compileTestTarget(engine),
+				Type:    storepb.QualityRuleType_QUALITY_RULE_TYPE_CUSTOM_SQL,
+				Config:  config,
+			}
+			query, err := Compile(input)
+			require.NoError(t, err, engine)
+			require.Contains(t, query.SQL, "-- trailing comment\n) dq", engine)
+			require.NotContains(t, query.SQL, "-- trailing comment) dq", engine)
+
+			sample, err := CompileFailureRows(input, 20)
+			require.NoError(t, err, engine)
+			require.Contains(t, sample.SQL, "-- trailing comment\n) dq", engine)
+			require.NotContains(t, sample.SQL, "-- trailing comment) dq", engine)
+		}
+	}
 }

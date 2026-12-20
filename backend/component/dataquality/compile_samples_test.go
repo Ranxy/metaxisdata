@@ -55,7 +55,7 @@ func clickhouseSampleSQL() map[string]string {
 		"string_length":         "SELECT `id`, `email` FROM `shop`.`orders` WHERE (lengthUTF8(`email`) < ? OR lengthUTF8(`email`) > ?) LIMIT 20",
 		"referential_integrity": "SELECT c.`id`, c.`email`, c.`amount`, c.`created_at`, c.`status`, c.`qty`, c.`price`, c.`updated_at`, c.`name` FROM (SELECT * FROM `shop`.`orders`) c LEFT JOIN `shop`.`customer_status` p ON c.`status` = p.`code` WHERE (c.`status` IS NULL OR p.`code` IS NULL) LIMIT 20",
 		"cross_column":          "SELECT `id`, `qty`, `amount` FROM `shop`.`orders` WHERE (NOT (`qty` >= `amount`)) LIMIT 20",
-		"custom_sql":            "SELECT * FROM (SELECT * FROM orders WHERE amount < 0) dq LIMIT 20",
+		"custom_sql":            "SELECT * FROM (SELECT * FROM orders WHERE amount < 0\n) dq LIMIT 20",
 	}
 }
 
@@ -309,7 +309,7 @@ func TestCompileFailureRowsShapes(t *testing.T) {
 			name:   "custom sql wraps the user statement",
 			golden: goldens["custom_sql"],
 			engine: storepb.Engine_MYSQL,
-			want:   "SELECT * FROM (SELECT * FROM orders WHERE amount < 0) dq LIMIT 20",
+			want:   "SELECT * FROM (SELECT * FROM orders WHERE amount < 0\n) dq LIMIT 20",
 		},
 	}
 	for _, test := range tests {

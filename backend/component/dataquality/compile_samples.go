@@ -577,7 +577,7 @@ func sampleCustomSQL(input CompileInput, limit int) (CompiledQuery, error) {
 		return CompiledQuery{}, err
 	}
 	return sampleQuery(input,
-		"SELECT * FROM ("+rendered+") dq", nil, nil, limit), nil
+		"SELECT * FROM ("+rendered+"\n) dq", nil, nil, limit), nil
 }
 
 // sampleGroupCheck selects the groups whose row count is outside the bounds,

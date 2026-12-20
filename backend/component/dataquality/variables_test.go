@@ -204,7 +204,7 @@ func TestCompileCustomSQLRendersTimeVariables(t *testing.T) {
 		Variables: utcVariables(),
 	})
 	require.NoError(t, err)
-	require.Equal(t, "SELECT COUNT(*) AS failed_rows FROM (SELECT id FROM orders WHERE created_at >= '2026-10-25') dq", query.SQL)
+	require.Equal(t, "SELECT COUNT(*) AS failed_rows FROM (SELECT id FROM orders WHERE created_at >= '2026-10-25'\n) dq", query.SQL)
 	require.Empty(t, query.Args)
 }
 
@@ -247,7 +247,7 @@ func TestCompileCustomSQLKeepsUserPlaceholders(t *testing.T) {
 		Variables: utcVariables(),
 	})
 	require.NoError(t, err)
-	require.Equal(t, "SELECT COUNT(*) AS failed_rows FROM (SELECT id FROM orders WHERE created_at = $1 AND updated_at >= '2026-11-01 16:12:49') dq", query.SQL)
+	require.Equal(t, "SELECT COUNT(*) AS failed_rows FROM (SELECT id FROM orders WHERE created_at = $1 AND updated_at >= '2026-11-01 16:12:49'\n) dq", query.SQL)
 	require.Empty(t, query.Args)
 }
 

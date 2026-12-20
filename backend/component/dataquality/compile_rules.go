@@ -590,7 +590,9 @@ func compileCustomSQL(input CompileInput) (CompiledQuery, error) {
 		return CompiledQuery{}, err
 	}
 	return CompiledQuery{
-		SQL:     "SELECT COUNT(*) AS failed_rows FROM (" + rendered + ") dq",
+		// The newline keeps a trailing line comment in the user's SQL from
+		// swallowing the derived table's closing parenthesis.
+		SQL:     "SELECT COUNT(*) AS failed_rows FROM (" + rendered + "\n) dq",
 		Kind:    QueryAggregate,
 		Columns: []string{"failed_rows"},
 	}, nil
