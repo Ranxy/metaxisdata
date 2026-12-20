@@ -414,6 +414,20 @@ func convertToV1Notification(notification *storepb.Notification, workspaceID str
 				Reason:       detail.GetReason(),
 			},
 		}
+	case notification.GetQualityAgentActionApproval() != nil:
+		detail := notification.GetQualityAgentActionApproval()
+		converted.Detail = &v1pb.Notification_QualityAgentActionApproval{
+			QualityAgentActionApproval: &v1pb.QualityAgentActionApprovalDetail{
+				Agent:             detail.GetAgent(),
+				AgentName:         detail.GetAgentName(),
+				Approval:          detail.GetApproval(),
+				ConversationTitle: detail.GetConversationTitle(),
+				Action:            detail.GetAction(),
+				Summary:           detail.GetSummary(),
+				RequesterName:     detail.GetRequesterName(),
+				ExpiresAt:         detail.GetExpiresAt(),
+			},
+		}
 	default:
 		// A detail written by a newer server is not in this build's catalog; the
 		// envelope still renders, and the client falls back to a generic line.
@@ -435,6 +449,8 @@ func convertNotificationType(notificationType storepb.NotificationType) v1pb.Not
 		return v1pb.NotificationType_NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP
 	case storepb.NotificationType_NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING:
 		return v1pb.NotificationType_NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING
+	case storepb.NotificationType_NOTIFICATION_TYPE_QUALITY_AGENT_ACTION_APPROVAL:
+		return v1pb.NotificationType_NOTIFICATION_TYPE_QUALITY_AGENT_ACTION_APPROVAL
 	case storepb.NotificationType_NOTIFICATION_TYPE_UNSPECIFIED:
 		return v1pb.NotificationType_NOTIFICATION_TYPE_UNSPECIFIED
 	default:

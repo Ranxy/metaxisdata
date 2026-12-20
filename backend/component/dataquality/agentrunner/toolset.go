@@ -27,7 +27,10 @@ func (e *Engine) toolSet(session *store.QualityAgentSessionMessage, agent *store
 		// prefix is stable between wakes and provider prefix caching survives; the
 		// execution branch refuses it on any wake that is not answering an owner
 		// question, and the audit records the refusal.
-		if spec.name == "adopt_pending_drafts" && !dataquality.AgentAdoptionReady(agent) {
+		// In the owner lane the adoption tool needs the adoption configuration; the
+		// group lane's adopt request is a frozen plan the owner decides, so a
+		// pending draft can be requested even while automatic adoption is off.
+		if spec.name == "adopt_pending_drafts" && !isCollabSpec(specForSession(session)) && !dataquality.AgentAdoptionReady(agent) {
 			continue
 		}
 		// The workspace tools follow the workspace switch and the manager wiring,

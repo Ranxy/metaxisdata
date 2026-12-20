@@ -794,6 +794,7 @@
     - [NotificationRoute](#metaxisdata-v1-NotificationRoute)
     - [NotificationRouteMatch](#metaxisdata-v1-NotificationRouteMatch)
     - [OpenLineageDetail](#metaxisdata-v1-OpenLineageDetail)
+    - [QualityAgentActionApprovalDetail](#metaxisdata-v1-QualityAgentActionApprovalDetail)
     - [QualityAgentAskDetail](#metaxisdata-v1-QualityAgentAskDetail)
     - [QualityAgentGroupBindingDetail](#metaxisdata-v1-QualityAgentGroupBindingDetail)
     - [QualityAgentOwnershipDetail](#metaxisdata-v1-QualityAgentOwnershipDetail)
@@ -869,14 +870,27 @@
     - [OpenLineageService](#metaxisdata-v1-OpenLineageService)
   
 - [v1/quality_agent_im_service.proto](#v1_quality_agent_im_service-proto)
+    - [ApproveQualityAgentActionApprovalRequest](#metaxisdata-v1-ApproveQualityAgentActionApprovalRequest)
+    - [DenyQualityAgentActionApprovalRequest](#metaxisdata-v1-DenyQualityAgentActionApprovalRequest)
+    - [GetQualityAgentActionApprovalRequest](#metaxisdata-v1-GetQualityAgentActionApprovalRequest)
     - [GetQualityAgentConversationRequest](#metaxisdata-v1-GetQualityAgentConversationRequest)
+    - [ListQualityAgentActionApprovalsRequest](#metaxisdata-v1-ListQualityAgentActionApprovalsRequest)
+    - [ListQualityAgentActionApprovalsResponse](#metaxisdata-v1-ListQualityAgentActionApprovalsResponse)
     - [ListQualityAgentConversationsRequest](#metaxisdata-v1-ListQualityAgentConversationsRequest)
     - [ListQualityAgentConversationsResponse](#metaxisdata-v1-ListQualityAgentConversationsResponse)
     - [ListQualityAgentRoomMessagesRequest](#metaxisdata-v1-ListQualityAgentRoomMessagesRequest)
     - [ListQualityAgentRoomMessagesResponse](#metaxisdata-v1-ListQualityAgentRoomMessagesResponse)
+    - [QualityAgentActionApproval](#metaxisdata-v1-QualityAgentActionApproval)
+    - [QualityAgentActionExecutionResult](#metaxisdata-v1-QualityAgentActionExecutionResult)
+    - [QualityAgentActionPlan](#metaxisdata-v1-QualityAgentActionPlan)
     - [QualityAgentConversation](#metaxisdata-v1-QualityAgentConversation)
+    - [QualityAgentPlannedDraft](#metaxisdata-v1-QualityAgentPlannedDraft)
     - [QualityAgentRoomMessage](#metaxisdata-v1-QualityAgentRoomMessage)
+    - [ShareQualityAgentReportRequest](#metaxisdata-v1-ShareQualityAgentReportRequest)
+    - [ShareQualityAgentReportResponse](#metaxisdata-v1-ShareQualityAgentReportResponse)
   
+    - [QualityAgentActionApprovalStatus](#metaxisdata-v1-QualityAgentActionApprovalStatus)
+    - [QualityAgentActionKind](#metaxisdata-v1-QualityAgentActionKind)
     - [QualityAgentConversationKind](#metaxisdata-v1-QualityAgentConversationKind)
     - [QualityAgentRoomSenderKind](#metaxisdata-v1-QualityAgentRoomSenderKind)
   
@@ -9331,6 +9345,7 @@ It is computed on every read and never stored.
 | can_transfer_ownership | [bool](#bool) |  | The caller may transfer the agent to another owner. |
 | can_manage_group_bindings | [bool](#bool) |  | The caller may suspend or revoke group bindings as an emergency action. |
 | can_approve_group_bindings | [bool](#bool) |  | The caller may approve a pending group binding. The owner, or an administrator when the agent has no active owner. |
+| can_approve_action_approvals | [bool](#bool) |  | The caller may approve or deny an action approval. The current owner, or an administrator when the agent has no active owner. |
 
 
 
@@ -14450,6 +14465,7 @@ Notification is one in-app message for one recipient.
 | report | [ReportDetail](#metaxisdata-v1-ReportDetail) |  |  |
 | quality_agent_ownership | [QualityAgentOwnershipDetail](#metaxisdata-v1-QualityAgentOwnershipDetail) |  |  |
 | quality_agent_group_binding | [QualityAgentGroupBindingDetail](#metaxisdata-v1-QualityAgentGroupBindingDetail) |  |  |
+| quality_agent_action_approval | [QualityAgentActionApprovalDetail](#metaxisdata-v1-QualityAgentActionApprovalDetail) |  |  |
 
 
 
@@ -14625,6 +14641,29 @@ fell through to an external dataset.
 | received_count | [int32](#int32) |  | How many events the request carried and how many of them failed. |
 | failed_count | [int32](#int32) |  |  |
 | error | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-QualityAgentActionApprovalDetail"></a>
+
+### QualityAgentActionApprovalDetail
+QualityAgentActionApprovalDetail tells an agent owner that a frozen action
+plan waits for a decision.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| agent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{quality_agent} |
+| agent_name | [string](#string) |  |  |
+| approval | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{quality_agent}/actionApprovals/{approval} |
+| conversation_title | [string](#string) |  |  |
+| action | [string](#string) |  | run_check, repair_check, control_check or adopt_pending_drafts. |
+| summary | [string](#string) |  |  |
+| requester_name | [string](#string) |  |  |
+| expires_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 
 
 
@@ -14971,6 +15010,7 @@ message the notification carries.
 | NOTIFICATION_TYPE_REPORT | 6 | A report was shared with the recipient, or somebody commented on, replied to or resolved a comment on a report the recipient can read. |
 | NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP | 7 | A quality agent was transferred to the recipient as its new owner. |
 | NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING | 8 | A bound group chat is waiting for the agent owner&#39;s approval, or the agent&#39;s group access was suspended or revoked. |
+| NOTIFICATION_TYPE_QUALITY_AGENT_ACTION_APPROVAL | 9 | A group member asked for a quality action; the agent owner must approve or deny the frozen plan. |
 
 
 
@@ -15863,6 +15903,53 @@ first and the answer stays bounded.
 
 
 
+<a name="metaxisdata-v1-ApproveQualityAgentActionApprovalRequest"></a>
+
+### ApproveQualityAgentActionApprovalRequest
+ApproveQualityAgentActionApprovalRequest approves a pending frozen plan.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent}/actionApprovals/{approval} |
+| expected_revision | [int32](#int32) |  | Optional compare-and-set revision from the read; zero accepts the current row. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-DenyQualityAgentActionApprovalRequest"></a>
+
+### DenyQualityAgentActionApprovalRequest
+DenyQualityAgentActionApprovalRequest denies a pending frozen plan.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent}/actionApprovals/{approval} |
+| expected_revision | [int32](#int32) |  | Optional compare-and-set revision from the read; zero accepts the current row. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-GetQualityAgentActionApprovalRequest"></a>
+
+### GetQualityAgentActionApprovalRequest
+GetQualityAgentActionApprovalRequest reads one action approval.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent}/actionApprovals/{approval} |
+
+
+
+
+
+
 <a name="metaxisdata-v1-GetQualityAgentConversationRequest"></a>
 
 ### GetQualityAgentConversationRequest
@@ -15872,6 +15959,42 @@ GetQualityAgentConversationRequest reads one conversation.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation} |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListQualityAgentActionApprovalsRequest"></a>
+
+### ListQualityAgentActionApprovalsRequest
+ListQualityAgentActionApprovalsRequest lists one agent&#39;s action approvals.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| parent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent} |
+| page_size | [int32](#int32) |  | Maximum number to return; defaults to 50, at most 100. |
+| page_token | [string](#string) |  | A page token from a previous response. |
+| statuses | [QualityAgentActionApprovalStatus](#metaxisdata-v1-QualityAgentActionApprovalStatus) | repeated | Optional status filter; default lists every status. |
+| action | [QualityAgentActionKind](#metaxisdata-v1-QualityAgentActionKind) |  | Optional action filter; default lists every action. |
+| conversation | [string](#string) |  | Optional conversation (room) resource name filter. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListQualityAgentActionApprovalsResponse"></a>
+
+### ListQualityAgentActionApprovalsResponse
+ListQualityAgentActionApprovalsResponse is one page of action approvals.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| quality_agent_action_approvals | [QualityAgentActionApproval](#metaxisdata-v1-QualityAgentActionApproval) | repeated |  |
+| next_page_token | [string](#string) |  |  |
 
 
 
@@ -15947,6 +16070,117 @@ ListQualityAgentRoomMessagesResponse is one chronological page.
 
 
 
+<a name="metaxisdata-v1-QualityAgentActionApproval"></a>
+
+### QualityAgentActionApproval
+QualityAgentActionApproval is one frozen action plan waiting for or decided
+by the agent owner. It is distinct from an old approval-kind ask, which is
+about adopting pending drafts through the review queue.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent}/actionApprovals/{approval} |
+| agent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent} |
+| conversation | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation} |
+| conversation_title | [string](#string) |  |  |
+| request_message | [string](#string) |  | Format: .../conversations/{conversation}/roomMessages/{room_message} |
+| requester | [string](#string) |  | Format: users/{user}; empty for an external requester. |
+| requester_name | [string](#string) |  |  |
+| action | [QualityAgentActionKind](#metaxisdata-v1-QualityAgentActionKind) |  |  |
+| plan | [QualityAgentActionPlan](#metaxisdata-v1-QualityAgentActionPlan) |  |  |
+| summary | [string](#string) |  |  |
+| risk | [string](#string) |  |  |
+| status | [QualityAgentActionApprovalStatus](#metaxisdata-v1-QualityAgentActionApprovalStatus) |  |  |
+| decided_by | [string](#string) |  | Format: users/{user}; empty until decided or when the actor was removed. |
+| decided_by_name | [string](#string) |  |  |
+| decided_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| execution_started_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| executed_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| expires_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| execution_result | [QualityAgentActionExecutionResult](#metaxisdata-v1-QualityAgentActionExecutionResult) |  |  |
+| error | [string](#string) |  |  |
+| status_reason | [string](#string) |  |  |
+| revision | [int32](#int32) |  | Row revision for compare-and-set decisions. |
+| plan_hash | [string](#string) |  |  |
+| can_decide | [bool](#bool) |  | True when the caller may approve or deny this pending approval. |
+| create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| update_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-QualityAgentActionExecutionResult"></a>
+
+### QualityAgentActionExecutionResult
+QualityAgentActionExecutionResult is what one frozen-plan execution did.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| summary | [string](#string) |  |  |
+| check | [string](#string) |  |  |
+| check_number | [int64](#int64) |  |  |
+| execution_number | [int64](#int64) |  |  |
+| revision | [int32](#int32) |  |  |
+| state | [string](#string) |  |  |
+| field | [string](#string) |  |  |
+| from | [string](#string) |  |  |
+| to | [string](#string) |  |  |
+| draft_ids | [string](#string) | repeated |  |
+| adopted_drafts | [string](#string) | repeated |  |
+| skipped_drafts | [string](#string) | repeated |  |
+| failed_drafts | [string](#string) | repeated |  |
+| room_message_id | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-QualityAgentActionPlan"></a>
+
+### QualityAgentActionPlan
+QualityAgentActionPlan is the frozen action the owner approves: the target,
+check and field, the current and proposed values, the drafts, and the facts
+the executor rechecks before applying it.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| target | [string](#string) |  | The target GUID; empty when an adoption spans targets. |
+| target_type | [MetaType](#metaxisdata-v1-MetaType) |  |  |
+| target_display | [string](#string) |  |  |
+| case | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentCases/{case} |
+| case_display | [string](#string) |  |  |
+| check | [string](#string) |  | Format: workspaces/{workspace}/qualityRules/{rule} |
+| check_number | [int64](#int64) |  |  |
+| check_title | [string](#string) |  |  |
+| field | [string](#string) |  |  |
+| current_value | [string](#string) |  |  |
+| proposed_value | [string](#string) |  |  |
+| draft_ids | [string](#string) | repeated |  |
+| drafts | [QualityAgentPlannedDraft](#metaxisdata-v1-QualityAgentPlannedDraft) | repeated |  |
+| expected_rule_revision | [int32](#int32) |  |  |
+| expected_target_meta_hash | [string](#string) |  |  |
+| expected_case_state | [QualityAgentCaseState](#metaxisdata-v1-QualityAgentCaseState) |  |  |
+| expected_case_attempts | [int32](#int32) |  |  |
+| expected_rule_state | [QualityRuleState](#metaxisdata-v1-QualityRuleState) |  |  |
+| expected_manual_lock | [bool](#bool) |  |  |
+| expected_pinned_fields | [string](#string) | repeated |  |
+| expected_participation | [string](#string) |  |  |
+| control_action | [string](#string) |  |  |
+| summary | [string](#string) |  |  |
+| impact | [string](#string) |  |  |
+| risk | [string](#string) |  |  |
+
+
+
+
+
+
 <a name="metaxisdata-v1-QualityAgentConversation"></a>
 
 ### QualityAgentConversation
@@ -15967,6 +16201,26 @@ group chat, with its access policy and unread count.
 | last_message | [QualityAgentRoomMessage](#metaxisdata-v1-QualityAgentRoomMessage) |  | The newest room message. Unset for an empty room. |
 | create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | update_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-QualityAgentPlannedDraft"></a>
+
+### QualityAgentPlannedDraft
+QualityAgentPlannedDraft is one pending draft a frozen adoption plan names.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| id | [string](#string) |  | Format: workspaces/{workspace}/qualitySuggestions/{suggestion} |
+| title | [string](#string) |  |  |
+| number | [int64](#int64) |  |  |
+| target | [string](#string) |  | The target GUID the draft belongs to. |
+| target_type | [MetaType](#metaxisdata-v1-MetaType) |  |  |
+| summary | [string](#string) |  |  |
 
 
 
@@ -15996,7 +16250,76 @@ QualityAgentRoomMessage is one append-only room-history message.
 
 
 
+
+<a name="metaxisdata-v1-ShareQualityAgentReportRequest"></a>
+
+### ShareQualityAgentReportRequest
+ShareQualityAgentReportRequest shares one report summary and link to a group.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| report | [string](#string) |  | Format: workspaces/{workspace}/reports/{report} |
+| conversation | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation} |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ShareQualityAgentReportResponse"></a>
+
+### ShareQualityAgentReportResponse
+ShareQualityAgentReportResponse names the message that was queued.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| report | [string](#string) |  | Format: workspaces/{workspace}/reports/{report} |
+| conversation | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation} |
+| room_message | [string](#string) |  | Format: .../conversations/{conversation}/roomMessages/{room_message} |
+| link | [string](#string) |  | The product link included when external_url is configured; empty otherwise. |
+
+
+
+
+
  
+
+
+<a name="metaxisdata-v1-QualityAgentActionApprovalStatus"></a>
+
+### QualityAgentActionApprovalStatus
+QualityAgentActionApprovalStatus is the action approval lifecycle.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_ACTION_APPROVAL_STATUS_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_ACTION_APPROVAL_STATUS_PENDING | 1 |  |
+| QUALITY_AGENT_ACTION_APPROVAL_STATUS_APPROVED | 2 |  |
+| QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTING | 3 |  |
+| QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTED | 4 |  |
+| QUALITY_AGENT_ACTION_APPROVAL_STATUS_FAILED | 5 |  |
+| QUALITY_AGENT_ACTION_APPROVAL_STATUS_STALE | 6 |  |
+| QUALITY_AGENT_ACTION_APPROVAL_STATUS_DENIED | 7 |  |
+| QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXPIRED | 8 |  |
+| QUALITY_AGENT_ACTION_APPROVAL_STATUS_CANCELLED | 9 |  |
+
+
+
+<a name="metaxisdata-v1-QualityAgentActionKind"></a>
+
+### QualityAgentActionKind
+QualityAgentActionKind is the frozen-plan action a group member requested.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_ACTION_KIND_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_ACTION_KIND_RUN_CHECK | 1 |  |
+| QUALITY_AGENT_ACTION_KIND_REPAIR_CHECK | 2 |  |
+| QUALITY_AGENT_ACTION_KIND_CONTROL_CHECK | 3 |  |
+| QUALITY_AGENT_ACTION_KIND_ADOPT_PENDING_DRAFTS | 4 |  |
+
 
 
 <a name="metaxisdata-v1-QualityAgentConversationKind"></a>
@@ -16039,9 +16362,12 @@ rows are room lifecycle notes.
 <a name="metaxisdata-v1-QualityAgentImService"></a>
 
 ### QualityAgentImService
-QualityAgentImService exposes the read-only room view of a quality agent&#39;s
-external channel conversations. Reads are open to the agent&#39;s owner and to
-administrators; the handlers enforce that boundary because agents.get is a
+QualityAgentImService exposes a quality agent&#39;s external channel rooms and
+their collaboration controls: the owner&#39;s room view, the action approvals
+that group members can ask for, and explicit report sharing to a group.
+Reads are open to the agent&#39;s owner and to administrators; decisions and
+sharing require the current owner (or an administrator acting for an
+ownerless agent). Handlers enforce that boundary because agents.get is a
 workspace baseline permission. Group members have no product-side view in
 this release.
 
@@ -16050,6 +16376,11 @@ this release.
 | ListQualityAgentConversations | [ListQualityAgentConversationsRequest](#metaxisdata-v1-ListQualityAgentConversationsRequest) | [ListQualityAgentConversationsResponse](#metaxisdata-v1-ListQualityAgentConversationsResponse) | List one agent&#39;s conversations (its owner direct message and its bound groups), newest activity first. |
 | GetQualityAgentConversation | [GetQualityAgentConversationRequest](#metaxisdata-v1-GetQualityAgentConversationRequest) | [QualityAgentConversation](#metaxisdata-v1-QualityAgentConversation) | Read one conversation with its binding state and latest message. |
 | ListQualityAgentRoomMessages | [ListQualityAgentRoomMessagesRequest](#metaxisdata-v1-ListQualityAgentRoomMessagesRequest) | [ListQualityAgentRoomMessagesResponse](#metaxisdata-v1-ListQualityAgentRoomMessagesResponse) | List one room&#39;s messages. Use after_version to poll for new messages or before_version to walk older history while the room is still receiving messages; page_token pages from the newest message and is an offset. |
+| ListQualityAgentActionApprovals | [ListQualityAgentActionApprovalsRequest](#metaxisdata-v1-ListQualityAgentActionApprovalsRequest) | [ListQualityAgentActionApprovalsResponse](#metaxisdata-v1-ListQualityAgentActionApprovalsResponse) | List one agent&#39;s action approvals, newest first. |
+| GetQualityAgentActionApproval | [GetQualityAgentActionApprovalRequest](#metaxisdata-v1-GetQualityAgentActionApprovalRequest) | [QualityAgentActionApproval](#metaxisdata-v1-QualityAgentActionApproval) | Read one action approval with its frozen plan and execution result. |
+| ApproveQualityAgentActionApproval | [ApproveQualityAgentActionApprovalRequest](#metaxisdata-v1-ApproveQualityAgentActionApprovalRequest) | [QualityAgentActionApproval](#metaxisdata-v1-QualityAgentActionApproval) | Approve a pending frozen plan. The owner (or an ownerless administrator) only; the independent executor runs the plan once afterwards. |
+| DenyQualityAgentActionApproval | [DenyQualityAgentActionApprovalRequest](#metaxisdata-v1-DenyQualityAgentActionApprovalRequest) | [QualityAgentActionApproval](#metaxisdata-v1-QualityAgentActionApproval) | Deny a pending frozen plan; nothing executes. |
+| ShareQualityAgentReport | [ShareQualityAgentReportRequest](#metaxisdata-v1-ShareQualityAgentReportRequest) | [ShareQualityAgentReportResponse](#metaxisdata-v1-ShareQualityAgentReportResponse) | Share a ready report&#39;s summary and product link to one bound group room. The owner (or an ownerless administrator) only; no file is uploaded. |
 
  
 

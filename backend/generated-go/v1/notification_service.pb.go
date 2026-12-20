@@ -53,6 +53,9 @@ const (
 	// A bound group chat is waiting for the agent owner's approval, or the
 	// agent's group access was suspended or revoked.
 	NotificationType_NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING NotificationType = 8
+	// A group member asked for a quality action; the agent owner must approve or
+	// deny the frozen plan.
+	NotificationType_NOTIFICATION_TYPE_QUALITY_AGENT_ACTION_APPROVAL NotificationType = 9
 )
 
 // Enum value maps for NotificationType.
@@ -67,17 +70,19 @@ var (
 		6: "NOTIFICATION_TYPE_REPORT",
 		7: "NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP",
 		8: "NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING",
+		9: "NOTIFICATION_TYPE_QUALITY_AGENT_ACTION_APPROVAL",
 	}
 	NotificationType_value = map[string]int32{
-		"NOTIFICATION_TYPE_UNSPECIFIED":                 0,
-		"NOTIFICATION_TYPE_SCHEMA_SYNC":                 1,
-		"NOTIFICATION_TYPE_OPENLINEAGE":                 2,
-		"NOTIFICATION_TYPE_DATA_QUALITY":                3,
-		"NOTIFICATION_TYPE_DATA_QUALITY_DIGEST":         4,
-		"NOTIFICATION_TYPE_DATA_QUALITY_AGENT":          5,
-		"NOTIFICATION_TYPE_REPORT":                      6,
-		"NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP":     7,
-		"NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING": 8,
+		"NOTIFICATION_TYPE_UNSPECIFIED":                   0,
+		"NOTIFICATION_TYPE_SCHEMA_SYNC":                   1,
+		"NOTIFICATION_TYPE_OPENLINEAGE":                   2,
+		"NOTIFICATION_TYPE_DATA_QUALITY":                  3,
+		"NOTIFICATION_TYPE_DATA_QUALITY_DIGEST":           4,
+		"NOTIFICATION_TYPE_DATA_QUALITY_AGENT":            5,
+		"NOTIFICATION_TYPE_REPORT":                        6,
+		"NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP":       7,
+		"NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING":   8,
+		"NOTIFICATION_TYPE_QUALITY_AGENT_ACTION_APPROVAL": 9,
 	}
 )
 
@@ -616,6 +621,7 @@ type Notification struct {
 	//	*Notification_Report
 	//	*Notification_QualityAgentOwnership
 	//	*Notification_QualityAgentGroupBinding
+	//	*Notification_QualityAgentActionApproval
 	Detail        isNotification_Detail `protobuf_oneof:"detail"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -756,6 +762,15 @@ func (x *Notification) GetQualityAgentGroupBinding() *QualityAgentGroupBindingDe
 	return nil
 }
 
+func (x *Notification) GetQualityAgentActionApproval() *QualityAgentActionApprovalDetail {
+	if x != nil {
+		if x, ok := x.Detail.(*Notification_QualityAgentActionApproval); ok {
+			return x.QualityAgentActionApproval
+		}
+	}
+	return nil
+}
+
 type isNotification_Detail interface {
 	isNotification_Detail()
 }
@@ -788,6 +803,10 @@ type Notification_QualityAgentGroupBinding struct {
 	QualityAgentGroupBinding *QualityAgentGroupBindingDetail `protobuf:"bytes,13,opt,name=quality_agent_group_binding,json=qualityAgentGroupBinding,proto3,oneof"`
 }
 
+type Notification_QualityAgentActionApproval struct {
+	QualityAgentActionApproval *QualityAgentActionApprovalDetail `protobuf:"bytes,14,opt,name=quality_agent_action_approval,json=qualityAgentActionApproval,proto3,oneof"`
+}
+
 func (*Notification_SchemaSync) isNotification_Detail() {}
 
 func (*Notification_Openlineage) isNotification_Detail() {}
@@ -801,6 +820,8 @@ func (*Notification_Report) isNotification_Detail() {}
 func (*Notification_QualityAgentOwnership) isNotification_Detail() {}
 
 func (*Notification_QualityAgentGroupBinding) isNotification_Detail() {}
+
+func (*Notification_QualityAgentActionApproval) isNotification_Detail() {}
 
 // SchemaSyncDetail reports one sync operation: the instance metadata step plus
 // every database that operation queued.
@@ -1365,6 +1386,111 @@ func (x *QualityAgentGroupBindingDetail) GetReason() string {
 	return ""
 }
 
+// QualityAgentActionApprovalDetail tells an agent owner that a frozen action
+// plan waits for a decision.
+type QualityAgentActionApprovalDetail struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Format: workspaces/{workspace}/qualityAgents/{quality_agent}
+	Agent     string `protobuf:"bytes,1,opt,name=agent,proto3" json:"agent,omitempty"`
+	AgentName string `protobuf:"bytes,2,opt,name=agent_name,json=agentName,proto3" json:"agent_name,omitempty"`
+	// Format: workspaces/{workspace}/qualityAgents/{quality_agent}/actionApprovals/{approval}
+	Approval          string `protobuf:"bytes,3,opt,name=approval,proto3" json:"approval,omitempty"`
+	ConversationTitle string `protobuf:"bytes,4,opt,name=conversation_title,json=conversationTitle,proto3" json:"conversation_title,omitempty"`
+	// run_check, repair_check, control_check or adopt_pending_drafts.
+	Action        string                 `protobuf:"bytes,5,opt,name=action,proto3" json:"action,omitempty"`
+	Summary       string                 `protobuf:"bytes,6,opt,name=summary,proto3" json:"summary,omitempty"`
+	RequesterName string                 `protobuf:"bytes,7,opt,name=requester_name,json=requesterName,proto3" json:"requester_name,omitempty"`
+	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QualityAgentActionApprovalDetail) Reset() {
+	*x = QualityAgentActionApprovalDetail{}
+	mi := &file_v1_notification_service_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QualityAgentActionApprovalDetail) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QualityAgentActionApprovalDetail) ProtoMessage() {}
+
+func (x *QualityAgentActionApprovalDetail) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_notification_service_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QualityAgentActionApprovalDetail.ProtoReflect.Descriptor instead.
+func (*QualityAgentActionApprovalDetail) Descriptor() ([]byte, []int) {
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *QualityAgentActionApprovalDetail) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
+}
+
+func (x *QualityAgentActionApprovalDetail) GetAgentName() string {
+	if x != nil {
+		return x.AgentName
+	}
+	return ""
+}
+
+func (x *QualityAgentActionApprovalDetail) GetApproval() string {
+	if x != nil {
+		return x.Approval
+	}
+	return ""
+}
+
+func (x *QualityAgentActionApprovalDetail) GetConversationTitle() string {
+	if x != nil {
+		return x.ConversationTitle
+	}
+	return ""
+}
+
+func (x *QualityAgentActionApprovalDetail) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *QualityAgentActionApprovalDetail) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *QualityAgentActionApprovalDetail) GetRequesterName() string {
+	if x != nil {
+		return x.RequesterName
+	}
+	return ""
+}
+
+func (x *QualityAgentActionApprovalDetail) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
 type ListNotificationsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Format: workspaces/{workspace}. "workspaces/-" is the current workspace.
@@ -1384,7 +1510,7 @@ type ListNotificationsRequest struct {
 
 func (x *ListNotificationsRequest) Reset() {
 	*x = ListNotificationsRequest{}
-	mi := &file_v1_notification_service_proto_msgTypes[7]
+	mi := &file_v1_notification_service_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1396,7 +1522,7 @@ func (x *ListNotificationsRequest) String() string {
 func (*ListNotificationsRequest) ProtoMessage() {}
 
 func (x *ListNotificationsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[7]
+	mi := &file_v1_notification_service_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1409,7 +1535,7 @@ func (x *ListNotificationsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNotificationsRequest.ProtoReflect.Descriptor instead.
 func (*ListNotificationsRequest) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{7}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ListNotificationsRequest) GetParent() string {
@@ -1450,7 +1576,7 @@ type ListNotificationsResponse struct {
 
 func (x *ListNotificationsResponse) Reset() {
 	*x = ListNotificationsResponse{}
-	mi := &file_v1_notification_service_proto_msgTypes[8]
+	mi := &file_v1_notification_service_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1462,7 +1588,7 @@ func (x *ListNotificationsResponse) String() string {
 func (*ListNotificationsResponse) ProtoMessage() {}
 
 func (x *ListNotificationsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[8]
+	mi := &file_v1_notification_service_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1475,7 +1601,7 @@ func (x *ListNotificationsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNotificationsResponse.ProtoReflect.Descriptor instead.
 func (*ListNotificationsResponse) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{8}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ListNotificationsResponse) GetNotifications() []*Notification {
@@ -1502,7 +1628,7 @@ type GetUnreadNotificationCountRequest struct {
 
 func (x *GetUnreadNotificationCountRequest) Reset() {
 	*x = GetUnreadNotificationCountRequest{}
-	mi := &file_v1_notification_service_proto_msgTypes[9]
+	mi := &file_v1_notification_service_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1514,7 +1640,7 @@ func (x *GetUnreadNotificationCountRequest) String() string {
 func (*GetUnreadNotificationCountRequest) ProtoMessage() {}
 
 func (x *GetUnreadNotificationCountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[9]
+	mi := &file_v1_notification_service_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1527,7 +1653,7 @@ func (x *GetUnreadNotificationCountRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use GetUnreadNotificationCountRequest.ProtoReflect.Descriptor instead.
 func (*GetUnreadNotificationCountRequest) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{9}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *GetUnreadNotificationCountRequest) GetParent() string {
@@ -1551,7 +1677,7 @@ type GetUnreadNotificationCountResponse struct {
 
 func (x *GetUnreadNotificationCountResponse) Reset() {
 	*x = GetUnreadNotificationCountResponse{}
-	mi := &file_v1_notification_service_proto_msgTypes[10]
+	mi := &file_v1_notification_service_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1563,7 +1689,7 @@ func (x *GetUnreadNotificationCountResponse) String() string {
 func (*GetUnreadNotificationCountResponse) ProtoMessage() {}
 
 func (x *GetUnreadNotificationCountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[10]
+	mi := &file_v1_notification_service_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1576,7 +1702,7 @@ func (x *GetUnreadNotificationCountResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use GetUnreadNotificationCountResponse.ProtoReflect.Descriptor instead.
 func (*GetUnreadNotificationCountResponse) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{10}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *GetUnreadNotificationCountResponse) GetUnreadCount() int32 {
@@ -1603,7 +1729,7 @@ type MarkNotificationsSeenRequest struct {
 
 func (x *MarkNotificationsSeenRequest) Reset() {
 	*x = MarkNotificationsSeenRequest{}
-	mi := &file_v1_notification_service_proto_msgTypes[11]
+	mi := &file_v1_notification_service_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1615,7 +1741,7 @@ func (x *MarkNotificationsSeenRequest) String() string {
 func (*MarkNotificationsSeenRequest) ProtoMessage() {}
 
 func (x *MarkNotificationsSeenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[11]
+	mi := &file_v1_notification_service_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1628,7 +1754,7 @@ func (x *MarkNotificationsSeenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkNotificationsSeenRequest.ProtoReflect.Descriptor instead.
 func (*MarkNotificationsSeenRequest) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{11}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *MarkNotificationsSeenRequest) GetParent() string {
@@ -1650,7 +1776,7 @@ type BatchMarkNotificationsReadRequest struct {
 
 func (x *BatchMarkNotificationsReadRequest) Reset() {
 	*x = BatchMarkNotificationsReadRequest{}
-	mi := &file_v1_notification_service_proto_msgTypes[12]
+	mi := &file_v1_notification_service_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1662,7 +1788,7 @@ func (x *BatchMarkNotificationsReadRequest) String() string {
 func (*BatchMarkNotificationsReadRequest) ProtoMessage() {}
 
 func (x *BatchMarkNotificationsReadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[12]
+	mi := &file_v1_notification_service_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1675,7 +1801,7 @@ func (x *BatchMarkNotificationsReadRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use BatchMarkNotificationsReadRequest.ProtoReflect.Descriptor instead.
 func (*BatchMarkNotificationsReadRequest) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{12}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *BatchMarkNotificationsReadRequest) GetParent() string {
@@ -1702,7 +1828,7 @@ type MarkAllNotificationsReadRequest struct {
 
 func (x *MarkAllNotificationsReadRequest) Reset() {
 	*x = MarkAllNotificationsReadRequest{}
-	mi := &file_v1_notification_service_proto_msgTypes[13]
+	mi := &file_v1_notification_service_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1714,7 +1840,7 @@ func (x *MarkAllNotificationsReadRequest) String() string {
 func (*MarkAllNotificationsReadRequest) ProtoMessage() {}
 
 func (x *MarkAllNotificationsReadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[13]
+	mi := &file_v1_notification_service_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1727,7 +1853,7 @@ func (x *MarkAllNotificationsReadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkAllNotificationsReadRequest.ProtoReflect.Descriptor instead.
 func (*MarkAllNotificationsReadRequest) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{13}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *MarkAllNotificationsReadRequest) GetParent() string {
@@ -1747,7 +1873,7 @@ type DeleteNotificationRequest struct {
 
 func (x *DeleteNotificationRequest) Reset() {
 	*x = DeleteNotificationRequest{}
-	mi := &file_v1_notification_service_proto_msgTypes[14]
+	mi := &file_v1_notification_service_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1759,7 +1885,7 @@ func (x *DeleteNotificationRequest) String() string {
 func (*DeleteNotificationRequest) ProtoMessage() {}
 
 func (x *DeleteNotificationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[14]
+	mi := &file_v1_notification_service_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1772,7 +1898,7 @@ func (x *DeleteNotificationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteNotificationRequest.ProtoReflect.Descriptor instead.
 func (*DeleteNotificationRequest) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{14}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *DeleteNotificationRequest) GetName() string {
@@ -1792,7 +1918,7 @@ type SubscribeNotificationsRequest struct {
 
 func (x *SubscribeNotificationsRequest) Reset() {
 	*x = SubscribeNotificationsRequest{}
-	mi := &file_v1_notification_service_proto_msgTypes[15]
+	mi := &file_v1_notification_service_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1804,7 +1930,7 @@ func (x *SubscribeNotificationsRequest) String() string {
 func (*SubscribeNotificationsRequest) ProtoMessage() {}
 
 func (x *SubscribeNotificationsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[15]
+	mi := &file_v1_notification_service_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1817,7 +1943,7 @@ func (x *SubscribeNotificationsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubscribeNotificationsRequest.ProtoReflect.Descriptor instead.
 func (*SubscribeNotificationsRequest) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{15}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *SubscribeNotificationsRequest) GetParent() string {
@@ -1840,7 +1966,7 @@ type SubscribeNotificationsResponse struct {
 
 func (x *SubscribeNotificationsResponse) Reset() {
 	*x = SubscribeNotificationsResponse{}
-	mi := &file_v1_notification_service_proto_msgTypes[16]
+	mi := &file_v1_notification_service_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1852,7 +1978,7 @@ func (x *SubscribeNotificationsResponse) String() string {
 func (*SubscribeNotificationsResponse) ProtoMessage() {}
 
 func (x *SubscribeNotificationsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[16]
+	mi := &file_v1_notification_service_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1865,7 +1991,7 @@ func (x *SubscribeNotificationsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubscribeNotificationsResponse.ProtoReflect.Descriptor instead.
 func (*SubscribeNotificationsResponse) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{16}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *SubscribeNotificationsResponse) GetEvent() isSubscribeNotificationsResponse_Event {
@@ -1930,7 +2056,7 @@ type NotificationEvent struct {
 
 func (x *NotificationEvent) Reset() {
 	*x = NotificationEvent{}
-	mi := &file_v1_notification_service_proto_msgTypes[17]
+	mi := &file_v1_notification_service_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1942,7 +2068,7 @@ func (x *NotificationEvent) String() string {
 func (*NotificationEvent) ProtoMessage() {}
 
 func (x *NotificationEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[17]
+	mi := &file_v1_notification_service_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1955,7 +2081,7 @@ func (x *NotificationEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotificationEvent.ProtoReflect.Descriptor instead.
 func (*NotificationEvent) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{17}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *NotificationEvent) GetNotification() *Notification {
@@ -1988,7 +2114,7 @@ type KeepAlive struct {
 
 func (x *KeepAlive) Reset() {
 	*x = KeepAlive{}
-	mi := &file_v1_notification_service_proto_msgTypes[18]
+	mi := &file_v1_notification_service_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2000,7 +2126,7 @@ func (x *KeepAlive) String() string {
 func (*KeepAlive) ProtoMessage() {}
 
 func (x *KeepAlive) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[18]
+	mi := &file_v1_notification_service_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2013,7 +2139,7 @@ func (x *KeepAlive) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KeepAlive.ProtoReflect.Descriptor instead.
 func (*KeepAlive) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{18}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{19}
 }
 
 // DataQualityDetail reports one data quality event. The message carries facts
@@ -2054,7 +2180,7 @@ type DataQualityDetail struct {
 
 func (x *DataQualityDetail) Reset() {
 	*x = DataQualityDetail{}
-	mi := &file_v1_notification_service_proto_msgTypes[19]
+	mi := &file_v1_notification_service_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2066,7 +2192,7 @@ func (x *DataQualityDetail) String() string {
 func (*DataQualityDetail) ProtoMessage() {}
 
 func (x *DataQualityDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[19]
+	mi := &file_v1_notification_service_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2079,7 +2205,7 @@ func (x *DataQualityDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DataQualityDetail.ProtoReflect.Descriptor instead.
 func (*DataQualityDetail) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{19}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *DataQualityDetail) GetKind() DataQualityNotificationKind {
@@ -2249,7 +2375,7 @@ type NotificationChannel struct {
 
 func (x *NotificationChannel) Reset() {
 	*x = NotificationChannel{}
-	mi := &file_v1_notification_service_proto_msgTypes[20]
+	mi := &file_v1_notification_service_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2261,7 +2387,7 @@ func (x *NotificationChannel) String() string {
 func (*NotificationChannel) ProtoMessage() {}
 
 func (x *NotificationChannel) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[20]
+	mi := &file_v1_notification_service_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2274,7 +2400,7 @@ func (x *NotificationChannel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotificationChannel.ProtoReflect.Descriptor instead.
 func (*NotificationChannel) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{20}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *NotificationChannel) GetName() string {
@@ -2384,7 +2510,7 @@ type NotificationChannelConfig struct {
 
 func (x *NotificationChannelConfig) Reset() {
 	*x = NotificationChannelConfig{}
-	mi := &file_v1_notification_service_proto_msgTypes[21]
+	mi := &file_v1_notification_service_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2396,7 +2522,7 @@ func (x *NotificationChannelConfig) String() string {
 func (*NotificationChannelConfig) ProtoMessage() {}
 
 func (x *NotificationChannelConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[21]
+	mi := &file_v1_notification_service_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2409,7 +2535,7 @@ func (x *NotificationChannelConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotificationChannelConfig.ProtoReflect.Descriptor instead.
 func (*NotificationChannelConfig) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{21}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *NotificationChannelConfig) GetConfig() isNotificationChannelConfig_Config {
@@ -2508,7 +2634,7 @@ type WebhookChannelConfig struct {
 
 func (x *WebhookChannelConfig) Reset() {
 	*x = WebhookChannelConfig{}
-	mi := &file_v1_notification_service_proto_msgTypes[22]
+	mi := &file_v1_notification_service_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2520,7 +2646,7 @@ func (x *WebhookChannelConfig) String() string {
 func (*WebhookChannelConfig) ProtoMessage() {}
 
 func (x *WebhookChannelConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[22]
+	mi := &file_v1_notification_service_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2533,7 +2659,7 @@ func (x *WebhookChannelConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WebhookChannelConfig.ProtoReflect.Descriptor instead.
 func (*WebhookChannelConfig) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{22}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *WebhookChannelConfig) GetSign() bool {
@@ -2553,7 +2679,7 @@ type DingTalkChannelConfig struct {
 
 func (x *DingTalkChannelConfig) Reset() {
 	*x = DingTalkChannelConfig{}
-	mi := &file_v1_notification_service_proto_msgTypes[23]
+	mi := &file_v1_notification_service_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2565,7 +2691,7 @@ func (x *DingTalkChannelConfig) String() string {
 func (*DingTalkChannelConfig) ProtoMessage() {}
 
 func (x *DingTalkChannelConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[23]
+	mi := &file_v1_notification_service_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2578,7 +2704,7 @@ func (x *DingTalkChannelConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DingTalkChannelConfig.ProtoReflect.Descriptor instead.
 func (*DingTalkChannelConfig) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{23}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *DingTalkChannelConfig) GetSign() bool {
@@ -2597,7 +2723,7 @@ type WeComChannelConfig struct {
 
 func (x *WeComChannelConfig) Reset() {
 	*x = WeComChannelConfig{}
-	mi := &file_v1_notification_service_proto_msgTypes[24]
+	mi := &file_v1_notification_service_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2609,7 +2735,7 @@ func (x *WeComChannelConfig) String() string {
 func (*WeComChannelConfig) ProtoMessage() {}
 
 func (x *WeComChannelConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[24]
+	mi := &file_v1_notification_service_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2622,7 +2748,7 @@ func (x *WeComChannelConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WeComChannelConfig.ProtoReflect.Descriptor instead.
 func (*WeComChannelConfig) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{24}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{25}
 }
 
 type FeishuChannelConfig struct {
@@ -2635,7 +2761,7 @@ type FeishuChannelConfig struct {
 
 func (x *FeishuChannelConfig) Reset() {
 	*x = FeishuChannelConfig{}
-	mi := &file_v1_notification_service_proto_msgTypes[25]
+	mi := &file_v1_notification_service_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2647,7 +2773,7 @@ func (x *FeishuChannelConfig) String() string {
 func (*FeishuChannelConfig) ProtoMessage() {}
 
 func (x *FeishuChannelConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[25]
+	mi := &file_v1_notification_service_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2660,7 +2786,7 @@ func (x *FeishuChannelConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeishuChannelConfig.ProtoReflect.Descriptor instead.
 func (*FeishuChannelConfig) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{25}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *FeishuChannelConfig) GetSign() bool {
@@ -2687,7 +2813,7 @@ type EmailChannelConfig struct {
 
 func (x *EmailChannelConfig) Reset() {
 	*x = EmailChannelConfig{}
-	mi := &file_v1_notification_service_proto_msgTypes[26]
+	mi := &file_v1_notification_service_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2699,7 +2825,7 @@ func (x *EmailChannelConfig) String() string {
 func (*EmailChannelConfig) ProtoMessage() {}
 
 func (x *EmailChannelConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[26]
+	mi := &file_v1_notification_service_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2712,7 +2838,7 @@ func (x *EmailChannelConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EmailChannelConfig.ProtoReflect.Descriptor instead.
 func (*EmailChannelConfig) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{26}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *EmailChannelConfig) GetAddresses() []string {
@@ -2746,7 +2872,7 @@ type NotificationChannelSecret struct {
 
 func (x *NotificationChannelSecret) Reset() {
 	*x = NotificationChannelSecret{}
-	mi := &file_v1_notification_service_proto_msgTypes[27]
+	mi := &file_v1_notification_service_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2758,7 +2884,7 @@ func (x *NotificationChannelSecret) String() string {
 func (*NotificationChannelSecret) ProtoMessage() {}
 
 func (x *NotificationChannelSecret) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[27]
+	mi := &file_v1_notification_service_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2771,7 +2897,7 @@ func (x *NotificationChannelSecret) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotificationChannelSecret.ProtoReflect.Descriptor instead.
 func (*NotificationChannelSecret) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{27}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *NotificationChannelSecret) GetEndpoint() string {
@@ -2818,7 +2944,7 @@ type NotificationDelivery struct {
 
 func (x *NotificationDelivery) Reset() {
 	*x = NotificationDelivery{}
-	mi := &file_v1_notification_service_proto_msgTypes[28]
+	mi := &file_v1_notification_service_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2830,7 +2956,7 @@ func (x *NotificationDelivery) String() string {
 func (*NotificationDelivery) ProtoMessage() {}
 
 func (x *NotificationDelivery) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[28]
+	mi := &file_v1_notification_service_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2843,7 +2969,7 @@ func (x *NotificationDelivery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotificationDelivery.ProtoReflect.Descriptor instead.
 func (*NotificationDelivery) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{28}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *NotificationDelivery) GetName() string {
@@ -2933,7 +3059,7 @@ type ListNotificationChannelsRequest struct {
 
 func (x *ListNotificationChannelsRequest) Reset() {
 	*x = ListNotificationChannelsRequest{}
-	mi := &file_v1_notification_service_proto_msgTypes[29]
+	mi := &file_v1_notification_service_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2945,7 +3071,7 @@ func (x *ListNotificationChannelsRequest) String() string {
 func (*ListNotificationChannelsRequest) ProtoMessage() {}
 
 func (x *ListNotificationChannelsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[29]
+	mi := &file_v1_notification_service_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2958,7 +3084,7 @@ func (x *ListNotificationChannelsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNotificationChannelsRequest.ProtoReflect.Descriptor instead.
 func (*ListNotificationChannelsRequest) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{29}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ListNotificationChannelsRequest) GetParent() string {
@@ -2977,7 +3103,7 @@ type ListNotificationChannelsResponse struct {
 
 func (x *ListNotificationChannelsResponse) Reset() {
 	*x = ListNotificationChannelsResponse{}
-	mi := &file_v1_notification_service_proto_msgTypes[30]
+	mi := &file_v1_notification_service_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2989,7 +3115,7 @@ func (x *ListNotificationChannelsResponse) String() string {
 func (*ListNotificationChannelsResponse) ProtoMessage() {}
 
 func (x *ListNotificationChannelsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[30]
+	mi := &file_v1_notification_service_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3002,7 +3128,7 @@ func (x *ListNotificationChannelsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNotificationChannelsResponse.ProtoReflect.Descriptor instead.
 func (*ListNotificationChannelsResponse) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{30}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ListNotificationChannelsResponse) GetNotificationChannels() []*NotificationChannel {
@@ -3022,7 +3148,7 @@ type GetNotificationChannelRequest struct {
 
 func (x *GetNotificationChannelRequest) Reset() {
 	*x = GetNotificationChannelRequest{}
-	mi := &file_v1_notification_service_proto_msgTypes[31]
+	mi := &file_v1_notification_service_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3034,7 +3160,7 @@ func (x *GetNotificationChannelRequest) String() string {
 func (*GetNotificationChannelRequest) ProtoMessage() {}
 
 func (x *GetNotificationChannelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[31]
+	mi := &file_v1_notification_service_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3047,7 +3173,7 @@ func (x *GetNotificationChannelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNotificationChannelRequest.ProtoReflect.Descriptor instead.
 func (*GetNotificationChannelRequest) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{31}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *GetNotificationChannelRequest) GetName() string {
@@ -3069,7 +3195,7 @@ type CreateNotificationChannelRequest struct {
 
 func (x *CreateNotificationChannelRequest) Reset() {
 	*x = CreateNotificationChannelRequest{}
-	mi := &file_v1_notification_service_proto_msgTypes[32]
+	mi := &file_v1_notification_service_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3081,7 +3207,7 @@ func (x *CreateNotificationChannelRequest) String() string {
 func (*CreateNotificationChannelRequest) ProtoMessage() {}
 
 func (x *CreateNotificationChannelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[32]
+	mi := &file_v1_notification_service_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3094,7 +3220,7 @@ func (x *CreateNotificationChannelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateNotificationChannelRequest.ProtoReflect.Descriptor instead.
 func (*CreateNotificationChannelRequest) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{32}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *CreateNotificationChannelRequest) GetParent() string {
@@ -3129,7 +3255,7 @@ type UpdateNotificationChannelRequest struct {
 
 func (x *UpdateNotificationChannelRequest) Reset() {
 	*x = UpdateNotificationChannelRequest{}
-	mi := &file_v1_notification_service_proto_msgTypes[33]
+	mi := &file_v1_notification_service_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3141,7 +3267,7 @@ func (x *UpdateNotificationChannelRequest) String() string {
 func (*UpdateNotificationChannelRequest) ProtoMessage() {}
 
 func (x *UpdateNotificationChannelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[33]
+	mi := &file_v1_notification_service_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3154,7 +3280,7 @@ func (x *UpdateNotificationChannelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateNotificationChannelRequest.ProtoReflect.Descriptor instead.
 func (*UpdateNotificationChannelRequest) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{33}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *UpdateNotificationChannelRequest) GetChannel() *NotificationChannel {
@@ -3188,7 +3314,7 @@ type DeleteNotificationChannelRequest struct {
 
 func (x *DeleteNotificationChannelRequest) Reset() {
 	*x = DeleteNotificationChannelRequest{}
-	mi := &file_v1_notification_service_proto_msgTypes[34]
+	mi := &file_v1_notification_service_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3200,7 +3326,7 @@ func (x *DeleteNotificationChannelRequest) String() string {
 func (*DeleteNotificationChannelRequest) ProtoMessage() {}
 
 func (x *DeleteNotificationChannelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[34]
+	mi := &file_v1_notification_service_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3213,7 +3339,7 @@ func (x *DeleteNotificationChannelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteNotificationChannelRequest.ProtoReflect.Descriptor instead.
 func (*DeleteNotificationChannelRequest) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{34}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *DeleteNotificationChannelRequest) GetName() string {
@@ -3233,7 +3359,7 @@ type TestNotificationChannelRequest struct {
 
 func (x *TestNotificationChannelRequest) Reset() {
 	*x = TestNotificationChannelRequest{}
-	mi := &file_v1_notification_service_proto_msgTypes[35]
+	mi := &file_v1_notification_service_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3245,7 +3371,7 @@ func (x *TestNotificationChannelRequest) String() string {
 func (*TestNotificationChannelRequest) ProtoMessage() {}
 
 func (x *TestNotificationChannelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[35]
+	mi := &file_v1_notification_service_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3258,7 +3384,7 @@ func (x *TestNotificationChannelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestNotificationChannelRequest.ProtoReflect.Descriptor instead.
 func (*TestNotificationChannelRequest) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{35}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *TestNotificationChannelRequest) GetName() string {
@@ -3278,7 +3404,7 @@ type TestNotificationChannelResponse struct {
 
 func (x *TestNotificationChannelResponse) Reset() {
 	*x = TestNotificationChannelResponse{}
-	mi := &file_v1_notification_service_proto_msgTypes[36]
+	mi := &file_v1_notification_service_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3290,7 +3416,7 @@ func (x *TestNotificationChannelResponse) String() string {
 func (*TestNotificationChannelResponse) ProtoMessage() {}
 
 func (x *TestNotificationChannelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[36]
+	mi := &file_v1_notification_service_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3303,7 +3429,7 @@ func (x *TestNotificationChannelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestNotificationChannelResponse.ProtoReflect.Descriptor instead.
 func (*TestNotificationChannelResponse) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{36}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *TestNotificationChannelResponse) GetResponse() string {
@@ -3332,7 +3458,7 @@ type ListNotificationDeliveriesRequest struct {
 
 func (x *ListNotificationDeliveriesRequest) Reset() {
 	*x = ListNotificationDeliveriesRequest{}
-	mi := &file_v1_notification_service_proto_msgTypes[37]
+	mi := &file_v1_notification_service_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3344,7 +3470,7 @@ func (x *ListNotificationDeliveriesRequest) String() string {
 func (*ListNotificationDeliveriesRequest) ProtoMessage() {}
 
 func (x *ListNotificationDeliveriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[37]
+	mi := &file_v1_notification_service_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3357,7 +3483,7 @@ func (x *ListNotificationDeliveriesRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use ListNotificationDeliveriesRequest.ProtoReflect.Descriptor instead.
 func (*ListNotificationDeliveriesRequest) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{37}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *ListNotificationDeliveriesRequest) GetParent() string {
@@ -3405,7 +3531,7 @@ type ListNotificationDeliveriesResponse struct {
 
 func (x *ListNotificationDeliveriesResponse) Reset() {
 	*x = ListNotificationDeliveriesResponse{}
-	mi := &file_v1_notification_service_proto_msgTypes[38]
+	mi := &file_v1_notification_service_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3417,7 +3543,7 @@ func (x *ListNotificationDeliveriesResponse) String() string {
 func (*ListNotificationDeliveriesResponse) ProtoMessage() {}
 
 func (x *ListNotificationDeliveriesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[38]
+	mi := &file_v1_notification_service_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3430,7 +3556,7 @@ func (x *ListNotificationDeliveriesResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use ListNotificationDeliveriesResponse.ProtoReflect.Descriptor instead.
 func (*ListNotificationDeliveriesResponse) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{38}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ListNotificationDeliveriesResponse) GetNotificationDeliveries() []*NotificationDelivery {
@@ -3457,7 +3583,7 @@ type RetryNotificationDeliveryRequest struct {
 
 func (x *RetryNotificationDeliveryRequest) Reset() {
 	*x = RetryNotificationDeliveryRequest{}
-	mi := &file_v1_notification_service_proto_msgTypes[39]
+	mi := &file_v1_notification_service_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3469,7 +3595,7 @@ func (x *RetryNotificationDeliveryRequest) String() string {
 func (*RetryNotificationDeliveryRequest) ProtoMessage() {}
 
 func (x *RetryNotificationDeliveryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[39]
+	mi := &file_v1_notification_service_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3482,7 +3608,7 @@ func (x *RetryNotificationDeliveryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryNotificationDeliveryRequest.ProtoReflect.Descriptor instead.
 func (*RetryNotificationDeliveryRequest) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{39}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *RetryNotificationDeliveryRequest) GetName() string {
@@ -3516,7 +3642,7 @@ type NotificationRoute struct {
 
 func (x *NotificationRoute) Reset() {
 	*x = NotificationRoute{}
-	mi := &file_v1_notification_service_proto_msgTypes[40]
+	mi := &file_v1_notification_service_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3528,7 +3654,7 @@ func (x *NotificationRoute) String() string {
 func (*NotificationRoute) ProtoMessage() {}
 
 func (x *NotificationRoute) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[40]
+	mi := &file_v1_notification_service_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3541,7 +3667,7 @@ func (x *NotificationRoute) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotificationRoute.ProtoReflect.Descriptor instead.
 func (*NotificationRoute) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{40}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *NotificationRoute) GetName() string {
@@ -3614,7 +3740,7 @@ type NotificationRouteMatch struct {
 
 func (x *NotificationRouteMatch) Reset() {
 	*x = NotificationRouteMatch{}
-	mi := &file_v1_notification_service_proto_msgTypes[41]
+	mi := &file_v1_notification_service_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3626,7 +3752,7 @@ func (x *NotificationRouteMatch) String() string {
 func (*NotificationRouteMatch) ProtoMessage() {}
 
 func (x *NotificationRouteMatch) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[41]
+	mi := &file_v1_notification_service_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3639,7 +3765,7 @@ func (x *NotificationRouteMatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotificationRouteMatch.ProtoReflect.Descriptor instead.
 func (*NotificationRouteMatch) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{41}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *NotificationRouteMatch) GetEventTypes() []NotificationType {
@@ -3680,7 +3806,7 @@ type ListNotificationRoutesRequest struct {
 
 func (x *ListNotificationRoutesRequest) Reset() {
 	*x = ListNotificationRoutesRequest{}
-	mi := &file_v1_notification_service_proto_msgTypes[42]
+	mi := &file_v1_notification_service_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3692,7 +3818,7 @@ func (x *ListNotificationRoutesRequest) String() string {
 func (*ListNotificationRoutesRequest) ProtoMessage() {}
 
 func (x *ListNotificationRoutesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[42]
+	mi := &file_v1_notification_service_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3705,7 +3831,7 @@ func (x *ListNotificationRoutesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNotificationRoutesRequest.ProtoReflect.Descriptor instead.
 func (*ListNotificationRoutesRequest) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{42}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *ListNotificationRoutesRequest) GetParent() string {
@@ -3724,7 +3850,7 @@ type ListNotificationRoutesResponse struct {
 
 func (x *ListNotificationRoutesResponse) Reset() {
 	*x = ListNotificationRoutesResponse{}
-	mi := &file_v1_notification_service_proto_msgTypes[43]
+	mi := &file_v1_notification_service_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3736,7 +3862,7 @@ func (x *ListNotificationRoutesResponse) String() string {
 func (*ListNotificationRoutesResponse) ProtoMessage() {}
 
 func (x *ListNotificationRoutesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[43]
+	mi := &file_v1_notification_service_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3749,7 +3875,7 @@ func (x *ListNotificationRoutesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNotificationRoutesResponse.ProtoReflect.Descriptor instead.
 func (*ListNotificationRoutesResponse) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{43}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *ListNotificationRoutesResponse) GetNotificationRoutes() []*NotificationRoute {
@@ -3769,7 +3895,7 @@ type GetNotificationRouteRequest struct {
 
 func (x *GetNotificationRouteRequest) Reset() {
 	*x = GetNotificationRouteRequest{}
-	mi := &file_v1_notification_service_proto_msgTypes[44]
+	mi := &file_v1_notification_service_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3781,7 +3907,7 @@ func (x *GetNotificationRouteRequest) String() string {
 func (*GetNotificationRouteRequest) ProtoMessage() {}
 
 func (x *GetNotificationRouteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[44]
+	mi := &file_v1_notification_service_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3794,7 +3920,7 @@ func (x *GetNotificationRouteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNotificationRouteRequest.ProtoReflect.Descriptor instead.
 func (*GetNotificationRouteRequest) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{44}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *GetNotificationRouteRequest) GetName() string {
@@ -3815,7 +3941,7 @@ type CreateNotificationRouteRequest struct {
 
 func (x *CreateNotificationRouteRequest) Reset() {
 	*x = CreateNotificationRouteRequest{}
-	mi := &file_v1_notification_service_proto_msgTypes[45]
+	mi := &file_v1_notification_service_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3827,7 +3953,7 @@ func (x *CreateNotificationRouteRequest) String() string {
 func (*CreateNotificationRouteRequest) ProtoMessage() {}
 
 func (x *CreateNotificationRouteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[45]
+	mi := &file_v1_notification_service_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3840,7 +3966,7 @@ func (x *CreateNotificationRouteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateNotificationRouteRequest.ProtoReflect.Descriptor instead.
 func (*CreateNotificationRouteRequest) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{45}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *CreateNotificationRouteRequest) GetParent() string {
@@ -3867,7 +3993,7 @@ type UpdateNotificationRouteRequest struct {
 
 func (x *UpdateNotificationRouteRequest) Reset() {
 	*x = UpdateNotificationRouteRequest{}
-	mi := &file_v1_notification_service_proto_msgTypes[46]
+	mi := &file_v1_notification_service_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3879,7 +4005,7 @@ func (x *UpdateNotificationRouteRequest) String() string {
 func (*UpdateNotificationRouteRequest) ProtoMessage() {}
 
 func (x *UpdateNotificationRouteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[46]
+	mi := &file_v1_notification_service_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3892,7 +4018,7 @@ func (x *UpdateNotificationRouteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateNotificationRouteRequest.ProtoReflect.Descriptor instead.
 func (*UpdateNotificationRouteRequest) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{46}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *UpdateNotificationRouteRequest) GetRoute() *NotificationRoute {
@@ -3919,7 +4045,7 @@ type DeleteNotificationRouteRequest struct {
 
 func (x *DeleteNotificationRouteRequest) Reset() {
 	*x = DeleteNotificationRouteRequest{}
-	mi := &file_v1_notification_service_proto_msgTypes[47]
+	mi := &file_v1_notification_service_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3931,7 +4057,7 @@ func (x *DeleteNotificationRouteRequest) String() string {
 func (*DeleteNotificationRouteRequest) ProtoMessage() {}
 
 func (x *DeleteNotificationRouteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[47]
+	mi := &file_v1_notification_service_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3944,7 +4070,7 @@ func (x *DeleteNotificationRouteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteNotificationRouteRequest.ProtoReflect.Descriptor instead.
 func (*DeleteNotificationRouteRequest) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{47}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *DeleteNotificationRouteRequest) GetName() string {
@@ -3977,7 +4103,7 @@ type ReportDetail struct {
 
 func (x *ReportDetail) Reset() {
 	*x = ReportDetail{}
-	mi := &file_v1_notification_service_proto_msgTypes[48]
+	mi := &file_v1_notification_service_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3989,7 +4115,7 @@ func (x *ReportDetail) String() string {
 func (*ReportDetail) ProtoMessage() {}
 
 func (x *ReportDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_notification_service_proto_msgTypes[48]
+	mi := &file_v1_notification_service_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4002,7 +4128,7 @@ func (x *ReportDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportDetail.ProtoReflect.Descriptor instead.
 func (*ReportDetail) Descriptor() ([]byte, []int) {
-	return file_v1_notification_service_proto_rawDescGZIP(), []int{48}
+	return file_v1_notification_service_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *ReportDetail) GetKind() ReportNotificationKind {
@@ -4058,7 +4184,7 @@ var File_v1_notification_service_proto protoreflect.FileDescriptor
 
 const file_v1_notification_service_proto_rawDesc = "" +
 	"\n" +
-	"\x1dv1/notification_service.proto\x12\x0emetaxisdata.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x17google/api/client.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x13v1/annotation.proto\x1a\x1dv1/data_quality_service.proto\"\xec\x06\n" +
+	"\x1dv1/notification_service.proto\x12\x0emetaxisdata.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x17google/api/client.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x13v1/annotation.proto\x1a\x1dv1/data_quality_service.proto\"\xe3\a\n" +
 	"\fNotification\x12\x17\n" +
 	"\x04name\x18\x01 \x01(\tB\x03\xe0A\x03R\x04name\x12@\n" +
 	"\vcreate_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampB\x03\xe0A\x03R\n" +
@@ -4074,7 +4200,8 @@ const file_v1_notification_service_proto_rawDesc = "" +
 	" \x01(\v2%.metaxisdata.v1.QualityAgentAskDetailH\x00R\x0fqualityAgentAsk\x126\n" +
 	"\x06report\x18\v \x01(\v2\x1c.metaxisdata.v1.ReportDetailH\x00R\x06report\x12e\n" +
 	"\x17quality_agent_ownership\x18\f \x01(\v2+.metaxisdata.v1.QualityAgentOwnershipDetailH\x00R\x15qualityAgentOwnership\x12o\n" +
-	"\x1bquality_agent_group_binding\x18\r \x01(\v2..metaxisdata.v1.QualityAgentGroupBindingDetailH\x00R\x18qualityAgentGroupBindingB\b\n" +
+	"\x1bquality_agent_group_binding\x18\r \x01(\v2..metaxisdata.v1.QualityAgentGroupBindingDetailH\x00R\x18qualityAgentGroupBinding\x12u\n" +
+	"\x1dquality_agent_action_approval\x18\x0e \x01(\v20.metaxisdata.v1.QualityAgentActionApprovalDetailH\x00R\x1aqualityAgentActionApprovalB\b\n" +
 	"\x06detail\"\xec\x02\n" +
 	"\x10SchemaSyncDetail\x12\x1a\n" +
 	"\binstance\x18\x01 \x01(\tR\binstance\x12%\n" +
@@ -4122,7 +4249,18 @@ const file_v1_notification_service_proto_rawDesc = "" +
 	"\n" +
 	"chat_title\x18\x04 \x01(\tR\tchatTitle\x12\x14\n" +
 	"\x05state\x18\x05 \x01(\tR\x05state\x12\x16\n" +
-	"\x06reason\x18\x06 \x01(\tR\x06reason\"\x94\x01\n" +
+	"\x06reason\x18\x06 \x01(\tR\x06reason\"\xb6\x02\n" +
+	" QualityAgentActionApprovalDetail\x12\x14\n" +
+	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x1d\n" +
+	"\n" +
+	"agent_name\x18\x02 \x01(\tR\tagentName\x12\x1a\n" +
+	"\bapproval\x18\x03 \x01(\tR\bapproval\x12-\n" +
+	"\x12conversation_title\x18\x04 \x01(\tR\x11conversationTitle\x12\x16\n" +
+	"\x06action\x18\x05 \x01(\tR\x06action\x12\x18\n" +
+	"\asummary\x18\x06 \x01(\tR\asummary\x12%\n" +
+	"\x0erequester_name\x18\a \x01(\tR\rrequesterName\x129\n" +
+	"\n" +
+	"expires_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\x94\x01\n" +
 	"\x18ListNotificationsRequest\x12\x1b\n" +
 	"\x06parent\x18\x01 \x01(\tB\x03\xe0A\x02R\x06parent\x12\x1b\n" +
 	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x1d\n" +
@@ -4324,7 +4462,7 @@ const file_v1_notification_service_proto_rawDesc = "" +
 	"\acomment\x18\x05 \x01(\tR\acomment\x12\x1f\n" +
 	"\vquoted_text\x18\x06 \x01(\tR\n" +
 	"quotedText\x12\x1a\n" +
-	"\bresolved\x18\a \x01(\bR\bresolved*\xf4\x02\n" +
+	"\bresolved\x18\a \x01(\bR\bresolved*\xa9\x03\n" +
 	"\x10NotificationType\x12!\n" +
 	"\x1dNOTIFICATION_TYPE_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dNOTIFICATION_TYPE_SCHEMA_SYNC\x10\x01\x12!\n" +
@@ -4334,7 +4472,8 @@ const file_v1_notification_service_proto_rawDesc = "" +
 	"$NOTIFICATION_TYPE_DATA_QUALITY_AGENT\x10\x05\x12\x1c\n" +
 	"\x18NOTIFICATION_TYPE_REPORT\x10\x06\x12-\n" +
 	")NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP\x10\a\x121\n" +
-	"-NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING\x10\b*\xa1\x01\n" +
+	"-NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING\x10\b\x123\n" +
+	"/NOTIFICATION_TYPE_QUALITY_AGENT_ACTION_APPROVAL\x10\t*\xa1\x01\n" +
 	"\x14NotificationSeverity\x12%\n" +
 	"!NOTIFICATION_SEVERITY_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aNOTIFICATION_SEVERITY_INFO\x10\x01\x12!\n" +
@@ -4418,7 +4557,7 @@ func file_v1_notification_service_proto_rawDescGZIP() []byte {
 }
 
 var file_v1_notification_service_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
-var file_v1_notification_service_proto_msgTypes = make([]protoimpl.MessageInfo, 49)
+var file_v1_notification_service_proto_msgTypes = make([]protoimpl.MessageInfo, 50)
 var file_v1_notification_service_proto_goTypes = []any{
 	(NotificationType)(0),                      // 0: metaxisdata.v1.NotificationType
 	(NotificationSeverity)(0),                  // 1: metaxisdata.v1.NotificationSeverity
@@ -4436,158 +4575,161 @@ var file_v1_notification_service_proto_goTypes = []any{
 	(*QualityAgentAskDetail)(nil),              // 13: metaxisdata.v1.QualityAgentAskDetail
 	(*QualityAgentOwnershipDetail)(nil),        // 14: metaxisdata.v1.QualityAgentOwnershipDetail
 	(*QualityAgentGroupBindingDetail)(nil),     // 15: metaxisdata.v1.QualityAgentGroupBindingDetail
-	(*ListNotificationsRequest)(nil),           // 16: metaxisdata.v1.ListNotificationsRequest
-	(*ListNotificationsResponse)(nil),          // 17: metaxisdata.v1.ListNotificationsResponse
-	(*GetUnreadNotificationCountRequest)(nil),  // 18: metaxisdata.v1.GetUnreadNotificationCountRequest
-	(*GetUnreadNotificationCountResponse)(nil), // 19: metaxisdata.v1.GetUnreadNotificationCountResponse
-	(*MarkNotificationsSeenRequest)(nil),       // 20: metaxisdata.v1.MarkNotificationsSeenRequest
-	(*BatchMarkNotificationsReadRequest)(nil),  // 21: metaxisdata.v1.BatchMarkNotificationsReadRequest
-	(*MarkAllNotificationsReadRequest)(nil),    // 22: metaxisdata.v1.MarkAllNotificationsReadRequest
-	(*DeleteNotificationRequest)(nil),          // 23: metaxisdata.v1.DeleteNotificationRequest
-	(*SubscribeNotificationsRequest)(nil),      // 24: metaxisdata.v1.SubscribeNotificationsRequest
-	(*SubscribeNotificationsResponse)(nil),     // 25: metaxisdata.v1.SubscribeNotificationsResponse
-	(*NotificationEvent)(nil),                  // 26: metaxisdata.v1.NotificationEvent
-	(*KeepAlive)(nil),                          // 27: metaxisdata.v1.KeepAlive
-	(*DataQualityDetail)(nil),                  // 28: metaxisdata.v1.DataQualityDetail
-	(*NotificationChannel)(nil),                // 29: metaxisdata.v1.NotificationChannel
-	(*NotificationChannelConfig)(nil),          // 30: metaxisdata.v1.NotificationChannelConfig
-	(*WebhookChannelConfig)(nil),               // 31: metaxisdata.v1.WebhookChannelConfig
-	(*DingTalkChannelConfig)(nil),              // 32: metaxisdata.v1.DingTalkChannelConfig
-	(*WeComChannelConfig)(nil),                 // 33: metaxisdata.v1.WeComChannelConfig
-	(*FeishuChannelConfig)(nil),                // 34: metaxisdata.v1.FeishuChannelConfig
-	(*EmailChannelConfig)(nil),                 // 35: metaxisdata.v1.EmailChannelConfig
-	(*NotificationChannelSecret)(nil),          // 36: metaxisdata.v1.NotificationChannelSecret
-	(*NotificationDelivery)(nil),               // 37: metaxisdata.v1.NotificationDelivery
-	(*ListNotificationChannelsRequest)(nil),    // 38: metaxisdata.v1.ListNotificationChannelsRequest
-	(*ListNotificationChannelsResponse)(nil),   // 39: metaxisdata.v1.ListNotificationChannelsResponse
-	(*GetNotificationChannelRequest)(nil),      // 40: metaxisdata.v1.GetNotificationChannelRequest
-	(*CreateNotificationChannelRequest)(nil),   // 41: metaxisdata.v1.CreateNotificationChannelRequest
-	(*UpdateNotificationChannelRequest)(nil),   // 42: metaxisdata.v1.UpdateNotificationChannelRequest
-	(*DeleteNotificationChannelRequest)(nil),   // 43: metaxisdata.v1.DeleteNotificationChannelRequest
-	(*TestNotificationChannelRequest)(nil),     // 44: metaxisdata.v1.TestNotificationChannelRequest
-	(*TestNotificationChannelResponse)(nil),    // 45: metaxisdata.v1.TestNotificationChannelResponse
-	(*ListNotificationDeliveriesRequest)(nil),  // 46: metaxisdata.v1.ListNotificationDeliveriesRequest
-	(*ListNotificationDeliveriesResponse)(nil), // 47: metaxisdata.v1.ListNotificationDeliveriesResponse
-	(*RetryNotificationDeliveryRequest)(nil),   // 48: metaxisdata.v1.RetryNotificationDeliveryRequest
-	(*NotificationRoute)(nil),                  // 49: metaxisdata.v1.NotificationRoute
-	(*NotificationRouteMatch)(nil),             // 50: metaxisdata.v1.NotificationRouteMatch
-	(*ListNotificationRoutesRequest)(nil),      // 51: metaxisdata.v1.ListNotificationRoutesRequest
-	(*ListNotificationRoutesResponse)(nil),     // 52: metaxisdata.v1.ListNotificationRoutesResponse
-	(*GetNotificationRouteRequest)(nil),        // 53: metaxisdata.v1.GetNotificationRouteRequest
-	(*CreateNotificationRouteRequest)(nil),     // 54: metaxisdata.v1.CreateNotificationRouteRequest
-	(*UpdateNotificationRouteRequest)(nil),     // 55: metaxisdata.v1.UpdateNotificationRouteRequest
-	(*DeleteNotificationRouteRequest)(nil),     // 56: metaxisdata.v1.DeleteNotificationRouteRequest
-	(*ReportDetail)(nil),                       // 57: metaxisdata.v1.ReportDetail
-	(*timestamppb.Timestamp)(nil),              // 58: google.protobuf.Timestamp
-	(QualityStatus)(0),                         // 59: metaxisdata.v1.QualityStatus
-	(QualitySeverity)(0),                       // 60: metaxisdata.v1.QualitySeverity
-	(*fieldmaskpb.FieldMask)(nil),              // 61: google.protobuf.FieldMask
-	(*emptypb.Empty)(nil),                      // 62: google.protobuf.Empty
+	(*QualityAgentActionApprovalDetail)(nil),   // 16: metaxisdata.v1.QualityAgentActionApprovalDetail
+	(*ListNotificationsRequest)(nil),           // 17: metaxisdata.v1.ListNotificationsRequest
+	(*ListNotificationsResponse)(nil),          // 18: metaxisdata.v1.ListNotificationsResponse
+	(*GetUnreadNotificationCountRequest)(nil),  // 19: metaxisdata.v1.GetUnreadNotificationCountRequest
+	(*GetUnreadNotificationCountResponse)(nil), // 20: metaxisdata.v1.GetUnreadNotificationCountResponse
+	(*MarkNotificationsSeenRequest)(nil),       // 21: metaxisdata.v1.MarkNotificationsSeenRequest
+	(*BatchMarkNotificationsReadRequest)(nil),  // 22: metaxisdata.v1.BatchMarkNotificationsReadRequest
+	(*MarkAllNotificationsReadRequest)(nil),    // 23: metaxisdata.v1.MarkAllNotificationsReadRequest
+	(*DeleteNotificationRequest)(nil),          // 24: metaxisdata.v1.DeleteNotificationRequest
+	(*SubscribeNotificationsRequest)(nil),      // 25: metaxisdata.v1.SubscribeNotificationsRequest
+	(*SubscribeNotificationsResponse)(nil),     // 26: metaxisdata.v1.SubscribeNotificationsResponse
+	(*NotificationEvent)(nil),                  // 27: metaxisdata.v1.NotificationEvent
+	(*KeepAlive)(nil),                          // 28: metaxisdata.v1.KeepAlive
+	(*DataQualityDetail)(nil),                  // 29: metaxisdata.v1.DataQualityDetail
+	(*NotificationChannel)(nil),                // 30: metaxisdata.v1.NotificationChannel
+	(*NotificationChannelConfig)(nil),          // 31: metaxisdata.v1.NotificationChannelConfig
+	(*WebhookChannelConfig)(nil),               // 32: metaxisdata.v1.WebhookChannelConfig
+	(*DingTalkChannelConfig)(nil),              // 33: metaxisdata.v1.DingTalkChannelConfig
+	(*WeComChannelConfig)(nil),                 // 34: metaxisdata.v1.WeComChannelConfig
+	(*FeishuChannelConfig)(nil),                // 35: metaxisdata.v1.FeishuChannelConfig
+	(*EmailChannelConfig)(nil),                 // 36: metaxisdata.v1.EmailChannelConfig
+	(*NotificationChannelSecret)(nil),          // 37: metaxisdata.v1.NotificationChannelSecret
+	(*NotificationDelivery)(nil),               // 38: metaxisdata.v1.NotificationDelivery
+	(*ListNotificationChannelsRequest)(nil),    // 39: metaxisdata.v1.ListNotificationChannelsRequest
+	(*ListNotificationChannelsResponse)(nil),   // 40: metaxisdata.v1.ListNotificationChannelsResponse
+	(*GetNotificationChannelRequest)(nil),      // 41: metaxisdata.v1.GetNotificationChannelRequest
+	(*CreateNotificationChannelRequest)(nil),   // 42: metaxisdata.v1.CreateNotificationChannelRequest
+	(*UpdateNotificationChannelRequest)(nil),   // 43: metaxisdata.v1.UpdateNotificationChannelRequest
+	(*DeleteNotificationChannelRequest)(nil),   // 44: metaxisdata.v1.DeleteNotificationChannelRequest
+	(*TestNotificationChannelRequest)(nil),     // 45: metaxisdata.v1.TestNotificationChannelRequest
+	(*TestNotificationChannelResponse)(nil),    // 46: metaxisdata.v1.TestNotificationChannelResponse
+	(*ListNotificationDeliveriesRequest)(nil),  // 47: metaxisdata.v1.ListNotificationDeliveriesRequest
+	(*ListNotificationDeliveriesResponse)(nil), // 48: metaxisdata.v1.ListNotificationDeliveriesResponse
+	(*RetryNotificationDeliveryRequest)(nil),   // 49: metaxisdata.v1.RetryNotificationDeliveryRequest
+	(*NotificationRoute)(nil),                  // 50: metaxisdata.v1.NotificationRoute
+	(*NotificationRouteMatch)(nil),             // 51: metaxisdata.v1.NotificationRouteMatch
+	(*ListNotificationRoutesRequest)(nil),      // 52: metaxisdata.v1.ListNotificationRoutesRequest
+	(*ListNotificationRoutesResponse)(nil),     // 53: metaxisdata.v1.ListNotificationRoutesResponse
+	(*GetNotificationRouteRequest)(nil),        // 54: metaxisdata.v1.GetNotificationRouteRequest
+	(*CreateNotificationRouteRequest)(nil),     // 55: metaxisdata.v1.CreateNotificationRouteRequest
+	(*UpdateNotificationRouteRequest)(nil),     // 56: metaxisdata.v1.UpdateNotificationRouteRequest
+	(*DeleteNotificationRouteRequest)(nil),     // 57: metaxisdata.v1.DeleteNotificationRouteRequest
+	(*ReportDetail)(nil),                       // 58: metaxisdata.v1.ReportDetail
+	(*timestamppb.Timestamp)(nil),              // 59: google.protobuf.Timestamp
+	(QualityStatus)(0),                         // 60: metaxisdata.v1.QualityStatus
+	(QualitySeverity)(0),                       // 61: metaxisdata.v1.QualitySeverity
+	(*fieldmaskpb.FieldMask)(nil),              // 62: google.protobuf.FieldMask
+	(*emptypb.Empty)(nil),                      // 63: google.protobuf.Empty
 }
 var file_v1_notification_service_proto_depIdxs = []int32{
-	58, // 0: metaxisdata.v1.Notification.create_time:type_name -> google.protobuf.Timestamp
+	59, // 0: metaxisdata.v1.Notification.create_time:type_name -> google.protobuf.Timestamp
 	0,  // 1: metaxisdata.v1.Notification.type:type_name -> metaxisdata.v1.NotificationType
 	1,  // 2: metaxisdata.v1.Notification.severity:type_name -> metaxisdata.v1.NotificationSeverity
-	58, // 3: metaxisdata.v1.Notification.read_time:type_name -> google.protobuf.Timestamp
+	59, // 3: metaxisdata.v1.Notification.read_time:type_name -> google.protobuf.Timestamp
 	10, // 4: metaxisdata.v1.Notification.schema_sync:type_name -> metaxisdata.v1.SchemaSyncDetail
 	12, // 5: metaxisdata.v1.Notification.openlineage:type_name -> metaxisdata.v1.OpenLineageDetail
-	28, // 6: metaxisdata.v1.Notification.data_quality:type_name -> metaxisdata.v1.DataQualityDetail
+	29, // 6: metaxisdata.v1.Notification.data_quality:type_name -> metaxisdata.v1.DataQualityDetail
 	13, // 7: metaxisdata.v1.Notification.quality_agent_ask:type_name -> metaxisdata.v1.QualityAgentAskDetail
-	57, // 8: metaxisdata.v1.Notification.report:type_name -> metaxisdata.v1.ReportDetail
+	58, // 8: metaxisdata.v1.Notification.report:type_name -> metaxisdata.v1.ReportDetail
 	14, // 9: metaxisdata.v1.Notification.quality_agent_ownership:type_name -> metaxisdata.v1.QualityAgentOwnershipDetail
 	15, // 10: metaxisdata.v1.Notification.quality_agent_group_binding:type_name -> metaxisdata.v1.QualityAgentGroupBindingDetail
-	2,  // 11: metaxisdata.v1.SchemaSyncDetail.trigger:type_name -> metaxisdata.v1.SyncTrigger
-	11, // 12: metaxisdata.v1.SchemaSyncDetail.databases:type_name -> metaxisdata.v1.SyncDatabaseResult
-	3,  // 13: metaxisdata.v1.SyncDatabaseResult.state:type_name -> metaxisdata.v1.SyncDatabaseState
-	4,  // 14: metaxisdata.v1.OpenLineageDetail.kind:type_name -> metaxisdata.v1.OpenLineageFailureKind
-	9,  // 15: metaxisdata.v1.ListNotificationsResponse.notifications:type_name -> metaxisdata.v1.Notification
-	26, // 16: metaxisdata.v1.SubscribeNotificationsResponse.notification:type_name -> metaxisdata.v1.NotificationEvent
-	27, // 17: metaxisdata.v1.SubscribeNotificationsResponse.keep_alive:type_name -> metaxisdata.v1.KeepAlive
-	9,  // 18: metaxisdata.v1.NotificationEvent.notification:type_name -> metaxisdata.v1.Notification
-	5,  // 19: metaxisdata.v1.DataQualityDetail.kind:type_name -> metaxisdata.v1.DataQualityNotificationKind
-	59, // 20: metaxisdata.v1.DataQualityDetail.from_status:type_name -> metaxisdata.v1.QualityStatus
-	59, // 21: metaxisdata.v1.DataQualityDetail.to_status:type_name -> metaxisdata.v1.QualityStatus
-	60, // 22: metaxisdata.v1.DataQualityDetail.severity:type_name -> metaxisdata.v1.QualitySeverity
-	6,  // 23: metaxisdata.v1.NotificationChannel.kind:type_name -> metaxisdata.v1.NotificationChannelKind
-	0,  // 24: metaxisdata.v1.NotificationChannel.event_types:type_name -> metaxisdata.v1.NotificationType
-	1,  // 25: metaxisdata.v1.NotificationChannel.min_severity:type_name -> metaxisdata.v1.NotificationSeverity
-	30, // 26: metaxisdata.v1.NotificationChannel.config:type_name -> metaxisdata.v1.NotificationChannelConfig
-	58, // 27: metaxisdata.v1.NotificationChannel.create_time:type_name -> google.protobuf.Timestamp
-	58, // 28: metaxisdata.v1.NotificationChannel.update_time:type_name -> google.protobuf.Timestamp
-	31, // 29: metaxisdata.v1.NotificationChannelConfig.webhook:type_name -> metaxisdata.v1.WebhookChannelConfig
-	32, // 30: metaxisdata.v1.NotificationChannelConfig.dingtalk:type_name -> metaxisdata.v1.DingTalkChannelConfig
-	33, // 31: metaxisdata.v1.NotificationChannelConfig.wecom:type_name -> metaxisdata.v1.WeComChannelConfig
-	34, // 32: metaxisdata.v1.NotificationChannelConfig.feishu:type_name -> metaxisdata.v1.FeishuChannelConfig
-	35, // 33: metaxisdata.v1.NotificationChannelConfig.email:type_name -> metaxisdata.v1.EmailChannelConfig
-	0,  // 34: metaxisdata.v1.NotificationDelivery.event_type:type_name -> metaxisdata.v1.NotificationType
-	1,  // 35: metaxisdata.v1.NotificationDelivery.severity:type_name -> metaxisdata.v1.NotificationSeverity
-	7,  // 36: metaxisdata.v1.NotificationDelivery.state:type_name -> metaxisdata.v1.NotificationDeliveryState
-	58, // 37: metaxisdata.v1.NotificationDelivery.create_time:type_name -> google.protobuf.Timestamp
-	58, // 38: metaxisdata.v1.NotificationDelivery.next_attempt_time:type_name -> google.protobuf.Timestamp
-	58, // 39: metaxisdata.v1.NotificationDelivery.sent_time:type_name -> google.protobuf.Timestamp
-	29, // 40: metaxisdata.v1.ListNotificationChannelsResponse.notification_channels:type_name -> metaxisdata.v1.NotificationChannel
-	29, // 41: metaxisdata.v1.CreateNotificationChannelRequest.channel:type_name -> metaxisdata.v1.NotificationChannel
-	36, // 42: metaxisdata.v1.CreateNotificationChannelRequest.secret:type_name -> metaxisdata.v1.NotificationChannelSecret
-	29, // 43: metaxisdata.v1.UpdateNotificationChannelRequest.channel:type_name -> metaxisdata.v1.NotificationChannel
-	36, // 44: metaxisdata.v1.UpdateNotificationChannelRequest.secret:type_name -> metaxisdata.v1.NotificationChannelSecret
-	61, // 45: metaxisdata.v1.UpdateNotificationChannelRequest.update_mask:type_name -> google.protobuf.FieldMask
-	7,  // 46: metaxisdata.v1.ListNotificationDeliveriesRequest.state:type_name -> metaxisdata.v1.NotificationDeliveryState
-	37, // 47: metaxisdata.v1.ListNotificationDeliveriesResponse.notification_deliveries:type_name -> metaxisdata.v1.NotificationDelivery
-	50, // 48: metaxisdata.v1.NotificationRoute.match:type_name -> metaxisdata.v1.NotificationRouteMatch
-	58, // 49: metaxisdata.v1.NotificationRoute.create_time:type_name -> google.protobuf.Timestamp
-	58, // 50: metaxisdata.v1.NotificationRoute.update_time:type_name -> google.protobuf.Timestamp
-	0,  // 51: metaxisdata.v1.NotificationRouteMatch.event_types:type_name -> metaxisdata.v1.NotificationType
-	1,  // 52: metaxisdata.v1.NotificationRouteMatch.min_severity:type_name -> metaxisdata.v1.NotificationSeverity
-	49, // 53: metaxisdata.v1.ListNotificationRoutesResponse.notification_routes:type_name -> metaxisdata.v1.NotificationRoute
-	49, // 54: metaxisdata.v1.CreateNotificationRouteRequest.route:type_name -> metaxisdata.v1.NotificationRoute
-	49, // 55: metaxisdata.v1.UpdateNotificationRouteRequest.route:type_name -> metaxisdata.v1.NotificationRoute
-	61, // 56: metaxisdata.v1.UpdateNotificationRouteRequest.update_mask:type_name -> google.protobuf.FieldMask
-	8,  // 57: metaxisdata.v1.ReportDetail.kind:type_name -> metaxisdata.v1.ReportNotificationKind
-	16, // 58: metaxisdata.v1.NotificationService.ListNotifications:input_type -> metaxisdata.v1.ListNotificationsRequest
-	18, // 59: metaxisdata.v1.NotificationService.GetUnreadNotificationCount:input_type -> metaxisdata.v1.GetUnreadNotificationCountRequest
-	20, // 60: metaxisdata.v1.NotificationService.MarkNotificationsSeen:input_type -> metaxisdata.v1.MarkNotificationsSeenRequest
-	21, // 61: metaxisdata.v1.NotificationService.BatchMarkNotificationsRead:input_type -> metaxisdata.v1.BatchMarkNotificationsReadRequest
-	22, // 62: metaxisdata.v1.NotificationService.MarkAllNotificationsRead:input_type -> metaxisdata.v1.MarkAllNotificationsReadRequest
-	23, // 63: metaxisdata.v1.NotificationService.DeleteNotification:input_type -> metaxisdata.v1.DeleteNotificationRequest
-	24, // 64: metaxisdata.v1.NotificationService.SubscribeNotifications:input_type -> metaxisdata.v1.SubscribeNotificationsRequest
-	38, // 65: metaxisdata.v1.NotificationService.ListNotificationChannels:input_type -> metaxisdata.v1.ListNotificationChannelsRequest
-	40, // 66: metaxisdata.v1.NotificationService.GetNotificationChannel:input_type -> metaxisdata.v1.GetNotificationChannelRequest
-	41, // 67: metaxisdata.v1.NotificationService.CreateNotificationChannel:input_type -> metaxisdata.v1.CreateNotificationChannelRequest
-	42, // 68: metaxisdata.v1.NotificationService.UpdateNotificationChannel:input_type -> metaxisdata.v1.UpdateNotificationChannelRequest
-	43, // 69: metaxisdata.v1.NotificationService.DeleteNotificationChannel:input_type -> metaxisdata.v1.DeleteNotificationChannelRequest
-	44, // 70: metaxisdata.v1.NotificationService.TestNotificationChannel:input_type -> metaxisdata.v1.TestNotificationChannelRequest
-	46, // 71: metaxisdata.v1.NotificationService.ListNotificationDeliveries:input_type -> metaxisdata.v1.ListNotificationDeliveriesRequest
-	48, // 72: metaxisdata.v1.NotificationService.RetryNotificationDelivery:input_type -> metaxisdata.v1.RetryNotificationDeliveryRequest
-	51, // 73: metaxisdata.v1.NotificationService.ListNotificationRoutes:input_type -> metaxisdata.v1.ListNotificationRoutesRequest
-	53, // 74: metaxisdata.v1.NotificationService.GetNotificationRoute:input_type -> metaxisdata.v1.GetNotificationRouteRequest
-	54, // 75: metaxisdata.v1.NotificationService.CreateNotificationRoute:input_type -> metaxisdata.v1.CreateNotificationRouteRequest
-	55, // 76: metaxisdata.v1.NotificationService.UpdateNotificationRoute:input_type -> metaxisdata.v1.UpdateNotificationRouteRequest
-	56, // 77: metaxisdata.v1.NotificationService.DeleteNotificationRoute:input_type -> metaxisdata.v1.DeleteNotificationRouteRequest
-	17, // 78: metaxisdata.v1.NotificationService.ListNotifications:output_type -> metaxisdata.v1.ListNotificationsResponse
-	19, // 79: metaxisdata.v1.NotificationService.GetUnreadNotificationCount:output_type -> metaxisdata.v1.GetUnreadNotificationCountResponse
-	62, // 80: metaxisdata.v1.NotificationService.MarkNotificationsSeen:output_type -> google.protobuf.Empty
-	62, // 81: metaxisdata.v1.NotificationService.BatchMarkNotificationsRead:output_type -> google.protobuf.Empty
-	62, // 82: metaxisdata.v1.NotificationService.MarkAllNotificationsRead:output_type -> google.protobuf.Empty
-	62, // 83: metaxisdata.v1.NotificationService.DeleteNotification:output_type -> google.protobuf.Empty
-	25, // 84: metaxisdata.v1.NotificationService.SubscribeNotifications:output_type -> metaxisdata.v1.SubscribeNotificationsResponse
-	39, // 85: metaxisdata.v1.NotificationService.ListNotificationChannels:output_type -> metaxisdata.v1.ListNotificationChannelsResponse
-	29, // 86: metaxisdata.v1.NotificationService.GetNotificationChannel:output_type -> metaxisdata.v1.NotificationChannel
-	29, // 87: metaxisdata.v1.NotificationService.CreateNotificationChannel:output_type -> metaxisdata.v1.NotificationChannel
-	29, // 88: metaxisdata.v1.NotificationService.UpdateNotificationChannel:output_type -> metaxisdata.v1.NotificationChannel
-	62, // 89: metaxisdata.v1.NotificationService.DeleteNotificationChannel:output_type -> google.protobuf.Empty
-	45, // 90: metaxisdata.v1.NotificationService.TestNotificationChannel:output_type -> metaxisdata.v1.TestNotificationChannelResponse
-	47, // 91: metaxisdata.v1.NotificationService.ListNotificationDeliveries:output_type -> metaxisdata.v1.ListNotificationDeliveriesResponse
-	37, // 92: metaxisdata.v1.NotificationService.RetryNotificationDelivery:output_type -> metaxisdata.v1.NotificationDelivery
-	52, // 93: metaxisdata.v1.NotificationService.ListNotificationRoutes:output_type -> metaxisdata.v1.ListNotificationRoutesResponse
-	49, // 94: metaxisdata.v1.NotificationService.GetNotificationRoute:output_type -> metaxisdata.v1.NotificationRoute
-	49, // 95: metaxisdata.v1.NotificationService.CreateNotificationRoute:output_type -> metaxisdata.v1.NotificationRoute
-	49, // 96: metaxisdata.v1.NotificationService.UpdateNotificationRoute:output_type -> metaxisdata.v1.NotificationRoute
-	62, // 97: metaxisdata.v1.NotificationService.DeleteNotificationRoute:output_type -> google.protobuf.Empty
-	78, // [78:98] is the sub-list for method output_type
-	58, // [58:78] is the sub-list for method input_type
-	58, // [58:58] is the sub-list for extension type_name
-	58, // [58:58] is the sub-list for extension extendee
-	0,  // [0:58] is the sub-list for field type_name
+	16, // 11: metaxisdata.v1.Notification.quality_agent_action_approval:type_name -> metaxisdata.v1.QualityAgentActionApprovalDetail
+	2,  // 12: metaxisdata.v1.SchemaSyncDetail.trigger:type_name -> metaxisdata.v1.SyncTrigger
+	11, // 13: metaxisdata.v1.SchemaSyncDetail.databases:type_name -> metaxisdata.v1.SyncDatabaseResult
+	3,  // 14: metaxisdata.v1.SyncDatabaseResult.state:type_name -> metaxisdata.v1.SyncDatabaseState
+	4,  // 15: metaxisdata.v1.OpenLineageDetail.kind:type_name -> metaxisdata.v1.OpenLineageFailureKind
+	59, // 16: metaxisdata.v1.QualityAgentActionApprovalDetail.expires_at:type_name -> google.protobuf.Timestamp
+	9,  // 17: metaxisdata.v1.ListNotificationsResponse.notifications:type_name -> metaxisdata.v1.Notification
+	27, // 18: metaxisdata.v1.SubscribeNotificationsResponse.notification:type_name -> metaxisdata.v1.NotificationEvent
+	28, // 19: metaxisdata.v1.SubscribeNotificationsResponse.keep_alive:type_name -> metaxisdata.v1.KeepAlive
+	9,  // 20: metaxisdata.v1.NotificationEvent.notification:type_name -> metaxisdata.v1.Notification
+	5,  // 21: metaxisdata.v1.DataQualityDetail.kind:type_name -> metaxisdata.v1.DataQualityNotificationKind
+	60, // 22: metaxisdata.v1.DataQualityDetail.from_status:type_name -> metaxisdata.v1.QualityStatus
+	60, // 23: metaxisdata.v1.DataQualityDetail.to_status:type_name -> metaxisdata.v1.QualityStatus
+	61, // 24: metaxisdata.v1.DataQualityDetail.severity:type_name -> metaxisdata.v1.QualitySeverity
+	6,  // 25: metaxisdata.v1.NotificationChannel.kind:type_name -> metaxisdata.v1.NotificationChannelKind
+	0,  // 26: metaxisdata.v1.NotificationChannel.event_types:type_name -> metaxisdata.v1.NotificationType
+	1,  // 27: metaxisdata.v1.NotificationChannel.min_severity:type_name -> metaxisdata.v1.NotificationSeverity
+	31, // 28: metaxisdata.v1.NotificationChannel.config:type_name -> metaxisdata.v1.NotificationChannelConfig
+	59, // 29: metaxisdata.v1.NotificationChannel.create_time:type_name -> google.protobuf.Timestamp
+	59, // 30: metaxisdata.v1.NotificationChannel.update_time:type_name -> google.protobuf.Timestamp
+	32, // 31: metaxisdata.v1.NotificationChannelConfig.webhook:type_name -> metaxisdata.v1.WebhookChannelConfig
+	33, // 32: metaxisdata.v1.NotificationChannelConfig.dingtalk:type_name -> metaxisdata.v1.DingTalkChannelConfig
+	34, // 33: metaxisdata.v1.NotificationChannelConfig.wecom:type_name -> metaxisdata.v1.WeComChannelConfig
+	35, // 34: metaxisdata.v1.NotificationChannelConfig.feishu:type_name -> metaxisdata.v1.FeishuChannelConfig
+	36, // 35: metaxisdata.v1.NotificationChannelConfig.email:type_name -> metaxisdata.v1.EmailChannelConfig
+	0,  // 36: metaxisdata.v1.NotificationDelivery.event_type:type_name -> metaxisdata.v1.NotificationType
+	1,  // 37: metaxisdata.v1.NotificationDelivery.severity:type_name -> metaxisdata.v1.NotificationSeverity
+	7,  // 38: metaxisdata.v1.NotificationDelivery.state:type_name -> metaxisdata.v1.NotificationDeliveryState
+	59, // 39: metaxisdata.v1.NotificationDelivery.create_time:type_name -> google.protobuf.Timestamp
+	59, // 40: metaxisdata.v1.NotificationDelivery.next_attempt_time:type_name -> google.protobuf.Timestamp
+	59, // 41: metaxisdata.v1.NotificationDelivery.sent_time:type_name -> google.protobuf.Timestamp
+	30, // 42: metaxisdata.v1.ListNotificationChannelsResponse.notification_channels:type_name -> metaxisdata.v1.NotificationChannel
+	30, // 43: metaxisdata.v1.CreateNotificationChannelRequest.channel:type_name -> metaxisdata.v1.NotificationChannel
+	37, // 44: metaxisdata.v1.CreateNotificationChannelRequest.secret:type_name -> metaxisdata.v1.NotificationChannelSecret
+	30, // 45: metaxisdata.v1.UpdateNotificationChannelRequest.channel:type_name -> metaxisdata.v1.NotificationChannel
+	37, // 46: metaxisdata.v1.UpdateNotificationChannelRequest.secret:type_name -> metaxisdata.v1.NotificationChannelSecret
+	62, // 47: metaxisdata.v1.UpdateNotificationChannelRequest.update_mask:type_name -> google.protobuf.FieldMask
+	7,  // 48: metaxisdata.v1.ListNotificationDeliveriesRequest.state:type_name -> metaxisdata.v1.NotificationDeliveryState
+	38, // 49: metaxisdata.v1.ListNotificationDeliveriesResponse.notification_deliveries:type_name -> metaxisdata.v1.NotificationDelivery
+	51, // 50: metaxisdata.v1.NotificationRoute.match:type_name -> metaxisdata.v1.NotificationRouteMatch
+	59, // 51: metaxisdata.v1.NotificationRoute.create_time:type_name -> google.protobuf.Timestamp
+	59, // 52: metaxisdata.v1.NotificationRoute.update_time:type_name -> google.protobuf.Timestamp
+	0,  // 53: metaxisdata.v1.NotificationRouteMatch.event_types:type_name -> metaxisdata.v1.NotificationType
+	1,  // 54: metaxisdata.v1.NotificationRouteMatch.min_severity:type_name -> metaxisdata.v1.NotificationSeverity
+	50, // 55: metaxisdata.v1.ListNotificationRoutesResponse.notification_routes:type_name -> metaxisdata.v1.NotificationRoute
+	50, // 56: metaxisdata.v1.CreateNotificationRouteRequest.route:type_name -> metaxisdata.v1.NotificationRoute
+	50, // 57: metaxisdata.v1.UpdateNotificationRouteRequest.route:type_name -> metaxisdata.v1.NotificationRoute
+	62, // 58: metaxisdata.v1.UpdateNotificationRouteRequest.update_mask:type_name -> google.protobuf.FieldMask
+	8,  // 59: metaxisdata.v1.ReportDetail.kind:type_name -> metaxisdata.v1.ReportNotificationKind
+	17, // 60: metaxisdata.v1.NotificationService.ListNotifications:input_type -> metaxisdata.v1.ListNotificationsRequest
+	19, // 61: metaxisdata.v1.NotificationService.GetUnreadNotificationCount:input_type -> metaxisdata.v1.GetUnreadNotificationCountRequest
+	21, // 62: metaxisdata.v1.NotificationService.MarkNotificationsSeen:input_type -> metaxisdata.v1.MarkNotificationsSeenRequest
+	22, // 63: metaxisdata.v1.NotificationService.BatchMarkNotificationsRead:input_type -> metaxisdata.v1.BatchMarkNotificationsReadRequest
+	23, // 64: metaxisdata.v1.NotificationService.MarkAllNotificationsRead:input_type -> metaxisdata.v1.MarkAllNotificationsReadRequest
+	24, // 65: metaxisdata.v1.NotificationService.DeleteNotification:input_type -> metaxisdata.v1.DeleteNotificationRequest
+	25, // 66: metaxisdata.v1.NotificationService.SubscribeNotifications:input_type -> metaxisdata.v1.SubscribeNotificationsRequest
+	39, // 67: metaxisdata.v1.NotificationService.ListNotificationChannels:input_type -> metaxisdata.v1.ListNotificationChannelsRequest
+	41, // 68: metaxisdata.v1.NotificationService.GetNotificationChannel:input_type -> metaxisdata.v1.GetNotificationChannelRequest
+	42, // 69: metaxisdata.v1.NotificationService.CreateNotificationChannel:input_type -> metaxisdata.v1.CreateNotificationChannelRequest
+	43, // 70: metaxisdata.v1.NotificationService.UpdateNotificationChannel:input_type -> metaxisdata.v1.UpdateNotificationChannelRequest
+	44, // 71: metaxisdata.v1.NotificationService.DeleteNotificationChannel:input_type -> metaxisdata.v1.DeleteNotificationChannelRequest
+	45, // 72: metaxisdata.v1.NotificationService.TestNotificationChannel:input_type -> metaxisdata.v1.TestNotificationChannelRequest
+	47, // 73: metaxisdata.v1.NotificationService.ListNotificationDeliveries:input_type -> metaxisdata.v1.ListNotificationDeliveriesRequest
+	49, // 74: metaxisdata.v1.NotificationService.RetryNotificationDelivery:input_type -> metaxisdata.v1.RetryNotificationDeliveryRequest
+	52, // 75: metaxisdata.v1.NotificationService.ListNotificationRoutes:input_type -> metaxisdata.v1.ListNotificationRoutesRequest
+	54, // 76: metaxisdata.v1.NotificationService.GetNotificationRoute:input_type -> metaxisdata.v1.GetNotificationRouteRequest
+	55, // 77: metaxisdata.v1.NotificationService.CreateNotificationRoute:input_type -> metaxisdata.v1.CreateNotificationRouteRequest
+	56, // 78: metaxisdata.v1.NotificationService.UpdateNotificationRoute:input_type -> metaxisdata.v1.UpdateNotificationRouteRequest
+	57, // 79: metaxisdata.v1.NotificationService.DeleteNotificationRoute:input_type -> metaxisdata.v1.DeleteNotificationRouteRequest
+	18, // 80: metaxisdata.v1.NotificationService.ListNotifications:output_type -> metaxisdata.v1.ListNotificationsResponse
+	20, // 81: metaxisdata.v1.NotificationService.GetUnreadNotificationCount:output_type -> metaxisdata.v1.GetUnreadNotificationCountResponse
+	63, // 82: metaxisdata.v1.NotificationService.MarkNotificationsSeen:output_type -> google.protobuf.Empty
+	63, // 83: metaxisdata.v1.NotificationService.BatchMarkNotificationsRead:output_type -> google.protobuf.Empty
+	63, // 84: metaxisdata.v1.NotificationService.MarkAllNotificationsRead:output_type -> google.protobuf.Empty
+	63, // 85: metaxisdata.v1.NotificationService.DeleteNotification:output_type -> google.protobuf.Empty
+	26, // 86: metaxisdata.v1.NotificationService.SubscribeNotifications:output_type -> metaxisdata.v1.SubscribeNotificationsResponse
+	40, // 87: metaxisdata.v1.NotificationService.ListNotificationChannels:output_type -> metaxisdata.v1.ListNotificationChannelsResponse
+	30, // 88: metaxisdata.v1.NotificationService.GetNotificationChannel:output_type -> metaxisdata.v1.NotificationChannel
+	30, // 89: metaxisdata.v1.NotificationService.CreateNotificationChannel:output_type -> metaxisdata.v1.NotificationChannel
+	30, // 90: metaxisdata.v1.NotificationService.UpdateNotificationChannel:output_type -> metaxisdata.v1.NotificationChannel
+	63, // 91: metaxisdata.v1.NotificationService.DeleteNotificationChannel:output_type -> google.protobuf.Empty
+	46, // 92: metaxisdata.v1.NotificationService.TestNotificationChannel:output_type -> metaxisdata.v1.TestNotificationChannelResponse
+	48, // 93: metaxisdata.v1.NotificationService.ListNotificationDeliveries:output_type -> metaxisdata.v1.ListNotificationDeliveriesResponse
+	38, // 94: metaxisdata.v1.NotificationService.RetryNotificationDelivery:output_type -> metaxisdata.v1.NotificationDelivery
+	53, // 95: metaxisdata.v1.NotificationService.ListNotificationRoutes:output_type -> metaxisdata.v1.ListNotificationRoutesResponse
+	50, // 96: metaxisdata.v1.NotificationService.GetNotificationRoute:output_type -> metaxisdata.v1.NotificationRoute
+	50, // 97: metaxisdata.v1.NotificationService.CreateNotificationRoute:output_type -> metaxisdata.v1.NotificationRoute
+	50, // 98: metaxisdata.v1.NotificationService.UpdateNotificationRoute:output_type -> metaxisdata.v1.NotificationRoute
+	63, // 99: metaxisdata.v1.NotificationService.DeleteNotificationRoute:output_type -> google.protobuf.Empty
+	80, // [80:100] is the sub-list for method output_type
+	60, // [60:80] is the sub-list for method input_type
+	60, // [60:60] is the sub-list for extension type_name
+	60, // [60:60] is the sub-list for extension extendee
+	0,  // [0:60] is the sub-list for field type_name
 }
 
 func init() { file_v1_notification_service_proto_init() }
@@ -4605,13 +4747,14 @@ func file_v1_notification_service_proto_init() {
 		(*Notification_Report)(nil),
 		(*Notification_QualityAgentOwnership)(nil),
 		(*Notification_QualityAgentGroupBinding)(nil),
+		(*Notification_QualityAgentActionApproval)(nil),
 	}
-	file_v1_notification_service_proto_msgTypes[16].OneofWrappers = []any{
+	file_v1_notification_service_proto_msgTypes[17].OneofWrappers = []any{
 		(*SubscribeNotificationsResponse_Notification)(nil),
 		(*SubscribeNotificationsResponse_KeepAlive)(nil),
 	}
-	file_v1_notification_service_proto_msgTypes[17].OneofWrappers = []any{}
-	file_v1_notification_service_proto_msgTypes[21].OneofWrappers = []any{
+	file_v1_notification_service_proto_msgTypes[18].OneofWrappers = []any{}
+	file_v1_notification_service_proto_msgTypes[22].OneofWrappers = []any{
 		(*NotificationChannelConfig_Webhook)(nil),
 		(*NotificationChannelConfig_Dingtalk)(nil),
 		(*NotificationChannelConfig_Wecom)(nil),
@@ -4624,7 +4767,7 @@ func file_v1_notification_service_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_notification_service_proto_rawDesc), len(file_v1_notification_service_proto_rawDesc)),
 			NumEnums:      9,
-			NumMessages:   49,
+			NumMessages:   50,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -27,10 +27,16 @@ type fakeOutboundMessage struct {
 }
 
 type fakeOutboundClient struct {
-	mu     sync.Mutex
-	sent   []fakeOutboundMessage
-	nextID int
-	err    error
+	mu      sync.Mutex
+	sent    []fakeOutboundMessage
+	updates []fakeCardUpdate
+	nextID  int
+	err     error
+}
+
+type fakeCardUpdate struct {
+	messageID string
+	card      string
 }
 
 func (f *fakeOutboundClient) record(chatID, replyTo, text string, inThread bool) (string, error) {
@@ -66,10 +72,26 @@ func (f *fakeOutboundClient) ReplyCard(_ context.Context, messageID, cardJSON, _
 	return f.record("", messageID, cardJSON, inThread)
 }
 
+func (f *fakeOutboundClient) UpdateCard(_ context.Context, messageID, cardJSON string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	f.updates = append(f.updates, fakeCardUpdate{messageID: messageID, card: cardJSON})
+	return nil
+}
+
 func (f *fakeOutboundClient) messages() []fakeOutboundMessage {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]fakeOutboundMessage(nil), f.sent...)
+}
+
+func (f *fakeOutboundClient) cardUpdates() []fakeCardUpdate {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]fakeCardUpdate(nil), f.updates...)
 }
 
 func p2pEvent(channel *store.QualityAgentChannelMessage, openID, chatID, messageID, text string) *feishu.Event {

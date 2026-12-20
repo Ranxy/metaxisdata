@@ -108,7 +108,8 @@ func TestSpecsDifferOnlyInDeclaration(t *testing.T) {
 	// An unset mode falls back to monitoring.
 	require.Equal(t, monitor.Name, specFor(storepb.QualityAgentSessionMode_QUALITY_AGENT_SESSION_MODE_UNSPECIFIED).Name)
 
-	// The group lane is a product of its own: a target-less, read-only session.
+	// The group lane is a product of its own: a target-less session whose base tools
+	// already include the COLLABORATE request tools.
 	collab := collabSpec()
 	require.Equal(t, "quality-collab", collab.Name)
 	require.Equal(t, "dq_agent", collab.Feature)
@@ -120,8 +121,8 @@ func TestSpecsDifferOnlyInDeclaration(t *testing.T) {
 	require.Contains(t, collabTools, "read_room_messages")
 	require.Contains(t, collabTools, "reply_room")
 	require.Contains(t, collabTools, "ack_room")
-	require.NotContains(t, collabTools, "draft_checks")
-	require.NotContains(t, collabTools, "adopt_pending_drafts")
+	require.Contains(t, collabTools, "draft_checks")
+	require.Contains(t, collabTools, "adopt_pending_drafts")
 	for _, session := range []*store.QualityAgentSessionMessage{
 		{Role: storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB},
 		{Kind: 3},
@@ -216,13 +217,15 @@ func TestCapabilityMatrix(t *testing.T) {
 				require.Equal(t, has(agentcapability.Suggest), strings.Contains(prompt, "Maintaining coverage:"))
 				require.Equal(t, has(agentcapability.Patrol), strings.Contains(prompt, "Monitoring:"))
 			}
-			require.Equal(t, has(agentcapability.Adopt) && spec.Name == conversationProduct.Name, exposed("adopt_pending_drafts"))
+			require.Equal(t, (has(agentcapability.Adopt) && spec.Name == conversationProduct.Name) || spec.Name == collabProduct.Name, exposed("adopt_pending_drafts"))
 			require.Equal(t, has(agentcapability.Workspace) && spec.Name == conversationProduct.Name, exposed("read_workspace_file"),
 				"the workspace tools belong to the owner conversation only")
 			require.Equal(t, has(agentcapability.Workspace) && spec.Name == conversationProduct.Name, exposed("publish_report"))
 			require.Equal(t, has(agentcapability.Workspace) && spec.Name == conversationProduct.Name, strings.Contains(prompt, "Workspace and reports:"))
 			if spec.Name == collabProduct.Name {
-				require.Empty(t, exposed("draft_checks"), "the group lane holds no capability tool")
+				require.True(t, exposed("draft_checks"), "the group lane's request tools are part of its base spec")
+				require.True(t, exposed("run_check"))
+				require.True(t, exposed("propose_revision"))
 				require.NotContains(t, prompt, "Adoption authority:")
 				require.NotContains(t, prompt, "Adoption:", "the group lane carries no adoption policy")
 				require.NotContains(t, prompt, "Coverage work:")

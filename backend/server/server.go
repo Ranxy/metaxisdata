@@ -47,6 +47,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/runner/maintenance"
 	"github.com/Ranxy/metaxisdata/backend/runner/notificationdispatcher"
 	"github.com/Ranxy/metaxisdata/backend/runner/qualityagentrunner"
+	"github.com/Ranxy/metaxisdata/backend/runner/qualityapprovalrunner"
 	"github.com/Ranxy/metaxisdata/backend/runner/qualitydigestrunner"
 	"github.com/Ranxy/metaxisdata/backend/runner/qualityenrollmentrunner"
 	"github.com/Ranxy/metaxisdata/backend/runner/qualityrunner"
@@ -162,6 +163,8 @@ type Server struct {
 	dispatcher *notificationdispatcher.Runner
 	// agentIMRunner runs the external agent-channel bridge and outbound queue.
 	agentIMRunner *agentimrunner.Runner
+	// approvalRunner executes owner-approved frozen action plans.
+	approvalRunner *qualityapprovalrunner.Runner
 	// digestRunner sends the weekly data quality digest on its schedule.
 	digestRunner *qualitydigestrunner.Runner
 	llmRegistry  *llmcomp.Registry
@@ -456,6 +459,9 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 		s.agentIMRunner = agentimrunner.NewRunner(stores, dataQualityService)
 		s.agentIMRunner.SetMetrics(s.metrics)
 		s.agentIMRunner.SetGroupBindingNotifier(dataQualityService)
+		s.agentIMRunner.SetCardActionHandler(dataQualityService)
+		s.approvalRunner = qualityapprovalrunner.NewRunner(stores, dataQualityService)
+		s.approvalRunner.SetMetrics(s.metrics)
 	}
 
 	// Keeping the set in one list (instead of a hand-written Add(4) and four
@@ -464,6 +470,9 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	runners := []runner.Runner{s.lineageAnalyzer, s.schemaSync, s.qualityRunner, s.sessionRunner, s.enrollmentRunner, s.agentReportRunner, s.digestRunner, s.lineageValidate, s.maintenance, s.dispatcher}
 	if s.agentIMRunner != nil {
 		runners = append(runners, s.agentIMRunner)
+	}
+	if s.approvalRunner != nil {
+		runners = append(runners, s.approvalRunner)
 	}
 	for _, r := range runners {
 		runner.Go(s.runnerCtx, &s.runnerWG, r, s.metrics)

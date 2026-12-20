@@ -615,11 +615,26 @@ func collabRoomReadMeta() tool.Meta {
 	}
 }
 
-// collabToolSpecs is the read-only group-lane tool set. It reads the bound
-// rooms and their threads, replies and acknowledges them, and reads the
-// agent's quality data through the target-argument tools. It deliberately has
-// no write, proposal, approval, memory, ask, request, subagent, workspace or
-// owner-DM tool: the group lane may answer and record what it read, nothing else.
+// collabWriteMeta is the metadata of a COLLABORATE group-lane propose/publish
+// call. Authorization is decided by the handler from the room binding and the
+// request message; the pipeline still audits the side effect.
+func collabWriteMeta(sideEffect tool.SideEffect) tool.Meta {
+	return tool.Meta{
+		Group:          "agent",
+		Scope:          tool.ScopeProductOnly,
+		Authz:          tool.AuthzInternal,
+		SideEffect:     sideEffect,
+		MaxResultBytes: maxToolResultBytes,
+	}
+}
+
+// collabToolSpecs is the group-lane tool set. It reads the bound rooms and
+// their threads, replies and acknowledges them, reads the agent's quality data,
+// and in COLLABORATE rooms may draft, propose or request a publish action. A
+// publish tool never executes: it needs room and request_message_id and creates
+// a frozen plan the owner approves. The lane deliberately has no memory, ask,
+// request, subagent, workspace, report or owner-DM tool, and no
+// record_asset_fact/escalate_case/flag_proposal/withdraw_draft.
 func collabToolSpecs() []toolSpec {
 	return []toolSpec{
 		{
@@ -701,6 +716,89 @@ func collabToolSpecs() []toolSpec {
 				"processed_version": map[string]any{"type": "integer", "minimum": 1, "description": "the thread's latest room_version that has been processed"},
 			}, "required": []string{"room", "thread_root", "processed_version"}},
 			meta: internalMeta(),
+		},
+		{
+			name: "draft_checks",
+			description: "Draft concrete checks for one target in a COLLABORATE group room. A draft is a proposal, never a running check; the owner or the adoption queue decides it. " +
+				"Pass room and request_message_id (the human roomMessage that asked for this), the target, and the intent. Only check types the target permits can be drafted.",
+			parameters: map[string]any{"type": "object", "properties": map[string]any{
+				"room":               map[string]any{"type": "string", "description": "the room resource name or its id"},
+				"request_message_id": map[string]any{"type": "string", "description": "the roomMessage resource name or id of the human request that triggered this call"},
+				"target":             map[string]any{"type": "string", "description": "the target GUID or one of this agent's enrolled targets"},
+				"intent":             map[string]any{"type": "string", "description": "what the checks should watch, in one sentence"},
+				"columns": map[string]any{
+					"type":        "array",
+					"items":       map[string]any{"type": "string"},
+					"description": "optional column names; at most 8",
+				},
+			}, "required": []string{"room", "request_message_id", "target", "intent"}},
+			meta: collabWriteMeta(tool.SideEffectPropose),
+		},
+		{
+			name: "propose_revision",
+			description: "Propose changing one field of a check in a COLLABORATE group room. The change is validated and recorded for the owner; nothing is applied. " +
+				"Pass room and request_message_id (the human roomMessage that asked for this), the case, the field and the value.",
+			parameters: map[string]any{"type": "object", "properties": map[string]any{
+				"room":               map[string]any{"type": "string", "description": "the room resource name or its id"},
+				"request_message_id": map[string]any{"type": "string", "description": "the roomMessage resource name or id of the human request that triggered this call"},
+				"case":               map[string]any{"type": "string", "description": "the qualityAgentCases id from the work list (a case id, never an execution id)"},
+				"field":              map[string]any{"type": "string", "description": "the dotted config field the diagnosis named, e.g. range.min"},
+				"value":              map[string]any{"type": "string", "description": "the value the field should take"},
+				"rationale":          map[string]any{"type": "string", "description": "why this change, in one or two sentences, for the owner"},
+			}, "required": []string{"room", "request_message_id", "case", "field", "value"}},
+			meta: collabWriteMeta(tool.SideEffectPropose),
+		},
+		{
+			name: "run_check",
+			description: "Request an immediate run of a diagnosed case's check in a COLLABORATE group room. This never executes directly: it freezes the plan and sends it to the agent owner for approval. " +
+				"Pass room, request_message_id and the case; wait for the owner's decision.",
+			parameters: map[string]any{"type": "object", "properties": map[string]any{
+				"room":               map[string]any{"type": "string", "description": "the room resource name or its id"},
+				"request_message_id": map[string]any{"type": "string", "description": "the roomMessage resource name or id of the human request that triggered this call"},
+				"case":               map[string]any{"type": "string", "description": "the qualityAgentCases id the request is about"},
+			}, "required": []string{"room", "request_message_id", "case"}},
+			meta: collabWriteMeta(tool.SideEffectPublish),
+		},
+		{
+			name: "repair_check",
+			description: "Request a repair of a diagnosed case in a COLLABORATE group room. This never executes directly: it freezes the plan (including any server-computed schema alignment) and sends it to the agent owner for approval. " +
+				"Pass room, request_message_id and the case; field and value are optional and only for a criterion change.",
+			parameters: map[string]any{"type": "object", "properties": map[string]any{
+				"room":               map[string]any{"type": "string", "description": "the room resource name or its id"},
+				"request_message_id": map[string]any{"type": "string", "description": "the roomMessage resource name or id of the human request that triggered this call"},
+				"case":               map[string]any{"type": "string", "description": "the qualityAgentCases id the request is about"},
+				"field":              map[string]any{"type": "string", "description": "optional: the dotted config field the diagnosis named"},
+				"value":              map[string]any{"type": "string", "description": "optional: the value that field should take; required with a field"},
+			}, "required": []string{"room", "request_message_id", "case"}},
+			meta: collabWriteMeta(tool.SideEffectPublish),
+		},
+		{
+			name: "control_check",
+			description: "Request pausing a check from a COLLABORATE group room. This never executes directly: it freezes the plan and sends it to the agent owner for approval. " +
+				"Pass room, request_message_id, the case and the action; only PAUSE is supported.",
+			parameters: map[string]any{"type": "object", "properties": map[string]any{
+				"room":               map[string]any{"type": "string", "description": "the room resource name or its id"},
+				"request_message_id": map[string]any{"type": "string", "description": "the roomMessage resource name or id of the human request that triggered this call"},
+				"case":               map[string]any{"type": "string", "description": "the qualityAgentCases id the request is about"},
+				"action":             map[string]any{"type": "string", "enum": []string{"PAUSE"}, "description": "the state change to request"},
+			}, "required": []string{"room", "request_message_id", "case", "action"}},
+			meta: collabWriteMeta(tool.SideEffectPublish),
+		},
+		{
+			name: "adopt_pending_drafts",
+			description: "Request adopting pending check drafts from a COLLABORATE group room. This never executes directly: it freezes the exact draft ids (or the current pending set for a target) and sends the plan to the agent owner for approval. " +
+				"Pass room and request_message_id; name draft_ids or a target so the frozen set is explicit. The owner's approval is the decision; automatic adoption guardrails do not apply.",
+			parameters: map[string]any{"type": "object", "properties": map[string]any{
+				"room":               map[string]any{"type": "string", "description": "the room resource name or its id"},
+				"request_message_id": map[string]any{"type": "string", "description": "the roomMessage resource name or id of the human request that triggered this call"},
+				"draft_ids": map[string]any{
+					"type":        "array",
+					"items":       map[string]any{"type": "string"},
+					"description": "optional draft resource names; omit to freeze the target's current pending set",
+				},
+				"target": map[string]any{"type": "string", "description": "target GUID; required when no draft ids are named"},
+			}, "required": []string{"room", "request_message_id"}},
+			meta: collabWriteMeta(tool.SideEffectPublish),
 		},
 		{
 			name:        "get_scope_summary",
@@ -813,9 +911,10 @@ var (
 		Tools:    targetToolSpecs(),
 		MaxTurns: triageMaxTurns,
 	}
-	// collabProduct is the read-only group lane: it answers people in the
-	// agent's bound external group rooms. It carries no capability tools and no
-	// adoption policy, because the group lane never writes the registry.
+	// collabProduct is the group lane: it answers people in the agent's bound
+	// external group rooms and, in COLLABORATE rooms, drafts, proposes or asks
+	// the owner to approve a publish action. It carries no capability tools and
+	// no adoption policy, because it never writes the registry directly.
 	collabProduct = &Spec{
 		Name:     "quality-collab",
 		Feature:  "dq_agent",

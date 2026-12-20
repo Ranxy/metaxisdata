@@ -93,6 +93,28 @@ func (s *Service) SendQualityAgentGroupBinding(ctx context.Context, ownerID int3
 	return s.Send(ctx, message)
 }
 
+// SendQualityAgentActionApproval tells an agent owner that a frozen action plan
+// waits for a decision. It is an in-app notice; the approval card is the Feishu
+// copy and the approval row is the durable to-do.
+func (s *Service) SendQualityAgentActionApproval(ctx context.Context, ownerID int32, dedupeKey string, detail *storepb.QualityAgentActionApprovalDetail) error {
+	if ownerID <= 0 {
+		return errors.New("a quality agent owner is required")
+	}
+	if detail == nil {
+		return errors.New("a quality agent action approval detail is required")
+	}
+	message := &storepb.Notification{
+		Type:        storepb.NotificationType_NOTIFICATION_TYPE_QUALITY_AGENT_ACTION_APPROVAL,
+		Severity:    storepb.NotificationSeverity_NOTIFICATION_SEVERITY_WARNING,
+		RecipientId: ownerID,
+		DedupeKey:   dedupeKey,
+		Detail: &storepb.Notification_QualityAgentActionApproval{
+			QualityAgentActionApproval: boundQualityAgentActionApprovalDetail(detail),
+		},
+	}
+	return s.Send(ctx, message)
+}
+
 func boundQualityAgentAskDetail(detail *storepb.QualityAgentAskDetail) *storepb.QualityAgentAskDetail {
 	if detail == nil {
 		return nil
@@ -120,5 +142,21 @@ func boundQualityAgentGroupBindingDetail(detail *storepb.QualityAgentGroupBindin
 		ChatTitle:    truncateBytes(strings.TrimSpace(detail.GetChatTitle())),
 		State:        truncateBytes(strings.TrimSpace(detail.GetState())),
 		Reason:       truncateBytes(strings.TrimSpace(detail.GetReason())),
+	}
+}
+
+func boundQualityAgentActionApprovalDetail(detail *storepb.QualityAgentActionApprovalDetail) *storepb.QualityAgentActionApprovalDetail {
+	if detail == nil {
+		return nil
+	}
+	return &storepb.QualityAgentActionApprovalDetail{
+		Agent:             strings.TrimSpace(detail.GetAgent()),
+		AgentName:         truncateBytes(detail.GetAgentName()),
+		Approval:          strings.TrimSpace(detail.GetApproval()),
+		ConversationTitle: truncateBytes(strings.TrimSpace(detail.GetConversationTitle())),
+		Action:            truncateBytes(strings.TrimSpace(detail.GetAction())),
+		Summary:           truncateBytes(strings.TrimSpace(detail.GetSummary())),
+		RequesterName:     truncateBytes(strings.TrimSpace(detail.GetRequesterName())),
+		ExpiresAt:         detail.GetExpiresAt(),
 	}
 }

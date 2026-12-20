@@ -141,6 +141,7 @@ func configureGrpcRouters(
 		return agentim.NewFeishuTester(appID, appSecret)
 	})
 	qualityAgentImService := apiv1.NewQualityAgentImService(stores, iamManager)
+	qualityAgentImService.SetMetrics(m)
 	if sessionEngine != nil {
 		sessionEngine.SetAdoption(dataQualityService.AdoptQualitySuggestions)
 		sessionEngine.SetOwnerAdoption(dataQualityService.AdoptQualitySuggestionsForOwner)
@@ -213,6 +214,7 @@ func configureGrpcRouters(
 				Reason:      result.Reason,
 			}, nil
 		})
+		sessionEngine.SetActionApproval(dataQualityService.RequestQualityAgentActionApproval)
 	}
 	llmService := apiv1.NewLLMService(stores, llmRegistry)
 	explainSQLService := apiv1.NewExplainSQLService(stores, llmRegistry, lineageAnalyzer, m, iamManager)

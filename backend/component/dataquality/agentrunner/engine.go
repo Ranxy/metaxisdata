@@ -186,6 +186,9 @@ type Engine struct {
 	// ownerAdoption executes an owner-requested adoption from the model tool. A
 	// process that does not wire it keeps the tool out of reach.
 	ownerAdoption OwnerAdoptionFunc
+	// actionApproval freezes a group-lane publish request into an owner-approved
+	// plan. A process that does not wire it refuses publish requests.
+	actionApproval dataquality.AgentActionApprovalFunc
 	// checker enforces each tool's IAM permission against the session's agent
 	// principal. A process that does not wire it skips the check; production wires
 	// it, because an in-process tool call does not pass the RPC ACL interceptor.
@@ -300,6 +303,12 @@ func (e *Engine) SetEscalate(escalate quality.EscalateFunc) {
 // exists, for the same reason SetAdoption is a setter.
 func (e *Engine) SetOwnerAdoption(ownerAdoption OwnerAdoptionFunc) {
 	e.ownerAdoption = ownerAdoption
+}
+
+// SetActionApproval wires the frozen-plan approval request path used by the
+// COLLABORATE group lane. Nil keeps publish requests refused.
+func (e *Engine) SetActionApproval(actionApproval dataquality.AgentActionApprovalFunc) {
+	e.actionApproval = actionApproval
 }
 
 // SetSandbox wires the workspace manager. Without it the workspace capability

@@ -157,6 +157,11 @@ func TestRegisteredInstruments(t *testing.T) {
 		"metaxisdata_agent_collab_batch_messages":    nil,
 		"metaxisdata_agent_room_cursor_lag_messages": nil,
 		"metaxisdata_agent_group_unread_messages":    nil,
+		// Action approvals: lifecycle events and pending backlog.
+		"metaxisdata_agent_action_approvals_total":   {"event"},
+		"metaxisdata_agent_action_approvals_pending": nil,
+		"metaxisdata_agent_channel_connections":      nil,
+		"metaxisdata_agent_channel_outbound_pending": nil,
 		// Outbound notifications.
 		"metaxisdata_notification_deliveries_attempted_total": {"outcome"},
 		"metaxisdata_notification_delivery_duration_seconds":  nil,

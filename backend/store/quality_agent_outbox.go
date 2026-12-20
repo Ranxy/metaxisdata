@@ -339,6 +339,39 @@ func (s *Store) FinishQualityAgentOutboundMessage(ctx context.Context, id int64,
 	return nil
 }
 
+// UpdatePendingQualityAgentOutboundContent replaces the body of an outbound row
+// that has not been claimed yet. It is used to refresh a card decision before
+// the card is sent; once the row is SENDING or terminal the caller must update
+// the delivered card instead.
+func (s *Store) UpdatePendingQualityAgentOutboundContent(ctx context.Context, id int64, content string) (bool, error) {
+	if id <= 0 || strings.TrimSpace(content) == "" {
+		return false, common.Errorf(common.Invalid, "an outbound id and content are required")
+	}
+	result, err := s.GetDB().ExecContext(ctx, `
+		UPDATE quality_agent_outbound_message
+		SET content = $2, updated_at = NOW()
+		WHERE id = $1 AND state = 1`, id, content)
+	if err != nil {
+		return false, errors.Wrap(err, "failed to update the pending outbound content")
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, errors.Wrap(err, "failed to count the updated outbound row")
+	}
+	return affected > 0, nil
+}
+
+// CountPendingQualityAgentOutboundMessages counts the rows the outbox still has
+// to deliver (PENDING or SENDING) for the runner's backlog gauge.
+func (s *Store) CountPendingQualityAgentOutboundMessages(ctx context.Context) (int, error) {
+	var count int
+	if err := s.GetDB().QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM quality_agent_outbound_message WHERE state IN (1, 2)`).Scan(&count); err != nil {
+		return 0, errors.Wrap(err, "failed to count the pending agent outbound messages")
+	}
+	return count, nil
+}
+
 // SetQualityAgentRoomMessageExternalIDs records the platform message id, and
 // for a threaded reply its thread id, on the room row it delivered.
 func (s *Store) SetQualityAgentRoomMessageExternalIDs(ctx context.Context, roomMessageID int64, externalMessageID, externalThreadID string) error {

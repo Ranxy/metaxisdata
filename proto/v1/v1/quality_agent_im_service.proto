@@ -7,12 +7,17 @@ import "google/api/field_behavior.proto";
 import "google/protobuf/timestamp.proto";
 import "v1/agent_channel_service.proto";
 import "v1/annotation.proto";
+import "v1/data_quality_service.proto";
+import "v1/database_service.proto";
 
 option go_package = "github.com/Ranxy/metaxisdata/backend/generated-go/v1";
 
-// QualityAgentImService exposes the read-only room view of a quality agent's
-// external channel conversations. Reads are open to the agent's owner and to
-// administrators; the handlers enforce that boundary because agents.get is a
+// QualityAgentImService exposes a quality agent's external channel rooms and
+// their collaboration controls: the owner's room view, the action approvals
+// that group members can ask for, and explicit report sharing to a group.
+// Reads are open to the agent's owner and to administrators; decisions and
+// sharing require the current owner (or an administrator acting for an
+// ownerless agent). Handlers enforce that boundary because agents.get is a
 // workspace baseline permission. Group members have no product-side view in
 // this release.
 service QualityAgentImService {
@@ -35,6 +40,50 @@ service QualityAgentImService {
   rpc ListQualityAgentRoomMessages(ListQualityAgentRoomMessagesRequest) returns (ListQualityAgentRoomMessagesResponse) {
     option (google.api.http) = {get: "/v1/{parent=workspaces/*/qualityAgents/*/conversations/*}/roomMessages"};
     option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+  }
+
+  // List one agent's action approvals, newest first.
+  rpc ListQualityAgentActionApprovals(ListQualityAgentActionApprovalsRequest) returns (ListQualityAgentActionApprovalsResponse) {
+    option (google.api.http) = {get: "/v1/{parent=workspaces/*/qualityAgents/*}/actionApprovals"};
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+  }
+
+  // Read one action approval with its frozen plan and execution result.
+  rpc GetQualityAgentActionApproval(GetQualityAgentActionApprovalRequest) returns (QualityAgentActionApproval) {
+    option (google.api.http) = {get: "/v1/{name=workspaces/*/qualityAgents/*/actionApprovals/*}"};
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+  }
+
+  // Approve a pending frozen plan. The owner (or an ownerless administrator)
+  // only; the independent executor runs the plan once afterwards.
+  rpc ApproveQualityAgentActionApproval(ApproveQualityAgentActionApprovalRequest) returns (QualityAgentActionApproval) {
+    option (google.api.http) = {
+      post: "/v1/{name=workspaces/*/qualityAgents/*/actionApprovals/*}:approve"
+      body: "*"
+    };
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+    option (metaxisdata.v1.audit) = true;
+  }
+
+  // Deny a pending frozen plan; nothing executes.
+  rpc DenyQualityAgentActionApproval(DenyQualityAgentActionApprovalRequest) returns (QualityAgentActionApproval) {
+    option (google.api.http) = {
+      post: "/v1/{name=workspaces/*/qualityAgents/*/actionApprovals/*}:deny"
+      body: "*"
+    };
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+    option (metaxisdata.v1.audit) = true;
+  }
+
+  // Share a ready report's summary and product link to one bound group room.
+  // The owner (or an ownerless administrator) only; no file is uploaded.
+  rpc ShareQualityAgentReport(ShareQualityAgentReportRequest) returns (ShareQualityAgentReportResponse) {
+    option (google.api.http) = {
+      post: "/v1/{conversation=workspaces/*/qualityAgents/*/conversations/*}:shareReport"
+      body: "*"
+    };
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+    option (metaxisdata.v1.audit) = true;
   }
 }
 
@@ -155,4 +204,195 @@ message ListQualityAgentRoomMessagesRequest {
 message ListQualityAgentRoomMessagesResponse {
   repeated QualityAgentRoomMessage quality_agent_room_messages = 1;
   string next_page_token = 2;
+}
+
+// QualityAgentActionKind is the frozen-plan action a group member requested.
+enum QualityAgentActionKind {
+  QUALITY_AGENT_ACTION_KIND_UNSPECIFIED = 0;
+  QUALITY_AGENT_ACTION_KIND_RUN_CHECK = 1;
+  QUALITY_AGENT_ACTION_KIND_REPAIR_CHECK = 2;
+  QUALITY_AGENT_ACTION_KIND_CONTROL_CHECK = 3;
+  QUALITY_AGENT_ACTION_KIND_ADOPT_PENDING_DRAFTS = 4;
+}
+
+// QualityAgentActionApprovalStatus is the action approval lifecycle.
+enum QualityAgentActionApprovalStatus {
+  QUALITY_AGENT_ACTION_APPROVAL_STATUS_UNSPECIFIED = 0;
+  QUALITY_AGENT_ACTION_APPROVAL_STATUS_PENDING = 1;
+  QUALITY_AGENT_ACTION_APPROVAL_STATUS_APPROVED = 2;
+  QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTING = 3;
+  QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTED = 4;
+  QUALITY_AGENT_ACTION_APPROVAL_STATUS_FAILED = 5;
+  QUALITY_AGENT_ACTION_APPROVAL_STATUS_STALE = 6;
+  QUALITY_AGENT_ACTION_APPROVAL_STATUS_DENIED = 7;
+  QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXPIRED = 8;
+  QUALITY_AGENT_ACTION_APPROVAL_STATUS_CANCELLED = 9;
+}
+
+// QualityAgentPlannedDraft is one pending draft a frozen adoption plan names.
+message QualityAgentPlannedDraft {
+  // Format: workspaces/{workspace}/qualitySuggestions/{suggestion}
+  string id = 1;
+  string title = 2;
+  int64 number = 3;
+  // The target GUID the draft belongs to.
+  string target = 4;
+  MetaType target_type = 5;
+  string summary = 6;
+}
+
+// QualityAgentActionPlan is the frozen action the owner approves: the target,
+// check and field, the current and proposed values, the drafts, and the facts
+// the executor rechecks before applying it.
+message QualityAgentActionPlan {
+  // The target GUID; empty when an adoption spans targets.
+  string target = 1;
+  MetaType target_type = 2;
+  string target_display = 3;
+  // Format: workspaces/{workspace}/qualityAgentCases/{case}
+  string case = 4;
+  string case_display = 5;
+  // Format: workspaces/{workspace}/qualityRules/{rule}
+  string check = 6;
+  int64 check_number = 7;
+  string check_title = 8;
+  string field = 9;
+  string current_value = 10;
+  string proposed_value = 11;
+  repeated string draft_ids = 12;
+  repeated QualityAgentPlannedDraft drafts = 13;
+  int32 expected_rule_revision = 14;
+  string expected_target_meta_hash = 15;
+  QualityAgentCaseState expected_case_state = 16;
+  int32 expected_case_attempts = 17;
+  QualityRuleState expected_rule_state = 18;
+  bool expected_manual_lock = 19;
+  repeated string expected_pinned_fields = 20;
+  string expected_participation = 21;
+  string control_action = 22;
+  string summary = 23;
+  string impact = 24;
+  string risk = 25;
+}
+
+// QualityAgentActionExecutionResult is what one frozen-plan execution did.
+message QualityAgentActionExecutionResult {
+  string summary = 1;
+  string check = 2;
+  int64 check_number = 3;
+  int64 execution_number = 4;
+  int32 revision = 5;
+  string state = 6;
+  string field = 7;
+  string from = 8;
+  string to = 9;
+  repeated string draft_ids = 10;
+  repeated string adopted_drafts = 11;
+  repeated string skipped_drafts = 12;
+  repeated string failed_drafts = 13;
+  string room_message_id = 14;
+}
+
+// QualityAgentActionApproval is one frozen action plan waiting for or decided
+// by the agent owner. It is distinct from an old approval-kind ask, which is
+// about adopting pending drafts through the review queue.
+message QualityAgentActionApproval {
+  // Format: workspaces/{workspace}/qualityAgents/{agent}/actionApprovals/{approval}
+  string name = 1;
+  // Format: workspaces/{workspace}/qualityAgents/{agent}
+  string agent = 2;
+  // Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation}
+  string conversation = 3;
+  string conversation_title = 4;
+  // Format: .../conversations/{conversation}/roomMessages/{room_message}
+  string request_message = 5;
+  // Format: users/{user}; empty for an external requester.
+  string requester = 6;
+  string requester_name = 7;
+  QualityAgentActionKind action = 8;
+  QualityAgentActionPlan plan = 9;
+  string summary = 10;
+  string risk = 11;
+  QualityAgentActionApprovalStatus status = 12;
+  // Format: users/{user}; empty until decided or when the actor was removed.
+  string decided_by = 13;
+  string decided_by_name = 14;
+  google.protobuf.Timestamp decided_at = 15;
+  google.protobuf.Timestamp execution_started_at = 16;
+  google.protobuf.Timestamp executed_at = 17;
+  google.protobuf.Timestamp expires_at = 18;
+  QualityAgentActionExecutionResult execution_result = 19;
+  string error = 20;
+  string status_reason = 21;
+  // Row revision for compare-and-set decisions.
+  int32 revision = 22;
+  string plan_hash = 23;
+  // True when the caller may approve or deny this pending approval.
+  bool can_decide = 24;
+  google.protobuf.Timestamp create_time = 25;
+  google.protobuf.Timestamp update_time = 26;
+}
+
+// ListQualityAgentActionApprovalsRequest lists one agent's action approvals.
+message ListQualityAgentActionApprovalsRequest {
+  // Format: workspaces/{workspace}/qualityAgents/{agent}
+  string parent = 1 [(google.api.field_behavior) = REQUIRED];
+  // Maximum number to return; defaults to 50, at most 100.
+  int32 page_size = 2;
+  // A page token from a previous response.
+  string page_token = 3;
+  // Optional status filter; default lists every status.
+  repeated QualityAgentActionApprovalStatus statuses = 4;
+  // Optional action filter; default lists every action.
+  QualityAgentActionKind action = 5;
+  // Optional conversation (room) resource name filter.
+  string conversation = 6;
+}
+
+// ListQualityAgentActionApprovalsResponse is one page of action approvals.
+message ListQualityAgentActionApprovalsResponse {
+  repeated QualityAgentActionApproval quality_agent_action_approvals = 1;
+  string next_page_token = 2;
+}
+
+// GetQualityAgentActionApprovalRequest reads one action approval.
+message GetQualityAgentActionApprovalRequest {
+  // Format: workspaces/{workspace}/qualityAgents/{agent}/actionApprovals/{approval}
+  string name = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// ApproveQualityAgentActionApprovalRequest approves a pending frozen plan.
+message ApproveQualityAgentActionApprovalRequest {
+  // Format: workspaces/{workspace}/qualityAgents/{agent}/actionApprovals/{approval}
+  string name = 1 [(google.api.field_behavior) = REQUIRED];
+  // Optional compare-and-set revision from the read; zero accepts the current row.
+  int32 expected_revision = 2;
+}
+
+// DenyQualityAgentActionApprovalRequest denies a pending frozen plan.
+message DenyQualityAgentActionApprovalRequest {
+  // Format: workspaces/{workspace}/qualityAgents/{agent}/actionApprovals/{approval}
+  string name = 1 [(google.api.field_behavior) = REQUIRED];
+  // Optional compare-and-set revision from the read; zero accepts the current row.
+  int32 expected_revision = 2;
+}
+
+// ShareQualityAgentReportRequest shares one report summary and link to a group.
+message ShareQualityAgentReportRequest {
+  // Format: workspaces/{workspace}/reports/{report}
+  string report = 1 [(google.api.field_behavior) = REQUIRED];
+  // Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation}
+  string conversation = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// ShareQualityAgentReportResponse names the message that was queued.
+message ShareQualityAgentReportResponse {
+  // Format: workspaces/{workspace}/reports/{report}
+  string report = 1;
+  // Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation}
+  string conversation = 2;
+  // Format: .../conversations/{conversation}/roomMessages/{room_message}
+  string room_message = 3;
+  // The product link included when external_url is configured; empty otherwise.
+  string link = 4;
 }

@@ -71,3 +71,29 @@ func TestQualityAgentGroupBindingMessageKeepsNilDetail(t *testing.T) {
 	require.Nil(t, message.GetQualityAgentGroupBinding())
 	require.Zero(t, message.GetRecipientId())
 }
+
+func TestSendQualityAgentActionApprovalCarriesDetail(t *testing.T) {
+	t.Parallel()
+	fake := &fakeStore{workspaceID: "ws-1"}
+	service := newServiceWithStore(fake)
+	detail := &storepb.QualityAgentActionApprovalDetail{
+		Agent:             "workspaces/ws-1/qualityAgents/a1",
+		AgentName:         "Orders Steward",
+		Approval:          "workspaces/ws-1/qualityAgents/a1/actionApprovals/ap1",
+		ConversationTitle: "Data team",
+		Action:            "control_check",
+		Summary:           "Pause check #7",
+		RequesterName:     "Bob",
+	}
+	require.NoError(t, service.SendQualityAgentActionApproval(context.Background(), 42, "action-approval:ap1", detail))
+	require.Len(t, fake.created, 1)
+	message := fake.created[0]
+	require.Equal(t, storepb.NotificationType_NOTIFICATION_TYPE_QUALITY_AGENT_ACTION_APPROVAL, message.GetType())
+	require.Equal(t, storepb.NotificationSeverity_NOTIFICATION_SEVERITY_WARNING, message.GetSeverity())
+	require.Equal(t, "action-approval:ap1", message.GetDedupeKey())
+	require.NotNil(t, message.GetQualityAgentActionApproval())
+	require.Equal(t, "control_check", message.GetQualityAgentActionApproval().GetAction())
+	require.Equal(t, "Bob", message.GetQualityAgentActionApproval().GetRequesterName())
+	require.Error(t, service.SendQualityAgentActionApproval(context.Background(), 0, "k", detail))
+	require.Error(t, service.SendQualityAgentActionApproval(context.Background(), 42, "k", nil))
+}

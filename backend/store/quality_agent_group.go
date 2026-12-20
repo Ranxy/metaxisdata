@@ -17,7 +17,7 @@ const qualityAgentConversationBindingAliasedColumns = `b.id, b.resource_id, b.co
 	b.channel_id, b.external_chat_id, b.external_chat_type, b.external_chat_mode,
 	b.external_tenant_key, b.status, b.policy, b.wake_policy, b.storage_policy, b.allow_guests,
 	b.added_by_external_id, b.approved_by_principal_id, b.approved_at, b.expires_at,
-	b.last_event_at, b.revoked_at, b.created_at, b.updated_at`
+	b.last_event_at, b.revoked_at, b.suspended_by_agent, b.created_at, b.updated_at`
 
 // DefaultQualityAgentGroupBindingTTL is how long a pending group binding waits
 // for the agent owner's approval before it expires and is revoked.
@@ -49,6 +49,7 @@ type QualityAgentGroupBindingMessage struct {
 	ExpiresAt         *time.Time
 	LastEventAt       *time.Time
 	RevokedAt         *time.Time
+	SuspendedByAgent  bool
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
 }
@@ -230,6 +231,7 @@ func (s *Store) loadQualityAgentGroupBinding(ctx context.Context, binding *Quali
 		ExpiresAt:         binding.ExpiresAt,
 		LastEventAt:       binding.LastEventAt,
 		RevokedAt:         binding.RevokedAt,
+		SuspendedByAgent:  binding.SuspendedByAgent,
 		CreatedAt:         binding.CreatedAt,
 		UpdatedAt:         binding.UpdatedAt,
 	}
@@ -494,7 +496,7 @@ func (s *Store) ApproveQualityAgentGroupBinding(ctx context.Context, agentID int
 		UPDATE quality_agent_conversation_binding
 		SET status = 2, approved_by_principal_id = COALESCE($2, approved_by_principal_id),
 			approved_at = COALESCE(approved_at, $3), expires_at = NULL,
-			revoked_at = NULL, updated_at = $3
+			revoked_at = NULL, suspended_by_agent = FALSE, updated_at = $3
 		WHERE id = $1
 		RETURNING `+qualityAgentConversationBindingColumns, binding.ID, approvedByValue, now))
 	if err != nil {
@@ -550,6 +552,8 @@ func (s *Store) UpdateQualityAgentGroupBinding(ctx context.Context, agentID int6
 	if input.AllowGuests != nil {
 		allowGuests = *input.AllowGuests
 	}
+	downgradedToReadOnly := binding.Policy == storepb.QualityAgentConversationBindingPolicy_QUALITY_AGENT_CONVERSATION_BINDING_POLICY_COLLABORATE &&
+		policy == storepb.QualityAgentConversationBindingPolicy_QUALITY_AGENT_CONVERSATION_BINDING_POLICY_READ_ONLY
 	updated, err := scanQualityAgentConversationBinding(tx.QueryRowContext(ctx, `
 		UPDATE quality_agent_conversation_binding
 		SET policy = $2, wake_policy = $3, storage_policy = $4, allow_guests = $5, updated_at = $6
@@ -558,6 +562,12 @@ func (s *Store) UpdateQualityAgentGroupBinding(ctx context.Context, agentID int6
 		binding.ID, int16(policy), int16(wake), int16(storage), allowGuests, now))
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to update the group binding")
+	}
+	if downgradedToReadOnly {
+		if err := cancelQualityAgentActionApprovalsForConversationTx(ctx, tx, binding.ConversationID,
+			"group policy changed to read-only", now); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, errors.Wrap(err, "failed to commit the group binding update")
@@ -591,10 +601,14 @@ func (s *Store) SuspendQualityAgentGroupBinding(ctx context.Context, agentID int
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE quality_agent_conversation_binding
-		SET status = 3, updated_at = $2 WHERE id = $1`, binding.ID, now); err != nil {
+		SET status = 3, suspended_by_agent = FALSE, updated_at = $2 WHERE id = $1`, binding.ID, now); err != nil {
 		return nil, false, errors.Wrap(err, "failed to suspend the group binding")
 	}
 	if err := cancelQualityAgentConversationOutboundTx(ctx, tx, binding.ConversationID, "group binding suspended", now); err != nil {
+		return nil, false, err
+	}
+	if err := cancelQualityAgentActionApprovalsForConversationTx(ctx, tx, binding.ConversationID,
+		"group binding suspended", now); err != nil {
 		return nil, false, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -764,7 +778,7 @@ func revokeQualityAgentGroupBindingTx(ctx context.Context, tx *sql.Tx, binding *
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE quality_agent_conversation_binding
-		SET status = 4, revoked_at = $2, expires_at = NULL, updated_at = $2
+		SET status = 4, revoked_at = $2, expires_at = NULL, suspended_by_agent = FALSE, updated_at = $2
 		WHERE id = $1`, binding.ID, now); err != nil {
 		return false, errors.Wrap(err, "failed to revoke the group binding")
 	}
@@ -780,6 +794,9 @@ func revokeQualityAgentGroupBindingTx(ctx context.Context, tx *sql.Tx, binding *
 		return false, errors.Wrap(err, "failed to drop the group thread subscriptions")
 	}
 	if err := cancelQualityAgentConversationOutboundTx(ctx, tx, binding.ConversationID, reason, now); err != nil {
+		return false, err
+	}
+	if err := cancelQualityAgentActionApprovalsForConversationTx(ctx, tx, binding.ConversationID, reason, now); err != nil {
 		return false, err
 	}
 	binding.Status = storepb.QualityAgentConversationBindingStatus_QUALITY_AGENT_CONVERSATION_BINDING_STATUS_REVOKED

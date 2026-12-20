@@ -373,6 +373,7 @@ type QualityAgentConversationBindingMessage struct {
 	ExpiresAt         *time.Time
 	LastEventAt       *time.Time
 	RevokedAt         *time.Time
+	SuspendedByAgent  bool
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
 }
@@ -381,7 +382,7 @@ const qualityAgentConversationBindingColumns = `id, resource_id, conversation_id
 	channel_id, external_chat_id, external_chat_type, external_chat_mode,
 	external_tenant_key, status, policy, wake_policy, storage_policy, allow_guests,
 	added_by_external_id, approved_by_principal_id, approved_at, expires_at,
-	last_event_at, revoked_at, created_at, updated_at`
+	last_event_at, revoked_at, suspended_by_agent, created_at, updated_at`
 
 func scanQualityAgentConversationBinding(scanner rowScanner) (*QualityAgentConversationBindingMessage, error) {
 	var (
@@ -402,7 +403,7 @@ func scanQualityAgentConversationBinding(scanner rowScanner) (*QualityAgentConve
 		&message.ExternalChatMode, &message.ExternalTenantKey, &status, &policy,
 		&wakePolicy, &storage, &message.AllowGuests, &message.AddedByExternalID,
 		&approvedBy, &approvedAt, &expiresAt, &lastEventAt, &revokedAt,
-		&message.CreatedAt, &message.UpdatedAt); err != nil {
+		&message.SuspendedByAgent, &message.CreatedAt, &message.UpdatedAt); err != nil {
 		return nil, err
 	}
 	message.ExternalChatType = storepb.QualityAgentConversationBindingChatType(chatType)

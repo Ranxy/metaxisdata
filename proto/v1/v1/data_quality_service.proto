@@ -4332,6 +4332,9 @@ message QualityAgentViewerPermissions {
   // The caller may approve a pending group binding. The owner, or an
   // administrator when the agent has no active owner.
   bool can_approve_group_bindings = 10;
+  // The caller may approve or deny an action approval. The current owner, or
+  // an administrator when the agent has no active owner.
+  bool can_approve_action_approvals = 11;
 }
 
 message CreateQualityAgentRequest {

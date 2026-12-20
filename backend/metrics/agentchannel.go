@@ -20,8 +20,9 @@ const (
 	AgentChannelOutboundFailed    = "failed"
 	AgentChannelOutboundCancelled = "cancelled"
 
-	AgentChannelKindText = "text"
-	AgentChannelKindCard = "card"
+	AgentChannelKindText       = "text"
+	AgentChannelKindCard       = "card"
+	AgentChannelKindCardUpdate = "card_update"
 )
 
 // Agent group-lane outcome labels.
@@ -50,6 +51,17 @@ const (
 	AgentCollabWakeFailed        = "failed"
 	AgentCollabWakeBudgetBlocked = "budget_blocked"
 	AgentCollabWakeOther         = "other"
+
+	// Action approval lifecycle events.
+	AgentActionApprovalCreated   = "created"
+	AgentActionApprovalExisting  = "existing"
+	AgentActionApprovalApproved  = "approved"
+	AgentActionApprovalDenied    = "denied"
+	AgentActionApprovalExpired   = "expired"
+	AgentActionApprovalCancelled = "cancelled"
+	AgentActionApprovalExecuted  = "executed"
+	AgentActionApprovalFailed    = "failed"
+	AgentActionApprovalStale     = "stale"
 )
 
 // CountAgentChannelEvent records one inbound event result. A nil Metrics
@@ -123,6 +135,40 @@ func (m *Metrics) SetAgentGroupUnreadMessages(count int) {
 	m.Agent.groupUnreadMsgs.Set(float64(count))
 }
 
+// CountAgentActionApproval records one action approval lifecycle event.
+func (m *Metrics) CountAgentActionApproval(event string) {
+	if m == nil {
+		return
+	}
+	m.Agent.actionApprovals.WithLabelValues(agentActionApprovalLabel(event)).Inc()
+}
+
+// SetAgentActionApprovalsPending records the pending approval backlog observed
+// by the approval runner.
+func (m *Metrics) SetAgentActionApprovalsPending(count int) {
+	if m == nil {
+		return
+	}
+	m.Agent.actionApprovalsPending.Set(float64(count))
+}
+
+// SetAgentChannelConnections records how many long connections this process
+// currently holds.
+func (m *Metrics) SetAgentChannelConnections(count int) {
+	if m == nil {
+		return
+	}
+	m.Agent.channelConnections.Set(float64(count))
+}
+
+// SetAgentOutboundPending records the outbox backlog observed after a pass.
+func (m *Metrics) SetAgentOutboundPending(count int) {
+	if m == nil {
+		return
+	}
+	m.Agent.outboxPending.Set(float64(count))
+}
+
 func agentGroupMessageLabel(outcome string) string {
 	switch value := strings.ToLower(strings.TrimSpace(outcome)); value {
 	case AgentGroupMessageStored, AgentGroupMessageRelevant, AgentGroupMessageIgnored,
@@ -155,6 +201,17 @@ func agentCollabWakeLabel(result string) string {
 	}
 }
 
+func agentActionApprovalLabel(event string) string {
+	switch value := strings.ToLower(strings.TrimSpace(event)); value {
+	case AgentActionApprovalCreated, AgentActionApprovalExisting, AgentActionApprovalApproved,
+		AgentActionApprovalDenied, AgentActionApprovalExpired, AgentActionApprovalCancelled,
+		AgentActionApprovalExecuted, AgentActionApprovalFailed, AgentActionApprovalStale:
+		return value
+	default:
+		return "other"
+	}
+}
+
 func agentChannelEventLabel(result string) string {
 	switch value := strings.ToLower(strings.TrimSpace(result)); value {
 	case AgentChannelEventReceived, AgentChannelEventDuplicate, AgentChannelEventProcessed,
@@ -167,7 +224,7 @@ func agentChannelEventLabel(result string) string {
 
 func agentChannelKindLabel(kind string) string {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
-	case AgentChannelKindText, AgentChannelKindCard:
+	case AgentChannelKindText, AgentChannelKindCard, AgentChannelKindCardUpdate:
 		return strings.ToLower(strings.TrimSpace(kind))
 	default:
 		return "other"

@@ -97,6 +97,12 @@ export declare type Notification = Message<"metaxisdata.v1.Notification"> & {
      */
     value: QualityAgentGroupBindingDetail;
     case: "qualityAgentGroupBinding";
+  } | {
+    /**
+     * @generated from field: metaxisdata.v1.QualityAgentActionApprovalDetail quality_agent_action_approval = 14;
+     */
+    value: QualityAgentActionApprovalDetail;
+    case: "qualityAgentActionApproval";
   } | { case: undefined; value?: undefined };
 };
 
@@ -436,6 +442,66 @@ export declare type QualityAgentGroupBindingDetail = Message<"metaxisdata.v1.Qua
  * Use `create(QualityAgentGroupBindingDetailSchema)` to create a new message.
  */
 export declare const QualityAgentGroupBindingDetailSchema: GenMessage<QualityAgentGroupBindingDetail>;
+
+/**
+ * QualityAgentActionApprovalDetail tells an agent owner that a frozen action
+ * plan waits for a decision.
+ *
+ * @generated from message metaxisdata.v1.QualityAgentActionApprovalDetail
+ */
+export declare type QualityAgentActionApprovalDetail = Message<"metaxisdata.v1.QualityAgentActionApprovalDetail"> & {
+  /**
+   * Format: workspaces/{workspace}/qualityAgents/{quality_agent}
+   *
+   * @generated from field: string agent = 1;
+   */
+  agent: string;
+
+  /**
+   * @generated from field: string agent_name = 2;
+   */
+  agentName: string;
+
+  /**
+   * Format: workspaces/{workspace}/qualityAgents/{quality_agent}/actionApprovals/{approval}
+   *
+   * @generated from field: string approval = 3;
+   */
+  approval: string;
+
+  /**
+   * @generated from field: string conversation_title = 4;
+   */
+  conversationTitle: string;
+
+  /**
+   * run_check, repair_check, control_check or adopt_pending_drafts.
+   *
+   * @generated from field: string action = 5;
+   */
+  action: string;
+
+  /**
+   * @generated from field: string summary = 6;
+   */
+  summary: string;
+
+  /**
+   * @generated from field: string requester_name = 7;
+   */
+  requesterName: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp expires_at = 8;
+   */
+  expiresAt?: Timestamp;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityAgentActionApprovalDetail.
+ * Use `create(QualityAgentActionApprovalDetailSchema)` to create a new message.
+ */
+export declare const QualityAgentActionApprovalDetailSchema: GenMessage<QualityAgentActionApprovalDetail>;
 
 /**
  * @generated from message metaxisdata.v1.ListNotificationsRequest
@@ -1811,6 +1877,14 @@ export enum NotificationType {
    * @generated from enum value: NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING = 8;
    */
   QUALITY_AGENT_GROUP_BINDING = 8,
+
+  /**
+   * A group member asked for a quality action; the agent owner must approve or
+   * deny the frozen plan.
+   *
+   * @generated from enum value: NOTIFICATION_TYPE_QUALITY_AGENT_ACTION_APPROVAL = 9;
+   */
+  QUALITY_AGENT_ACTION_APPROVAL = 9,
 }
 
 /**

@@ -32,6 +32,12 @@ type agentMetrics struct {
 	collabBatchMsgs  prometheus.Histogram
 	roomCursorLag    prometheus.Histogram
 	groupUnreadMsgs  prometheus.Gauge
+	// Action approvals: created/decided/executed outcomes and the pending backlog.
+	actionApprovals        *prometheus.CounterVec
+	actionApprovalsPending prometheus.Gauge
+	// External channel health: open long connections and undelivered outbox rows.
+	channelConnections prometheus.Gauge
+	outboxPending      prometheus.Gauge
 }
 
 func newAgentMetrics() agentMetrics {
@@ -115,6 +121,30 @@ func newAgentMetrics() agentMetrics {
 			Name:      "group_unread_messages",
 			Help:      "Relevant unread group messages observed by the last reconcile pass.",
 		}),
+		actionApprovals: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Subsystem: "agent",
+			Name:      "action_approvals_total",
+			Help:      "Action approval lifecycle events (created, approved, denied, executed, failed, stale, expired, cancelled).",
+		}, []string{"event"}),
+		actionApprovalsPending: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: namespace,
+			Subsystem: "agent",
+			Name:      "action_approvals_pending",
+			Help:      "Pending action approvals observed by the last approval runner pass.",
+		}),
+		channelConnections: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: namespace,
+			Subsystem: "agent",
+			Name:      "channel_connections",
+			Help:      "Open Feishu long connections held by this process.",
+		}),
+		outboxPending: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: namespace,
+			Subsystem: "agent",
+			Name:      "channel_outbound_pending",
+			Help:      "Agent-channel outbound rows still pending or sending after the last outbox pass.",
+		}),
 	}
 }
 
@@ -122,9 +152,11 @@ func (m agentMetrics) collectors() []prometheus.Collector {
 	collectors := []prometheus.Collector{m.calls, m.duration, m.resultLen}
 	collectors = append(collectors, m.cases.collectors()...)
 	collectors = append(collectors, m.owner.collectors()...)
-	return append(collectors, m.channelEvents, m.channelOutbound, m.groupMessages,
+	collectors = append(collectors, m.channelEvents, m.channelOutbound, m.groupMessages,
 		m.groupBindings, m.collabWakes, m.collabBatchRooms, m.collabBatchMsgs,
-		m.roomCursorLag, m.groupUnreadMsgs)
+		m.roomCursorLag, m.groupUnreadMsgs, m.actionApprovals, m.actionApprovalsPending,
+		m.channelConnections, m.outboxPending)
+	return collectors
 }
 
 // ObserveAgentToolCall records one tool execution. A nil Metrics records nothing.

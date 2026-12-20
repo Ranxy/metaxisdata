@@ -4,9 +4,14 @@
 ## Table of Contents
 
 - [store/agent_im.proto](#store_agent_im-proto)
+    - [QualityAgentActionExecutionResult](#metaxisdata-store-QualityAgentActionExecutionResult)
+    - [QualityAgentActionPlan](#metaxisdata-store-QualityAgentActionPlan)
+    - [QualityAgentPlannedDraft](#metaxisdata-store-QualityAgentPlannedDraft)
     - [QualityAgentRoomMention](#metaxisdata-store-QualityAgentRoomMention)
     - [QualityAgentRoomMentionList](#metaxisdata-store-QualityAgentRoomMentionList)
   
+    - [QualityAgentActionApprovalStatus](#metaxisdata-store-QualityAgentActionApprovalStatus)
+    - [QualityAgentActionKind](#metaxisdata-store-QualityAgentActionKind)
     - [QualityAgentChannelBindingStatus](#metaxisdata-store-QualityAgentChannelBindingStatus)
     - [QualityAgentChannelEventStatus](#metaxisdata-store-QualityAgentChannelEventStatus)
     - [QualityAgentChannelProvider](#metaxisdata-store-QualityAgentChannelProvider)
@@ -252,6 +257,7 @@
     - [NotificationRoute](#metaxisdata-store-NotificationRoute)
     - [NotificationRouteMatch](#metaxisdata-store-NotificationRouteMatch)
     - [OpenLineageDetail](#metaxisdata-store-OpenLineageDetail)
+    - [QualityAgentActionApprovalDetail](#metaxisdata-store-QualityAgentActionApprovalDetail)
     - [QualityAgentAskDetail](#metaxisdata-store-QualityAgentAskDetail)
     - [QualityAgentGroupBindingDetail](#metaxisdata-store-QualityAgentGroupBindingDetail)
     - [QualityAgentOwnershipDetail](#metaxisdata-store-QualityAgentOwnershipDetail)
@@ -320,6 +326,96 @@
 
 
 
+<a name="metaxisdata-store-QualityAgentActionExecutionResult"></a>
+
+### QualityAgentActionExecutionResult
+QualityAgentActionExecutionResult is what one frozen-plan execution did.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| summary | [string](#string) |  |  |
+| check | [string](#string) |  |  |
+| check_number | [int64](#int64) |  |  |
+| execution_number | [int64](#int64) |  |  |
+| revision | [int32](#int32) |  |  |
+| state | [string](#string) |  |  |
+| field | [string](#string) |  |  |
+| from | [string](#string) |  |  |
+| to | [string](#string) |  |  |
+| draft_ids | [string](#string) | repeated |  |
+| adopted_drafts | [string](#string) | repeated |  |
+| skipped_drafts | [string](#string) | repeated |  |
+| failed_drafts | [string](#string) | repeated |  |
+| room_message_id | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-store-QualityAgentActionPlan"></a>
+
+### QualityAgentActionPlan
+QualityAgentActionPlan is the materialized action the owner approves. It
+carries both what the owner sees (target, check, current -&gt; proposed) and the
+facts the executor rechecks before applying it. Empty expected fields mean the
+fact does not apply to this action.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| target | [string](#string) |  | The target GUID the action is scoped to; empty when an adoption spans targets. |
+| target_type | [int32](#int32) |  | Stored as metaxisdata.store.MetaType. |
+| target_display | [string](#string) |  | Human-readable target path and label. |
+| case | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentCases/{case}. |
+| case_display | [string](#string) |  |  |
+| check | [string](#string) |  | Format: workspaces/{workspace}/qualityRules/{rule}. |
+| check_number | [int64](#int64) |  |  |
+| check_title | [string](#string) |  |  |
+| field | [string](#string) |  |  |
+| current_value | [string](#string) |  |  |
+| proposed_value | [string](#string) |  |  |
+| draft_ids | [string](#string) | repeated |  |
+| drafts | [QualityAgentPlannedDraft](#metaxisdata-store-QualityAgentPlannedDraft) | repeated |  |
+| expected_rule_revision | [int32](#int32) |  |  |
+| expected_target_meta_hash | [string](#string) |  |  |
+| expected_case_state | [int32](#int32) |  | Stored as store.QualityAgentCaseState. |
+| expected_case_attempts | [int32](#int32) |  |  |
+| expected_rule_state | [int32](#int32) |  | Stored as metaxisdata.store.QualityRuleState. |
+| expected_manual_lock | [bool](#bool) |  |  |
+| expected_pinned_fields | [string](#string) | repeated |  |
+| expected_participation | [string](#string) |  |  |
+| control_action | [string](#string) |  |  |
+| summary | [string](#string) |  |  |
+| impact | [string](#string) |  |  |
+| risk | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-store-QualityAgentPlannedDraft"></a>
+
+### QualityAgentPlannedDraft
+QualityAgentPlannedDraft is one pending draft a frozen adoption plan names.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| id | [string](#string) |  | Format: workspaces/{workspace}/qualitySuggestions/{suggestion} |
+| title | [string](#string) |  |  |
+| number | [int64](#int64) |  |  |
+| target | [string](#string) |  |  |
+| target_type | [int32](#int32) |  |  |
+| summary | [string](#string) |  |  |
+
+
+
+
+
+
 <a name="metaxisdata-store-QualityAgentRoomMention"></a>
 
 ### QualityAgentRoomMention
@@ -356,6 +452,46 @@ quality_agent_room_message.mentions.
 
 
  
+
+
+<a name="metaxisdata-store-QualityAgentActionApprovalStatus"></a>
+
+### QualityAgentActionApprovalStatus
+QualityAgentActionApprovalStatus is the action approval lifecycle. PENDING
+can become APPROVED, DENIED, EXPIRED or CANCELLED; APPROVED becomes EXECUTING,
+and EXECUTING ends EXECUTED, FAILED or STALE. EXECUTED/FAILED/STALE/DENIED/
+EXPIRED/CANCELLED are terminal.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_ACTION_APPROVAL_STATUS_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_ACTION_APPROVAL_STATUS_PENDING | 1 |  |
+| QUALITY_AGENT_ACTION_APPROVAL_STATUS_APPROVED | 2 |  |
+| QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTING | 3 |  |
+| QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTED | 4 |  |
+| QUALITY_AGENT_ACTION_APPROVAL_STATUS_FAILED | 5 |  |
+| QUALITY_AGENT_ACTION_APPROVAL_STATUS_STALE | 6 |  |
+| QUALITY_AGENT_ACTION_APPROVAL_STATUS_DENIED | 7 |  |
+| QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXPIRED | 8 |  |
+| QUALITY_AGENT_ACTION_APPROVAL_STATUS_CANCELLED | 9 |  |
+
+
+
+<a name="metaxisdata-store-QualityAgentActionKind"></a>
+
+### QualityAgentActionKind
+QualityAgentActionKind is the frozen-plan action a group member asked the
+agent to perform. Every kind is a publish action: it changes a check, a
+case, or the review queue and therefore needs the owner&#39;s approval.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_ACTION_KIND_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_ACTION_KIND_RUN_CHECK | 1 |  |
+| QUALITY_AGENT_ACTION_KIND_REPAIR_CHECK | 2 |  |
+| QUALITY_AGENT_ACTION_KIND_CONTROL_CHECK | 3 |  |
+| QUALITY_AGENT_ACTION_KIND_ADOPT_PENDING_DRAFTS | 4 |  |
+
 
 
 <a name="metaxisdata-store-QualityAgentChannelBindingStatus"></a>
@@ -526,6 +662,7 @@ QualityAgentOutboundKind is the outbound message body format.
 | QUALITY_AGENT_OUTBOUND_KIND_UNSPECIFIED | 0 |  |
 | QUALITY_AGENT_OUTBOUND_KIND_TEXT | 1 |  |
 | QUALITY_AGENT_OUTBOUND_KIND_CARD | 2 |  |
+| QUALITY_AGENT_OUTBOUND_KIND_CARD_UPDATE | 3 | Update the card identified by reply_to_external_id. |
 
 
 
@@ -4654,6 +4791,7 @@ columns cannot disagree. The payload holds only the message proper.
 | report | [ReportDetail](#metaxisdata-store-ReportDetail) |  |  |
 | quality_agent_ownership | [QualityAgentOwnershipDetail](#metaxisdata-store-QualityAgentOwnershipDetail) |  |  |
 | quality_agent_group_binding | [QualityAgentGroupBindingDetail](#metaxisdata-store-QualityAgentGroupBindingDetail) |  |  |
+| quality_agent_action_approval | [QualityAgentActionApprovalDetail](#metaxisdata-store-QualityAgentActionApprovalDetail) |  |  |
 
 
 
@@ -4806,6 +4944,29 @@ fell through to an external dataset.
 | received_count | [int32](#int32) |  | How many events this request carried and how many of them failed. |
 | failed_count | [int32](#int32) |  |  |
 | error | [string](#string) |  | Truncated before it is stored. |
+
+
+
+
+
+
+<a name="metaxisdata-store-QualityAgentActionApprovalDetail"></a>
+
+### QualityAgentActionApprovalDetail
+QualityAgentActionApprovalDetail tells an agent owner that a frozen action
+plan waits for a decision. The client renders the prose from the fields.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| agent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{quality_agent} |
+| agent_name | [string](#string) |  |  |
+| approval | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{quality_agent}/actionApprovals/{approval} |
+| conversation_title | [string](#string) |  |  |
+| action | [string](#string) |  | run_check, repair_check, control_check or adopt_pending_drafts. |
+| summary | [string](#string) |  |  |
+| requester_name | [string](#string) |  |  |
+| expires_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 
 
 
@@ -5043,6 +5204,7 @@ message the notification carries.
 | NOTIFICATION_TYPE_REPORT | 6 | A report was shared with the recipient, or somebody commented on, replied to or resolved a comment on a report the recipient can read. |
 | NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP | 7 | A quality agent was transferred to the recipient as its new owner. |
 | NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING | 8 | A bound group chat is waiting for the agent owner&#39;s approval, or the agent&#39;s group access was suspended or revoked. |
+| NOTIFICATION_TYPE_QUALITY_AGENT_ACTION_APPROVAL | 9 | A group member asked for a quality action; the agent owner must approve or deny the frozen plan. |
 
 
 

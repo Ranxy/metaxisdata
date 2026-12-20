@@ -6,6 +6,8 @@ import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobu
 import type { Message } from "@bufbuild/protobuf";
 import type { QualityAgentGroupBinding } from "./agent_channel_service_pb";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import type { MetaType } from "./database_service_pb";
+import type { QualityAgentCaseState, QualityRuleState } from "./data_quality_service_pb";
 
 /**
  * Describes the file v1/quality_agent_im_service.proto.
@@ -338,6 +340,663 @@ export declare type ListQualityAgentRoomMessagesResponse = Message<"metaxisdata.
 export declare const ListQualityAgentRoomMessagesResponseSchema: GenMessage<ListQualityAgentRoomMessagesResponse>;
 
 /**
+ * QualityAgentPlannedDraft is one pending draft a frozen adoption plan names.
+ *
+ * @generated from message metaxisdata.v1.QualityAgentPlannedDraft
+ */
+export declare type QualityAgentPlannedDraft = Message<"metaxisdata.v1.QualityAgentPlannedDraft"> & {
+  /**
+   * Format: workspaces/{workspace}/qualitySuggestions/{suggestion}
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string title = 2;
+   */
+  title: string;
+
+  /**
+   * @generated from field: int64 number = 3;
+   */
+  number: bigint;
+
+  /**
+   * The target GUID the draft belongs to.
+   *
+   * @generated from field: string target = 4;
+   */
+  target: string;
+
+  /**
+   * @generated from field: metaxisdata.v1.MetaType target_type = 5;
+   */
+  targetType: MetaType;
+
+  /**
+   * @generated from field: string summary = 6;
+   */
+  summary: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityAgentPlannedDraft.
+ * Use `create(QualityAgentPlannedDraftSchema)` to create a new message.
+ */
+export declare const QualityAgentPlannedDraftSchema: GenMessage<QualityAgentPlannedDraft>;
+
+/**
+ * QualityAgentActionPlan is the frozen action the owner approves: the target,
+ * check and field, the current and proposed values, the drafts, and the facts
+ * the executor rechecks before applying it.
+ *
+ * @generated from message metaxisdata.v1.QualityAgentActionPlan
+ */
+export declare type QualityAgentActionPlan = Message<"metaxisdata.v1.QualityAgentActionPlan"> & {
+  /**
+   * The target GUID; empty when an adoption spans targets.
+   *
+   * @generated from field: string target = 1;
+   */
+  target: string;
+
+  /**
+   * @generated from field: metaxisdata.v1.MetaType target_type = 2;
+   */
+  targetType: MetaType;
+
+  /**
+   * @generated from field: string target_display = 3;
+   */
+  targetDisplay: string;
+
+  /**
+   * Format: workspaces/{workspace}/qualityAgentCases/{case}
+   *
+   * @generated from field: string case = 4;
+   */
+  case: string;
+
+  /**
+   * @generated from field: string case_display = 5;
+   */
+  caseDisplay: string;
+
+  /**
+   * Format: workspaces/{workspace}/qualityRules/{rule}
+   *
+   * @generated from field: string check = 6;
+   */
+  check: string;
+
+  /**
+   * @generated from field: int64 check_number = 7;
+   */
+  checkNumber: bigint;
+
+  /**
+   * @generated from field: string check_title = 8;
+   */
+  checkTitle: string;
+
+  /**
+   * @generated from field: string field = 9;
+   */
+  field: string;
+
+  /**
+   * @generated from field: string current_value = 10;
+   */
+  currentValue: string;
+
+  /**
+   * @generated from field: string proposed_value = 11;
+   */
+  proposedValue: string;
+
+  /**
+   * @generated from field: repeated string draft_ids = 12;
+   */
+  draftIds: string[];
+
+  /**
+   * @generated from field: repeated metaxisdata.v1.QualityAgentPlannedDraft drafts = 13;
+   */
+  drafts: QualityAgentPlannedDraft[];
+
+  /**
+   * @generated from field: int32 expected_rule_revision = 14;
+   */
+  expectedRuleRevision: number;
+
+  /**
+   * @generated from field: string expected_target_meta_hash = 15;
+   */
+  expectedTargetMetaHash: string;
+
+  /**
+   * @generated from field: metaxisdata.v1.QualityAgentCaseState expected_case_state = 16;
+   */
+  expectedCaseState: QualityAgentCaseState;
+
+  /**
+   * @generated from field: int32 expected_case_attempts = 17;
+   */
+  expectedCaseAttempts: number;
+
+  /**
+   * @generated from field: metaxisdata.v1.QualityRuleState expected_rule_state = 18;
+   */
+  expectedRuleState: QualityRuleState;
+
+  /**
+   * @generated from field: bool expected_manual_lock = 19;
+   */
+  expectedManualLock: boolean;
+
+  /**
+   * @generated from field: repeated string expected_pinned_fields = 20;
+   */
+  expectedPinnedFields: string[];
+
+  /**
+   * @generated from field: string expected_participation = 21;
+   */
+  expectedParticipation: string;
+
+  /**
+   * @generated from field: string control_action = 22;
+   */
+  controlAction: string;
+
+  /**
+   * @generated from field: string summary = 23;
+   */
+  summary: string;
+
+  /**
+   * @generated from field: string impact = 24;
+   */
+  impact: string;
+
+  /**
+   * @generated from field: string risk = 25;
+   */
+  risk: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityAgentActionPlan.
+ * Use `create(QualityAgentActionPlanSchema)` to create a new message.
+ */
+export declare const QualityAgentActionPlanSchema: GenMessage<QualityAgentActionPlan>;
+
+/**
+ * QualityAgentActionExecutionResult is what one frozen-plan execution did.
+ *
+ * @generated from message metaxisdata.v1.QualityAgentActionExecutionResult
+ */
+export declare type QualityAgentActionExecutionResult = Message<"metaxisdata.v1.QualityAgentActionExecutionResult"> & {
+  /**
+   * @generated from field: string summary = 1;
+   */
+  summary: string;
+
+  /**
+   * @generated from field: string check = 2;
+   */
+  check: string;
+
+  /**
+   * @generated from field: int64 check_number = 3;
+   */
+  checkNumber: bigint;
+
+  /**
+   * @generated from field: int64 execution_number = 4;
+   */
+  executionNumber: bigint;
+
+  /**
+   * @generated from field: int32 revision = 5;
+   */
+  revision: number;
+
+  /**
+   * @generated from field: string state = 6;
+   */
+  state: string;
+
+  /**
+   * @generated from field: string field = 7;
+   */
+  field: string;
+
+  /**
+   * @generated from field: string from = 8;
+   */
+  from: string;
+
+  /**
+   * @generated from field: string to = 9;
+   */
+  to: string;
+
+  /**
+   * @generated from field: repeated string draft_ids = 10;
+   */
+  draftIds: string[];
+
+  /**
+   * @generated from field: repeated string adopted_drafts = 11;
+   */
+  adoptedDrafts: string[];
+
+  /**
+   * @generated from field: repeated string skipped_drafts = 12;
+   */
+  skippedDrafts: string[];
+
+  /**
+   * @generated from field: repeated string failed_drafts = 13;
+   */
+  failedDrafts: string[];
+
+  /**
+   * @generated from field: string room_message_id = 14;
+   */
+  roomMessageId: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityAgentActionExecutionResult.
+ * Use `create(QualityAgentActionExecutionResultSchema)` to create a new message.
+ */
+export declare const QualityAgentActionExecutionResultSchema: GenMessage<QualityAgentActionExecutionResult>;
+
+/**
+ * QualityAgentActionApproval is one frozen action plan waiting for or decided
+ * by the agent owner. It is distinct from an old approval-kind ask, which is
+ * about adopting pending drafts through the review queue.
+ *
+ * @generated from message metaxisdata.v1.QualityAgentActionApproval
+ */
+export declare type QualityAgentActionApproval = Message<"metaxisdata.v1.QualityAgentActionApproval"> & {
+  /**
+   * Format: workspaces/{workspace}/qualityAgents/{agent}/actionApprovals/{approval}
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * Format: workspaces/{workspace}/qualityAgents/{agent}
+   *
+   * @generated from field: string agent = 2;
+   */
+  agent: string;
+
+  /**
+   * Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation}
+   *
+   * @generated from field: string conversation = 3;
+   */
+  conversation: string;
+
+  /**
+   * @generated from field: string conversation_title = 4;
+   */
+  conversationTitle: string;
+
+  /**
+   * Format: .../conversations/{conversation}/roomMessages/{room_message}
+   *
+   * @generated from field: string request_message = 5;
+   */
+  requestMessage: string;
+
+  /**
+   * Format: users/{user}; empty for an external requester.
+   *
+   * @generated from field: string requester = 6;
+   */
+  requester: string;
+
+  /**
+   * @generated from field: string requester_name = 7;
+   */
+  requesterName: string;
+
+  /**
+   * @generated from field: metaxisdata.v1.QualityAgentActionKind action = 8;
+   */
+  action: QualityAgentActionKind;
+
+  /**
+   * @generated from field: metaxisdata.v1.QualityAgentActionPlan plan = 9;
+   */
+  plan?: QualityAgentActionPlan;
+
+  /**
+   * @generated from field: string summary = 10;
+   */
+  summary: string;
+
+  /**
+   * @generated from field: string risk = 11;
+   */
+  risk: string;
+
+  /**
+   * @generated from field: metaxisdata.v1.QualityAgentActionApprovalStatus status = 12;
+   */
+  status: QualityAgentActionApprovalStatus;
+
+  /**
+   * Format: users/{user}; empty until decided or when the actor was removed.
+   *
+   * @generated from field: string decided_by = 13;
+   */
+  decidedBy: string;
+
+  /**
+   * @generated from field: string decided_by_name = 14;
+   */
+  decidedByName: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp decided_at = 15;
+   */
+  decidedAt?: Timestamp;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp execution_started_at = 16;
+   */
+  executionStartedAt?: Timestamp;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp executed_at = 17;
+   */
+  executedAt?: Timestamp;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp expires_at = 18;
+   */
+  expiresAt?: Timestamp;
+
+  /**
+   * @generated from field: metaxisdata.v1.QualityAgentActionExecutionResult execution_result = 19;
+   */
+  executionResult?: QualityAgentActionExecutionResult;
+
+  /**
+   * @generated from field: string error = 20;
+   */
+  error: string;
+
+  /**
+   * @generated from field: string status_reason = 21;
+   */
+  statusReason: string;
+
+  /**
+   * Row revision for compare-and-set decisions.
+   *
+   * @generated from field: int32 revision = 22;
+   */
+  revision: number;
+
+  /**
+   * @generated from field: string plan_hash = 23;
+   */
+  planHash: string;
+
+  /**
+   * True when the caller may approve or deny this pending approval.
+   *
+   * @generated from field: bool can_decide = 24;
+   */
+  canDecide: boolean;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp create_time = 25;
+   */
+  createTime?: Timestamp;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp update_time = 26;
+   */
+  updateTime?: Timestamp;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityAgentActionApproval.
+ * Use `create(QualityAgentActionApprovalSchema)` to create a new message.
+ */
+export declare const QualityAgentActionApprovalSchema: GenMessage<QualityAgentActionApproval>;
+
+/**
+ * ListQualityAgentActionApprovalsRequest lists one agent's action approvals.
+ *
+ * @generated from message metaxisdata.v1.ListQualityAgentActionApprovalsRequest
+ */
+export declare type ListQualityAgentActionApprovalsRequest = Message<"metaxisdata.v1.ListQualityAgentActionApprovalsRequest"> & {
+  /**
+   * Format: workspaces/{workspace}/qualityAgents/{agent}
+   *
+   * @generated from field: string parent = 1;
+   */
+  parent: string;
+
+  /**
+   * Maximum number to return; defaults to 50, at most 100.
+   *
+   * @generated from field: int32 page_size = 2;
+   */
+  pageSize: number;
+
+  /**
+   * A page token from a previous response.
+   *
+   * @generated from field: string page_token = 3;
+   */
+  pageToken: string;
+
+  /**
+   * Optional status filter; default lists every status.
+   *
+   * @generated from field: repeated metaxisdata.v1.QualityAgentActionApprovalStatus statuses = 4;
+   */
+  statuses: QualityAgentActionApprovalStatus[];
+
+  /**
+   * Optional action filter; default lists every action.
+   *
+   * @generated from field: metaxisdata.v1.QualityAgentActionKind action = 5;
+   */
+  action: QualityAgentActionKind;
+
+  /**
+   * Optional conversation (room) resource name filter.
+   *
+   * @generated from field: string conversation = 6;
+   */
+  conversation: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.ListQualityAgentActionApprovalsRequest.
+ * Use `create(ListQualityAgentActionApprovalsRequestSchema)` to create a new message.
+ */
+export declare const ListQualityAgentActionApprovalsRequestSchema: GenMessage<ListQualityAgentActionApprovalsRequest>;
+
+/**
+ * ListQualityAgentActionApprovalsResponse is one page of action approvals.
+ *
+ * @generated from message metaxisdata.v1.ListQualityAgentActionApprovalsResponse
+ */
+export declare type ListQualityAgentActionApprovalsResponse = Message<"metaxisdata.v1.ListQualityAgentActionApprovalsResponse"> & {
+  /**
+   * @generated from field: repeated metaxisdata.v1.QualityAgentActionApproval quality_agent_action_approvals = 1;
+   */
+  qualityAgentActionApprovals: QualityAgentActionApproval[];
+
+  /**
+   * @generated from field: string next_page_token = 2;
+   */
+  nextPageToken: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.ListQualityAgentActionApprovalsResponse.
+ * Use `create(ListQualityAgentActionApprovalsResponseSchema)` to create a new message.
+ */
+export declare const ListQualityAgentActionApprovalsResponseSchema: GenMessage<ListQualityAgentActionApprovalsResponse>;
+
+/**
+ * GetQualityAgentActionApprovalRequest reads one action approval.
+ *
+ * @generated from message metaxisdata.v1.GetQualityAgentActionApprovalRequest
+ */
+export declare type GetQualityAgentActionApprovalRequest = Message<"metaxisdata.v1.GetQualityAgentActionApprovalRequest"> & {
+  /**
+   * Format: workspaces/{workspace}/qualityAgents/{agent}/actionApprovals/{approval}
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.GetQualityAgentActionApprovalRequest.
+ * Use `create(GetQualityAgentActionApprovalRequestSchema)` to create a new message.
+ */
+export declare const GetQualityAgentActionApprovalRequestSchema: GenMessage<GetQualityAgentActionApprovalRequest>;
+
+/**
+ * ApproveQualityAgentActionApprovalRequest approves a pending frozen plan.
+ *
+ * @generated from message metaxisdata.v1.ApproveQualityAgentActionApprovalRequest
+ */
+export declare type ApproveQualityAgentActionApprovalRequest = Message<"metaxisdata.v1.ApproveQualityAgentActionApprovalRequest"> & {
+  /**
+   * Format: workspaces/{workspace}/qualityAgents/{agent}/actionApprovals/{approval}
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * Optional compare-and-set revision from the read; zero accepts the current row.
+   *
+   * @generated from field: int32 expected_revision = 2;
+   */
+  expectedRevision: number;
+};
+
+/**
+ * Describes the message metaxisdata.v1.ApproveQualityAgentActionApprovalRequest.
+ * Use `create(ApproveQualityAgentActionApprovalRequestSchema)` to create a new message.
+ */
+export declare const ApproveQualityAgentActionApprovalRequestSchema: GenMessage<ApproveQualityAgentActionApprovalRequest>;
+
+/**
+ * DenyQualityAgentActionApprovalRequest denies a pending frozen plan.
+ *
+ * @generated from message metaxisdata.v1.DenyQualityAgentActionApprovalRequest
+ */
+export declare type DenyQualityAgentActionApprovalRequest = Message<"metaxisdata.v1.DenyQualityAgentActionApprovalRequest"> & {
+  /**
+   * Format: workspaces/{workspace}/qualityAgents/{agent}/actionApprovals/{approval}
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * Optional compare-and-set revision from the read; zero accepts the current row.
+   *
+   * @generated from field: int32 expected_revision = 2;
+   */
+  expectedRevision: number;
+};
+
+/**
+ * Describes the message metaxisdata.v1.DenyQualityAgentActionApprovalRequest.
+ * Use `create(DenyQualityAgentActionApprovalRequestSchema)` to create a new message.
+ */
+export declare const DenyQualityAgentActionApprovalRequestSchema: GenMessage<DenyQualityAgentActionApprovalRequest>;
+
+/**
+ * ShareQualityAgentReportRequest shares one report summary and link to a group.
+ *
+ * @generated from message metaxisdata.v1.ShareQualityAgentReportRequest
+ */
+export declare type ShareQualityAgentReportRequest = Message<"metaxisdata.v1.ShareQualityAgentReportRequest"> & {
+  /**
+   * Format: workspaces/{workspace}/reports/{report}
+   *
+   * @generated from field: string report = 1;
+   */
+  report: string;
+
+  /**
+   * Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation}
+   *
+   * @generated from field: string conversation = 2;
+   */
+  conversation: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.ShareQualityAgentReportRequest.
+ * Use `create(ShareQualityAgentReportRequestSchema)` to create a new message.
+ */
+export declare const ShareQualityAgentReportRequestSchema: GenMessage<ShareQualityAgentReportRequest>;
+
+/**
+ * ShareQualityAgentReportResponse names the message that was queued.
+ *
+ * @generated from message metaxisdata.v1.ShareQualityAgentReportResponse
+ */
+export declare type ShareQualityAgentReportResponse = Message<"metaxisdata.v1.ShareQualityAgentReportResponse"> & {
+  /**
+   * Format: workspaces/{workspace}/reports/{report}
+   *
+   * @generated from field: string report = 1;
+   */
+  report: string;
+
+  /**
+   * Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation}
+   *
+   * @generated from field: string conversation = 2;
+   */
+  conversation: string;
+
+  /**
+   * Format: .../conversations/{conversation}/roomMessages/{room_message}
+   *
+   * @generated from field: string room_message = 3;
+   */
+  roomMessage: string;
+
+  /**
+   * The product link included when external_url is configured; empty otherwise.
+   *
+   * @generated from field: string link = 4;
+   */
+  link: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.ShareQualityAgentReportResponse.
+ * Use `create(ShareQualityAgentReportResponseSchema)` to create a new message.
+ */
+export declare const ShareQualityAgentReportResponseSchema: GenMessage<ShareQualityAgentReportResponse>;
+
+/**
  * QualityAgentConversationKind is the kind of a quality-agent conversation
  * (room). OWNER_DM is the agent's single owner conversation; GROUP is one bound
  * external group chat.
@@ -411,9 +1070,111 @@ export enum QualityAgentRoomSenderKind {
 export declare const QualityAgentRoomSenderKindSchema: GenEnum<QualityAgentRoomSenderKind>;
 
 /**
- * QualityAgentImService exposes the read-only room view of a quality agent's
- * external channel conversations. Reads are open to the agent's owner and to
- * administrators; the handlers enforce that boundary because agents.get is a
+ * QualityAgentActionKind is the frozen-plan action a group member requested.
+ *
+ * @generated from enum metaxisdata.v1.QualityAgentActionKind
+ */
+export enum QualityAgentActionKind {
+  /**
+   * @generated from enum value: QUALITY_AGENT_ACTION_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_ACTION_KIND_RUN_CHECK = 1;
+   */
+  RUN_CHECK = 1,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_ACTION_KIND_REPAIR_CHECK = 2;
+   */
+  REPAIR_CHECK = 2,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_ACTION_KIND_CONTROL_CHECK = 3;
+   */
+  CONTROL_CHECK = 3,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_ACTION_KIND_ADOPT_PENDING_DRAFTS = 4;
+   */
+  ADOPT_PENDING_DRAFTS = 4,
+}
+
+/**
+ * Describes the enum metaxisdata.v1.QualityAgentActionKind.
+ */
+export declare const QualityAgentActionKindSchema: GenEnum<QualityAgentActionKind>;
+
+/**
+ * QualityAgentActionApprovalStatus is the action approval lifecycle.
+ *
+ * @generated from enum metaxisdata.v1.QualityAgentActionApprovalStatus
+ */
+export enum QualityAgentActionApprovalStatus {
+  /**
+   * @generated from enum value: QUALITY_AGENT_ACTION_APPROVAL_STATUS_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_ACTION_APPROVAL_STATUS_PENDING = 1;
+   */
+  PENDING = 1,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_ACTION_APPROVAL_STATUS_APPROVED = 2;
+   */
+  APPROVED = 2,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTING = 3;
+   */
+  EXECUTING = 3,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTED = 4;
+   */
+  EXECUTED = 4,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_ACTION_APPROVAL_STATUS_FAILED = 5;
+   */
+  FAILED = 5,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_ACTION_APPROVAL_STATUS_STALE = 6;
+   */
+  STALE = 6,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_ACTION_APPROVAL_STATUS_DENIED = 7;
+   */
+  DENIED = 7,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXPIRED = 8;
+   */
+  EXPIRED = 8,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_ACTION_APPROVAL_STATUS_CANCELLED = 9;
+   */
+  CANCELLED = 9,
+}
+
+/**
+ * Describes the enum metaxisdata.v1.QualityAgentActionApprovalStatus.
+ */
+export declare const QualityAgentActionApprovalStatusSchema: GenEnum<QualityAgentActionApprovalStatus>;
+
+/**
+ * QualityAgentImService exposes a quality agent's external channel rooms and
+ * their collaboration controls: the owner's room view, the action approvals
+ * that group members can ask for, and explicit report sharing to a group.
+ * Reads are open to the agent's owner and to administrators; decisions and
+ * sharing require the current owner (or an administrator acting for an
+ * ownerless agent). Handlers enforce that boundary because agents.get is a
  * workspace baseline permission. Group members have no product-side view in
  * this release.
  *
@@ -452,6 +1213,58 @@ export declare const QualityAgentImService: GenService<{
     methodKind: "unary";
     input: typeof ListQualityAgentRoomMessagesRequestSchema;
     output: typeof ListQualityAgentRoomMessagesResponseSchema;
+  },
+  /**
+   * List one agent's action approvals, newest first.
+   *
+   * @generated from rpc metaxisdata.v1.QualityAgentImService.ListQualityAgentActionApprovals
+   */
+  listQualityAgentActionApprovals: {
+    methodKind: "unary";
+    input: typeof ListQualityAgentActionApprovalsRequestSchema;
+    output: typeof ListQualityAgentActionApprovalsResponseSchema;
+  },
+  /**
+   * Read one action approval with its frozen plan and execution result.
+   *
+   * @generated from rpc metaxisdata.v1.QualityAgentImService.GetQualityAgentActionApproval
+   */
+  getQualityAgentActionApproval: {
+    methodKind: "unary";
+    input: typeof GetQualityAgentActionApprovalRequestSchema;
+    output: typeof QualityAgentActionApprovalSchema;
+  },
+  /**
+   * Approve a pending frozen plan. The owner (or an ownerless administrator)
+   * only; the independent executor runs the plan once afterwards.
+   *
+   * @generated from rpc metaxisdata.v1.QualityAgentImService.ApproveQualityAgentActionApproval
+   */
+  approveQualityAgentActionApproval: {
+    methodKind: "unary";
+    input: typeof ApproveQualityAgentActionApprovalRequestSchema;
+    output: typeof QualityAgentActionApprovalSchema;
+  },
+  /**
+   * Deny a pending frozen plan; nothing executes.
+   *
+   * @generated from rpc metaxisdata.v1.QualityAgentImService.DenyQualityAgentActionApproval
+   */
+  denyQualityAgentActionApproval: {
+    methodKind: "unary";
+    input: typeof DenyQualityAgentActionApprovalRequestSchema;
+    output: typeof QualityAgentActionApprovalSchema;
+  },
+  /**
+   * Share a ready report's summary and product link to one bound group room.
+   * The owner (or an ownerless administrator) only; no file is uploaded.
+   *
+   * @generated from rpc metaxisdata.v1.QualityAgentImService.ShareQualityAgentReport
+   */
+  shareQualityAgentReport: {
+    methodKind: "unary";
+    input: typeof ShareQualityAgentReportRequestSchema;
+    output: typeof ShareQualityAgentReportResponseSchema;
   },
 }>;
 

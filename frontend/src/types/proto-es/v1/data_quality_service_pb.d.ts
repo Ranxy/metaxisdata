@@ -8051,6 +8051,14 @@ export declare type QualityAgentViewerPermissions = Message<"metaxisdata.v1.Qual
    * @generated from field: bool can_approve_group_bindings = 10;
    */
   canApproveGroupBindings: boolean;
+
+  /**
+   * The caller may approve or deny an action approval. The current owner, or
+   * an administrator when the agent has no active owner.
+   *
+   * @generated from field: bool can_approve_action_approvals = 11;
+   */
+  canApproveActionApprovals: boolean;
 };
 
 /**

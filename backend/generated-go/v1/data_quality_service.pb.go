@@ -17992,8 +17992,11 @@ type QualityAgentViewerPermissions struct {
 	// The caller may approve a pending group binding. The owner, or an
 	// administrator when the agent has no active owner.
 	CanApproveGroupBindings bool `protobuf:"varint,10,opt,name=can_approve_group_bindings,json=canApproveGroupBindings,proto3" json:"can_approve_group_bindings,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	// The caller may approve or deny an action approval. The current owner, or
+	// an administrator when the agent has no active owner.
+	CanApproveActionApprovals bool `protobuf:"varint,11,opt,name=can_approve_action_approvals,json=canApproveActionApprovals,proto3" json:"can_approve_action_approvals,omitempty"`
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
 }
 
 func (x *QualityAgentViewerPermissions) Reset() {
@@ -18092,6 +18095,13 @@ func (x *QualityAgentViewerPermissions) GetCanManageGroupBindings() bool {
 func (x *QualityAgentViewerPermissions) GetCanApproveGroupBindings() bool {
 	if x != nil {
 		return x.CanApproveGroupBindings
+	}
+	return false
+}
+
+func (x *QualityAgentViewerPermissions) GetCanApproveActionApprovals() bool {
+	if x != nil {
+		return x.CanApproveActionApprovals
 	}
 	return false
 }
@@ -27318,7 +27328,7 @@ const file_v1_data_quality_service_proto_rawDesc = "" +
 	"\x10provider_profile\x18\x13 \x01(\tR\x0fproviderProfile\x12%\n" +
 	"\x0eprovider_model\x18\x14 \x01(\tR\rproviderModel\x12\\\n" +
 	"\x12viewer_permissions\x18\x15 \x01(\v2-.metaxisdata.v1.QualityAgentViewerPermissionsR\x11viewerPermissions\x12,\n" +
-	"\x12owner_display_name\x18\x16 \x01(\tR\x10ownerDisplayNameJ\x04\b\x04\x10\x05J\x04\b\v\x10\fR\aenabled\"\x9c\x04\n" +
+	"\x12owner_display_name\x18\x16 \x01(\tR\x10ownerDisplayNameJ\x04\b\x04\x10\x05J\x04\b\v\x10\fR\aenabled\"\xdd\x04\n" +
 	"\x1dQualityAgentViewerPermissions\x12)\n" +
 	"\x11can_send_owner_dm\x18\x01 \x01(\bR\x0ecanSendOwnerDm\x122\n" +
 	"\x15can_read_conversation\x18\x02 \x01(\bR\x13canReadConversation\x12+\n" +
@@ -27330,7 +27340,8 @@ const file_v1_data_quality_service_proto_rawDesc = "" +
 	"\x16can_transfer_ownership\x18\b \x01(\bR\x14canTransferOwnership\x129\n" +
 	"\x19can_manage_group_bindings\x18\t \x01(\bR\x16canManageGroupBindings\x12;\n" +
 	"\x1acan_approve_group_bindings\x18\n" +
-	" \x01(\bR\x17canApproveGroupBindings\"\xc7\x04\n" +
+	" \x01(\bR\x17canApproveGroupBindings\x12?\n" +
+	"\x1ccan_approve_action_approvals\x18\v \x01(\bR\x19canApproveActionApprovals\"\xc7\x04\n" +
 	"\x19CreateQualityAgentRequest\x12\x1b\n" +
 	"\x06parent\x18\x01 \x01(\tB\x03\xe0A\x02R\x06parent\x12&\n" +
 	"\fdisplay_name\x18\x02 \x01(\tB\x03\xe0A\x02R\vdisplayName\x12 \n" +
