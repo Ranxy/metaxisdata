@@ -3,7 +3,6 @@ package dataquality
 import (
 	"fmt"
 	"math"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -481,14 +480,24 @@ func (b *recommendBuilder) addAcceptedValues(column recommendColumn) {
 		}))
 }
 
+// enforcedUniqueKey reports whether the engine enforces uniqueness on this column
+// alone. Only a single-column key guarantees a check could never fail: a composite
+// key makes the tuple unique, not any member column, so each member may still repeat
+// and remains a candidate for the uniqueness and range checks.
+func (b *recommendBuilder) enforcedUniqueKey(column string) bool {
+	return len(b.target.KeyColumns) == 1 && b.target.KeyColumns[0] == column
+}
+
 // addCandidateKey proposes a uniqueness check on a column the profile proves unique.
-// A key the engine enforces is skipped on purpose: a check on it could never fail.
-// KeyColumns carries only such keys; a ClickHouse sorting key is a row locator that
-// accepts duplicates, so the engine records it in LocatorColumns and it is proposed
-// like any other column. A column with a label that promises identity is proposed
-// too, because duplicates there are a finding, not a false alarm.
+// A column that is itself the engine's single-column unique key is skipped on purpose:
+// a check on it could never fail. A member of a composite key is not skipped, because
+// that column alone can repeat. KeyColumns carries only enforced keys; a ClickHouse
+// sorting key is a row locator that accepts duplicates, so the engine records it in
+// LocatorColumns and it is proposed like any other column. A column with a label that
+// promises identity is proposed too, because duplicates there are a finding, not a
+// false alarm.
 func (b *recommendBuilder) addCandidateKey(column recommendColumn) {
-	if slices.Contains(b.target.KeyColumns, column.info.Name) {
+	if b.enforcedUniqueKey(column.info.Name) {
 		return
 	}
 	// A timestamp may legitimately repeat and an unclassifiable/binary column is not an
@@ -571,8 +580,9 @@ func (b *recommendBuilder) addRange(column recommendColumn) {
 		return
 	}
 	// A column the engine enforces unique takes a uniqueness check instead; the
-	// ClickHouse sorting key is a locator, not such a key, so it still gets a range.
-	if slices.Contains(b.target.KeyColumns, column.info.Name) ||
+	// ClickHouse sorting key is a locator, not such a key, and a member of a composite
+	// key can still repeat, so both still get a range.
+	if b.enforcedUniqueKey(column.info.Name) ||
 		profile.GetTotalRows() < recommendRangeMinRows ||
 		profile.GetNullCount() == profile.GetTotalRows() {
 		return
