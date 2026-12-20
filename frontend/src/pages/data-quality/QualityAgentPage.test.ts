@@ -1438,6 +1438,16 @@ describe("QualityAgentPage", () => {
     wrapper.unmount();
   });
 
+  it("shows an approval load failure instead of claiming nothing is waiting", async () => {
+    mocks.getQualityAgent.mockResolvedValue(agentFixture(0, true));
+    mocks.listQualityAgentActionApprovals.mockRejectedValue(new Error("boom"));
+    const wrapper = await mountPage();
+
+    expect(wrapper.text()).toContain("Loading the action approvals failed.");
+    expect(wrapper.text()).not.toContain("No open question.");
+    wrapper.unmount();
+  });
+
   it("keeps the old draft-approval ask on its own card beside action approvals", async () => {
     const ask = create(QualityAgentAskSchema, {
       name: "workspaces/ws/qualityAgentAsks/a-approval",

@@ -164,6 +164,7 @@
               v-if="
                 approval.status === QualityAgentActionApprovalStatus.PENDING &&
                 !showDecisions &&
+                agent !== undefined &&
                 agentError === ''
               "
               class="text-xs text-muted-foreground"
@@ -341,7 +342,7 @@
 
             <div class="space-y-1">
               <h3 class="text-xs font-medium text-muted-foreground">
-                {{ t("qualityAgentApprovals.valuesLabel") }}
+                {{ t("qualityAgentApprovals.resultValuesLabel") }}
               </h3>
               <p
                 class="flex flex-wrap items-center gap-2 rounded-md bg-muted/50 px-3 py-2 font-mono text-xs"
@@ -938,6 +939,9 @@ async function decide(approve: boolean) {
     const updated = approve
       ? await approveQualityAgentActionApproval(current.name, current.revision)
       : await denyQualityAgentActionApproval(current.name, current.revision);
+    // Invalidate any poll that started before this decision so its older
+    // PENDING row cannot replace the state we just received.
+    loadTicket += 1;
     const expected = approve
       ? QualityAgentActionApprovalStatus.APPROVED
       : QualityAgentActionApprovalStatus.DENIED;
@@ -960,8 +964,10 @@ async function decide(approve: boolean) {
     void loadAgent();
   } catch (err) {
     if (errorCode(err) === Code.Aborted) {
-      decisionError.value = t("qualityAgentApprovals.conflict");
-      await Promise.all([loadApproval(true), loadAgent()]);
+      await Promise.all([loadApproval(false), loadAgent()]);
+      if (error.value === "") {
+        decisionError.value = t("qualityAgentApprovals.conflict");
+      }
     } else {
       decisionError.value = formatError(
         err,

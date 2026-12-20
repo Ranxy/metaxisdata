@@ -161,7 +161,7 @@
               :key="approval.name"
               :approval="approval"
               :can-approve="canApproveActionApprovals"
-              :busy="pendingDecision?.name === approval.name"
+              :busy="pendingDecision !== undefined"
               :pending-decision="
                 pendingDecision?.name === approval.name
                   ? pendingDecision.decision
@@ -475,8 +475,10 @@ async function decide(
     await Promise.all([loadApprovals(true), loadAgent()]);
   } catch (err) {
     if (errorCode(err) === Code.Aborted) {
-      decisionError.value = t("qualityAgentApprovals.conflict");
       await Promise.all([loadApprovals(true), loadAgent()]);
+      if (listError.value === "") {
+        decisionError.value = t("qualityAgentApprovals.conflict");
+      }
     } else {
       decisionError.value = formatError(
         err,

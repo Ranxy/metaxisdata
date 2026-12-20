@@ -151,7 +151,7 @@
              only, to one of its active group chats. This is separate from
              member sharing and never uploads a file. -->
         <div
-          v-if="report.agent !== ''"
+          v-if="groupShareAllowed"
           class="space-y-3 rounded-md border p-3"
         >
           <div class="space-y-1">
@@ -474,6 +474,7 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { AlertTriangle, Check, Loader2, X } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { getQualityAgent } from "@/api/data-quality";
 import {
   listQualityAgentConversations,
   shareQualityAgentReport,
@@ -521,6 +522,7 @@ import {
   ReportShareMemberType,
 } from "@/types/proto-es/v1/report_service_pb";
 import { formatDateTime } from "@/utils/datetime";
+import { qualityAgentCanApproveActionApprovals } from "@/utils/qualityAgent";
 import { publicReportPath } from "@/utils/report";
 import { safeExternalUrl } from "@/utils/safeUrl";
 
@@ -575,6 +577,7 @@ const error = ref("");
 const groupConversations = ref<QualityAgentConversation[]>([]);
 const groupConversationsLoading = ref(false);
 const groupConversationsError = ref("");
+const groupShareAllowed = ref(false);
 const selectedGroup = ref("");
 const groupShareBusy = ref(false);
 const groupShareError = ref("");
@@ -634,12 +637,24 @@ async function loadGroupConversations() {
   const seq = ++groupShareSeq;
   groupConversations.value = [];
   groupConversationsError.value = "";
+  groupShareAllowed.value = false;
   if (props.report.agent === "") {
     groupConversationsLoading.value = false;
     return;
   }
   groupConversationsLoading.value = true;
   try {
+    // Sharing into the agent's group is an owner permission on the agent, not a
+    // report-management permission: an administrator or a former owner may open
+    // this dialog but cannot share the agent's report.
+    const agent = await getQualityAgent(props.report.agent);
+    if (
+      seq !== groupShareSeq ||
+      !qualityAgentCanApproveActionApprovals(agent)
+    ) {
+      return;
+    }
+    groupShareAllowed.value = true;
     const rows = await listQualityAgentConversations(props.report.agent);
     if (seq === groupShareSeq) {
       groupConversations.value = rows;

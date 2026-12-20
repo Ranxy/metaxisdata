@@ -423,7 +423,7 @@
                   </CardDescription>
                 </CardHeader>
                 <div
-                  v-else
+                  v-else-if="approvalLoadError === ''"
                   class="flex flex-wrap items-baseline gap-2 px-6 pt-6 pb-2"
                 >
                   <CardTitle class="text-base">{{ t("qualityAgent.railNeedsYou") }}</CardTitle>
@@ -444,6 +444,7 @@
                   v-if="
                     pendingActionApprovals.length > 0 ||
                     approvalError !== '' ||
+                    approvalLoadError !== '' ||
                     openAsks.length > 0 ||
                     historyAsks.length > 0 ||
                     asksNextToken !== '' ||
@@ -453,15 +454,17 @@
                   :class="needsYouCount > 0 ? 'pt-4' : 'pt-2'"
                 >
                   <Alert
-                    v-if="approvalError"
+                    v-if="approvalError || approvalLoadError"
                     variant="destructive"
                   >
                     <AlertTriangle class="h-4 w-4" />
-                    <AlertDescription class="break-words">{{ approvalError }}</AlertDescription>
+                    <AlertDescription class="break-words">{{ approvalError || approvalLoadError }}</AlertDescription>
                   </Alert>
                   <section
                     v-if="
-                      pendingActionApprovals.length > 0 || approvalError !== ''
+                      pendingActionApprovals.length > 0 ||
+                      approvalError !== '' ||
+                      approvalLoadError !== ''
                     "
                     class="space-y-2"
                     :class="
@@ -484,12 +487,21 @@
                     <p class="text-xs text-muted-foreground">
                       {{ t("qualityAgentApprovals.sectionHint") }}
                     </p>
+                    <p
+                      v-if="
+                        pendingActionApprovals.length > 0 &&
+                        !canApproveActionApprovals
+                      "
+                      class="text-xs text-muted-foreground"
+                    >
+                      {{ t("qualityAgentApprovals.readOnlyHint") }}
+                    </p>
                     <QualityAgentActionApprovalCard
                       v-for="approval in pendingActionApprovals"
                       :key="approval.name"
                       :approval="approval"
                       :can-approve="canApproveActionApprovals"
-                      :busy="busy || approvalBusyName === approval.name"
+                      :busy="busy || approvalBusyName !== ''"
                       :pending-decision="
                         approvalBusyName === approval.name
                           ? approvalPendingDecision
@@ -1075,6 +1087,7 @@ const pendingActionApprovals = computed(() =>
   )
 );
 const approvalError = ref("");
+const approvalLoadError = ref("");
 const approvalBusyName = ref("");
 const approvalPendingDecision = ref<"" | "approve" | "deny">("");
 // Action approvals are decided by the server: the page-level flag is the
@@ -1730,17 +1743,28 @@ async function loadAsks() {
 }
 
 /** Pending frozen action plans wait in the same Needs you queue as asks. */
+let approvalLoadSeq = 0;
 async function loadActionApprovals() {
+  const seq = ++approvalLoadSeq;
   try {
-    actionApprovals.value = await listQualityAgentActionApprovals(
-      agentName.value,
-      {
-        statuses: [QualityAgentActionApprovalStatus.PENDING],
-        pageSize: 50,
-      }
-    );
-  } catch {
+    const rows = await listQualityAgentActionApprovals(agentName.value, {
+      statuses: [QualityAgentActionApprovalStatus.PENDING],
+      pageSize: 50,
+    });
+    if (seq !== approvalLoadSeq) {
+      return;
+    }
+    actionApprovals.value = rows;
+    approvalLoadError.value = "";
+  } catch (err) {
+    if (seq !== approvalLoadSeq) {
+      return;
+    }
     actionApprovals.value = [];
+    approvalLoadError.value = formatError(
+      err,
+      "qualityAgentApprovals.loadFailed"
+    );
   }
 }
 
@@ -1789,8 +1813,10 @@ async function decideActionApproval(
     await Promise.all([loadActionApprovals(), loadAsks(), loadAgent(false)]);
   } catch (err) {
     if (errorCode(err) === Code.Aborted) {
-      approvalError.value = t("qualityAgentApprovals.conflict");
       await Promise.all([loadActionApprovals(), loadAsks(), loadAgent(false)]);
+      if (approvalLoadError.value === "") {
+        approvalError.value = t("qualityAgentApprovals.conflict");
+      }
     } else {
       approvalError.value = formatError(
         err,

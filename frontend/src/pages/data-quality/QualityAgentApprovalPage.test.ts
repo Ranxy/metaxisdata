@@ -402,6 +402,72 @@ describe("QualityAgentApprovalPage", () => {
     expect(buttonByText(wrapper, "Deny")).toBeUndefined();
   });
 
+  it("re-reads after a deny conflict and shows the server's new state", async () => {
+    const pending = approvalFixture();
+    const expired = approvalFixture({
+      status: QualityAgentActionApprovalStatus.EXPIRED,
+      canDecide: false,
+    });
+    mocks.getQualityAgentActionApproval
+      .mockResolvedValueOnce(pending)
+      .mockResolvedValueOnce(expired);
+    mocks.denyQualityAgentActionApproval.mockRejectedValue(
+      new ConnectError("the action approval changed", Code.Aborted)
+    );
+    const { wrapper } = await mountPage({ approval: pending });
+
+    await buttonByText(wrapper, "Deny")?.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain(
+      "This action approval changed before your decision was saved."
+    );
+    expect(mocks.getQualityAgentActionApproval).toHaveBeenCalledTimes(2);
+    expect(wrapper.text()).toContain("Action approval expired");
+    expect(buttonByText(wrapper, "Deny")).toBeUndefined();
+  });
+
+  it("explains a 200 answer that is no longer pending", async () => {
+    const pending = approvalFixture();
+    const expired = approvalFixture({
+      status: QualityAgentActionApprovalStatus.EXPIRED,
+      canDecide: false,
+    });
+    mocks.getQualityAgentActionApproval
+      .mockResolvedValueOnce(pending)
+      .mockResolvedValueOnce(expired);
+    mocks.approveQualityAgentActionApproval.mockResolvedValue(expired);
+    const { wrapper } = await mountPage({ approval: pending });
+
+    await buttonByText(wrapper, "Approve")?.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain(
+      "This action approval is no longer pending; the latest state is shown."
+    );
+    expect(wrapper.text()).toContain("Action approval expired");
+    expect(mocks.getQualityAgentActionApproval).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows a failed reload after a conflict instead of claiming the state is current", async () => {
+    const pending = approvalFixture();
+    mocks.getQualityAgentActionApproval
+      .mockResolvedValueOnce(pending)
+      .mockRejectedValueOnce(new Error("boom"));
+    mocks.approveQualityAgentActionApproval.mockRejectedValue(
+      new ConnectError("the action approval changed", Code.Aborted)
+    );
+    const { wrapper } = await mountPage({ approval: pending });
+
+    await buttonByText(wrapper, "Approve")?.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("Loading the action approvals failed.");
+    expect(wrapper.text()).not.toContain(
+      "This action approval changed before your decision was saved."
+    );
+  });
+
   it("hides the decisions when the row or the viewer cannot decide", async () => {
     const rowDenied = await mountPage({
       approval: approvalFixture({ canDecide: false }),

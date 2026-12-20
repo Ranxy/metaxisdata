@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   listReportShareCandidates: vi.fn(),
   createReportShareLink: vi.fn(),
   revokeReportShareLink: vi.fn(),
+  getQualityAgent: vi.fn(),
   listQualityAgentConversations: vi.fn(),
   shareQualityAgentReport: vi.fn(),
 }));
@@ -40,6 +41,11 @@ vi.mock("@/api/report", async (importOriginal) => ({
   listReportShareCandidates: mocks.listReportShareCandidates,
   createReportShareLink: mocks.createReportShareLink,
   revokeReportShareLink: mocks.revokeReportShareLink,
+}));
+
+vi.mock("@/api/data-quality", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/data-quality")>()),
+  getQualityAgent: mocks.getQualityAgent,
 }));
 
 vi.mock("@/api/quality-agent-im", async (importOriginal) => ({
@@ -138,6 +144,9 @@ beforeEach(() => {
   i18n.global.locale.value = "en-US";
   mocks.listReportShareCandidates.mockResolvedValue([]);
   mocks.setReportSharing.mockResolvedValue(report());
+  mocks.getQualityAgent.mockResolvedValue({
+    viewerPermissions: { canApproveActionApprovals: true },
+  });
   mocks.listQualityAgentConversations.mockResolvedValue([]);
 });
 
@@ -443,9 +452,7 @@ describe("ReportShareDialog group share", () => {
       GROUP
     );
     expect(dialogText()).toContain("Shared to group chat");
-    expect(dialogText()).toContain(
-      "The summary and link were posted to Orders room."
-    );
+    expect(dialogText()).toContain("The summary was posted to Orders room.");
     const link = document.body.querySelector<HTMLAnchorElement>(
       '[role="dialog"] a[target="_blank"]'
     );
@@ -479,6 +486,62 @@ describe("ReportShareDialog group share", () => {
       "This agent has no active group chat to share to."
     );
     expect(dialogButton("Share to group")).toBeUndefined();
+    wrapper.unmount();
+  });
+
+  it("hides the group share when the viewer cannot share the agent's reports", async () => {
+    mocks.getQualityAgent.mockResolvedValue({
+      viewerPermissions: { canApproveActionApprovals: false },
+    });
+    const wrapper = mountDialog(agentReport());
+    await flushPromises();
+
+    expect(dialogText()).not.toContain("Share to group chat");
+    expect(mocks.listQualityAgentConversations).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it("explains when the agent's group chats cannot be loaded", async () => {
+    mocks.listQualityAgentConversations.mockRejectedValue(new Error("boom"));
+    const wrapper = mountDialog(agentReport());
+    await flushPromises();
+
+    expect(dialogText()).toContain(
+      "The agent's group chats could not be loaded."
+    );
+    expect(dialogButton("Share to group")).toBeUndefined();
+    wrapper.unmount();
+  });
+
+  it("shows a non-http link as plain text instead of an anchor", async () => {
+    mocks.listQualityAgentConversations.mockResolvedValue([
+      groupConversation(
+        "conv-1",
+        "Orders room",
+        QualityAgentConversationBindingStatus.ACTIVE
+      ),
+    ]);
+    mocks.shareQualityAgentReport.mockResolvedValue(
+      create(ShareQualityAgentReportResponseSchema, {
+        report: REPORT_NAME,
+        conversation: GROUP,
+        roomMessage: `${GROUP}/roomMessages/m-1`,
+        link: "javascript:alert(1)",
+      })
+    );
+    const wrapper = mountDialog(agentReport());
+    await flushPromises();
+
+    const select = wrapper.findAllComponents(Select)[0];
+    select?.vm.$emit("update:modelValue", GROUP);
+    await nextTick();
+    dialogButton("Share to group")?.click();
+    await flushPromises();
+
+    expect(
+      document.body.querySelector('[role="dialog"] a[target="_blank"]')
+    ).toBeNull();
+    expect(dialogText()).toContain("javascript:alert(1)");
     wrapper.unmount();
   });
 
