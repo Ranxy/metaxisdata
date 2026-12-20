@@ -433,6 +433,7 @@ func referentialIntegritySample(input CompileInput, limit int, passing bool) (Co
 	// The sample shows the child row itself, so every child column is selected
 	// and qualified: the join's parent side must not shadow a same-named column.
 	childColumns := input.Target.ColumnNames()
+	childRelation := referentialChildRelation(input.Dialect, table, where, childColumns)
 	selectList := make([]string, 0, len(childColumns))
 	for _, name := range childColumns {
 		selectList = append(selectList, "c."+qualify(input.Dialect, name))
@@ -446,18 +447,18 @@ func referentialIntegritySample(input CompileInput, limit int, passing bool) (Co
 			match = child + " IS NULL OR " + match
 		}
 		return sampleQuery(input,
-			"SELECT "+strings.Join(selectList, ", ")+" FROM (SELECT * FROM "+table+where+") c"+
+			"SELECT "+strings.Join(selectList, ", ")+" FROM "+childRelation+
 				compileAppendWhere("", "("+match+")"),
 			filterArgs, childColumns, limit), nil
 	}
 	if _, clickhouse := input.Dialect.(clickhouseDialect); clickhouse {
 		return sampleQuery(input,
-			"SELECT "+strings.Join(selectList, ", ")+" FROM (SELECT * FROM "+table+where+") c"+
+			"SELECT "+strings.Join(selectList, ", ")+" FROM "+childRelation+
 				compileAppendWhere("", "("+condition+")"),
 			filterArgs, childColumns, limit), nil
 	}
 	return sampleQuery(input,
-		"SELECT "+strings.Join(selectList, ", ")+" FROM (SELECT * FROM "+table+where+") c"+
+		"SELECT "+strings.Join(selectList, ", ")+" FROM "+childRelation+
 			" LEFT JOIN "+parentTable+" p ON "+child+" = "+parent+compileAppendWhere("", "("+condition+")"),
 		filterArgs, childColumns, limit), nil
 }

@@ -363,11 +363,14 @@ func compileRuleGoldens() []compileGolden {
 			// ClickHouse's LEFT JOIN leaves an unmatched non-Nullable parent key at
 			// its type default rather than NULL, so the failure predicate asks the
 			// parent table directly. It is computed in a derived table because
-			// ClickHouse rejects a correlated subquery inside an aggregate argument.
+			// ClickHouse rejects a correlated subquery inside an aggregate argument,
+			// and the child relation names the columns explicitly because SELECT *
+			// omits MATERIALIZED and ALIAS columns.
 			clickhouseSQL: "SELECT COUNT(*) AS total_rows, SUM(failed) AS failed_rows FROM " +
 				"(SELECT c.`status` IS NULL OR NOT EXISTS " +
 				"(SELECT 1 FROM `shop`.`customer_status` p WHERE p.`code` = c.`status`) AS failed " +
-				"FROM (SELECT * FROM `shop`.`orders`) c) dq",
+				"FROM (SELECT `id`, `email`, `amount`, `created_at`, `status`, `qty`, `price`, `updated_at`, `name` " +
+				"FROM `shop`.`orders`) c) dq",
 			hiveSQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN c.`status` IS NULL OR p.`code` IS NULL " +
 				"THEN 1 ELSE 0 END) AS failed_rows FROM (SELECT * FROM `shop`.`orders`) c " +
 				"LEFT JOIN `shop`.`customer_status` p ON c.`status` = p.`code`",

@@ -64,6 +64,16 @@ func TestDialectSamplingRelations(t *testing.T) {
 			wantSample: false,
 			percentErr: "has no percentage table sample",
 		},
+		{
+			// ClickHouse names the target's columns explicitly: its SELECT * omits
+			// MATERIALIZED and ALIAS columns, so a derived relation the outer rule
+			// reads a generated column from must list them.
+			engine:     storepb.Engine_CLICKHOUSE,
+			table:      "`shop`.`orders`",
+			maxRows:    "(SELECT `id`, `amount` FROM `shop`.`orders` LIMIT 1000) dq",
+			wantSample: false,
+			percentErr: "has no statement-level sampling clause",
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.engine.String(), func(t *testing.T) {
@@ -72,7 +82,9 @@ func TestDialectSamplingRelations(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, test.wantSample, dialect.SupportsTableSample())
 
-			bounded, err := dialect.BoundedRelation(test.table, "", 1000)
+			// Every case passes the target's columns: the non-ClickHouse dialects must
+			// ignore them and keep SELECT *, while ClickHouse must use them.
+			bounded, err := dialect.BoundedRelation(test.table, "", 1000, []string{"id", "amount"})
 			require.NoError(t, err)
 			require.Equal(t, test.maxRows, bounded)
 
@@ -90,10 +102,13 @@ func TestDialectSamplingRelations(t *testing.T) {
 func TestBoundedRelationRefusesANonPositiveLimit(t *testing.T) {
 	t.Parallel()
 
-	for _, engine := range []storepb.Engine{storepb.Engine_MYSQL, storepb.Engine_POSTGRES, storepb.Engine_MSSQL, storepb.Engine_HIVE} {
+	for _, engine := range []storepb.Engine{
+		storepb.Engine_MYSQL, storepb.Engine_POSTGRES, storepb.Engine_MSSQL,
+		storepb.Engine_CLICKHOUSE, storepb.Engine_HIVE,
+	} {
 		dialect, err := DialectFor(engine)
 		require.NoError(t, err)
-		_, err = dialect.BoundedRelation("t", "", 0)
+		_, err = dialect.BoundedRelation("t", "", 0, []string{"id"})
 		require.Error(t, err)
 	}
 }

@@ -129,9 +129,11 @@ func TestClickHouseDialectCompilation(t *testing.T) {
 	_, err = dialect.SampledRelation("`db`.`t`", 10)
 	require.Error(t, err)
 
-	bounded, err := dialect.BoundedRelation("`db`.`t`", "", 100)
+	// A bounded relation names the target's columns explicitly so a generated
+	// column stays visible outside the derived relation.
+	bounded, err := dialect.BoundedRelation("`db`.`t`", "", 100, []string{"id", "name"})
 	require.NoError(t, err)
-	require.Equal(t, "(SELECT * FROM `db`.`t` LIMIT 100) dq", bounded)
+	require.Equal(t, "(SELECT `id`, `name` FROM `db`.`t` LIMIT 100) dq", bounded)
 
 	quoted, err := dialect.QuoteTable(ResolvedTarget{Database: "db", Table: "t"})
 	require.NoError(t, err)
@@ -241,6 +243,9 @@ func TestClickHouseReferentialIntegrityUsesNotExists(t *testing.T) {
 
 	childColumns := "c.`id`, c.`email`, c.`amount`, c.`created_at`, c.`status`, " +
 		"c.`qty`, c.`price`, c.`updated_at`, c.`name`"
+	relationColumns := "`id`, `email`, `amount`, `created_at`, `status`, " +
+		"`qty`, `price`, `updated_at`, `name`"
+	childRelation := "(SELECT " + relationColumns + " FROM `shop`.`orders`) c"
 	tests := []struct {
 		name      string
 		allowNull bool
@@ -277,19 +282,20 @@ func TestClickHouseReferentialIntegrityUsesNotExists(t *testing.T) {
 			query, err := Compile(input)
 			require.NoError(t, err)
 			require.Equal(t, "SELECT COUNT(*) AS total_rows, SUM(failed) AS failed_rows FROM "+
-				"(SELECT "+test.predicate+" AS failed FROM (SELECT * FROM `shop`.`orders`) c) dq", query.SQL)
+				"(SELECT "+test.predicate+" AS failed FROM "+childRelation+") dq", query.SQL)
 			require.Equal(t, []string{"total_rows", "failed_rows"}, query.Columns)
 			require.Empty(t, query.Args)
 
 			sample, err := CompileFailureRows(input, 20)
 			require.NoError(t, err)
-			require.Equal(t, "SELECT "+childColumns+" FROM (SELECT * FROM `shop`.`orders`) c "+
+			require.Equal(t, "SELECT "+childColumns+" FROM "+childRelation+" "+
 				"WHERE ("+test.predicate+") LIMIT 20", sample.SQL)
 			require.Equal(t, compileTestTarget(storepb.Engine_CLICKHOUSE).ColumnNames(), sample.Columns)
 
 			// The passing side already asks with EXISTS and is unchanged.
 			passing := passingRowsFor(t, storepb.QualityRuleType_QUALITY_RULE_TYPE_REFERENTIAL_INTEGRITY, config, storepb.Engine_CLICKHOUSE)
 			require.Contains(t, passing.SQL, "EXISTS (SELECT 1 FROM `shop`.`customer_status` p WHERE p.`code` = c.`status`)")
+			require.Contains(t, passing.SQL, childRelation)
 			require.NotContains(t, passing.SQL, "LEFT JOIN")
 
 			// The filter stays inside the child relation and its argument is bound
@@ -301,11 +307,102 @@ func TestClickHouseReferentialIntegrityUsesNotExists(t *testing.T) {
 			query, err = Compile(filtered)
 			require.NoError(t, err)
 			require.Equal(t, "SELECT COUNT(*) AS total_rows, SUM(failed) AS failed_rows FROM "+
-				"(SELECT "+test.predicate+" AS failed FROM (SELECT * FROM `shop`.`orders` "+
+				"(SELECT "+test.predicate+" AS failed FROM (SELECT "+relationColumns+" FROM `shop`.`orders` "+
 				"WHERE `status` = ?) c) dq", query.SQL)
 			require.Equal(t, []any{"paid"}, query.Args)
 		})
 	}
+}
+
+// clickhouseGeneratedTarget is a ClickHouse relation with MATERIALIZED and ALIAS
+// columns (amount_with_tax and email_domain). ClickHouse's SELECT * omits both, so
+// any derived relation whose columns the outer statement reads must name them.
+func clickhouseGeneratedTarget() ResolvedTarget {
+	target := compileTestTarget(storepb.Engine_CLICKHOUSE)
+	target.Columns = []ColumnInfo{
+		{Name: "id", Type: "Int64", Kind: ColumnKindNumeric},
+		{Name: "email", Type: "String", Kind: ColumnKindString},
+		{Name: "amount", Type: "Decimal(10, 2)", Kind: ColumnKindNumeric},
+		{Name: "amount_with_tax", Type: "Decimal(10, 2)", Kind: ColumnKindNumeric},
+		{Name: "email_domain", Type: "String", Kind: ColumnKindString},
+	}
+	target.KeyColumns = []string{"id"}
+	target.LocatorColumns = []string{"id"}
+	return target
+}
+
+// TestClickHouseGeneratedColumnDerivedRelations pins the explicit column lists:
+// SELECT * omits MATERIALIZED and ALIAS columns, so a generated column referenced
+// from outside a bounded or referential derived relation would fail with Code 47.
+func TestClickHouseGeneratedColumnDerivedRelations(t *testing.T) {
+	t.Parallel()
+
+	const relationColumns = "`id`, `email`, `amount`, `amount_with_tax`, `email_domain`"
+	const childColumns = "c.`id`, c.`email`, c.`amount`, c.`amount_with_tax`, c.`email_domain`"
+	const childRelation = "(SELECT " + relationColumns + " FROM `shop`.`orders`) c"
+	const predicate = "c.`email_domain` IS NULL OR NOT EXISTS " +
+		"(SELECT 1 FROM `shop`.`customer_status` p WHERE p.`code` = c.`email_domain`)"
+
+	t.Run("max_rows sample", func(t *testing.T) {
+		t.Parallel()
+		query, err := Compile(CompileInput{
+			Dialect: mustDialect(t, storepb.Engine_CLICKHOUSE),
+			Target:  clickhouseGeneratedTarget(),
+			Type:    storepb.QualityRuleType_QUALITY_RULE_TYPE_NULL_PERCENT,
+			Config: &storepb.QualityRuleConfig{
+				Config: &storepb.QualityRuleConfig_NullPercent{NullPercent: &storepb.NullPercentConfig{
+					Column: "amount_with_tax", MaxNullCount: ptrInt64(0),
+				}},
+				Sampling: maxRowSampling(10),
+			},
+		})
+		require.NoError(t, err)
+		require.Equal(t, "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN `amount_with_tax` IS NULL "+
+			"THEN 1 ELSE 0 END) AS failed_rows FROM (SELECT "+relationColumns+
+			" FROM `shop`.`orders` LIMIT 10) dq", query.SQL)
+	})
+
+	config := &storepb.QualityRuleConfig{Config: &storepb.QualityRuleConfig_ReferentialIntegrity{
+		ReferentialIntegrity: &storepb.ReferentialIntegrityConfig{
+			ChildColumn:  "email_domain",
+			ParentTable:  "customer_status",
+			ParentColumn: "code",
+		},
+	}}
+	input := CompileInput{
+		Dialect: mustDialect(t, storepb.Engine_CLICKHOUSE),
+		Target:  clickhouseGeneratedTarget(),
+		Type:    storepb.QualityRuleType_QUALITY_RULE_TYPE_REFERENTIAL_INTEGRITY,
+		Config:  config,
+	}
+
+	t.Run("referential aggregate", func(t *testing.T) {
+		t.Parallel()
+		query, err := Compile(input)
+		require.NoError(t, err)
+		require.Equal(t, "SELECT COUNT(*) AS total_rows, SUM(failed) AS failed_rows FROM "+
+			"(SELECT "+predicate+" AS failed FROM "+childRelation+") dq", query.SQL)
+		require.Equal(t, []string{"total_rows", "failed_rows"}, query.Columns)
+	})
+
+	t.Run("referential failure sample", func(t *testing.T) {
+		t.Parallel()
+		sample, err := CompileFailureRows(input, 20)
+		require.NoError(t, err)
+		require.Equal(t, "SELECT "+childColumns+" FROM "+childRelation+
+			" WHERE ("+predicate+") LIMIT 20", sample.SQL)
+		require.Equal(t, []string{"id", "email", "amount", "amount_with_tax", "email_domain"}, sample.Columns)
+	})
+
+	t.Run("referential passing sample", func(t *testing.T) {
+		t.Parallel()
+		execution := &Execution{Observation: Observation{FailedRows: 1}}
+		require.NoError(t, compilePassingRows(input, execution, ExecOptions{SampleLimit: 20}))
+		require.NotNil(t, execution.PassingRows)
+		require.Equal(t, "SELECT "+childColumns+" FROM "+childRelation+
+			" WHERE (EXISTS (SELECT 1 FROM `shop`.`customer_status` p "+
+			"WHERE p.`code` = c.`email_domain`)) LIMIT 20", execution.PassingRows.SQL)
+	})
 }
 
 // Custom SQL is validated against the engine's own parser, so a statement the

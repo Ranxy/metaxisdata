@@ -390,6 +390,13 @@ func referentialIntegrityMissingPredicate(dialect Dialect, child, parent, parent
 	return child + " IS NULL OR " + parent + " IS NULL"
 }
 
+// referentialChildRelation renders the filtered child relation a referential rule
+// reads. ClickHouse's SELECT * omits MATERIALIZED and ALIAS columns, so the child
+// relation names every registry column explicitly; the other engines keep SELECT *.
+func referentialChildRelation(dialect Dialect, table, where string, columns []string) string {
+	return "(SELECT " + selectColumns(dialect, columns) + " FROM " + table + where + ") c"
+}
+
 // compileRelatedTable renders a second table that must live in the target's own
 // database (MySQL family) or schema (PostgreSQL/MSSQL). role names the table in
 // error messages ("parent table"); ruleName names the rule kind.

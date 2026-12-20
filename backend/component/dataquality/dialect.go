@@ -40,8 +40,10 @@ type Dialect interface {
 	// BoundedRelation renders a from-operand that reads at most maxRows rows of the
 	// relation the filter selects. The filter moves inside the derived relation:
 	// bounding the table first and filtering afterwards would sample the wrong rows
-	// whenever the filter is selective.
-	BoundedRelation(table, where string, maxRows int64) (string, error)
+	// whenever the filter is selective. columns is the target's registry column
+	// list: ClickHouse names them explicitly because its SELECT * omits MATERIALIZED
+	// and ALIAS columns, and the other dialects ignore it and keep SELECT *.
+	BoundedRelation(table, where string, maxRows int64, columns []string) (string, error)
 	// SampledRelation renders a from-operand that reads approximately percent of
 	// the table with the engine's own sampling clause. An engine without one
 	// returns an error, and the rule is refused at save time.
@@ -70,6 +72,21 @@ func DialectFor(engine storepb.Engine) (Dialect, error) {
 	default:
 		return nil, errors.Errorf("no data quality dialect for engine %s", engine)
 	}
+}
+
+// selectColumns renders the SELECT list of a derived relation over a target table.
+// ClickHouse's SELECT * omits MATERIALIZED and ALIAS columns, so a derived relation
+// whose columns the outer statement reads must name every registry column; the
+// other engines keep SELECT *.
+func selectColumns(dialect Dialect, columns []string) string {
+	if _, clickhouse := dialect.(clickhouseDialect); clickhouse && len(columns) > 0 {
+		quoted := make([]string, 0, len(columns))
+		for _, column := range columns {
+			quoted = append(quoted, dialect.QuoteIdentifier(column))
+		}
+		return strings.Join(quoted, ", ")
+	}
+	return "*"
 }
 
 // mysqlDialect covers the MySQL wire family (MySQL, TiDB, MariaDB, OceanBase) and
@@ -186,7 +203,7 @@ func formatSamplePercent(percent float64) string {
 // BoundedRelation renders a bounded derived relation. MySQL and its family accept
 // LIMIT in a derived table's own SELECT, and materializing it keeps the read
 // bounded to maxRows rows.
-func (mysqlDialect) BoundedRelation(table, where string, maxRows int64) (string, error) {
+func (mysqlDialect) BoundedRelation(table, where string, maxRows int64, _ []string) (string, error) {
 	if maxRows <= 0 {
 		return "", errors.New("the sample row limit must be positive")
 	}
@@ -210,7 +227,7 @@ func (mysqlDialect) SupportsTableSample() bool { return false }
 
 // BoundedRelation renders a bounded derived relation; PostgreSQL takes LIMIT in
 // the derived SELECT.
-func (postgresDialect) BoundedRelation(table, where string, maxRows int64) (string, error) {
+func (postgresDialect) BoundedRelation(table, where string, maxRows int64, _ []string) (string, error) {
 	if maxRows <= 0 {
 		return "", errors.New("the sample row limit must be positive")
 	}
@@ -229,7 +246,7 @@ func (postgresDialect) SupportsTableSample() bool { return true }
 
 // BoundedRelation renders a bounded derived relation. T-SQL writes the bound as
 // TOP inside the derived SELECT.
-func (mssqlDialect) BoundedRelation(table, where string, maxRows int64) (string, error) {
+func (mssqlDialect) BoundedRelation(table, where string, maxRows int64, _ []string) (string, error) {
 	if maxRows <= 0 {
 		return "", errors.New("the sample row limit must be positive")
 	}
@@ -299,12 +316,14 @@ func (clickhouseDialect) LengthExpr(column string) string {
 func (clickhouseDialect) LimitClause(n int) string { return fmt.Sprintf("LIMIT %d", n) }
 
 // BoundedRelation renders a bounded derived relation; ClickHouse takes LIMIT in
-// the derived SELECT.
-func (clickhouseDialect) BoundedRelation(table, where string, maxRows int64) (string, error) {
+// the derived SELECT. The SELECT list names the target's columns explicitly:
+// ClickHouse's SELECT * omits MATERIALIZED and ALIAS columns, so a rule over a
+// generated column would fail when the outer statement reads it.
+func (d clickhouseDialect) BoundedRelation(table, where string, maxRows int64, columns []string) (string, error) {
 	if maxRows <= 0 {
 		return "", errors.New("the sample row limit must be positive")
 	}
-	return "(SELECT * FROM " + table + where + " LIMIT " + strconv.FormatInt(maxRows, 10) + ") dq", nil
+	return "(SELECT " + selectColumns(d, columns) + " FROM " + table + where + " LIMIT " + strconv.FormatInt(maxRows, 10) + ") dq", nil
 }
 
 // SampledRelation refuses ClickHouse. `SAMPLE` needs the table to declare SAMPLE
@@ -360,7 +379,7 @@ func (hiveDialect) LimitClause(n int) string { return fmt.Sprintf("LIMIT %d", n)
 
 // BoundedRelation renders a bounded derived relation; Hive takes LIMIT in the
 // derived SELECT.
-func (hiveDialect) BoundedRelation(table, where string, maxRows int64) (string, error) {
+func (hiveDialect) BoundedRelation(table, where string, maxRows int64, _ []string) (string, error) {
 	if maxRows <= 0 {
 		return "", errors.New("the sample row limit must be positive")
 	}

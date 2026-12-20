@@ -407,7 +407,9 @@ func compileStringLength(input CompileInput) (CompiledQuery, error) {
 //
 // ClickHouse counts the failure predicate in a derived table because it rejects a
 // correlated subquery inside an aggregate argument; the outer SUM then reads the
-// per-row flag. Every other engine counts the predicate inside SUM(CASE ...).
+// per-row flag. Its child relation names the target's columns explicitly because
+// ClickHouse's SELECT * omits MATERIALIZED and ALIAS columns; every other engine
+// counts the predicate inside SUM(CASE ...) over SELECT *.
 func compileReferentialIntegrity(input CompileInput) (CompiledQuery, error) {
 	config := input.Config.GetReferentialIntegrity()
 	if config == nil {
@@ -440,10 +442,11 @@ func compileReferentialIntegrity(input CompileInput) (CompiledQuery, error) {
 	child := "c." + qualify(input.Dialect, childColumn.Name)
 	parent := "p." + qualify(input.Dialect, parentColumn)
 	condition := referentialIntegrityMissingPredicate(input.Dialect, child, parent, parentTable, config.GetAllowNull())
+	childRelation := referentialChildRelation(input.Dialect, table, where, input.Target.ColumnNames())
 	if _, clickhouse := input.Dialect.(clickhouseDialect); clickhouse {
 		return CompiledQuery{
 			SQL: "SELECT COUNT(*) AS total_rows, SUM(failed) AS failed_rows FROM (SELECT " + condition +
-				" AS failed FROM (SELECT * FROM " + table + where + ") c) dq",
+				" AS failed FROM " + childRelation + ") dq",
 			Args:    args,
 			Kind:    QueryAggregate,
 			Columns: []string{"total_rows", "failed_rows"},
@@ -451,8 +454,8 @@ func compileReferentialIntegrity(input CompileInput) (CompiledQuery, error) {
 	}
 	return CompiledQuery{
 		SQL: "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN " + condition +
-			" THEN 1 ELSE 0 END) AS failed_rows FROM (SELECT * FROM " + table + where +
-			") c LEFT JOIN " + parentTable + " p ON " + child + " = " + parent,
+			" THEN 1 ELSE 0 END) AS failed_rows FROM " + childRelation +
+			" LEFT JOIN " + parentTable + " p ON " + child + " = " + parent,
 		Args:    args,
 		Kind:    QueryAggregate,
 		Columns: []string{"total_rows", "failed_rows"},

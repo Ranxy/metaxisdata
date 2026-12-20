@@ -53,7 +53,7 @@ func clickhouseSampleSQL() map[string]string {
 			"WHERE dq_values.`name` IS NOT NULL)) LIMIT 20",
 		"range":                 "SELECT `id`, `amount` FROM `shop`.`orders` WHERE (`amount` <= ? OR `amount` >= ?) LIMIT 20",
 		"string_length":         "SELECT `id`, `email` FROM `shop`.`orders` WHERE (lengthUTF8(`email`) < ? OR lengthUTF8(`email`) > ?) LIMIT 20",
-		"referential_integrity": "SELECT c.`id`, c.`email`, c.`amount`, c.`created_at`, c.`status`, c.`qty`, c.`price`, c.`updated_at`, c.`name` FROM (SELECT * FROM `shop`.`orders`) c WHERE (c.`status` IS NULL OR NOT EXISTS (SELECT 1 FROM `shop`.`customer_status` p WHERE p.`code` = c.`status`)) LIMIT 20",
+		"referential_integrity": "SELECT c.`id`, c.`email`, c.`amount`, c.`created_at`, c.`status`, c.`qty`, c.`price`, c.`updated_at`, c.`name` FROM (SELECT `id`, `email`, `amount`, `created_at`, `status`, `qty`, `price`, `updated_at`, `name` FROM `shop`.`orders`) c WHERE (c.`status` IS NULL OR NOT EXISTS (SELECT 1 FROM `shop`.`customer_status` p WHERE p.`code` = c.`status`)) LIMIT 20",
 		"cross_column":          "SELECT `id`, `qty`, `amount` FROM `shop`.`orders` WHERE (NOT (`qty` >= `amount`)) LIMIT 20",
 		"custom_sql":            "SELECT * FROM (SELECT * FROM orders WHERE amount < 0\n) dq LIMIT 20",
 	}
