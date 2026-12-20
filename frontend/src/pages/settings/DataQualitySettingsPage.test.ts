@@ -4,7 +4,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createMemoryHistory, createRouter } from "vue-router";
+import { createMemoryHistory, createRouter, RouterView } from "vue-router";
 import FormField from "@/components/ui/form-field/FormField.vue";
 import { Select, SelectTrigger } from "@/components/ui/select";
 import { i18n } from "@/locales";
@@ -146,6 +146,40 @@ async function mountPage(permissions = PERMISSIONS) {
   });
   await flushPromises();
   return wrapper;
+}
+
+async function mountRoutedPage() {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  useAuthStore().user = create(UserSchema, { permissions: PERMISSIONS });
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      {
+        path: "/settings/data-quality",
+        component: DataQualitySettingsPage,
+      },
+      {
+        path: "/settings/general",
+        component: { template: "<div>general</div>" },
+      },
+    ],
+  });
+  await router.push("/settings/data-quality");
+  await router.isReady();
+  const wrapper = mount(RouterView, {
+    global: { plugins: [i18n, pinia, router] },
+  });
+  await flushPromises();
+  return { wrapper, router };
+}
+
+function unsavedDialogButton(label: string): HTMLButtonElement | undefined {
+  return [
+    ...document.body.querySelectorAll<HTMLButtonElement>(
+      '[role="dialog"] button'
+    ),
+  ].find((button) => button.textContent?.trim() === label);
 }
 
 function fieldInput(
@@ -411,6 +445,10 @@ describe("DataQualitySettingsPage", () => {
     const wrapper = await mountPage();
     expect(mocks.getQualityLLMUsage).toHaveBeenCalledTimes(1);
 
+    await fieldInput(
+      wrapper,
+      i18n.global.t("dataQualitySettings.checkTimeZone")
+    )?.setValue("Asia/Shanghai");
     const save = wrapper
       .findAll("button")
       .find((button) => button.text().includes(i18n.global.t("common.save")));
@@ -786,6 +824,12 @@ describe("DataQualitySettingsPage", () => {
   it("carries the untouched digest so saving cannot clear it", async () => {
     const wrapper = await mountPage();
 
+    // The header Save is inactive while pristine, so dirty a field that does
+    // not touch the digest; the whole message must still carry the untouched one.
+    await fieldInput(
+      wrapper,
+      i18n.global.t("dataQualitySettings.checkTimeZone")
+    )?.setValue("Asia/Shanghai");
     await saveButton(wrapper)?.trigger("click");
     await flushPromises();
 
@@ -851,6 +895,10 @@ describe("DataQualitySettingsPage", () => {
     );
     const wrapper = await mountPage();
 
+    await fieldInput(
+      wrapper,
+      i18n.global.t("dataQualitySettings.checkTimeZone")
+    )?.setValue("Asia/Shanghai");
     await saveButton(wrapper)?.trigger("click");
     await flushPromises();
 
@@ -874,6 +922,10 @@ describe("DataQualitySettingsPage", () => {
 
     // Saving an untouched page round-trips both agent switches; the whole
     // data_quality message is replaced, so a dropped switch would be cleared.
+    await fieldInput(
+      wrapper,
+      i18n.global.t("dataQualitySettings.checkTimeZone")
+    )?.setValue("Asia/Shanghai");
     await saveButton(wrapper)?.trigger("click");
     await flushPromises();
     const untouched = mocks.updateDataQualitySetting.mock.calls[0]?.[0];
@@ -1103,6 +1155,14 @@ describe("DataQualitySettingsPage", () => {
   });
 
   it("refuses a single-file limit above the sandbox read limit", async () => {
+    mocks.getWorkspaceProfileSetting.mockResolvedValue(
+      create(WorkspaceProfileSettingSchema, {
+        dataQuality: create(DataQualitySettingSchema, {
+          enableLlmAnalysis: true,
+          agentSandboxEnabled: true,
+        }),
+      })
+    );
     const wrapper = await mountPage();
 
     await wrapper.find("#dq-setting-agent-file-max-mib").setValue("8");
@@ -1116,5 +1176,139 @@ describe("DataQualitySettingsPage", () => {
         max: 4,
       })
     );
+  });
+
+  it("keeps Save inactive while pristine and offers a dirty Save row at the foot", async () => {
+    const wrapper = await mountPage();
+
+    expect(saveButton(wrapper)?.attributes("disabled")).toBeDefined();
+    expect(wrapper.find("[data-dq-bottom-save]").exists()).toBe(false);
+
+    await wrapper.find("#dq-setting-enable-llm").trigger("click");
+    await flushPromises();
+
+    expect(saveButton(wrapper)?.attributes("disabled")).toBeUndefined();
+    expect(wrapper.find("[data-dq-bottom-save]").exists()).toBe(true);
+    expect(wrapper.find("[data-dq-bottom-save]").text()).toContain(
+      i18n.global.t("dataQualitySettings.unsavedHint")
+    );
+
+    await wrapper.find("[data-dq-bottom-save] button").trigger("click");
+    await flushPromises();
+    expect(mocks.updateDataQualitySetting).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears a stale validation alert and marks the field once it is fixed", async () => {
+    const wrapper = await mountPage();
+    const field = wrapper.find("#dq-setting-sample-limit");
+
+    await field.setValue("150");
+    await saveButton(wrapper)?.trigger("click");
+    await flushPromises();
+
+    const invalid = i18n.global.t(
+      "dataQualitySettings.validation.failureSampleLimitInvalid",
+      { max: 100 }
+    );
+    expect(wrapper.text()).toContain(invalid);
+    expect(field.attributes("aria-invalid")).toBe("true");
+    expect(mocks.updateDataQualitySetting).not.toHaveBeenCalled();
+
+    // Fixing the field updates the summary immediately instead of leaving the
+    // old bullet until another save; back at the stored value the form is clean.
+    await field.setValue("20");
+    await flushPromises();
+
+    expect(wrapper.find("#dq-validation-issues").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain(invalid);
+    expect(field.attributes("aria-invalid")).toBeUndefined();
+    expect(wrapper.find("[data-dq-bottom-save]").exists()).toBe(false);
+  });
+
+  it("disables fields whose feature switch is off and explains why", async () => {
+    const wrapper = await mountPage();
+    const sampleLimit = wrapper.find("#dq-setting-sample-limit")
+      .element as HTMLInputElement;
+    const fileLimit = wrapper.find("#dq-setting-agent-file-max-mib")
+      .element as HTMLInputElement;
+    const reportCount = wrapper.find("#dq-setting-agent-report-daily-count")
+      .element as HTMLInputElement;
+
+    // The fixture enables failure samples but not the sandbox; its limits and
+    // the report-publishing quotas are inert, so they stay disabled.
+    expect(sampleLimit.disabled).toBe(false);
+    expect(fileLimit.disabled).toBe(true);
+    expect(reportCount.disabled).toBe(true);
+    expect(wrapper.text()).toContain(
+      i18n.global.t("dataQualitySettings.sandboxLimitsDisabledHint")
+    );
+    expect(wrapper.text()).toContain(
+      i18n.global.t("dataQualitySettings.reportQuotasDisabledHint")
+    );
+
+    await wrapper.find("#dq-setting-store-samples").trigger("click");
+    await flushPromises();
+    expect(sampleLimit.disabled).toBe(true);
+    expect(wrapper.text()).toContain(
+      i18n.global.t("dataQualitySettings.failureSampleLimitDisabledHint")
+    );
+
+    await wrapper.find("#dq-setting-agent-sandbox").trigger("click");
+    await flushPromises();
+    expect(fileLimit.disabled).toBe(false);
+    expect(reportCount.disabled).toBe(false);
+  });
+
+  it("asks before leaving a dirty form", async () => {
+    const { wrapper, router } = await mountRoutedPage();
+
+    await wrapper.find("#dq-setting-enable-llm").trigger("click");
+    await flushPromises();
+
+    const navigation = router.push("/settings/general");
+    await flushPromises();
+
+    expect(document.body.textContent).toContain(
+      i18n.global.t("common.unsaved.title")
+    );
+    expect(router.currentRoute.value.path).toBe("/settings/data-quality");
+
+    unsavedDialogButton(i18n.global.t("common.unsaved.stay"))?.click();
+    await navigation;
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/settings/data-quality");
+
+    const second = router.push("/settings/general");
+    await flushPromises();
+    unsavedDialogButton(i18n.global.t("common.unsaved.leave"))?.click();
+    await second;
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/settings/general");
+  });
+
+  it("shows the code-table values error under the Values field", async () => {
+    const wrapper = await mountPage();
+
+    await wrapper.find("[data-add-code-table]").trigger("click");
+    await flushPromises();
+    setInput("#dq-code-table-title", "Empty table");
+    await flushPromises();
+    document.body.querySelector<HTMLElement>("[data-save-code-table]")?.click();
+    await flushPromises();
+
+    const values = document.querySelector<HTMLTextAreaElement>(
+      "#dq-code-table-values"
+    );
+    expect(values?.getAttribute("aria-invalid")).toBe("true");
+    expect(values?.getAttribute("aria-describedby")).toBe(
+      "dq-code-table-values-error"
+    );
+    expect(
+      document.querySelector("#dq-code-table-values-error")?.textContent?.trim()
+    ).toBe(i18n.global.t("dataQualitySettings.codeTableValuesRequired"));
+    expect(document.body.textContent).toContain(
+      i18n.global.t("dataQualitySettings.codeTableDialogDescription")
+    );
+    wrapper.unmount();
   });
 });

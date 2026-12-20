@@ -9,30 +9,45 @@
             {{ t("notificationSettings.emailDeliveryDescription") }}
           </CardDescription>
         </div>
-        <div class="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            :disabled="!canUpdate || emailLoading || emailSaving || emailTesting"
-            @click="onSendTestEmail"
+        <div class="flex flex-col items-start gap-1.5 sm:items-end">
+          <div class="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              :disabled="sendTestDisabled"
+              :title="sendTestTitle"
+              @click="onSendTestEmail"
+            >
+              <Loader2
+                v-if="emailTesting"
+                class="mr-1.5 h-4 w-4 animate-spin"
+              />
+              {{ t("notificationSettings.sendTestEmail") }}
+            </Button>
+            <Button
+              size="sm"
+              :disabled="saveDisabled"
+              @click="saveEmailSetting"
+            >
+              <Loader2
+                v-if="emailSaving"
+                class="mr-1.5 h-4 w-4 animate-spin"
+              />
+              {{ t("common.save") }}
+            </Button>
+          </div>
+          <p
+            v-if="isDirty"
+            class="text-xs text-muted-foreground"
           >
-            <Loader2
-              v-if="emailTesting"
-              class="mr-1.5 h-4 w-4 animate-spin"
-            />
-            {{ t("notificationSettings.sendTestEmail") }}
-          </Button>
-          <Button
-            size="sm"
-            :disabled="!canUpdate || emailLoading || emailSaving || emailTesting"
-            @click="saveEmailSetting"
+            {{ t("notificationSettings.unsavedHint") }}
+          </p>
+          <p
+            v-else-if="showTestUnavailableHint"
+            class="text-xs text-muted-foreground"
           >
-            <Loader2
-              v-if="emailSaving"
-              class="mr-1.5 h-4 w-4 animate-spin"
-            />
-            {{ t("common.save") }}
-          </Button>
+            {{ t("notificationSettings.emailTestUnavailable") }}
+          </p>
         </div>
       </CardHeader>
       <CardContent class="pt-4">
@@ -67,12 +82,15 @@
               :label="t('notificationSettings.smtpPort')"
             />
             <div class="space-y-2.5">
-              <Label>{{ t("notificationSettings.smtpEncryption") }}</Label>
+              <Label for="email-smtp-encryption">{{ t("notificationSettings.smtpEncryption") }}</Label>
               <Select
                 :model-value="String(emailForm.encryption)"
                 @update:model-value="onEncryptionChange"
               >
-                <SelectTrigger>
+                <SelectTrigger
+                  id="email-smtp-encryption"
+                  :aria-label="t('notificationSettings.smtpEncryption')"
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -85,12 +103,15 @@
               </Select>
             </div>
             <div class="space-y-2.5">
-              <Label>{{ t("notificationSettings.smtpAuthentication") }}</Label>
+              <Label for="email-smtp-authentication">{{ t("notificationSettings.smtpAuthentication") }}</Label>
               <Select
                 :model-value="String(emailForm.authentication)"
                 @update:model-value="onAuthenticationChange"
               >
-                <SelectTrigger>
+                <SelectTrigger
+                  id="email-smtp-authentication"
+                  :aria-label="t('notificationSettings.smtpAuthentication')"
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -126,7 +147,7 @@
 <script setup lang="ts">
 import { create } from "@bufbuild/protobuf";
 import { Loader2 } from "lucide-vue-next";
-import { onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import {
   getEmailSetting,
@@ -170,6 +191,10 @@ const props = defineProps<{
   canGetSettings: boolean;
 }>();
 
+const emit = defineEmits<{
+  "update:dirty": [value: boolean];
+}>();
+
 const { t } = useI18n();
 const { formatError } = useErrorHandler();
 
@@ -190,6 +215,8 @@ const emailLoading = ref(false);
 const emailSaving = ref(false);
 const emailTesting = ref(false);
 const emailPasswordSet = ref(false);
+const emailStoredReady = ref(false);
+const savedSnapshot = ref("");
 
 // A sensible STARTTLS/587/PLAIN default, so an unset workspace starts from the
 // settings most providers document and the select always has a valid option.
@@ -203,6 +230,66 @@ const emailForm = reactive<EmailForm>({
   username: "",
   password: "",
 });
+
+function formSnapshot(): string {
+  return JSON.stringify({
+    from: emailForm.from,
+    fromName: emailForm.fromName,
+    host: emailForm.host,
+    port: emailForm.port,
+    encryption: emailForm.encryption,
+    authentication: emailForm.authentication,
+    username: emailForm.username,
+    password: emailForm.password,
+  });
+}
+
+savedSnapshot.value = formSnapshot();
+
+const isDirty = computed(() => formSnapshot() !== savedSnapshot.value);
+
+watch(
+  isDirty,
+  (value) => {
+    emit("update:dirty", value);
+  },
+  { immediate: true }
+);
+
+const showTestUnavailableHint = computed(
+  () => props.canGetSettings && !emailStoredReady.value && !isDirty.value
+);
+
+/** Testing uses the stored server, so it needs a saved host and sender first. */
+const sendTestDisabled = computed(
+  () =>
+    !props.canUpdate ||
+    emailLoading.value ||
+    emailSaving.value ||
+    emailTesting.value ||
+    isDirty.value ||
+    !emailStoredReady.value
+);
+
+const sendTestTitle = computed(() => {
+  if (!props.canUpdate) return undefined;
+  if (!emailStoredReady.value) {
+    return t("notificationSettings.emailTestUnavailable");
+  }
+  if (isDirty.value) {
+    return t("notificationSettings.emailTestSaveFirst");
+  }
+  return undefined;
+});
+
+const saveDisabled = computed(
+  () =>
+    !props.canUpdate ||
+    emailLoading.value ||
+    emailSaving.value ||
+    emailTesting.value ||
+    !isDirty.value
+);
 
 async function loadEmailSetting() {
   if (!props.canGetSettings) {
@@ -225,6 +312,9 @@ async function loadEmailSetting() {
     emailForm.username = smtp?.username ?? "";
     emailForm.password = "";
     emailPasswordSet.value = setting.passwordSet;
+    emailStoredReady.value =
+      setting.from.trim() !== "" && (smtp?.host.trim() ?? "") !== "";
+    savedSnapshot.value = formSnapshot();
   } catch (error) {
     notify.error(formatError(error));
   } finally {
@@ -248,7 +338,7 @@ function buildEmailSetting() {
 }
 
 async function saveEmailSetting() {
-  if (!props.canUpdate) {
+  if (!props.canUpdate || emailSaving.value || !isDirty.value) {
     return;
   }
   emailSaving.value = true;
@@ -264,7 +354,12 @@ async function saveEmailSetting() {
 }
 
 async function onSendTestEmail() {
-  if (!props.canUpdate) {
+  if (
+    !props.canUpdate ||
+    emailTesting.value ||
+    isDirty.value ||
+    !emailStoredReady.value
+  ) {
     return;
   }
   emailTesting.value = true;

@@ -1,8 +1,9 @@
 import { create } from "@bufbuild/protobuf";
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
+import { Select, SelectTrigger } from "@/components/ui/select";
 import { i18n } from "@/locales";
 import { useAuthStore } from "@/store/modules/auth";
 import { UserSchema } from "@/types/proto-es/v1/user_service_pb";
@@ -45,7 +46,7 @@ async function mountNav() {
   await router.push("/settings/applications");
   await router.isReady();
   const wrapper = mount(SettingsNav, { global: { plugins: [router, i18n] } });
-  return { wrapper };
+  return { wrapper, router };
 }
 
 describe("SettingsNav", () => {
@@ -106,5 +107,46 @@ describe("SettingsNav", () => {
     expect(connectedApps).toBeGreaterThan(-1);
     expect(hrefs[connectedApps - 1]).toBe("/settings/identity-providers");
     expect(hrefs[connectedApps + 1]).toBe("/settings/roles");
+  });
+
+  it("groups related pages so the rail stays scannable", async () => {
+    useAuthStore().user = create(UserSchema, { permissions: ALL_PERMISSIONS });
+    const { wrapper } = await mountNav();
+
+    expect(wrapper.text()).toContain("Workspace");
+    expect(wrapper.text()).toContain("Data & AI");
+    expect(wrapper.text()).toContain("Access & permissions");
+    expect(wrapper.text()).toContain("Ingestion");
+    expect(wrapper.text()).toContain("Audit");
+  });
+
+  it("does not show an empty group to a caller who may not open its pages", async () => {
+    useAuthStore().user = create(UserSchema, {
+      permissions: MEMBER_PERMISSIONS,
+    });
+    const { wrapper } = await mountNav();
+
+    expect(wrapper.text()).toContain("Ingestion");
+    expect(wrapper.text()).not.toContain("Access & permissions");
+    expect(wrapper.text()).not.toContain("Audit");
+  });
+
+  it("shows the active section in the mobile picker and navigates from it", async () => {
+    useAuthStore().user = create(UserSchema, { permissions: ALL_PERMISSIONS });
+    const { wrapper, router } = await mountNav();
+
+    const picker = wrapper.findComponent(Select);
+    expect(picker.exists()).toBe(true);
+    expect(wrapper.findComponent(SelectTrigger).text()).toContain(
+      "Application SQL Ingestion"
+    );
+
+    picker.vm.$emit("update:modelValue", "/settings/users");
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe("/settings/users");
+    expect(wrapper.findComponent(SelectTrigger).text()).toContain(
+      "User Management"
+    );
   });
 });

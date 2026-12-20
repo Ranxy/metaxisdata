@@ -7,6 +7,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { Select, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { i18n } from "@/locales";
 import { useAuthStore } from "@/store/modules/auth";
+import { State } from "@/types/proto-es/v1/common_pb";
 import {
   QualityAgentAdoptionMode,
   QualityAgentAdoptionSettingSchema,
@@ -18,7 +19,7 @@ import {
   DataQualitySettingSchema,
   WorkspaceProfileSettingSchema,
 } from "@/types/proto-es/v1/setting_service_pb";
-import { UserSchema } from "@/types/proto-es/v1/user_service_pb";
+import { UserSchema, UserType } from "@/types/proto-es/v1/user_service_pb";
 import QualityAgentsSettingsPage from "./QualityAgentsSettingsPage.vue";
 
 // Radix opens a select on pointerdown and calls pointer-capture APIs that jsdom
@@ -198,6 +199,10 @@ async function mountPage() {
   const pinia = createPinia();
   setActivePinia(pinia);
   useAuthStore().user = create(UserSchema, {
+    name: "users/1",
+    email: "admin@example.com",
+    state: State.ACTIVE,
+    userType: UserType.END_USER,
     permissions: ["metaxisdata.dataQuality.agents.manage"],
   });
   const router = createRouter({
@@ -256,7 +261,19 @@ describe("QualityAgentsSettingsPage", () => {
       nextPageToken: "",
     });
     mocks.listAllUsers.mockResolvedValue([
-      create(UserSchema, { name: "users/1", email: "owner@example.com" }),
+      create(UserSchema, {
+        name: "users/1",
+        email: "owner@example.com",
+        state: State.ACTIVE,
+        userType: UserType.END_USER,
+      }),
+      // The system account is listed by ListUsers but cannot own an agent.
+      create(UserSchema, {
+        name: "users/9",
+        email: "support@example.com",
+        state: State.ACTIVE,
+        userType: UserType.SYSTEM_BOT,
+      }),
     ]);
     mocks.listProfiles.mockResolvedValue({ profiles: providerProfiles() });
     mocks.getWorkspaceProfileSetting.mockResolvedValue(
@@ -588,5 +605,209 @@ describe("QualityAgentsSettingsPage", () => {
     expect(
       mocks.createQualityAgent.mock.calls[0]?.[0].config.adoption.mode
     ).toBe(QualityAgentAdoptionMode.OFF);
+  });
+
+  it("does not render or save the workspace switch before its setting loads", async () => {
+    let resolveSetting!: (value: ReturnType<typeof create>) => void;
+    const pending = new Promise((resolve) => {
+      resolveSetting = resolve;
+    });
+    mocks.getWorkspaceProfileSetting.mockReturnValueOnce(pending);
+    const wrapper = await mountPage();
+
+    // The switch must not be shown from a default value: a click would write an
+    // empty data_quality message over the stored workspace settings.
+    expect(wrapper.find("#qa-runner-enabled").exists()).toBe(false);
+    expect(mocks.updateDataQualitySetting).not.toHaveBeenCalled();
+
+    resolveSetting(
+      create(WorkspaceProfileSettingSchema, {
+        dataQuality: create(DataQualitySettingSchema, {
+          enableLlmAnalysis: true,
+          agentRunnerEnabled: true,
+        }),
+      })
+    );
+    await flushPromises();
+
+    expect(wrapper.find("#qa-runner-enabled").attributes("data-state")).toBe(
+      "unchecked"
+    );
+  });
+
+  it("keeps the workspace switch unavailable after a failed setting read and recovers on retry", async () => {
+    mocks.getWorkspaceProfileSetting.mockRejectedValueOnce(new Error("boom"));
+    const wrapper = await mountPage();
+
+    expect(wrapper.find("#qa-runner-enabled").exists()).toBe(false);
+    expect(wrapper.text()).toContain(
+      i18n.global.t("qualityAgents.settingLoadFailed")
+    );
+    expect(mocks.updateDataQualitySetting).not.toHaveBeenCalled();
+
+    mocks.getWorkspaceProfileSetting.mockResolvedValueOnce(
+      create(WorkspaceProfileSettingSchema, {
+        dataQuality: create(DataQualitySettingSchema, {
+          agentRunnerEnabled: false,
+        }),
+      })
+    );
+    const retry = wrapper
+      .findAll("button")
+      .find((button) => button.text().trim() === i18n.global.t("common.retry"));
+    await retry?.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("#qa-runner-enabled").attributes("data-state")).toBe(
+      "checked"
+    );
+  });
+
+  it("defaults the owner to the current member and never offers system accounts", async () => {
+    const wrapper = await mountPage();
+    await openCreate(wrapper);
+
+    expect(chosen(wrapper, "qa-owner")).toBe("users/1");
+    expect(await optionValues(wrapper, "qa-owner")).toEqual(["users/1"]);
+    // The hint explains the constraint without exposing the system account.
+    expect(dialogText()).toContain(i18n.global.t("qualityAgents.ownerHint"));
+  });
+
+  it("asks before permanently disabling an agent", async () => {
+    const agent = create(QualityAgentSchema, {
+      name: "workspaces/ws/qualityAgents/a",
+      displayName: "Agent A",
+      owner: "users/1",
+      providerProfile: mainProfile,
+      providerModel: "fast",
+      capabilities: ["suggest"],
+      databases: ["instances/i/databases/d"],
+      state: QualityAgentState.PAUSED,
+    });
+    mocks.listQualityAgents.mockResolvedValue([agent]);
+    const wrapper = await mountPage();
+
+    const disable = wrapper
+      .findAll("button")
+      .find(
+        (button) =>
+          button.text().trim() === i18n.global.t("qualityAgents.disable")
+      );
+    await disable?.trigger("click");
+    await flushPromises();
+
+    expect(dialogText()).toContain(
+      i18n.global.t("qualityAgents.disableConfirmTitle")
+    );
+    expect(dialogText()).toContain(
+      i18n.global.t("qualityAgents.disableConfirm")
+    );
+    expect(dialogText()).toContain("Agent A");
+    expect(mocks.disableQualityAgent).not.toHaveBeenCalled();
+
+    dialogButton(i18n.global.t("common.cancel"))?.click();
+    await flushPromises();
+    expect(mocks.disableQualityAgent).not.toHaveBeenCalled();
+    expect(dialog()).toBeUndefined();
+
+    await disable?.trigger("click");
+    await flushPromises();
+    dialogButton(i18n.global.t("qualityAgents.disableConfirmAction"))?.click();
+    await flushPromises();
+
+    expect(mocks.disableQualityAgent).toHaveBeenCalledTimes(1);
+    expect(mocks.disableQualityAgent).toHaveBeenCalledWith(agent.name);
+  });
+
+  it("offers Start after creation only while creating, not while editing", async () => {
+    mocks.listQualityAgents.mockResolvedValue([
+      create(QualityAgentSchema, {
+        name: "workspaces/ws/qualityAgents/a",
+        displayName: "Agent A",
+        owner: "users/1",
+        providerProfile: mainProfile,
+        providerModel: "fast",
+        capabilities: ["suggest"],
+        databases: ["instances/i/databases/d"],
+        state: QualityAgentState.PAUSED,
+      }),
+    ]);
+    const wrapper = await mountPage();
+
+    await openEdit(wrapper);
+    expect(dialogText()).not.toContain(i18n.global.t("qualityAgents.startNow"));
+    dialogButton(i18n.global.t("common.cancel"))?.click();
+    await flushPromises();
+
+    await openCreate(wrapper);
+    expect(dialogText()).toContain(i18n.global.t("qualityAgents.startNow"));
+  });
+
+  it("shows a retryable error instead of the empty state when the list fails", async () => {
+    mocks.listQualityAgents.mockRejectedValueOnce(new Error("list failed"));
+    const wrapper = await mountPage();
+
+    expect(wrapper.text()).toContain(
+      i18n.global.t("qualityAgents.agentsLoadFailed")
+    );
+    expect(wrapper.text()).not.toContain(
+      i18n.global.t("qualityAgents.emptyTitle")
+    );
+
+    const retry = wrapper
+      .findAll("button")
+      .find((button) => button.text().trim() === i18n.global.t("common.retry"));
+    await retry?.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain(i18n.global.t("qualityAgents.emptyTitle"));
+  });
+
+  it("reports a database load failure instead of claiming no databases exist", async () => {
+    mocks.listDatabases.mockRejectedValueOnce(new Error("db failed"));
+    const wrapper = await mountPage();
+    await openCreate(wrapper);
+
+    expect(dialogText()).toContain(
+      i18n.global.t("qualityAgents.databasesLoadFailed")
+    );
+    expect(dialogText()).not.toContain(
+      i18n.global.t("qualityAgents.noDatabases")
+    );
+
+    mocks.listDatabases.mockResolvedValueOnce({
+      databases: [{ name: "instances/i/databases/d" }],
+      nextPageToken: "",
+    });
+    const retry = dialogButton(i18n.global.t("common.retry"));
+    retry?.click();
+    await flushPromises();
+
+    expect(dialogText()).toContain("d");
+    expect(dialogText()).not.toContain(
+      i18n.global.t("qualityAgents.databasesLoadFailed")
+    );
+  });
+
+  it("filters the database scope and counts selected databases", async () => {
+    mocks.listDatabases.mockResolvedValue({
+      databases: [
+        { name: "instances/i/databases/alpha" },
+        { name: "instances/i/databases/beta" },
+      ],
+      nextPageToken: "",
+    });
+    const wrapper = await mountPage();
+    await openCreate(wrapper);
+
+    setInput("#qa-database-search", "alp");
+    await nextTick();
+    expect(dialogText()).toContain("alpha");
+    expect(dialogText()).not.toContain("beta");
+
+    await clickDialogCheckbox("alpha");
+    expect(dialogText()).toContain(
+      i18n.global.t("qualityAgents.databasesSelected", { count: 1 })
+    );
   });
 });

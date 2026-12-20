@@ -7,6 +7,7 @@
       class="flex items-start gap-3"
     >
       <AdvancedSearchBar
+        ref="searchBar"
         class="min-w-0 flex-1"
         :filter-categories="filterCategories"
         :search-placeholder="t('connectedApps.searchPlaceholder')"
@@ -21,7 +22,21 @@
           :error="error"
         >
           <EmptyState
-            v-if="apps.length === 0"
+            v-if="apps.length === 0 && hasActiveFilters"
+            :icon="Link2"
+            :title="t('connectedApps.emptyFilteredTitle')"
+            :description="t('connectedApps.emptyFilteredDescription')"
+          >
+            <Button
+              variant="outline"
+              @click="clearFilters"
+            >
+              {{ t("common.filter.clear") }}
+            </Button>
+          </EmptyState>
+
+          <EmptyState
+            v-else-if="apps.length === 0"
             :icon="Link2"
             :title="t('connectedApps.emptyTitle')"
             :description="
@@ -83,6 +98,7 @@ import EmptyState from "@/components/common/EmptyState.vue";
 import PageState from "@/components/common/PageState.vue";
 import TablePager from "@/components/common/TablePager.vue";
 import ConnectedAppTable from "@/components/connected-app/ConnectedAppTable.vue";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useErrorHandler } from "@/composables/useErrorHandler";
 import { usePagedFetch } from "@/composables/usePagedFetch";
@@ -118,6 +134,21 @@ const searchText = ref("");
 const userFilter = ref("");
 const stateFilter = ref("");
 const clientFilter = ref("");
+const searchBar = ref<{ clear: () => void } | null>(null);
+
+// A filtered-empty list is not the same as an empty workspace: the copy must
+// point at the filters and offer a way out instead of claiming no client was
+// ever authorized.
+const hasActiveFilters = computed(
+  () =>
+    props.scope === "admin" &&
+    !!(
+      searchText.value.trim() ||
+      userFilter.value ||
+      stateFilter.value ||
+      clientFilter.value
+    )
+);
 
 const stateOptions = computed<FilterOption[]>(() => [
   { value: "ACTIVE", label: t("connectedApps.statusActive") },
@@ -197,6 +228,14 @@ function handleFiltersUpdate(filters: ActiveFilter[]) {
   userFilter.value = valueOf("user");
   stateFilter.value = valueOf("state");
   clientFilter.value = valueOf("client");
+}
+
+function clearFilters() {
+  searchBar.value?.clear();
+  searchText.value = "";
+  userFilter.value = "";
+  stateFilter.value = "";
+  clientFilter.value = "";
 }
 
 // The filter only narrows the rows the caller may already see; the server owns

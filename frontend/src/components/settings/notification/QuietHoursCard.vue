@@ -9,17 +9,25 @@
             {{ t("notificationSettings.quietHoursDescription") }}
           </CardDescription>
         </div>
-        <Button
-          size="sm"
-          :disabled="!canUpdate || quietHoursLoading || quietHoursSaving"
-          @click="saveQuietHours"
-        >
-          <Loader2
-            v-if="quietHoursSaving"
-            class="mr-1.5 h-4 w-4 animate-spin"
-          />
-          {{ t("common.save") }}
-        </Button>
+        <div class="flex flex-col items-start gap-1.5 sm:items-end">
+          <Button
+            size="sm"
+            :disabled="saveDisabled"
+            @click="saveQuietHours"
+          >
+            <Loader2
+              v-if="quietHoursSaving"
+              class="mr-1.5 h-4 w-4 animate-spin"
+            />
+            {{ t("common.save") }}
+          </Button>
+          <p
+            v-if="isDirty"
+            class="text-xs text-muted-foreground"
+          >
+            {{ t("notificationSettings.unsavedHint") }}
+          </p>
+        </div>
       </CardHeader>
       <CardContent class="pt-4">
         <p
@@ -48,16 +56,26 @@
               >
                 {{ t("notificationSettings.quietHoursOffHint") }}
               </p>
+              <p
+                v-else-if="needsWindow"
+                role="alert"
+                class="text-sm text-destructive"
+              >
+                {{ t("notificationSettings.quietHoursNeedWindow") }}
+              </p>
             </div>
 
             <div class="max-w-sm space-y-2.5">
-              <Label>{{ t("notificationSettings.quietHoursTimezone") }}</Label>
+              <Label for="quiet-hours-timezone">{{ t("notificationSettings.quietHoursTimezone") }}</Label>
               <Select
                 :model-value="quietHoursForm.timezone"
                 :disabled="quietHoursDisabled"
                 @update:model-value="onQuietHoursTimezoneChange"
               >
-                <SelectTrigger>
+                <SelectTrigger
+                  id="quiet-hours-timezone"
+                  :aria-label="t('notificationSettings.quietHoursTimezone')"
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -115,7 +133,7 @@
                       <label
                         v-for="day in dayOptions"
                         :key="day.value"
-                        class="flex items-center gap-1.5 text-xs"
+                        class="flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-xs hover:bg-accent/50"
                       >
                         <Checkbox
                           :checked="window.days.includes(day.value)"
@@ -132,6 +150,7 @@
                       type="time"
                       :label="t('notificationSettings.quietWindowStart')"
                       :disabled="quietHoursDisabled"
+                      :error="windowErrors[index]"
                     />
                   </div>
                   <div class="w-32">
@@ -146,7 +165,7 @@
                     variant="ghost"
                     size="sm"
                     class="text-destructive"
-                    :disabled="quietHoursDisabled"
+                    :disabled="!canUpdate"
                     @click="removeQuietWindow(index)"
                   >
                     {{ t("common.delete") }}
@@ -193,6 +212,7 @@
                       type="datetime-local"
                       :label="t('notificationSettings.maintenanceWindowStart')"
                       :disabled="quietHoursDisabled"
+                      :error="maintenanceWindowErrors[index]"
                     />
                   </div>
                   <div class="min-w-56 flex-1">
@@ -207,7 +227,7 @@
                     variant="ghost"
                     size="sm"
                     class="text-destructive"
-                    :disabled="quietHoursDisabled"
+                    :disabled="!canUpdate"
                     @click="removeMaintenanceWindow(index)"
                   >
                     {{ t("common.delete") }}
@@ -224,7 +244,7 @@
 <script setup lang="ts">
 import { create } from "@bufbuild/protobuf";
 import { Loader2, Plus } from "lucide-vue-next";
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { getQuietHoursSetting, updateQuietHoursSetting } from "@/api/setting";
 import PageState from "@/components/common/PageState.vue";
@@ -271,6 +291,10 @@ import {
 const props = defineProps<{
   canUpdate: boolean;
   canGetSettings: boolean;
+}>();
+
+const emit = defineEmits<{
+  "update:dirty": [value: boolean];
 }>();
 
 const { t } = useI18n();
@@ -330,8 +354,104 @@ const quietHoursForm = reactive<QuietHoursFormState>({
   maintenanceWindows: [],
 });
 
+function formSnapshot(): string {
+  return JSON.stringify({
+    enabled: quietHoursForm.enabled,
+    timezone: quietHoursForm.timezone,
+    windows: quietHoursForm.windows.map((window) => ({
+      days: [...window.days],
+      start: window.start,
+      end: window.end,
+    })),
+    maintenanceWindows: quietHoursForm.maintenanceWindows.map((window) => ({
+      start: window.start,
+      end: window.end,
+    })),
+  });
+}
+
+const savedSnapshot = ref(formSnapshot());
+const isDirty = computed(() => formSnapshot() !== savedSnapshot.value);
+
+watch(
+  isDirty,
+  (value) => {
+    emit("update:dirty", value);
+  },
+  { immediate: true }
+);
+
 const quietHoursDisabled = computed(
   () => !props.canUpdate || !quietHoursForm.enabled
+);
+
+function isBlankQuietWindow(window: QuietWindowForm): boolean {
+  return window.days.length === 0 && !window.start.trim() && !window.end.trim();
+}
+
+function isBlankMaintenanceWindow(window: MaintenanceWindowForm): boolean {
+  return !window.start.trim() && !window.end.trim();
+}
+
+/**
+ * A row the user added is never silently dropped: an empty or half-filled row
+ * is marked where it stands, so Save cannot skip something that looks filled.
+ */
+const windowErrors = computed<string[]>(() =>
+  quietHoursForm.windows.map((window) => {
+    if (isBlankQuietWindow(window)) {
+      return t("notificationSettings.quietWindowIncomplete");
+    }
+    const start = window.start.trim();
+    const end = window.end.trim();
+    if (
+      window.days.length === 0 ||
+      !HHMM_RE.test(start) ||
+      !HHMM_RE.test(end) ||
+      start === end
+    ) {
+      return t("notificationSettings.quietWindowInvalid");
+    }
+    return "";
+  })
+);
+
+const maintenanceWindowErrors = computed<string[]>(() =>
+  quietHoursForm.maintenanceWindows.map((window) => {
+    if (isBlankMaintenanceWindow(window)) {
+      return t("notificationSettings.maintenanceWindowIncomplete");
+    }
+    const start = fromLocalDateTimeInput(window.start.trim());
+    const end = fromLocalDateTimeInput(window.end.trim());
+    if (!start || !end || start.seconds >= end.seconds) {
+      return t("notificationSettings.maintenanceWindowInvalid");
+    }
+    return "";
+  })
+);
+
+const rowsValid = computed(
+  () =>
+    windowErrors.value.every((error) => error === "") &&
+    maintenanceWindowErrors.value.every((error) => error === "")
+);
+
+const needsWindow = computed(
+  () =>
+    quietHoursForm.enabled &&
+    quietHoursForm.windows.length === 0 &&
+    quietHoursForm.maintenanceWindows.length === 0
+);
+
+const quietHoursValid = computed(() => !needsWindow.value && rowsValid.value);
+
+const saveDisabled = computed(
+  () =>
+    !props.canUpdate ||
+    quietHoursLoading.value ||
+    quietHoursSaving.value ||
+    !isDirty.value ||
+    !quietHoursValid.value
 );
 
 const timezoneOptions = computed(() => {
@@ -374,6 +494,7 @@ async function loadQuietHours() {
         end: toLocalDateTimeInput(window.end),
       })
     );
+    savedSnapshot.value = formSnapshot();
   } catch (error) {
     notify.error(formatError(error));
   } finally {
@@ -420,8 +541,9 @@ function removeMaintenanceWindow(index: number) {
 }
 
 /**
- * The schedule to write, or null when the form is invalid (a toast says why).
- * A completely blank editor row is skipped instead of blocking the save.
+ * The schedule to write. The Save button is disabled while a row is invalid,
+ * so nothing is silently skipped or sent half-filled; the timezone guard covers
+ * the one value the select cannot produce.
  */
 function buildQuietHoursSetting(): QuietHoursSetting | null {
   const enabled = quietHoursForm.enabled;
@@ -430,41 +552,23 @@ function buildQuietHoursSetting(): QuietHoursSetting | null {
     notify.error(t("notificationSettings.quietHoursTimezoneRequired"));
     return null;
   }
-  const windows: QuietWindow[] = [];
-  for (const window of quietHoursForm.windows) {
-    const start = window.start.trim();
-    const end = window.end.trim();
-    if (window.days.length === 0 && !start && !end) {
-      continue;
-    }
-    if (
-      window.days.length === 0 ||
-      !HHMM_RE.test(start) ||
-      !HHMM_RE.test(end) ||
-      start === end
-    ) {
-      notify.error(t("notificationSettings.quietWindowInvalid"));
-      return null;
-    }
-    windows.push(create(QuietWindowSchema, { days: window.days, start, end }));
-  }
-  const maintenanceWindows: MaintenanceWindow[] = [];
-  for (const window of quietHoursForm.maintenanceWindows) {
-    const start = fromLocalDateTimeInput(window.start.trim());
-    const end = fromLocalDateTimeInput(window.end.trim());
-    if (!start && !end) {
-      continue;
-    }
-    if (!start || !end || start.seconds >= end.seconds) {
-      notify.error(t("notificationSettings.maintenanceWindowInvalid"));
-      return null;
-    }
-    maintenanceWindows.push(create(MaintenanceWindowSchema, { start, end }));
-  }
-  if (enabled && windows.length === 0 && maintenanceWindows.length === 0) {
-    notify.error(t("notificationSettings.quietHoursNeedWindow"));
+  if (!quietHoursValid.value) {
     return null;
   }
+  const windows: QuietWindow[] = quietHoursForm.windows.map((window) =>
+    create(QuietWindowSchema, {
+      days: window.days,
+      start: window.start.trim(),
+      end: window.end.trim(),
+    })
+  );
+  const maintenanceWindows: MaintenanceWindow[] =
+    quietHoursForm.maintenanceWindows.map((window) =>
+      create(MaintenanceWindowSchema, {
+        start: fromLocalDateTimeInput(window.start.trim())!,
+        end: fromLocalDateTimeInput(window.end.trim())!,
+      })
+    );
   return create(QuietHoursSettingSchema, {
     enabled,
     timezone,
@@ -474,7 +578,12 @@ function buildQuietHoursSetting(): QuietHoursSetting | null {
 }
 
 async function saveQuietHours() {
-  if (!props.canUpdate) {
+  if (
+    !props.canUpdate ||
+    quietHoursSaving.value ||
+    !isDirty.value ||
+    !quietHoursValid.value
+  ) {
     return;
   }
   const setting = buildQuietHoursSetting();

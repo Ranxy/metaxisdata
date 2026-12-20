@@ -1,6 +1,9 @@
 <template>
   <div class="space-y-4">
-    <PageHeader :title="t('userManagement.title')">
+    <PageHeader
+      :title="t('userManagement.title')"
+      :description="t('userManagement.description')"
+    >
       <template #actions>
         <Button
           v-if="canCreateUser"
@@ -18,6 +21,7 @@
         <FormField
           v-model="searchQuery"
           :placeholder="t('userManagement.searchPlaceholder')"
+          :aria-label="t('userManagement.searchPlaceholder')"
         >
           <template #suffix>
             <Search class="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -36,21 +40,53 @@
         <EmptyState
           v-if="activeUsers.length === 0"
           :icon="Users"
-          :title="t('userManagement.noUsers')"
-        />
+          :title="
+            isSearching
+              ? t('userManagement.noMatchingUsers')
+              : t('userManagement.noUsers')
+          "
+          :description="
+            isSearching
+              ? t('userManagement.noMatchingUsersDescription')
+              : t('userManagement.noUsersDescription')
+          "
+        >
+          <Button
+            v-if="isSearching"
+            variant="outline"
+            @click="clearSearch"
+          >
+            {{ t("userManagement.clearSearch") }}
+          </Button>
+          <Button
+            v-else-if="canCreateUser"
+            @click="openCreateModal"
+          >
+            <Plus class="mr-2 h-4 w-4" />
+            {{ t("userManagement.addUser") }}
+          </Button>
+        </EmptyState>
 
         <!-- Users List -->
         <Table v-else>
           <TableHeader>
             <TableRow>
               <TableHead>{{ t("userManagement.user") }}</TableHead>
-              <TableHead>{{ t("userManagement.email") }}</TableHead>
-              <TableHead>{{ t("userManagement.userType") }}</TableHead>
-              <TableHead>
+              <TableHead class="hidden md:table-cell">
+                {{ t("userManagement.email") }}
+              </TableHead>
+              <TableHead class="hidden md:table-cell">
+                {{ t("userManagement.userType") }}
+              </TableHead>
+              <TableHead class="hidden md:table-cell">
                 {{ t("userManagement.phone") }}
               </TableHead>
-              <TableHead>{{ t("userManagement.lastLogin") }}</TableHead>
-              <TableHead class="text-right">
+              <TableHead class="hidden md:table-cell">
+                {{ t("userManagement.lastLogin") }}
+              </TableHead>
+              <TableHead
+                :class="[stickyActionsHead, 'w-[108px] text-right']"
+              >
                 {{ t("userManagement.actions") }}
               </TableHead>
             </TableRow>
@@ -60,24 +96,42 @@
               v-for="user in activeUsers"
               :key="user.name"
             >
-              <TableCell>
+              <TableCell class="min-w-[170px] md:min-w-[190px]">
                 <div class="flex items-center">
                   <Avatar class="h-10 w-10">
                     <AvatarFallback class="bg-primary/10 text-primary text-sm">
                       {{ getInitials(user.title || user.email) }}
                     </AvatarFallback>
                   </Avatar>
-                  <div class="ml-4">
+                  <div class="ml-4 min-w-0">
                     <div class="font-medium">
                       {{ user.title || user.email }}
                     </div>
+                    <!-- Below `md` the email and type columns would only
+                         squeeze the actions off the screen, so they move under
+                         the name instead. -->
+                    <div class="truncate text-xs text-muted-foreground md:hidden">
+                      {{ user.email }}
+                    </div>
+                    <Badge
+                      class="mt-1 md:hidden"
+                      :variant="
+                        user.userType === UserType.SERVICE_ACCOUNT
+                          ? 'default'
+                          : 'secondary'
+                      "
+                    >
+                      {{ getUserTypeLabel(user.userType) }}
+                    </Badge>
                   </div>
                 </div>
               </TableCell>
-              <TableCell class="text-muted-foreground">
+              <TableCell
+                class="hidden min-w-[190px] text-muted-foreground md:table-cell md:min-w-[205px]"
+              >
                 {{ user.email }}
               </TableCell>
-              <TableCell>
+              <TableCell class="hidden whitespace-nowrap md:table-cell">
                 <!-- The emphasis goes on the notable case, as it does on the
                      roles table: a service account is worth spotting, an
                      ordinary member is the default row. -->
@@ -85,45 +139,80 @@
                   {{ getUserTypeLabel(user.userType) }}
                 </Badge>
               </TableCell>
-              <TableCell class="text-muted-foreground">
+              <TableCell class="hidden whitespace-nowrap text-muted-foreground md:table-cell">
                 {{ user.phone || "-" }}
               </TableCell>
-              <TableCell class="text-muted-foreground">
+              <TableCell
+                class="hidden whitespace-nowrap text-muted-foreground md:table-cell"
+                :title="formatLastLoginExact(user.profile?.lastLoginTime)"
+              >
                 {{ formatLastLogin(user.profile?.lastLoginTime) }}
               </TableCell>
-              <TableCell class="text-right">
+              <TableCell :class="[stickyActionsCell, 'text-right']">
                 <div class="flex items-center justify-end gap-1">
                   <Button
                     v-if="canEditUser(user)"
                     variant="ghost"
                     size="icon"
                     :title="t('common.edit')"
+                    :aria-label="
+                      t('userManagement.editUserAria', { email: user.email })
+                    "
                     @click="openEditModal(user)"
                   >
-                    <Pencil class="h-4 w-4 text-muted-foreground" />
+                    <Pencil
+                      class="h-4 w-4 text-muted-foreground"
+                      aria-hidden="true"
+                    />
                   </Button>
                   <span
                     v-else
-                    class="p-2 text-muted-foreground/30 cursor-not-allowed"
+                    class="inline-flex h-9 w-9 items-center justify-center"
                     :title="t('userManagement.cannotEditNonUser')"
                   >
-                    <Pencil class="h-4 w-4" />
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      disabled
+                      :aria-label="t('userManagement.cannotEditNonUser')"
+                    >
+                      <Pencil
+                        class="h-4 w-4 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                    </Button>
                   </span>
                   <Button
                     v-if="canDeleteUser(user)"
                     variant="ghost"
                     size="icon"
                     :title="t('common.delete')"
+                    :aria-label="
+                      t('userManagement.deleteUserAria', { email: user.email })
+                    "
                     @click="confirmDelete(user)"
                   >
-                    <Trash2 class="h-4 w-4 text-muted-foreground hover:text-destructive" />
+                    <Trash2
+                      class="h-4 w-4 text-muted-foreground hover:text-destructive"
+                      aria-hidden="true"
+                    />
                   </Button>
                   <span
                     v-else
-                    class="p-2 text-muted-foreground/30 cursor-not-allowed"
+                    class="inline-flex h-9 w-9 items-center justify-center"
                     :title="getCannotDeleteReason(user)"
                   >
-                    <Trash2 class="h-4 w-4" />
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      disabled
+                      :aria-label="getCannotDeleteReason(user)"
+                    >
+                      <Trash2
+                        class="h-4 w-4 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                    </Button>
                   </span>
                 </div>
               </TableCell>
@@ -163,6 +252,7 @@
               v-if="deletedUsers.length === 0"
               :icon="RotateCcw"
               :title="t('userManagement.noDeletedUsers')"
+              :description="t('userManagement.noDeletedUsersDescription')"
             />
 
             <!-- Deleted Users List -->
@@ -171,8 +261,10 @@
                 <TableRow>
                   <TableHead>{{ t("userManagement.user") }}</TableHead>
                   <TableHead>{{ t("userManagement.email") }}</TableHead>
-                  <TableHead>{{ t("userManagement.userType") }}</TableHead>
-                  <TableHead class="text-right">
+                  <TableHead class="hidden md:table-cell">
+                    {{ t("userManagement.userType") }}
+                  </TableHead>
+                  <TableHead :class="[stickyActionsHead, 'text-right']">
                     {{ t("userManagement.actions") }}
                   </TableHead>
                 </TableRow>
@@ -181,7 +273,7 @@
                 <TableRow
                   v-for="user in deletedUsers"
                   :key="user.name"
-                  class="opacity-60"
+                  class="[&>td:not(:last-child)]:opacity-60"
                 >
                   <TableCell>
                     <div class="flex items-center">
@@ -197,19 +289,24 @@
                       </div>
                     </div>
                   </TableCell>
-                  <TableCell class="text-muted-foreground">
+                  <TableCell class="break-all text-muted-foreground">
                     {{ user.email }}
                   </TableCell>
-                  <TableCell>
+                  <TableCell class="hidden md:table-cell">
                     <Badge variant="secondary">
                       {{ getUserTypeLabel(user.userType) }}
                     </Badge>
                   </TableCell>
-                  <TableCell class="text-right">
+                  <TableCell :class="[stickyActionsCell, 'text-right']">
                     <Button
                       variant="secondary"
                       size="sm"
                       :disabled="restoringUser === user.name"
+                      :aria-label="
+                        t('userManagement.restoreUserAria', {
+                          email: user.email,
+                        })
+                      "
                       @click="restoreUser(user)"
                     >
                       <RotateCcw class="h-4 w-4 mr-1" />
@@ -277,7 +374,7 @@
             :disabled="isCreating"
             @click="handleCreateUser"
           >
-            {{ t("common.confirm") }}
+            {{ t("userManagement.createUser") }}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -417,7 +514,7 @@ import { useErrorHandler } from "@/composables/useErrorHandler";
 import { useAuthStore } from "@/store/modules/auth";
 import { State } from "@/types/proto-es/v1/common_pb";
 import { type User, UserType } from "@/types/proto-es/v1/user_service_pb";
-import { formatDateTime } from "@/utils/datetime";
+import { formatDate, formatDateTime } from "@/utils/datetime";
 
 const { t, locale } = useI18n();
 const authStore = useAuthStore();
@@ -498,9 +595,19 @@ const activeUsers = computed(() => {
   );
 });
 
+const isSearching = computed(() => searchQuery.value.trim().length > 0);
+
 const deletedUsers = computed(() =>
   allUsers.value.filter((u) => u.state === State.DELETED)
 );
+
+// Below `md` the action column pins to the right edge so Edit/Delete/Restore
+// stay reachable while the table scrolls sideways. The header keeps its tint
+// and both cells cast a soft left shadow so the pinned column reads as chrome.
+const stickyActionsHead =
+  "sticky right-0 z-10 bg-muted/40 shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.12)] md:static md:shadow-none";
+const stickyActionsCell =
+  "sticky right-0 z-[1] bg-card shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.12)] md:static md:shadow-none";
 
 // Changing your own password requires proving you know the current one.
 const isEditingSelf = computed(
@@ -559,7 +666,15 @@ function getUserTypeLabel(userType: UserType): string {
 }
 
 function formatLastLogin(timestamp: Timestamp | undefined): string {
+  return formatDate(timestamp, locale.value);
+}
+
+function formatLastLoginExact(timestamp: Timestamp | undefined): string {
   return formatDateTime(timestamp, locale.value, { seconds: true });
+}
+
+function clearSearch() {
+  searchQuery.value = "";
 }
 
 async function fetchUsers() {
@@ -705,7 +820,7 @@ async function handleCreateUser() {
       createForm.value.title
     );
     showCreateModal.value = false;
-    showSuccess(t("userManagement.createSuccess"));
+    showSuccess("userManagement.createSuccess");
     await fetchUsers();
   } catch (e) {
     handleError(e, "userManagement.createError");
@@ -744,7 +859,7 @@ async function handleUpdateUser() {
       editForm.value.currentPassword || undefined
     );
     showEditModal.value = false;
-    showSuccess(t("userManagement.updateSuccess"));
+    showSuccess("userManagement.updateSuccess");
     await fetchUsers();
   } catch (e) {
     handleError(e, "userManagement.updateError");
@@ -761,7 +876,7 @@ async function handleDeleteUser() {
     await deleteUser(userToDelete.value.name);
     showDeleteModal.value = false;
     userToDelete.value = null;
-    showSuccess(t("userManagement.deleteSuccess"));
+    showSuccess("userManagement.deleteSuccess");
     await fetchUsers();
   } catch (e) {
     handleError(e, "userManagement.deleteError");
@@ -774,7 +889,7 @@ async function restoreUser(user: User) {
   restoringUser.value = user.name;
   try {
     await undeleteUser(user.name);
-    showSuccess(t("userManagement.restoreSuccess"));
+    showSuccess("userManagement.restoreSuccess");
     await fetchUsers();
   } catch (e) {
     handleError(e, "userManagement.restoreError");

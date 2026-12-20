@@ -3,6 +3,7 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
 import { Select } from "@/components/ui/select";
 import { i18n } from "@/locales";
 import { useAuthStore } from "@/store/modules/auth";
@@ -177,8 +178,14 @@ function mountPage(permissions = PERMISSIONS) {
   const pinia = createPinia();
   setActivePinia(pinia);
   useAuthStore().user = create(UserSchema, { permissions });
+  // The unsaved-changes guard registers a router guard, so the page needs a
+  // router even though these cases never navigate.
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: "/", component: { template: "<div />" } }],
+  });
   current = mount(NotificationSettingsPage, {
-    global: { plugins: [i18n, pinia] },
+    global: { plugins: [i18n, pinia, router] },
     attachTo: document.body,
   });
   return current;
@@ -426,6 +433,30 @@ describe("NotificationSettingsPage", () => {
     expect(document.body.textContent).not.toContain("HMAC-SHA256");
   });
 
+  it("toggles the signing and enabled checkboxes from their labels", async () => {
+    mountPage();
+    await flushPromises();
+    buttonsByText("New channel")[0]?.click();
+    await flushPromises();
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+
+    const signLabel = Array.from(dialog.querySelectorAll("label")).find(
+      (element) => element.textContent?.includes("Sign the request body")
+    ) as HTMLElement | undefined;
+    signLabel?.click();
+    await flushPromises();
+    expect(dialog.textContent).toContain("Signing secret");
+
+    const enabledLabel = Array.from(dialog.querySelectorAll("label")).find(
+      (element) => element.textContent?.trim() === "Enabled"
+    ) as HTMLElement | undefined;
+    const enabled = checkboxByText("Enabled", dialog);
+    expect(enabled?.getAttribute("data-state")).toBe("checked");
+    enabledLabel?.click();
+    await flushPromises();
+    expect(enabled?.getAttribute("data-state")).toBe("unchecked");
+  });
+
   it("loads and saves the SMTP setting, sending a typed password only", async () => {
     mountPage();
     await flushPromises();
@@ -439,8 +470,12 @@ describe("NotificationSettingsPage", () => {
     expect(document.body.textContent).toContain(
       "Leave empty to keep the stored password"
     );
+    // Nothing has changed yet, so there is nothing to save.
+    expect(buttonsByText("Save")[0]?.disabled).toBe(true);
 
     await setInput(inputByLabel("Password"), "hunter2");
+    await flushPromises();
+    expect(buttonsByText("Save")[0]?.disabled).toBe(false);
     buttonsByText("Save")[0]?.click();
     await flushPromises();
 
@@ -459,12 +494,19 @@ describe("NotificationSettingsPage", () => {
     // The reload happens after the save, and the write-only field is cleared.
     expect(settingMocks.getEmailSetting).toHaveBeenCalledTimes(2);
     expect(inputByLabel("Password")?.value).toBe("");
+    expect(buttonsByText("Save")[0]?.disabled).toBe(true);
 
     // An empty password is sent as empty: the server keeps the stored one.
+    await setInput(inputByLabel("From name"), "Metaxisdata Ops");
+    await flushPromises();
     buttonsByText("Save")[0]?.click();
     await flushPromises();
+    expect(settingMocks.updateEmailSetting).toHaveBeenCalledTimes(2);
     expect(settingMocks.updateEmailSetting.mock.calls[1][0].smtp.password).toBe(
       ""
+    );
+    expect(settingMocks.updateEmailSetting.mock.calls[1][0].fromName).toBe(
+      "Metaxisdata Ops"
     );
   });
 
@@ -477,6 +519,44 @@ describe("NotificationSettingsPage", () => {
 
     expect(settingMocks.sendTestEmail).toHaveBeenCalledTimes(1);
     expect(notifyMocks.success).toHaveBeenCalledWith("Test email sent");
+  });
+
+  it("disables the test email until SMTP is configured and saved", async () => {
+    settingMocks.getEmailSetting.mockResolvedValue(
+      create(EmailSettingSchema, {
+        from: "",
+        fromName: "",
+        smtp: create(SMTPConfigSchema, {}),
+      })
+    );
+    mountPage();
+    await flushPromises();
+
+    const sendTest = buttonsByText("Send test email")[0];
+    expect(sendTest?.disabled).toBe(true);
+    expect(sendTest?.title).toContain(
+      "Configure and save SMTP before sending a test email."
+    );
+    expect(document.body.textContent).toContain(
+      "Configure and save SMTP before sending a test email."
+    );
+  });
+
+  it("disables the test email while the SMTP form has unsaved edits", async () => {
+    mountPage();
+    await flushPromises();
+
+    await setInput(inputByLabel("From address"), "ops@example.com");
+    await flushPromises();
+
+    const sendTest = buttonsByText("Send test email")[0];
+    expect(sendTest?.disabled).toBe(true);
+    expect(sendTest?.title).toContain(
+      "Save the SMTP setting before sending a test email."
+    );
+    sendTest?.click();
+    await flushPromises();
+    expect(settingMocks.sendTestEmail).not.toHaveBeenCalled();
   });
 
   it("keeps the settings cards read-only without settings.get", async () => {
@@ -506,6 +586,29 @@ describe("NotificationSettingsPage", () => {
     await flushPromises();
     expect(mocks.retryNotificationDelivery).toHaveBeenCalledWith(
       "workspaces/ws-1/notificationDeliveries/9"
+    );
+  });
+
+  it("explains an empty deliveries list for the selected state", async () => {
+    mocks.listNotificationDeliveriesPage.mockResolvedValue({
+      items: [],
+      nextPageToken: "",
+    });
+    const wrapper = mountPage();
+    await flushPromises();
+
+    const filterSelect = wrapper
+      .findAllComponents(Select)
+      .find((candidate) => candidate.props("modelValue") === "all");
+    await filterSelect?.vm.$emit("update:modelValue", "dead");
+    await flushPromises();
+
+    expect(document.body.textContent).toContain("No deliveries in this state");
+    expect(document.body.textContent).toContain(
+      "Choose All states to see every outbound attempt."
+    );
+    expect(mocks.listNotificationDeliveriesPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ state: NotificationDeliveryState.DEAD })
     );
   });
 
@@ -570,6 +673,43 @@ describe("NotificationSettingsPage", () => {
     expect(saved.windows).toHaveLength(1);
   });
 
+  it("marks invalid or empty quiet-hours rows inline instead of skipping them", async () => {
+    settingMocks.getQuietHoursSetting.mockResolvedValue(
+      create(QuietHoursSettingSchema, { enabled: false, timezone: "UTC" })
+    );
+    mountPage();
+    await flushPromises();
+    const quietCard = cardByHeading("Quiet hours") as HTMLElement;
+    const save = () => buttonsByText("Save", quietCard)[0];
+
+    expect(save()?.disabled).toBe(true);
+    await clickCheckbox(checkboxByText("Enable quiet hours", quietCard));
+    expect(quietCard.textContent).toContain(
+      "Turn on at least one recurring or maintenance window before enabling quiet hours."
+    );
+    expect(save()?.disabled).toBe(true);
+
+    // An added row is validated where it stands, not silently ignored.
+    buttonsByText("Add window", quietCard)[0]?.click();
+    await flushPromises();
+    expect(quietCard.textContent).toContain(
+      "Choose at least one day and both times, or remove this window."
+    );
+    expect(save()?.disabled).toBe(true);
+
+    await clickCheckbox(checkboxByText("Mon", quietCard));
+    const times = Array.from(
+      quietCard.querySelectorAll('input[type="time"]')
+    ) as HTMLInputElement[];
+    await setInput(times[0], "18:00");
+    await setInput(times[1], "09:00");
+    await flushPromises();
+    expect(quietCard.textContent).not.toContain(
+      "Choose at least one day and both times, or remove this window."
+    );
+    expect(save()?.disabled).toBe(false);
+  });
+
   it("lists routing rules with their match and target channels", async () => {
     mountPage();
     await flushPromises();
@@ -582,6 +722,48 @@ describe("NotificationSettingsPage", () => {
     expect(routesCard?.textContent).toContain("Warning");
     expect(routesCard?.textContent).toContain("Any audience");
     expect(routesCard?.textContent).toContain("on-call");
+  });
+
+  it("shows loading and a retryable error for the route pickers", async () => {
+    let fail = true;
+    userMocks.listAllUsers.mockImplementation(() =>
+      fail ? Promise.reject(new Error("boom")) : Promise.resolve([user()])
+    );
+    mountPage();
+    await flushPromises();
+    buttonsByText("New rule")[0]?.click();
+    await flushPromises();
+
+    // A failed load is an error, not "no users to choose from".
+    expect(document.body.textContent).toContain(
+      "Could not load the owner and group choices."
+    );
+    expect(document.body.textContent).not.toContain("No users to choose from.");
+
+    fail = false;
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    buttonsByText("Retry", dialog)[0]?.click();
+    await flushPromises();
+    await flushPromises();
+    expect(document.body.textContent).toContain("alice@example.com");
+    expect(document.body.textContent).not.toContain(
+      "Could not load the owner and group choices."
+    );
+  });
+
+  it("shows a loading message instead of empty pickers while route choices load", async () => {
+    userMocks.listAllUsers.mockReturnValue(new Promise(() => {}));
+    groupMocks.listGroups.mockReturnValue(new Promise(() => {}));
+    mountPage();
+    await flushPromises();
+    buttonsByText("New rule")[0]?.click();
+    await flushPromises();
+
+    expect(document.body.textContent).toContain("Loading users and groups...");
+    expect(document.body.textContent).not.toContain("No users to choose from.");
+    expect(document.body.textContent).not.toContain(
+      "No groups to choose from."
+    );
   });
 
   it("creates a routing rule with owners, groups and channels", async () => {

@@ -102,6 +102,9 @@ const routes: RouteRecordRaw[] = [
           requiresAuth: true,
           layout: "default",
           permission: "metaxisdata.settings.get",
+          // Six columns plus a row of actions do not fit the reading column;
+          // the actions were clipped at desktop width.
+          settingsContentWidth: "full",
         },
       },
       {
@@ -129,7 +132,13 @@ const routes: RouteRecordRaw[] = [
         path: "users",
         name: "UserManagement",
         component: () => import("@/pages/settings/UserManagementPage.vue"),
-        meta: { requiresAuth: true, layout: "default" },
+        // Six columns of names, emails and logins need the wide table layout;
+        // in the 860px reading column the email and last-login cells wrapped.
+        meta: {
+          requiresAuth: true,
+          layout: "default",
+          settingsContentWidth: "full",
+        },
       },
       {
         path: "roles",

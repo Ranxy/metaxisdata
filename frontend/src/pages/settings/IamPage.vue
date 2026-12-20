@@ -5,10 +5,17 @@
       :description="t('iam.policy.pageDescription')"
     >
       <template #actions>
+        <span
+          v-if="dirty && canSet"
+          class="self-center text-xs font-medium text-muted-foreground"
+          role="status"
+        >
+          {{ t("iam.policy.unsavedIndicator") }}
+        </span>
         <Button
           variant="outline"
           :disabled="isLoading || isSaving"
-          @click="reloadAll"
+          @click="requestLeave(reloadAll)"
         >
           {{ t("iam.policy.reload") }}
         </Button>
@@ -39,9 +46,9 @@
               <TableHead>{{ t("iam.policy.members") }}</TableHead>
               <TableHead
                 v-if="canSet"
-                class="text-right"
+                :class="[stickyActionsHead, 'w-[88px] text-right']"
               >
-                {{ t("common.edit") }}
+                {{ t("common.actions") }}
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -76,11 +83,19 @@
                         )
                       "
                       type="button"
-                      class="text-muted-foreground hover:text-destructive"
+                      class="-my-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       :title="t('iam.policy.removeMember')"
+                      :aria-label="
+                        t('iam.policy.removeMemberNamed', {
+                          member: memberLabel(member),
+                        })
+                      "
                       @click="removeMember(index, member)"
                     >
-                      ×
+                      <X
+                        class="h-3.5 w-3.5"
+                        aria-hidden="true"
+                      />
                     </button>
                   </Badge>
                   <span
@@ -93,7 +108,7 @@
               </TableCell>
               <TableCell
                 v-if="canSet"
-                class="text-right space-x-2"
+                :class="[stickyActionsCell, 'w-[88px] space-x-2 text-right']"
               >
                 <!-- The allUsers binding is server-managed: it must survive
                      every save, so it is shown read-only. -->
@@ -109,17 +124,25 @@
                     variant="ghost"
                     size="sm"
                     :aria-label="t('iam.policy.addMember')"
+                    :title="t('iam.policy.addMember')"
                     @click="openAddMember(index)"
                   >
-                    <Plus class="h-4 w-4" />
+                    <Plus
+                      class="h-4 w-4"
+                      aria-hidden="true"
+                    />
                   </Button>
                   <Button
                     variant="ghost"
                     size="sm"
-                    :aria-label="t('iam.policy.removeMember')"
+                    :aria-label="t('iam.policy.removeBinding')"
+                    :title="t('iam.policy.removeBinding')"
                     @click="removeBinding(index)"
                   >
-                    <Trash2 class="h-4 w-4 text-destructive" />
+                    <Trash2
+                      class="h-4 w-4 text-destructive"
+                      aria-hidden="true"
+                    />
                   </Button>
                 </template>
               </TableCell>
@@ -142,8 +165,10 @@
     </Card>
 
     <Card>
-      <div class="flex items-center justify-between gap-3 border-b p-4">
-        <div>
+      <div
+        class="flex flex-col items-stretch gap-3 border-b p-4 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div class="min-w-0">
           <h3 class="font-medium">
             {{ t("iam.grants.title") }}
           </h3>
@@ -154,6 +179,7 @@
         <Button
           v-if="canSet"
           variant="outline"
+          class="w-full shrink-0 sm:w-auto"
           @click="openAddGrant"
         >
           <Plus class="h-4 w-4 mr-2" />
@@ -235,9 +261,13 @@
                   variant="ghost"
                   size="sm"
                   :aria-label="t('iam.grants.delete')"
+                  :title="t('iam.grants.delete')"
                   @click="deleteTarget = grant"
                 >
-                  <Trash2 class="h-4 w-4 text-destructive" />
+                  <Trash2
+                    class="h-4 w-4 text-destructive"
+                    aria-hidden="true"
+                  />
                 </Button>
               </TableCell>
             </TableRow>
@@ -250,6 +280,9 @@
       <DialogContent class="max-w-lg">
         <DialogHeader>
           <DialogTitle>{{ t("iam.policy.addMember") }}</DialogTitle>
+          <DialogDescription>
+            {{ t("iam.policy.addMemberDescription") }}
+          </DialogDescription>
         </DialogHeader>
 
         <div class="space-y-4">
@@ -275,13 +308,16 @@
             class="grid gap-1"
           >
             <Label>{{ t("iam.policy.user") }}</Label>
-            <Select v-model="selectedUser">
+            <Select
+              v-model="selectedUser"
+              :disabled="memberCandidates.length === 0"
+            >
               <SelectTrigger>
                 <SelectValue :placeholder="t('iam.policy.selectUser')" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem
-                  v-for="user in assignableUsers"
+                  v-for="user in memberCandidates"
                   :key="user.name"
                   :value="user.name"
                 >
@@ -289,6 +325,16 @@
                 </SelectItem>
               </SelectContent>
             </Select>
+            <p
+              v-if="memberCandidates.length === 0"
+              class="text-xs text-muted-foreground"
+            >
+              {{
+                assignableUsers.length === 0
+                  ? t("iam.groups.noUsers")
+                  : t("iam.policy.allUsersAssigned")
+              }}
+            </p>
           </div>
 
           <div
@@ -296,13 +342,16 @@
             class="grid gap-1"
           >
             <Label>{{ t("iam.policy.group") }}</Label>
-            <Select v-model="selectedGroup">
+            <Select
+              v-model="selectedGroup"
+              :disabled="groupCandidates.length === 0"
+            >
               <SelectTrigger>
                 <SelectValue :placeholder="t('iam.policy.selectGroup')" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem
-                  v-for="group in groups"
+                  v-for="group in groupCandidates"
                   :key="group.name"
                   :value="group.name"
                 >
@@ -310,7 +359,25 @@
                 </SelectItem>
               </SelectContent>
             </Select>
+            <p
+              v-if="groupCandidates.length === 0"
+              class="text-xs text-muted-foreground"
+            >
+              {{
+                groups.length === 0
+                  ? t("iam.policy.noGroupsAvailable")
+                  : t("iam.policy.allGroupsAssigned")
+              }}
+            </p>
           </div>
+
+          <p
+            v-if="addMemberError"
+            class="text-sm text-destructive"
+            role="alert"
+          >
+            {{ addMemberError }}
+          </p>
         </div>
         <DialogFooter>
           <Button
@@ -323,7 +390,7 @@
             :disabled="!selectedMember"
             @click="handleAddMember"
           >
-            {{ t("common.create") }}
+            {{ t("iam.policy.addMember") }}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -333,17 +400,23 @@
       <DialogContent class="max-w-lg">
         <DialogHeader>
           <DialogTitle>{{ t("iam.policy.addBinding") }}</DialogTitle>
+          <DialogDescription>
+            {{ t("iam.policy.addBindingDescription") }}
+          </DialogDescription>
         </DialogHeader>
 
         <div class="grid gap-1">
           <Label>{{ t("iam.policy.role") }}</Label>
-          <Select v-model="selectedRole">
+          <Select
+            v-model="selectedRole"
+            :disabled="bindingRoleCandidates.length === 0"
+          >
             <SelectTrigger>
               <SelectValue :placeholder="t('iam.policy.selectRole')" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem
-                v-for="role in grantableRoles"
+                v-for="role in bindingRoleCandidates"
                 :key="role.name"
                 :value="role.name"
               >
@@ -351,6 +424,19 @@
               </SelectItem>
             </SelectContent>
           </Select>
+          <p
+            v-if="bindingRoleCandidates.length === 0"
+            class="text-xs text-muted-foreground"
+          >
+            {{ t("iam.policy.allRolesBound") }}
+          </p>
+          <p
+            v-if="addBindingError"
+            class="text-sm text-destructive"
+            role="alert"
+          >
+            {{ addBindingError }}
+          </p>
         </div>
         <DialogFooter>
           <Button
@@ -363,7 +449,7 @@
             :disabled="!selectedRole"
             @click="handleAddBinding"
           >
-            {{ t("common.create") }}
+            {{ t("iam.policy.addBinding") }}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -372,6 +458,9 @@
       <DialogContent class="max-w-lg">
         <DialogHeader>
           <DialogTitle>{{ t("iam.grants.add") }}</DialogTitle>
+          <DialogDescription>
+            {{ t("iam.grants.addDescription") }}
+          </DialogDescription>
         </DialogHeader>
 
         <div class="space-y-4">
@@ -549,52 +638,44 @@
             "
             @click="handleCreateGrant"
           >
-            {{ t("common.create") }}
+            {{ t("iam.grants.add") }}
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
 
-    <Dialog
-      :open="deleteTarget !== null"
-      @update:open="closeDeleteDialog"
-    >
-      <DialogContent class="max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{{ t("iam.grants.deleteTitle") }}</DialogTitle>
-        </DialogHeader>
-        <p class="text-sm text-muted-foreground">
-          {{
-            t("iam.grants.deleteConfirm", {
-              resource: deleteTarget ? grantResourceLabel(deleteTarget.resource) : "",
-            })
-          }}
-        </p>
-        <DialogFooter>
-          <Button
-            variant="outline"
-            @click="deleteTarget = null"
-          >
-            {{ t("common.cancel") }}
-          </Button>
-          <Button
-            variant="destructive"
-            :disabled="grantSaving"
-            @click="handleDeleteGrant"
-          >
-            {{ t("common.delete") }}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDeleteDialog
+      :model-value="deleteTarget !== null"
+      :title="t('iam.grants.deleteTitle')"
+      :message="
+        t('iam.grants.deleteConfirm', {
+          resource: deleteTarget
+            ? grantResourceLabel(deleteTarget.resource)
+            : '',
+        })
+      "
+      :loading="grantSaving"
+      @update:model-value="closeDeleteDialog"
+      @confirm="handleDeleteGrant"
+    />
+
+    <UnsavedChangesDialog
+      :open="leaveOpen"
+      :title="t('common.unsaved.title')"
+      :message="t('common.unsaved.message')"
+      :stay-label="t('common.unsaved.stay')"
+      :leave-label="t('common.unsaved.leave')"
+      @stay="stay"
+      @leave="leave"
+    />
 
   </div>
 </template>
 
 <script setup lang="ts">
 import { create } from "@bufbuild/protobuf";
-import { KeyRound, Plus, Trash2 } from "lucide-vue-next";
-import { computed, onMounted, ref } from "vue";
+import { KeyRound, Plus, Trash2, X } from "lucide-vue-next";
+import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { listDatabases } from "@/api/database";
 import { listGroups } from "@/api/group";
@@ -608,8 +689,10 @@ import {
 import { listAllInstances } from "@/api/instance";
 import { listRoles } from "@/api/role";
 import { batchGetUsers, listAllUsers } from "@/api/user";
+import ConfirmDeleteDialog from "@/components/common/ConfirmDeleteDialog.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import PageState from "@/components/common/PageState.vue";
+import UnsavedChangesDialog from "@/components/common/UnsavedChangesDialog.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -617,6 +700,7 @@ import { Card } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -639,6 +723,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useErrorHandler } from "@/composables/useErrorHandler";
+import { useUnsavedChangesGuard } from "@/composables/useUnsavedChangesGuard";
 import { useAuthStore } from "@/store/modules/auth";
 import { State } from "@/types/proto-es/v1/common_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
@@ -669,6 +754,13 @@ const canSet = computed(() =>
   authStore.hasPermission("metaxisdata.iam.setPolicy")
 );
 
+// Below `md` the policy table scrolls horizontally; the add/remove controls
+// stay reachable at the trailing edge instead of sitting 105px off-screen.
+const stickyActionsHead =
+  "sticky right-0 z-10 bg-muted/40 shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.12)] md:static md:shadow-none";
+const stickyActionsCell =
+  "sticky right-0 z-[1] bg-card shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.12)] md:static md:shadow-none";
+
 const bindings = ref<BindingForm[]>([]);
 const etag = ref("");
 const roles = ref<Role[]>([]);
@@ -685,6 +777,12 @@ const isLoading = ref(false);
 const isSaving = ref(false);
 const error = ref<string | null>(null);
 const dirty = ref(false);
+const {
+  open: leaveOpen,
+  request: requestLeave,
+  stay,
+  leave,
+} = useUnsavedChangesGuard(() => dirty.value);
 
 const showAddMember = ref(false);
 const showAddBinding = ref(false);
@@ -693,6 +791,8 @@ const memberType = ref<MemberType>("user");
 const selectedUser = ref("");
 const selectedGroup = ref("");
 const selectedRole = ref("");
+const addMemberError = ref("");
+const addBindingError = ref("");
 
 const grants = ref<IamGrant[]>([]);
 const grantsLoading = ref(false);
@@ -746,6 +846,22 @@ const roleTitles = computed(() => {
 const grantableRoles = computed(() =>
   roles.value.filter((role) => role.name !== "roles/workspaceMember")
 );
+
+// The pickers only offer principals the target binding does not already hold:
+// choosing an existing member or bound role used to close the dialog while
+// leaving the policy unchanged, which read as a button that did nothing.
+const memberCandidates = computed(() => {
+  const existing = new Set(bindings.value[targetBinding.value]?.members ?? []);
+  return assignableUsers.value.filter((user) => !existing.has(user.name));
+});
+const groupCandidates = computed(() => {
+  const existing = new Set(bindings.value[targetBinding.value]?.members ?? []);
+  return groups.value.filter((group) => !existing.has(group.name));
+});
+const bindingRoleCandidates = computed(() => {
+  const bound = new Set(bindings.value.map((binding) => binding.role));
+  return grantableRoles.value.filter((role) => !bound.has(role.name));
+});
 
 // Workspace-wide roles are not meaningful at a resource scope; a scoped grant
 // binds qualityOwner or a custom role.
@@ -827,6 +943,7 @@ function openAddMember(index: number) {
   memberType.value = "user";
   selectedUser.value = "";
   selectedGroup.value = "";
+  addMemberError.value = "";
   showAddMember.value = true;
 }
 
@@ -836,10 +953,17 @@ function handleAddMember() {
     return;
   }
   const binding = bindings.value[targetBinding.value];
-  if (binding && !binding.members.includes(member)) {
-    binding.members = [...binding.members, member];
-    dirty.value = true;
+  if (!binding) {
+    showAddMember.value = false;
+    return;
   }
+  if (binding.members.includes(member)) {
+    addMemberError.value = t("iam.policy.alreadyMember");
+    return;
+  }
+  binding.members = [...binding.members, member];
+  dirty.value = true;
+  addMemberError.value = "";
   showAddMember.value = false;
 }
 
@@ -859,6 +983,7 @@ function removeBinding(index: number) {
 
 function openAddBinding() {
   selectedRole.value = "";
+  addBindingError.value = "";
   showAddBinding.value = true;
 }
 
@@ -866,15 +991,25 @@ function handleAddBinding() {
   if (!selectedRole.value) {
     return;
   }
-  if (!bindings.value.some((b) => b.role === selectedRole.value)) {
-    bindings.value = [
-      ...bindings.value,
-      { role: selectedRole.value, members: [] },
-    ];
-    dirty.value = true;
+  if (bindings.value.some((b) => b.role === selectedRole.value)) {
+    addBindingError.value = t("iam.policy.alreadyBound");
+    return;
   }
+  bindings.value = [
+    ...bindings.value,
+    { role: selectedRole.value, members: [] },
+  ];
+  dirty.value = true;
+  addBindingError.value = "";
   showAddBinding.value = false;
 }
+
+watch([memberType, selectedUser, selectedGroup], () => {
+  addMemberError.value = "";
+});
+watch(selectedRole, () => {
+  addBindingError.value = "";
+});
 
 async function handleSave() {
   isSaving.value = true;
@@ -891,7 +1026,7 @@ async function handleSave() {
     etag.value = response.etag;
     bindings.value = toBindings(response.policy);
     dirty.value = false;
-    showSuccess(t("iam.policy.saved"));
+    showSuccess("iam.policy.saved");
   } catch (err) {
     // A rejected write (etag conflict, unknown role, last-admin guard) leaves
     // the local draft in place; the operator can reload after reading the
@@ -1043,7 +1178,7 @@ async function handleCreateGrant() {
       condition: grantCondition.value.trim() || undefined,
     });
     showAddGrant.value = false;
-    showSuccess(t("iam.grants.created"));
+    showSuccess("iam.grants.created");
     await loadGrants();
   } catch (err) {
     grantError.value = formatError(err);
@@ -1062,7 +1197,7 @@ async function handleDeleteGrant() {
   try {
     await deleteIamGrant(target.name);
     deleteTarget.value = null;
-    showSuccess(t("iam.grants.deleted"));
+    showSuccess("iam.grants.deleted");
     await loadGrants();
   } catch (err) {
     deleteTarget.value = null;

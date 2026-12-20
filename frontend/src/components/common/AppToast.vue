@@ -1,6 +1,6 @@
 <template>
   <Toaster
-    position="top-right"
+    position="bottom-right"
     :theme="appStore.theme"
   />
 </template>

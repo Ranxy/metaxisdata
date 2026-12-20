@@ -2,51 +2,80 @@
   <div class="flex min-h-0 flex-1 flex-col gap-3">
     <PageHeader
       :title="t('llmProvider.sidebar')"
+      :description="t('llmProvider.pageDescription')"
       class="shrink-0"
     />
 
-    <!-- Top bar -->
-    <div class="flex items-center gap-2 shrink-0">
-      <div class="flex-1">
+    <!-- Top bar. On a phone the form owns the screen while editing, so the
+         search and add controls yield to it; the Back control below returns. -->
+    <div
+      :class="[
+        'shrink-0 items-center gap-2',
+        showDetail ? 'hidden md:flex' : 'flex',
+      ]"
+    >
+      <div class="min-w-0 flex-1">
         <FormField
           v-model="searchQuery"
           :placeholder="t('llmProvider.searchPlaceholder')"
+          :aria-label="t('llmProvider.searchLabel')"
         >
           <template #suffix>
             <Search class="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           </template>
         </FormField>
       </div>
-      <Button @click="startCreate">
+      <Button
+        class="shrink-0"
+        @click="startCreate"
+      >
         <Plus class="h-4 w-4 mr-2" />
         {{ t("llmProvider.addProfile") }}
       </Button>
     </div>
 
-    <!-- Two-panel layout -->
-    <div class="grid grid-cols-[16rem_minmax(0,1fr)] min-h-0 flex-1 border border-border rounded-lg overflow-hidden">
+    <!-- Two-panel layout. Below md the panes are one column: the list when
+         browsing, the form when editing (with a Back control). -->
+    <div class="grid min-h-0 flex-1 grid-cols-1 overflow-hidden rounded-lg border border-border md:grid-cols-[16rem_minmax(0,1fr)]">
       <!-- Left panel: profile list -->
-      <div class="border-r border-border p-2 overflow-y-auto bg-muted/30">
+      <div
+        :class="[
+          'min-w-0 border-b border-border bg-muted/30 p-2 md:block md:overflow-y-auto md:border-b-0 md:border-r',
+          mobileListVisible ? 'overflow-y-auto' : 'hidden',
+        ]"
+        role="group"
+        :aria-label="t('llmProvider.profilesLabel')"
+      >
         <!-- Only the search case is explained here: with no profiles at all,
              the detail pane already says what to do, and two empty messages for
              the same condition read as two different problems. -->
         <div
-          v-if="filteredProfiles.length === 0 && searchQuery"
-          class="p-4 text-center text-sm text-muted-foreground"
+          v-if="profiles.length > 0 && visibleProfiles.length === 0 && searchQuery"
+          class="space-y-2 p-4 text-center text-sm text-muted-foreground"
         >
           <p>{{ t("llmProvider.noMatch") }}</p>
+          <Button
+            variant="outline"
+            size="sm"
+            @click="clearSearch"
+          >
+            {{ t("llmProvider.clearSearch") }}
+          </Button>
         </div>
 
         <div v-else class="space-y-0.5">
           <button
-            v-for="p in filteredProfiles"
+            v-for="p in visibleProfiles"
             :key="p.name"
+            type="button"
             :class="[
               'flex items-center gap-2.5 w-full text-left py-2 px-2.5 rounded-md text-sm transition-colors',
               editingProfile?.name === p.name
                 ? 'bg-accent text-accent-foreground'
                 : 'hover:bg-accent/50',
             ]"
+            :aria-pressed="editingProfile?.name === p.name"
+            :title="profileDisplayTitle(p)"
             @click="editProfile(p)"
           >
             <div class="flex-1 min-w-0">
@@ -55,10 +84,18 @@
                 <Badge variant="secondary" class="text-[10px] px-1 py-0">
                   {{ providerLabel(p.type) }}
                 </Badge>
-                <span v-if="p.baseUrl" class="truncate font-mono text-[10px]">{{ p.baseUrl }}</span>
+                <span
+                  v-if="p.baseUrl"
+                  class="truncate font-mono text-[10px]"
+                  :title="p.baseUrl"
+                >{{ p.baseUrl }}</span>
               </div>
             </div>
-            <Badge variant="outline" class="text-xs shrink-0">
+            <Badge
+              variant="outline"
+              class="text-xs shrink-0"
+              :title="enabledModelsTitle(p)"
+            >
               {{ enabledCount(p) }}
             </Badge>
           </button>
@@ -66,10 +103,26 @@
       </div>
 
       <!-- Right panel -->
-      <div class="p-5 overflow-y-auto flex flex-col gap-4">
+      <div
+        :class="[
+          'min-w-0 flex-col gap-4 p-4 md:flex md:p-5',
+          mobileDetailVisible ? 'flex' : 'hidden',
+        ]"
+      >
+        <Button
+          v-if="showDetail"
+          variant="ghost"
+          size="sm"
+          class="-ml-2 self-start md:hidden"
+          @click="cancelForm"
+        >
+          <ArrowLeft class="mr-1.5 h-4 w-4" />
+          {{ t("llmProvider.backToProfiles") }}
+        </Button>
+
         <!-- Empty / banner -->
         <div
-          v-if="!editingProfile && !isCreating"
+          v-if="!showDetail"
           class="flex flex-1 flex-col items-center justify-center gap-3 text-center text-muted-foreground"
         >
           <Sparkles class="h-12 w-12 opacity-30" />
@@ -87,22 +140,32 @@
 
         <!-- Form -->
         <template v-else>
-          <div class="flex flex-col gap-2.5">
+          <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
             <h2 class="text-lg font-semibold">
               {{ editingProfile ? t("llmProvider.editProfile") : t("llmProvider.newProfile") }}
             </h2>
+            <span
+              v-if="isDirty"
+              class="text-xs text-muted-foreground"
+            >
+              {{ t("llmProvider.unsavedHint") }}
+            </span>
           </div>
           <Separator />
 
           <!-- Provider Type -->
           <div class="space-y-2">
-            <Label>{{ t("llmProvider.providerType") }}</Label>
+            <Label for="llm-provider-type">{{ t("llmProvider.providerType") }}</Label>
             <Select
               :model-value="String(formData.providerType)"
               :disabled="!!editingProfile"
               @update:model-value="setProviderType"
             >
-              <SelectTrigger class="w-full">
+              <SelectTrigger
+                id="llm-provider-type"
+                class="w-full"
+                :aria-label="t('llmProvider.providerType')"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -118,41 +181,47 @@
           </div>
 
           <!-- Title -->
-          <div class="space-y-2">
-            <Label>{{ t("llmProvider.profileTitle") }}</Label>
-            <FormField
-              v-model="formData.title"
-              :placeholder="autoTitlePreview"
-            />
-          </div>
+          <FormField
+            v-model="formData.title"
+            :label="t('llmProvider.profileTitle')"
+            :placeholder="autoTitlePreview"
+          />
 
           <!-- Base URL -->
-          <div class="space-y-2">
-            <Label>{{ t("llmProvider.baseUrl") }}</Label>
-            <FormField
-              v-model="formData.baseUrl"
-              :placeholder="t('llmProvider.baseUrlPlaceholder')"
-            />
-          </div>
+          <FormField
+            v-model="formData.baseUrl"
+            :label="t('llmProvider.baseUrl')"
+            :placeholder="t('llmProvider.baseUrlPlaceholder')"
+          />
 
           <!-- API Key -->
-          <div class="space-y-2">
-            <div class="flex items-center justify-between">
-              <Label>{{ t("llmProvider.apiKey") }}</Label>
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <Label for="llm-api-key">{{ t("llmProvider.apiKey") }}</Label>
               <a
                 v-if="apiKeyLink"
                 :href="apiKeyLink"
                 target="_blank"
-                class="text-xs text-accent hover:underline"
+                rel="noopener noreferrer"
+                class="text-xs text-primary hover:underline"
               >
                 {{ t("llmProvider.getKey") }}
               </a>
             </div>
-            <FormField
+            <Input
+              id="llm-api-key"
               v-model="formData.apiKey"
               type="password"
               :placeholder="editingProfile?.maskedApiKey || t('llmProvider.apiKeyPlaceholder')"
+              :aria-describedby="editingProfile?.maskedApiKey ? 'llm-api-key-hint' : undefined"
             />
+            <p
+              v-if="editingProfile?.maskedApiKey"
+              id="llm-api-key-hint"
+              class="text-sm text-muted-foreground"
+            >
+              {{ t("llmProvider.apiKeyKeepHint") }}
+            </p>
           </div>
 
           <Separator />
@@ -192,6 +261,7 @@
                 <input
                   v-model="modelSearch"
                   :placeholder="t('llmProvider.filterModels')"
+                  :aria-label="t('llmProvider.filterModels')"
                   type="search"
                   class="w-full bg-input-surface border border-border rounded-md py-[5px] pl-8 pr-3 text-sm outline-none focus:border-accent"
                 />
@@ -205,7 +275,7 @@
                   class="rounded-md border border-border/60 px-2 py-1.5"
                   @update:open="(open: boolean) => setRowExpanded(entry.index, open)"
                 >
-                  <div class="flex items-center gap-2">
+                  <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <Checkbox
                       :checked="entry.row.enabled"
                       :aria-label="t('llmProvider.enableModel', { name: entry.row.name || `#${entry.index + 1}` })"
@@ -215,33 +285,35 @@
                       v-model="entry.row.name"
                       :placeholder="t('llmProvider.modelNamePlaceholder')"
                       :aria-label="`${t('llmProvider.modelName')} ${entry.index + 1}`"
-                      class="h-8 min-w-0 flex-1 border-0 bg-transparent px-1 focus-visible:ring-0"
+                      class="h-8 min-w-0 flex-1 basis-40 border-0 bg-transparent px-1 focus-visible:ring-0"
                     />
                     <span class="text-xs text-muted-foreground whitespace-nowrap">
                       {{ capacitySummary(entry.row) }}
                     </span>
-                    <CollapsibleTrigger as-child>
+                    <div class="ml-auto flex shrink-0 items-center gap-0.5">
+                      <CollapsibleTrigger as-child>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          class="h-7 w-7"
+                          :aria-label="`${t('llmProvider.modelAdvanced')} ${entry.index + 1}`"
+                          :title="t('llmProvider.modelAdvanced')"
+                        >
+                          <ChevronDown v-if="entry.row.expanded" class="h-4 w-4" />
+                          <ChevronRight v-else class="h-4 w-4" />
+                        </Button>
+                      </CollapsibleTrigger>
                       <Button
                         variant="ghost"
                         size="icon"
-                        class="h-7 w-7"
-                        :aria-label="`${t('llmProvider.modelAdvanced')} ${entry.index + 1}`"
-                        :title="t('llmProvider.modelAdvanced')"
+                        class="h-7 w-7 text-destructive hover:bg-destructive/10"
+                        :aria-label="`${t('llmProvider.removeModel')} ${entry.index + 1}`"
+                        :title="t('llmProvider.removeModel')"
+                        @click="removeModel(entry.index)"
                       >
-                        <ChevronDown v-if="entry.row.expanded" class="h-4 w-4" />
-                        <ChevronRight v-else class="h-4 w-4" />
+                        <Trash2 class="h-4 w-4" />
                       </Button>
-                    </CollapsibleTrigger>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      class="h-7 w-7 text-destructive hover:bg-destructive/10"
-                      :aria-label="`${t('llmProvider.removeModel')} ${entry.index + 1}`"
-                      :title="t('llmProvider.removeModel')"
-                      @click="removeModel(entry.index)"
-                    >
-                      <Trash2 class="h-4 w-4" />
-                    </Button>
+                    </div>
                   </div>
 
                   <p v-if="nameError(entry.index)" class="pl-7 pt-1 text-xs text-destructive">
@@ -255,7 +327,7 @@
                   </p>
 
                   <CollapsibleContent>
-                    <div class="grid grid-cols-2 gap-3 pl-7 pt-2">
+                    <div class="grid grid-cols-1 gap-3 pl-7 pt-2 sm:grid-cols-2">
                       <FormField
                         :label="t('llmProvider.contextWindow')"
                         :model-value="entry.row.contextWindow"
@@ -305,6 +377,12 @@
               class="flex flex-col items-center gap-2 text-muted-foreground text-sm text-center py-4 border rounded-md"
             >
               <p>{{ t("llmProvider.fetchHint") }}</p>
+              <p
+                v-if="!hasNamedModel"
+                class="text-xs"
+              >
+                {{ t("llmProvider.modelRequired") }}
+              </p>
               <Button
                 variant="outline"
                 size="sm"
@@ -316,23 +394,29 @@
             </div>
           </div>
 
-          <!-- Actions -->
-          <div class="flex items-center justify-between mt-auto pt-4 border-t border-border">
+          <!-- Actions. Sticky at the bottom of the scrollport so Save/Cancel
+               stay reachable while a profile with many models is edited. -->
+          <div
+            class="sticky bottom-0 z-10 -mx-4 mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border bg-background px-4 py-3 md:-mx-5 md:px-5"
+          >
             <Button
               v-if="editingProfile"
               variant="outline"
               class="text-destructive hover:bg-destructive/10"
               :disabled="isSaving"
-              @click="deleteCurrent"
+              @click="confirmDeleteCurrent"
             >
               {{ t("common.delete") }}
             </Button>
             <div v-else />
-            <div class="flex gap-2">
+            <div class="flex flex-wrap gap-2">
               <Button variant="outline" @click="cancelForm">
                 {{ t("common.cancel") }}
               </Button>
-              <Button :disabled="!canSave || isSaving" @click="saveProfile">
+              <Button
+                :disabled="!canSave || !isDirty || isSaving"
+                @click="saveProfile"
+              >
                 {{ isSaving ? t("llmProvider.saving") : t("common.save") }}
               </Button>
             </div>
@@ -340,12 +424,32 @@
         </template>
       </div>
     </div>
+
+    <ConfirmDeleteDialog
+      v-model="deleteOpen"
+      :title="t('llmProvider.deleteTitle')"
+      :message="t('llmProvider.deleteDescription')"
+      :item-name="editingProfile ? profileDisplayTitle(editingProfile) : ''"
+      :loading="isSaving"
+      @confirm="deleteCurrent"
+    />
+
+    <UnsavedChangesDialog
+      :open="leaveOpen"
+      :title="t('common.unsaved.title')"
+      :message="t('common.unsaved.message')"
+      :stay-label="t('common.unsaved.stay')"
+      :leave-label="t('common.unsaved.leave')"
+      @stay="leaveStay"
+      @leave="leaveConfirm"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { create } from "@bufbuild/protobuf";
 import {
+  ArrowLeft,
   ChevronDown,
   ChevronRight,
   Plus,
@@ -364,6 +468,8 @@ import {
   listProfiles,
   updateProfile,
 } from "@/api/llm";
+import ConfirmDeleteDialog from "@/components/common/ConfirmDeleteDialog.vue";
+import UnsavedChangesDialog from "@/components/common/UnsavedChangesDialog.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import Badge from "@/components/ui/badge/Badge.vue";
 import Button from "@/components/ui/button/Button.vue";
@@ -385,6 +491,7 @@ import {
 } from "@/components/ui/select";
 import Separator from "@/components/ui/separator/Separator.vue";
 import { useErrorHandler } from "@/composables/useErrorHandler";
+import { useUnsavedChangesGuard } from "@/composables/useUnsavedChangesGuard";
 import {
   LLMProviderType,
   type LlmProviderLimits,
@@ -484,6 +591,28 @@ const modelSearch = ref("");
 const isFetchingModels = ref(false);
 const fetchedError = ref<string | null>(null);
 const isSaving = ref(false);
+const deleteOpen = ref(false);
+
+/**
+ * Everything that makes up the draft. The disclosure state (`expanded`) and
+ * the model filter are view state, not edits, so they stay out of it.
+ */
+function formStateSnapshot(): string {
+  return JSON.stringify({
+    providerType: formData.providerType,
+    title: formData.title,
+    baseUrl: formData.baseUrl,
+    apiKey: formData.apiKey,
+    models: modelRows.value.map((row) => ({
+      name: row.name,
+      enabled: row.enabled,
+      contextWindow: row.contextWindow,
+      maxOutputTokens: row.maxOutputTokens,
+    })),
+  });
+}
+
+const savedSnapshot = ref(formStateSnapshot());
 
 // ---- computed ----
 const filteredProfiles = computed(() => {
@@ -496,6 +625,47 @@ const filteredProfiles = computed(() => {
       p.models.some((m) => m.name.toLowerCase().includes(q))
   );
 });
+
+/**
+ * Keep the selected profile in the list while a search is active: filtering
+ * the list must not leave "No profiles match" beside an editor that is still
+ * showing a profile.
+ */
+const visibleProfiles = computed(() => {
+  const selected = editingProfile.value;
+  if (!searchQuery.value.trim() || !selected) {
+    return filteredProfiles.value;
+  }
+  if (filteredProfiles.value.some((p) => p.name === selected.name)) {
+    return filteredProfiles.value;
+  }
+  return [selected, ...filteredProfiles.value];
+});
+
+const isDirty = computed(() => formStateSnapshot() !== savedSnapshot.value);
+
+const {
+  open: leaveOpen,
+  request: leaveRequest,
+  stay: leaveStay,
+  leave: leaveConfirm,
+} = useUnsavedChangesGuard(() => isDirty.value);
+
+const showDetail = computed(
+  () => isCreating.value || editingProfile.value !== null
+);
+
+/**
+ * Mobile is one pane at a time: the list while browsing, the form while
+ * editing or creating. An empty workspace shows the detail pane's "Add
+ * profile" call to action instead of an empty list.
+ */
+const mobileListVisible = computed(
+  () => !showDetail.value && profiles.value.length > 0
+);
+const mobileDetailVisible = computed(
+  () => showDetail.value || profiles.value.length === 0
+);
 
 const enabledModelCount = computed(
   () => modelRows.value.filter((row) => row.enabled).length
@@ -552,11 +722,16 @@ const invalidRowCount = computed(
   () => modelRowErrors.value.filter((error) => error !== undefined).length
 );
 
+const hasNamedModel = computed(() =>
+  modelRows.value.some((row) => row.name.trim() !== "")
+);
+
 const canSave = computed(
   () =>
     formData.providerType !== LLMProviderType.LLM_PROVIDER_TYPE_UNSPECIFIED &&
     limits.value !== undefined &&
-    rowsValid.value
+    rowsValid.value &&
+    hasNamedModel.value
 );
 
 const autoTitlePreview = computed(() => {
@@ -661,7 +836,16 @@ function enabledCount(p: LlmProviderProfile): number {
   return p.models.filter((m) => m.enabled).length;
 }
 
-function editProfile(p: LlmProviderProfile) {
+function enabledModelsTitle(p: LlmProviderProfile): string {
+  return t("llmProvider.enabledModelsTitle", { count: enabledCount(p) });
+}
+
+function clearSearch() {
+  searchQuery.value = "";
+}
+
+/** Replace the draft with a stored profile. */
+function applyEditProfile(p: LlmProviderProfile) {
   isCreating.value = false;
   editingProfile.value = p;
   formData.providerType = p.type;
@@ -681,15 +865,28 @@ function editProfile(p: LlmProviderProfile) {
   }));
   modelSearch.value = "";
   fetchedError.value = null;
+  savedSnapshot.value = formStateSnapshot();
 }
 
-function startCreate() {
+function editProfile(p: LlmProviderProfile) {
+  if (editingProfile.value?.name === p.name && !isDirty.value) {
+    return;
+  }
+  leaveRequest(() => applyEditProfile(p));
+}
+
+function applyStartCreate() {
   isCreating.value = true;
   editingProfile.value = null;
   resetForm();
   const def = BUILTIN_DEFS[0];
   formData.providerType = def.enum;
   formData.baseUrl = def.defaultBaseUrl;
+  savedSnapshot.value = formStateSnapshot();
+}
+
+function startCreate() {
+  leaveRequest(applyStartCreate);
 }
 
 function resetForm() {
@@ -700,10 +897,15 @@ function resetForm() {
   fetchedError.value = null;
 }
 
-function cancelForm() {
+function applyCancelForm() {
   isCreating.value = false;
   editingProfile.value = null;
   resetForm();
+  savedSnapshot.value = formStateSnapshot();
+}
+
+function cancelForm() {
+  leaveRequest(applyCancelForm);
 }
 
 function setRowEnabled(index: number, checked: boolean) {
@@ -895,7 +1097,7 @@ function parsedCapacity(text: string): number {
 }
 
 async function saveProfile() {
-  if (!canSave.value || isSaving.value) return;
+  if (!canSave.value || !isDirty.value || isSaving.value) return;
   isSaving.value = true;
 
   const apiKey = formData.apiKey.trim();
@@ -922,25 +1124,39 @@ async function saveProfile() {
   };
 
   try {
+    let saved: LlmProviderProfile;
     if (editingProfile.value) {
       const fields = ["title", "base_url", "models"];
       if (apiKey) fields.push("api_key");
-      await updateProfile(payload, fields);
+      saved = await updateProfile(payload, fields);
       showSuccess("llmProvider.updated");
     } else {
-      await createProfile(payload);
+      saved = await createProfile(payload);
       showSuccess("llmProvider.created");
     }
     const resp = await listProfiles();
     profiles.value = resp.profiles;
     limits.value = toCapacityLimits(resp.limits);
     limitsError.value = limits.value === undefined;
-    cancelForm();
+    // Keep the profile in view after saving: clearing the selection made a
+    // successful save look like the profile had disappeared.
+    const savedName = saved?.name || editingProfile.value?.name || "";
+    const selected = profiles.value.find((p) => p.name === savedName);
+    if (selected) {
+      applyEditProfile(selected);
+    } else {
+      applyCancelForm();
+    }
   } catch (e) {
     handleError(e, "llmProvider.saveError");
   } finally {
     isSaving.value = false;
   }
+}
+
+function confirmDeleteCurrent() {
+  if (!editingProfile.value || isSaving.value) return;
+  deleteOpen.value = true;
 }
 
 async function deleteCurrent() {
@@ -953,7 +1169,8 @@ async function deleteCurrent() {
     profiles.value = resp.profiles;
     limits.value = toCapacityLimits(resp.limits);
     limitsError.value = limits.value === undefined;
-    cancelForm();
+    deleteOpen.value = false;
+    applyCancelForm();
   } catch (e) {
     handleError(e, "llmProvider.deleteError");
   } finally {

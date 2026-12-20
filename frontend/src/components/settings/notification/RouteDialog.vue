@@ -3,20 +3,15 @@
       :open="open"
       @update:open="(value: boolean) => emit('update:open', value)"
     >
-      <DialogContent class="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>
-            {{
-              editing
-                ? t("notificationSettings.editRoute")
-                : t("notificationSettings.newRoute")
-            }}
-          </DialogTitle>
-          <DialogDescription>
-            {{ t("notificationSettings.routeDialogDescription") }}
-          </DialogDescription>
-        </DialogHeader>
-
+      <FormDialog
+        :title="
+          editing
+            ? t('notificationSettings.editRoute')
+            : t('notificationSettings.newRoute')
+        "
+        :description="t('notificationSettings.routeDialogDescription')"
+        content-class="max-w-2xl"
+      >
         <div class="space-y-4">
           <FormField
             v-model="routeForm.displayName"
@@ -25,13 +20,13 @@
             required
           />
 
-          <div class="flex items-center gap-2">
+          <label class="flex items-center gap-2 text-sm">
             <Checkbox
               :checked="routeForm.enabled"
               @update:checked="onRouteEnabledChange"
             />
-            <Label class="text-sm">{{ t("notificationSettings.enabled") }}</Label>
-          </div>
+            <span>{{ t("notificationSettings.enabled") }}</span>
+          </label>
 
           <div class="space-y-1">
             <p class="text-sm font-medium">
@@ -43,12 +38,15 @@
           </div>
 
           <div class="space-y-2.5">
-            <Label>{{ t("notificationSettings.minSeverity") }}</Label>
+            <Label for="route-min-severity">{{ t("notificationSettings.minSeverity") }}</Label>
             <Select
               :model-value="String(routeForm.minSeverity)"
               @update:model-value="onRouteMinSeverityChange"
             >
-              <SelectTrigger>
+              <SelectTrigger
+                id="route-min-severity"
+                :aria-label="t('notificationSettings.minSeverity')"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -69,7 +67,7 @@
           </div>
 
           <div class="space-y-2">
-            <Label>{{ t("notificationSettings.eventTypes") }}</Label>
+            <p class="text-sm font-medium leading-none">{{ t("notificationSettings.eventTypes") }}</p>
             <div class="space-y-2">
               <label
                 v-for="option in routeEventTypeOptions"
@@ -94,50 +92,99 @@
             </div>
             <div class="max-h-40 space-y-2 overflow-y-auto rounded-md border p-3">
               <p
-                v-if="users.length === 0"
+                v-if="choicesLoading"
                 class="text-xs text-muted-foreground"
               >
-                {{ t("notificationSettings.routeNoUsers") }}
+                {{ t("notificationSettings.routeChoicesLoading") }}
               </p>
-              <label
-                v-for="user in users"
-                :key="user.name"
-                class="flex items-center gap-2 text-sm"
+              <div
+                v-else-if="choicesError"
+                class="space-y-2"
               >
-                <Checkbox
-                  :checked="routeForm.owners.includes(user.name)"
-                  @update:checked="(value: boolean | 'indeterminate') => toggleRouteOwner(user.name, value === true)"
-                />
-                <span>{{ user.email }}</span>
-              </label>
+                <p
+                  role="alert"
+                  class="text-xs text-destructive"
+                >
+                  {{ t("notificationSettings.routeChoicesError") }}
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  @click="emit('retry-choices')"
+                >
+                  {{ t("common.retry") }}
+                </Button>
+              </div>
+              <template v-else>
+                <p
+                  v-if="users.length === 0"
+                  class="text-xs text-muted-foreground"
+                >
+                  {{ t("notificationSettings.routeNoUsers") }}
+                </p>
+                <label
+                  v-for="user in users"
+                  :key="user.name"
+                  class="flex items-center gap-2 text-sm"
+                >
+                  <Checkbox
+                    :checked="routeForm.owners.includes(user.name)"
+                    @update:checked="(value: boolean | 'indeterminate') => toggleRouteOwner(user.name, value === true)"
+                  />
+                  <span>{{ user.email }}</span>
+                </label>
+              </template>
             </div>
           </div>
 
           <div class="space-y-2">
             <div class="space-y-1">
               <Label>{{ t("notificationSettings.routeGroups") }}</Label>
-              <p class="text-xs text-muted-foreground">
-                {{ t("notificationSettings.routeAudienceHint") }}
-              </p>
             </div>
             <div class="max-h-40 space-y-2 overflow-y-auto rounded-md border p-3">
               <p
-                v-if="groups.length === 0"
+                v-if="choicesLoading"
                 class="text-xs text-muted-foreground"
               >
-                {{ t("notificationSettings.routeNoGroups") }}
+                {{ t("notificationSettings.routeChoicesLoading") }}
               </p>
-              <label
-                v-for="group in groups"
-                :key="group.name"
-                class="flex items-center gap-2 text-sm"
+              <div
+                v-else-if="choicesError"
+                class="space-y-2"
               >
-                <Checkbox
-                  :checked="routeForm.groups.includes(groupEmail(group))"
-                  @update:checked="(value: boolean | 'indeterminate') => toggleRouteGroup(groupEmail(group), value === true)"
-                />
-                <span>{{ group.title || groupEmail(group) }}</span>
-              </label>
+                <p
+                  role="alert"
+                  class="text-xs text-destructive"
+                >
+                  {{ t("notificationSettings.routeChoicesError") }}
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  @click="emit('retry-choices')"
+                >
+                  {{ t("common.retry") }}
+                </Button>
+              </div>
+              <template v-else>
+                <p
+                  v-if="groups.length === 0"
+                  class="text-xs text-muted-foreground"
+                >
+                  {{ t("notificationSettings.routeNoGroups") }}
+                </p>
+                <label
+                  v-for="group in groups"
+                  :key="group.name"
+                  class="flex items-center gap-2 text-sm"
+                >
+                  <Checkbox
+                    :checked="routeForm.groups.includes(groupEmail(group))"
+                    @update:checked="(value: boolean | 'indeterminate') => toggleRouteGroup(groupEmail(group), value === true)"
+                  />
+                  <span>{{ group.title || groupEmail(group) }}</span>
+                </label>
+              </template>
             </div>
           </div>
 
@@ -170,7 +217,7 @@
           </div>
         </div>
 
-        <DialogFooter>
+        <template #footer>
           <Button
             variant="outline"
             @click="emit('update:open', false)"
@@ -187,8 +234,8 @@
             />
             {{ t("common.save") }}
           </Button>
-        </DialogFooter>
-      </DialogContent>
+        </template>
+      </FormDialog>
     </Dialog>
 </template>
 
@@ -197,16 +244,10 @@ import { create } from "@bufbuild/protobuf";
 import { Loader2 } from "lucide-vue-next";
 import { computed, reactive, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import FormDialog from "@/components/common/FormDialog.vue";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog } from "@/components/ui/dialog";
 import FormField from "@/components/ui/form-field/FormField.vue";
 import { Label } from "@/components/ui/label";
 import {
@@ -245,11 +286,16 @@ const props = defineProps<{
   groups: Group[];
   /** The channel picker's choices. */
   channels: NotificationChannel[];
+  /** Whether the owner/group choices are still being fetched. */
+  choicesLoading?: boolean;
+  /** Whether fetching the owner/group choices failed. */
+  choicesError?: boolean;
 }>();
 
 const emit = defineEmits<{
   "update:open": [value: boolean];
   submit: [route: NotificationRoute];
+  "retry-choices": [];
 }>();
 
 const { t } = useI18n();

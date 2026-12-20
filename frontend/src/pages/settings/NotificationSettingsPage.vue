@@ -21,12 +21,14 @@
     <EmailCard
       :can-update="canUpdate"
       :can-get-settings="canGetSettings"
+      @update:dirty="emailDirty = $event"
     />
 
     <!-- Quiet hours: hold deliveries during a recurring or maintenance window. -->
     <QuietHoursCard
       :can-update="canUpdate"
       :can-get-settings="canGetSettings"
+      @update:dirty="quietDirty = $event"
     />
 
     <!-- Routing rules: owner and team rules that select extra channels. -->
@@ -79,7 +81,10 @@
       :users="users"
       :groups="groups"
       :channels="channels"
+      :choices-loading="routeChoicesLoading"
+      :choices-error="routeChoicesError"
       @submit="saveRoute"
+      @retry-choices="loadRouteChoices"
     />
 
     <ConfirmDeleteDialog
@@ -88,6 +93,16 @@
       :message="t('notificationSettings.deleteRouteDescription')"
       :item-name="pendingDeleteRoute?.displayName ?? ''"
       @confirm="deleteRoute"
+    />
+
+    <UnsavedChangesDialog
+      :open="leaveOpen"
+      :title="t('common.unsaved.title')"
+      :message="t('common.unsaved.message')"
+      :stay-label="t('common.unsaved.stay')"
+      :leave-label="t('common.unsaved.leave')"
+      @stay="leaveStay"
+      @leave="leaveConfirm"
     />
   </div>
 </template>
@@ -111,6 +126,7 @@ import {
 } from "@/api/notification";
 import { listAllUsers } from "@/api/user";
 import ConfirmDeleteDialog from "@/components/common/ConfirmDeleteDialog.vue";
+import UnsavedChangesDialog from "@/components/common/UnsavedChangesDialog.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import ChannelCard from "@/components/settings/notification/ChannelCard.vue";
 import ChannelDialog from "@/components/settings/notification/ChannelDialog.vue";
@@ -120,6 +136,7 @@ import QuietHoursCard from "@/components/settings/notification/QuietHoursCard.vu
 import RouteCard from "@/components/settings/notification/RouteCard.vue";
 import RouteDialog from "@/components/settings/notification/RouteDialog.vue";
 import { useErrorHandler } from "@/composables/useErrorHandler";
+import { useUnsavedChangesGuard } from "@/composables/useUnsavedChangesGuard";
 import { notify } from "@/lib/notify";
 import { useAuthStore } from "@/store/modules/auth";
 import type { Group } from "@/types/proto-es/v1/group_service_pb";
@@ -155,6 +172,16 @@ const canGetSettings = computed(() =>
 const loading = ref(false);
 const channels = ref<NotificationChannel[]>([]);
 const testing = ref("");
+
+// The two editable cards report whether they have unsaved edits; the guard
+// below asks before navigating away with either draft still dirty.
+const emailDirty = ref(false);
+const quietDirty = ref(false);
+const {
+  open: leaveOpen,
+  stay: leaveStay,
+  leave: leaveConfirm,
+} = useUnsavedChangesGuard(() => emailDirty.value || quietDirty.value);
 
 const deliveriesLoading = ref(false);
 const deliveries = ref<NotificationDelivery[]>([]);
@@ -251,6 +278,8 @@ const routeSaving = ref(false);
 const editingRoute = ref<NotificationRoute | null>(null);
 const pendingDeleteRoute = ref<NotificationRoute | null>(null);
 const routeDeleteOpen = ref(false);
+const routeChoicesLoading = ref(false);
+const routeChoicesError = ref(false);
 
 async function loadRoutes() {
   if (!canGetSettings.value) {
@@ -272,19 +301,33 @@ async function loadRoutes() {
 let routeChoicesLoaded = false;
 
 async function loadRouteChoices() {
-  if (routeChoicesLoaded || !canGetSettings.value) {
+  if (
+    routeChoicesLoaded ||
+    routeChoicesLoading.value ||
+    !canGetSettings.value
+  ) {
     return;
   }
-  routeChoicesLoaded = true;
-  const [userResult, groupResult] = await Promise.allSettled([
-    listAllUsers(),
-    listGroups(),
-  ]);
-  if (userResult.status === "fulfilled") {
-    users.value = userResult.value;
-  }
-  if (groupResult.status === "fulfilled") {
-    groups.value = groupResult.value.groups;
+  routeChoicesLoading.value = true;
+  routeChoicesError.value = false;
+  try {
+    const [userResult, groupResult] = await Promise.allSettled([
+      listAllUsers(),
+      listGroups(),
+    ]);
+    if (userResult.status === "fulfilled") {
+      users.value = userResult.value;
+    }
+    if (groupResult.status === "fulfilled") {
+      groups.value = groupResult.value.groups;
+    }
+    // Cache only a complete load: a failed picker must be retryable on the
+    // next open instead of masquerading as "no users to choose from".
+    routeChoicesError.value =
+      userResult.status === "rejected" || groupResult.status === "rejected";
+    routeChoicesLoaded = !routeChoicesError.value;
+  } finally {
+    routeChoicesLoading.value = false;
   }
 }
 

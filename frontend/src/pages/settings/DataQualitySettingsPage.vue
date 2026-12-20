@@ -18,9 +18,13 @@
           {{ t("dataQualitySettings.unsavedHint") }}
         </span>
         <Button
-          :disabled="isLoading || !!error || isSaving || !canUpdate"
+          :disabled="isLoading || !!error || isSaving || !canUpdate || !isDirty"
           @click="handleSave"
         >
+          <Loader2
+            v-if="isSaving"
+            class="mr-2 h-4 w-4 animate-spin"
+          />
           {{ t("common.save") }}
         </Button>
       </template>
@@ -44,6 +48,9 @@
         <Alert
           v-if="saveError"
           variant="destructive"
+          id="dq-save-error"
+          tabindex="-1"
+          class="focus:outline-none"
         >
           <AlertTriangle class="h-4 w-4" />
           <AlertTitle>{{ t("dataQualitySettings.saveFailed") }}</AlertTitle>
@@ -55,6 +62,9 @@
         <Alert
           v-if="issues.length > 0"
           variant="destructive"
+          id="dq-validation-issues"
+          tabindex="-1"
+          class="focus:outline-none"
         >
           <AlertTriangle class="h-4 w-4" />
           <AlertTitle>{{ t("dataQualitySettings.validationTitle") }}</AlertTitle>
@@ -120,7 +130,16 @@
                   </SelectItem>
                 </SelectContent>
               </Select>
-              <p class="text-sm text-muted-foreground">
+              <p
+                v-if="llmProfileError"
+                class="text-sm text-destructive"
+              >
+                {{ llmProfileError }}
+              </p>
+              <p
+                v-else
+                class="text-sm text-muted-foreground"
+              >
                 {{ llmProfileHint }}
               </p>
             </div>
@@ -147,7 +166,16 @@
                   </SelectItem>
                 </SelectContent>
               </Select>
-              <p class="text-sm text-muted-foreground">
+              <p
+                v-if="llmModelError"
+                class="text-sm text-destructive"
+              >
+                {{ llmModelError }}
+              </p>
+              <p
+                v-else
+                class="text-sm text-muted-foreground"
+              >
                 {{ llmModelHint }}
               </p>
             </div>
@@ -200,9 +228,10 @@
               v-model="form.failureSampleLimit"
               type="number"
               class="max-w-xs"
-              :disabled="!canUpdate"
+              :disabled="!canUpdate || !form.storeFailureSamples"
               :label="t('dataQualitySettings.failureSampleLimit')"
-              :hint="t('dataQualitySettings.failureSampleLimitHint')"
+              :hint="form.storeFailureSamples ? t('dataQualitySettings.failureSampleLimitHint') : t('dataQualitySettings.failureSampleLimitDisabledHint')"
+              :error="issueMessage('failureSampleLimitInvalid')"
             />
           </CardContent>
         </Card>
@@ -226,13 +255,17 @@
                   type="number"
                   class="min-w-0 flex-1"
                   :disabled="!canUpdate"
+                  :error="issueMessage('scheduleInvalid')"
                 />
                 <Select
                   :model-value="form.defaultSchedule.unit"
                   :disabled="!canUpdate"
                   @update:model-value="setScheduleUnit"
                 >
-                  <SelectTrigger class="w-32">
+                  <SelectTrigger
+                    class="w-32"
+                    :aria-label="t('dataQualitySettings.scheduleUnitLabel')"
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -261,6 +294,7 @@
                 :disabled="!canUpdate"
                 :label="t('dataQualitySettings.dailyExecutionLimit')"
                 :hint="t('dataQualitySettings.dailyExecutionLimitHint')"
+                :error="issueMessage('dailyExecutionLimitInvalid')"
               />
               <FormField
                 id="dq-setting-daily-columns"
@@ -269,6 +303,7 @@
                 :disabled="!canUpdate"
                 :label="t('dataQualitySettings.dailyColumnAnalysisLimit')"
                 :hint="t('dataQualitySettings.dailyColumnAnalysisLimitHint')"
+                :error="issueMessage('dailyColumnAnalysisLimitInvalid')"
               />
               <FormField
                 id="dq-setting-daily-llm-analyses"
@@ -277,6 +312,7 @@
                 :disabled="!canUpdate"
                 :label="t('dataQualitySettings.dailyLlmAnalysisLimit')"
                 :hint="t('dataQualitySettings.dailyLlmAnalysisLimitHint')"
+                :error="issueMessage('dailyLlmAnalysisLimitInvalid')"
               />
               <FormField
                 id="dq-setting-llm-concurrency"
@@ -285,6 +321,7 @@
                 :disabled="!canUpdate"
                 :label="t('dataQualitySettings.llmConcurrencyLimit')"
                 :hint="t('dataQualitySettings.llmConcurrencyLimitHint')"
+                :error="issueMessage('llmConcurrencyLimitInvalid')"
               />
               <FormField
                 id="dq-setting-max-columns"
@@ -293,6 +330,7 @@
                 :disabled="!canUpdate"
                 :label="t('dataQualitySettings.maxColumnsPerAnalysis')"
                 :hint="t('dataQualitySettings.maxColumnsPerAnalysisHint')"
+                :error="issueMessage('maxColumnsPerAnalysisInvalid')"
               />
             </div>
 
@@ -305,6 +343,7 @@
               :disabled="!canUpdate"
               :label="t('dataQualitySettings.checkTimeZone')"
               :hint="t('dataQualitySettings.checkTimeZoneHint')"
+              :error="issueMessage('checkTimeZoneInvalid')"
               placeholder="Asia/Shanghai"
             />
 
@@ -312,7 +351,9 @@
                  narrow these; the workspace value is only the starting point. -->
             <div class="space-y-3">
               <div class="space-y-1">
-                <Label>{{ t("dataQualitySettings.baselineSection") }}</Label>
+                <h3 class="text-sm font-medium leading-none">
+                  {{ t("dataQualitySettings.baselineSection") }}
+                </h3>
                 <p class="text-sm text-muted-foreground">
                   {{ t("dataQualitySettings.baselineSectionHint") }}
                 </p>
@@ -347,6 +388,7 @@
                   :disabled="!canUpdate"
                   :label="t('dataQualitySettings.baselineWindowDays')"
                   :hint="t('dataQualitySettings.baselineWindowDaysHint')"
+                  :error="issueMessage('baselineWindowDaysInvalid')"
                 />
                 <FormField
                   id="dq-setting-baseline-samples"
@@ -355,6 +397,7 @@
                   :disabled="!canUpdate"
                   :label="t('dataQualitySettings.baselineMinSamples')"
                   :hint="t('dataQualitySettings.baselineMinSamplesHint')"
+                  :error="issueMessage('baselineMinSamplesInvalid')"
                 />
               </div>
             </div>
@@ -478,6 +521,7 @@
                           variant="ghost"
                           size="icon"
                           :title="t('common.edit')"
+                          :aria-label="t('common.edit')"
                           @click="openEditCodeTable(table)"
                         >
                           <Pencil class="h-4 w-4 text-muted-foreground" />
@@ -487,6 +531,7 @@
                           variant="ghost"
                           size="icon"
                           :title="t('common.delete')"
+                          :aria-label="t('common.delete')"
                           @click="confirmDeleteCodeTable(table)"
                         >
                           <Trash2 class="h-4 w-4 text-muted-foreground hover:text-destructive" />
@@ -559,6 +604,7 @@
                 :disabled="digestDisabled"
                 :label="t('dataQualitySettings.digestTime')"
                 :hint="t('dataQualitySettings.digestTimeHint')"
+                :error="issueMessage('digestTimeInvalid', 'digestTimeRequired')"
               />
               <FormField
                 id="dq-setting-digest-timezone"
@@ -566,6 +612,7 @@
                 :disabled="digestDisabled"
                 :label="t('dataQualitySettings.digestTimezone')"
                 :hint="t('dataQualitySettings.digestTimezoneHint')"
+                :error="issueMessage('digestTimezoneInvalid', 'digestTimezoneRequired')"
                 placeholder="Asia/Shanghai"
               />
             </div>
@@ -606,41 +653,46 @@
                 id="dq-setting-agent-file-max-mib"
                 v-model="form.agentFileMaxMiB"
                 type="number"
-                :disabled="!canUpdate"
+                :disabled="!canUpdate || !agentSandboxEnabled"
                 :label="t('dataQualitySettings.agentFileMaxBytes')"
-                :hint="t('dataQualitySettings.agentFileMaxBytesHint')"
+                :hint="agentSandboxEnabled ? t('dataQualitySettings.agentFileMaxBytesHint') : t('dataQualitySettings.sandboxLimitsDisabledHint')"
+                :error="issueMessage('agentFileMaxBytesInvalid')"
               />
               <FormField
                 id="dq-setting-agent-file-max-attachments"
                 v-model="form.agentFileMaxAttachmentsPerMessage"
                 type="number"
-                :disabled="!canUpdate"
+                :disabled="!canUpdate || !agentSandboxEnabled"
                 :label="t('dataQualitySettings.agentFileMaxAttachmentsPerMessage')"
-                :hint="t('dataQualitySettings.agentFileMaxAttachmentsPerMessageHint')"
+                :hint="agentSandboxEnabled ? t('dataQualitySettings.agentFileMaxAttachmentsPerMessageHint') : t('dataQualitySettings.sandboxLimitsDisabledHint')"
+                :error="issueMessage('agentFileMaxAttachmentsPerMessageInvalid')"
               />
               <FormField
                 id="dq-setting-agent-file-max-uploads"
                 v-model="form.agentFileMaxUploadsPerWake"
                 type="number"
-                :disabled="!canUpdate"
+                :disabled="!canUpdate || !agentSandboxEnabled"
                 :label="t('dataQualitySettings.agentFileMaxUploadsPerWake')"
-                :hint="t('dataQualitySettings.agentFileMaxUploadsPerWakeHint')"
+                :hint="agentSandboxEnabled ? t('dataQualitySettings.agentFileMaxUploadsPerWakeHint') : t('dataQualitySettings.sandboxLimitsDisabledHint')"
+                :error="issueMessage('agentFileMaxUploadsPerWakeInvalid')"
               />
               <FormField
                 id="dq-setting-agent-file-daily-files"
                 v-model="form.agentFileDailyFileLimit"
                 type="number"
-                :disabled="!canUpdate"
+                :disabled="!canUpdate || !agentSandboxEnabled"
                 :label="t('dataQualitySettings.agentFileDailyFileLimit')"
-                :hint="t('dataQualitySettings.agentFileDailyFileLimitHint')"
+                :hint="agentSandboxEnabled ? t('dataQualitySettings.agentFileDailyFileLimitHint') : t('dataQualitySettings.sandboxLimitsDisabledHint')"
+                :error="issueMessage('agentFileDailyFileLimitInvalid')"
               />
               <FormField
                 id="dq-setting-agent-file-daily-mib"
                 v-model="form.agentFileDailyMiB"
                 type="number"
-                :disabled="!canUpdate"
+                :disabled="!canUpdate || !agentSandboxEnabled"
                 :label="t('dataQualitySettings.agentFileDailyByteLimit')"
-                :hint="t('dataQualitySettings.agentFileDailyByteLimitHint')"
+                :hint="agentSandboxEnabled ? t('dataQualitySettings.agentFileDailyByteLimitHint') : t('dataQualitySettings.sandboxLimitsDisabledHint')"
+                :error="issueMessage('agentFileDailyByteLimitInvalid')"
               />
             </div>
           </CardContent>
@@ -680,17 +732,19 @@
                 id="dq-setting-agent-report-daily-count"
                 v-model="form.agentReportDailyCount"
                 type="number"
-                :disabled="!canUpdate"
+                :disabled="!canUpdate || !agentSandboxEnabled"
                 :label="t('dataQualitySettings.agentReportDailyCount')"
-                :hint="t('dataQualitySettings.agentReportDailyCountHint')"
+                :hint="agentSandboxEnabled ? t('dataQualitySettings.agentReportDailyCountHint') : t('dataQualitySettings.reportQuotasDisabledHint')"
+                :error="issueMessage('agentReportDailyCountInvalid')"
               />
               <FormField
                 id="dq-setting-agent-report-daily-mib"
                 v-model="form.agentReportDailyMiB"
                 type="number"
-                :disabled="!canUpdate"
+                :disabled="!canUpdate || !agentSandboxEnabled"
                 :label="t('dataQualitySettings.agentReportDailyByteLimit')"
-                :hint="t('dataQualitySettings.agentReportDailyByteLimitHint')"
+                :hint="agentSandboxEnabled ? t('dataQualitySettings.agentReportDailyByteLimitHint') : t('dataQualitySettings.reportQuotasDisabledHint')"
+                :error="issueMessage('agentReportDailyByteLimitInvalid')"
               />
             </div>
           </CardContent>
@@ -782,6 +836,30 @@
             </p>
           </CardContent>
         </Card>
+
+        <!-- A second save at the foot of the form appears only while the form is
+             dirty, so a reader editing the lower cards does not have to scroll
+             back to the header; it stays in the flow rather than floating over
+             the help text. -->
+        <div
+          v-if="isDirty && canUpdate"
+          class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/70 bg-card px-4 py-3 shadow-e1"
+          data-dq-bottom-save
+        >
+          <span class="text-sm text-muted-foreground">
+            {{ t("dataQualitySettings.unsavedHint") }}
+          </span>
+          <Button
+            :disabled="isSaving"
+            @click="handleSave"
+          >
+            <Loader2
+              v-if="isSaving"
+              class="mr-2 h-4 w-4 animate-spin"
+            />
+            {{ t("common.save") }}
+          </Button>
+        </div>
       </div>
     </PageState>
 
@@ -799,7 +877,7 @@
             }}
           </DialogTitle>
           <DialogDescription>
-            {{ t("dataQualitySettings.codeTablesSectionDescription") }}
+            {{ t("dataQualitySettings.codeTableDialogDescription") }}
           </DialogDescription>
         </DialogHeader>
         <div class="space-y-4">
@@ -832,8 +910,25 @@
               class="min-h-40 w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-sm"
               :placeholder="t('dataQualitySettings.codeTableValuesPlaceholder')"
               :disabled="codeTableLoading"
+              :aria-invalid="codeTableValuesError ? true : undefined"
+              :aria-describedby="
+                codeTableValuesError
+                  ? 'dq-code-table-values-error'
+                  : 'dq-code-table-values-hint'
+              "
+              @input="codeTableValuesError = ''"
             />
-            <p class="text-sm text-muted-foreground">
+            <p
+              v-if="codeTableValuesError"
+              id="dq-code-table-values-error"
+              class="text-sm text-destructive"
+            >
+              {{ codeTableValuesError }}
+            </p>
+            <p
+              id="dq-code-table-values-hint"
+              class="text-sm text-muted-foreground"
+            >
               {{ t("dataQualitySettings.codeTableValuesHint") }}
             </p>
           </div>
@@ -872,7 +967,11 @@
             data-save-code-table
             @click="saveCodeTable"
           >
-            {{ codeTableSaving ? t("common.loading") : t("common.save") }}
+            <Loader2
+              v-if="codeTableSaving"
+              class="mr-2 h-4 w-4 animate-spin"
+            />
+            {{ t("common.save") }}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -888,6 +987,16 @@
       :loading="codeTableDeleting"
       @confirm="deleteCodeTable"
     />
+
+    <UnsavedChangesDialog
+      :open="leaveOpen"
+      :title="t('common.unsaved.title')"
+      :message="t('common.unsaved.message')"
+      :stay-label="t('common.unsaved.stay')"
+      :leave-label="t('common.unsaved.leave')"
+      @stay="leaveStay"
+      @leave="leaveConfirm"
+    />
   </div>
 </template>
 
@@ -901,7 +1010,7 @@ import {
   Plus,
   Trash2,
 } from "lucide-vue-next";
-import { computed, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import {
   createQualityCodeTable,
@@ -920,6 +1029,7 @@ import {
 import ConfirmDeleteDialog from "@/components/common/ConfirmDeleteDialog.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import PageState from "@/components/common/PageState.vue";
+import UnsavedChangesDialog from "@/components/common/UnsavedChangesDialog.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -958,6 +1068,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useErrorMessage } from "@/composables/useErrorHandler";
+import { useUnsavedChangesGuard } from "@/composables/useUnsavedChangesGuard";
 import { notify } from "@/lib/notify";
 import { useAuthStore } from "@/store/modules/auth";
 import {
@@ -1089,6 +1200,28 @@ const llmModelHint = computed(() => {
   return t("dataQualitySettings.llmModelHint");
 });
 const issues = ref<ReturnType<typeof validateSettingsForm>>([]);
+
+/**
+ * One validation sentence for a field, or an empty string. The summary alert
+ * lists every issue; this lets each FormField mark itself invalid and show the
+ * same wording under the input once the first save attempt happened.
+ */
+function issueMessage(...keys: string[]): string {
+  for (const key of keys) {
+    const found = issues.value.find(
+      (issue) => issue.key === `dataQualitySettings.validation.${key}`
+    );
+    if (found) {
+      return t(found.key, found.params ?? {});
+    }
+  }
+  return "";
+}
+
+const llmProfileError = computed(() =>
+  issueMessage("llmProviderProfileRequired")
+);
+const llmModelError = computed(() => issueMessage("llmProviderModelRequired"));
 const isLoading = ref(true);
 const isSaving = ref(false);
 const error = ref("");
@@ -1108,6 +1241,8 @@ const editingCodeTable = ref<QualityCodeTable>();
 const codeTableForm = ref({ title: "", description: "", values: "" });
 const codeTableTitleError = ref("");
 const codeTableDialogError = ref("");
+/** The "no values" error belongs under the Values field, not below the CSV import. */
+const codeTableValuesError = ref("");
 const codeTableSaving = ref(false);
 /** Whether one table's values are still being read into the edit dialog. */
 const codeTableLoading = ref(false);
@@ -1144,6 +1279,24 @@ const isDirty = computed(
       runner: agentRunnerEnabled.value,
       sandbox: agentSandboxEnabled.value,
     }) !== originalSwitches.value
+);
+
+const {
+  open: leaveOpen,
+  stay: leaveStay,
+  leave: leaveConfirm,
+} = useUnsavedChangesGuard(() => isDirty.value);
+
+// Once a save attempt surfaced problems, fixing a field updates the alert
+// immediately instead of leaving a stale bullet until the next save.
+watch(
+  form,
+  () => {
+    if (issues.value.length > 0) {
+      issues.value = validateSettingsForm(form.value);
+    }
+  },
+  { deep: true }
 );
 
 /**
@@ -1339,6 +1492,7 @@ function openCreateCodeTable() {
   editingCodeTable.value = undefined;
   codeTableForm.value = { title: "", description: "", values: "" };
   codeTableTitleError.value = "";
+  codeTableValuesError.value = "";
   codeTableDialogError.value = "";
   codeTableDialogOpen.value = true;
 }
@@ -1356,6 +1510,7 @@ async function openEditCodeTable(table: QualityCodeTable) {
     values: "",
   };
   codeTableTitleError.value = "";
+  codeTableValuesError.value = "";
   codeTableDialogError.value = "";
   codeTableDialogOpen.value = true;
   codeTableLoading.value = true;
@@ -1403,6 +1558,7 @@ async function onCodeTableCsv(event: Event) {
       codeTableForm.value.values,
       parseCodeTableCsv(text)
     );
+    codeTableValuesError.value = "";
     codeTableDialogError.value = "";
   } catch {
     codeTableDialogError.value = t("dataQualitySettings.codeTableCsvFailed");
@@ -1414,6 +1570,7 @@ async function onCodeTableCsv(event: Event) {
 async function saveCodeTable() {
   const title = codeTableForm.value.title.trim();
   codeTableTitleError.value = "";
+  codeTableValuesError.value = "";
   codeTableDialogError.value = "";
   if (!title) {
     codeTableTitleError.value = t("dataQualitySettings.codeTableTitleRequired");
@@ -1421,9 +1578,11 @@ async function saveCodeTable() {
   }
   const values = parseCodeTableLines(codeTableForm.value.values);
   if (values.length === 0) {
-    codeTableDialogError.value = t(
+    codeTableValuesError.value = t(
       "dataQualitySettings.codeTableValuesRequired"
     );
+    await nextTick();
+    document.getElementById("dq-code-table-values")?.focus();
     return;
   }
   codeTableSaving.value = true;
@@ -1492,10 +1651,27 @@ async function deleteCodeTable() {
   }
 }
 
+/** Move the scroll container to a freshly rendered alert so a save from the
+    bottom row (or a validation failure) cannot leave the explanation off-screen. */
+async function focusMessage(id: string) {
+  await nextTick();
+  const element = document.getElementById(id);
+  if (!element) {
+    return;
+  }
+  if (typeof element.scrollIntoView === "function") {
+    element.scrollIntoView({ block: "start" });
+  }
+  if (typeof element.focus === "function") {
+    element.focus({ preventScroll: true });
+  }
+}
+
 async function handleSave() {
   issues.value = validateSettingsForm(form.value);
   saveError.value = "";
   if (issues.value.length > 0) {
+    await focusMessage("dq-validation-issues");
     return;
   }
   isSaving.value = true;
@@ -1508,6 +1684,7 @@ async function handleSave() {
     await load();
   } catch (e: unknown) {
     saveError.value = formatError(e, "dataQualitySettings.saveFailed");
+    await focusMessage("dq-save-error");
   } finally {
     isSaving.value = false;
   }

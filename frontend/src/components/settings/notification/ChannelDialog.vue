@@ -3,20 +3,15 @@
       :open="open"
       @update:open="(value: boolean) => emit('update:open', value)"
     >
-      <DialogContent class="max-w-xl">
-        <DialogHeader>
-          <DialogTitle>
-            {{
-              editing
-                ? t("notificationSettings.editChannel")
-                : t("notificationSettings.newChannel")
-            }}
-          </DialogTitle>
-          <DialogDescription>
-            {{ t("notificationSettings.dialogDescription") }}
-          </DialogDescription>
-        </DialogHeader>
-
+      <FormDialog
+        :title="
+          editing
+            ? t('notificationSettings.editChannel')
+            : t('notificationSettings.newChannel')
+        "
+        :description="t('notificationSettings.dialogDescription')"
+        content-class="max-w-xl"
+      >
         <div class="space-y-4">
           <FormField
             v-model="form.displayName"
@@ -26,13 +21,20 @@
           />
 
           <div class="space-y-2.5">
-            <Label>{{ t("notificationSettings.kind") }}</Label>
+            <Label
+              v-if="!editing"
+              for="channel-kind"
+            >{{ t("notificationSettings.kind") }}</Label>
+            <Label v-else>{{ t("notificationSettings.kind") }}</Label>
             <Select
               v-if="!editing"
               :model-value="String(form.kind)"
               @update:model-value="onKindChange"
             >
-              <SelectTrigger>
+              <SelectTrigger
+                id="channel-kind"
+                :aria-label="t('notificationSettings.kind')"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -60,15 +62,14 @@
               :placeholder="t('notificationSettings.recipientsPlaceholder')"
               :hint="t('notificationSettings.recipientsHint')"
             />
-            <div class="flex items-start gap-2">
+            <label class="flex items-start gap-2 text-sm">
               <Checkbox
                 :checked="form.includeAudience"
+                class="mt-0.5"
                 @update:checked="onIncludeAudienceChange"
               />
-              <Label class="text-sm leading-5">
-                {{ t("notificationSettings.includeAudience") }}
-              </Label>
-            </div>
+              <span class="leading-5">{{ t("notificationSettings.includeAudience") }}</span>
+            </label>
             <p class="text-xs text-muted-foreground">
               {{ t("notificationSettings.emailSmtpHint") }}
             </p>
@@ -82,15 +83,13 @@
               :required="!editing"
             />
             <template v-if="supportsSigning">
-              <div class="flex items-center gap-2">
+              <label class="flex items-center gap-2 text-sm">
                 <Checkbox
                   :checked="form.sign"
                   @update:checked="onSignChange"
                 />
-                <Label class="text-sm">
-                  {{ signingLabel }}
-                </Label>
-              </div>
+                <span>{{ signingLabel }}</span>
+              </label>
               <FormField
                 v-if="form.sign"
                 v-model="form.signingSecret"
@@ -103,12 +102,15 @@
 
           <div class="grid gap-4 sm:grid-cols-2">
             <div class="space-y-2.5">
-              <Label>{{ t("notificationSettings.minSeverity") }}</Label>
+              <Label for="channel-min-severity">{{ t("notificationSettings.minSeverity") }}</Label>
               <Select
                 :model-value="String(form.minSeverity)"
                 @update:model-value="onMinSeverityChange"
               >
-                <SelectTrigger>
+                <SelectTrigger
+                  id="channel-min-severity"
+                  :aria-label="t('notificationSettings.minSeverity')"
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -128,12 +130,15 @@
               </Select>
             </div>
             <div class="space-y-2.5">
-              <Label>{{ t("notificationSettings.language") }}</Label>
+              <Label for="channel-language">{{ t("notificationSettings.language") }}</Label>
               <Select
                 :model-value="form.language"
                 @update:model-value="onLanguageChange"
               >
-                <SelectTrigger>
+                <SelectTrigger
+                  id="channel-language"
+                  :aria-label="t('notificationSettings.language')"
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -145,7 +150,7 @@
           </div>
 
           <div class="space-y-2.5">
-            <Label>{{ t("notificationSettings.eventTypes") }}</Label>
+            <p class="text-sm font-medium leading-none">{{ t("notificationSettings.eventTypes") }}</p>
             <div class="space-y-2">
               <label
                 v-for="option in eventTypeOptions"
@@ -164,13 +169,13 @@
             </div>
           </div>
 
-          <div class="flex items-center gap-2">
+          <label class="flex items-center gap-2 text-sm">
             <Checkbox
               :checked="form.enabled"
               @update:checked="onEnabledChange"
             />
-            <Label class="text-sm">{{ t("notificationSettings.enabled") }}</Label>
-          </div>
+            <span>{{ t("notificationSettings.enabled") }}</span>
+          </label>
 
           <div class="space-y-3">
             <label class="flex items-start gap-2 text-sm">
@@ -200,7 +205,7 @@
           </div>
         </div>
 
-        <DialogFooter>
+        <template #footer>
           <Button
             variant="outline"
             @click="emit('update:open', false)"
@@ -217,8 +222,8 @@
             />
             {{ t("common.save") }}
           </Button>
-        </DialogFooter>
-      </DialogContent>
+        </template>
+      </FormDialog>
     </Dialog>
 </template>
 
@@ -227,16 +232,10 @@ import { create } from "@bufbuild/protobuf";
 import { Loader2 } from "lucide-vue-next";
 import { computed, reactive, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import FormDialog from "@/components/common/FormDialog.vue";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog } from "@/components/ui/dialog";
 import FormField from "@/components/ui/form-field/FormField.vue";
 import { Label } from "@/components/ui/label";
 import {

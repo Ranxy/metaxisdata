@@ -837,7 +837,7 @@ async function handleDeleteInstance() {
     await instanceStore.remove(instanceToDelete.value.name);
     showDeleteModal.value = false;
     instanceToDelete.value = null;
-    showSuccess(t("instanceManagement.deleteSuccess"));
+    showSuccess("instanceManagement.deleteSuccess");
   } catch (e) {
     handleError(e, "instanceManagement.deleteError");
   } finally {
@@ -849,7 +849,7 @@ async function restoreInstance(instance: Instance) {
   restoringInstance.value = instance.name;
   try {
     await instanceStore.restore(instance.name);
-    showSuccess(t("instanceManagement.restoreSuccess"));
+    showSuccess("instanceManagement.restoreSuccess");
   } catch (e) {
     handleError(e, "instanceManagement.restoreError");
   } finally {
@@ -1087,7 +1087,7 @@ async function handleCreateInstance() {
     await instanceStore.create(createInstanceInput(false));
 
     showCreateModal.value = false;
-    showSuccess(t("instanceManagement.createSuccess"));
+    showSuccess("instanceManagement.createSuccess");
   } catch (e) {
     handleError(e, "instanceManagement.createError");
   } finally {
@@ -1107,7 +1107,7 @@ async function handleTestConnection() {
   isTestingConnection.value = true;
   try {
     await createInstance(createInstanceInput(true));
-    showSuccess(t("instanceManagement.testConnectionSuccess"));
+    showSuccess("instanceManagement.testConnectionSuccess");
   } catch (e) {
     handleError(e, "instanceManagement.testConnectionError");
   } finally {
