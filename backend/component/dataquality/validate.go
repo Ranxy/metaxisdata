@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dlclark/regexp2"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
@@ -642,9 +643,10 @@ func validateRangeBound(column ColumnInfo, name, value string) error {
 	return nil
 }
 
-// validateRegexConfig checks the regex rule: a string column and a pattern Go's
-// regexp accepts. The pattern is trimmed the same way the compiler trims it, so a
-// whitespace-only pattern is rejected rather than bound as a match-nothing regex.
+// validateRegexConfig checks the regex rule: a string column and a pattern the
+// target engine's regular-expression dialect accepts. The pattern is trimmed the
+// same way the compiler trims it, so a whitespace-only pattern is rejected rather
+// than bound as a match-nothing regex.
 func validateRegexConfig(target ResolvedTarget, config *storepb.RegexConfig) error {
 	if config == nil {
 		return invalidConfig("the regex config is missing")
@@ -656,10 +658,37 @@ func validateRegexConfig(target ResolvedTarget, config *storepb.RegexConfig) err
 	if pattern == "" {
 		return invalidConfig("a regex rule needs a pattern")
 	}
-	if _, err := regexp.Compile(pattern); err != nil {
-		return invalidConfig("the regex pattern does not compile: %v", err)
+	if err := validateRegexPattern(target.Engine, pattern); err != nil {
+		return err
 	}
 	return nil
+}
+
+// validateRegexPattern checks the pattern with the target's dialect. Go's regexp
+// (RE2) is the default; Hive's RLIKE is Java, which accepts lookaround and
+// (?<name>) groups that RE2 rejects, and rejects the Go/Python (?P<name>) group
+// that RE2 accepts. regexp2 is a closer approximation to Java; Go's regexp remains
+// the fallback for Java-valid constructs regexp2 does not parse (such as \Q...\E).
+// POSIX character classes still follow each engine's own semantics; this validates
+// syntax, not the runtime meaning of every class.
+func validateRegexPattern(engine storepb.Engine, pattern string) error {
+	if engine != storepb.Engine_HIVE {
+		if _, err := regexp.Compile(pattern); err != nil {
+			return invalidConfig("the regex pattern does not compile: %v", err)
+		}
+		return nil
+	}
+	if strings.Contains(pattern, "(?P<") || strings.Contains(pattern, "(?P=") {
+		return invalidConfig("the regex pattern is not valid Hive/Java regular expression syntax: (?P<...>) and (?P=...) named groups are Go/Python syntax; Hive uses (?<name>...)")
+	}
+	if _, err := regexp2.Compile(pattern, 0); err == nil {
+		return nil
+	}
+	if _, err := regexp.Compile(pattern); err == nil {
+		return nil
+	} else {
+		return invalidConfig("the regex pattern is not valid Hive/Java regular expression syntax: %v", err)
+	}
 }
 
 // validateStringLengthConfig checks the string-length rule: a string column, at
