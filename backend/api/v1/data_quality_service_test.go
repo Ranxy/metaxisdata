@@ -190,6 +190,67 @@ func TestParseQualityRuleUpdateClearsOwnerAndMute(t *testing.T) {
 	require.True(t, update.Patch.MuteUntil.IsZero(), "an unset mute clears the column")
 }
 
+// An update probes the dry run only when its definition changes: title,
+// description, severity, enforcement, state, owner, tags, mute, frequency tier and
+// pins are head-only edits and must not flag DefinitionChanged.
+func TestParseQualityRuleUpdateDefinitionFlag(t *testing.T) {
+	t.Parallel()
+
+	mutedUntil := timestamppb.New(time.Date(2026, time.October, 10, 0, 0, 0, 0, time.UTC))
+	headOnly := []struct {
+		name  string
+		rule  *v1pb.QualityRule
+		paths []string
+	}{
+		{name: "title", rule: &v1pb.QualityRule{Title: "renamed"}, paths: []string{"title"}},
+		{name: "description", rule: &v1pb.QualityRule{Description: "why"}, paths: []string{"description"}},
+		{name: "severity", rule: &v1pb.QualityRule{Severity: v1pb.QualitySeverity_QUALITY_SEVERITY_ERROR}, paths: []string{"severity"}},
+		{name: "enforcement", rule: &v1pb.QualityRule{Enforcement: v1pb.QualityRuleEnforcement_QUALITY_RULE_ENFORCEMENT_BLOCK}, paths: []string{"enforcement"}},
+		{name: "state", rule: &v1pb.QualityRule{State: v1pb.QualityRuleState_QUALITY_RULE_STATE_PAUSED}, paths: []string{"state"}},
+		{name: "owner", rule: &v1pb.QualityRule{Owner: "users/7"}, paths: []string{"owner"}},
+		{name: "tags", rule: &v1pb.QualityRule{Tags: []string{"pii"}}, paths: []string{"tags"}},
+		{name: "mute_until", rule: &v1pb.QualityRule{MuteUntil: mutedUntil}, paths: []string{"mute_until"}},
+		{name: "frequency_tier", rule: &v1pb.QualityRule{FrequencyTier: v1pb.QualityFrequencyTier_QUALITY_FREQUENCY_TIER_WEEKLY}, paths: []string{"frequency_tier"}},
+		{name: "manual_lock", rule: &v1pb.QualityRule{ManualLock: true}, paths: []string{"manual_lock"}},
+		{name: "pinned_fields", rule: &v1pb.QualityRule{PinnedFields: []string{"config"}}, paths: []string{"pinned_fields"}},
+	}
+	for _, testCase := range headOnly {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			update, err := parseQualityRuleUpdate(testCase.rule, testCase.paths)
+			require.NoError(t, err)
+			require.False(t, update.DefinitionChanged, "a %s edit is head-only and must not probe", testCase.name)
+		})
+	}
+
+	definition := []struct {
+		name  string
+		rule  *v1pb.QualityRule
+		paths []string
+	}{
+		{
+			name:  "config",
+			rule:  &v1pb.QualityRule{Config: &v1pb.QualityRuleConfig{Config: &v1pb.QualityRuleConfig_RowCount{RowCount: &v1pb.RowCountConfig{MinRows: qualityTestPtr(int64(1))}}}},
+			paths: []string{"config"},
+		},
+		{name: "rule_type", rule: &v1pb.QualityRule{RuleType: v1pb.QualityRuleType_QUALITY_RULE_TYPE_ROW_COUNT}, paths: []string{"rule_type"}},
+		{
+			name:  "target",
+			rule:  &v1pb.QualityRule{Target: &v1pb.QualityTarget{MetaGuid: "instance_1;shop;public;orders", MetaType: v1pb.MetaType_TABLE}},
+			paths: []string{"target"},
+		},
+		{name: "dimension", rule: &v1pb.QualityRule{Dimension: v1pb.QualityDimension_QUALITY_DIMENSION_COMPLETENESS}, paths: []string{"dimension"}},
+	}
+	for _, testCase := range definition {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			update, err := parseQualityRuleUpdate(testCase.rule, testCase.paths)
+			require.NoError(t, err)
+			require.True(t, update.DefinitionChanged, "a %s edit changes the definition and must probe", testCase.name)
+		})
+	}
+}
+
 func TestMergedQualityRuleDefinition(t *testing.T) {
 	t.Parallel()
 
@@ -1025,6 +1086,57 @@ func TestDryRunNeedsProbe(t *testing.T) {
 		"a group check compiles to SQL and must be probed")
 	require.True(t, dryRunNeedsProbe(storepb.QualityRuleType_QUALITY_RULE_TYPE_CUSTOM_SQL))
 	require.True(t, dryRunNeedsProbe(storepb.QualityRuleType_QUALITY_RULE_TYPE_ROW_COUNT))
+}
+
+// TestProbeSavedQualityRule pins the save-time probe contract shared by create and
+// a definition-changing update: a metadata rule never opens the data source, a
+// missing factory skips the probe, a failed probe is returned, and a saturated
+// connection budget is contention rather than a bad rule.
+func TestProbeSavedQualityRule(t *testing.T) {
+	t.Parallel()
+
+	instance := &store.InstanceMessage{
+		ResourceID: "inst-1",
+		Metadata: &storepb.Instance{
+			MaximumConnections: 1,
+			DataSources:        []*storepb.DataSource{{Type: storepb.DataSourceType_ADMIN}},
+		},
+	}
+	validated := &dataquality.ValidatedRule{
+		Resolution: &dataquality.Resolution{
+			Instance: instance,
+			Target:   dataquality.ResolvedTarget{Engine: storepb.Engine_MYSQL},
+		},
+		Compiled: dataquality.CompiledQuery{SQL: "SELECT COUNT(*) AS failed_rows FROM users"},
+	}
+	queryRule := storepb.QualityRuleType_QUALITY_RULE_TYPE_ROW_COUNT
+
+	// Without a factory a focused caller skips the probe; a nil validated rule and
+	// a metadata rule compile to nothing to run.
+	stateCfg, err := state.New(nil)
+	require.NoError(t, err)
+	require.NoError(t, (&DataQualityService{stateCfg: stateCfg}).probeSavedQualityRule(t.Context(), queryRule, validated))
+	service := &DataQualityService{stateCfg: stateCfg, dbFactory: dbfactory.New(nil)}
+	require.NoError(t, service.probeSavedQualityRule(t.Context(), queryRule, nil))
+	require.NoError(t, service.probeSavedQualityRule(t.Context(), storepb.QualityRuleType_QUALITY_RULE_TYPE_SCHEMA_DRIFT, validated))
+
+	// A query rule whose instance has no READ_ONLY source fails the probe, and that
+	// failure reaches the caller instead of being swallowed.
+	err = service.probeSavedQualityRule(t.Context(), queryRule, validated)
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+
+	// A saturated connection budget skips the probe: contention on the instance is
+	// not a defect in the rule being saved.
+	hold, ok := stateCfg.TryAcquireInstanceConnection(state.InstanceConnectionRequest{
+		InstanceID:         instance.ResourceID,
+		MaximumConnections: 1,
+		Priority:           state.ConnectionPriorityBackground,
+	})
+	require.True(t, ok)
+	defer hold()
+	waitCtx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	require.NoError(t, service.probeSavedQualityRule(waitCtx, queryRule, validated))
 }
 
 // TestRequireReadOnlySourceForNewRule pins the create-time configuration check: a

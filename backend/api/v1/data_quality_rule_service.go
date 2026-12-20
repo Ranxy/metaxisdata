@@ -271,7 +271,7 @@ func (s *DataQualityService) createQualityRuleFromRequest(ctx context.Context, w
 	// agent's adoption path never do. A rule that stores without a dry run can only
 	// fail on its first scheduled execution, which costs a cycle and — for an
 	// adopted rule — the person who has to read the failure.
-	if err := s.probeNewQualityRule(ctx, ruleType, validated); err != nil {
+	if err := s.probeSavedQualityRule(ctx, ruleType, validated); err != nil {
 		return nil, nil, err
 	}
 	if err := requireReferenceConnectionBudget(validated); err != nil {
@@ -445,8 +445,8 @@ func validateRuleTargetAgainstSuggestion(target *v1pb.QualityTarget, suggestion 
 	return nil
 }
 
-// UpdateQualityRule applies the update mask to one rule, revalidating the
-// definition when the mask changes it.
+// UpdateQualityRule applies the update mask to one rule, revalidating and probing
+// the definition when the mask changes it.
 func (s *DataQualityService) UpdateQualityRule(ctx context.Context, req *connect.Request[v1pb.UpdateQualityRuleRequest]) (*connect.Response[v1pb.QualityRule], error) {
 	workspaceID, updated, err := s.applyQualityRuleUpdate(ctx, req.Msg)
 	if err != nil {
@@ -496,12 +496,19 @@ func (s *DataQualityService) applyQualityRuleUpdate(ctx context.Context, msg *v1
 	}
 	update.Patch.UpdatedBy = principalIDPointer(currentUserID(ctx))
 
-	if err := s.revalidateQualityRuleDefinition(ctx, workspaceID, update, current); err != nil {
+	validated, err := s.revalidateQualityRuleDefinition(ctx, workspaceID, update, current)
+	if err != nil {
 		return "", nil, err
 	}
 	if update.DefinitionChanged {
 		ruleType, _, _, config := mergedQualityRuleDefinition(current, update.Patch)
 		if err := s.requireQualityRuleDefinitionScope(ctx, permission.DataQualityRulesUpdate, ruleType, config); err != nil {
+			return "", nil, err
+		}
+		// A definition edit proves the merged rule can run before it is stored, just
+		// like a create: a statement that parses but fails at execution would
+		// otherwise save and fail only on its next scheduled run.
+		if err := s.probeSavedQualityRule(ctx, ruleType, validated); err != nil {
 			return "", nil, err
 		}
 	}
@@ -643,19 +650,19 @@ func requireReadOnlySourceForNewRule(ruleType storepb.QualityRuleType, validated
 	return requireReadOnlySource(reference.Resolution.Instance, "the reconciliation's reference instance")
 }
 
-// probeNewQualityRule proves a rule that is about to be stored can run. It differs
-// from PreviewQualityRule in one way: a saturated connection budget skips the probe
-// and logs it, because contention on the instance is not a defect in the author's
-// rule, while the create path has already refused a missing READ_ONLY source. A
-// metadata rule compiles to no statement and skips the probe entirely.
-func (s *DataQualityService) probeNewQualityRule(ctx context.Context, ruleType storepb.QualityRuleType, validated *dataquality.ValidatedRule) error {
+// probeSavedQualityRule proves a rule that is about to be stored can run, on both a
+// create and a definition-changing update. It differs from PreviewQualityRule in
+// one way: a saturated connection budget skips the probe and logs it, because
+// contention on the instance is not a defect in the author's rule. A metadata rule
+// compiles to no statement and skips the probe entirely.
+func (s *DataQualityService) probeSavedQualityRule(ctx context.Context, ruleType storepb.QualityRuleType, validated *dataquality.ValidatedRule) error {
 	if s.dbFactory == nil || !dryRunNeedsProbe(ruleType) || validated == nil {
 		return nil
 	}
 	if err := s.probeQualityRule(ctx, validated); err != nil {
 		var connectErr *connect.Error
 		if errors.As(err, &connectErr) && connectErr.Code() == connect.CodeResourceExhausted {
-			slog.Warn("skipped the create-time dry run: the instance connection budget is saturated",
+			slog.Warn("skipped the save-time dry run: the instance connection budget is saturated",
 				slog.String("target", validated.Target.GUID))
 			return nil
 		}
@@ -712,24 +719,24 @@ func qualityInstanceConnectionLimit(instance *store.InstanceMessage) int {
 	return maximumConnections
 }
 
-// revalidateQualityRuleDefinition runs the save pipeline on the merged
-// definition when the mask changes it, and refreshes the target snapshot the
-// store keeps beside it.
-func (s *DataQualityService) revalidateQualityRuleDefinition(ctx context.Context, workspaceID string, update *qualityRuleUpdate, current *store.QualityRuleMessage) error {
+// revalidateQualityRuleDefinition runs the save pipeline on the merged definition
+// when the mask changes it, returns the validated rule for the save-time probe,
+// and refreshes the target snapshot the store keeps beside it.
+func (s *DataQualityService) revalidateQualityRuleDefinition(ctx context.Context, workspaceID string, update *qualityRuleUpdate, current *store.QualityRuleMessage) (*dataquality.ValidatedRule, error) {
 	if !update.DefinitionChanged {
-		return nil
+		return nil, nil
 	}
 	ruleType, guid, metaType, config := mergedQualityRuleDefinition(current, update.Patch)
 	validated, filledSnapshot, err := s.validateRuleInput(ctx, workspaceID, ruleType, guid, metaType, config)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := requireReferenceConnectionBudget(validated); err != nil {
-		return err
+		return nil, err
 	}
 	if update.TargetMoved {
 		if err := requireReadOnlySourceForNewRule(ruleType, validated); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if filledSnapshot {
@@ -739,14 +746,14 @@ func (s *DataQualityService) revalidateQualityRuleDefinition(ctx context.Context
 	}
 	schemaHash, err := s.targetSchemaHash(ctx, validated.Target)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	targetPath := validated.Target.Path
 	update.Patch.TargetGUID = &validated.Target.GUID
 	update.Patch.TargetType = &validated.Target.MetaType
 	update.Patch.TargetPath = targetPath
 	update.Patch.TargetMetaHash = &schemaHash
-	return nil
+	return validated, nil
 }
 
 // syncQualityTargetScheduleAfterRuleUpdate reconciles the target schedule with a
