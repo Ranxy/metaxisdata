@@ -314,6 +314,92 @@ func TestQualityAgentActionApprovalApprovesAndExecutesOnce(t *testing.T) {
 	require.Error(t, f.service.ExecuteQualityAgentActionApproval(ctx, stored))
 }
 
+// A queued card update that a newer approval revision overtook must not be
+// delivered after the newer one, or the owner's Feishu card would regress.
+func TestQualityAgentActionApprovalStaleCardUpdateIsSkipped(t *testing.T) {
+	ctx := context.Background()
+	f := newApprovalFixture(t)
+	approval := f.requestRunApproval(t, f.caseRow.ResourceID)
+	client := &fakeOutboundClient{}
+	worker := newOutboxFileWorker(t, client)
+
+	// The original card must leave the pending queue first; while it is still
+	// queued, a decision rewrites that row instead of queueing a card update.
+	var cardRows []*store.QualityAgentOutboundMessage
+	for range 5 {
+		require.NoError(t, worker.Process(ctx))
+		rows, err := testEnv.Store.ListQualityAgentOutboundMessagesByIdempotencyKey(ctx, "approval-card:"+approval.ResourceID)
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		cardRows = rows
+		if rows[0].State == storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_SENT {
+			break
+		}
+	}
+	require.Equal(t, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_SENT, cardRows[0].State)
+	cardMessageID := cardRows[0].ExternalMessageID
+	require.NotEmpty(t, cardMessageID)
+
+	listed, err := f.im.ListQualityAgentActionApprovals(ctx, withToken(f.ownerToken, &v1pb.ListQualityAgentActionApprovalsRequest{
+		Parent: f.agentName,
+	}))
+	require.NoError(t, err)
+	require.Len(t, listed.Msg.GetQualityAgentActionApprovals(), 1)
+	approvalName := listed.Msg.GetQualityAgentActionApprovals()[0].GetName()
+	_, err = f.im.ApproveQualityAgentActionApproval(ctx, withToken(f.ownerToken, &v1pb.ApproveQualityAgentActionApprovalRequest{
+		Name: approvalName, ExpectedRevision: approval.Revision,
+	}))
+	require.NoError(t, err)
+
+	approved, err := testEnv.Store.GetQualityAgentActionApproval(ctx, f.agent.ID, approval.ResourceID)
+	require.NoError(t, err)
+	require.Equal(t, storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_APPROVED, approved.Status)
+	approvedKey := fmt.Sprintf("approval-card-update:%s:%d:%d", approval.ResourceID, approved.Status, approved.Revision)
+	approvedRows, err := testEnv.Store.ListQualityAgentOutboundMessagesByIdempotencyKey(ctx, approvedKey)
+	require.NoError(t, err)
+	require.Len(t, approvedRows, 1, "the decision must queue a card update")
+	require.Equal(t, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_PENDING, approvedRows[0].State)
+
+	require.NoError(t, f.claimAndExecute(ctx, approved.ID))
+	executed, err := testEnv.Store.GetQualityAgentActionApproval(ctx, f.agent.ID, approval.ResourceID)
+	require.NoError(t, err)
+	require.Equal(t, storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTED, executed.Status)
+	require.Greater(t, executed.Revision, approved.Revision)
+	executedKey := fmt.Sprintf("approval-card-update:%s:%d:%d", approval.ResourceID, executed.Status, executed.Revision)
+
+	// Both card updates are due: the worker must drop the older revision and
+	// deliver only the execution result.
+	var executedRows []*store.QualityAgentOutboundMessage
+	for range 5 {
+		require.NoError(t, worker.Process(ctx))
+		approvedRows, err = testEnv.Store.ListQualityAgentOutboundMessagesByIdempotencyKey(ctx, approvedKey)
+		require.NoError(t, err)
+		require.Len(t, approvedRows, 1)
+		executedRows, err = testEnv.Store.ListQualityAgentOutboundMessagesByIdempotencyKey(ctx, executedKey)
+		require.NoError(t, err)
+		require.Len(t, executedRows, 1)
+		if approvedRows[0].State != storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_PENDING &&
+			approvedRows[0].State != storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_SENDING &&
+			executedRows[0].State == storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_SENT {
+			break
+		}
+	}
+	require.Equal(t, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_CANCELLED, approvedRows[0].State,
+		"the stale decision update must be cancelled")
+	require.Contains(t, approvedRows[0].LastError, "superseded")
+	require.Equal(t, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_SENT, executedRows[0].State)
+
+	var updates []fakeCardUpdate
+	for _, update := range client.cardUpdates() {
+		if update.messageID == cardMessageID {
+			updates = append(updates, update)
+		}
+	}
+	require.Len(t, updates, 1, "only the newest approval revision should patch the card")
+	require.Contains(t, updates[0].card, "Action executed")
+	require.NotContains(t, updates[0].card, "Action approved; executing")
+}
+
 func TestQualityAgentActionApprovalIsStaleWhenTheCaseChanges(t *testing.T) {
 	ctx := context.Background()
 	f := newApprovalFixture(t)

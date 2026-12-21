@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -271,6 +272,45 @@ func EnqueueQualityAgentActionApprovalCard(ctx context.Context, stores *store.St
 	return nil
 }
 
+const approvalCardUpdateKeyPrefix = "approval-card-update:"
+
+// approvalCardUpdateKey identifies one card refresh for an approval revision. The
+// outbox uses the revision to discard a refresh that a newer transition overtook.
+func approvalCardUpdateKey(resourceID string, status storepb.QualityAgentActionApprovalStatus, revision int32) string {
+	return fmt.Sprintf("%s%s:%d:%d", approvalCardUpdateKeyPrefix, resourceID, status, revision)
+}
+
+// approvalCardUpdateTarget recovers the approval and revision from a card update's
+// idempotency key. A key outside this format is not a guard failure: the row keeps
+// the ordinary delivery path.
+func approvalCardUpdateTarget(key string) (resourceID string, revision int32, ok bool) {
+	rest, ok := strings.CutPrefix(key, approvalCardUpdateKeyPrefix)
+	if !ok {
+		return "", 0, false
+	}
+	revisionSep := strings.LastIndexByte(rest, ':')
+	if revisionSep <= 0 {
+		return "", 0, false
+	}
+	parsedRevision, err := strconv.ParseInt(rest[revisionSep+1:], 10, 32)
+	if err != nil || parsedRevision <= 0 {
+		return "", 0, false
+	}
+	statusSep := strings.LastIndexByte(rest[:revisionSep], ':')
+	if statusSep <= 0 {
+		return "", 0, false
+	}
+	parsedStatus, err := strconv.ParseInt(rest[statusSep+1:revisionSep], 10, 32)
+	if err != nil || parsedStatus <= 0 {
+		return "", 0, false
+	}
+	resourceID = rest[:statusSep]
+	if resourceID == "" {
+		return "", 0, false
+	}
+	return resourceID, int32(parsedRevision), true
+}
+
 // UpdateQualityAgentActionApprovalCard refreshes the owner card after a decision
 // or an execution. The callback hint lets a card click update the exact card;
 // otherwise the original card row is looked up and updated (or, when it was
@@ -293,7 +333,7 @@ func UpdateQualityAgentActionApprovalCard(ctx context.Context, stores *store.Sto
 	}
 	cardURL := qualityAgentActionApprovalURL(ctx, stores, approval)
 	content := QualityAgentActionApprovalCard(approval, decidedByName, cardURL)
-	updateKey := fmt.Sprintf("approval-card-update:%s:%d:%d", approval.ResourceID, approval.Status, approval.Revision)
+	updateKey := approvalCardUpdateKey(approval.ResourceID, approval.Status, approval.Revision)
 	if hint.MessageID != "" && hint.ChatID != "" {
 		channelID := hint.ChannelID
 		var bindingID *int64

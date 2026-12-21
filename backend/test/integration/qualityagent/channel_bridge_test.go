@@ -160,6 +160,12 @@ func (f *fakeOutboundClient) uploadedFiles() []fakeUpload {
 	return append([]fakeUpload(nil), f.uploads...)
 }
 
+func (f *fakeOutboundClient) cardUpdates() []fakeCardUpdate {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]fakeCardUpdate(nil), f.updates...)
+}
+
 func postMarkdown(content string) string {
 	var post struct {
 		ZhCN struct {
