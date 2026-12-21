@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -164,6 +165,13 @@ func qualityAgentOutboxEligible(message *QualityAgentTranscriptMessage) bool {
 // because the product UI renders the card, not the empty content.
 func qualityAgentRoomContent(message *QualityAgentTranscriptMessage) string {
 	if content := strings.TrimSpace(message.Content); content != "" {
+		if message.Role == storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER &&
+			message.Origin == storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK &&
+			message.Intent == storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_ANSWER {
+			if readable, ok := qualityAgentAnswerRoomText(content); ok {
+				return readable
+			}
+		}
 		return message.Content
 	}
 	if len(message.Reports) > 0 {
@@ -182,4 +190,59 @@ func qualityAgentRoomContent(message *QualityAgentTranscriptMessage) string {
 		return "The agent sent an attachment."
 	}
 	return ""
+}
+
+// qualityAgentAnswerRoomText turns the structured owner answer into readable
+// prose for the room mirror and the Feishu outbound copy. The transcript keeps
+// the envelope because the product's answer bubble parses it.
+func qualityAgentAnswerRoomText(content string) (string, bool) {
+	var envelope struct {
+		Kind      string `json:"kind"`
+		Questions []struct {
+			ID       string `json:"id"`
+			Header   string `json:"header"`
+			Question string `json:"question"`
+		} `json:"questions"`
+		Answers []struct {
+			ID       string   `json:"id"`
+			Selected []string `json:"selected"`
+			Custom   string   `json:"custom"`
+		} `json:"answers"`
+	}
+	if err := json.Unmarshal([]byte(content), &envelope); err != nil ||
+		envelope.Kind != "answer_to_ask" || len(envelope.Questions) == 0 {
+		return "", false
+	}
+	type answerValue struct {
+		Selected []string
+		Custom   string
+	}
+	byID := make(map[string]answerValue, len(envelope.Answers))
+	for _, answer := range envelope.Answers {
+		byID[answer.ID] = answerValue{Selected: answer.Selected, Custom: answer.Custom}
+	}
+	lines := make([]string, 0, len(envelope.Questions))
+	for _, question := range envelope.Questions {
+		title := strings.TrimSpace(question.Header)
+		if title == "" {
+			title = strings.TrimSpace(question.Question)
+		}
+		value := byID[question.ID]
+		values := append([]string(nil), value.Selected...)
+		if custom := strings.TrimSpace(value.Custom); custom != "" {
+			values = append(values, custom)
+		}
+		answer := strings.Join(values, "; ")
+		if answer == "" {
+			answer = "Skipped"
+		}
+		if title != "" {
+			answer = title + ": " + answer
+		}
+		lines = append(lines, answer)
+	}
+	if len(lines) == 0 {
+		return "", false
+	}
+	return strings.Join(lines, "\n"), true
 }
