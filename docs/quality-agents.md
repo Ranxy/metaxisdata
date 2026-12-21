@@ -79,11 +79,13 @@ and delivered bytes live in the metadata database (so backups include them) for 
 pruned. Report bytes are stored the same way and persist until a report is deleted. When the channel is enabled and the owner has an active Feishu
 direct-message binding, a delivered message's published report artifacts and attached files are also uploaded and sent as Feishu
 file messages after the rich-text copy; the product cards and report page remain the product delivery, the Feishu copy is
-subject to Feishu's access and retention rules, and a report shared into a group never carries a file. See
-[quality-agent-im.md](quality-agent-im.md) for ordering, limits and retries. The five quotas sit with the same sandbox
-card: largest file, files per message, uploads per wake, files and bytes per day (defaults 4 MiB, 5, 5, 20 and 128 MiB).
-They are validated on save: zero means the server default, an out-of-range value is refused, the per-file limit cannot
-exceed the sandbox's 4 MiB read limit, and lowering a quota never hides a delivered file.
+subject to Feishu's access and retention rules, and a report shared into a group never carries a file. A group reply can also
+attach generated Markdown or CSV files when the agent has the *Sandbox workspace* capability, the workspace **Agent sandbox**
+switch is on and file storage is available; those files are Feishu-only, have no product card or download, and are subject to the
+group file limits. See [quality-agent-im.md](quality-agent-im.md) for ordering, limits and retries. The five quotas sit with the
+same sandbox card: largest file, files per message, uploads per wake, files and bytes per day (defaults 4 MiB, 5, 5, 20 and
+128 MiB). They are validated on save: zero means the server default, an out-of-range value is refused, the per-file limit
+cannot exceed the sandbox's 4 MiB read limit, and lowering a quota never hides a delivered file.
 
 Agents reason only while **LLM analysis** is on under Settings → Data Quality; that switch is independent of the
 provider and model you give an agent. With it off, an agent still surveys deterministic evidence and keeps its
@@ -120,8 +122,8 @@ them is discovered and either triaged (no checks yet) or monitored; there is no 
 - **Capabilities** — each selected capability shapes the prompt and tool set the agent runs with, composed from the agent's product,
 capabilities and adoption settings: *Suggest* (draft checks from what it learns), *Adopt* (accept low-risk drafts for the owner under
 the guardrails below, and adopt pending drafts when the owner asks in conversation), *Patrol* (the scheduled review of
-the scope and its reports) and *Sandbox workspace* (draft a report in a temporary private workspace, publish it, and deliver files from
-the workspace; needs **Agent sandbox**).
+the scope and its reports) and *Sandbox workspace* (draft a report in a temporary private workspace, publish it, deliver files from
+the workspace, and attach generated Markdown or CSV files to a Feishu group reply; needs **Agent sandbox**).
 A capability change takes effect on the next wake; nothing restarts.
 - **Report schedule** — off, daily or weekly, with a time, a time zone and (for weekly) a weekday.
 - **Adoption guardrails** — off, paused or active; the eligible rule types, a minimum model confidence, a daily ceiling, and whether
@@ -277,8 +279,8 @@ Feishu. The Feishu identity is linked with a one-time code the owner sends to th
 Mirrored text is delivered as Feishu rich text, so Markdown headings, lists, tables and links render in the chat instead of showing
 their source. Product links are resolved against the workspace `external_url`; without one the link degrades to its label.
 Delivered agent files and published report artifacts are also uploaded and sent as Feishu file messages in the owner direct
-message, after the rich-text copy; only the owner direct message delivers files, and inbound Feishu files and images are still
-ignored and never downloaded.
+message, after the rich-text copy; a group reply can attach its own generated files (see below), and inbound Feishu files and
+images are still ignored and never downloaded.
 
 Internal groups the bot is added to become rooms once the agent's owner or an administrator approves them; the owner
 adding the bot activates the room immediately. Each room starts **READ_ONLY**; the owner or an administrator may switch it to
@@ -290,9 +292,23 @@ request never executes directly: it freezes a concrete plan and creates an actio
 the **Approvals** tab or a Feishu card; an independent runner revalidates and executes the plan once and records `STALE` or
 `FAILED` when the plan no longer holds. External groups are rejected, guest access needs both the workspace and binding
 switches, and agents can share one of their own ready reports into a group explicitly (summary and product link, no file);
-only the owner's direct message carries files. The channel setup, group lifecycle, linking steps, approvals, retry behavior,
-retention, ownership transfer and failure modes are documented in [quality-agent-im.md](quality-agent-im.md); deployment and
-rollback steps are in [quality-agent-im-runbook.md](quality-agent-im-runbook.md).
+a group report share never carries a file, while a group reply may carry its own generated files.
+
+A group reply can attach generated Markdown or CSV files when the agent has the *Sandbox workspace* capability, the workspace
+**Agent sandbox** switch is on and file storage is available. The reply must answer a message from a linked active workspace
+member; a guest, external sender, another bot, a system note, the agent's own message or an inactive member cannot originate
+one, and the room may be READ_ONLY or COLLABORATE because a file reply is a read-only answer. The file is generated inline, not
+read from a workspace, and is posted after the reply text in the same thread; it is visible to everyone in the group under
+Feishu's access rules. A reply carries at most the workspace's per-message file limit (default 5, hard ceiling 20) files, at
+most 256 KiB per file (or the workspace's lower per-file quota) and 512 KiB in total, and the files count against the agent's per-wake and daily upload quotas; an empty
+or oversize file, or a request from someone who cannot originate a file reply, is refused. When file delivery is unavailable,
+the agent answers in text and says the owner can send the file from the owner conversation. Group files are Feishu-only: the
+product room keeps the reply text and has no file card or download, and the temporary file row is reclaimed after the orphan
+grace window while the Feishu message and file remain under Feishu's retention.
+
+The channel setup, group lifecycle, linking steps, approvals, retry behavior, retention, ownership transfer and failure modes
+are documented in [quality-agent-im.md](quality-agent-im.md); deployment and rollback steps are in
+[quality-agent-im-runbook.md](quality-agent-im-runbook.md).
 
 ## Troubleshooting
 
@@ -308,7 +324,8 @@ rollback steps are in [quality-agent-im-runbook.md](quality-agent-im-runbook.md)
 | The owner cannot talk to the agent | Only the owner may; administrators can read but not send. |
 | The owner cannot use Feishu | The agent must have a tested, enabled channel bound to it, the workspace **Enable agent channels** switch must be on, and the owner must have linked Feishu with a current link code. Non-owners and unlinked senders receive only a short instruction. |
 | A mirrored Feishu message is missing | A disabled channel, a revoked direct-message binding, a content-policy refusal or an exhausted retry budget stops delivery; the product conversation still shows the message. See [quality-agent-im.md](quality-agent-im.md). |
-| A delivered file or report copy did not arrive in Feishu | The app must have `im:resource:upload` or `im:resource` in a published version, the channel and master switch must be on, and the owner's direct-message binding active. Inspect the file outbound row's state and `last_error`: a permission or DLP refusal, an empty or oversize file, a deleted file or report, or an exhausted retry budget stops that row; the other files and the product copy remain, and group shares are summary and product link only. |
+| An owner file or report copy did not arrive in Feishu | The app must have `im:resource:upload` or `im:resource` in a published version, the channel and master switch must be on, and the owner's direct-message binding active. Inspect the file outbound row's state and `last_error`: a permission or DLP refusal, an empty or oversize file, a deleted file or report, or an exhausted retry budget stops that row; the other files and the product copy remain, and group report shares are summary and product link only. |
+| A group reply file did not arrive in Feishu | The reply must answer a linked active workspace member's message (not a guest, external sender, another bot, a system note, the agent's own message or an inactive member), the workspace switch and channel must be on, the group binding must be active, and the agent needs the *Sandbox workspace* capability, the workspace **Agent sandbox** switch and file storage; the app also needs `im:resource:upload` or `im:resource` in a published version. Inspect the file outbound row's state and `last_error`: an empty or oversize file, a disallowed requester or file delivery that is off is refused. The room keeps the reply text; a group file has no product card or download, and a group report share is summary and product link only. |
 | A new owner has no Feishu direct messages | Ownership transfer revokes the old direct-message binding. The new owner connects Feishu and sends `link <code>` to the bot. |
 | A bound group does not answer | The binding may be pending or suspended, the sender may be unlinked without guest access, the binding's wake policy may exclude the message, or the agent may be Paused or Disabled. Pending bindings expire after seven days. |
 | A group reply is missing in Feishu | The group binding was suspended or revoked, the reply hit a DLP or permission refusal, or its retry budget ran out; the room history still shows the agent's reply. |
@@ -322,7 +339,7 @@ rollback steps are in [quality-agent-im-runbook.md](quality-agent-im-runbook.md)
 ## See also
 
 - [data-quality.md](data-quality.md) — the check engine: writing and scheduling checks, statuses, issues, exports and reports.
-- [quality-agent-im.md](quality-agent-im.md) — Feishu channels, identity linking, owner direct messages and file delivery, read-only and collaborating group chats, action approvals, report sharing, retention and ownership transfer.
+- [quality-agent-im.md](quality-agent-im.md) — Feishu channels, identity linking, owner direct messages and file delivery, read-only and collaborating group chats and file replies, action approvals, report sharing, retention and ownership transfer.
 - [quality-agent-im-runbook.md](quality-agent-im-runbook.md) — Feishu app setup, rollout, rollback, monitoring and support checks.
 - [mcp.md](mcp.md) — the read-only MCP surface, including the quality tools external consumers use.
 - [security-posture.md](security-posture.md) — the deliberate decisions behind agent reads, adoptions and delivered files, including their Feishu copies.
