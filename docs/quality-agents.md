@@ -144,8 +144,8 @@ a later wake would correct waits for the investigation to finish instead of arri
 window is carried to the wake the agent schedules for when the window opens, instead of being dropped. Anything that needs your
 decision arrives as an ask card, and an answer to your own question is never delayed.
 - **Cites what it reports.** Every check, run, problem and draft has a public number. When the agent names one in a message or report it
-writes that number, such as `#125`; the app turns it into a link that opens the entity and previews it on hover, so you can follow a
-conclusion back to its evidence. A message that still names an item by its internal resource name is rendered with the number as
+writes that number, such as `#125`; the app turns it into a link showing the number and a short title, which opens the entity and
+previews it on hover, so you can follow a conclusion back to its evidence. A message that still names an item by its internal resource name is rendered with the number as
 well; a message stored before this behavior shipped keeps the form it was written with, and a reference you may not see stays as
 written (a link whose target no longer resolves keeps only its text). A link is a pointer, not a guarantee: the agent is told to cite
 only numbers a tool returned, and the number opens whatever entity actually holds it.
@@ -269,6 +269,8 @@ An agent can be talked to from Feishu through a self-built application bot. The 
 owner conversation are the same conversation: messages from either side appear in the same history, and the agent's replies, asks
 and patrol reports are mirrored to the owner's direct message. The owner can answer a single-question ask by quoting its message in
 Feishu. The Feishu identity is linked with a one-time code the owner sends to the bot as `link <code>`.
+Mirrored text is delivered as Feishu rich text, so Markdown headings, lists, tables and links render in the chat instead of showing
+their source. Product links are resolved against the workspace `external_url`; without one the link degrades to its label.
 
 Internal groups the bot is added to become rooms once the agent's owner or an administrator approves them; the owner
 adding the bot activates the room immediately. Each room starts **READ_ONLY**; the owner or an administrator may switch it to

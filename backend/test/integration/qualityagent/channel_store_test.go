@@ -224,6 +224,43 @@ func TestQualityAgentOwnerTranscriptMirrorsToRoomAndOutbox(t *testing.T) {
 	require.Equal(t, int64(2), count, "the product turn and the channel turn share the budget")
 }
 
+// A structured owner answer keeps its envelope in the transcript so the product
+// UI can render it, while the room row and Feishu copy must carry readable text.
+func TestQualityAgentOwnerAnswerMirrorsReadableText(t *testing.T) {
+	ctx := context.Background()
+	fixture := newChannelFixture(t)
+	lead, err := testEnv.Store.EnsureQualityAgentConversation(ctx, fixture.agent.env.workspaceID, fixture.agent.agent.ID)
+	require.NoError(t, err)
+	content := `{"kind":"answer_to_ask","ask":"workspaces/it/qualityAgentAsks/ask1",` +
+		`"questions":[{"id":"q1","header":"存量处置","question":"怎么处置？"}],` +
+		`"answers":[{"id":"q1","selected":["交供数方修数据 (Recommended)"]}]}`
+	answer, err := testEnv.Store.AppendQualityAgentTranscriptMessage(ctx, &store.QualityAgentTranscriptMessage{
+		SessionID:      lead.ID,
+		WorkspaceID:    fixture.agent.env.workspaceID,
+		Wake:           lead.WakeCount + 1,
+		Role:           storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
+		Origin:         storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK,
+		Intent:         storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_ANSWER,
+		Audience:       storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
+		ReplyTo:        "workspaces/it/qualityAgentAsks/ask1",
+		Content:        content,
+		IdempotencyKey: fmt.Sprintf("it-answer-%d", fixtureSequence.Add(1)),
+	})
+	require.NoError(t, err)
+	require.Equal(t, content, answer.Content, "the transcript keeps the structured envelope")
+	require.NotNil(t, answer.RoomMessageID)
+	var roomContent string
+	require.NoError(t, testEnv.Store.GetDB().QueryRowContext(ctx, `
+		SELECT content FROM quality_agent_room_message WHERE id = $1`, *answer.RoomMessageID).Scan(&roomContent))
+	require.Equal(t, "存量处置: 交供数方修数据 (Recommended)", roomContent)
+	outbox, err := testEnv.Store.ListQualityAgentOutboundMessagesByIdempotencyKey(ctx,
+		fmt.Sprintf("owner-outbox:%d", answer.ID))
+	require.NoError(t, err)
+	require.Len(t, outbox, 1)
+	require.Equal(t, "存量处置: 交供数方修数据 (Recommended)", outbox[0].Content)
+	require.NotContains(t, outbox[0].Content, "answer_to_ask")
+}
+
 // The inbound inbox stores one raw event per id, claims due rows once and
 // retries a failed row after its backoff; the raw JSONB shape is exercised here
 // because the runner's accept path depends on it.

@@ -45,7 +45,7 @@ type Reference struct {
 	ResourceID string
 	// Label is the readable identity, "<title> — <target path>", unescaped. It
 	// survives in tool results and as the defensive fallback of a reference built
-	// without a number; owner-facing citations render the number instead.
+	// without a number; owner-facing citations render the number plus a short title.
 	Label string
 	// Path is the app route, e.g.
 	// "/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9".

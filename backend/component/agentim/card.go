@@ -128,14 +128,17 @@ func QualityAgentActionApprovalCard(approval *store.QualityAgentActionApprovalMe
 	if errText := strings.TrimSpace(approval.Error); errText != "" {
 		lines = append(lines, "Reason: "+errText)
 	}
-	if cardURL != "" {
-		lines = append(lines, "Open in metaxisdata: "+cardURL)
-	}
 	elements := []any{
 		map[string]any{
 			"tag":  "div",
 			"text": map[string]any{"tag": "plain_text", "content": strings.Join(lines, "\n")},
 		},
+	}
+	if cardURL != "" {
+		elements = append(elements, map[string]any{
+			"tag":     "markdown",
+			"content": "[Open in metaxisdata](" + cardURL + ")",
+		})
 	}
 	if approval.Status == storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_PENDING {
 		elements = append(elements, map[string]any{

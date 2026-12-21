@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
+	md "github.com/Ranxy/metaxisdata/backend/component/dataquality/markdown"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
@@ -19,7 +20,14 @@ import (
 // A citation number resolves in one batch query per kind, so the cap is a guard
 // against a pathological model output, not a cost bound: a real report cites tens
 // of entities, and the message's own byte budget is the effective limit.
-const ownerReferenceLimit = 50
+const (
+	ownerReferenceLimit = 50
+	// ownerLinkTitleRunes bounds the short title shown beside a citation number in
+	// a markdown link; the full label stays on tool results and notifications.
+	ownerLinkTitleRunes = 28
+	// ownerLinkTitleSeparator joins the number and the short title in link text.
+	ownerLinkTitleSeparator = " · "
+)
 
 // ownerReferenceCollection is one resource collection an owner-facing message can
 // name, and the reference kind its route belongs to.
@@ -110,13 +118,13 @@ func parseOwnerReferences(text, workspaceID string) []ownerReferenceToken {
 	for _, line := range strings.SplitAfter(text, "\n") {
 		trimmed := strings.TrimLeft(line, " \t")
 		if inFence {
-			if closesFence(trimmed, fenceChar, fenceLen) {
+			if md.ClosesFence(trimmed, fenceChar, fenceLen) {
 				inFence = false
 			}
 			offset += len(line)
 			continue
 		}
-		if char, length := openingFence(trimmed); length >= 3 {
+		if char, length := md.OpeningFence(trimmed); length >= 3 {
 			inFence = true
 			fenceChar = char
 			fenceLen = length
@@ -127,83 +135,6 @@ func parseOwnerReferences(text, workspaceID string) []ownerReferenceToken {
 		offset += len(line)
 	}
 	return capOwnerReferences(tokens)
-}
-
-// openingFence reports the fence a line opens: the marker rune and its length.
-func openingFence(line string) (byte, int) {
-	for _, char := range []byte{'`', '~'} {
-		length := 0
-		for length < len(line) && line[length] == char {
-			length++
-		}
-		if length >= 3 {
-			return char, length
-		}
-	}
-	return 0, 0
-}
-
-// closesFence reports whether the line closes the open fence. A fence closes on a
-// line of the same marker at least as long as the one that opened it.
-func closesFence(line string, char byte, length int) bool {
-	if len(line) == 0 || line[0] != char {
-		return false
-	}
-	run := 0
-	for run < len(line) && line[run] == char {
-		run++
-	}
-	return run >= length
-}
-
-// codeSpan is one inline code span, delimiters included; ContentStart/ContentEnd
-// bound the text between the backticks.
-type codeSpan struct {
-	Start, End, ContentStart, ContentEnd int
-}
-
-// inlineCodeSpans finds the inline code spans of one line. Runs of backticks open a
-// span that closes on a run of the same length, which is the markdown rule that
-// lets a span contain single backticks.
-func inlineCodeSpans(line string) []codeSpan {
-	var spans []codeSpan
-	for index := 0; index < len(line); {
-		if line[index] != '`' {
-			index++
-			continue
-		}
-		open := index
-		for index < len(line) && line[index] == '`' {
-			index++
-		}
-		width := index - open
-		closeAt := -1
-		for scan := index; scan < len(line); {
-			if line[scan] != '`' {
-				scan++
-				continue
-			}
-			runStart := scan
-			for scan < len(line) && line[scan] == '`' {
-				scan++
-			}
-			if scan-runStart == width {
-				closeAt = scan
-				break
-			}
-		}
-		if closeAt < 0 {
-			continue
-		}
-		spans = append(spans, codeSpan{
-			Start:        open,
-			End:          closeAt,
-			ContentStart: open + width,
-			ContentEnd:   closeAt - width,
-		})
-		index = closeAt
-	}
-	return spans
 }
 
 // markdownLinkSpan is one markdown link or image on a line: the whole span, the
@@ -219,179 +150,30 @@ type markdownLinkSpan struct {
 	Reference   bool
 }
 
-// parseMarkdownLinks scans one line for `[label](destination "title")` links and
-// `![alt](...)` images. It covers the common cases of CommonMark rather than the
-// full grammar — a label with balanced brackets, a destination that is `<...>` or a
-// run of non-space bytes with balanced parentheses, and an optional title — because
-// a regex cannot: a valid destination may contain spaces or parentheses, and a miss
-// would leave the rewriter corrupting the link from the inside.
-func parseMarkdownLinks(line string) []markdownLinkSpan {
-	var spans []markdownLinkSpan
-	for index := 0; index < len(line); {
-		bracket := strings.IndexByte(line[index:], '[')
-		if bracket < 0 {
-			break
-		}
-		open := index + bracket
-		start := open
-		if open > 0 && line[open-1] == '!' {
-			start = open - 1
-		}
-		labelEnd := scanLinkLabelEnd(line, open)
-		if labelEnd < 0 || labelEnd+1 >= len(line) || line[labelEnd+1] != '(' {
-			index = open + 1
-			continue
-		}
-		destination, end, ok := scanLinkDestination(line, labelEnd+2)
-		if !ok {
-			index = open + 1
-			continue
-		}
-		spans = append(spans, markdownLinkSpan{
-			Start: start, End: end,
-			Label: line[open+1 : labelEnd], Destination: destination,
-		})
-		index = end
-	}
-	return spans
-}
-
-// scanLinkLabelEnd returns the index of a link label's closing bracket, honouring
-// escapes and balanced inner brackets.
-func scanLinkLabelEnd(line string, open int) int {
-	depth := 1
-	for index := open + 1; index < len(line); index++ {
-		switch line[index] {
-		case '\\':
-			index++
-		case '[':
-			depth++
-		case ']':
-			depth--
-			if depth == 0 {
-				return index
-			}
-		default:
-			// Any other byte is label text.
-		}
-	}
-	return -1
-}
-
-// scanLinkDestination reads a link destination and its optional title starting
-// after `](`, returning the destination text and the byte after the closing `)`.
-func scanLinkDestination(line string, index int) (destination string, end int, ok bool) {
-	for index < len(line) && (line[index] == ' ' || line[index] == '\t') {
-		index++
-	}
-	if index >= len(line) {
-		return "", 0, false
-	}
-	if line[index] == '<' {
-		destinationStart := index + 1
-		index = destinationStart
-		for index < len(line) && line[index] != '>' {
-			index++
-		}
-		if index >= len(line) {
-			return "", 0, false
-		}
-		destination = line[destinationStart:index]
-		index++
-	} else {
-		destination, index = scanBareLinkDestination(line, index)
-	}
-	for index < len(line) && (line[index] == ' ' || line[index] == '\t') {
-		index++
-	}
-	if index < len(line) && line[index] != ')' {
-		titleEnd, titleOK := skipLinkTitle(line, index)
-		if !titleOK {
-			return "", 0, false
-		}
-		index = titleEnd
-		for index < len(line) && (line[index] == ' ' || line[index] == '\t') {
-			index++
-		}
-	}
-	if index >= len(line) || line[index] != ')' {
-		return "", 0, false
-	}
-	return destination, index + 1, true
-}
-
-// scanBareLinkDestination consumes a destination that is not angle-bracketed: a run
-// of non-space bytes in which parentheses must balance.
-func scanBareLinkDestination(line string, index int) (destination string, end int) {
-	start := index
-	depth := 0
-	for index < len(line) {
-		switch char := line[index]; {
-		case char == '\\' && index+1 < len(line):
-			index += 2
-			continue
-		case char == '(':
-			depth++
-		case char == ')':
-			if depth == 0 {
-				return line[start:index], index
-			}
-			depth--
-		case char == ' ' || char == '\t':
-			return line[start:index], index
-		default:
-			// A destination byte that needs no special handling.
-		}
-		index++
-	}
-	return line[start:index], index
-}
-
-// skipLinkTitle consumes an optional link title and returns the byte after it.
-func skipLinkTitle(line string, index int) (int, bool) {
-	closer := byte(0)
-	switch line[index] {
-	case '"', '\'':
-		closer = line[index]
-	case '(':
-		closer = ')'
-	default:
-		return index, false
-	}
-	index++
-	for index < len(line) {
-		if line[index] == '\\' {
-			index += 2
-			continue
-		}
-		if line[index] == closer {
-			return index + 1, true
-		}
-		index++
-	}
-	return index, false
-}
-
 // markdownLinkSpans filters the line's links to those outside code and classifies
 // the ones whose destination names a quality resource.
-func markdownLinkSpans(line string, workspaces []codeSpan) []markdownLinkSpan {
-	links := parseMarkdownLinks(line)
+func markdownLinkSpans(line string, workspaces []md.CodeSpan) []markdownLinkSpan {
+	links := md.ParseLinks(line)
 	if len(links) == 0 {
 		return nil
 	}
 	spans := make([]markdownLinkSpan, 0, len(links))
 	for _, link := range links {
 		// A link inside a code span is code, not a link.
-		if overlapsAny(link.Start, link.End, workspaces) {
+		if md.OverlapsAny(link.Start, link.End, workspaces) {
 			continue
 		}
-		if kind, workspace, id, ok := referenceFromDestination(link.Destination); ok {
-			link.Kind = kind
-			link.Workspace = workspace
-			link.ID = id
-			link.Reference = true
+		span := markdownLinkSpan{
+			Start: link.Start, End: link.End,
+			Label: link.Label, Destination: link.Destination,
 		}
-		spans = append(spans, link)
+		if kind, workspace, id, ok := referenceFromDestination(link.Destination); ok {
+			span.Kind = kind
+			span.Workspace = workspace
+			span.ID = id
+			span.Reference = true
+		}
+		spans = append(spans, span)
 	}
 	return spans
 }
@@ -400,7 +182,7 @@ func markdownLinkSpans(line string, workspaces []codeSpan) []markdownLinkSpan {
 // a link is replaced as a whole, a code span is replaced as a whole, and only then
 // is a bare reference matched.
 func parseOwnerReferenceLine(line string, base int, workspaceID string) []ownerReferenceToken {
-	codeSpans := inlineCodeSpans(line)
+	codeSpans := md.InlineCodeSpans(line)
 	links := markdownLinkSpans(line, codeSpans)
 	var tokens []ownerReferenceToken
 	for index := 0; index < len(line); {
@@ -474,13 +256,13 @@ func linkAt(links []markdownLinkSpan, index int) (markdownLinkSpan, bool) {
 }
 
 // codeSpanAt returns the code span containing index, when one does.
-func codeSpanAt(spans []codeSpan, index int) (codeSpan, bool) {
+func codeSpanAt(spans []md.CodeSpan, index int) (md.CodeSpan, bool) {
 	for _, span := range spans {
 		if span.Start <= index && index < span.End {
 			return span, true
 		}
 	}
-	return codeSpan{}, false
+	return md.CodeSpan{}, false
 }
 
 // referenceAt matches one reference starting at index, requiring the reference to
@@ -541,18 +323,24 @@ func citationAt(line string, index int) (end int, number int64, ok bool) {
 	return scan, value, true
 }
 
-// citationTokenText parses a value that is exactly one citation token ("#125"),
-// which is how the normalizer writes the link text; a label with anything around
-// the number is not a citation.
+// citationTokenText parses a citation token ("#125") or the normalizer's link
+// text ("#125 · Null rate"); a label with other text around the number is not a
+// citation.
 func citationTokenText(value string) (int64, bool) {
 	if !strings.HasPrefix(value, "#") {
 		return 0, false
 	}
 	end, number, ok := citationAt(value, 0)
-	if !ok || end != len(value) {
+	if !ok {
 		return 0, false
 	}
-	return number, true
+	if end == len(value) {
+		return number, true
+	}
+	if !strings.HasPrefix(value[end:], ownerLinkTitleSeparator) {
+		return 0, false
+	}
+	return number, strings.TrimSpace(value[end+len(ownerLinkTitleSeparator):]) != ""
 }
 
 // exactReference matches a reference that is the whole string, which is how a code
@@ -626,15 +414,6 @@ func isReferenceByte(char byte) bool {
 	default:
 		return false
 	}
-}
-
-func overlapsAny(start, end int, spans []codeSpan) bool {
-	for _, span := range spans {
-		if start < span.End && span.Start < end {
-			return true
-		}
-	}
-	return false
 }
 
 // capOwnerReferences keeps the first ownerReferenceLimit distinct references and
@@ -1124,14 +903,37 @@ func escapeMarkdownLabel(label string) string {
 	return markdownLabelEscaper.Replace(label)
 }
 
+// referenceLinkTitle returns the short title half of a resolved label. The target
+// path and execution detail follow the first em dash; dropping them keeps the link
+// readable in prose and table cells. A long title is cut at a word boundary when
+// possible.
+func referenceLinkTitle(label string) string {
+	title := strings.TrimSpace(label)
+	if index := strings.Index(title, " — "); index > 0 {
+		title = strings.TrimSpace(title[:index])
+	}
+	runes := []rune(title)
+	if len(runes) <= ownerLinkTitleRunes {
+		return title
+	}
+	cut := ownerLinkTitleRunes - 1
+	for index := cut; index > ownerLinkTitleRunes/2; index-- {
+		if runes[index] == ' ' {
+			cut = index
+			break
+		}
+	}
+	return strings.TrimSpace(string(runes[:cut])) + "…"
+}
+
 // renderOwnerMarkdown replaces each resolved token with a markdown link to its
 // canonical route; an unresolved token keeps the text the model wrote.
 //
-// The link text is the citation number whenever the entity has one, no matter
-// which form the model wrote: a #125 token, a short resource name, a full name, a
-// detail-route link or an inline-code name all reach the owner as [#125](route).
-// The label survives only as a defensive fallback for a reference built without a
-// number; every migrated row carries one, so production output is the number.
+// The link text carries the citation number plus a short title whenever the entity
+// has one, no matter which form the model wrote: a #125 token, a short resource
+// name, a full name, a detail-route link or an inline-code name all reach the owner
+// as [#125 · Null rate](route), so the link says what it opens. The full label
+// survives as the defensive fallback for a reference built without a number.
 func renderOwnerMarkdown(text string, tokens []ownerReferenceToken, references map[ownerReferenceKey]dataquality.Reference) string {
 	if len(tokens) == 0 {
 		return text
@@ -1148,10 +950,12 @@ func renderOwnerMarkdown(text string, tokens []ownerReferenceToken, references m
 			number := reference.Number
 			_, _ = builder.WriteString("[")
 			if number > 0 {
-				// The number is the public identity: one link text for every form the
-				// model can write, so the owner reads a citation, not a label.
 				_, _ = builder.WriteString("#")
 				_, _ = builder.WriteString(strconv.FormatInt(number, 10))
+				if title := referenceLinkTitle(reference.Label); title != "" {
+					_, _ = builder.WriteString(ownerLinkTitleSeparator)
+					_, _ = builder.WriteString(escapeMarkdownLabel(title))
+				}
 			} else {
 				_, _ = builder.WriteString(escapeMarkdownLabel(reference.Label))
 			}
@@ -1225,7 +1029,7 @@ func stripMarkdownLinks(text string) string {
 // stripMarkdownLinksLine degrades one line's links to their labels. A link inside an
 // inline code span is code and stays as written.
 func stripMarkdownLinksLine(line string) string {
-	links := markdownLinkSpans(line, inlineCodeSpans(line))
+	links := markdownLinkSpans(line, md.InlineCodeSpans(line))
 	if len(links) == 0 {
 		return line
 	}

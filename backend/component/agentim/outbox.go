@@ -34,8 +34,10 @@ const (
 // implements it; tests use a fake.
 type OutboundClient interface {
 	SendText(ctx context.Context, chatID, text, uuid string) (string, error)
+	SendPost(ctx context.Context, chatID, markdown, uuid string) (string, error)
 	SendCard(ctx context.Context, chatID, cardJSON, uuid string) (string, error)
 	ReplyText(ctx context.Context, messageID, text, uuid string, inThread bool) (string, error)
+	ReplyPost(ctx context.Context, messageID, markdown, uuid string, inThread bool) (string, error)
 	ReplyCard(ctx context.Context, messageID, cardJSON, uuid string, inThread bool) (string, error)
 	UpdateCard(ctx context.Context, messageID, cardJSON string) error
 }
@@ -248,7 +250,8 @@ func (w *OutboxWorker) clientFor(ctx context.Context, channel *store.QualityAgen
 }
 
 // renderContent adds the readable rendering of an ask answer, the product link
-// for a report or attachment, and leaves ordinary prose untouched.
+// for a report or attachment, and resolves root-relative product links for the
+// Feishu copy. Ordinary prose is left as Markdown for the post message.
 func (w *OutboxWorker) renderContent(ctx context.Context, message *store.QualityAgentOutboundMessage) (string, error) {
 	content := message.Content
 	if message.TranscriptMessageID != nil {
@@ -266,22 +269,34 @@ func (w *OutboxWorker) renderContent(ctx context.Context, message *store.Quality
 			}
 		}
 	}
-	if message.Kind == storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_TEXT &&
-		message.IncludeOwnerLink && message.ChunkIndex == message.ChunkCount-1 {
-		link := w.ownerLink(ctx, message)
-		if link != "" && !strings.Contains(content, link) {
-			if strings.TrimSpace(content) != "" {
-				content = strings.TrimRight(content, "\n") + "\n\n" + link
-			} else {
-				content = link
+	baseURL := ""
+	if message.Kind == storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_TEXT {
+		baseURL = w.workspaceExternalURL(ctx)
+		if message.IncludeOwnerLink && message.ChunkIndex == message.ChunkCount-1 {
+			link := w.ownerLink(ctx, message, baseURL)
+			if link != "" && !strings.Contains(content, link) {
+				if strings.TrimSpace(content) != "" {
+					content = strings.TrimRight(content, "\n") + "\n\n" + link
+				} else {
+					content = link
+				}
 			}
 		}
+		content = absolutizeMarkdownLinks(content, baseURL)
 	}
 	return content, nil
 }
 
-func (w *OutboxWorker) ownerLink(ctx context.Context, message *store.QualityAgentOutboundMessage) string {
-	if message.ConversationID == nil {
+func (w *OutboxWorker) workspaceExternalURL(ctx context.Context) string {
+	setting, err := w.store.GetWorkspaceGeneralSetting(ctx)
+	if err != nil || setting == nil {
+		return ""
+	}
+	return strings.TrimRight(strings.TrimSpace(setting.GetExternalUrl()), "/")
+}
+
+func (w *OutboxWorker) ownerLink(ctx context.Context, message *store.QualityAgentOutboundMessage, base string) string {
+	if message.ConversationID == nil || base == "" {
 		return ""
 	}
 	conversation, err := w.store.GetQualityAgentConversationByID(ctx, *message.ConversationID)
@@ -292,15 +307,7 @@ func (w *OutboxWorker) ownerLink(ctx context.Context, message *store.QualityAgen
 	if err != nil || agent == nil {
 		return ""
 	}
-	setting, err := w.store.GetWorkspaceGeneralSetting(ctx)
-	if err != nil || setting == nil {
-		return ""
-	}
-	base := strings.TrimRight(strings.TrimSpace(setting.GetExternalUrl()), "/")
-	if base == "" {
-		return ""
-	}
-	return "Open in metaxisdata: " + base + "/data-quality/agents/" + conversation.WorkspaceID + "/" + agent.ResourceID
+	return "[Open in metaxisdata](" + base + "/data-quality/agents/" + conversation.WorkspaceID + "/" + agent.ResourceID + ")"
 }
 
 func renderAnswerEnvelope(content string) string {
@@ -350,7 +357,7 @@ func (w *OutboxWorker) send(ctx context.Context, client OutboundClient, message 
 		if message.Kind == storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD {
 			return client.ReplyCard(ctx, message.ReplyToExternalID, content, message.UUID, message.ReplyInThread)
 		}
-		return client.ReplyText(ctx, message.ReplyToExternalID, content, message.UUID, message.ReplyInThread)
+		return client.ReplyPost(ctx, message.ReplyToExternalID, content, message.UUID, message.ReplyInThread)
 	}
 	return w.sendNew(ctx, client, message, content)
 }
@@ -362,7 +369,7 @@ func (*OutboxWorker) sendNew(ctx context.Context, client OutboundClient, message
 	if message.Kind == storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD {
 		return client.SendCard(ctx, message.ExternalChatID, content, message.UUID)
 	}
-	return client.SendText(ctx, message.ExternalChatID, content, message.UUID)
+	return client.SendPost(ctx, message.ExternalChatID, content, message.UUID)
 }
 
 // retryOrFail classifies a send failure. A rate limit or transient transport

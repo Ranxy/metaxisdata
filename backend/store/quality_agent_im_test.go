@@ -33,6 +33,24 @@ func TestSplitQualityAgentOutboundTextPrefersParagraphBoundaries(t *testing.T) {
 	require.Equal(t, long, strings.Join(chunks, ""))
 }
 
+func TestSplitQualityAgentOutboundTextKeepsMarkdownBlocksWhole(t *testing.T) {
+	t.Parallel()
+
+	content := "alpha\n\nbeta\n\ngamma"
+	chunks := splitQualityAgentOutboundText(content, 9)
+	require.Equal(t, []string{"alpha\n\n", "beta\n\n", "gamma"}, chunks)
+	require.Equal(t, content, strings.Join(chunks, ""))
+}
+
+func TestSplitQualityAgentOutboundTextKeepsFencedCodeWithBlankLines(t *testing.T) {
+	t.Parallel()
+
+	content := "intro\n\n```md\none\n\ntwo\n```\n\noutro"
+	chunks := splitQualityAgentOutboundText(content, 21)
+	require.Equal(t, content, strings.Join(chunks, ""))
+	require.Equal(t, "```md\none\n\ntwo\n```\n\n", chunks[1])
+}
+
 func TestQualityAgentRoomContentFallsBackForReportAndAttachments(t *testing.T) {
 	t.Parallel()
 
@@ -45,6 +63,28 @@ func TestQualityAgentRoomContentFallsBackForReportAndAttachments(t *testing.T) {
 	report.Attachments = []*QualityAgentFile{{ResourceID: "f1"}}
 	require.Equal(t, "The agent sent an attachment.", qualityAgentRoomContent(report))
 	require.Empty(t, qualityAgentRoomContent(&QualityAgentTranscriptMessage{}))
+}
+
+func TestQualityAgentRoomContentRendersOwnerAnswerReadable(t *testing.T) {
+	t.Parallel()
+
+	content := `{"kind":"answer_to_ask","ask":"workspaces/ws/qualityAgentAsks/ask1",` +
+		`"questions":[{"id":"q1","header":"存量处置","question":"怎么处置？"},` +
+		`{"id":"q2","question":"是否统一级别？"}],` +
+		`"answers":[{"id":"q1","selected":["交供数方修数据 (Recommended)"],"custom":"尽快"},{"id":"q2"}]}`
+	answer := &QualityAgentTranscriptMessage{
+		Role:     storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
+		Origin:   storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK,
+		Intent:   storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_ANSWER,
+		Audience: storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
+		Content:  content,
+	}
+	require.Equal(t, "存量处置: 交供数方修数据 (Recommended); 尽快\n是否统一级别？: Skipped",
+		qualityAgentRoomContent(answer))
+
+	// A malformed envelope keeps the raw content rather than dropping the row.
+	answer.Content = `{"kind":"answer_to_ask"}`
+	require.Equal(t, `{"kind":"answer_to_ask"}`, qualityAgentRoomContent(answer))
 }
 
 func TestQualityAgentOutboxEligibilitySkipsFeishuOriginAndInternalRows(t *testing.T) {

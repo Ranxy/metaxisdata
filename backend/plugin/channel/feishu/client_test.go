@@ -527,6 +527,74 @@ func TestClientReplyTextRequestShape(t *testing.T) {
 	assert.Equal(t, true, replyBody["reply_in_thread"])
 }
 
+func TestClientSendPostAndReplyPostRequestShape(t *testing.T) {
+	t.Parallel()
+	markdown := "## 质量状态\n\n| 项 | 值 |\n| --- | --- |\n| 问题 | [#7439](/data-quality/issues/ws/qualityIssues/id) |\n"
+	var mu sync.Mutex
+	bodies := make(map[string]map[string]any)
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case tokenPath:
+			writeJSON(t, w, tokenOK())
+		case messagePath:
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(readRequestBody(t, r), &body))
+			mu.Lock()
+			bodies["send"] = body
+			mu.Unlock()
+			writeJSON(t, w, map[string]any{
+				"code": 0, "msg": "ok", "data": map[string]any{"message_id": "om_post_sent"},
+			})
+		case "/open-apis/im/v1/messages/om_parent/reply":
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(readRequestBody(t, r), &body))
+			mu.Lock()
+			bodies["reply"] = body
+			mu.Unlock()
+			writeJSON(t, w, map[string]any{
+				"code": 0, "msg": "ok", "data": map[string]any{"message_id": "om_post_reply"},
+			})
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+
+	messageID, err := client.SendPost(context.Background(), "oc_group", markdown, "uuid-post")
+	require.NoError(t, err)
+	require.Equal(t, "om_post_sent", messageID)
+	replyID, err := client.ReplyPost(context.Background(), "om_parent", markdown, "uuid-reply-post", true)
+	require.NoError(t, err)
+	require.Equal(t, "om_post_reply", replyID)
+
+	mu.Lock()
+	defer mu.Unlock()
+	for name, want := range map[string]map[string]any{
+		"send":  {"msg_type": "post", "uuid": "uuid-post"},
+		"reply": {"msg_type": "post", "uuid": "uuid-reply-post", "reply_in_thread": true},
+	} {
+		body := bodies[name]
+		for key, value := range want {
+			assert.Equal(t, value, body[key], "%s %s", name, key)
+		}
+		content, ok := body["content"].(string)
+		require.True(t, ok, "%s content is a JSON string", name)
+		var post struct {
+			ZhCN struct {
+				Content [][]struct {
+					Tag  string `json:"tag"`
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"zh_cn"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(content), &post))
+		require.Len(t, post.ZhCN.Content, 1)
+		require.Len(t, post.ZhCN.Content[0], 1)
+		assert.Equal(t, "md", post.ZhCN.Content[0][0].Tag)
+		assert.Equal(t, markdown, post.ZhCN.Content[0][0].Text)
+	}
+}
+
 func TestClientUpdateCardUsesPatchAndContent(t *testing.T) {
 	t.Parallel()
 	cardJSON := `{"config":{"wide_screen_mode":true},"elements":[]}`

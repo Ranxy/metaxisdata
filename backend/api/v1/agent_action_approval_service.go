@@ -297,7 +297,7 @@ func qualityAgentReportShareContent(report *store.ReportMessage, link string) st
 		_, _ = builder.WriteString("\n")
 	}
 	if link != "" {
-		fmt.Fprintf(&builder, "\nOpen in metaxisdata: %s\n", link)
+		fmt.Fprintf(&builder, "\n[Open in metaxisdata](%s)\n", link)
 	} else {
 		_, _ = builder.WriteString("\nOpen the report in metaxisdata.\n")
 	}

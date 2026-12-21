@@ -8,6 +8,8 @@ describe("qualityCitationNumber", () => {
   it("reads the citation the server wrote as the link text", () => {
     expect(qualityCitationNumber("#125")).toBe(125);
     expect(qualityCitationNumber(" #7 ")).toBe(7);
+    expect(qualityCitationNumber("#125 · Null rate")).toBe(125);
+    expect(qualityCitationNumber("#9541 · stock_alert.created_at…")).toBe(9541);
   });
 
   it("refuses text that is not one citation token", () => {
@@ -17,6 +19,7 @@ describe("qualityCitationNumber", () => {
     expect(qualityCitationNumber("issue #125")).toBeNull();
     expect(qualityCitationNumber("#")).toBeNull();
     expect(qualityCitationNumber("125")).toBeNull();
+    expect(qualityCitationNumber("#125 ·")).toBeNull();
     expect(qualityCitationNumber("#99999999999999999999")).toBeNull();
   });
 });

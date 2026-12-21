@@ -18,11 +18,11 @@ defineOptions({ inheritAttrs: false });
 /**
  * The link renderer the markdown panel uses for every link.
  *
- * A citation number ("#125") becomes a router link with a preview on hover and
- * focus: the number is the only identity a reader sees, so the card is what tells
- * them what it names. Every other link keeps the renderer's own node — rich inline
- * children, external-link target handling and its tooltip — and only its click is
- * intercepted so an internal route stays inside the SPA.
+ * A citation ("#125", or "#125 · short title") becomes a router link with a
+ * preview on hover and focus; the card carries the authoritative state behind
+ * the number and short title. Every other link keeps the renderer's own node —
+ * rich inline children, external-link target handling and its tooltip — and only
+ * its click is intercepted so an internal route stays inside the SPA.
  */
 interface MarkdownLinkNode {
   href: string;

@@ -59,6 +59,16 @@ func TestForAgentPrefersTheExplicitAgentLanguage(t *testing.T) {
 			require.Equal(t, test.want, ForAgent(test.agent, test.owner))
 		})
 	}
+
+	// The scope-health tool runs while a model is answering; only the
+	// deterministic no-model fallback may say that no provider is configured.
+	for _, language := range []string{English, Chinese} {
+		health := ScopeSummary(language, 1, 0, 1, 0, 0, 0)
+		fallback := ScopeSummaryWithoutModel(language, 1, 0, 1, 0, 0, 0)
+		require.NotContains(t, health, "model")
+		require.NotContains(t, health, "模型")
+		require.Contains(t, fallback, health)
+	}
 }
 
 // TestServerProseLocalizesAndCarriesTheCallerValues pins the escalation prose: the

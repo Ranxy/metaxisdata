@@ -243,6 +243,31 @@ func TestRenderOwnerMarkdownEscapesTheLabel(t *testing.T) {
 	require.NotContains(t, rendered, " | ")
 }
 
+func TestRenderOwnerMarkdownAddsAShortEscapedTitleToCitations(t *testing.T) {
+	t.Parallel()
+
+	path := "/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9"
+	tokens := parseOwnerReferences("issue qualityIssues/Rkur80IfwLi9", "ws")
+	references := map[ownerReferenceKey]dataquality.Reference{
+		{Kind: dataquality.ReferenceKindIssue, ID: "Rkur80IfwLi9"}: {
+			Number: 125,
+			Label:  "null ]rate[ on `orders` | id — prod/shop/public/orders",
+			Path:   path,
+		},
+	}
+	rendered := renderOwnerMarkdown("issue qualityIssues/Rkur80IfwLi9", tokens, references)
+	require.Equal(t, "issue [#125 · null \\]rate\\[ on \\`orders\\` \\| id]("+path+")", rendered)
+	require.NotContains(t, rendered, "prod/shop/public/orders")
+
+	references[ownerReferenceKey{Kind: dataquality.ReferenceKindIssue, ID: "Rkur80IfwLi9"}] = dataquality.Reference{
+		Number: 125,
+		Label:  "A very long rule title that should be shortened — prod/shop/public/orders",
+		Path:   path,
+	}
+	rendered = renderOwnerMarkdown("issue qualityIssues/Rkur80IfwLi9", tokens, references)
+	require.Equal(t, "issue [#125 · A very long rule title that…]("+path+")", rendered)
+}
+
 // A model that ignores the instruction may write the display and the name next to
 // each other; only the name is replaced, and the result stays valid markdown without
 // a nested link.
@@ -255,7 +280,7 @@ func TestRenderOwnerMarkdownToleratesTheDisplayBesideTheName(t *testing.T) {
 		{Kind: dataquality.ReferenceKindIssue, ID: "Rkur80IfwLi9"}: {Number: 125, Label: "Null rate — prod/shop/public/orders", Path: "/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9"},
 	}
 	rendered := renderOwnerMarkdown(text, tokens, references)
-	require.Equal(t, "Null rate — prod/shop/public/orders ([#125](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9))", rendered)
+	require.Equal(t, "Null rate — prod/shop/public/orders ([#125 · Null rate](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9))", rendered)
 	require.Equal(t, strings.Count(rendered, "](/data-quality"), 1)
 }
 
@@ -283,7 +308,7 @@ func TestRenderOwnerMarkdownCitesEveryResolvedFormByNumber(t *testing.T) {
 			t.Parallel()
 			tokens := parseOwnerReferences(text, "ws")
 			require.Len(t, tokens, 1)
-			require.Equal(t, "see [#125]("+path+")", renderOwnerMarkdown(text, tokens, references))
+			require.Equal(t, "see [#125 · Null rate]("+path+")", renderOwnerMarkdown(text, tokens, references))
 			require.Equal(t, "see #125", renderOwnerPlain(text, tokens, references))
 		})
 	}
@@ -326,7 +351,7 @@ func TestNormalizeOwnerTextResolvesAnIssueOfTheTarget(t *testing.T) {
 
 	markdown, plain := engine.normalizeOwnerText(context.Background(), session,
 		"the check qualityIssues/Rkur80IfwLi9 is still failing")
-	require.Equal(t, "the check [#125](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9) is still failing", markdown)
+	require.Equal(t, "the check [#125 · Null rate](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9) is still failing", markdown)
 	require.Equal(t, "the check #125 is still failing", plain)
 	require.NotNil(t, stores.lastIssueFind)
 	require.Equal(t, []string{"Rkur80IfwLi9"}, stores.lastIssueFind.ResourceIDs)
@@ -355,7 +380,7 @@ func TestNormalizeOwnerTextKeepsOutOfScopeReferencesRaw(t *testing.T) {
 	}
 	leadEngine := NewEngine(stores)
 	markdown, _ = leadEngine.normalizeOwnerText(context.Background(), lead, "issue qualityIssues/Rkur80IfwLi9")
-	require.Equal(t, "issue [#125](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9)", markdown)
+	require.Equal(t, "issue [#125 · Null rate](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9)", markdown)
 
 	stores.enrollment = &store.QualityAgentEnrollmentMessage{
 		State: storepb.QualityAgentEnrollmentState_QUALITY_AGENT_ENROLLMENT_STATE_OUT_OF_SCOPE,
@@ -364,8 +389,9 @@ func TestNormalizeOwnerTextKeepsOutOfScopeReferencesRaw(t *testing.T) {
 	require.Equal(t, "issue qualityIssues/Rkur80IfwLi9", markdown)
 }
 
-// A citation number is rewritten into a link whose text stays the number, so the
-// sentence reads as the model wrote it and the route is the server's.
+// A citation number is rewritten into a link whose text carries the number and a
+// short title, so the sentence still reads as the model wrote it and the route is
+// the server's.
 func TestNormalizeOwnerTextLinksACitationToItsRoute(t *testing.T) {
 	t.Parallel()
 
@@ -377,7 +403,7 @@ func TestNormalizeOwnerTextLinksACitationToItsRoute(t *testing.T) {
 
 	markdown, plain := engine.normalizeOwnerText(context.Background(), session, "issue #125 needs a look")
 	require.Equal(t,
-		"issue [#125](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9) needs a look",
+		"issue [#125 · Null rate](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9) needs a look",
 		markdown)
 	require.Equal(t, "issue #125 needs a look", plain)
 
@@ -385,9 +411,9 @@ func TestNormalizeOwnerTextLinksACitationToItsRoute(t *testing.T) {
 	// view, with no kind written in the text.
 	markdown, _ = engine.normalizeOwnerText(context.Background(), session, "run #4339, draft #87, check #42")
 	require.Equal(t,
-		"run [#4339](/data-quality/executions/workspaces/ws/qualityExecutions/6451), "+
-			"draft [#87](/data-quality/agents/ws/agent-1/drafts?draft=workspaces/ws/qualitySuggestions/Draft123456), "+
-			"check [#42](/data-quality/rules/workspaces/ws/qualityRules/MG95jGF8dc8U)",
+		"run [#4339 · Null rate](/data-quality/executions/workspaces/ws/qualityExecutions/6451), "+
+			"draft [#87 · Null rate](/data-quality/agents/ws/agent-1/drafts?draft=workspaces/ws/qualitySuggestions/Draft123456), "+
+			"check [#42 · Null rate](/data-quality/rules/workspaces/ws/qualityRules/MG95jGF8dc8U)",
 		markdown)
 
 	// An unknown number stays as written: a number that resolves to nothing must
@@ -464,7 +490,7 @@ func TestNormalizeAskQuestionsRendersEachFieldForItsSurface(t *testing.T) {
 	require.True(t, ok)
 	require.Len(t, normalized, 1)
 	require.Equal(t, "issue #125", normalized[0].GetHeader())
-	require.Equal(t, "Should I pause [#125](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9)? [details](https://example.com)", normalized[0].GetQuestion())
+	require.Equal(t, "Should I pause [#125 · Null rate](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9)? [details](https://example.com)", normalized[0].GetQuestion())
 	require.Equal(t, "opened at #125", normalized[0].GetDetail())
 	require.Equal(t, "Pause it", normalized[0].GetOptions()[0].GetLabel(), "an option label is the answer value and stays untouched")
 	require.Equal(t, normalized[0].GetQuestion(), summaryMarkdown)
@@ -504,7 +530,7 @@ func TestReplyOwnerStoresTheLinkAndKeepsTheRawIdempotencyKey(t *testing.T) {
 	err := engine.appendOwnerMessage(context.Background(), session, raw, nil, nil)
 	require.NoError(t, err)
 	require.Len(t, stores.messages, 1)
-	require.Equal(t, "the check [#125](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9) is still failing",
+	require.Equal(t, "the check [#125 · Null rate](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9) is still failing",
 		stores.messages[0].Content)
 	require.Contains(t, stores.messages[0].IdempotencyKey, "ownermsg:",
 		"the key exists so a retried wake finds this row")
@@ -545,7 +571,7 @@ func TestOwnerAnswerWakeStoresTheLink(t *testing.T) {
 		}
 	}
 	require.NotNil(t, answer, "the wake wrote the owner's answer")
-	require.Contains(t, answer.Content, "[#125](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9)")
+	require.Contains(t, answer.Content, "[#125 · Null rate](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9)")
 }
 
 func TestAskOwnerNormalizesEverySurfaceAndKeepsTheRawQuestionDistinct(t *testing.T) {
@@ -570,14 +596,14 @@ func TestAskOwnerNormalizesEverySurfaceAndKeepsTheRawQuestionDistinct(t *testing
 	require.NoError(t, err)
 	require.Len(t, stores.asks, 1)
 	ask := stores.asks[0]
-	require.Equal(t, "Should I pause [#125](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9)? [details](https://example.com)",
+	require.Equal(t, "Should I pause [#125 · Null rate](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9)? [details](https://example.com)",
 		ask.Questions[0].GetQuestion())
 	require.Equal(t, "issue #125", ask.Questions[0].GetHeader())
 	require.Equal(t, "opened at #125", ask.Questions[0].GetDetail())
 	require.Equal(t, "Pause it", ask.Questions[0].GetOptions()[0].GetLabel())
 	require.Equal(t, "Should I pause #125? details", ask.Question,
 		"the notification text carries no markup")
-	require.Contains(t, stores.messages[0].Content, "[#125]",
+	require.Contains(t, stores.messages[0].Content, "[#125 · Null rate]",
 		"the transcript row the conversation renders is markdown")
 
 	// The same question written with the citation number instead of the resource name
@@ -622,7 +648,7 @@ func TestCancelAskNormalizesTheNotice(t *testing.T) {
 	}`, nil)
 	require.NoError(t, err)
 	require.Len(t, stores.messages, 1)
-	require.Equal(t, "withdrawn: [#125](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9) is resolved",
+	require.Equal(t, "withdrawn: [#125 · Null rate](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9) is resolved",
 		stores.messages[0].Content)
 }
 
@@ -651,8 +677,8 @@ func TestTargetWakeKeepsInternalProseUnchanged(t *testing.T) {
 	require.Equal(t, storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL, assistant.Audience)
 }
 
-// A check, a run and a draft are resolved like an issue: the citation number as the
-// link text, and the route of their own surface.
+// A check, a run and a draft are resolved like an issue: the citation number and a
+// short title as the link text, and the route of their own surface.
 func TestNormalizeOwnerTextResolvesChecksRunsAndDrafts(t *testing.T) {
 	t.Parallel()
 
@@ -665,9 +691,9 @@ func TestNormalizeOwnerTextResolvesChecksRunsAndDrafts(t *testing.T) {
 	markdown, plain := engine.normalizeOwnerText(context.Background(), session,
 		"check qualityRules/MG95jGF8dc8U, run qualityExecutions/6451, draft qualitySuggestions/Draft123456")
 	require.Equal(t,
-		"check [#42](/data-quality/rules/workspaces/ws/qualityRules/MG95jGF8dc8U), "+
-			"run [#4339](/data-quality/executions/workspaces/ws/qualityExecutions/6451), "+
-			"draft [#87](/data-quality/agents/ws/agent-1/drafts?draft=workspaces/ws/qualitySuggestions/Draft123456)",
+		"check [#42 · Null rate](/data-quality/rules/workspaces/ws/qualityRules/MG95jGF8dc8U), "+
+			"run [#4339 · Null rate](/data-quality/executions/workspaces/ws/qualityExecutions/6451), "+
+			"draft [#87 · Null rate](/data-quality/agents/ws/agent-1/drafts?draft=workspaces/ws/qualitySuggestions/Draft123456)",
 		markdown)
 	require.Equal(t, "check #42, run #4339, draft #87", plain)
 }
@@ -774,7 +800,7 @@ func TestIssueDisplayFallsBackFromAnEmptyTargetSnapshot(t *testing.T) {
 	session.TargetGUID = "prod;shop;public;orders"
 
 	markdown, plain := engine.normalizeOwnerText(context.Background(), session, "issue qualityIssues/Rkur80IfwLi9")
-	require.Equal(t, "issue [#125](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9)", markdown)
+	require.Equal(t, "issue [#125 · Null rate](/data-quality/issues/workspaces/ws/qualityIssues/Rkur80IfwLi9)", markdown)
 	require.Equal(t, "issue #125", plain)
 
 	result, err := engine.listIssues(context.Background(), quality.AgentSession{TargetGUID: "t"}, `{}`)
@@ -799,9 +825,9 @@ func TestNormalizeOwnerTextIsIdempotent(t *testing.T) {
 	require.Equal(t, markdown, again)
 
 	// A citation link the normalizer wrote re-parses as its number, so a second pass
-	// does not expand its link text into a label.
+	// keeps the same link text instead of wrapping or losing its title.
 	citation, _ := engine.normalizeOwnerText(context.Background(), session, "issue #125")
-	require.Contains(t, citation, "[#125](")
+	require.Contains(t, citation, "[#125 · Null rate](")
 	againCitation, plainCitation := engine.normalizeOwnerText(context.Background(), session, citation)
 	require.Equal(t, citation, againCitation)
 	require.Equal(t, "issue #125", plainCitation)

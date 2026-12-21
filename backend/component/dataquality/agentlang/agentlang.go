@@ -277,7 +277,7 @@ func ReportReady(lang, start, end string) string {
 	return fmt.Sprintf("Patrol report ready for %s to %s. Open the Reports tab to read it.", start, end)
 }
 
-// ScopeSummary is the deterministic conversation answer when no model is configured.
+// ScopeSummary renders the agent's scope health as bounded text.
 func ScopeSummary(lang string, total, pending, active, dormant, outOfScope, gone int) string {
 	if IsChinese(lang) {
 		lines := []string{
@@ -290,7 +290,6 @@ func ScopeSummary(lang string, total, pending, active, dormant, outOfScope, gone
 		if dormant > 0 {
 			lines = append(lines, "休眠目标在等待复查或人工决定。")
 		}
-		lines = append(lines, "当前没有配置模型，这是确定性范围汇总；配置 LLM Provider 后可以继续提问。")
 		return strings.Join(lines, "\n")
 	}
 	lines := []string{
@@ -303,8 +302,18 @@ func ScopeSummary(lang string, total, pending, active, dormant, outOfScope, gone
 	if dormant > 0 {
 		lines = append(lines, "Dormant targets are waiting for their review or for a person's decision.")
 	}
-	lines = append(lines, "A model is not configured, so this is the deterministic summary; configure an LLM provider to ask follow-up questions.")
 	return strings.Join(lines, "\n")
+}
+
+// ScopeSummaryWithoutModel is the deterministic front-office answer used when no
+// model is configured. The tool that reads scope health while a model is running
+// must not claim the model is missing.
+func ScopeSummaryWithoutModel(lang string, total, pending, active, dormant, outOfScope, gone int) string {
+	summary := ScopeSummary(lang, total, pending, active, dormant, outOfScope, gone)
+	if IsChinese(lang) {
+		return summary + "\n当前没有配置模型，这是确定性范围汇总；配置 LLM Provider 后可以继续提问。"
+	}
+	return summary + "\nA model is not configured, so this is the deterministic summary; configure an LLM provider to ask follow-up questions."
 }
 
 // CaseListQuestion is the body of one target's decision card. The newest hand-off is written as the
