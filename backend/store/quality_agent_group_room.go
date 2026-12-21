@@ -546,6 +546,9 @@ type QualityAgentRoomReplyInput struct {
 	TranscriptTurn      int32
 	IdempotencyKey      string
 	SenderName          string
+	// Files are generated attachments delivered by this reply. They belong to
+	// the group session and are queued as their own file messages after the text.
+	Files []*QualityAgentFile
 }
 
 // QualityAgentRoomReplyResult is either the committed reply or the conflict
@@ -621,6 +624,13 @@ func (s *Store) ReplyQualityAgentRoom(ctx context.Context, input *QualityAgentRo
 			return nil, common.Errorf(common.Conflict, "the group binding is not active")
 		}
 		return nil, errors.Wrap(err, "failed to read the active group binding")
+	}
+	files, err := validateQualityAgentReplyFiles(ctx, tx, input.TranscriptSessionID, input.Files)
+	if err != nil {
+		return nil, err
+	}
+	if len(files) > 0 && input.ReplyToRoomMessageID == nil {
+		return nil, common.Errorf(common.Invalid, "a group file reply must reply to the requesting member's message")
 	}
 	senderName := strings.TrimSpace(input.SenderName)
 	if senderName == "" {
@@ -729,6 +739,22 @@ func (s *Store) ReplyQualityAgentRoom(ctx context.Context, input *QualityAgentRo
 	}); err != nil {
 		return nil, err
 	}
+	for index, file := range files {
+		if err := insertQualityAgentOutboundTx(ctx, tx, &CreateQualityAgentOutboundMessageInput{
+			ConversationID:        &conversationValue,
+			TranscriptMessageID:   transcriptPtr,
+			ChannelID:             binding.ChannelID,
+			ConversationBindingID: &bindingValue,
+			ExternalChatID:        binding.ExternalChatID,
+			ReplyToExternalID:     replyToExternalID,
+			ReplyInThread:         replyInThread,
+			Kind:                  storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_FILE,
+			Content:               file.ResourceID,
+			IdempotencyKey:        fmt.Sprintf("room-reply:%d:file:%d", room.ID, index),
+		}); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, errors.Wrap(err, "failed to commit the room reply")
 	}
@@ -737,6 +763,41 @@ func (s *Store) ReplyQualityAgentRoom(ctx context.Context, input *QualityAgentRo
 		ProcessedVersion: processedVersion,
 		RoomMessage:      room,
 	}, nil
+}
+
+// validateQualityAgentReplyFiles proves every file a group reply attaches is
+// READY and belongs to the group's session, and locks the rows so the reclaimer
+// cannot delete them before the reply's outbox rows commit. The files are not
+// attached to the product transcript: the group room shows the reply text, and
+// the Feishu file message is the delivery.
+func validateQualityAgentReplyFiles(ctx context.Context, tx *sql.Tx, sessionID int64, files []*QualityAgentFile) ([]*QualityAgentFile, error) {
+	if len(files) == 0 {
+		return nil, nil
+	}
+	if sessionID <= 0 {
+		return nil, common.Errorf(common.Invalid, "a group file reply needs the group session")
+	}
+	seen := make(map[int64]bool, len(files))
+	cleaned := make([]*QualityAgentFile, 0, len(files))
+	ids := make([]int64, 0, len(files))
+	for _, file := range files {
+		if file == nil || file.ID <= 0 || strings.TrimSpace(file.ResourceID) == "" {
+			return nil, common.Errorf(common.Invalid, "a group reply file must name a stored file")
+		}
+		if seen[file.ID] {
+			continue
+		}
+		seen[file.ID] = true
+		cleaned = append(cleaned, file)
+		ids = append(ids, file.ID)
+	}
+	if len(cleaned) > MaxQualityAgentMessageAttachments {
+		return nil, common.Errorf(common.Invalid, "a group reply may carry at most %d files", MaxQualityAgentMessageAttachments)
+	}
+	if err := lockQualityAgentAttachments(ctx, tx, sessionID, ids); err != nil {
+		return nil, err
+	}
+	return cleaned, nil
 }
 
 // listQualityAgentRoomMessagesAfterTx reads messages newer than a version inside

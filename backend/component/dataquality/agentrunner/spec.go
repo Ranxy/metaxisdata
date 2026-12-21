@@ -632,8 +632,10 @@ func collabWriteMeta(sideEffect tool.SideEffect) tool.Meta {
 // their threads, replies and acknowledges them, reads the agent's quality data,
 // and in COLLABORATE rooms may draft, propose or request a publish action. A
 // publish tool never executes: it needs room and request_message_id and creates
-// a frozen plan the owner approves. The lane deliberately has no memory, ask,
-// request, subagent, workspace, report or owner-DM tool, and no
+// a frozen plan the owner approves. reply_room can also carry generated files
+// inline when file delivery is enabled for the agent and the request comes from
+// a linked workspace member. The lane deliberately has no memory, ask, request,
+// subagent, workspace, report or owner-DM tool, and no
 // record_asset_fact/escalate_case/flag_proposal/withdraw_draft.
 func collabToolSpecs() []toolSpec {
 	return []toolSpec{
@@ -683,7 +685,9 @@ func collabToolSpecs() []toolSpec {
 			name: "reply_room",
 			description: "Post the agent's reply in one bound group room. base_version is required: pass the room_version you read. " +
 				"If newer messages arrived since, nothing is posted and the call returns conflict=true with current_version and new_messages; " +
-				"read them and retry with the new room_version. Pass reply_to (a roomMessage resource name or id) to answer in that message's thread; omit it to post at the top level.",
+				"read them and retry with the new room_version. Pass reply_to (a roomMessage resource name or id) to answer in that message's thread; omit it to post at the top level. " +
+				"files may attach generated Markdown/CSV text as Feishu file messages after the reply; when files are given, reply_to must name the linked active workspace member's request message. " +
+				"Guests, external senders and file delivery that is not enabled are refused.",
 			parameters: map[string]any{"type": "object", "properties": map[string]any{
 				"room":         map[string]any{"type": "string", "description": "the room resource name or its id"},
 				"content":      map[string]any{"type": "string", "description": "the reply text to post in the room"},
@@ -691,6 +695,19 @@ func collabToolSpecs() []toolSpec {
 				"reply_to": map[string]any{
 					"type":        "string",
 					"description": "optional message reference (…/roomMessages/{id} or its id) to answer in a thread",
+				},
+				"files": map[string]any{
+					"type":        "array",
+					"maxItems":    20,
+					"description": "optional generated files to attach; each is {name, content}. The workspace's per-message file limit (5 by default) applies, with at most 256 KiB per file and 512 KiB total. Files require reply_to to a linked workspace member's request message.",
+					"items": map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"name":    map[string]any{"type": "string", "description": "file name with extension, such as issues.csv or report.md"},
+							"content": map[string]any{"type": "string", "description": "the complete file text"},
+						},
+						"required": []string{"name", "content"},
+					},
 				},
 			}, "required": []string{"room", "content", "base_version"}},
 			meta: internalMeta(),

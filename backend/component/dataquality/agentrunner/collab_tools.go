@@ -352,10 +352,11 @@ func (e *Engine) readCollabThreadMessages(ctx context.Context, session *store.Qu
 // is required; a stale version returns the newer messages instead of posting.
 func (e *Engine) replyCollabRoom(ctx context.Context, session *store.QualityAgentSessionMessage, agent *store.QualityAgentMessage, arguments string, control *wakeControl) (string, error) {
 	var input struct {
-		Room        string `json:"room"`
-		Content     string `json:"content"`
-		BaseVersion int64  `json:"base_version"`
-		ReplyTo     string `json:"reply_to"`
+		Room        string          `json:"room"`
+		Content     string          `json:"content"`
+		BaseVersion int64           `json:"base_version"`
+		ReplyTo     string          `json:"reply_to"`
+		Files       []roomFileInput `json:"files"`
 	}
 	if err := json.Unmarshal([]byte(arguments), &input); err != nil {
 		return "", errors.Wrap(err, "invalid reply_room arguments")
@@ -367,12 +368,34 @@ func (e *Engine) replyCollabRoom(ctx context.Context, session *store.QualityAgen
 	if input.BaseVersion <= 0 {
 		return "", errors.New("reply_room needs base_version: pass the room_version you read, or reply_room cannot detect newer messages")
 	}
-	room, _, err := e.collabRoom(ctx, session, input.Room)
+	room, binding, err := e.collabRoom(ctx, session, input.Room)
 	if err != nil {
 		return "", err
 	}
 	var replyToID *int64
-	if strings.TrimSpace(input.ReplyTo) != "" {
+	var (
+		files       []*store.QualityAgentFile
+		newUploads  int
+		cleanupFile func()
+	)
+	if len(input.Files) > 0 {
+		if strings.TrimSpace(input.ReplyTo) == "" {
+			return "", common.Errorf(common.Invalid,
+				"file replies need reply_to naming the linked workspace member's message that asked for them")
+		}
+		requestContext, resolveErr := e.resolveCollabMemberRequest(ctx, room, binding, input.ReplyTo)
+		if resolveErr != nil {
+			return "", resolveErr
+		}
+		replyToID = &requestContext.RequestMessage.ID
+		if deliveryErr := e.checkCollabFileDelivery(agent, control); deliveryErr != nil {
+			return "", deliveryErr
+		}
+		files, newUploads, cleanupFile, err = e.createRoomReplyFiles(ctx, session, room, input.Files, control)
+		if err != nil {
+			return "", err
+		}
+	} else if strings.TrimSpace(input.ReplyTo) != "" {
 		target, targetErr := e.collabMessage(ctx, room, input.ReplyTo)
 		if targetErr != nil {
 			return "", targetErr
@@ -397,15 +420,25 @@ func (e *Engine) replyCollabRoom(ctx context.Context, session *store.QualityAgen
 		TranscriptWake:       wake,
 		TranscriptTurn:       turn,
 		SenderName:           senderName,
+		Files:                files,
 	})
 	if err != nil {
+		if cleanupFile != nil {
+			cleanupFile()
+		}
 		return "", err
 	}
 	if result == nil {
+		if cleanupFile != nil {
+			cleanupFile()
+		}
 		return "", errors.New("the room reply returned no result")
 	}
 	roomName := collabRoomNameFor(collabAgentName(session.WorkspaceID, agent), room)
 	if result.Conflict {
+		if cleanupFile != nil {
+			cleanupFile()
+		}
 		rows, rowsErr := e.collabMessageRows(ctx, roomName, result.NewMessages, nil)
 		if rowsErr != nil {
 			return "", rowsErr
@@ -420,12 +453,18 @@ func (e *Engine) replyCollabRoom(ctx context.Context, session *store.QualityAgen
 	if result.RoomMessage == nil {
 		return "", errors.New("the room reply was committed without a room message")
 	}
+	if control != nil {
+		control.uploads += newUploads
+	}
 	payload := map[string]any{
 		"posted":            true,
 		"room":              roomName,
 		"message":           collabRoomMessageName(roomName, result.RoomMessage.ResourceID),
 		"room_version":      result.CurrentVersion,
 		"processed_version": result.ProcessedVersion,
+	}
+	if len(files) > 0 {
+		payload["files"] = len(files)
 	}
 	if result.RoomMessage.ThreadRootMessageID != nil {
 		root, rootErr := e.store.GetQualityAgentRoomMessageByID(ctx, *result.RoomMessage.ThreadRootMessageID)

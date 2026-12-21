@@ -654,6 +654,11 @@ func TestCollabSpecCarriesProposeAndRequestTools(t *testing.T) {
 	require.Contains(t, rendered, "In a collaborate room")
 	require.Contains(t, rendered, "never execute")
 	require.Contains(t, rendered, "Language:")
+	require.Contains(t, rendered, "File replies in group rooms:")
+	require.NotContains(t, renderSystemPrompt(collabSpec(), collabTestAgent(), "en-US", false),
+		"File replies in group rooms:", "the file prompt follows the Agent sandbox switch")
+	require.NotContains(t, renderSystemPrompt(collabSpec(), capabilityTestAgent(agentcapability.Suggest), "en-US", true),
+		"File replies in group rooms:", "the file prompt needs the Sandbox workspace capability")
 	for _, absent := range []string{
 		"Adoption:", "Adoption authority:", "Pending proposals:", "Coverage work:", "Monitoring:",
 		"Owner updates:", "Workspace and reports:", "record_asset_fact", "get_memory",
@@ -1008,6 +1013,139 @@ func TestCollabReplyRoomConflictAndSuccess(t *testing.T) {
 	_, err = engine.executeTool(context.Background(), session, stores.agent, "reply_room",
 		fmt.Sprintf(`{"room":%q,"content":"x","base_version":4,"reply_to":"missing"}`, roomName), control, "")
 	require.ErrorContains(t, err, "was not found in this room")
+}
+
+// A group reply can attach generated Markdown/CSV files for a linked member's
+// request in a READ_ONLY room; the files are stored and recorded on the reply
+// input, and count against the wake's upload allowance.
+func TestCollabReplyRoomGeneratedFiles(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	stores.agent = collabTestAgent()
+	engine := collabTestEngine(stores, nil)
+	fileStore, blobs := newTestFileStore()
+	engine.SetFileStore(fileStore)
+	fixture := newCollabFixture(1, "room-files", "Data team", 1)
+	installCollabRoom(stores, fixture)
+	requesterID := int32(42)
+	request := collabTestMessage(fixture.room, 1, 1, storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_USER, "Alice", "please export the issues")
+	request.SenderPrincipalID = &requesterID
+	stores.collabState().roomMessages[fixture.room.ID] = []*store.QualityAgentRoomMessage{request}
+	stores.collabState().cursors = map[int64]int64{fixture.room.ID: 1}
+	stores.users = map[int]*store.UserMessage{
+		42: {ID: 42, Name: "Alice", Type: storepb.PrincipalType_END_USER},
+	}
+	roomName := "workspaces/ws/qualityAgents/agent-1/conversations/room-files"
+	requestName := roomName + "/roomMessages/room-files-m1"
+	session := collabTestSession()
+	control := &wakeControl{wake: 4, turn: 2, fileDelivery: true}
+
+	content := mustCollabTool(t, engine, session, "reply_room", fmt.Sprintf(
+		`{"room":%q,"content":"见附件","base_version":1,"reply_to":%q,"files":[{"name":"issues.csv","content":"issue,severity\n#1,ERROR\n"},{"name":"summary.md","content":"# Summary\n"}]}`,
+		roomName, requestName), control)
+	payload := collabDecodeToolResult(t, content)
+	require.Equal(t, true, payload["posted"])
+	require.Equal(t, float64(2), payload["files"])
+
+	input := stores.collabState().lastReplyInput
+	require.NotNil(t, input)
+	require.Len(t, input.Files, 2)
+	require.Equal(t, "issues.csv", input.Files[0].DisplayName)
+	require.Equal(t, "summary.md", input.Files[1].DisplayName)
+	require.Equal(t, 2, control.uploads)
+	require.Len(t, stores.files, 2)
+	byName := map[string]*store.QualityAgentFile{}
+	for _, file := range stores.files {
+		require.NotNil(t, file.ReadyAt)
+		require.Equal(t, session.ID, file.SessionID)
+		require.Equal(t, "ws", file.WorkspaceID)
+		byName[file.DisplayName] = file
+	}
+	require.Equal(t, "text/csv", byName["issues.csv"].ContentType)
+	require.Equal(t, "text/markdown", byName["summary.md"].ContentType)
+	require.Equal(t, []byte("issue,severity\n#1,ERROR\n"), blobs.data[byName["issues.csv"].BlobKey])
+	require.Equal(t, []byte("# Summary\n"), blobs.data[byName["summary.md"].BlobKey])
+	require.Len(t, stores.messages, 1)
+	require.Empty(t, stores.messages[0].Attachments, "a group file is delivered to Feishu, not attached to the product transcript")
+}
+
+// A stale reply cleans up the files it staged; ineligible requesters and
+// disabled file delivery refuse before anything is stored or posted.
+func TestCollabReplyRoomFileRefusalsAndConflictCleanup(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	stores.agent = collabTestAgent()
+	engine := collabTestEngine(stores, nil)
+	fileStore, blobs := newTestFileStore()
+	engine.SetFileStore(fileStore)
+	fixture := newCollabFixture(1, "room-files", "Data team", 1)
+	installCollabRoom(stores, fixture)
+	requesterID := int32(42)
+	request := collabTestMessage(fixture.room, 1, 1, storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_USER, "Alice", "please export the issues")
+	request.SenderPrincipalID = &requesterID
+	stores.collabState().roomMessages[fixture.room.ID] = []*store.QualityAgentRoomMessage{request}
+	stores.collabState().cursors = map[int64]int64{fixture.room.ID: 1}
+	stores.users = map[int]*store.UserMessage{
+		42: {ID: 42, Name: "Alice", Type: storepb.PrincipalType_END_USER},
+	}
+	roomName := "workspaces/ws/qualityAgents/agent-1/conversations/room-files"
+	requestName := roomName + "/roomMessages/room-files-m1"
+	session := collabTestSession()
+	control := &wakeControl{wake: 4, turn: 2, fileDelivery: true}
+	replyArgs := func(files string) string {
+		return fmt.Sprintf(`{"room":%q,"content":"见附件","base_version":1,"reply_to":%q,"files":%s}`, roomName, requestName, files)
+	}
+
+	// A guest message can never originate a file reply.
+	request.SenderKind = storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_GUEST
+	request.SenderPrincipalID = nil
+	_, err := engine.executeTool(context.Background(), session, stores.agent, "reply_room",
+		replyArgs(`[{"name":"issues.csv","content":"a,b\n1,2\n"}]`), control, "")
+	require.ErrorContains(t, err, "linked workspace member")
+	request.SenderKind = storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_USER
+	request.SenderPrincipalID = &requesterID
+
+	// A file reply without reply_to has no eligible request to answer.
+	_, err = engine.executeTool(context.Background(), session, stores.agent, "reply_room",
+		fmt.Sprintf(`{"room":%q,"content":"见附件","base_version":1,"files":[{"name":"issues.csv","content":"a,b\n1,2\n"}]}`, roomName), control, "")
+	require.ErrorContains(t, err, "need reply_to")
+
+	// File delivery follows the Agent sandbox switch and the workspace capability.
+	control.fileDelivery = false
+	_, err = engine.executeTool(context.Background(), session, stores.agent, "reply_room",
+		replyArgs(`[{"name":"issues.csv","content":"a,b\n1,2\n"}]`), control, "")
+	require.ErrorContains(t, err, "Agent sandbox switch")
+	control.fileDelivery = true
+	stores.agent.Capabilities = []string{agentcapability.Suggest}
+	_, err = engine.executeTool(context.Background(), session, stores.agent, "reply_room",
+		replyArgs(`[{"name":"issues.csv","content":"a,b\n1,2\n"}]`), control, "")
+	require.ErrorContains(t, err, "Sandbox workspace capability")
+	stores.agent.Capabilities = collabTestAgent().Capabilities
+
+	// Per-file size is bounded before the store is touched.
+	_, err = engine.executeTool(context.Background(), session, stores.agent, "reply_room",
+		replyArgs(fmt.Sprintf(`[{"name":"big.csv","content":%q}]`, strings.Repeat("x", maxRoomReplyFileBytes+1))), control, "")
+	require.ErrorContains(t, err, "at most")
+	require.Empty(t, stores.files)
+	require.Empty(t, blobs.data)
+	require.Empty(t, stores.messages)
+	require.Len(t, stores.collabState().roomMessages[fixture.room.ID], 1)
+	require.Zero(t, control.uploads)
+
+	// A stale base_version stages files and then removes them when the reply
+	// conflicts, so a retry starts from a clean slate.
+	latest := collabTestMessage(fixture.room, 2, 3, storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_USER, "Bob", "newer message")
+	stores.collabState().roomMessages[fixture.room.ID] = []*store.QualityAgentRoomMessage{request, latest}
+	fixture.room.Version = 3
+	payload := collabDecodeToolResult(t, mustCollabTool(t, engine, session, "reply_room",
+		fmt.Sprintf(`{"room":%q,"content":"too late","base_version":2,"reply_to":%q,"files":[{"name":"issues.csv","content":"a,b\n1,2\n"}]}`, roomName, requestName), control))
+	require.Equal(t, true, payload["conflict"])
+	require.Empty(t, stores.files)
+	require.Empty(t, blobs.data)
+	require.Empty(t, stores.messages)
+	require.Zero(t, control.uploads)
 }
 
 // ack_room refuses while a subscribed thread is unread; ack_thread clears the guard
