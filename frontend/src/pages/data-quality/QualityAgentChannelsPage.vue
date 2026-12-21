@@ -245,10 +245,33 @@
                 </div>
                 <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   <div class="space-y-1">
-                    <p class="text-xs text-muted-foreground">
+                    <Label
+                      :for="`qa-group-policy-${index}`"
+                      class="text-xs text-muted-foreground"
+                    >
                       {{ t("qualityAgentChannels.groupsPolicy") }}
-                    </p>
-                    <p class="text-sm">{{ t("qualityAgentChannels.groupsPolicyReadOnly") }}</p>
+                    </Label>
+                    <Select
+                      :model-value="String(binding.policy)"
+                      :disabled="!canManageGroupBindings || busyGroupBinding === binding.name || binding.status === QualityAgentConversationBindingStatus.REVOKED"
+                      @update:model-value="updatePolicy(binding, $event)"
+                    >
+                      <SelectTrigger
+                        :id="`qa-group-policy-${index}`"
+                        class="w-full"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem
+                          v-for="option in policyOptions"
+                          :key="option.value"
+                          :value="String(option.value)"
+                        >
+                          {{ option.label }}
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
                   <div class="space-y-1">
                     <Label
@@ -554,6 +577,7 @@ import {
   listQualityAgentGroupBindings,
   QualityAgentChannelStatus,
   QualityAgentConversationBindingStatus,
+  QualityAgentConversationPolicy,
   QualityAgentConversationStoragePolicy,
   QualityAgentConversationWakePolicy,
   QualityAgentGroupBindingSchema,
@@ -649,6 +673,16 @@ const canManageGroupBindings = computed(
 const canApproveGroupBindings = computed(
   () => agent.value?.viewerPermissions?.canApproveGroupBindings ?? false
 );
+const policyOptions = computed(() => [
+  {
+    value: QualityAgentConversationPolicy.READ_ONLY,
+    label: t("qualityAgentChannels.groupsPolicyReadOnly"),
+  },
+  {
+    value: QualityAgentConversationPolicy.COLLABORATE,
+    label: t("qualityAgentChannels.groupsPolicyCollaborate"),
+  },
+]);
 const wakePolicyOptions = computed(() =>
   [
     QualityAgentConversationWakePolicy.ALL,
@@ -790,7 +824,7 @@ async function persistGroupBinding(
   patch: Partial<
     Pick<
       QualityAgentGroupBinding,
-      "wakePolicy" | "storagePolicy" | "allowGuests"
+      "policy" | "wakePolicy" | "storagePolicy" | "allowGuests"
     >
   >
 ) {
@@ -813,6 +847,12 @@ async function persistGroupBinding(
   } finally {
     busyGroupBinding.value = "";
   }
+}
+
+function updatePolicy(binding: QualityAgentGroupBinding, value: unknown) {
+  void persistGroupBinding(binding, ["policy"], {
+    policy: Number(value) as QualityAgentConversationPolicy,
+  });
 }
 
 function updateWakePolicy(binding: QualityAgentGroupBinding, value: unknown) {

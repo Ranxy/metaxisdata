@@ -11,6 +11,7 @@ import {
   QualityAgentChannelSchema,
   QualityAgentChannelStatus,
   QualityAgentConversationBindingStatus,
+  QualityAgentConversationPolicy,
   QualityAgentConversationStoragePolicy,
   QualityAgentConversationWakePolicy,
   type QualityAgentGroupBinding,
@@ -102,6 +103,7 @@ function groupBindingFixture(
   options: {
     id?: string;
     chatTitle?: string;
+    policy?: QualityAgentConversationPolicy;
     wakePolicy?: QualityAgentConversationWakePolicy;
     storagePolicy?: QualityAgentConversationStoragePolicy;
     allowGuests?: boolean;
@@ -115,6 +117,7 @@ function groupBindingFixture(
     chatId: "oc_room",
     chatTitle: options.chatTitle ?? "Orders room",
     status,
+    policy: options.policy ?? QualityAgentConversationPolicy.READ_ONLY,
     wakePolicy: options.wakePolicy ?? QualityAgentConversationWakePolicy.ALL,
     storagePolicy:
       options.storagePolicy ?? QualityAgentConversationStoragePolicy.FULL_ROOM,
@@ -409,7 +412,7 @@ describe("QualityAgentChannelsPage", () => {
     expect(wrapper.text()).not.toContain("Pending approval");
   });
 
-  it("saves wake policy, storage policy and guest access through the update mask", async () => {
+  it("saves access policy, wake policy, storage policy and guest access through the update mask", async () => {
     const active = groupBindingFixture(
       QualityAgentConversationBindingStatus.ACTIVE
     );
@@ -421,6 +424,18 @@ describe("QualityAgentChannelsPage", () => {
     mocks.updateQualityAgentGroupBinding.mockImplementation(
       async ({ groupBinding }) => groupBinding
     );
+
+    groupSelect(wrapper, "qa-group-policy-0")?.vm.$emit(
+      "update:modelValue",
+      String(QualityAgentConversationPolicy.COLLABORATE)
+    );
+    await flushPromises();
+    expect(mocks.updateQualityAgentGroupBinding).toHaveBeenLastCalledWith({
+      groupBinding: expect.objectContaining({
+        policy: QualityAgentConversationPolicy.COLLABORATE,
+      }),
+      paths: ["policy"],
+    });
 
     groupSelect(wrapper, "qa-group-wake-0")?.vm.$emit(
       "update:modelValue",

@@ -4143,6 +4143,7 @@
     "groupsNoAccessHint": "请联系 Agent 的 Owner 或工作区管理员获取权限。",
     "groupsNoAccessTitle": "只有 Agent 的 Owner 和管理员可以查看群聊",
     "groupsPolicy": "访问策略",
+    "groupsPolicyCollaborate": "协作",
     "groupsPolicyReadOnly": "只读",
     "groupsResume": "恢复",
     "groupsRevoke": "撤销",
