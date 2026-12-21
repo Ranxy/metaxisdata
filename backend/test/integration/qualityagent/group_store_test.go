@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -604,6 +605,128 @@ func TestQualityAgentGroupFileReplyQueuesFiles(t *testing.T) {
 	reclaimed, err = testEnv.Store.ReclaimUnreferencedQualityAgentFile(ctx, file.ID)
 	require.NoError(t, err)
 	require.NotNil(t, reclaimed, "a terminal file message no longer protects the temporary group file row")
+}
+
+// A deterministic group message whose outbox row ended FAILED or CANCELLED must
+// get a fresh delivery attempt when the same idempotency key is retried; the
+// room message is reused rather than duplicated.
+func TestQualityAgentGroupAgentMessageRequeuesTerminalOutboxRow(t *testing.T) {
+	ctx := context.Background()
+	fixture := newGroupFixture(t)
+	key := fmt.Sprintf("it-share-retry-%d", fixtureSequence.Add(1))
+	input := &store.CreateQualityAgentGroupAgentMessageInput{
+		WorkspaceID:    fixture.agent.env.workspaceID,
+		ConversationID: fixture.conversation.ID,
+		Content:        "Report: retry me",
+		IdempotencyKey: key,
+	}
+	room, err := testEnv.Store.CreateQualityAgentGroupAgentMessage(ctx, input)
+	require.NoError(t, err)
+	rows, err := testEnv.Store.ListQualityAgentOutboundMessagesByIdempotencyKey(ctx, key)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.NotNil(t, rows[0].RoomMessageID)
+	require.Equal(t, room.ID, *rows[0].RoomMessageID)
+	rowID := rows[0].ID
+
+	for _, terminal := range []storepb.QualityAgentOutboundState{
+		storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_FAILED,
+		storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_CANCELLED,
+	} {
+		_, err := testEnv.Store.GetDB().ExecContext(ctx, `
+			UPDATE quality_agent_outbound_message
+			SET state = $2, attempts = 5, last_error = 'terminal', next_attempt_at = NOW() - INTERVAL '1 hour', updated_at = NOW()
+			WHERE id = $1`, rowID, int16(terminal))
+		require.NoError(t, err)
+
+		again, err := testEnv.Store.CreateQualityAgentGroupAgentMessage(ctx, input)
+		require.NoError(t, err)
+		require.Equal(t, room.ID, again.ID, "the retry reuses the room message")
+		rows, err = testEnv.Store.ListQualityAgentOutboundMessagesByIdempotencyKey(ctx, key)
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		require.Equal(t, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_PENDING, rows[0].State)
+		require.Equal(t, int32(0), rows[0].Attempts)
+		require.Empty(t, rows[0].LastError)
+	}
+
+	client := &fakeOutboundClient{}
+	worker := newOutboxFileWorker(t, client)
+	for range 5 {
+		require.NoError(t, worker.Process(ctx))
+		rows, err = testEnv.Store.ListQualityAgentOutboundMessagesByIdempotencyKey(ctx, key)
+		require.NoError(t, err)
+		if rows[0].State == storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_SENT {
+			break
+		}
+	}
+	require.Equal(t, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_SENT, rows[0].State)
+	delivered := false
+	for _, message := range client.messages() {
+		if message.chatID == fixture.chatID && message.kind == "post" {
+			delivered = true
+		}
+	}
+	require.True(t, delivered, "the requeued report share reaches the group")
+
+	// A delivered row is not requeued.
+	again, err := testEnv.Store.CreateQualityAgentGroupAgentMessage(ctx, input)
+	require.NoError(t, err)
+	require.Equal(t, room.ID, again.ID)
+	rows, err = testEnv.Store.ListQualityAgentOutboundMessagesByIdempotencyKey(ctx, key)
+	require.NoError(t, err)
+	require.Equal(t, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_SENT, rows[0].State)
+}
+
+// A deterministic message split into chunks requeues every terminal chunk while
+// leaving an already sent chunk alone; the room message stays one row.
+func TestQualityAgentGroupAgentMessageRequeuesEveryTerminalChunk(t *testing.T) {
+	ctx := context.Background()
+	fixture := newGroupFixture(t)
+	key := fmt.Sprintf("it-share-retry-long-%d", fixtureSequence.Add(1))
+	input := &store.CreateQualityAgentGroupAgentMessageInput{
+		WorkspaceID:    fixture.agent.env.workspaceID,
+		ConversationID: fixture.conversation.ID,
+		Content:        strings.Repeat("long report line\n", 220),
+		IdempotencyKey: key,
+	}
+	room, err := testEnv.Store.CreateQualityAgentGroupAgentMessage(ctx, input)
+	require.NoError(t, err)
+	rows, err := testEnv.Store.ListQualityAgentOutboundMessagesByIdempotencyKey(ctx, key)
+	require.NoError(t, err)
+	require.Greater(t, len(rows), 1, "the long share is chunked")
+	require.NotNil(t, rows[0].RoomMessageID)
+	for _, row := range rows {
+		require.Equal(t, room.ID, *row.RoomMessageID)
+	}
+
+	_, err = testEnv.Store.GetDB().ExecContext(ctx, `
+		UPDATE quality_agent_outbound_message
+		SET state = CASE WHEN chunk_index = 0 THEN $3::smallint ELSE $2::smallint END,
+			attempts = 5,
+			last_error = CASE WHEN chunk_index = 0 THEN '' ELSE 'terminal' END,
+			updated_at = NOW()
+		WHERE idempotency_key = $1`, key,
+		int16(storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_FAILED),
+		int16(storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_SENT))
+	require.NoError(t, err)
+
+	again, err := testEnv.Store.CreateQualityAgentGroupAgentMessage(ctx, input)
+	require.NoError(t, err)
+	require.Equal(t, room.ID, again.ID, "the retry reuses the room message")
+	rows, err = testEnv.Store.ListQualityAgentOutboundMessagesByIdempotencyKey(ctx, key)
+	require.NoError(t, err)
+	require.Greater(t, len(rows), 1)
+	for _, row := range rows {
+		if row.ChunkIndex == 0 {
+			require.Equal(t, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_SENT, row.State,
+				"an already sent chunk is not requeued")
+			continue
+		}
+		require.Equal(t, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_PENDING, row.State)
+		require.Equal(t, int32(0), row.Attempts)
+		require.Empty(t, row.LastError)
+	}
 }
 
 func TestQualityAgentImRetentionCleanupStore(t *testing.T) {
