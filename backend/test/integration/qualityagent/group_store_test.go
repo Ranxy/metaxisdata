@@ -573,6 +573,18 @@ func TestQualityAgentGroupFileReplyQueuesFiles(t *testing.T) {
 	require.Equal(t, textRows[0].ReplyInThread, fileRows[0].ReplyInThread)
 	require.NotNil(t, fileRows[0].TranscriptMessageID)
 
+	// A group file has no product attachment; the pending file message is its
+	// reference, so the orphan sweep and reclaimer must leave it alone until the
+	// outbox row reaches a terminal state.
+	prunable, err := testEnv.Store.ListQualityAgentFilesForPrune(ctx, time.Now().Add(time.Hour), time.Now().Add(time.Hour), 1000)
+	require.NoError(t, err)
+	for _, candidate := range prunable {
+		require.NotEqual(t, file.ID, candidate.ID, "a file referenced by a pending file message must not be pruned")
+	}
+	reclaimed, err := testEnv.Store.ReclaimUnreferencedQualityAgentFile(ctx, file.ID)
+	require.NoError(t, err)
+	require.Nil(t, reclaimed, "a file referenced by a pending file message must not be reclaimed")
+
 	client := &fakeOutboundClient{}
 	worker := newOutboxFileWorker(t, client)
 	require.NoError(t, worker.Process(ctx))
@@ -586,6 +598,12 @@ func TestQualityAgentGroupFileReplyQueuesFiles(t *testing.T) {
 	require.Equal(t, "issues.csv", uploads[0].name)
 	require.Equal(t, data, uploads[0].data)
 	require.Equal(t, uploads[0].fileKey, sent[1].fileKey)
+
+	// Once the file message is terminal, the temporary group file row is no
+	// longer protected and can be reclaimed after its orphan grace.
+	reclaimed, err = testEnv.Store.ReclaimUnreferencedQualityAgentFile(ctx, file.ID)
+	require.NoError(t, err)
+	require.NotNil(t, reclaimed, "a terminal file message no longer protects the temporary group file row")
 }
 
 func TestQualityAgentImRetentionCleanupStore(t *testing.T) {

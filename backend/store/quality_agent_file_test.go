@@ -340,6 +340,29 @@ func TestReclaimLocksTheRowBeforeReCheckingTheReference(t *testing.T) {
 	require.Contains(t, qualityAgentFileReclaimDeleteQuery, "DELETE FROM quality_agent_file WHERE id = $1")
 }
 
+// A group reply file has no product attachment; its pending file message is the
+// only reference, so the prune list and the reclaimer must keep it until that
+// outbox row reaches a terminal state.
+func TestPendingFileOutboxReferenceKeepsAGroupFile(t *testing.T) {
+	t.Parallel()
+
+	require.Contains(t, qualityAgentFilePruneQuery, "quality_agent_outbound_message o")
+	require.Contains(t, qualityAgentFilePruneQuery, "o.content = f.resource_id")
+	require.Contains(t, qualityAgentFilePruneQuery, "o.kind = $4")
+	require.Contains(t, qualityAgentFilePruneQuery, "o.state IN ($5, $6)")
+	require.Contains(t, qualityAgentFileReclaimReferenceQuery, "quality_agent_outbound_message o")
+	require.Contains(t, qualityAgentFileReclaimReferenceQuery, "JOIN quality_agent_file f ON f.resource_id = o.content")
+	require.Contains(t, qualityAgentFileReclaimReferenceQuery, "f.id = $1")
+	require.Contains(t, qualityAgentFileReclaimReferenceQuery, "o.kind = $2")
+	require.Contains(t, qualityAgentFileReclaimReferenceQuery, "o.state IN ($3, $4)")
+
+	require.Equal(t, []any{
+		int16(storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_FILE),
+		int16(storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_PENDING),
+		int16(storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_SENDING),
+	}, qualityAgentFileOutboundReferenceArgs())
+}
+
 // The two reclamation windows read different lifecycle ages: an aborted upload dies
 // after pendingBefore, an undelivered file after orphanBefore.
 func TestPruneListUsesThePendingAndOrphanWindows(t *testing.T) {

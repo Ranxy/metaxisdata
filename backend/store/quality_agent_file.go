@@ -180,13 +180,30 @@ const qualityAgentFileByResourceIDsQuery = `SELECT ` + qualityAgentFileColumns +
 const qualityAgentFileBySessionKeyQuery = `SELECT ` + qualityAgentFileColumns + `
 	FROM quality_agent_file WHERE session_id = $1 AND idempotency_key = $2`
 
-// The reclaim locks the candidate row before it re-checks the delivery reference:
-// the lock is what serializes it against a concurrent attachment append.
+// The reclaim locks the candidate row before it re-checks the references: the
+// lock is what serializes it against a concurrent attachment append.
 const qualityAgentFileReclaimLockQuery = `SELECT ` + qualityAgentFileColumns + `
 	FROM quality_agent_file WHERE id = $1 FOR UPDATE`
 
+// A delivered message and a non-terminal file outbox row both keep the file. A
+// group reply file has no product attachment, so its outbox row is the only
+// reference until the file message reaches a terminal state.
 const qualityAgentFileReclaimReferenceQuery = `SELECT EXISTS (
-	SELECT 1 FROM quality_agent_message_attachment WHERE file_id = $1)`
+	SELECT 1 FROM quality_agent_message_attachment WHERE file_id = $1)
+	OR EXISTS (
+	SELECT 1 FROM quality_agent_outbound_message o
+	JOIN quality_agent_file f ON f.resource_id = o.content
+	WHERE f.id = $1 AND o.kind = $2 AND o.state IN ($3, $4))`
+
+// qualityAgentFileOutboundReferenceArgs are the kind and states the outbox
+// reference checks bind: one delivered file message still PENDING or SENDING.
+func qualityAgentFileOutboundReferenceArgs() []any {
+	return []any{
+		int16(storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_FILE),
+		int16(storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_PENDING),
+		int16(storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_SENDING),
+	}
+}
 
 const qualityAgentFileReclaimDeleteQuery = `DELETE FROM quality_agent_file WHERE id = $1`
 
@@ -363,12 +380,16 @@ func (s *Store) QualityAgentFileIsDelivered(ctx context.Context, fileID int64) (
 }
 
 // qualityAgentFilePruneQuery selects the reclaimable rows in one page: the PENDING
-// uploads older than $1 and the READY files no message ever attached older than $2.
-// A referenced file is never selected, whatever its age.
+// uploads older than $1 and the READY files no message ever attached and no
+// non-terminal file outbox row still references older than $2. A referenced file
+// is never selected, whatever its age.
 const qualityAgentFilePruneQuery = `SELECT ` + qualityAgentFileColumns + `
 	FROM quality_agent_file f
 	WHERE NOT EXISTS (
 		SELECT 1 FROM quality_agent_message_attachment a WHERE a.file_id = f.id)
+		AND NOT EXISTS (
+			SELECT 1 FROM quality_agent_outbound_message o
+			WHERE o.content = f.resource_id AND o.kind = $4 AND o.state IN ($5, $6))
 		AND ((f.ready_at IS NULL AND f.created_at < $1)
 			OR (f.ready_at IS NOT NULL AND f.ready_at < $2))
 	ORDER BY f.created_at, f.id
@@ -376,13 +397,14 @@ const qualityAgentFilePruneQuery = `SELECT ` + qualityAgentFileColumns + `
 
 // ListQualityAgentFilesForPrune returns one page of files the reclaimer may delete:
 // aborted uploads (PENDING before pendingBefore) and uploads no message delivered
-// (READY and unreferenced before orphanBefore).
+// and no non-terminal file outbox row references (READY and unreferenced before
+// orphanBefore).
 func (s *Store) ListQualityAgentFilesForPrune(ctx context.Context, pendingBefore, orphanBefore time.Time, limit int) ([]*QualityAgentFile, error) {
 	if limit <= 0 {
 		limit = 500
 	}
-	rows, err := s.GetDB().QueryContext(ctx, qualityAgentFilePruneQuery,
-		pendingBefore.UTC(), orphanBefore.UTC(), limit)
+	args := append([]any{pendingBefore.UTC(), orphanBefore.UTC(), limit}, qualityAgentFileOutboundReferenceArgs()...)
+	rows, err := s.GetDB().QueryContext(ctx, qualityAgentFilePruneQuery, args...)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to list the quality agent files to prune")
 	}
@@ -402,9 +424,9 @@ func (s *Store) ListQualityAgentFilesForPrune(ctx context.Context, pendingBefore
 }
 
 // ReclaimUnreferencedQualityAgentFile deletes one candidate metadata row only if no
-// message references it, returning the deleted row so the caller can remove its
-// bytes afterwards. nil means the row was already gone or became delivered while the
-// reclaimer ran.
+// message delivers it and no non-terminal file outbox row references it, returning
+// the deleted row so the caller can remove its bytes afterwards. nil means the row
+// was already gone or became referenced while the reclaimer ran.
 //
 // The transaction locks the row before it re-checks the reference: a concurrent
 // delivery takes a shared lock on the same row, so the two serialize. The delivery
@@ -429,9 +451,10 @@ func (s *Store) ReclaimUnreferencedQualityAgentFile(ctx context.Context, id int6
 		return nil, errors.Wrap(err, "failed to lock the quality agent file to reclaim")
 	}
 	var referenced bool
-	if err := tx.QueryRowContext(ctx, qualityAgentFileReclaimReferenceQuery, id).
+	referenceArgs := append([]any{id}, qualityAgentFileOutboundReferenceArgs()...)
+	if err := tx.QueryRowContext(ctx, qualityAgentFileReclaimReferenceQuery, referenceArgs...).
 		Scan(&referenced); err != nil {
-		return nil, errors.Wrap(err, "failed to re-check whether a message delivers the quality agent file")
+		return nil, errors.Wrap(err, "failed to re-check whether a message or file message references the quality agent file")
 	}
 	if referenced {
 		return nil, nil
