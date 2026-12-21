@@ -597,14 +597,15 @@ func (s *Store) FinishQualityAgentActionApproval(ctx context.Context, input *Fin
 	if err != nil {
 		return nil, err
 	}
+	// The execution outcome is recorded in error; status_reason belongs to the
+	// decision or lifecycle state, so it is cleared here.
 	updated, err := scanQualityAgentActionApproval(tx.QueryRowContext(ctx, `
 		UPDATE quality_agent_action_approval
-		SET status = $2, execution_result = $3, error = $4, status_reason = $5,
-			executed_at = $6, revision = revision + 1, updated_at = $6
+		SET status = $2, execution_result = $3, error = $4, status_reason = '',
+			executed_at = $5, revision = revision + 1, updated_at = $5
 		WHERE id = $1
 		RETURNING `+qualityAgentActionApprovalColumns,
-		approval.ID, int16(input.Status), resultsJSON, truncateStoreText(input.ErrorMessage, 2000),
-		truncateStoreText(input.ErrorMessage, 2000), now))
+		approval.ID, int16(input.Status), resultsJSON, truncateStoreText(input.ErrorMessage, 2000), now))
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to finish the action approval")
 	}

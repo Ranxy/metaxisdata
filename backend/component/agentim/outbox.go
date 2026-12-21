@@ -218,6 +218,15 @@ func (w *OutboxWorker) attempt(ctx context.Context, message *store.QualityAgentO
 			return w.finish(ctx, message, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_CANCELLED, "", "the conversation binding is no longer active", now)
 		}
 	}
+	if message.Kind == storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD_UPDATE {
+		stale, staleErr := w.staleApprovalCardUpdate(ctx, channel, message)
+		if staleErr != nil {
+			return w.retryOrFail(ctx, message, &transientOutboxError{err: staleErr}, now)
+		}
+		if stale {
+			return w.finish(ctx, message, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_CANCELLED, "", "superseded by a newer approval card update", now)
+		}
+	}
 	client, err := w.clientFor(ctx, channel)
 	if err != nil {
 		return w.retryOrFail(ctx, message, err, now)
@@ -257,6 +266,28 @@ func (w *OutboxWorker) attempt(ctx context.Context, message *store.QualityAgentO
 		}
 	}
 	return nil
+}
+
+// staleApprovalCardUpdate reports whether a queued approval card update was
+// overtaken by a newer approval revision. The card update key carries the
+// revision it was built from; a later decision or execution changes the approval
+// revision, so an older row must not patch the card back to its former state.
+func (w *OutboxWorker) staleApprovalCardUpdate(ctx context.Context, channel *store.QualityAgentChannelMessage, message *store.QualityAgentOutboundMessage) (bool, error) {
+	if channel == nil || channel.AgentID <= 0 {
+		return false, nil
+	}
+	resourceID, revision, ok := approvalCardUpdateTarget(message.IdempotencyKey)
+	if !ok {
+		return false, nil
+	}
+	approval, err := w.store.GetQualityAgentActionApproval(ctx, channel.AgentID, resourceID)
+	if err != nil {
+		return false, err
+	}
+	if approval == nil {
+		return false, nil
+	}
+	return approval.Revision > revision, nil
 }
 
 // attemptFile delivers one uploaded file or report artifact. Uploading is a

@@ -303,8 +303,9 @@ Feishu's access rules. A reply carries at most the workspace's per-message file 
 most 256 KiB per file (or the workspace's lower per-file quota) and 512 KiB in total, and the files count against the agent's per-wake and daily upload quotas; an empty
 or oversize file, or a request from someone who cannot originate a file reply, is refused. When file delivery is unavailable,
 the agent answers in text and says the owner can send the file from the owner conversation. Group files are Feishu-only: the
-product room keeps the reply text and has no file card or download, and the temporary file row is reclaimed after the orphan
-grace window while the Feishu message and file remain under Feishu's retention.
+product room keeps the reply text and has no file card or download, and the temporary file row is kept while its file
+message is pending or sending, then reclaimed after the orphan grace window once that outbound row is terminal; the
+Feishu message and file remain under Feishu's retention.
 
 The channel setup, group lifecycle, linking steps, approvals, retry behavior, retention, ownership transfer and failure modes
 are documented in [quality-agent-im.md](quality-agent-im.md); deployment and rollback steps are in

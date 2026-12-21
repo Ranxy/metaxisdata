@@ -30,8 +30,7 @@ const (
 )
 
 // ListQualityAgentActionApprovals lists one agent's action approvals newest
-// first. It expires pending approvals whose decision window elapsed first so
-// the list never shows a stale PENDING row.
+// first. The approval runner owns expiry; this read does not mutate rows.
 func (s *QualityAgentImService) ListQualityAgentActionApprovals(ctx context.Context, req *connect.Request[v1pb.ListQualityAgentActionApprovalsRequest]) (*connect.Response[v1pb.ListQualityAgentActionApprovalsResponse], error) {
 	workspaceID, agent, err := s.agentForRequest(ctx, req.Msg.GetParent())
 	if err != nil {
