@@ -50,9 +50,11 @@ var defaultAgentCapabilities = []string{"suggest", "patrol"}
 // httpAgentFixtureOptions tunes one scenario's agent. The zero value keeps the
 // standard suggest+patrol agent and the workspace switch off.
 type httpAgentFixtureOptions struct {
-	capabilities []string
-	sandbox      bool
-	keepOrders   bool
+	capabilities    []string
+	sandbox         bool
+	keepOrders      bool
+	providerBaseURL string
+	providerAPIKey  string
 }
 
 func newHTTPAgentFixture(t *testing.T) *httpAgentFixture {
@@ -152,13 +154,19 @@ func newHTTPAgentFixtureWithOptions(t *testing.T, options httpAgentFixtureOption
 	}))
 	require.NoError(t, err)
 
-	f.provider = newFakeAgentProvider(t)
+	providerURL := options.providerBaseURL
+	providerAPIKey := options.providerAPIKey
+	if providerURL == "" {
+		f.provider = newFakeAgentProvider(t)
+		providerURL = f.provider.URL()
+		providerAPIKey = agentProviderAPIKey
+	}
 	profile, err := f.llm.CreateLLMProviderProfile(ctx, withToken(f.adminToken, &v1pb.CreateLLMProviderProfileRequest{
 		Profile: &v1pb.LlmProviderProfile{
 			Title:   "integration agent provider",
 			Type:    v1pb.LLMProviderType_LLM_PROVIDER_TYPE_OPENAI,
-			BaseUrl: f.provider.URL(),
-			ApiKey:  agentProviderAPIKey,
+			BaseUrl: providerURL,
+			ApiKey:  providerAPIKey,
 			Models:  []*v1pb.LlmProviderModel{{Name: "integration-agent-model", Enabled: true}},
 		},
 	}))

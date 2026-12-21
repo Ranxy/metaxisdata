@@ -58,6 +58,35 @@ The package is also part of `make test-integration`, which runs on merge to main
 pull-request gate stays on the migrator target: the agent suite is the expensive tier, so run
 `make test-integration-quality-agent` locally before sending a change that needs it.
 
+### Live Feishu checks (opt-in)
+
+The Feishu channel tests are skipped unless a disposable test app's credentials and an internal test group are
+provided:
+
+```bash
+export METAXISDATA_FEISHU_TEST_APP_ID=cli_...
+export METAXISDATA_FEISHU_TEST_APP_SECRET=...
+export METAXISDATA_FEISHU_TEST_CHAT_ID=oc_...   # an internal group the bot is already in
+export METAXISDATA_FEISHU_TEST_BASE_DOMAIN=https://open.feishu.cn   # optional
+
+go test -v -count=1 -tags=integration \
+  -run '^(TestFeishuLiveCredentials|TestFeishuLiveOutboundAndCardUpdate)$' \
+  ./backend/test/integration/qualityagent
+```
+
+`TestFeishuLiveCredentials` reads the bot and chat metadata and opens the long connection without sending a message.
+`TestFeishuLiveOutboundAndCardUpdate` sends a card, updates it with a real PATCH, and sends a text plus a threaded reply
+to the test chat. Both use a real app and chat, so run them only against a disposable tenant.
+
+`TestFeishuLiveEndToEnd` is the interactive end-to-end check. It starts the real server, configures the channel through
+the HTTP API, links the owner through a direct message, binds the test group, shares a report, creates and approves an
+action card, and then exercises pause/start/disable. Set `METAXISDATA_FEISHU_TEST_E2E=1` and run it with a long timeout
+(`-timeout=30m`); it prints `LIVE_ACTION` lines and waits for a person to send the direct messages, post in the group
+and click **Approve** on the card. It leaves messages in the test chat and an approval card in the owner's direct
+message. The check drives reconciliation directly after linking and approval rather than waiting for the periodic
+pass; lifecycle event subscription delivery and external groups remain as described in the
+[Feishu channel runbook](../../../docs/quality-agent-im-runbook.md).
+
 ### Engine conformance suite
 
 `engine/` drives the engines the runner suite does not start. It starts only the metadata PostgreSQL and the real
