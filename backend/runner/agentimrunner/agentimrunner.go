@@ -369,6 +369,7 @@ func (r *Runner) reconcileConnections(ctx context.Context, channels []*store.Qua
 				// update leaves updated_at alone so the runner does not restart
 				// the connection it just stabilized.
 				_ = r.store.SetQualityAgentChannelError(context.Background(), channel.ID, "")
+				slog.Info("the Feishu long connection is ready", slog.Int64("channel", channel.ID))
 			},
 		}
 		r.wg.Go(func() {

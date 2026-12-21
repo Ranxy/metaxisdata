@@ -798,7 +798,7 @@ export declare const QualityAgentConversationBindingStatusSchema: GenEnum<Qualit
 
 /**
  * QualityAgentConversationPolicy is what participants of an external chat may
- * ask the agent to do. In this release only READ_ONLY is accepted.
+ * ask the agent to do.
  *
  * @generated from enum metaxisdata.v1.QualityAgentConversationPolicy
  */

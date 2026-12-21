@@ -4143,6 +4143,7 @@
     "groupsNoAccessHint": "Ask the agent's owner or a workspace administrator for access.",
     "groupsNoAccessTitle": "Only the agent's owner and administrators can see group chats",
     "groupsPolicy": "Access policy",
+    "groupsPolicyCollaborate": "Collaborate",
     "groupsPolicyReadOnly": "Read-only",
     "groupsResume": "Resume",
     "groupsRevoke": "Revoke",
