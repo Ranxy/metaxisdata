@@ -338,9 +338,11 @@ func (s *Store) ListQualityAgentTranscriptMessages(ctx context.Context, find *Fi
 		args = append(args, int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK))
 		args = append(args, int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_AGENT))
 		args = append(args, int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE))
-		where += ` AND role = $` + strconv.Itoa(len(args)-4) + ` AND origin IN ($` +
-			strconv.Itoa(len(args)-3) + `, $` + strconv.Itoa(len(args)-2) + `, $` +
-			strconv.Itoa(len(args)-1) + `, $` + strconv.Itoa(len(args)) + `)`
+		args = append(args, int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL))
+		where += ` AND role = $` + strconv.Itoa(len(args)-5) + ` AND origin IN ($` +
+			strconv.Itoa(len(args)-4) + `, $` + strconv.Itoa(len(args)-3) + `, $` +
+			strconv.Itoa(len(args)-2) + `, $` + strconv.Itoa(len(args)-1) + `, $` +
+			strconv.Itoa(len(args)) + `)`
 	}
 	if find.FrontOfficeOnly {
 		args = append(args, int16(storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER))

@@ -136,6 +136,8 @@ func TestCreateQualityAgentSessionRejectsIncompleteInput(t *testing.T) {
 		// A target work thread needs a target: the kind defaults to one, so a
 		// workspace and agent alone do not identify a session.
 		{WorkspaceID: "ws", AgentID: 1},
+		// A collab session needs its group room.
+		{WorkspaceID: "ws", AgentID: 1, Role: storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB},
 	} {
 		_, err := stores.CreateQualityAgentSession(context.Background(), input)
 		require.Error(t, err)
@@ -201,6 +203,7 @@ func sessionScanValues(engineState, contextUsage []byte) []any {
 		time.Unix(1000, 0).UTC(), time.Unix(2000, 0).UTC(), (*time.Time)(nil),
 		int16(1), int16(2), sql.NullInt64{}, "", sql.NullTime{}, contextUsage, (*time.Time)(nil),
 		int16(storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_IDLE), "", int32(0), (*time.Time)(nil),
+		int64(17),
 	}
 }
 
@@ -218,6 +221,7 @@ func TestScanQualityAgentSessionDecodesStateAndEngineState(t *testing.T) {
 	require.ElementsMatch(t, []string{"gap-a"}, message.EngineState.GetDone())
 	require.Equal(t, int32(2), message.EngineState.GetBlockedRounds())
 	require.Equal(t, "needs-data", message.EngineState.GetBlockedCode())
+	require.Equal(t, int64(17), message.ConversationID)
 	require.Nil(t, message.NextWakeAt)
 	require.Equal(t, int32(1200), message.ContextUsage.GetUsedTokens())
 	require.Equal(t, int32(64000), message.ContextUsage.GetContextWindow())
@@ -234,6 +238,21 @@ func TestScanQualityAgentSessionAcceptsEmptyContextUsage(t *testing.T) {
 	message, err := scanQualityAgentSession(&fakeScanner{values: sessionScanValues([]byte("{}"), []byte("{}"))})
 	require.NoError(t, err)
 	require.Nil(t, message.ContextUsage)
+}
+
+// COLLAB is the group lane's session: it is neither a LEAD nor a target SUBAGENT,
+// so Kind must carry the third value instead of collapsing to SUBAGENT.
+func TestScanQualityAgentSessionMapsCollabRoleToKindThree(t *testing.T) {
+	t.Parallel()
+
+	values := sessionScanValues([]byte("{}"), []byte("{}"))
+	values[24] = int16(storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB)
+	values[len(values)-1] = int64(5)
+	message, err := scanQualityAgentSession(&fakeScanner{values: values})
+	require.NoError(t, err)
+	require.Equal(t, storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB, message.Role)
+	require.Equal(t, int16(3), message.Kind)
+	require.Equal(t, int64(5), message.ConversationID)
 }
 
 func TestScanQualityAgentSessionReadIncludesLastActivity(t *testing.T) {

@@ -14581,6 +14581,13 @@ export enum QualityAgentSessionRole {
    * @generated from enum value: QUALITY_AGENT_SESSION_ROLE_SUBAGENT = 2;
    */
   SUBAGENT = 2,
+
+  /**
+   * The group collaboration lane's single conversation per agent.
+   *
+   * @generated from enum value: QUALITY_AGENT_SESSION_ROLE_COLLAB = 3;
+   */
+  COLLAB = 3,
 }
 
 /**
@@ -14608,6 +14615,13 @@ export enum QualityAgentMessageAudience {
    * @generated from enum value: QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL = 2;
    */
   INTERNAL = 2,
+
+  /**
+   * A product message of a group conversation.
+   *
+   * @generated from enum value: QUALITY_AGENT_MESSAGE_AUDIENCE_CONVERSATION = 3;
+   */
+  CONVERSATION = 3,
 }
 
 /**
@@ -14760,6 +14774,24 @@ export enum QualityAgentMessageOrigin {
    * @generated from enum value: QUALITY_AGENT_MESSAGE_ORIGIN_COMPACTION = 6;
    */
   COMPACTION = 6,
+
+  /**
+   * Added for value parity with the store enum: agent relay, runner notice and
+   * external channel input.
+   *
+   * @generated from enum value: QUALITY_AGENT_MESSAGE_ORIGIN_AGENT = 7;
+   */
+  AGENT = 7,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE = 8;
+   */
+  NOTICE = 8,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL = 9;
+   */
+  CHANNEL = 9,
 }
 
 /**

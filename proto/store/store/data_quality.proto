@@ -1272,6 +1272,9 @@ enum QualityAgentSessionRole {
   QUALITY_AGENT_SESSION_ROLE_UNSPECIFIED = 0;
   QUALITY_AGENT_SESSION_ROLE_LEAD = 1;
   QUALITY_AGENT_SESSION_ROLE_SUBAGENT = 2;
+  // The group collaboration lane's single conversation per agent. It is not a
+  // target subagent and never becomes a parent of one.
+  QUALITY_AGENT_SESSION_ROLE_COLLAB = 3;
 }
 
 // QualityAgentActivityState is the stored runtime phase of one session. IDLE is 1
@@ -1325,6 +1328,9 @@ enum QualityAgentMessageAudience {
   QUALITY_AGENT_MESSAGE_AUDIENCE_UNSPECIFIED = 0;
   QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER = 1;
   QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL = 2;
+  // A product message of a group conversation, readable by the agent's owner and
+  // workspace administrators.
+  QUALITY_AGENT_MESSAGE_AUDIENCE_CONVERSATION = 3;
 }
 
 // QualityAgentMessageIntent classifies an agent-to-agent message.
@@ -1353,6 +1359,8 @@ enum QualityAgentMessageOrigin {
   QUALITY_AGENT_MESSAGE_ORIGIN_AGENT = 7;
   // A runtime notice from the runner, not the model.
   QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE = 8;
+  // A message relayed from an external channel (Feishu or a future adapter).
+  QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL = 9;
 }
 
 // QualityAgentSessionEngineState is the JSONB payload of
@@ -1444,6 +1452,9 @@ message QualityAgentSession {
   string activity_detail = 35;
   int32 activity_turn = 36;
   google.protobuf.Timestamp activity_at = 37;
+  // The conversation (room) the session belongs to. LEAD and COLLAB sessions
+  // carry it; SUBAGENT sessions leave it zero and derive it from the lead.
+  int64 conversation_id = 38;
 }
 
 // QualityAgentEnrollment is one target's place in the runner's queue: the desired
@@ -1533,6 +1544,12 @@ message QualityAgentMessage {
   QualityAgentMessageAudience audience = 25;
   // The ask or request this message answers, as a resource id.
   string reply_to = 26;
+  // The room message this context row was derived from, when the generator
+  // arrived from a conversation; zero for internal runner/model rows.
+  int64 room_message_id = 27;
+  // The external platform sender identifier (open_id) for a guest/external row;
+  // empty when the sender has a principal.
+  string sender_external_id = 28;
 }
 
 // QualityMemoryKind is what a memory records. Only deterministic asset facts are

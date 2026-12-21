@@ -5601,6 +5601,8 @@ enum QualityAgentSessionRole {
   QUALITY_AGENT_SESSION_ROLE_UNSPECIFIED = 0;
   QUALITY_AGENT_SESSION_ROLE_LEAD = 1;
   QUALITY_AGENT_SESSION_ROLE_SUBAGENT = 2;
+  // The group collaboration lane's single conversation per agent.
+  QUALITY_AGENT_SESSION_ROLE_COLLAB = 3;
 }
 
 // QualityAgentMessageAudience says who may read a message.
@@ -5608,6 +5610,8 @@ enum QualityAgentMessageAudience {
   QUALITY_AGENT_MESSAGE_AUDIENCE_UNSPECIFIED = 0;
   QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER = 1;
   QUALITY_AGENT_MESSAGE_AUDIENCE_INTERNAL = 2;
+  // A product message of a group conversation.
+  QUALITY_AGENT_MESSAGE_AUDIENCE_CONVERSATION = 3;
 }
 
 // QualityAgentMessageIntent classifies an agent-to-agent message.
@@ -5645,6 +5649,11 @@ enum QualityAgentMessageOrigin {
   QUALITY_AGENT_MESSAGE_ORIGIN_RUNNER = 4;
   QUALITY_AGENT_MESSAGE_ORIGIN_MODEL = 5;
   QUALITY_AGENT_MESSAGE_ORIGIN_COMPACTION = 6;
+  // Added for value parity with the store enum: agent relay, runner notice and
+  // external channel input.
+  QUALITY_AGENT_MESSAGE_ORIGIN_AGENT = 7;
+  QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE = 8;
+  QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL = 9;
 }
 
 // QualityToolCall is one tool invocation in an assistant message.

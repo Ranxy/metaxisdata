@@ -1,0 +1,42 @@
+syntax = "proto3";
+
+package metaxisdata.store;
+
+option go_package = "generated-go/store";
+
+// QualityAgentConversationKind is the kind of a quality-agent conversation (room).
+// OWNER_DM is the agent's single front-office conversation with its owner; GROUP
+// is one bound external group chat.
+enum QualityAgentConversationKind {
+  QUALITY_AGENT_CONVERSATION_KIND_UNSPECIFIED = 0;
+  QUALITY_AGENT_CONVERSATION_KIND_OWNER_DM = 1;
+  QUALITY_AGENT_CONVERSATION_KIND_GROUP = 2;
+}
+
+// QualityAgentRoomSenderKind says who authored a room message. Guests and external
+// users have no product principal; AGENT is the agent itself. SYSTEM rows are
+// room lifecycle notes and never wake an agent.
+enum QualityAgentRoomSenderKind {
+  QUALITY_AGENT_ROOM_SENDER_KIND_UNSPECIFIED = 0;
+  QUALITY_AGENT_ROOM_SENDER_KIND_USER = 1;
+  QUALITY_AGENT_ROOM_SENDER_KIND_AGENT = 2;
+  QUALITY_AGENT_ROOM_SENDER_KIND_SYSTEM = 3;
+  QUALITY_AGENT_ROOM_SENDER_KIND_GUEST = 4;
+  QUALITY_AGENT_ROOM_SENDER_KIND_EXTERNAL = 5;
+}
+
+// QualityAgentRoomMention is one @mention parsed from an inbound message. It keeps
+// the platform key ("@_user_1"), the mentioned identity and the mentioned type
+// ("bot" or "user") so a wake decision can be made without re-parsing content.
+message QualityAgentRoomMention {
+  string key = 1;
+  string open_id = 2;
+  string name = 3;
+  string mentioned_type = 4;
+}
+
+// QualityAgentRoomMentionList is the JSONB payload of
+// quality_agent_room_message.mentions.
+message QualityAgentRoomMentionList {
+  repeated QualityAgentRoomMention mentions = 1;
+}
