@@ -16,13 +16,14 @@ This runbook is for the administrator who connects a quality agent to Feishu, ro
 2. Add the minimum application scopes:
    - `im:message.p2p_msg:readonly` — owner direct messages.
    - `im:message.group_msg` — messages in groups the bot is in.
-   - `im:message:send_as_bot` — send direct messages, group replies, approval cards and card updates.
+   - `im:message:send_as_bot` — send direct messages, file messages, group replies, approval cards and card updates.
+   - `im:resource:upload` or `im:resource` — upload the delivered agent files and report copies that the owner's direct message sends. Either scope is enough for the file upload endpoint (`POST /open-apis/im/v1/files`).
    - `im:chat:readonly` or `im:chat:read` — chat metadata, chat list and external/dissolved detection.
    - `im:chat.members:read` and `im:chat.members:bot_access` — membership events and reconcile.
-   Do not request `im:message.group_msg.include_bot`, contact email or phone scopes, or `im:resource`. Other bots are ignored, identity is never bound by email or phone, and files are not uploaded to Feishu.
+   Do not request `im:message.group_msg.include_bot` or contact email or phone scopes: other bots are ignored, and identity is never bound by email or phone.
 3. Configure **Events and callbacks → Events** with **long connection** mode and subscribe to `im.message.receive_v1`, `im.chat.updated_v1`, `im.chat.disbanded_v1`, `im.chat.member.bot.added_v1`, `im.chat.member.bot.deleted_v1`, `im.chat.member.user.added_v1`, `im.chat.member.user.deleted_v1` and `im.chat.member.user.withdrawn_v1`.
 4. Configure **Events and callbacks → Callbacks** with **long connection** mode for `card.action.trigger`. The approval card buttons are the only card actions; the server acknowledges the callback within three seconds and processes the click asynchronously.
-5. Publish the application and get it approved by the Feishu administrator. Make the app available to the agent owner and to the members who will use it. A member outside the app's availability range cannot receive or trigger the bot, even if they are in a bound group.
+5. Publish the application and get it approved by the Feishu administrator; a new or changed scope takes effect only in a published version. Make the app available to the agent owner and to the members who will use it. A member outside the app's availability range cannot receive or trigger the bot, even if they are in a bound group.
 6. Keep the App ID and App Secret out of chat, tickets and logs. Copy the secret directly into the product's write-only credential field.
 
 Chat lifecycle event subscriptions may be delayed or absent in a tenant; the server reconciles its bindings against `GET /im/v1/chats` periodically. A missed lifecycle event is corrected on the next reconcile pass, not by manual database edits.
@@ -34,13 +35,13 @@ Chat lifecycle event subscriptions may be delayed or absent in a tenant; the ser
 3. Turn on the workspace **Enable agent channels** master switch. Individual channels do not connect while it is off.
 4. Decide the workspace **Feishu guest read-only** switch. Guest access also needs the binding's **Allow guests** switch; leave both off if unlinked group members should get only the link instruction.
 5. Review the retention settings for group room history (default 90 days), inbound event bodies (default 30 days) and terminal outbound rows (default 30 days). Zero uses the server default; values above the ceiling are clamped. Cleanup runs only while the master switch is on.
-6. Optionally set `external_url` under the workspace profile so report shares and Feishu cards include a product link. Without it, messages are sent without a link.
+6. Optionally set `external_url` under the workspace profile so report shares and Feishu cards include a product link. Without it, messages are sent without a link; owner direct-message file copies still go out as files.
 
 ## Link the owner and members
 
 1. The agent owner opens the agent's **Channels** tab and chooses **Connect Feishu**, then generates a one-time code.
 2. In Feishu, the owner sends the bot a direct message containing exactly `link <code>`. Check the link status on the Channels tab.
-3. The owner can now approve or deny action cards from Feishu direct messages, and the owner conversation mirrors in both directions.
+3. The owner can now approve or deny action cards from Feishu direct messages, and the owner conversation mirrors in both directions, including delivered files and report copies as Feishu file messages.
 4. A non-owner member does the same to become a linked member; they can participate in bound groups according to the binding policy. A member who never links is a guest only when both guest switches are on; otherwise they cannot wake the agent.
 
 ## Groups and collaboration rollout
@@ -57,7 +58,7 @@ Chat lifecycle event subscriptions may be delayed or absent in a tenant; the ser
 1. Back up the metadata database and record the current application version and workspace settings.
 2. Deploy the server release; the migrations add the action-approval table and the binding pause flag. They are additive and run on startup before the runners start.
 3. Turn on the master switch and enable one channel with one agent and one test group. Keep the group READ_ONLY.
-4. Link the owner, send a direct message and a group mention, and confirm the inbound event, owner message, room message and outbound row are recorded. Confirm metrics report the connection and event counters.
+4. Link the owner, send a direct message and a group mention, and confirm the inbound event, owner message, room message and outbound row are recorded. Deliver a file or publish a report from the owner conversation and confirm the file outbound rows send; confirm metrics report the connection and event counters and count file deliveries.
 5. Grant guest access only if the workspace has approved it; otherwise leave both guest switches off.
 6. Exercise the approval flow with a non-destructive test action, then expand to the intended groups.
 7. Switch a group to COLLABORATE only after the owner and the members have confirmed the read-only behavior.
@@ -68,7 +69,7 @@ Scrape the deployment's Prometheus endpoint when `--metrics-addr` is set. The ag
 
 - `metaxisdata_agent_channel_connections` — open long connections held by this process. Alert when it is zero while an enabled, bound channel exists.
 - `metaxisdata_agent_channel_events_total{result}` — inbound results (`received`, `duplicate`, `processed`, `ignored`, `malformed`, `failed`, `accept_error`). Alert on a sustained `failed` or `accept_error` rate.
-- `metaxisdata_agent_channel_outbound_total{kind,outcome}` — deliveries by `text`, `card`, `card_update` and outcome. Alert on `failed` and on a growing `retry`.
+- `metaxisdata_agent_channel_outbound_total{kind,outcome}` — deliveries by `text`, `card`, `card_update`, `file` (delivered files and report copies) and outcome. Alert on `failed` and on a growing `retry`.
 - `metaxisdata_agent_channel_outbound_pending` — pending and sending outbox rows after the last pass. Alert on a sustained backlog.
 - `metaxisdata_agent_group_messages_total{outcome}`, `metaxisdata_agent_group_bindings_total{action}`, `metaxisdata_agent_collab_wakes_total{result}`, `metaxisdata_agent_collab_batch_rooms`, `metaxisdata_agent_collab_batch_messages`, `metaxisdata_agent_room_cursor_lag_messages`, `metaxisdata_agent_group_unread_messages` — group lane health, binding changes and backlog.
 - `metaxisdata_agent_action_approvals_total{event}` — `created`, `existing`, `approved`, `denied`, `expired`, `executed`, `failed`, `stale`. Alert on a sustained `failed` or `stale` rate and on an unusual `expired` rate. Lifecycle cancellation does not increment a metric; read the approval row and its `status_reason`.
@@ -78,14 +79,14 @@ Useful database checks when the metrics are not sufficient:
 
 - A channel's `last_event_at` and `last_error`; an enabled bound channel with no recent event is a connection or event-subscription problem.
 - Terminal `quality_agent_channel_event` rows with `failed` or `ignored` and their `last_error`; a malformed event is terminal by design.
-- `quality_agent_outbound_message` rows in `PENDING`/`SENDING`/`FAILED` and their `last_error`; a reply that cannot be sent remains in the product copy.
+- `quality_agent_outbound_message` rows in `PENDING`/`SENDING`/`FAILED` and their `last_error`; a reply that cannot be sent remains in the product copy. A delivered file or report copy has its own row: a missing upload scope, a refused or empty/oversize file, a deleted file or report, or an exhausted retry budget appears only on that row, while the other rows and the product copy remain.
 - `quality_agent_action_approval` rows in `PENDING` past `expires_at`, or `APPROVED`/`EXECUTING` with an old `execution_started_at`; the approval runner expires pending rows and reclaims stale executions.
 - `quality_agent_conversation_binding` rows whose policy is COLLABORATE and status is not ACTIVE, and group rooms archived by a revoke.
 - Audit rows under the `qualityAgent/actionApproval` and `qualityAgent/reportShare` methods for who requested, approved, executed or shared what.
 
 ## Rollback and recovery
 
-- **Stop the integration without losing data.** Turn off the workspace **Enable agent channels** switch. The runners stop their long connections, outbound delivery and retention cleanup; stored rooms, approvals and audit rows remain. Individual channels can also be disabled or unbound.
+- **Stop the integration without losing data.** Turn off the workspace **Enable agent channels** switch. The runners stop their long connections, outbound delivery and retention cleanup; stored rooms, approvals and audit rows remain. Files and report copies already delivered to Feishu stay in the Feishu chat under Feishu's retention. Individual channels can also be disabled or unbound.
 - **Reduce collaboration safely.** Switch a group's policy back to **READ_ONLY**. The same transaction cancels its PENDING and APPROVED action approvals; approved-but-not-executing plans do not run. Existing room history stays readable.
 - **Pause or disable an agent.** Pausing suspends its active group bindings and cancels pending approvals; starting resumes only the bindings the pause suspended. Disabling revokes its bindings, archives its group rooms and cancels pending deliveries. A group suspended by the owner stays suspended across pause/start.
 - **Roll back the application binary.** The new tables and columns are additive; an older binary ignores them. Turn off the master switch before replacing the binary, and restore the database backup if a schema downgrade is required. Migrations are forward-only; do not delete or hand-edit migration history.
@@ -96,8 +97,9 @@ Useful database checks when the metrics are not sufficient:
 
 - Feishu lifecycle event delivery is best effort; periodic chat-list reconciliation covers missed events. Message events are deduplicated by channel and event id.
 - Card callbacks are acknowledged immediately and processed asynchronously, so a card update may lag the click by a few seconds. The product approval page is authoritative when a card update cannot be sent.
-- The group lane is read-only in READ_ONLY rooms. In COLLABORATE rooms, draft, proposal and publish requests are available; direct check writes, memory, owner messages, subagents, workspace files and other agents remain unavailable.
-- Files, images and attachments from Feishu are not downloaded, and reports are shared as summary and product link, not uploaded as files. The `im:resource` scope is not requested.
+- The group lane is read-only in READ_ONLY rooms. In COLLABORATE rooms, draft, proposal and publish requests are available; direct check writes, memory, owner messages, subagents, workspace files, reports and other agents remain unavailable. Group replies never carry files.
+- Owner direct-message copies are uploaded and sent as Feishu file messages, after the rich-text copy: published report artifacts first, then delivered agent files. The app needs `im:resource:upload` or `im:resource` in a published version; Feishu accepts non-empty files up to 30 MB and the server sends generic stream files with no media playback. The workspace file quota and the report cap stay lower, and one failed file does not cancel the others or remove the product copy.
+- Files, images and attachments from Feishu are still not downloaded, and a report shared into a group is still summary and product link only, never a file.
 - OAuth is not enabled; identity linking uses the one-time direct-message code. A public webhook inbound path is not part of this release; the long connection is the supported path.
 - An in-app group chat, JIT account provisioning, external groups, multiple tenants, Lark or other channel providers, and multi-replica leader election for long connections are separate work. Group members have no product-side conversation view.
 - Action approvals are retained for audit and are not removed by the room/event/outbound retention sweeps. A retained approval may refer to a target or draft that has since been deleted; its frozen plan is the historical record.
