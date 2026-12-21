@@ -666,6 +666,12 @@ const (
 	QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD        QualityAgentOutboundKind = 2
 	// Update the card identified by reply_to_external_id.
 	QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD_UPDATE QualityAgentOutboundKind = 3
+	// Mirror one delivered agent file as a file message; content is the file's
+	// resource id.
+	QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_FILE QualityAgentOutboundKind = 4
+	// Mirror one published report as a downloadable file message; content is the
+	// report's resource id.
+	QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_REPORT_FILE QualityAgentOutboundKind = 5
 )
 
 // Enum value maps for QualityAgentOutboundKind.
@@ -675,12 +681,16 @@ var (
 		1: "QUALITY_AGENT_OUTBOUND_KIND_TEXT",
 		2: "QUALITY_AGENT_OUTBOUND_KIND_CARD",
 		3: "QUALITY_AGENT_OUTBOUND_KIND_CARD_UPDATE",
+		4: "QUALITY_AGENT_OUTBOUND_KIND_FILE",
+		5: "QUALITY_AGENT_OUTBOUND_KIND_REPORT_FILE",
 	}
 	QualityAgentOutboundKind_value = map[string]int32{
 		"QUALITY_AGENT_OUTBOUND_KIND_UNSPECIFIED": 0,
 		"QUALITY_AGENT_OUTBOUND_KIND_TEXT":        1,
 		"QUALITY_AGENT_OUTBOUND_KIND_CARD":        2,
 		"QUALITY_AGENT_OUTBOUND_KIND_CARD_UPDATE": 3,
+		"QUALITY_AGENT_OUTBOUND_KIND_FILE":        4,
+		"QUALITY_AGENT_OUTBOUND_KIND_REPORT_FILE": 5,
 	}
 )
 
@@ -1621,12 +1631,14 @@ const file_store_agent_im_proto_rawDesc = "" +
 	"-QUALITY_AGENT_CHANNEL_EVENT_STATUS_PROCESSING\x10\x02\x120\n" +
 	",QUALITY_AGENT_CHANNEL_EVENT_STATUS_PROCESSED\x10\x03\x12.\n" +
 	"*QUALITY_AGENT_CHANNEL_EVENT_STATUS_IGNORED\x10\x04\x12-\n" +
-	")QUALITY_AGENT_CHANNEL_EVENT_STATUS_FAILED\x10\x05*\xc0\x01\n" +
+	")QUALITY_AGENT_CHANNEL_EVENT_STATUS_FAILED\x10\x05*\x93\x02\n" +
 	"\x18QualityAgentOutboundKind\x12+\n" +
 	"'QUALITY_AGENT_OUTBOUND_KIND_UNSPECIFIED\x10\x00\x12$\n" +
 	" QUALITY_AGENT_OUTBOUND_KIND_TEXT\x10\x01\x12$\n" +
 	" QUALITY_AGENT_OUTBOUND_KIND_CARD\x10\x02\x12+\n" +
-	"'QUALITY_AGENT_OUTBOUND_KIND_CARD_UPDATE\x10\x03*\x99\x02\n" +
+	"'QUALITY_AGENT_OUTBOUND_KIND_CARD_UPDATE\x10\x03\x12$\n" +
+	" QUALITY_AGENT_OUTBOUND_KIND_FILE\x10\x04\x12+\n" +
+	"'QUALITY_AGENT_OUTBOUND_KIND_REPORT_FILE\x10\x05*\x99\x02\n" +
 	"\x19QualityAgentOutboundState\x12,\n" +
 	"(QUALITY_AGENT_OUTBOUND_STATE_UNSPECIFIED\x10\x00\x12(\n" +
 	"$QUALITY_AGENT_OUTBOUND_STATE_PENDING\x10\x01\x12(\n" +

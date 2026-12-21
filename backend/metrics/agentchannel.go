@@ -23,6 +23,7 @@ const (
 	AgentChannelKindText       = "text"
 	AgentChannelKindCard       = "card"
 	AgentChannelKindCardUpdate = "card_update"
+	AgentChannelKindFile       = "file"
 )
 
 // Agent group-lane outcome labels.
@@ -224,7 +225,7 @@ func agentChannelEventLabel(result string) string {
 
 func agentChannelKindLabel(kind string) string {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
-	case AgentChannelKindText, AgentChannelKindCard, AgentChannelKindCardUpdate:
+	case AgentChannelKindText, AgentChannelKindCard, AgentChannelKindCardUpdate, AgentChannelKindFile:
 		return strings.ToLower(strings.TrimSpace(kind))
 	default:
 		return "other"

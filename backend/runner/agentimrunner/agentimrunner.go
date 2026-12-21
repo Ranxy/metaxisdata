@@ -17,6 +17,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/common/log"
 	"github.com/Ranxy/metaxisdata/backend/component/agentim"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
+	"github.com/Ranxy/metaxisdata/backend/component/filestore"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/metrics"
 	"github.com/Ranxy/metaxisdata/backend/plugin/channel/feishu"
@@ -114,6 +115,13 @@ func NewRunner(stores *store.Store, handler agentim.OwnerChannelHandler) *Runner
 // SetOutboxClientFactory replaces the outbound client, for tests.
 func (r *Runner) SetOutboxClientFactory(factory agentim.OutboundClientFactory) {
 	r.outbox.SetClientFactory(factory)
+}
+
+// SetFileStore wires the file storage backend used to upload delivered files
+// and report artifacts to Feishu. Nil makes file rows fail while text delivery
+// continues.
+func (r *Runner) SetFileStore(registry *filestore.Registry) {
+	r.outbox.SetFileStore(registry)
 }
 
 // SetChannelClientFactory replaces the chat-metadata client factory, for tests

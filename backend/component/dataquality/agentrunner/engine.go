@@ -78,6 +78,7 @@ type Store interface {
 	ListQualityAgentFilesByResourceIDs(ctx context.Context, sessionID int64, resourceIDs []string) ([]*store.QualityAgentFile, error)
 	MarkQualityAgentFileReady(ctx context.Context, id int64, readyAt time.Time) error
 	CountQualityAgentFilesSince(ctx context.Context, agentID int64, since time.Time) (int64, int64, error)
+	ReclaimUnreferencedQualityAgentFile(ctx context.Context, id int64) (*store.QualityAgentFile, error)
 	UpdateQualityAgentSessionCompaction(ctx context.Context, resourceID, summary string, throughSeq int64) (bool, error)
 	UpdateQualityAgentSessionContextUsage(ctx context.Context, resourceID string, usage *storepb.QualityAgentSessionContextUsage) (bool, error)
 	SetQualityAgentSessionActivity(ctx context.Context, resourceID string, state storepb.QualityAgentActivityState, detail string, turn int32, at, leaseUntil time.Time) (bool, error)
@@ -849,7 +850,13 @@ func (e *Engine) modelWake(
 	)
 	// The control tools write this state; the wake applies it once, after the loop.
 	askedByOwner := ownerAsked(pending)
-	control := &wakeControl{wake: wake, ownerAsked: askedByOwner, fileLimits: options.FileLimits, reportLimits: options.ReportLimits}
+	control := &wakeControl{
+		wake:         wake,
+		ownerAsked:   askedByOwner,
+		fileDelivery: options.SandboxEnabled,
+		fileLimits:   options.FileLimits,
+		reportLimits: options.ReportLimits,
+	}
 	set, err := e.toolSet(session, sessionAgent, control, options)
 	if err != nil {
 		return Outcome{}, err

@@ -16,9 +16,9 @@ const (
 	// reclaimed as aborted. The upload tool marks its row READY before returning, so
 	// only a crash or a database failure leaves one behind.
 	qualityAgentPendingGrace = time.Hour
-	// qualityAgentOrphanGrace is how long a READY file nobody delivered is kept. An
-	// undelivered file is invisible to every API read, so past this window it is only
-	// taking space.
+	// qualityAgentOrphanGrace is how long a READY file no message delivered and no
+	// non-terminal file outbox row referenced is kept. An unreferenced file is
+	// invisible to every API read, so past this window it is only taking space.
 	qualityAgentOrphanGrace = 24 * time.Hour
 	// qualityAgentFilePruneBatch bounds one pass' reclamation to one page of rows, so
 	// a backlog cannot hold the pass past its deadline.
@@ -30,10 +30,11 @@ const (
 )
 
 // pruneQualityAgentFiles reclaims one bounded batch of files no owner-visible message
-// delivers: aborted uploads and never-delivered files past their grace window. Each
-// candidate is deleted under a row lock that re-checks whether a message delivered it,
-// so a delivery racing the pass either keeps its file or fails its own append; the
-// bytes go after the row, and bytes a crash strands are reclaimed by the orphan sweep.
+// delivers and no non-terminal file outbox row references: aborted uploads and
+// unreferenced files past their grace window. Each candidate is deleted under a row
+// lock that re-checks both references, so a delivery racing the pass either keeps its
+// file or fails its own append; the bytes go after the row, and bytes a crash strands
+// are reclaimed by the orphan sweep.
 func (r *Runner) pruneQualityAgentFiles(ctx context.Context, now time.Time) (int64, error) {
 	if r.fileStore == nil {
 		return 0, nil

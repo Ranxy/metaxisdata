@@ -1,9 +1,12 @@
 package feishu
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -20,6 +23,7 @@ import (
 const (
 	tokenPath   = "/open-apis/auth/v3/tenant_access_token/internal"
 	messagePath = "/open-apis/im/v1/messages"
+	filesPath   = "/open-apis/im/v1/files"
 )
 
 var testClock = time.Date(2026, 12, 20, 8, 0, 0, 0, time.UTC)
@@ -621,6 +625,340 @@ func TestClientUpdateCardUsesPatchAndContent(t *testing.T) {
 	require.NoError(t, json.Unmarshal(body, &request))
 	require.Equal(t, cardJSON, request["content"])
 	require.Error(t, client.UpdateCard(context.Background(), "", cardJSON), "a card update needs a message id")
+}
+
+func TestClientUploadFileSendsMultipartForm(t *testing.T) {
+	t.Parallel()
+	content := []byte("name,score\nalice,10\n")
+	var (
+		uploadCalls       atomic.Int32
+		uploadContentType string
+		uploadBody        []byte
+	)
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case tokenPath:
+			writeJSON(t, w, tokenOK())
+		case filesPath:
+			uploadCalls.Add(1)
+			assert.Equal(t, http.MethodPost, r.Method)
+			assert.Equal(t, "Bearer t-token-1", r.Header.Get("Authorization"))
+			assert.Empty(t, r.URL.RawQuery)
+			uploadContentType = r.Header.Get("Content-Type")
+			uploadBody = readRequestBody(t, r)
+			writeJSON(t, w, map[string]any{
+				"code": 0,
+				"msg":  "ok",
+				"data": map[string]any{"file_key": "file_key_1"},
+			})
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+
+	fileKey, err := client.UploadFile(context.Background(), "report.csv", content)
+	require.NoError(t, err)
+	assert.Equal(t, "file_key_1", fileKey)
+	assert.Equal(t, int32(1), uploadCalls.Load())
+
+	mediaType, params, err := mime.ParseMediaType(uploadContentType)
+	require.NoError(t, err)
+	assert.Equal(t, "multipart/form-data", mediaType)
+	require.NotEmpty(t, params["boundary"], "the request must carry the multipart boundary")
+	form, err := multipart.NewReader(bytes.NewReader(uploadBody), params["boundary"]).ReadForm(int64(len(uploadBody)))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = form.RemoveAll() })
+	assert.Len(t, form.Value, 2, "only file_type and file_name are form fields")
+	assert.Equal(t, []string{"stream"}, form.Value["file_type"])
+	assert.Equal(t, []string{"report.csv"}, form.Value["file_name"])
+	assert.Len(t, form.File, 1)
+	require.Len(t, form.File["file"], 1)
+	part := form.File["file"][0]
+	assert.Equal(t, "report.csv", part.Filename)
+	file, err := part.Open()
+	require.NoError(t, err)
+	data, err := io.ReadAll(file)
+	require.NoError(t, err)
+	require.NoError(t, file.Close())
+	assert.Equal(t, content, data)
+}
+
+func TestClientUploadFileReplaysMultipartBodyAfterTokenRefresh(t *testing.T) {
+	t.Parallel()
+	content := []byte("retry me")
+	var (
+		tokenCalls   atomic.Int32
+		uploadCalls  atomic.Int32
+		mu           sync.Mutex
+		authHeaders  []string
+		contentTypes []string
+		bodies       [][]byte
+	)
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case tokenPath:
+			token := "t-old"
+			if tokenCalls.Add(1) > 1 {
+				token = "t-new"
+			}
+			writeJSON(t, w, map[string]any{
+				"code":                0,
+				"msg":                 "ok",
+				"tenant_access_token": token,
+				"expire":              7200,
+			})
+		case filesPath:
+			uploadCalls.Add(1)
+			mu.Lock()
+			authHeaders = append(authHeaders, r.Header.Get("Authorization"))
+			contentTypes = append(contentTypes, r.Header.Get("Content-Type"))
+			bodies = append(bodies, readRequestBody(t, r))
+			mu.Unlock()
+			if r.Header.Get("Authorization") == "Bearer t-old" {
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = io.WriteString(w, `{"code":99991663,"msg":"tenant token invalid"}`)
+				return
+			}
+			writeJSON(t, w, map[string]any{
+				"code": 0,
+				"msg":  "ok",
+				"data": map[string]any{"file_key": "file_key_retried"},
+			})
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+
+	fileKey, err := client.UploadFile(context.Background(), "report.csv", content)
+	require.NoError(t, err)
+	assert.Equal(t, "file_key_retried", fileKey)
+	assert.Equal(t, int32(2), tokenCalls.Load(), "a rejected token must be refreshed once")
+	assert.Equal(t, int32(2), uploadCalls.Load(), "the upload must be retried exactly once")
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Len(t, bodies, 2)
+	require.Len(t, contentTypes, 2)
+	assert.Equal(t, []string{"Bearer t-old", "Bearer t-new"}, authHeaders)
+	assert.Equal(t, bodies[0], bodies[1], "the retry must replay the exact multipart bytes")
+	assert.Equal(t, contentTypes[0], contentTypes[1], "the retry must reuse the multipart boundary")
+	assert.Contains(t, contentTypes[0], "multipart/form-data; boundary=")
+
+	mediaType, params, err := mime.ParseMediaType(contentTypes[0])
+	require.NoError(t, err)
+	assert.Equal(t, "multipart/form-data", mediaType)
+	form, err := multipart.NewReader(bytes.NewReader(bodies[0]), params["boundary"]).ReadForm(int64(len(bodies[0])))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = form.RemoveAll() })
+	assert.Equal(t, []string{"stream"}, form.Value["file_type"])
+	assert.Equal(t, []string{"report.csv"}, form.Value["file_name"])
+	require.Len(t, form.File["file"], 1)
+	part, err := form.File["file"][0].Open()
+	require.NoError(t, err)
+	data, err := io.ReadAll(part)
+	require.NoError(t, err)
+	require.NoError(t, part.Close())
+	assert.Equal(t, content, data)
+}
+
+func TestClientUploadFileRejectsInvalidInputWithoutHTTPRequest(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		fileName string
+		data     []byte
+	}{
+		{name: "empty name", fileName: "", data: []byte("data")},
+		{name: "whitespace name", fileName: " \t ", data: []byte("data")},
+		{name: "newline in name", fileName: "report\n.csv", data: []byte("data")},
+		{name: "carriage return in name", fileName: "report\r.csv", data: []byte("data")},
+		{name: "tab in name", fileName: "report\t.csv", data: []byte("data")},
+		{name: "control character in name", fileName: "report\x00.csv", data: []byte("data")},
+		{name: "empty data", fileName: "report.csv", data: nil},
+		{name: "oversize data", fileName: "report.csv", data: make([]byte, MaxUploadBytes+1)},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			var requests atomic.Int32
+			client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+				w.WriteHeader(http.StatusInternalServerError)
+			})
+			fileKey, err := client.UploadFile(context.Background(), test.fileName, test.data)
+			require.Error(t, err)
+			assert.Empty(t, fileKey)
+			var apiErr *APIError
+			require.ErrorAs(t, err, &apiErr)
+			assert.Equal(t, http.StatusBadRequest, apiErr.HTTPStatus)
+			assert.Equal(t, ErrorKindInvalid, ClassifyError(err))
+			assert.False(t, IsRetryable(err))
+			assert.Equal(t, int32(0), requests.Load(), "invalid input must be rejected before any HTTP request")
+		})
+	}
+}
+
+func TestClientUploadFileErrors(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		status    int
+		body      string
+		wantKind  ErrorKind
+		retryable bool
+	}{
+		{
+			name:     "missing data object",
+			status:   http.StatusOK,
+			body:     `{"code":0,"msg":"ok"}`,
+			wantKind: ErrorKindUnknown,
+		},
+		{
+			name:     "missing file key",
+			status:   http.StatusOK,
+			body:     `{"code":0,"msg":"ok","data":{}}`,
+			wantKind: ErrorKindUnknown,
+		},
+		{
+			name:     "file too large",
+			status:   http.StatusBadRequest,
+			body:     `{"code":234006,"msg":"file size exceeds limit"}`,
+			wantKind: ErrorKindInvalid,
+		},
+		{
+			name:      "meta writing stopped",
+			status:    http.StatusBadRequest,
+			body:      `{"code":232096,"msg":"meta writing has stopped"}`,
+			wantKind:  ErrorKindTransient,
+			retryable: true,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			var uploadCalls atomic.Int32
+			client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case tokenPath:
+					writeJSON(t, w, tokenOK())
+				case filesPath:
+					uploadCalls.Add(1)
+					w.Header().Set("Content-Type", "application/json; charset=utf-8")
+					w.WriteHeader(test.status)
+					_, _ = io.WriteString(w, test.body)
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			})
+			fileKey, err := client.UploadFile(context.Background(), "report.csv", []byte("data"))
+			require.Error(t, err)
+			assert.Empty(t, fileKey)
+			var apiErr *APIError
+			require.ErrorAs(t, err, &apiErr)
+			assert.Equal(t, test.status, apiErr.HTTPStatus)
+			assert.Equal(t, test.wantKind, ClassifyError(err))
+			assert.Equal(t, test.retryable, IsRetryable(err))
+			assert.Equal(t, int32(1), uploadCalls.Load(), "non-auth upload failures must not be retried")
+		})
+	}
+}
+
+func TestClientSendFileAndReplyFileRequestShape(t *testing.T) {
+	t.Parallel()
+	var (
+		mu          sync.Mutex
+		sendBody    map[string]any
+		replyBodies []map[string]any
+	)
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case tokenPath:
+			writeJSON(t, w, tokenOK())
+		case messagePath:
+			assert.Equal(t, "chat_id", r.URL.Query().Get("receive_id_type"))
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(readRequestBody(t, r), &body))
+			mu.Lock()
+			sendBody = body
+			mu.Unlock()
+			writeJSON(t, w, map[string]any{
+				"code": 0, "msg": "ok", "data": map[string]any{"message_id": "om_file_sent"},
+			})
+		case "/open-apis/im/v1/messages/om_parent/reply":
+			assert.Empty(t, r.URL.RawQuery)
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(readRequestBody(t, r), &body))
+			mu.Lock()
+			replyBodies = append(replyBodies, body)
+			mu.Unlock()
+			writeJSON(t, w, map[string]any{
+				"code": 0, "msg": "ok", "data": map[string]any{"message_id": "om_file_reply"},
+			})
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+
+	messageID, err := client.SendFile(context.Background(), "oc_group", "file_key_1", "uuid-file")
+	require.NoError(t, err)
+	assert.Equal(t, "om_file_sent", messageID)
+	replyID, err := client.ReplyFile(context.Background(), "om_parent", "file_key_1", "uuid-thread-file", true)
+	require.NoError(t, err)
+	assert.Equal(t, "om_file_reply", replyID)
+	replyID, err = client.ReplyFile(context.Background(), "om_parent", "file_key_1", "uuid-plain-file", false)
+	require.NoError(t, err)
+	assert.Equal(t, "om_file_reply", replyID)
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.NotNil(t, sendBody)
+	assert.Equal(t, "oc_group", sendBody["receive_id"])
+	assert.Equal(t, "file", sendBody["msg_type"])
+	assert.Equal(t, `{"file_key":"file_key_1"}`, sendBody["content"])
+	assert.Equal(t, "uuid-file", sendBody["uuid"])
+	assert.NotContains(t, sendBody, "reply_in_thread")
+
+	require.Len(t, replyBodies, 2)
+	assert.Equal(t, "file", replyBodies[0]["msg_type"])
+	assert.Equal(t, `{"file_key":"file_key_1"}`, replyBodies[0]["content"])
+	assert.Equal(t, "uuid-thread-file", replyBodies[0]["uuid"])
+	assert.Equal(t, true, replyBodies[0]["reply_in_thread"])
+	assert.NotContains(t, replyBodies[0], "receive_id")
+	assert.Equal(t, "file", replyBodies[1]["msg_type"])
+	assert.Equal(t, "uuid-plain-file", replyBodies[1]["uuid"])
+	assert.Equal(t, false, replyBodies[1]["reply_in_thread"])
+}
+
+func TestClientFileMessagesRejectEmptyFileKey(t *testing.T) {
+	t.Parallel()
+	var requests atomic.Int32
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+
+	messageID, err := client.SendFile(context.Background(), "oc_group", "   ", "uuid-file")
+	require.Error(t, err)
+	assert.Empty(t, messageID)
+	var sendErr *APIError
+	require.ErrorAs(t, err, &sendErr)
+	assert.Equal(t, http.StatusBadRequest, sendErr.HTTPStatus)
+	assert.Equal(t, ErrorKindInvalid, ClassifyError(err))
+
+	replyID, err := client.ReplyFile(context.Background(), "om_parent", "", "uuid-reply", true)
+	require.Error(t, err)
+	assert.Empty(t, replyID)
+	var replyErr *APIError
+	require.ErrorAs(t, err, &replyErr)
+	assert.Equal(t, http.StatusBadRequest, replyErr.HTTPStatus)
+	assert.Equal(t, int32(0), requests.Load(), "empty file keys must be rejected before any HTTP request")
 }
 
 func TestClientBotInfo(t *testing.T) {

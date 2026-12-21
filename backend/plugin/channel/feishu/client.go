@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 const (
@@ -23,6 +25,9 @@ const (
 	chatsPageSize       = 100
 	maxChatsPages       = 20
 )
+
+// MaxUploadBytes is Feishu's upload limit for one file.
+const MaxUploadBytes = 30 << 20
 
 // Client calls the Feishu OpenAPI with a cached tenant access token.
 type Client struct {
@@ -245,6 +250,15 @@ func (c *Client) SendCard(ctx context.Context, chatID, cardJSON, uuid string) (m
 	return c.sendMessage(ctx, chatID, "interactive", cardJSON, uuid)
 }
 
+// SendFile sends a file message to a chat. fileKey comes from UploadFile.
+func (c *Client) SendFile(ctx context.Context, chatID, fileKey, uuid string) (messageID string, err error) {
+	content, err := fileContent(fileKey)
+	if err != nil {
+		return "", err
+	}
+	return c.sendMessage(ctx, chatID, "file", content, uuid)
+}
+
 // ReplyText replies to a message, optionally inside its thread.
 func (c *Client) ReplyText(ctx context.Context, messageID, text, uuid string, inThread bool) (newMessageID string, err error) {
 	content, err := textContent(text)
@@ -269,6 +283,15 @@ func (c *Client) ReplyCard(ctx context.Context, messageID, cardJSON, uuid string
 	return c.replyMessage(ctx, messageID, "interactive", cardJSON, uuid, inThread)
 }
 
+// ReplyFile replies with a file message, optionally inside the thread.
+func (c *Client) ReplyFile(ctx context.Context, messageID, fileKey, uuid string, inThread bool) (newMessageID string, err error) {
+	content, err := fileContent(fileKey)
+	if err != nil {
+		return "", err
+	}
+	return c.replyMessage(ctx, messageID, "file", content, uuid, inThread)
+}
+
 // UpdateCard replaces the content of an interactive card the bot already sent.
 // Feishu answers the PATCH without a message id; the target keeps its id.
 func (c *Client) UpdateCard(ctx context.Context, messageID, cardJSON string) error {
@@ -280,6 +303,72 @@ func (c *Client) UpdateCard(ctx context.Context, messageID, cardJSON string) err
 	}{Content: cardJSON}
 	path := "/open-apis/im/v1/messages/" + url.PathEscape(messageID)
 	return c.call(ctx, http.MethodPatch, path, nil, request, nil)
+}
+
+// UploadFile uploads data as a stream file and returns its file_key. Caller
+// mistakes are reported as an *APIError with HTTP 400 so the outbox treats
+// them as invalid and permanent.
+func (c *Client) UploadFile(ctx context.Context, fileName string, data []byte) (fileKey string, err error) {
+	name, err := validateUploadFile(fileName, data)
+	if err != nil {
+		return "", err
+	}
+	payload, contentType, err := fileUploadPayload(name, data)
+	if err != nil {
+		return "", err
+	}
+	var response struct {
+		Data *struct {
+			FileKey string `json:"file_key"`
+		} `json:"data"`
+	}
+	request := &requestPayload{contentType: contentType, data: payload}
+	if err := c.callWithPayload(ctx, http.MethodPost, "/open-apis/im/v1/files", nil, request, &response); err != nil {
+		return "", err
+	}
+	if response.Data == nil || response.Data.FileKey == "" {
+		return "", &APIError{HTTPStatus: http.StatusOK, Msg: "file upload response has no file_key"}
+	}
+	return response.Data.FileKey, nil
+}
+
+func validateUploadFile(fileName string, data []byte) (string, error) {
+	name := strings.TrimSpace(fileName)
+	if name == "" {
+		return "", &APIError{HTTPStatus: http.StatusBadRequest, Msg: "upload file name is required"}
+	}
+	if strings.IndexFunc(fileName, unicode.IsControl) >= 0 {
+		return "", &APIError{HTTPStatus: http.StatusBadRequest, Msg: "upload file name contains control characters"}
+	}
+	if len(data) == 0 {
+		return "", &APIError{HTTPStatus: http.StatusBadRequest, Msg: "upload file is empty"}
+	}
+	if len(data) > MaxUploadBytes {
+		return "", &APIError{HTTPStatus: http.StatusBadRequest, Msg: fmt.Sprintf("upload file is %d bytes, over the %d-byte limit", len(data), MaxUploadBytes)}
+	}
+	return name, nil
+}
+
+func fileUploadPayload(fileName string, data []byte) ([]byte, string, error) {
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	if err := writer.WriteField("file_type", "stream"); err != nil {
+		return nil, "", fmt.Errorf("feishu: encode upload form: %w", err)
+	}
+	if err := writer.WriteField("file_name", fileName); err != nil {
+		return nil, "", fmt.Errorf("feishu: encode upload form: %w", err)
+	}
+	part, err := writer.CreateFormFile("file", fileName)
+	if err != nil {
+		return nil, "", fmt.Errorf("feishu: encode upload form: %w", err)
+	}
+	if _, err := part.Write(data); err != nil {
+		return nil, "", fmt.Errorf("feishu: encode upload form: %w", err)
+	}
+	if err := writer.Close(); err != nil {
+		return nil, "", fmt.Errorf("feishu: encode upload form: %w", err)
+	}
+	return body.Bytes(), writer.FormDataContentType(), nil
 }
 
 type createMessageRequest struct {
@@ -358,18 +447,48 @@ func postContent(markdown string) (string, error) {
 	return string(encoded), nil
 }
 
+func fileContent(fileKey string) (string, error) {
+	key := strings.TrimSpace(fileKey)
+	if key == "" {
+		return "", &APIError{HTTPStatus: http.StatusBadRequest, Msg: "file message needs a file key"}
+	}
+	encoded, err := json.Marshal(struct {
+		FileKey string `json:"file_key"`
+	}{FileKey: key})
+	if err != nil {
+		return "", fmt.Errorf("feishu: encode file content: %w", err)
+	}
+	return string(encoded), nil
+}
+
+// requestPayload is an encoded request body and the Content-Type describing
+// it. A token-refresh retry resends the same bytes and type, so a multipart
+// boundary stays intact.
+type requestPayload struct {
+	contentType string
+	data        []byte
+}
+
+func jsonRequestPayload(data []byte) *requestPayload {
+	return &requestPayload{contentType: "application/json; charset=utf-8", data: data}
+}
+
 // call executes one authenticated request and retries it once with a fresh
 // token when Feishu rejects the token that was used.
 func (c *Client) call(ctx context.Context, method, path string, query url.Values, body, out any) error {
-	endpoint := c.endpoint(path, query)
-	var payload []byte
+	var payload *requestPayload
 	if body != nil {
 		encoded, err := json.Marshal(body)
 		if err != nil {
 			return fmt.Errorf("feishu: encode request: %w", err)
 		}
-		payload = encoded
+		payload = jsonRequestPayload(encoded)
 	}
+	return c.callWithPayload(ctx, method, path, query, payload, out)
+}
+
+func (c *Client) callWithPayload(ctx context.Context, method, path string, query url.Values, payload *requestPayload, out any) error {
+	endpoint := c.endpoint(path, query)
 	usedToken, err := c.sendOnce(ctx, method, endpoint, payload, out)
 	if err == nil {
 		return nil
@@ -382,7 +501,7 @@ func (c *Client) call(ctx context.Context, method, path string, query url.Values
 	return err
 }
 
-func (c *Client) sendOnce(ctx context.Context, method, endpoint string, payload []byte, out any) (string, error) {
+func (c *Client) sendOnce(ctx context.Context, method, endpoint string, payload *requestPayload, out any) (string, error) {
 	token, err := c.tenantToken(ctx)
 	if err != nil {
 		return "", err
@@ -478,7 +597,7 @@ func (c *Client) fetchToken(ctx context.Context) (string, time.Time, error) {
 		return "", time.Time{}, fmt.Errorf("feishu: encode token request: %w", err)
 	}
 	endpoint := c.endpoint("/open-apis/auth/v3/tenant_access_token/internal", nil)
-	result, err := c.do(ctx, http.MethodPost, endpoint, payload, "")
+	result, err := c.do(ctx, http.MethodPost, endpoint, jsonRequestPayload(payload), "")
 	if err != nil {
 		return "", time.Time{}, err
 	}
@@ -511,10 +630,10 @@ type httpResult struct {
 	body   []byte
 }
 
-func (c *Client) do(ctx context.Context, method, endpoint string, payload []byte, token string) (*httpResult, error) {
+func (c *Client) do(ctx context.Context, method, endpoint string, payload *requestPayload, token string) (*httpResult, error) {
 	var body io.Reader
 	if payload != nil {
-		body = bytes.NewReader(payload)
+		body = bytes.NewReader(payload.data)
 	}
 	request, err := http.NewRequestWithContext(ctx, method, endpoint, body)
 	if err != nil {
@@ -522,7 +641,7 @@ func (c *Client) do(ctx context.Context, method, endpoint string, payload []byte
 	}
 	request.Header.Set("Accept", "application/json")
 	if payload != nil {
-		request.Header.Set("Content-Type", "application/json; charset=utf-8")
+		request.Header.Set("Content-Type", payload.contentType)
 	}
 	if token != "" {
 		request.Header.Set("Authorization", "Bearer "+token)

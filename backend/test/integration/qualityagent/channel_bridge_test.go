@@ -24,16 +24,26 @@ type fakeOutboundMessage struct {
 	chatID   string
 	replyTo  string
 	text     string
+	fileKey  string
 	inThread bool
 	kind     string
 }
 
+type fakeUpload struct {
+	name    string
+	data    []byte
+	fileKey string
+}
+
 type fakeOutboundClient struct {
-	mu      sync.Mutex
-	sent    []fakeOutboundMessage
-	updates []fakeCardUpdate
-	nextID  int
-	err     error
+	mu        sync.Mutex
+	sent      []fakeOutboundMessage
+	uploads   []fakeUpload
+	updates   []fakeCardUpdate
+	nextID    int
+	nextFile  int
+	err       error
+	uploadErr error
 }
 
 type fakeCardUpdate struct {
@@ -56,6 +66,12 @@ func (f *fakeOutboundClient) setErr(err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.err = err
+}
+
+func (f *fakeOutboundClient) setUploadErr(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.uploadErr = err
 }
 
 func (f *fakeOutboundClient) SendText(_ context.Context, chatID, text, _ string) (string, error) {
@@ -82,6 +98,46 @@ func (f *fakeOutboundClient) ReplyCard(_ context.Context, messageID, cardJSON, _
 	return f.record("", messageID, cardJSON, inThread, "card")
 }
 
+func (f *fakeOutboundClient) UploadFile(_ context.Context, fileName string, data []byte) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.uploadErr != nil {
+		return "", f.uploadErr
+	}
+	if f.err != nil {
+		return "", f.err
+	}
+	f.nextFile++
+	fileKey := fmt.Sprintf("file_v2_it_%d", f.nextFile)
+	f.uploads = append(f.uploads, fakeUpload{
+		name:    fileName,
+		data:    append([]byte(nil), data...),
+		fileKey: fileKey,
+	})
+	return fileKey, nil
+}
+
+func (f *fakeOutboundClient) SendFile(_ context.Context, chatID, fileKey, _ string) (string, error) {
+	return f.recordFile(chatID, "", fileKey, false)
+}
+
+func (f *fakeOutboundClient) ReplyFile(_ context.Context, messageID, fileKey, _ string, inThread bool) (string, error) {
+	return f.recordFile("", messageID, fileKey, inThread)
+}
+
+func (f *fakeOutboundClient) recordFile(chatID, replyTo, fileKey string, inThread bool) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return "", f.err
+	}
+	f.nextID++
+	f.sent = append(f.sent, fakeOutboundMessage{
+		chatID: chatID, replyTo: replyTo, fileKey: fileKey, inThread: inThread, kind: "file",
+	})
+	return fmt.Sprintf("om_it_out_%d", f.nextID), nil
+}
+
 func (f *fakeOutboundClient) UpdateCard(_ context.Context, messageID, cardJSON string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -96,6 +152,12 @@ func (f *fakeOutboundClient) messages() []fakeOutboundMessage {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]fakeOutboundMessage(nil), f.sent...)
+}
+
+func (f *fakeOutboundClient) uploadedFiles() []fakeUpload {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]fakeUpload(nil), f.uploads...)
 }
 
 func postMarkdown(content string) string {

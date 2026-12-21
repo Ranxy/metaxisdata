@@ -9,6 +9,7 @@ import (
 
 	"github.com/pkg/errors"
 
+	"github.com/Ranxy/metaxisdata/backend/common"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 )
 
@@ -123,6 +124,63 @@ func (*Store) afterQualityAgentTranscriptAppendTx(
 	})
 	if err != nil {
 		return err
+	}
+	return enqueueOwnerOutboundFileMessages(ctx, tx, message, conversationID.Int64, channelID, bindingID, externalChatID)
+}
+
+// enqueueOwnerOutboundFileMessages queues the downloadable copies of an owner
+// message: its published reports first, then the agent files it attaches. Each
+// is its own outbox row, so one file's refusal cannot hold back the text or the
+// other files, and the row keeps its own retry and failure state. The rows carry
+// no room message id: the text rows own the room's external message id.
+func enqueueOwnerOutboundFileMessages(
+	ctx context.Context,
+	tx *sql.Tx,
+	message *QualityAgentTranscriptMessage,
+	conversationID, channelID, bindingID int64,
+	externalChatID string,
+) error {
+	if len(message.Reports) == 0 && len(message.Attachments) == 0 {
+		return nil
+	}
+	conversationValue := conversationID
+	transcriptValue := message.ID
+	bindingValue := bindingID
+	inputs := make([]*CreateQualityAgentOutboundMessageInput, 0, len(message.Reports)+len(message.Attachments))
+	for _, report := range message.Reports {
+		if report == nil || strings.TrimSpace(report.ResourceID) == "" {
+			return common.Errorf(common.Invalid, "a delivered report needs a resource id")
+		}
+		inputs = append(inputs, &CreateQualityAgentOutboundMessageInput{
+			ConversationID:        &conversationValue,
+			TranscriptMessageID:   &transcriptValue,
+			ChannelID:             channelID,
+			ConversationBindingID: &bindingValue,
+			ExternalChatID:        externalChatID,
+			Kind:                  storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_REPORT_FILE,
+			Content:               report.ResourceID,
+			IdempotencyKey:        fmt.Sprintf("owner-outbox:%d:report:%s", message.ID, report.ResourceID),
+		})
+	}
+	for _, file := range message.Attachments {
+		if file == nil || strings.TrimSpace(file.ResourceID) == "" {
+			return common.Errorf(common.Invalid, "a delivered file needs a resource id")
+		}
+		inputs = append(inputs, &CreateQualityAgentOutboundMessageInput{
+			ConversationID:        &conversationValue,
+			TranscriptMessageID:   &transcriptValue,
+			ChannelID:             channelID,
+			ConversationBindingID: &bindingValue,
+			ExternalChatID:        externalChatID,
+			Kind:                  storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_FILE,
+			Content:               file.ResourceID,
+			IdempotencyKey:        fmt.Sprintf("owner-outbox:%d:file:%s", message.ID, file.ResourceID),
+		})
+	}
+	for _, input := range inputs {
+		if err := insertQualityAgentOutboundTx(ctx, tx, input); err != nil {
+			return err
+		}
 	}
 	return nil
 }

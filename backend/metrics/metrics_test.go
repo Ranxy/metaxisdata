@@ -425,6 +425,7 @@ func TestRecordersEmitExpectedLabels(t *testing.T) {
 	m.CountAgentChannelEvent(AgentChannelEventReceived)
 	m.CountAgentChannelEvent("not-a-result")
 	m.CountAgentChannelOutbound(AgentChannelKindText, AgentChannelOutboundSent)
+	m.CountAgentChannelOutbound(AgentChannelKindFile, AgentChannelOutboundSent)
 	m.CountAgentChannelOutbound("not-a-kind", "not-an-outcome")
 	m.RunnerPanicked("schemasync")
 	// net/http accepts arbitrary method tokens; the recorder must not turn one
@@ -493,6 +494,9 @@ func TestRecordersEmitExpectedLabels(t *testing.T) {
 	}))
 	require.Equal(t, 1.0, sampleValue(t, families, "metaxisdata_agent_channel_outbound_total", map[string]string{
 		"kind": AgentChannelKindText, "outcome": AgentChannelOutboundSent,
+	}))
+	require.Equal(t, 1.0, sampleValue(t, families, "metaxisdata_agent_channel_outbound_total", map[string]string{
+		"kind": AgentChannelKindFile, "outcome": AgentChannelOutboundSent,
 	}))
 	require.Equal(t, 1.0, sampleValue(t, families, "metaxisdata_agent_channel_outbound_total", map[string]string{
 		"kind": "other", "outcome": "other",

@@ -56,6 +56,14 @@ func (e *Engine) resolveCollabAction(ctx context.Context, session *store.Quality
 		return nil, common.Errorf(common.Invalid,
 			"room %q is read-only; only a COLLABORATE room accepts proposals and action requests", room.Title)
 	}
+	return e.resolveCollabMemberRequest(ctx, room, binding, requestRef)
+}
+
+// resolveCollabMemberRequest proves that requestRef names a message from an
+// active linked workspace member. It does not check the room policy: a file reply
+// is a read-only answer allowed in either policy, while an action request adds
+// the COLLABORATE check in resolveCollabAction before calling this.
+func (e *Engine) resolveCollabMemberRequest(ctx context.Context, room *store.QualityAgentConversationMessage, binding *store.QualityAgentGroupBindingMessage, requestRef string) (*collabActionContext, error) {
 	if strings.TrimSpace(requestRef) == "" {
 		return nil, errors.New("request_message_id is required: pass the roomMessage that asked for this action")
 	}
@@ -66,7 +74,7 @@ func (e *Engine) resolveCollabAction(ctx context.Context, session *store.Quality
 	if requestMessage.SenderKind != storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_USER ||
 		requestMessage.SenderPrincipalID == nil || *requestMessage.SenderPrincipalID <= 0 {
 		return nil, common.Errorf(common.Invalid,
-			"request_message_id must name a message from a linked workspace member, not the agent, a system note, a guest or an external sender")
+			"the request message must be from a linked workspace member, not the agent, a system note, a guest or an external sender")
 	}
 	requester, err := e.store.GetUserByID(ctx, int(*requestMessage.SenderPrincipalID))
 	if err != nil {

@@ -4,12 +4,14 @@ package qualityagent
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Ranxy/metaxisdata/backend/component/filestore"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
@@ -491,6 +493,117 @@ func TestQualityAgentRoomReplyOutboxAndThreadRoot(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, ack.PendingThreads)
 	require.Equal(t, replied.RoomMessage.RoomVersion, ack.ProcessedVersion)
+}
+
+// A group reply can carry generated files: the text row and each file row share
+// the reply target and thread, and the outbox uploads/sends the file after the
+// text. The file is delivered to Feishu only and is not attached to the product
+// transcript.
+func TestQualityAgentGroupFileReplyQueuesFiles(t *testing.T) {
+	ctx := context.Background()
+	fixture := newGroupFixture(t)
+	collab, err := testEnv.Store.EnsureQualityAgentCollabSession(ctx, fixture.agent.env.workspaceID, fixture.agent.agent.ID)
+	require.NoError(t, err)
+	require.NotNil(t, collab)
+
+	data := []byte("issue,severity\n#1,ERROR\n")
+	sum := sha256.Sum256(data)
+	file, err := testEnv.Store.CreateQualityAgentFile(ctx, &store.CreateQualityAgentFileInput{
+		WorkspaceID:    fixture.agent.env.workspaceID,
+		AgentID:        fixture.agent.agent.ID,
+		SessionID:      collab.ID,
+		DisplayName:    "issues.csv",
+		ContentType:    "text/csv",
+		SizeBytes:      int64(len(data)),
+		SHA256:         sum[:],
+		BlobStore:      filestore.BackendPostgres,
+		IdempotencyKey: fmt.Sprintf("it-group-reply-file-%d", fixtureSequence.Add(1)),
+	})
+	require.NoError(t, err)
+	require.NoError(t, testEnv.Store.PutFileBlob(ctx, file.BlobKey, data))
+	require.NoError(t, testEnv.Store.MarkQualityAgentFileReady(ctx, file.ID, time.Now().UTC()))
+
+	ownerID := int32(fixture.owner.ID)
+	request, err := testEnv.Store.CreateQualityAgentRoomMessageBumpVersion(ctx, roomMessageInput(
+		fixture.conversation.ID, fixture.agent.env.workspaceID,
+		storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_USER, &ownerID,
+		"om_group_file_req", "please export the issues", true, nil))
+	require.NoError(t, err)
+
+	_, err = testEnv.Store.ReplyQualityAgentRoom(ctx, &store.QualityAgentRoomReplyInput{
+		AgentID:             fixture.agent.agent.ID,
+		ConversationID:      fixture.conversation.ID,
+		BaseVersion:         request.RoomVersion,
+		Content:             "A top-level reply cannot carry files.",
+		TranscriptSessionID: collab.ID,
+		Files:               []*store.QualityAgentFile{file},
+	})
+	require.ErrorContains(t, err, "reply to the requesting member")
+
+	replied, err := testEnv.Store.ReplyQualityAgentRoom(ctx, &store.QualityAgentRoomReplyInput{
+		AgentID:              fixture.agent.agent.ID,
+		ConversationID:       fixture.conversation.ID,
+		BaseVersion:          request.RoomVersion,
+		ReplyToRoomMessageID: &request.ID,
+		Content:              "See the attached CSV.",
+		TranscriptSessionID:  collab.ID,
+		TranscriptWake:       1,
+		TranscriptTurn:       1,
+		SenderName:           "Agent",
+		Files:                []*store.QualityAgentFile{file},
+	})
+	require.NoError(t, err)
+	require.False(t, replied.Conflict)
+	require.NotNil(t, replied.RoomMessage)
+
+	textRows, err := testEnv.Store.ListQualityAgentOutboundMessagesByIdempotencyKey(ctx, fmt.Sprintf("room-reply:%d", replied.RoomMessage.ID))
+	require.NoError(t, err)
+	require.Len(t, textRows, 1)
+	require.Equal(t, "om_group_file_req", textRows[0].ReplyToExternalID)
+	require.True(t, textRows[0].ReplyInThread)
+	require.Equal(t, storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_TEXT, textRows[0].Kind)
+
+	fileRows, err := testEnv.Store.ListQualityAgentOutboundMessagesByIdempotencyKey(ctx, fmt.Sprintf("room-reply:%d:file:0", replied.RoomMessage.ID))
+	require.NoError(t, err)
+	require.Len(t, fileRows, 1)
+	require.Equal(t, storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_FILE, fileRows[0].Kind)
+	require.Equal(t, file.ResourceID, fileRows[0].Content)
+	require.Nil(t, fileRows[0].RoomMessageID, "a file row must not own the room message external id")
+	require.Equal(t, textRows[0].ReplyToExternalID, fileRows[0].ReplyToExternalID)
+	require.Equal(t, textRows[0].ReplyInThread, fileRows[0].ReplyInThread)
+	require.NotNil(t, fileRows[0].TranscriptMessageID)
+
+	// A group file has no product attachment; the pending file message is its
+	// reference, so the orphan sweep and reclaimer must leave it alone until the
+	// outbox row reaches a terminal state.
+	prunable, err := testEnv.Store.ListQualityAgentFilesForPrune(ctx, time.Now().Add(time.Hour), time.Now().Add(time.Hour), 1000)
+	require.NoError(t, err)
+	for _, candidate := range prunable {
+		require.NotEqual(t, file.ID, candidate.ID, "a file referenced by a pending file message must not be pruned")
+	}
+	reclaimed, err := testEnv.Store.ReclaimUnreferencedQualityAgentFile(ctx, file.ID)
+	require.NoError(t, err)
+	require.Nil(t, reclaimed, "a file referenced by a pending file message must not be reclaimed")
+
+	client := &fakeOutboundClient{}
+	worker := newOutboxFileWorker(t, client)
+	require.NoError(t, worker.Process(ctx))
+	sent := client.messages()
+	require.Len(t, sent, 2)
+	require.Equal(t, "post", sent[0].kind)
+	require.Equal(t, "file", sent[1].kind)
+	require.True(t, sent[1].inThread)
+	uploads := client.uploadedFiles()
+	require.Len(t, uploads, 1)
+	require.Equal(t, "issues.csv", uploads[0].name)
+	require.Equal(t, data, uploads[0].data)
+	require.Equal(t, uploads[0].fileKey, sent[1].fileKey)
+
+	// Once the file message is terminal, the temporary group file row is no
+	// longer protected and can be reclaimed after its orphan grace.
+	reclaimed, err = testEnv.Store.ReclaimUnreferencedQualityAgentFile(ctx, file.ID)
+	require.NoError(t, err)
+	require.NotNil(t, reclaimed, "a terminal file message no longer protects the temporary group file row")
 }
 
 func TestQualityAgentImRetentionCleanupStore(t *testing.T) {

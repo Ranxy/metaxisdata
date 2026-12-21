@@ -62,6 +62,10 @@ type wakeControl struct {
 	reportFiles []*store.QualityAgentFile
 	// uploads counts the files this wake uploaded, for the per-wake cap.
 	uploads int
+	// fileDelivery reports that this wake may attach generated files to group
+	// replies. It follows the workspace's Agent sandbox switch, like the owner
+	// conversation's file tools.
+	fileDelivery bool
 	// fileLimits is the workspace's effective file delivery quota for this wake,
 	// resolved by the runner from the data quality settings and copied in at wake
 	// start. The upload tool and the attachment check both read it, so one wake

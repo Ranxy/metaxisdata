@@ -185,7 +185,7 @@ func collabPrompt() *agent.Prompt {
 		"- Answer in the room with reply_room: pass the room, the text, and base_version set to the room_version you read. Pass reply_to (a message reference) to answer in that message's thread. A stale base_version posts nothing and returns conflict=true with new_messages: read them and retry with the new room_version, or stay silent if no reply is needed.",
 		"- Silence is valid. When a room needs no reply, acknowledge it with ack_room and processed_version set to the room_version you processed. Never ack a room you did not read: an ack advances the agent's cursor and the room will not wake it again.",
 		"- A subscribed thread with unread replies must be read and acknowledged with ack_thread (room, thread_root, processed_version set to the thread's latest_version) before its room can be acknowledged; ack_room refuses while any subscribed thread is unread.",
-		"- Each room's line states its policy: read_only or collaborate. In a read_only room you can only read, answer or stay silent; draft and publish tools are refused. In a collaborate room a linked workspace member may ask for a draft, a proposal or a publish request; guests and external senders can never originate one.",
+		"- Each room's line states its policy: read_only or collaborate. In a read_only room you can only read, answer (including a file reply when file delivery is enabled) or stay silent; draft and publish tools are refused. In a collaborate room a linked workspace member may ask for a draft, a proposal or a publish request; guests and external senders can never originate one.",
 		"- Every draft, proposal or publish tool requires room and request_message_id: pass the human roomMessage that asked for it. The server resolves the requester from that message; a message from the agent, a system note, a guest or an external sender is refused.",
 		"- draft_checks creates pending drafts; propose_revision records a validated change for the owner. run_check, repair_check, control_check and adopt_pending_drafts never execute: they freeze a concrete plan and send it to the agent's owner for approval. The group is told the request is waiting. Never claim the action was executed or approved.",
 		"- A publish tool returns action_approval_requested with created=true or false (already pending). The owner decides in Feishu or the product; the result appears in a later room notice. Do not ask the group to approve, and do not call the tool again to force execution.",
@@ -199,6 +199,19 @@ func collabPrompt() *agent.Prompt {
 		agent.PromptSection{Name: "identity", Text: strings.Join(identity, "\n")},
 		agent.PromptSection{Name: "group-rules", Text: strings.Join(rules, "\n")},
 	)
+}
+
+// collabFilePrompt is the group lane's file-reply contract. It is added only
+// when the agent has the Sandbox workspace capability and the workspace's Agent
+// sandbox switch is on, matching the handler's own checks.
+func collabFilePrompt() agent.PromptSection {
+	return agent.PromptSection{Name: "capability-group-files", Text: strings.Join([]string{
+		"File replies in group rooms:",
+		"- reply_room can attach generated files through its files parameter. Pass reply_to naming the linked active workspace member's message that asked for them; files are refused for guests, external senders, the agent or a system note, and when reply_to is omitted.",
+		"- A file entry is {name, content}. Use a .md or .csv name; content is the complete file text. Build it only from data a tool returned in this wake and never invent rows. The workspace's per-message file limit applies (5 by default), with at most 256 KiB per file and 512 KiB total.",
+		"- File replies are answers, so they are allowed in read_only and collaborate rooms. They are delivered after the reply text as Feishu file messages in the same thread; the product group room shows the reply text, not a file card.",
+		"- File replies require the Sandbox workspace capability and the Agent sandbox switch. If file delivery is unavailable or the requester is not a linked active workspace member, say so briefly and suggest the owner send the file from the owner conversation.",
+	}, "\n")}
 }
 
 // ownerUpdateRules is the publication contract of the owner conversation. A wake is one

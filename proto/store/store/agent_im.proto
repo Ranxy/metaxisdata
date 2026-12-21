@@ -131,6 +131,12 @@ enum QualityAgentOutboundKind {
   QUALITY_AGENT_OUTBOUND_KIND_CARD = 2;
   // Update the card identified by reply_to_external_id.
   QUALITY_AGENT_OUTBOUND_KIND_CARD_UPDATE = 3;
+  // Mirror one delivered agent file as a file message; content is the file's
+  // resource id.
+  QUALITY_AGENT_OUTBOUND_KIND_FILE = 4;
+  // Mirror one published report as a downloadable file message; content is the
+  // report's resource id.
+  QUALITY_AGENT_OUTBOUND_KIND_REPORT_FILE = 5;
 }
 
 // QualityAgentOutboundState is the outbox row lifecycle.

@@ -482,6 +482,17 @@ func (f *fakeStore) CountQualityAgentFilesSince(_ context.Context, agentID int64
 	return count, bytes, nil
 }
 
+func (f *fakeStore) ReclaimUnreferencedQualityAgentFile(_ context.Context, id int64) (*store.QualityAgentFile, error) {
+	for index, file := range f.files {
+		if file.ID != id {
+			continue
+		}
+		f.files = append(f.files[:index], f.files[index+1:]...)
+		return file, nil
+	}
+	return nil, nil
+}
+
 func (f *fakeStore) GetQualityAgentConversation(context.Context, int64) (*store.QualityAgentSessionMessage, error) {
 	return f.lead, nil
 }

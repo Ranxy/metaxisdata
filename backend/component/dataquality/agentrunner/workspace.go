@@ -61,7 +61,7 @@ func workspaceProfile() capabilityProfile {
 				"- You have a private workspace for this conversation. Draft long reports there instead of writing them in one message: write a first draft, then improve it with edits.",
 				"- Paths are relative to the workspace root. Use list_workspace_files, read_workspace_file, write_workspace_file, edit_workspace_file and search_workspace_files. Read a file before editing it.",
 				"- Do not put a number or a fact in the report that you did not read from a tool result. Check the draft against the tool results before publishing.",
-				"- Publish only the final report with publish_report, and attach the data files that belong with it via its files parameter. The report card is the report's delivery, so do not also upload the report file itself as an attachment. The owner reads the published report; do not repeat it in your reply.",
+				"- Publish only the final report with publish_report, and attach the data files that belong with it via its files parameter. The report card is the report's product delivery, so do not also upload the report file itself as an attachment; when the owner's Feishu direct message is connected, the report is also sent there as a file. The owner reads the published report; do not repeat it in your reply.",
 				"- A Markdown report starts with a heading. An HTML report must be a static self-contained document: inline CSS and inline SVG only, no scripts, event handlers, iframes, forms, meta refresh or base tags.",
 				"- A report holds at most 256 KiB, and the workspace's daily report quota limits how many reports and bytes you may publish (10 reports and 32 MiB per rolling day unless an administrator changed it). A larger report has to be split across reports or trimmed before publishing; the tool refuses a publish that would exceed the quota.",
 				"- The workspace is temporary and may be reset when the server restarts. Anything the owner must keep has to be published before the wake ends.",
@@ -70,7 +70,7 @@ func workspaceProfile() capabilityProfile {
 				"- upload_workspace_file copies one workspace file into durable storage and returns a file id. Uploading alone shows the owner nothing.",
 				"- Attach the ids to the message that should deliver them: reply_owner for a message, publish_report for the data files delivered with the report. A message carries at most the workspace's per-message file limit (5 unless an administrator changed it).",
 				"- Upload each file once, in the same wake you deliver it. A file you never attach is discarded after about a day, and its id cannot be recovered.",
-				"- A message may carry only files. Give every file a clear display name, and put the explanation in the message when there is one.",
+				"- A message may carry only files. Give every file a clear display name, and put the explanation in the message when there is one. Attached files also reach the owner's Feishu direct message as file messages when the channel is connected.",
 			}, "\n")}}
 		},
 		Tools: func(spec *Spec) []toolSpec {

@@ -105,6 +105,9 @@ func promptFor(spec *Spec, sessionAgent *store.QualityAgentMessage, workspaceEna
 	}
 	sections := append([]agent.PromptSection(nil), spec.Prompt.Sections()...)
 	if isCollabSpec(spec) {
+		if workspaceEnabled && sessionAgent != nil && slices.Contains(sessionAgent.Capabilities, agentcapability.Workspace) {
+			sections = append(sections, collabFilePrompt())
+		}
 		return agent.NewPrompt(sections...)
 	}
 	for _, profile := range capabilityProfilesFor(spec, sessionAgent) {
