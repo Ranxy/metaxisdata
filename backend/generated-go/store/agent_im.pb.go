@@ -134,6 +134,638 @@ func (QualityAgentRoomSenderKind) EnumDescriptor() ([]byte, []int) {
 	return file_store_agent_im_proto_rawDescGZIP(), []int{1}
 }
 
+// QualityAgentChannelProvider is the external platform a channel connects to.
+type QualityAgentChannelProvider int32
+
+const (
+	QualityAgentChannelProvider_QUALITY_AGENT_CHANNEL_PROVIDER_UNSPECIFIED QualityAgentChannelProvider = 0
+	QualityAgentChannelProvider_QUALITY_AGENT_CHANNEL_PROVIDER_FEISHU      QualityAgentChannelProvider = 1
+)
+
+// Enum value maps for QualityAgentChannelProvider.
+var (
+	QualityAgentChannelProvider_name = map[int32]string{
+		0: "QUALITY_AGENT_CHANNEL_PROVIDER_UNSPECIFIED",
+		1: "QUALITY_AGENT_CHANNEL_PROVIDER_FEISHU",
+	}
+	QualityAgentChannelProvider_value = map[string]int32{
+		"QUALITY_AGENT_CHANNEL_PROVIDER_UNSPECIFIED": 0,
+		"QUALITY_AGENT_CHANNEL_PROVIDER_FEISHU":      1,
+	}
+)
+
+func (x QualityAgentChannelProvider) Enum() *QualityAgentChannelProvider {
+	p := new(QualityAgentChannelProvider)
+	*p = x
+	return p
+}
+
+func (x QualityAgentChannelProvider) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QualityAgentChannelProvider) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_agent_im_proto_enumTypes[2].Descriptor()
+}
+
+func (QualityAgentChannelProvider) Type() protoreflect.EnumType {
+	return &file_store_agent_im_proto_enumTypes[2]
+}
+
+func (x QualityAgentChannelProvider) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QualityAgentChannelProvider.Descriptor instead.
+func (QualityAgentChannelProvider) EnumDescriptor() ([]byte, []int) {
+	return file_store_agent_im_proto_rawDescGZIP(), []int{2}
+}
+
+// QualityAgentChannelStatus is whether the server opens the channel's long
+// connection and processes its events. Credentials exist regardless of status.
+type QualityAgentChannelStatus int32
+
+const (
+	QualityAgentChannelStatus_QUALITY_AGENT_CHANNEL_STATUS_UNSPECIFIED QualityAgentChannelStatus = 0
+	QualityAgentChannelStatus_QUALITY_AGENT_CHANNEL_STATUS_DISABLED    QualityAgentChannelStatus = 1
+	QualityAgentChannelStatus_QUALITY_AGENT_CHANNEL_STATUS_ENABLED     QualityAgentChannelStatus = 2
+)
+
+// Enum value maps for QualityAgentChannelStatus.
+var (
+	QualityAgentChannelStatus_name = map[int32]string{
+		0: "QUALITY_AGENT_CHANNEL_STATUS_UNSPECIFIED",
+		1: "QUALITY_AGENT_CHANNEL_STATUS_DISABLED",
+		2: "QUALITY_AGENT_CHANNEL_STATUS_ENABLED",
+	}
+	QualityAgentChannelStatus_value = map[string]int32{
+		"QUALITY_AGENT_CHANNEL_STATUS_UNSPECIFIED": 0,
+		"QUALITY_AGENT_CHANNEL_STATUS_DISABLED":    1,
+		"QUALITY_AGENT_CHANNEL_STATUS_ENABLED":     2,
+	}
+)
+
+func (x QualityAgentChannelStatus) Enum() *QualityAgentChannelStatus {
+	p := new(QualityAgentChannelStatus)
+	*p = x
+	return p
+}
+
+func (x QualityAgentChannelStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QualityAgentChannelStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_agent_im_proto_enumTypes[3].Descriptor()
+}
+
+func (QualityAgentChannelStatus) Type() protoreflect.EnumType {
+	return &file_store_agent_im_proto_enumTypes[3]
+}
+
+func (x QualityAgentChannelStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QualityAgentChannelStatus.Descriptor instead.
+func (QualityAgentChannelStatus) EnumDescriptor() ([]byte, []int) {
+	return file_store_agent_im_proto_rawDescGZIP(), []int{3}
+}
+
+// QualityAgentChannelBindingStatus is the state of the one-to-one binding
+// between a channel application and an agent. Revoked rows stay for the audit
+// trail.
+type QualityAgentChannelBindingStatus int32
+
+const (
+	QualityAgentChannelBindingStatus_QUALITY_AGENT_CHANNEL_BINDING_STATUS_UNSPECIFIED QualityAgentChannelBindingStatus = 0
+	QualityAgentChannelBindingStatus_QUALITY_AGENT_CHANNEL_BINDING_STATUS_ACTIVE      QualityAgentChannelBindingStatus = 1
+	QualityAgentChannelBindingStatus_QUALITY_AGENT_CHANNEL_BINDING_STATUS_REVOKED     QualityAgentChannelBindingStatus = 2
+)
+
+// Enum value maps for QualityAgentChannelBindingStatus.
+var (
+	QualityAgentChannelBindingStatus_name = map[int32]string{
+		0: "QUALITY_AGENT_CHANNEL_BINDING_STATUS_UNSPECIFIED",
+		1: "QUALITY_AGENT_CHANNEL_BINDING_STATUS_ACTIVE",
+		2: "QUALITY_AGENT_CHANNEL_BINDING_STATUS_REVOKED",
+	}
+	QualityAgentChannelBindingStatus_value = map[string]int32{
+		"QUALITY_AGENT_CHANNEL_BINDING_STATUS_UNSPECIFIED": 0,
+		"QUALITY_AGENT_CHANNEL_BINDING_STATUS_ACTIVE":      1,
+		"QUALITY_AGENT_CHANNEL_BINDING_STATUS_REVOKED":     2,
+	}
+)
+
+func (x QualityAgentChannelBindingStatus) Enum() *QualityAgentChannelBindingStatus {
+	p := new(QualityAgentChannelBindingStatus)
+	*p = x
+	return p
+}
+
+func (x QualityAgentChannelBindingStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QualityAgentChannelBindingStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_agent_im_proto_enumTypes[4].Descriptor()
+}
+
+func (QualityAgentChannelBindingStatus) Type() protoreflect.EnumType {
+	return &file_store_agent_im_proto_enumTypes[4]
+}
+
+func (x QualityAgentChannelBindingStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QualityAgentChannelBindingStatus.Descriptor instead.
+func (QualityAgentChannelBindingStatus) EnumDescriptor() ([]byte, []int) {
+	return file_store_agent_im_proto_rawDescGZIP(), []int{4}
+}
+
+// QualityAgentConversationBindingStatus is the lifecycle of an external chat
+// bound to a conversation. PENDING and SUSPENDED do not process messages.
+type QualityAgentConversationBindingStatus int32
+
+const (
+	QualityAgentConversationBindingStatus_QUALITY_AGENT_CONVERSATION_BINDING_STATUS_UNSPECIFIED QualityAgentConversationBindingStatus = 0
+	QualityAgentConversationBindingStatus_QUALITY_AGENT_CONVERSATION_BINDING_STATUS_PENDING     QualityAgentConversationBindingStatus = 1
+	QualityAgentConversationBindingStatus_QUALITY_AGENT_CONVERSATION_BINDING_STATUS_ACTIVE      QualityAgentConversationBindingStatus = 2
+	QualityAgentConversationBindingStatus_QUALITY_AGENT_CONVERSATION_BINDING_STATUS_SUSPENDED   QualityAgentConversationBindingStatus = 3
+	QualityAgentConversationBindingStatus_QUALITY_AGENT_CONVERSATION_BINDING_STATUS_REVOKED     QualityAgentConversationBindingStatus = 4
+)
+
+// Enum value maps for QualityAgentConversationBindingStatus.
+var (
+	QualityAgentConversationBindingStatus_name = map[int32]string{
+		0: "QUALITY_AGENT_CONVERSATION_BINDING_STATUS_UNSPECIFIED",
+		1: "QUALITY_AGENT_CONVERSATION_BINDING_STATUS_PENDING",
+		2: "QUALITY_AGENT_CONVERSATION_BINDING_STATUS_ACTIVE",
+		3: "QUALITY_AGENT_CONVERSATION_BINDING_STATUS_SUSPENDED",
+		4: "QUALITY_AGENT_CONVERSATION_BINDING_STATUS_REVOKED",
+	}
+	QualityAgentConversationBindingStatus_value = map[string]int32{
+		"QUALITY_AGENT_CONVERSATION_BINDING_STATUS_UNSPECIFIED": 0,
+		"QUALITY_AGENT_CONVERSATION_BINDING_STATUS_PENDING":     1,
+		"QUALITY_AGENT_CONVERSATION_BINDING_STATUS_ACTIVE":      2,
+		"QUALITY_AGENT_CONVERSATION_BINDING_STATUS_SUSPENDED":   3,
+		"QUALITY_AGENT_CONVERSATION_BINDING_STATUS_REVOKED":     4,
+	}
+)
+
+func (x QualityAgentConversationBindingStatus) Enum() *QualityAgentConversationBindingStatus {
+	p := new(QualityAgentConversationBindingStatus)
+	*p = x
+	return p
+}
+
+func (x QualityAgentConversationBindingStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QualityAgentConversationBindingStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_agent_im_proto_enumTypes[5].Descriptor()
+}
+
+func (QualityAgentConversationBindingStatus) Type() protoreflect.EnumType {
+	return &file_store_agent_im_proto_enumTypes[5]
+}
+
+func (x QualityAgentConversationBindingStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QualityAgentConversationBindingStatus.Descriptor instead.
+func (QualityAgentConversationBindingStatus) EnumDescriptor() ([]byte, []int) {
+	return file_store_agent_im_proto_rawDescGZIP(), []int{5}
+}
+
+// QualityAgentConversationBindingChatType is the external chat kind.
+type QualityAgentConversationBindingChatType int32
+
+const (
+	QualityAgentConversationBindingChatType_QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_UNSPECIFIED QualityAgentConversationBindingChatType = 0
+	QualityAgentConversationBindingChatType_QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_P2P         QualityAgentConversationBindingChatType = 1
+	QualityAgentConversationBindingChatType_QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_GROUP       QualityAgentConversationBindingChatType = 2
+)
+
+// Enum value maps for QualityAgentConversationBindingChatType.
+var (
+	QualityAgentConversationBindingChatType_name = map[int32]string{
+		0: "QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_UNSPECIFIED",
+		1: "QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_P2P",
+		2: "QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_GROUP",
+	}
+	QualityAgentConversationBindingChatType_value = map[string]int32{
+		"QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_UNSPECIFIED": 0,
+		"QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_P2P":         1,
+		"QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_GROUP":       2,
+	}
+)
+
+func (x QualityAgentConversationBindingChatType) Enum() *QualityAgentConversationBindingChatType {
+	p := new(QualityAgentConversationBindingChatType)
+	*p = x
+	return p
+}
+
+func (x QualityAgentConversationBindingChatType) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QualityAgentConversationBindingChatType) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_agent_im_proto_enumTypes[6].Descriptor()
+}
+
+func (QualityAgentConversationBindingChatType) Type() protoreflect.EnumType {
+	return &file_store_agent_im_proto_enumTypes[6]
+}
+
+func (x QualityAgentConversationBindingChatType) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QualityAgentConversationBindingChatType.Descriptor instead.
+func (QualityAgentConversationBindingChatType) EnumDescriptor() ([]byte, []int) {
+	return file_store_agent_im_proto_rawDescGZIP(), []int{6}
+}
+
+// QualityAgentConversationBindingPolicy is what participants of an external
+// chat may ask the agent to do. Group chats start READ_ONLY.
+type QualityAgentConversationBindingPolicy int32
+
+const (
+	QualityAgentConversationBindingPolicy_QUALITY_AGENT_CONVERSATION_BINDING_POLICY_UNSPECIFIED QualityAgentConversationBindingPolicy = 0
+	QualityAgentConversationBindingPolicy_QUALITY_AGENT_CONVERSATION_BINDING_POLICY_READ_ONLY   QualityAgentConversationBindingPolicy = 1
+	QualityAgentConversationBindingPolicy_QUALITY_AGENT_CONVERSATION_BINDING_POLICY_COLLABORATE QualityAgentConversationBindingPolicy = 2
+)
+
+// Enum value maps for QualityAgentConversationBindingPolicy.
+var (
+	QualityAgentConversationBindingPolicy_name = map[int32]string{
+		0: "QUALITY_AGENT_CONVERSATION_BINDING_POLICY_UNSPECIFIED",
+		1: "QUALITY_AGENT_CONVERSATION_BINDING_POLICY_READ_ONLY",
+		2: "QUALITY_AGENT_CONVERSATION_BINDING_POLICY_COLLABORATE",
+	}
+	QualityAgentConversationBindingPolicy_value = map[string]int32{
+		"QUALITY_AGENT_CONVERSATION_BINDING_POLICY_UNSPECIFIED": 0,
+		"QUALITY_AGENT_CONVERSATION_BINDING_POLICY_READ_ONLY":   1,
+		"QUALITY_AGENT_CONVERSATION_BINDING_POLICY_COLLABORATE": 2,
+	}
+)
+
+func (x QualityAgentConversationBindingPolicy) Enum() *QualityAgentConversationBindingPolicy {
+	p := new(QualityAgentConversationBindingPolicy)
+	*p = x
+	return p
+}
+
+func (x QualityAgentConversationBindingPolicy) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QualityAgentConversationBindingPolicy) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_agent_im_proto_enumTypes[7].Descriptor()
+}
+
+func (QualityAgentConversationBindingPolicy) Type() protoreflect.EnumType {
+	return &file_store_agent_im_proto_enumTypes[7]
+}
+
+func (x QualityAgentConversationBindingPolicy) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QualityAgentConversationBindingPolicy.Descriptor instead.
+func (QualityAgentConversationBindingPolicy) EnumDescriptor() ([]byte, []int) {
+	return file_store_agent_im_proto_rawDescGZIP(), []int{7}
+}
+
+// QualityAgentConversationWakePolicy says which eligible group messages wake
+// the agent. Direct mentions and subscribed threads always wake it.
+type QualityAgentConversationWakePolicy int32
+
+const (
+	QualityAgentConversationWakePolicy_QUALITY_AGENT_CONVERSATION_WAKE_POLICY_UNSPECIFIED  QualityAgentConversationWakePolicy = 0
+	QualityAgentConversationWakePolicy_QUALITY_AGENT_CONVERSATION_WAKE_POLICY_ALL          QualityAgentConversationWakePolicy = 1
+	QualityAgentConversationWakePolicy_QUALITY_AGENT_CONVERSATION_WAKE_POLICY_OWNER_ALL    QualityAgentConversationWakePolicy = 2
+	QualityAgentConversationWakePolicy_QUALITY_AGENT_CONVERSATION_WAKE_POLICY_MENTION_ONLY QualityAgentConversationWakePolicy = 3
+)
+
+// Enum value maps for QualityAgentConversationWakePolicy.
+var (
+	QualityAgentConversationWakePolicy_name = map[int32]string{
+		0: "QUALITY_AGENT_CONVERSATION_WAKE_POLICY_UNSPECIFIED",
+		1: "QUALITY_AGENT_CONVERSATION_WAKE_POLICY_ALL",
+		2: "QUALITY_AGENT_CONVERSATION_WAKE_POLICY_OWNER_ALL",
+		3: "QUALITY_AGENT_CONVERSATION_WAKE_POLICY_MENTION_ONLY",
+	}
+	QualityAgentConversationWakePolicy_value = map[string]int32{
+		"QUALITY_AGENT_CONVERSATION_WAKE_POLICY_UNSPECIFIED":  0,
+		"QUALITY_AGENT_CONVERSATION_WAKE_POLICY_ALL":          1,
+		"QUALITY_AGENT_CONVERSATION_WAKE_POLICY_OWNER_ALL":    2,
+		"QUALITY_AGENT_CONVERSATION_WAKE_POLICY_MENTION_ONLY": 3,
+	}
+)
+
+func (x QualityAgentConversationWakePolicy) Enum() *QualityAgentConversationWakePolicy {
+	p := new(QualityAgentConversationWakePolicy)
+	*p = x
+	return p
+}
+
+func (x QualityAgentConversationWakePolicy) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QualityAgentConversationWakePolicy) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_agent_im_proto_enumTypes[8].Descriptor()
+}
+
+func (QualityAgentConversationWakePolicy) Type() protoreflect.EnumType {
+	return &file_store_agent_im_proto_enumTypes[8]
+}
+
+func (x QualityAgentConversationWakePolicy) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QualityAgentConversationWakePolicy.Descriptor instead.
+func (QualityAgentConversationWakePolicy) EnumDescriptor() ([]byte, []int) {
+	return file_store_agent_im_proto_rawDescGZIP(), []int{8}
+}
+
+// QualityAgentConversationStoragePolicy says whether every group message is
+// kept in room history or only the relevant ones.
+type QualityAgentConversationStoragePolicy int32
+
+const (
+	QualityAgentConversationStoragePolicy_QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_UNSPECIFIED   QualityAgentConversationStoragePolicy = 0
+	QualityAgentConversationStoragePolicy_QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_FULL_ROOM     QualityAgentConversationStoragePolicy = 1
+	QualityAgentConversationStoragePolicy_QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_RELEVANT_ONLY QualityAgentConversationStoragePolicy = 2
+)
+
+// Enum value maps for QualityAgentConversationStoragePolicy.
+var (
+	QualityAgentConversationStoragePolicy_name = map[int32]string{
+		0: "QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_UNSPECIFIED",
+		1: "QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_FULL_ROOM",
+		2: "QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_RELEVANT_ONLY",
+	}
+	QualityAgentConversationStoragePolicy_value = map[string]int32{
+		"QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_UNSPECIFIED":   0,
+		"QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_FULL_ROOM":     1,
+		"QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_RELEVANT_ONLY": 2,
+	}
+)
+
+func (x QualityAgentConversationStoragePolicy) Enum() *QualityAgentConversationStoragePolicy {
+	p := new(QualityAgentConversationStoragePolicy)
+	*p = x
+	return p
+}
+
+func (x QualityAgentConversationStoragePolicy) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QualityAgentConversationStoragePolicy) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_agent_im_proto_enumTypes[9].Descriptor()
+}
+
+func (QualityAgentConversationStoragePolicy) Type() protoreflect.EnumType {
+	return &file_store_agent_im_proto_enumTypes[9]
+}
+
+func (x QualityAgentConversationStoragePolicy) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QualityAgentConversationStoragePolicy.Descriptor instead.
+func (QualityAgentConversationStoragePolicy) EnumDescriptor() ([]byte, []int) {
+	return file_store_agent_im_proto_rawDescGZIP(), []int{9}
+}
+
+// QualityAgentExternalIdentityStatus is whether an external identity still maps
+// to a product user.
+type QualityAgentExternalIdentityStatus int32
+
+const (
+	QualityAgentExternalIdentityStatus_QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_UNSPECIFIED QualityAgentExternalIdentityStatus = 0
+	QualityAgentExternalIdentityStatus_QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_ACTIVE      QualityAgentExternalIdentityStatus = 1
+	QualityAgentExternalIdentityStatus_QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_REVOKED     QualityAgentExternalIdentityStatus = 2
+)
+
+// Enum value maps for QualityAgentExternalIdentityStatus.
+var (
+	QualityAgentExternalIdentityStatus_name = map[int32]string{
+		0: "QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_UNSPECIFIED",
+		1: "QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_ACTIVE",
+		2: "QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_REVOKED",
+	}
+	QualityAgentExternalIdentityStatus_value = map[string]int32{
+		"QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_UNSPECIFIED": 0,
+		"QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_ACTIVE":      1,
+		"QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_REVOKED":     2,
+	}
+)
+
+func (x QualityAgentExternalIdentityStatus) Enum() *QualityAgentExternalIdentityStatus {
+	p := new(QualityAgentExternalIdentityStatus)
+	*p = x
+	return p
+}
+
+func (x QualityAgentExternalIdentityStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QualityAgentExternalIdentityStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_agent_im_proto_enumTypes[10].Descriptor()
+}
+
+func (QualityAgentExternalIdentityStatus) Type() protoreflect.EnumType {
+	return &file_store_agent_im_proto_enumTypes[10]
+}
+
+func (x QualityAgentExternalIdentityStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QualityAgentExternalIdentityStatus.Descriptor instead.
+func (QualityAgentExternalIdentityStatus) EnumDescriptor() ([]byte, []int) {
+	return file_store_agent_im_proto_rawDescGZIP(), []int{10}
+}
+
+// QualityAgentChannelEventStatus is the inbound event inbox state.
+type QualityAgentChannelEventStatus int32
+
+const (
+	QualityAgentChannelEventStatus_QUALITY_AGENT_CHANNEL_EVENT_STATUS_UNSPECIFIED QualityAgentChannelEventStatus = 0
+	QualityAgentChannelEventStatus_QUALITY_AGENT_CHANNEL_EVENT_STATUS_RECEIVED    QualityAgentChannelEventStatus = 1
+	QualityAgentChannelEventStatus_QUALITY_AGENT_CHANNEL_EVENT_STATUS_PROCESSING  QualityAgentChannelEventStatus = 2
+	QualityAgentChannelEventStatus_QUALITY_AGENT_CHANNEL_EVENT_STATUS_PROCESSED   QualityAgentChannelEventStatus = 3
+	QualityAgentChannelEventStatus_QUALITY_AGENT_CHANNEL_EVENT_STATUS_IGNORED     QualityAgentChannelEventStatus = 4
+	QualityAgentChannelEventStatus_QUALITY_AGENT_CHANNEL_EVENT_STATUS_FAILED      QualityAgentChannelEventStatus = 5
+)
+
+// Enum value maps for QualityAgentChannelEventStatus.
+var (
+	QualityAgentChannelEventStatus_name = map[int32]string{
+		0: "QUALITY_AGENT_CHANNEL_EVENT_STATUS_UNSPECIFIED",
+		1: "QUALITY_AGENT_CHANNEL_EVENT_STATUS_RECEIVED",
+		2: "QUALITY_AGENT_CHANNEL_EVENT_STATUS_PROCESSING",
+		3: "QUALITY_AGENT_CHANNEL_EVENT_STATUS_PROCESSED",
+		4: "QUALITY_AGENT_CHANNEL_EVENT_STATUS_IGNORED",
+		5: "QUALITY_AGENT_CHANNEL_EVENT_STATUS_FAILED",
+	}
+	QualityAgentChannelEventStatus_value = map[string]int32{
+		"QUALITY_AGENT_CHANNEL_EVENT_STATUS_UNSPECIFIED": 0,
+		"QUALITY_AGENT_CHANNEL_EVENT_STATUS_RECEIVED":    1,
+		"QUALITY_AGENT_CHANNEL_EVENT_STATUS_PROCESSING":  2,
+		"QUALITY_AGENT_CHANNEL_EVENT_STATUS_PROCESSED":   3,
+		"QUALITY_AGENT_CHANNEL_EVENT_STATUS_IGNORED":     4,
+		"QUALITY_AGENT_CHANNEL_EVENT_STATUS_FAILED":      5,
+	}
+)
+
+func (x QualityAgentChannelEventStatus) Enum() *QualityAgentChannelEventStatus {
+	p := new(QualityAgentChannelEventStatus)
+	*p = x
+	return p
+}
+
+func (x QualityAgentChannelEventStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QualityAgentChannelEventStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_agent_im_proto_enumTypes[11].Descriptor()
+}
+
+func (QualityAgentChannelEventStatus) Type() protoreflect.EnumType {
+	return &file_store_agent_im_proto_enumTypes[11]
+}
+
+func (x QualityAgentChannelEventStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QualityAgentChannelEventStatus.Descriptor instead.
+func (QualityAgentChannelEventStatus) EnumDescriptor() ([]byte, []int) {
+	return file_store_agent_im_proto_rawDescGZIP(), []int{11}
+}
+
+// QualityAgentOutboundKind is the outbound message body format.
+type QualityAgentOutboundKind int32
+
+const (
+	QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_UNSPECIFIED QualityAgentOutboundKind = 0
+	QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_TEXT        QualityAgentOutboundKind = 1
+	QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD        QualityAgentOutboundKind = 2
+)
+
+// Enum value maps for QualityAgentOutboundKind.
+var (
+	QualityAgentOutboundKind_name = map[int32]string{
+		0: "QUALITY_AGENT_OUTBOUND_KIND_UNSPECIFIED",
+		1: "QUALITY_AGENT_OUTBOUND_KIND_TEXT",
+		2: "QUALITY_AGENT_OUTBOUND_KIND_CARD",
+	}
+	QualityAgentOutboundKind_value = map[string]int32{
+		"QUALITY_AGENT_OUTBOUND_KIND_UNSPECIFIED": 0,
+		"QUALITY_AGENT_OUTBOUND_KIND_TEXT":        1,
+		"QUALITY_AGENT_OUTBOUND_KIND_CARD":        2,
+	}
+)
+
+func (x QualityAgentOutboundKind) Enum() *QualityAgentOutboundKind {
+	p := new(QualityAgentOutboundKind)
+	*p = x
+	return p
+}
+
+func (x QualityAgentOutboundKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QualityAgentOutboundKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_agent_im_proto_enumTypes[12].Descriptor()
+}
+
+func (QualityAgentOutboundKind) Type() protoreflect.EnumType {
+	return &file_store_agent_im_proto_enumTypes[12]
+}
+
+func (x QualityAgentOutboundKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QualityAgentOutboundKind.Descriptor instead.
+func (QualityAgentOutboundKind) EnumDescriptor() ([]byte, []int) {
+	return file_store_agent_im_proto_rawDescGZIP(), []int{12}
+}
+
+// QualityAgentOutboundState is the outbox row lifecycle.
+type QualityAgentOutboundState int32
+
+const (
+	QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_UNSPECIFIED QualityAgentOutboundState = 0
+	QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_PENDING     QualityAgentOutboundState = 1
+	QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_SENDING     QualityAgentOutboundState = 2
+	QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_SENT        QualityAgentOutboundState = 3
+	QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_FAILED      QualityAgentOutboundState = 4
+	QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_CANCELLED   QualityAgentOutboundState = 5
+)
+
+// Enum value maps for QualityAgentOutboundState.
+var (
+	QualityAgentOutboundState_name = map[int32]string{
+		0: "QUALITY_AGENT_OUTBOUND_STATE_UNSPECIFIED",
+		1: "QUALITY_AGENT_OUTBOUND_STATE_PENDING",
+		2: "QUALITY_AGENT_OUTBOUND_STATE_SENDING",
+		3: "QUALITY_AGENT_OUTBOUND_STATE_SENT",
+		4: "QUALITY_AGENT_OUTBOUND_STATE_FAILED",
+		5: "QUALITY_AGENT_OUTBOUND_STATE_CANCELLED",
+	}
+	QualityAgentOutboundState_value = map[string]int32{
+		"QUALITY_AGENT_OUTBOUND_STATE_UNSPECIFIED": 0,
+		"QUALITY_AGENT_OUTBOUND_STATE_PENDING":     1,
+		"QUALITY_AGENT_OUTBOUND_STATE_SENDING":     2,
+		"QUALITY_AGENT_OUTBOUND_STATE_SENT":        3,
+		"QUALITY_AGENT_OUTBOUND_STATE_FAILED":      4,
+		"QUALITY_AGENT_OUTBOUND_STATE_CANCELLED":   5,
+	}
+)
+
+func (x QualityAgentOutboundState) Enum() *QualityAgentOutboundState {
+	p := new(QualityAgentOutboundState)
+	*p = x
+	return p
+}
+
+func (x QualityAgentOutboundState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QualityAgentOutboundState) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_agent_im_proto_enumTypes[13].Descriptor()
+}
+
+func (QualityAgentOutboundState) Type() protoreflect.EnumType {
+	return &file_store_agent_im_proto_enumTypes[13]
+}
+
+func (x QualityAgentOutboundState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QualityAgentOutboundState.Descriptor instead.
+func (QualityAgentOutboundState) EnumDescriptor() ([]byte, []int) {
+	return file_store_agent_im_proto_rawDescGZIP(), []int{13}
+}
+
 // QualityAgentRoomMention is one @mention parsed from an inbound message. It keeps
 // the platform key ("@_user_1"), the mentioned identity and the mentioned type
 // ("bot" or "user") so a wake decision can be made without re-parsing content.
@@ -273,7 +905,63 @@ const file_store_agent_im_proto_rawDesc = "" +
 	"$QUALITY_AGENT_ROOM_SENDER_KIND_AGENT\x10\x02\x12)\n" +
 	"%QUALITY_AGENT_ROOM_SENDER_KIND_SYSTEM\x10\x03\x12(\n" +
 	"$QUALITY_AGENT_ROOM_SENDER_KIND_GUEST\x10\x04\x12+\n" +
-	"'QUALITY_AGENT_ROOM_SENDER_KIND_EXTERNAL\x10\x05B\x14Z\x12generated-go/storeb\x06proto3"
+	"'QUALITY_AGENT_ROOM_SENDER_KIND_EXTERNAL\x10\x05*x\n" +
+	"\x1bQualityAgentChannelProvider\x12.\n" +
+	"*QUALITY_AGENT_CHANNEL_PROVIDER_UNSPECIFIED\x10\x00\x12)\n" +
+	"%QUALITY_AGENT_CHANNEL_PROVIDER_FEISHU\x10\x01*\x9e\x01\n" +
+	"\x19QualityAgentChannelStatus\x12,\n" +
+	"(QUALITY_AGENT_CHANNEL_STATUS_UNSPECIFIED\x10\x00\x12)\n" +
+	"%QUALITY_AGENT_CHANNEL_STATUS_DISABLED\x10\x01\x12(\n" +
+	"$QUALITY_AGENT_CHANNEL_STATUS_ENABLED\x10\x02*\xbb\x01\n" +
+	" QualityAgentChannelBindingStatus\x124\n" +
+	"0QUALITY_AGENT_CHANNEL_BINDING_STATUS_UNSPECIFIED\x10\x00\x12/\n" +
+	"+QUALITY_AGENT_CHANNEL_BINDING_STATUS_ACTIVE\x10\x01\x120\n" +
+	",QUALITY_AGENT_CHANNEL_BINDING_STATUS_REVOKED\x10\x02*\xbf\x02\n" +
+	"%QualityAgentConversationBindingStatus\x129\n" +
+	"5QUALITY_AGENT_CONVERSATION_BINDING_STATUS_UNSPECIFIED\x10\x00\x125\n" +
+	"1QUALITY_AGENT_CONVERSATION_BINDING_STATUS_PENDING\x10\x01\x124\n" +
+	"0QUALITY_AGENT_CONVERSATION_BINDING_STATUS_ACTIVE\x10\x02\x127\n" +
+	"3QUALITY_AGENT_CONVERSATION_BINDING_STATUS_SUSPENDED\x10\x03\x125\n" +
+	"1QUALITY_AGENT_CONVERSATION_BINDING_STATUS_REVOKED\x10\x04*\xd5\x01\n" +
+	"'QualityAgentConversationBindingChatType\x12<\n" +
+	"8QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_UNSPECIFIED\x10\x00\x124\n" +
+	"0QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_P2P\x10\x01\x126\n" +
+	"2QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_GROUP\x10\x02*\xd6\x01\n" +
+	"%QualityAgentConversationBindingPolicy\x129\n" +
+	"5QUALITY_AGENT_CONVERSATION_BINDING_POLICY_UNSPECIFIED\x10\x00\x127\n" +
+	"3QUALITY_AGENT_CONVERSATION_BINDING_POLICY_READ_ONLY\x10\x01\x129\n" +
+	"5QUALITY_AGENT_CONVERSATION_BINDING_POLICY_COLLABORATE\x10\x02*\xfb\x01\n" +
+	"\"QualityAgentConversationWakePolicy\x126\n" +
+	"2QUALITY_AGENT_CONVERSATION_WAKE_POLICY_UNSPECIFIED\x10\x00\x12.\n" +
+	"*QUALITY_AGENT_CONVERSATION_WAKE_POLICY_ALL\x10\x01\x124\n" +
+	"0QUALITY_AGENT_CONVERSATION_WAKE_POLICY_OWNER_ALL\x10\x02\x127\n" +
+	"3QUALITY_AGENT_CONVERSATION_WAKE_POLICY_MENTION_ONLY\x10\x03*\xd8\x01\n" +
+	"%QualityAgentConversationStoragePolicy\x129\n" +
+	"5QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_UNSPECIFIED\x10\x00\x127\n" +
+	"3QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_FULL_ROOM\x10\x01\x12;\n" +
+	"7QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_RELEVANT_ONLY\x10\x02*\xc3\x01\n" +
+	"\"QualityAgentExternalIdentityStatus\x126\n" +
+	"2QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_UNSPECIFIED\x10\x00\x121\n" +
+	"-QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_ACTIVE\x10\x01\x122\n" +
+	".QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_REVOKED\x10\x02*\xc9\x02\n" +
+	"\x1eQualityAgentChannelEventStatus\x122\n" +
+	".QUALITY_AGENT_CHANNEL_EVENT_STATUS_UNSPECIFIED\x10\x00\x12/\n" +
+	"+QUALITY_AGENT_CHANNEL_EVENT_STATUS_RECEIVED\x10\x01\x121\n" +
+	"-QUALITY_AGENT_CHANNEL_EVENT_STATUS_PROCESSING\x10\x02\x120\n" +
+	",QUALITY_AGENT_CHANNEL_EVENT_STATUS_PROCESSED\x10\x03\x12.\n" +
+	"*QUALITY_AGENT_CHANNEL_EVENT_STATUS_IGNORED\x10\x04\x12-\n" +
+	")QUALITY_AGENT_CHANNEL_EVENT_STATUS_FAILED\x10\x05*\x93\x01\n" +
+	"\x18QualityAgentOutboundKind\x12+\n" +
+	"'QUALITY_AGENT_OUTBOUND_KIND_UNSPECIFIED\x10\x00\x12$\n" +
+	" QUALITY_AGENT_OUTBOUND_KIND_TEXT\x10\x01\x12$\n" +
+	" QUALITY_AGENT_OUTBOUND_KIND_CARD\x10\x02*\x99\x02\n" +
+	"\x19QualityAgentOutboundState\x12,\n" +
+	"(QUALITY_AGENT_OUTBOUND_STATE_UNSPECIFIED\x10\x00\x12(\n" +
+	"$QUALITY_AGENT_OUTBOUND_STATE_PENDING\x10\x01\x12(\n" +
+	"$QUALITY_AGENT_OUTBOUND_STATE_SENDING\x10\x02\x12%\n" +
+	"!QUALITY_AGENT_OUTBOUND_STATE_SENT\x10\x03\x12'\n" +
+	"#QUALITY_AGENT_OUTBOUND_STATE_FAILED\x10\x04\x12*\n" +
+	"&QUALITY_AGENT_OUTBOUND_STATE_CANCELLED\x10\x05B\x14Z\x12generated-go/storeb\x06proto3"
 
 var (
 	file_store_agent_im_proto_rawDescOnce sync.Once
@@ -287,21 +975,33 @@ func file_store_agent_im_proto_rawDescGZIP() []byte {
 	return file_store_agent_im_proto_rawDescData
 }
 
-var file_store_agent_im_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_store_agent_im_proto_enumTypes = make([]protoimpl.EnumInfo, 14)
 var file_store_agent_im_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
 var file_store_agent_im_proto_goTypes = []any{
-	(QualityAgentConversationKind)(0),   // 0: metaxisdata.store.QualityAgentConversationKind
-	(QualityAgentRoomSenderKind)(0),     // 1: metaxisdata.store.QualityAgentRoomSenderKind
-	(*QualityAgentRoomMention)(nil),     // 2: metaxisdata.store.QualityAgentRoomMention
-	(*QualityAgentRoomMentionList)(nil), // 3: metaxisdata.store.QualityAgentRoomMentionList
+	(QualityAgentConversationKind)(0),            // 0: metaxisdata.store.QualityAgentConversationKind
+	(QualityAgentRoomSenderKind)(0),              // 1: metaxisdata.store.QualityAgentRoomSenderKind
+	(QualityAgentChannelProvider)(0),             // 2: metaxisdata.store.QualityAgentChannelProvider
+	(QualityAgentChannelStatus)(0),               // 3: metaxisdata.store.QualityAgentChannelStatus
+	(QualityAgentChannelBindingStatus)(0),        // 4: metaxisdata.store.QualityAgentChannelBindingStatus
+	(QualityAgentConversationBindingStatus)(0),   // 5: metaxisdata.store.QualityAgentConversationBindingStatus
+	(QualityAgentConversationBindingChatType)(0), // 6: metaxisdata.store.QualityAgentConversationBindingChatType
+	(QualityAgentConversationBindingPolicy)(0),   // 7: metaxisdata.store.QualityAgentConversationBindingPolicy
+	(QualityAgentConversationWakePolicy)(0),      // 8: metaxisdata.store.QualityAgentConversationWakePolicy
+	(QualityAgentConversationStoragePolicy)(0),   // 9: metaxisdata.store.QualityAgentConversationStoragePolicy
+	(QualityAgentExternalIdentityStatus)(0),      // 10: metaxisdata.store.QualityAgentExternalIdentityStatus
+	(QualityAgentChannelEventStatus)(0),          // 11: metaxisdata.store.QualityAgentChannelEventStatus
+	(QualityAgentOutboundKind)(0),                // 12: metaxisdata.store.QualityAgentOutboundKind
+	(QualityAgentOutboundState)(0),               // 13: metaxisdata.store.QualityAgentOutboundState
+	(*QualityAgentRoomMention)(nil),              // 14: metaxisdata.store.QualityAgentRoomMention
+	(*QualityAgentRoomMentionList)(nil),          // 15: metaxisdata.store.QualityAgentRoomMentionList
 }
 var file_store_agent_im_proto_depIdxs = []int32{
-	2, // 0: metaxisdata.store.QualityAgentRoomMentionList.mentions:type_name -> metaxisdata.store.QualityAgentRoomMention
-	1, // [1:1] is the sub-list for method output_type
-	1, // [1:1] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	14, // 0: metaxisdata.store.QualityAgentRoomMentionList.mentions:type_name -> metaxisdata.store.QualityAgentRoomMention
+	1,  // [1:1] is the sub-list for method output_type
+	1,  // [1:1] is the sub-list for method input_type
+	1,  // [1:1] is the sub-list for extension type_name
+	1,  // [1:1] is the sub-list for extension extendee
+	0,  // [0:1] is the sub-list for field type_name
 }
 
 func init() { file_store_agent_im_proto_init() }
@@ -314,7 +1014,7 @@ func file_store_agent_im_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_store_agent_im_proto_rawDesc), len(file_store_agent_im_proto_rawDesc)),
-			NumEnums:      2,
+			NumEnums:      14,
 			NumMessages:   2,
 			NumExtensions: 0,
 			NumServices:   0,

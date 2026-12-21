@@ -99,6 +99,7 @@ const (
 	DataQualityService_PauseQualityAgent_FullMethodName                    = "/metaxisdata.v1.DataQualityService/PauseQualityAgent"
 	DataQualityService_ListQualityAgents_FullMethodName                    = "/metaxisdata.v1.DataQualityService/ListQualityAgents"
 	DataQualityService_DisableQualityAgent_FullMethodName                  = "/metaxisdata.v1.DataQualityService/DisableQualityAgent"
+	DataQualityService_TransferQualityAgentOwnership_FullMethodName        = "/metaxisdata.v1.DataQualityService/TransferQualityAgentOwnership"
 	DataQualityService_ListQualityContractRevisions_FullMethodName         = "/metaxisdata.v1.DataQualityService/ListQualityContractRevisions"
 	DataQualityService_GetQualityContractRevision_FullMethodName           = "/metaxisdata.v1.DataQualityService/GetQualityContractRevision"
 	DataQualityService_GetQualityLLMUsage_FullMethodName                   = "/metaxisdata.v1.DataQualityService/GetQualityLLMUsage"
@@ -433,7 +434,10 @@ type DataQualityServiceClient interface {
 	// approve exactly those, and a target GUID additionally restricts them to that
 	// target.
 	AdoptQualityAgentPendingSuggestions(ctx context.Context, in *AdoptQualityAgentPendingSuggestionsRequest, opts ...grpc.CallOption) (*AdoptQualityAgentPendingSuggestionsResponse, error)
-	// Replace the masked configuration of one agent. Administrator only.
+	// Replace the masked configuration of one agent. Administrator only. The
+	// owner is not editable here: a change to the owner path is refused, and
+	// ownership moves through TransferQualityAgentOwnership so the report move
+	// and direct-message revocation cannot be skipped.
 	UpdateQualityAgent(ctx context.Context, in *UpdateQualityAgentRequest, opts ...grpc.CallOption) (*QualityAgent, error)
 	// Activate a DRAFT or PAUSED agent. The owner or an administrator may start it.
 	StartQualityAgent(ctx context.Context, in *StartQualityAgentRequest, opts ...grpc.CallOption) (*QualityAgent, error)
@@ -446,6 +450,15 @@ type DataQualityServiceClient interface {
 	// Disable an agent permanently. The row stays for the audit trail; a disabled
 	// agent is never re-enabled (create a new one instead).
 	DisableQualityAgent(ctx context.Context, in *DisableQualityAgentRequest, opts ...grpc.CallOption) (*QualityAgent, error)
+	// Transfer an agent to another owner. The current owner or a workspace
+	// administrator may transfer it. The owner, the agent's reports and the
+	// right to answer its remaining asks move in one transaction; the previous
+	// owner's Feishu direct-message binding is revoked and pending outbound
+	// messages are cancelled, so the new owner must link Feishu again. The old
+	// owner loses access immediately; an administrator who is also the old owner
+	// keeps only the administrator reads. Use this RPC instead of the former
+	// owner field of UpdateQualityAgent.
+	TransferQualityAgentOwnership(ctx context.Context, in *TransferQualityAgentOwnershipRequest, opts ...grpc.CallOption) (*QualityAgent, error)
 	// List the target's published contract versions, newest first.
 	ListQualityContractRevisions(ctx context.Context, in *ListQualityContractRevisionsRequest, opts ...grpc.CallOption) (*ListQualityContractRevisionsResponse, error)
 	// Read one published contract version with its ordered checks, so a client can
@@ -1320,6 +1333,16 @@ func (c *dataQualityServiceClient) DisableQualityAgent(ctx context.Context, in *
 	return out, nil
 }
 
+func (c *dataQualityServiceClient) TransferQualityAgentOwnership(ctx context.Context, in *TransferQualityAgentOwnershipRequest, opts ...grpc.CallOption) (*QualityAgent, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QualityAgent)
+	err := c.cc.Invoke(ctx, DataQualityService_TransferQualityAgentOwnership_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *dataQualityServiceClient) ListQualityContractRevisions(ctx context.Context, in *ListQualityContractRevisionsRequest, opts ...grpc.CallOption) (*ListQualityContractRevisionsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListQualityContractRevisionsResponse)
@@ -1733,7 +1756,10 @@ type DataQualityServiceServer interface {
 	// approve exactly those, and a target GUID additionally restricts them to that
 	// target.
 	AdoptQualityAgentPendingSuggestions(context.Context, *AdoptQualityAgentPendingSuggestionsRequest) (*AdoptQualityAgentPendingSuggestionsResponse, error)
-	// Replace the masked configuration of one agent. Administrator only.
+	// Replace the masked configuration of one agent. Administrator only. The
+	// owner is not editable here: a change to the owner path is refused, and
+	// ownership moves through TransferQualityAgentOwnership so the report move
+	// and direct-message revocation cannot be skipped.
 	UpdateQualityAgent(context.Context, *UpdateQualityAgentRequest) (*QualityAgent, error)
 	// Activate a DRAFT or PAUSED agent. The owner or an administrator may start it.
 	StartQualityAgent(context.Context, *StartQualityAgentRequest) (*QualityAgent, error)
@@ -1746,6 +1772,15 @@ type DataQualityServiceServer interface {
 	// Disable an agent permanently. The row stays for the audit trail; a disabled
 	// agent is never re-enabled (create a new one instead).
 	DisableQualityAgent(context.Context, *DisableQualityAgentRequest) (*QualityAgent, error)
+	// Transfer an agent to another owner. The current owner or a workspace
+	// administrator may transfer it. The owner, the agent's reports and the
+	// right to answer its remaining asks move in one transaction; the previous
+	// owner's Feishu direct-message binding is revoked and pending outbound
+	// messages are cancelled, so the new owner must link Feishu again. The old
+	// owner loses access immediately; an administrator who is also the old owner
+	// keeps only the administrator reads. Use this RPC instead of the former
+	// owner field of UpdateQualityAgent.
+	TransferQualityAgentOwnership(context.Context, *TransferQualityAgentOwnershipRequest) (*QualityAgent, error)
 	// List the target's published contract versions, newest first.
 	ListQualityContractRevisions(context.Context, *ListQualityContractRevisionsRequest) (*ListQualityContractRevisionsResponse, error)
 	// Read one published contract version with its ordered checks, so a client can
@@ -2030,6 +2065,9 @@ func (UnimplementedDataQualityServiceServer) ListQualityAgents(context.Context, 
 }
 func (UnimplementedDataQualityServiceServer) DisableQualityAgent(context.Context, *DisableQualityAgentRequest) (*QualityAgent, error) {
 	return nil, status.Error(codes.Unimplemented, "method DisableQualityAgent not implemented")
+}
+func (UnimplementedDataQualityServiceServer) TransferQualityAgentOwnership(context.Context, *TransferQualityAgentOwnershipRequest) (*QualityAgent, error) {
+	return nil, status.Error(codes.Unimplemented, "method TransferQualityAgentOwnership not implemented")
 }
 func (UnimplementedDataQualityServiceServer) ListQualityContractRevisions(context.Context, *ListQualityContractRevisionsRequest) (*ListQualityContractRevisionsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListQualityContractRevisions not implemented")
@@ -3470,6 +3508,24 @@ func _DataQualityService_DisableQualityAgent_Handler(srv interface{}, ctx contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DataQualityService_TransferQualityAgentOwnership_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TransferQualityAgentOwnershipRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DataQualityServiceServer).TransferQualityAgentOwnership(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DataQualityService_TransferQualityAgentOwnership_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DataQualityServiceServer).TransferQualityAgentOwnership(ctx, req.(*TransferQualityAgentOwnershipRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _DataQualityService_ListQualityContractRevisions_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListQualityContractRevisionsRequest)
 	if err := dec(in); err != nil {
@@ -3913,6 +3969,10 @@ var DataQualityService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DisableQualityAgent",
 			Handler:    _DataQualityService_DisableQualityAgent_Handler,
+		},
+		{
+			MethodName: "TransferQualityAgentOwnership",
+			Handler:    _DataQualityService_TransferQualityAgentOwnership_Handler,
 		},
 		{
 			MethodName: "ListQualityContractRevisions",

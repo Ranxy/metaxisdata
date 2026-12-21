@@ -1,0 +1,46 @@
+{
+  "schema": "2.0",
+  "header": {
+    "event_id": "evt_group_at_bot_message",
+    "token": "",
+    "create_time": "1797748656136",
+    "event_type": "im.message.receive_v1",
+    "tenant_key": "tenant_test",
+    "app_id": "cli_test_app"
+  },
+  "event": {
+    "message": {
+      "chat_id": "oc_group",
+      "chat_type": "group",
+      "content": "{\"text\":\"@_user_1 b0 at msg\"}",
+      "create_time": "1797748655764",
+      "mentions": [
+        {
+          "id": {
+            "open_id": "ou_bot",
+            "union_id": "on_bot",
+            "user_id": null
+          },
+          "is_agent": false,
+          "key": "@_user_1",
+          "mentioned_type": "bot",
+          "name": "quality-agent-test",
+          "tenant_key": "tenant_test"
+        }
+      ],
+      "message_id": "om_group_at_bot",
+      "message_type": "text",
+      "update_time": "1797748655764"
+    },
+    "sender": {
+      "is_agent": false,
+      "sender_id": {
+        "open_id": "ou_owner",
+        "union_id": "on_owner",
+        "user_id": null
+      },
+      "sender_type": "user",
+      "tenant_key": "tenant_test"
+    }
+  }
+}

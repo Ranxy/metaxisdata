@@ -274,6 +274,7 @@ func messageScanValues(toolCalls []byte) []any {
 		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL),
 		"the answer", "the reasoning", toolCalls, "call-1", "get_target_summary", "", int32(120),
 		"", false, "wake:2:turn:1", sql.NullInt64{}, "", int16(1), int16(1), "",
+		sql.NullInt64{}, "",
 		time.Unix(4000, 0).UTC(),
 	}
 }
@@ -325,9 +326,9 @@ func TestQualityAgentDeliveryCoalescesLeadWakes(t *testing.T) {
 func TestMaxQualityAgentInputSeqExcludesTheDeferredOwnerUpdateNotice(t *testing.T) {
 	t.Parallel()
 
-	require.Contains(t, maxQualityAgentInputSeqAfterQuery, "idempotency_key NOT LIKE $8")
+	require.Contains(t, maxQualityAgentInputSeqAfterQuery, "idempotency_key NOT LIKE $9")
 	requirePlaceholdersMatchArgs(t, maxQualityAgentInputSeqAfterQuery,
-		[]any{int64(1), int64(2), int16(2), int16(2), int16(3), int16(7), int16(8),
+		[]any{int64(1), int64(2), int16(2), int16(2), int16(3), int16(7), int16(8), int16(9),
 			QualityAgentDeferredOwnerUpdateKeyPrefix + "%"})
 }
 

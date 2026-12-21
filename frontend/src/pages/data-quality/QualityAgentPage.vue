@@ -709,7 +709,7 @@
               <CardContent class="space-y-2 pt-4 text-sm">
                 <div class="flex items-center justify-between">
                   <span class="text-muted-foreground">{{ t("qualityAgents.columnOwner") }}</span>
-                  <span class="truncate">{{ agent?.owner || "-" }}</span>
+                  <span class="truncate">{{ agent?.ownerDisplayName || agent?.owner || "-" }}</span>
                 </div>
                 <div class="flex items-center justify-between">
                   <span class="text-muted-foreground">{{ t("qualityAgents.language") }}</span>
@@ -1227,8 +1227,8 @@ const canManage = computed(() =>
 const canChat = computed(
   () =>
     agent.value !== undefined &&
-    agent.value.owner !== "" &&
-    agent.value.owner === authStore.user?.name
+    (agent.value.viewerPermissions?.canSendOwnerDm ??
+      (agent.value.owner !== "" && agent.value.owner === authStore.user?.name))
 );
 const adoptionEnabled = computed(
   () =>

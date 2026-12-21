@@ -19,7 +19,8 @@ import (
 func (e *Engine) conversationWake(ctx context.Context, session *store.QualityAgentSessionMessage, wake int32, pending []*store.QualityAgentTranscriptMessage) (Outcome, error) {
 	ownerAsked := false
 	for _, message := range pending {
-		if message.Origin == storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK {
+		if message.Origin == storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK ||
+			message.Origin == storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL {
 			ownerAsked = true
 			break
 		}

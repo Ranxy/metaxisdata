@@ -188,7 +188,55 @@
               
               
                 <li>
+                  <a href="#metaxisdata.store.QualityAgentChannelBindingStatus"><span class="badge">E</span>QualityAgentChannelBindingStatus</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.store.QualityAgentChannelEventStatus"><span class="badge">E</span>QualityAgentChannelEventStatus</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.store.QualityAgentChannelProvider"><span class="badge">E</span>QualityAgentChannelProvider</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.store.QualityAgentChannelStatus"><span class="badge">E</span>QualityAgentChannelStatus</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.store.QualityAgentConversationBindingChatType"><span class="badge">E</span>QualityAgentConversationBindingChatType</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.store.QualityAgentConversationBindingPolicy"><span class="badge">E</span>QualityAgentConversationBindingPolicy</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.store.QualityAgentConversationBindingStatus"><span class="badge">E</span>QualityAgentConversationBindingStatus</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.store.QualityAgentConversationKind"><span class="badge">E</span>QualityAgentConversationKind</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.store.QualityAgentConversationStoragePolicy"><span class="badge">E</span>QualityAgentConversationStoragePolicy</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.store.QualityAgentConversationWakePolicy"><span class="badge">E</span>QualityAgentConversationWakePolicy</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.store.QualityAgentExternalIdentityStatus"><span class="badge">E</span>QualityAgentExternalIdentityStatus</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.store.QualityAgentOutboundKind"><span class="badge">E</span>QualityAgentOutboundKind</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.store.QualityAgentOutboundState"><span class="badge">E</span>QualityAgentOutboundState</a>
                 </li>
               
                 <li>
@@ -1124,6 +1172,10 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.store.QualityAgentOwnershipDetail"><span class="badge">M</span>QualityAgentOwnershipDetail</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.store.ReportDetail"><span class="badge">M</span>ReportDetail</a>
                 </li>
               
@@ -1423,6 +1475,233 @@
       
 
       
+        <h3 id="metaxisdata.store.QualityAgentChannelBindingStatus">QualityAgentChannelBindingStatus</h3>
+        <p>QualityAgentChannelBindingStatus is the state of the one-to-one binding</p><p>between a channel application and an agent. Revoked rows stay for the audit</p><p>trail.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>QUALITY_AGENT_CHANNEL_BINDING_STATUS_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CHANNEL_BINDING_STATUS_ACTIVE</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CHANNEL_BINDING_STATUS_REVOKED</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.QualityAgentChannelEventStatus">QualityAgentChannelEventStatus</h3>
+        <p>QualityAgentChannelEventStatus is the inbound event inbox state.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>QUALITY_AGENT_CHANNEL_EVENT_STATUS_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CHANNEL_EVENT_STATUS_RECEIVED</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CHANNEL_EVENT_STATUS_PROCESSING</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CHANNEL_EVENT_STATUS_PROCESSED</td>
+                <td>3</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CHANNEL_EVENT_STATUS_IGNORED</td>
+                <td>4</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CHANNEL_EVENT_STATUS_FAILED</td>
+                <td>5</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.QualityAgentChannelProvider">QualityAgentChannelProvider</h3>
+        <p>QualityAgentChannelProvider is the external platform a channel connects to.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>QUALITY_AGENT_CHANNEL_PROVIDER_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CHANNEL_PROVIDER_FEISHU</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.QualityAgentChannelStatus">QualityAgentChannelStatus</h3>
+        <p>QualityAgentChannelStatus is whether the server opens the channel's long</p><p>connection and processes its events. Credentials exist regardless of status.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>QUALITY_AGENT_CHANNEL_STATUS_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CHANNEL_STATUS_DISABLED</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CHANNEL_STATUS_ENABLED</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.QualityAgentConversationBindingChatType">QualityAgentConversationBindingChatType</h3>
+        <p>QualityAgentConversationBindingChatType is the external chat kind.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_P2P</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_GROUP</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.QualityAgentConversationBindingPolicy">QualityAgentConversationBindingPolicy</h3>
+        <p>QualityAgentConversationBindingPolicy is what participants of an external</p><p>chat may ask the agent to do. Group chats start READ_ONLY.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>QUALITY_AGENT_CONVERSATION_BINDING_POLICY_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CONVERSATION_BINDING_POLICY_READ_ONLY</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CONVERSATION_BINDING_POLICY_COLLABORATE</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.QualityAgentConversationBindingStatus">QualityAgentConversationBindingStatus</h3>
+        <p>QualityAgentConversationBindingStatus is the lifecycle of an external chat</p><p>bound to a conversation. PENDING and SUSPENDED do not process messages.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>QUALITY_AGENT_CONVERSATION_BINDING_STATUS_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CONVERSATION_BINDING_STATUS_PENDING</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CONVERSATION_BINDING_STATUS_ACTIVE</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CONVERSATION_BINDING_STATUS_SUSPENDED</td>
+                <td>3</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CONVERSATION_BINDING_STATUS_REVOKED</td>
+                <td>4</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
         <h3 id="metaxisdata.store.QualityAgentConversationKind">QualityAgentConversationKind</h3>
         <p>QualityAgentConversationKind is the kind of a quality-agent conversation (room).</p><p>OWNER_DM is the agent's single front-office conversation with its owner; GROUP</p><p>is one bound external group chat.</p>
         <table class="enum-table">
@@ -1446,6 +1725,175 @@
               <tr>
                 <td>QUALITY_AGENT_CONVERSATION_KIND_GROUP</td>
                 <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.QualityAgentConversationStoragePolicy">QualityAgentConversationStoragePolicy</h3>
+        <p>QualityAgentConversationStoragePolicy says whether every group message is</p><p>kept in room history or only the relevant ones.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_FULL_ROOM</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_RELEVANT_ONLY</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.QualityAgentConversationWakePolicy">QualityAgentConversationWakePolicy</h3>
+        <p>QualityAgentConversationWakePolicy says which eligible group messages wake</p><p>the agent. Direct mentions and subscribed threads always wake it.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>QUALITY_AGENT_CONVERSATION_WAKE_POLICY_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CONVERSATION_WAKE_POLICY_ALL</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CONVERSATION_WAKE_POLICY_OWNER_ALL</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_CONVERSATION_WAKE_POLICY_MENTION_ONLY</td>
+                <td>3</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.QualityAgentExternalIdentityStatus">QualityAgentExternalIdentityStatus</h3>
+        <p>QualityAgentExternalIdentityStatus is whether an external identity still maps</p><p>to a product user.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_ACTIVE</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_REVOKED</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.QualityAgentOutboundKind">QualityAgentOutboundKind</h3>
+        <p>QualityAgentOutboundKind is the outbound message body format.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>QUALITY_AGENT_OUTBOUND_KIND_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_OUTBOUND_KIND_TEXT</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_OUTBOUND_KIND_CARD</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.QualityAgentOutboundState">QualityAgentOutboundState</h3>
+        <p>QualityAgentOutboundState is the outbox row lifecycle.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>QUALITY_AGENT_OUTBOUND_STATE_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_OUTBOUND_STATE_PENDING</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_OUTBOUND_STATE_SENDING</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_OUTBOUND_STATE_SENT</td>
+                <td>3</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_OUTBOUND_STATE_FAILED</td>
+                <td>4</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_OUTBOUND_STATE_CANCELLED</td>
+                <td>5</td>
                 <td><p></p></td>
               </tr>
             
@@ -12958,6 +13406,13 @@ to the event&#39;s suppression window. </p></td>
                   <td><p> </p></td>
                 </tr>
               
+                <tr>
+                  <td>quality_agent_ownership</td>
+                  <td><a href="#metaxisdata.store.QualityAgentOwnershipDetail">QualityAgentOwnershipDetail</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -13460,6 +13915,51 @@ free-text question. </p></td>
 
         
       
+        <h3 id="metaxisdata.store.QualityAgentOwnershipDetail">QualityAgentOwnershipDetail</h3>
+        <p>QualityAgentOwnershipDetail tells a member that an agent was handed to them.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>agent</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgents/{quality_agent} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>agent_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The agent&#39;s display name at transfer time. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>previous_owner_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The previous owner&#39;s display name; empty when there was none. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>new_owner_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The new owner&#39;s display name. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="metaxisdata.store.ReportDetail">ReportDetail</h3>
         <p>ReportDetail reports one report activity. It carries identities and a bounded</p><p>excerpt only; the client renders the sentence.</p>
 
@@ -13904,6 +14404,12 @@ the outbound channels subscribed to this type receive it.</p></td>
                 <td>6</td>
                 <td><p>A report was shared with the recipient, or somebody commented on, replied
 to or resolved a comment on a report the recipient can read.</p></td>
+              </tr>
+            
+              <tr>
+                <td>NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP</td>
+                <td>7</td>
+                <td><p>A quality agent was transferred to the recipient as its new owner.</p></td>
               </tr>
             
           </tbody>
@@ -14565,6 +15071,24 @@ so an unset field never narrows the policy. </p></td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
                   <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>quality_agent_im_enabled</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the server processes external agent-channel traffic: it opens the
+enabled channels&#39; long connections, consumes the inbound event inbox and
+drains the outbound queue. Off by default; stored data is retained when it
+is turned off. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>feishu_guest_read_only</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether unlinked members of an internal group may read an agent as a guest
+when the group binding also allows guests. Off by default. </p></td>
                 </tr>
               
             </tbody>

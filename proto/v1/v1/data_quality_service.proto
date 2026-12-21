@@ -766,7 +766,10 @@ service DataQualityService {
     option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
   }
 
-  // Replace the masked configuration of one agent. Administrator only.
+  // Replace the masked configuration of one agent. Administrator only. The
+  // owner is not editable here: a change to the owner path is refused, and
+  // ownership moves through TransferQualityAgentOwnership so the report move
+  // and direct-message revocation cannot be skipped.
   rpc UpdateQualityAgent(UpdateQualityAgentRequest) returns (QualityAgent) {
     option (google.api.http) = {
       patch: "/v1/{quality_agent.name=workspaces/*/qualityAgents/*}"
@@ -813,6 +816,23 @@ service DataQualityService {
     };
     option (metaxisdata.v1.audit) = true;
     option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.manage";
+  }
+
+  // Transfer an agent to another owner. The current owner or a workspace
+  // administrator may transfer it. The owner, the agent's reports and the
+  // right to answer its remaining asks move in one transaction; the previous
+  // owner's Feishu direct-message binding is revoked and pending outbound
+  // messages are cancelled, so the new owner must link Feishu again. The old
+  // owner loses access immediately; an administrator who is also the old owner
+  // keeps only the administrator reads. Use this RPC instead of the former
+  // owner field of UpdateQualityAgent.
+  rpc TransferQualityAgentOwnership(TransferQualityAgentOwnershipRequest) returns (QualityAgent) {
+    option (google.api.http) = {
+      post: "/v1/{name=workspaces/*/qualityAgents/*}:transferOwnership"
+      body: "*"
+    };
+    option (metaxisdata.v1.audit) = true;
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
   }
 
   // List the target's published contract versions, newest first.
@@ -4279,6 +4299,39 @@ message QualityAgent {
   // set together with provider_profile; one profile can enable several models at
   // different prices, so the model is never inferred.
   string provider_model = 20;
+  // Permissions computed by the server for the calling user. Clients must read
+  // these instead of deriving chat/management rights from the owner string.
+  QualityAgentViewerPermissions viewer_permissions = 21;
+  // The owner's display name, resolved server-side so a client without the
+  // user-directory permission can still show a name. Empty when unknown.
+  string owner_display_name = 22;
+}
+
+// QualityAgentViewerPermissions is what the calling user may do with one agent.
+// It is computed on every read and never stored.
+message QualityAgentViewerPermissions {
+  // The caller is the active owner, or an administrator acting for an ownerless
+  // agent, and may send the owner a message.
+  bool can_send_owner_dm = 1;
+  // The caller may read the owner conversation.
+  bool can_read_conversation = 2;
+  // The caller may start or pause the agent.
+  bool can_start_or_pause = 3;
+  // The caller may change the agent's automatic adoption mode.
+  bool can_manage_adoption = 4;
+  // The caller may edit the agent's configuration. Administrators only.
+  bool can_manage_agent = 5;
+  // The caller may create, update, test or delete channels. Administrators only.
+  bool can_manage_channels = 6;
+  // The caller may bind or unbind the agent's channel. Owner or administrator.
+  bool can_manage_agent_channel = 7;
+  // The caller may transfer the agent to another owner.
+  bool can_transfer_ownership = 8;
+  // The caller may suspend or revoke group bindings as an emergency action.
+  bool can_manage_group_bindings = 9;
+  // The caller may approve a pending group binding. The owner, or an
+  // administrator when the agent has no active owner.
+  bool can_approve_group_bindings = 10;
 }
 
 message CreateQualityAgentRequest {
@@ -5066,6 +5119,17 @@ message PauseQualityAgentRequest {
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference) = {type: "metaxisdata/QualityAgent"}
   ];
+}
+
+// TransferQualityAgentOwnershipRequest hands one agent to another member.
+message TransferQualityAgentOwnershipRequest {
+  // Format: workspaces/{workspace}/qualityAgents/{quality_agent}
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = {type: "metaxisdata/QualityAgent"}
+  ];
+  // Format: users/{user}. The new owner must be an active human member.
+  string owner = 2 [(google.api.field_behavior) = REQUIRED];
 }
 
 message CreateQualityAgentResponse {

@@ -1,0 +1,31 @@
+{
+  "schema": "2.0",
+  "header": {
+    "event_id": "evt_card_action_click_2",
+    "token": "REDACTED",
+    "create_time": "1797749069252279",
+    "event_type": "card.action.trigger",
+    "tenant_key": "tenant_test",
+    "app_id": "cli_test_app"
+  },
+  "event": {
+    "operator": {
+      "tenant_key": "tenant_test",
+      "open_id": "ou_owner",
+      "union_id": "on_owner"
+    },
+    "token": "REDACTED",
+    "action": {
+      "value": {
+        "sent_at": 1797748753,
+        "spike": "approve"
+      },
+      "tag": "button"
+    },
+    "host": "im_message",
+    "context": {
+      "open_message_id": "om_card_1",
+      "open_chat_id": "oc_group"
+    }
+  }
+}

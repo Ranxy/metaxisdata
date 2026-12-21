@@ -345,6 +345,24 @@ export declare type DataQualitySetting = Message<"metaxisdata.v1.DataQualitySett
    * @generated from field: int32 default_baseline_min_samples = 42;
    */
   defaultBaselineMinSamples: number;
+
+  /**
+   * Whether the server processes external agent-channel traffic: it opens the
+   * enabled channels' long connections, consumes the inbound event inbox and
+   * drains the outbound queue. Off by default; stored data is retained when it
+   * is turned off.
+   *
+   * @generated from field: bool quality_agent_im_enabled = 43;
+   */
+  qualityAgentImEnabled: boolean;
+
+  /**
+   * Whether unlinked members of an internal group may read an agent as a guest
+   * when the group binding also allows guests. Off by default.
+   *
+   * @generated from field: bool feishu_guest_read_only = 44;
+   */
+  feishuGuestReadOnly: boolean;
 };
 
 /**

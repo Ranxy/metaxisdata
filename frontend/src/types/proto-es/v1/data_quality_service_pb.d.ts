@@ -7949,6 +7949,22 @@ export declare type QualityAgent = Message<"metaxisdata.v1.QualityAgent"> & {
    * @generated from field: string provider_model = 20;
    */
   providerModel: string;
+
+  /**
+   * Permissions computed by the server for the calling user. Clients must read
+   * these instead of deriving chat/management rights from the owner string.
+   *
+   * @generated from field: metaxisdata.v1.QualityAgentViewerPermissions viewer_permissions = 21;
+   */
+  viewerPermissions?: QualityAgentViewerPermissions;
+
+  /**
+   * The owner's display name, resolved server-side so a client without the
+   * user-directory permission can still show a name. Empty when unknown.
+   *
+   * @generated from field: string owner_display_name = 22;
+   */
+  ownerDisplayName: string;
 };
 
 /**
@@ -7956,6 +7972,92 @@ export declare type QualityAgent = Message<"metaxisdata.v1.QualityAgent"> & {
  * Use `create(QualityAgentSchema)` to create a new message.
  */
 export declare const QualityAgentSchema: GenMessage<QualityAgent>;
+
+/**
+ * QualityAgentViewerPermissions is what the calling user may do with one agent.
+ * It is computed on every read and never stored.
+ *
+ * @generated from message metaxisdata.v1.QualityAgentViewerPermissions
+ */
+export declare type QualityAgentViewerPermissions = Message<"metaxisdata.v1.QualityAgentViewerPermissions"> & {
+  /**
+   * The caller is the active owner, or an administrator acting for an ownerless
+   * agent, and may send the owner a message.
+   *
+   * @generated from field: bool can_send_owner_dm = 1;
+   */
+  canSendOwnerDm: boolean;
+
+  /**
+   * The caller may read the owner conversation.
+   *
+   * @generated from field: bool can_read_conversation = 2;
+   */
+  canReadConversation: boolean;
+
+  /**
+   * The caller may start or pause the agent.
+   *
+   * @generated from field: bool can_start_or_pause = 3;
+   */
+  canStartOrPause: boolean;
+
+  /**
+   * The caller may change the agent's automatic adoption mode.
+   *
+   * @generated from field: bool can_manage_adoption = 4;
+   */
+  canManageAdoption: boolean;
+
+  /**
+   * The caller may edit the agent's configuration. Administrators only.
+   *
+   * @generated from field: bool can_manage_agent = 5;
+   */
+  canManageAgent: boolean;
+
+  /**
+   * The caller may create, update, test or delete channels. Administrators only.
+   *
+   * @generated from field: bool can_manage_channels = 6;
+   */
+  canManageChannels: boolean;
+
+  /**
+   * The caller may bind or unbind the agent's channel. Owner or administrator.
+   *
+   * @generated from field: bool can_manage_agent_channel = 7;
+   */
+  canManageAgentChannel: boolean;
+
+  /**
+   * The caller may transfer the agent to another owner.
+   *
+   * @generated from field: bool can_transfer_ownership = 8;
+   */
+  canTransferOwnership: boolean;
+
+  /**
+   * The caller may suspend or revoke group bindings as an emergency action.
+   *
+   * @generated from field: bool can_manage_group_bindings = 9;
+   */
+  canManageGroupBindings: boolean;
+
+  /**
+   * The caller may approve a pending group binding. The owner, or an
+   * administrator when the agent has no active owner.
+   *
+   * @generated from field: bool can_approve_group_bindings = 10;
+   */
+  canApproveGroupBindings: boolean;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityAgentViewerPermissions.
+ * Use `create(QualityAgentViewerPermissionsSchema)` to create a new message.
+ */
+export declare const QualityAgentViewerPermissionsSchema: GenMessage<QualityAgentViewerPermissions>;
 
 /**
  * @generated from message metaxisdata.v1.CreateQualityAgentRequest
@@ -10075,6 +10177,33 @@ export declare type PauseQualityAgentRequest = Message<"metaxisdata.v1.PauseQual
  * Use `create(PauseQualityAgentRequestSchema)` to create a new message.
  */
 export declare const PauseQualityAgentRequestSchema: GenMessage<PauseQualityAgentRequest>;
+
+/**
+ * TransferQualityAgentOwnershipRequest hands one agent to another member.
+ *
+ * @generated from message metaxisdata.v1.TransferQualityAgentOwnershipRequest
+ */
+export declare type TransferQualityAgentOwnershipRequest = Message<"metaxisdata.v1.TransferQualityAgentOwnershipRequest"> & {
+  /**
+   * Format: workspaces/{workspace}/qualityAgents/{quality_agent}
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * Format: users/{user}. The new owner must be an active human member.
+   *
+   * @generated from field: string owner = 2;
+   */
+  owner: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.TransferQualityAgentOwnershipRequest.
+ * Use `create(TransferQualityAgentOwnershipRequestSchema)` to create a new message.
+ */
+export declare const TransferQualityAgentOwnershipRequestSchema: GenMessage<TransferQualityAgentOwnershipRequest>;
 
 /**
  * @generated from message metaxisdata.v1.CreateQualityAgentResponse
@@ -15716,7 +15845,10 @@ export declare const DataQualityService: GenService<{
     output: typeof AdoptQualityAgentPendingSuggestionsResponseSchema;
   },
   /**
-   * Replace the masked configuration of one agent. Administrator only.
+   * Replace the masked configuration of one agent. Administrator only. The
+   * owner is not editable here: a change to the owner path is refused, and
+   * ownership moves through TransferQualityAgentOwnership so the report move
+   * and direct-message revocation cannot be skipped.
    *
    * @generated from rpc metaxisdata.v1.DataQualityService.UpdateQualityAgent
    */
@@ -15766,6 +15898,23 @@ export declare const DataQualityService: GenService<{
   disableQualityAgent: {
     methodKind: "unary";
     input: typeof DisableQualityAgentRequestSchema;
+    output: typeof QualityAgentSchema;
+  },
+  /**
+   * Transfer an agent to another owner. The current owner or a workspace
+   * administrator may transfer it. The owner, the agent's reports and the
+   * right to answer its remaining asks move in one transaction; the previous
+   * owner's Feishu direct-message binding is revoked and pending outbound
+   * messages are cancelled, so the new owner must link Feishu again. The old
+   * owner loses access immediately; an administrator who is also the old owner
+   * keeps only the administrator reads. Use this RPC instead of the former
+   * owner field of UpdateQualityAgent.
+   *
+   * @generated from rpc metaxisdata.v1.DataQualityService.TransferQualityAgentOwnership
+   */
+  transferQualityAgentOwnership: {
+    methodKind: "unary";
+    input: typeof TransferQualityAgentOwnershipRequestSchema;
     output: typeof QualityAgentSchema;
   },
   /**

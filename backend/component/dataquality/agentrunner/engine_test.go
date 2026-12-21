@@ -347,9 +347,10 @@ func (f *fakeStore) ListQualityAgentTranscriptMessages(_ context.Context, find *
 			isUser := message.Role == storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER
 			isEvent := message.Origin == storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_EVENT
 			isAsk := message.Origin == storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK
+			isChannel := message.Origin == storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL
 			isAgent := message.Origin == storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_AGENT
 			isNotice := message.Origin == storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE
-			if !isUser || (!isEvent && !isAsk && !isAgent && !isNotice) {
+			if !isUser || (!isEvent && !isAsk && !isChannel && !isAgent && !isNotice) {
 				continue
 			}
 		}

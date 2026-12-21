@@ -79,6 +79,11 @@ async function mountPage() {
         component: Dummy,
       },
       {
+        path: "/data-quality/agents/:workspace/:agentId/channels",
+        name: "QualityAgentChannels",
+        component: Dummy,
+      },
+      {
         path: "/data-quality/agents/:workspace/:agentId/subagents",
         name: "QualityAgentSessions",
         component: QualityAgentSessionsPage,

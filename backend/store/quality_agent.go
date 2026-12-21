@@ -255,6 +255,19 @@ func (s *Store) UpdateQualityAgentIdentity(ctx context.Context, resourceID, disp
 // UpdateQualityAgentConfig writes every editable runtime field except the state
 // (UpdateQualityAgentState owns lifecycle transitions) and the identity.
 func (s *Store) UpdateQualityAgentConfig(ctx context.Context, message *QualityAgentMessage) (*QualityAgentMessage, error) {
+	return s.writeQualityAgentConfig(ctx, message, false)
+}
+
+// UpdateQualityAgentConfigPreservingOwner writes the configuration without
+// touching owner_principal_id. The edit RPC uses it so a concurrent
+// TransferQualityAgentOwnership cannot be silently overwritten by an
+// administrator saving an old form: the transfer row lock serializes the two,
+// and this update leaves whichever owner the row holds.
+func (s *Store) UpdateQualityAgentConfigPreservingOwner(ctx context.Context, message *QualityAgentMessage) (*QualityAgentMessage, error) {
+	return s.writeQualityAgentConfig(ctx, message, true)
+}
+
+func (s *Store) writeQualityAgentConfig(ctx context.Context, message *QualityAgentMessage, preserveOwner bool) (*QualityAgentMessage, error) {
 	if message == nil || message.ID <= 0 {
 		return nil, common.Errorf(common.Invalid, "an agent config needs an agent id")
 	}
@@ -278,7 +291,7 @@ func (s *Store) UpdateQualityAgentConfig(ctx context.Context, message *QualityAg
 	defer tx.Rollback()
 	updated, err := scanQualityAgent(tx.QueryRowContext(ctx, `
 		UPDATE quality_agent SET
-			owner_principal_id = $2,
+			owner_principal_id = CASE WHEN $26 THEN owner_principal_id ELSE $2 END,
 			capabilities = $3,
 			report_frequency = $4,
 			report_time = $5,
@@ -314,7 +327,7 @@ func (s *Store) UpdateQualityAgentConfig(ctx context.Context, message *QualityAg
 		message.MaxNewSessionsPerHour, message.MaxActiveSessions,
 		message.MaxTriageSessions, message.MaxNewTriageSessionsPerHour, message.Language,
 		message.ProviderProfile, message.ProviderModel, message.RepairMaxPerDay,
-		message.RunMaxPerRulePerDay))
+		message.RunMaxPerRulePerDay, preserveOwner))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, common.Errorf(common.NotFound, "quality agent %d not found", message.ID)

@@ -1,0 +1,271 @@
+//go:build integration
+
+package qualityagent
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
+	"github.com/Ranxy/metaxisdata/backend/store"
+)
+
+// Channels are one-to-one with agents, their secret is encrypted and write-only,
+// link codes are single-use and expiring, and unlinking the owner revokes the
+// direct-message binding and its pending messages.
+func TestQualityAgentChannelStoreOwnsCredentialsLinksAndUnbind(t *testing.T) {
+	ctx := context.Background()
+	fixture := newChannelFixture(t)
+	channel := fixture.channel
+	ownerID := int32(fixture.owner.ID)
+
+	// The credential is sealed at rest and readable only through the adapter path.
+	secret, err := testEnv.Store.GetQualityAgentChannelSecret(ctx, channel.ID)
+	require.NoError(t, err)
+	require.Equal(t, "it-channel-secret", secret)
+	var ciphertext string
+	require.NoError(t, testEnv.Store.GetDB().QueryRowContext(ctx,
+		`SELECT app_secret_ciphertext FROM quality_agent_channel WHERE id = $1`, channel.ID).Scan(&ciphertext))
+	require.NotEmpty(t, ciphertext)
+	require.NotContains(t, ciphertext, "it-channel-secret")
+	listed, err := testEnv.Store.ListQualityAgentChannels(ctx, fixture.agent.env.workspaceID)
+	require.NoError(t, err)
+	var found *store.QualityAgentChannelMessage
+	for _, candidate := range listed {
+		if candidate.ID == channel.ID {
+			found = candidate
+		}
+	}
+	require.NotNil(t, found)
+	require.True(t, found.HasAppSecret)
+	require.Equal(t, fixture.agent.agent.ID, found.AgentID)
+	require.Equal(t, fixture.agent.agent.ResourceID, found.AgentResourceID)
+
+	// One channel per agent: binding a second channel is a conflict, never a silent
+	// steal.
+	other, err := testEnv.Store.CreateQualityAgentChannel(ctx, &store.CreateQualityAgentChannelInput{
+		WorkspaceID: fixture.agent.env.workspaceID,
+		Provider:    storepb.QualityAgentChannelProvider_QUALITY_AGENT_CHANNEL_PROVIDER_FEISHU,
+		DisplayName: "Second integration channel",
+		AppID:       fmt.Sprintf("cli_it_second_%d", fixtureSequence.Add(1)),
+		AppSecret:   "second-secret",
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = testEnv.Store.DeleteQualityAgentChannel(context.Background(), other.ResourceID) })
+	require.Error(t, testEnv.Store.BindQualityAgentChannel(ctx, other.ID, fixture.agent.agent.ID, nil))
+	// Binding the same pair twice is idempotent.
+	require.NoError(t, testEnv.Store.BindQualityAgentChannel(ctx, channel.ID, fixture.agent.agent.ID, nil))
+
+	// A link code is single-use, single-use means a second send fails, and an
+	// expired code reports expiry instead of a generic failure.
+	code, err := testEnv.Store.CreateQualityAgentLinkCode(ctx, fixture.agent.env.workspaceID, channel.ID, ownerID)
+	require.NoError(t, err)
+	require.Len(t, code.Code, store.QualityAgentLinkCodeLength)
+	_, err = testEnv.Store.ConsumeQualityAgentLinkCode(ctx, channel.ID, code.Code, fixture.openID, "on_it_owner", "tenant_it", "")
+	require.NoError(t, err)
+	_, err = testEnv.Store.ConsumeQualityAgentLinkCode(ctx, channel.ID, code.Code, fixture.openID, "on_it_owner", "tenant_it", "")
+	require.ErrorIs(t, err, store.ErrQualityAgentLinkCodeInvalid)
+	expired, err := testEnv.Store.CreateQualityAgentLinkCode(ctx, fixture.agent.env.workspaceID, channel.ID, ownerID)
+	require.NoError(t, err)
+	_, err = testEnv.Store.GetDB().ExecContext(ctx,
+		`UPDATE quality_agent_link_code SET expires_at = $2 WHERE resource_id = $1`,
+		expired.ResourceID, time.Now().UTC().Add(-time.Minute))
+	require.NoError(t, err)
+	_, err = testEnv.Store.ConsumeQualityAgentLinkCode(ctx, channel.ID, expired.Code, "ou_other", "on_other", "tenant_it", "")
+	require.ErrorIs(t, err, store.ErrQualityAgentLinkCodeExpired)
+
+	// An identity that belongs to another member cannot be stolen by a new code.
+	otherMember := newIntegrationMember(t, "channel-other", "Other Member")
+	steal, err := testEnv.Store.CreateQualityAgentLinkCode(ctx, fixture.agent.env.workspaceID, channel.ID, int32(otherMember.ID))
+	require.NoError(t, err)
+	_, err = testEnv.Store.ConsumeQualityAgentLinkCode(ctx, channel.ID, steal.Code, fixture.openID, "on_it_owner", "tenant_it", "")
+	require.ErrorIs(t, err, store.ErrQualityAgentIdentityConflict)
+
+	// An owner message queues an outbound row; unlinking the owner revokes the p2p
+	// binding and cancels that pending row.
+	binding, err := testEnv.Store.GetQualityAgentActiveP2PBinding(ctx, fixture.conversation.ID)
+	require.NoError(t, err)
+	require.NotNil(t, binding)
+	conversationID := fixture.conversation.ID
+	bindingID := binding.ID
+	unlinkKey := fmt.Sprintf("it-unlink-%d", fixtureSequence.Add(1))
+	_, err = testEnv.Store.EnqueueQualityAgentOutboundMessage(ctx, &store.CreateQualityAgentOutboundMessageInput{
+		ConversationID:        &conversationID,
+		ConversationBindingID: &bindingID,
+		ChannelID:             channel.ID,
+		ExternalChatID:        binding.ExternalChatID,
+		Content:               "pending before unlink",
+		IdempotencyKey:        unlinkKey,
+	})
+	require.NoError(t, err)
+	unlinked, err := testEnv.Store.UnlinkQualityAgentIdentity(ctx, channel.ID, ownerID)
+	require.NoError(t, err)
+	require.True(t, unlinked)
+	identity, err := testEnv.Store.GetQualityAgentExternalIdentity(ctx, channel.ID, fixture.openID)
+	require.NoError(t, err)
+	require.Nil(t, identity)
+	active, err := testEnv.Store.GetQualityAgentActiveP2PBinding(ctx, fixture.conversation.ID)
+	require.NoError(t, err)
+	require.Nil(t, active)
+	cancelled, err := testEnv.Store.ListQualityAgentOutboundMessagesByIdempotencyKey(ctx, unlinkKey)
+	require.NoError(t, err)
+	require.Len(t, cancelled, 1)
+	require.Equal(t, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_CANCELLED, cancelled[0].State)
+
+	// Unbinding the channel revokes its agent binding and leaves the stored room.
+	require.NoError(t, testEnv.Store.UnbindQualityAgentChannel(ctx, channel.ID))
+	afterUnbind, err := testEnv.Store.GetQualityAgentChannelByID(ctx, channel.ID)
+	require.NoError(t, err)
+	require.Zero(t, afterUnbind.AgentID)
+}
+
+// The owner lane's transcript hook writes the room row and the outbound copy in
+// the same transaction, skips Feishu-origin messages, and counts channel turns
+// against the hourly budget.
+func TestQualityAgentOwnerTranscriptMirrorsToRoomAndOutbox(t *testing.T) {
+	ctx := context.Background()
+	fixture := newChannelFixture(t)
+	ownerID := int32(fixture.owner.ID)
+	lead, err := testEnv.Store.EnsureQualityAgentConversation(ctx, fixture.agent.env.workspaceID, fixture.agent.agent.ID)
+	require.NoError(t, err)
+
+	productMessage, err := testEnv.Store.AppendQualityAgentTranscriptMessage(ctx, &store.QualityAgentTranscriptMessage{
+		SessionID:      lead.ID,
+		WorkspaceID:    fixture.agent.env.workspaceID,
+		Wake:           lead.WakeCount + 1,
+		Role:           storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
+		Origin:         storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK,
+		Content:        "from the product page",
+		Audience:       storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
+		IdempotencyKey: fmt.Sprintf("it-product-%d", fixtureSequence.Add(1)),
+	})
+	require.NoError(t, err)
+	require.NotNil(t, productMessage.RoomMessageID, "an owner question gets a room row")
+	room, err := testEnv.Store.GetQualityAgentConversationByID(ctx, fixture.conversation.ID)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), room.Version)
+	var roomSender int16
+	require.NoError(t, testEnv.Store.GetDB().QueryRowContext(ctx, `
+		SELECT sender_kind FROM quality_agent_room_message WHERE id = $1`,
+		*productMessage.RoomMessageID).Scan(&roomSender))
+	require.Equal(t, int16(storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_USER), roomSender)
+	mirrored, err := testEnv.Store.ListQualityAgentOutboundMessagesByIdempotencyKey(ctx,
+		fmt.Sprintf("owner-outbox:%d", productMessage.ID))
+	require.NoError(t, err)
+	require.Len(t, mirrored, 1, "the owner question was not mirrored to the outbox")
+	require.Equal(t, "from the product page", mirrored[0].Content)
+	require.NotNil(t, mirrored[0].TranscriptMessageID)
+	require.Equal(t, productMessage.ID, *mirrored[0].TranscriptMessageID)
+	require.NotNil(t, mirrored[0].ConversationBindingID)
+
+	// A Feishu-origin message is already in the room and must not echo back.
+	ownerPrincipalID := ownerID
+	roomMessage, err := testEnv.Store.CreateQualityAgentRoomMessageBumpVersion(ctx, &store.CreateQualityAgentRoomMessageInput{
+		WorkspaceID:       fixture.agent.env.workspaceID,
+		ConversationID:    fixture.conversation.ID,
+		SenderKind:        storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_USER,
+		SenderPrincipalID: &ownerPrincipalID,
+		SenderExternalID:  fixture.openID,
+		SenderName:        fixture.owner.Name,
+		Content:           "from feishu",
+		Source:            "FEISHU",
+		ExternalMessageID: fmt.Sprintf("om_it_feishu_%d", fixtureSequence.Add(1)),
+	})
+	require.NoError(t, err)
+	channelMessage, err := testEnv.Store.AppendQualityAgentTranscriptMessage(ctx, &store.QualityAgentTranscriptMessage{
+		SessionID:        lead.ID,
+		WorkspaceID:      fixture.agent.env.workspaceID,
+		Wake:             lead.WakeCount + 2,
+		Role:             storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
+		Origin:           storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL,
+		Content:          "from feishu",
+		Audience:         storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
+		RoomMessageID:    &roomMessage.ID,
+		SenderExternalID: fixture.openID,
+		IdempotencyKey:   fmt.Sprintf("it-feishu-%d", fixtureSequence.Add(1)),
+	})
+	require.NoError(t, err)
+	require.NotNil(t, channelMessage.RoomMessageID)
+	require.Equal(t, roomMessage.ID, *channelMessage.RoomMessageID)
+	conversationAfter, err := testEnv.Store.GetQualityAgentConversationByID(ctx, fixture.conversation.ID)
+	require.NoError(t, err)
+	require.Equal(t, roomMessage.RoomVersion, conversationAfter.Version, "no duplicate room row")
+	var echoCount int
+	require.NoError(t, testEnv.Store.GetDB().QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM quality_agent_outbound_message WHERE transcript_message_id = $1`,
+		channelMessage.ID).Scan(&echoCount))
+	require.Zero(t, echoCount, "Feishu-origin messages do not echo")
+
+	// An owner-visible assistant reply is room history and outbound, and the count
+	// includes channel turns.
+	answer, err := testEnv.Store.AppendQualityAgentTranscriptMessage(ctx, &store.QualityAgentTranscriptMessage{
+		SessionID:      lead.ID,
+		WorkspaceID:    fixture.agent.env.workspaceID,
+		Wake:           lead.WakeCount + 3,
+		Role:           storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
+		Origin:         storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL,
+		Content:        "the answer",
+		Audience:       storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
+		IdempotencyKey: fmt.Sprintf("it-answer-%d", fixtureSequence.Add(1)),
+	})
+	require.NoError(t, err)
+	require.NotNil(t, answer.RoomMessageID)
+	var answerOutbound int
+	require.NoError(t, testEnv.Store.GetDB().QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM quality_agent_outbound_message WHERE transcript_message_id = $1`,
+		answer.ID).Scan(&answerOutbound))
+	require.Equal(t, 1, answerOutbound)
+	count, err := testEnv.Store.CountQualityAgentConversationMessagesSince(ctx, fixture.agent.agent.ID, time.Now().UTC().Add(-time.Hour))
+	require.NoError(t, err)
+	require.Equal(t, int64(2), count, "the product turn and the channel turn share the budget")
+}
+
+// The inbound inbox stores one raw event per id, claims due rows once and
+// retries a failed row after its backoff; the raw JSONB shape is exercised here
+// because the runner's accept path depends on it.
+func TestQualityAgentChannelEventInboxDeduplicatesAndClaims(t *testing.T) {
+	ctx := context.Background()
+	fixture := newChannelFixture(t)
+	payload := []byte(`{"schema":"2.0","header":{"event_id":"evt_it_1","event_type":"im.message.receive_v1"},"event":{"message":{"message_id":"om_it_1","chat_id":"oc_it_1","chat_type":"p2p"}}}`)
+	input := &store.AcceptQualityAgentChannelEventInput{
+		ChannelID:         fixture.channel.ID,
+		EventID:           "evt_it_1",
+		EventType:         "im.message.receive_v1",
+		ExternalMessageID: "om_it_1",
+		ExternalChatID:    "oc_it_1",
+		ExternalOpenID:    fixture.openID,
+		Payload:           payload,
+	}
+	event, created, err := testEnv.Store.AcceptQualityAgentChannelEvent(ctx, input)
+	require.NoError(t, err)
+	require.True(t, created)
+	require.Equal(t, "evt_it_1", event.EventID)
+	require.JSONEq(t, string(payload), string(event.Payload))
+	duplicate, created, err := testEnv.Store.AcceptQualityAgentChannelEvent(ctx, input)
+	require.NoError(t, err)
+	require.False(t, created)
+	require.Equal(t, event.ID, duplicate.ID)
+
+	claimed, err := testEnv.Store.ClaimQualityAgentChannelEvents(ctx, time.Now().UTC(), 10, 6)
+	require.NoError(t, err)
+	require.Len(t, claimed, 1)
+	require.Equal(t, int32(1), claimed[0].Attempts)
+	require.JSONEq(t, string(payload), string(claimed[0].Payload))
+	require.NoError(t, testEnv.Store.FinishQualityAgentChannelEvent(ctx, claimed[0].ID,
+		storepb.QualityAgentChannelEventStatus_QUALITY_AGENT_CHANNEL_EVENT_STATUS_FAILED,
+		"temporary", time.Now().UTC().Add(-time.Minute)))
+	retried, err := testEnv.Store.ClaimQualityAgentChannelEvents(ctx, time.Now().UTC(), 10, 6)
+	require.NoError(t, err)
+	require.Len(t, retried, 1)
+	require.Equal(t, int32(2), retried[0].Attempts)
+	require.NoError(t, testEnv.Store.FinishQualityAgentChannelEvent(ctx, retried[0].ID,
+		storepb.QualityAgentChannelEventStatus_QUALITY_AGENT_CHANNEL_EVENT_STATUS_PROCESSED,
+		"", time.Now().UTC()))
+	none, err := testEnv.Store.ClaimQualityAgentChannelEvents(ctx, time.Now().UTC(), 10, 6)
+	require.NoError(t, err)
+	require.Empty(t, none)
+}

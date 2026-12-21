@@ -19,6 +19,10 @@ type agentMetrics struct {
 	// owner instruments the owner-visible publication channel: what the agent said and what the
 	// publication policy refused.
 	owner ownerMetrics
+	// channels instruments the external agent channels: inbound events by result and
+	// outbound deliveries by message kind and outcome.
+	channelEvents   *prometheus.CounterVec
+	channelOutbound *prometheus.CounterVec
 }
 
 func newAgentMetrics() agentMetrics {
@@ -45,13 +49,26 @@ func newAgentMetrics() agentMetrics {
 		}, []string{"product", "tool"}),
 		cases: newCaseMetrics(),
 		owner: newOwnerMetrics(),
+		channelEvents: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Subsystem: "agent",
+			Name:      "channel_events_total",
+			Help:      "Inbound agent-channel events by processing result.",
+		}, []string{"result"}),
+		channelOutbound: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Subsystem: "agent",
+			Name:      "channel_outbound_total",
+			Help:      "Outbound agent-channel deliveries by message kind and outcome.",
+		}, []string{"kind", "outcome"}),
 	}
 }
 
 func (m agentMetrics) collectors() []prometheus.Collector {
 	collectors := []prometheus.Collector{m.calls, m.duration, m.resultLen}
 	collectors = append(collectors, m.cases.collectors()...)
-	return append(collectors, m.owner.collectors()...)
+	collectors = append(collectors, m.owner.collectors()...)
+	return append(collectors, m.channelEvents, m.channelOutbound)
 }
 
 // ObserveAgentToolCall records one tool execution. A nil Metrics records nothing.

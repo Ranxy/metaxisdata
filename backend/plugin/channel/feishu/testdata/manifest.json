@@ -1,0 +1,9 @@
+{
+  "group_plain_message": "group_plain_message.json",
+  "group_at_bot_message": "group_at_bot_message.json",
+  "thread_first_reply_with_at": "thread_first_reply_with_at.json",
+  "thread_followup_no_at": "thread_followup_no_at.json",
+  "p2p_message": "p2p_message.json",
+  "card_action_click_1": "card_action_click_1.json",
+  "card_action_click_2": "card_action_click_2.json"
+}

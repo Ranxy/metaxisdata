@@ -196,6 +196,16 @@ message DataQualitySetting {
   QualityBaselineSensitivity default_baseline_sensitivity = 40;
   int32 default_baseline_window_days = 41;
   int32 default_baseline_min_samples = 42;
+
+  // Whether the server processes external agent-channel traffic: it opens the
+  // enabled channels' long connections, consumes the inbound event inbox and
+  // drains the outbound queue. Off by default; stored data is retained when it
+  // is turned off.
+  bool quality_agent_im_enabled = 43;
+
+  // Whether unlinked members of an internal group may read an agent as a guest
+  // when the group binding also allows guests. Off by default.
+  bool feishu_guest_read_only = 44;
 }
 
 // QualityDigestSetting is the stored form of the weekly data quality digest

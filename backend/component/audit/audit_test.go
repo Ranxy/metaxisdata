@@ -57,6 +57,7 @@ func TestSensitiveAuditFieldsAreRedacted(t *testing.T) {
 		"htmlContent", "html_content",
 		"messageBody", "message_body", "answers",
 		"quote", "quotedText", "quoted_text",
+		"appSecret", "app_secret", "linkCommand", "link_command",
 	} {
 		raw := map[string]any{
 			"name":   "instances/i1",

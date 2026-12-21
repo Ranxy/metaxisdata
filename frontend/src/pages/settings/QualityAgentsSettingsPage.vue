@@ -175,6 +175,14 @@
                             {{ t("qualityAgents.open") }}
                           </RouterLink>
                         </Button>
+                        <Button
+                          v-if="agent.viewerPermissions?.canTransferOwnership"
+                          variant="ghost"
+                          size="sm"
+                          @click="openTransfer(agent)"
+                        >
+                          {{ t("qualityAgentChannels.transfer") }}
+                        </Button>
                         <DropdownMenu v-if="canManage">
                           <DropdownMenuTrigger as-child>
                             <Button
@@ -303,6 +311,14 @@
                     {{ t("qualityAgents.edit") }}
                   </Button>
                   <Button
+                    v-if="agent.viewerPermissions?.canTransferOwnership"
+                    variant="ghost"
+                    size="sm"
+                    @click="openTransfer(agent)"
+                  >
+                    {{ t("qualityAgentChannels.transfer") }}
+                  </Button>
+                  <Button
                     v-if="canManage && agent.state === QualityAgentState.ACTIVE"
                     variant="ghost"
                     size="sm"
@@ -358,7 +374,10 @@
           </div>
           <div class="space-y-1">
             <Label for="qa-owner">{{ t("qualityAgents.owner") }}</Label>
-            <Select v-model="form.owner">
+            <Select
+              v-model="form.owner"
+              :disabled="editingAgent !== undefined"
+            >
               <SelectTrigger id="qa-owner">
                 <SelectValue :placeholder="t('qualityAgents.ownerPlaceholder')" />
               </SelectTrigger>
@@ -388,7 +407,11 @@
               v-else-if="!usersError"
               class="text-xs text-muted-foreground"
             >
-              {{ t("qualityAgents.ownerHint") }}
+              {{
+                editingAgent
+                  ? t("qualityAgentChannels.ownerTransferHint")
+                  : t("qualityAgents.ownerHint")
+              }}
             </p>
           </div>
         </div>
@@ -945,6 +968,54 @@
       :confirm-label="t('qualityAgents.disableConfirmAction')"
       @confirm="confirmDisableAgent"
     />
+    <Dialog
+      :open="transferOpen"
+      @update:open="transferOpen = $event"
+    >
+      <DialogContent class="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{{ t("qualityAgentChannels.confirmTransferTitle") }}</DialogTitle>
+          <DialogDescription>{{ t("qualityAgentChannels.confirmTransferDescription") }}</DialogDescription>
+        </DialogHeader>
+        <div class="space-y-3">
+          <div class="space-y-1">
+            <Label for="qa-settings-transfer-owner">{{ t("qualityAgentChannels.transferOwnerLabel") }}</Label>
+            <Select v-model="transferOwner">
+              <SelectTrigger id="qa-settings-transfer-owner">
+                <SelectValue :placeholder="t('qualityAgentChannels.transferOwnerPlaceholder')" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem
+                  v-for="user in transferCandidates"
+                  :key="user.name"
+                  :value="user.name"
+                >
+                  {{ user.title || user.email }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <Alert v-if="transferError">
+            <AlertTriangle class="h-4 w-4" />
+            <AlertDescription>{{ transferError }}</AlertDescription>
+          </Alert>
+        </div>
+        <div class="flex justify-end gap-2">
+          <Button
+            variant="outline"
+            @click="transferOpen = false"
+          >
+            {{ t("common.cancel") }}
+          </Button>
+          <Button
+            :disabled="!transferOwner || transferring"
+            @click="submitTransfer"
+          >
+            {{ t("qualityAgentChannels.confirmTransfer") }}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>
 
@@ -968,6 +1039,7 @@ import {
   pauseQualityAgent,
   type QualityAgentConfigInput,
   startQualityAgent,
+  transferQualityAgentOwnership,
   updateQualityAgent,
 } from "@/api/data-quality";
 import { listDatabases } from "@/api/database";
@@ -994,7 +1066,13 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -1051,12 +1129,49 @@ const { t } = useI18n();
 const { formatError } = useErrorMessage();
 const authStore = useAuthStore();
 
+const transferOpen = ref(false);
+const transferAgent = ref<QualityAgent>();
+const transferOwner = ref("");
+const transferError = ref("");
+const transferring = ref(false);
 const canManage = computed(() =>
   authStore.hasPermission("metaxisdata.dataQuality.agents.manage")
 );
 
 const agents = ref<QualityAgent[]>([]);
 const users = ref<User[]>([]);
+const transferCandidates = computed(() =>
+  users.value.filter((user) => user.name !== transferAgent.value?.owner)
+);
+
+function openTransfer(agent: QualityAgent) {
+  transferAgent.value = agent;
+  transferOwner.value =
+    users.value.find((user) => user.name !== agent.owner)?.name ?? "";
+  transferError.value = "";
+  transferOpen.value = true;
+}
+
+async function submitTransfer() {
+  if (!transferAgent.value || !transferOwner.value) {
+    return;
+  }
+  transferring.value = true;
+  transferError.value = "";
+  try {
+    await transferQualityAgentOwnership(
+      transferAgent.value.name,
+      transferOwner.value
+    );
+    transferOpen.value = false;
+    notify.success(t("qualityAgentChannels.transferSuccess"));
+    await load();
+  } catch (err) {
+    transferError.value = formatError(err);
+  } finally {
+    transferring.value = false;
+  }
+}
 const loading = ref(true);
 // Each read gets its own state: a failed agent list must not discard a setting
 // that loaded, and the workspace switch must never be built from defaults.
@@ -1739,7 +1854,6 @@ async function submitEdit() {
     const paths = [
       "display_name",
       "description",
-      "owner",
       "language",
       "databases",
       "capabilities",

@@ -11,7 +11,6 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentcapability"
@@ -162,9 +161,9 @@ func TestQualityAgentReportsMoveWithTheAgentOwner(t *testing.T) {
 	require.NoError(t, err)
 
 	agentName := common.FormatWorkspace(workspaceID) + "/qualityAgents/" + agent.ResourceID
-	_, err = dataQuality.UpdateQualityAgent(ctx, withToken(testEnv.AdminToken(), &v1pb.UpdateQualityAgentRequest{
-		QualityAgent: &v1pb.QualityAgent{Name: agentName, Owner: newOwnerName},
-		UpdateMask:   &fieldmaskpb.FieldMask{Paths: []string{"owner"}},
+	_, err = dataQuality.TransferQualityAgentOwnership(ctx, withToken(testEnv.AdminToken(), &v1pb.TransferQualityAgentOwnershipRequest{
+		Name:  agentName,
+		Owner: newOwnerName,
 	}))
 	require.NoError(t, err)
 

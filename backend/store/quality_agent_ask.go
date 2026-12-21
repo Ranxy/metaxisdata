@@ -159,6 +159,27 @@ func (s *Store) GetQualityAgentAskByResourceID(ctx context.Context, resourceID s
 	return message, nil
 }
 
+// GetOpenQualityAgentAskByMessageSeq resolves the open ask an owner-visible
+// transcript row belongs to. It is how a quoted direct-message reply finds the
+// question it answers. nil means the row is not an open ask.
+func (s *Store) GetOpenQualityAgentAskByMessageSeq(ctx context.Context, sessionID, seq int64) (*QualityAgentAskMessage, error) {
+	if sessionID <= 0 || seq <= 0 {
+		return nil, nil
+	}
+	message, err := scanQualityAgentAsk(s.GetDB().QueryRowContext(ctx, `
+		SELECT `+qualityAgentAskColumns+` FROM quality_agent_ask
+		WHERE conversation_session_id = $1 AND message_seq = $2 AND status = $3
+		ORDER BY id DESC LIMIT 1`,
+		sessionID, seq, int16(QualityAgentAskStatusOpen)))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, errors.Wrap(err, "failed to read the ask by message seq")
+	}
+	return message, nil
+}
+
 // ListQualityAgentAsks lists an agent's asks, newest first.
 func (s *Store) ListQualityAgentAsks(ctx context.Context, agentID int64, statuses []QualityAgentAskStatus, limit int) ([]*QualityAgentAskMessage, error) {
 	return s.ListQualityAgentAsksPage(ctx, agentID, statuses, limit, 0)

@@ -97,6 +97,14 @@ export function qualityAgentUsageRoute(name: string) {
     : { name: "QualityAgentUsage", params };
 }
 
+/** Builds the agent's external-channel route from the agent resource name. */
+export function qualityAgentChannelsRoute(name: string) {
+  const params = qualityAgentRouteParams(name);
+  return params === undefined
+    ? { name: "QualityAgents" }
+    : { name: "QualityAgentChannels", params };
+}
+
 /** Builds the agent's developer debug route from the agent resource name. */
 export function qualityAgentDebugRoute(name: string) {
   const params = qualityAgentRouteParams(name);

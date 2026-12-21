@@ -108,6 +108,17 @@ const routes: RouteRecordRaw[] = [
         },
       },
       {
+        path: "agent-channels",
+        name: "AgentChannelsSettings",
+        component: () =>
+          import("@/pages/settings/AgentChannelsSettingsPage.vue"),
+        meta: {
+          requiresAuth: true,
+          layout: "default",
+          permission: "metaxisdata.settings.get",
+        },
+      },
+      {
         path: "data-quality",
         name: "DataQualitySettings",
         component: () => import("@/pages/settings/DataQualitySettingsPage.vue"),
@@ -316,6 +327,20 @@ const routes: RouteRecordRaw[] = [
         path: "agents/:workspace/:agentId",
         name: "QualityAgent",
         component: () => import("@/pages/data-quality/QualityAgentPage.vue"),
+        meta: {
+          requiresAuth: true,
+          layout: "default",
+          permission: "metaxisdata.dataQuality.agents.get",
+        },
+      },
+      {
+        // The agent's external-channel view: its Feishu app status, the
+        // caller's identity link and the Owner transfer entry. The owner and
+        // administrators may read it.
+        path: "agents/:workspace/:agentId/channels",
+        name: "QualityAgentChannels",
+        component: () =>
+          import("@/pages/data-quality/QualityAgentChannelsPage.vue"),
         meta: {
           requiresAuth: true,
           layout: "default",

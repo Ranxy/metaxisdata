@@ -286,6 +286,13 @@ type Settings struct {
 	// runner. Off by default: turning it off stops agent wakes, reports and
 	// failure events. Per-agent budgets and scope live on the agent.
 	AgentRunnerEnabled bool
+	// QualityAgentIMEnabled is the workspace switch for external agent channels:
+	// the long connections, the inbound event inbox and the outbound queue. Off
+	// by default; stored messages and bindings are retained when it is off.
+	QualityAgentIMEnabled bool
+	// FeishuGuestReadOnly is the global half of the guest read-only switch. A
+	// group binding must also allow guests. Off by default.
+	FeishuGuestReadOnly bool
 	// AgentSandboxEnabled is the workspace switch for the quality agents'
 	// sandbox workspace. Off by default: agent tool sets stay minimal unless an
 	// administrator turns it on.
@@ -358,6 +365,8 @@ func SettingsFromProfile(profile *storepb.WorkspaceProfileSetting) Settings {
 	settings.Digest = DigestScheduleFromStore(dataQuality.GetWeeklyDigest())
 	settings.TimeZone = timeZoneFromStore(dataQuality.GetTimeZone())
 	settings.AgentRunnerEnabled = dataQuality.GetAgentRunnerEnabled()
+	settings.QualityAgentIMEnabled = dataQuality.GetQualityAgentImEnabled()
+	settings.FeishuGuestReadOnly = dataQuality.GetFeishuGuestReadOnly()
 	settings.AgentSandboxEnabled = dataQuality.GetAgentSandboxEnabled()
 	settings.FileLimits = agentFileLimitsFromStore(dataQuality)
 	settings.ReportPublicLinksEnabled = dataQuality.GetReportPublicLinksEnabled()

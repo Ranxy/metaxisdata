@@ -94,6 +94,7 @@ import {
   Globe,
   KeyRound,
   Link2,
+  MessageCircle,
   Network,
   Shield,
   ShieldCheck,
@@ -201,6 +202,13 @@ const ALL_ITEMS = computed<SettingsNavItem[]>(() => [
     label: t("menu.qualityAgents"),
     path: "/settings/quality-agents",
     icon: Bot,
+    permission: "metaxisdata.settings.get",
+  },
+  {
+    key: "agentChannels",
+    label: t("menu.agentChannels"),
+    path: "/settings/agent-channels",
+    icon: MessageCircle,
     permission: "metaxisdata.settings.get",
   },
   {

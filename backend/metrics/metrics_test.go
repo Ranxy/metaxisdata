@@ -146,6 +146,9 @@ func TestRegisteredInstruments(t *testing.T) {
 		// The agent's owner-visible publication channel: what it said and what the policy refused.
 		"metaxisdata_agent_owner_messages_total":      {"intent"},
 		"metaxisdata_agent_owner_write_refused_total": {"reason"},
+		// Agent channels: inbound processing results and outbound deliveries.
+		"metaxisdata_agent_channel_events_total":   {"result"},
+		"metaxisdata_agent_channel_outbound_total": {"kind", "outcome"},
 		// Outbound notifications.
 		"metaxisdata_notification_deliveries_attempted_total": {"outcome"},
 		"metaxisdata_notification_delivery_duration_seconds":  nil,
@@ -268,6 +271,8 @@ func TestNilMetricsIsNoop(t *testing.T) {
 	m.CountInstanceConnectionTryAcquireRejected()
 	m.ObserveAgentOwnerMessage("message")
 	m.ObserveAgentOwnerMessageRefused("quiet-window")
+	m.CountAgentChannelEvent(AgentChannelEventReceived)
+	m.CountAgentChannelOutbound(AgentChannelKindText, AgentChannelOutboundSent)
 }
 
 // TestLabelMappings pins the enum-to-label mapping. The values are part of the
@@ -404,6 +409,10 @@ func TestRecordersEmitExpectedLabels(t *testing.T) {
 	m.ObserveAgentOwnerMessage("not-an-intent")
 	m.ObserveAgentOwnerMessageRefused("quiet-window")
 	m.ObserveAgentOwnerMessageRefused("not-a-reason")
+	m.CountAgentChannelEvent(AgentChannelEventReceived)
+	m.CountAgentChannelEvent("not-a-result")
+	m.CountAgentChannelOutbound(AgentChannelKindText, AgentChannelOutboundSent)
+	m.CountAgentChannelOutbound("not-a-kind", "not-an-outcome")
 	m.RunnerPanicked("schemasync")
 	// net/http accepts arbitrary method tokens; the recorder must not turn one
 	// into a series.
@@ -462,6 +471,18 @@ func TestRecordersEmitExpectedLabels(t *testing.T) {
 	}))
 	require.Equal(t, 1.0, sampleValue(t, families, "metaxisdata_agent_owner_write_refused_total", map[string]string{
 		"reason": "other",
+	}))
+	require.Equal(t, 1.0, sampleValue(t, families, "metaxisdata_agent_channel_events_total", map[string]string{
+		"result": AgentChannelEventReceived,
+	}))
+	require.Equal(t, 1.0, sampleValue(t, families, "metaxisdata_agent_channel_events_total", map[string]string{
+		"result": "other",
+	}))
+	require.Equal(t, 1.0, sampleValue(t, families, "metaxisdata_agent_channel_outbound_total", map[string]string{
+		"kind": AgentChannelKindText, "outcome": AgentChannelOutboundSent,
+	}))
+	require.Equal(t, 1.0, sampleValue(t, families, "metaxisdata_agent_channel_outbound_total", map[string]string{
+		"kind": "other", "outcome": "other",
 	}))
 	require.Equal(t, 1.0, sampleValue(t, families, "metaxisdata_llm_calls_total", map[string]string{
 		"feature": "explain_sql", "provider": "openai", "outcome": LLMOutcomeSuccess,

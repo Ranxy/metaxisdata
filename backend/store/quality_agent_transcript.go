@@ -38,6 +38,11 @@ type QualityAgentTranscriptMessage struct {
 	Intent          storepb.QualityAgentMessageIntent
 	Audience        storepb.QualityAgentMessageAudience
 	ReplyTo         string
+	// RoomMessageID links an Owner-lane row to the room message it consumes or
+	// produces. It is nil for rows without a room representation.
+	RoomMessageID *int64
+	// SenderExternalID is the platform identity of an external sender.
+	SenderExternalID string
 	// Attachments are the files this row delivers, in render order. Only an
 	// ASSISTANT/OWNER row may carry them; the append validates it.
 	Attachments []*QualityAgentFile
@@ -50,7 +55,7 @@ type QualityAgentTranscriptMessage struct {
 const qualityAgentTranscriptColumns = `id, session_id, workspace_id, seq, wake, turn, role,
 	origin, content, reasoning, tool_calls, tool_call_id, tool_name, reference, tokens, error,
 	truncated, idempotency_key, sender_session_id, sender_name, intent, audience, reply_to,
-	created_at`
+	room_message_id, sender_external_id, created_at`
 
 // GetQualityAgentTranscriptMessageByKey returns the row a retried write already
 // appended. The API uses it to make an answer or dismissal idempotent before the
@@ -67,6 +72,42 @@ func (s *Store) GetQualityAgentTranscriptMessageByKey(ctx context.Context, sessi
 			return nil, nil
 		}
 		return nil, errors.Wrap(err, "failed to read the idempotent session message")
+	}
+	return message, nil
+}
+
+// GetQualityAgentTranscriptMessageByID reads one transcript row by row id; nil
+// means none.
+func (s *Store) GetQualityAgentTranscriptMessageByID(ctx context.Context, id int64) (*QualityAgentTranscriptMessage, error) {
+	if id <= 0 {
+		return nil, nil
+	}
+	message, err := scanQualityAgentTranscript(s.GetDB().QueryRowContext(ctx,
+		`SELECT `+qualityAgentTranscriptColumns+` FROM quality_agent_message WHERE id = $1`, id))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, errors.Wrap(err, "failed to read the session message by id")
+	}
+	return message, nil
+}
+
+// GetQualityAgentTranscriptMessageByRoomMessageID resolves the transcript row
+// that consumed or produced one room message; nil means the room row has no
+// transcript link yet.
+func (s *Store) GetQualityAgentTranscriptMessageByRoomMessageID(ctx context.Context, roomMessageID int64) (*QualityAgentTranscriptMessage, error) {
+	if roomMessageID <= 0 {
+		return nil, nil
+	}
+	message, err := scanQualityAgentTranscript(s.GetDB().QueryRowContext(ctx,
+		`SELECT `+qualityAgentTranscriptColumns+` FROM quality_agent_message
+		 WHERE room_message_id = $1 ORDER BY id LIMIT 1`, roomMessageID))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, errors.Wrap(err, "failed to read the transcript row by room message")
 	}
 	return message, nil
 }
@@ -97,7 +138,7 @@ func (s *Store) AppendQualityAgentTranscriptMessage(ctx context.Context, input *
 // appendQualityAgentTranscriptTx appends one row inside an existing transaction. The
 // caller owns commit/rollback; the session row lock serializes seq allocation with
 // every other writer of the same session.
-func (*Store) appendQualityAgentTranscriptTx(ctx context.Context, tx *sql.Tx, input *QualityAgentTranscriptMessage) (*QualityAgentTranscriptMessage, error) {
+func (s *Store) appendQualityAgentTranscriptTx(ctx context.Context, tx *sql.Tx, input *QualityAgentTranscriptMessage) (*QualityAgentTranscriptMessage, error) {
 	if input == nil || input.SessionID == 0 {
 		return nil, common.Errorf(common.Invalid, "a session id is required")
 	}
@@ -110,7 +151,8 @@ func (*Store) appendQualityAgentTranscriptTx(ctx context.Context, tx *sql.Tx, in
 	if input.Audience == storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_UNSPECIFIED {
 		switch {
 		case input.Role == storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER &&
-			input.Origin == storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK:
+			(input.Origin == storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK ||
+				input.Origin == storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL):
 			input.Audience = storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER
 		case input.Role == storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT &&
 			input.Origin == storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_RUNNER:
@@ -125,9 +167,15 @@ func (*Store) appendQualityAgentTranscriptTx(ctx context.Context, tx *sql.Tx, in
 	if err != nil {
 		return nil, err
 	}
-	var sessionID int64
-	if err := tx.QueryRowContext(ctx, `SELECT id FROM quality_agent_session WHERE id = $1 FOR UPDATE`,
-		input.SessionID).Scan(&sessionID); err != nil {
+	var (
+		sessionID      int64
+		agentID        int64
+		sessionRole    int16
+		conversationID sql.NullInt64
+	)
+	if err := tx.QueryRowContext(ctx, `
+		SELECT id, agent_id, role, conversation_id FROM quality_agent_session WHERE id = $1 FOR UPDATE`,
+		input.SessionID).Scan(&sessionID, &agentID, &sessionRole, &conversationID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, common.Errorf(common.NotFound, "the session no longer exists")
 		}
@@ -155,16 +203,18 @@ func (*Store) appendQualityAgentTranscriptTx(ctx context.Context, tx *sql.Tx, in
 		INSERT INTO quality_agent_message
 			(session_id, workspace_id, seq, wake, turn, role, origin, content, reasoning,
 			 tool_calls, tool_call_id, tool_name, reference, tokens, error, truncated, idempotency_key,
-			 sender_session_id, sender_name, intent, audience, reply_to)
+			 sender_session_id, sender_name, intent, audience, reply_to,
+			 room_message_id, sender_external_id)
 		VALUES ($1, $2,
 			(SELECT COALESCE(MAX(seq), 0) + 1 FROM quality_agent_message WHERE session_id = $1),
-			$3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+			$3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
 		RETURNING `+qualityAgentTranscriptColumns,
 		input.SessionID, input.WorkspaceID, input.Wake, input.Turn, int16(input.Role),
 		int16(input.Origin), input.Content, input.Reasoning, toolCalls, input.ToolCallID,
 		input.ToolName, input.Reference, input.Tokens, input.Error, input.Truncated,
 		input.IdempotencyKey, input.SenderSessionID, input.SenderName,
-		int16(input.Intent), int16(input.Audience), input.ReplyTo))
+		int16(input.Intent), int16(input.Audience), input.ReplyTo,
+		input.RoomMessageID, input.SenderExternalID))
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to append the session message")
 	}
@@ -185,6 +235,9 @@ func (*Store) appendQualityAgentTranscriptTx(ctx context.Context, tx *sql.Tx, in
 			return nil, err
 		}
 		message.Reports = reports
+	}
+	if err := s.afterQualityAgentTranscriptAppendTx(ctx, tx, agentID, sessionRole, conversationID, message); err != nil {
+		return nil, err
 	}
 	return message, nil
 }
@@ -260,13 +313,14 @@ const QualityAgentDeferredOwnerUpdateKeyPrefix = "deferred-owner-update:"
 // notice is pending input for the wake that opens the window, not new work.
 const maxQualityAgentInputSeqAfterQuery = `
 		SELECT COALESCE(MAX(seq), 0) FROM quality_agent_message
-		WHERE session_id = $1 AND seq > $2 AND role = $3 AND origin IN ($4, $5, $6, $7)
-			AND idempotency_key NOT LIKE $8`
+		WHERE session_id = $1 AND seq > $2 AND role = $3 AND origin IN ($4, $5, $6, $7, $8)
+			AND idempotency_key NOT LIKE $9`
 
-// MaxQualityAgentInputSeqAfter is the highest seq of an external input (event or
-// person's question) after the given watermark. The runner compares it with the wake's
-// consumed watermark to decide whether another wake is immediately due; transcript rows
-// the engine writes (assistant, tool, engine) must never count, and neither must the
+// MaxQualityAgentInputSeqAfter is the highest seq of an external input (event, a
+// person's question, or a message from the owner's external channel) after the
+// given watermark. The runner compares it with the wake's consumed watermark to
+// decide whether another wake is immediately due; transcript rows the engine
+// writes (assistant, tool, engine) must never count, and neither must the
 // runtime's own deferred-publication notice.
 func (s *Store) MaxQualityAgentInputSeqAfter(ctx context.Context, sessionID int64, afterSeq int64) (int64, error) {
 	var seq int64
@@ -277,6 +331,7 @@ func (s *Store) MaxQualityAgentInputSeqAfter(ctx context.Context, sessionID int6
 		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK),
 		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_AGENT),
 		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE),
+		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL),
 		QualityAgentDeferredOwnerUpdateKeyPrefix+"%").Scan(&seq); err != nil {
 		return 0, errors.Wrap(err, "failed to read the pending session inputs")
 	}
@@ -300,8 +355,9 @@ type FindQualityAgentTranscriptMessage struct {
 	// a person's question). It is how the wake watermark and the pending list are read.
 	InputsOnly bool
 	// FrontOfficeOnly keeps the owner conversation product rows: an owner question
-	// (user + ASK) or an assistant answer. It is applied in SQL so pagination and the
-	// after_seq watermark count only visible rows.
+	// (user + ASK from the product or CHANNEL from an external channel) or an
+	// assistant answer. It is applied in SQL so pagination and the after_seq
+	// watermark count only visible rows.
 	FrontOfficeOnly bool
 	Limit           int
 	Offset          int
@@ -347,11 +403,12 @@ func (s *Store) ListQualityAgentTranscriptMessages(ctx context.Context, find *Fi
 	if find.FrontOfficeOnly {
 		args = append(args, int16(storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER))
 		args = append(args, int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK))
+		args = append(args, int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL))
 		args = append(args, int16(storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT))
 		args = append(args, int16(storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER))
-		where += ` AND ((role = $` + strconv.Itoa(len(args)-3) + ` AND origin = $` +
-			strconv.Itoa(len(args)-2) + `) OR (role = $` + strconv.Itoa(len(args)-1) +
-			` AND audience = $` + strconv.Itoa(len(args)) + `))`
+		where += ` AND ((role = $` + strconv.Itoa(len(args)-4) + ` AND origin IN ($` +
+			strconv.Itoa(len(args)-3) + `, $` + strconv.Itoa(len(args)-2) + `)) OR (role = $` +
+			strconv.Itoa(len(args)-1) + ` AND audience = $` + strconv.Itoa(len(args)) + `))`
 	}
 	limit := find.Limit
 	if limit <= 0 {
@@ -399,13 +456,15 @@ func scanQualityAgentTranscript(scanner rowScanner) (*QualityAgentTranscriptMess
 		senderID  sql.NullInt64
 		intent    int16
 		audience  int16
+		roomID    sql.NullInt64
 	)
 	if err := scanner.Scan(
 		&message.ID, &message.SessionID, &message.WorkspaceID, &message.Seq, &message.Wake,
 		&message.Turn, &role, &origin, &message.Content, &message.Reasoning, &toolCalls,
 		&message.ToolCallID, &message.ToolName, &message.Reference, &message.Tokens,
 		&message.Error, &message.Truncated, &message.IdempotencyKey, &senderID,
-		&message.SenderName, &intent, &audience, &message.ReplyTo, &message.CreatedAt,
+		&message.SenderName, &intent, &audience, &message.ReplyTo,
+		&roomID, &message.SenderExternalID, &message.CreatedAt,
 	); err != nil {
 		return nil, err
 	}
@@ -416,6 +475,10 @@ func scanQualityAgentTranscript(scanner rowScanner) (*QualityAgentTranscriptMess
 	if senderID.Valid {
 		value := senderID.Int64
 		message.SenderSessionID = &value
+	}
+	if roomID.Valid {
+		value := roomID.Int64
+		message.RoomMessageID = &value
 	}
 	toolCallList := &storepb.QualityToolCallList{}
 	if len(toolCalls) > 0 && string(toolCalls) != "{}" {

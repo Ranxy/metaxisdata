@@ -44,6 +44,8 @@ const (
 	// A report was shared with the recipient, or somebody commented on, replied
 	// to or resolved a comment on a report the recipient can read.
 	NotificationType_NOTIFICATION_TYPE_REPORT NotificationType = 6
+	// A quality agent was transferred to the recipient as its new owner.
+	NotificationType_NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP NotificationType = 7
 )
 
 // Enum value maps for NotificationType.
@@ -56,15 +58,17 @@ var (
 		4: "NOTIFICATION_TYPE_DATA_QUALITY_DIGEST",
 		5: "NOTIFICATION_TYPE_DATA_QUALITY_AGENT",
 		6: "NOTIFICATION_TYPE_REPORT",
+		7: "NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP",
 	}
 	NotificationType_value = map[string]int32{
-		"NOTIFICATION_TYPE_UNSPECIFIED":         0,
-		"NOTIFICATION_TYPE_SCHEMA_SYNC":         1,
-		"NOTIFICATION_TYPE_OPENLINEAGE":         2,
-		"NOTIFICATION_TYPE_DATA_QUALITY":        3,
-		"NOTIFICATION_TYPE_DATA_QUALITY_DIGEST": 4,
-		"NOTIFICATION_TYPE_DATA_QUALITY_AGENT":  5,
-		"NOTIFICATION_TYPE_REPORT":              6,
+		"NOTIFICATION_TYPE_UNSPECIFIED":             0,
+		"NOTIFICATION_TYPE_SCHEMA_SYNC":             1,
+		"NOTIFICATION_TYPE_OPENLINEAGE":             2,
+		"NOTIFICATION_TYPE_DATA_QUALITY":            3,
+		"NOTIFICATION_TYPE_DATA_QUALITY_DIGEST":     4,
+		"NOTIFICATION_TYPE_DATA_QUALITY_AGENT":      5,
+		"NOTIFICATION_TYPE_REPORT":                  6,
+		"NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP": 7,
 	}
 )
 
@@ -620,6 +624,7 @@ type Notification struct {
 	//	*Notification_DataQuality
 	//	*Notification_QualityAgentAsk
 	//	*Notification_Report
+	//	*Notification_QualityAgentOwnership
 	Detail        isNotification_Detail `protobuf_oneof:"detail"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -763,6 +768,15 @@ func (x *Notification) GetReport() *ReportDetail {
 	return nil
 }
 
+func (x *Notification) GetQualityAgentOwnership() *QualityAgentOwnershipDetail {
+	if x != nil {
+		if x, ok := x.Detail.(*Notification_QualityAgentOwnership); ok {
+			return x.QualityAgentOwnership
+		}
+	}
+	return nil
+}
+
 type isNotification_Detail interface {
 	isNotification_Detail()
 }
@@ -787,6 +801,10 @@ type Notification_Report struct {
 	Report *ReportDetail `protobuf:"bytes,14,opt,name=report,proto3,oneof"`
 }
 
+type Notification_QualityAgentOwnership struct {
+	QualityAgentOwnership *QualityAgentOwnershipDetail `protobuf:"bytes,15,opt,name=quality_agent_ownership,json=qualityAgentOwnership,proto3,oneof"`
+}
+
 func (*Notification_SchemaSync) isNotification_Detail() {}
 
 func (*Notification_Openlineage) isNotification_Detail() {}
@@ -796,6 +814,8 @@ func (*Notification_DataQuality) isNotification_Detail() {}
 func (*Notification_QualityAgentAsk) isNotification_Detail() {}
 
 func (*Notification_Report) isNotification_Detail() {}
+
+func (*Notification_QualityAgentOwnership) isNotification_Detail() {}
 
 // SchemaSyncDetail reports one sync operation: the instance metadata step plus
 // every database that was queued by it.
@@ -2433,6 +2453,79 @@ func (x *QualityAgentAskDetail) GetOptions() []string {
 	return nil
 }
 
+// QualityAgentOwnershipDetail tells a member that an agent was handed to them.
+type QualityAgentOwnershipDetail struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Format: workspaces/{workspace}/qualityAgents/{quality_agent}
+	Agent string `protobuf:"bytes,1,opt,name=agent,proto3" json:"agent,omitempty"`
+	// The agent's display name at transfer time.
+	AgentName string `protobuf:"bytes,2,opt,name=agent_name,json=agentName,proto3" json:"agent_name,omitempty"`
+	// The previous owner's display name; empty when there was none.
+	PreviousOwnerName string `protobuf:"bytes,3,opt,name=previous_owner_name,json=previousOwnerName,proto3" json:"previous_owner_name,omitempty"`
+	// The new owner's display name.
+	NewOwnerName  string `protobuf:"bytes,4,opt,name=new_owner_name,json=newOwnerName,proto3" json:"new_owner_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QualityAgentOwnershipDetail) Reset() {
+	*x = QualityAgentOwnershipDetail{}
+	mi := &file_store_notification_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QualityAgentOwnershipDetail) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QualityAgentOwnershipDetail) ProtoMessage() {}
+
+func (x *QualityAgentOwnershipDetail) ProtoReflect() protoreflect.Message {
+	mi := &file_store_notification_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QualityAgentOwnershipDetail.ProtoReflect.Descriptor instead.
+func (*QualityAgentOwnershipDetail) Descriptor() ([]byte, []int) {
+	return file_store_notification_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *QualityAgentOwnershipDetail) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
+}
+
+func (x *QualityAgentOwnershipDetail) GetAgentName() string {
+	if x != nil {
+		return x.AgentName
+	}
+	return ""
+}
+
+func (x *QualityAgentOwnershipDetail) GetPreviousOwnerName() string {
+	if x != nil {
+		return x.PreviousOwnerName
+	}
+	return ""
+}
+
+func (x *QualityAgentOwnershipDetail) GetNewOwnerName() string {
+	if x != nil {
+		return x.NewOwnerName
+	}
+	return ""
+}
+
 // NotificationRoute is one owner/team routing rule, as notification_route.payload.
 // It selects extra channels for the events whose in-app audience matches the
 // rule, so a team can watch its own rules without receiving the whole workspace.
@@ -2450,7 +2543,7 @@ type NotificationRoute struct {
 
 func (x *NotificationRoute) Reset() {
 	*x = NotificationRoute{}
-	mi := &file_store_notification_proto_msgTypes[18]
+	mi := &file_store_notification_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2462,7 +2555,7 @@ func (x *NotificationRoute) String() string {
 func (*NotificationRoute) ProtoMessage() {}
 
 func (x *NotificationRoute) ProtoReflect() protoreflect.Message {
-	mi := &file_store_notification_proto_msgTypes[18]
+	mi := &file_store_notification_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2475,7 +2568,7 @@ func (x *NotificationRoute) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotificationRoute.ProtoReflect.Descriptor instead.
 func (*NotificationRoute) Descriptor() ([]byte, []int) {
-	return file_store_notification_proto_rawDescGZIP(), []int{18}
+	return file_store_notification_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *NotificationRoute) GetDisplayName() string {
@@ -2527,7 +2620,7 @@ type NotificationRouteMatch struct {
 
 func (x *NotificationRouteMatch) Reset() {
 	*x = NotificationRouteMatch{}
-	mi := &file_store_notification_proto_msgTypes[19]
+	mi := &file_store_notification_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2539,7 +2632,7 @@ func (x *NotificationRouteMatch) String() string {
 func (*NotificationRouteMatch) ProtoMessage() {}
 
 func (x *NotificationRouteMatch) ProtoReflect() protoreflect.Message {
-	mi := &file_store_notification_proto_msgTypes[19]
+	mi := &file_store_notification_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2552,7 +2645,7 @@ func (x *NotificationRouteMatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotificationRouteMatch.ProtoReflect.Descriptor instead.
 func (*NotificationRouteMatch) Descriptor() ([]byte, []int) {
-	return file_store_notification_proto_rawDescGZIP(), []int{19}
+	return file_store_notification_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *NotificationRouteMatch) GetEventTypes() []NotificationType {
@@ -2606,7 +2699,7 @@ type ReportDetail struct {
 
 func (x *ReportDetail) Reset() {
 	*x = ReportDetail{}
-	mi := &file_store_notification_proto_msgTypes[20]
+	mi := &file_store_notification_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2618,7 +2711,7 @@ func (x *ReportDetail) String() string {
 func (*ReportDetail) ProtoMessage() {}
 
 func (x *ReportDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_store_notification_proto_msgTypes[20]
+	mi := &file_store_notification_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2631,7 +2724,7 @@ func (x *ReportDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportDetail.ProtoReflect.Descriptor instead.
 func (*ReportDetail) Descriptor() ([]byte, []int) {
-	return file_store_notification_proto_rawDescGZIP(), []int{20}
+	return file_store_notification_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ReportDetail) GetKind() ReportNotificationKind {
@@ -2687,7 +2780,7 @@ var File_store_notification_proto protoreflect.FileDescriptor
 
 const file_store_notification_proto_rawDesc = "" +
 	"\n" +
-	"\x18store/notification.proto\x12\x11metaxisdata.store\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x18store/data_quality.proto\"\xe6\x05\n" +
+	"\x18store/notification.proto\x12\x11metaxisdata.store\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x18store/data_quality.proto\"\xd0\x06\n" +
 	"\fNotification\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12;\n" +
 	"\vcreate_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
@@ -2705,7 +2798,8 @@ const file_store_notification_proto_rawDesc = "" +
 	" \x01(\v2$.metaxisdata.store.OpenLineageDetailH\x00R\vopenlineage\x12I\n" +
 	"\fdata_quality\x18\v \x01(\v2$.metaxisdata.store.DataQualityDetailH\x00R\vdataQuality\x12V\n" +
 	"\x11quality_agent_ask\x18\r \x01(\v2(.metaxisdata.store.QualityAgentAskDetailH\x00R\x0fqualityAgentAsk\x129\n" +
-	"\x06report\x18\x0e \x01(\v2\x1f.metaxisdata.store.ReportDetailH\x00R\x06reportB\b\n" +
+	"\x06report\x18\x0e \x01(\v2\x1f.metaxisdata.store.ReportDetailH\x00R\x06report\x12h\n" +
+	"\x17quality_agent_ownership\x18\x0f \x01(\v2..metaxisdata.store.QualityAgentOwnershipDetailH\x00R\x15qualityAgentOwnershipB\b\n" +
 	"\x06detail\"\xf2\x02\n" +
 	"\x10SchemaSyncDetail\x12\x1a\n" +
 	"\binstance\x18\x01 \x01(\tR\binstance\x12%\n" +
@@ -2842,7 +2936,13 @@ const file_store_notification_proto_rawDesc = "" +
 	"\bquestion\x18\x05 \x01(\tR\bquestion\x12#\n" +
 	"\rrequest_count\x18\x06 \x01(\x05R\frequestCount\x12\x18\n" +
 	"\atargets\x18\a \x03(\tR\atargets\x12\x18\n" +
-	"\aoptions\x18\b \x03(\tR\aoptions\"\xad\x01\n" +
+	"\aoptions\x18\b \x03(\tR\aoptions\"\xa8\x01\n" +
+	"\x1bQualityAgentOwnershipDetail\x12\x14\n" +
+	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x1d\n" +
+	"\n" +
+	"agent_name\x18\x02 \x01(\tR\tagentName\x12.\n" +
+	"\x13previous_owner_name\x18\x03 \x01(\tR\x11previousOwnerName\x12$\n" +
+	"\x0enew_owner_name\x18\x04 \x01(\tR\fnewOwnerName\"\xad\x01\n" +
 	"\x11NotificationRoute\x12!\n" +
 	"\fdisplay_name\x18\x01 \x01(\tR\vdisplayName\x12\x18\n" +
 	"\aenabled\x18\x02 \x01(\bR\aenabled\x12?\n" +
@@ -2862,7 +2962,7 @@ const file_store_notification_proto_rawDesc = "" +
 	"\acomment\x18\x05 \x01(\tR\acomment\x12\x1f\n" +
 	"\vquoted_text\x18\x06 \x01(\tR\n" +
 	"quotedText\x12\x1a\n" +
-	"\bresolved\x18\a \x01(\bR\bresolved*\x92\x02\n" +
+	"\bresolved\x18\a \x01(\bR\bresolved*\xc1\x02\n" +
 	"\x10NotificationType\x12!\n" +
 	"\x1dNOTIFICATION_TYPE_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dNOTIFICATION_TYPE_SCHEMA_SYNC\x10\x01\x12!\n" +
@@ -2870,7 +2970,8 @@ const file_store_notification_proto_rawDesc = "" +
 	"\x1eNOTIFICATION_TYPE_DATA_QUALITY\x10\x03\x12)\n" +
 	"%NOTIFICATION_TYPE_DATA_QUALITY_DIGEST\x10\x04\x12(\n" +
 	"$NOTIFICATION_TYPE_DATA_QUALITY_AGENT\x10\x05\x12\x1c\n" +
-	"\x18NOTIFICATION_TYPE_REPORT\x10\x06*\xa1\x01\n" +
+	"\x18NOTIFICATION_TYPE_REPORT\x10\x06\x12-\n" +
+	")NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP\x10\a*\xa1\x01\n" +
 	"\x14NotificationSeverity\x12%\n" +
 	"!NOTIFICATION_SEVERITY_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aNOTIFICATION_SEVERITY_INFO\x10\x01\x12!\n" +
@@ -2933,89 +3034,91 @@ func file_store_notification_proto_rawDescGZIP() []byte {
 }
 
 var file_store_notification_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
-var file_store_notification_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_store_notification_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_store_notification_proto_goTypes = []any{
-	(NotificationType)(0),             // 0: metaxisdata.store.NotificationType
-	(NotificationSeverity)(0),         // 1: metaxisdata.store.NotificationSeverity
-	(SyncTrigger)(0),                  // 2: metaxisdata.store.SyncTrigger
-	(SyncDatabaseState)(0),            // 3: metaxisdata.store.SyncDatabaseState
-	(OpenLineageFailureKind)(0),       // 4: metaxisdata.store.OpenLineageFailureKind
-	(DataQualityNotificationKind)(0),  // 5: metaxisdata.store.DataQualityNotificationKind
-	(NotificationChannelKind)(0),      // 6: metaxisdata.store.NotificationChannelKind
-	(NotificationDeliveryState)(0),    // 7: metaxisdata.store.NotificationDeliveryState
-	(ReportNotificationKind)(0),       // 8: metaxisdata.store.ReportNotificationKind
-	(*Notification)(nil),              // 9: metaxisdata.store.Notification
-	(*SchemaSyncDetail)(nil),          // 10: metaxisdata.store.SchemaSyncDetail
-	(*SyncDatabaseResult)(nil),        // 11: metaxisdata.store.SyncDatabaseResult
-	(*OpenLineageDetail)(nil),         // 12: metaxisdata.store.OpenLineageDetail
-	(*DataQualityDetail)(nil),         // 13: metaxisdata.store.DataQualityDetail
-	(*DataQualityDigestDetail)(nil),   // 14: metaxisdata.store.DataQualityDigestDetail
-	(*DataQualityDigestOwner)(nil),    // 15: metaxisdata.store.DataQualityDigestOwner
-	(*DataQualityDigestTarget)(nil),   // 16: metaxisdata.store.DataQualityDigestTarget
-	(*NotificationChannel)(nil),       // 17: metaxisdata.store.NotificationChannel
-	(*NotificationChannelConfig)(nil), // 18: metaxisdata.store.NotificationChannelConfig
-	(*WebhookChannelConfig)(nil),      // 19: metaxisdata.store.WebhookChannelConfig
-	(*DingTalkChannelConfig)(nil),     // 20: metaxisdata.store.DingTalkChannelConfig
-	(*WeComChannelConfig)(nil),        // 21: metaxisdata.store.WeComChannelConfig
-	(*FeishuChannelConfig)(nil),       // 22: metaxisdata.store.FeishuChannelConfig
-	(*EmailChannelConfig)(nil),        // 23: metaxisdata.store.EmailChannelConfig
-	(*NotificationChannelSecret)(nil), // 24: metaxisdata.store.NotificationChannelSecret
-	(*NotificationDeliveryEvent)(nil), // 25: metaxisdata.store.NotificationDeliveryEvent
-	(*QualityAgentAskDetail)(nil),     // 26: metaxisdata.store.QualityAgentAskDetail
-	(*NotificationRoute)(nil),         // 27: metaxisdata.store.NotificationRoute
-	(*NotificationRouteMatch)(nil),    // 28: metaxisdata.store.NotificationRouteMatch
-	(*ReportDetail)(nil),              // 29: metaxisdata.store.ReportDetail
-	(*timestamppb.Timestamp)(nil),     // 30: google.protobuf.Timestamp
-	(QualityStatus)(0),                // 31: metaxisdata.store.QualityStatus
-	(QualitySeverity)(0),              // 32: metaxisdata.store.QualitySeverity
+	(NotificationType)(0),               // 0: metaxisdata.store.NotificationType
+	(NotificationSeverity)(0),           // 1: metaxisdata.store.NotificationSeverity
+	(SyncTrigger)(0),                    // 2: metaxisdata.store.SyncTrigger
+	(SyncDatabaseState)(0),              // 3: metaxisdata.store.SyncDatabaseState
+	(OpenLineageFailureKind)(0),         // 4: metaxisdata.store.OpenLineageFailureKind
+	(DataQualityNotificationKind)(0),    // 5: metaxisdata.store.DataQualityNotificationKind
+	(NotificationChannelKind)(0),        // 6: metaxisdata.store.NotificationChannelKind
+	(NotificationDeliveryState)(0),      // 7: metaxisdata.store.NotificationDeliveryState
+	(ReportNotificationKind)(0),         // 8: metaxisdata.store.ReportNotificationKind
+	(*Notification)(nil),                // 9: metaxisdata.store.Notification
+	(*SchemaSyncDetail)(nil),            // 10: metaxisdata.store.SchemaSyncDetail
+	(*SyncDatabaseResult)(nil),          // 11: metaxisdata.store.SyncDatabaseResult
+	(*OpenLineageDetail)(nil),           // 12: metaxisdata.store.OpenLineageDetail
+	(*DataQualityDetail)(nil),           // 13: metaxisdata.store.DataQualityDetail
+	(*DataQualityDigestDetail)(nil),     // 14: metaxisdata.store.DataQualityDigestDetail
+	(*DataQualityDigestOwner)(nil),      // 15: metaxisdata.store.DataQualityDigestOwner
+	(*DataQualityDigestTarget)(nil),     // 16: metaxisdata.store.DataQualityDigestTarget
+	(*NotificationChannel)(nil),         // 17: metaxisdata.store.NotificationChannel
+	(*NotificationChannelConfig)(nil),   // 18: metaxisdata.store.NotificationChannelConfig
+	(*WebhookChannelConfig)(nil),        // 19: metaxisdata.store.WebhookChannelConfig
+	(*DingTalkChannelConfig)(nil),       // 20: metaxisdata.store.DingTalkChannelConfig
+	(*WeComChannelConfig)(nil),          // 21: metaxisdata.store.WeComChannelConfig
+	(*FeishuChannelConfig)(nil),         // 22: metaxisdata.store.FeishuChannelConfig
+	(*EmailChannelConfig)(nil),          // 23: metaxisdata.store.EmailChannelConfig
+	(*NotificationChannelSecret)(nil),   // 24: metaxisdata.store.NotificationChannelSecret
+	(*NotificationDeliveryEvent)(nil),   // 25: metaxisdata.store.NotificationDeliveryEvent
+	(*QualityAgentAskDetail)(nil),       // 26: metaxisdata.store.QualityAgentAskDetail
+	(*QualityAgentOwnershipDetail)(nil), // 27: metaxisdata.store.QualityAgentOwnershipDetail
+	(*NotificationRoute)(nil),           // 28: metaxisdata.store.NotificationRoute
+	(*NotificationRouteMatch)(nil),      // 29: metaxisdata.store.NotificationRouteMatch
+	(*ReportDetail)(nil),                // 30: metaxisdata.store.ReportDetail
+	(*timestamppb.Timestamp)(nil),       // 31: google.protobuf.Timestamp
+	(QualityStatus)(0),                  // 32: metaxisdata.store.QualityStatus
+	(QualitySeverity)(0),                // 33: metaxisdata.store.QualitySeverity
 }
 var file_store_notification_proto_depIdxs = []int32{
-	30, // 0: metaxisdata.store.Notification.create_time:type_name -> google.protobuf.Timestamp
+	31, // 0: metaxisdata.store.Notification.create_time:type_name -> google.protobuf.Timestamp
 	0,  // 1: metaxisdata.store.Notification.type:type_name -> metaxisdata.store.NotificationType
 	1,  // 2: metaxisdata.store.Notification.severity:type_name -> metaxisdata.store.NotificationSeverity
-	30, // 3: metaxisdata.store.Notification.read_time:type_name -> google.protobuf.Timestamp
+	31, // 3: metaxisdata.store.Notification.read_time:type_name -> google.protobuf.Timestamp
 	10, // 4: metaxisdata.store.Notification.schema_sync:type_name -> metaxisdata.store.SchemaSyncDetail
 	12, // 5: metaxisdata.store.Notification.openlineage:type_name -> metaxisdata.store.OpenLineageDetail
 	13, // 6: metaxisdata.store.Notification.data_quality:type_name -> metaxisdata.store.DataQualityDetail
 	26, // 7: metaxisdata.store.Notification.quality_agent_ask:type_name -> metaxisdata.store.QualityAgentAskDetail
-	29, // 8: metaxisdata.store.Notification.report:type_name -> metaxisdata.store.ReportDetail
-	2,  // 9: metaxisdata.store.SchemaSyncDetail.trigger:type_name -> metaxisdata.store.SyncTrigger
-	11, // 10: metaxisdata.store.SchemaSyncDetail.databases:type_name -> metaxisdata.store.SyncDatabaseResult
-	3,  // 11: metaxisdata.store.SyncDatabaseResult.state:type_name -> metaxisdata.store.SyncDatabaseState
-	4,  // 12: metaxisdata.store.OpenLineageDetail.kind:type_name -> metaxisdata.store.OpenLineageFailureKind
-	5,  // 13: metaxisdata.store.DataQualityDetail.kind:type_name -> metaxisdata.store.DataQualityNotificationKind
-	31, // 14: metaxisdata.store.DataQualityDetail.from_status:type_name -> metaxisdata.store.QualityStatus
-	31, // 15: metaxisdata.store.DataQualityDetail.to_status:type_name -> metaxisdata.store.QualityStatus
-	32, // 16: metaxisdata.store.DataQualityDetail.severity:type_name -> metaxisdata.store.QualitySeverity
-	30, // 17: metaxisdata.store.DataQualityDigestDetail.period_start:type_name -> google.protobuf.Timestamp
-	30, // 18: metaxisdata.store.DataQualityDigestDetail.period_end:type_name -> google.protobuf.Timestamp
-	15, // 19: metaxisdata.store.DataQualityDigestDetail.owners:type_name -> metaxisdata.store.DataQualityDigestOwner
-	16, // 20: metaxisdata.store.DataQualityDigestDetail.targets:type_name -> metaxisdata.store.DataQualityDigestTarget
-	6,  // 21: metaxisdata.store.NotificationChannel.kind:type_name -> metaxisdata.store.NotificationChannelKind
-	0,  // 22: metaxisdata.store.NotificationChannel.event_types:type_name -> metaxisdata.store.NotificationType
-	1,  // 23: metaxisdata.store.NotificationChannel.min_severity:type_name -> metaxisdata.store.NotificationSeverity
-	18, // 24: metaxisdata.store.NotificationChannel.config:type_name -> metaxisdata.store.NotificationChannelConfig
-	19, // 25: metaxisdata.store.NotificationChannelConfig.webhook:type_name -> metaxisdata.store.WebhookChannelConfig
-	20, // 26: metaxisdata.store.NotificationChannelConfig.dingtalk:type_name -> metaxisdata.store.DingTalkChannelConfig
-	21, // 27: metaxisdata.store.NotificationChannelConfig.wecom:type_name -> metaxisdata.store.WeComChannelConfig
-	22, // 28: metaxisdata.store.NotificationChannelConfig.feishu:type_name -> metaxisdata.store.FeishuChannelConfig
-	23, // 29: metaxisdata.store.NotificationChannelConfig.email:type_name -> metaxisdata.store.EmailChannelConfig
-	0,  // 30: metaxisdata.store.NotificationDeliveryEvent.type:type_name -> metaxisdata.store.NotificationType
-	1,  // 31: metaxisdata.store.NotificationDeliveryEvent.severity:type_name -> metaxisdata.store.NotificationSeverity
-	10, // 32: metaxisdata.store.NotificationDeliveryEvent.schema_sync:type_name -> metaxisdata.store.SchemaSyncDetail
-	12, // 33: metaxisdata.store.NotificationDeliveryEvent.openlineage:type_name -> metaxisdata.store.OpenLineageDetail
-	13, // 34: metaxisdata.store.NotificationDeliveryEvent.data_quality:type_name -> metaxisdata.store.DataQualityDetail
-	14, // 35: metaxisdata.store.NotificationDeliveryEvent.data_quality_digest:type_name -> metaxisdata.store.DataQualityDigestDetail
-	29, // 36: metaxisdata.store.NotificationDeliveryEvent.report:type_name -> metaxisdata.store.ReportDetail
-	28, // 37: metaxisdata.store.NotificationRoute.match:type_name -> metaxisdata.store.NotificationRouteMatch
-	0,  // 38: metaxisdata.store.NotificationRouteMatch.event_types:type_name -> metaxisdata.store.NotificationType
-	1,  // 39: metaxisdata.store.NotificationRouteMatch.min_severity:type_name -> metaxisdata.store.NotificationSeverity
-	8,  // 40: metaxisdata.store.ReportDetail.kind:type_name -> metaxisdata.store.ReportNotificationKind
-	41, // [41:41] is the sub-list for method output_type
-	41, // [41:41] is the sub-list for method input_type
-	41, // [41:41] is the sub-list for extension type_name
-	41, // [41:41] is the sub-list for extension extendee
-	0,  // [0:41] is the sub-list for field type_name
+	30, // 8: metaxisdata.store.Notification.report:type_name -> metaxisdata.store.ReportDetail
+	27, // 9: metaxisdata.store.Notification.quality_agent_ownership:type_name -> metaxisdata.store.QualityAgentOwnershipDetail
+	2,  // 10: metaxisdata.store.SchemaSyncDetail.trigger:type_name -> metaxisdata.store.SyncTrigger
+	11, // 11: metaxisdata.store.SchemaSyncDetail.databases:type_name -> metaxisdata.store.SyncDatabaseResult
+	3,  // 12: metaxisdata.store.SyncDatabaseResult.state:type_name -> metaxisdata.store.SyncDatabaseState
+	4,  // 13: metaxisdata.store.OpenLineageDetail.kind:type_name -> metaxisdata.store.OpenLineageFailureKind
+	5,  // 14: metaxisdata.store.DataQualityDetail.kind:type_name -> metaxisdata.store.DataQualityNotificationKind
+	32, // 15: metaxisdata.store.DataQualityDetail.from_status:type_name -> metaxisdata.store.QualityStatus
+	32, // 16: metaxisdata.store.DataQualityDetail.to_status:type_name -> metaxisdata.store.QualityStatus
+	33, // 17: metaxisdata.store.DataQualityDetail.severity:type_name -> metaxisdata.store.QualitySeverity
+	31, // 18: metaxisdata.store.DataQualityDigestDetail.period_start:type_name -> google.protobuf.Timestamp
+	31, // 19: metaxisdata.store.DataQualityDigestDetail.period_end:type_name -> google.protobuf.Timestamp
+	15, // 20: metaxisdata.store.DataQualityDigestDetail.owners:type_name -> metaxisdata.store.DataQualityDigestOwner
+	16, // 21: metaxisdata.store.DataQualityDigestDetail.targets:type_name -> metaxisdata.store.DataQualityDigestTarget
+	6,  // 22: metaxisdata.store.NotificationChannel.kind:type_name -> metaxisdata.store.NotificationChannelKind
+	0,  // 23: metaxisdata.store.NotificationChannel.event_types:type_name -> metaxisdata.store.NotificationType
+	1,  // 24: metaxisdata.store.NotificationChannel.min_severity:type_name -> metaxisdata.store.NotificationSeverity
+	18, // 25: metaxisdata.store.NotificationChannel.config:type_name -> metaxisdata.store.NotificationChannelConfig
+	19, // 26: metaxisdata.store.NotificationChannelConfig.webhook:type_name -> metaxisdata.store.WebhookChannelConfig
+	20, // 27: metaxisdata.store.NotificationChannelConfig.dingtalk:type_name -> metaxisdata.store.DingTalkChannelConfig
+	21, // 28: metaxisdata.store.NotificationChannelConfig.wecom:type_name -> metaxisdata.store.WeComChannelConfig
+	22, // 29: metaxisdata.store.NotificationChannelConfig.feishu:type_name -> metaxisdata.store.FeishuChannelConfig
+	23, // 30: metaxisdata.store.NotificationChannelConfig.email:type_name -> metaxisdata.store.EmailChannelConfig
+	0,  // 31: metaxisdata.store.NotificationDeliveryEvent.type:type_name -> metaxisdata.store.NotificationType
+	1,  // 32: metaxisdata.store.NotificationDeliveryEvent.severity:type_name -> metaxisdata.store.NotificationSeverity
+	10, // 33: metaxisdata.store.NotificationDeliveryEvent.schema_sync:type_name -> metaxisdata.store.SchemaSyncDetail
+	12, // 34: metaxisdata.store.NotificationDeliveryEvent.openlineage:type_name -> metaxisdata.store.OpenLineageDetail
+	13, // 35: metaxisdata.store.NotificationDeliveryEvent.data_quality:type_name -> metaxisdata.store.DataQualityDetail
+	14, // 36: metaxisdata.store.NotificationDeliveryEvent.data_quality_digest:type_name -> metaxisdata.store.DataQualityDigestDetail
+	30, // 37: metaxisdata.store.NotificationDeliveryEvent.report:type_name -> metaxisdata.store.ReportDetail
+	29, // 38: metaxisdata.store.NotificationRoute.match:type_name -> metaxisdata.store.NotificationRouteMatch
+	0,  // 39: metaxisdata.store.NotificationRouteMatch.event_types:type_name -> metaxisdata.store.NotificationType
+	1,  // 40: metaxisdata.store.NotificationRouteMatch.min_severity:type_name -> metaxisdata.store.NotificationSeverity
+	8,  // 41: metaxisdata.store.ReportDetail.kind:type_name -> metaxisdata.store.ReportNotificationKind
+	42, // [42:42] is the sub-list for method output_type
+	42, // [42:42] is the sub-list for method input_type
+	42, // [42:42] is the sub-list for extension type_name
+	42, // [42:42] is the sub-list for extension extendee
+	0,  // [0:42] is the sub-list for field type_name
 }
 
 func init() { file_store_notification_proto_init() }
@@ -3030,6 +3133,7 @@ func file_store_notification_proto_init() {
 		(*Notification_DataQuality)(nil),
 		(*Notification_QualityAgentAsk)(nil),
 		(*Notification_Report)(nil),
+		(*Notification_QualityAgentOwnership)(nil),
 	}
 	file_store_notification_proto_msgTypes[9].OneofWrappers = []any{
 		(*NotificationChannelConfig_Webhook)(nil),
@@ -3051,7 +3155,7 @@ func file_store_notification_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_store_notification_proto_rawDesc), len(file_store_notification_proto_rawDesc)),
 			NumEnums:      9,
-			NumMessages:   21,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

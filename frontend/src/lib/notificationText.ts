@@ -8,6 +8,7 @@ import {
   type OpenLineageDetail,
   OpenLineageFailureKind,
   type QualityAgentAskDetail,
+  type QualityAgentOwnershipDetail,
   type ReportDetail,
   ReportNotificationKind,
   type SchemaSyncDetail,
@@ -282,6 +283,23 @@ function qualityAgentAskText(detail: QualityAgentAskDetail): NotificationText {
   };
 }
 
+/** An ownership handover: who now owns the agent and where to open it. */
+function qualityAgentOwnershipText(
+  detail: QualityAgentOwnershipDetail
+): NotificationText {
+  const agentID = qualityAgentRouteParams(detail.agent)?.agentId ?? "";
+  return {
+    titleKey: "notifications.qualityAgentOwnershipTitle",
+    titleParams: { agent: detail.agentName || agentID || "Quality agent" },
+    messageKey: "notifications.qualityAgentOwnershipMessage",
+    messageParams: {
+      previous: detail.previousOwnerName || "-",
+      owner: detail.newOwnerName || "-",
+    },
+    href: detail.agent === "" ? undefined : qualityAgentPath(detail.agent),
+  };
+}
+
 /** The report's own page, or the comment's anchor on it. */
 function reportHref(detail: ReportDetail): string | undefined {
   if (detail.comment !== "") {
@@ -373,6 +391,11 @@ export function describeNotification(
     case NotificationType.DATA_QUALITY_AGENT:
       if (notification.detail.case === "qualityAgentAsk") {
         return qualityAgentAskText(notification.detail.value);
+      }
+      break;
+    case NotificationType.QUALITY_AGENT_OWNERSHIP:
+      if (notification.detail.case === "qualityAgentOwnership") {
+        return qualityAgentOwnershipText(notification.detail.value);
       }
       break;
     case NotificationType.REPORT:
