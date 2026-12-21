@@ -663,6 +663,8 @@ QualityAgentOutboundKind is the outbound message body format.
 | QUALITY_AGENT_OUTBOUND_KIND_TEXT | 1 |  |
 | QUALITY_AGENT_OUTBOUND_KIND_CARD | 2 |  |
 | QUALITY_AGENT_OUTBOUND_KIND_CARD_UPDATE | 3 | Update the card identified by reply_to_external_id. |
+| QUALITY_AGENT_OUTBOUND_KIND_FILE | 4 | Mirror one delivered agent file as a file message; content is the file&#39;s resource id. |
+| QUALITY_AGENT_OUTBOUND_KIND_REPORT_FILE | 5 | Mirror one published report as a downloadable file message; content is the report&#39;s resource id. |
 
 
 

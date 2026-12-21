@@ -65,17 +65,24 @@ var errorKindsByCode = map[int]ErrorKind{
 	99991400: ErrorKindRateLimited,
 	230020:   ErrorKindRateLimited,
 
+	232096: ErrorKindTransient, // app metadata writes paused
+	234042: ErrorKindTransient, // hybrid tenant storage error
+	234044: ErrorKindTransient, // hybrid tenant object storage timeout
+
 	230022: ErrorKindDLP, // sensitive content
 	230028: ErrorKindDLP,
 
 	230002:   ErrorKindPermission, // bot not in the chat
 	230006:   ErrorKindPermission, // bot capability disabled
 	230013:   ErrorKindPermission, // user outside the app's availability scope
+	230017:   ErrorKindPermission, // bot is not the file owner
 	230018:   ErrorKindPermission, // chat settings forbid the bot from speaking
 	230027:   ErrorKindPermission, // missing permission
 	230035:   ErrorKindPermission, // send permission denied
 	230053:   ErrorKindPermission, // user stopped the bot
 	230075:   ErrorKindPermission, // encrypted chat rejects bot messages
+	234002:   ErrorKindPermission, // file upload unauthorized
+	234007:   ErrorKindPermission, // bot capability disabled
 	99991672: ErrorKindPermission, // missing app scope
 	99991679: ErrorKindPermission, // missing user scope
 
@@ -86,7 +93,11 @@ var errorKindsByCode = map[int]ErrorKind{
 	230029:   ErrorKindInvalid, // user resigned
 	230034:   ErrorKindInvalid, // invalid receive_id
 	230038:   ErrorKindInvalid, // cross-tenant DM forbidden
+	230055:   ErrorKindInvalid, // uploaded file type does not match the message type
 	232009:   ErrorKindInvalid, // chat dissolved
+	234001:   ErrorKindInvalid, // invalid upload request
+	234006:   ErrorKindInvalid, // file exceeds the size limit
+	234010:   ErrorKindInvalid, // file size is zero
 	99992351: ErrorKindInvalid, // invalid open_id
 	99992354: ErrorKindInvalid, // invalid open_message_id
 	99992356: ErrorKindInvalid, // invalid open_chat_id

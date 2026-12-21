@@ -457,6 +457,7 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	}
 	if dataQualityService != nil {
 		s.agentIMRunner = agentimrunner.NewRunner(stores, dataQualityService)
+		s.agentIMRunner.SetFileStore(fileStore)
 		s.agentIMRunner.SetMetrics(s.metrics)
 		s.agentIMRunner.SetGroupBindingNotifier(dataQualityService)
 		s.agentIMRunner.SetCardActionHandler(dataQualityService)
