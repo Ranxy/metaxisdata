@@ -54,7 +54,7 @@ func (e *Engine) conversationWake(ctx context.Context, session *store.QualityAge
 			return e.forwardRequestsDeterministically(ctx, session, wake, pending, requests)
 		}
 	}
-	summary, err := e.scopeSummary(ctx, session)
+	summary, err := e.scopeSummary(ctx, session, true)
 	if err != nil {
 		return Outcome{}, err
 	}
@@ -187,8 +187,10 @@ func (e *Engine) forwardRequestsDeterministically(ctx context.Context, session *
 	}, nil
 }
 
-// scopeSummary renders the agent's queue health as bounded text.
-func (e *Engine) scopeSummary(ctx context.Context, session *store.QualityAgentSessionMessage) (string, error) {
+// scopeSummary renders the agent's queue health as bounded text. The no-model
+// note belongs only to the deterministic fallback, never to the scope tool that
+// runs inside a model wake.
+func (e *Engine) scopeSummary(ctx context.Context, session *store.QualityAgentSessionMessage, withoutModel bool) (string, error) {
 	agent, err := e.store.GetQualityAgentByID(ctx, session.AgentID)
 	if err != nil {
 		return "", errors.Wrap(err, "failed to read the session agent")
@@ -207,6 +209,9 @@ func (e *Engine) scopeSummary(ctx context.Context, session *store.QualityAgentSe
 		outOfScope += row.OutOfScope
 		gone += row.Gone
 	}
+	if withoutModel {
+		return agentlang.ScopeSummaryWithoutModel(language, total, pending, active, dormant, outOfScope, gone), nil
+	}
 	return agentlang.ScopeSummary(language, total, pending, active, dormant, outOfScope, gone), nil
 }
 
@@ -217,7 +222,7 @@ func intValue(value int) *int { return &value }
 func (e *Engine) conversationToolResult(ctx context.Context, session *store.QualityAgentSessionMessage, name string) (string, error) {
 	switch name {
 	case "get_scope_summary":
-		summary, err := e.scopeSummary(ctx, session)
+		summary, err := e.scopeSummary(ctx, session, false)
 		if err != nil {
 			return "", err
 		}
