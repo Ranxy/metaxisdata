@@ -420,11 +420,59 @@ func TestQualityAgentActionApprovalIsStaleWhenTheCaseChanges(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_STALE, stale.Status)
 	require.Contains(t, stale.Error, "case changed")
+	require.Empty(t, stale.StatusReason, "a stale execution must not duplicate error into status_reason")
 	// No result outbox row is queued for a stale plan; the group gets the stale note.
 	resultOutbox, err := testEnv.Store.ListQualityAgentOutboundMessagesByIdempotencyKey(ctx, "action-approval-result:"+approval.ResourceID)
 	require.NoError(t, err)
 	require.Len(t, resultOutbox, 1)
 	require.Contains(t, resultOutbox[0].Content, "Not applied")
+}
+
+// A finished execution carries its failure or stale reason in error; status_reason
+// stays for decision and lifecycle states, so the detail page and Feishu card do
+// not render the same text twice.
+func TestQualityAgentActionApprovalExecutionFailureStoresOneReason(t *testing.T) {
+	ctx := context.Background()
+	f := newApprovalFixture(t)
+	approval := f.requestRunApproval(t, f.caseRow.ResourceID)
+	approved, changed, err := testEnv.Store.DecideQualityAgentActionApproval(ctx, &store.DecideQualityAgentActionApprovalInput{
+		AgentID: f.agent.ID, ResourceID: approval.ResourceID, Approve: true,
+		DecidedBy: f.ownerID, ExpectedRevision: approval.Revision, Now: time.Now().UTC(),
+	})
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.Equal(t, storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_APPROVED, approved.Status)
+	require.Equal(t, "approved by the agent owner", approved.StatusReason)
+
+	claimed, err := testEnv.Store.ClaimQualityAgentActionApprovals(ctx, time.Now().UTC(), 20, 10*time.Minute)
+	require.NoError(t, err)
+	claimedApproval := false
+	for _, row := range claimed {
+		if row.ID == approval.ID {
+			claimedApproval = true
+		}
+	}
+	require.True(t, claimedApproval, "the approved plan is claimable")
+
+	failed, err := testEnv.Store.FinishQualityAgentActionApproval(ctx, &store.FinishQualityAgentActionApprovalInput{
+		ApprovalID:   approval.ID,
+		Status:       storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_FAILED,
+		ErrorMessage: "the run budget is exhausted",
+		RoomContent:  "Could not execute: the run budget is exhausted.",
+		Now:          time.Now().UTC(),
+	})
+	require.NoError(t, err)
+	require.Equal(t, storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_FAILED, failed.Status)
+	require.Equal(t, "the run budget is exhausted", failed.Error)
+	require.Empty(t, failed.StatusReason, "an execution failure must not duplicate error into status_reason")
+
+	listed, err := f.im.ListQualityAgentActionApprovals(ctx, withToken(f.ownerToken, &v1pb.ListQualityAgentActionApprovalsRequest{
+		Parent: f.agentName,
+	}))
+	require.NoError(t, err)
+	require.Len(t, listed.Msg.GetQualityAgentActionApprovals(), 1)
+	require.Equal(t, "the run budget is exhausted", listed.Msg.GetQualityAgentActionApprovals()[0].GetError())
+	require.Empty(t, listed.Msg.GetQualityAgentActionApprovals()[0].GetStatusReason())
 }
 
 func TestQualityAgentActionApprovalCardCallbackIsOwnerOnlyAndIdempotent(t *testing.T) {
