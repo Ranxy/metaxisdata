@@ -130,14 +130,15 @@ func TestQualityAgentGroupBindingAndConversationAPI(t *testing.T) {
 	require.Equal(t, v1pb.QualityAgentConversationPolicy_QUALITY_AGENT_CONVERSATION_POLICY_READ_ONLY, edited.Msg.GetPolicy())
 	require.True(t, edited.Msg.GetAllowGuests())
 
-	_, err = channels.UpdateQualityAgentGroupBinding(ctx, withToken(ownerToken, &v1pb.UpdateQualityAgentGroupBindingRequest{
+	collaborate, err := channels.UpdateQualityAgentGroupBinding(ctx, withToken(ownerToken, &v1pb.UpdateQualityAgentGroupBindingRequest{
 		GroupBinding: &v1pb.QualityAgentGroupBinding{
 			Name:   pendingName,
 			Policy: v1pb.QualityAgentConversationPolicy_QUALITY_AGENT_CONVERSATION_POLICY_COLLABORATE,
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"policy"}},
 	}))
-	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), "collaboration is not available in this release")
+	require.NoError(t, err)
+	require.Equal(t, v1pb.QualityAgentConversationPolicy_QUALITY_AGENT_CONVERSATION_POLICY_COLLABORATE, collaborate.Msg.GetPolicy())
 	_, err = channels.UpdateQualityAgentGroupBinding(ctx, withToken(ownerToken, &v1pb.UpdateQualityAgentGroupBindingRequest{
 		GroupBinding: &v1pb.QualityAgentGroupBinding{Name: pendingName},
 		UpdateMask:   &fieldmaskpb.FieldMask{Paths: []string{"chat_title"}},

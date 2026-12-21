@@ -777,7 +777,7 @@ func qualityAgentGroupBindingStoreError(err error) error {
 
 // parseQualityAgentGroupBindingUpdate validates the masked policy update of one
 // group binding. Nil means the mask named nothing to change; the caller returns the
-// stored binding unchanged. Only READ_ONLY is accepted in this release.
+// stored binding unchanged. READ_ONLY and COLLABORATE are both accepted.
 func parseQualityAgentGroupBindingUpdate(binding *v1pb.QualityAgentGroupBinding, paths []string) (*store.UpdateQualityAgentGroupBindingInput, error) {
 	if binding == nil {
 		return nil, connectErrorInvalid("a group binding is required")
@@ -821,8 +821,7 @@ func qualityAgentGroupBindingPolicyFromV1(value v1pb.QualityAgentConversationPol
 	case v1pb.QualityAgentConversationPolicy_QUALITY_AGENT_CONVERSATION_POLICY_READ_ONLY:
 		return storepb.QualityAgentConversationBindingPolicy_QUALITY_AGENT_CONVERSATION_BINDING_POLICY_READ_ONLY, nil
 	case v1pb.QualityAgentConversationPolicy_QUALITY_AGENT_CONVERSATION_POLICY_COLLABORATE:
-		return 0, connect.NewError(connect.CodeFailedPrecondition,
-			errors.New("collaboration is not available in this release"))
+		return storepb.QualityAgentConversationBindingPolicy_QUALITY_AGENT_CONVERSATION_BINDING_POLICY_COLLABORATE, nil
 	case v1pb.QualityAgentConversationPolicy_QUALITY_AGENT_CONVERSATION_POLICY_UNSPECIFIED:
 		return 0, connectErrorInvalid("a policy is required")
 	default:

@@ -330,7 +330,7 @@ enum QualityAgentConversationBindingStatus {
 }
 
 // QualityAgentConversationPolicy is what participants of an external chat may
-// ask the agent to do. In this release only READ_ONLY is accepted.
+// ask the agent to do.
 enum QualityAgentConversationPolicy {
   QUALITY_AGENT_CONVERSATION_POLICY_UNSPECIFIED = 0;
   QUALITY_AGENT_CONVERSATION_POLICY_READ_ONLY = 1;

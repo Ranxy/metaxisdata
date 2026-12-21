@@ -1370,7 +1370,7 @@ messages; REVOKED bindings stay for the audit trail.
 
 ### QualityAgentConversationPolicy
 QualityAgentConversationPolicy is what participants of an external chat may
-ask the agent to do. In this release only READ_ONLY is accepted.
+ask the agent to do.
 
 | Name | Number | Description |
 | ---- | ------ | ----------- |

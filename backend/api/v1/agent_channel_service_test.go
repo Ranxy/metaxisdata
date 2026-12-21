@@ -233,13 +233,14 @@ func TestQualityAgentGroupBindingUpdateValidation(t *testing.T) {
 		require.NotNil(t, update.Policy)
 		require.Equal(t, storepb.QualityAgentConversationBindingPolicy_QUALITY_AGENT_CONVERSATION_BINDING_POLICY_READ_ONLY, *update.Policy)
 	})
-	t.Run("collaboration is refused", func(t *testing.T) {
+	t.Run("collaboration is accepted", func(t *testing.T) {
 		t.Parallel()
-		_, err := parseQualityAgentGroupBindingUpdate(&v1pb.QualityAgentGroupBinding{
+		update, err := parseQualityAgentGroupBindingUpdate(&v1pb.QualityAgentGroupBinding{
 			Policy: v1pb.QualityAgentConversationPolicy_QUALITY_AGENT_CONVERSATION_POLICY_COLLABORATE,
 		}, []string{"policy"})
-		require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
-		require.Contains(t, err.Error(), "collaboration is not available in this release")
+		require.NoError(t, err)
+		require.NotNil(t, update.Policy)
+		require.Equal(t, storepb.QualityAgentConversationBindingPolicy_QUALITY_AGENT_CONVERSATION_BINDING_POLICY_COLLABORATE, *update.Policy)
 	})
 	t.Run("policy is required", func(t *testing.T) {
 		t.Parallel()
