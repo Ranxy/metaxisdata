@@ -23,6 +23,15 @@ type agentMetrics struct {
 	// outbound deliveries by message kind and outcome.
 	channelEvents   *prometheus.CounterVec
 	channelOutbound *prometheus.CounterVec
+	// The group lane: stored/ignored messages, binding transitions, COLLAB wakes,
+	// per-turn batch size, unread backlog and cursor lag.
+	groupMessages    *prometheus.CounterVec
+	groupBindings    *prometheus.CounterVec
+	collabWakes      *prometheus.CounterVec
+	collabBatchRooms prometheus.Histogram
+	collabBatchMsgs  prometheus.Histogram
+	roomCursorLag    prometheus.Histogram
+	groupUnreadMsgs  prometheus.Gauge
 }
 
 func newAgentMetrics() agentMetrics {
@@ -61,6 +70,51 @@ func newAgentMetrics() agentMetrics {
 			Name:      "channel_outbound_total",
 			Help:      "Outbound agent-channel deliveries by message kind and outcome.",
 		}, []string{"kind", "outcome"}),
+		groupMessages: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Subsystem: "agent",
+			Name:      "group_messages_total",
+			Help:      "Inbound group messages by processing outcome.",
+		}, []string{"outcome"}),
+		groupBindings: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Subsystem: "agent",
+			Name:      "group_bindings_total",
+			Help:      "Group binding lifecycle transitions by action.",
+		}, []string{"action"}),
+		collabWakes: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Subsystem: "agent",
+			Name:      "collab_wakes_total",
+			Help:      "Group-lane (COLLAB) wakes by result.",
+		}, []string{"result"}),
+		collabBatchRooms: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Namespace: namespace,
+			Subsystem: "agent",
+			Name:      "collab_batch_rooms",
+			Help:      "Rooms included in one group-lane wake batch.",
+			Buckets:   []float64{1, 2, 3, 4, 5, 6, 10, 20},
+		}),
+		collabBatchMsgs: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Namespace: namespace,
+			Subsystem: "agent",
+			Name:      "collab_batch_messages",
+			Help:      "Unread messages included in one group-lane wake batch.",
+			Buckets:   []float64{1, 2, 3, 4, 5, 6, 10, 20, 50},
+		}),
+		roomCursorLag: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Namespace: namespace,
+			Subsystem: "agent",
+			Name:      "room_cursor_lag_messages",
+			Help:      "Unread relevant messages behind the newest room version when a group lane wakes.",
+			Buckets:   []float64{1, 2, 3, 5, 10, 20, 50, 100, 500},
+		}),
+		groupUnreadMsgs: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: namespace,
+			Subsystem: "agent",
+			Name:      "group_unread_messages",
+			Help:      "Relevant unread group messages observed by the last reconcile pass.",
+		}),
 	}
 }
 
@@ -68,7 +122,9 @@ func (m agentMetrics) collectors() []prometheus.Collector {
 	collectors := []prometheus.Collector{m.calls, m.duration, m.resultLen}
 	collectors = append(collectors, m.cases.collectors()...)
 	collectors = append(collectors, m.owner.collectors()...)
-	return append(collectors, m.channelEvents, m.channelOutbound)
+	return append(collectors, m.channelEvents, m.channelOutbound, m.groupMessages,
+		m.groupBindings, m.collabWakes, m.collabBatchRooms, m.collabBatchMsgs,
+		m.roomCursorLag, m.groupUnreadMsgs)
 }
 
 // ObserveAgentToolCall records one tool execution. A nil Metrics records nothing.

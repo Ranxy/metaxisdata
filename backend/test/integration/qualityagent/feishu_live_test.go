@@ -20,9 +20,10 @@ import (
 //	METAXISDATA_FEISHU_TEST_APP_SECRET=...
 //	METAXISDATA_FEISHU_TEST_CHAT_ID=oc_...   (optional)
 //
-// The test reads the bot identity and, when a chat is supplied, its metadata; it
-// sends no message. It also opens and closes the long connection to prove the
-// app's event mode is usable. Credentials are never printed.
+// The test reads the bot identity, the chats the bot is in and, when a chat is
+// supplied, its metadata; it sends no message. It also opens and closes the
+// long connection to prove the app's event mode is usable. Credentials are
+// never printed.
 func TestFeishuLiveCredentials(t *testing.T) {
 	appID := os.Getenv("METAXISDATA_FEISHU_TEST_APP_ID")
 	appSecret := os.Getenv("METAXISDATA_FEISHU_TEST_APP_SECRET")
@@ -37,11 +38,23 @@ func TestFeishuLiveCredentials(t *testing.T) {
 	require.NotEmpty(t, bot.OpenID)
 	require.NotEmpty(t, bot.AppName)
 
+	chats, err := client.ListChats(ctx)
+	require.NoError(t, err)
+	require.NotEmpty(t, chats, "the bot must be in at least one chat for the group integration")
 	if chatID := os.Getenv("METAXISDATA_FEISHU_TEST_CHAT_ID"); chatID != "" {
 		chat, err := client.ChatInfo(ctx, chatID)
 		require.NoError(t, err)
 		require.Equal(t, chatID, chat.ChatID)
 		require.Equal(t, "group", chat.ChatMode)
+		listed := false
+		for _, item := range chats {
+			if item.ChatID == chatID {
+				listed = true
+				require.False(t, item.External, "the integration chat must stay internal")
+				break
+			}
+		}
+		require.True(t, listed, "ListChats must include the configured group")
 	}
 
 	ready := make(chan struct{}, 1)

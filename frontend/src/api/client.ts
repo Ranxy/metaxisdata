@@ -18,6 +18,7 @@ import { LLMService } from "@/types/proto-es/v1/llm_service_pb";
 import { NotificationService } from "@/types/proto-es/v1/notification_service_pb";
 import { OAuthService } from "@/types/proto-es/v1/oauth_service_pb";
 import { OpenLineageService } from "@/types/proto-es/v1/openlineage_service_pb";
+import { QualityAgentImService } from "@/types/proto-es/v1/quality_agent_im_service_pb";
 import { ReportService } from "@/types/proto-es/v1/report_service_pb";
 import { RoleService } from "@/types/proto-es/v1/role_service_pb";
 import { SettingService } from "@/types/proto-es/v1/setting_service_pb";
@@ -75,6 +76,10 @@ export const instanceClient = createClient(InstanceService, transport);
 export const environmentClient = createClient(EnvironmentService, transport);
 export const databaseClient = createClient(DatabaseService, transport);
 export const dataQualityClient = createClient(DataQualityService, transport);
+export const qualityAgentImClient = createClient(
+  QualityAgentImService,
+  transport
+);
 export const lineageClient = createClient(LineageService, transport);
 export const openLineageClient = createClient(OpenLineageService, transport);
 export const llmClient = createClient(LLMService, transport);

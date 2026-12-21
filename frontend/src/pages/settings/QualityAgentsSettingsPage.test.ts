@@ -222,6 +222,16 @@ async function mountPage() {
         component: { template: "<div />" },
       },
       {
+        path: "/data-quality/agents/:workspace/:agentId/conversations",
+        name: "QualityAgentConversations",
+        component: { template: "<div />" },
+      },
+      {
+        path: "/data-quality/agents/:workspace/:agentId/conversations/:conversationId",
+        name: "QualityAgentConversation",
+        component: { template: "<div />" },
+      },
+      {
         path: "/data-quality/agents/:workspace/:agentId/channels",
         name: "QualityAgentChannels",
         component: { template: "<div />" },

@@ -1,6 +1,7 @@
 // Package agentim holds the quality agents' external-channel bridge: inbound
-// owner direct messages, identity linking, outbound delivery and the pieces
-// the runner needs to connect a Feishu application.
+// owner direct messages and group messages, identity linking, group binding
+// lifecycle, outbound delivery and the pieces the runner needs to connect a
+// Feishu application.
 package agentim
 
 import (
@@ -14,13 +15,14 @@ import (
 
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
+	"github.com/Ranxy/metaxisdata/backend/metrics"
 	"github.com/Ranxy/metaxisdata/backend/plugin/channel/feishu"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
 const (
 	// guidanceWindow suppresses repeated "link your account" or "owner only"
-	// replies to one sender in one direct-message chat.
+	// replies to one sender in one chat.
 	guidanceWindow = 10 * time.Minute
 	// maxGuidanceText bounds a user-facing refusal; the product detail stays in
 	// the UI.
@@ -34,29 +36,55 @@ type EventOutcome struct {
 	Reason  string
 }
 
-// Bridge processes normalized channel events. In B2 it only handles Feishu p2p
-// owner messages and DM link commands; group chats and card callbacks are
-// ignored until their own batches.
+// groupBindingHooks carries the side effects the live bridge and the reconciler
+// share when a group binding is created or revoked: owner notifications, the
+// group welcome and the lifecycle counters.
+type groupBindingHooks struct {
+	store    *store.Store
+	notifier GroupBindingNotifier
+	metrics  *metrics.Metrics
+}
+
+// Bridge processes normalized channel events: owner direct messages, group
+// messages and group chat lifecycle events.
 type Bridge struct {
-	store   *store.Store
-	handler OwnerChannelHandler
-	now     func() time.Time
+	*groupBindingHooks
+	handler      OwnerChannelHandler
+	now          func() time.Time
+	loadSettings func(ctx context.Context) (dataquality.Settings, error)
 }
 
 // NewBridge builds the inbound bridge over the store and the owner-lane
 // handler.
 func NewBridge(stores *store.Store, handler OwnerChannelHandler) *Bridge {
 	return &Bridge{
-		store:   stores,
-		handler: handler,
-		now:     func() time.Time { return time.Now().UTC() },
+		groupBindingHooks: &groupBindingHooks{store: stores},
+		handler:           handler,
+		now:               func() time.Time { return time.Now().UTC() },
+		loadSettings: func(ctx context.Context) (dataquality.Settings, error) {
+			return dataquality.LoadSettings(ctx, stores)
+		},
 	}
 }
 
-// Process handles one accepted event. It returns an error only when the event
-// should be retried; a permanent refusal is recorded as ignored after the user
-// has been told what to do.
-func (b *Bridge) Process(ctx context.Context, channel *store.QualityAgentChannelMessage, event *feishu.Event) (EventOutcome, error) {
+// SetGroupBindingNotifier wires the owner notifications for group-binding
+// lifecycle changes. Nil disables notifications.
+func (b *Bridge) SetGroupBindingNotifier(notifier GroupBindingNotifier) {
+	b.notifier = notifier
+}
+
+// SetMetrics wires the group message, binding and outbound counters. Nil
+// disables instrumentation.
+func (b *Bridge) SetMetrics(m *metrics.Metrics) {
+	b.metrics = m
+}
+
+// Process handles one accepted event. api is the chat-metadata client for the
+// channel; group lifecycle events need it, while direct and group messages work
+// without it. Process returns an error only when the event should be retried; a
+// permanent refusal is recorded as ignored after the user has been told what to
+// do.
+func (b *Bridge) Process(ctx context.Context, channel *store.QualityAgentChannelMessage, event *feishu.Event, api GroupAPI) (EventOutcome, error) {
 	if channel == nil || event == nil {
 		return EventOutcome{Ignored: true, Reason: "missing channel or event"}, nil
 	}
@@ -66,18 +94,40 @@ func (b *Bridge) Process(ctx context.Context, channel *store.QualityAgentChannel
 	if event.TenantKey != "" && channel.TenantKey != "" && event.TenantKey != channel.TenantKey {
 		return EventOutcome{Ignored: true, Reason: "event belongs to another tenant"}, nil
 	}
-	if event.Kind != feishu.EventMessage || event.Message == nil {
+	switch event.Kind {
+	case feishu.EventMessage:
+		if event.Message == nil {
+			return EventOutcome{Ignored: true, Reason: "message event has no body"}, nil
+		}
+		return b.processMessage(ctx, channel, event)
+	case feishu.EventChatLifecycle:
+		return b.processChatLifecycle(ctx, channel, event, api)
+	case feishu.EventCardAction, feishu.EventUnknown:
+		return EventOutcome{Ignored: true, Reason: "event type is not handled in this batch"}, nil
+	default:
 		return EventOutcome{Ignored: true, Reason: "event type is not handled in this batch"}, nil
 	}
+}
+
+func (b *Bridge) processMessage(ctx context.Context, channel *store.QualityAgentChannelMessage, event *feishu.Event) (EventOutcome, error) {
 	message := event.Message
 	if message.SenderType != "user" {
 		return EventOutcome{Ignored: true, Reason: "bot message"}, nil
 	}
-	if message.ChatType != "p2p" {
-		// Group chats stay closed in B2; the group lifecycle and room
-		// pipeline arrive in B3.
-		return EventOutcome{Ignored: true, Reason: "group chats are not enabled"}, nil
+	switch message.ChatType {
+	case "p2p":
+		return b.processDirectMessage(ctx, channel, event)
+	case "group":
+		return b.processGroupMessage(ctx, channel, event)
+	default:
+		return EventOutcome{Ignored: true, Reason: "chat type is not handled"}, nil
 	}
+}
+
+// processDirectMessage handles the owner DM lane: a link command or the owner's
+// conversation message.
+func (b *Bridge) processDirectMessage(ctx context.Context, channel *store.QualityAgentChannelMessage, event *feishu.Event) (EventOutcome, error) {
+	message := event.Message
 	text := strings.TrimSpace(message.Text)
 	if text == "" {
 		return EventOutcome{Ignored: true, Reason: "message has no text"}, nil
@@ -307,11 +357,10 @@ func (b *Bridge) resolveQuotedAsk(ctx context.Context, channelID, agentID int64,
 	return "", nil
 }
 
-// guide sends a rate-limited refusal or instruction and marks the event
-// terminal.
+// guide sends a rate-limited refusal or instruction on the owner DM lane and
+// marks the event terminal.
 func (b *Bridge) guide(ctx context.Context, channel *store.QualityAgentChannelMessage, chatID, openID, kind, text string) (EventOutcome, error) {
-	bucketSec := b.now().UTC().Truncate(guidanceWindow).Unix()
-	key := fmt.Sprintf("guidance:%d:%s:%s:%d", channel.ID, openID, kind, bucketSec)
+	key := fmt.Sprintf("guidance:%d:%s:%s:%d", channel.ID, openID, kind, guidanceBucket(b.now()))
 	if err := b.enqueueDirect(ctx, channel.ID, chatID, text, key, nil, nil); err != nil {
 		return EventOutcome{}, err
 	}

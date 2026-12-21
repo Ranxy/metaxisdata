@@ -10,6 +10,11 @@ import { i18n } from "@/locales";
 import {
   QualityAgentChannelSchema,
   QualityAgentChannelStatus,
+  QualityAgentConversationBindingStatus,
+  QualityAgentConversationStoragePolicy,
+  QualityAgentConversationWakePolicy,
+  type QualityAgentGroupBinding,
+  QualityAgentGroupBindingSchema,
   QualityAgentLinkCodeSchema,
 } from "@/types/proto-es/v1/agent_channel_service_pb";
 import {
@@ -26,9 +31,14 @@ Element.prototype.releasePointerCapture ??= () => {};
 enableAutoUnmount(afterEach);
 
 const mocks = vi.hoisted(() => ({
+  approveQualityAgentGroupBinding: vi.fn(),
   createQualityAgentLinkCode: vi.fn(),
   listQualityAgentChannels: vi.fn(),
+  listQualityAgentGroupBindings: vi.fn(),
+  revokeQualityAgentGroupBinding: vi.fn(),
+  suspendQualityAgentGroupBinding: vi.fn(),
   unlinkQualityAgentIdentity: vi.fn(),
+  updateQualityAgentGroupBinding: vi.fn(),
   getQualityAgent: vi.fn(),
   transferQualityAgentOwnership: vi.fn(),
   listAllUsers: vi.fn(),
@@ -36,9 +46,14 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/api/agent-channel", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/agent-channel")>()),
+  approveQualityAgentGroupBinding: mocks.approveQualityAgentGroupBinding,
   createQualityAgentLinkCode: mocks.createQualityAgentLinkCode,
   listQualityAgentChannels: mocks.listQualityAgentChannels,
+  listQualityAgentGroupBindings: mocks.listQualityAgentGroupBindings,
+  revokeQualityAgentGroupBinding: mocks.revokeQualityAgentGroupBinding,
+  suspendQualityAgentGroupBinding: mocks.suspendQualityAgentGroupBinding,
   unlinkQualityAgentIdentity: mocks.unlinkQualityAgentIdentity,
+  updateQualityAgentGroupBinding: mocks.updateQualityAgentGroupBinding,
 }));
 
 vi.mock("@/api/data-quality", async (importOriginal) => ({
@@ -55,7 +70,15 @@ vi.mock("@/lib/notify", () => ({
 const Dummy = { template: "<div />" };
 const AGENT = "workspaces/ws/qualityAgents/agent-1";
 
-function agentFixture(options: { transfer?: boolean; admin?: boolean } = {}) {
+function agentFixture(
+  options: {
+    transfer?: boolean;
+    admin?: boolean;
+    readConversation?: boolean;
+    manageGroups?: boolean;
+    approveGroups?: boolean;
+  } = {}
+) {
   return create(QualityAgentSchema, {
     name: AGENT,
     displayName: "Orders agent",
@@ -64,11 +87,38 @@ function agentFixture(options: { transfer?: boolean; admin?: boolean } = {}) {
     state: QualityAgentState.ACTIVE,
     viewerPermissions: create(QualityAgentViewerPermissionsSchema, {
       canSendOwnerDm: true,
-      canReadConversation: true,
+      canReadConversation: options.readConversation ?? true,
       canManageChannels: options.admin ?? false,
       canManageAgent: options.admin ?? false,
       canTransferOwnership: options.transfer ?? true,
+      canManageGroupBindings: options.manageGroups ?? false,
+      canApproveGroupBindings: options.approveGroups ?? false,
     }),
+  });
+}
+
+function groupBindingFixture(
+  status: QualityAgentConversationBindingStatus,
+  options: {
+    id?: string;
+    chatTitle?: string;
+    wakePolicy?: QualityAgentConversationWakePolicy;
+    storagePolicy?: QualityAgentConversationStoragePolicy;
+    allowGuests?: boolean;
+  } = {}
+): QualityAgentGroupBinding {
+  return create(QualityAgentGroupBindingSchema, {
+    name: `${AGENT}/groupBindings/${options.id ?? "gb-1"}`,
+    agent: AGENT,
+    channel: "workspaces/ws/qualityAgentChannels/ch-1",
+    channelDisplayName: "Feishu app",
+    chatId: "oc_room",
+    chatTitle: options.chatTitle ?? "Orders room",
+    status,
+    wakePolicy: options.wakePolicy ?? QualityAgentConversationWakePolicy.ALL,
+    storagePolicy:
+      options.storagePolicy ?? QualityAgentConversationStoragePolicy.FULL_ROOM,
+    allowGuests: options.allowGuests ?? false,
   });
 }
 
@@ -94,6 +144,16 @@ function mountOptions() {
       {
         path: "/data-quality/agents/:workspace/:agentId",
         name: "QualityAgent",
+        component: Dummy,
+      },
+      {
+        path: "/data-quality/agents/:workspace/:agentId/conversations",
+        name: "QualityAgentConversations",
+        component: Dummy,
+      },
+      {
+        path: "/data-quality/agents/:workspace/:agentId/conversations/:conversationId",
+        name: "QualityAgentConversation",
         component: Dummy,
       },
       {
@@ -132,6 +192,10 @@ async function mountPage(
     admin?: boolean;
     channel?: boolean;
     linked?: boolean;
+    readConversation?: boolean;
+    manageGroups?: boolean;
+    approveGroups?: boolean;
+    groupBindings?: QualityAgentGroupBinding[];
   } = {}
 ) {
   const router = mountOptions();
@@ -140,6 +204,9 @@ async function mountPage(
   mocks.getQualityAgent.mockResolvedValue(agentFixture(options));
   mocks.listQualityAgentChannels.mockResolvedValue(
     options.channel === false ? [] : [channelFixture(options.linked)]
+  );
+  mocks.listQualityAgentGroupBindings.mockResolvedValue(
+    options.groupBindings ?? []
   );
   mocks.listAllUsers.mockResolvedValue([
     create(UserSchema, {
@@ -158,6 +225,16 @@ async function mountPage(
   });
   await flushPromises();
   return { wrapper, router };
+}
+
+function groupSelect(wrapper: ReturnType<typeof mount>, id: string) {
+  return wrapper
+    .findAllComponents(Select)
+    .find((candidate) =>
+      candidate
+        .findAllComponents(SelectTrigger)
+        .some((trigger) => trigger.attributes("id") === id)
+    );
 }
 
 function chooseTransferOwner(wrapper: ReturnType<typeof mount>, value: string) {
@@ -262,5 +339,192 @@ describe("QualityAgentChannelsPage", () => {
       "users/u-new"
     );
     expect(router.currentRoute.value.name).toBe("QualityAgents");
+  });
+
+  it("lists every group chat state and approves a pending binding", async () => {
+    const pending = groupBindingFixture(
+      QualityAgentConversationBindingStatus.PENDING,
+      { id: "gb-pending", chatTitle: "Pending room" }
+    );
+    const { wrapper } = await mountPage({
+      manageGroups: true,
+      approveGroups: true,
+      groupBindings: [
+        pending,
+        groupBindingFixture(QualityAgentConversationBindingStatus.ACTIVE, {
+          id: "gb-active",
+          chatTitle: "Active room",
+        }),
+        groupBindingFixture(QualityAgentConversationBindingStatus.SUSPENDED, {
+          id: "gb-suspended",
+          chatTitle: "Suspended room",
+        }),
+        groupBindingFixture(QualityAgentConversationBindingStatus.REVOKED, {
+          id: "gb-revoked",
+          chatTitle: "Revoked room",
+        }),
+      ],
+    });
+
+    expect(mocks.listQualityAgentGroupBindings).toHaveBeenCalledWith(AGENT, {
+      includeInactive: true,
+    });
+    const text = wrapper.text();
+    expect(text).toContain("Pending room");
+    expect(text).toContain("Pending approval");
+    expect(text).toContain("Active room");
+    expect(text).toContain("Suspended room");
+    expect(text).toContain("Revoked room");
+    expect(text).toContain("Read-only");
+    expect(text).toContain("Access policy");
+    expect(text).toContain("Wake policy");
+    expect(text).toContain("Storage policy");
+    expect(text).toContain("Allow guests");
+    // Only the three live bindings offer Revoke; the revoked row stays history.
+    expect(
+      wrapper
+        .findAll("button")
+        .filter((button) => button.text().trim() === "Revoke")
+    ).toHaveLength(3);
+
+    mocks.approveQualityAgentGroupBinding.mockResolvedValue(
+      groupBindingFixture(QualityAgentConversationBindingStatus.ACTIVE, {
+        id: "gb-pending",
+        chatTitle: "Pending room",
+      })
+    );
+    const approve = wrapper
+      .findAll("button")
+      .find((button) => button.text().trim() === "Approve");
+    await approve?.trigger("click");
+    await flushPromises();
+    expect(mocks.approveQualityAgentGroupBinding).toHaveBeenCalledWith(
+      pending.name
+    );
+    expect(wrapper.text()).not.toContain("Pending approval");
+  });
+
+  it("saves wake policy, storage policy and guest access through the update mask", async () => {
+    const active = groupBindingFixture(
+      QualityAgentConversationBindingStatus.ACTIVE
+    );
+    const { wrapper } = await mountPage({
+      manageGroups: true,
+      approveGroups: true,
+      groupBindings: [active],
+    });
+    mocks.updateQualityAgentGroupBinding.mockImplementation(
+      async ({ groupBinding }) => groupBinding
+    );
+
+    groupSelect(wrapper, "qa-group-wake-0")?.vm.$emit(
+      "update:modelValue",
+      String(QualityAgentConversationWakePolicy.OWNER_ALL)
+    );
+    await flushPromises();
+    expect(mocks.updateQualityAgentGroupBinding).toHaveBeenLastCalledWith({
+      groupBinding: expect.objectContaining({
+        wakePolicy: QualityAgentConversationWakePolicy.OWNER_ALL,
+      }),
+      paths: ["wake_policy"],
+    });
+
+    groupSelect(wrapper, "qa-group-storage-0")?.vm.$emit(
+      "update:modelValue",
+      String(QualityAgentConversationStoragePolicy.RELEVANT_ONLY)
+    );
+    await flushPromises();
+    expect(mocks.updateQualityAgentGroupBinding).toHaveBeenLastCalledWith({
+      groupBinding: expect.objectContaining({
+        storagePolicy: QualityAgentConversationStoragePolicy.RELEVANT_ONLY,
+      }),
+      paths: ["storage_policy"],
+    });
+
+    (wrapper.get("#qa-group-guests-0").element as HTMLElement).click();
+    await flushPromises();
+    expect(mocks.updateQualityAgentGroupBinding).toHaveBeenLastCalledWith({
+      groupBinding: expect.objectContaining({ allowGuests: true }),
+      paths: ["allow_guests"],
+    });
+  });
+
+  it("suspends an active group chat and revokes it after confirmation", async () => {
+    const active = groupBindingFixture(
+      QualityAgentConversationBindingStatus.ACTIVE
+    );
+    const { wrapper } = await mountPage({
+      manageGroups: true,
+      approveGroups: true,
+      groupBindings: [active],
+    });
+    mocks.suspendQualityAgentGroupBinding.mockResolvedValue(
+      groupBindingFixture(QualityAgentConversationBindingStatus.SUSPENDED)
+    );
+    const suspend = wrapper
+      .findAll("button")
+      .find((button) => button.text().trim() === "Suspend");
+    await suspend?.trigger("click");
+    await flushPromises();
+    expect(mocks.suspendQualityAgentGroupBinding).toHaveBeenCalledWith(
+      active.name
+    );
+    expect(wrapper.text()).toContain("Suspended");
+
+    // A suspended binding offers Resume, which reuses the approve RPC.
+    mocks.approveQualityAgentGroupBinding.mockResolvedValue(
+      groupBindingFixture(QualityAgentConversationBindingStatus.ACTIVE)
+    );
+    const resume = wrapper
+      .findAll("button")
+      .find((button) => button.text().trim() === "Resume");
+    await resume?.trigger("click");
+    await flushPromises();
+    expect(mocks.approveQualityAgentGroupBinding).toHaveBeenCalledWith(
+      active.name
+    );
+    expect(wrapper.text()).not.toContain("Suspended");
+
+    const revoke = wrapper
+      .findAll("button")
+      .find((button) => button.text().trim() === "Revoke");
+    await revoke?.trigger("click");
+    await flushPromises();
+    expect(dialogButtonByText("Revoke")).toBeDefined();
+    mocks.revokeQualityAgentGroupBinding.mockResolvedValue(
+      groupBindingFixture(QualityAgentConversationBindingStatus.REVOKED)
+    );
+    dialogButtonByText("Revoke")?.click();
+    await flushPromises();
+    expect(mocks.revokeQualityAgentGroupBinding).toHaveBeenCalledWith(
+      active.name
+    );
+    expect(wrapper.text()).toContain("Revoked");
+  });
+
+  it("hides group actions when the caller may not manage or approve bindings", async () => {
+    const { wrapper } = await mountPage({
+      groupBindings: [
+        groupBindingFixture(QualityAgentConversationBindingStatus.PENDING),
+        groupBindingFixture(QualityAgentConversationBindingStatus.ACTIVE),
+      ],
+    });
+
+    for (const label of ["Approve", "Resume", "Suspend", "Revoke"]) {
+      expect(
+        wrapper
+          .findAll("button")
+          .some((button) => button.text().trim() === label)
+      ).toBe(false);
+    }
+  });
+
+  it("explains the owner-or-admin boundary without reading group bindings", async () => {
+    const { wrapper } = await mountPage({ readConversation: false });
+
+    expect(mocks.listQualityAgentGroupBindings).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain(
+      "Only the agent's owner and administrators can see group chats"
+    );
   });
 });

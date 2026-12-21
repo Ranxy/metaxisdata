@@ -363,6 +363,31 @@ export declare type DataQualitySetting = Message<"metaxisdata.v1.DataQualitySett
    * @generated from field: bool feishu_guest_read_only = 44;
    */
   feishuGuestReadOnly: boolean;
+
+  /**
+   * How many days a group room keeps message history. Zero means the server
+   * default (90); accepted range 0-3650. Cleanup only removes messages the
+   * agent has already processed; unread work is never deleted.
+   *
+   * @generated from field: int32 quality_agent_room_retention_days = 45;
+   */
+  qualityAgentRoomRetentionDays: number;
+
+  /**
+   * How many days terminal inbound event rows are kept after processing. Zero
+   * means the server default (30); accepted range 0-3650.
+   *
+   * @generated from field: int32 quality_agent_event_retention_days = 46;
+   */
+  qualityAgentEventRetentionDays: number;
+
+  /**
+   * How many days terminal outbound message rows are kept after their last
+   * send attempt. Zero means the server default (30); accepted range 0-3650.
+   *
+   * @generated from field: int32 quality_agent_outbound_retention_days = 47;
+   */
+  qualityAgentOutboundRetentionDays: number;
 };
 
 /**

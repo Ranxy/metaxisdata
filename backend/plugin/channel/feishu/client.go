@@ -20,6 +20,8 @@ const (
 	tokenSafetyMargin   = 60 * time.Second
 	tokenRequestTimeout = 20 * time.Second
 	maxResponseBytes    = 1 << 20
+	chatsPageSize       = 100
+	maxChatsPages       = 20
 )
 
 // Client calls the Feishu OpenAPI with a cached tenant access token.
@@ -101,16 +103,7 @@ type BotInfo struct {
 // ChatInfo returns the chat details needed to bind or reconcile a group.
 func (c *Client) ChatInfo(ctx context.Context, chatID string) (*ChatInfo, error) {
 	var response struct {
-		Data *struct {
-			Name       string  `json:"name"`
-			ChatMode   string  `json:"chat_mode"`
-			ChatType   string  `json:"chat_type"`
-			OwnerID    string  `json:"owner_id"`
-			External   bool    `json:"external"`
-			UserCount  flexInt `json:"user_count"`
-			BotCount   flexInt `json:"bot_count"`
-			ChatStatus string  `json:"chat_status"`
-		} `json:"data"`
+		Data *chatInfoPayload `json:"data"`
 	}
 	query := url.Values{"user_id_type": {"open_id"}}
 	path := "/open-apis/im/v1/chats/" + url.PathEscape(chatID)
@@ -120,22 +113,55 @@ func (c *Client) ChatInfo(ctx context.Context, chatID string) (*ChatInfo, error)
 	if response.Data == nil {
 		return nil, &APIError{HTTPStatus: http.StatusOK, Msg: "chat info response has no data"}
 	}
-	data := response.Data
-	return &ChatInfo{
-		// GET /im/v1/chats/:chat_id does not echo chat_id; the caller supplied it.
-		ChatID:     chatID,
-		Name:       data.Name,
-		ChatMode:   data.ChatMode,
-		ChatType:   data.ChatType,
-		OwnerID:    data.OwnerID,
-		External:   data.External,
-		UserCount:  int(data.UserCount),
-		BotCount:   int(data.BotCount),
-		ChatStatus: data.ChatStatus,
-	}, nil
+	// GET /im/v1/chats/:chat_id does not echo chat_id; the caller supplied it.
+	info := response.Data.toChatInfo(chatID)
+	return &info, nil
 }
 
-// ChatInfo is the chat metadata returned by GET /open-apis/im/v1/chats/{chat_id}.
+// ListChats returns every chat the app bot has joined, following page_token
+// until has_more is false. Pagination stops after maxChatsPages pages and fails
+// when a page reports has_more without a page_token.
+func (c *Client) ListChats(ctx context.Context) ([]ChatInfo, error) {
+	var chats []ChatInfo
+	pageToken := ""
+	for page := 0; page < maxChatsPages; page++ {
+		query := url.Values{
+			"page_size":    {strconv.Itoa(chatsPageSize)},
+			"user_id_type": {"open_id"},
+		}
+		if pageToken != "" {
+			query.Set("page_token", pageToken)
+		}
+		var response struct {
+			Data *struct {
+				Items     []chatInfoPayload `json:"items"`
+				HasMore   bool              `json:"has_more"`
+				PageToken string            `json:"page_token"`
+			} `json:"data"`
+		}
+		if err := c.call(ctx, http.MethodGet, "/open-apis/im/v1/chats", query, nil, &response); err != nil {
+			return nil, err
+		}
+		if response.Data == nil {
+			return nil, &APIError{HTTPStatus: http.StatusOK, Msg: "list chats response has no data"}
+		}
+		for _, item := range response.Data.Items {
+			chats = append(chats, item.toChatInfo(item.ChatID))
+		}
+		if !response.Data.HasMore {
+			return chats, nil
+		}
+		nextToken := strings.TrimSpace(response.Data.PageToken)
+		if nextToken == "" {
+			return nil, &APIError{HTTPStatus: http.StatusOK, Msg: "list chats response has_more without page_token"}
+		}
+		pageToken = nextToken
+	}
+	return nil, &APIError{HTTPStatus: http.StatusOK, Msg: fmt.Sprintf("list chats exceeded %d pages", maxChatsPages)}
+}
+
+// ChatInfo is the chat metadata returned by GET /open-apis/im/v1/chats/{chat_id}
+// and by ListChats.
 type ChatInfo struct {
 	ChatID     string
 	Name       string
@@ -146,6 +172,35 @@ type ChatInfo struct {
 	UserCount  int
 	BotCount   int
 	ChatStatus string
+}
+
+// chatInfoPayload is the chat object shape shared by the single-chat and
+// list-chat endpoints. GET /im/v1/chats/:chat_id does not echo chat_id; list
+// items do.
+type chatInfoPayload struct {
+	ChatID     string  `json:"chat_id"`
+	Name       string  `json:"name"`
+	ChatMode   string  `json:"chat_mode"`
+	ChatType   string  `json:"chat_type"`
+	OwnerID    string  `json:"owner_id"`
+	External   bool    `json:"external"`
+	UserCount  flexInt `json:"user_count"`
+	BotCount   flexInt `json:"bot_count"`
+	ChatStatus string  `json:"chat_status"`
+}
+
+func (p chatInfoPayload) toChatInfo(chatID string) ChatInfo {
+	return ChatInfo{
+		ChatID:     chatID,
+		Name:       p.Name,
+		ChatMode:   p.ChatMode,
+		ChatType:   p.ChatType,
+		OwnerID:    p.OwnerID,
+		External:   p.External,
+		UserCount:  int(p.UserCount),
+		BotCount:   int(p.BotCount),
+		ChatStatus: p.ChatStatus,
+	}
 }
 
 // flexInt decodes an integer that Feishu may encode as a JSON number or string.

@@ -425,6 +425,289 @@ export declare type UnlinkQualityAgentIdentityRequest = Message<"metaxisdata.v1.
 export declare const UnlinkQualityAgentIdentityRequestSchema: GenMessage<UnlinkQualityAgentIdentityRequest>;
 
 /**
+ * QualityAgentGroupBinding is one external group chat bound to a quality-agent
+ * conversation. It carries the room's access policy and lifecycle.
+ *
+ * @generated from message metaxisdata.v1.QualityAgentGroupBinding
+ */
+export declare type QualityAgentGroupBinding = Message<"metaxisdata.v1.QualityAgentGroupBinding"> & {
+  /**
+   * Format: workspaces/{workspace}/qualityAgents/{agent}/groupBindings/{group_binding}
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * Format: workspaces/{workspace}/qualityAgents/{agent}
+   *
+   * @generated from field: string agent = 2;
+   */
+  agent: string;
+
+  /**
+   * Format: workspaces/{workspace}/qualityAgentChannels/{channel}
+   *
+   * @generated from field: string channel = 3;
+   */
+  channel: string;
+
+  /**
+   * @generated from field: string channel_display_name = 4;
+   */
+  channelDisplayName: string;
+
+  /**
+   * The external group chat this binding governs.
+   *
+   * @generated from field: string chat_id = 5;
+   */
+  chatId: string;
+
+  /**
+   * @generated from field: string chat_title = 6;
+   */
+  chatTitle: string;
+
+  /**
+   * @generated from field: string chat_mode = 7;
+   */
+  chatMode: string;
+
+  /**
+   * @generated from field: string chat_type = 8;
+   */
+  chatType: string;
+
+  /**
+   * @generated from field: metaxisdata.v1.QualityAgentConversationBindingStatus status = 9;
+   */
+  status: QualityAgentConversationBindingStatus;
+
+  /**
+   * @generated from field: metaxisdata.v1.QualityAgentConversationPolicy policy = 10;
+   */
+  policy: QualityAgentConversationPolicy;
+
+  /**
+   * @generated from field: metaxisdata.v1.QualityAgentConversationWakePolicy wake_policy = 11;
+   */
+  wakePolicy: QualityAgentConversationWakePolicy;
+
+  /**
+   * @generated from field: metaxisdata.v1.QualityAgentConversationStoragePolicy storage_policy = 12;
+   */
+  storagePolicy: QualityAgentConversationStoragePolicy;
+
+  /**
+   * @generated from field: bool allow_guests = 13;
+   */
+  allowGuests: boolean;
+
+  /**
+   * The Feishu open_id that added the bot; empty when unknown.
+   *
+   * @generated from field: string added_by_external_id = 14;
+   */
+  addedByExternalId: string;
+
+  /**
+   * Format: users/{user}. Empty for a pending or auto-approved binding.
+   *
+   * @generated from field: string approved_by = 15;
+   */
+  approvedBy: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp approved_at = 16;
+   */
+  approvedAt?: Timestamp;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp expires_at = 17;
+   */
+  expiresAt?: Timestamp;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp last_event_at = 18;
+   */
+  lastEventAt?: Timestamp;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp create_time = 19;
+   */
+  createTime?: Timestamp;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp update_time = 20;
+   */
+  updateTime?: Timestamp;
+};
+
+/**
+ * Describes the message metaxisdata.v1.QualityAgentGroupBinding.
+ * Use `create(QualityAgentGroupBindingSchema)` to create a new message.
+ */
+export declare const QualityAgentGroupBindingSchema: GenMessage<QualityAgentGroupBinding>;
+
+/**
+ * ListQualityAgentGroupBindingsRequest lists one agent's group bindings.
+ *
+ * @generated from message metaxisdata.v1.ListQualityAgentGroupBindingsRequest
+ */
+export declare type ListQualityAgentGroupBindingsRequest = Message<"metaxisdata.v1.ListQualityAgentGroupBindingsRequest"> & {
+  /**
+   * Format: workspaces/{workspace}/qualityAgents/{agent}
+   *
+   * @generated from field: string parent = 1;
+   */
+  parent: string;
+
+  /**
+   * Optional channel resource name filter: workspaces/{workspace}/qualityAgentChannels/{channel}.
+   *
+   * @generated from field: string channel = 2;
+   */
+  channel: string;
+
+  /**
+   * Include revoked bindings (history). Default false returns pending, active
+   * and suspended bindings only.
+   *
+   * @generated from field: bool include_inactive = 3;
+   */
+  includeInactive: boolean;
+};
+
+/**
+ * Describes the message metaxisdata.v1.ListQualityAgentGroupBindingsRequest.
+ * Use `create(ListQualityAgentGroupBindingsRequestSchema)` to create a new message.
+ */
+export declare const ListQualityAgentGroupBindingsRequestSchema: GenMessage<ListQualityAgentGroupBindingsRequest>;
+
+/**
+ * ListQualityAgentGroupBindingsResponse is the group binding list.
+ *
+ * @generated from message metaxisdata.v1.ListQualityAgentGroupBindingsResponse
+ */
+export declare type ListQualityAgentGroupBindingsResponse = Message<"metaxisdata.v1.ListQualityAgentGroupBindingsResponse"> & {
+  /**
+   * @generated from field: repeated metaxisdata.v1.QualityAgentGroupBinding quality_agent_group_bindings = 1;
+   */
+  qualityAgentGroupBindings: QualityAgentGroupBinding[];
+};
+
+/**
+ * Describes the message metaxisdata.v1.ListQualityAgentGroupBindingsResponse.
+ * Use `create(ListQualityAgentGroupBindingsResponseSchema)` to create a new message.
+ */
+export declare const ListQualityAgentGroupBindingsResponseSchema: GenMessage<ListQualityAgentGroupBindingsResponse>;
+
+/**
+ * GetQualityAgentGroupBindingRequest reads one group binding.
+ *
+ * @generated from message metaxisdata.v1.GetQualityAgentGroupBindingRequest
+ */
+export declare type GetQualityAgentGroupBindingRequest = Message<"metaxisdata.v1.GetQualityAgentGroupBindingRequest"> & {
+  /**
+   * Format: workspaces/{workspace}/qualityAgents/{agent}/groupBindings/{group_binding}
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.GetQualityAgentGroupBindingRequest.
+ * Use `create(GetQualityAgentGroupBindingRequestSchema)` to create a new message.
+ */
+export declare const GetQualityAgentGroupBindingRequestSchema: GenMessage<GetQualityAgentGroupBindingRequest>;
+
+/**
+ * ApproveQualityAgentGroupBindingRequest approves or resumes a group binding.
+ *
+ * @generated from message metaxisdata.v1.ApproveQualityAgentGroupBindingRequest
+ */
+export declare type ApproveQualityAgentGroupBindingRequest = Message<"metaxisdata.v1.ApproveQualityAgentGroupBindingRequest"> & {
+  /**
+   * Format: workspaces/{workspace}/qualityAgents/{agent}/groupBindings/{group_binding}
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.ApproveQualityAgentGroupBindingRequest.
+ * Use `create(ApproveQualityAgentGroupBindingRequestSchema)` to create a new message.
+ */
+export declare const ApproveQualityAgentGroupBindingRequestSchema: GenMessage<ApproveQualityAgentGroupBindingRequest>;
+
+/**
+ * UpdateQualityAgentGroupBindingRequest updates a group binding's policy.
+ * Updatable paths: "policy", "wake_policy", "storage_policy", "allow_guests".
+ *
+ * @generated from message metaxisdata.v1.UpdateQualityAgentGroupBindingRequest
+ */
+export declare type UpdateQualityAgentGroupBindingRequest = Message<"metaxisdata.v1.UpdateQualityAgentGroupBindingRequest"> & {
+  /**
+   * @generated from field: metaxisdata.v1.QualityAgentGroupBinding group_binding = 1;
+   */
+  groupBinding?: QualityAgentGroupBinding;
+
+  /**
+   * @generated from field: google.protobuf.FieldMask update_mask = 2;
+   */
+  updateMask?: FieldMask;
+};
+
+/**
+ * Describes the message metaxisdata.v1.UpdateQualityAgentGroupBindingRequest.
+ * Use `create(UpdateQualityAgentGroupBindingRequestSchema)` to create a new message.
+ */
+export declare const UpdateQualityAgentGroupBindingRequestSchema: GenMessage<UpdateQualityAgentGroupBindingRequest>;
+
+/**
+ * SuspendQualityAgentGroupBindingRequest suspends one group binding.
+ *
+ * @generated from message metaxisdata.v1.SuspendQualityAgentGroupBindingRequest
+ */
+export declare type SuspendQualityAgentGroupBindingRequest = Message<"metaxisdata.v1.SuspendQualityAgentGroupBindingRequest"> & {
+  /**
+   * Format: workspaces/{workspace}/qualityAgents/{agent}/groupBindings/{group_binding}
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.SuspendQualityAgentGroupBindingRequest.
+ * Use `create(SuspendQualityAgentGroupBindingRequestSchema)` to create a new message.
+ */
+export declare const SuspendQualityAgentGroupBindingRequestSchema: GenMessage<SuspendQualityAgentGroupBindingRequest>;
+
+/**
+ * RevokeQualityAgentGroupBindingRequest revokes one group binding.
+ *
+ * @generated from message metaxisdata.v1.RevokeQualityAgentGroupBindingRequest
+ */
+export declare type RevokeQualityAgentGroupBindingRequest = Message<"metaxisdata.v1.RevokeQualityAgentGroupBindingRequest"> & {
+  /**
+   * Format: workspaces/{workspace}/qualityAgents/{agent}/groupBindings/{group_binding}
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.RevokeQualityAgentGroupBindingRequest.
+ * Use `create(RevokeQualityAgentGroupBindingRequestSchema)` to create a new message.
+ */
+export declare const RevokeQualityAgentGroupBindingRequestSchema: GenMessage<RevokeQualityAgentGroupBindingRequest>;
+
+/**
  * QualityAgentChannelProvider is the external platform a channel connects to.
  *
  * @generated from enum metaxisdata.v1.QualityAgentChannelProvider
@@ -473,6 +756,161 @@ export enum QualityAgentChannelStatus {
  * Describes the enum metaxisdata.v1.QualityAgentChannelStatus.
  */
 export declare const QualityAgentChannelStatusSchema: GenEnum<QualityAgentChannelStatus>;
+
+/**
+ * QualityAgentConversationBindingStatus is the lifecycle of an external chat
+ * bound to a quality-agent conversation. PENDING and SUSPENDED process no
+ * messages; REVOKED bindings stay for the audit trail.
+ *
+ * @generated from enum metaxisdata.v1.QualityAgentConversationBindingStatus
+ */
+export enum QualityAgentConversationBindingStatus {
+  /**
+   * @generated from enum value: QUALITY_AGENT_CONVERSATION_BINDING_STATUS_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_CONVERSATION_BINDING_STATUS_PENDING = 1;
+   */
+  PENDING = 1,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_CONVERSATION_BINDING_STATUS_ACTIVE = 2;
+   */
+  ACTIVE = 2,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_CONVERSATION_BINDING_STATUS_SUSPENDED = 3;
+   */
+  SUSPENDED = 3,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_CONVERSATION_BINDING_STATUS_REVOKED = 4;
+   */
+  REVOKED = 4,
+}
+
+/**
+ * Describes the enum metaxisdata.v1.QualityAgentConversationBindingStatus.
+ */
+export declare const QualityAgentConversationBindingStatusSchema: GenEnum<QualityAgentConversationBindingStatus>;
+
+/**
+ * QualityAgentConversationPolicy is what participants of an external chat may
+ * ask the agent to do. In this release only READ_ONLY is accepted.
+ *
+ * @generated from enum metaxisdata.v1.QualityAgentConversationPolicy
+ */
+export enum QualityAgentConversationPolicy {
+  /**
+   * @generated from enum value: QUALITY_AGENT_CONVERSATION_POLICY_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_CONVERSATION_POLICY_READ_ONLY = 1;
+   */
+  READ_ONLY = 1,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_CONVERSATION_POLICY_COLLABORATE = 2;
+   */
+  COLLABORATE = 2,
+}
+
+/**
+ * Describes the enum metaxisdata.v1.QualityAgentConversationPolicy.
+ */
+export declare const QualityAgentConversationPolicySchema: GenEnum<QualityAgentConversationPolicy>;
+
+/**
+ * QualityAgentConversationWakePolicy says which eligible group messages wake
+ * the agent. Direct mentions and subscribed thread replies always wake it.
+ *
+ * @generated from enum metaxisdata.v1.QualityAgentConversationWakePolicy
+ */
+export enum QualityAgentConversationWakePolicy {
+  /**
+   * @generated from enum value: QUALITY_AGENT_CONVERSATION_WAKE_POLICY_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_CONVERSATION_WAKE_POLICY_ALL = 1;
+   */
+  ALL = 1,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_CONVERSATION_WAKE_POLICY_OWNER_ALL = 2;
+   */
+  OWNER_ALL = 2,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_CONVERSATION_WAKE_POLICY_MENTION_ONLY = 3;
+   */
+  MENTION_ONLY = 3,
+}
+
+/**
+ * Describes the enum metaxisdata.v1.QualityAgentConversationWakePolicy.
+ */
+export declare const QualityAgentConversationWakePolicySchema: GenEnum<QualityAgentConversationWakePolicy>;
+
+/**
+ * QualityAgentConversationStoragePolicy says whether every group message is
+ * kept in room history or only the relevant ones.
+ *
+ * @generated from enum metaxisdata.v1.QualityAgentConversationStoragePolicy
+ */
+export enum QualityAgentConversationStoragePolicy {
+  /**
+   * @generated from enum value: QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_FULL_ROOM = 1;
+   */
+  FULL_ROOM = 1,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_RELEVANT_ONLY = 2;
+   */
+  RELEVANT_ONLY = 2,
+}
+
+/**
+ * Describes the enum metaxisdata.v1.QualityAgentConversationStoragePolicy.
+ */
+export declare const QualityAgentConversationStoragePolicySchema: GenEnum<QualityAgentConversationStoragePolicy>;
+
+/**
+ * QualityAgentConversationBindingChatType is the external chat kind.
+ *
+ * @generated from enum metaxisdata.v1.QualityAgentConversationBindingChatType
+ */
+export enum QualityAgentConversationBindingChatType {
+  /**
+   * @generated from enum value: QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_P2P = 1;
+   */
+  P2P = 1,
+
+  /**
+   * @generated from enum value: QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_GROUP = 2;
+   */
+  GROUP = 2,
+}
+
+/**
+ * Describes the enum metaxisdata.v1.QualityAgentConversationBindingChatType.
+ */
+export declare const QualityAgentConversationBindingChatTypeSchema: GenEnum<QualityAgentConversationBindingChatType>;
 
 /**
  * AgentChannelService connects quality agents to external chat platforms.
@@ -602,6 +1040,73 @@ export declare const AgentChannelService: GenService<{
     methodKind: "unary";
     input: typeof UnlinkQualityAgentIdentityRequestSchema;
     output: typeof EmptySchema;
+  },
+  /**
+   * List the group chats bound to one agent. The owner or an administrator may
+   * list; pending bindings never process messages.
+   *
+   * @generated from rpc metaxisdata.v1.AgentChannelService.ListQualityAgentGroupBindings
+   */
+  listQualityAgentGroupBindings: {
+    methodKind: "unary";
+    input: typeof ListQualityAgentGroupBindingsRequestSchema;
+    output: typeof ListQualityAgentGroupBindingsResponseSchema;
+  },
+  /**
+   * Read one group chat binding. The owner or an administrator may read.
+   *
+   * @generated from rpc metaxisdata.v1.AgentChannelService.GetQualityAgentGroupBinding
+   */
+  getQualityAgentGroupBinding: {
+    methodKind: "unary";
+    input: typeof GetQualityAgentGroupBindingRequestSchema;
+    output: typeof QualityAgentGroupBindingSchema;
+  },
+  /**
+   * Approve a pending group binding, or resume a suspended one. The owner, or
+   * an administrator when the agent has no active owner, may approve.
+   *
+   * @generated from rpc metaxisdata.v1.AgentChannelService.ApproveQualityAgentGroupBinding
+   */
+  approveQualityAgentGroupBinding: {
+    methodKind: "unary";
+    input: typeof ApproveQualityAgentGroupBindingRequestSchema;
+    output: typeof QualityAgentGroupBindingSchema;
+  },
+  /**
+   * Update a group binding's access policy, wake policy, storage policy or
+   * guest allowance. The owner or an administrator may update.
+   *
+   * @generated from rpc metaxisdata.v1.AgentChannelService.UpdateQualityAgentGroupBinding
+   */
+  updateQualityAgentGroupBinding: {
+    methodKind: "unary";
+    input: typeof UpdateQualityAgentGroupBindingRequestSchema;
+    output: typeof QualityAgentGroupBindingSchema;
+  },
+  /**
+   * Suspend a group binding. Messages are no longer stored or processed and
+   * pending outbound messages are cancelled. The owner or an administrator may
+   * suspend.
+   *
+   * @generated from rpc metaxisdata.v1.AgentChannelService.SuspendQualityAgentGroupBinding
+   */
+  suspendQualityAgentGroupBinding: {
+    methodKind: "unary";
+    input: typeof SuspendQualityAgentGroupBindingRequestSchema;
+    output: typeof QualityAgentGroupBindingSchema;
+  },
+  /**
+   * Revoke a group binding. The conversation is archived, pending outbound
+   * messages are cancelled and the binding can only be recreated by adding the
+   * bot again. The owner or an administrator may revoke.
+   *
+   * @generated from rpc metaxisdata.v1.AgentChannelService.RevokeQualityAgentGroupBinding
+   */
+  revokeQualityAgentGroupBinding: {
+    methodKind: "unary";
+    input: typeof RevokeQualityAgentGroupBindingRequestSchema;
+    output: typeof QualityAgentGroupBindingSchema;
   },
 }>;
 

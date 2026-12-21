@@ -124,6 +124,65 @@ service AgentChannelService {
     option (metaxisdata.v1.audit) = true;
     option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
   }
+
+  // List the group chats bound to one agent. The owner or an administrator may
+  // list; pending bindings never process messages.
+  rpc ListQualityAgentGroupBindings(ListQualityAgentGroupBindingsRequest) returns (ListQualityAgentGroupBindingsResponse) {
+    option (google.api.http) = {get: "/v1/{parent=workspaces/*/qualityAgents/*}/groupBindings"};
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+  }
+
+  // Read one group chat binding. The owner or an administrator may read.
+  rpc GetQualityAgentGroupBinding(GetQualityAgentGroupBindingRequest) returns (QualityAgentGroupBinding) {
+    option (google.api.http) = {get: "/v1/{name=workspaces/*/qualityAgents/*/groupBindings/*}"};
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+  }
+
+  // Approve a pending group binding, or resume a suspended one. The owner, or
+  // an administrator when the agent has no active owner, may approve.
+  rpc ApproveQualityAgentGroupBinding(ApproveQualityAgentGroupBindingRequest) returns (QualityAgentGroupBinding) {
+    option (google.api.http) = {
+      post: "/v1/{name=workspaces/*/qualityAgents/*/groupBindings/*}:approve"
+      body: "*"
+    };
+    option (metaxisdata.v1.audit) = true;
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+  }
+
+  // Update a group binding's access policy, wake policy, storage policy or
+  // guest allowance. The owner or an administrator may update.
+  rpc UpdateQualityAgentGroupBinding(UpdateQualityAgentGroupBindingRequest) returns (QualityAgentGroupBinding) {
+    option (google.api.http) = {
+      patch: "/v1/{group_binding.name=workspaces/*/qualityAgents/*/groupBindings/*}"
+      body: "*"
+    };
+    option (metaxisdata.v1.audit) = true;
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+  }
+
+  // Suspend a group binding. Messages are no longer stored or processed and
+  // pending outbound messages are cancelled. The owner or an administrator may
+  // suspend.
+  rpc SuspendQualityAgentGroupBinding(SuspendQualityAgentGroupBindingRequest) returns (QualityAgentGroupBinding) {
+    option (google.api.http) = {
+      post: "/v1/{name=workspaces/*/qualityAgents/*/groupBindings/*}:suspend"
+      body: "*"
+    };
+    option (metaxisdata.v1.audit) = true;
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+  }
+
+  // Revoke a group binding. The conversation is archived, pending outbound
+  // messages are cancelled and the binding can only be recreated by adding the
+  // bot again. The owner or an administrator may revoke.
+  rpc RevokeQualityAgentGroupBinding(RevokeQualityAgentGroupBindingRequest) returns (QualityAgentGroupBinding) {
+    option (google.api.http) = {
+      post: "/v1/{name=workspaces/*/qualityAgents/*/groupBindings/*}:revoke"
+      body: "*"
+    };
+    option (metaxisdata.v1.audit) = true;
+    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
+  }
 }
 
 // QualityAgentChannelProvider is the external platform a channel connects to.
@@ -256,5 +315,126 @@ message QualityAgentLinkCode {
 // UnlinkQualityAgentIdentityRequest unlinks the caller's own identity.
 message UnlinkQualityAgentIdentityRequest {
   // Format: workspaces/{workspace}/qualityAgentChannels/{channel}
+  string name = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// QualityAgentConversationBindingStatus is the lifecycle of an external chat
+// bound to a quality-agent conversation. PENDING and SUSPENDED process no
+// messages; REVOKED bindings stay for the audit trail.
+enum QualityAgentConversationBindingStatus {
+  QUALITY_AGENT_CONVERSATION_BINDING_STATUS_UNSPECIFIED = 0;
+  QUALITY_AGENT_CONVERSATION_BINDING_STATUS_PENDING = 1;
+  QUALITY_AGENT_CONVERSATION_BINDING_STATUS_ACTIVE = 2;
+  QUALITY_AGENT_CONVERSATION_BINDING_STATUS_SUSPENDED = 3;
+  QUALITY_AGENT_CONVERSATION_BINDING_STATUS_REVOKED = 4;
+}
+
+// QualityAgentConversationPolicy is what participants of an external chat may
+// ask the agent to do. In this release only READ_ONLY is accepted.
+enum QualityAgentConversationPolicy {
+  QUALITY_AGENT_CONVERSATION_POLICY_UNSPECIFIED = 0;
+  QUALITY_AGENT_CONVERSATION_POLICY_READ_ONLY = 1;
+  QUALITY_AGENT_CONVERSATION_POLICY_COLLABORATE = 2;
+}
+
+// QualityAgentConversationWakePolicy says which eligible group messages wake
+// the agent. Direct mentions and subscribed thread replies always wake it.
+enum QualityAgentConversationWakePolicy {
+  QUALITY_AGENT_CONVERSATION_WAKE_POLICY_UNSPECIFIED = 0;
+  QUALITY_AGENT_CONVERSATION_WAKE_POLICY_ALL = 1;
+  QUALITY_AGENT_CONVERSATION_WAKE_POLICY_OWNER_ALL = 2;
+  QUALITY_AGENT_CONVERSATION_WAKE_POLICY_MENTION_ONLY = 3;
+}
+
+// QualityAgentConversationStoragePolicy says whether every group message is
+// kept in room history or only the relevant ones.
+enum QualityAgentConversationStoragePolicy {
+  QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_UNSPECIFIED = 0;
+  QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_FULL_ROOM = 1;
+  QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_RELEVANT_ONLY = 2;
+}
+
+// QualityAgentConversationBindingChatType is the external chat kind.
+enum QualityAgentConversationBindingChatType {
+  QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_UNSPECIFIED = 0;
+  QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_P2P = 1;
+  QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_GROUP = 2;
+}
+
+// QualityAgentGroupBinding is one external group chat bound to a quality-agent
+// conversation. It carries the room's access policy and lifecycle.
+message QualityAgentGroupBinding {
+  // Format: workspaces/{workspace}/qualityAgents/{agent}/groupBindings/{group_binding}
+  string name = 1;
+  // Format: workspaces/{workspace}/qualityAgents/{agent}
+  string agent = 2;
+  // Format: workspaces/{workspace}/qualityAgentChannels/{channel}
+  string channel = 3;
+  string channel_display_name = 4;
+  // The external group chat this binding governs.
+  string chat_id = 5;
+  string chat_title = 6;
+  string chat_mode = 7;
+  string chat_type = 8;
+  QualityAgentConversationBindingStatus status = 9;
+  QualityAgentConversationPolicy policy = 10;
+  QualityAgentConversationWakePolicy wake_policy = 11;
+  QualityAgentConversationStoragePolicy storage_policy = 12;
+  bool allow_guests = 13;
+  // The Feishu open_id that added the bot; empty when unknown.
+  string added_by_external_id = 14;
+  // Format: users/{user}. Empty for a pending or auto-approved binding.
+  string approved_by = 15;
+  google.protobuf.Timestamp approved_at = 16;
+  google.protobuf.Timestamp expires_at = 17;
+  google.protobuf.Timestamp last_event_at = 18;
+  google.protobuf.Timestamp create_time = 19;
+  google.protobuf.Timestamp update_time = 20;
+}
+
+// ListQualityAgentGroupBindingsRequest lists one agent's group bindings.
+message ListQualityAgentGroupBindingsRequest {
+  // Format: workspaces/{workspace}/qualityAgents/{agent}
+  string parent = 1 [(google.api.field_behavior) = REQUIRED];
+  // Optional channel resource name filter: workspaces/{workspace}/qualityAgentChannels/{channel}.
+  string channel = 2;
+  // Include revoked bindings (history). Default false returns pending, active
+  // and suspended bindings only.
+  bool include_inactive = 3;
+}
+
+// ListQualityAgentGroupBindingsResponse is the group binding list.
+message ListQualityAgentGroupBindingsResponse {
+  repeated QualityAgentGroupBinding quality_agent_group_bindings = 1;
+}
+
+// GetQualityAgentGroupBindingRequest reads one group binding.
+message GetQualityAgentGroupBindingRequest {
+  // Format: workspaces/{workspace}/qualityAgents/{agent}/groupBindings/{group_binding}
+  string name = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// ApproveQualityAgentGroupBindingRequest approves or resumes a group binding.
+message ApproveQualityAgentGroupBindingRequest {
+  // Format: workspaces/{workspace}/qualityAgents/{agent}/groupBindings/{group_binding}
+  string name = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// UpdateQualityAgentGroupBindingRequest updates a group binding's policy.
+// Updatable paths: "policy", "wake_policy", "storage_policy", "allow_guests".
+message UpdateQualityAgentGroupBindingRequest {
+  QualityAgentGroupBinding group_binding = 1 [(google.api.field_behavior) = REQUIRED];
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+// SuspendQualityAgentGroupBindingRequest suspends one group binding.
+message SuspendQualityAgentGroupBindingRequest {
+  // Format: workspaces/{workspace}/qualityAgents/{agent}/groupBindings/{group_binding}
+  string name = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// RevokeQualityAgentGroupBindingRequest revokes one group binding.
+message RevokeQualityAgentGroupBindingRequest {
+  // Format: workspaces/{workspace}/qualityAgents/{agent}/groupBindings/{group_binding}
   string name = 1 [(google.api.field_behavior) = REQUIRED];
 }

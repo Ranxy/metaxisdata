@@ -11,6 +11,7 @@ import {
   OpenLineageDetailSchema,
   OpenLineageFailureKind,
   QualityAgentAskDetailSchema,
+  QualityAgentGroupBindingDetailSchema,
   QualityAgentOwnershipDetailSchema,
   ReportDetailSchema,
   ReportNotificationKind,
@@ -434,6 +435,21 @@ describe("describeNotification", () => {
       dataQuality(DataQualityNotificationKind.STORM_SUMMARY),
       dataQuality(DataQualityNotificationKind.TARGET_SCHEMA_CHANGED),
       dataQuality(99 as DataQualityNotificationKind),
+      create(NotificationSchema, {
+        type: NotificationType.QUALITY_AGENT_GROUP_BINDING,
+        detail: {
+          case: "qualityAgentGroupBinding",
+          value: create(QualityAgentGroupBindingDetailSchema, {
+            agent: "workspaces/ws/qualityAgents/agent1",
+            agentName: "Orders agent",
+            groupBinding:
+              "workspaces/ws/qualityAgents/agent1/groupBindings/gb-1",
+            chatTitle: "Orders room",
+            state: "pending",
+            reason: "awaiting_approval",
+          }),
+        },
+      }),
       create(NotificationSchema, { type: 99 as NotificationType }),
     ];
     for (const notification of notifications) {
@@ -580,6 +596,7 @@ describe("quality agent ownership", () => {
     for (const type of [
       NotificationType.DATA_QUALITY_AGENT,
       NotificationType.QUALITY_AGENT_OWNERSHIP,
+      NotificationType.QUALITY_AGENT_GROUP_BINDING,
     ]) {
       const text = describeNotification(
         create(NotificationSchema, {
@@ -588,6 +605,183 @@ describe("quality agent ownership", () => {
         })
       );
       expect(text.titleKey).toBe("notifications.unknownTitle");
+    }
+  });
+});
+
+describe("quality agent group binding", () => {
+  function groupBinding(
+    fields: Partial<{
+      agent: string;
+      agentName: string;
+      groupBinding: string;
+      chatTitle: string;
+      state: string;
+      reason: string;
+    }> = {}
+  ) {
+    return create(NotificationSchema, {
+      type: NotificationType.QUALITY_AGENT_GROUP_BINDING,
+      severity: NotificationSeverity.INFO,
+      detail: {
+        case: "qualityAgentGroupBinding",
+        value: create(QualityAgentGroupBindingDetailSchema, {
+          agent: fields.agent ?? "workspaces/ws/qualityAgents/agent1",
+          agentName: fields.agentName ?? "Orders agent",
+          groupBinding:
+            fields.groupBinding ??
+            "workspaces/ws/qualityAgents/agent1/groupBindings/gb-1",
+          chatTitle: fields.chatTitle ?? "Orders room",
+          state: fields.state ?? "pending",
+          reason: fields.reason ?? "awaiting_approval",
+        }),
+      },
+    });
+  }
+
+  it("asks the owner to approve a pending group chat and links to the Channels tab", () => {
+    const text = describeNotification(groupBinding());
+    expect(text.titleKey).toBe(
+      "notifications.qualityAgentGroupBindingPendingTitle"
+    );
+    expect(text.messageKey).toBe(
+      "notifications.qualityAgentGroupBindingAwaitingApprovalMessage"
+    );
+    expect(text.messageParams).toEqual({
+      agent: "Orders agent",
+      chat: "Orders room",
+    });
+    expect(text.href).toBe("/data-quality/agents/ws/agent1/channels");
+  });
+
+  it("names the state and reason of every lifecycle notice", () => {
+    const cases: Array<[string, string, string, string]> = [
+      [
+        "pending",
+        "awaiting_approval",
+        "notifications.qualityAgentGroupBindingPendingTitle",
+        "notifications.qualityAgentGroupBindingAwaitingApprovalMessage",
+      ],
+      [
+        "active",
+        "approved",
+        "notifications.qualityAgentGroupBindingActiveTitle",
+        "notifications.qualityAgentGroupBindingApprovedMessage",
+      ],
+      [
+        "revoked",
+        "external",
+        "notifications.qualityAgentGroupBindingRevokedTitle",
+        "notifications.qualityAgentGroupBindingExternalMessage",
+      ],
+      [
+        "revoked",
+        "removed",
+        "notifications.qualityAgentGroupBindingRevokedTitle",
+        "notifications.qualityAgentGroupBindingRemovedMessage",
+      ],
+      [
+        "revoked",
+        "dissolved",
+        "notifications.qualityAgentGroupBindingRevokedTitle",
+        "notifications.qualityAgentGroupBindingDissolvedMessage",
+      ],
+      [
+        "revoked",
+        "expired",
+        "notifications.qualityAgentGroupBindingRevokedTitle",
+        "notifications.qualityAgentGroupBindingExpiredMessage",
+      ],
+      [
+        "suspended",
+        "suspended",
+        "notifications.qualityAgentGroupBindingSuspendedTitle",
+        "notifications.qualityAgentGroupBindingSuspendedMessage",
+      ],
+    ];
+    for (const [state, reason, titleKey, messageKey] of cases) {
+      const text = describeNotification(groupBinding({ state, reason }));
+      expect(text.titleKey, `${state}/${reason}`).toBe(titleKey);
+      expect(text.messageKey, `${state}/${reason}`).toBe(messageKey);
+    }
+  });
+
+  it("falls back to the state when the reason is unknown", () => {
+    const pending = describeNotification(
+      groupBinding({ state: "pending", reason: "future" })
+    );
+    expect(pending.titleKey).toBe(
+      "notifications.qualityAgentGroupBindingPendingTitle"
+    );
+    expect(pending.messageKey).toBe(
+      "notifications.qualityAgentGroupBindingPendingMessage"
+    );
+
+    const revoked = describeNotification(
+      groupBinding({ state: "revoked", reason: "future" })
+    );
+    expect(revoked.titleKey).toBe(
+      "notifications.qualityAgentGroupBindingRevokedTitle"
+    );
+    expect(revoked.messageKey).toBe(
+      "notifications.qualityAgentGroupBindingRevokedMessage"
+    );
+
+    const unknown = describeNotification(
+      groupBinding({ state: "mystery", reason: "future" })
+    );
+    expect(unknown.titleKey).toBe(
+      "notifications.qualityAgentGroupBindingUnknownTitle"
+    );
+    expect(unknown.messageKey).toBe(
+      "notifications.qualityAgentGroupBindingUnknownMessage"
+    );
+  });
+
+  it("falls back to the binding id and omits the link without an agent", () => {
+    const text = describeNotification(
+      groupBinding({
+        agent: "",
+        agentName: "",
+        chatTitle: "",
+        groupBinding: "workspaces/ws/qualityAgents/agent1/groupBindings/gb-9",
+      })
+    );
+    expect(text.messageParams).toEqual({
+      agent: "Quality agent",
+      chat: "gb-9",
+    });
+    expect(text.href).toBeUndefined();
+
+    expect(
+      describeNotification(groupBinding({ agent: "not-an-agent" })).href
+    ).toBeUndefined();
+  });
+
+  it("renders every group binding key in both catalogs", () => {
+    for (const key of [
+      "notifications.qualityAgentGroupBindingPendingTitle",
+      "notifications.qualityAgentGroupBindingActiveTitle",
+      "notifications.qualityAgentGroupBindingSuspendedTitle",
+      "notifications.qualityAgentGroupBindingRevokedTitle",
+      "notifications.qualityAgentGroupBindingUnknownTitle",
+      "notifications.qualityAgentGroupBindingAwaitingApprovalMessage",
+      "notifications.qualityAgentGroupBindingApprovedMessage",
+      "notifications.qualityAgentGroupBindingExternalMessage",
+      "notifications.qualityAgentGroupBindingRemovedMessage",
+      "notifications.qualityAgentGroupBindingDissolvedMessage",
+      "notifications.qualityAgentGroupBindingExpiredMessage",
+      "notifications.qualityAgentGroupBindingSuspendedMessage",
+      "notifications.qualityAgentGroupBindingPendingMessage",
+      "notifications.qualityAgentGroupBindingRevokedMessage",
+      "notifications.qualityAgentGroupBindingUnknownMessage",
+    ]) {
+      expect(label(CATALOGS["en-US"], key), `en-US ${key}`).toEqual(
+        expect.any(String)
+      );
+      expect(label(CATALOGS["zh-CN"], key), `zh-CN ${key}`).toEqual(
+        expect.any(String)
+      );
     }
   });
 });

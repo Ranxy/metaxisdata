@@ -682,3 +682,385 @@ func TestNormalizeAcceptsMinimalUnknownObject(t *testing.T) {
 	assert.Empty(t, event.EventType)
 	assert.Equal(t, raw, event.Raw)
 }
+
+func TestNormalizeChatLifecycleFixtures(t *testing.T) {
+	t.Parallel()
+	externalTrue := true
+	tests := []struct {
+		name      string
+		fixture   string
+		eventID   string
+		eventType string
+		want      ChatLifecycle
+	}{
+		{
+			name:      "bot added",
+			fixture:   "chat_member_bot_added.json",
+			eventID:   "evt_chat_member_bot_added",
+			eventType: "im.chat.member.bot.added_v1",
+			want: ChatLifecycle{
+				EventType:       "im.chat.member.bot.added_v1",
+				ChatID:          "oc_group",
+				OperatorOpenID:  "ou_owner",
+				OperatorUnionID: "on_owner",
+			},
+		},
+		{
+			name:      "bot deleted",
+			fixture:   "chat_member_bot_deleted.json",
+			eventID:   "evt_chat_member_bot_deleted",
+			eventType: "im.chat.member.bot.deleted_v1",
+			want: ChatLifecycle{
+				EventType:       "im.chat.member.bot.deleted_v1",
+				ChatID:          "oc_group",
+				OperatorOpenID:  "ou_owner",
+				OperatorUnionID: "on_owner",
+			},
+		},
+		{
+			name:      "user added",
+			fixture:   "chat_member_user_added.json",
+			eventID:   "evt_chat_member_user_added",
+			eventType: "im.chat.member.user.added_v1",
+			want: ChatLifecycle{
+				EventType:        "im.chat.member.user.added_v1",
+				ChatID:           "oc_group",
+				OperatorOpenID:   "ou_owner",
+				OperatorUnionID:  "on_owner",
+				AddedUserOpenIDs: []string{"ou_member_1", "ou_member_2"},
+			},
+		},
+		{
+			name:      "user deleted",
+			fixture:   "chat_member_user_deleted.json",
+			eventID:   "evt_chat_member_user_deleted",
+			eventType: "im.chat.member.user.deleted_v1",
+			want: ChatLifecycle{
+				EventType:          "im.chat.member.user.deleted_v1",
+				ChatID:             "oc_group",
+				OperatorOpenID:     "ou_owner",
+				OperatorUnionID:    "on_owner",
+				RemovedUserOpenIDs: []string{"ou_member_1"},
+			},
+		},
+		{
+			name:      "chat updated",
+			fixture:   "chat_updated.json",
+			eventID:   "evt_chat_updated",
+			eventType: "im.chat.updated_v1",
+			want: ChatLifecycle{
+				EventType:       "im.chat.updated_v1",
+				ChatID:          "oc_group",
+				OperatorOpenID:  "ou_owner",
+				OperatorUnionID: "on_owner",
+				Name:            "renamed group",
+				ChatMode:        "group",
+				ChatType:        "private",
+				External:        &externalTrue,
+			},
+		},
+		{
+			name:      "chat disbanded",
+			fixture:   "chat_disbanded.json",
+			eventID:   "evt_chat_disbanded",
+			eventType: "im.chat.disbanded_v1",
+			want: ChatLifecycle{
+				EventType:       "im.chat.disbanded_v1",
+				ChatID:          "oc_group",
+				OperatorOpenID:  "ou_owner",
+				OperatorUnionID: "on_owner",
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			raw := readFixture(t, test.fixture)
+			event, err := Normalize(test.eventType, raw, "ou_bot")
+			require.NoError(t, err)
+			assert.Equal(t, EventChatLifecycle, event.Kind)
+			assert.Equal(t, test.eventID, event.EventID)
+			assert.Equal(t, test.eventType, event.EventType)
+			assert.Equal(t, "cli_test_app", event.AppID)
+			assert.Equal(t, "tenant_test", event.TenantKey)
+			assert.Equal(t, raw, event.Raw)
+			assert.Nil(t, event.Message)
+			assert.Nil(t, event.Card)
+			require.NotNil(t, event.Chat)
+			assert.Equal(t, test.want, *event.Chat)
+		})
+	}
+}
+
+func TestNormalizeChatLifecycleTolerantShapes(t *testing.T) {
+	t.Parallel()
+	externalTrue := true
+	externalFalse := false
+	tests := []struct {
+		name      string
+		eventType string
+		event     map[string]any
+		want      ChatLifecycle
+	}{
+		{
+			name:      "operator object and chat_name",
+			eventType: "im.chat.updated_v1",
+			event: map[string]any{
+				"chat_id":   "oc_group",
+				"operator":  map[string]any{"open_id": "ou_operator", "union_id": "on_operator"},
+				"chat_name": "team room",
+				"chat_mode": "topic",
+				"chat_type": "public",
+			},
+			want: ChatLifecycle{
+				EventType:       "im.chat.updated_v1",
+				ChatID:          "oc_group",
+				OperatorOpenID:  "ou_operator",
+				OperatorUnionID: "on_operator",
+				Name:            "team room",
+				ChatMode:        "topic",
+				ChatType:        "public",
+			},
+		},
+		{
+			name:      "operator_id as a bare open id",
+			eventType: "im.chat.disbanded_v1",
+			event:     map[string]any{"chat_id": "oc_group", "operator_id": "ou_operator"},
+			want: ChatLifecycle{
+				EventType:      "im.chat.disbanded_v1",
+				ChatID:         "oc_group",
+				OperatorOpenID: "ou_operator",
+			},
+		},
+		{
+			name:      "after_change provides name and external",
+			eventType: "im.chat.updated_v1",
+			event: map[string]any{
+				"chat_id": "oc_group",
+				"before_change": map[string]any{
+					"name":     "old name",
+					"external": false,
+				},
+				"after_change": map[string]any{
+					"name":     "new name",
+					"external": true,
+				},
+			},
+			want: ChatLifecycle{
+				EventType: "im.chat.updated_v1",
+				ChatID:    "oc_group",
+				Name:      "new name",
+				External:  &externalTrue,
+			},
+		},
+		{
+			name:      "before_change is the fallback for external",
+			eventType: "im.chat.updated_v1",
+			event: map[string]any{
+				"chat_id": "oc_group",
+				"before_change": map[string]any{
+					"name":     "unchanged name",
+					"external": false,
+				},
+			},
+			want: ChatLifecycle{
+				EventType: "im.chat.updated_v1",
+				ChatID:    "oc_group",
+				Name:      "unchanged name",
+				External:  &externalFalse,
+			},
+		},
+		{
+			name:      "top-level fields win over change objects",
+			eventType: "im.chat.updated_v1",
+			event: map[string]any{
+				"chat_id":      "oc_group",
+				"name":         "top name",
+				"chat_name":    "other name",
+				"chat_mode":    "group",
+				"chat_type":    "private",
+				"external":     true,
+				"after_change": map[string]any{"name": "new name", "external": false},
+			},
+			want: ChatLifecycle{
+				EventType: "im.chat.updated_v1",
+				ChatID:    "oc_group",
+				Name:      "top name",
+				ChatMode:  "group",
+				ChatType:  "private",
+				External:  &externalTrue,
+			},
+		},
+		{
+			name:      "non-boolean external is ignored",
+			eventType: "im.chat.updated_v1",
+			event: map[string]any{
+				"chat_id":  "oc_group",
+				"external": "true",
+			},
+			want: ChatLifecycle{EventType: "im.chat.updated_v1", ChatID: "oc_group"},
+		},
+		{
+			name:      "non-boolean top-level external falls back to after_change",
+			eventType: "im.chat.updated_v1",
+			event: map[string]any{
+				"chat_id":      "oc_group",
+				"external":     "yes",
+				"after_change": map[string]any{"external": true},
+			},
+			want: ChatLifecycle{
+				EventType: "im.chat.updated_v1",
+				ChatID:    "oc_group",
+				External:  &externalTrue,
+			},
+		},
+		{
+			name:      "user added accepts every users entry shape",
+			eventType: "im.chat.member.user.added_v1",
+			event: map[string]any{
+				"chat_id": "oc_group",
+				"users": []any{
+					map[string]any{"user_id": map[string]any{"open_id": "ou_nested"}},
+					map[string]any{"open_id": "ou_direct"},
+					map[string]any{"user_id": "ou_string"},
+					map[string]any{"name": "no id"},
+					"ou_bare",
+					42,
+					map[string]any{"user_id": map[string]any{"union_id": "on_only"}},
+				},
+			},
+			want: ChatLifecycle{
+				EventType:        "im.chat.member.user.added_v1",
+				ChatID:           "oc_group",
+				AddedUserOpenIDs: []string{"ou_nested", "ou_direct", "ou_string", "ou_bare"},
+			},
+		},
+		{
+			name:      "user deleted merges users and id lists without duplicates",
+			eventType: "im.chat.member.user.deleted_v1",
+			event: map[string]any{
+				"chat_id": "oc_group",
+				"users": []any{
+					map[string]any{"user_id": map[string]any{"open_id": "ou_a"}},
+					map[string]any{"open_id": "ou_b"},
+				},
+				"user_id_list": []any{"ou_c", "ou_a", 7},
+				"open_id_list": []any{"ou_d", "ou_c"},
+			},
+			want: ChatLifecycle{
+				EventType:          "im.chat.member.user.deleted_v1",
+				ChatID:             "oc_group",
+				RemovedUserOpenIDs: []string{"ou_a", "ou_b", "ou_c", "ou_d"},
+			},
+		},
+		{
+			name:      "user withdrawn reads the top-level open id list",
+			eventType: "im.chat.member.user.withdrawn_v1",
+			event: map[string]any{
+				"chat_id":      "oc_group",
+				"open_id_list": []string{"ou_withdrawn"},
+			},
+			want: ChatLifecycle{
+				EventType:          "im.chat.member.user.withdrawn_v1",
+				ChatID:             "oc_group",
+				RemovedUserOpenIDs: []string{"ou_withdrawn"},
+			},
+		},
+		{
+			name:      "bot membership events do not claim user changes",
+			eventType: "im.chat.member.bot.added_v1",
+			event: map[string]any{
+				"chat_id": "oc_group",
+				"users":   []any{map[string]any{"open_id": "ou_member"}},
+			},
+			want: ChatLifecycle{
+				EventType: "im.chat.member.bot.added_v1",
+				ChatID:    "oc_group",
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			raw, err := json.Marshal(map[string]any{
+				"schema": "2.0",
+				"header": map[string]any{
+					"event_id":   "evt_" + test.eventType,
+					"event_type": test.eventType,
+					"tenant_key": "tenant_test",
+					"app_id":     "cli_test_app",
+				},
+				"event": test.event,
+			})
+			require.NoError(t, err)
+			event, err := Normalize(test.eventType, raw, "ou_bot")
+			require.NoError(t, err)
+			assert.Equal(t, EventChatLifecycle, event.Kind)
+			require.NotNil(t, event.Chat)
+			assert.Equal(t, test.want, *event.Chat)
+		})
+	}
+}
+
+func TestNormalizeChatLifecycleWithoutChatIDDoesNotFail(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		event map[string]any
+	}{
+		{name: "empty event object", event: map[string]any{}},
+		{
+			name: "operator and name only",
+			event: map[string]any{
+				"operator_id": map[string]any{"open_id": "ou_owner"},
+				"name":        "nameless chat",
+			},
+		},
+		{name: "empty chat id", event: map[string]any{"chat_id": ""}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			raw, err := json.Marshal(map[string]any{
+				"schema": "2.0",
+				"header": map[string]any{
+					"event_id":   "evt_chat_updated",
+					"event_type": "im.chat.updated_v1",
+					"tenant_key": "tenant_test",
+					"app_id":     "cli_test_app",
+				},
+				"event": test.event,
+			})
+			require.NoError(t, err)
+			event, err := Normalize("im.chat.updated_v1", raw, "ou_bot")
+			require.NoError(t, err)
+			assert.Equal(t, EventChatLifecycle, event.Kind)
+			require.NotNil(t, event.Chat)
+			assert.Empty(t, event.Chat.ChatID)
+			assert.Equal(t, raw, event.Raw)
+		})
+	}
+}
+
+func TestNormalizeChatLifecycleRejectsMalformedBodies(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		eventType string
+		raw       string
+	}{
+		{name: "malformed json", eventType: "im.chat.updated_v1", raw: `{"header":`},
+		{name: "non-object root", eventType: "im.chat.updated_v1", raw: `["im.chat.updated_v1"]`},
+		{name: "missing event body", eventType: "im.chat.updated_v1", raw: `{"schema":"2.0","header":{"event_type":"im.chat.updated_v1"}}`},
+		{name: "null event body", eventType: "im.chat.updated_v1", raw: `{"schema":"2.0","header":{"event_type":"im.chat.updated_v1"},"event":null}`},
+		{name: "non-object event body", eventType: "im.chat.updated_v1", raw: `{"schema":"2.0","header":{"event_type":"im.chat.updated_v1"},"event":"oops"}`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			event, err := Normalize(test.eventType, []byte(test.raw), "ou_bot")
+			require.Error(t, err)
+			assert.Nil(t, event)
+		})
+	}
+}

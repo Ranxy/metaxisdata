@@ -100,6 +100,28 @@ type Store interface {
 	AdvanceQualityAgentSessionWake(ctx context.Context, resourceID string, now time.Time) (bool, error)
 	HasActionableQualityExecutionsSince(ctx context.Context, targetGUID string, since time.Time) (bool, error)
 
+	// The group lane (COLLAB): bound rooms, their messages and thread cursors.
+	GetQualityAgentConversationByResourceID(ctx context.Context, resourceID string) (*store.QualityAgentConversationMessage, error)
+	GetQualityAgentConversationByID(ctx context.Context, id int64) (*store.QualityAgentConversationMessage, error)
+	ListQualityAgentConversations(ctx context.Context, find *store.FindQualityAgentConversationMessage) ([]*store.QualityAgentConversationMessage, error)
+	GetQualityAgentActiveGroupBindingByConversation(ctx context.Context, conversationID int64) (*store.QualityAgentGroupBindingMessage, error)
+	ListQualityAgentRoomMessages(ctx context.Context, find *store.FindQualityAgentRoomMessage) ([]*store.QualityAgentRoomMessage, error)
+	CreateQualityAgentRoomMessageBumpVersion(ctx context.Context, input *store.CreateQualityAgentRoomMessageInput) (*store.QualityAgentRoomMessage, error)
+	GetQualityAgentRoomMessageByResourceID(ctx context.Context, conversationID int64, resourceID string) (*store.QualityAgentRoomMessage, error)
+	GetQualityAgentRoomMessageByID(ctx context.Context, id int64) (*store.QualityAgentRoomMessage, error)
+	GetQualityAgentRoomCursor(ctx context.Context, agentID, conversationID int64) (int64, bool, error)
+	ListQualityAgentUnreadGroupRooms(ctx context.Context, agentID int64, includeGuests bool, limit int) ([]*store.QualityAgentGroupRoomUpdate, error)
+	ListQualityAgentUnreadGroupMessages(ctx context.Context, agentID, conversationID, afterVersion int64, includeGuests bool, limit int) ([]*store.QualityAgentRoomMessage, error)
+	ListQualityAgentGroupThreadUpdates(ctx context.Context, agentID int64, includeGuests bool) ([]*store.QualityAgentThreadUpdate, error)
+	HasQualityAgentUnreadGroupWork(ctx context.Context, agentID int64, includeGuests bool) (bool, error)
+	ResolveQualityAgentThreadRoot(ctx context.Context, conversationID int64, externalThreadID, rootExternalID, parentExternalID string) (*int64, error)
+	IsQualityAgentThreadParticipant(ctx context.Context, conversationID, threadRootMessageID, agentID int64) (bool, error)
+	GetQualityAgentThreadProcessedVersion(ctx context.Context, conversationID, threadRootMessageID, agentID int64) (int64, bool, error)
+	ListQualityAgentThreadMessages(ctx context.Context, conversationID, threadRootMessageID, afterVersion int64, limit int) ([]*store.QualityAgentRoomMessage, error)
+	AckQualityAgentRoom(ctx context.Context, agentID, conversationID, processedVersion int64, includeGuests bool) (*store.QualityAgentRoomAckResult, error)
+	AckQualityAgentThread(ctx context.Context, agentID, conversationID, threadRootMessageID, processedVersion int64) (int64, error)
+	ReplyQualityAgentRoom(ctx context.Context, input *store.QualityAgentRoomReplyInput) (*store.QualityAgentRoomReplyResult, error)
+
 	CreateQualityAgentRequest(ctx context.Context, message *store.QualityAgentRequestMessage) (*store.QualityAgentRequestMessage, bool, error)
 	RaiseQualityAgentRequest(ctx context.Context, message *store.QualityAgentRequestMessage, lead *store.QualityAgentSessionMessage, notice *store.QualityAgentTranscriptMessage) (*store.QualityAgentRequestMessage, bool, error)
 	AnswerQualityAgentRequestAtomic(ctx context.Context, resourceID string, fromStatus store.QualityAgentRequestStatus, answer string, subagent *store.QualityAgentSessionMessage, message *store.QualityAgentTranscriptMessage, at time.Time) (*store.QualityAgentRequestMessage, *store.QualityAgentTranscriptMessage, bool, error)
@@ -186,6 +208,10 @@ type Engine struct {
 	// reports creates the durable report artifact publish_report delivers. A
 	// process that does not wire it keeps the publish tool out of reach.
 	reports ReportCreator
+	// settingsLoader reads the workspace data quality settings the group lane
+	// needs (the guest switch). A process that does not wire it reads the
+	// defaults, so guests stay out of the group lane rather than the read failing.
+	settingsLoader func(ctx context.Context) (dataquality.Settings, error)
 }
 
 // ReportCreator is the report component's create path, narrowed so the engine
@@ -296,9 +322,56 @@ func (e *Engine) SetReportCreator(creator ReportCreator) {
 	e.reports = creator
 }
 
+// SetSettingsLoader wires the workspace settings read the group lane uses to
+// decide whether guest messages may take part. The engine is constructed before
+// the loader that owns the store exists, so this is a setter. A nil loader
+// restores the defaults (guests excluded).
+func (e *Engine) SetSettingsLoader(loader func(ctx context.Context) (dataquality.Settings, error)) {
+	if loader == nil {
+		loader = defaultSettingsLoader
+	}
+	e.settingsLoader = loader
+}
+
+// defaultSettingsLoader is the settings loader of an engine whose process has
+// not wired one: the workspace defaults, with the guest switch off.
+func defaultSettingsLoader(context.Context) (dataquality.Settings, error) {
+	return dataquality.DefaultSettings(), nil
+}
+
+// loadSettings resolves the workspace settings the group lane reads. An engine
+// built without a loader (a focused test or an embedded caller) reads the
+// defaults instead of failing the read.
+func (e *Engine) loadSettings(ctx context.Context) (dataquality.Settings, error) {
+	if e.settingsLoader == nil {
+		return dataquality.DefaultSettings(), nil
+	}
+	settings, err := e.settingsLoader(ctx)
+	if err != nil {
+		return dataquality.Settings{}, errors.Wrap(err, "failed to load the data quality settings")
+	}
+	return settings, nil
+}
+
+// collabIncludeGuests reports whether guest messages take part in the group
+// lane. The workspace switch (guests may read the agent as a guest) and each
+// binding's own allow_guests both have to be on; the store applies the binding
+// half in its relevance query.
+func (e *Engine) collabIncludeGuests(ctx context.Context) (bool, error) {
+	settings, err := e.loadSettings(ctx)
+	if err != nil {
+		return false, err
+	}
+	return settings.FeishuGuestReadOnly, nil
+}
+
 // NewEngine creates the deterministic engine.
 func NewEngine(store Store) *Engine {
-	return &Engine{store: store, now: func() time.Time { return time.Now().UTC() }}
+	return &Engine{
+		store:          store,
+		now:            func() time.Time { return time.Now().UTC() },
+		settingsLoader: defaultSettingsLoader,
+	}
 }
 
 // NewModelEngine creates an engine that reasons with a model, falling back to the
@@ -388,6 +461,12 @@ func (e *Engine) Wake(ctx context.Context, session *store.QualityAgentSessionMes
 		return Outcome{}, errors.Wrap(err, "failed to read the session agent")
 	}
 	language := e.sessionLanguage(ctx, agent)
+	// The group lane is a separate product: it builds its own turn batch, skips
+	// the lead/target prompt and case machinery, and never falls into the
+	// conversation or triage deterministic paths.
+	if isCollabSession(session) {
+		return e.collabWake(ctx, session, agent, language, options)
+	}
 	system, systemChanged, err := e.ensureSystemMessage(ctx, session, agent, language, options)
 	if err != nil {
 		return Outcome{}, err
@@ -446,6 +525,124 @@ func (e *Engine) Wake(ctx context.Context, session *store.QualityAgentSessionMes
 	e.recordEngine(ctx, session, wake, 0, "wake finished: "+outcome.Summary)
 	outcome.ReviewedAt = ptrTime(e.now())
 	return outcome, nil
+}
+
+// collabWake runs one group-lane wake: check the model, build the turn batch,
+// append the batch as the wake instruction, and continue the collab transcript
+// through the shared model wake. The runner persists the outcome and schedules
+// the next group wake; the engine only asks for a retry when nothing can run.
+func (e *Engine) collabWake(ctx context.Context, session *store.QualityAgentSessionMessage, agent *store.QualityAgentMessage, language string, options Options) (Outcome, error) {
+	if agent == nil {
+		return Outcome{}, common.Errorf(common.NotFound, "the session's agent was not found")
+	}
+	config, modelReady, err := e.collabModel(ctx, agent)
+	if err != nil {
+		return Outcome{}, err
+	}
+	if !modelReady {
+		// A group lane without a model stays usable: it records the skip and
+		// retries on the transient cadence instead of parking the session for a
+		// person or falling into the target products' deterministic surveys.
+		return e.collabSkippedWake(ctx, session, collabSkipNoModelKey, collabNoModelNote), nil
+	}
+	system, _, err := e.ensureSystemMessage(ctx, session, agent, language, options)
+	if err != nil {
+		return Outcome{}, err
+	}
+	if err := e.repairInterruptedToolCalls(ctx, session); err != nil {
+		return Outcome{}, err
+	}
+	wake := session.WakeCount + 1
+	batch, err := e.buildCollabBatch(ctx, session, agent)
+	if err != nil {
+		e.metrics.CountAgentCollabWake(metrics.AgentCollabWakeFailed)
+		return Outcome{}, err
+	}
+	if batch.empty() {
+		// Another pass drained the unread work between the needs-model check and
+		// this wake: do not spend a model call on an empty batch.
+		e.metrics.CountAgentCollabWake(metrics.AgentCollabWakeIdle)
+		return e.collabSkippedWake(ctx, session, collabSkipNoWorkKey, collabNoWorkNote), nil
+	}
+	wakeRow, err := e.appendMessage(ctx, session, &store.QualityAgentTranscriptMessage{
+		Wake:           wake,
+		Role:           storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
+		Origin:         storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_WAKE,
+		Content:        batch.render(wake) + "\n\n" + languageReminder(language),
+		IdempotencyKey: fmt.Sprintf("wake:%d", wake),
+	})
+	if err != nil {
+		return Outcome{}, err
+	}
+	e.metrics.CountAgentCollabWake(metrics.AgentCollabWakeStarted)
+	outcome, wakeErr := e.modelWake(ctx, session, agent, wake, system, nil, config, options)
+	if wakeErr != nil {
+		e.metrics.CountAgentCollabWake(metrics.AgentCollabWakeFailed)
+		return Outcome{}, wakeErr
+	}
+	switch {
+	case outcome.Failed:
+		e.metrics.CountAgentCollabWake(metrics.AgentCollabWakeFailed)
+	case outcome.Blocked:
+		e.metrics.CountAgentCollabWake(metrics.AgentCollabWakeBudgetBlocked)
+	default:
+		e.metrics.CountAgentCollabWake(metrics.AgentCollabWakeDrained)
+	}
+	// The group lane never completes triage and never parks an enrollment.
+	outcome.TriageComplete = false
+	if wakeRow != nil {
+		outcome.WakeSeq = wakeRow.Seq
+	}
+	if outcome.EngineState == nil {
+		outcome.EngineState = cloneEngineState(session.EngineState)
+	}
+	e.recordEngine(ctx, session, wake, 0, "wake finished: "+outcome.Summary)
+	outcome.ReviewedAt = ptrTime(e.now())
+	return outcome, nil
+}
+
+const (
+	// collabNoModelNote records a group-lane wake that could not call a model.
+	collabNoModelNote = "group lane skipped: no model is configured"
+	// collabNoWorkNote records a group-lane wake whose batch was emptied by a
+	// concurrent ack or reply.
+	collabNoWorkNote = "group lane skipped: no unread group work"
+	// The skip notes use stable keys so a retry loop collapses onto one row
+	// instead of appending a fresh note each time.
+	collabSkipNoModelKey = "collab-skip:no-model"
+	collabSkipNoWorkKey  = "collab-skip:no-work"
+)
+
+// collabModel resolves the model the group lane runs on. A missing chat, a nil
+// resolver or an unresolvable agent model is not an error: the lane records a
+// skip and retries rather than parking the session. Only a resolver failure is
+// an error the runner retries.
+func (e *Engine) collabModel(ctx context.Context, agent *store.QualityAgentMessage) (llm.ResolvedConfig, bool, error) {
+	if e.chat == nil || e.resolveModel == nil {
+		return llm.ResolvedConfig{}, false, nil
+	}
+	config, ok, err := e.resolveModel(ctx, agent)
+	if err != nil {
+		return llm.ResolvedConfig{}, false, err
+	}
+	if !ok {
+		return llm.ResolvedConfig{}, false, nil
+	}
+	return config, true, nil
+}
+
+// collabSkippedWake records the engine note for a group-lane wake that has
+// nothing to run and asks for a retry without blocking the session. The runner
+// honours NextWakeAt for a group wake, so the unread-work fast path cannot turn
+// the skip into a one-second loop.
+func (e *Engine) collabSkippedWake(ctx context.Context, session *store.QualityAgentSessionMessage, key, note string) Outcome {
+	e.recordEngineKeyed(ctx, session, session.WakeCount+1, 0, note, key)
+	return Outcome{
+		NextWakeAt:   ptrTime(e.now().Add(retryWake)),
+		ProcessedSeq: session.ProcessedSeq,
+		EngineState:  cloneEngineState(session.EngineState),
+		Summary:      note,
+	}
 }
 
 // caseWakeFloor is the soonest a case may wake a session that is otherwise idle: the
@@ -676,6 +873,7 @@ func (e *Engine) modelWake(
 			switch event.Type {
 			case agent.EventTurnStart:
 				turn = int32(event.Turn)
+				control.turn = turn
 				toolNames = nil
 				e.recordEngineKeyed(ctx, session, wake, turn,
 					fmt.Sprintf("model turn %d started", turn),

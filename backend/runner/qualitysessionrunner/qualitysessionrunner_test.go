@@ -16,16 +16,22 @@ import (
 
 // fakeStore is the in-memory slice of the store the runner tests need.
 type fakeStore struct {
-	agent           *store.QualityAgentMessage
-	claimed         []*store.QualityAgentSessionMessage
-	tokensSpent     int64
-	wakesSpent      int64
-	pendingInputSeq int64
-	progress        []*store.QualityAgentSessionWakeResult
-	states          []storepb.QualityAgentSessionState
-	blockedCodes    []string
-	nextWakes       []*time.Time
-	releasedWakes   []*time.Time
+	agent             *store.QualityAgentMessage
+	claimed           []*store.QualityAgentSessionMessage
+	tokensSpent       int64
+	wakesSpent        int64
+	collabTokensSpent int64
+	collabWakesSpent  int64
+	unreadGroupWork   bool
+	lastUnreadGuests  bool
+	leadDue           bool
+	manualResumed     int
+	pendingInputSeq   int64
+	progress          []*store.QualityAgentSessionWakeResult
+	states            []storepb.QualityAgentSessionState
+	blockedCodes      []string
+	nextWakes         []*time.Time
+	releasedWakes     []*time.Time
 	// leaseCleared models the store's state write, which nulls the lease; a release
 	// afterwards matches no row.
 	leaseCleared         bool
@@ -148,6 +154,23 @@ func (f *fakeStore) CountQualityAgentSessionWakesSince(context.Context, string, 
 	return f.wakesSpent, nil
 }
 
+func (f *fakeStore) SumQualityAgentCollabTokensSince(context.Context, string, int64, time.Time) (int64, error) {
+	return f.collabTokensSpent, nil
+}
+
+func (f *fakeStore) CountQualityAgentCollabWakesSince(context.Context, string, int64, time.Time) (int64, error) {
+	return f.collabWakesSpent, nil
+}
+
+func (f *fakeStore) HasQualityAgentUnreadGroupWork(_ context.Context, _ int64, includeGuests bool) (bool, error) {
+	f.lastUnreadGuests = includeGuests
+	return f.unreadGroupWork, nil
+}
+
+func (f *fakeStore) HasDueQualityAgentLeadSession(context.Context, int64, time.Time) (bool, error) {
+	return f.leadDue, nil
+}
+
 func (f *fakeStore) ListQualityAgentDatabases(context.Context, int64) ([]string, error) {
 	return f.databases, nil
 }
@@ -161,7 +184,8 @@ func (*fakeStore) DeferQualityAgentCases(context.Context, int64, time.Time, time
 	return 0, nil
 }
 
-func (*fakeStore) ClearQualityAgentSessionManualResume(context.Context, string) error {
+func (f *fakeStore) ClearQualityAgentSessionManualResume(context.Context, string) error {
+	f.manualResumed++
 	return nil
 }
 
@@ -727,4 +751,333 @@ func TestHostPassesTheWorkspaceSwitchToTheWake(t *testing.T) {
 	lead.DatabaseRef = ""
 	runner.host(context.Background(), lead, dataquality.Settings{AgentSandboxEnabled: true})
 	require.True(t, engine.options.SandboxEnabled, "the wake must see the workspace switch")
+}
+
+// collabSession is the agent's one group-lane session: agent-wide, no target.
+func collabSession() *store.QualityAgentSessionMessage {
+	session := testSession()
+	session.Role = storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB
+	session.Kind = 3
+	session.TargetGUID = ""
+	session.DatabaseRef = ""
+	return session
+}
+
+// leadSession is the agent's owner conversation: target-less and priority one.
+func leadSession() *store.QualityAgentSessionMessage {
+	session := testSession()
+	session.Role = storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_LEAD
+	session.Kind = 2
+	session.TargetGUID = ""
+	session.DatabaseRef = ""
+	return session
+}
+
+// The group lane has nothing unread: it releases on the group idle cadence and
+// never takes the deterministic review path.
+func TestHostCollabIdleReleasesToTheGroupIdleCadence(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(10_000, 0).UTC()
+	stores := &fakeStore{}
+	engine := &fakeEngine{skipModel: true}
+	runner := testRunner(stores, engine)
+
+	runner.host(context.Background(), collabSession(), dataquality.Settings{})
+
+	require.Zero(t, engine.called)
+	require.Zero(t, engine.reviewed, "the group lane has no deterministic review")
+	require.Len(t, stores.releasedWakes, 1)
+	require.WithinDuration(t, now.Add(collabIdleWake), *stores.releasedWakes[0], time.Second)
+	require.Empty(t, stores.states)
+}
+
+// A paused or disabled agent releases the group lane instead of parking it, so
+// the lane resumes on its own once the agent is active again.
+func TestHostCollabInactiveAgentReleasesWithoutParking(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(10_000, 0).UTC()
+	for _, tc := range []struct {
+		name  string
+		state store.QualityAgentState
+	}{
+		{name: "paused", state: store.QualityAgentStatePaused},
+		{name: "disabled", state: store.QualityAgentStateDisabled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			stores := &fakeStore{}
+			engine := &fakeEngine{}
+			runner := testRunner(stores, engine)
+			stores.agent.State = tc.state
+
+			runner.host(context.Background(), collabSession(), dataquality.Settings{})
+
+			require.Zero(t, engine.called)
+			require.Empty(t, stores.states, "the group lane never parks for an inactive agent")
+			require.Empty(t, stores.blockedCodes)
+			require.Len(t, stores.releasedWakes, 1)
+			require.WithinDuration(t, now.Add(collabIdleWake), *stores.releasedWakes[0], time.Second)
+		})
+	}
+}
+
+// The owner lane goes first: a group wake yields to a due owner wake, a due
+// owner wake runs while the group lane is busy, and an owner wake yields briefly
+// when the group lane already holds the lane.
+func TestHostCollabAndLeadSerializeWithLeadPriority(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(10_000, 0).UTC()
+	t.Run("group yields to a due owner wake", func(t *testing.T) {
+		t.Parallel()
+		stores := &fakeStore{leadDue: true}
+		engine := &fakeEngine{}
+		runner := testRunner(stores, engine)
+
+		runner.host(context.Background(), collabSession(), dataquality.Settings{})
+
+		require.Zero(t, engine.called, "a due owner wake always runs before the group lane")
+		require.Empty(t, stores.states)
+		require.Len(t, stores.releasedWakes, 1)
+		require.WithinDuration(t, now.Add(collabYieldWake), *stores.releasedWakes[0], time.Second)
+	})
+	t.Run("group yields to the owner lane held by a running wake", func(t *testing.T) {
+		t.Parallel()
+		stores := &fakeStore{}
+		engine := &fakeEngine{}
+		runner := testRunner(stores, engine)
+		runner.agentLanes = map[int64]laneKind{stores.agent.ID: laneLead}
+
+		runner.host(context.Background(), collabSession(), dataquality.Settings{})
+
+		require.Zero(t, engine.called)
+		require.Len(t, stores.releasedWakes, 1)
+		require.WithinDuration(t, now.Add(collabYieldWake), *stores.releasedWakes[0], time.Second)
+	})
+	t.Run("owner yields briefly when the group lane holds the lane", func(t *testing.T) {
+		t.Parallel()
+		stores := &fakeStore{}
+		engine := &fakeEngine{}
+		runner := testRunner(stores, engine)
+		runner.agentLanes = map[int64]laneKind{stores.agent.ID: laneCollab}
+
+		runner.host(context.Background(), leadSession(), dataquality.Settings{})
+
+		require.Zero(t, engine.called)
+		require.Empty(t, stores.states, "a yielded owner wake is requeued, not parked")
+		require.Len(t, stores.releasedWakes, 1)
+		require.WithinDuration(t, now.Add(collabYieldWake), *stores.releasedWakes[0], time.Second)
+	})
+	t.Run("the lane is released after the wake", func(t *testing.T) {
+		t.Parallel()
+		stores := &fakeStore{}
+		engine := &fakeEngine{}
+		runner := testRunner(stores, engine)
+
+		runner.host(context.Background(), collabSession(), dataquality.Settings{})
+
+		require.Equal(t, 1, engine.called)
+		require.False(t, runner.agentLaneHeld(stores.agent.ID))
+	})
+}
+
+// The group lane has its own budget share: half the hourly token budget and the
+// agent's wake budget, counted on the group lane alone, so the subagent reserve
+// never blocks it and its spend never blocks a subagent.
+func TestHostCollabUsesItsOwnBudgetShare(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(10_000, 0).UTC()
+	nextHour := now.Truncate(time.Hour).Add(time.Hour)
+	resumedAt := now.Add(-time.Minute)
+	for _, tc := range []struct {
+		name       string
+		session    func() *store.QualityAgentSessionMessage
+		prepare    func(*fakeStore)
+		wantCalled int
+		wantCode   string
+		wantWake   *time.Time
+		wantManual int
+	}{
+		{
+			name:       "subagent spend does not block the group lane",
+			session:    collabSession,
+			prepare:    func(f *fakeStore) { f.tokensSpent = 10_000_000 },
+			wantCalled: 1,
+		},
+		{
+			name:     "the group lane token share is half the hourly budget",
+			session:  collabSession,
+			prepare:  func(f *fakeStore) { f.collabTokensSpent = 500_000 },
+			wantCode: "token-budget",
+			wantWake: &nextHour,
+		},
+		{
+			name:       "the group lane token share admits spend under half",
+			session:    collabSession,
+			prepare:    func(f *fakeStore) { f.collabTokensSpent = 499_999 },
+			wantCalled: 1,
+		},
+		{
+			name:     "the group lane wake budget is the agent's",
+			session:  collabSession,
+			prepare:  func(f *fakeStore) { f.collabWakesSpent = int64(f.agent.WakesPerHour) },
+			wantCode: "wake-budget",
+			wantWake: &nextHour,
+		},
+		{
+			name: "a manual resume spends its marker and bypasses the group lane share",
+			session: func() *store.QualityAgentSessionMessage {
+				session := collabSession()
+				session.ManualResumeAt = &resumedAt
+				return session
+			},
+			prepare:    func(f *fakeStore) { f.collabTokensSpent = 500_000 },
+			wantCalled: 1,
+			wantManual: 1,
+		},
+		{
+			name:       "group lane spend does not block a target session",
+			session:    testSession,
+			prepare:    func(f *fakeStore) { f.collabTokensSpent = 10_000_000 },
+			wantCalled: 1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			stores := &fakeStore{}
+			engine := &fakeEngine{}
+			runner := testRunner(stores, engine)
+			tc.prepare(stores)
+
+			runner.host(context.Background(), tc.session(), dataquality.Settings{})
+
+			require.Equal(t, tc.wantCalled, engine.called)
+			require.Equal(t, tc.wantManual, stores.manualResumed)
+			if tc.wantCode == "" {
+				require.Empty(t, stores.blockedCodes)
+				return
+			}
+			require.Equal(t, []string{tc.wantCode}, stores.blockedCodes)
+			require.Len(t, stores.nextWakes, 1)
+			require.WithinDuration(t, *tc.wantWake, *stores.nextWakes[0], time.Second)
+		})
+	}
+}
+
+// A group wake's next look comes from its own unread work (or an explicit skip
+// retry), and none of the target-only case, enrollment or input logic runs.
+func TestHostCollabSchedulesFromUnreadWorkAndSkipsTargetLogic(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(10_000, 0).UTC()
+	retry := now.Add(retryWake)
+	for _, tc := range []struct {
+		name       string
+		unread     bool
+		outcome    agentrunner.Outcome
+		prepare    func(*fakeStore)
+		guests     bool
+		wantWake   time.Time
+		wantGuests bool
+	}{
+		{
+			name:     "unread work remains wakes again after the minimum gap",
+			unread:   true,
+			outcome:  agentrunner.Outcome{ProcessedSeq: 4, EngineState: &storepb.QualityAgentSessionEngineState{}},
+			guests:   true,
+			wantWake: now.Add(minSessionGap),
+		},
+		{
+			name:     "caught up sleeps on the group idle cadence",
+			unread:   false,
+			outcome:  agentrunner.Outcome{ProcessedSeq: 4, EngineState: &storepb.QualityAgentSessionEngineState{}},
+			wantWake: now.Add(collabIdleWake),
+		},
+		{
+			name:     "a skip keeps its own retry even while work is unread",
+			unread:   true,
+			outcome:  agentrunner.Outcome{NextWakeAt: &retry, Summary: "group lane skipped: no model is configured"},
+			wantWake: retry,
+		},
+		{
+			name:     "a triage-complete outcome parks no enrollment",
+			unread:   false,
+			outcome:  agentrunner.Outcome{TriageComplete: true, ProcessedSeq: 2, EngineState: &storepb.QualityAgentSessionEngineState{}},
+			wantWake: now.Add(collabIdleWake),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			stores := &fakeStore{
+				unreadGroupWork: tc.unread,
+				enrollment:      &store.QualityAgentEnrollmentMessage{ResourceID: "enr-1"},
+				caseAction:      ptrTime(now.Add(-time.Hour)),
+				pendingInputSeq: 9,
+			}
+			engine := &fakeEngine{outcome: tc.outcome}
+			runner := testRunner(stores, engine)
+
+			runner.host(context.Background(), collabSession(), dataquality.Settings{FeishuGuestReadOnly: tc.guests})
+
+			require.Equal(t, 1, engine.called)
+			require.Len(t, stores.releasedWakes, 1)
+			require.WithinDuration(t, tc.wantWake, *stores.releasedWakes[0], time.Second)
+			require.Equal(t, tc.guests, stores.lastUnreadGuests, "the settings guest switch reaches the unread-work read")
+			require.Empty(t, stores.parkedEnrollment, "the group lane parks no enrollment")
+			require.Empty(t, stores.states)
+			require.Len(t, stores.progress, 1)
+		})
+	}
+}
+
+// A blocked group lane parks its own session but never wakes the lead through the
+// blocked sink, and the restart-limit escalation skips it too.
+func TestHostCollabBlockedOutcomeDoesNotNotifyTheLead(t *testing.T) {
+	t.Parallel()
+
+	stores := &fakeStore{}
+	engine := &fakeEngine{outcome: agentrunner.Outcome{
+		Blocked:       true,
+		BlockedCode:   "model-reported",
+		BlockedReason: "the group lane cannot answer",
+		ProcessedSeq:  3,
+		EngineState:   &storepb.QualityAgentSessionEngineState{},
+	}}
+	runner := testRunner(stores, engine)
+	notified := 0
+	runner.SetBlockedSink(func(context.Context, *store.QualityAgentSessionMessage, string, string) { notified++ })
+
+	runner.host(context.Background(), collabSession(), dataquality.Settings{})
+
+	require.Zero(t, notified, "the group lane has no lead to escalate to")
+	require.Equal(t, []storepb.QualityAgentSessionState{storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_BLOCKED}, stores.states)
+	require.Empty(t, stores.releasedWakes)
+
+	// The restart-limit sweep skips the group lane as well.
+	stores.blockedSessions = []*store.QualityAgentSessionMessage{{
+		ID: 2, ResourceID: "collab-1", AgentID: stores.agent.ID,
+		Role: storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB, Kind: 3,
+		BlockedCode: "restart-limit", BlockedReason: "restarted too often",
+	}}
+	runner.runOnce(context.Background())
+	require.Zero(t, notified)
+}
+
+// The group lane takes one concurrency slot beyond the subagent budget.
+func TestHostCollabGetsADedicatedConcurrencySlot(t *testing.T) {
+	t.Parallel()
+
+	stores := &fakeStore{}
+	engine := &fakeEngine{}
+	runner := testRunner(stores, engine)
+	stores.agent.MaxConcurrentSessions = 1
+	runner.agentSlots = map[int64]int{stores.agent.ID: 1}
+
+	runner.host(context.Background(), collabSession(), dataquality.Settings{})
+
+	require.Equal(t, 1, engine.called, "the group lane takes one slot beyond the subagent budget")
+	require.Empty(t, stores.blockedCodes)
 }

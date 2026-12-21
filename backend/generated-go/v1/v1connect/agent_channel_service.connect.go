@@ -64,6 +64,24 @@ const (
 	// AgentChannelServiceUnlinkQualityAgentIdentityProcedure is the fully-qualified name of the
 	// AgentChannelService's UnlinkQualityAgentIdentity RPC.
 	AgentChannelServiceUnlinkQualityAgentIdentityProcedure = "/metaxisdata.v1.AgentChannelService/UnlinkQualityAgentIdentity"
+	// AgentChannelServiceListQualityAgentGroupBindingsProcedure is the fully-qualified name of the
+	// AgentChannelService's ListQualityAgentGroupBindings RPC.
+	AgentChannelServiceListQualityAgentGroupBindingsProcedure = "/metaxisdata.v1.AgentChannelService/ListQualityAgentGroupBindings"
+	// AgentChannelServiceGetQualityAgentGroupBindingProcedure is the fully-qualified name of the
+	// AgentChannelService's GetQualityAgentGroupBinding RPC.
+	AgentChannelServiceGetQualityAgentGroupBindingProcedure = "/metaxisdata.v1.AgentChannelService/GetQualityAgentGroupBinding"
+	// AgentChannelServiceApproveQualityAgentGroupBindingProcedure is the fully-qualified name of the
+	// AgentChannelService's ApproveQualityAgentGroupBinding RPC.
+	AgentChannelServiceApproveQualityAgentGroupBindingProcedure = "/metaxisdata.v1.AgentChannelService/ApproveQualityAgentGroupBinding"
+	// AgentChannelServiceUpdateQualityAgentGroupBindingProcedure is the fully-qualified name of the
+	// AgentChannelService's UpdateQualityAgentGroupBinding RPC.
+	AgentChannelServiceUpdateQualityAgentGroupBindingProcedure = "/metaxisdata.v1.AgentChannelService/UpdateQualityAgentGroupBinding"
+	// AgentChannelServiceSuspendQualityAgentGroupBindingProcedure is the fully-qualified name of the
+	// AgentChannelService's SuspendQualityAgentGroupBinding RPC.
+	AgentChannelServiceSuspendQualityAgentGroupBindingProcedure = "/metaxisdata.v1.AgentChannelService/SuspendQualityAgentGroupBinding"
+	// AgentChannelServiceRevokeQualityAgentGroupBindingProcedure is the fully-qualified name of the
+	// AgentChannelService's RevokeQualityAgentGroupBinding RPC.
+	AgentChannelServiceRevokeQualityAgentGroupBindingProcedure = "/metaxisdata.v1.AgentChannelService/RevokeQualityAgentGroupBinding"
 )
 
 // AgentChannelServiceClient is a client for the metaxisdata.v1.AgentChannelService service.
@@ -101,6 +119,25 @@ type AgentChannelServiceClient interface {
 	// Unlink the caller's own Feishu identity from a channel. If the caller is the
 	// agent owner, the direct-message binding is revoked too.
 	UnlinkQualityAgentIdentity(context.Context, *connect.Request[v1.UnlinkQualityAgentIdentityRequest]) (*connect.Response[emptypb.Empty], error)
+	// List the group chats bound to one agent. The owner or an administrator may
+	// list; pending bindings never process messages.
+	ListQualityAgentGroupBindings(context.Context, *connect.Request[v1.ListQualityAgentGroupBindingsRequest]) (*connect.Response[v1.ListQualityAgentGroupBindingsResponse], error)
+	// Read one group chat binding. The owner or an administrator may read.
+	GetQualityAgentGroupBinding(context.Context, *connect.Request[v1.GetQualityAgentGroupBindingRequest]) (*connect.Response[v1.QualityAgentGroupBinding], error)
+	// Approve a pending group binding, or resume a suspended one. The owner, or
+	// an administrator when the agent has no active owner, may approve.
+	ApproveQualityAgentGroupBinding(context.Context, *connect.Request[v1.ApproveQualityAgentGroupBindingRequest]) (*connect.Response[v1.QualityAgentGroupBinding], error)
+	// Update a group binding's access policy, wake policy, storage policy or
+	// guest allowance. The owner or an administrator may update.
+	UpdateQualityAgentGroupBinding(context.Context, *connect.Request[v1.UpdateQualityAgentGroupBindingRequest]) (*connect.Response[v1.QualityAgentGroupBinding], error)
+	// Suspend a group binding. Messages are no longer stored or processed and
+	// pending outbound messages are cancelled. The owner or an administrator may
+	// suspend.
+	SuspendQualityAgentGroupBinding(context.Context, *connect.Request[v1.SuspendQualityAgentGroupBindingRequest]) (*connect.Response[v1.QualityAgentGroupBinding], error)
+	// Revoke a group binding. The conversation is archived, pending outbound
+	// messages are cancelled and the binding can only be recreated by adding the
+	// bot again. The owner or an administrator may revoke.
+	RevokeQualityAgentGroupBinding(context.Context, *connect.Request[v1.RevokeQualityAgentGroupBindingRequest]) (*connect.Response[v1.QualityAgentGroupBinding], error)
 }
 
 // NewAgentChannelServiceClient constructs a client for the metaxisdata.v1.AgentChannelService
@@ -174,21 +211,63 @@ func NewAgentChannelServiceClient(httpClient connect.HTTPClient, baseURL string,
 			connect.WithSchema(agentChannelServiceMethods.ByName("UnlinkQualityAgentIdentity")),
 			connect.WithClientOptions(opts...),
 		),
+		listQualityAgentGroupBindings: connect.NewClient[v1.ListQualityAgentGroupBindingsRequest, v1.ListQualityAgentGroupBindingsResponse](
+			httpClient,
+			baseURL+AgentChannelServiceListQualityAgentGroupBindingsProcedure,
+			connect.WithSchema(agentChannelServiceMethods.ByName("ListQualityAgentGroupBindings")),
+			connect.WithClientOptions(opts...),
+		),
+		getQualityAgentGroupBinding: connect.NewClient[v1.GetQualityAgentGroupBindingRequest, v1.QualityAgentGroupBinding](
+			httpClient,
+			baseURL+AgentChannelServiceGetQualityAgentGroupBindingProcedure,
+			connect.WithSchema(agentChannelServiceMethods.ByName("GetQualityAgentGroupBinding")),
+			connect.WithClientOptions(opts...),
+		),
+		approveQualityAgentGroupBinding: connect.NewClient[v1.ApproveQualityAgentGroupBindingRequest, v1.QualityAgentGroupBinding](
+			httpClient,
+			baseURL+AgentChannelServiceApproveQualityAgentGroupBindingProcedure,
+			connect.WithSchema(agentChannelServiceMethods.ByName("ApproveQualityAgentGroupBinding")),
+			connect.WithClientOptions(opts...),
+		),
+		updateQualityAgentGroupBinding: connect.NewClient[v1.UpdateQualityAgentGroupBindingRequest, v1.QualityAgentGroupBinding](
+			httpClient,
+			baseURL+AgentChannelServiceUpdateQualityAgentGroupBindingProcedure,
+			connect.WithSchema(agentChannelServiceMethods.ByName("UpdateQualityAgentGroupBinding")),
+			connect.WithClientOptions(opts...),
+		),
+		suspendQualityAgentGroupBinding: connect.NewClient[v1.SuspendQualityAgentGroupBindingRequest, v1.QualityAgentGroupBinding](
+			httpClient,
+			baseURL+AgentChannelServiceSuspendQualityAgentGroupBindingProcedure,
+			connect.WithSchema(agentChannelServiceMethods.ByName("SuspendQualityAgentGroupBinding")),
+			connect.WithClientOptions(opts...),
+		),
+		revokeQualityAgentGroupBinding: connect.NewClient[v1.RevokeQualityAgentGroupBindingRequest, v1.QualityAgentGroupBinding](
+			httpClient,
+			baseURL+AgentChannelServiceRevokeQualityAgentGroupBindingProcedure,
+			connect.WithSchema(agentChannelServiceMethods.ByName("RevokeQualityAgentGroupBinding")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // agentChannelServiceClient implements AgentChannelServiceClient.
 type agentChannelServiceClient struct {
-	createQualityAgentChannel  *connect.Client[v1.CreateQualityAgentChannelRequest, v1.QualityAgentChannel]
-	listQualityAgentChannels   *connect.Client[v1.ListQualityAgentChannelsRequest, v1.ListQualityAgentChannelsResponse]
-	getQualityAgentChannel     *connect.Client[v1.GetQualityAgentChannelRequest, v1.QualityAgentChannel]
-	updateQualityAgentChannel  *connect.Client[v1.UpdateQualityAgentChannelRequest, v1.QualityAgentChannel]
-	deleteQualityAgentChannel  *connect.Client[v1.DeleteQualityAgentChannelRequest, emptypb.Empty]
-	testQualityAgentChannel    *connect.Client[v1.TestQualityAgentChannelRequest, v1.QualityAgentChannel]
-	bindQualityAgentChannel    *connect.Client[v1.BindQualityAgentChannelRequest, v1.QualityAgentChannel]
-	unbindQualityAgentChannel  *connect.Client[v1.UnbindQualityAgentChannelRequest, v1.QualityAgentChannel]
-	createQualityAgentLinkCode *connect.Client[v1.CreateQualityAgentLinkCodeRequest, v1.QualityAgentLinkCode]
-	unlinkQualityAgentIdentity *connect.Client[v1.UnlinkQualityAgentIdentityRequest, emptypb.Empty]
+	createQualityAgentChannel       *connect.Client[v1.CreateQualityAgentChannelRequest, v1.QualityAgentChannel]
+	listQualityAgentChannels        *connect.Client[v1.ListQualityAgentChannelsRequest, v1.ListQualityAgentChannelsResponse]
+	getQualityAgentChannel          *connect.Client[v1.GetQualityAgentChannelRequest, v1.QualityAgentChannel]
+	updateQualityAgentChannel       *connect.Client[v1.UpdateQualityAgentChannelRequest, v1.QualityAgentChannel]
+	deleteQualityAgentChannel       *connect.Client[v1.DeleteQualityAgentChannelRequest, emptypb.Empty]
+	testQualityAgentChannel         *connect.Client[v1.TestQualityAgentChannelRequest, v1.QualityAgentChannel]
+	bindQualityAgentChannel         *connect.Client[v1.BindQualityAgentChannelRequest, v1.QualityAgentChannel]
+	unbindQualityAgentChannel       *connect.Client[v1.UnbindQualityAgentChannelRequest, v1.QualityAgentChannel]
+	createQualityAgentLinkCode      *connect.Client[v1.CreateQualityAgentLinkCodeRequest, v1.QualityAgentLinkCode]
+	unlinkQualityAgentIdentity      *connect.Client[v1.UnlinkQualityAgentIdentityRequest, emptypb.Empty]
+	listQualityAgentGroupBindings   *connect.Client[v1.ListQualityAgentGroupBindingsRequest, v1.ListQualityAgentGroupBindingsResponse]
+	getQualityAgentGroupBinding     *connect.Client[v1.GetQualityAgentGroupBindingRequest, v1.QualityAgentGroupBinding]
+	approveQualityAgentGroupBinding *connect.Client[v1.ApproveQualityAgentGroupBindingRequest, v1.QualityAgentGroupBinding]
+	updateQualityAgentGroupBinding  *connect.Client[v1.UpdateQualityAgentGroupBindingRequest, v1.QualityAgentGroupBinding]
+	suspendQualityAgentGroupBinding *connect.Client[v1.SuspendQualityAgentGroupBindingRequest, v1.QualityAgentGroupBinding]
+	revokeQualityAgentGroupBinding  *connect.Client[v1.RevokeQualityAgentGroupBindingRequest, v1.QualityAgentGroupBinding]
 }
 
 // CreateQualityAgentChannel calls metaxisdata.v1.AgentChannelService.CreateQualityAgentChannel.
@@ -241,6 +320,41 @@ func (c *agentChannelServiceClient) UnlinkQualityAgentIdentity(ctx context.Conte
 	return c.unlinkQualityAgentIdentity.CallUnary(ctx, req)
 }
 
+// ListQualityAgentGroupBindings calls
+// metaxisdata.v1.AgentChannelService.ListQualityAgentGroupBindings.
+func (c *agentChannelServiceClient) ListQualityAgentGroupBindings(ctx context.Context, req *connect.Request[v1.ListQualityAgentGroupBindingsRequest]) (*connect.Response[v1.ListQualityAgentGroupBindingsResponse], error) {
+	return c.listQualityAgentGroupBindings.CallUnary(ctx, req)
+}
+
+// GetQualityAgentGroupBinding calls metaxisdata.v1.AgentChannelService.GetQualityAgentGroupBinding.
+func (c *agentChannelServiceClient) GetQualityAgentGroupBinding(ctx context.Context, req *connect.Request[v1.GetQualityAgentGroupBindingRequest]) (*connect.Response[v1.QualityAgentGroupBinding], error) {
+	return c.getQualityAgentGroupBinding.CallUnary(ctx, req)
+}
+
+// ApproveQualityAgentGroupBinding calls
+// metaxisdata.v1.AgentChannelService.ApproveQualityAgentGroupBinding.
+func (c *agentChannelServiceClient) ApproveQualityAgentGroupBinding(ctx context.Context, req *connect.Request[v1.ApproveQualityAgentGroupBindingRequest]) (*connect.Response[v1.QualityAgentGroupBinding], error) {
+	return c.approveQualityAgentGroupBinding.CallUnary(ctx, req)
+}
+
+// UpdateQualityAgentGroupBinding calls
+// metaxisdata.v1.AgentChannelService.UpdateQualityAgentGroupBinding.
+func (c *agentChannelServiceClient) UpdateQualityAgentGroupBinding(ctx context.Context, req *connect.Request[v1.UpdateQualityAgentGroupBindingRequest]) (*connect.Response[v1.QualityAgentGroupBinding], error) {
+	return c.updateQualityAgentGroupBinding.CallUnary(ctx, req)
+}
+
+// SuspendQualityAgentGroupBinding calls
+// metaxisdata.v1.AgentChannelService.SuspendQualityAgentGroupBinding.
+func (c *agentChannelServiceClient) SuspendQualityAgentGroupBinding(ctx context.Context, req *connect.Request[v1.SuspendQualityAgentGroupBindingRequest]) (*connect.Response[v1.QualityAgentGroupBinding], error) {
+	return c.suspendQualityAgentGroupBinding.CallUnary(ctx, req)
+}
+
+// RevokeQualityAgentGroupBinding calls
+// metaxisdata.v1.AgentChannelService.RevokeQualityAgentGroupBinding.
+func (c *agentChannelServiceClient) RevokeQualityAgentGroupBinding(ctx context.Context, req *connect.Request[v1.RevokeQualityAgentGroupBindingRequest]) (*connect.Response[v1.QualityAgentGroupBinding], error) {
+	return c.revokeQualityAgentGroupBinding.CallUnary(ctx, req)
+}
+
 // AgentChannelServiceHandler is an implementation of the metaxisdata.v1.AgentChannelService
 // service.
 type AgentChannelServiceHandler interface {
@@ -277,6 +391,25 @@ type AgentChannelServiceHandler interface {
 	// Unlink the caller's own Feishu identity from a channel. If the caller is the
 	// agent owner, the direct-message binding is revoked too.
 	UnlinkQualityAgentIdentity(context.Context, *connect.Request[v1.UnlinkQualityAgentIdentityRequest]) (*connect.Response[emptypb.Empty], error)
+	// List the group chats bound to one agent. The owner or an administrator may
+	// list; pending bindings never process messages.
+	ListQualityAgentGroupBindings(context.Context, *connect.Request[v1.ListQualityAgentGroupBindingsRequest]) (*connect.Response[v1.ListQualityAgentGroupBindingsResponse], error)
+	// Read one group chat binding. The owner or an administrator may read.
+	GetQualityAgentGroupBinding(context.Context, *connect.Request[v1.GetQualityAgentGroupBindingRequest]) (*connect.Response[v1.QualityAgentGroupBinding], error)
+	// Approve a pending group binding, or resume a suspended one. The owner, or
+	// an administrator when the agent has no active owner, may approve.
+	ApproveQualityAgentGroupBinding(context.Context, *connect.Request[v1.ApproveQualityAgentGroupBindingRequest]) (*connect.Response[v1.QualityAgentGroupBinding], error)
+	// Update a group binding's access policy, wake policy, storage policy or
+	// guest allowance. The owner or an administrator may update.
+	UpdateQualityAgentGroupBinding(context.Context, *connect.Request[v1.UpdateQualityAgentGroupBindingRequest]) (*connect.Response[v1.QualityAgentGroupBinding], error)
+	// Suspend a group binding. Messages are no longer stored or processed and
+	// pending outbound messages are cancelled. The owner or an administrator may
+	// suspend.
+	SuspendQualityAgentGroupBinding(context.Context, *connect.Request[v1.SuspendQualityAgentGroupBindingRequest]) (*connect.Response[v1.QualityAgentGroupBinding], error)
+	// Revoke a group binding. The conversation is archived, pending outbound
+	// messages are cancelled and the binding can only be recreated by adding the
+	// bot again. The owner or an administrator may revoke.
+	RevokeQualityAgentGroupBinding(context.Context, *connect.Request[v1.RevokeQualityAgentGroupBindingRequest]) (*connect.Response[v1.QualityAgentGroupBinding], error)
 }
 
 // NewAgentChannelServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -346,6 +479,42 @@ func NewAgentChannelServiceHandler(svc AgentChannelServiceHandler, opts ...conne
 		connect.WithSchema(agentChannelServiceMethods.ByName("UnlinkQualityAgentIdentity")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentChannelServiceListQualityAgentGroupBindingsHandler := connect.NewUnaryHandler(
+		AgentChannelServiceListQualityAgentGroupBindingsProcedure,
+		svc.ListQualityAgentGroupBindings,
+		connect.WithSchema(agentChannelServiceMethods.ByName("ListQualityAgentGroupBindings")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentChannelServiceGetQualityAgentGroupBindingHandler := connect.NewUnaryHandler(
+		AgentChannelServiceGetQualityAgentGroupBindingProcedure,
+		svc.GetQualityAgentGroupBinding,
+		connect.WithSchema(agentChannelServiceMethods.ByName("GetQualityAgentGroupBinding")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentChannelServiceApproveQualityAgentGroupBindingHandler := connect.NewUnaryHandler(
+		AgentChannelServiceApproveQualityAgentGroupBindingProcedure,
+		svc.ApproveQualityAgentGroupBinding,
+		connect.WithSchema(agentChannelServiceMethods.ByName("ApproveQualityAgentGroupBinding")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentChannelServiceUpdateQualityAgentGroupBindingHandler := connect.NewUnaryHandler(
+		AgentChannelServiceUpdateQualityAgentGroupBindingProcedure,
+		svc.UpdateQualityAgentGroupBinding,
+		connect.WithSchema(agentChannelServiceMethods.ByName("UpdateQualityAgentGroupBinding")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentChannelServiceSuspendQualityAgentGroupBindingHandler := connect.NewUnaryHandler(
+		AgentChannelServiceSuspendQualityAgentGroupBindingProcedure,
+		svc.SuspendQualityAgentGroupBinding,
+		connect.WithSchema(agentChannelServiceMethods.ByName("SuspendQualityAgentGroupBinding")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentChannelServiceRevokeQualityAgentGroupBindingHandler := connect.NewUnaryHandler(
+		AgentChannelServiceRevokeQualityAgentGroupBindingProcedure,
+		svc.RevokeQualityAgentGroupBinding,
+		connect.WithSchema(agentChannelServiceMethods.ByName("RevokeQualityAgentGroupBinding")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/metaxisdata.v1.AgentChannelService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AgentChannelServiceCreateQualityAgentChannelProcedure:
@@ -368,6 +537,18 @@ func NewAgentChannelServiceHandler(svc AgentChannelServiceHandler, opts ...conne
 			agentChannelServiceCreateQualityAgentLinkCodeHandler.ServeHTTP(w, r)
 		case AgentChannelServiceUnlinkQualityAgentIdentityProcedure:
 			agentChannelServiceUnlinkQualityAgentIdentityHandler.ServeHTTP(w, r)
+		case AgentChannelServiceListQualityAgentGroupBindingsProcedure:
+			agentChannelServiceListQualityAgentGroupBindingsHandler.ServeHTTP(w, r)
+		case AgentChannelServiceGetQualityAgentGroupBindingProcedure:
+			agentChannelServiceGetQualityAgentGroupBindingHandler.ServeHTTP(w, r)
+		case AgentChannelServiceApproveQualityAgentGroupBindingProcedure:
+			agentChannelServiceApproveQualityAgentGroupBindingHandler.ServeHTTP(w, r)
+		case AgentChannelServiceUpdateQualityAgentGroupBindingProcedure:
+			agentChannelServiceUpdateQualityAgentGroupBindingHandler.ServeHTTP(w, r)
+		case AgentChannelServiceSuspendQualityAgentGroupBindingProcedure:
+			agentChannelServiceSuspendQualityAgentGroupBindingHandler.ServeHTTP(w, r)
+		case AgentChannelServiceRevokeQualityAgentGroupBindingProcedure:
+			agentChannelServiceRevokeQualityAgentGroupBindingHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -415,4 +596,28 @@ func (UnimplementedAgentChannelServiceHandler) CreateQualityAgentLinkCode(contex
 
 func (UnimplementedAgentChannelServiceHandler) UnlinkQualityAgentIdentity(context.Context, *connect.Request[v1.UnlinkQualityAgentIdentityRequest]) (*connect.Response[emptypb.Empty], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.AgentChannelService.UnlinkQualityAgentIdentity is not implemented"))
+}
+
+func (UnimplementedAgentChannelServiceHandler) ListQualityAgentGroupBindings(context.Context, *connect.Request[v1.ListQualityAgentGroupBindingsRequest]) (*connect.Response[v1.ListQualityAgentGroupBindingsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.AgentChannelService.ListQualityAgentGroupBindings is not implemented"))
+}
+
+func (UnimplementedAgentChannelServiceHandler) GetQualityAgentGroupBinding(context.Context, *connect.Request[v1.GetQualityAgentGroupBindingRequest]) (*connect.Response[v1.QualityAgentGroupBinding], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.AgentChannelService.GetQualityAgentGroupBinding is not implemented"))
+}
+
+func (UnimplementedAgentChannelServiceHandler) ApproveQualityAgentGroupBinding(context.Context, *connect.Request[v1.ApproveQualityAgentGroupBindingRequest]) (*connect.Response[v1.QualityAgentGroupBinding], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.AgentChannelService.ApproveQualityAgentGroupBinding is not implemented"))
+}
+
+func (UnimplementedAgentChannelServiceHandler) UpdateQualityAgentGroupBinding(context.Context, *connect.Request[v1.UpdateQualityAgentGroupBindingRequest]) (*connect.Response[v1.QualityAgentGroupBinding], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.AgentChannelService.UpdateQualityAgentGroupBinding is not implemented"))
+}
+
+func (UnimplementedAgentChannelServiceHandler) SuspendQualityAgentGroupBinding(context.Context, *connect.Request[v1.SuspendQualityAgentGroupBindingRequest]) (*connect.Response[v1.QualityAgentGroupBinding], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.AgentChannelService.SuspendQualityAgentGroupBinding is not implemented"))
+}
+
+func (UnimplementedAgentChannelServiceHandler) RevokeQualityAgentGroupBinding(context.Context, *connect.Request[v1.RevokeQualityAgentGroupBindingRequest]) (*connect.Response[v1.QualityAgentGroupBinding], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.AgentChannelService.RevokeQualityAgentGroupBinding is not implemented"))
 }

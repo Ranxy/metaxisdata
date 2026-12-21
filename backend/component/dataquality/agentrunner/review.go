@@ -12,10 +12,14 @@ import (
 
 // NeedsModel reports whether this scheduled wake has actionable evidence. A false
 // result means the daily review can run deterministically: no model, no wake
-// transcript row, no token or wake-budget spend.
+// transcript row, no token or wake-budget spend. The group lane has no target:
+// its only work is a relevant unread group message or subscribed thread reply.
 func (e *Engine) NeedsModel(ctx context.Context, session *store.QualityAgentSessionMessage) (bool, error) {
 	if session == nil || session.ID == 0 {
 		return false, errors.New("a session is required")
+	}
+	if isCollabSession(session) {
+		return e.collabNeedsModel(ctx, session)
 	}
 	pending, err := e.pendingMessages(ctx, session)
 	if err != nil {
@@ -75,10 +79,35 @@ func (e *Engine) NeedsModel(ctx context.Context, session *store.QualityAgentSess
 	return actionable, nil
 }
 
+// collabNeedsModel is the group lane's gate: a relevant unread group message or
+// a subscribed thread reply is the only thing that spends a model call. An idle
+// poll is not a wake, so it records no wake metric.
+func (e *Engine) collabNeedsModel(ctx context.Context, session *store.QualityAgentSessionMessage) (bool, error) {
+	includeGuests, err := e.collabIncludeGuests(ctx)
+	if err != nil {
+		return false, err
+	}
+	hasWork, err := e.store.HasQualityAgentUnreadGroupWork(ctx, session.AgentID, includeGuests)
+	if err != nil {
+		return false, errors.Wrap(err, "failed to read the agent's unread group work")
+	}
+	return hasWork, nil
+}
+
 // Review is the deterministic daily pass for a target with nothing actionable. It
-// returns the next daily wake without writing a transcript row.
+// returns the next daily wake without writing a transcript row. The group lane
+// has no target and no plan: its quiet path is an idle release.
 func (e *Engine) Review(ctx context.Context, session *store.QualityAgentSessionMessage) Outcome {
 	now := e.now()
+	if isCollabSession(session) {
+		return Outcome{
+			NextWakeAt:   ptrTime(now.Add(collabIdleWake)),
+			ProcessedSeq: session.ProcessedSeq,
+			EngineState:  cloneEngineState(session.EngineState),
+			ReviewedAt:   ptrTime(now),
+			Summary:      "group lane idle: nothing unread",
+		}
+	}
 	if isLeadSession(session) {
 		// The lead has no target and no plan. Its quiet path is a daily look with no
 		// survey note: the owner's conversation must stay free of engine bookkeeping.

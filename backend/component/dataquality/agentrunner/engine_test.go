@@ -66,6 +66,8 @@ type fakeStore struct {
 	files                   []*store.QualityAgentFile
 	nextFileID              int64
 	numbered                []*store.QualityNumberedEntity
+	// collab holds the group-lane state the collab tests drive.
+	collab *collabFakeStore
 }
 
 // recordedActivity is one phase write the engine made, for the activity tests.

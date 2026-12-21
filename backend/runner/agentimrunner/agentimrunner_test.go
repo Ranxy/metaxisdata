@@ -1,12 +1,16 @@
 package agentimrunner
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Ranxy/metaxisdata/backend/component/agentim"
 	"github.com/Ranxy/metaxisdata/backend/plugin/channel/feishu"
+	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
 func TestChannelEventIDFallsBackFromHeaderToMessageToRaw(t *testing.T) {
@@ -31,3 +35,86 @@ func TestEventRetryBackoffGrowsToTheCeiling(t *testing.T) {
 	require.Equal(t, 6*time.Hour, eventRetryBackoff(5))
 	require.Equal(t, 6*time.Hour, eventRetryBackoff(99))
 }
+
+type fakeGroupClient struct{}
+
+func (fakeGroupClient) ChatInfo(context.Context, string) (*feishu.ChatInfo, error) {
+	return nil, nil
+}
+
+func (fakeGroupClient) ListChats(context.Context) ([]feishu.ChatInfo, error) {
+	return nil, nil
+}
+
+func TestLookupCachedGroupClientReusesUntilAppOrCredentialChanges(t *testing.T) {
+	t.Parallel()
+
+	updatedAt := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	client := fakeGroupClient{}
+	cache := map[int64]cachedGroupClient{
+		1: {appID: "cli_a", updatedAt: updatedAt, client: client},
+	}
+	channel := &store.QualityAgentChannelMessage{ID: 1, AppID: "cli_a", UpdatedAt: updatedAt}
+
+	cached, ok := lookupCachedGroupClient(cache, channel)
+	require.True(t, ok)
+	require.Equal(t, client, cached)
+
+	otherApp := &store.QualityAgentChannelMessage{ID: 1, AppID: "cli_b", UpdatedAt: updatedAt}
+	_, ok = lookupCachedGroupClient(cache, otherApp)
+	require.False(t, ok, "a rotated app id must rebuild the client")
+
+	otherCredential := &store.QualityAgentChannelMessage{ID: 1, AppID: "cli_a", UpdatedAt: updatedAt.Add(time.Minute)}
+	_, ok = lookupCachedGroupClient(cache, otherCredential)
+	require.False(t, ok, "a saved credential bumps updated_at and must rebuild the client")
+
+	_, ok = lookupCachedGroupClient(cache, &store.QualityAgentChannelMessage{ID: 2, AppID: "cli_a", UpdatedAt: updatedAt})
+	require.False(t, ok, "another channel is not cached yet")
+	_, ok = lookupCachedGroupClient(cache, nil)
+	require.False(t, ok)
+}
+
+func TestIntervalDueHonoursFirstRunElapsedTimeAndDisable(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	interval := 10 * time.Minute
+	require.True(t, intervalDue(time.Time{}, now, interval), "a task that never ran is due at once")
+	require.False(t, intervalDue(now.Add(-9*time.Minute), now, interval))
+	require.True(t, intervalDue(now.Add(-10*time.Minute), now, interval))
+	require.False(t, intervalDue(time.Time{}, now, 0), "zero disables the task")
+	require.False(t, intervalDue(time.Time{}, now, -time.Second))
+}
+
+func TestDrainCleanupStopsOnPartialBatchErrorOrBatchCap(t *testing.T) {
+	t.Parallel()
+
+	calls := 0
+	drainCleanup(func() (int64, error) {
+		calls++
+		if calls <= 2 {
+			return cleanupBatch, nil
+		}
+		return cleanupBatch - 1, nil
+	}, "room messages")
+	require.Equal(t, 3, calls, "full batches keep draining until a partial batch ends the pass")
+
+	calls = 0
+	drainCleanup(func() (int64, error) {
+		calls++
+		return cleanupBatch, nil
+	}, "room messages")
+	require.Equal(t, cleanupMaxBatches, calls, "one pass is bounded so it cannot hold the table forever")
+
+	calls = 0
+	drainCleanup(func() (int64, error) {
+		calls++
+		if calls == 1 {
+			return cleanupBatch, nil
+		}
+		return 0, errors.New("database is gone")
+	}, "room messages")
+	require.Equal(t, 2, calls, "a failing delete ends the pass instead of retrying in a tight loop")
+}
+
+var _ agentim.GroupAPI = fakeGroupClient{}

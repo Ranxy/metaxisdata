@@ -638,8 +638,18 @@ type DataQualitySetting struct {
 	// Whether unlinked members of an internal group may read an agent as a guest
 	// when the group binding also allows guests. Off by default.
 	FeishuGuestReadOnly bool `protobuf:"varint,44,opt,name=feishu_guest_read_only,json=feishuGuestReadOnly,proto3" json:"feishu_guest_read_only,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// How many days a group room keeps message history. Zero means the server
+	// default (90); accepted range 0-3650. Cleanup only removes messages the
+	// agent has already processed; unread work is never deleted.
+	QualityAgentRoomRetentionDays int32 `protobuf:"varint,45,opt,name=quality_agent_room_retention_days,json=qualityAgentRoomRetentionDays,proto3" json:"quality_agent_room_retention_days,omitempty"`
+	// How many days terminal inbound event rows are kept after processing. Zero
+	// means the server default (30); accepted range 0-3650.
+	QualityAgentEventRetentionDays int32 `protobuf:"varint,46,opt,name=quality_agent_event_retention_days,json=qualityAgentEventRetentionDays,proto3" json:"quality_agent_event_retention_days,omitempty"`
+	// How many days terminal outbound message rows are kept after their last
+	// send attempt. Zero means the server default (30); accepted range 0-3650.
+	QualityAgentOutboundRetentionDays int32 `protobuf:"varint,47,opt,name=quality_agent_outbound_retention_days,json=qualityAgentOutboundRetentionDays,proto3" json:"quality_agent_outbound_retention_days,omitempty"`
+	unknownFields                     protoimpl.UnknownFields
+	sizeCache                         protoimpl.SizeCache
 }
 
 func (x *DataQualitySetting) Reset() {
@@ -873,6 +883,27 @@ func (x *DataQualitySetting) GetFeishuGuestReadOnly() bool {
 		return x.FeishuGuestReadOnly
 	}
 	return false
+}
+
+func (x *DataQualitySetting) GetQualityAgentRoomRetentionDays() int32 {
+	if x != nil {
+		return x.QualityAgentRoomRetentionDays
+	}
+	return 0
+}
+
+func (x *DataQualitySetting) GetQualityAgentEventRetentionDays() int32 {
+	if x != nil {
+		return x.QualityAgentEventRetentionDays
+	}
+	return 0
+}
+
+func (x *DataQualitySetting) GetQualityAgentOutboundRetentionDays() int32 {
+	if x != nil {
+		return x.QualityAgentOutboundRetentionDays
+	}
+	return 0
 }
 
 // QualityDigestSetting is the stored form of the weekly data quality digest
@@ -1398,7 +1429,7 @@ const file_store_setting_proto_rawDesc = "" +
 	"\x05color\x18\x04 \x01(\tR\x05color\x1a7\n" +
 	"\tTagsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa0\x12\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x88\x14\n" +
 	"\x12DataQualitySetting\x12.\n" +
 	"\x13enable_llm_analysis\x18\x01 \x01(\bR\x11enableLlmAnalysis\x120\n" +
 	"\x14llm_provider_profile\x18\x02 \x01(\tR\x12llmProviderProfile\x12,\n" +
@@ -1429,7 +1460,10 @@ const file_store_setting_proto_rawDesc = "" +
 	"\x1cdefault_baseline_window_days\x18) \x01(\x05R\x19defaultBaselineWindowDays\x12?\n" +
 	"\x1cdefault_baseline_min_samples\x18* \x01(\x05R\x19defaultBaselineMinSamples\x127\n" +
 	"\x18quality_agent_im_enabled\x18+ \x01(\bR\x15qualityAgentImEnabled\x123\n" +
-	"\x16feishu_guest_read_only\x18, \x01(\bR\x13feishuGuestReadOnlyJ\x04\b\x0e\x10\x0fJ\x04\b\x10\x10\x11J\x04\b\x11\x10\x12J\x04\b\x12\x10\x13J\x04\b\x13\x10\x14J\x04\b\x14\x10\x15J\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1bJ\x04\b\x1b\x10\x1cJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\x16agent_autonomy_enabledR\x16agent_runner_databasesR\x1bagent_runner_goals_per_hourR!agent_runner_max_concurrent_goalsR\x1cagent_runner_tokens_per_hourR\x1bagent_runner_wakes_per_hourR$agent_runner_max_concurrent_sessionsR&agent_runner_compaction_trigger_tokensR\x1eagent_runner_idle_wake_secondsR&agent_runner_auto_investigate_failuresR\x18agent_runner_auto_enrollR&agent_runner_max_new_sessions_per_hourR agent_runner_max_active_sessionsR agent_runner_dormant_review_daysR!agent_runner_event_budget_percent\"\x9e\x01\n" +
+	"\x16feishu_guest_read_only\x18, \x01(\bR\x13feishuGuestReadOnly\x12H\n" +
+	"!quality_agent_room_retention_days\x18- \x01(\x05R\x1dqualityAgentRoomRetentionDays\x12J\n" +
+	"\"quality_agent_event_retention_days\x18. \x01(\x05R\x1equalityAgentEventRetentionDays\x12P\n" +
+	"%quality_agent_outbound_retention_days\x18/ \x01(\x05R!qualityAgentOutboundRetentionDaysJ\x04\b\x0e\x10\x0fJ\x04\b\x10\x10\x11J\x04\b\x11\x10\x12J\x04\b\x12\x10\x13J\x04\b\x13\x10\x14J\x04\b\x14\x10\x15J\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1bJ\x04\b\x1b\x10\x1cJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\x16agent_autonomy_enabledR\x16agent_runner_databasesR\x1bagent_runner_goals_per_hourR!agent_runner_max_concurrent_goalsR\x1cagent_runner_tokens_per_hourR\x1bagent_runner_wakes_per_hourR$agent_runner_max_concurrent_sessionsR&agent_runner_compaction_trigger_tokensR\x1eagent_runner_idle_wake_secondsR&agent_runner_auto_investigate_failuresR\x18agent_runner_auto_enrollR&agent_runner_max_new_sessions_per_hourR agent_runner_max_active_sessionsR agent_runner_dormant_review_daysR!agent_runner_event_budget_percent\"\x9e\x01\n" +
 	"\x14QualityDigestSetting\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12<\n" +
 	"\vday_of_week\x18\x02 \x01(\x0e2\x1c.metaxisdata.store.DayOfWeekR\tdayOfWeek\x12\x12\n" +

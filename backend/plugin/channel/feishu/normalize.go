@@ -16,6 +16,10 @@ import (
 const (
 	eventTypeMessage    = "im.message.receive_v1"
 	eventTypeCardAction = "card.action.trigger"
+
+	eventTypeChatMemberUserAdded     = "im.chat.member.user.added_v1"
+	eventTypeChatMemberUserDeleted   = "im.chat.member.user.deleted_v1"
+	eventTypeChatMemberUserWithdrawn = "im.chat.member.user.withdrawn_v1"
 )
 
 // EventKind is the normalized event class the product handles.
@@ -66,6 +70,23 @@ type CardAction struct {
 	Tag             string
 }
 
+// ChatLifecycle is the normalized form of an im.chat.* event. Feishu includes
+// only the fields relevant to the specific event type, so every field is
+// optional; a lifecycle event without chat_id yields an empty ChatID rather
+// than a normalization error.
+type ChatLifecycle struct {
+	EventType          string
+	ChatID             string
+	OperatorOpenID     string
+	OperatorUnionID    string
+	Name               string
+	ChatMode           string
+	ChatType           string
+	External           *bool
+	AddedUserOpenIDs   []string
+	RemovedUserOpenIDs []string
+}
+
 // Event is a normalized raw event or card callback. Raw keeps the original
 // body exactly; the caller bounds it before storage.
 type Event struct {
@@ -76,13 +97,15 @@ type Event struct {
 	Kind      EventKind
 	Message   *MessageEvent
 	Card      *CardAction
+	Chat      *ChatLifecycle
 	Raw       []byte
 }
 
 // Normalize parses a raw event or card callback body. eventType selects the
 // normalization path; when empty, header.event_type is used. Event types we do
 // not process yield EventUnknown with the header fields and Raw preserved.
-// Malformed JSON, or a message/card event without an event object, is an error.
+// Malformed JSON, or a message, card, or chat lifecycle event without an event
+// object, is an error.
 //
 // MentionedBot is true only when a mention carries the bot's open_id. An empty
 // botOpenID never matches, so @all and other bots cannot set it.
@@ -128,7 +151,12 @@ func Normalize(eventType string, raw []byte, botOpenID string) (*Event, error) {
 		event.Kind = EventCardAction
 		event.Card = card
 	case isChatLifecycleEvent(effectiveType):
+		lifecycle, err := normalizeChatLifecycle(envelope.Event, effectiveType)
+		if err != nil {
+			return nil, err
+		}
 		event.Kind = EventChatLifecycle
+		event.Chat = lifecycle
 	default:
 		event.Kind = EventUnknown
 	}
@@ -150,6 +178,252 @@ type eventEnvelope struct {
 // delivers under the im.chat namespace.
 func isChatLifecycleEvent(eventType string) bool {
 	return strings.HasPrefix(eventType, "im.chat.")
+}
+
+// rawObject is an event payload object decoded field by field, so one field
+// with an unexpected type cannot reject the rest of the event.
+type rawObject map[string]json.RawMessage
+
+// normalizeChatLifecycle parses an im.chat.* event body tolerantly. Missing
+// fields stay zero; malformed or non-object bodies are errors.
+func normalizeChatLifecycle(raw json.RawMessage, eventType string) (*ChatLifecycle, error) {
+	body, err := decodeChatLifecycleBody(raw)
+	if err != nil {
+		return nil, err
+	}
+	afterChange := rawObjectValue(body, "after_change")
+	beforeChange := rawObjectValue(body, "before_change")
+	operatorOpenID, operatorUnionID := chatLifecycleOperator(body)
+	lifecycle := &ChatLifecycle{
+		EventType:       eventType,
+		ChatID:          rawString(body, "chat_id"),
+		OperatorOpenID:  operatorOpenID,
+		OperatorUnionID: operatorUnionID,
+		Name: firstNonEmpty(
+			rawString(body, "name"),
+			rawString(body, "chat_name"),
+			rawString(afterChange, "name"),
+			rawString(beforeChange, "name"),
+		),
+		ChatMode: firstNonEmpty(
+			rawString(body, "chat_mode"),
+			rawString(afterChange, "chat_mode"),
+			rawString(beforeChange, "chat_mode"),
+		),
+		ChatType: firstNonEmpty(
+			rawString(body, "chat_type"),
+			rawString(afterChange, "chat_type"),
+			rawString(beforeChange, "chat_type"),
+		),
+		External: firstBool(
+			rawBool(body, "external"),
+			rawBool(afterChange, "external"),
+			rawBool(beforeChange, "external"),
+		),
+	}
+	openIDs := chatLifecycleMemberOpenIDs(body)
+	if eventType == eventTypeChatMemberUserAdded {
+		lifecycle.AddedUserOpenIDs = openIDs
+	}
+	if eventType == eventTypeChatMemberUserDeleted || eventType == eventTypeChatMemberUserWithdrawn {
+		lifecycle.RemovedUserOpenIDs = openIDs
+	}
+	return lifecycle, nil
+}
+
+func decodeChatLifecycleBody(raw json.RawMessage) (rawObject, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil, errors.New("feishu: chat lifecycle event has no event body")
+	}
+	if trimmed[0] != '{' {
+		return nil, errors.New("feishu: chat lifecycle event body is not a JSON object")
+	}
+	var body rawObject
+	if err := json.Unmarshal(trimmed, &body); err != nil {
+		return nil, fmt.Errorf("feishu: decode chat lifecycle event: %w", err)
+	}
+	return body, nil
+}
+
+// chatLifecycleOperator reads operator_id (falling back to operator) as either
+// an object with open_id/union_id or a bare open_id string.
+func chatLifecycleOperator(body rawObject) (openID, unionID string) {
+	for _, key := range []string{"operator_id", "operator"} {
+		operator := rawObjectValue(body, key)
+		if operator == nil {
+			if openID == "" {
+				openID = rawString(body, key)
+			}
+			continue
+		}
+		if openID == "" {
+			openID = rawString(operator, "open_id")
+		}
+		if unionID == "" {
+			unionID = rawString(operator, "union_id")
+		}
+	}
+	return openID, unionID
+}
+
+// chatLifecycleMemberOpenIDs collects the user open_ids of a membership event
+// from users[] and the top-level id lists, keeping first-seen order.
+func chatLifecycleMemberOpenIDs(body rawObject) []string {
+	var openIDs []string
+	openIDs = appendUniqueOpenIDs(openIDs, chatLifecycleUserEntries(body)...)
+	openIDs = appendUniqueOpenIDs(openIDs, rawStringArray(body, "user_id_list")...)
+	openIDs = appendUniqueOpenIDs(openIDs, rawStringArray(body, "open_id_list")...)
+	return openIDs
+}
+
+func chatLifecycleUserEntries(body rawObject) []string {
+	raw, ok := body["users"]
+	if !ok {
+		return nil
+	}
+	var entries []json.RawMessage
+	if err := json.Unmarshal(raw, &entries); err != nil {
+		return nil
+	}
+	var openIDs []string
+	for _, entry := range entries {
+		if openID := chatLifecycleUserEntryOpenID(entry); openID != "" {
+			openIDs = append(openIDs, openID)
+		}
+	}
+	return openIDs
+}
+
+// chatLifecycleUserEntryOpenID reads one users[] entry. Feishu's current shape
+// nests open_id under user_id; alternate payloads put open_id at the top level,
+// put the open_id string directly in user_id, or list bare open_id strings.
+func chatLifecycleUserEntryOpenID(entry json.RawMessage) string {
+	trimmed := bytes.TrimSpace(entry)
+	if len(trimmed) == 0 {
+		return ""
+	}
+	if trimmed[0] == '"' {
+		var openID string
+		if err := json.Unmarshal(trimmed, &openID); err != nil {
+			return ""
+		}
+		return strings.TrimSpace(openID)
+	}
+	if trimmed[0] != '{' {
+		return ""
+	}
+	var user rawObject
+	if err := json.Unmarshal(trimmed, &user); err != nil {
+		return ""
+	}
+	return firstNonEmpty(
+		rawString(rawObjectValue(user, "user_id"), "open_id"),
+		rawString(user, "open_id"),
+		rawString(user, "user_id"),
+	)
+}
+
+func appendUniqueOpenIDs(dst []string, values ...string) []string {
+	for _, value := range values {
+		if value == "" || slices.Contains(dst, value) {
+			continue
+		}
+		dst = append(dst, value)
+	}
+	return dst
+}
+
+// rawString decodes a JSON string field, ignoring absent and non-string values.
+func rawString(object rawObject, key string) string {
+	raw, ok := object[key]
+	if !ok {
+		return ""
+	}
+	var value string
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(value)
+}
+
+// rawBool returns a JSON boolean field, or nil when the field is absent or is
+// not a JSON boolean.
+func rawBool(object rawObject, key string) *bool {
+	raw, ok := object[key]
+	if !ok {
+		return nil
+	}
+	switch string(bytes.TrimSpace(raw)) {
+	case "true":
+		value := true
+		return &value
+	case "false":
+		value := false
+		return &value
+	default:
+		return nil
+	}
+}
+
+// rawObjectValue decodes a nested JSON object field, returning nil when the
+// field is absent or is not an object.
+func rawObjectValue(object rawObject, key string) rawObject {
+	raw, ok := object[key]
+	if !ok {
+		return nil
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return nil
+	}
+	var nested rawObject
+	if err := json.Unmarshal(trimmed, &nested); err != nil {
+		return nil
+	}
+	return nested
+}
+
+// rawStringArray decodes a JSON array field into its trimmed, non-empty string
+// entries; non-string entries and non-array values are ignored.
+func rawStringArray(object rawObject, key string) []string {
+	raw, ok := object[key]
+	if !ok {
+		return nil
+	}
+	var entries []json.RawMessage
+	if err := json.Unmarshal(raw, &entries); err != nil {
+		return nil
+	}
+	var values []string
+	for _, entry := range entries {
+		var value string
+		if err := json.Unmarshal(entry, &value); err != nil {
+			continue
+		}
+		if value = strings.TrimSpace(value); value != "" {
+			values = append(values, value)
+		}
+	}
+	return values
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func firstBool(values ...*bool) *bool {
+	for _, value := range values {
+		if value != nil {
+			return value
+		}
+	}
+	return nil
 }
 
 type messagePayload struct {

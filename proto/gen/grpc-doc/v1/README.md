@@ -9,22 +9,35 @@
     - [File-level Extensions](#v1_annotation-proto-extensions)
   
 - [v1/agent_channel_service.proto](#v1_agent_channel_service-proto)
+    - [ApproveQualityAgentGroupBindingRequest](#metaxisdata-v1-ApproveQualityAgentGroupBindingRequest)
     - [BindQualityAgentChannelRequest](#metaxisdata-v1-BindQualityAgentChannelRequest)
     - [CreateQualityAgentChannelRequest](#metaxisdata-v1-CreateQualityAgentChannelRequest)
     - [CreateQualityAgentLinkCodeRequest](#metaxisdata-v1-CreateQualityAgentLinkCodeRequest)
     - [DeleteQualityAgentChannelRequest](#metaxisdata-v1-DeleteQualityAgentChannelRequest)
     - [GetQualityAgentChannelRequest](#metaxisdata-v1-GetQualityAgentChannelRequest)
+    - [GetQualityAgentGroupBindingRequest](#metaxisdata-v1-GetQualityAgentGroupBindingRequest)
     - [ListQualityAgentChannelsRequest](#metaxisdata-v1-ListQualityAgentChannelsRequest)
     - [ListQualityAgentChannelsResponse](#metaxisdata-v1-ListQualityAgentChannelsResponse)
+    - [ListQualityAgentGroupBindingsRequest](#metaxisdata-v1-ListQualityAgentGroupBindingsRequest)
+    - [ListQualityAgentGroupBindingsResponse](#metaxisdata-v1-ListQualityAgentGroupBindingsResponse)
     - [QualityAgentChannel](#metaxisdata-v1-QualityAgentChannel)
+    - [QualityAgentGroupBinding](#metaxisdata-v1-QualityAgentGroupBinding)
     - [QualityAgentLinkCode](#metaxisdata-v1-QualityAgentLinkCode)
+    - [RevokeQualityAgentGroupBindingRequest](#metaxisdata-v1-RevokeQualityAgentGroupBindingRequest)
+    - [SuspendQualityAgentGroupBindingRequest](#metaxisdata-v1-SuspendQualityAgentGroupBindingRequest)
     - [TestQualityAgentChannelRequest](#metaxisdata-v1-TestQualityAgentChannelRequest)
     - [UnbindQualityAgentChannelRequest](#metaxisdata-v1-UnbindQualityAgentChannelRequest)
     - [UnlinkQualityAgentIdentityRequest](#metaxisdata-v1-UnlinkQualityAgentIdentityRequest)
     - [UpdateQualityAgentChannelRequest](#metaxisdata-v1-UpdateQualityAgentChannelRequest)
+    - [UpdateQualityAgentGroupBindingRequest](#metaxisdata-v1-UpdateQualityAgentGroupBindingRequest)
   
     - [QualityAgentChannelProvider](#metaxisdata-v1-QualityAgentChannelProvider)
     - [QualityAgentChannelStatus](#metaxisdata-v1-QualityAgentChannelStatus)
+    - [QualityAgentConversationBindingChatType](#metaxisdata-v1-QualityAgentConversationBindingChatType)
+    - [QualityAgentConversationBindingStatus](#metaxisdata-v1-QualityAgentConversationBindingStatus)
+    - [QualityAgentConversationPolicy](#metaxisdata-v1-QualityAgentConversationPolicy)
+    - [QualityAgentConversationStoragePolicy](#metaxisdata-v1-QualityAgentConversationStoragePolicy)
+    - [QualityAgentConversationWakePolicy](#metaxisdata-v1-QualityAgentConversationWakePolicy)
   
     - [AgentChannelService](#metaxisdata-v1-AgentChannelService)
   
@@ -782,6 +795,7 @@
     - [NotificationRouteMatch](#metaxisdata-v1-NotificationRouteMatch)
     - [OpenLineageDetail](#metaxisdata-v1-OpenLineageDetail)
     - [QualityAgentAskDetail](#metaxisdata-v1-QualityAgentAskDetail)
+    - [QualityAgentGroupBindingDetail](#metaxisdata-v1-QualityAgentGroupBindingDetail)
     - [QualityAgentOwnershipDetail](#metaxisdata-v1-QualityAgentOwnershipDetail)
     - [ReportDetail](#metaxisdata-v1-ReportDetail)
     - [RetryNotificationDeliveryRequest](#metaxisdata-v1-RetryNotificationDeliveryRequest)
@@ -854,6 +868,20 @@
   
     - [OpenLineageService](#metaxisdata-v1-OpenLineageService)
   
+- [v1/quality_agent_im_service.proto](#v1_quality_agent_im_service-proto)
+    - [GetQualityAgentConversationRequest](#metaxisdata-v1-GetQualityAgentConversationRequest)
+    - [ListQualityAgentConversationsRequest](#metaxisdata-v1-ListQualityAgentConversationsRequest)
+    - [ListQualityAgentConversationsResponse](#metaxisdata-v1-ListQualityAgentConversationsResponse)
+    - [ListQualityAgentRoomMessagesRequest](#metaxisdata-v1-ListQualityAgentRoomMessagesRequest)
+    - [ListQualityAgentRoomMessagesResponse](#metaxisdata-v1-ListQualityAgentRoomMessagesResponse)
+    - [QualityAgentConversation](#metaxisdata-v1-QualityAgentConversation)
+    - [QualityAgentRoomMessage](#metaxisdata-v1-QualityAgentRoomMessage)
+  
+    - [QualityAgentConversationKind](#metaxisdata-v1-QualityAgentConversationKind)
+    - [QualityAgentRoomSenderKind](#metaxisdata-v1-QualityAgentRoomSenderKind)
+  
+    - [QualityAgentImService](#metaxisdata-v1-QualityAgentImService)
+  
 - [v1/role_service.proto](#v1_role_service-proto)
     - [CreateRoleRequest](#metaxisdata-v1-CreateRoleRequest)
     - [DeleteRoleRequest](#metaxisdata-v1-DeleteRoleRequest)
@@ -899,6 +927,21 @@
 <p align="right"><a href="#top">Top</a></p>
 
 ## v1/agent_channel_service.proto
+
+
+
+<a name="metaxisdata-v1-ApproveQualityAgentGroupBindingRequest"></a>
+
+### ApproveQualityAgentGroupBindingRequest
+ApproveQualityAgentGroupBindingRequest approves or resumes a group binding.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent}/groupBindings/{group_binding} |
+
+
+
 
 
 
@@ -980,6 +1023,21 @@ GetQualityAgentChannelRequest reads one channel.
 
 
 
+<a name="metaxisdata-v1-GetQualityAgentGroupBindingRequest"></a>
+
+### GetQualityAgentGroupBindingRequest
+GetQualityAgentGroupBindingRequest reads one group binding.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent}/groupBindings/{group_binding} |
+
+
+
+
+
+
 <a name="metaxisdata-v1-ListQualityAgentChannelsRequest"></a>
 
 ### ListQualityAgentChannelsRequest
@@ -1004,6 +1062,38 @@ ListQualityAgentChannelsResponse is the channel list.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | quality_agent_channels | [QualityAgentChannel](#metaxisdata-v1-QualityAgentChannel) | repeated |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListQualityAgentGroupBindingsRequest"></a>
+
+### ListQualityAgentGroupBindingsRequest
+ListQualityAgentGroupBindingsRequest lists one agent&#39;s group bindings.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| parent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent} |
+| channel | [string](#string) |  | Optional channel resource name filter: workspaces/{workspace}/qualityAgentChannels/{channel}. |
+| include_inactive | [bool](#bool) |  | Include revoked bindings (history). Default false returns pending, active and suspended bindings only. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListQualityAgentGroupBindingsResponse"></a>
+
+### ListQualityAgentGroupBindingsResponse
+ListQualityAgentGroupBindingsResponse is the group binding list.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| quality_agent_group_bindings | [QualityAgentGroupBinding](#metaxisdata-v1-QualityAgentGroupBinding) | repeated |  |
 
 
 
@@ -1042,6 +1132,41 @@ QualityAgentChannel is one external application configured for the workspace.
 
 
 
+<a name="metaxisdata-v1-QualityAgentGroupBinding"></a>
+
+### QualityAgentGroupBinding
+QualityAgentGroupBinding is one external group chat bound to a quality-agent
+conversation. It carries the room&#39;s access policy and lifecycle.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent}/groupBindings/{group_binding} |
+| agent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent} |
+| channel | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentChannels/{channel} |
+| channel_display_name | [string](#string) |  |  |
+| chat_id | [string](#string) |  | The external group chat this binding governs. |
+| chat_title | [string](#string) |  |  |
+| chat_mode | [string](#string) |  |  |
+| chat_type | [string](#string) |  |  |
+| status | [QualityAgentConversationBindingStatus](#metaxisdata-v1-QualityAgentConversationBindingStatus) |  |  |
+| policy | [QualityAgentConversationPolicy](#metaxisdata-v1-QualityAgentConversationPolicy) |  |  |
+| wake_policy | [QualityAgentConversationWakePolicy](#metaxisdata-v1-QualityAgentConversationWakePolicy) |  |  |
+| storage_policy | [QualityAgentConversationStoragePolicy](#metaxisdata-v1-QualityAgentConversationStoragePolicy) |  |  |
+| allow_guests | [bool](#bool) |  |  |
+| added_by_external_id | [string](#string) |  | The Feishu open_id that added the bot; empty when unknown. |
+| approved_by | [string](#string) |  | Format: users/{user}. Empty for a pending or auto-approved binding. |
+| approved_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| expires_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| last_event_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| update_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+
+
+
+
+
+
 <a name="metaxisdata-v1-QualityAgentLinkCode"></a>
 
 ### QualityAgentLinkCode
@@ -1054,6 +1179,36 @@ QualityAgentLinkCode is a one-time code the caller sends to the bot.
 | code | [string](#string) |  | The one-time code, valid for a short window and single use. |
 | expires_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | link_command | [string](#string) |  | The exact direct-message command to send, for example &#34;link ABCD2345&#34;. It is named link_command so audit redaction can treat the whole field as a credential; the code itself is redacted by name too. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-RevokeQualityAgentGroupBindingRequest"></a>
+
+### RevokeQualityAgentGroupBindingRequest
+RevokeQualityAgentGroupBindingRequest revokes one group binding.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent}/groupBindings/{group_binding} |
+
+
+
+
+
+
+<a name="metaxisdata-v1-SuspendQualityAgentGroupBindingRequest"></a>
+
+### SuspendQualityAgentGroupBindingRequest
+SuspendQualityAgentGroupBindingRequest suspends one group binding.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent}/groupBindings/{group_binding} |
 
 
 
@@ -1121,6 +1276,23 @@ UpdateQualityAgentChannelRequest updates a channel.
 
 
 
+
+<a name="metaxisdata-v1-UpdateQualityAgentGroupBindingRequest"></a>
+
+### UpdateQualityAgentGroupBindingRequest
+UpdateQualityAgentGroupBindingRequest updates a group binding&#39;s policy.
+Updatable paths: &#34;policy&#34;, &#34;wake_policy&#34;, &#34;storage_policy&#34;, &#34;allow_guests&#34;.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| group_binding | [QualityAgentGroupBinding](#metaxisdata-v1-QualityAgentGroupBinding) |  |  |
+| update_mask | [google.protobuf.FieldMask](#google-protobuf-FieldMask) |  |  |
+
+
+
+
+
  
 
 
@@ -1147,6 +1319,79 @@ connection and processes its events.
 | QUALITY_AGENT_CHANNEL_STATUS_UNSPECIFIED | 0 |  |
 | QUALITY_AGENT_CHANNEL_STATUS_DISABLED | 1 |  |
 | QUALITY_AGENT_CHANNEL_STATUS_ENABLED | 2 |  |
+
+
+
+<a name="metaxisdata-v1-QualityAgentConversationBindingChatType"></a>
+
+### QualityAgentConversationBindingChatType
+QualityAgentConversationBindingChatType is the external chat kind.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_P2P | 1 |  |
+| QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_GROUP | 2 |  |
+
+
+
+<a name="metaxisdata-v1-QualityAgentConversationBindingStatus"></a>
+
+### QualityAgentConversationBindingStatus
+QualityAgentConversationBindingStatus is the lifecycle of an external chat
+bound to a quality-agent conversation. PENDING and SUSPENDED process no
+messages; REVOKED bindings stay for the audit trail.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_CONVERSATION_BINDING_STATUS_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_CONVERSATION_BINDING_STATUS_PENDING | 1 |  |
+| QUALITY_AGENT_CONVERSATION_BINDING_STATUS_ACTIVE | 2 |  |
+| QUALITY_AGENT_CONVERSATION_BINDING_STATUS_SUSPENDED | 3 |  |
+| QUALITY_AGENT_CONVERSATION_BINDING_STATUS_REVOKED | 4 |  |
+
+
+
+<a name="metaxisdata-v1-QualityAgentConversationPolicy"></a>
+
+### QualityAgentConversationPolicy
+QualityAgentConversationPolicy is what participants of an external chat may
+ask the agent to do. In this release only READ_ONLY is accepted.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_CONVERSATION_POLICY_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_CONVERSATION_POLICY_READ_ONLY | 1 |  |
+| QUALITY_AGENT_CONVERSATION_POLICY_COLLABORATE | 2 |  |
+
+
+
+<a name="metaxisdata-v1-QualityAgentConversationStoragePolicy"></a>
+
+### QualityAgentConversationStoragePolicy
+QualityAgentConversationStoragePolicy says whether every group message is
+kept in room history or only the relevant ones.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_FULL_ROOM | 1 |  |
+| QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_RELEVANT_ONLY | 2 |  |
+
+
+
+<a name="metaxisdata-v1-QualityAgentConversationWakePolicy"></a>
+
+### QualityAgentConversationWakePolicy
+QualityAgentConversationWakePolicy says which eligible group messages wake
+the agent. Direct mentions and subscribed thread replies always wake it.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_CONVERSATION_WAKE_POLICY_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_CONVERSATION_WAKE_POLICY_ALL | 1 |  |
+| QUALITY_AGENT_CONVERSATION_WAKE_POLICY_OWNER_ALL | 2 |  |
+| QUALITY_AGENT_CONVERSATION_WAKE_POLICY_MENTION_ONLY | 3 |  |
 
 
  
@@ -1181,6 +1426,12 @@ owner can then use the bot&#39;s direct-message conversation.
 | UnbindQualityAgentChannel | [UnbindQualityAgentChannelRequest](#metaxisdata-v1-UnbindQualityAgentChannelRequest) | [QualityAgentChannel](#metaxisdata-v1-QualityAgentChannel) | Unbind the channel from its agent. Revokes the channel&#39;s conversation bindings and cancels pending outbound messages. The agent&#39;s owner or an administrator may unbind. |
 | CreateQualityAgentLinkCode | [CreateQualityAgentLinkCodeRequest](#metaxisdata-v1-CreateQualityAgentLinkCodeRequest) | [QualityAgentLinkCode](#metaxisdata-v1-QualityAgentLinkCode) | Create a one-time link code for the caller. The caller sends &#34;link &lt;code&gt;&#34; to the channel bot in a Feishu direct message; the adapter then binds that Feishu identity to the caller. Offline OAuth is out of scope for V1. |
 | UnlinkQualityAgentIdentity | [UnlinkQualityAgentIdentityRequest](#metaxisdata-v1-UnlinkQualityAgentIdentityRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | Unlink the caller&#39;s own Feishu identity from a channel. If the caller is the agent owner, the direct-message binding is revoked too. |
+| ListQualityAgentGroupBindings | [ListQualityAgentGroupBindingsRequest](#metaxisdata-v1-ListQualityAgentGroupBindingsRequest) | [ListQualityAgentGroupBindingsResponse](#metaxisdata-v1-ListQualityAgentGroupBindingsResponse) | List the group chats bound to one agent. The owner or an administrator may list; pending bindings never process messages. |
+| GetQualityAgentGroupBinding | [GetQualityAgentGroupBindingRequest](#metaxisdata-v1-GetQualityAgentGroupBindingRequest) | [QualityAgentGroupBinding](#metaxisdata-v1-QualityAgentGroupBinding) | Read one group chat binding. The owner or an administrator may read. |
+| ApproveQualityAgentGroupBinding | [ApproveQualityAgentGroupBindingRequest](#metaxisdata-v1-ApproveQualityAgentGroupBindingRequest) | [QualityAgentGroupBinding](#metaxisdata-v1-QualityAgentGroupBinding) | Approve a pending group binding, or resume a suspended one. The owner, or an administrator when the agent has no active owner, may approve. |
+| UpdateQualityAgentGroupBinding | [UpdateQualityAgentGroupBindingRequest](#metaxisdata-v1-UpdateQualityAgentGroupBindingRequest) | [QualityAgentGroupBinding](#metaxisdata-v1-QualityAgentGroupBinding) | Update a group binding&#39;s access policy, wake policy, storage policy or guest allowance. The owner or an administrator may update. |
+| SuspendQualityAgentGroupBinding | [SuspendQualityAgentGroupBindingRequest](#metaxisdata-v1-SuspendQualityAgentGroupBindingRequest) | [QualityAgentGroupBinding](#metaxisdata-v1-QualityAgentGroupBinding) | Suspend a group binding. Messages are no longer stored or processed and pending outbound messages are cancelled. The owner or an administrator may suspend. |
+| RevokeQualityAgentGroupBinding | [RevokeQualityAgentGroupBindingRequest](#metaxisdata-v1-RevokeQualityAgentGroupBindingRequest) | [QualityAgentGroupBinding](#metaxisdata-v1-QualityAgentGroupBinding) | Revoke a group binding. The conversation is archived, pending outbound messages are cancelled and the binding can only be recreated by adding the bot again. The owner or an administrator may revoke. |
 
  
 
@@ -5647,6 +5898,9 @@ DataQualitySetting configures the data quality subsystem for the workspace.
 | default_baseline_min_samples | [int32](#int32) |  |  |
 | quality_agent_im_enabled | [bool](#bool) |  | Whether the server processes external agent-channel traffic: it opens the enabled channels&#39; long connections, consumes the inbound event inbox and drains the outbound queue. Off by default; stored data is retained when it is turned off. |
 | feishu_guest_read_only | [bool](#bool) |  | Whether unlinked members of an internal group may read an agent as a guest when the group binding also allows guests. Off by default. |
+| quality_agent_room_retention_days | [int32](#int32) |  | How many days a group room keeps message history. Zero means the server default (90); accepted range 0-3650. Cleanup only removes messages the agent has already processed; unread work is never deleted. |
+| quality_agent_event_retention_days | [int32](#int32) |  | How many days terminal inbound event rows are kept after processing. Zero means the server default (30); accepted range 0-3650. |
+| quality_agent_outbound_retention_days | [int32](#int32) |  | How many days terminal outbound message rows are kept after their last send attempt. Zero means the server default (30); accepted range 0-3650. |
 
 
 
@@ -14195,6 +14449,7 @@ Notification is one in-app message for one recipient.
 | quality_agent_ask | [QualityAgentAskDetail](#metaxisdata-v1-QualityAgentAskDetail) |  |  |
 | report | [ReportDetail](#metaxisdata-v1-ReportDetail) |  |  |
 | quality_agent_ownership | [QualityAgentOwnershipDetail](#metaxisdata-v1-QualityAgentOwnershipDetail) |  |  |
+| quality_agent_group_binding | [QualityAgentGroupBindingDetail](#metaxisdata-v1-QualityAgentGroupBindingDetail) |  |  |
 
 
 
@@ -14393,6 +14648,28 @@ renders the prose; the server stores only identities and the bounded text.
 | request_count | [int32](#int32) |  | How many subagent requests this question covers. |
 | targets | [string](#string) | repeated | Display paths of the affected targets, bounded by the server. |
 | options | [string](#string) | repeated | Option labels the question offered, bounded by the server. Empty for a free-text question. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-QualityAgentGroupBindingDetail"></a>
+
+### QualityAgentGroupBindingDetail
+QualityAgentGroupBindingDetail tells an agent owner that a group chat
+binding needs a decision or was withdrawn. The client renders the prose from
+state and reason; the server stores no sentences.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| agent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{quality_agent} |
+| agent_name | [string](#string) |  | The agent&#39;s display name. |
+| group_binding | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{quality_agent}/groupBindings/{group_binding} |
+| chat_title | [string](#string) |  | The external group chat&#39;s title at the time of the notice; may be empty. |
+| state | [string](#string) |  | pending, active, suspended or revoked. |
+| reason | [string](#string) |  | awaiting_approval, approved, external, removed, dissolved, expired or suspended. |
 
 
 
@@ -14693,6 +14970,7 @@ message the notification carries.
 | NOTIFICATION_TYPE_DATA_QUALITY_AGENT | 5 | A quality agent escalated a session or a proposal to its owner. |
 | NOTIFICATION_TYPE_REPORT | 6 | A report was shared with the recipient, or somebody commented on, replied to or resolved a comment on a report the recipient can read. |
 | NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP | 7 | A quality agent was transferred to the recipient as its new owner. |
+| NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING | 8 | A bound group chat is waiting for the agent owner&#39;s approval, or the agent&#39;s group access was suspended or revoked. |
 
 
 
@@ -15573,6 +15851,205 @@ first and the answer stays bounded.
 | CreateAPIKey | [CreateAPIKeyRequest](#metaxisdata-v1-CreateAPIKeyRequest) | [CreateAPIKeyResponse](#metaxisdata-v1-CreateAPIKeyResponse) |  |
 | ListAPIKeys | [ListAPIKeysRequest](#metaxisdata-v1-ListAPIKeysRequest) | [ListAPIKeysResponse](#metaxisdata-v1-ListAPIKeysResponse) |  |
 | RevokeAPIKey | [RevokeAPIKeyRequest](#metaxisdata-v1-RevokeAPIKeyRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) |  |
+
+ 
+
+
+
+<a name="v1_quality_agent_im_service-proto"></a>
+<p align="right"><a href="#top">Top</a></p>
+
+## v1/quality_agent_im_service.proto
+
+
+
+<a name="metaxisdata-v1-GetQualityAgentConversationRequest"></a>
+
+### GetQualityAgentConversationRequest
+GetQualityAgentConversationRequest reads one conversation.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation} |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListQualityAgentConversationsRequest"></a>
+
+### ListQualityAgentConversationsRequest
+ListQualityAgentConversationsRequest lists one agent&#39;s conversations.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| parent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent} |
+| page_size | [int32](#int32) |  | Maximum number of conversations to return; defaults to 50, at most 100. |
+| page_token | [string](#string) |  | A page token from a previous response. |
+| kind | [QualityAgentConversationKind](#metaxisdata-v1-QualityAgentConversationKind) |  | Optional kind filter. Default lists every kind. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListQualityAgentConversationsResponse"></a>
+
+### ListQualityAgentConversationsResponse
+ListQualityAgentConversationsResponse is one page of conversations.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| quality_agent_conversations | [QualityAgentConversation](#metaxisdata-v1-QualityAgentConversation) | repeated |  |
+| next_page_token | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListQualityAgentRoomMessagesRequest"></a>
+
+### ListQualityAgentRoomMessagesRequest
+ListQualityAgentRoomMessagesRequest lists one room&#39;s messages.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| parent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation} |
+| page_size | [int32](#int32) |  | Maximum number of messages to return; defaults to 50, at most 200. |
+| page_token | [string](#string) |  | A page token from a previous response; walks the newest page towards older ones. It is an offset, so a live append can repeat or skip a boundary row; walk history with before_version while messages are still arriving. Mutually exclusive with after_version and before_version. |
+| after_version | [int64](#int64) |  | Return messages with room_version greater than this, ascending; the polling watermark. Mutually exclusive with page_token and before_version. |
+| before_version | [int64](#int64) |  | Return the page of messages with room_version less than this, in chronological order (oldest first). It is how the UI walks older history while messages append rows. Mutually exclusive with page_token and after_version. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListQualityAgentRoomMessagesResponse"></a>
+
+### ListQualityAgentRoomMessagesResponse
+ListQualityAgentRoomMessagesResponse is one chronological page.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| quality_agent_room_messages | [QualityAgentRoomMessage](#metaxisdata-v1-QualityAgentRoomMessage) | repeated |  |
+| next_page_token | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-QualityAgentConversation"></a>
+
+### QualityAgentConversation
+QualityAgentConversation is one room: the owner direct message or a bound
+group chat, with its access policy and unread count.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation} |
+| kind | [QualityAgentConversationKind](#metaxisdata-v1-QualityAgentConversationKind) |  |  |
+| title | [string](#string) |  | The external chat title for a group; empty for the owner direct message. |
+| version | [int64](#int64) |  | Monotonic room version. |
+| agent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent} |
+| binding | [QualityAgentGroupBinding](#metaxisdata-v1-QualityAgentGroupBinding) |  | The external chat binding. For a group it is the group binding; for the owner direct message it is the p2p binding (name empty) when one exists. |
+| processed_version | [int64](#int64) |  | The version the agent has processed; equal to version when caught up. |
+| unread_count | [int32](#int32) |  | Relevant unread messages for the agent. Zero for the owner direct message. |
+| last_message | [QualityAgentRoomMessage](#metaxisdata-v1-QualityAgentRoomMessage) |  | The newest room message. Unset for an empty room. |
+| create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| update_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-QualityAgentRoomMessage"></a>
+
+### QualityAgentRoomMessage
+QualityAgentRoomMessage is one append-only room-history message.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation}/roomMessages/{room_message} |
+| room_version | [int64](#int64) |  | Monotonic within the conversation; ordering and conflict detection use it. |
+| sender_kind | [QualityAgentRoomSenderKind](#metaxisdata-v1-QualityAgentRoomSenderKind) |  |  |
+| sender | [string](#string) |  | Format: users/{user}. Empty for a guest, external user, system row or the agent itself. |
+| sender_name | [string](#string) |  |  |
+| content | [string](#string) |  |  |
+| mentioned_bot | [bool](#bool) |  | True when the agent&#39;s bot was @mentioned in this message. |
+| source | [string](#string) |  | WEB, FEISHU, ... |
+| thread_root | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation}/roomMessages/{room_message}. Empty for a top-level message. |
+| create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+
+
+
+
+
+ 
+
+
+<a name="metaxisdata-v1-QualityAgentConversationKind"></a>
+
+### QualityAgentConversationKind
+QualityAgentConversationKind is the kind of a quality-agent conversation
+(room). OWNER_DM is the agent&#39;s single owner conversation; GROUP is one bound
+external group chat.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_CONVERSATION_KIND_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_CONVERSATION_KIND_OWNER_DM | 1 |  |
+| QUALITY_AGENT_CONVERSATION_KIND_GROUP | 2 |  |
+
+
+
+<a name="metaxisdata-v1-QualityAgentRoomSenderKind"></a>
+
+### QualityAgentRoomSenderKind
+QualityAgentRoomSenderKind says who authored a room message. Guests and
+external users have no product principal; AGENT is the agent itself; SYSTEM
+rows are room lifecycle notes.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| QUALITY_AGENT_ROOM_SENDER_KIND_UNSPECIFIED | 0 |  |
+| QUALITY_AGENT_ROOM_SENDER_KIND_USER | 1 |  |
+| QUALITY_AGENT_ROOM_SENDER_KIND_AGENT | 2 |  |
+| QUALITY_AGENT_ROOM_SENDER_KIND_SYSTEM | 3 |  |
+| QUALITY_AGENT_ROOM_SENDER_KIND_GUEST | 4 |  |
+| QUALITY_AGENT_ROOM_SENDER_KIND_EXTERNAL | 5 |  |
+
+
+ 
+
+ 
+
+
+<a name="metaxisdata-v1-QualityAgentImService"></a>
+
+### QualityAgentImService
+QualityAgentImService exposes the read-only room view of a quality agent&#39;s
+external channel conversations. Reads are open to the agent&#39;s owner and to
+administrators; the handlers enforce that boundary because agents.get is a
+workspace baseline permission. Group members have no product-side view in
+this release.
+
+| Method Name | Request Type | Response Type | Description |
+| ----------- | ------------ | ------------- | ------------|
+| ListQualityAgentConversations | [ListQualityAgentConversationsRequest](#metaxisdata-v1-ListQualityAgentConversationsRequest) | [ListQualityAgentConversationsResponse](#metaxisdata-v1-ListQualityAgentConversationsResponse) | List one agent&#39;s conversations (its owner direct message and its bound groups), newest activity first. |
+| GetQualityAgentConversation | [GetQualityAgentConversationRequest](#metaxisdata-v1-GetQualityAgentConversationRequest) | [QualityAgentConversation](#metaxisdata-v1-QualityAgentConversation) | Read one conversation with its binding state and latest message. |
+| ListQualityAgentRoomMessages | [ListQualityAgentRoomMessagesRequest](#metaxisdata-v1-ListQualityAgentRoomMessagesRequest) | [ListQualityAgentRoomMessagesResponse](#metaxisdata-v1-ListQualityAgentRoomMessagesResponse) | List one room&#39;s messages. Use after_version to poll for new messages or before_version to walk older history while the room is still receiving messages; page_token pages from the newest message and is an offset. |
 
  
 

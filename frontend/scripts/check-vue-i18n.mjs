@@ -90,6 +90,16 @@ export const DYNAMIC_PREFIXES = [
   // qualityAgentCaseStateKey() in src/utils/qualityAgent.ts maps a work-item state
   // to its label key; the checker cannot follow the returned key.
   "qualityAgent.caseState",
+  // qualityAgentConversationKindKey(), qualityAgentRoomSenderKindKey(),
+  // qualityAgentGroupBindingStatusKey(), qualityAgentWakePolicyKey() and
+  // qualityAgentStoragePolicyKey() in src/utils/qualityAgent.ts map the room and
+  // group-binding enums to their label keys; the checker cannot follow a key a
+  // helper returns.
+  "qualityAgent.conversationKind",
+  "qualityAgent.senderKind",
+  "qualityAgent.bindingStatus",
+  "qualityAgent.wakePolicy",
+  "qualityAgent.storagePolicy",
   // dataQuality.* — src/utils/dataQuality.ts maps an enum to its label key, and
   // describeThreshold returns the comparison key; the checker cannot follow a
   // key a helper returns. The vocabulary test there asserts both catalogs.

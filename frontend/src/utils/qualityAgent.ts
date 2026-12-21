@@ -1,9 +1,18 @@
 import {
+  QualityAgentConversationBindingStatus,
+  QualityAgentConversationStoragePolicy,
+  QualityAgentConversationWakePolicy,
+} from "@/types/proto-es/v1/agent_channel_service_pb";
+import {
   type QualityAgentAsk,
   QualityAgentAskKind,
   QualityAgentAskStatus,
   QualityAgentCaseState,
 } from "@/types/proto-es/v1/data_quality_service_pb";
+import {
+  QualityAgentConversationKind,
+  QualityAgentRoomSenderKind,
+} from "@/types/proto-es/v1/quality_agent_im_service_pb";
 import type { QualityBadgeVariant } from "./dataQuality";
 
 /**
@@ -105,6 +114,56 @@ export function qualityAgentChannelsRoute(name: string) {
     : { name: "QualityAgentChannels", params };
 }
 
+/** Builds the agent's room-list route from the agent resource name. */
+export function qualityAgentConversationsRoute(name: string) {
+  const params = qualityAgentRouteParams(name);
+  return params === undefined
+    ? { name: "QualityAgents" }
+    : { name: "QualityAgentConversations", params };
+}
+
+/** The resource id inside `workspaces/{workspace}/qualityAgents/{agent}/conversations/{id}`. */
+export function qualityAgentConversationId(name: string): string {
+  const parts = name.split("/");
+  if (
+    parts.length < 6 ||
+    parts[0] !== "workspaces" ||
+    parts[2] !== "qualityAgents" ||
+    parts[4] !== "conversations" ||
+    parts[1] === "" ||
+    parts[3] === "" ||
+    parts[5] === ""
+  ) {
+    return "";
+  }
+  return parts[5];
+}
+
+/** Builds the full room resource name from route params. */
+export function qualityAgentConversationName(
+  workspace: string,
+  agentId: string,
+  conversationId: string
+): string {
+  return `workspaces/${workspace}/qualityAgents/${agentId}/conversations/${conversationId}`;
+}
+
+/** Builds one room detail route from the agent and room names. */
+export function qualityAgentConversationRoute(
+  agentName: string,
+  conversationName: string
+) {
+  const params = qualityAgentRouteParams(agentName);
+  const conversationId = qualityAgentConversationId(conversationName);
+  if (params === undefined || conversationId === "") {
+    return { name: "QualityAgents" };
+  }
+  return {
+    name: "QualityAgentConversation",
+    params: { ...params, conversationId },
+  };
+}
+
 /** Builds the agent's developer debug route from the agent resource name. */
 export function qualityAgentDebugRoute(name: string) {
   const params = qualityAgentRouteParams(name);
@@ -192,6 +251,108 @@ export function qualityAgentAskIsApproval(ask: QualityAgentAsk): boolean {
     ask.kind === QualityAgentAskKind.APPROVAL &&
     ask.status === QualityAgentAskStatus.OPEN
   );
+}
+
+// ---- conversations and group bindings ----
+
+/** The label key for a conversation's kind: the owner direct message or one bound group. */
+export function qualityAgentConversationKindKey(
+  kind: QualityAgentConversationKind
+): string {
+  switch (kind) {
+    case QualityAgentConversationKind.OWNER_DM:
+      return "qualityAgent.conversationKindOwnerDm";
+    case QualityAgentConversationKind.GROUP:
+      return "qualityAgent.conversationKindGroup";
+    default:
+      return "qualityAgent.conversationKindUnspecified";
+  }
+}
+
+/** The label key for the author kind of one room message. */
+export function qualityAgentRoomSenderKindKey(
+  kind: QualityAgentRoomSenderKind
+): string {
+  switch (kind) {
+    case QualityAgentRoomSenderKind.USER:
+      return "qualityAgent.senderKindUser";
+    case QualityAgentRoomSenderKind.AGENT:
+      return "qualityAgent.senderKindAgent";
+    case QualityAgentRoomSenderKind.SYSTEM:
+      return "qualityAgent.senderKindSystem";
+    case QualityAgentRoomSenderKind.GUEST:
+      return "qualityAgent.senderKindGuest";
+    case QualityAgentRoomSenderKind.EXTERNAL:
+      return "qualityAgent.senderKindExternal";
+    default:
+      return "qualityAgent.senderKindUnspecified";
+  }
+}
+
+/** The label key for a group binding's lifecycle state. */
+export function qualityAgentGroupBindingStatusKey(
+  status: QualityAgentConversationBindingStatus
+): string {
+  switch (status) {
+    case QualityAgentConversationBindingStatus.PENDING:
+      return "qualityAgent.bindingStatusPending";
+    case QualityAgentConversationBindingStatus.ACTIVE:
+      return "qualityAgent.bindingStatusActive";
+    case QualityAgentConversationBindingStatus.SUSPENDED:
+      return "qualityAgent.bindingStatusSuspended";
+    case QualityAgentConversationBindingStatus.REVOKED:
+      return "qualityAgent.bindingStatusRevoked";
+    default:
+      return "qualityAgent.bindingStatusUnspecified";
+  }
+}
+
+/** The badge variant for a group binding's lifecycle state. */
+export function qualityAgentGroupBindingStatusVariant(
+  status: QualityAgentConversationBindingStatus
+): QualityBadgeVariant {
+  switch (status) {
+    case QualityAgentConversationBindingStatus.PENDING:
+      return "warning";
+    case QualityAgentConversationBindingStatus.ACTIVE:
+      return "success";
+    case QualityAgentConversationBindingStatus.SUSPENDED:
+      return "warning";
+    case QualityAgentConversationBindingStatus.REVOKED:
+      return "neutral";
+    default:
+      return "outline";
+  }
+}
+
+/** The label key for which group messages wake the agent. */
+export function qualityAgentWakePolicyKey(
+  policy: QualityAgentConversationWakePolicy
+): string {
+  switch (policy) {
+    case QualityAgentConversationWakePolicy.ALL:
+      return "qualityAgent.wakePolicyAll";
+    case QualityAgentConversationWakePolicy.OWNER_ALL:
+      return "qualityAgent.wakePolicyOwnerAll";
+    case QualityAgentConversationWakePolicy.MENTION_ONLY:
+      return "qualityAgent.wakePolicyMentionOnly";
+    default:
+      return "qualityAgent.wakePolicyUnspecified";
+  }
+}
+
+/** The label key for how much of a group's message history is stored. */
+export function qualityAgentStoragePolicyKey(
+  policy: QualityAgentConversationStoragePolicy
+): string {
+  switch (policy) {
+    case QualityAgentConversationStoragePolicy.FULL_ROOM:
+      return "qualityAgent.storagePolicyFullRoom";
+    case QualityAgentConversationStoragePolicy.RELEVANT_ONLY:
+      return "qualityAgent.storagePolicyRelevantOnly";
+    default:
+      return "qualityAgent.storagePolicyUnspecified";
+  }
 }
 
 /**

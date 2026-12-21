@@ -103,6 +103,8 @@ func chatRole(cfg agent.Config) string {
 			return "lead"
 		case strings.Contains(message.Content, "You are a fixed subagent of the quality agent"):
 			return "target"
+		case strings.Contains(message.Content, "participant in its bound external group chats"):
+			return "collab"
 		default:
 		}
 	}

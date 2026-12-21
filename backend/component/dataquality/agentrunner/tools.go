@@ -61,6 +61,7 @@ func handlesTool(name string) bool {
 		"list_subagents", "get_subagent", "send_subagent_message", "list_requests",
 		"answer_request", "forward_request", "reply_owner", "ask_owner", "cancel_ask", "list_asks", "list_open_cases",
 		"list_issues",
+		"read_room_messages", "list_subscribed_threads", "read_thread_messages", "reply_room", "ack_room", "ack_thread",
 		"adopt_pending_drafts",
 		"list_workspace_files", "read_workspace_file", "write_workspace_file",
 		"edit_workspace_file", "search_workspace_files", "upload_workspace_file", "publish_report":
@@ -84,6 +85,18 @@ func (e *Engine) executeTool(
 	agentSession := agentSessionOf(session)
 	tools := e.agentTools()
 	switch name {
+	case "read_room_messages":
+		return e.readCollabRoomMessages(ctx, session, agent, arguments)
+	case "list_subscribed_threads":
+		return e.listCollabSubscribedThreads(ctx, session, agent)
+	case "read_thread_messages":
+		return e.readCollabThreadMessages(ctx, session, agent, arguments)
+	case "reply_room":
+		return e.replyCollabRoom(ctx, session, agent, arguments, control)
+	case "ack_room":
+		return e.ackCollabRoom(ctx, session, agent, arguments)
+	case "ack_thread":
+		return e.ackCollabThread(ctx, session, agent, arguments)
 	case "send_lead_message":
 		return e.sendLeadMessage(ctx, session, arguments)
 	case "list_subagents":
@@ -107,27 +120,36 @@ func (e *Engine) executeTool(
 	case "list_asks":
 		return e.listAsks(ctx, session, arguments)
 	case "get_target_summary":
-		if isLeadSession(session) {
+		if usesTargetArguments(session) {
 			target, err := e.leadTargetSession(ctx, session, arguments)
 			if err != nil {
+				return "", err
+			}
+			if err := e.requireLeadTarget(ctx, session, target.TargetGUID); err != nil {
 				return "", err
 			}
 			return tools.GetTargetSummary(ctx, target)
 		}
 		return tools.GetTargetSummary(ctx, agentSession)
 	case "list_recent_executions":
-		if isLeadSession(session) {
+		if usesTargetArguments(session) {
 			target, err := e.leadTargetSession(ctx, session, arguments)
 			if err != nil {
+				return "", err
+			}
+			if err := e.requireLeadTarget(ctx, session, target.TargetGUID); err != nil {
 				return "", err
 			}
 			return tools.ListRecentExecutions(ctx, target)
 		}
 		return tools.ListRecentExecutions(ctx, agentSession)
 	case "inspect_check":
-		if isLeadSession(session) {
+		if usesTargetArguments(session) {
 			target, err := e.leadTargetSession(ctx, session, arguments)
 			if err != nil {
+				return "", err
+			}
+			if err := e.requireLeadTarget(ctx, session, target.TargetGUID); err != nil {
 				return "", err
 			}
 			return tools.InspectCheck(ctx, target, arguments)
@@ -145,7 +167,7 @@ func (e *Engine) executeTool(
 	case "list_open_cases":
 		return e.listOpenCases(ctx, session, arguments)
 	case "list_issues":
-		if isLeadSession(session) {
+		if usesTargetArguments(session) {
 			target, err := e.leadTargetSession(ctx, session, arguments)
 			if err != nil {
 				return "", err
@@ -402,15 +424,18 @@ func (e *Engine) executeAdoptPendingDrafts(
 	return marshalJSON(report)
 }
 
-// leadTargetSession resolves a lead's target argument into the tool package's
-// session shape. A live subagent supplies the target type; an unadmitted target is
-// still readable with an unspecified type because the evidence reads key on GUID.
+// leadTargetSession resolves a target argument into the tool package's session
+// shape. The owner conversation and the group lane use it; a live subagent
+// supplies the target type, and an unadmitted target is still readable with an
+// unspecified type because the evidence reads key on GUID.
 func (e *Engine) leadTargetSession(ctx context.Context, session *store.QualityAgentSessionMessage, arguments string) (quality.AgentSession, error) {
 	var input struct {
 		Target string `json:"target"`
 	}
-	if err := json.Unmarshal([]byte(arguments), &input); err != nil {
-		return quality.AgentSession{}, errors.Wrap(err, "invalid target argument")
+	if strings.TrimSpace(arguments) != "" {
+		if err := json.Unmarshal([]byte(arguments), &input); err != nil {
+			return quality.AgentSession{}, errors.Wrap(err, "invalid target argument")
+		}
 	}
 	target := strings.TrimSpace(input.Target)
 	if target == "" {
@@ -433,9 +458,10 @@ func (e *Engine) leadTargetSession(ctx context.Context, session *store.QualityAg
 	}, nil
 }
 
-// requireLeadTarget bounds a lead's target read to the agent's enrolled targets. The
-// lead has one subagent per enrollment, so a raw target GUID that is not one of them
-// must not become a cross-agent read.
+// requireLeadTarget bounds a target-argument read to the agent's enrolled
+// targets. The owner conversation and the group lane can name any target, so a
+// raw target GUID that is not one of the agent's enrollments must not become a
+// cross-agent read.
 func (e *Engine) requireLeadTarget(ctx context.Context, session *store.QualityAgentSessionMessage, targetGUID string) error {
 	enrollment, err := e.store.GetQualityAgentEnrollmentByTarget(ctx, session.WorkspaceID, session.AgentID, targetGUID)
 	if err != nil {
@@ -456,9 +482,11 @@ func (e *Engine) requireLeadTarget(ctx context.Context, session *store.QualityAg
 	}
 }
 
-// listOpenCases is the lead's target-scoped work-item read.
+// listOpenCases is the target-scoped work-item read. A target session reads its
+// own target; the owner conversation and the group lane name one target and must
+// still find it in the agent's enrollments.
 func (e *Engine) listOpenCases(ctx context.Context, session *store.QualityAgentSessionMessage, arguments string) (string, error) {
-	if !isLeadSession(session) {
+	if !usesTargetArguments(session) {
 		if session.TargetGUID == "" {
 			return "", errors.New("a target is required")
 		}
@@ -469,30 +497,29 @@ func (e *Engine) listOpenCases(ctx context.Context, session *store.QualityAgentS
 		return marshalJSON(map[string]any{"cases": openCaseRows(cases)})
 	}
 	var input struct {
-		Target string `json:"target"`
-		Limit  int    `json:"limit"`
+		Limit int `json:"limit"`
 	}
-	if err := json.Unmarshal([]byte(arguments), &input); err != nil {
-		return "", errors.Wrap(err, "invalid list_open_cases arguments")
+	if strings.TrimSpace(arguments) != "" {
+		if err := json.Unmarshal([]byte(arguments), &input); err != nil {
+			return "", errors.Wrap(err, "invalid list_open_cases arguments")
+		}
 	}
-	target := strings.TrimSpace(input.Target)
-	if target == "" {
-		return "", errors.New("a target is required")
-	}
-	if subagent, err := e.store.GetQualityAgentSubagentByAddress(ctx, session.AgentID, target); err != nil {
+	target, err := e.leadTargetSession(ctx, session, arguments)
+	if err != nil {
 		return "", err
-	} else if subagent != nil {
-		target = subagent.TargetGUID
+	}
+	if err := e.requireLeadTarget(ctx, session, target.TargetGUID); err != nil {
+		return "", err
 	}
 	limit := input.Limit
 	if limit <= 0 || limit > 20 {
 		limit = 10
 	}
-	cases, err := e.store.ListOpenQualityAgentCasesByTarget(ctx, session.AgentID, target, limit)
+	cases, err := e.store.ListOpenQualityAgentCasesByTarget(ctx, session.AgentID, target.TargetGUID, limit)
 	if err != nil {
 		return "", err
 	}
-	return marshalJSON(map[string]any{"target": target, "cases": openCaseRows(cases)})
+	return marshalJSON(map[string]any{"target": target.TargetGUID, "cases": openCaseRows(cases)})
 }
 
 // openCaseRows projects stored case rows for a tool result. The store message has no

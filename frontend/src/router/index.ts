@@ -334,6 +334,31 @@ const routes: RouteRecordRaw[] = [
         },
       },
       {
+        // The agent's external rooms: its owner direct message and the group
+        // chats its bot was added to, read-only. The owner and administrators
+        // may read; the handlers enforce that boundary.
+        path: "agents/:workspace/:agentId/conversations",
+        name: "QualityAgentConversations",
+        component: () =>
+          import("@/pages/data-quality/QualityAgentConversationsPage.vue"),
+        meta: {
+          requiresAuth: true,
+          layout: "default",
+          permission: "metaxisdata.dataQuality.agents.get",
+        },
+      },
+      {
+        path: "agents/:workspace/:agentId/conversations/:conversationId",
+        name: "QualityAgentConversation",
+        component: () =>
+          import("@/pages/data-quality/QualityAgentConversationPage.vue"),
+        meta: {
+          requiresAuth: true,
+          layout: "default",
+          permission: "metaxisdata.dataQuality.agents.get",
+        },
+      },
+      {
         // The agent's external-channel view: its Feishu app status, the
         // caller's identity link and the Owner transfer entry. The owner and
         // administrators may read it.

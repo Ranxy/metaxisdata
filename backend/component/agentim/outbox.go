@@ -3,9 +3,11 @@ package agentim
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Ranxy/metaxisdata/backend/common/log"
@@ -23,6 +25,9 @@ const (
 	outboxLease = 5 * time.Minute
 	// outboxMaxErrorBytes bounds the stored failure text.
 	outboxMaxErrorBytes = 1024
+	// defaultOutboundSendInterval keeps one bot under Feishu's 5 QPS per-chat
+	// send limit with a wide margin. SetSendInterval(0) disables the wait.
+	defaultOutboundSendInterval = 200 * time.Millisecond
 )
 
 // OutboundClient is the Feishu send surface the worker uses. *feishu.Client
@@ -41,11 +46,15 @@ type OutboundClientFactory func(appID, appSecret string) OutboundClient
 // externally mirrored messages; a failed send is retried with backoff unless
 // the platform rejected it permanently.
 type OutboxWorker struct {
-	store   *store.Store
-	factory OutboundClientFactory
-	metrics *metrics.Metrics
-	now     func() time.Time
-	clients map[int64]cachedOutboundClient
+	store        *store.Store
+	factory      OutboundClientFactory
+	metrics      *metrics.Metrics
+	now          func() time.Time
+	clients      map[int64]cachedOutboundClient
+	sendInterval time.Duration
+	sendMu       sync.Mutex
+	sentAt       map[string]time.Time
+	sleep        func(ctx context.Context, d time.Duration) error
 }
 
 type cachedOutboundClient struct {
@@ -61,8 +70,11 @@ func NewOutboxWorker(stores *store.Store) *OutboxWorker {
 		factory: func(appID, appSecret string) OutboundClient {
 			return feishu.NewClient(feishu.Config{AppID: appID, AppSecret: appSecret})
 		},
-		now:     func() time.Time { return time.Now().UTC() },
-		clients: map[int64]cachedOutboundClient{},
+		now:          func() time.Time { return time.Now().UTC() },
+		clients:      map[int64]cachedOutboundClient{},
+		sendInterval: defaultOutboundSendInterval,
+		sentAt:       map[string]time.Time{},
+		sleep:        sleepContext,
 	}
 }
 
@@ -79,6 +91,61 @@ func (w *OutboxWorker) SetMetrics(m *metrics.Metrics) {
 	w.metrics = m
 }
 
+// SetSendInterval overrides the per-chat spacing between outbound sends. Zero
+// disables it, which tests and alternate transports may want.
+func (w *OutboxWorker) SetSendInterval(interval time.Duration) {
+	w.sendInterval = interval
+}
+
+// waitForChat blocks until the chat may receive another outbound message. The
+// outbox worker is the process's only sender, so an in-memory timestamp is
+// enough to stay under Feishu's per-chat limit; a restart may send one message
+// sooner, which the platform's own rate limit absorbs.
+func (w *OutboxWorker) waitForChat(ctx context.Context, channelID int64, chatID string) error {
+	if w.sendInterval <= 0 {
+		return nil
+	}
+	key := chatSendKey(channelID, chatID)
+	w.sendMu.Lock()
+	last := w.sentAt[key]
+	w.sendMu.Unlock()
+	if last.IsZero() {
+		return nil
+	}
+	wait := w.sendInterval - w.now().Sub(last)
+	if wait <= 0 {
+		return nil
+	}
+	return w.sleep(ctx, wait)
+}
+
+func (w *OutboxWorker) markSent(channelID int64, chatID string) {
+	if w.sendInterval <= 0 {
+		return
+	}
+	key := chatSendKey(channelID, chatID)
+	w.sendMu.Lock()
+	w.sentAt[key] = w.now()
+	w.sendMu.Unlock()
+}
+
+// chatSendKey scopes the spacing to one chat on one channel: two apps sending
+// to the same chat are separate QPS budgets.
+func chatSendKey(channelID int64, chatID string) string {
+	return fmt.Sprintf("%d:%s", channelID, chatID)
+}
+
+func sleepContext(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
 // Process runs one claim-and-send pass. A per-row failure is recorded on the
 // row and never stops the rest of the batch.
 func (w *OutboxWorker) Process(ctx context.Context) error {
@@ -91,6 +158,11 @@ func (w *OutboxWorker) Process(ctx context.Context) error {
 		return err
 	}
 	for _, message := range messages {
+		if ctx.Err() != nil {
+			// Leaving the remaining claimed rows SENDING is harmless: the next pass
+			// recovers them after the lease, and a shutdown should not send more.
+			return ctx.Err()
+		}
 		if err := w.attempt(ctx, message); err != nil {
 			slog.Warn("failed to process an outbound agent message",
 				slog.Int64("outbound", message.ID), log.WithError(err))
@@ -128,11 +200,19 @@ func (w *OutboxWorker) attempt(ctx context.Context, message *store.QualityAgentO
 	if err != nil {
 		return w.finish(ctx, message, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_FAILED, "", err.Error(), now)
 	}
+	if err := w.waitForChat(ctx, message.ChannelID, message.ExternalChatID); err != nil {
+		return err
+	}
 	externalID, err := w.send(ctx, client, message, content)
+	w.markSent(message.ChannelID, message.ExternalChatID)
 	if err != nil && message.ReplyToExternalID != "" && feishu.ClassifyError(err) == feishu.ErrorKindThreadUnsupported {
 		// A chat that cannot hold threads still gets the answer as a normal
 		// message instead of being silenced.
+		if waitErr := w.waitForChat(ctx, message.ChannelID, message.ExternalChatID); waitErr != nil {
+			return waitErr
+		}
 		externalID, err = w.sendNew(ctx, client, message, content)
+		w.markSent(message.ChannelID, message.ExternalChatID)
 	}
 	if err != nil {
 		return w.retryOrFail(ctx, message, err, now)

@@ -70,6 +70,16 @@ func selectedCapabilities(agent *store.QualityAgentMessage) []capabilityProfile 
 	return selected
 }
 
+// capabilityProfilesFor lists the capability profiles that apply to one
+// product. The read-only group lane holds no capability tools or prompt
+// sections: its authority is fixed by the collab product.
+func capabilityProfilesFor(spec *Spec, sessionAgent *store.QualityAgentMessage) []capabilityProfile {
+	if isCollabSpec(spec) {
+		return nil
+	}
+	return selectedCapabilities(sessionAgent)
+}
+
 // toolsFor composes a product's base tools with the tools its selected
 // capabilities grant.
 func toolsFor(spec *Spec, sessionAgent *store.QualityAgentMessage) []toolSpec {
@@ -77,7 +87,7 @@ func toolsFor(spec *Spec, sessionAgent *store.QualityAgentMessage) []toolSpec {
 		return nil
 	}
 	tools := append([]toolSpec(nil), spec.Tools...)
-	for _, profile := range selectedCapabilities(sessionAgent) {
+	for _, profile := range capabilityProfilesFor(spec, sessionAgent) {
 		tools = append(tools, profile.Tools(spec)...)
 	}
 	return tools
@@ -87,13 +97,17 @@ func toolsFor(spec *Spec, sessionAgent *store.QualityAgentMessage) []toolSpec {
 // capabilities contribute and the current adoption policy. workspaceEnabled
 // gates the workspace fragment on the workspace-level switch: the tool set is
 // filtered the same way, so the prompt never claims tools the wake does not
-// carry.
+// carry. The read-only group lane adds neither capability fragments nor the
+// adoption policy: it cannot adopt, propose or publish.
 func promptFor(spec *Spec, sessionAgent *store.QualityAgentMessage, workspaceEnabled bool) *agent.Prompt {
 	if spec == nil {
 		return agent.NewPrompt()
 	}
 	sections := append([]agent.PromptSection(nil), spec.Prompt.Sections()...)
-	for _, profile := range selectedCapabilities(sessionAgent) {
+	if isCollabSpec(spec) {
+		return agent.NewPrompt(sections...)
+	}
+	for _, profile := range capabilityProfilesFor(spec, sessionAgent) {
 		// The adopt fragment claims an authority the runtime does not grant while
 		// adoption is off or the agent is inactive; the policy section below states
 		// that case instead.
@@ -117,7 +131,7 @@ func maxTurnsFor(spec *Spec, sessionAgent *store.QualityAgentMessage, workspaceE
 		return 0
 	}
 	turns := spec.MaxTurns
-	for _, profile := range selectedCapabilities(sessionAgent) {
+	for _, profile := range capabilityProfilesFor(spec, sessionAgent) {
 		if profile.TurnBonus == 0 {
 			continue
 		}

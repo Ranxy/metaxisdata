@@ -234,6 +234,9 @@ enum NotificationType {
   NOTIFICATION_TYPE_REPORT = 6;
   // A quality agent was transferred to the recipient as its new owner.
   NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP = 7;
+  // A bound group chat is waiting for the agent owner's approval, or the
+  // agent's group access was suspended or revoked.
+  NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING = 8;
 }
 
 // NotificationSeverity ranks a notification for its recipient.
@@ -305,6 +308,7 @@ message Notification {
     QualityAgentAskDetail quality_agent_ask = 10;
     ReportDetail report = 11;
     QualityAgentOwnershipDetail quality_agent_ownership = 12;
+    QualityAgentGroupBindingDetail quality_agent_group_binding = 13;
   }
 }
 
@@ -386,6 +390,25 @@ message QualityAgentOwnershipDetail {
   string previous_owner_name = 3;
   // The new owner's display name.
   string new_owner_name = 4;
+}
+
+// QualityAgentGroupBindingDetail tells an agent owner that a group chat
+// binding needs a decision or was withdrawn. The client renders the prose from
+// state and reason; the server stores no sentences.
+message QualityAgentGroupBindingDetail {
+  // Format: workspaces/{workspace}/qualityAgents/{quality_agent}
+  string agent = 1;
+  // The agent's display name.
+  string agent_name = 2;
+  // Format: workspaces/{workspace}/qualityAgents/{quality_agent}/groupBindings/{group_binding}
+  string group_binding = 3;
+  // The external group chat's title at the time of the notice; may be empty.
+  string chat_title = 4;
+  // pending, active, suspended or revoked.
+  string state = 5;
+  // awaiting_approval, approved, external, removed, dissolved, expired or
+  // suspended.
+  string reason = 6;
 }
 
 message ListNotificationsRequest {

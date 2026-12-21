@@ -253,6 +253,7 @@
     - [NotificationRouteMatch](#metaxisdata-store-NotificationRouteMatch)
     - [OpenLineageDetail](#metaxisdata-store-OpenLineageDetail)
     - [QualityAgentAskDetail](#metaxisdata-store-QualityAgentAskDetail)
+    - [QualityAgentGroupBindingDetail](#metaxisdata-store-QualityAgentGroupBindingDetail)
     - [QualityAgentOwnershipDetail](#metaxisdata-store-QualityAgentOwnershipDetail)
     - [ReportDetail](#metaxisdata-store-ReportDetail)
     - [SchemaSyncDetail](#metaxisdata-store-SchemaSyncDetail)
@@ -4652,6 +4653,7 @@ columns cannot disagree. The payload holds only the message proper.
 | quality_agent_ask | [QualityAgentAskDetail](#metaxisdata-store-QualityAgentAskDetail) |  |  |
 | report | [ReportDetail](#metaxisdata-store-ReportDetail) |  |  |
 | quality_agent_ownership | [QualityAgentOwnershipDetail](#metaxisdata-store-QualityAgentOwnershipDetail) |  |  |
+| quality_agent_group_binding | [QualityAgentGroupBindingDetail](#metaxisdata-store-QualityAgentGroupBindingDetail) |  |  |
 
 
 
@@ -4827,6 +4829,28 @@ renders the prose; the server stores only identities and the bounded text.
 | request_count | [int32](#int32) |  | How many subagent requests this question covers. |
 | targets | [string](#string) | repeated | Display paths of the affected targets, bounded by the server. |
 | options | [string](#string) | repeated | Option labels the question offered, bounded by the server. Empty for a free-text question. |
+
+
+
+
+
+
+<a name="metaxisdata-store-QualityAgentGroupBindingDetail"></a>
+
+### QualityAgentGroupBindingDetail
+QualityAgentGroupBindingDetail tells an agent owner that a group chat
+binding needs a decision or was withdrawn. The client renders the prose from
+state and reason; the server stores no sentences.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| agent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{quality_agent} |
+| agent_name | [string](#string) |  | The agent&#39;s display name. |
+| group_binding | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{quality_agent}/groupBindings/{group_binding} |
+| chat_title | [string](#string) |  | The external group chat&#39;s title at the time of the notice; may be empty. |
+| state | [string](#string) |  | pending, active, suspended or revoked. |
+| reason | [string](#string) |  | awaiting_approval, approved, external, removed, dissolved, expired or suspended. |
 
 
 
@@ -5018,6 +5042,7 @@ message the notification carries.
 | NOTIFICATION_TYPE_DATA_QUALITY_AGENT | 5 | A quality agent escalated a session or a proposal to its owner. |
 | NOTIFICATION_TYPE_REPORT | 6 | A report was shared with the recipient, or somebody commented on, replied to or resolved a comment on a report the recipient can read. |
 | NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP | 7 | A quality agent was transferred to the recipient as its new owner. |
+| NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING | 8 | A bound group chat is waiting for the agent owner&#39;s approval, or the agent&#39;s group access was suspended or revoked. |
 
 
 
@@ -5297,6 +5322,9 @@ Largest file one upload may store, bytes (default 4 MiB, range 64 KiB-4 MiB). |
 | default_baseline_min_samples | [int32](#int32) |  |  |
 | quality_agent_im_enabled | [bool](#bool) |  | Whether the server processes external agent-channel traffic: it opens the enabled channels&#39; long connections, consumes the inbound event inbox and drains the outbound queue. Off by default; stored data is retained when it is turned off. |
 | feishu_guest_read_only | [bool](#bool) |  | Whether unlinked members of an internal group may read an agent as a guest when the group binding also allows guests. Off by default. |
+| quality_agent_room_retention_days | [int32](#int32) |  | How many days a group room keeps message history. Zero means the server default (90); accepted range 0-3650. Cleanup only removes messages the agent has already processed; unread work is never deleted. |
+| quality_agent_event_retention_days | [int32](#int32) |  | How many days terminal inbound event rows are kept after processing. Zero means the server default (30); accepted range 0-3650. |
+| quality_agent_outbound_retention_days | [int32](#int32) |  | How many days terminal outbound message rows are kept after their last send attempt. Zero means the server default (30); accepted range 0-3650. |
 
 
 

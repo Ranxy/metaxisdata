@@ -1,0 +1,38 @@
+{
+  "_comment": "Synthetic sanitized lifecycle payload: B0 could not capture real im.chat.* events.",
+  "schema": "2.0",
+  "header": {
+    "event_id": "evt_chat_member_user_added",
+    "token": "",
+    "create_time": "1797748800002",
+    "event_type": "im.chat.member.user.added_v1",
+    "tenant_key": "tenant_test",
+    "app_id": "cli_test_app"
+  },
+  "event": {
+    "chat_id": "oc_group",
+    "operator_id": {
+      "open_id": "ou_owner",
+      "union_id": "on_owner",
+      "user_id": "u_owner"
+    },
+    "users": [
+      {
+        "user_id": {
+          "open_id": "ou_member_1",
+          "union_id": "on_member_1",
+          "user_id": "u_member_1"
+        },
+        "name": "member one"
+      },
+      {
+        "user_id": {
+          "open_id": "ou_member_2",
+          "union_id": "on_member_2",
+          "user_id": "u_member_2"
+        },
+        "name": "member two"
+      }
+    ]
+  }
+}
