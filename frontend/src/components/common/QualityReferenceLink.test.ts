@@ -90,6 +90,18 @@ describe("QualityReferenceLink", () => {
     expect(wrapper.find(".preview").text()).toBe("#125");
   });
 
+  it("previews a citation whose link text carries a short title", async () => {
+    const wrapper = await mountLink(
+      "/data-quality/issues/workspaces/ws/qualityIssues/r125",
+      "#125 · Null rate",
+      false
+    );
+
+    const link = wrapper.find("a.router-link");
+    expect(link.text()).toBe("#125 · Null rate");
+    expect(wrapper.find(".preview").text()).toBe("#125");
+  });
+
   it("keeps the renderer's link node for other links and keeps them in the SPA", async () => {
     const wrapper = await mountLink(
       "/data-quality/targets/inst;db;public;orders",
