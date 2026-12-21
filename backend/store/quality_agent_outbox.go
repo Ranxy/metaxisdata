@@ -5,16 +5,19 @@ import (
 	"database/sql"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pkg/errors"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
+	md "github.com/Ranxy/metaxisdata/backend/component/dataquality/markdown"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 )
 
 const (
-	// QualityAgentOutboundChunkRunes keeps one Feishu text message comfortably
-	// below the platform's size limit while leaving room for the owner link.
+	// QualityAgentOutboundChunkRunes keeps one Feishu post message comfortably
+	// below the platform's 30 KB request body limit while leaving room for the
+	// owner link.
 	QualityAgentOutboundChunkRunes = 3000
 	// QualityAgentOutboundMaxAttempts is the automatic retry budget of one chunk.
 	QualityAgentOutboundMaxAttempts = 6
@@ -103,8 +106,8 @@ func scanQualityAgentOutbound(scanner rowScanner) (*QualityAgentOutboundMessage,
 	return &message, nil
 }
 
-// CreateQualityAgentOutboundMessageInput is one logical outbound message. Text
-// is split into chunks; card content is sent as one message.
+// CreateQualityAgentOutboundMessageInput is one logical outbound message.
+// Markdown text is split into chunks; card content is sent as one message.
 type CreateQualityAgentOutboundMessageInput struct {
 	ConversationID        *int64
 	TranscriptMessageID   *int64
@@ -197,14 +200,84 @@ func insertQualityAgentOutboundTx(ctx context.Context, tx *sql.Tx, input *Create
 	return nil
 }
 
-// splitQualityAgentOutboundText splits text at a rune boundary, preferring a
-// newline or space in the second half so a paragraph is not cut mid-word.
+// splitQualityAgentOutboundText splits Markdown text between blocks first, so a
+// table, paragraph or fenced code block stays in one message when it fits. A
+// block larger than the limit falls back to a rune boundary, preferring a
+// newline or space in the second half so a word is not cut.
 func splitQualityAgentOutboundText(content string, limit int) []string {
 	if content == "" {
 		return nil
 	}
+	if limit <= 0 || utf8.RuneCountInString(content) <= limit {
+		return []string{content}
+	}
+	chunks := make([]string, 0, (utf8.RuneCountInString(content)+limit-1)/limit)
+	var current strings.Builder
+	currentRunes := 0
+	flush := func() {
+		if current.Len() == 0 {
+			return
+		}
+		chunks = append(chunks, current.String())
+		current.Reset()
+		currentRunes = 0
+	}
+	for _, block := range markdownBlocks(content) {
+		blockRunes := utf8.RuneCountInString(block)
+		if blockRunes > limit {
+			flush()
+			chunks = append(chunks, splitQualityAgentOutboundLongBlock(block, limit)...)
+			continue
+		}
+		if currentRunes > 0 && currentRunes+blockRunes > limit {
+			flush()
+		}
+		_, _ = current.WriteString(block)
+		currentRunes += blockRunes
+	}
+	flush()
+	return chunks
+}
+
+// markdownBlocks splits content at blank lines outside fenced code. Each block
+// keeps its trailing blank lines, so concatenating the blocks reproduces the input.
+func markdownBlocks(content string) []string {
+	var blocks []string
+	var current strings.Builder
+	inFence := false
+	var fenceChar byte
+	fenceLen := 0
+	for _, line := range strings.SplitAfter(content, "\n") {
+		trimmed := strings.TrimLeft(line, " \t")
+		if inFence {
+			_, _ = current.WriteString(line)
+			if md.ClosesFence(trimmed, fenceChar, fenceLen) {
+				inFence = false
+			}
+			continue
+		}
+		if char, length := md.OpeningFence(trimmed); length >= 3 {
+			inFence = true
+			fenceChar = char
+			fenceLen = length
+			_, _ = current.WriteString(line)
+			continue
+		}
+		_, _ = current.WriteString(line)
+		if strings.TrimSpace(line) == "" {
+			blocks = append(blocks, current.String())
+			current.Reset()
+		}
+	}
+	if current.Len() > 0 {
+		blocks = append(blocks, current.String())
+	}
+	return blocks
+}
+
+func splitQualityAgentOutboundLongBlock(content string, limit int) []string {
 	runes := []rune(content)
-	if limit <= 0 || len(runes) <= limit {
+	if len(runes) <= limit {
 		return []string{content}
 	}
 	chunks := make([]string, 0, (len(runes)+limit-1)/limit)

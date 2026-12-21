@@ -4,6 +4,7 @@ package qualityagent
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -104,4 +105,55 @@ func TestQualityAgentOutboxClassifiesFailuresAndChunks(t *testing.T) {
 	// A terminal failure is not retried by a later pass.
 	require.NoError(t, worker.Process(ctx))
 	require.Len(t, client.messages(), 1+len(chunks))
+}
+
+func TestQualityAgentOutboundTextIsARichPostWithAbsoluteLinks(t *testing.T) {
+	ctx := context.Background()
+	fixture := newChannelFixture(t)
+	worker := agentim.NewOutboxWorker(testEnv.Store)
+	client := &fakeOutboundClient{}
+	worker.SetClientFactory(func(_, _ string) agentim.OutboundClient { return client })
+
+	previous, err := testEnv.Store.GetSetting(ctx, storepb.SettingName_WORKSPACE_PROFILE)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		if previous == nil {
+			_ = testEnv.Store.DeleteSetting(context.Background(), storepb.SettingName_WORKSPACE_PROFILE)
+			return
+		}
+		_, _ = testEnv.Store.UpsertSetting(context.Background(), &store.SetSettingMessage{
+			Name: storepb.SettingName_WORKSPACE_PROFILE, Value: previous.Value,
+		})
+	})
+	_, err = testEnv.Store.UpsertSetting(ctx, &store.SetSettingMessage{
+		Name:  storepb.SettingName_WORKSPACE_PROFILE,
+		Value: `{"externalUrl":"https://metaxisdata.example/"}`,
+	})
+	require.NoError(t, err)
+
+	binding, err := testEnv.Store.GetQualityAgentActiveP2PBinding(ctx, fixture.conversation.ID)
+	require.NoError(t, err)
+	require.NotNil(t, binding)
+	conversationID, bindingID := fixture.conversation.ID, binding.ID
+	content := "See [#7439](/data-quality/issues/ws/qualityIssues/a1) and [docs](https://example.test/x)."
+	_, err = testEnv.Store.EnqueueQualityAgentOutboundMessage(ctx, &store.CreateQualityAgentOutboundMessageInput{
+		ConversationID:        &conversationID,
+		ConversationBindingID: &bindingID,
+		ChannelID:             fixture.channel.ID,
+		ExternalChatID:        binding.ExternalChatID,
+		Content:               content,
+		IdempotencyKey:        fmt.Sprintf("it-outbox-post-%d", fixtureSequence.Add(1)),
+		IncludeOwnerLink:      true,
+	})
+	require.NoError(t, err)
+	require.NoError(t, worker.Process(ctx))
+
+	sent := client.messages()
+	require.Len(t, sent, 1)
+	require.Equal(t, "post", sent[0].kind)
+	ownerLink := "[Open in metaxisdata](https://metaxisdata.example/data-quality/agents/" +
+		fixture.agent.env.workspaceID + "/" + fixture.agent.agent.ResourceID + ")"
+	require.Equal(t,
+		"See [#7439](https://metaxisdata.example/data-quality/issues/ws/qualityIssues/a1) and [docs](https://example.test/x).\n\n"+ownerLink,
+		sent[0].text)
 }

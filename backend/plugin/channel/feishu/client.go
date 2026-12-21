@@ -230,6 +230,16 @@ func (c *Client) SendText(ctx context.Context, chatID, text, uuid string) (messa
 	return c.sendMessage(ctx, chatID, "text", content, uuid)
 }
 
+// SendPost sends a rich-text message whose body is Markdown. Feishu renders
+// the md tag with CommonMark and GFM tables, links and code blocks.
+func (c *Client) SendPost(ctx context.Context, chatID, markdown, uuid string) (messageID string, err error) {
+	content, err := postContent(markdown)
+	if err != nil {
+		return "", err
+	}
+	return c.sendMessage(ctx, chatID, "post", content, uuid)
+}
+
 // SendCard sends an interactive card to a chat.
 func (c *Client) SendCard(ctx context.Context, chatID, cardJSON, uuid string) (messageID string, err error) {
 	return c.sendMessage(ctx, chatID, "interactive", cardJSON, uuid)
@@ -242,6 +252,16 @@ func (c *Client) ReplyText(ctx context.Context, messageID, text, uuid string, in
 		return "", err
 	}
 	return c.replyMessage(ctx, messageID, "text", content, uuid, inThread)
+}
+
+// ReplyPost replies with a Markdown rich-text message, optionally inside the
+// parent's thread.
+func (c *Client) ReplyPost(ctx context.Context, messageID, markdown, uuid string, inThread bool) (newMessageID string, err error) {
+	content, err := postContent(markdown)
+	if err != nil {
+		return "", err
+	}
+	return c.replyMessage(ctx, messageID, "post", content, uuid, inThread)
 }
 
 // ReplyCard replies with an interactive card, optionally inside the thread.
@@ -315,6 +335,25 @@ func textContent(text string) (string, error) {
 	}{Text: text})
 	if err != nil {
 		return "", fmt.Errorf("feishu: encode text content: %w", err)
+	}
+	return string(encoded), nil
+}
+
+// postContent encodes one Markdown body as a Feishu rich-text post. The md tag
+// must occupy its own paragraph and no other node may share that paragraph.
+func postContent(markdown string) (string, error) {
+	type node struct {
+		Tag  string `json:"tag"`
+		Text string `json:"text"`
+	}
+	type locale struct {
+		Content [][]node `json:"content"`
+	}
+	encoded, err := json.Marshal(map[string]locale{
+		"zh_cn": {Content: [][]node{{{Tag: "md", Text: markdown}}}},
+	})
+	if err != nil {
+		return "", fmt.Errorf("feishu: encode post content: %w", err)
 	}
 	return string(encoded), nil
 }

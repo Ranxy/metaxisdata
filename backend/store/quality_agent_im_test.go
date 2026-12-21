@@ -33,6 +33,24 @@ func TestSplitQualityAgentOutboundTextPrefersParagraphBoundaries(t *testing.T) {
 	require.Equal(t, long, strings.Join(chunks, ""))
 }
 
+func TestSplitQualityAgentOutboundTextKeepsMarkdownBlocksWhole(t *testing.T) {
+	t.Parallel()
+
+	content := "alpha\n\nbeta\n\ngamma"
+	chunks := splitQualityAgentOutboundText(content, 9)
+	require.Equal(t, []string{"alpha\n\n", "beta\n\n", "gamma"}, chunks)
+	require.Equal(t, content, strings.Join(chunks, ""))
+}
+
+func TestSplitQualityAgentOutboundTextKeepsFencedCodeWithBlankLines(t *testing.T) {
+	t.Parallel()
+
+	content := "intro\n\n```md\none\n\ntwo\n```\n\noutro"
+	chunks := splitQualityAgentOutboundText(content, 21)
+	require.Equal(t, content, strings.Join(chunks, ""))
+	require.Equal(t, "```md\none\n\ntwo\n```\n\n", chunks[1])
+}
+
 func TestQualityAgentRoomContentFallsBackForReportAndAttachments(t *testing.T) {
 	t.Parallel()
 

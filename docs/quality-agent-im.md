@@ -57,7 +57,7 @@ An invalid, expired, already-used or mismatched code answers with a short instru
 The owner's direct-message conversation and the product's owner conversation are the **same conversation**:
 
 - A message the owner sends to the bot is appended to the owner lane with origin **Channel** and wakes the agent. It is visible on the agent's conversation page.
-- A message the owner sends in the product is mirrored to the bot. The owner's question, the agent's reply, asks, patrol reports and other owner-visible notices all mirror.
+- A message the owner sends in the product is mirrored to the bot. The owner's question, the agent's reply, asks, patrol reports and other owner-visible notices all mirror. Mirrored Markdown is delivered as Feishu rich text; product-root links are rewritten to the workspace `external_url`, and degrade to their labels when no external URL is configured.
 - A message that arrived from Feishu is **not** sent back to Feishu. Bot-authored messages are ignored on the inbound path, so a reply cannot trigger another reply.
 - Linking does not backfill history. Only messages written after the owner's direct-message binding becomes active are mirrored.
 
@@ -138,7 +138,7 @@ Room history also records system notes for a rename and for group membership cha
 
 ## Outbound delivery and retries
 
-Mirrored messages and channel notices are written to a durable outbound queue in the same transaction as the owner conversation or the room reply. The queue splits long text into ordered chunks and assigns each chunk a retry-stable idempotency key; a retry cannot deliver the same chunk twice.
+Mirrored messages and channel notices are written to a durable outbound queue in the same transaction as the owner conversation or the room reply. The queue splits long Markdown text into ordered chunks and assigns each chunk a retry-stable idempotency key; a retry cannot deliver the same chunk twice. Each text chunk is sent as a Feishu rich-text post, so Markdown and rewritten product links render in the chat.
 
 - A rate-limited or transient failure is retried with backoff, respecting the server's retry hint when one is present, up to six attempts. A terminal failure is recorded on the row and visible as the channel's or message's failure.
 - A content-policy (DLP), permission, invalid-message or other permanent refusal is not retried. The product copy remains available in the agent conversation.

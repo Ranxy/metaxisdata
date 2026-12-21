@@ -4,6 +4,7 @@ package qualityagent
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sync"
 	"testing"
@@ -24,6 +25,7 @@ type fakeOutboundMessage struct {
 	replyTo  string
 	text     string
 	inThread bool
+	kind     string
 }
 
 type fakeOutboundClient struct {
@@ -39,14 +41,14 @@ type fakeCardUpdate struct {
 	card      string
 }
 
-func (f *fakeOutboundClient) record(chatID, replyTo, text string, inThread bool) (string, error) {
+func (f *fakeOutboundClient) record(chatID, replyTo, text string, inThread bool, kind string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
 		return "", f.err
 	}
 	f.nextID++
-	f.sent = append(f.sent, fakeOutboundMessage{chatID: chatID, replyTo: replyTo, text: text, inThread: inThread})
+	f.sent = append(f.sent, fakeOutboundMessage{chatID: chatID, replyTo: replyTo, text: text, inThread: inThread, kind: kind})
 	return fmt.Sprintf("om_it_out_%d", f.nextID), nil
 }
 
@@ -57,19 +59,27 @@ func (f *fakeOutboundClient) setErr(err error) {
 }
 
 func (f *fakeOutboundClient) SendText(_ context.Context, chatID, text, _ string) (string, error) {
-	return f.record(chatID, "", text, false)
+	return f.record(chatID, "", text, false, "text")
+}
+
+func (f *fakeOutboundClient) SendPost(_ context.Context, chatID, content, _ string) (string, error) {
+	return f.record(chatID, "", postMarkdown(content), false, "post")
 }
 
 func (f *fakeOutboundClient) SendCard(_ context.Context, chatID, cardJSON, _ string) (string, error) {
-	return f.record(chatID, "", cardJSON, false)
+	return f.record(chatID, "", cardJSON, false, "card")
 }
 
 func (f *fakeOutboundClient) ReplyText(_ context.Context, messageID, text, _ string, inThread bool) (string, error) {
-	return f.record("", messageID, text, inThread)
+	return f.record("", messageID, text, inThread, "text")
+}
+
+func (f *fakeOutboundClient) ReplyPost(_ context.Context, messageID, content, _ string, inThread bool) (string, error) {
+	return f.record("", messageID, postMarkdown(content), inThread, "post")
 }
 
 func (f *fakeOutboundClient) ReplyCard(_ context.Context, messageID, cardJSON, _ string, inThread bool) (string, error) {
-	return f.record("", messageID, cardJSON, inThread)
+	return f.record("", messageID, cardJSON, inThread, "card")
 }
 
 func (f *fakeOutboundClient) UpdateCard(_ context.Context, messageID, cardJSON string) error {
@@ -86,6 +96,22 @@ func (f *fakeOutboundClient) messages() []fakeOutboundMessage {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]fakeOutboundMessage(nil), f.sent...)
+}
+
+func postMarkdown(content string) string {
+	var post struct {
+		ZhCN struct {
+			Content [][]struct {
+				Tag  string `json:"tag"`
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"zh_cn"`
+	}
+	if err := json.Unmarshal([]byte(content), &post); err != nil ||
+		len(post.ZhCN.Content) == 0 || len(post.ZhCN.Content[0]) == 0 {
+		return content
+	}
+	return post.ZhCN.Content[0][0].Text
 }
 
 func p2pEvent(channel *store.QualityAgentChannelMessage, openID, chatID, messageID, text string) *feishu.Event {
@@ -144,6 +170,7 @@ func TestQualityAgentOwnerBridgeEndToEnd(t *testing.T) {
 	sent := client.messages()
 	require.Len(t, sent, 1)
 	require.Equal(t, p2pChatID, sent[0].chatID)
+	require.Equal(t, "post", sent[0].kind)
 	require.Contains(t, sent[0].text, "linked")
 
 	// An owner question enters the LEAD conversation with origin CHANNEL and the
@@ -209,6 +236,7 @@ func TestQualityAgentOwnerBridgeEndToEnd(t *testing.T) {
 	require.Len(t, sent, 2)
 	require.Equal(t, p2pChatID, sent[1].chatID)
 	require.Equal(t, "Everything is passing.", sent[1].text)
+	require.Equal(t, "post", sent[1].kind)
 	replyOutbox, err := testEnv.Store.ListQualityAgentOutboundMessagesByIdempotencyKey(ctx,
 		fmt.Sprintf("owner-outbox:%d", reply.ID))
 	require.NoError(t, err)
@@ -247,6 +275,7 @@ func TestQualityAgentOwnerBridgeEndToEnd(t *testing.T) {
 	sent = client.messages()
 	require.Len(t, sent, 3)
 	require.Equal(t, "Should I pause the check?", sent[2].text)
+	require.Equal(t, "post", sent[2].kind)
 	// Find the ask's outbox row through the room message; its external id is the
 	// message the owner quotes.
 	var askExternalID string
