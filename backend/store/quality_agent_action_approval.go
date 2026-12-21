@@ -63,7 +63,6 @@ type CreateQualityAgentActionApprovalInput struct {
 	RequestRoomMessageID int64
 	RequesterPrincipalID int32
 	RequesterName        string
-	ApproverPrincipalID  *int32
 	Action               storepb.QualityAgentActionKind
 	Plan                 *storepb.QualityAgentActionPlan
 	PlanHash             string
@@ -135,13 +134,61 @@ func (s *Store) CreateQualityAgentActionApproval(ctx context.Context, input *Cre
 		return nil, false, errors.Wrap(err, "failed to begin the action approval transaction")
 	}
 	defer func() { _ = tx.Rollback() }()
+	// Resolve the agent and the room under locks so a concurrent pause, owner
+	// transfer or room downgrade either commits before this request (and is seen
+	// here) or waits until after it (and its cancel update sees this row).
+	var (
+		agentState int16
+		ownerID    sql.NullInt32
+	)
+	if err := tx.QueryRowContext(ctx, `
+		SELECT state, owner_principal_id FROM quality_agent WHERE id = $1 FOR UPDATE`,
+		input.AgentID).Scan(&agentState, &ownerID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, false, common.Errorf(common.NotFound, "the quality agent was not found")
+		}
+		return nil, false, errors.Wrap(err, "failed to lock the action approval agent")
+	}
+	if QualityAgentState(agentState) != QualityAgentStateActive {
+		return nil, false, common.Errorf(common.Conflict, "the quality agent is not active")
+	}
+	var approverID sql.NullInt32
+	if ownerID.Valid && ownerID.Int32 > 0 {
+		var active int
+		if err := tx.QueryRowContext(ctx, `
+			SELECT 1 FROM principal WHERE id = $1 AND deleted = FALSE AND type = 'END_USER'`,
+			ownerID.Int32).Scan(&active); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, false, errors.Wrap(err, "failed to read the quality agent owner")
+		} else if err == nil {
+			approverID = ownerID
+		}
+	}
+	var (
+		bindingStatus, bindingPolicy int16
+		conversationWorkspace        string
+	)
+	if err := tx.QueryRowContext(ctx, `
+		SELECT b.status, b.policy, c.workspace_id
+		FROM quality_agent_conversation_binding b
+		JOIN quality_agent_conversation c ON c.id = b.conversation_id
+		WHERE b.conversation_id = $1 AND c.agent_id = $2 AND b.external_chat_type = 2
+		ORDER BY b.id DESC LIMIT 1 FOR SHARE OF b`,
+		input.ConversationID, input.AgentID).Scan(&bindingStatus, &bindingPolicy, &conversationWorkspace); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, false, common.Errorf(common.Conflict, "the group binding is no longer live")
+		}
+		return nil, false, errors.Wrap(err, "failed to lock the group binding")
+	}
+	if conversationWorkspace != input.WorkspaceID {
+		return nil, false, common.Errorf(common.Invalid, "the group binding belongs to another workspace")
+	}
+	if storepb.QualityAgentConversationBindingStatus(bindingStatus) != storepb.QualityAgentConversationBindingStatus_QUALITY_AGENT_CONVERSATION_BINDING_STATUS_ACTIVE ||
+		storepb.QualityAgentConversationBindingPolicy(bindingPolicy) != storepb.QualityAgentConversationBindingPolicy_QUALITY_AGENT_CONVERSATION_BINDING_POLICY_COLLABORATE {
+		return nil, false, common.Errorf(common.Conflict, "the group is no longer collaborating")
+	}
 	var requesterID sql.NullInt32
 	if input.RequesterPrincipalID > 0 {
 		requesterID = sql.NullInt32{Int32: input.RequesterPrincipalID, Valid: true}
-	}
-	var approverID sql.NullInt32
-	if input.ApproverPrincipalID != nil && *input.ApproverPrincipalID > 0 {
-		approverID = sql.NullInt32{Int32: *input.ApproverPrincipalID, Valid: true}
 	}
 	var requestMessageID sql.NullInt64
 	if input.RequestRoomMessageID > 0 {
@@ -318,9 +365,12 @@ func (s *Store) DecideQualityAgentActionApproval(ctx context.Context, input *Dec
 		return nil, false, errors.Wrap(err, "failed to begin the action approval decision")
 	}
 	defer func() { _ = tx.Rollback() }()
-	var ownerID sql.NullInt32
+	var (
+		ownerID    sql.NullInt32
+		agentState int16
+	)
 	if err := tx.QueryRowContext(ctx, `
-		SELECT owner_principal_id FROM quality_agent WHERE id = $1 FOR UPDATE`, input.AgentID).Scan(&ownerID); err != nil {
+		SELECT owner_principal_id, state FROM quality_agent WHERE id = $1 FOR UPDATE`, input.AgentID).Scan(&ownerID, &agentState); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, false, common.Errorf(common.NotFound, "the quality agent was not found")
 		}
@@ -346,7 +396,7 @@ func (s *Store) DecideQualityAgentActionApproval(ctx context.Context, input *Dec
 		}
 		return nil, false, errors.Wrap(err, "failed to lock the action approval")
 	}
-	if err := authorizeQualityAgentActionApprovalDecision(approval, ownerID, ownerActive, input); err != nil {
+	if err := authorizeQualityAgentActionApprovalDecision(ownerID, ownerActive, input); err != nil {
 		return nil, false, err
 	}
 	if approval.Status != storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_PENDING {
@@ -354,6 +404,28 @@ func (s *Store) DecideQualityAgentActionApproval(ctx context.Context, input *Dec
 			return nil, false, errors.Wrap(err, "failed to commit the action approval decision")
 		}
 		return approval, false, nil
+	}
+	// A pause or lifecycle cascade that committed before this decision cancels
+	// the row; if one is racing, this check refuses the approval instead of
+	// approving a plan for a paused agent or a room that is no longer live.
+	if QualityAgentState(agentState) != QualityAgentStateActive {
+		return nil, false, common.Errorf(common.Conflict, "the quality agent is no longer active; reload the approval")
+	}
+	var (
+		bindingStatus, bindingPolicy int16
+	)
+	if err := tx.QueryRowContext(ctx, `
+		SELECT status, policy FROM quality_agent_conversation_binding
+		WHERE conversation_id = $1 AND external_chat_type = 2
+		ORDER BY id DESC LIMIT 1`, approval.ConversationID).Scan(&bindingStatus, &bindingPolicy); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, false, common.Errorf(common.Conflict, "the group binding is no longer live; reload the approval")
+		}
+		return nil, false, errors.Wrap(err, "failed to read the group binding for the decision")
+	}
+	if storepb.QualityAgentConversationBindingStatus(bindingStatus) != storepb.QualityAgentConversationBindingStatus_QUALITY_AGENT_CONVERSATION_BINDING_STATUS_ACTIVE ||
+		storepb.QualityAgentConversationBindingPolicy(bindingPolicy) != storepb.QualityAgentConversationBindingPolicy_QUALITY_AGENT_CONVERSATION_BINDING_POLICY_COLLABORATE {
+		return nil, false, common.Errorf(common.Conflict, "the group is no longer collaborating; reload the approval")
 	}
 	if input.ExpectedRevision > 0 && input.ExpectedRevision != approval.Revision {
 		return nil, false, common.Errorf(common.Conflict, "the action approval changed; reload it before deciding")
@@ -407,13 +479,10 @@ func (s *Store) DecideQualityAgentActionApproval(ctx context.Context, input *Dec
 // authorizeQualityAgentActionApprovalDecision enforces the current-owner
 // boundary under the approval lock. A decision is valid only for the active
 // owner; an administrator may act only while the agent has no active owner.
-func authorizeQualityAgentActionApprovalDecision(approval *QualityAgentActionApprovalMessage, ownerID sql.NullInt32, ownerActive bool, input *DecideQualityAgentActionApprovalInput) error {
+func authorizeQualityAgentActionApprovalDecision(ownerID sql.NullInt32, ownerActive bool, input *DecideQualityAgentActionApprovalInput) error {
 	if ownerActive {
 		if ownerID.Int32 != input.DecidedBy {
 			return common.Errorf(common.NotAuthorized, "only the agent's current owner may decide this action approval")
-		}
-		if approval.ApproverPrincipalID != nil && *approval.ApproverPrincipalID != input.DecidedBy {
-			return common.Errorf(common.NotAuthorized, "the action approval belongs to another owner")
 		}
 		return nil
 	}

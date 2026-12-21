@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -32,9 +33,17 @@ import {
   QualityAgentSessionRole,
   QualityAgentSessionSchema,
   QualityAgentSessionState,
+  QualityAgentViewerPermissionsSchema,
   QualityTargetPathSchema,
   QualityTargetSchema,
 } from "@/types/proto-es/v1/data_quality_service_pb";
+import {
+  type QualityAgentActionApproval,
+  QualityAgentActionApprovalSchema,
+  QualityAgentActionApprovalStatus,
+  QualityAgentActionKind,
+  QualityAgentActionPlanSchema,
+} from "@/types/proto-es/v1/quality_agent_im_service_pb";
 import {
   ReportFormatSchema,
   ReportSchema,
@@ -55,6 +64,9 @@ const mocks = vi.hoisted(() => ({
   listQualityAgentCases: vi.fn(),
   listQualityAgentSessionsPage: vi.fn(),
   listQualityAgentCaseActions: vi.fn(),
+  listQualityAgentActionApprovals: vi.fn(),
+  approveQualityAgentActionApproval: vi.fn(),
+  denyQualityAgentActionApproval: vi.fn(),
 }));
 
 vi.mock("@/components/common/AsyncMarkdown", () => ({
@@ -76,6 +88,13 @@ vi.mock("@/api/data-quality", async (importOriginal) => ({
   listQualityAgentCases: mocks.listQualityAgentCases,
   listQualityAgentSessionsPage: mocks.listQualityAgentSessionsPage,
   listQualityAgentCaseActions: mocks.listQualityAgentCaseActions,
+}));
+
+vi.mock("@/api/quality-agent-im", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/quality-agent-im")>()),
+  listQualityAgentActionApprovals: mocks.listQualityAgentActionApprovals,
+  approveQualityAgentActionApproval: mocks.approveQualityAgentActionApproval,
+  denyQualityAgentActionApproval: mocks.denyQualityAgentActionApproval,
 }));
 
 interface FakeObserver {
@@ -124,7 +143,10 @@ const AGENT = "workspaces/ws/qualityAgents/agent-1";
 /** The browser-local read cursor of this agent's conversation. */
 const CONVERSATION_READ_KEY = `metaxisdata.qualityAgent.readSeq/${AGENT}/conversation`;
 
-function agentFixture(pendingDrafts = 0): QualityAgent {
+function agentFixture(
+  pendingDrafts = 0,
+  canApproveActionApprovals = false
+): QualityAgent {
   return create(QualityAgentSchema, {
     name: AGENT,
     displayName: "Quality agent",
@@ -134,6 +156,51 @@ function agentFixture(pendingDrafts = 0): QualityAgent {
     capabilities: ["suggest", "patrol"],
     adoptionStatus: create(QualityAgentAdoptionStatusSchema, {
       pendingDraftCount: pendingDrafts,
+    }),
+    viewerPermissions: create(QualityAgentViewerPermissionsSchema, {
+      canSendOwnerDm: true,
+      canReadConversation: true,
+      canApproveActionApprovals,
+    }),
+  });
+}
+
+function actionApprovalFixture(
+  overrides: {
+    name?: string;
+    status?: QualityAgentActionApprovalStatus;
+    canDecide?: boolean;
+    summary?: string;
+  } = {}
+): QualityAgentActionApproval {
+  const status = overrides.status ?? QualityAgentActionApprovalStatus.PENDING;
+  return create(QualityAgentActionApprovalSchema, {
+    name:
+      overrides.name ??
+      "workspaces/ws/qualityAgents/agent-1/actionApprovals/ap-1",
+    agent: AGENT,
+    conversation: `${AGENT}/conversations/conv-1`,
+    conversationTitle: "Orders room",
+    requester: "users/bob",
+    requesterName: "Bob",
+    action: QualityAgentActionKind.REPAIR_CHECK,
+    summary: overrides.summary ?? "Change the row count minimum to 10",
+    risk: "The check may fail overnight.",
+    status,
+    canDecide:
+      overrides.canDecide ??
+      status === QualityAgentActionApprovalStatus.PENDING,
+    revision: 3,
+    expiresAt: timestampFromDate(new Date("2026-12-21T10:00:00Z")),
+    plan: create(QualityAgentActionPlanSchema, {
+      target: "inst;db;;orders",
+      targetDisplay: "shop.orders",
+      check: "workspaces/ws/qualityRules/r7",
+      checkNumber: 7n,
+      checkTitle: "Orders must have rows",
+      field: "minRows",
+      currentValue: "1",
+      proposedValue: "10",
     }),
   });
 }
@@ -246,6 +313,16 @@ async function mountPage() {
       {
         path: "/data-quality/agents/:workspace/:agentId/drafts",
         name: "QualityAgentDrafts",
+        component: Dummy,
+      },
+      {
+        path: "/data-quality/agents/:workspace/:agentId/approvals",
+        name: "QualityAgentApprovals",
+        component: Dummy,
+      },
+      {
+        path: "/data-quality/agents/:workspace/:agentId/approvals/:approvalId",
+        name: "QualityAgentApproval",
         component: Dummy,
       },
       {
@@ -390,6 +467,7 @@ describe("QualityAgentPage", () => {
       actions: [],
       nextPageToken: "",
     });
+    mocks.listQualityAgentActionApprovals.mockResolvedValue([]);
   });
 
   it("shows the lead's phase, its turn and the reply line while it thinks", async () => {
@@ -1330,5 +1408,283 @@ describe("QualityAgentPage", () => {
     expect(localStorage.getItem(CONVERSATION_READ_KEY)).toBe("3");
     vi.useRealTimers();
     wrapper.unmount();
+  });
+
+  it("loads pending action approvals into Needs you above asks and counts them", async () => {
+    mocks.getQualityAgent.mockResolvedValue(agentFixture(0, true));
+    mocks.listQualityAgentActionApprovals.mockResolvedValue([
+      actionApprovalFixture(),
+    ]);
+    const wrapper = await mountPage();
+
+    expect(mocks.listQualityAgentActionApprovals).toHaveBeenCalledWith(AGENT, {
+      statuses: [QualityAgentActionApprovalStatus.PENDING],
+      pageSize: 50,
+    });
+    expect(wrapper.text()).toContain("Action approvals");
+    expect(wrapper.text()).toContain("Change the row count minimum to 10");
+    expect(wrapper.text()).toContain("Bob");
+    expect(wrapper.text()).toContain("Orders room");
+    expect(wrapper.text()).toContain("2 items waiting for you");
+    expect(wrapper.text().indexOf("Action approvals")).toBeLessThan(
+      wrapper.text().indexOf("Keep the check?")
+    );
+    const viewAll = wrapper
+      .findAll("a")
+      .find((link) => link.text().includes("View all action approvals"));
+    expect(viewAll?.attributes("href")).toBe(
+      "/data-quality/agents/ws/agent-1/approvals"
+    );
+    wrapper.unmount();
+  });
+
+  it("shows an approval load failure instead of claiming nothing is waiting", async () => {
+    mocks.getQualityAgent.mockResolvedValue(agentFixture(0, true));
+    mocks.listQualityAgentActionApprovals.mockRejectedValue(new Error("boom"));
+    const wrapper = await mountPage();
+
+    expect(wrapper.text()).toContain("Loading the action approvals failed.");
+    expect(wrapper.text()).not.toContain("No open question.");
+    wrapper.unmount();
+  });
+
+  it("keeps the old draft-approval ask on its own card beside action approvals", async () => {
+    const ask = create(QualityAgentAskSchema, {
+      name: "workspaces/ws/qualityAgentAsks/a-approval",
+      kind: QualityAgentAskKind.APPROVAL,
+      status: QualityAgentAskStatus.OPEN,
+      title: "Drafts need a decision",
+      question: "Approve the pending drafts?",
+      targets: [create(QualityTargetSchema, { metaGuid: "inst;db;;orders" })],
+    });
+    mocks.getQualityAgent.mockResolvedValue(agentFixture(0, true));
+    mocks.listQualityAgentAsksPage.mockResolvedValue({
+      asks: [ask],
+      nextPageToken: "",
+    });
+    mocks.listQualityAgentActionApprovals.mockResolvedValue([
+      actionApprovalFixture(),
+    ]);
+    const wrapper = await mountPage();
+
+    expect(wrapper.text()).toContain("Action approvals");
+    expect(wrapper.text()).toContain("Pending drafts");
+    expect(wrapper.text()).toContain("Approve all pending drafts");
+    expect(wrapper.text()).toContain("Review drafts");
+    expect(
+      wrapper
+        .findAll("button")
+        .filter((button) => button.text().trim() === "Approve")
+    ).toHaveLength(1);
+    expect(
+      wrapper
+        .findAll("button")
+        .filter((button) => button.text().trim() === "Deny")
+    ).toHaveLength(1);
+    wrapper.unmount();
+  });
+
+  it("approves an action approval with its revision and refreshes approvals, asks and agent", async () => {
+    const approval = actionApprovalFixture();
+    mocks.getQualityAgent.mockResolvedValue(agentFixture(0, true));
+    mocks.listQualityAgentActionApprovals.mockResolvedValue([approval]);
+    let resolveApproval: (value: QualityAgentActionApproval) => void = () => {};
+    mocks.approveQualityAgentActionApproval.mockImplementation(
+      () =>
+        new Promise<QualityAgentActionApproval>((resolve) => {
+          resolveApproval = resolve;
+        })
+    );
+    const wrapper = await mountPage();
+    expect(mocks.getQualityAgent).toHaveBeenCalledTimes(1);
+    expect(mocks.listQualityAgentActionApprovals).toHaveBeenCalledTimes(1);
+    expect(mocks.listQualityAgentAsksPage).toHaveBeenCalledTimes(2);
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text().trim() === "Approve")
+      ?.trigger("click");
+    expect(mocks.approveQualityAgentActionApproval).toHaveBeenCalledWith(
+      approval.name,
+      3
+    );
+    expect(
+      wrapper
+        .findAll("button")
+        .find((button) => button.text().includes("Approving"))
+        ?.attributes("disabled")
+    ).toBeDefined();
+
+    resolveApproval(
+      actionApprovalFixture({
+        status: QualityAgentActionApprovalStatus.APPROVED,
+        canDecide: false,
+      })
+    );
+    await flushPromises();
+
+    expect(mocks.listQualityAgentActionApprovals).toHaveBeenCalledTimes(2);
+    expect(mocks.listQualityAgentAsksPage).toHaveBeenCalledTimes(4);
+    expect(mocks.getQualityAgent).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
+  });
+
+  it("denies an action approval with its revision and refreshes", async () => {
+    const approval = actionApprovalFixture();
+    mocks.getQualityAgent.mockResolvedValue(agentFixture(0, true));
+    mocks.listQualityAgentActionApprovals.mockResolvedValue([approval]);
+    mocks.denyQualityAgentActionApproval.mockResolvedValue(
+      actionApprovalFixture({
+        status: QualityAgentActionApprovalStatus.DENIED,
+        canDecide: false,
+      })
+    );
+    const wrapper = await mountPage();
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text().trim() === "Deny")
+      ?.trigger("click");
+    await flushPromises();
+
+    expect(mocks.denyQualityAgentActionApproval).toHaveBeenCalledWith(
+      approval.name,
+      3
+    );
+    expect(mocks.listQualityAgentActionApprovals).toHaveBeenCalledTimes(2);
+    expect(mocks.listQualityAgentAsksPage).toHaveBeenCalledTimes(4);
+    expect(mocks.getQualityAgent).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
+  });
+
+  it("trusts the server's action-approval permissions and keeps the old ask path intact", async () => {
+    const ask = create(QualityAgentAskSchema, {
+      name: "workspaces/ws/qualityAgentAsks/a-approval",
+      kind: QualityAgentAskKind.APPROVAL,
+      status: QualityAgentAskStatus.OPEN,
+      title: "Drafts need a decision",
+      question: "Approve the pending drafts?",
+      targets: [create(QualityTargetSchema, { metaGuid: "inst;db;;orders" })],
+    });
+    mocks.getQualityAgent.mockResolvedValue(agentFixture(0, false));
+    mocks.listQualityAgentAsksPage.mockResolvedValue({
+      asks: [ask],
+      nextPageToken: "",
+    });
+    mocks.listQualityAgentActionApprovals.mockResolvedValue([
+      actionApprovalFixture({ canDecide: true }),
+    ]);
+    const wrapper = await mountPage();
+    expect(wrapper.text()).toContain("Review drafts");
+    expect(
+      wrapper
+        .findAll("button")
+        .some((button) => button.text().trim() === "Approve")
+    ).toBe(false);
+    expect(
+      wrapper
+        .findAll("button")
+        .some((button) => button.text().trim() === "Deny")
+    ).toBe(false);
+    wrapper.unmount();
+
+    mocks.getQualityAgent.mockResolvedValue(agentFixture(0, true));
+    mocks.listQualityAgentAsksPage.mockResolvedValue({
+      asks: [],
+      nextPageToken: "",
+    });
+    mocks.listQualityAgentActionApprovals.mockResolvedValue([
+      actionApprovalFixture({ canDecide: false }),
+    ]);
+    const rowDenied = await mountPage();
+    expect(
+      rowDenied
+        .findAll("button")
+        .some((button) => button.text().trim() === "Approve")
+    ).toBe(false);
+    expect(
+      rowDenied
+        .findAll("button")
+        .some((button) => button.text().trim() === "Deny")
+    ).toBe(false);
+    rowDenied.unmount();
+  });
+
+  it("shows a decision failure inline and re-fetches on conflict", async () => {
+    const approval = actionApprovalFixture();
+    mocks.getQualityAgent.mockResolvedValue(agentFixture(0, true));
+    mocks.listQualityAgentActionApprovals.mockResolvedValue([approval]);
+    mocks.approveQualityAgentActionApproval.mockRejectedValue(
+      new ConnectError("the action approval changed", Code.Aborted)
+    );
+    const wrapper = await mountPage();
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text().trim() === "Approve")
+      ?.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain(
+      "This action approval changed before your decision was saved."
+    );
+    expect(mocks.listQualityAgentActionApprovals).toHaveBeenCalledTimes(2);
+    expect(mocks.listQualityAgentAsksPage).toHaveBeenCalledTimes(4);
+    expect(mocks.getQualityAgent).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
+  });
+
+  it("shows a generic decision failure inline without refreshing", async () => {
+    mocks.getQualityAgent.mockResolvedValue(agentFixture(0, true));
+    mocks.listQualityAgentActionApprovals.mockResolvedValue([
+      actionApprovalFixture(),
+    ]);
+    mocks.approveQualityAgentActionApproval.mockRejectedValue(
+      new Error("boom")
+    );
+    const wrapper = await mountPage();
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text().trim() === "Approve")
+      ?.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain(
+      "The action approval could not be updated."
+    );
+    expect(mocks.getQualityAgent).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
+  });
+
+  it("polls action approvals alongside asks on the 15 second timer", async () => {
+    const intervals: Array<{ callback: () => unknown; delay: number }> = [];
+    const setIntervalSpy = vi.spyOn(window, "setInterval").mockImplementation(((
+      callback: () => unknown,
+      delay?: number
+    ) => {
+      intervals.push({ callback, delay: Number(delay) });
+      return intervals.length;
+    }) as typeof window.setInterval);
+    const clearIntervalSpy = vi
+      .spyOn(window, "clearInterval")
+      .mockImplementation(() => {});
+    try {
+      const wrapper = await mountPage();
+      const poll = intervals.find((interval) => interval.delay === 15000);
+      expect(poll).toBeDefined();
+      mocks.listQualityAgentAsksPage.mockClear();
+      mocks.listQualityAgentActionApprovals.mockClear();
+
+      await poll?.callback();
+      await flushPromises();
+
+      expect(mocks.listQualityAgentAsksPage).toHaveBeenCalledTimes(2);
+      expect(mocks.listQualityAgentActionApprovals).toHaveBeenCalledTimes(1);
+      wrapper.unmount();
+    } finally {
+      setIntervalSpy.mockRestore();
+      clearIntervalSpy.mockRestore();
+    }
   });
 });

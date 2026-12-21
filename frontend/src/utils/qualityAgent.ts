@@ -4,12 +4,15 @@ import {
   QualityAgentConversationWakePolicy,
 } from "@/types/proto-es/v1/agent_channel_service_pb";
 import {
+  type QualityAgent,
   type QualityAgentAsk,
   QualityAgentAskKind,
   QualityAgentAskStatus,
   QualityAgentCaseState,
 } from "@/types/proto-es/v1/data_quality_service_pb";
 import {
+  QualityAgentActionApprovalStatus,
+  QualityAgentActionKind,
   QualityAgentConversationKind,
   QualityAgentRoomSenderKind,
 } from "@/types/proto-es/v1/quality_agent_im_service_pb";
@@ -120,6 +123,79 @@ export function qualityAgentConversationsRoute(name: string) {
   return params === undefined
     ? { name: "QualityAgents" }
     : { name: "QualityAgentConversations", params };
+}
+
+/** Builds the agent's action-approval list route from the agent resource name. */
+export function qualityAgentApprovalsRoute(name: string) {
+  const params = qualityAgentRouteParams(name);
+  return params === undefined
+    ? { name: "QualityAgents" }
+    : { name: "QualityAgentApprovals", params };
+}
+
+/** Builds the full action-approval resource name from route params. */
+export function qualityAgentApprovalName(
+  workspace: string,
+  agentId: string,
+  approvalId: string
+): string {
+  return `${qualityAgentName(workspace, agentId)}/actionApprovals/${approvalId}`;
+}
+
+/** The resource id inside `workspaces/{workspace}/qualityAgents/{agent}/actionApprovals/{id}`. */
+export function qualityAgentApprovalId(name: string): string {
+  const parts = name.split("/");
+  if (
+    parts.length < 6 ||
+    parts[0] !== "workspaces" ||
+    parts[2] !== "qualityAgents" ||
+    parts[4] !== "actionApprovals" ||
+    parts[1] === "" ||
+    parts[3] === "" ||
+    parts[5] === ""
+  ) {
+    return "";
+  }
+  return parts[5];
+}
+
+/** Builds one action-approval detail route from the agent and approval names. */
+export function qualityAgentApprovalRoute(
+  agentName: string,
+  approvalName: string
+) {
+  const params = qualityAgentRouteParams(agentName);
+  const approvalId = qualityAgentApprovalId(approvalName);
+  if (params === undefined || approvalId === "") {
+    return { name: "QualityAgents" };
+  }
+  return {
+    name: "QualityAgentApproval",
+    params: { ...params, approvalId },
+  };
+}
+
+/** The product URL of the agent's action-approval list. */
+export function qualityAgentApprovalsPath(
+  agentName: string
+): string | undefined {
+  const params = qualityAgentRouteParams(agentName);
+  return params === undefined
+    ? undefined
+    : `/data-quality/agents/${params.workspace}/${params.agentId}/approvals`;
+}
+
+/** The product URL of one action approval, or undefined for a malformed name. */
+export function qualityAgentApprovalPath(
+  agentName: string,
+  approvalName: string
+): string | undefined {
+  const params = qualityAgentRouteParams(agentName);
+  const approvalId = qualityAgentApprovalId(approvalName);
+  if (params === undefined || approvalId === "") {
+    return undefined;
+  }
+  return `/data-quality/agents/${params.workspace}/${params.agentId}/approvals/${approvalId}`;
 }
 
 /** The resource id inside `workspaces/{workspace}/qualityAgents/{agent}/conversations/{id}`. */
@@ -251,6 +327,105 @@ export function qualityAgentAskIsApproval(ask: QualityAgentAsk): boolean {
     ask.kind === QualityAgentAskKind.APPROVAL &&
     ask.status === QualityAgentAskStatus.OPEN
   );
+}
+
+// ---- action approvals ----
+
+/** The label key for a frozen plan's action kind. */
+export function qualityAgentActionKindKey(
+  kind: QualityAgentActionKind
+): string {
+  switch (kind) {
+    case QualityAgentActionKind.RUN_CHECK:
+      return "qualityAgent.actionKind.runCheck";
+    case QualityAgentActionKind.REPAIR_CHECK:
+      return "qualityAgent.actionKind.repairCheck";
+    case QualityAgentActionKind.CONTROL_CHECK:
+      return "qualityAgent.actionKind.controlCheck";
+    case QualityAgentActionKind.ADOPT_PENDING_DRAFTS:
+      return "qualityAgent.actionKind.adoptPendingDrafts";
+    default:
+      return "qualityAgent.actionKind.unspecified";
+  }
+}
+
+/** The action kind a notification detail names; an unknown slug stays UNSPECIFIED. */
+export function qualityAgentActionKindFromName(
+  name: string
+): QualityAgentActionKind {
+  switch (name.trim()) {
+    case "run_check":
+      return QualityAgentActionKind.RUN_CHECK;
+    case "repair_check":
+      return QualityAgentActionKind.REPAIR_CHECK;
+    case "control_check":
+      return QualityAgentActionKind.CONTROL_CHECK;
+    case "adopt_pending_drafts":
+      return QualityAgentActionKind.ADOPT_PENDING_DRAFTS;
+    default:
+      return QualityAgentActionKind.UNSPECIFIED;
+  }
+}
+
+/** The label key for an action approval's lifecycle status. */
+export function qualityAgentActionApprovalStatusKey(
+  status: QualityAgentActionApprovalStatus
+): string {
+  switch (status) {
+    case QualityAgentActionApprovalStatus.PENDING:
+      return "qualityAgent.actionApprovalStatus.pending";
+    case QualityAgentActionApprovalStatus.APPROVED:
+      return "qualityAgent.actionApprovalStatus.approved";
+    case QualityAgentActionApprovalStatus.EXECUTING:
+      return "qualityAgent.actionApprovalStatus.executing";
+    case QualityAgentActionApprovalStatus.EXECUTED:
+      return "qualityAgent.actionApprovalStatus.executed";
+    case QualityAgentActionApprovalStatus.FAILED:
+      return "qualityAgent.actionApprovalStatus.failed";
+    case QualityAgentActionApprovalStatus.STALE:
+      return "qualityAgent.actionApprovalStatus.stale";
+    case QualityAgentActionApprovalStatus.DENIED:
+      return "qualityAgent.actionApprovalStatus.denied";
+    case QualityAgentActionApprovalStatus.EXPIRED:
+      return "qualityAgent.actionApprovalStatus.expired";
+    case QualityAgentActionApprovalStatus.CANCELLED:
+      return "qualityAgent.actionApprovalStatus.cancelled";
+    default:
+      return "qualityAgent.actionApprovalStatus.unspecified";
+  }
+}
+
+/** The badge variant for an action approval's lifecycle status. */
+export function qualityAgentActionApprovalStatusVariant(
+  status: QualityAgentActionApprovalStatus
+): QualityBadgeVariant {
+  switch (status) {
+    case QualityAgentActionApprovalStatus.PENDING:
+      return "warning";
+    case QualityAgentActionApprovalStatus.APPROVED:
+    case QualityAgentActionApprovalStatus.EXECUTING:
+      return "info";
+    case QualityAgentActionApprovalStatus.EXECUTED:
+      return "success";
+    case QualityAgentActionApprovalStatus.FAILED:
+      return "destructive";
+    case QualityAgentActionApprovalStatus.STALE:
+      return "danger";
+    case QualityAgentActionApprovalStatus.DENIED:
+      return "neutral";
+    case QualityAgentActionApprovalStatus.EXPIRED:
+    case QualityAgentActionApprovalStatus.CANCELLED:
+      return "outline";
+    default:
+      return "secondary";
+  }
+}
+
+/** Whether the server says the caller may decide this agent's action approvals. */
+export function qualityAgentCanApproveActionApprovals(
+  agent: Pick<QualityAgent, "viewerPermissions"> | undefined
+): boolean {
+  return agent?.viewerPermissions?.canApproveActionApprovals ?? false;
 }
 
 // ---- conversations and group bindings ----

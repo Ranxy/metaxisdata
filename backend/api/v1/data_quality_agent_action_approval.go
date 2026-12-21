@@ -126,7 +126,6 @@ func (s *DataQualityService) RequestQualityAgentActionApproval(ctx context.Conte
 		RequestRoomMessageID: requestMessage.ID,
 		RequesterPrincipalID: int32(requester.ID),
 		RequesterName:        requesterName,
-		ApproverPrincipalID:  agent.OwnerPrincipalID,
 		Action:               request.Action,
 		Plan:                 plan,
 		PlanHash:             planHash,
@@ -426,6 +425,18 @@ func (s *DataQualityService) planAdoptAgentAction(ctx context.Context, agent *st
 	if len(drafts) == 0 {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("no pending drafts to adopt"))
 	}
+	// Explicit ids may name the same draft in short and full form; the frozen
+	// plan must carry each resolved draft once or revalidation rejects it.
+	seenDrafts := make(map[string]struct{}, len(drafts))
+	uniqueDrafts := drafts[:0]
+	for _, draft := range drafts {
+		if _, duplicate := seenDrafts[draft.ResourceID]; duplicate {
+			continue
+		}
+		seenDrafts[draft.ResourceID] = struct{}{}
+		uniqueDrafts = append(uniqueDrafts, draft)
+	}
+	drafts = uniqueDrafts
 	for _, draft := range drafts {
 		inScope, err := s.adoptionTargetInScope(ctx, agent, draft.TargetGUID)
 		if err != nil {
@@ -496,13 +507,14 @@ func qualityAgentCaseActionPlan(openCase *store.QualityAgentCaseMessage, rule *s
 	}
 	pinned := append([]string(nil), rule.PinnedFields...)
 	slices.Sort(pinned)
+	workspacePrefix := common.FormatWorkspace(openCase.WorkspaceID)
 	return &storepb.QualityAgentActionPlan{
 		Target:                 openCase.TargetGUID,
 		TargetType:             int32(openCase.TargetType),
 		TargetDisplay:          targetDisplay,
-		Case:                   "qualityAgentCases/" + openCase.ResourceID,
+		Case:                   workspacePrefix + "/qualityAgentCases/" + openCase.ResourceID,
 		CaseDisplay:            caseDisplay,
-		Check:                  "qualityRules/" + rule.ResourceID,
+		Check:                  workspacePrefix + "/qualityRules/" + rule.ResourceID,
 		CheckNumber:            rule.Number,
 		CheckTitle:             rule.Title,
 		ExpectedRuleRevision:   rule.Revision,
@@ -550,7 +562,7 @@ func (s *DataQualityService) ExecuteQualityAgentActionApproval(ctx context.Conte
 		return s.finishQualityAgentActionApproval(ctx, approval, actionExecutionOutcome{
 			Status:       storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_STALE,
 			ErrorMessage: staleReason,
-			RoomContent:  "Not executed: " + staleReason,
+			RoomContent:  "Not applied, or applied but not confirmed after a retry: " + staleReason + ". Check the check's recent runs.",
 		})
 	}
 	outcome, err := s.executeFrozenQualityAgentAction(ctx, agent, approval, approval.Plan)
@@ -674,7 +686,7 @@ func (s *DataQualityService) executeAdoptQualityAgentAction(ctx context.Context,
 				return actionExecutionOutcome{
 					Status:       storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_STALE,
 					ErrorMessage: fmt.Sprintf("draft %s cannot be adopted: %v", planned.GetId(), err),
-					RoomContent:  fmt.Sprintf("Not executed: draft %s cannot be adopted: %v", planned.GetId(), err),
+					RoomContent:  fmt.Sprintf("Not applied, or applied but not confirmed after a retry: draft %s cannot be adopted: %v", planned.GetId(), err),
 				}, nil
 			}
 			return actionExecutionOutcome{}, err
@@ -703,7 +715,7 @@ func (s *DataQualityService) executeAdoptQualityAgentAction(ctx context.Context,
 					outcome = actionExecutionOutcome{
 						Status:       storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_STALE,
 						ErrorMessage: fmt.Sprintf("draft %s cannot be adopted: %v", suggestion.ResourceID, err),
-						RoomContent:  fmt.Sprintf("Not executed: draft %s cannot be adopted: %v", suggestion.ResourceID, err),
+						RoomContent:  fmt.Sprintf("Not applied, or applied but not confirmed after a retry: draft %s cannot be adopted: %v", suggestion.ResourceID, err),
 					}
 					return nil
 				}
@@ -728,7 +740,7 @@ func (s *DataQualityService) executeAdoptQualityAgentAction(ctx context.Context,
 					Status:       storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_FAILED,
 					Result:       result,
 					ErrorMessage: "draft adoption failed: " + err.Error(),
-					RoomContent:  "Could not execute: draft adoption failed.",
+					RoomContent:  "Not completed: draft adoption failed.",
 				}
 				return err
 			}
@@ -751,14 +763,14 @@ func (s *DataQualityService) executeAdoptQualityAgentAction(ctx context.Context,
 				Status:       storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_FAILED,
 				Result:       result,
 				ErrorMessage: "some drafts could not be adopted",
-				RoomContent:  "Could not execute: " + result.Summary,
+				RoomContent:  "Not completed: " + result.Summary,
 			}
 		case len(result.SkippedDrafts) > 0:
 			outcome = actionExecutionOutcome{
 				Status:       storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_STALE,
 				Result:       result,
 				ErrorMessage: "some drafts were no longer pending",
-				RoomContent:  "Not executed completely: " + result.Summary,
+				RoomContent:  "Not applied completely, or applied but not confirmed after a retry: " + result.Summary,
 			}
 		default:
 			outcome = actionExecutionOutcome{
@@ -849,7 +861,7 @@ func (s *DataQualityService) revalidateCaseQualityAgentAction(ctx context.Contex
 	if err != nil {
 		return "", err
 	}
-	if rule == nil || "qualityRules/"+rule.ResourceID != plan.GetCheck() {
+	if rule == nil || common.FormatWorkspace(approval.WorkspaceID)+"/qualityRules/"+rule.ResourceID != plan.GetCheck() {
 		return "the check is no longer the one in the plan", nil
 	}
 	if rule.Revision != plan.GetExpectedRuleRevision() || int32(rule.State) != plan.GetExpectedRuleState() ||
@@ -927,7 +939,7 @@ func (*DataQualityService) mapActionExecutionError(err error, verb string) (acti
 		return actionExecutionOutcome{
 			Status:       storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_STALE,
 			ErrorMessage: message,
-			RoomContent:  "Not executed: " + message,
+			RoomContent:  "Not applied, or applied but not confirmed after a retry: " + message + ". Check the check's recent runs.",
 		}, nil
 	case connect.CodeInvalidArgument, connect.CodeAlreadyExists:
 		message := fmt.Sprintf("%s failed: %s", verb, err.Error())
@@ -988,7 +1000,24 @@ func (s *DataQualityService) finishQualityAgentActionApproval(ctx context.Contex
 }
 
 func (s *DataQualityService) notifyQualityAgentActionApproval(ctx context.Context, agent *store.QualityAgentMessage, conversation *store.QualityAgentConversationMessage, approval *store.QualityAgentActionApprovalMessage) {
-	if s.notifier == nil || agent == nil || conversation == nil || approval == nil || agent.OwnerPrincipalID == nil || *agent.OwnerPrincipalID <= 0 {
+	if s.notifier == nil || agent == nil || conversation == nil || approval == nil {
+		return
+	}
+	// The request read the agent before the store locked it; resolve the owner
+	// again so a concurrent transfer cannot send this approval's details to the
+	// previous owner.
+	ownerID := int32(0)
+	if current, err := s.store.GetQualityAgentByID(ctx, agent.ID); err == nil && current != nil && current.OwnerPrincipalID != nil {
+		ownerID = *current.OwnerPrincipalID
+	}
+	if ownerID <= 0 && approval.ApproverPrincipalID != nil {
+		ownerID = *approval.ApproverPrincipalID
+	}
+	if ownerID <= 0 {
+		return
+	}
+	owner, err := s.store.GetUserByID(ctx, int(ownerID))
+	if err != nil || owner == nil || owner.MemberDeleted || owner.Type != storepb.PrincipalType_END_USER {
 		return
 	}
 	detail := &storepb.QualityAgentActionApprovalDetail{
@@ -1001,7 +1030,7 @@ func (s *DataQualityService) notifyQualityAgentActionApproval(ctx context.Contex
 		RequesterName:     approval.RequesterName,
 		ExpiresAt:         timestamppb.New(approval.ExpiresAt),
 	}
-	if err := s.notifier.SendQualityAgentActionApproval(ctx, *agent.OwnerPrincipalID, "action-approval:"+approval.ResourceID, detail); err != nil {
+	if err := s.notifier.SendQualityAgentActionApproval(ctx, ownerID, "action-approval:"+approval.ResourceID, detail); err != nil {
 		slog.Warn("failed to notify the owner about an action approval",
 			slog.String("approval", approval.ResourceID), log.WithError(err))
 	}
@@ -1037,6 +1066,10 @@ func recordQualityAgentActionApprovalAudit(ctx context.Context, stores *store.St
 	if approval.Error != "" {
 		payload["error"] = approval.Error
 	}
+	if conversation, convErr := stores.GetQualityAgentConversationByID(ctx, approval.ConversationID); convErr == nil && conversation != nil {
+		payload["conversation"] = qualityAgentImConversationName(approval.WorkspaceID, agent.ResourceID, conversation.ResourceID)
+		payload["conversationTitle"] = conversation.Title
+	}
 	for key, value := range extra {
 		payload[key] = value
 	}
@@ -1071,7 +1104,10 @@ func recordQualityAgentActionApprovalAudit(ctx context.Context, stores *store.St
 }
 
 func qualityAgentActionPlanHash(plan *storepb.QualityAgentActionPlan) (string, error) {
-	encoded, err := protojson.Marshal(plan)
+	// protojson perturbs whitespace with a per-binary seed; the plan hash is a
+	// dedupe key that must survive a rebuild, so hash the deterministic wire
+	// encoding instead.
+	encoded, err := proto.MarshalOptions{Deterministic: true}.Marshal(plan)
 	if err != nil {
 		return "", errors.Wrap(err, "failed to encode the action plan")
 	}

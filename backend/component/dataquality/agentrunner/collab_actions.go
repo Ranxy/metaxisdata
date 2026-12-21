@@ -2,16 +2,16 @@ package agentrunner
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"slices"
 	"strings"
 
 	"github.com/pkg/errors"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
-	"github.com/Ranxy/metaxisdata/backend/common/log"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentcapability"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
@@ -227,15 +227,15 @@ func (e *Engine) collabProposeRevision(ctx context.Context, session *store.Quali
 		proposalSession.SubagentName = "group chat"
 		question := fmt.Sprintf("%s proposed %s = %s on check %s: %s (group %q, requested by %s)",
 			agent.DisplayName, input.Field, input.Value, input.Case, strings.TrimSpace(input.Rationale), actionContext.Room.Title, actionContext.RequesterName)
+		proposalDigest := sha256.Sum256([]byte(input.Field + "\x00" + input.Value + "\x00" + input.Rationale))
 		if _, _, requestErr := e.raiseRequest(ctx, &proposalSession, store.QualityAgentRequestMessage{
 			Kind:           store.QualityAgentRequestKindProposal,
 			CaseResourceID: openCase.ResourceID,
 			Title:          "A group member proposed a check change",
 			Question:       question,
-			DedupeKey:      fmt.Sprintf("collab:%d:case:%s:proposal", actionContext.Room.ID, openCase.ResourceID),
+			DedupeKey:      fmt.Sprintf("collab:%d:case:%s:proposal:%s", actionContext.Room.ID, openCase.ResourceID, hex.EncodeToString(proposalDigest[:8])),
 		}); requestErr != nil {
-			slog.Warn("failed to notify the lead about a group proposal",
-				slog.String("room", actionContext.Room.ResourceID), log.WithError(requestErr))
+			return "", errors.Wrap(requestErr, "the proposal was recorded, but notifying the owner failed")
 		}
 	}
 	return content, nil

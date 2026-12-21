@@ -147,6 +147,127 @@
             :disabled="saving"
           />
         </div>
+        <!-- An agent-published report can also be posted, summary and link
+             only, to one of its active group chats. This is separate from
+             member sharing and never uploads a file. -->
+        <div
+          v-if="groupShareAllowed"
+          class="space-y-3 rounded-md border p-3"
+        >
+          <div class="space-y-1">
+            <Label>{{ t("report.sharing.groupShare.title") }}</Label>
+            <p class="text-xs text-muted-foreground">
+              {{ t("report.sharing.groupShare.description") }}
+            </p>
+          </div>
+
+          <p
+            v-if="groupConversationsLoading"
+            class="text-sm text-muted-foreground"
+          >
+            {{ t("common.loading") }}
+          </p>
+          <p
+            v-else-if="groupConversationsError"
+            class="text-sm break-words text-destructive"
+          >
+            {{ groupConversationsError }}
+          </p>
+          <p
+            v-else-if="activeGroupConversations.length === 0"
+            class="text-sm text-muted-foreground"
+          >
+            {{ t("report.sharing.groupShare.noGroups") }}
+          </p>
+          <template v-else>
+            <div class="flex flex-wrap items-end gap-2">
+              <div class="min-w-0 flex-1 space-y-1">
+                <Label for="report-share-group">
+                  {{ t("report.sharing.groupShare.groupLabel") }}
+                </Label>
+                <Select
+                  :model-value="selectedGroup"
+                  :disabled="groupShareBusy"
+                  @update:model-value="onGroupSelected"
+                >
+                  <SelectTrigger
+                    id="report-share-group"
+                    class="w-full"
+                  >
+                    <SelectValue
+                      :placeholder="t('report.sharing.groupShare.groupPlaceholder')"
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem
+                      v-for="group in activeGroupConversations"
+                      :key="group.name"
+                      :value="group.name"
+                    >
+                      {{ conversationLabel(group) }}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button
+                size="sm"
+                :disabled="selectedGroup === '' || groupShareBusy"
+                :aria-busy="groupShareBusy || undefined"
+                @click="shareToGroup"
+              >
+                <Loader2
+                  v-if="groupShareBusy"
+                  class="mr-2 h-4 w-4 animate-spin"
+                />
+                {{
+                  groupShareBusy
+                    ? t("report.sharing.groupShare.sharing")
+                    : t("report.sharing.groupShare.share")
+                }}
+              </Button>
+            </div>
+            <p
+              v-if="groupShareError"
+              class="text-sm break-words text-destructive"
+            >
+              {{ groupShareError }}
+            </p>
+            <Alert
+              v-if="groupShareResult"
+              variant="success"
+            >
+              <Check class="h-4 w-4" />
+              <AlertTitle>
+                {{ t("report.sharing.groupShare.sharedTitle") }}
+              </AlertTitle>
+              <AlertDescription class="space-y-1 break-words">
+                <p>
+                  {{
+                    t("report.sharing.groupShare.sharedDescription", {
+                      group: groupShareTargetLabel,
+                    })
+                  }}
+                </p>
+                <p v-if="groupShareLink">
+                  <a
+                    :href="groupShareLink"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="break-all text-primary underline"
+                  >
+                    {{ groupShareResult.link }}
+                  </a>
+                </p>
+                <p
+                  v-else-if="groupShareResult.link"
+                  class="break-all"
+                >
+                  {{ groupShareResult.link }}
+                </p>
+              </AlertDescription>
+            </Alert>
+          </template>
+        </div>
         <!-- The public link is a separate capability from the member list: it
              is anonymous, so it has its own switch and its own create/rotate/
              revoke calls. Saving the member list never touches it. -->
@@ -350,9 +471,15 @@
 
 <script setup lang="ts">
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { AlertTriangle, Loader2, X } from "lucide-vue-next";
+import { Code } from "@connectrpc/connect";
+import { AlertTriangle, Check, Loader2, X } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { getQualityAgent } from "@/api/data-quality";
+import {
+  listQualityAgentConversations,
+  shareQualityAgentReport,
+} from "@/api/quality-agent-im";
 import {
   createReportShareLink,
   listReportShareCandidates,
@@ -383,6 +510,12 @@ import { Switch } from "@/components/ui/switch";
 import { useErrorMessage } from "@/composables/useErrorHandler";
 import { useDebounced } from "@/composables/useTimers";
 import { notify } from "@/lib/notify";
+import { QualityAgentConversationBindingStatus } from "@/types/proto-es/v1/agent_channel_service_pb";
+import {
+  type QualityAgentConversation,
+  QualityAgentConversationKind,
+  type ShareQualityAgentReportResponse,
+} from "@/types/proto-es/v1/quality_agent_im_service_pb";
 import {
   type Report,
   type ReportShare,
@@ -390,7 +523,10 @@ import {
   ReportShareMemberType,
 } from "@/types/proto-es/v1/report_service_pb";
 import { formatDateTime } from "@/utils/datetime";
+import { errorCode } from "@/utils/error";
+import { qualityAgentCanApproveActionApprovals } from "@/utils/qualityAgent";
 import { publicReportPath } from "@/utils/report";
+import { safeExternalUrl } from "@/utils/safeUrl";
 
 /**
  * The owner's sharing editor for one report.
@@ -440,14 +576,163 @@ const searching = ref(false);
 const searchError = ref("");
 const saving = ref(false);
 const error = ref("");
+const groupConversations = ref<QualityAgentConversation[]>([]);
+const groupConversationsLoading = ref(false);
+const groupConversationsError = ref("");
+const groupShareAllowed = ref(false);
+const selectedGroup = ref("");
+const groupShareBusy = ref(false);
+const groupShareError = ref("");
+const groupShareResult = ref<ShareQualityAgentReportResponse>();
 
 /** Discards a search the dialog has moved past, so a slow answer cannot win. */
 let searchSeq = 0;
+/** Discards a group-chat read the dialog has closed or moved past. */
+let groupShareSeq = 0;
 
 const visibleCandidates = computed(() => {
   const chosen = new Set(selected.value.map((member) => member.member));
   return candidates.value.filter((candidate) => !chosen.has(candidate.member));
 });
+
+const activeGroupConversations = computed(() =>
+  groupConversations.value.filter(
+    (conversation) =>
+      conversation.kind === QualityAgentConversationKind.GROUP &&
+      conversation.binding?.status ===
+        QualityAgentConversationBindingStatus.ACTIVE
+  )
+);
+
+const selectedGroupConversation = computed(() =>
+  activeGroupConversations.value.find(
+    (conversation) => conversation.name === selectedGroup.value
+  )
+);
+
+const groupShareLink = computed(() =>
+  safeExternalUrl(groupShareResult.value?.link)
+);
+
+const groupShareTargetLabel = computed(() => {
+  const selectedConversation = selectedGroupConversation.value;
+  if (selectedConversation !== undefined) {
+    return conversationLabel(selectedConversation);
+  }
+  const conversation = groupShareResult.value?.conversation ?? "";
+  const matched = activeGroupConversations.value.find(
+    (candidate) => candidate.name === conversation
+  );
+  return matched === undefined
+    ? conversation || "-"
+    : conversationLabel(matched);
+});
+
+/** The group's title, or a stable fallback when the room has none. */
+function conversationLabel(conversation: QualityAgentConversation): string {
+  return (
+    conversation.title.trim() || t("report.sharing.groupShare.untitledGroup")
+  );
+}
+
+async function loadGroupConversations() {
+  const seq = ++groupShareSeq;
+  groupConversations.value = [];
+  groupConversationsError.value = "";
+  groupShareAllowed.value = false;
+  if (props.report.agent === "") {
+    groupConversationsLoading.value = false;
+    return;
+  }
+  groupConversationsLoading.value = true;
+  let permissionGranted = false;
+  try {
+    // Sharing into the agent's group is an owner permission on the agent, not a
+    // report-management permission: an administrator or a former owner may open
+    // this dialog but cannot share the agent's report.
+    const agent = await getQualityAgent(props.report.agent);
+    if (
+      seq !== groupShareSeq ||
+      !qualityAgentCanApproveActionApprovals(agent)
+    ) {
+      return;
+    }
+    groupShareAllowed.value = true;
+    permissionGranted = true;
+    const rows = await listQualityAgentConversations(props.report.agent);
+    if (seq === groupShareSeq) {
+      groupConversations.value = rows;
+    }
+  } catch (e: unknown) {
+    if (seq !== groupShareSeq) {
+      return;
+    }
+    if (permissionGranted) {
+      groupConversationsError.value = formatError(
+        e,
+        "report.sharing.groupShare.loadFailed"
+      );
+      return;
+    }
+    const code = errorCode(e);
+    if (code === Code.NotFound || code === Code.PermissionDenied) {
+      return;
+    }
+    groupShareAllowed.value = true;
+    groupConversationsError.value = formatError(
+      e,
+      "report.sharing.groupShare.loadFailed"
+    );
+  } finally {
+    if (seq === groupShareSeq) {
+      groupConversationsLoading.value = false;
+    }
+  }
+}
+
+function onGroupSelected(value: unknown) {
+  if (typeof value !== "string") {
+    return;
+  }
+  selectedGroup.value = value;
+  groupShareError.value = "";
+  groupShareResult.value = undefined;
+}
+
+async function shareToGroup() {
+  const target = selectedGroupConversation.value;
+  if (groupShareBusy.value || target === undefined) {
+    return;
+  }
+  const seq = groupShareSeq;
+  groupShareBusy.value = true;
+  groupShareError.value = "";
+  groupShareResult.value = undefined;
+  try {
+    const result = await shareQualityAgentReport(
+      props.report.name,
+      target.name
+    );
+    if (seq !== groupShareSeq) {
+      return;
+    }
+    groupShareResult.value = result;
+    notify.success(
+      t("report.sharing.groupShare.shared", {
+        group: conversationLabel(target),
+      })
+    );
+  } catch (e: unknown) {
+    if (seq !== groupShareSeq) {
+      return;
+    }
+    groupShareError.value = formatError(e, "report.sharing.groupShare.failed");
+  } finally {
+    if (seq === groupShareSeq) {
+      groupShareBusy.value = false;
+    }
+  }
+}
 
 const runSearch = useDebounced(
   (term: string) => void search(term),
@@ -623,6 +908,9 @@ watch(
       // A search typed just before closing must not land on the next open's
       // empty query and replace its candidates.
       runSearch.cancel();
+      // A group-chat read from this open may not repopulate the next open.
+      groupShareSeq += 1;
+      groupConversationsLoading.value = false;
       return;
     }
     // Every open starts from the stored sharing and a clean search, never from
@@ -643,9 +931,30 @@ watch(
     linkBusy.value = false;
     linkError.value = "";
     confirmingRotate.value = false;
+    selectedGroup.value = "";
+    groupConversations.value = [];
+    groupConversationsError.value = "";
+    groupConversationsLoading.value = false;
+    groupShareBusy.value = false;
+    groupShareError.value = "";
+    groupShareResult.value = undefined;
     void search("");
+    void loadGroupConversations();
   },
   { immediate: true }
+);
+
+watch(
+  () => props.report.agent,
+  () => {
+    if (!props.open) {
+      return;
+    }
+    selectedGroup.value = "";
+    groupShareError.value = "";
+    groupShareResult.value = undefined;
+    void loadGroupConversations();
+  }
 );
 
 async function save() {

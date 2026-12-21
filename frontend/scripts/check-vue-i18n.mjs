@@ -90,6 +90,11 @@ export const DYNAMIC_PREFIXES = [
   // qualityAgentCaseStateKey() in src/utils/qualityAgent.ts maps a work-item state
   // to its label key; the checker cannot follow the returned key.
   "qualityAgent.caseState",
+  // qualityAgentActionKindKey() and qualityAgentActionApprovalStatusKey() in
+  // src/utils/qualityAgent.ts map the action kind and approval lifecycle enums
+  // to their label keys; the checker cannot follow a key a helper returns.
+  "qualityAgent.actionKind",
+  "qualityAgent.actionApprovalStatus",
   // qualityAgentConversationKindKey(), qualityAgentRoomSenderKindKey(),
   // qualityAgentGroupBindingStatusKey(), qualityAgentWakePolicyKey() and
   // qualityAgentStoragePolicyKey() in src/utils/qualityAgent.ts map the room and

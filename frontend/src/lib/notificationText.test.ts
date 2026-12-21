@@ -1,4 +1,5 @@
 import { create } from "@bufbuild/protobuf";
+import { type Timestamp, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { describe, expect, it } from "vitest";
 import enUS from "@/locales/en-US.json";
 import zhCN from "@/locales/zh-CN.json";
@@ -10,6 +11,7 @@ import {
   NotificationType,
   OpenLineageDetailSchema,
   OpenLineageFailureKind,
+  QualityAgentActionApprovalDetailSchema,
   QualityAgentAskDetailSchema,
   QualityAgentGroupBindingDetailSchema,
   QualityAgentOwnershipDetailSchema,
@@ -18,6 +20,7 @@ import {
   SchemaSyncDetailSchema,
   SyncTrigger,
 } from "@/types/proto-es/v1/notification_service_pb";
+import { formatDateTime } from "@/utils/datetime";
 import { databaseLabel, describeNotification } from "./notificationText";
 
 const CATALOGS: Record<string, unknown> = { "en-US": enUS, "zh-CN": zhCN };
@@ -597,6 +600,7 @@ describe("quality agent ownership", () => {
       NotificationType.DATA_QUALITY_AGENT,
       NotificationType.QUALITY_AGENT_OWNERSHIP,
       NotificationType.QUALITY_AGENT_GROUP_BINDING,
+      NotificationType.QUALITY_AGENT_ACTION_APPROVAL,
     ]) {
       const text = describeNotification(
         create(NotificationSchema, {
@@ -775,6 +779,126 @@ describe("quality agent group binding", () => {
       "notifications.qualityAgentGroupBindingPendingMessage",
       "notifications.qualityAgentGroupBindingRevokedMessage",
       "notifications.qualityAgentGroupBindingUnknownMessage",
+    ]) {
+      expect(label(CATALOGS["en-US"], key), `en-US ${key}`).toEqual(
+        expect.any(String)
+      );
+      expect(label(CATALOGS["zh-CN"], key), `zh-CN ${key}`).toEqual(
+        expect.any(String)
+      );
+    }
+  });
+});
+
+describe("quality agent action approval", () => {
+  const EXPIRES = new Date("2026-12-21T10:00:00Z");
+
+  function actionApproval(
+    fields: Partial<{
+      agent: string;
+      approval: string;
+      conversationTitle: string;
+      action: string;
+      summary: string;
+      requesterName: string;
+      expiresAt: Timestamp | undefined;
+    }> = {}
+  ) {
+    return create(NotificationSchema, {
+      type: NotificationType.QUALITY_AGENT_ACTION_APPROVAL,
+      severity: NotificationSeverity.WARNING,
+      detail: {
+        case: "qualityAgentActionApproval",
+        value: create(QualityAgentActionApprovalDetailSchema, {
+          agent: fields.agent ?? "workspaces/ws/qualityAgents/agent1",
+          agentName: "Orders agent",
+          approval:
+            fields.approval ??
+            "workspaces/ws/qualityAgents/agent1/actionApprovals/ap1",
+          conversationTitle: fields.conversationTitle ?? "Orders room",
+          action: fields.action ?? "control_check",
+          summary: fields.summary ?? "Pause check #7",
+          requesterName: fields.requesterName ?? "Bob",
+          expiresAt:
+            "expiresAt" in fields
+              ? fields.expiresAt
+              : timestampFromDate(EXPIRES),
+        }),
+      },
+    });
+  }
+
+  it("names each action, renders the facts and links to the approval detail", () => {
+    const cases: Array<[string, string]> = [
+      ["run_check", "notifications.qualityAgentActionApprovalRunTitle"],
+      ["repair_check", "notifications.qualityAgentActionApprovalRepairTitle"],
+      ["control_check", "notifications.qualityAgentActionApprovalControlTitle"],
+      [
+        "adopt_pending_drafts",
+        "notifications.qualityAgentActionApprovalAdoptTitle",
+      ],
+      ["future_action", "notifications.qualityAgentActionApprovalUnknownTitle"],
+    ];
+    for (const [action, titleKey] of cases) {
+      const text = describeNotification(actionApproval({ action }));
+      expect(text.titleKey, action).toBe(titleKey);
+      expect(text.titleParams).toEqual({ summary: "Pause check #7" });
+      expect(text.messageKey).toBe(
+        "notifications.qualityAgentActionApprovalMessage"
+      );
+      expect(text.messageParams).toEqual({
+        requester: "Bob",
+        group: "Orders room",
+        expires: formatDateTime(timestampFromDate(EXPIRES), "en-US"),
+      });
+      expect(text.href).toBe("/data-quality/agents/ws/agent1/approvals/ap1");
+    }
+  });
+
+  it("formats the expiry in the reader's locale", () => {
+    const text = describeNotification(actionApproval(), "zh-CN");
+    expect(text.messageParams.expires).toBe(
+      formatDateTime(timestampFromDate(EXPIRES), "zh-CN")
+    );
+  });
+
+  it("falls back to the approvals tab when only the agent is addressable", () => {
+    const text = describeNotification(actionApproval({ approval: "" }));
+    expect(text.href).toBe("/data-quality/agents/ws/agent1/approvals");
+  });
+
+  it("omits the link when neither field is addressable", () => {
+    const text = describeNotification(
+      actionApproval({ agent: "", approval: "" })
+    );
+    expect(text.href).toBeUndefined();
+  });
+
+  it("uses dashes when the detail omits the optional facts", () => {
+    const text = describeNotification(
+      actionApproval({
+        summary: "",
+        requesterName: "",
+        conversationTitle: "",
+        expiresAt: undefined,
+      })
+    );
+    expect(text.titleParams).toEqual({ summary: "-" });
+    expect(text.messageParams).toEqual({
+      requester: "-",
+      group: "-",
+      expires: "-",
+    });
+  });
+
+  it("renders every action approval key in both catalogs", () => {
+    for (const key of [
+      "notifications.qualityAgentActionApprovalRunTitle",
+      "notifications.qualityAgentActionApprovalRepairTitle",
+      "notifications.qualityAgentActionApprovalControlTitle",
+      "notifications.qualityAgentActionApprovalAdoptTitle",
+      "notifications.qualityAgentActionApprovalUnknownTitle",
+      "notifications.qualityAgentActionApprovalMessage",
     ]) {
       expect(label(CATALOGS["en-US"], key), `en-US ${key}`).toEqual(
         expect.any(String)

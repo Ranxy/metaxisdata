@@ -341,7 +341,7 @@ onMounted(() => {
 onBeforeUnmount(() => store.closeInbox());
 
 function textOf(notification: Notification) {
-  return describeNotification(notification);
+  return describeNotification(notification, locale.value);
 }
 
 function schemaOf(notification: Notification): SchemaSyncDetail | undefined {

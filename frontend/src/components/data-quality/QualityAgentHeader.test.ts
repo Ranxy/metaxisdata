@@ -35,6 +35,7 @@ async function mountHeader(
     | "sessions"
     | "usage"
     | "drafts"
+    | "approvals"
     | "debug" = "usage",
   props: { hint?: string; title?: string } = {},
   slots: HeaderSlots = {}
@@ -79,6 +80,11 @@ async function mountHeader(
         component: Dummy,
       },
       {
+        path: "/data-quality/agents/:workspace/:agentId/approvals",
+        name: "QualityAgentApprovals",
+        component: Dummy,
+      },
+      {
         path: "/data-quality/agents/:workspace/:agentId/debug",
         name: "QualityAgentDebug",
         component: Dummy,
@@ -118,6 +124,17 @@ beforeEach(() => {
 });
 
 describe("QualityAgentHeader", () => {
+  it("announces the Action approvals view on the strip", async () => {
+    const wrapper = await mountHeader("approvals");
+    expect(wrapper.get("h1").get(".sr-only").text()).toContain(
+      "Action approvals"
+    );
+    expect(wrapper.get('a[aria-current="page"]').attributes("href")).toBe(
+      "/data-quality/agents/ws-1/agent-1/approvals"
+    );
+    wrapper.unmount();
+  });
+
   it("keeps the trail, the agent heading and the view strip on one row", async () => {
     const wrapper = await mountHeader("usage", { hint: "Token usage." });
 

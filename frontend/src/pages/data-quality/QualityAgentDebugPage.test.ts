@@ -188,6 +188,11 @@ async function mountPage() {
         component: Dummy,
       },
       {
+        path: "/data-quality/agents/:workspace/:agentId/approvals",
+        name: "QualityAgentApprovals",
+        component: Dummy,
+      },
+      {
         path: "/data-quality/agents/:workspace/:agentId/debug",
         name: "QualityAgentDebug",
         component: Dummy,

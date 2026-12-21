@@ -139,7 +139,7 @@ const unseenLabel = computed(() =>
 );
 
 function text(item: Notification) {
-  return describeNotification(item);
+  return describeNotification(item, locale.value);
 }
 
 const open = ref(false);

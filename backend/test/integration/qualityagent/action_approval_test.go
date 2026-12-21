@@ -225,7 +225,8 @@ func TestQualityAgentActionApprovalApprovesAndExecutesOnce(t *testing.T) {
 	approval := f.requestRunApproval(t, f.caseRow.ResourceID)
 	require.Equal(t, storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_PENDING, approval.Status)
 	require.NotNil(t, approval.Plan)
-	require.Equal(t, "qualityRules/"+f.ruleResourceID, approval.Plan.GetCheck())
+	require.Equal(t, fmt.Sprintf("workspaces/%s/qualityRules/%s", f.workspaceID, f.ruleResourceID), approval.Plan.GetCheck())
+	require.Equal(t, fmt.Sprintf("workspaces/%s/qualityAgentCases/%s", f.workspaceID, f.caseRow.ResourceID), approval.Plan.GetCase())
 	require.Equal(t, f.ruleNumber, approval.Plan.GetCheckNumber())
 
 	// The planner froze the check revision and the group notice/card/owner notice.
@@ -337,7 +338,7 @@ func TestQualityAgentActionApprovalIsStaleWhenTheCaseChanges(t *testing.T) {
 	resultOutbox, err := testEnv.Store.ListQualityAgentOutboundMessagesByIdempotencyKey(ctx, "action-approval-result:"+approval.ResourceID)
 	require.NoError(t, err)
 	require.Len(t, resultOutbox, 1)
-	require.Contains(t, resultOutbox[0].Content, "Not executed")
+	require.Contains(t, resultOutbox[0].Content, "Not applied")
 }
 
 func TestQualityAgentActionApprovalCardCallbackIsOwnerOnlyAndIdempotent(t *testing.T) {
@@ -397,6 +398,60 @@ func TestQualityAgentActionApprovalCardCallbackIsOwnerOnlyAndIdempotent(t *testi
 	require.NoError(t, err)
 	require.Len(t, updates, 1)
 	require.Equal(t, "om_it_approval_card", updates[0].ReplyToExternalID)
+}
+
+func TestQualityAgentActionApprovalIsCancelledByPolicyAndPause(t *testing.T) {
+	ctx := context.Background()
+	f := newApprovalFixture(t)
+	approval := f.requestRunApproval(t, f.caseRow.ResourceID)
+	readOnly := storepb.QualityAgentConversationBindingPolicy_QUALITY_AGENT_CONVERSATION_BINDING_POLICY_READ_ONLY
+	_, err := testEnv.Store.UpdateQualityAgentGroupBinding(ctx, f.agent.ID, f.binding.ResourceID, &store.UpdateQualityAgentGroupBindingInput{Policy: &readOnly})
+	require.NoError(t, err)
+	cancelled, err := testEnv.Store.GetQualityAgentActionApproval(ctx, f.agent.ID, approval.ResourceID)
+	require.NoError(t, err)
+	require.Equal(t, storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_CANCELLED, cancelled.Status)
+	require.Contains(t, cancelled.StatusReason, "read-only")
+	late, lateChanged, err := testEnv.Store.DecideQualityAgentActionApproval(ctx, &store.DecideQualityAgentActionApprovalInput{
+		AgentID: f.agent.ID, ResourceID: approval.ResourceID, Approve: true,
+		DecidedBy: f.ownerID, ExpectedRevision: cancelled.Revision, Now: time.Now().UTC(),
+	})
+	require.NoError(t, err)
+	require.False(t, lateChanged, "a cancelled approval cannot be revived by a late decision")
+	require.Equal(t, storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_CANCELLED, late.Status)
+
+	collaborate := storepb.QualityAgentConversationBindingPolicy_QUALITY_AGENT_CONVERSATION_BINDING_POLICY_COLLABORATE
+	_, err = testEnv.Store.UpdateQualityAgentGroupBinding(ctx, f.agent.ID, f.binding.ResourceID, &store.UpdateQualityAgentGroupBindingInput{Policy: &collaborate})
+	require.NoError(t, err)
+	second := f.requestRunApproval(t, f.caseRow.ResourceID)
+	require.NotEqual(t, approval.ResourceID, second.ResourceID, "a cancelled approval releases the dedupe key")
+	_, err = testEnv.Store.UpdateQualityAgentState(ctx, f.agent.ID, store.QualityAgentStatePaused)
+	require.NoError(t, err)
+	paused, err := testEnv.Store.GetQualityAgentActionApproval(ctx, f.agent.ID, second.ResourceID)
+	require.NoError(t, err)
+	require.Equal(t, storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_CANCELLED, paused.Status)
+	require.Contains(t, paused.StatusReason, "paused")
+}
+
+func TestQualityAgentActionApprovalDecisionRefusesALifecycleRace(t *testing.T) {
+	ctx := context.Background()
+	f := newApprovalFixture(t)
+	approval := f.requestRunApproval(t, f.caseRow.ResourceID)
+	// Simulate a lifecycle change that committed before its cancel sweep could
+	// touch the row: the decision itself must still refuse a read-only room.
+	_, err := testEnv.Store.GetDB().ExecContext(ctx, `
+		UPDATE quality_agent_conversation_binding SET policy = $2 WHERE id = $1`,
+		f.binding.ID, int16(storepb.QualityAgentConversationBindingPolicy_QUALITY_AGENT_CONVERSATION_BINDING_POLICY_READ_ONLY))
+	require.NoError(t, err)
+	_, changed, err := testEnv.Store.DecideQualityAgentActionApproval(ctx, &store.DecideQualityAgentActionApprovalInput{
+		AgentID: f.agent.ID, ResourceID: approval.ResourceID, Approve: true,
+		DecidedBy: f.ownerID, ExpectedRevision: approval.Revision, Now: time.Now().UTC(),
+	})
+	require.Error(t, err)
+	require.Equal(t, common.Conflict, common.ErrorCode(err))
+	require.False(t, changed)
+	still, err := testEnv.Store.GetQualityAgentActionApproval(ctx, f.agent.ID, approval.ResourceID)
+	require.NoError(t, err)
+	require.Equal(t, storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_PENDING, still.Status)
 }
 
 func TestQualityAgentActionApprovalAdoptsFrozenDrafts(t *testing.T) {
@@ -529,6 +584,11 @@ func TestQualityAgentReportSharePostsSummaryAndAudits(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, reportName, shared.Msg.GetReport())
 	require.Contains(t, shared.Msg.GetRoomMessage(), "/roomMessages/")
+	repeated, err := f.im.ShareQualityAgentReport(ctx, withToken(f.ownerToken, &v1pb.ShareQualityAgentReportRequest{
+		Report: reportName, Conversation: conversationName,
+	}))
+	require.NoError(t, err)
+	require.Equal(t, shared.Msg.GetRoomMessage(), repeated.Msg.GetRoomMessage(), "a same-minute share converges on one room message")
 
 	roomMessages, err := testEnv.Store.ListQualityAgentRoomMessages(ctx, &store.FindQualityAgentRoomMessage{
 		ConversationID: f.conversation.ID, Limit: 50,

@@ -13,17 +13,31 @@ import {
   QualityAgentAskSchema,
   QualityAgentAskStatus,
   QualityAgentCaseState,
+  QualityAgentViewerPermissionsSchema,
   QualityTargetSchema,
 } from "@/types/proto-es/v1/data_quality_service_pb";
 import {
+  QualityAgentActionApprovalStatus,
+  QualityAgentActionKind,
   QualityAgentConversationKind,
   QualityAgentRoomSenderKind,
 } from "@/types/proto-es/v1/quality_agent_im_service_pb";
 import {
+  qualityAgentActionApprovalStatusKey,
+  qualityAgentActionApprovalStatusVariant,
+  qualityAgentActionKindFromName,
+  qualityAgentActionKindKey,
+  qualityAgentApprovalId,
+  qualityAgentApprovalName,
+  qualityAgentApprovalPath,
+  qualityAgentApprovalRoute,
+  qualityAgentApprovalsPath,
+  qualityAgentApprovalsRoute,
   qualityAgentAskIsApproval,
   qualityAgentAskKindKey,
   qualityAgentAskStatusKey,
   qualityAgentAskTargetGuid,
+  qualityAgentCanApproveActionApprovals,
   qualityAgentCaseStateKey,
   qualityAgentCaseStateVariant,
   qualityAgentConversationId,
@@ -185,6 +199,76 @@ describe("quality agent route helpers", () => {
     });
   });
 
+  it("builds the action-approval routes, resource names and product paths", () => {
+    const approval =
+      "workspaces/ws-1/qualityAgents/agent-1/actionApprovals/ap-1";
+    expect(qualityAgentApprovalsRoute(name)).toEqual({
+      name: "QualityAgentApprovals",
+      params: { workspace: "ws-1", agentId: "agent-1" },
+    });
+    expect(qualityAgentApprovalsRoute("bad")).toEqual({
+      name: "QualityAgents",
+    });
+    expect(qualityAgentApprovalName("ws-1", "agent-1", "ap-1")).toBe(approval);
+    expect(qualityAgentApprovalId(approval)).toBe("ap-1");
+    expect(qualityAgentApprovalRoute(name, approval)).toEqual({
+      name: "QualityAgentApproval",
+      params: {
+        workspace: "ws-1",
+        agentId: "agent-1",
+        approvalId: "ap-1",
+      },
+    });
+    expect(qualityAgentApprovalRoute(name, "bad")).toEqual({
+      name: "QualityAgents",
+    });
+    expect(qualityAgentApprovalRoute("bad", approval)).toEqual({
+      name: "QualityAgents",
+    });
+    expect(qualityAgentApprovalsPath(name)).toBe(
+      "/data-quality/agents/ws-1/agent-1/approvals"
+    );
+    expect(qualityAgentApprovalPath(name, approval)).toBe(
+      "/data-quality/agents/ws-1/agent-1/approvals/ap-1"
+    );
+    expect(qualityAgentApprovalsPath("bad")).toBeUndefined();
+    expect(qualityAgentApprovalPath("bad", approval)).toBeUndefined();
+    expect(qualityAgentApprovalPath(name, "bad")).toBeUndefined();
+  });
+
+  it("rejects malformed action-approval resource names", () => {
+    expect(
+      qualityAgentApprovalId(
+        "workspaces/ws-1/qualityAgents/agent-1/actionApprovals"
+      )
+    ).toBe("");
+    expect(
+      qualityAgentApprovalId(
+        "workspaces/ws-1/qualityAgents/agent-1/actionApprovals/"
+      )
+    ).toBe("");
+    expect(
+      qualityAgentApprovalId(
+        "workspaces//qualityAgents/agent-1/actionApprovals/ap-1"
+      )
+    ).toBe("");
+    expect(
+      qualityAgentApprovalId(
+        "workspaces/ws-1/qualityAgents//actionApprovals/ap-1"
+      )
+    ).toBe("");
+    expect(
+      qualityAgentApprovalId(
+        "workspaces/ws-1/qualityAgents/agent-1/approvals/ap-1"
+      )
+    ).toBe("");
+    expect(
+      qualityAgentApprovalId(
+        "projects/ws-1/qualityAgents/agent-1/actionApprovals/ap-1"
+      )
+    ).toBe("");
+  });
+
   it("rejects names with the wrong prefix or an empty segment", () => {
     expect(
       qualityAgentRouteParams("projects/ws/qualityAgents/agent-1")
@@ -283,6 +367,166 @@ describe("quality agent ask target", () => {
       ],
     });
     expect(qualityAgentAskTargetGuid(many)).toBe("");
+  });
+});
+
+describe("quality agent action approval vocabulary", () => {
+  it("maps every action kind and status to a catalog key", () => {
+    expect(qualityAgentActionKindKey(QualityAgentActionKind.RUN_CHECK)).toBe(
+      "qualityAgent.actionKind.runCheck"
+    );
+    expect(qualityAgentActionKindKey(QualityAgentActionKind.REPAIR_CHECK)).toBe(
+      "qualityAgent.actionKind.repairCheck"
+    );
+    expect(
+      qualityAgentActionKindKey(QualityAgentActionKind.CONTROL_CHECK)
+    ).toBe("qualityAgent.actionKind.controlCheck");
+    expect(
+      qualityAgentActionKindKey(QualityAgentActionKind.ADOPT_PENDING_DRAFTS)
+    ).toBe("qualityAgent.actionKind.adoptPendingDrafts");
+    expect(qualityAgentActionKindKey(QualityAgentActionKind.UNSPECIFIED)).toBe(
+      "qualityAgent.actionKind.unspecified"
+    );
+    expect(
+      qualityAgentActionApprovalStatusKey(
+        QualityAgentActionApprovalStatus.PENDING
+      )
+    ).toBe("qualityAgent.actionApprovalStatus.pending");
+    expect(
+      qualityAgentActionApprovalStatusKey(
+        QualityAgentActionApprovalStatus.APPROVED
+      )
+    ).toBe("qualityAgent.actionApprovalStatus.approved");
+    expect(
+      qualityAgentActionApprovalStatusKey(
+        QualityAgentActionApprovalStatus.EXECUTING
+      )
+    ).toBe("qualityAgent.actionApprovalStatus.executing");
+    expect(
+      qualityAgentActionApprovalStatusKey(
+        QualityAgentActionApprovalStatus.EXECUTED
+      )
+    ).toBe("qualityAgent.actionApprovalStatus.executed");
+    expect(
+      qualityAgentActionApprovalStatusKey(
+        QualityAgentActionApprovalStatus.FAILED
+      )
+    ).toBe("qualityAgent.actionApprovalStatus.failed");
+    expect(
+      qualityAgentActionApprovalStatusKey(
+        QualityAgentActionApprovalStatus.STALE
+      )
+    ).toBe("qualityAgent.actionApprovalStatus.stale");
+    expect(
+      qualityAgentActionApprovalStatusKey(
+        QualityAgentActionApprovalStatus.DENIED
+      )
+    ).toBe("qualityAgent.actionApprovalStatus.denied");
+    expect(
+      qualityAgentActionApprovalStatusKey(
+        QualityAgentActionApprovalStatus.EXPIRED
+      )
+    ).toBe("qualityAgent.actionApprovalStatus.expired");
+    expect(
+      qualityAgentActionApprovalStatusKey(
+        QualityAgentActionApprovalStatus.CANCELLED
+      )
+    ).toBe("qualityAgent.actionApprovalStatus.cancelled");
+    expect(
+      qualityAgentActionApprovalStatusKey(
+        QualityAgentActionApprovalStatus.UNSPECIFIED
+      )
+    ).toBe("qualityAgent.actionApprovalStatus.unspecified");
+  });
+
+  it("translates the notification detail's action slug back to its enum", () => {
+    expect(qualityAgentActionKindFromName("run_check")).toBe(
+      QualityAgentActionKind.RUN_CHECK
+    );
+    expect(qualityAgentActionKindFromName("repair_check")).toBe(
+      QualityAgentActionKind.REPAIR_CHECK
+    );
+    expect(qualityAgentActionKindFromName("control_check")).toBe(
+      QualityAgentActionKind.CONTROL_CHECK
+    );
+    expect(qualityAgentActionKindFromName(" adopt_pending_drafts ")).toBe(
+      QualityAgentActionKind.ADOPT_PENDING_DRAFTS
+    );
+    expect(qualityAgentActionKindFromName("future_action")).toBe(
+      QualityAgentActionKind.UNSPECIFIED
+    );
+    expect(qualityAgentActionKindFromName("")).toBe(
+      QualityAgentActionKind.UNSPECIFIED
+    );
+  });
+
+  it("gives each approval status its reading pill colour", () => {
+    expect(
+      qualityAgentActionApprovalStatusVariant(
+        QualityAgentActionApprovalStatus.PENDING
+      )
+    ).toBe("warning");
+    expect(
+      qualityAgentActionApprovalStatusVariant(
+        QualityAgentActionApprovalStatus.APPROVED
+      )
+    ).toBe("info");
+    expect(
+      qualityAgentActionApprovalStatusVariant(
+        QualityAgentActionApprovalStatus.EXECUTING
+      )
+    ).toBe("info");
+    expect(
+      qualityAgentActionApprovalStatusVariant(
+        QualityAgentActionApprovalStatus.EXECUTED
+      )
+    ).toBe("success");
+    expect(
+      qualityAgentActionApprovalStatusVariant(
+        QualityAgentActionApprovalStatus.FAILED
+      )
+    ).toBe("destructive");
+    expect(
+      qualityAgentActionApprovalStatusVariant(
+        QualityAgentActionApprovalStatus.STALE
+      )
+    ).toBe("danger");
+    expect(
+      qualityAgentActionApprovalStatusVariant(
+        QualityAgentActionApprovalStatus.DENIED
+      )
+    ).toBe("neutral");
+    expect(
+      qualityAgentActionApprovalStatusVariant(
+        QualityAgentActionApprovalStatus.EXPIRED
+      )
+    ).toBe("outline");
+    expect(
+      qualityAgentActionApprovalStatusVariant(
+        QualityAgentActionApprovalStatus.CANCELLED
+      )
+    ).toBe("outline");
+    expect(
+      qualityAgentActionApprovalStatusVariant(
+        QualityAgentActionApprovalStatus.UNSPECIFIED
+      )
+    ).toBe("secondary");
+  });
+
+  it("trusts the server's canApproveActionApprovals permission", () => {
+    const allowed = {
+      viewerPermissions: create(QualityAgentViewerPermissionsSchema, {
+        canApproveActionApprovals: true,
+      }),
+    };
+    const denied = {
+      viewerPermissions: create(QualityAgentViewerPermissionsSchema, {
+        canApproveActionApprovals: false,
+      }),
+    };
+    expect(qualityAgentCanApproveActionApprovals(allowed)).toBe(true);
+    expect(qualityAgentCanApproveActionApprovals(denied)).toBe(false);
+    expect(qualityAgentCanApproveActionApprovals(undefined)).toBe(false);
   });
 });
 
@@ -460,6 +704,56 @@ function catalogValue(catalog: unknown, key: string): unknown {
 
 // The state helper's keys are exempt from the unused-key check because the checker cannot follow a
 // key a helper returns. That exemption would also hide a typo, so the catalog itself is asserted.
+describe("quality agent action approval catalog", () => {
+  it("has every action kind and status key in both locales", () => {
+    const keys = [
+      qualityAgentActionKindKey(QualityAgentActionKind.RUN_CHECK),
+      qualityAgentActionKindKey(QualityAgentActionKind.REPAIR_CHECK),
+      qualityAgentActionKindKey(QualityAgentActionKind.CONTROL_CHECK),
+      qualityAgentActionKindKey(QualityAgentActionKind.ADOPT_PENDING_DRAFTS),
+      qualityAgentActionKindKey(QualityAgentActionKind.UNSPECIFIED),
+      qualityAgentActionApprovalStatusKey(
+        QualityAgentActionApprovalStatus.PENDING
+      ),
+      qualityAgentActionApprovalStatusKey(
+        QualityAgentActionApprovalStatus.APPROVED
+      ),
+      qualityAgentActionApprovalStatusKey(
+        QualityAgentActionApprovalStatus.EXECUTING
+      ),
+      qualityAgentActionApprovalStatusKey(
+        QualityAgentActionApprovalStatus.EXECUTED
+      ),
+      qualityAgentActionApprovalStatusKey(
+        QualityAgentActionApprovalStatus.FAILED
+      ),
+      qualityAgentActionApprovalStatusKey(
+        QualityAgentActionApprovalStatus.STALE
+      ),
+      qualityAgentActionApprovalStatusKey(
+        QualityAgentActionApprovalStatus.DENIED
+      ),
+      qualityAgentActionApprovalStatusKey(
+        QualityAgentActionApprovalStatus.EXPIRED
+      ),
+      qualityAgentActionApprovalStatusKey(
+        QualityAgentActionApprovalStatus.CANCELLED
+      ),
+      qualityAgentActionApprovalStatusKey(
+        QualityAgentActionApprovalStatus.UNSPECIFIED
+      ),
+    ];
+    for (const key of keys) {
+      expect(catalogValue(enUS, key), `en-US ${key}`).toEqual(
+        expect.any(String)
+      );
+      expect(catalogValue(zhCN, key), `zh-CN ${key}`).toEqual(
+        expect.any(String)
+      );
+    }
+  });
+});
+
 describe("quality agent work-item state catalog", () => {
   it("has every key the state helper returns, in both locales", () => {
     const states = [

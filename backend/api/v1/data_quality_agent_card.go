@@ -99,23 +99,23 @@ func (s *DataQualityService) HandleCardAction(ctx context.Context, channel *stor
 	if decision == agentim.CardDecisionDeny {
 		event = "denied"
 	}
-	switch updated.Status {
-	case storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_APPROVED:
-		if decision == agentim.CardDecisionApprove {
-			s.metrics.CountAgentActionApproval(metrics.AgentActionApprovalApproved)
-		}
-	case storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_DENIED:
-		if decision == agentim.CardDecisionDeny {
-			s.metrics.CountAgentActionApproval(metrics.AgentActionApprovalDenied)
-		}
-	case storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXPIRED:
-		event = "expired"
-		s.metrics.CountAgentActionApproval(metrics.AgentActionApprovalExpired)
-	case storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_CANCELLED:
-		event = "cancelled"
-	default:
-	}
 	if changed {
+		switch updated.Status {
+		case storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_APPROVED:
+			if decision == agentim.CardDecisionApprove {
+				s.metrics.CountAgentActionApproval(metrics.AgentActionApprovalApproved)
+			}
+		case storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_DENIED:
+			if decision == agentim.CardDecisionDeny {
+				s.metrics.CountAgentActionApproval(metrics.AgentActionApprovalDenied)
+			}
+		case storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXPIRED:
+			event = "expired"
+			s.metrics.CountAgentActionApproval(metrics.AgentActionApprovalExpired)
+		case storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_CANCELLED:
+			event = "cancelled"
+		default:
+		}
 		recordQualityAgentActionApprovalAudit(ctx, s.store, agent, updated, int32(operator.ID), event, map[string]any{
 			"approvedBy":    common.FormatUserUID(operator.ID),
 			"channel":       channel.ResourceID,
